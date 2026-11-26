@@ -136,8 +136,10 @@ def duplicate_clearing_rows(rows: list[dict[str, str]]) -> list[tuple[int, int]]
 
 
 #: How an operator restores a log that repeats a row (said wherever the refusal is reported).
-_RECOVERY = ("the later copy is removed (it repeats the earlier row, so no decision is lost) or, to record the same "
-             "decision twice on purpose, the second one is recorded with a distinct timestamp")
+_RECOVERY = ("the operator removes the later copy outside any agent session (no agent edits the decisions log): "
+             "commit the log first so the removal is a one-row diff, record the reason, then confirm with "
+             "`agentteams --verify-integrity`; to record the same decision twice on purpose, the second one is "
+             "recorded with a distinct timestamp")
 
 
 def _pairs(found: list[tuple[int, int]]) -> str:

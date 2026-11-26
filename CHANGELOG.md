@@ -30,9 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **One row, once:** every gate now refuses a decisions log in which a signed PASS or CONDITIONAL PASS row appears
   more than once (the same signed payload and signature; the signature is compared as the verifier reads it, so
   hex case does not make two rows different). The refusal, `--verify-integrity` (which fails) and
-  `--migrate-decision-log --dry-run` name both rows and their file lines. Removing the later copy restores the log;
-  to record the same decision twice on purpose, give the second row a distinct timestamp. Unsigned rows are not
-  compared.
+  `--migrate-decision-log --dry-run` name both rows and their file lines. To recover, the operator removes the later
+  copy outside any agent session (an agent must not edit the decisions log): commit the log first so the removal is a
+  one-row diff, record the reason, then confirm with `--verify-integrity`, since on a chained log removing a row can
+  break a link. To record the same decision twice on purpose, give the second row a distinct timestamp. Unsigned rows
+  are not compared.
 - **A use is its own row:** spending a clearance still sets the row's `consumed` cell, and now also appends a `USED`
   row through the append-only log writer. It repeats the clearance's action id, names the clearance (a sha256 of its
   signed payload and signature) in `conditions_verified`, and carries the chain link in `prev_digest` where the log
@@ -42,7 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Who notices:** a team whose log already holds a repeated signed clearing row, because every gate refuses until
   the repeat is removed. This includes a signed log without a `prev_digest` column whose rows carry date-only stamps,
   where the same PASS was recorded twice on one day: the two rows are identical. Anyone reading the log sees one
-  `USED` row per spent clearance.
+  `USED` row per spent clearance. A sandbox exception-registry entry bound to a decision row whose signature was
+  written by hand in upper case no longer matches its row and lapses; a freshly signed decision for the relaxation
+  replaces it on the next render.
 - **Newly accepted, one case:** the sandbox spent-row check (`spent_off_decision` and the stale-evidence excuse)
   accepts a `USED` row recording the use where it used to require the `consumed` cell. Both records are unsigned.
   Everything else only refuses more. The limits are in the known-limitations page.
