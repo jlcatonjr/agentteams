@@ -21,6 +21,7 @@ from agentteams.cli.decision_uses import (
     duplicate_clearing_rows,
     is_spent,
     row_identity,
+    used_identities,
 )
 
 KEY = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
@@ -76,10 +77,44 @@ def test_a_signed_clearing_row_that_appears_twice_refuses_the_log(tmp_path, monk
     row = _signed("overwrite")
     _write(tmp_path, SIGNED, [row, dict(row)])
     ok, why = security_gate.check_clearance(tmp_path, action="overwrite")
-    assert not ok and "appear only once" in why and "row 2 repeats row 1" in why
+    assert not ok and "appear only once" in why and "row 2 (line 3) repeats row 1 (line 2)" in why
     # Negative control: two distinct signed rows for the same action are an ordinary log.
     _write(tmp_path, SIGNED, [row, _signed("overwrite", stamp="2026-11-02T00:00:00Z")])
     assert security_gate.check_clearance(tmp_path, action="overwrite") == (True, "")
+
+
+def test_a_copy_whose_signature_differs_only_in_case_is_the_same_row(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENTTEAMS_DECISION_SIGNING_KEY", KEY)
+    row = _signed("overwrite")
+    copy = row | {"signature": row["signature"].upper()}
+    _write(tmp_path, SIGNED, [copy])
+    assert security_gate.check_clearance(tmp_path, action="overwrite") == (True, "")   # the verifier ignores case
+    _write(tmp_path, SIGNED, [row, copy])
+    ok, why = security_gate.check_clearance(tmp_path, action="overwrite")
+    assert not ok and "row 2 (line 3) repeats row 1 (line 2)" in why
+    used = _plain("overwrite", verdict=USED_VERDICT) | {"conditions_verified": row_identity(row)}
+    assert is_spent(copy, used_identities([used]))
+    # Negative control: a different signature is a different row.
+    other = row | {"signature": "ab" * 32}
+    assert row_identity(other) != row_identity(row) and not is_spent(other, used_identities([used]))
+
+
+def test_the_identity_reads_a_hex_signature_as_its_bytes():
+    row = _plain("overwrite")
+    hexsig = "ab12" * 16
+    spaced = " ".join(hexsig[i:i + 2] for i in range(0, len(hexsig), 2)).upper()
+    assert row_identity(row | {"signature": hexsig}) == row_identity(row | {"signature": spaced})
+    assert row_identity(row | {"signature": "stubABC"}) == row_identity(row | {"signature": "stubabc"})   # not hex
+
+
+def test_the_refusal_says_how_to_restore_the_log(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENTTEAMS_DECISION_SIGNING_KEY", KEY)
+    row = _signed("overwrite", stamp="2026-11-01")   # a date-only stamp: the same PASS twice in a day is one row
+    _write(tmp_path, SIGNED, [row, dict(row)])
+    ok, why = security_gate.check_clearance(tmp_path, action="overwrite")
+    assert not ok and "later copy is removed" in why and "distinct timestamp" in why
+    lines, broken = describe_log_chain(tmp_path)
+    assert broken and any("distinct timestamp" in line for line in lines)
 
 
 def test_unsigned_identical_rows_are_not_compared(tmp_path):
@@ -100,7 +135,7 @@ def test_the_integrity_report_names_the_repeat(tmp_path, monkeypatch):
     row = _signed("overwrite")
     _write(tmp_path, SIGNED, [row, _signed("prune"), dict(row)])
     lines, broken = describe_log_chain(tmp_path)
-    assert broken and any("row 3 repeats row 1" in line for line in lines), lines
+    assert broken and any("row 3 (line 4) repeats row 1 (line 2)" in line for line in lines), lines
     # Negative control: the same log without the repeat reports no failure.
     _write(tmp_path, SIGNED, [row, _signed("prune")])
     lines, broken = describe_log_chain(tmp_path)
@@ -146,7 +181,7 @@ def test_a_used_row_for_the_rows_identity_spends_it_even_when_it_is_not_the_newe
     marker = _plain("unrelated", verdict=USED_VERDICT) | {"conditions_verified": row_identity(cleared)}
     _write(tmp_path, CHAINED[:-1], [marker, cleared])
     assert security_gate._latest_security_decision(tmp_path, action="overwrite") is None
-    assert is_spent(cleared, [marker, cleared])
+    assert is_spent(cleared, used_identities([marker, cleared]))
     # Negative control: a USED row for another identity spends nothing.
     other = marker | {"conditions_verified": row_identity(_plain("overwrite-8"))}
     _write(tmp_path, CHAINED[:-1], [other, cleared])

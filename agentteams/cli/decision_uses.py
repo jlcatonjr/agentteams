@@ -31,19 +31,38 @@ from agentteams.cli.decision_authors import CLEARING_VERDICTS
 USED_VERDICT = "USED"
 
 #: ``consumed`` values the gate reads as spent.
-CONSUMED_VALUES: frozenset[str] = frozenset({"yes", "true", "1"})
+_CONSUMED_VALUES: frozenset[str] = frozenset({"yes", "true", "1"})
 
 _DECISIONS_LOG_REL = ("references", "security-decisions.log.csv")
 
 
-def _verdict(row: dict[str, str]) -> str:
+def row_verdict(row: dict[str, str]) -> str:
+    """Return a decision row's verdict, upper-cased, from either log schema (``verdict`` or ``status``).
+
+    Args:
+        row: A decisions-log row.
+
+    Returns:
+        The verdict, or ``""``.
+    """
     return (row.get("verdict") or row.get("status") or "").strip().upper()
+
+
+def _signature_key(signature: str) -> str:
+    """A signature as the verifiers read it: hex decoded to bytes (so case and spaces between bytes are ignored, as
+    ``signed_ledger.ed25519_verify`` ignores them and the HMAC check ignores case), else lower-cased."""
+    text = (signature or "").strip()
+    try:
+        return bytes.fromhex(text).hex()
+    except ValueError:
+        return text.lower()
 
 
 def row_identity(row: dict[str, str]) -> str:
     """Return a decision row's identity: the sha256 of its signed payload plus its signature.
 
-    The unsigned ``consumed`` cell is excluded, so spending the row does not change it.
+    The unsigned ``consumed`` cell is excluded, so spending the row does not change it. The signature is taken as
+    the verifiers read it (hex case and spaces between bytes do not count), so two rows that verify alike are one row.
 
     Args:
         row: A decisions-log row.
@@ -57,7 +76,7 @@ def row_identity(row: dict[str, str]) -> str:
     # Local import: decision_log imports this module, so a top-level import would be a cycle.
     from agentteams.cli.decision_log import _decision_signature_values
 
-    payload = "|".join(_decision_signature_values(row)) + "|signature=" + (row.get("signature") or "").strip()
+    payload = "|".join(_decision_signature_values(row)) + "|signature=" + _signature_key(row.get("signature") or "")
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -70,15 +89,15 @@ def used_identities(rows: list[dict[str, str]]) -> set[str]:
     Returns:
         Each ``USED`` row's ``conditions_verified``, lower-cased.
     """
-    return {(row.get("conditions_verified") or "").strip().lower() for row in rows if _verdict(row) == USED_VERDICT}
+    return {(row.get("conditions_verified") or "").strip().lower() for row in rows if row_verdict(row) == USED_VERDICT}
 
 
-def is_spent(row: dict[str, str], rows: list[dict[str, str]]) -> bool:
+def is_spent(row: dict[str, str], used: set[str]) -> bool:
     """Return whether a decision row is spent: its ``consumed`` cell is set, or a ``USED`` row records its identity.
 
     Args:
         row: The decision row.
-        rows: Every row of the same log.
+        used: :func:`used_identities` of the same log (computed once per read).
 
     Returns:
         Whether the row has been used.
@@ -86,9 +105,8 @@ def is_spent(row: dict[str, str], rows: list[dict[str, str]]) -> bool:
     Raises:
         RuntimeError: As :func:`row_identity` (only when the log holds a ``USED`` row).
     """
-    if (row.get("consumed") or "").strip().lower() in CONSUMED_VALUES:
+    if (row.get("consumed") or "").strip().lower() in _CONSUMED_VALUES:
         return True
-    used = used_identities(rows)
     return bool(used) and row_identity(row) in used
 
 
@@ -107,7 +125,7 @@ def duplicate_clearing_rows(rows: list[dict[str, str]]) -> list[tuple[int, int]]
     first: dict[str, int] = {}
     found: list[tuple[int, int]] = []
     for index, row in enumerate(rows):
-        if _verdict(row) not in CLEARING_VERDICTS or not (row.get("signature") or "").strip():
+        if row_verdict(row) not in CLEARING_VERDICTS or not (row.get("signature") or "").strip():
             continue
         identity = row_identity(row)
         if identity in first:
@@ -115,6 +133,16 @@ def duplicate_clearing_rows(rows: list[dict[str, str]]) -> list[tuple[int, int]]
         else:
             first[identity] = index + 1
     return found
+
+
+#: How an operator restores a log that repeats a row (said wherever the refusal is reported).
+_RECOVERY = ("the later copy is removed (it repeats the earlier row, so no decision is lost) or, to record the same "
+             "decision twice on purpose, the second one is recorded with a distinct timestamp")
+
+
+def _pairs(found: list[tuple[int, int]]) -> str:
+    """Name each repeat by row and by file line (the header is line 1; a cell spanning lines shifts later lines)."""
+    return ", ".join(f"row {b} (line {b + 1}) repeats row {a} (line {a + 1})" for a, b in found)
 
 
 def assert_no_duplicate_clearing_rows(rows: list[dict[str, str]]) -> None:
@@ -128,9 +156,8 @@ def assert_no_duplicate_clearing_rows(rows: list[dict[str, str]]) -> None:
     """
     found = duplicate_clearing_rows(rows)
     if found:
-        pairs = ", ".join(f"row {b} repeats row {a}" for a, b in found)
-        raise RuntimeError(f"security decisions log holds a decision row more than once ({pairs}): a decision row may "
-                           "appear only once, so no decision is read from the log until the repeat is removed")
+        raise RuntimeError(f"security decisions log holds a decision row more than once ({_pairs(found)}): a decision "
+                           f"row may appear only once, so no decision is read from the log until {_RECOVERY}")
 
 
 def describe_duplicate_rows(rows: list[dict[str, str]]) -> list[str]:
@@ -148,9 +175,8 @@ def describe_duplicate_rows(rows: list[dict[str, str]]) -> list[str]:
         return [f"Decision rows: unreadable signed payload ({exc})"]
     if not found:
         return []
-    return [f"Decision rows: {len(found)} repeated decision row(s); every gate refuses the log until each repeat is "
-            "removed (a decision row may appear only once):"] + [
-        f"  row {b} repeats row {a} (same signed payload and signature)" for a, b in found]
+    return [f"Decision rows: {len(found)} repeated decision row(s); every gate refuses the log until {_RECOVERY}:",
+            *(f"  {_pairs([pair])} (same signed payload and signature)" for pair in found)]
 
 
 def append_use_row(output_dir: Path, cleared: dict[str, str]) -> None:
@@ -196,5 +222,5 @@ def append_use_row(output_dir: Path, cleared: dict[str, str]) -> None:
         raise RuntimeError(f"unable to record the use in the security decision log: {exc}") from exc
 
 
-__all__ = ["CONSUMED_VALUES", "USED_VERDICT", "append_use_row", "assert_no_duplicate_clearing_rows",
-           "describe_duplicate_rows", "duplicate_clearing_rows", "is_spent", "row_identity", "used_identities"]
+__all__ = ["USED_VERDICT", "append_use_row", "assert_no_duplicate_clearing_rows", "describe_duplicate_rows",
+           "duplicate_clearing_rows", "is_spent", "row_identity", "row_verdict", "used_identities"]

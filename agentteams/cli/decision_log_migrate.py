@@ -59,7 +59,7 @@ from agentteams.cli.decision_log import (
     _decision_signature_payload,
     _security_decision_schema_kind,
 )
-from agentteams.cli.decision_uses import describe_duplicate_rows, is_spent
+from agentteams.cli.decision_uses import describe_duplicate_rows, is_spent, used_identities
 from agentteams.cli.json_mode import is_json_mode, json_stdout
 
 #: The team-relative path of the log this mode migrates.
@@ -221,11 +221,11 @@ def _revoked_rows(columns: list[str], records: list[tuple[int, int, list[str]]])
     """
     revoked: list[RevokedRow] = []
     rows = [(line, dict(zip(columns, (f.strip() for f in fields)))) for line, _end, fields in records]
-    every = [row for _, row in rows]
+    used = used_identities([row for _, row in rows])
     for line, row in rows:
         verdict = (row.get("verdict") or row.get("status") or "").upper()
         try:
-            consumed = is_spent(row, every)
+            consumed = is_spent(row, used)
         except RuntimeError:
             consumed = False
         if (verdict in CLEARING_VERDICTS and not consumed) or verdict == _HALT_RETRACTION_VERDICT:

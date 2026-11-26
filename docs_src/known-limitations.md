@@ -263,6 +263,11 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
   by its agents.
 - **Workaround:** keep the decisions log chained (rows recorded with `agentteams --sign-decision` link into it), and
   check it with `agentteams --verify-integrity`.
+- **Clearances spent before the upgrade:** they have only the `consumed` cell. No `USED` row is written for them
+  afterwards.
+- **The decisions log as a whole:** HALTs and their retractions are rows of the same log, so a team directory whose
+  decisions log is removed has no HALT on record either. `--verify-integrity` reports a log it can read; it does not
+  report one that is missing.
 - **Decision:** a record of spent clearances kept outside the decisions log is planned.
 
 ### A waiver's anchor needs a chained decisions log

@@ -458,6 +458,18 @@ op-2026-05-10-001,2026-05-10T14:30:00Z,cross-repo-write,CONDITIONAL_PASS,"waiver
 4. Conditions verified before execution
 5. Decision audit-able via `conflict-auditor`
 
+**Each use is recorded, and each decision row appears once.** When the gate spends a clearance it sets the row's
+`consumed` cell and appends a `USED` row naming that clearance. Every gate refuses a log in which a signed PASS or
+CONDITIONAL PASS row appears twice (the same signed payload and signature), and the refusal names both rows and their
+file lines.
+
+**Upgrade note.** A signed log without a `prev_digest` column whose rows carry date-only stamps can hold the same PASS
+recorded twice on one day; those two rows are identical, so after the upgrade every gate refuses the log. To recover,
+delete the later copy by hand (it repeats the earlier row, so no decision is lost; the gate cannot clear that edit while
+it refuses the log, so record why the way your team records any manual edit to the log), then run
+`agentteams --verify-integrity`. To record the same decision twice on purpose, give the second row a distinct
+timestamp, such as a full ISO-8601 time.
+
 ### Constitutional Rules
 
 **Rule #1 — Security Before Destructive Operations**

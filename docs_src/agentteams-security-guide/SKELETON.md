@@ -78,7 +78,7 @@ Core; `agentteams/templates/universal/security.template.md`;
    forger only; an emitted sandbox is *inert until the operator wires it*; the empirically-verified
    OS-confinement path is **Linux** (a live-kernel bwrap deny test), while **macOS Seatbelt is
    UNVERIFIED**. These ceilings are facts, carried into every edition.
-**Source.** `SECURITY.md` §threat-model; `agentteams/cli/security_gate.py:1-10`;
+**Source.** `SECURITY.md` §threat-model; `agentteams/cli/security_gate.py` (module docstring);
 `agentteams/templates/universal/hooks/constitutional-gate.py:1-49`;
 `agentteams/templates/universal/security-infrastructure-layers.reference.template.md:31-44`.
 **Dial.** R Full · D Core · S Full · E Light.
@@ -176,7 +176,7 @@ Core; `agentteams/templates/universal/security.template.md`;
    severity error) flags any agent that self-declares read-only but lists write tools.
 4. The two enforcement surfaces are distinct: **`security_gate.py`** guards four CLI entry points;
    agent-initiated `Bash`/`Write` are caught by the **PreToolUse hook** (S19). Collapsing them is a fact error.
-**Source.** `agentteams/cli/security_gate.py:120-169,430-477`; `agentteams/cli/signed_ledger.py:9-92`;
+**Source.** `agentteams/cli/security_gate.py` (`_assert_destructive_action_allowed`, `_consume_security_waiver_use`); `agentteams/cli/signed_ledger.py` (`verify_by_scheme`);
 `agentteams/front_matter_merge.py:368-408`; `agentteams/audit_agent_contract.py:202-243`.
 **Dial.** R Full · D Full · S Core · E Light.
 
@@ -196,8 +196,8 @@ Core; `agentteams/templates/universal/security.template.md`;
    Ed25519 signature instead (PR-E for grants; `agentteams/cli/signed_ledger.py` `ed25519_sign`/
    `ed25519_verify`). Honest ceiling: symmetric signing stops a keyless forger, not a key-holder, and a
    Claude-sandboxed agent inherits any exported key — hence Ed25519 for the relaxing paths.
-**Source.** `agentteams/cli/grants.py:1-49`; `agentteams/cli/security_gate.py:39-69`;
-`agentteams/cli/signed_ledger.py:9-14`.
+**Source.** `agentteams/cli/grants.py:1-49`; `agentteams/cli/security_gate.py` (`verify_waivers`);
+`agentteams/cli/signed_ledger.py` (module docstring).
 **Dial.** R Full · D Full · S Core · E Light.
 
 ### S8 — Security decisions log and the CONDITIONAL PASS lifecycle  ✅
@@ -215,7 +215,7 @@ Core; `agentteams/templates/universal/security.template.md`;
 4. An authorizing PASS/CONDITIONAL PASS row must be issued by an **approved author** and carry a valid
    signature when decision-signing is active; `check_clearance()` is the read-only inspection counterpart
    that spends nothing.
-**Source.** `agentteams/cli/decision_log.py:22-63,187-234`; `agentteams/cli/security_gate.py:96-259,619-659`;
+**Source.** `agentteams/cli/decision_log.py` (`_security_decision_schema_kind`, `_assert_authorizing_row_is_authentic`); `agentteams/cli/security_gate.py` (`_assert_destructive_action_allowed`, `_consume_security_decision_use`);
 `agentteams/templates/universal/orchestrator.template.md:339-350`.
 **Dial.** R Full · D Full · S Core · E Light.
 
@@ -233,8 +233,8 @@ Core; `agentteams/templates/universal/security.template.md`;
    counter invalidates the row); missing signing key ⇒ **fail-closed**.
 4. `--verify-waivers` is a **read-only audit** validating every row without consuming, one
    `valid`/`invalid`+reason per row.
-**Source.** `agentteams/cli/security_gate.py:39-69,430-477,511-616`;
-`agentteams/cli/signed_ledger.py:40-92`.
+**Source.** `agentteams/cli/security_gate.py` (`verify_waivers`, `_consume_security_waiver_use`, `_validate_security_waiver`);
+`agentteams/cli/signed_ledger.py` (`load_hmac_key`).
 **Dial.** R Full · D Full · S Core · E Light.
 
 ### S10 — Capability grants  ✅
@@ -276,7 +276,7 @@ Core; `agentteams/templates/universal/security.template.md`;
    the call chain — never ambient module state (a public off-switch "is an off-switch, not a control");
    `--migrate` supplies its own rollback (pre-fencing snapshot tag + `--revert-migration`).
 **Source.** `agentteams/cli/generate.py:605-615,1060-1072`; `agentteams/cli/standalone_modes.py:62-65`;
-`agentteams/cli/security_gate.py:24-37,96-214`.
+`agentteams/cli/security_gate.py` (`_assert_destructive_action_allowed`).
 **Dial.** R Full · D Full · S Core · E Light.
 
 ### S12 — The intelligence-freshness gate  ✅
@@ -291,7 +291,7 @@ Core; `agentteams/templates/universal/security.template.md`;
    refusal names a **blast radius** (how many intel-bearing placeholders are in play). `--security-offline`
    uses cached intel but **does not apply to cross-framework operations** (bridge/convert/interop).
 **Source.** `agentteams/cli/generate.py:466-471`;
-`agentteams/cli/security_gate.py:262-427`; `agentteams/security_refs.py:835-916`.
+`agentteams/cli/security_gate.py` (`_assert_security_intelligence_fresh`); `agentteams/security_refs.py:835-916`.
 **Dial.** R Full · D Full · S Core · E Light.
 
 ### S13 — Shrink-policy: protecting enriched fenced content  ✅

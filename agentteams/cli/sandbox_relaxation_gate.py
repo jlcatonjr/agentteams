@@ -54,7 +54,7 @@ from agentteams.cli.decision_log import (
 from agentteams.cli.decision_expiry import assert_unexpired, capped_by_expiry, expiry_problem
 # _decision_binding binds a registry entry to the row that cleared it: the row's identity (signed payload plus
 # signature; the unsigned `consumed` cell is excluded, so spending the row does not break the binding).
-from agentteams.cli.decision_uses import USED_VERDICT, is_spent, row_identity as _decision_binding
+from agentteams.cli.decision_uses import USED_VERDICT, is_spent, row_identity as _decision_binding, used_identities
 from agentteams.cli.effect_classifier import EffectClassifierError, requires_operator_signature
 from agentteams.cli.exception_registry import (
     ExceptionRegistryError,
@@ -534,7 +534,7 @@ def _spent_off_row(team_dir: Path, action: str) -> dict[str, str]:
         raise RuntimeError(f"no decision row is scoped to {action}")
     row = rows[mine[-1]]
     verdict = (row.get("verdict") or row.get("status") or "").strip().upper()
-    if not is_spent(row, rows):   # its `consumed` cell, or a USED row recording its identity
+    if not is_spent(row, used_identities(rows)):   # its `consumed` cell, or a USED row recording its identity
         raise RuntimeError(f"the newest {action} decision is not marked consumed")
     if verdict not in CLEARING_VERDICTS:
         raise RuntimeError(f"the newest {action} decision does not authorize ({verdict or 'no verdict'})")

@@ -399,7 +399,8 @@ def _mutate_entry(team: Path, **changes) -> None:
 def test_registered_entry_is_bound_to_its_decision_row(tmp_path, stub_ed25519):
     team, entry, later = _registered_os_off(tmp_path)
     log_rows = list(csv.DictReader((team / "references" / "security-decisions.log.csv").open(newline="")))
-    cleared = [r for r in log_rows if r["verdict"] != "USED"][-1]   # the use is recorded as its own row after it
+    assert log_rows[-1]["verdict"] == "USED"   # the use is recorded as its own row, after the clearance
+    cleared = [r for r in log_rows if r["verdict"] != "USED"][-1]
     assert entry["decision_sha256"] == gate._decision_binding(cleared)   # consumed cell excluded
     assert gate.authorize(team, later, consume=True, now=_T0 + timedelta(days=1))[0]["authorization"] == \
         "active-exception"

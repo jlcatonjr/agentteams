@@ -25,7 +25,7 @@ from agentteams.atomicio import atomic_rewrite_csv_rows
 from agentteams.cli import decision_expiry
 from agentteams.cli.decision_chain import row_chain_digest, verify_chain
 from agentteams.cli.decision_expiry import assert_unexpired, parse_deadline
-from agentteams.cli.decision_uses import USED_VERDICT, append_use_row, is_spent
+from agentteams.cli.decision_uses import USED_VERDICT, append_use_row, is_spent, used_identities
 from agentteams.cli.gates_only import mark_waivers_not_consulted, waivers_disabled
 from agentteams.cli.signed_ledger import load_hmac_key, require_strong_hmac_key
 
@@ -297,8 +297,9 @@ def _assert_destructive_action_allowed(
     action_reviewed = (decision or {}).get("action_reviewed", "").strip()
 
     if verdict == "HALT":
-        # Unreachable in practice — _assert_no_unretracted_halt already raised. Kept as a
-        # belt-and-braces guard so a future refactor that reorders these calls fails closed.
+        # Reached when the newest row matching the action is a HALT that has been retracted (an open one already
+        # raised above): the retraction lifts the block but clears nothing, so a new decision row is needed. No
+        # waiver passes this point either.
         raise RuntimeError(
             f"latest decision for action '{action_reviewed or action}' is HALT"
         )
@@ -354,6 +355,8 @@ def _assert_destructive_action_allowed(
             f"latest decision has unsupported verdict '{verdict or 'UNKNOWN'}'"
         )
 
+    # Unreachable while every branch above returns or raises; kept so a future branch that falls through refuses
+    # (fail-closed) instead of returning as if cleared.
     raise RuntimeError(
         "no matching PASS decision found in references/security-decisions.log.csv"
     )
@@ -956,7 +959,7 @@ def _latest_security_decision_at(
         if any(_action_matches(candidate, action) for candidate in reviewed_candidates):
             # The newest clearance is used up (its cell, or a USED row for it, or a USED row is newest): an older
             # one never stands in for it.
-            if row_verdict == USED_VERDICT or is_spent(row, rows):
+            if row_verdict == USED_VERDICT or is_spent(row, used_identities(rows)):
                 return None, -1
             normalized_row = {k: (v or "") for k, v in row.items()}
             normalized_row["action_reviewed"] = normalized_row.get(action_field, normalized_row.get("action_reviewed", ""))

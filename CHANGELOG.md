@@ -24,8 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### security (a decision row may appear only once, and each use of a clearance is recorded as its own row)
 
 - **One row, once:** every gate now refuses a decisions log in which a signed PASS or CONDITIONAL PASS row appears
-  more than once (the same signed payload and signature). `--verify-integrity` fails and names both rows, and
-  `--migrate-decision-log --dry-run` lists them. Removing the repeated row restores the log. Unsigned rows are not
+  more than once (the same signed payload and signature; the signature is compared as the verifier reads it, so
+  hex case does not make two rows different). The refusal, `--verify-integrity` (which fails) and
+  `--migrate-decision-log --dry-run` name both rows and their file lines. Removing the later copy restores the log;
+  to record the same decision twice on purpose, give the second row a distinct timestamp. Unsigned rows are not
   compared.
 - **A use is its own row:** spending a clearance still sets the row's `consumed` cell, and now also appends a `USED`
   row through the append-only log writer. It repeats the clearance's action id, names the clearance (a sha256 of its
@@ -34,8 +36,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   migration's list of rows it would revoke all read a `USED` row as spent, and none of them takes a `USED` row for
   the newest decision on an action.
 - **Who notices:** a team whose log already holds a repeated signed clearing row, because every gate refuses until
-  the repeat is removed; and anyone reading the log, which gains one `USED` row per spent clearance. Nothing that
-  was refused before is now allowed. The limits are in the known-limitations page.
+  the repeat is removed. This includes a signed log without a `prev_digest` column whose rows carry date-only stamps,
+  where the same PASS was recorded twice on one day: the two rows are identical. Anyone reading the log sees one
+  `USED` row per spent clearance.
+- **Newly accepted, one case:** the sandbox spent-row check (`spent_off_decision` and the stale-evidence excuse)
+  accepts a `USED` row recording the use where it used to require the `consumed` cell. Both records are unsigned.
+  Everything else only refuses more. The limits are in the known-limitations page.
 
 ## [1.5.0] - 2026-12-10
 
