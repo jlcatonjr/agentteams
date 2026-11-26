@@ -249,6 +249,20 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
   any test fails.
 - **Tracking:** #588, #598; CHANGELOG 1.3.0.
 
+### The record of a spent clearance can be lost on an unchained log or from the end of the log
+
+- **What:** a spent clearance is recorded twice: in the row's `consumed` cell, which is not signed, and in a `USED`
+  row appended after it, which names the clearance and, on a log with a `prev_digest` column, is part of the hash
+  chain. The clearance stays spent while either record holds. On a log with no `prev_digest` column, the `USED` row
+  can be removed or edited without any check noticing; on a chained log, the chain does not detect rows removed from
+  the end of the log, so the newest `USED` row is covered only once a later row links to it. In both cases the
+  `consumed` cell is then the only record of the use.
+- **Who:** teams whose decisions log has no `prev_digest` column, and any team whose decisions log can be written
+  by its agents.
+- **Workaround:** keep the decisions log chained (rows recorded with `agentteams --sign-decision` link into it), and
+  check it with `agentteams --verify-integrity`.
+- **Decision:** a record of spent clearances kept outside the decisions log is planned.
+
 ### Logs signed before 1.0 may verify through a legacy prefix
 
 - **What:** before 1.0, `--sign-decision` never filled `prev_digest` (defect 338). When signing is active, 1.0

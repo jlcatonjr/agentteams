@@ -23,6 +23,7 @@ from pathlib import Path
 from agentteams.atomicio import atomic_rewrite_csv_rows
 from agentteams.cli import decision_expiry
 from agentteams.cli.decision_expiry import assert_unexpired, parse_deadline
+from agentteams.cli.decision_uses import USED_VERDICT, append_use_row, is_spent
 from agentteams.cli.gates_only import mark_waivers_not_consulted, waivers_disabled
 from agentteams.cli.signed_ledger import load_hmac_key, require_strong_hmac_key
 
@@ -334,11 +335,6 @@ def _assert_destructive_action_allowed(
             _consume_security_decision_use(output_dir, decision, action=action, exact=row_check is not None)
         return
 
-    if verdict == "USED":
-        raise RuntimeError(
-            "no matching PASS decision found in references/security-decisions.log.csv"
-        )
-
     if verdict == "CONDITIONAL PASS":
         raise RuntimeError(
             "latest CONDITIONAL PASS has unverified conditions "
@@ -358,7 +354,10 @@ def _assert_destructive_action_allowed(
 def _consume_security_decision_use(
     output_dir: Path, decision: dict[str, str], *, action: str, exact: bool = False
 ) -> None:
-    """Mark a validated security decision as consumed so it cannot be replayed.
+    """Mark a validated security decision as consumed, and record the use as its own ``USED`` row.
+
+    Either record makes the clearance spent (``decision_uses.is_spent``). The cell is set first; when the ``USED``
+    row cannot be appended this raises, so the action is refused with the clearance already spent.
 
     ``exact`` spends only a row whose every cell (``consumed`` aside) equals the validated one's.
     """
@@ -405,6 +404,7 @@ def _consume_security_decision_use(
         atomic_rewrite_csv_rows(log_path, rows, fieldnames)
     except (OSError, ValueError) as exc:
         raise RuntimeError(f"unable to persist security decision log: {exc}") from exc
+    append_use_row(output_dir, row)
 
 
 #: Placeholder carrying the SHA-256 of the intelligence payload the timestamp describes.
@@ -856,7 +856,8 @@ def _latest_security_decision_at(
     retractions, so the index means the same row in both.
 
     Returns:
-        ``(row, index)``, or ``(None, -1)`` when no row matches or the newest match is consumed.
+        ``(row, index)``, or ``(None, -1)`` when no row matches or the newest match is spent (its ``consumed`` cell,
+        a ``USED`` row recording its identity, or a ``USED`` row itself).
     """
     if not read or not read[0]:
         return None, -1
@@ -878,8 +879,10 @@ def _latest_security_decision_at(
             row.get("decision") or "",
         ]
         if any(_action_matches(candidate, action) for candidate in reviewed_candidates):
-            if (row.get("consumed") or "").strip().lower() in {"yes", "true", "1"}:
-                return None, -1  # the newest clearance is used up; an older one never stands in for it
+            # The newest clearance is used up (its cell, or a USED row for it, or a USED row is newest): an older
+            # one never stands in for it.
+            if row_verdict == USED_VERDICT or is_spent(row, rows):
+                return None, -1
             normalized_row = {k: (v or "") for k, v in row.items()}
             normalized_row["action_reviewed"] = normalized_row.get(action_field, normalized_row.get("action_reviewed", ""))
             normalized_row["verdict"] = normalized_row.get(verdict_field, normalized_row.get("verdict", ""))

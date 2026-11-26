@@ -51,7 +51,7 @@ The destructive gate consults this log as the clearance engine:
 | **PASS** (matching, unconsumed) | Allows |
 | **CONDITIONAL PASS**, `conditions_verified == "verified"` | Allows |
 | **CONDITIONAL PASS**, not verified | Blocks **"as if HALT"** |
-| Row already consumed | Skipped — a clearance **cannot be replayed** |
+| Row already used (its `consumed` cell, or a `USED` row recording it) | Never clears again; a signed clearing row that appears twice refuses the log |
 
 HALT-first, replay-proof logic: `agentteams/cli/security_gate.py:96-259`;
 consumption bookkeeping: `agentteams/cli/security_gate.py:619-659`. Fail-closed
@@ -72,8 +72,9 @@ decision-signing is active.
 
 **Honest ceiling.** The log makes verdicts *durable, ordered, replay-proof*; it
 does not make them *correct* (S5). Its guarantee is bookkeeping integrity — a
-spent clearance can't be reused, a HALT can't be outvoted — not verdict
-soundness.
+spent clearance isn't reused (within the limits in
+[known limitations](../../known-limitations.md#the-record-of-a-spent-clearance-can-be-lost-on-an-unchained-log-or-from-the-end-of-the-log)),
+a HALT can't be outvoted — not verdict soundness.
 
 ## Signed waivers  ✅ {#S9}
 

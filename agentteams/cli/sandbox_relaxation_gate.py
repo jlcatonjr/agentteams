@@ -36,7 +36,6 @@ siblings, because the family check matches every instance id (over-blocking only
 
 from __future__ import annotations
 
-import hashlib
 import re
 import sys
 from dataclasses import dataclass, replace
@@ -48,12 +47,14 @@ from agentteams.cli.decision_log import (
     CLEARING_VERDICTS,
     _assert_authorizing_row_is_authentic,
     _assert_decision_chain_intact,
-    _decision_signature_values,
     _decision_signing_active,
     _enforce_decision_signing,
     _read_decision_rows,
 )
 from agentteams.cli.decision_expiry import assert_unexpired, capped_by_expiry, expiry_problem
+# _decision_binding binds a registry entry to the row that cleared it: the row's identity (signed payload plus
+# signature; the unsigned `consumed` cell is excluded, so spending the row does not break the binding).
+from agentteams.cli.decision_uses import USED_VERDICT, is_spent, row_identity as _decision_binding
 from agentteams.cli.effect_classifier import EffectClassifierError, requires_operator_signature
 from agentteams.cli.exception_registry import (
     ExceptionRegistryError,
@@ -329,13 +330,6 @@ def _check_new(team_dir: Path, r: Relaxation) -> dict[str, str]:
     return row
 
 
-def _decision_binding(row: dict[str, str]) -> str:
-    """The sha256 that binds a registry entry to the decision row that cleared it: the row's signed payload plus its
-    signature (the unsigned ``consumed`` cell is excluded, so spending the row does not break the binding)."""
-    payload = "|".join(_decision_signature_values(row)) + "|signature=" + (row.get("signature") or "").strip()
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
-
-
 def _unbound_reason(team_dir: Path, entry: dict, *, now: datetime, ttl_days: int,
                    halt_ids: tuple[str, ...] | None = None) -> str | None:
     """Why an active registry entry may NOT carry its relaxation over (S1), or None when it may.
@@ -534,12 +528,13 @@ def _spent_off_row(team_dir: Path, action: str) -> dict[str, str]:
         raise RuntimeError("no decisions log")
     rows, fieldnames = read
     _assert_decision_chain_intact(rows, fieldnames)
-    mine = [i for i, row in enumerate(rows) if (row.get("scope") or "").strip().lower() == action]
+    mine = [i for i, row in enumerate(rows) if (row.get("scope") or "").strip().lower() == action
+            and (row.get("verdict") or row.get("status") or "").strip().upper() != USED_VERDICT]
     if not mine:
         raise RuntimeError(f"no decision row is scoped to {action}")
     row = rows[mine[-1]]
     verdict = (row.get("verdict") or row.get("status") or "").strip().upper()
-    if (row.get("consumed") or "").strip().lower() not in {"yes", "true", "1"}:
+    if not is_spent(row, rows):   # its `consumed` cell, or a USED row recording its identity
         raise RuntimeError(f"the newest {action} decision is not marked consumed")
     if verdict not in CLEARING_VERDICTS:
         raise RuntimeError(f"the newest {action} decision does not authorize ({verdict or 'no verdict'})")
@@ -588,8 +583,9 @@ def spent_off_decision(team_dir: Path, framework_id: str) -> str:
 
     - the workspace is governed (decision signing is enforced); an ungoverned ``authorize()`` never consumes a row,
       so a consumed row there was set by hand or left from a downgrade;
-    - the newest decision row scoped exactly to ``sandbox-wasm-off:<framework_id>`` is marked consumed and its verdict
-      authorizes (a CONDITIONAL PASS also needs ``conditions_verified``);
+    - the newest decision row scoped exactly to ``sandbox-wasm-off:<framework_id>`` (never a ``USED`` row) is spent
+      (its ``consumed`` cell is set, or a ``USED`` row records it) and its verdict authorizes (a CONDITIONAL PASS also
+      needs ``conditions_verified``);
     - the row is Ed25519-signed (``sig_scheme`` ``ed25519``, a ``key_id``) and its signature verifies, and the
       decisions log's hash chain is intact;
     - no unretracted HALT covers the ``sandbox-wasm-off`` family or the exact action.
@@ -598,8 +594,8 @@ def spent_off_decision(team_dir: Path, framework_id: str) -> str:
 
     **A point-in-time read.** A later HALT, a retraction, or a newer row scoped to the action changes the answer (a
     newer unconsumed row hides the spent one, and the call refuses). Call it immediately before each use; never cache
-    the result. ``consumed`` itself is unsigned, so the result means "authenticated by the operator and marked
-    consumed", not proof that a render spent it.
+    the result. Neither ``consumed`` nor a ``USED`` row is signed, so the result means "authenticated by the operator
+    and recorded as spent", not proof that a render spent it.
 
     Args:
         team_dir: The team directory holding ``references/security-decisions.log.csv``.

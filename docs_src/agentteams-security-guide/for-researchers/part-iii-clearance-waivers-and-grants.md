@@ -54,8 +54,12 @@ this log as its clearance engine, in this order:
 --8<-- "docs_src/assets/snippets/security-guide-part-iii-table-log-state-gate-behaviour.md"
 
 Two adversary-relevant properties: HALT is checked first (a stop cannot be
-outvoted), and a consumed row is skipped (a clearance **cannot be replayed** to
-authorize a second action).
+outvoted), and a used row never clears again. Each use is recorded twice, in the
+row's unsigned `consumed` cell and in a `USED` row appended to the log (part of
+the hash chain where the log has one), and a log in which a signed clearing row
+appears more than once is refused. How far that record holds when the log itself
+is editable is stated in the
+[known limitations](../../known-limitations.md#the-record-of-a-spent-clearance-can-be-lost-on-an-unchained-log-or-from-the-end-of-the-log).
 
 **The Pre-Execution Security Check (⚙ procedure).** For any step carrying a
 CONDITIONAL PASS, the orchestrator must read the log, confirm every condition has
@@ -67,8 +71,9 @@ it as instruction-level (S2), not as a guarantee.
 **Honest ceiling.** The verdicts recorded here are, except where the S-1/S-8
 scanner backs them, non-deterministic model judgments (S5). The log makes those
 judgments *durable, ordered, and replay-proof*; it does **not** make them
-*correct*. Its guarantee is bookkeeping integrity — a spent clearance cannot be
-reused, a HALT cannot be outvoted — not the soundness of the underlying verdict.
+*correct*. Its guarantee is bookkeeping integrity — a spent clearance is not
+reused (within the limits above), a HALT cannot be outvoted — not the soundness
+of the underlying verdict.
 Full schema and line-precise gate logic: Edition R, S8.
 
 ## Signed waivers  ✅ {#S9}

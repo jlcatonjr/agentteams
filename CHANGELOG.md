@@ -6,6 +6,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (a decision row may appear only once, and each use of a clearance is recorded as its own row)
+
+- **One row, once:** every gate now refuses a decisions log in which a signed PASS or CONDITIONAL PASS row appears
+  more than once (the same signed payload and signature). `--verify-integrity` fails and names both rows, and
+  `--migrate-decision-log --dry-run` lists them. Removing the repeated row restores the log. Unsigned rows are not
+  compared.
+- **A use is its own row:** spending a clearance still sets the row's `consumed` cell, and now also appends a `USED`
+  row through the append-only log writer. It repeats the clearance's action id, names the clearance (a sha256 of its
+  signed payload and signature) in `conditions_verified`, and carries the chain link in `prev_digest` where the log
+  has that column. A clearance is spent while either record says so. The gate, the sandbox spent-row check and the
+  migration's list of rows it would revoke all read a `USED` row as spent, and none of them takes a `USED` row for
+  the newest decision on an action.
+- **Who notices:** a team whose log already holds a repeated signed clearing row, because every gate refuses until
+  the repeat is removed; and anyone reading the log, which gains one `USED` row per spent clearance. Nothing that
+  was refused before is now allowed. The limits are in the known-limitations page.
+
 ## [1.5.0] - 2026-12-10
 
 ### added (`agentteams-coord` native idle-session wakeup, cross-provider defaults, and `vulnscan` venv isolation)
