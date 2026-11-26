@@ -243,7 +243,10 @@ row for a HALT that blocked an action (on the action itself, a family it belongs
 the gate accepts a waiver for that action only when its `decisions_tip` names exactly one row of a chained decisions
 log (one with a `prev_digest` column), that row is not inside a legacy unchained prefix, and no such retraction comes
 after it. **An unanchored waiver stops working for an action once a HALT on it has been retracted**: issue a new,
-anchored one after the retraction. A waiver for an action with no retraction works as before, anchored or not. The
+anchored one after the retraction. One case needs a decision row instead: when the HALT was recorded on exactly the action's id and
+is the newest row matching it, the gate refuses every waiver, anchored or not, until a new decision row (a PASS)
+is recorded for the action after the retraction. Gates that check further ids (`--merge-pr` checks its merge
+families) apply the anchor rule to retractions on those ids too. A waiver for an action with no retraction works as before, anchored or not. The
 gate checks an open HALT first, as always, and no waiver passes one. `--verify-waivers` checks each waiver's own
 fields and signature; whether it needs an anchor is decided by the gate, so check the action with
 `check_clearance` (it reads and spends nothing).

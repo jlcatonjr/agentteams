@@ -310,7 +310,7 @@ def _assert_destructive_action_allowed(
     if waiver is not None:
         if row_check is not None:
             raise RuntimeError(f"a waiver cannot authorize '{action}'; record a decision row")
-        _assert_waiver_not_older_than_a_retraction(output_dir, read, waiver, action=action)
+        _assert_waiver_not_older_than_a_retraction(output_dir, read, waiver, action=action, also=also)
         if consume:
             _consume_security_waiver_use(output_dir, waiver, action=action)
         return
@@ -603,11 +603,13 @@ def _waiver_signature_payload(waiver: dict[str, str]) -> str:
 
 def _assert_waiver_not_older_than_a_retraction(
     output_dir: Path, read: tuple[list[dict[str, str]], list[str]] | None, waiver: dict[str, str], *, action: str,
+    also: tuple[str, ...] = (),
 ) -> None:
     """Refuse a waiver for *action* that is not anchored after every accepted retraction of a HALT that blocked it.
 
     The clearance rule (:func:`_assert_not_older_than_a_retraction`), applied to a waiver over the same ids: a HALT
-    on the action, on a family it belongs to, or on a ``derives_from`` ancestor. With no such retraction the waiver
+    on the action, on a family it belongs to, on a ``derives_from`` ancestor, or on one of the further ids *also* a
+    caller's HALT checks cover. With no such retraction the waiver
     is judged as before. With one, the waiver's ``decisions_tip`` must name exactly one row of this read, outside a
     legacy unchained prefix of a chained log, and no accepted retraction may come after that row.
 
@@ -616,13 +618,13 @@ def _assert_waiver_not_older_than_a_retraction(
         RuntimeError: The waiver carries no anchor, the log has no ``prev_digest`` column, the anchor names no row
             or more than one, or lies in the legacy prefix, or a retraction comes after it.
     """
-    retracted = _accepted_retractions(output_dir, read, action=action)
+    retracted = _accepted_retractions(output_dir, read, action=action, also=also)
     if not retracted or read is None:
         return
     rows, fieldnames = read
     where = (f"waiver '{(waiver.get('waiver_id') or '').strip()}' for '{action}': a HALT on it was retracted "
              f"(row {retracted[-1] + 1}), so a waiver needs a log anchor placing it after the retraction")
-    anchor = (waiver.get(_WAIVER_ANCHOR_FIELD) or "").strip().lower()
+    anchor = (waiver.get(_WAIVER_ANCHOR_FIELD) or "").strip()   # lower-case hex: _waiver_signature_payload checks it
     if not anchor:
         raise RuntimeError(f"{where}, and this one carries no {_WAIVER_ANCHOR_FIELD}. Issue a new waiver whose "
                            f"{_WAIVER_ANCHOR_FIELD} is the chain digest of the decisions log's last row")
@@ -896,10 +898,11 @@ def _accepted_retractions(
 
 
 def _assert_newest_clearance_not_void(output_dir: Path, *, action: str, also: tuple[str, ...]) -> None:
-    """Run :func:`_assert_not_older_than_a_retraction` on the newest clearance for *action*, from one read.
+    """Run :func:`_assert_not_older_than_a_retraction` on the newest clearance for *action*, from one read, and the
+    waiver void check (:func:`_assert_waiver_not_older_than_a_retraction`) on a waiver that applies to it.
 
-    For gates whose HALT checks cover more ids than *action* (the family of a sandbox relaxation or an S-10 entry):
-    ``_assert_destructive_action_allowed`` voids against *action*'s own HALTs only.
+    For gates whose HALT checks cover more ids than *action* (the family of a sandbox relaxation or an S-10 entry, the
+    merge families of ``--merge-pr``): ``_assert_destructive_action_allowed`` voids against *action*'s own HALTs only.
 
     Args:
         output_dir: The team dir holding the decisions log.
@@ -907,12 +910,16 @@ def _assert_newest_clearance_not_void(output_dir: Path, *, action: str, also: tu
         also: The further ids the caller's HALT checks cover.
 
     Raises:
-        RuntimeError: The newest clearance is void, a HALT on a target is open, or the log is unreadable.
+        RuntimeError: The newest clearance is void, a waiver for *action* is not anchored after a retraction on those
+            ids (or is invalid), a HALT on a target is open, or the log is unreadable.
     """
     read = _read_decision_rows(output_dir)
     decision, index = _latest_security_decision_at(read, action=action)
     if decision is not None:
         _assert_not_older_than_a_retraction(output_dir, read, action=action, index=index, also=also)
+    waiver = _latest_security_waiver(output_dir, action=action)
+    if waiver is not None:
+        _assert_waiver_not_older_than_a_retraction(output_dir, read, waiver, action=action, also=also)
 
 
 def _latest_security_decision(output_dir: Path, *, action: str) -> dict[str, str] | None:

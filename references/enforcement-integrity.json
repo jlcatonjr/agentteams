@@ -60,7 +60,7 @@
     "agentteams/cli/s10_exempt_gate.py": "ca59127c2de66237ac6499a357a9be3ba99f4448264271515c50fa7c1c2a5bc1",
     "agentteams/cli/sandbox_effects.py": "ed09dc3030153e0bf58773a380e661adf024ced183205aa6d41c3d541c897835",
     "agentteams/cli/sandbox_relaxation_gate.py": "41a51aa239d38e6379890f8af6fb82676d180cbe69fb4e345d80b5034672f415",
-    "agentteams/cli/security_gate.py": "d11a05098f30869907e926c7e94880f7579bdf62ab1358a3fb6c147124beaa48",
+    "agentteams/cli/security_gate.py": "402a75cf6c173e2705b11d524ad1e3b4bb372844fe3488262c4b66943de6ffbc",
     "agentteams/cli/sign_decision_refusals.py": "a109723419fee6af01bb21841f189cb34fbb4330aca51b12ab3c53e47903ee73",
     "agentteams/cli/signed_authorization.py": "cecc32daa97a728e128cb1d126e84262ccd39784b87972a46e5a534781ecae38",
     "agentteams/cli/signed_ledger.py": "1f8cca0b62621e5713b6c1527bda3503716e5a95284df40298cec00d4d7c1bad",

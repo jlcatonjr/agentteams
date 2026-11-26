@@ -171,3 +171,33 @@ def test_an_open_halt_is_still_checked_before_any_waiver(tmp_path, monkeypatch):
     _waiver(tmp_path, ACTION, row_chain_digest(rows[-1]))
     ok, why = security_gate.check_clearance(tmp_path, action=ACTION)
     assert not ok and "has never been retracted" in why
+
+
+def test_the_extra_ids_a_gate_checks_also_void_an_unanchored_waiver(tmp_path, monkeypatch):
+    # A gate whose HALT checks cover more ids than the action (--merge-pr checks its families) voids a waiver over
+    # those ids too, the way it voids an older clearance.
+    monkeypatch.setenv("AGENTTEAMS_WAIVER_SIGNING_KEY", WAIVER_KEY)
+    action, sibling = "deploy-merge:o/r#7", "deploy-family"
+    rows = _decisions(tmp_path, _chain([_row(sibling, "HALT"), _row(sibling, "HALT-RETRACTED")]))
+    _waiver(tmp_path, action)
+    assert security_gate.check_clearance(tmp_path, action=action) == (True, "")   # the action's own ids: no retraction
+    try:
+        security_gate._assert_newest_clearance_not_void(tmp_path, action=action, also=(sibling,))
+    except RuntimeError as exc:
+        assert "needs a log anchor" in str(exc)
+    else:
+        raise AssertionError("an unanchored waiver survived a retraction on an id the gate checks")
+    # Negative control: anchored after the retraction, it passes the same check.
+    _waiver(tmp_path, action, row_chain_digest(rows[-1]))
+    security_gate._assert_newest_clearance_not_void(tmp_path, action=action, also=(sibling,))
+
+
+def test_an_exact_id_halt_that_is_still_the_newest_row_refuses_even_an_anchored_waiver(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENTTEAMS_WAIVER_SIGNING_KEY", WAIVER_KEY)
+    rows = _retracted(tmp_path, "overwrite")
+    _waiver(tmp_path, "overwrite", row_chain_digest(rows[-1]))
+    ok, why = security_gate.check_clearance(tmp_path, action="overwrite")
+    assert not ok and "is HALT" in why
+    # Negative control: a decision row recorded after the retraction clears the action.
+    _decisions(tmp_path, _chain([*rows, _row("overwrite", "PASS")]))
+    assert security_gate.check_clearance(tmp_path, action="overwrite") == (True, "")
