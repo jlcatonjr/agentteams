@@ -190,8 +190,10 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
   or a `derives_from` parent, under an open HALT.
 - **Who:** teams that retract a HALT and expected an older clearance or standing exception to resume. Record a
   fresh decision after the retraction.
-- **Still open:** a waiver issued before the retraction still clears: a waiver's issue time is an unsigned
-  timestamp in another log, so it cannot be ordered against the retraction row reliably.
+- **Waivers:** a waiver's issue time is an unsigned timestamp in another log, so it cannot be ordered against the
+  retraction row. Once a HALT on an action has been retracted, a waiver for that action applies only when it carries
+  a signed `decisions_tip` anchor that places it after the retraction (see the security hardening guide). An
+  unanchored waiver for such an action stops working; a waiver for an action with no retraction is unchanged.
 
 ### Through 1.3.1: a HALT on a family id did not block its instance ids (fixed in 1.3.2, #636)
 
@@ -262,6 +264,26 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
 - **Workaround:** keep the decisions log chained (rows recorded with `agentteams --sign-decision` link into it), and
   check it with `agentteams --verify-integrity`.
 - **Decision:** a record of spent clearances kept outside the decisions log is planned.
+
+### A waiver's anchor needs a chained decisions log
+
+- **What:** once a HALT on an action has been retracted, a waiver for it must carry a `decisions_tip`: the chain
+  digest of the decisions log's last row when the waiver was issued. The gate refuses the waiver when the log has no
+  `prev_digest` column, when the anchor names no row or more than one, or when it names a row in a signed log's
+  unchained legacy prefix, because the order of those rows is not protected.
+- **Who:** teams that issue waivers for an action after retracting a HALT on it.
+- **Workaround:** keep the decisions log chained, and issue the waiver after the retraction is recorded and a
+  chained row follows any legacy prefix.
+
+### A waiver's use count is kept in the waiver log only
+
+- **What:** the gate records a waiver's uses only in the waiver's own row (`uses`, re-signed on each use). There is
+  no second record of a spent waiver outside the waiver log, so that log needs the same protection as the decisions
+  log; `expires_at` bounds every waiver regardless.
+- **Who:** teams that issue waivers with a long expiry or `max_uses` above 1.
+- **Workaround:** issue waivers with a short `expires_at` and `max_uses` of 1.
+- **Decision:** an independent record of spent waivers is planned with the one for spent clearances; nothing more is
+  changed here until then.
 
 ### Logs signed before 1.0 may verify through a legacy prefix
 

@@ -85,11 +85,14 @@ counted, signed, roster-attributed, logged act rather than a silent override.
 **Validity requires all of:** an action-id scope match; verified conditions; a
 non-empty approver/ticket/reason; the approver present on the roster; an
 `expires_at` in the future (**time-bounded**); `uses < max_uses`
-(**use-counted**); and a verifying HMAC-SHA256 signature over the business
-fields. On consumption, `uses` is incremented and the row **re-signed** — and
-because `uses` is a signed field, an attacker cannot hand-edit the counter back
-down to replay a spent waiver without breaking the signature. A missing signing
-key fails closed.
+(**use-counted**); a verifying HMAC-SHA256 signature over the business
+fields; and, once a HALT on the action has been retracted, a signed
+`decisions_tip` anchor placing the waiver after the retraction in the decisions
+log. On consumption, `uses` is incremented and the row **re-signed**; because
+`uses` is a signed field, a counter edited by hand fails verification.
+Use-counting has limits, stated in the
+[known limitations](../../known-limitations.md#a-waivers-use-count-is-kept-in-the-waiver-log-only).
+A missing signing key fails closed.
 
 **On-demand ledger — a note for auditors of a clean checkout.** Both the waiver
 log and the approver roster are **created on demand** (first waiver, first

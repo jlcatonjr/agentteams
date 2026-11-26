@@ -97,10 +97,13 @@ do not read "no waivers file" as "waivers disabled."
 | `expires_at` in the future | **time-bounded** |
 | `uses < max_uses` | **use-counted** |
 | Verifying HMAC-SHA256 signature | over business fields, excluding `timestamp`/`signature` |
+| After a HALT retraction: a `decisions_tip` anchor after it | once a HALT on the action has been retracted, only a waiver anchored in the decisions log after the retraction applies |
 
 On consumption `uses` is incremented and the row **re-signed**
 (`agentteams/cli/security_gate.py:430-477`) — because `uses` is a signed field, a
-tampered counter invalidates the row. Missing signing key ⇒ **fail-closed**
+tampered counter invalidates the row (use-counting has limits; see
+[known limitations](../../known-limitations.md#a-waivers-use-count-is-kept-in-the-waiver-log-only)).
+Missing signing key ⇒ **fail-closed**
 (`agentteams/cli/signed_ledger.py:40-92`).
 
 **The command:**

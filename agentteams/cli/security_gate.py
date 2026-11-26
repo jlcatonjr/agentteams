@@ -15,6 +15,7 @@ import csv
 import hashlib
 import hmac
 import os
+import re
 import warnings
 from datetime import UTC, datetime
 from collections.abc import Callable
@@ -22,6 +23,7 @@ from pathlib import Path
 
 from agentteams.atomicio import atomic_rewrite_csv_rows
 from agentteams.cli import decision_expiry
+from agentteams.cli.decision_chain import row_chain_digest, verify_chain
 from agentteams.cli.decision_expiry import assert_unexpired, parse_deadline
 from agentteams.cli.decision_uses import USED_VERDICT, append_use_row, is_spent
 from agentteams.cli.gates_only import mark_waivers_not_consulted, waivers_disabled
@@ -73,6 +75,12 @@ _WAIVER_SIGNATURE_FIELDS: tuple[str, ...] = (
     "reason_code",
     "conditions_verified",
 )
+
+#: Optional waiver column: the chain digest (``decision_chain.row_chain_digest``) of the decisions log's last row when
+#: the waiver was issued. It places the waiver in the log's order, so a waiver for an action whose HALT was retracted
+#: can be shown to come after the retraction. Signed, as ``|decisions_tip=<digest>`` after the fixed fields, only
+#: when non-empty, so a waiver without it keeps its signature.
+_WAIVER_ANCHOR_FIELD = "decisions_tip"
 
 _SECURITY_INTEL_TTL_HOURS = 24
 
@@ -251,6 +259,8 @@ def _assert_destructive_action_allowed(
 
     The check follows documented security protocol semantics:
     - An unretracted HALT anywhere in the log blocks execution (C-2), and no waiver passes it
+    - A waiver applies after the HALT checks; once a HALT on the action has been retracted, only a waiver whose
+      signed ``decisions_tip`` anchors it after the retraction does
     - CONDITIONAL PASS requires conditions_verified=verified
     - PASS allows execution
     - No matching decision blocks execution
@@ -282,20 +292,9 @@ def _assert_destructive_action_allowed(
         if decision is None:
             raise RuntimeError(f"no unconsumed '{action}' decision in references/security-decisions.log.csv")
         row_check(decision)
-    if decision is None:
-        waiver = _latest_security_waiver(output_dir, action=action)
-        if waiver is not None:
-            if consume:
-                _consume_security_waiver_use(output_dir, waiver, action=action)
-            return
-        raise RuntimeError(
-            "no matching PASS decision found in references/security-decisions.log.csv (none matches this "
-            "action, or the newest one is already consumed: record a new clearance, an older one can't be replayed)"
-        )
-
-    verdict = decision.get("verdict", "").strip().upper()
-    cond_verified = decision.get("conditions_verified", "").strip().lower()
-    action_reviewed = decision.get("action_reviewed", "").strip()
+    verdict = (decision or {}).get("verdict", "").strip().upper()
+    cond_verified = (decision or {}).get("conditions_verified", "").strip().lower()
+    action_reviewed = (decision or {}).get("action_reviewed", "").strip()
 
     if verdict == "HALT":
         # Unreachable in practice — _assert_no_unretracted_halt already raised. Kept as a
@@ -304,13 +303,22 @@ def _assert_destructive_action_allowed(
             f"latest decision for action '{action_reviewed or action}' is HALT"
         )
 
+    # A waiver, after the HALT checks and through its own void check: once a HALT on the action has been retracted,
+    # only a waiver anchored after the retraction applies.
     waiver = _latest_security_waiver(output_dir, action=action)
     if waiver is not None:
         if row_check is not None:
             raise RuntimeError(f"a waiver cannot authorize '{action}'; record a decision row")
+        _assert_waiver_not_older_than_a_retraction(output_dir, read, waiver, action=action)
         if consume:
             _consume_security_waiver_use(output_dir, waiver, action=action)
         return
+
+    if decision is None:
+        raise RuntimeError(
+            "no matching PASS decision found in references/security-decisions.log.csv (none matches this "
+            "action, or the newest one is already consumed: record a new clearance, an older one can't be replayed)"
+        )
 
     if verdict in CLEARING_VERDICTS:
         signing_active = _decision_signing_active(read[1] if read else [])
@@ -575,6 +583,61 @@ def _security_intelligence_freshness(security_placeholders: dict[str, str]) -> d
     }
 
 
+def _waiver_signature_payload(waiver: dict[str, str]) -> str:
+    """The text a waiver's HMAC signs: the fixed fields pipe-joined, then the anchor when the waiver carries one.
+
+    Raises:
+        RuntimeError: The anchor is present but is not a sha256 hex digest.
+    """
+    payload = "|".join((waiver.get(f) or "").strip() for f in _WAIVER_SIGNATURE_FIELDS)
+    anchor = (waiver.get(_WAIVER_ANCHOR_FIELD) or "").strip()
+    if not anchor:
+        return payload
+    if not re.fullmatch(r"[0-9a-f]{64}", anchor):
+        raise RuntimeError(f"waiver {_WAIVER_ANCHOR_FIELD} is not a sha256 hex digest")
+    return f"{payload}|{_WAIVER_ANCHOR_FIELD}={anchor}"
+
+
+def _assert_waiver_not_older_than_a_retraction(
+    output_dir: Path, read: tuple[list[dict[str, str]], list[str]] | None, waiver: dict[str, str], *, action: str,
+) -> None:
+    """Refuse a waiver for *action* that is not anchored after every accepted retraction of a HALT that blocked it.
+
+    The clearance rule (:func:`_assert_not_older_than_a_retraction`), applied to a waiver over the same ids: a HALT
+    on the action, on a family it belongs to, or on a ``derives_from`` ancestor. With no such retraction the waiver
+    is judged as before. With one, the waiver's ``decisions_tip`` must name exactly one row of this read, outside a
+    legacy unchained prefix of a chained log, and no accepted retraction may come after that row.
+
+    Raises:
+        OpenHaltError: A HALT on a target is open in this read.
+        RuntimeError: The waiver carries no anchor, the log has no ``prev_digest`` column, the anchor names no row
+            or more than one, or lies in the legacy prefix, or a retraction comes after it.
+    """
+    retracted = _accepted_retractions(output_dir, read, action=action)
+    if not retracted or read is None:
+        return
+    rows, fieldnames = read
+    where = (f"waiver '{(waiver.get('waiver_id') or '').strip()}' for '{action}': a HALT on it was retracted "
+             f"(row {retracted[-1] + 1}), so a waiver needs a log anchor placing it after the retraction")
+    anchor = (waiver.get(_WAIVER_ANCHOR_FIELD) or "").strip().lower()
+    if not anchor:
+        raise RuntimeError(f"{where}, and this one carries no {_WAIVER_ANCHOR_FIELD}. Issue a new waiver whose "
+                           f"{_WAIVER_ANCHOR_FIELD} is the chain digest of the decisions log's last row")
+    report = verify_chain(rows, fieldnames, signing_active=_decision_signing_active(fieldnames))
+    if not report.chained:
+        raise RuntimeError(f"{where}, and the decisions log has no prev_digest column to place it in")
+    found = [i for i, row in enumerate(rows) if row_chain_digest(row) == anchor]
+    if len(found) != 1:
+        raise RuntimeError(f"{where}; its {_WAIVER_ANCHOR_FIELD} names {len(found)} rows of the decisions log, not one")
+    if report.legacy_prefix and found[0] <= report.legacy_prefix:
+        raise RuntimeError(f"{where}; its {_WAIVER_ANCHOR_FIELD} names row {found[0] + 1}, inside the log's unchained "
+                           "legacy prefix, where row order is not protected")
+    later = [r for r in retracted if r > found[0]]
+    if later:
+        raise RuntimeError(f"{where}; it is anchored at row {found[0] + 1}, before the retraction at row "
+                           f"{later[-1] + 1}. Issue a new waiver after the retraction")
+
+
 def _consume_security_waiver_use(output_dir: Path, waiver: dict[str, str], *, action: str) -> None:
     """Increment the use counter for an already validated security waiver."""
     log_path = output_dir / "references" / "security-waivers.log.csv"
@@ -609,7 +672,7 @@ def _consume_security_waiver_use(output_dir: Path, waiver: dict[str, str], *, ac
         except ValueError as exc:
             raise RuntimeError("waiver use counters are not numeric") from exc
         row["uses"] = str(uses_value + 1)
-        payload = "|".join(row.get(f, "").strip() for f in _WAIVER_SIGNATURE_FIELDS)
+        payload = _waiver_signature_payload(row)
         row["signature"] = hmac.new(
             signing_key.encode("utf-8"),
             payload.encode("utf-8"),
@@ -725,7 +788,7 @@ def _validate_security_waiver(
                            "~/.config/agentteams/keys/waiver-hmac.key, mode 600)")
     require_strong_hmac_key(signing_key, "waiver signing key")
 
-    payload = "|".join(waiver.get(f, "").strip() for f in _WAIVER_SIGNATURE_FIELDS)
+    payload = _waiver_signature_payload(waiver)
     expected_signature = hmac.new(
         signing_key.encode("utf-8"),
         payload.encode("utf-8"),
@@ -794,8 +857,25 @@ def _assert_not_older_than_a_retraction(
         RuntimeError: The clearance at row *index* (0-based) predates such a retraction, or the lineage cannot be
             walked (fail closed).
     """
+    later = [r for r in _accepted_retractions(output_dir, read, action=action, also=also) if r > index]
+    if later:
+        raise RuntimeError(
+            f"the newest clearance for '{action}' (row {index + 1}) is older than the HALT retraction at row "
+            f"{later[-1] + 1}: after a HALT is retracted, no earlier clearance survives. Record a new clearance "
+            "after the retraction (C-2, #616)")
+
+
+def _accepted_retractions(
+    output_dir: Path, read: tuple[list[dict[str, str]], list[str]] | None, *, action: str, also: tuple[str, ...] = (),
+) -> list[int]:
+    """The 0-based rows of the accepted retractions of HALTs that blocked *action*, *also* or a lineage ancestor, sorted.
+
+    Raises:
+        OpenHaltError: A HALT on a target is open in this read.
+        RuntimeError: The lineage cannot be walked (fail closed).
+    """
     if read is None:
-        return
+        return []
     rows, fieldnames = read
     targets: dict[str, None] = {}
     for base in (action, *also):   # the same lineage walk the open-HALT scan makes for each id it checks
@@ -809,12 +889,7 @@ def _assert_not_older_than_a_retraction(
         if open_halt is not None:
             raise OpenHaltError(f"'{target}' is under an unretracted HALT (row {open_halt[0] + 1}); C-2: a HALT is "
                                "cleared only by a HALT-RETRACTED row")
-    later = sorted(r for r in retracted if r > index)
-    if later:
-        raise RuntimeError(
-            f"the newest clearance for '{action}' (row {index + 1}) is older than the HALT retraction at row "
-            f"{later[-1] + 1}: after a HALT is retracted, no earlier clearance survives. Record a new clearance "
-            "after the retraction (C-2, #616)")
+    return sorted(set(retracted))
 
 
 def _assert_newest_clearance_not_void(output_dir: Path, *, action: str, also: tuple[str, ...]) -> None:

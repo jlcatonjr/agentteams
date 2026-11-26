@@ -126,6 +126,9 @@ authoritative source for the schema and signature documented below:
 6. `max_uses > 0` and `uses < max_uses` (the gate increments `uses` on each spend).
 7. `AGENTTEAMS_WAIVER_SIGNING_KEY` is configured and the HMAC-SHA256 signature is
    valid (payload below); the stored signature is compared case-insensitively.
+8. At the destructive-action gate only: once a HALT on the action has been retracted,
+   the waiver carries a `decisions_tip` anchor placing it after the retraction
+   (see [Waiver System](#waiver-system)).
 
 If **ANY** check fails → block the write and return a detailed error.
 
@@ -230,6 +233,21 @@ and `signature`, in this exact order:
 waiver_id|action_reviewed|expires_at|max_uses|uses|approver|ticket_id|reason_code|conditions_verified
 ```
 
+**Optional anchor (`decisions_tip`).** A twelfth column, `decisions_tip`, holds the chain digest of the decisions
+log's last row when the waiver is issued. When it is non-empty it is signed too, appended to the payload above as
+`|decisions_tip=<digest>`; a waiver that leaves it empty (or a log without the column) keeps the 9-field payload, so
+existing waivers still verify.
+
+**After a HALT is retracted, a waiver needs the anchor.** Once the decisions log holds an accepted `HALT-RETRACTED`
+row for a HALT that blocked an action (on the action itself, a family it belongs to, or a `derives_from` ancestor),
+the gate accepts a waiver for that action only when its `decisions_tip` names exactly one row of a chained decisions
+log (one with a `prev_digest` column), that row is not inside a legacy unchained prefix, and no such retraction comes
+after it. **An unanchored waiver stops working for an action once a HALT on it has been retracted**: issue a new,
+anchored one after the retraction. A waiver for an action with no retraction works as before, anchored or not. The
+gate checks an open HALT first, as always, and no waiver passes one. `--verify-waivers` checks each waiver's own
+fields and signature; whether it needs an anchor is decided by the gate, so check the action with
+`check_clearance` (it reads and spends nothing).
+
 ### Creating and verifying waivers
 
 > **No `--create-waiver` command exists.** Minting a waiver mints the security gate's
@@ -267,6 +285,28 @@ header = ["timestamp", *fields, "signature"]             # 11-column order
 print(",".join(header))
 print(",".join(row[c] for c in header))                  # append this row to the log
 ```
+
+**Mint an anchored waiver** (needed for an action whose HALT has been retracted; issue it after the retraction is in
+the decisions log). Add a `decisions_tip` column to the waiver log's header first if it lacks one (existing rows leave
+the cell empty), then:
+```python
+import csv
+
+from agentteams.cli.decision_chain import chain_tip
+
+team_log = ".claude/agents/references/security-decisions.log.csv"   # the team dir's decisions log
+with open(team_log, encoding="utf-8", newline="") as fh:
+    reader = csv.DictReader(fh)
+    decisions = list(reader)
+row["decisions_tip"] = chain_tip(decisions, reader.fieldnames, signing_active=True)   # digest of the last row
+payload = "|".join(row[f] for f in fields) + "|decisions_tip=" + row["decisions_tip"]
+row["signature"] = hmac.new(key, payload.encode("utf-8"), hashlib.sha256).hexdigest()
+
+header = ["timestamp", *fields, "decisions_tip", "signature"]   # 12-column order
+print(",".join(row[c] for c in header))                          # append this row to the log
+```
+`chain_tip` refuses a decisions log whose chain is broken. The anchor is the log's state at issue time, so a waiver
+minted before the retraction cannot be moved after it without re-signing.
 
 **Verify existing waivers (read-only; never consumes a use):**
 ```bash

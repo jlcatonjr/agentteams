@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (a waiver for an action whose HALT was retracted needs a log anchor)
+
+- **New waiver column:** `decisions_tip`, the chain digest of the decisions log's last row when the waiver is
+  issued. It is signed (appended to the payload as `|decisions_tip=<digest>`) only when non-empty, so existing
+  waivers keep verifying.
+- **After a retraction:** once the decisions log holds an accepted retraction of a HALT that blocked an action (on
+  the action, a family it belongs to, or a `derives_from` ancestor), the destructive-action gate accepts a waiver for
+  that action only when its `decisions_tip` names exactly one row of a chained log, outside a legacy unchained
+  prefix, with no such retraction after it. The waiver check now runs after the HALT checks and through this void
+  check, never before it; an open HALT is still checked first of all.
+- **Who notices:** a team that relies on an unanchored waiver for an action whose HALT has been retracted: the gate
+  now refuses it, and a new anchored waiver is needed (the security hardening guide shows how). A waiver for an
+  action with no retraction works as before. Nothing that was refused before is now allowed. The stale-intelligence
+  gate's waivers are unchanged.
+
 ### security (a decision row may appear only once, and each use of a clearance is recorded as its own row)
 
 - **One row, once:** every gate now refuses a decisions log in which a signed PASS or CONDITIONAL PASS row appears
