@@ -239,3 +239,41 @@ def test_the_sandbox_spent_row_check_reads_a_used_row(tmp_path, stub_ed25519):
     # Negative control: without the USED row (and with the cell blank) the row is not spent.
     _write(team, [*_COLUMNS, "consumed"], [{c: "" for c in _COLUMNS} | _baseline_row(), row])
     assert G._spent_off_decision(team, action) is False
+
+
+# --- the exact spending path (a caller's row_check) follows the same rules ------------------------------------
+
+def _normalized(row: dict[str, str]) -> dict[str, str]:
+    return {k: (v or "") for k, v in row.items()}
+
+
+def test_the_exact_path_spends_the_unspent_row_not_an_identical_spent_one(tmp_path):
+    columns = [*CHAINED[:-1], "consumed"]
+    _write(tmp_path, columns, [_plain("overwrite"), _plain("overwrite") | {"consumed": "yes"}])
+    selected = _normalized(_read(tmp_path)[0])
+    security_gate._consume_security_decision_use(tmp_path, selected, action="overwrite", exact=True)
+    rows = _read(tmp_path)
+    assert rows[0]["consumed"] == "yes" and rows[-1]["verdict"] == USED_VERDICT
+
+
+def test_the_exact_path_refuses_a_row_a_used_row_already_spent(tmp_path):
+    cleared = _plain("overwrite")
+    used = _plain("overwrite", verdict=USED_VERDICT) | {"conditions_verified": row_identity(cleared)}
+    _write(tmp_path, CHAINED[:-1], [cleared, used])
+    with pytest.raises(RuntimeError, match="could not be updated"):
+        security_gate._consume_security_decision_use(tmp_path, _normalized(cleared), action="overwrite", exact=True)
+    assert len(_read(tmp_path)) == 2   # no second use row
+
+
+def test_a_row_check_spends_once_and_records_the_use(tmp_path):
+    _write(tmp_path, CHAINED, _chain([_plain("overwrite")]))
+    seen = []
+    security_gate._assert_destructive_action_allowed(tmp_path, action="overwrite", consume=True,
+                                                     row_check=seen.append)
+    rows = _read(tmp_path)
+    assert seen and rows[0]["consumed"] == "yes" and rows[-1]["verdict"] == USED_VERDICT
+    rows[0]["consumed"] = ""   # a blanked cell: the use row still spends it
+    _write(tmp_path, list(rows[0].keys()), rows)
+    with pytest.raises(RuntimeError, match="no unconsumed 'overwrite' decision"):
+        security_gate._assert_destructive_action_allowed(tmp_path, action="overwrite", consume=True,
+                                                         row_check=seen.append)

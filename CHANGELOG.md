@@ -40,7 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   signed payload and signature) in `conditions_verified`, and carries the chain link in `prev_digest` where the log
   has that column. A clearance is spent while either record says so. The gate, the sandbox spent-row check and the
   migration's list of rows it would revoke all read a `USED` row as spent, and none of them takes a `USED` row for
-  the newest decision on an action.
+  the newest decision on an action. Spending, including the exact path a caller's own row check uses (`--reconcile-apply`),
+  skips a row already spent by either record, and refuses when no unspent row matches.
 - **Who notices:** a team whose log already holds a repeated signed clearing row, because every gate refuses until
   the repeat is removed. This includes a signed log without a `prev_digest` column whose rows carry date-only stamps,
   where the same PASS was recorded twice on one day: the two rows are identical. Anyone reading the log sees one

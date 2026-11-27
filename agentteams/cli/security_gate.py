@@ -368,9 +368,9 @@ def _consume_security_decision_use(
     """Mark a validated security decision as consumed, and record the use as its own ``USED`` row.
 
     Either record makes the clearance spent (``decision_uses.is_spent``). The cell is set first; when the ``USED``
-    row cannot be appended this raises, so the action is refused with the clearance already spent.
-
-    ``exact`` spends only a row whose every cell (``consumed`` aside) equals the validated one's.
+    row cannot be appended this raises, so the action is refused with the clearance already spent. ``exact`` spends
+    only a row whose every cell (``consumed`` aside) equals the validated one's. A row already spent is skipped on
+    either path; when no unspent row matches, this refuses.
     """
     log_path = output_dir / "references" / "security-decisions.log.csv"
     try:
@@ -388,8 +388,11 @@ def _consume_security_decision_use(
     target_timestamp = decision.get("timestamp", "").strip()
     target_verdict = decision.get("verdict", "").strip().upper()
 
+    used = used_identities(rows)
     updated = False
     for row in reversed(rows):
+        if is_spent(row, used):   # a spent row (its cell, or a USED row for it) is never spent again or chosen
+            continue
         row_action = row.get("action_reviewed", row.get("decision", "")).strip()
         if row_action != target_action:
             continue
