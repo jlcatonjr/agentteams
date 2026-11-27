@@ -14,6 +14,8 @@ import hmac
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 from agentteams.cli import decision_log as dl
 from agentteams.cli import security_gate
 from agentteams.cli.decision_chain import row_chain_digest
@@ -201,3 +203,17 @@ def test_an_exact_id_halt_that_is_still_the_newest_row_refuses_even_an_anchored_
     # Negative control: a decision row recorded after the retraction clears the action.
     _decisions(tmp_path, _chain([*rows, _row("overwrite", "PASS")]))
     assert security_gate.check_clearance(tmp_path, action="overwrite") == (True, "")
+
+
+def test_the_gates_own_extra_ids_also_void_an_unanchored_waiver(tmp_path, monkeypatch):
+    # The destructive-action gate's `also` ids (a caller's further HALT ids) reach the waiver check too.
+    monkeypatch.setenv("AGENTTEAMS_WAIVER_SIGNING_KEY", WAIVER_KEY)
+    action, sibling = "deploy-merge:o/r#7", "deploy-family"
+    rows = _decisions(tmp_path, _chain([_row(sibling, "HALT"), _row(sibling, "HALT-RETRACTED")]))
+    _waiver(tmp_path, action)
+    with pytest.raises(RuntimeError, match="needs a log anchor"):
+        security_gate._assert_destructive_action_allowed(tmp_path, action=action, consume=False, also=(sibling,))
+    # Negative controls: without the extra id it clears as before, and anchored after the retraction it clears.
+    security_gate._assert_destructive_action_allowed(tmp_path, action=action, consume=False)
+    _waiver(tmp_path, action, row_chain_digest(rows[-1]))
+    security_gate._assert_destructive_action_allowed(tmp_path, action=action, consume=False, also=(sibling,))
