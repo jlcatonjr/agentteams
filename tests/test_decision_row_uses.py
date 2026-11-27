@@ -247,11 +247,17 @@ def _normalized(row: dict[str, str]) -> dict[str, str]:
     return {k: (v or "") for k, v in row.items()}
 
 
-def test_the_exact_path_spends_the_unspent_row_not_an_identical_spent_one(tmp_path):
+def test_the_exact_path_never_falls_through_past_a_spent_copy_of_the_selection(tmp_path):
     columns = [*CHAINED[:-1], "consumed"]
     _write(tmp_path, columns, [_plain("overwrite"), _plain("overwrite") | {"consumed": "yes"}])
     selected = _normalized(_read(tmp_path)[0])
-    security_gate._consume_security_decision_use(tmp_path, selected, action="overwrite", exact=True)
+    with pytest.raises(RuntimeError, match="already spent"):
+        security_gate._consume_security_decision_use(tmp_path, selected, action="overwrite", exact=True)
+    assert _read(tmp_path)[0]["consumed"] == "" and len(_read(tmp_path)) == 2
+    # Negative control: with no spent copy, the exact path spends the row and records the use.
+    _write(tmp_path, columns, [_plain("overwrite")])
+    security_gate._consume_security_decision_use(tmp_path, _normalized(_read(tmp_path)[0]), action="overwrite",
+                                                 exact=True)
     rows = _read(tmp_path)
     assert rows[0]["consumed"] == "yes" and rows[-1]["verdict"] == USED_VERDICT
 
@@ -260,7 +266,7 @@ def test_the_exact_path_refuses_a_row_a_used_row_already_spent(tmp_path):
     cleared = _plain("overwrite")
     used = _plain("overwrite", verdict=USED_VERDICT) | {"conditions_verified": row_identity(cleared)}
     _write(tmp_path, CHAINED[:-1], [cleared, used])
-    with pytest.raises(RuntimeError, match="could not be updated"):
+    with pytest.raises(RuntimeError, match="already spent"):
         security_gate._consume_security_decision_use(tmp_path, _normalized(cleared), action="overwrite", exact=True)
     assert len(_read(tmp_path)) == 2   # no second use row
 
@@ -277,3 +283,41 @@ def test_a_row_check_spends_once_and_records_the_use(tmp_path):
     with pytest.raises(RuntimeError, match="no unconsumed 'overwrite' decision"):
         security_gate._assert_destructive_action_allowed(tmp_path, action="overwrite", consume=True,
                                                          row_check=seen.append)
+
+
+def _race_spends_the_selection(monkeypatch, team: Path) -> None:
+    """Make the selected row spent between the gate's read and the consume step's re-read."""
+    original = security_gate._latest_security_decision_at
+
+    def select_then_spend(read, *, action):
+        found = original(read, action=action)
+        if found[0] is not None:
+            rows = _read(team)
+            rows[found[1]]["consumed"] = "yes"
+            _write(team, list(rows[0].keys()), rows)
+        return found
+
+    monkeypatch.setattr(security_gate, "_latest_security_decision_at", select_then_spend)
+
+
+def test_a_selection_spent_before_the_consume_step_is_not_replaced_by_an_older_row(tmp_path, monkeypatch):
+    columns = [*CHAINED[:-1], "consumed"]
+    older = _plain("overwrite")                                  # same action, verdict and timestamp
+    selected = _plain("overwrite") | {"requesting_agent": "@security"}   # a different row (identity)
+    _write(tmp_path, columns, [older, selected])
+    _race_spends_the_selection(monkeypatch, tmp_path)
+    with pytest.raises(RuntimeError, match="already spent"):
+        security_gate._assert_destructive_action_allowed(tmp_path, action="overwrite", consume=True)
+    rows = _read(tmp_path)
+    assert rows[0]["consumed"] == "" and len(rows) == 2   # the older row was not spent in its place
+
+
+def test_without_the_race_the_selected_row_is_the_one_spent(tmp_path):
+    columns = [*CHAINED[:-1], "consumed"]
+    older = _plain("overwrite")
+    selected = _plain("overwrite") | {"requesting_agent": "@security"}
+    _write(tmp_path, columns, [older, selected])
+    security_gate._assert_destructive_action_allowed(tmp_path, action="overwrite", consume=True)
+    rows = _read(tmp_path)
+    assert rows[0]["consumed"] == "" and rows[1]["consumed"] == "yes"
+    assert rows[-1]["verdict"] == USED_VERDICT and rows[-1]["conditions_verified"] == row_identity(rows[1])

@@ -25,7 +25,7 @@ from agentteams.atomicio import atomic_rewrite_csv_rows
 from agentteams.cli import decision_expiry
 from agentteams.cli.decision_chain import row_chain_digest, verify_chain
 from agentteams.cli.decision_expiry import assert_unexpired, parse_deadline
-from agentteams.cli.decision_uses import USED_VERDICT, append_use_row, is_spent, used_identities
+from agentteams.cli.decision_uses import USED_VERDICT, append_use_row, is_spent, row_identity, used_identities
 from agentteams.cli.gates_only import mark_waivers_not_consulted, waivers_disabled
 from agentteams.cli.signed_ledger import load_hmac_key, require_strong_hmac_key
 
@@ -336,12 +336,14 @@ def _assert_destructive_action_allowed(
 
     if verdict == "PASS":
         if consume:
-            _consume_security_decision_use(output_dir, decision, action=action, exact=row_check is not None)
+            _consume_security_decision_use(output_dir, decision, action=action, exact=row_check is not None,
+                                           selected=read[0][decision_index])
         return
 
     if verdict == "CONDITIONAL PASS" and cond_verified == "verified":
         if consume:
-            _consume_security_decision_use(output_dir, decision, action=action, exact=row_check is not None)
+            _consume_security_decision_use(output_dir, decision, action=action, exact=row_check is not None,
+                                           selected=read[0][decision_index])
         return
 
     if verdict == "CONDITIONAL PASS":
@@ -363,14 +365,18 @@ def _assert_destructive_action_allowed(
 
 
 def _consume_security_decision_use(
-    output_dir: Path, decision: dict[str, str], *, action: str, exact: bool = False
+    output_dir: Path, decision: dict[str, str], *, action: str, exact: bool = False,
+    selected: dict[str, str] | None = None,
 ) -> None:
     """Mark a validated security decision as consumed, and record the use as its own ``USED`` row.
 
     Either record makes the clearance spent (``decision_uses.is_spent``). The cell is set first; when the ``USED``
-    row cannot be appended this raises, so the action is refused with the clearance already spent. ``exact`` spends
-    only a row whose every cell (``consumed`` aside) equals the validated one's. A row already spent is skipped on
-    either path; when no unspent row matches, this refuses.
+    row cannot be appended this raises, so the action is refused with the clearance already spent.
+
+    Only the row the gate selected is spent: the newest row in the re-read whose identity
+    (``decision_uses.row_identity``) equals *selected*'s (the row as the gate read it; *decision* when not given).
+    When that row has been spent since the gate's read, this refuses rather than spend another row the gate never
+    checked. ``exact`` also requires every cell (``consumed`` aside) to equal the validated one's.
     """
     log_path = output_dir / "references" / "security-decisions.log.csv"
     try:
@@ -384,27 +390,17 @@ def _consume_security_decision_use(
     if not rows:
         raise RuntimeError("security decision log is empty")
 
-    target_action = decision.get("action_reviewed", "").strip()
-    target_timestamp = decision.get("timestamp", "").strip()
-    target_verdict = decision.get("verdict", "").strip().upper()
-
+    identity = row_identity(selected if selected is not None else decision)
     used = used_identities(rows)
     updated = False
     for row in reversed(rows):
-        if is_spent(row, used):   # a spent row (its cell, or a USED row for it) is never spent again or chosen
-            continue
-        row_action = row.get("action_reviewed", row.get("decision", "")).strip()
-        if row_action != target_action:
-            continue
-        row_timestamp = row.get("timestamp", row.get("date", "")).strip()
-        if target_timestamp and row_timestamp != target_timestamp:
-            continue
-        row_verdict = row.get("verdict", row.get("status", row.get("decision", ""))).strip().upper()
-        if row_verdict != target_verdict:
+        if row_identity(row) != identity:
             continue
         if exact and any((row.get(f) or "") != (decision.get(f) or "") for f in fieldnames if f != "consumed"):
             continue
-
+        if is_spent(row, used):   # never spend it twice, and never fall through to a row the gate did not check
+            raise RuntimeError(f"the decision selected for action '{action}' is already spent (it was used after "
+                               "it was read); record a new clearance")
         if "consumed" not in fieldnames:
             fieldnames.append("consumed")
         row["consumed"] = "yes"
