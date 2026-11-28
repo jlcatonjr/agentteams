@@ -255,7 +255,7 @@
     "agentteams/vulnscan/run_records.py": "69f23d192c4509fe99fdb765f6d07e3136a7bb3a2ddca1d2ee0ee204ca3ad0eb",
     "agentteams/vulnscan/runtime_patch.py": "1b11dee9962a4672621f4eaa68167e06727166c7a825e5c7dfe7a878e1eb1f0f",
     "agentteams/vulnscan/runtimes.py": "768e5c49c9c27faba53213fbd738d4a22ad014c56965ae39f22ed6f2c8bcc565",
-    "agentteams/vulnscan/scan_mirror.py": "7b5afcbd018951507097ce74f4b3e98a773a4222ae9c317504648ffdefbf09b6",
+    "agentteams/vulnscan/scan_mirror.py": "1b51667a840723e0daf078f9ba03b0669c24cca06c6dbb1c05e9125a1652506b",
     "agentteams/vulnscan/schedule.py": "e99f673f493b3fce6989ae81d3a63ffe37d9ad573fc0c441d6a8eb80497f61fb",
     "agentteams/vulnscan/selftest_canary.py": "90b7f4841169d456daf7e2509410112f431013a0a990c523e1965d58ce062b5d",
     "agentteams/vulnscan/selftest_cli.py": "640e4cc724478b534c1db55d421c2c4db06a486c84fc87158ef4b2e21bab1fc2",

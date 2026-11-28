@@ -1138,6 +1138,7 @@ Each run passes the same install guard as the daily job, waits for the wrapper l
 2. It runs your scan-mirror refresh job, `bash SCRIPT refresh` (`VULNSCAN_MIRROR_REFRESH`, by default
    `~/.local/share/agentteams/vauto/vauto-a-mirrors.sh`; skipped when no file is there). Then it re-scans
    each repository whose mirror moved to a new commit since the morning: one whose default branch moved today.
+   A mirror the morning scan read as the *last good* one (today's refresh had failed) is never re-scanned here.
 3. It re-runs the read-only L1 audit on each configured server that an executor `server-*` op ran against
    today.
 4. It writes `<run>/verify.json`, with each of the morning's findings for those repositories and hosts:
@@ -1150,6 +1151,12 @@ It stages nothing, writes no fix plan, opens no PR, starts no agent and sends no
 and not writable by anyone else, and so must every folder above it up to your home folder, or it is not run. The
 morning's
 `summary.*` stays as it was. `verify.json` names your repositories and hosts, so it is never published.
+
+When the morning refresh fails, the daily scan reads each repository's last good mirror (its most recent `ok`
+record of the past 7 days) if nothing about it has changed since, and the freshness table's *Scanned* cell says
+``mirror `<name>` (stale: last refreshed <date>, <sha8>)``. A mirror that fails any check is not read: the cell says
+`checkout (last good mirror refused: <reason>)`, or `checkout (no mirror refreshed in 7 days)` when there is no
+`ok` record at all. The checks are listed in the [API reference](api-reference/vulnscan.md#scan-mirrors).
 
 To compare any two runs finding by finding, run
 `python -m agentteams.vulnscan effectiveness BASE LATER --csv rows.csv`, where `BASE` and `LATER` are run

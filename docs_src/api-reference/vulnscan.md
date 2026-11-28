@@ -609,8 +609,9 @@ there, at exactly that commit, with no tracked change, no hidden index entry and
 then labelled ``mirror `<name>` (stale: last refreshed <date>, <sha8>)``: a fix merged since then still shows until
 a refresh succeeds. Otherwise it scans the checkout, labelled `checkout (last good mirror refused: <reason>)` or,
 with no `ok` record, `checkout (no mirror refreshed in 7 days)`. The checks run before the scans; a last good
-mirror whose HEAD changed by the time its scan finished gets `; moved during the scan` in its label (a change of
-its files at the same HEAD during the scan is not detected). The freshness section opens with one line, `Scan mirrors: N
+mirror whose HEAD changed by the end of the run gets `; moved by the end of the run` in its label (`; HEAD unreadable
+by the end of the run` when git could not read it; a change of its files at the same HEAD during the scan is not
+detected). The freshness section opens with one line, `Scan mirrors: N
 refreshed today, M failed (scanned from last good: K; from checkout: J)`, when `scan_mirror` is set. Everything stays named after the checkout, so handoff
 verdicts, retry holds and the executor are unchanged, and the operator's `exclude` paths and opted-out checkouts hold
 in the mirror too. The freshness table's *Scanned* column says which one was read, and the run's per-root
@@ -1645,11 +1646,12 @@ reason)` when the record exists but `mirror_problem` refuses the mirror, or `day
 #### `scan_mirror.mirror_problem(root, mirror, sha)`
 
 Why `mirror` may not be scanned as `root`'s last good mirror at `sha`, or `""`. In order: `sha` is a full commit id;
-the mirror is a linked worktree of `root` (`.git` a regular file whose `gitdir:` is under `<root>/.git/worktrees/`,
-whose `commondir` leads back to `<root>/.git`, and the checkout's objects have no `alternates`), checked without
-running git; `fix.git_config_problem` passes before any other git runs there; git reads it as its own worktree at
-exactly `sha`; no index entry is skip-worktree or assume-unchanged; `git status --ignore-submodules=all` shows no
-tracked change; and no untracked file exists, ignored files included (the scanner reads every manifest on disk).
+the mirror is a linked worktree of `root` (`.git` a regular file, read by `gitdirs.git_dirs`: no link followed,
+pointer files size-capped and regular only, the worktree's `gitdir` back-pointer naming this `.git`; its git
+directory under `<root>/.git/worktrees/`, its common directory `<root>/.git`, and the checkout's objects have no
+`alternates`), checked without running git; `fix.git_config_problem` passes before any other git runs there; git reads it as its own worktree at
+exactly `sha`; no index entry is skip-worktree or assume-unchanged; every submodule (gitlink) folder is empty or
+absent, and none is a link; `git status --ignore-submodules=all` shows no tracked change; and no untracked file exists, ignored files included (the scanner reads every manifest on disk).
 
 #### `scan_mirror.choose_all(cfg, roots, day)`
 
@@ -1659,7 +1661,8 @@ set, the summary's `tally` line (`""` otherwise).
 
 #### `scan_mirror.recheck(choices, root)`
 
-After the scan: adds `root` to `choices.moved` when its last good mirror's HEAD is no longer the chosen commit.
+At the end of the run: records in `choices.moved[root]` `moved by the end of the run` when its last good mirror's
+HEAD is no longer the chosen commit, or `HEAD unreadable by the end of the run` when git could not read it.
 
 #### `scan_mirror.tally(choices, record)`
 
@@ -1668,7 +1671,7 @@ The line `Scan mirrors: N refreshed today, M failed (scanned from last good: K; 
 #### `scan_mirror.label(cfg, choices, root)`
 
 The freshness row's *Scanned* cell: ``mirror `<name>` ``, with ` (stale: last refreshed <date>, <sha8>)` for a last
-good mirror (and `; moved during the scan`); with `scan_mirror` set, `checkout (last good mirror refused: <reason>)`
+good mirror (and `; moved by the end of the run` or `; HEAD unreadable by the end of the run`); with `scan_mirror` set, `checkout (last good mirror refused: <reason>)`
 or `checkout (no mirror refreshed in 7 days)`; else `checkout`.
 
 #### `scan_mirror.record_fields(choice)`

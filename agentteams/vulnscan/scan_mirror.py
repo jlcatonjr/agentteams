@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
+import os
 import subprocess
 from collections.abc import Iterable, Sequence
 from pathlib import Path
@@ -32,6 +33,7 @@ STAMP_DIR = "scan-mirrors"
 #: Days back the daily scan looks for a mirror's last ``ok`` record when today's refresh did not succeed.
 LAST_GOOD_DAYS = 7
 _GIT_TIMEOUT = 60   # seconds for each read-only git query of a last-good mirror
+_MAX_STAMP_BYTES = 4 << 20   # a day's refresh record (one line per checkout)
 
 
 class MirrorChoice(NamedTuple):
@@ -106,7 +108,7 @@ class Choices(NamedTuple):
 
     mirrors: dict[Path, MirrorChoice | None]   # checkout -> what it is scanned from (None: the checkout)
     refused: dict[Path, str]                   # checkout -> why its last good mirror was refused
-    moved: set[Path]                           # checkouts whose last good mirror moved during the scan (:func:`recheck`)
+    moved: dict[Path, str]                     # checkout -> its last good mirror moved / unreadable (:func:`recheck`)
     tally: str                                 # the summary's line (:func:`tally`); "" with scan_mirror off
 
 
@@ -143,29 +145,46 @@ def last_good(cfg: dict[str, Any], root: Path, day: str) -> tuple[MirrorChoice |
 def _worktree_shape(root: Path, mirror: Path) -> str:
     """Return why ``mirror`` is not a plain linked worktree of the checkout ``root``, or "" (no git is run).
 
-    The refresh job makes the mirror with ``git worktree add`` from the checkout, so ``.git`` must be a regular file
-    whose ``gitdir:`` resolves to ``<root>/.git/worktrees/<id>``, that directory's ``commondir`` must lead back to
-    ``<root>/.git``, and the checkout's object store may not borrow objects (``objects/info/alternates``).
+    The refresh job makes the mirror with ``git worktree add`` from the checkout, so ``mirror/.git`` must be a
+    regular file, and :func:`agentteams.gitdirs.git_dirs` (pointer files read without following a link, size-capped,
+    regular files only; the worktree's own ``gitdir`` back-pointer must name this ``.git``) must find its git
+    directory at ``<root>/.git/worktrees/<id>`` and its common directory at ``<root>/.git``. The checkout's object
+    store may not borrow objects (``objects/info/alternates``).
     """
+    from agentteams import gitdirs   # lazy: only the last-good path reads pointers
+
     common = root / ".git"
-    link = mirror / ".git"
     if common.is_symlink() or not common.is_dir():
         return "the checkout's .git is not a directory"
+    link = mirror / ".git"
     if link.is_symlink() or not link.is_file():
         return "its .git is not a worktree link file"
     try:
-        text = link.read_text(encoding="utf-8").strip()
-        gitdir = (mirror / text[len("gitdir:"):].strip()).resolve() if text.startswith("gitdir:") else None
-        if gitdir is None or gitdir.parent != (common / "worktrees").resolve() or gitdir.is_symlink() \
-                or not gitdir.is_dir():
-            return "its .git does not point into the checkout's .git/worktrees"
-        back = (gitdir / (gitdir / "commondir").read_text(encoding="utf-8").strip()).resolve()
-    except (OSError, ValueError):
-        return "its worktree link is unreadable"
-    if back != common.resolve():
+        found = gitdirs.git_dirs(mirror)
+    except (gitdirs.GitDirError, OSError) as exc:
+        return f"its worktree link is refused ({type(exc).__name__})"
+    if found is None or found[0].parent != (common / "worktrees").resolve():
+        return "its .git does not point into the checkout's .git/worktrees"
+    if found[1] != common.resolve():
         return "its worktree's commondir is not the checkout's .git"
-    if (common / "objects" / "info" / "alternates").exists():
+    if os.path.lexists(common / "objects" / "info" / "alternates"):
         return "the checkout's object store has alternates"
+    return ""
+
+
+def _gitlink_problem(mirror: Path, entries: list[str]) -> str:
+    """Return why a submodule (gitlink, mode 160000) path of ``ls-files -v -s -z`` is not an empty real folder, or "".
+
+    ``status --ignore-submodules=all`` and ``ls-files --others`` never look inside a gitlink path, but the scanner
+    reads the manifests there.
+    """
+    for entry in entries:
+        meta, _, rel = entry.partition("\t")
+        if meta.split(" ")[1:2] != ["160000"]:
+            continue
+        where = mirror / rel
+        if where.is_symlink() or (where.exists() and not (where.is_dir() and not any(where.iterdir()))):
+            return "a submodule folder in it is not empty"
     return ""
 
 
@@ -175,9 +194,9 @@ def mirror_problem(root: Path, mirror: Path, sha: str) -> str:
     In order: ``sha`` is a full commit id; the mirror is a plain linked worktree of ``root`` (no git run,
     :func:`_worktree_shape`); its git config passes :func:`.fix.git_config_problem` before any other git runs there
     (a ``filter`` driver would run under ``git status``); it is the top of its worktree at exactly ``sha``; no index
-    entry is skip-worktree or assume-unchanged (either hides an edit from ``status``); no tracked file differs
-    (submodules ignored, so no git runs inside them); and no untracked file exists, ignored files included, since
-    the scanner reads every manifest on disk.
+    entry is skip-worktree or assume-unchanged (either hides an edit from ``status``); every submodule (gitlink)
+    folder is empty; no tracked file differs (submodules ignored, so no git runs inside them); and no untracked file
+    exists, ignored files included, since the scanner reads every manifest on disk.
 
     Args:
         root: The checkout.
@@ -206,9 +225,12 @@ def mirror_problem(root: Path, mirror: Path, sha: str) -> str:
             return "git does not read it as its own worktree"
         if lines[1] != sha:
             return f"it moved from {sha[:8]} to {lines[1][:8]}"
-        flags = q("ls-files", "-v", "-z")
-        if flags.returncode or any(e[:1] == "S" or e[:1].islower() for e in flags.stdout.split("\0") if e):
+        flags = q("ls-files", "-v", "-s", "-z")
+        entries = [e for e in flags.stdout.split("\0") if e] if flags.returncode == 0 else []
+        if flags.returncode or any(e[:1] == "S" or e[:1].islower() for e in entries):
             return "an index entry is skip-worktree or assume-unchanged"
+        if why := _gitlink_problem(mirror, entries):
+            return why
         dirty = q("status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all")
         if dirty.returncode or dirty.stdout.strip():
             return "a tracked file was changed"
@@ -232,7 +254,7 @@ def choose_all(cfg: dict[str, Any], roots: Iterable[Path], day: str) -> Choices:
         The choices, the reasons a last good mirror was refused, and the summary's tally line.
     """
     record = read_stamp(day)
-    out = Choices({}, {}, set(), "")
+    out = Choices({}, {}, {}, "")
     for root in roots:
         fresh = mirror_for(cfg, root, day)
         if fresh is not None:
@@ -245,13 +267,16 @@ def choose_all(cfg: dict[str, Any], roots: Iterable[Path], day: str) -> Choices:
 
 
 def recheck(choices: Choices, root: Path) -> None:
-    """After the scan, note when the checkout's last good mirror no longer sits at the commit it was chosen at.
+    """At the end of the run, note when the checkout's last good mirror no longer sits at its chosen commit.
 
-    The checks of :func:`mirror_problem` ran before the scans; a mirror moved while it was read is labelled so.
+    The checks of :func:`mirror_problem` ran before the scans; this reads HEAD once more after them.
 
     Args:
-        choices: :func:`choose_all`'s result (``moved`` is updated).
+        choices: :func:`choose_all`'s result (``moved`` is updated: ``root`` -> what was seen).
         root: The checkout.
+
+    Returns:
+        None.
     """
     from agentteams.vulnscan import executor   # lazy
 
@@ -260,11 +285,13 @@ def recheck(choices: Choices, root: Path) -> None:
         return
     try:
         head = executor.query_git(c.path, "rev-parse", "HEAD", timeout=_GIT_TIMEOUT)
-        same = head.returncode == 0 and head.stdout.strip() == c.sha
+        seen = head.stdout.strip() if head.returncode == 0 else ""
     except (OSError, ValueError, subprocess.SubprocessError):
-        same = False
-    if not same:
-        choices.moved.add(root)
+        seen = ""
+    if not seen:
+        choices.moved[root] = "HEAD unreadable by the end of the run"
+    elif seen != c.sha:
+        choices.moved[root] = "moved by the end of the run"
 
 
 def tally(choices: dict[Path, MirrorChoice | None], record: dict[str, str]) -> str:
@@ -295,13 +322,13 @@ def label(cfg: dict[str, Any], choices: Choices, root: Path) -> str:
         root: The checkout.
 
     Returns:
-        ``mirror `<name>```; ``mirror `<name>` (stale: last refreshed <date>, <sha8>)``, with ``; moved during the
-        scan`` when :func:`recheck` saw it move; with ``scan_mirror`` set, ``checkout (last good mirror refused:
+        ``mirror `<name>```; ``mirror `<name>` (stale: last refreshed <date>, <sha8>)``, with ``; moved by the end of
+        the run`` (or ``; HEAD unreadable by the end of the run``) from :func:`recheck`; with ``scan_mirror`` set, ``checkout (last good mirror refused:
         <reason>)`` or ``checkout (no mirror refreshed in 7 days)``; else ``checkout``.
     """
     choice = choices.mirrors.get(root)
     if choice is not None:
-        moved = "; moved during the scan" if root in choices.moved else ""
+        moved = f"; {choices.moved[root]}" if root in choices.moved else ""
         stale = "" if choice.fresh else f" (stale: last refreshed {choice.as_of}, {choice.sha[:8]}{moved})"
         return f"mirror `{choice.path.name}`{stale}"
     if not cfg.get("scan_mirror"):
@@ -333,8 +360,10 @@ def read_stamp(day: str, path: Path | None = None) -> dict[str, str]:
     Returns:
         The record; {} when it is missing, unreadable or not a JSON object (no mirror is then used).
     """
+    from agentteams.atomicio import read_regular_nofollow   # a FIFO or a link there must never hang or redirect a run
+
     try:
-        record = json.loads((path or stamp_path(day)).read_text(encoding="utf-8"))
+        record = json.loads(read_regular_nofollow(path or stamp_path(day), _MAX_STAMP_BYTES))
     except (OSError, ValueError):
         return {}
     return {str(k): str(v) for k, v in record.items()} if isinstance(record, dict) else {}

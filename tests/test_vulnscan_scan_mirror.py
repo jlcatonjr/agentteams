@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -285,6 +286,9 @@ def test_the_mirror_must_be_a_linked_worktree_of_the_checkout(xdg: Path, tmp_pat
     _g(other, "init", "-q")
     (other / ".git" / "worktrees" / "x").mkdir(parents=True)
     link.write_text(f"gitdir: {other / '.git' / 'worktrees' / 'x'}\n", encoding="utf-8")   # a gitdir elsewhere
+    assert _last_good(root)[1].startswith("its worktree link is refused")                 # not a git directory
+    (other / ".git" / "worktrees" / "x" / "HEAD").write_text(sha + "\n", encoding="utf-8")
+    (other / ".git" / "worktrees" / "x" / "gitdir").write_text(f"{link}\n", encoding="utf-8")
     assert _last_good(root)[1] == "its .git does not point into the checkout's .git/worktrees"
     link.unlink()
     (tmp_path / "gitfile").write_text(text, encoding="utf-8")
@@ -296,6 +300,15 @@ def test_the_mirror_must_be_a_linked_worktree_of_the_checkout(xdg: Path, tmp_pat
     (gitdir / "commondir").write_text(str(other / ".git") + "\n", encoding="utf-8")   # objects read from elsewhere
     assert _last_good(root)[1] == "its worktree's commondir is not the checkout's .git"
     (gitdir / "commondir").write_text("../..\n", encoding="utf-8")
+    assert _last_good(root)[0] is not None
+    back = (gitdir / "gitdir").read_text(encoding="utf-8")
+    (gitdir / "gitdir").write_text(f"{tmp_path / 'elsewhere' / '.git'}\n", encoding="utf-8")   # no back-pointer
+    assert _last_good(root)[1].startswith("its worktree link is refused")
+    (gitdir / "gitdir").unlink()
+    os.mkfifo(gitdir / "gitdir")                                                     # a FIFO never hangs the run
+    assert _last_good(root)[1].startswith("its worktree link is refused")
+    (gitdir / "gitdir").unlink()
+    (gitdir / "gitdir").write_text(back, encoding="utf-8")
     assert _last_good(root)[0] is not None
     (root / ".git" / "objects" / "info").mkdir(parents=True, exist_ok=True)
     (root / ".git" / "objects" / "info" / "alternates").write_text(str(other / ".git" / "objects") + "\n")
@@ -325,12 +338,35 @@ def test_an_untracked_file_refuses_the_mirror(xdg: Path, tmp_path: Path, ignored
     assert _last_good(root)[0] is not None
 
 
-def test_a_mirror_moved_during_the_scan_is_labelled(xdg: Path, tmp_path: Path) -> None:
+def test_a_mirror_moved_by_the_end_of_the_run_is_labelled(xdg: Path, tmp_path: Path,
+                                                         monkeypatch: pytest.MonkeyPatch) -> None:
     root, mirror, sha = _worktree(tmp_path, "2.3.0", "2.3.0")
     _stamp_on("2026-10-30", root, "ok " + sha)
     choices = scan_mirror.choose_all(ON, [root], DAY)
     scan_mirror.recheck(choices, root)
-    assert "moved during the scan" not in scan_mirror.label(ON, choices, root)         # control: it did not move
+    assert "by the end of the run" not in scan_mirror.label(ON, choices, root)         # control: it did not move
     _g(mirror, "commit", "-q", "--allow-empty", "-m", "moved")
     scan_mirror.recheck(choices, root)
-    assert scan_mirror.label(ON, choices, root).endswith(f"{sha[:8]}; moved during the scan)")
+    assert scan_mirror.label(ON, choices, root).endswith(f"{sha[:8]}; moved by the end of the run)")
+    from agentteams.vulnscan import executor
+
+    monkeypatch.setattr(executor, "query_git", lambda *a, **k: subprocess.CompletedProcess(a, 128, "", "boom"))
+    scan_mirror.recheck(choices, root)                                                # a git error is not a move
+    assert scan_mirror.label(ON, choices, root).endswith("; HEAD unreadable by the end of the run)")
+
+
+def test_a_populated_submodule_folder_refuses_the_mirror(xdg: Path, tmp_path: Path) -> None:
+    root, mirror, sha = _worktree(tmp_path, "2.3.0", "2.3.0")
+    _g(root, "update-index", "--add", "--cacheinfo", f"160000,{sha},vendor/lib")
+    _g(root, "commit", "-q", "-m", "a submodule")
+    new = _g(root, "rev-parse", "HEAD")
+    _g(mirror, "checkout", "-q", "--detach", new)
+    (mirror / "vendor" / "lib").mkdir(parents=True, exist_ok=True)                   # git leaves it empty
+    _stamp_on("2026-10-30", root, "ok " + new)
+    assert _last_good(root)[0] is not None                                            # control: empty, accepted
+    (mirror / "vendor" / "lib" / "package-lock.json").write_text("{}", encoding="utf-8")
+    assert _last_good(root) == (None, "a submodule folder in it is not empty")
+    (mirror / "vendor" / "lib" / "package-lock.json").unlink()
+    (mirror / "vendor" / "lib").rmdir()
+    (mirror / "vendor" / "lib").symlink_to(tmp_path)                                  # a link there is refused too
+    assert _last_good(root) == (None, "a submodule folder in it is not empty")
