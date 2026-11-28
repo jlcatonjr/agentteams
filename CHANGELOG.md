@@ -434,7 +434,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### fixed (the runner ignores its own status tree in a team rendered before the ignore file shipped)
 
 - **What changed:** when `--serve-requests` starts and `.agentteams-status/.gitignore` is missing, the runner
-  writes it, with the same content a render ships. An existing file, or a link at that name, is left as it is.
+  writes it, with the same content a render ships. An existing file, or a link at that name, is left as it is. The
+  write goes through a no-follow handle on the status folder, so a folder swapped for a link after the start-up
+  check stops the runner instead of redirecting the write.
 - **Who notices:** an operator of a team rendered before that file existed. The runner's heartbeat and sealed
   results no longer show as untracked in `git status`; only the new ignore file does, to be committed once.
 

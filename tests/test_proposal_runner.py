@@ -674,3 +674,23 @@ def test_runner_keeps_an_existing_status_ignore_file_and_follows_no_link(project
     r = R.Runner(root, root / "brief.json", policy)
     r.close()
     assert (root / R.STATUS_REL / ".gitignore").read_text() == "heartbeat\n"
+
+
+def test_a_status_dir_swapped_for_a_link_before_the_ignore_write_is_refused(project, key_file, tmp_path, monkeypatch):
+    """The ignore file is written through a no-follow handle on the status dir, so a swap after the check fails."""
+    root, policy = project
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    real_lexists = os.path.lexists
+
+    def _swap(path):
+        if str(path).endswith(f"{R.STATUS_REL}/.gitignore"):
+            status = root / R.STATUS_REL
+            status.rename(tmp_path / "moved-status")
+            status.symlink_to(outside)
+        return real_lexists(path)
+
+    monkeypatch.setattr(R.os.path, "lexists", _swap)
+    with pytest.raises(OSError):
+        R.Runner(root, root / "brief.json", policy)
+    assert list(outside.iterdir()) == []

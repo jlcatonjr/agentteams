@@ -149,7 +149,7 @@
     "agentteams/prompt_roots.py": "9b184eaa149fb3e7773b035db2b9fbc93b5cc414d3e0ce4d36f52200d67c2500",
     "agentteams/proposal_policy.py": "1432a649589b0cd348a901622503aad5e487d7568ec5ad1fe786124e613cbdff",
     "agentteams/proposal_run.py": "fd14eea0d3b8e298c9704d40eea0a01e297abeec7598a43fe103d4da1fb3f529",
-    "agentteams/proposal_runner.py": "ae55dc466999fd9ee94dc8c9002c2bf3312f65da4653fdaea4bc1bcfa4d48102",
+    "agentteams/proposal_runner.py": "09711bf986190a25fd45b3ea8b9aeab7ba0cdcd5712fbd33a959bb7f33acb522",
     "agentteams/proposal_staging.py": "c2c5e41e0d47579e4086fc191e6f88f11f015f3aa02c9cf758246bb6924cdde3",
     "agentteams/proposals.py": "2db55fbc58f69b370cd35191cbd12022755499b34a825ecc0dc3ec50b9d94f10",
     "agentteams/rank_conformance.py": "b5c1d0ce4c8b36677c38f5f873c2386537adeabcfea211880cc756291b6ba0d0",
