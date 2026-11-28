@@ -34,7 +34,7 @@ updates:
           - "*"
     # Rule S-10's 14-day release cooldown (Dependabot's own default is 3 days).
     # Each PR must also update references/dependency-pins.json github_actions
-    # (references/git-procedures.md section J).
+    # (references/git-procedures.md section K).
     cooldown:
       default-days: 14
     open-pull-requests-limit: 5
