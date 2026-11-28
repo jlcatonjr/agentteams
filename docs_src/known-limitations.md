@@ -492,14 +492,21 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
   ([`interop_write_policy`](api-reference/interop-write-policy.md#codex-imports-since-2026-10-27); found by
   mathAgents).
 
-### The Codex role gate is not pinned to a codex-cli version
+### The Codex role gate runs only on the codex-cli versions it was tested on
 
-- **What:** the generated role gate reads Codex's hook input, including fields Codex does not document. A future
-  codex-cli release could change those fields, and nothing in the gate or the launcher detects that.
-- **Who:** Codex teams under `write_policy: orchestrator-only`.
-- **Workaround:** pin codex-cli yourself, and re-run your launcher checks after any Codex upgrade.
-- **Tracking:** 1.0 known limitation. A version pin that fails closed on an untested codex-cli is planned for 1.0.x
-  (found by baseAgent).
+- **What:** the generated role gate reads Codex's hook input, including fields Codex does not document, and a
+  codex-cli release could change them. So `.codex/confined-run.example.sh`, when it starts the gate (under
+  `write_policy: orchestrator-only`, or with WASM on), refuses to launch unless `codex --version` reports exactly a
+  tested version (today `codex-cli 0.160.1`). An unreadable answer, an error or no answer within 10 seconds also
+  refuses. There is no switch to run an untested version: a version is added only in an agentteams release, after
+  the hook probes are re-run on it.
+- **Who:** Codex teams under the role gate that run a newer or older codex-cli. Until agentteams lists their
+  version, the runner refuses every launch.
+- **Workaround:** install a tested version (for example `npm install -g @openai/codex@0.160.1`), or update
+  agentteams to a release that lists yours.
+- **Residual:** the check trusts what the `codex` first on `PATH` says about itself. A wrapper that prints a tested
+  version while starting another release passes; keep `PATH` to directories agents cannot write.
+- **Tracking:** 1.0 known limitation, now a refusal (found by baseAgent).
 
 ## Copilot (`--framework copilot-vscode`, `--framework copilot-cli`)
 

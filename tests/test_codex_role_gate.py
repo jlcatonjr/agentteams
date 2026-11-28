@@ -172,11 +172,20 @@ def _project(tmp_path: Path, manifest: dict, launcher: str) -> tuple[Path, dict]
     stub = proj / "sandbox" / "confine-run.sh"
     stub.write_text(launcher, encoding="utf-8")
     stub.chmod(0o755)
-    (bindir / "codex").write_text('#!/bin/sh\necho "CODEX STARTED $*"\n', encoding="utf-8")
-    (bindir / "codex").chmod(0o755)
+    _fake_codex(bindir, b"codex-cli 0.160.1\n")
     env = {"HOME": str(home), "PATH": f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}", "TMPDIR": str(tmp_path),
            "AGENTTEAMS_CODEX_HOME": str(home / ".config" / "agentteams" / "codex-home" / "proj")}
     return proj, env
+
+
+def _fake_codex(bindir: Path, version_output: bytes, version_tail: str = "") -> None:
+    """A stand-in ``codex`` (never the real one): ``--version`` prints exactly *version_output*, then runs the tail."""
+    bindir.mkdir(parents=True, exist_ok=True)
+    (bindir / "codex.version").write_bytes(version_output)
+    (bindir / "codex").write_text(
+        '#!/bin/sh\nif [ "$1" = --version ]; then cat "$(dirname "$0")/codex.version"; '
+        f'{version_tail or "exit 0"}; fi\necho "CODEX STARTED $*"\n', encoding="utf-8")
+    (bindir / "codex").chmod(0o755)
 
 
 _ARGV_LAUNCHER = '#!/usr/bin/env bash\nprintf "%s\\n" "$@"\n'
@@ -455,3 +464,97 @@ def test_no_wasm_mode_gate_when_off_under_the_policy_or_under_keep(extra: dict) 
     # Under the policy the runner pins WASM mode off and sets the marker the gate checks (1.2.2).
     policy = "write_policy" in extra
     assert ("AGENTTEAMS_CODEX_WASM=0" in runner) is policy and ("AGENTTEAMS_CODEX_WRITE_POLICY=1" in runner) is policy
+
+
+# --- the codex-cli version pin ----------------------------------------------------------------------------------
+
+def _assert_refused(out: subprocess.CompletedProcess) -> None:
+    """Refused before the launcher: exit 2, the tested list and an install hint, and no way around the pin."""
+    assert out.returncode == 2, out.stderr
+    assert out.stdout == ""                                              # the argv launcher never ran
+    assert "REFUSING: the agentteams role gate was tested only on codex-cli 0.160.1" in out.stderr
+    assert "npm install -g @openai/codex@0.160.1" in out.stderr
+    assert "set " not in out.stderr and "=" not in out.stderr          # names no variable, flag or key to set
+
+
+def test_tested_versions_are_plain_releases() -> None:
+    import re
+
+    assert gate_emit.CODEX_TESTED_VERSIONS == ("0.160.1",)
+    assert all(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", v, re.ASCII) for v in gate_emit.CODEX_TESTED_VERSIONS)
+
+
+@pytest.mark.parametrize("team", [_POLICY, _WASM_TEAM], ids=["write-policy", "wasm"])
+@pytest.mark.parametrize("output", [
+    b"codex-cli 0.161.0\n", b"codex-cli 0.160.1-alpha\n", b"codex-cli 0.160.10\n", b"codex-cli 0.160.1 \n",
+    b"codex-cli 0.160.1\n\n", b"codex-cli 0.160.1\nextra\n", b"codex-cli 0.160.1", b"0.160.1\n",
+    b"codex-cli  0.160.1\n", b"Codex-cli 0.160.1\n", b"x codex-cli 0.160.1\n", b"", b"\x1b[2Jgarbage\n",
+])
+def test_runner_refuses_an_untested_or_unreadable_codex_version(tmp_path: Path, team: dict, output: bytes) -> None:
+    proj, env = _project(tmp_path, dict(team), _ARGV_LAUNCHER)
+    _fake_codex(tmp_path / "bin", output)
+    out = subprocess.run([_bash(), str(proj / emit.CODEX_RUNNER_PROJECT_PATH)], env=env, capture_output=True, text=True)
+    _assert_refused(out)
+    assert "\x1b" not in out.stderr                                       # what it printed is shown sanitised
+    assert not (Path(env["AGENTTEAMS_CODEX_HOME"]) / "config.toml").read_text(encoding="utf-8")  # refused first
+
+
+@pytest.mark.parametrize("team", [_POLICY, _WASM_TEAM], ids=["write-policy", "wasm"])
+def test_runner_accepts_exactly_a_tested_version(tmp_path: Path, team: dict) -> None:
+    """Negative control for the refusals above: the same fake reporting a tested version reaches the launcher."""
+    proj, env = _project(tmp_path, dict(team), _ARGV_LAUNCHER)
+    out = subprocess.run([_bash(), str(proj / emit.CODEX_RUNNER_PROJECT_PATH)], env=env, capture_output=True, text=True)
+    assert out.returncode == 0 and "codex-confined" in out.stdout.splitlines(), out.stderr
+
+
+def test_a_tested_version_with_a_failing_exit_is_refused(tmp_path: Path) -> None:
+    proj, env = _project(tmp_path, dict(_POLICY), _ARGV_LAUNCHER)
+    _fake_codex(tmp_path / "bin", b"codex-cli 0.160.1\n", version_tail="exit 1")
+    _assert_refused(subprocess.run([_bash(), str(proj / emit.CODEX_RUNNER_PROJECT_PATH)], env=env,
+                                   capture_output=True, text=True))
+
+
+def test_a_version_check_that_hangs_is_refused_after_the_timeout(tmp_path: Path) -> None:
+    import time
+
+    proj, env = _project(tmp_path, dict(_POLICY), _ARGV_LAUNCHER)
+    _fake_codex(tmp_path / "bin", b"codex-cli 0.160.1\n", version_tail="exec sleep 60")
+    start = time.monotonic()
+    out = subprocess.run([_bash(), str(proj / emit.CODEX_RUNNER_PROJECT_PATH)], env=env, capture_output=True,
+                         text=True, timeout=45)
+    assert time.monotonic() - start < 30
+    _assert_refused(out)
+    assert "took over 10 seconds" in out.stderr
+
+
+def test_a_child_holding_the_output_open_does_not_stall_the_check(tmp_path: Path) -> None:
+    """The output goes to a file: a tested answer whose background child keeps it open is read at once."""
+    import time
+
+    proj, env = _project(tmp_path, dict(_POLICY), _ARGV_LAUNCHER)
+    _fake_codex(tmp_path / "bin", b"codex-cli 0.160.1\n", version_tail="sleep 60 & exit 0")
+    start = time.monotonic()
+    out = subprocess.run([_bash(), str(proj / emit.CODEX_RUNNER_PROJECT_PATH)], env=env, capture_output=True,
+                         text=True, timeout=45)
+    assert out.returncode == 0 and time.monotonic() - start < 8, out.stderr
+
+
+def test_the_version_is_read_from_the_codex_the_launcher_starts(tmp_path: Path) -> None:
+    """A codex earlier on PATH is the one checked, so a tested codex later on PATH cannot vouch for it."""
+    proj, env = _project(tmp_path, dict(_POLICY), _ARGV_LAUNCHER)
+    _fake_codex(tmp_path / "early", b"codex-cli 0.161.0\n")
+    env["PATH"] = f"{tmp_path / 'early'}{os.pathsep}{env['PATH']}"
+    _assert_refused(subprocess.run([_bash(), str(proj / emit.CODEX_RUNNER_PROJECT_PATH)], env=env,
+                                   capture_output=True, text=True))
+    env["PATH"] = env["PATH"].split(os.pathsep, 1)[1]                    # control: the tested one alone passes
+    assert subprocess.run([_bash(), str(proj / emit.CODEX_RUNNER_PROJECT_PATH)], env=env, capture_output=True,
+                          text=True).returncode == 0
+
+
+def test_runner_without_a_gate_has_no_version_check(tmp_path: Path) -> None:
+    """Plain confinement starts no gate, so it keeps running any codex-cli (behaviour unchanged)."""
+    proj, env = _project(tmp_path, {"privilege_profile": "confined"}, _ARGV_LAUNCHER)
+    assert "--version" not in (proj / emit.CODEX_RUNNER_PROJECT_PATH).read_text(encoding="utf-8")
+    _fake_codex(tmp_path / "bin", b"codex-cli 9.9.9\n")
+    out = subprocess.run([_bash(), str(proj / emit.CODEX_RUNNER_PROJECT_PATH)], env=env, capture_output=True, text=True)
+    assert out.returncode == 0 and "codex-confined" in out.stdout.splitlines()

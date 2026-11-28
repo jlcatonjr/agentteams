@@ -33,6 +33,7 @@ from agentteams.frameworks._codex_role_gate_emit import (
     CODEX_HOOKS_PROJECT_PATH,
     CODEX_ROLE_GATE_PROJECT_PATH,
     CODEX_ROLE_GATE_SHA256,
+    CODEX_TESTED_VERSIONS,
     codex_hooks_json,
     codex_role_gate_enabled,
     role_gate_output_files,
@@ -163,6 +164,7 @@ def _runner_gate_block(readfs: bool = True) -> str:
     hooks_sha = hashlib.sha256(codex_hooks_json().encode("utf-8")).hexdigest()
     policy = "write_policy orchestrator-only" if readfs else "the WASM native-exec gate"
     return (
+        _runner_version_block() +
         f"# {policy}: the role gate's files must be exactly what agentteams shipped.\n"
         'sha(){ { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | cut -d" " -f1; }\n'
         'pin(){ if [ ! -f "$1" ] || [ -L "$1" ] || [ "$(sha "$1")" != "$2" ]; then\n'
@@ -195,6 +197,42 @@ def _runner_gate_block(readfs: bool = True) -> str:
         f'  echo "REFUSING: nested Codex config or hooks found; under {policy} only $ROOT/.codex/ may hold them:" >&2\n'
         '  printf \'%s\\n\' "$NESTED" >&2; exit 2; fi\n'
         + (_readfs_config_block(READFS_PROTECTED_PATH) if readfs else "")
+    )
+
+
+#: Seconds the runner waits for ``codex --version`` before refusing.
+_VERSION_TIMEOUT_SECONDS = 10
+
+
+def _runner_version_block() -> str:
+    """Return the runner lines that refuse a codex-cli the role gate was not tested on.
+
+    Runs ``codex --version`` (the one on ``PATH`` that the launcher then starts) outside the launcher. Its whole
+    output must be exactly ``codex-cli <v>`` and one newline, for a ``<v>`` in :data:`CODEX_TESTED_VERSIONS`, and
+    it must exit 0 within :data:`_VERSION_TIMEOUT_SECONDS`. Any other output (a suffix, a second line, nothing),
+    a non-zero exit or no answer in time refuses with exit 2. There is no way to accept another version short of
+    adding it to the tuple, which re-pins this module.
+
+    Returns:
+        Bash lines.
+    """
+    tested = ", ".join(CODEX_TESTED_VERSIONS)
+    patterns = "|".join(f"$'codex-cli {v}\\n'" for v in CODEX_TESTED_VERSIONS)
+    return (
+        "# The role gate reads hook input Codex does not document, so it runs only on a codex-cli it was tested on.\n"
+        "# Output goes to a file, not a pipe, so a process that keeps the output open cannot stall the check.\n"
+        'VF="$(mktemp "${TMPDIR:-/tmp}/codex-version.XXXXXX")"\n'
+        'codex --version </dev/null >"$VF" 2>/dev/null & VP=$!\n'
+        f'{{ sleep {_VERSION_TIMEOUT_SECONDS}; kill -9 "$VP"; }} >/dev/null 2>&1 & VW=$!\n'
+        'VR=0; wait "$VP" || VR=$?; kill "$VW" 2>/dev/null || true\n'
+        'CV="$(cat "$VF"; echo .)"; rm -f "$VF"; CV="${CV%.}"; [ "$VR" = 0 ] || CV=""\n'
+        f'case "$CV" in {patterns}) ;; *)\n'
+        '  SEEN="$( { printf %s "$CV" | head -n 1 | tr -cd "[:print:]" | cut -c1-80; } || true)"\n'
+        f'  echo "REFUSING: the agentteams role gate was tested only on codex-cli {tested}, and codex --version" >&2\n'
+        f'  echo "  here reported \'${{SEEN:-nothing usable (it failed, printed nothing or took over {_VERSION_TIMEOUT_SECONDS} seconds)}}\'. A codex-cli it was not tested on may" >&2\n'
+        '  echo "  send hook input the gate misreads, which would let spawned agents past it. Install a tested version" >&2\n'
+        f'  echo "  (for example: npm install -g @openai/codex@{CODEX_TESTED_VERSIONS[-1]}) and rerun, or update agentteams" >&2\n'
+        '  echo "  to a release that lists yours." >&2; exit 2 ;; esac\n'
     )
 
 

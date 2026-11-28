@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (the Codex runner refuses a codex-cli its role gate was not tested on)
+
+- **What changed:** `.codex/confined-run.example.sh` now runs `codex --version` before launch whenever it starts
+  the role gate (under `write_policy: orchestrator-only`, or in WASM mode). The whole output must be exactly
+  `codex-cli 0.160.1` and one newline, with exit 0 within 10 seconds; any other version, a suffix, a second line,
+  unreadable output, an error or a timeout refuses with exit 2. The tested list is `CODEX_TESTED_VERSIONS` in
+  `_codex_role_gate_emit`, an integrity-pinned module. Nothing lets an untested version through: a version is
+  added in a release after the gate's hook probes are re-run on it. Before, the gate ran on any codex-cli, so a
+  release that changed the hook input it relies on could let spawned agents past it unnoticed.
+- **Who notices:** Codex teams that run the role gate on a codex-cli other than 0.160.1. The runner refuses every
+  launch until they install 0.160.1 (`npm install -g @openai/codex@0.160.1`) or an agentteams release lists their
+  version. Runners without a gate are unchanged. Regenerate the team to get the new runner.
+
 ### security (every integrity-pinned whole-value check refuses a trailing newline)
 
 - **What changed:** whole-value checks now use `fullmatch` instead of `re.match` on a pattern ending in `$`:
