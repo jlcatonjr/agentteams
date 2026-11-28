@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rotated once at 1 MiB) with `notified` (`true`, `false`, `"quiet"`) and `notify_rc`. A new
   `vulnscan-staleness.sh`, sourced by the daily wrapper and the remediation runner before the guard, uses the
   system python only: when no daily run has completed within `stale_after_hours` it writes
-  `<state>/staleness.json` and a `staleness` line (at most every 6 hours), and a fresh heartbeat removes it.
+  `<state>/staleness.json` (through a temp file created exclusively, so a planted link is never written through)
+  and a `staleness` line (at most every 6 hours), and a fresh heartbeat removes it.
   `vulnscan schedule status` prints the last refusal and the staleness record.
 - **Newly accepted (Rule 12):** two more files in the state directory, holding job names and problem text only.
   The guard refuses exactly what it refused before.

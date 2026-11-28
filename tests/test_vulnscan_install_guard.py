@@ -265,3 +265,29 @@ def test_staleness_check_uses_no_agentteams_import() -> None:
     calls = [line for line in text.splitlines() if "python" in line and not line.lstrip().startswith("#")]
     assert calls and all("/usr/bin/python3 -I -c" in line for line in calls)
     assert "import agentteams" not in text and "from agentteams" not in text and "$PY" not in text
+
+
+def test_a_planted_temp_file_is_replaced_never_written_through(tmp_path: Path) -> None:
+    state, cfg = tmp_path / "state", tmp_path / "vulnscan.json"
+    state.mkdir()
+    cfg.write_text("{}", encoding="utf-8")
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep me\n", encoding="utf-8")
+    (state / "staleness.json.tmp").hardlink_to(victim)   # a hardlink: O_NOFOLLOW alone would truncate the target
+    assert _source(tmp_path, f'staleness_check "{state}" "{cfg}"').returncode == 0
+    assert victim.read_text(encoding="utf-8") == "keep me\n" and victim.stat().st_nlink == 1
+    assert json.loads((state / "staleness.json").read_text(encoding="utf-8"))["threshold"] == 26
+    assert not (state / "staleness.json.tmp").exists()
+    _source(tmp_path, f'staleness_check "{state}" "{cfg}"')                       # control: no temp file left over
+    assert (state / "staleness.json").exists()
+
+
+def test_a_record_keeps_its_own_time_and_job_and_a_missing_value(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    state.mkdir()
+    out = _source(tmp_path, f'vulnscan_record "{state}" daily @ \'{{"at": "forged", "job": "other", "x": 1}}\' lone')
+    rec = _records(state)[0]
+    assert rec["job"] == "daily" and rec["at"] != "forged" and rec["x"] == 1 and rec["lone"] is None
+    assert "has no value" in out.stderr
+    _source(tmp_path, f'vulnscan_record "{state}" daily k v')                     # control: a complete pair
+    assert _records(state)[1]["k"] == "v"

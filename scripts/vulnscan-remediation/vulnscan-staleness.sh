@@ -7,14 +7,16 @@
 #   staleness_check <state dir> <config file>              # record that no daily run completed recently
 #
 # vulnscan_record: one JSON object per line, {"at": <UTC now>, "job": <job>, <key>: <value>, ...}; a value written
-# json:<literal> is parsed as JSON (json:true, json:0), and the key "@" merges a JSON object. The file is opened
+# json:<literal> is parsed as JSON (json:true, json:0), and the key "@" merges a JSON object (never over "at" or
+# "job"); a key given without a value is recorded as null, with a warning on stderr. The file is opened
 # append-only, mode 0600, never through a symlink, and rotated to refusals.1.jsonl (one rotation kept) once it
 # passes 1 MiB. The install guard calls it for every refusal.
 #
 # staleness_check: when the config file exists (no config: no daily run is configured, nothing to check) and the
 # last completed run in <state>/heartbeat.json is older than the config's stale_after_hours (26 when unreadable),
 # or the heartbeat is missing or unreadable, writes <state>/staleness.json
-# ({"stale_since", "last_run", "hours", "threshold", "checked_at"}, replaced atomically) and appends the same
+# ({"stale_since", "last_run", "hours", "threshold", "checked_at"}, written to a fresh temp file created exclusively,
+# then renamed over it) and appends the same
 # object to refusals.jsonl as job "staleness", at most once every 6 hours. A fresh heartbeat removes
 # staleness.json. It never fails the caller: an error is logged on stderr and the status ignored.
 
@@ -24,12 +26,16 @@ vulnscan_record() {
   shift 2
   /usr/bin/python3 -I -c 'import datetime, json, os, sys
 state, job, pairs = sys.argv[1], sys.argv[2], sys.argv[3:]
-rec = {"at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "job": job}
+if len(pairs) % 2:
+    print("vulnscan-record: a key has no value; recorded as null", file=sys.stderr)
+    pairs.append("json:null")
+rec = {}
 for key, value in zip(pairs[::2], pairs[1::2]):
     if key == "@":
         rec.update(json.loads(value))
     else:
         rec[key] = json.loads(value[5:]) if value.startswith("json:") else value
+rec.update({"at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "job": job})
 log = os.path.join(state, "refusals.jsonl")
 try:
     if os.lstat(log).st_size > 1 << 20:
@@ -88,7 +94,11 @@ rec = {"stale_since": since, "last_run": None if last is None else last.isoforma
        "checked_at": now.isoformat(timespec="seconds")}
 out = {**rec, "recorded": now.isoformat(timespec="seconds") if append else old["recorded"]}
 tmp = path + ".tmp"
-fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+try:
+    os.unlink(tmp)   # a leftover (or planted) temp file is removed, never written through
+except FileNotFoundError:
+    pass
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
 with os.fdopen(fd, "w", encoding="utf-8") as f:
     json.dump(out, f)
 os.replace(tmp, path)
