@@ -99,9 +99,11 @@ def committed_index(gov: Path) -> tuple[dict[str, dict[str, str]] | None, str]:
     return rows, ""
 
 
-def _decision_problems(gov: Path, record: dict[str, Any]) -> str:
-    """Return why the entry's decision reference or HALT state voids it, or ""."""
+def _decision_problems(gov: Path, record: dict[str, Any], now: datetime) -> str:
+    """Return why the entry's decision reference (a cleared row past its ``expires_at`` too) or HALT state voids it,
+    or ""."""
     from agentteams.cli import decision_log
+    from agentteams.cli.decision_expiry import expiry_problem
 
     try:
         read = decision_log._read_decision_rows(gov)
@@ -129,6 +131,8 @@ def _decision_problems(gov: Path, record: dict[str, Any]) -> str:
     if pending:
         return (f"decision ref {ref['plan_slug']}/{ref['step']} is a conditional clearance whose conditions are not "
                 f"verified (conditions_verified={(pending[0].get('conditions_verified') or '').strip()[:20] or '-'})")
+    if (expired := next(filter(None, (expiry_problem(r, now=now) for r in cleared)), None)) is not None:
+        return f"decision ref {ref['plan_slug']}/{ref['step']} {expired}"   # the earlier of the two expiries wins
     # Dynamic gate site (like branch-cleanup:<sha>): a HALT naming this entry or any ancestor in its lineage.
     for action in [record["entry_id"], *record["lineage"]]:
         if not ENTRY_ID_RE.fullmatch(action):   # only vk-<16 hex> ids reach the gate (the verifier test checks this)
@@ -218,7 +222,7 @@ def load(*, now: datetime | None = None) -> Loaded:
                 elif (row["body_sha256"], row["renews"], row["renewal_count"]) != (
                         body_sha256(rec), rec["renews"], str(rec["renewal_count"])):
                     why = f"the committed {INDEX_REL} row for {rec['entry_id']} does not match the entry"
-            why = why or _decision_problems(gov, rec)
+            why = why or _decision_problems(gov, rec, now)
             if why:
                 out.void.append((rec, f"{rec['entry_id']}.json", why))
             else:

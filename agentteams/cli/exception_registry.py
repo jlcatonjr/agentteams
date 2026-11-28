@@ -77,7 +77,7 @@ def load_registry(root: Path) -> dict:
         return {"version": 1, "cap": {}, "exceptions": []}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:   # not UTF-8 is malformed too
         raise ExceptionRegistryError(f"exception registry is unreadable: {exc}") from exc
     if not isinstance(data, dict) or not isinstance(data.get("exceptions"), list):
         raise ExceptionRegistryError(
@@ -486,6 +486,96 @@ def cap_notice(root: Path) -> str | None:
             f"`git log -p -- {path}` (a confined process could have written it before the file was protected).")
 
 
+#: The action families whose gate checks the aggregate cap before it activates a signed decision: the adopt-merge,
+#: reconcile-widen and two S-10 cooldown gates, and the standing sandbox relaxations. ``sandbox-wasm-off`` and
+#: ``gate-policy-weaken`` are one-shot (never registered), so their gate does not check the cap. Literals, so the
+#: signer does not import the gate modules before the key is read; a test ties the list to the gates' cap calls.
+ACTIVATING_FAMILIES: tuple[str, ...] = (
+    "adopt-orphans-merge", "reconcile-apply-widen", "s10-cooldown-deprecated", "s10-cooldown-exempt",
+    "sandbox-os-off", "wasm-grant-widen", "native-exec-keep", "wasm-to-os-switch", "mcp-approval-auto",
+)
+
+
+def signing_cap_check(root: Path, action: str, *, now: datetime | None = None) -> tuple[bool, str] | None:
+    """Whether a relaxing clearance for *action*, signed now, could activate without exceeding the aggregate cap.
+
+    Runs :func:`assert_within_aggregate_cap` with one more activation, not counting the ``active`` entries recorded for
+    *action* itself: its gate retires those, or carries one over and activates nothing, so a replacement for a lapsed
+    exception is not refused. Consumes and writes nothing.
+
+    Args:
+        root: The team directory.
+        action: The row's ``action_reviewed``.
+        now: Reference time.
+
+    Returns:
+        None when activation would stay within the cap; otherwise ``(activating, message)``, where ``activating`` says
+        whether *action* is in an :data:`ACTIVATING_FAMILIES` family (its gate would refuse it). A malformed registry
+        (an entry that is not an object, a status or expiry that is not text) is a refusal like any other.
+    """
+    from agentteams.cli.action_ids import action_matches
+
+    activating = any(action_matches(action, family) for family in ACTIVATING_FAMILIES)
+    try:
+        own = [str(e.get("id")) for e in entries_for(root, action)
+               if str(e.get("status") or _ACTIVE_STATUS).strip().lower() == _ACTIVE_STATUS]
+        assert_within_aggregate_cap(root, adding=1, now=now, retiring=own)
+    except (AttributeError, TypeError) as exc:   # a non-object entry, or a status/expiry that is not text
+        return activating, (f"exception registry is malformed ({type(exc).__name__}: {exc}), so the cap can't be "
+                            f"counted (fail-closed). Check with --audit-exceptions and fix {EXCEPTION_REGISTRY_REL}")
+    except ExceptionRegistryError as exc:
+        return activating, (f"{exc} Check with --audit-exceptions; to retire an entry, set its status to 'sunset' in "
+                            f"{EXCEPTION_REGISTRY_REL}")
+    return None
+
+
+def _needs_operator(row: dict[str, str]) -> bool:
+    """The signer's relaxing test for an audited row; an inconsistent effect declaration counts as relaxing."""
+    from agentteams.cli import effect_classifier as ec
+
+    try:
+        return ec.requires_operator_signature(row, kind="decision")
+    except ec.EffectClassifierError:
+        return True
+
+
+def over_cap_signed_rows(root: Path, *, now: datetime | None = None) -> list[str]:
+    """Report each unconsumed, Ed25519-signed relaxing clearance whose gate would refuse it at the cap now.
+
+    Advisory and read-only (``--audit-exceptions``): it lists unexpired PASS / CONDITIONAL PASS rows in an
+    :data:`ACTIVATING_FAMILIES` family that :func:`signing_cap_check` finds over the cap. The signature is not verified.
+
+    Args:
+        root: The team directory.
+        now: Reference time.
+
+    Returns:
+        One line per such row, or one line saying the decisions log can't be read; empty when none.
+    """
+    from agentteams.cli import decision_log as dl
+    from agentteams.cli.decision_expiry import expiry_problem
+    from agentteams.cli.signed_ledger import SIG_SCHEME_ED25519
+
+    try:
+        read = dl._read_decision_rows(root)
+    except RuntimeError as exc:
+        return [f"the decisions log can't be read to check signed relaxing rows against the cap: {exc}"]
+    notes: list[str] = []
+    for row in read[0] if read is not None else []:
+        action = (row.get("action_reviewed") or row.get("decision") or "").strip()
+        verdict = (row.get("verdict") or row.get("status") or "").strip().upper()
+        if (verdict not in dl.CLEARING_VERDICTS or (row.get("consumed") or "").strip().lower() in {"yes", "true", "1"}
+                or (row.get("sig_scheme") or "").strip().lower() != SIG_SCHEME_ED25519
+                or not (row.get("signature") or "").strip() or not _needs_operator(row)
+                or expiry_problem(row, now=now) is not None):   # an expired row activates nothing anyway
+            continue
+        found = signing_cap_check(root, action, now=now)
+        if found is not None and found[0]:
+            notes.append(f"'{action}' ({(row.get('date') or row.get('timestamp') or '').strip() or 'undated'}) is "
+                         f"signed, but its gate would refuse to activate it: {found[1]}")
+    return notes
+
+
 def list_exceptions(root: Path) -> list[dict]:
     """Return every registry entry (for ``--list-exceptions``), or an empty list when absent."""
     return list(load_registry(root).get("exceptions", []))
@@ -506,6 +596,7 @@ def write_registry(root: Path, registry: dict) -> None:
 
 
 __all__ = [
+    "ACTIVATING_FAMILIES",
     "EXCEPTION_REGISTRY_REL",
     "ExceptionRegistryError",
     "active_entry_for",
@@ -518,8 +609,10 @@ __all__ = [
     "list_exceptions",
     "load_registry",
     "mark_declined",
+    "over_cap_signed_rows",
     "register_exception",
     "retire_exception",
     "same_chain",
+    "signing_cap_check",
     "write_registry",
 ]

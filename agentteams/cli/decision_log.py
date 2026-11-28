@@ -37,6 +37,7 @@ from agentteams.cli.decision_lineage import (  # noqa: F401  (re-exported: tests
     _transitive_ancestors,
 )
 from agentteams.cli.clearance_binding import lstat_or_none  # not Path.exists(): False on any OSError (3.14, C-2)
+from agentteams.cli.decision_expiry import EXPIRES_AT_FIELD
 from agentteams.cli.decision_text import TEXT_DIGEST_FIELD, assert_text_bound, bind_text_digest
 from agentteams.cli.effect_classifier import (
     EffectClassifierError,
@@ -252,8 +253,8 @@ def _decision_signature_payload(row: dict[str, str]) -> str:
 #: class (``effect_classifier``), so leaving them unsigned let a keyless writer clear a narrow
 #: scope (widening the grant) or rewrite a signed row's granted capabilities while its signature
 #: still verified (security review of merge-mode adopt, condition 1, 2026-10-05). ``text_digest``
-#: (last, so earlier ordering is unchanged) binds the free-text ``conditions``/``evidence``; a
-#: mismatch fails like a bad signature (:mod:`agentteams.cli.decision_text`). Rows without these
+#: binds the free-text ``conditions``/``evidence``; a mismatch fails like a bad signature
+#: (:mod:`agentteams.cli.decision_text`). ``expires_at`` comes after it. Rows without these
 #: columns sign exactly as before.
 _OPTIONAL_SIGNED_AXES: tuple[str, ...] = (
     _DERIVES_FROM_FIELD,
@@ -268,6 +269,7 @@ _OPTIONAL_SIGNED_AXES: tuple[str, ...] = (
     "effect_cross_repo",
     "effect_bulk",
     TEXT_DIGEST_FIELD,
+    EXPIRES_AT_FIELD,   # last: a row without it signs as before (agentteams.cli.decision_expiry)
 )
 
 
@@ -356,7 +358,7 @@ SIGNED_DECISION_COLUMNS: tuple[str, ...] = (
     "date", "action_reviewed", "verdict", "scope", "conditions", "conditions_verified",
     "evidence", "author", "derives_from", "effect_class", "effect_grants", "effect_targets",
     "effect_relaxes", "effect_destructive", "effect_cross_repo", "effect_bulk", TEXT_DIGEST_FIELD,
-    "sig_scheme", "key_id", "prev_digest", "signature",
+    EXPIRES_AT_FIELD, "sig_scheme", "key_id", "prev_digest", "signature",
 )
 
 

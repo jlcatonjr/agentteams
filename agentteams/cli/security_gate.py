@@ -21,6 +21,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 from agentteams.atomicio import atomic_rewrite_csv_rows
+from agentteams.cli import decision_expiry
+from agentteams.cli.decision_expiry import assert_unexpired, parse_deadline
 from agentteams.cli.signed_ledger import load_hmac_key, require_strong_hmac_key
 
 # --- migrate destructive-gate exemption -----------------------------------
@@ -200,6 +202,7 @@ def _assert_destructive_action_allowed(
             decision, output_dir=output_dir, signing_active=signing_active, action=action
         )
         _assert_not_older_than_a_retraction(output_dir, read, action=action, index=decision_index, also=also)
+        assert_unexpired(decision, action=action)   # the newest row decides; an older one never stands in
         # W11: a suffix that reads as a restriction and is not one. Advisory — see
         # decision_log.scope_suffix_warning for why this warns rather than refuses.
         warning = scope_suffix_warning(decision, action)
@@ -584,10 +587,10 @@ def _validate_security_waiver(
             )
 
     try:
-        expires_at = datetime.fromisoformat(waiver.get("expires_at", "").replace("Z", "+00:00"))
+        expires_at = parse_deadline(waiver.get("expires_at", ""))
     except ValueError as exc:
-        raise RuntimeError("waiver expires_at is not a valid ISO-8601 timestamp") from exc
-    if expires_at <= datetime.now(UTC):
+        raise RuntimeError(f"waiver expires_at is not an ISO-8601 timestamp with a UTC offset ({exc})") from exc
+    if expires_at <= decision_expiry._now():
         raise RuntimeError("waiver has expired")
 
     try:

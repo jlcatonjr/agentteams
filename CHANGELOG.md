@@ -8,6 +8,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### security (whole-value checks refuse a value with a trailing newline)
 
+### security (a decision row can carry a signed `expires_at` that the gate enforces)
+
+- **What changed:** a `PASS` or `CONDITIONAL PASS` may carry `expires_at` (ISO-8601 with an offset or `Z`). It is
+  signed and chained when present, as the last optional signed column, so every existing signature still verifies.
+  From that time on the row authorizes nothing, judged by the clock of the machine running the check: the
+  destructive-action gate refuses it; a standing sandbox or S-10 exception registered from it lapses at the earlier
+  of its sunset and `expires_at`, and stops carrying over once the row has expired; the off state a spent one-shot
+  sandbox relaxation left behind ends; an expired `derives_from` parent ends a toolchain group; and a vulnscan
+  known entry lapses with its clearance. A waiver's `expires_at` now goes through the same parser: a value
+  without a UTC offset refuses with a message instead of raising `TypeError`. A governance-log repair never moves
+  the `expires_at` cell. The newest matching row
+  decides, so an expired row is not replaced by an older unexpired one. A value without an offset or one that does
+  not parse refuses (fail-closed). A `HALT` or `HALT-RETRACTED` never expires. `--sign-decision` refuses a spec
+  whose `expires_at` lacks an offset, does not parse, is not in the future or sits on a `HALT`, before the key is
+  read, and shows the value before the confirm gate. `--migrate-decision-log` adds the column, empty.
+- **Who notices:** an operator who wants a time-bounded clearance (a single overwrite valid for a day) can now
+  record one. A row without `expires_at`, and a log without the column, behave exactly as before. Signing a spec
+  with `expires_at` into an older log is refused until `--migrate-decision-log` adds the column.
+
+### security (`--sign-decision` refuses a relaxing clearance its gate would refuse at the aggregate cap)
+
+- **What changed:** before the key is read, `--sign-decision` now checks a relaxing `PASS` or `CONDITIONAL PASS`
+  against the aggregate cap of relaxing exceptions (`references/exception-registry.json`), as if it activated now
+  and not counting the registry entries for its own action. A row in a family whose gate checks the cap (the
+  adopt-merge, reconcile-widen and S-10 cooldown families, and the standing sandbox relaxations) is refused, and so
+  is such a row while the registry is unreadable or holds a lapsed entry. Any other relaxing row still signs, with a
+  notice that no gate registers it. Before, the cap was checked only when the gate activated the row, so a row could
+  be signed that could never activate. `--audit-exceptions` also notes (exit code unchanged) each unconsumed signed
+  clearance of those families that its gate would refuse now.
+- **Who notices:** an operator signing a sandbox relaxation, a cooldown exemption or deprecation, an adopt-merge or a
+  reconcile widening while the registry is at its cap: the refusal now comes at signing, naming `--audit-exceptions`.
+  Signing other relaxing rows is unchanged apart from the notice. For the adopt-merge and reconcile-widen families
+  the check is advisory: their gates register no entry, so a hand-written registry entry for the same action can let
+  a row sign that the gate then refuses. A malformed registry entry refuses signing with a message, not a traceback.
+  The modules this check loads before the key is read are now in the signing closure (drift in them refuses signing),
+  with the other pinned modules `--sign-decision` already loaded before the key read.
+
+### security (every integrity-pinned whole-value check refuses a trailing newline)
+
 - **What changed:** whole-value checks now use `fullmatch` instead of `re.match` on a pattern ending in `$`:
   222 call sites, 214 in 73 integrity-pinned modules and 8 in `fence_inject`, `ingest` and `surface_matrix`.
   They include the carve-out registry, the clearance-scope binding, the relaxing-authorization and carve-out

@@ -174,7 +174,15 @@ F-2: the refusal sentence when `output_dir` holds neither `references/agent-priv
 `append_refusal(row, fieldnames)` (a cell the log could not hold),
 `author_refusal(output_dir, row, fieldnames)` (the row's author, read from the cells the log keeps
 (`stored_view(row, fieldnames)`), is off the approver roster) and `open_halt_refusal(output_dir, row, fieldnames)` (a clearance
-on an id, or a `derives_from` parent, under an open HALT, #616).
+on an id, or a `derives_from` parent, under an open HALT, #616), and
+`aggregate_cap_check(output_dir, row, *, relaxing)`, which returns `(refusal, notice)` for a relaxing `PASS` or
+`CONDITIONAL PASS` that would exceed the exception registry's aggregate cap
+(`exception_registry.signing_cap_check(root, action, *, now=None)`): a refusal when the row's family is one whose
+gate checks the cap (`exception_registry.ACTIVATING_FAMILIES`), a notice otherwise. For the adopt-merge and
+reconcile-widen families signing is advisory: their gates register no entry, so a hand-written registry entry for
+the same action can let a row sign that the gate then refuses (the gate decides).
+`exception_registry.over_cap_signed_rows(root, *, now=None)` lists the signed, unconsumed rows of those families
+that their gate would refuse now, for `--audit-exceptions`.
 
 ### `retire_verify_key(old, new, team_dir, includes, *, confirm_sha256=None, allow_checkout=False)` / `assert_signature_permitted(team_dir, key_id, signature)`
 
@@ -273,6 +281,43 @@ underlying predicates.
 
 The `--verify-integrity` report lines: signed rows that bind their text, those that don't, a missing column, and
 any mismatched row. Empty when the log is absent, unreadable or has no signed row. Advisory only.
+
+## Decision expiry
+
+> *Source: `agentteams/cli/decision_expiry.py`*
+
+An optional `expires_at` on a decision row, which the gate enforces. It is the entry after `text_digest` in
+`decision_log._OPTIONAL_SIGNED_AXES`, so it is signed and chained only when non-empty, and a row without it keeps
+its payload byte for byte. It applies to a `PASS` or `CONDITIONAL PASS`; a `HALT` or `HALT-RETRACTED` never expires.
+The value is ISO-8601 with an explicit offset or `Z`. The module is integrity-pinned and in the signing closure.
+
+### `expiry_problem(row, *, now=None) -> str | None`
+
+Why the row's `expires_at` stops it clearing: it is at or before `now` (by the clock of the machine running the
+gate), or it does not parse or has no UTC offset (fail-closed). None when the cell is empty or in the future.
+
+### `assert_unexpired(row, *, action, now=None)`
+
+Raises `RuntimeError` naming the expiry. `security_gate._assert_destructive_action_allowed` calls it on the newest
+matching `PASS` / `CONDITIONAL PASS` after the row authenticates, so an expired newest row refuses and an older row
+is never tried in its place. Nothing is consumed. The spent-off-state excuse (`sandbox_relaxation_gate`) and a
+toolchain group's lineage check (`toolchain_group.lineage_problem`) call it too; the standing carry-over
+(`_signed_lapse_reason`) and `vulnscan.known_report` use `expiry_problem`.
+
+### `parse_deadline(value) -> datetime` / `capped_by_expiry(when, row) -> datetime`
+
+`parse_deadline` is the one strict expiry parser (decision rows and security waivers): ISO-8601 with an explicit UTC
+offset or `Z`, else `ValueError`. `capped_by_expiry` returns the earlier of `when` and the row's `expires_at`
+(`when` when the row has none); the sandbox and S-10 gates register a standing exception's sunset through it.
+The checks with no clock of their own read one clock, `decision_expiry._now()`: the destructive-action gate, the
+waiver check, the spent-off-state excuse, a toolchain group's lineage check and `--sign-decision`. The sandbox and
+S-10 gates and `vulnscan.known_report` pass their own `now` (their callers' clock, the current UTC time by
+default) to `expiry_problem` and `capped_by_expiry`.
+
+### `spec_expiry_refusal(row, *, now=None) -> str | None`
+
+`--sign-decision`'s check of a spec's `expires_at`, run with the other pre-key refusals: refused on a verdict other
+than `PASS` / `CONDITIONAL PASS`, without a UTC offset, unparseable, or not in the future.
 
 ## Sandbox and WASM flags
 
