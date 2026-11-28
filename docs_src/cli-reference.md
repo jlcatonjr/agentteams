@@ -538,6 +538,10 @@ else the working directory, and the brief found there. The report covers:
   - or is no longer governed, because no governing ref still holds the marker.
 
   A removed team dir gets one INFO line instead. The WARN repeats until the marker is restored.
+- **Constitutional gate (WARN):** where a Claude gate was emitted, `ACTIVE`, or `NOT ACTIVE` / `UNKNOWN` with the
+  reason: no `hooks.PreToolUse` entry in `.claude/settings.json` runs it, `disableAllHooks`, a missing hook script, or
+  no interpreter that imports agentteams. `--check-wiring` gives the fix. A Claude generate or `--update` prints the
+  same state as one `NOTE` line when the gate is not active.
 
 Exits `1` when any FAIL is reported.
 

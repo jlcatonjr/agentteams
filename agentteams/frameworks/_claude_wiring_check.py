@@ -263,5 +263,67 @@ def gate_warnings(project_root: Path) -> list[str]:
     return gate_and_deny_merged(ex, lv, _read_live(claude_dir / "settings.local.json"))[1]
 
 
-__all__ = ["GATE_COMMAND", "GATE_SCRIPT", "GATE_TOOLS", "gate_and_deny_merged", "gate_warnings",
-           "verify_emitted_sandbox_merged"]
+def gate_status(project_root: Path) -> tuple[str, list[str]] | None:
+    """Whether the Claude constitutional gate runs here: ``ACTIVE``, ``NOT ACTIVE`` or ``UNKNOWN``, with reasons.
+
+    ``NOT ACTIVE`` when ``disableAllHooks`` is true, when no ``hooks.PreToolUse`` entry in ``settings.json`` or
+    ``settings.local.json`` runs exactly :data:`GATE_COMMAND` with a matcher covering the required tools, when the
+    hook script is missing, or when no interpreter the gate tries can import agentteams. ``UNKNOWN`` when a settings
+    file is unreadable. The reasons are fixed phrases: no live settings value is echoed.
+
+    Args:
+        project_root: The project root.
+
+    Returns:
+        ``(status, reasons)``, or None when no Claude gate was emitted (neither the hook script nor the example).
+
+    Raises:
+        None.
+    """
+    from agentteams.frameworks.claude import verify_gate_interpreter
+
+    claude_dir = project_root / ".claude"
+    hook = claude_dir / "hooks" / GATE_SCRIPT
+    example = _read_live(claude_dir / "settings.hooks.example.json")
+    if not hook.is_file() and not example:
+        return None
+    live, local = _read_live(claude_dir / "settings.json"), _read_live(claude_dir / "settings.local.json")
+    if live is None or local is None:
+        return "UNKNOWN", ["a .claude settings file is unreadable or not a JSON object"]
+    reasons = []
+    if any(s.get("disableAllHooks") is True for s in (live, local)):
+        reasons.append("disableAllHooks is true")
+    command, tools = _example_gate(example or {})
+    entries = _gate_entries(live, command) + _gate_entries(local, command)
+    if not any(_covers(e.get("matcher"), tools) for e in entries):
+        reasons.append("no hooks.PreToolUse entry in .claude/settings.json runs the gate")
+    if not hook.is_file():
+        reasons.append(f"the hook script .claude/hooks/{GATE_SCRIPT} is missing")
+    elif not verify_gate_interpreter(project_root, "claude")[0]:
+        reasons.append("no interpreter the gate tries can import agentteams")
+    return ("NOT ACTIVE", reasons) if reasons else ("ACTIVE", [])
+
+
+def print_gate_inactive_note(manifest: dict[str, Any], project_root: Path) -> bool:
+    """After a Claude render or ``--update``: one stderr NOTE when the constitutional gate is not active.
+
+    Args:
+        manifest: The team manifest (only a ``claude`` team is checked).
+        project_root: The project root.
+
+    Returns:
+        True iff the note was printed.
+    """
+    import sys
+
+    found = gate_status(project_root) if manifest.get("framework") == "claude" else None
+    if found is None or found[0] == "ACTIVE":
+        return False
+    print(f"  NOTE: constitutional gate: {found[0]} ({'; '.join(found[1])}), so no content-bearing write is "
+          "checked. Run `agentteams --check-wiring` for the fix (operator step; agentteams never edits settings.json).",
+          file=sys.stderr)
+    return True
+
+
+__all__ = ["GATE_COMMAND", "GATE_SCRIPT", "GATE_TOOLS", "gate_and_deny_merged", "gate_status", "gate_warnings",
+           "print_gate_inactive_note", "verify_emitted_sandbox_merged"]

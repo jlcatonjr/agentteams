@@ -387,6 +387,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `workspace-privilege-scoping.md`, now say how to make a log carry signed rows: migrate it with
   `--migrate-decision-log`, then sign with `--sign-decision`, or set `AGENTTEAMS_DECISION_SIGNING_KEY`.
 
+### added (`--doctor` and every Claude render say whether the constitutional gate runs)
+
+- **What changed:** `--doctor` has a "Constitutional gate" section: `ACTIVE`, or `NOT ACTIVE` / `UNKNOWN` with the
+  reason (no `hooks.PreToolUse` entry in `.claude/settings.json` runs the gate, `disableAllHooks` is true, the hook
+  script is missing, no interpreter the gate tries imports agentteams, a settings file is unreadable). It is a
+  WARN and never changes the exit code. A Claude generate or `--update` prints one `NOTE` line in the same case.
+  Before, only `--check-wiring` showed it.
+- **Who notices:** an operator of a Claude team whose gate hook was never merged into the live settings: the team
+  looked governed while no content-bearing write was checked. Nothing is written; agentteams still never edits
+  `settings.json`.
+
 ### security (`--sign-decision` refuses, before the key is read, rows the gate or the log would refuse)
 
 - **What changed:** three new refusals run before the operator's key is read. (1) In a governed workspace, a

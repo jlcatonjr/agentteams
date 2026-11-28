@@ -24,6 +24,11 @@ the project's providers see the same rules, the same memory, and the same agents
   local remote-tracking ref contains, so a CI pinning it may not fetch it (IM item 29). Re-checked live when the
   running checkout knows the commit — :func:`agentteams.source_provenance.unpushed_line`.
 
+* **Constitutional gate** (WARN, never FAIL): whether the Claude gate hook runs — ``ACTIVE``, or ``NOT ACTIVE`` /
+  ``UNKNOWN`` with the reason (no hook entry merged into ``.claude/settings.json``, ``disableAllHooks``, a missing
+  hook script, no interpreter that imports agentteams) —
+  :func:`agentteams.frameworks._claude_wiring_check.gate_status`.
+
 Exit code 1 when any FAIL is reported.
 
 Stdlib only.
@@ -237,6 +242,19 @@ def _agentteams_source(root: Path) -> tuple[list[str], int]:
     return lines, 0
 
 
+def _constitutional_gate(root: Path) -> tuple[list[str], int]:
+    """One line on whether the Claude constitutional gate runs; nothing when no Claude gate was emitted here."""
+    from agentteams.frameworks._claude_wiring_check import gate_status
+
+    found = gate_status(root)
+    if found is None:
+        return [], 0
+    status, reasons = found
+    if status == "ACTIVE":
+        return ["  ✓  constitutional gate: ACTIVE"], 0
+    return [f"  !  WARN constitutional gate: {status} ({'; '.join(reasons)}) — run --check-wiring for details"], 0
+
+
 def run_doctor(project: str | None) -> int:
     """``--doctor``: print the cross-surface report for the project at *project* (else the working directory).
 
@@ -258,7 +276,8 @@ def run_doctor(project: str | None) -> int:
                 ("Shared AGENTS.md", lambda: (_shared_agents_md(root), 0)), ("Backup stubs", lambda: _backup_stubs(root)),
                 ("Hygiene rule ids", lambda: _hygiene_rule_ids(root)),
                 ("Signing governance", lambda: _signing_governance(root)),
-                ("Agentteams source", lambda: _agentteams_source(root)))
+                ("Agentteams source", lambda: _agentteams_source(root)),
+                ("Constitutional gate", lambda: _constitutional_gate(root)))
     for title, section in sections:
         try:
             lines, failed = section()
