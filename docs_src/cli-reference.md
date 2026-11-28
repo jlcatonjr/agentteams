@@ -1454,7 +1454,10 @@ Read-only; spends nothing. `--check-clearance SCOPE --clearance-file PATH` exits
 A HALT on the bare `SCOPE` blocks it, and HALT, author, signature and chain checks all apply. HALTs are also read from
 every generated team dir in the repository (`.claude/agents`, `.github/agents`, and the other frameworks' dirs) and from a `parent_team` the team dir declares,
 so a clearance checked in a separate gates-only dir cannot escape a main-team HALT (see
-[Gates-only team dirs](api-reference/workspace-privilege-scoping.md#gates-only-team-dirs-for-sign-off-rows)). Use the same
+[Gates-only team dirs](api-reference/workspace-privilege-scoping.md#gates-only-team-dirs-for-sign-off-rows)). A team dir
+holding `references/clearance-gates-only.marker` is in gates-only mode: only an operator Ed25519-signed row clears and
+no waiver is read (see
+[Gates-only mode](api-reference/workspace-privilege-scoping.md#gates-only-mode)). Use the same
 bytes afterwards. It exits `1` otherwise, naming the action id a clearance row
 must use. Operator scripts call it before doing anything, instead of hand-rolling a sha-bound gate.
 

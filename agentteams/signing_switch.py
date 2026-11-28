@@ -342,7 +342,8 @@ def _git_refused(agents_dir: Path, stderr: str) -> bool:
     return False
 
 
-def _marker_tracked(agents_dir: Path) -> bool:
+def _marker_tracked(agents_dir: Path, marker: str = GOVERNED_MARKER, *, nested_governs: bool = True,
+                    unresolved_default_governs: bool = False) -> bool:
     """True when git still governs ``agents_dir`` through a tracked marker (IM item 17, G-22-7).
 
     Governed when the marker is in the index, or in the tree of HEAD, its upstream, or ``origin/HEAD``. So a
@@ -353,8 +354,14 @@ def _marker_tracked(agents_dir: Path) -> bool:
     them, the existence test alone with a warning). Not a work tree or no git: False, the existence test alone, as
     before. git runs hardened in a repository the agent can write: no fsmonitor or hooks from its config, and no
     inherited ``GIT_DIR``/``GIT_INDEX_FILE``/… .
+
+    The gates-only marker (:mod:`agentteams.cli.gates_only`) is judged by this same ratchet, with two keywords.
+    *nested_governs* False asks a nested repository like any other (the caller asks every enclosing repository
+    itself), so a team dir that is its own repository is not read as marked. *unresolved_default_governs* True keeps
+    the marker tracked when ``origin/HEAD`` does not resolve (a detached or remote-less clone) and any commit in any
+    ref touches its path: a deletion is not shown to have reached the default branch.
     """
-    base, rel = agents_dir, Path(GOVERNED_MARKER)
+    base, rel = agents_dir, Path(marker)
     while not base.is_dir():  # a removed team dir (git rm of its last file) still counts: ask from an ancestor
         if base.parent == base:
             return False
@@ -364,18 +371,22 @@ def _marker_tracked(agents_dir: Path) -> bool:
         if top.returncode != 0:
             return _git_refused(agents_dir, top.stderr or "")
         root, top_dir = _project_root(agents_dir).resolve(), Path(top.stdout.strip()).resolve()
-        if top_dir != root and top_dir.is_relative_to(root):
+        if nested_governs and top_dir != root and top_dir.is_relative_to(root):
             return True  # a repository nested inside the project answers for itself: fail closed
         if _git(base, "ls-files", "--error-unmatch", "--", str(rel)).returncode == 0:
             return True
         upstream = _git(base, "rev-parse", "--verify", "-q", "@{upstream}").stdout.strip()
         refs = (*_GOVERNING_REFS, *((upstream,) if upstream else ()))
         found = _git(base, "cat-file", "--batch-check", stdin="".join(f"{r}:./{rel.as_posix()}\n" for r in refs))
+        if found.returncode == 0 and any(" blob " in ln for ln in found.stdout.splitlines()):
+            return True
+        if not unresolved_default_governs or _git(base, "rev-parse", "-q", "--verify", _GOVERNING_REFS[1]).returncode == 0:
+            return False  # origin/HEAD resolves and lacks the marker: the deletion reached the default branch
+        return bool(_git(base, "log", "--all", "-1", "--format=%H", "--", str(rel)).stdout.strip())
     except subprocess.TimeoutExpired:
         return True  # fail closed: a hung git must not read as "not governed"
     except (OSError, subprocess.SubprocessError, ValueError):
         return False
-    return found.returncode == 0 and any(" blob " in ln for ln in found.stdout.splitlines())
 
 
 def is_governed(*dirs: Path) -> bool:

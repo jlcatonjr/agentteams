@@ -23,6 +23,7 @@ from pathlib import Path
 from agentteams.atomicio import atomic_rewrite_csv_rows
 from agentteams.cli import decision_expiry
 from agentteams.cli.decision_expiry import assert_unexpired, parse_deadline
+from agentteams.cli.gates_only import waivers_disabled
 from agentteams.cli.signed_ledger import load_hmac_key, require_strong_hmac_key
 
 # --- migrate destructive-gate exemption -----------------------------------
@@ -513,7 +514,9 @@ def _consume_security_waiver_use(output_dir: Path, waiver: dict[str, str], *, ac
 
 
 def _latest_security_waiver(output_dir: Path, *, action: str) -> dict[str, str] | None:
-    """Return the latest valid security waiver for an action keyword, if present."""
+    """Return the latest valid security waiver for an action keyword, if present (never in a gates-only team dir)."""
+    if waivers_disabled(output_dir):
+        return None
     log_path = output_dir / "references" / "security-waivers.log.csv"
     if not log_path.exists():
         return None

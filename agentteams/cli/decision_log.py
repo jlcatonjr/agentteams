@@ -39,6 +39,7 @@ from agentteams.cli.decision_lineage import (  # noqa: F401  (re-exported: tests
 from agentteams.cli.clearance_binding import lstat_or_none  # not Path.exists(): False on any OSError (3.14, C-2)
 from agentteams.cli.decision_expiry import EXPIRES_AT_FIELD
 from agentteams.cli.decision_text import TEXT_DIGEST_FIELD, assert_text_bound, bind_text_digest
+from agentteams.cli.gates_only import assert_operator_signed
 from agentteams.cli.effect_classifier import (
     EffectClassifierError,
     non_eligibility_reason,
@@ -653,10 +654,8 @@ def _assert_authorizing_row_is_authentic(
     signed ``sig_scheme`` is ed25519 is always Ed25519-verified, never HMAC, whatever its verdict (rc.11).
     """
     if not _scope_permits(row, action):
-        raise RuntimeError(
-            f"decision authorizing '{action}' declares scope {row.get('scope')!r}, which does "
-            f"not include '{action}'"
-        )
+        raise RuntimeError(f"decision authorizing '{action}' declares scope {row.get('scope')!r}, which does "
+                           f"not include '{action}'")
 
     # Workstream E: categorical non-eligibility, checked BEFORE any signature so a valid signature
     # cannot buy an ineligible effect. Some effects (writing a governance/trust root, a sweeping
@@ -702,6 +701,7 @@ def _assert_authorizing_row_is_authentic(
         _assert_relaxing_row_is_traceable(row, output_dir=output_dir, action=action)
         _assert_ed25519_sufficient(row, output_dir=output_dir, action=action)
         return
+    assert_operator_signed(row, output_dir=output_dir, action=action)  # gates-only mode: nothing but ed25519 below
     if (row.get("sig_scheme") or "").strip().lower() == SIG_SCHEME_ED25519:
         # rc.11: dispatch on the SIGNED scheme. An ed25519 row (any authorizing verdict, governed or not)
         # verifies against the team's verify key and never falls back to HMAC (fail-closed), so no

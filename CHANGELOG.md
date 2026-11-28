@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (opt-in gates-only mode: only Ed25519-signed rows clear, and no waiver is read)
+
+- **What changed:** a team dir holding `references/clearance-gates-only.marker` is in gates-only mode. There the
+  security gate refuses every authorizing row (`PASS`, `CONDITIONAL PASS`, `HALT-RETRACTED`) whose signed
+  `sig_scheme` is not `ed25519`, so HMAC-signed and unsigned clearances no longer clear and an HMAC-signed
+  retraction leaves its HALT open. No waiver is read there, including the `security-intel-freshness` waiver; a
+  waiver beside a valid signed row is not spent. A `HALT` is still honoured unsigned. Any entry at the marker path
+  turns the mode on. Turning it off follows the `signing-governed.marker` ratchet: the deletion counts only once git
+  no longer has the marker in the index, `HEAD`, the upstream or `origin/HEAD` of any repository enclosing the dir,
+  and, where `origin/HEAD` does not resolve, only if no commit touches the marker path. The marker's name is a
+  governance target, so handoffs and the vulnerability scan treat it as a trust root.
+- **Who notices:** nobody unless they add the marker. A team dir without it is decided exactly as before. An operator
+  who adds it to a gates dir holding HMAC-signed rows, or relying on a waiver, sees those refused until the rows are
+  re-signed with the operator's Ed25519 key.
+
 ### security (a decision row can carry a signed `expires_at` that the gate enforces)
 
 - **What changed:** a `PASS` or `CONDITIONAL PASS` may carry `expires_at` (ISO-8601 with an offset or `Z`). It is

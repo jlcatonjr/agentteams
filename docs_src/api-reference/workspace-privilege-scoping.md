@@ -761,6 +761,43 @@ out drops that team's HALTs, so keep governing teams in a generated team locatio
 that process touches becomes signing-active, including the main team's. Set it only for the sign-off command itself,
 or rely on the gates log's `signature` column alone.
 
+### Gates-only mode
+
+A gates-only dir as described above still accepts what any team dir accepts: an HMAC-signed PASS, an unsigned PASS
+while signing is inactive, and waivers. Anyone holding the shared HMAC secret can therefore mint a sign-off there.
+Opt in to the stricter mode by committing an empty file `references/clearance-gates-only.marker` in that team dir.
+While the mode is on, the security gate (`check_clearance`, `--check-clearance`, every destructive-action gate that
+reads that dir):
+
+- refuses an authorizing row (`PASS`, `CONDITIONAL PASS`, `HALT-RETRACTED`) whose signed `sig_scheme` is not
+  `ed25519`: HMAC-signed rows and unsigned rows alike. A refused retraction retracts nothing, so its HALT stays open;
+- reads no waiver at all: not for an action, not even with a valid signed row beside it (the row clears and the
+  waiver is not spent), and not the `security-intel-freshness` waiver, so a render with stale security intelligence
+  is refused. It prints `waivers are not consulted in a gates-only team dir` when a waiver log is present;
+  `--verify-waivers` still reports the log as it is;
+- still honours a `HALT` unsigned, and still verifies an Ed25519 row against `references/authorized-verify-keys/`
+  as everywhere else: a row signed by a key that is not there, or by another key under a rostered `key_id`, is
+  refused.
+
+**Turning it on** narrows, so anyone may do it, and any entry at the marker path counts: a file, a symbolic link
+(even a dangling one), a directory, an untracked or git-ignored file. A marker path that cannot be stat'd keeps the
+mode on.
+
+**Turning it off** relaxes, so it follows the `signing-governed.marker` ratchet: delete the marker, commit, and get
+the deletion onto the upstream default branch (a reviewed pull request). Until then the mode stays on while git
+still has the marker in the index, in `HEAD`, in the branch's upstream or in `origin/HEAD`, asked of every repository
+enclosing the team dir (a repository planted inside the project does not hide the outer one). One rule is stricter
+than for the signing-governed marker: when `origin/HEAD` does not resolve (a detached or remote-less clone, or after
+`git remote set-head origin -d`) and any commit touches the marker path, the mode stays on, because the deletion is
+not shown to have reached the default branch. In such a clone run `git remote set-head origin --auto` after the
+deletion is merged. A repository with no remote at all keeps the mode on once the marker was ever committed. A git
+that hangs keeps it on.
+
+**Limits.** An agent that can write `.git` can point `origin/HEAD` at a commit without the marker; this is the same
+residual as the signing-governed marker. The mode decides which rows may clear, not which keys verify: protect
+`authorized-verify-keys/` as before. A shallow clone made after the deletion reached the default branch reads as off,
+which is correct.
+
 ## Limits (be honest about these)
 
 - **Inert until merged.** agentteams never writes `settings.json` directly
