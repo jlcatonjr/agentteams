@@ -6,6 +6,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### changed (the security agent's catalogues and tool detail move to a rule-detail reference)
+
+- **What changed:** every team gets `references/security-rules-detail.reference.md`. Its fenced section
+  (`security_rules_detail`, template-owned: `--update --merge` always restores it) holds what the security body
+  no longer carries: the AI-authored and low-level weakness catalogues except the classes that state a
+  prohibition, the Rule S-9 install how-tos, log mechanics and metered-endpoint note, the Rule S-10 source
+  list, URLs, cooldown history and release-age commands, the Rule S-VM rationale and enrolment detail, and the
+  delete gate's outbound-row limits. Each place they left has a read line naming the file under the team's own
+  agents directory (for example `.claude/agents/references/…` in a Claude team); if the file or its fence is
+  missing, `@security` returns HALT `RULE DETAIL UNAVAILABLE`. The threat-intelligence snapshot is no longer
+  copied into the security body: it reads `references/security-vulnerability-watch.reference.md`, which
+  already holds the same data. Every rule statement, trigger, prohibition, HALT condition and carve-out limit
+  stays in the body, word for word; the trigger table now names every framework's agent files and the new
+  reference. The security body falls from about 65,000 to about 54,200 characters (Codex 56,500); `security_rules_invariant` moves to v=29 and `threat_intelligence` to v=2.
+- **Who notices:** every team on its next `--update --merge`: the new reference is written and the security
+  body shrinks (the fences are template-owned, so the old text is replaced, not preserved). A team that edited
+  the moved text inside those fences gets the usual shrink notice and a side file. Copilot teams still get
+  the body-length advisory for this agent, now about 54,000 characters.
+
 ### tests (agent bodies get a size budget, and their reference pointers and prohibitions are checked)
 
 - Every agent body rendered from the example briefs for copilot-vscode, copilot-cli, claude, goose, agents-md and

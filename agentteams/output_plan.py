@@ -162,6 +162,13 @@ def _plan_output_files(
         "type": "reference",
         "component_slug": None,
     })
+    # Security rule detail (always — catalogues, tool commands and rationale the security body's read lines name).
+    files.append({
+        "path": "references/security-rules-detail.reference.md",
+        "template": f"{agents_dir}security-rules-detail.reference.template.md",
+        "type": "reference",
+        "component_slug": None,
+    })
     # Infrastructure-security layer model (always — the deployed-system companion to the
     # per-OS hardening baselines and the agentic security.agent.md; scope-gated in-doc to
     # projects that build/deploy/operate a program, server, or service).

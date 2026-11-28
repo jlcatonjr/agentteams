@@ -35,6 +35,13 @@ def _template_text() -> str:
     return _TEMPLATE.read_text(encoding="utf-8")
 
 
+def _detail_fence() -> str:
+    """The rule-detail reference's fenced section, where the per-class catalogue lives."""
+    text = (_TEMPLATE.parent / "security-rules-detail.reference.template.md").read_text(encoding="utf-8")
+    return text[text.index("<!-- AGENTTEAMS:BEGIN security_rules_detail"):
+                text.index("<!-- AGENTTEAMS:END security_rules_detail")]
+
+
 def test_template_lists_low_level_classes() -> None:
     """The low-level block exists, sits INSIDE the invariant fence, and names
     the representative low-level classes across all three tiers."""
@@ -46,7 +53,9 @@ def test_template_lists_low_level_classes() -> None:
     block = text.index("### Low-Level & Systems Vulnerabilities (Any Language)")
     assert begin < block < end, "low-level block must live inside the invariant fence"
 
-    fence_body = text[begin:end]
+    # The body keeps the classes that carry a prohibition; the rest of the catalogue is in the
+    # template-owned rule-detail fence the body's read line names.
+    fence_body = text[begin:end] + _detail_fence()
 
     # Leading CWE token of each class/group (never the 2nd/3rd of a slashed group).
     required_tokens = [
