@@ -395,8 +395,11 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
   - The opt-in gate decision log (`AGENTTEAMS_GATE_LOG`, an absolute path outside the project and any git work
     tree) records each invocation. This closes the "no record" part only: the log is evidence, not the boundary.
 - **Who:** all Claude teams with the gate hook installed.
-- **Mitigation:** a confined or exclusive Claude team's settings example carries `"WebFetch"` in `permissions.ask`,
-  so once merged every fetch prompts; `--check-wiring` notes when it is not merged. For other teams, deny or ask
+- **Mitigation:** the settings example of a confined, an exclusive, or a cooperative team with the OS sandbox on
+  carries `"WebFetch"` in `permissions.ask`, so once merged every fetch prompts. A headless `claude -p` run of such
+  a team has no one to answer the prompt, so its fetches do not go through. `--check-wiring` notes when the rule is
+  not merged, when a `permissions.allow` holds a WebFetch rule, and when `permissions.defaultMode` is
+  `bypassPermissions` (how either interacts with the ask rule is not verified). For other teams, deny or ask
   WebFetch yourself. Deny unneeded MCP servers in your settings' permission rules. Confine egress (see the network
   egress entry below).
 - **Tracking:** remediation log rows 388 and 413. Threat model v3, section 2a.
@@ -478,8 +481,9 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
 - **Mitigation:** set the allowlist in user or managed settings, or wrap the session in
   `sandbox/confine-run.sh --egress deny` (or `proxy`). `--egress proxy` on Linux needs a network namespace that
   `egress-netns-wiring.sh` creates, and that script is not in the repository. `--check-wiring` reports, from the
-  project and user settings, whether a strict allowlist is set (`UNCONFINED` or `UNKNOWN` otherwise), and names a
-  project-scoped `strictAllowlist` as ignored. It does not read managed settings or see an outer wrapper.
+  project and user settings, whether a strict allowlist is set (`UNCONFINED` or `UNKNOWN` otherwise; `NOT IN
+  EFFECT` when `sandbox.enabled` is not `true` or `allowUnsandboxedCommands` is not `false` in the effective
+  settings), and names a project-scoped `strictAllowlist` as ignored. It does not read managed settings or see an outer wrapper.
 - **Tracking:** remediation log rows 387, 410 and 414.
 
 ## Codex (`--framework codex`)

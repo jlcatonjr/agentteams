@@ -391,8 +391,11 @@ def _no_real_hmac_key_dir(tmp_path_factory, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_real_user_claude_settings(tmp_path_factory, monkeypatch):
-    """No test may read the operator's real ~/.claude/settings.json through the --check-wiring egress report.
+    """No in-process test reads the operator's real ~/.claude/settings.json through the --check-wiring egress report.
 
+    This patch reaches only the test process. A test that runs ``--check-wiring`` in a subprocess must pass a
+    temporary ``HOME`` (and ``USERPROFILE``) itself, as tests/test_mcp_runner_wiring.py and
+    tests/test_gate_interpreter_pin.py do.
     Tests that want a user settings file point HOME at a temporary directory and restore the path function
     themselves (tests/test_claude_egress_check.py).
     """

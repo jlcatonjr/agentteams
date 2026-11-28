@@ -29,7 +29,9 @@ live-config secrets:
   `sandbox.network.strictAllowlist` in the project settings is named IGNORED (Claude Code honours it only in
   user or managed settings); the user settings file `~/.claude/settings.json` either sets it to `true`, does
   not (`UNCONFINED`, with how to confine), or could not be read (`UNKNOWN`: missing, a symlink, over 1 MiB,
-  malformed); and, for a confined team, whether the emitted `WebFetch` ask rule is merged. It reads those
+  malformed), and `NOT IN EFFECT` unless `sandbox.enabled` is `true` and `allowUnsandboxedCommands` `false` in the
+  effective settings (local, then project, then user); for a sandboxed team, whether the emitted `WebFetch` ask
+  rule is merged; and a `WebFetch` allow rule or a `bypassPermissions` default mode, which may skip ask prompts. It reads those
   files only, starts no process, prints no settings value and never changes the exit status. Managed
   settings and an outer `confine-run.sh` wrapper are not checked.
 - `_goose_sandbox_emit.verify_goose_sandbox_wiring` — **platform-honest**: on **Linux** it verifies
