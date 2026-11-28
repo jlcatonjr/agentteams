@@ -161,31 +161,62 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
   counts when it clears a HALT open in the same log.
 - **Decision:** the design is decided after 1.3.2. A test pins the current behaviour, so a change is deliberate.
 
-### Through 1.3.1: a clearance recorded before a HALT's retraction took effect after it (fixed in 1.3.2, #616)
+### Through 1.3.3: a clearance recorded before a HALT's retraction took effect after it (fixed in 1.3.4, #616)
 
-- **What (agentteams ≤ 1.3.1):** a PASS recorded while a HALT on the action was open (or, for a family HALT, before
-  it) cleared the action as soon as the HALT was retracted, without anyone reviewing it at retraction time.
+- **What (agentteams ≤ 1.3.3):** a PASS or CONDITIONAL PASS recorded for an action while a HALT on it was open
+  cleared the action as soon as that HALT was retracted, without anyone reviewing it at retraction time. A PASS
+  recorded before the HALT revived the same way, unless the HALT's own id was the action's id (or the action's id
+  plus a `-`, `_`, `.` or `:` suffix): such a HALT is itself the newest matching row, so the gate kept refusing.
+  A HALT on a family id, or one that names the action only as tokens inside its id, is not, so an older PASS for
+  the action cleared once it was retracted. The same older row could also register a standing sandbox or S-10
+  exception after the retraction.
 - **Now:** an accepted retraction of a HALT on the action, on its family or on a `derives_from` ancestor voids every
   earlier permission for that action. A PASS or CONDITIONAL PASS older than the retraction is void, and the gate says
   which rows; the newest matching row still decides, so a void row never falls through to an older one. A standing
   sandbox or S-10 exception whose decision row is older than the retraction no longer carries over, and the sandbox
   "spent off" excuse recorded before it no longer applies. `--sign-decision` refuses to sign a clearance on an id,
   or a `derives_from` parent, under an open HALT.
-- **Who:** teams that retract a HALT and expected an older clearance or standing exception to resume. Record a
-  fresh decision after the retraction.
+- **Who:** teams that retract a HALT and have an older clearance for the same action, or a standing exception bound
+  to one. On 1.3.4, record a fresh decision after the retraction.
+- **Workaround (1.3.3 or earlier):** record no PASS on an id that has an open HALT. After a retraction, and before
+  the next render, treat every earlier clearance for that action as void and record a fresh decision. Check
+  `references/exception-registry.json` for a standing exception bound to such a row and retire it.
 - **Still open:** a waiver issued before the retraction still clears: a waiver's issue time is an unsigned
   timestamp in another log, so it cannot be ordered against the retraction row reliably.
+- **Tracking:** #616. Earlier release notes said this would be fixed in 1.3.1; no release before 1.3.4 includes it.
 
-### Through 1.3.1: a HALT on a family id did not block its instance ids (fixed in 1.3.2, #636)
+### Through 1.3.3: a HALT on a family id did not block its instance ids (fixed in 1.3.4, #636)
 
-- **What (agentteams ≤ 1.3.1):** a HALT on `server-apply` (or on `server-apply:remove-path:<host>`) did not stop a
-  PASS on `server-apply:remove-path:<host>:<path>` from clearing it, because the HALT side matched only ids that
-  start with the action, or the action's tokens inside the HALT id.
-- **Now:** a HALT also blocks every id under its own id after a colon. Only `:` counts: a HALT on `branch` does not
-  block `branch-delete`. Such a HALT is retracted only by a `HALT-RETRACTED` row with its own id.
+- **What (agentteams ≤ 1.3.3):** a HALT blocked an action only when the action's id was the HALT's id, a leading
+  part of it before a `-`, `_`, `.` or `:` separator, or a run of whole tokens inside it. So a HALT on a short id,
+  for example `server-apply` or `server-apply:remove-path:<host>`, did not stop a PASS on a longer id under it,
+  such as `server-apply:remove-path:<host>:<path>`, from clearing that action. The sandbox-relaxation, S-10 and
+  integration-merge gates were the exception: they also check the bare family id.
+- **Now:** a HALT also blocks every id under its own id after a colon; a trailing colon on the HALT's id is
+  ignored. Only `:` counts: a HALT on `branch` does not block `branch-delete`. Such a HALT is retracted only by a
+  `HALT-RETRACTED` row with its own id.
 - **Who:** teams whose decisions log holds an unretracted HALT on a short id that their own gates' ids extend after
-  a colon (for example `deploy` and `deploy:prod`). `--verify-integrity` and `--migrate-decision-log --dry-run`
-  list every unretracted HALT this reaches, consumer-defined ids included.
+  a colon (for example `deploy` and `deploy:prod`). On 1.3.4, `--verify-integrity` and
+  `--migrate-decision-log --dry-run` list every unretracted HALT this reaches, consumer-defined ids included.
+- **Workaround (1.3.3 or earlier):** record the HALT on the exact id the gate checks, as well as on the short id.
+- **Tracking:** #636.
+
+### Through 1.3.3: a HALT recorded after a sandbox relaxation was registered did not end it (fixed in 1.3.4)
+
+- **What (agentteams ≤ 1.3.3):** in a governed workspace, a standing sandbox relaxation, meaning one with an active
+  entry in the exception registry or the pre-governance `sandbox-os-off` carve-out, carried over to each later
+  render, and was accepted by the `--run-wasm-agent` launch check, without the HALT checks that a new relaxation
+  gets. A HALT recorded on the sandbox action or its family after the relaxation was registered did not stop it.
+- **Now:** the carry-over repeats a new relaxation's HALT checks, on the family and on the exact action, and the
+  render and the launch check refuse while such a HALT is open. The registry entry is not retired. After a
+  retraction the relaxation does not resume (#616 above): a decision recorded after the retraction registers a
+  fresh one.
+- **Limit:** a refused render does not remove the relaxed host configuration an earlier render wrote (an OS-off
+  render's settings stay in force until a render with the sandbox on); the launch check is what stops WASM use.
+- **Who:** teams that hold a standing sandbox relaxation and record a HALT to stop it.
+- **Workaround (1.3.3 or earlier):** a HALT alone does not end a standing relaxation. Turn the sandbox back on in the
+  brief and render again, or retire the relaxation's entry in `references/exception-registry.json`. A
+  pre-governance relaxation has no registry entry, so only the first applies to it.
 
 ### Through 1.3.0: a HALT with no usable id blocked nothing (fixed in 1.3.1)
 
