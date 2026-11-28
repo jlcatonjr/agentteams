@@ -6,8 +6,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### security (whole-value checks refuse a value with a trailing newline)
-
 ### security (a decision row can carry a signed `expires_at` that the gate enforces)
 
 - **What changed:** a `PASS` or `CONDITIONAL PASS` may carry `expires_at` (ISO-8601 with an offset or `Z`). It is
@@ -18,8 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sandbox relaxation left behind ends; an expired `derives_from` parent ends a toolchain group; and a vulnscan
   known entry lapses with its clearance. A waiver's `expires_at` now goes through the same parser: a value
   without a UTC offset refuses with a message instead of raising `TypeError`. A governance-log repair never moves
-  the `expires_at` cell. The newest matching row
-  decides, so an expired row is not replaced by an older unexpired one. A value without an offset or one that does
+  the `expires_at` cell. The newest matching row decides, so an expired row is not replaced by an older unexpired one. A value without an offset or one that does
   not parse refuses (fail-closed). A `HALT` or `HALT-RETRACTED` never expires. `--sign-decision` refuses a spec
   whose `expires_at` lacks an offset, does not parse, is not in the future or sits on a `HALT`, before the key is
   read, and shows the value before the confirm gate. `--migrate-decision-log` adds the column, empty.
@@ -81,10 +78,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The `python3` check now also refuses an interpreter inside a write root outside the project.
 - **Who notices:** Codex teams that run the role gate on a codex-cli other than 0.160.1. The runner refuses every
   launch until they install 0.160.1 (`npm install -g @openai/codex@0.160.1`) or an agentteams release lists their
-  version, and teams whose `codex` or `python3` lies inside the project, `CODEX_HOME` or a write root. Runners without
+  version. Teams whose `codex` or `python3` lies inside the project, `CODEX_HOME` or a write root are refused
+  until that program is installed outside those folders. Runners without
   a gate are unchanged. Regenerate the team to get the new runner.
 
-### security (every integrity-pinned whole-value check refuses a trailing newline)
+### security (whole-value checks refuse a value with a trailing newline)
 
 - **What changed:** whole-value checks now use `fullmatch` instead of `re.match` on a pattern ending in `$`:
   222 call sites, 214 in 73 integrity-pinned modules and 8 in `fence_inject`, `ingest` and `surface_matrix`.
