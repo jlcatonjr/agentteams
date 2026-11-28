@@ -101,6 +101,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Who notices:** an operator who uses `--reconcile-apply` to give agents the runner's `mcpServers` block, to
   restore `Write`/`Edit` after turning `write_policy` off, or to add `Read` when switching a team to the
   read-only set; and any script that ignored the command's exit code.
+- **Teams that have not yet applied 1.3.3's `devops-bloat` entry:** `agents:` is a capability key, so on Copilot
+  the orchestrator's new `agents:` slug is a widening: `--reconcile-apply` prints `REFUSED` for it and exits 1 until
+  a `reconcile-apply-widen` decision as above (operator-signed with `effect_grants` in a governed workspace, an
+  approved author's PASS otherwise) is recorded; the other keys still apply.
 
 ### changed (the pre-commit hook no longer stages working-tree maps into an agent session's commit)
 

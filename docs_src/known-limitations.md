@@ -119,9 +119,10 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
 
 ### Clearances bind by id prefix; prose scope is not enforced
 
-- **What:** a clearance binds to the newest decision row whose id starts with the action id. A clearance named
-  differently never binds. An older, unconsumed single-use row can clear instead of the one you intended, so a
-  stale clearance can be replayed when its scope lives only in prose.
+- **What:** a clearance binds to the newest decision row whose id is the action id, or the action id followed by
+  `-`, `_`, `.` or `:` and more; a clearance named differently never binds. So if your intended clearance's id
+  does not match the action, an older unconsumed single-use row that does match can clear instead, and a stale
+  clearance can be replayed when its scope lives only in prose.
 - **Who:** every signing-governed team that records clearances by hand.
 - **Workaround:** name clearances `<action>-<instance>`, and restrict them with the `scope` column.
 - **Tracking:** CHANGELOG `[1.0.0-rc.10]`, "a HALT blocks every action named in its id", "Documented known
@@ -145,7 +146,7 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
   descriptor.
 - **Who:** only a process that can rewrite the team dir while a gate runs; such a process can already edit the
   files themselves. Reading every governance file through one directory descriptor would close it; it needs the
-  log's format check to read from that descriptor too, so it is not in 1.3.2.
+  log's format check to read from that descriptor too, so it is not in 1.3.4.
 
 ### A retraction recorded in another team directory does not void this log's older clearances
 
@@ -159,17 +160,13 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
 - **Workaround:** record both the HALT and its retraction in the canonical governance log, the HALT first, or
   re-sign the clearance after the retraction. A `HALT-RETRACTED` row alone there voids nothing: a retraction only
   counts when it clears a HALT open in the same log.
-- **Decision:** the design is decided after 1.3.2. A test pins the current behaviour, so a change is deliberate.
+- **Decision:** the design is not decided yet. A test pins the current behaviour, so a change is deliberate.
 
 ### Through 1.3.3: a clearance recorded before a HALT's retraction took effect after it (fixed in 1.3.4, #616)
 
-- **What (agentteams ≤ 1.3.3):** a PASS or CONDITIONAL PASS recorded for an action while a HALT on it was open
-  cleared the action as soon as that HALT was retracted, without anyone reviewing it at retraction time. A PASS
-  recorded before the HALT revived the same way, unless the HALT's own id was the action's id (or the action's id
-  plus a `-`, `_`, `.` or `:` suffix): such a HALT is itself the newest matching row, so the gate kept refusing.
-  A HALT on a family id, or one that names the action only as tokens inside its id, is not, so an older PASS for
-  the action cleared once it was retracted. The same older row could also register a standing sandbox or S-10
-  exception after the retraction.
+- **What (agentteams ≤ 1.3.3):** after a HALT was retracted, an earlier PASS or CONDITIONAL PASS for the action,
+  recorded while the HALT was open or in some cases before it, could clear the action again without review. A
+  standing exception bound to such a row could resume too.
 - **Now:** an accepted retraction of a HALT on the action, on its family or on a `derives_from` ancestor voids every
   earlier permission for that action. A PASS or CONDITIONAL PASS older than the retraction is void, and the gate says
   which rows; the newest matching row still decides, so a void row never falls through to an older one. A standing
@@ -179,7 +176,7 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
 - **Who:** teams that retract a HALT and have an older clearance for the same action, or a standing exception bound
   to one. On 1.3.4, record a fresh decision after the retraction.
 - **Workaround (1.3.3 or earlier):** record no PASS on an id that has an open HALT. After a retraction, and before
-  the next render, treat every earlier clearance for that action as void and record a fresh decision. Check
+  any gated command runs, treat every earlier clearance for that action as void and record a fresh decision. Check
   `references/exception-registry.json` for a standing exception bound to such a row and retire it.
 - **Still open:** a waiver issued before the retraction still clears: a waiver's issue time is an unsigned
   timestamp in another log, so it cannot be ordered against the retraction row reliably.
