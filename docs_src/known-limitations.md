@@ -504,8 +504,10 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
   version, the runner refuses every launch.
 - **Workaround:** install a tested version (for example `npm install -g @openai/codex@0.160.1`), or update
   agentteams to a release that lists yours.
-- **Residual:** the check trusts what the `codex` first on `PATH` says about itself. A wrapper that prints a tested
-  version while starting another release passes; keep `PATH` to directories agents cannot write.
+- **Residual:** the runner resolves `codex` once, refuses it inside the project, `CODEX_HOME` or a write root, and
+  starts exactly that path, but it trusts what that program says about itself. A wrapper outside those paths that
+  prints a tested version while starting another release passes. `codex --version` runs outside the launcher, as
+  the operator; a check that times out is killed, but a child process it started is not.
 - **Tracking:** 1.0 known limitation, now a refusal (found by baseAgent).
 
 ## Copilot (`--framework copilot-vscode`, `--framework copilot-cli`)

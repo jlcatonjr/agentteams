@@ -48,7 +48,8 @@ CODEX_ROLE_GATE_SHA256 = "4f2bda5fc06cdb664598dd1da08252c20314cb0f397557362d4f52
 #: the gate is kept fast; it is stated so the bound is visible rather than Codex's unstated default.
 HOOK_TIMEOUT_SECONDS = 60
 #: The codex-cli versions the gate's hook contract was probed live on. The runner refuses to start the gate on any
-#: other version. Add one only after re-running the live probes recorded in the gate's docstring on it.
+#: other version. Add one only after re-running the live probes recorded in the gate's docstring on it. Keep the list
+#: oldest first: the runner's refusal suggests installing the LAST entry.
 CODEX_TESTED_VERSIONS: tuple[str, ...] = ("0.160.1",)
 _ROLE_GATE_SOURCE = Path(__file__).resolve().parent.parent / "data" / "codex-role-gate.py"
 
