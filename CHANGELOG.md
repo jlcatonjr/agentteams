@@ -6,6 +6,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### tests (agent bodies get a size budget, and their reference pointers and prohibitions are checked)
+
+- Every agent body rendered from the example briefs for copilot-vscode, copilot-cli, claude, goose, agents-md and
+  codex must stay within 28,000 characters; the orchestrator and security bodies, already over it, carry ceilings
+  at today's sizes that may only fall. For Codex the body is `developer_instructions`, for Goose the
+  `instructions` block, for agents-md the whole file, and otherwise the text after the front matter.
+- Agent templates may not gain long lists (12 or more items or table rows, a list or table over 1,500 characters,
+  a code block over 800, a `###` section over 3,000); today's count per template may only fall, and an index or
+  trigger table can be marked exempt.
+- Every backticked `references/` path in a rendered body must exist in that framework's output, and an agent told
+  to read a reference must have a read tool. Today's misses are listed in the test: runtime files no render
+  writes, Copilot paths printed in Claude and Goose bodies, `agent-updater` and `cleanup` without a read tool,
+  and the Codex interop projection, which does not copy references.
+- Every sentence of the security and orchestrator templates that says never, must not, only, refuse or HALT is
+  recorded and must stay in the rendered body.
+- **Who notices:** contributors; a template change that grows a body or a list, drops a prohibition or adds a
+  dangling reference now fails. No product change.
+
 ### security (a generated reference's fenced rule detail is Tier 4, and bounded)
 
 - **What changed:** C-4 (in the instructions file, the orchestrator's Constitutional Core and
