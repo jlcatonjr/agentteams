@@ -387,15 +387,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `workspace-privilege-scoping.md`, now say how to make a log carry signed rows: migrate it with
   `--migrate-decision-log`, then sign with `--sign-decision`, or set `AGENTTEAMS_DECISION_SIGNING_KEY`.
 
-### added (`--doctor` and every Claude render say whether the constitutional gate runs)
+### added (`--doctor` and every Claude render say whether the project settings wire the constitutional gate)
 
-- **What changed:** `--doctor` has a "Constitutional gate" section: `ACTIVE`, or `NOT ACTIVE` / `UNKNOWN` with the
-  reason (no `hooks.PreToolUse` entry in `.claude/settings.json` runs the gate, `disableAllHooks` is true, the hook
-  script is missing, no interpreter the gate tries imports agentteams, a settings file is unreadable). It is a
-  WARN and never changes the exit code. A Claude generate or `--update` prints one `NOTE` line in the same case.
-  Before, only `--check-wiring` showed it.
-- **Who notices:** an operator of a Claude team whose gate hook was never merged into the live settings: the team
-  looked governed while no content-bearing write was checked. Nothing is written; agentteams still never edits
+- **What changed:** `--doctor` has a "Constitutional gate" section. `wired in project settings` means only that
+  `.claude/settings.json` or `settings.local.json` has a `hooks.PreToolUse` entry running the gate, neither sets
+  `disableAllHooks`, and the hook script exists. The line names what is not checked: user-level and managed Claude
+  settings (which can disable hooks), the hook script's content, and the gate's interpreter (`--check-wiring` checks
+  that). Otherwise it reports `NOT WIRED` or `UNKNOWN` with the reason. It is a WARN and never changes the exit code.
+  A Claude generate or `--update` prints one `NOTE` line when the gate is not wired. Before, only `--check-wiring`
+  showed any of this.
+- **It reads files only:** neither path starts a process, so nothing an agent planted in the project runs.
+- **Who notices:** an operator of a Claude team whose gate hook was never merged into the project settings: the
+  team looked governed while no content-bearing write was checked. Nothing is written; agentteams still never edits
   `settings.json`.
 
 ### security (`--sign-decision` refuses, before the key is read, rows the gate or the log would refuse)
