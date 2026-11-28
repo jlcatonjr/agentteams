@@ -160,7 +160,7 @@
     },
     "memory_index_include_ignored": {
       "type": "boolean",
-      "description": "Present (true) only when the brief keeps gitignored files in the memory index; absent, they are left out except under workSummaries/, references/plans/ and the manifest-named paths."
+      "description": "Present (true) only when the brief keeps gitignored files in the memory index; absent, they are left out except under workSummaries/, references/plans/ and the exact memory_index_extra_files."
     },
     "advisories": {
       "type": "array",

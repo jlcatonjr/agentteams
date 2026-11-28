@@ -163,6 +163,14 @@ A folder or glob entry indexes, and the committed index carries snippets of, eve
 Where a later note may hold restricted content, name checked documents one by one instead. Each build and
 `--refresh-index` prints what the index leaves out under `Projects/` and `docs/`.
 
+**Gitignored files (`memory_index_include_ignored`).** In a git repository the build leaves out every file git ignores or cannot classify, so a committed index carries no snippet of it. Kept although ignored: files under `workSummaries/` and `references/plans/`, and the exact files in `memory_index_extra_files`. Folder and glob entries in `memory_index_extra_dirs` go through the filter like the defaults; the build says how many files each entry lost, so you can name the ones to keep. A symlink is kept only when its path and its target both pass (a target outside the project is left out). Files beyond a symlinked folder or inside a nested repository or submodule are left out. When git is missing, times out or refuses the repository, every file that needed its answer is left out. The control is the repository's own `.gitignore`: global excludes and `.git/info/exclude` also count, but only on the machine that has them. `memory_index_include_ignored: true` keeps every file (the behaviour before the filter). Outside git nothing changes.
+
+```json
+{
+  "memory_index_include_ignored": true
+}
+```
+
 **When to add entries.** Add a directory if it (a) contains durable, history-bearing markdown that current-state grep tooling regularly searches, and (b) is not already covered by a default source. Do *not* add code or test directories — the index is a *history layer*, not a structural index (see Invariant Rule 1 in `agentteams/templates/universal/navigator.template.md`).
 
 **Reference example.** agentteams itself declares `agentteams/templates` and `examples` in its own `_build-description.json`, so prior-art queries against template phrasing and example briefs surface in the index alongside work summaries.

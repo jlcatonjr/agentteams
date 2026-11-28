@@ -978,10 +978,10 @@ def _memory_index_sources(manifest: dict, output_dir: Path, notes: list[str] | N
     directories are excluded by name (``_SCRATCH_DIR_NAMES``) from **every**
     recursive scan, including consumer-declared ``memory_index_extra_dirs``.
 
-    Gitignored files are left out (``finish_sources``), so a committed index carries no
-    snippet of them, except under ``workSummaries/`` and ``references/plans/`` (local, yet
-    the durable history this index serves) and paths the manifest names in
-    ``memory_index_extra_dirs`` / ``_files``; ``memory_index_include_ignored: true`` keeps all.
+    In a repository, gitignored or unclassifiable files are left out (``finish_sources``),
+    except under ``workSummaries/`` and ``references/plans/`` (local, yet the durable history
+    this index serves) and files named in ``memory_index_extra_files``;
+    ``memory_index_include_ignored: true`` keeps all.
 
     Separately, an operator may *opt in* to dropping specific durable sources via
     the manifest's ``memory_index_exclude`` (project-relative paths/globs). That is
@@ -1018,7 +1018,7 @@ def _memory_index_sources(manifest: dict, output_dir: Path, notes: list[str] | N
     #   - a directory otherwise (recursively scanned for *.md).
     # Safety: reject absolute paths, traversal that escapes project_root, and
     # symlinked escapes (post-glob realpath check).
-    extra, extras = manifest.get("memory_index_extra_dirs"), []
+    extra, extras = manifest.get("memory_index_extra_dirs"), {}
     if isinstance(extra, list):
         try:
             project_root_resolved = project_root.resolve()
@@ -1052,7 +1052,7 @@ def _memory_index_sources(manifest: dict, output_dir: Path, notes: list[str] | N
                     real.relative_to(project_root_resolved)
                 except (ValueError, OSError):
                     continue
-                extras.append(c)
+                extras.setdefault(raw, []).append(c)
     from agentteams.memory_index_surfaces import finish_sources  # named files, gitignore, excludes
 
     return finish_sources(manifest, project_root, sources, extras, notes)

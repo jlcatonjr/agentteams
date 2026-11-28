@@ -11,14 +11,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **What changed:** in a git repository, building the memory index now leaves out files git ignores, so the
   committed `memory-index.json` carries no snippet of a machine-local or restricted file that happens to exist at
   build time (an ignored `bridge-*.report.md` under `references/` was indexed before). Kept although ignored: files
-  under `workSummaries/` and `references/plans/`, and paths named in `memory_index_extra_dirs` or
-  `memory_index_extra_files`. Tracked files are never left out. The new brief key
-  `memory_index_include_ignored: true` restores the old source set. Outside git nothing changes. If git is missing,
-  times out or refuses the repository, the index is built as before and the build says so.
-- **Who notices:** a team whose index sources include ignored files. On its next update or `--refresh-index` the
-  index shrinks (`source_count` drops) and the build prints `Memory index: skipped N gitignored file(s)`; a query
-  against an index built before the change reports it stale until it is refreshed. Review the one-time diff of the
-  committed index; to keep an ignored folder indexed, list it in `memory_index_extra_dirs`.
+  under `workSummaries/` and `references/plans/`, and the exact files in `memory_index_extra_files`. Folder and glob
+  entries in `memory_index_extra_dirs` are filtered like the defaults. Tracked files are never left out. A symlink is
+  kept only when its target passes too (a target outside the project is left out).
+- **Fails closed inside a repository:** a file git cannot classify (beyond a symlinked folder, inside a nested
+  repository or submodule) is left out, and when git is missing, times out or refuses the repository, every file
+  that needed its answer is left out; each case is counted in a build notice. Only outside any repository is the
+  source set unchanged. The new brief key `memory_index_include_ignored: true` restores the old source set.
+- **The control is the repository's `.gitignore`:** global excludes and `.git/info/exclude` count too, but only on
+  the machine that has them.
+- **Who notices:** a team whose index sources include ignored, linked or nested files. On its next update or
+  `--refresh-index` the index shrinks (`source_count` drops) and the build prints `Memory index: skipped N
+  gitignored file(s)`, plus how many files each `memory_index_extra_dirs` entry lost; a query against an index
+  built before the change reports it stale until it is refreshed. Review the one-time diff of the committed index;
+  to keep an ignored file indexed, name it in `memory_index_extra_files`.
 
 ### security (every integrity-pinned whole-value check refuses a trailing newline)
 

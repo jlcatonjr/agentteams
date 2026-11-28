@@ -1,10 +1,12 @@
 """The memory index leaves gitignored files out, so a committed index carries no snippet of them.
 
 An ignored report under ``references/`` used to be indexed because the ``references`` scan saw every ``*.md``; which
-ignored files happened to exist at build time decided what the committed index held. Gitignored files are now left
-out, except under ``workSummaries/`` and ``references/plans/`` (local, but the durable history the index serves) and
-paths the manifest names. ``memory_index_include_ignored: true`` restores the old set, and outside git nothing
-changes. When git gives no answer the sources are left as they were, with a notice.
+ignored files happened to exist at build time decided what the committed index held. Inside a git repository,
+gitignored files are now left out, except under ``workSummaries/`` and ``references/plans/`` (local, but the durable
+history the index serves) and the exact files in ``memory_index_extra_files``. A file is kept only when its path and
+its real path both pass. A file git cannot classify (beyond a symlinked folder, inside a nested repository, or any
+file when git gives no answer) is left out. ``memory_index_include_ignored: true`` restores the old set, and outside
+git nothing changes.
 """
 
 from __future__ import annotations
@@ -16,14 +18,26 @@ from pathlib import Path
 import pytest
 
 import build_team
+from agentteams import git_exec
 from agentteams import memory_index_surfaces as mis
 from agentteams.analyze import build_manifest
 
 REPORT = "references/bridges/x/bridge-1.report.md"
+SECRET = "restricted-snippet-zq7"
+_ID = ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+       "-c", "protocol.file.allow=always")
+
+
+@pytest.fixture(autouse=True)
+def _isolated_git_config(monkeypatch):
+    """The git commands these tests run read no global or system config. The code under test drops both variables
+    (``git_exec.scrubbed_env``), so this cannot mask that; ``test_injected_config_is_dropped`` checks it."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
 
 
 def _git(root: Path, *args: str) -> None:
-    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+    subprocess.run(["git", *_ID, "-C", str(root), *args], check=True, capture_output=True)
 
 
 def _project(root: Path, *, ignore: str | None = "**/bridge-*.report.md\nworkSummaries/\nreferences/plans/\nnotes/\n",
@@ -32,7 +46,8 @@ def _project(root: Path, *, ignore: str | None = "**/bridge-*.report.md\nworkSum
     for rel in ("references/policy.md", REPORT, "workSummaries/daily/d.md", "references/plans/p.plan.md",
                 "notes/n.md"):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        (root / rel).write_text(f"# {rel}\n\nbody text\n", encoding="utf-8")
+        body = SECRET if rel in (REPORT, "notes/n.md") else "body text"
+        (root / rel).write_text(f"# {rel}\n\n{body}\n", encoding="utf-8")
     (root / ".github" / "agents").mkdir(parents=True, exist_ok=True)
     if repo:
         _git(root, "init", "-q")
@@ -47,19 +62,30 @@ def _rels(manifest: dict, root: Path, notes: list[str] | None = None) -> set[str
     return {p.relative_to(root).as_posix() for p in sources}
 
 
-def test_gitignored_report_is_not_indexed(tmp_path: Path):
+def _index_text(root: Path, monkeypatch) -> str:
+    from agentteams.cli import artifacts
+
+    monkeypatch.setattr(artifacts, "_validate_memory_index_bytes", lambda *_a, **_k: None)  # no jsonschema needed
+    out = root / ".github" / "agents"
+    build_team._write_memory_index({"existing_project_path": str(root), "project_name": "P"}, out, report=False)
+    return "".join(p.read_text(encoding="utf-8") for p in (out / "references").glob("memory-index*.json"))
+
+
+def test_gitignored_report_is_not_indexed(tmp_path: Path, monkeypatch):
     root = _project(tmp_path)
     notes: list[str] = []
     rels = _rels({}, root, notes)
     assert REPORT not in rels and "references/policy.md" in rels
     assert notes == ["skipped 1 gitignored file(s); set memory_index_include_ignored: true to keep them, "
-                     "or name them in memory_index_extra_files / memory_index_extra_dirs"]
+                     "or name them in memory_index_extra_files"]
+    assert SECRET not in _index_text(root, monkeypatch)
 
 
-def test_negative_control_the_same_report_not_ignored_is_indexed(tmp_path: Path):
+def test_negative_control_the_same_report_not_ignored_is_indexed(tmp_path: Path, monkeypatch):
     root = _project(tmp_path, ignore="unrelated/\n")
     notes: list[str] = []
     assert REPORT in _rels({}, root, notes) and notes == []
+    assert SECRET in _index_text(root, monkeypatch)
 
 
 def test_a_tracked_file_matching_an_ignore_rule_stays(tmp_path: Path):
@@ -71,16 +97,19 @@ def test_a_tracked_file_matching_an_ignore_rule_stays(tmp_path: Path):
 
 def test_worksummaries_and_plans_stay_indexed_when_ignored(tmp_path: Path):
     root = _project(tmp_path)
-    rels = _rels({}, root)
-    assert {"workSummaries/daily/d.md", "references/plans/p.plan.md"} <= rels
+    assert {"workSummaries/daily/d.md", "references/plans/p.plan.md"} <= _rels({}, root)
 
 
-def test_extra_dirs_opt_in_beats_gitignore(tmp_path: Path):
+def test_only_exact_extra_files_beat_gitignore(tmp_path: Path):
     root = _project(tmp_path)
-    assert "notes/n.md" in _rels({"memory_index_extra_dirs": ["notes"]}, root)
-    assert REPORT in _rels({"memory_index_extra_dirs": ["references/bridges/*/*.md"]}, root)
     assert REPORT in _rels({"memory_index_extra_files": [REPORT]}, root)
-    assert REPORT not in _rels({"memory_index_extra_dirs": ["notes"]}, root)  # naming one path keeps only that one
+    for entry, rel in (("notes", "notes/n.md"), ("references/bridges/*/*.md", REPORT)):
+        notes: list[str] = []
+        assert rel not in _rels({"memory_index_extra_dirs": [entry]}, root, notes)
+        assert f"memory_index_extra_dirs entry '{entry}' left out 1 file(s) git ignores or cannot classify; " \
+               "name the ones to keep in memory_index_extra_files" in notes
+    assert "notes/n.md" in _rels({"memory_index_extra_dirs": ["notes"], "memory_index_extra_files": ["notes/n.md"]},
+                                 root)
 
 
 def test_include_ignored_switch_restores_old_set(tmp_path: Path):
@@ -103,20 +132,26 @@ def test_exclude_still_applies_after_the_filter(tmp_path: Path):
     assert "references/policy.md" not in _rels({"memory_index_exclude": ["references/policy.md"]}, root)
 
 
+def _assert_fails_closed(root: Path, notes: list[str], monkeypatch, why: str) -> None:
+    rels = _rels({}, root, notes)
+    assert REPORT not in rels and "references/policy.md" not in rels  # nothing git had to classify
+    assert {"workSummaries/daily/d.md", "references/plans/p.plan.md"} <= rels
+    assert len(notes) == 1 and f"git gave no answer ({why}" in notes[0]
+    assert SECRET not in _index_text(root, monkeypatch)
+
+
 @pytest.mark.parametrize("exc", [FileNotFoundError("git"), subprocess.TimeoutExpired("git", 10)])
-def test_git_missing_or_hung_leaves_sources_unchanged_with_a_notice(tmp_path: Path, monkeypatch, exc):
+def test_git_missing_or_hung_leaves_out_what_it_did_not_classify(tmp_path: Path, monkeypatch, exc):
     root = _project(tmp_path)
 
     def boom(*_a, **_k):
         raise exc
 
-    monkeypatch.setattr(mis.subprocess, "run", boom)
-    notes: list[str] = []
-    assert REPORT in _rels({}, root, notes)
-    assert len(notes) == 1 and "gitignored files were not left out (could not run git" in notes[0]
+    monkeypatch.setattr(git_exec.subprocess, "run", boom)
+    _assert_fails_closed(root, [], monkeypatch, "could not run git")
 
 
-def test_a_hung_git_is_killed_at_the_timeout(tmp_path: Path, monkeypatch):
+def test_a_real_hung_git_is_killed_at_the_timeout(tmp_path: Path, monkeypatch):
     root = _project(tmp_path)
     fake = tmp_path / "bin"
     fake.mkdir()
@@ -124,31 +159,91 @@ def test_a_hung_git_is_killed_at_the_timeout(tmp_path: Path, monkeypatch):
     (fake / "git").chmod(0o755)
     monkeypatch.setenv("PATH", str(fake))
     monkeypatch.setattr(mis, "_GIT_TIMEOUT_S", 0.5)
-    notes: list[str] = []
-    assert REPORT in _rels({}, root, notes) and "TimeoutExpired" in notes[0]
+    _assert_fails_closed(root, [], monkeypatch, "could not run git (TimeoutExpired)")
 
 
-def test_a_broken_repository_leaves_sources_unchanged_with_a_notice(tmp_path: Path):
+def test_a_broken_repository_leaves_out_what_it_did_not_classify(tmp_path: Path, monkeypatch):
     root = _project(tmp_path, repo=False)
     (root / ".git").write_text("gitdir: /nonexistent/worktree\n", encoding="utf-8")
+    _assert_fails_closed(root, [], monkeypatch, "git check-ignore failed")
+
+
+def test_a_submodule_or_nested_repository_does_not_turn_the_filter_off(tmp_path: Path, monkeypatch):
+    inner = tmp_path / "inner"
+    inner.mkdir()
+    _git(inner, "init", "-q")
+    (inner / "s.md").write_text(f"# s\n\n{SECRET}\n", encoding="utf-8")
+    _git(inner, "add", "s.md")
+    _git(inner, "commit", "-qm", "i")
+    root = _project(tmp_path / "proj")
+    _git(root, "submodule", "add", "-q", str(inner), "references/sm")
+    nested = root / "references" / "nested"
+    nested.mkdir()
+    _git(nested, "init", "-q")
+    (nested / "n.md").write_text("# n\n", encoding="utf-8")
     notes: list[str] = []
-    assert REPORT in _rels({}, root, notes)
-    assert len(notes) == 1 and "git check-ignore failed" in notes[0]
+    rels = _rels({}, root, notes)
+    assert not {"references/sm/s.md", "references/nested/n.md", REPORT} & rels and "references/policy.md" in rels
+    assert any(n.startswith("left out 2 file(s) beyond a symlinked folder or inside a nested repository") for n in notes)
+    assert SECRET not in _index_text(root, monkeypatch)
 
 
-def test_the_repository_cannot_run_code_and_the_environment_cannot_redirect_git(tmp_path: Path, monkeypatch):
+def test_a_symlinked_folder_does_not_turn_the_filter_off(tmp_path: Path, monkeypatch):
+    root = _project(tmp_path / "proj")
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere" / "e.md").write_text(f"# e\n\n{SECRET}\n", encoding="utf-8")
+    (root / "references" / "linked").symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+    (root / "docs_src").mkdir()
+    (root / "docs_src" / "linked.md").symlink_to(root / "notes" / "n.md")  # a link file into an ignored folder
+    rels = _rels({"memory_index_extra_dirs": ["references/linked"]}, root)
+    assert not {"references/linked/e.md", "docs_src/linked.md", REPORT} & rels and "references/policy.md" in rels
+    assert SECRET not in _index_text(root, monkeypatch)
+
+
+def test_a_link_is_kept_only_when_its_target_passes(tmp_path: Path):
+    root = _project(tmp_path / "proj")
+    ws = root / "workSummaries" / "daily"
+    (ws / "to-ignored.md").symlink_to(root / "notes" / "n.md")
+    (ws / "to-policy.md").symlink_to(root / "references" / "policy.md")
+    (root / "references" / "tracked-link.md").symlink_to(root / "notes" / "n.md")
+    _git(root, "add", "references/tracked-link.md")  # tracked, so git never reports the link path itself
+    (tmp_path / "out.md").write_text("# out\n", encoding="utf-8")
+    (ws / "to-outside.md").symlink_to(tmp_path / "out.md")
+    notes: list[str] = []
+    rels = _rels({}, root, notes)
+    assert "workSummaries/daily/to-policy.md" in rels
+    assert not {"workSummaries/daily/to-ignored.md", "references/tracked-link.md",
+                "workSummaries/daily/to-outside.md"} & rels
+    assert "left out 1 file(s) whose real path is outside the project" in notes
+
+
+def test_injected_config_is_dropped(tmp_path: Path, monkeypatch):
+    """Each variable would make git ignore ``references/policy.md`` if it reached git."""
+    root = _project(tmp_path / "proj")
+    excludes = tmp_path / "excludes"
+    excludes.write_text("references/policy.md\n", encoding="utf-8")
+    config = tmp_path / "gitconfig"
+    config.write_text(f"[core]\n\texcludesFile = {excludes}\n", encoding="utf-8")
+    other = _project(tmp_path / "other", ignore="references/policy.md\n")
+    for env in ({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.excludesFile", "GIT_CONFIG_VALUE_0": str(excludes)},
+                {"GIT_CONFIG_PARAMETERS": f"'core.excludesfile'='{excludes}'"},
+                {"GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1"},
+                {"GIT_DIR": str(other / ".git"), "GIT_WORK_TREE": str(other)}):
+        with monkeypatch.context() as m:
+            for key, value in env.items():
+                m.setenv(key, value)
+            assert "references/policy.md" in _rels({}, root), env
+            m.setattr(git_exec, "scrubbed_env", lambda: dict(os.environ))  # sensitivity: unscrubbed, it bites
+            assert "references/policy.md" not in _rels({}, root), env
+
+
+def test_the_repository_cannot_run_code(tmp_path: Path):
     root = _project(tmp_path)
     marker = tmp_path / "ran"
     script = tmp_path / "fsmon.sh"
     script.write_text(f"#!/bin/sh\ntouch {marker}\n", encoding="utf-8")
     script.chmod(0o755)
     _git(root, "config", "core.fsmonitor", str(script))
-    other = _project(tmp_path / "other", ignore="unrelated/\n")
-    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
-    monkeypatch.setenv("GIT_WORK_TREE", str(other))
-    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
-    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.excludesFile")
-    monkeypatch.setenv("GIT_CONFIG_VALUE_0", os.devnull)
     assert REPORT not in _rels({}, root)
     assert not marker.exists()
 
