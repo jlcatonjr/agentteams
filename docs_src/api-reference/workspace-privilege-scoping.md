@@ -802,7 +802,11 @@ stricter than for the signing-governed marker:
   `git` reads as on, whatever the dir holds, and prints `gates-only marker: git failed ... (fail-closed)`. So **a
   team that never added the marker can have its HMAC-signed and unsigned clearances and its waivers refused while
   git is failing** there (a malformed git config, `safe.directory` refusing the repository, `git` not on `PATH`).
-  Fix git and the gate decides as before;
+  Fix git and the gate decides as before. This includes a stray, empty or unreadable `.git` in the team dir or any
+  folder above it: git cannot read it, so the gate prints `gates-only marker: git failed for <team dir> (<git's
+  message>); treating it as gates-only (fail-closed)` and refuses that team's HMAC-signed and unsigned rows and its
+  waivers even though it never added the marker. Remove the stray `.git` (or make it readable) and the gate decides
+  as before;
 - git runs with a scrubbed environment (no inherited `GIT_DIR`, `GIT_CONFIG_*`, ...), without replace objects and
   without grafts (`GIT_GRAFT_FILE` points at an empty file, so neither the variable nor `.git/info/grafts` can cut
   the marker's history).

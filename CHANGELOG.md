@@ -26,7 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   remote whose default branch resolves, or the mode is permanent there. A team dir without the marker is decided as
   before, except while git is failing in a repository that encloses it (a malformed git config, a `safe.directory`
   refusal, `git` missing from `PATH`): then its HMAC-signed and unsigned clearances and its waivers are refused
-  until git works again.
+  until git works again. This includes a stray, empty or unreadable `.git` in the team dir or any folder above it:
+  git cannot read it, so the gate prints `gates-only marker: git failed for <team dir> (<git's message>); treating
+  it as gates-only (fail-closed)` and refuses that team's HMAC-signed and unsigned rows and its waivers even though
+  it never added the marker. Remove the stray `.git` (or make it readable) and the gate decides as before.
 
 ### security (a decision row can carry a signed `expires_at` that the gate enforces)
 

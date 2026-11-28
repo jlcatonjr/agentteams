@@ -426,7 +426,10 @@ def _marker_tracked(agents_dir: Path, marker: str = GOVERNED_MARKER, *,
         listed = git("ls-files", "--error-unmatch", "--", str(rel))
         if listed.returncode == 0:
             return True
-        upstream = git("rev-parse", "--verify", "-q", "@{upstream}").stdout.strip()
+        up = git("rev-parse", "--verify", "-q", "@{upstream}")  # 1 = no upstream; anything else is a failure
+        if failing and up.returncode not in (0, 1):
+            return _git_failed(policy, agents_dir, up.stderr)
+        upstream = up.stdout.strip()
         refs = (*_GOVERNING_REFS, *((upstream,) if upstream else ()))
         found = git("cat-file", "--batch-check", stdin="".join(f"{r}:./{rel.as_posix()}\n" for r in refs))
         if found.returncode == 0 and any(" blob " in ln for ln in found.stdout.splitlines()):

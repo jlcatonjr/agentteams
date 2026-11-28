@@ -224,7 +224,8 @@ def test_a_planted_git_between_the_gates_dir_and_the_root_does_not_hide_a_halt(r
     gates = _gates(repo, script)
     (gates / ".git").mkdir()  # an empty, planted marker in the gates dir itself
     (repo / ".github" / ".git").write_text("gitdir: /nowhere\n")  # and one in between
-    assert cb.check_file_clearance(gates, "survey-s5", script)[0] is False
+    cleared, reason = cb.check_file_clearance(gates, "survey-s5", script)
+    assert cleared is False and "is HALT" in reason   # the HALT refuses, not the gates-only mode the plants turn on
 
 
 def test_a_gates_dir_reached_through_a_symlink_still_sees_the_repo(repo: Path, script: Path, tmp_path: Path) -> None:
@@ -315,14 +316,17 @@ def test_a_case_variant_of_the_scope_in_another_log_binds(repo: Path, script: Pa
 
 def test_a_gates_dir_linked_into_another_repo_sees_both_repos(repo: Path, script: Path, tmp_path: Path) -> None:
     other = tmp_path / "other-repo"
-    (other / ".git").mkdir(parents=True)
+    other.mkdir()
+    subprocess.run(["git", "init", "-q", str(other)], check=True, capture_output=True,
+                   env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
     other_main = _team(other / ".github" / "agents", build_log=True)
     _decisions(other_main, [("survey-s5", "HALT")])
     real_gates = _team(other / "gates")
     _decisions(real_gates, [(cb.clearance_action("survey-s5", script), "PASS")])
     os.symlink(real_gates, repo / "gates")
     # given path is in repo (no HALT there), resolved path is in other-repo (HALT): both roots are scanned
-    assert cb.check_file_clearance(repo / "gates", "survey-s5", script)[0] is False
+    cleared, reason = cb.check_file_clearance(repo / "gates", "survey-s5", script)
+    assert cleared is False and "is HALT" in reason
 
 
 @pytest.mark.parametrize("kind", ["loop", "link"])

@@ -168,7 +168,7 @@
     "agentteams/schemas/sandbox-state.schema.json": "84f181582b2c95a732c1c7efd7540b6a0f4b4c613a6d621d6a4d1228650d9f1e",
     "agentteams/sealed_result.py": "30c467f3551be3e888d0d2bbd24361f87ee02366704b4ed88fc8ee3f7b16a7cc",
     "agentteams/shrink_allow.py": "675c8a61a7ac24e738e8cc6f91f26999bd29a379b1c785161e849046c7614bdd",
-    "agentteams/signing_switch.py": "d55a8399a0fb1629a8a9d2dd6cf46744a2b32f5d632a3398d0e223e953ca200c",
+    "agentteams/signing_switch.py": "c9a61d4474042e1011f24170967555aff9e737e9a19d1bb6f003c11bf62e6dec",
     "agentteams/slugs.py": "7675e8636487e8fbfec07e3d15a91301bd5ca99728fdcfa65952aca538bffa1b",
     "agentteams/templates/universal/hooks/constitutional-gate.py": "48c028f9945bbdf2aec6c16738a74a5968a2cdf3783c1c6bc6e48165e42961c1",
     "agentteams/templates/universal/hooks/grok-gate-shim.py": "7e0c71dd5f2de44e5d981ff00dc5140746b57198c9fdf77d3d97bc3bc128cfdf",

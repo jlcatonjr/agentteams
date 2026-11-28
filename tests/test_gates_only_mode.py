@@ -531,3 +531,23 @@ def test_a_replace_ref_cannot_cut_the_markers_history(tmp_path: Path, monkeypatc
         monkeypatch.setenv(key, value)
     assert _history(tmp_path, **env) == ""              # SENSITIVITY: plain git follows the replacement
     assert gates_only_mode(team)
+
+
+@needs_git
+def test_a_failure_of_only_the_upstream_lookup_keeps_the_mode_on(tmp_path: Path, monkeypatch, capsys) -> None:
+    """An @{upstream} lookup that errors (not "no upstream", exit 1) must not drop the upstream's evidence."""
+    from agentteams import signing_switch as ss
+
+    team = _off_by_the_default_branch(tmp_path)
+    real = ss._git
+
+    def upstream_fails(base, *args, **kw):
+        result = real(base, *args, **kw)
+        if "@{upstream}" in args:
+            return subprocess.CompletedProcess(result.args, 128, "", "fatal: upstream lookup failed")
+        return result
+
+    monkeypatch.setattr(ss, "_git", upstream_fails)
+    assert gates_only_mode(team)
+    assert "upstream lookup failed" in capsys.readouterr().err
+    assert not ss._marker_tracked(team, GATES_ONLY_MARKER)   # NEGATIVE CONTROL: the default policy ignores it
