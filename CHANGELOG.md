@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (a generated reference's fenced rule detail is Tier 4, and bounded)
+
+- **What changed:** C-4 (in the instructions file, the orchestrator's Constitutional Core and
+  `references/instruction-authority.reference.md`) and the security agent's Rule S-6 now name one read file
+  that is not data: the fenced, generator-owned section of a generated reference that the agent's own body names
+  by a read line, read only inside that fence. It counts as the agent's role instructions (Tier 4), may add
+  conditions to a body rule, and cannot grant, relax or carve out anything; its notes section, side files and
+  every other file under `references/` keep their tier, and a grant or relaxation found in a reference is a
+  finding. S-6 still treats that section as reviewed content when the section itself is under review.
+  `constitutional_core` moves to v=4 and `security_rules_invariant` to v=27.
+- **Who notices:** every team on its next `--update --merge` (both fences are restored from the template); no
+  generated reference has such a section yet, so behaviour is unchanged until rule detail moves out of agent bodies.
+
 ### security (whole-value checks refuse a value with a trailing newline)
 
 - **What changed:** whole-value checks now use `fullmatch` instead of `re.match` on a pattern ending in `$`:
