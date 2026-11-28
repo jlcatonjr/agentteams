@@ -888,7 +888,7 @@ def test_runner_text_runs_codex_sandbox_off_inside_the_launcher_with_honest_labe
                    '--setenv CODEX_HOME="$CODEX_HOME"', "--env-allow PATH", "--env-allow HOME",
                    '-- bash -c "$SELF_PROBE" codex-confined --sandbox danger-full-access "$@"',
                    '"${CODEX_CONFINE_EGRESS:-host}"', "$HOME/.config/agentteams/codex-home/", "INSTRUCTION-LEVEL",
-                   "SELF-PROBE FAILED", "exec codex",
+                   "SELF-PROBE FAILED", 'exec "$AGENTTEAMS_CODEX_BIN"',
                    "cannot nest", "--egress proxy", "cannot verify", "mktemp -d"):
         assert needle in text, needle
     assert "/keys/codex" not in text
