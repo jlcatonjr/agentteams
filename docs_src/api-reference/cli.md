@@ -309,7 +309,10 @@ toolchain group's lineage check (`toolchain_group.lineage_problem`) call it too;
 `parse_deadline` is the one strict expiry parser (decision rows and security waivers): ISO-8601 with an explicit UTC
 offset or `Z`, else `ValueError`. `capped_by_expiry` returns the earlier of `when` and the row's `expires_at`
 (`when` when the row has none); the sandbox and S-10 gates register a standing exception's sunset through it.
-Every expiry check reads one clock, `decision_expiry._now()`.
+The checks with no clock of their own read one clock, `decision_expiry._now()`: the destructive-action gate, the
+waiver check, the spent-off-state excuse, a toolchain group's lineage check and `--sign-decision`. The sandbox and
+S-10 gates and `vulnscan.known_report` pass their own `now` (their callers' clock, the current UTC time by
+default) to `expiry_problem` and `capped_by_expiry`.
 
 ### `spec_expiry_refusal(row, *, now=None) -> str | None`
 

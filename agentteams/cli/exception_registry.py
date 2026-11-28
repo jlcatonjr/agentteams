@@ -77,7 +77,7 @@ def load_registry(root: Path) -> dict:
         return {"version": 1, "cap": {}, "exceptions": []}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:   # not UTF-8 is malformed too
         raise ExceptionRegistryError(f"exception registry is unreadable: {exc}") from exc
     if not isinstance(data, dict) or not isinstance(data.get("exceptions"), list):
         raise ExceptionRegistryError(

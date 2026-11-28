@@ -330,3 +330,12 @@ def test_signing_cap_check_refuses_a_malformed_entry_cleanly(exceptions, tmp_pat
     activating, message = er.signing_cap_check(tmp_path, "sandbox-os-off:claude")
     assert activating and "exception registry is malformed" in message and "--audit-exceptions" in message
     assert er.signing_cap_check(tmp_path, "grant-cross-repo-write")[0] is False   # notice family: still reported
+
+
+def test_a_registry_that_is_not_utf8_refuses_cleanly(tmp_path):
+    (tmp_path / "references").mkdir()
+    (tmp_path / er.EXCEPTION_REGISTRY_REL).write_bytes(b'{"exceptions": ["\xff\xfe"]}')
+    with pytest.raises(er.ExceptionRegistryError, match="exception registry is unreadable"):
+        er.load_registry(tmp_path)
+    activating, message = er.signing_cap_check(tmp_path, "sandbox-os-off:claude")
+    assert activating and "unreadable" in message

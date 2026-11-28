@@ -201,3 +201,14 @@ def test_a_repair_never_moves_expires_at(tmp_path):
     split_before = ["2026-11-01", "security", "overwrite", "PASS", "2026-12-01T00:00:00Z", "one file", " not two"]
     fixed, _why = repair._propose(split_before, header_before)
     assert fixed is not None and fixed[4] == "2026-12-01T00:00:00Z" and len(fixed) == len(header_before)
+
+
+def test_the_waiver_check_follows_the_injected_clock(monkeypatch):
+    """_clock sets 2026-11-01: a waiver expiring the day before has expired, one expiring the day after has not."""
+    waiver = {"action_reviewed": "overwrite", "conditions_verified": "verified", "approver": "a", "ticket_id": "T-1",
+              "reason_code": "r", "max_uses": "1", "uses": "0"}
+    with pytest.raises(RuntimeError, match="waiver has expired"):
+        security_gate._validate_security_waiver({**waiver, "expires_at": "2026-10-31T00:00:00Z"}, action="overwrite")
+    with pytest.raises(RuntimeError) as later:   # passes the expiry, then fails on the absent signing key
+        security_gate._validate_security_waiver({**waiver, "expires_at": "2026-11-02T00:00:00Z"}, action="overwrite")
+    assert "expired" not in str(later.value)

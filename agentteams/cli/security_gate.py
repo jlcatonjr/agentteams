@@ -21,6 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from agentteams.atomicio import atomic_rewrite_csv_rows
+from agentteams.cli import decision_expiry
 from agentteams.cli.decision_expiry import assert_unexpired, parse_deadline
 from agentteams.cli.signed_ledger import load_hmac_key, require_strong_hmac_key
 
@@ -589,7 +590,7 @@ def _validate_security_waiver(
         expires_at = parse_deadline(waiver.get("expires_at", ""))
     except ValueError as exc:
         raise RuntimeError(f"waiver expires_at is not an ISO-8601 timestamp with a UTC offset ({exc})") from exc
-    if expires_at <= datetime.now(UTC):
+    if expires_at <= decision_expiry._now():
         raise RuntimeError("waiver has expired")
 
     try:
