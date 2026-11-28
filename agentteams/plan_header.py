@@ -67,7 +67,9 @@ class HeaderError(ValueError):
 
 def _read(path: Path) -> str:
     try:
-        return read_regular_nofollow(path, MAX_BYTES).decode("utf-8")
+        # utf-8-sig drops a leading byte-order mark: the header has to be the first thing in the file,
+        # and a mark kept in the body would land in the middle of it.
+        return read_regular_nofollow(path, MAX_BYTES).decode("utf-8-sig")
     except FileNotFoundError:  # an OSError too; let it through so a caller can tell "absent" from "unreadable"
         raise
     except (OSError, ValueError, UnicodeDecodeError) as exc:
@@ -217,7 +219,8 @@ def new_header(path: Path | str, *, topic: str, kind: str | None = None, date: d
 
     ``type`` comes from the file name (``.plan.md``, ``.report.md``) unless *kind* is given;
     ``week`` from a ``by-week/YYYY-Www`` folder in the path, else from the ISO week of the date.
-    The rest of an existing file is kept byte for byte below the header, after one blank line.
+    The rest of an existing file is kept byte for byte below the header, after one blank line; a
+    leading byte-order mark is dropped, since the header must come first.
 
     Args:
         path: The document.

@@ -127,6 +127,18 @@ def test_new_refuses_a_non_markdown_file_and_a_type_against_the_name(tmp_path: P
     assert not list(tmp_path.iterdir())
 
 
+def test_a_leading_byte_order_mark_is_dropped_not_moved(tmp_path: Path) -> None:
+    path = tmp_path / "x.plan.md"
+    path.write_bytes(b"\xef\xbb\xbf# T\nbody\n")
+    ph.new_header(path, topic="x", date=DAY)
+    data = path.read_bytes()
+    assert data.startswith(b"---\n") and b"\xef\xbb\xbf" not in data and data.endswith(b"---\n\n# T\nbody\n")
+    path.write_bytes(b"\xef\xbb\xbf" + data)  # a header behind a mark still reads, and --set drops the mark
+    assert ph.check(path) == []
+    ph.set_fields(path, state="abandoned", outcome="Dropped.")
+    assert path.read_bytes().startswith(b"---\n")
+
+
 def test_new_keeps_a_body_that_is_only_blank_lines(tmp_path: Path) -> None:
     path = tmp_path / "x.plan.md"
     path.write_text("\n\n# T\n", encoding="utf-8")

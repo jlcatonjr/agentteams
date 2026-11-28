@@ -17,7 +17,7 @@ grep -l '^state: open' tmp/by-week/*/*.plan.md
 **What it does.**
 
 - `--new` writes the header at the top of a `.md` document. The rest of an existing file is kept, byte
-  for byte, below it.
+  for byte, below it; only a leading byte-order mark is dropped, since the header must come first.
 - `--set` changes the author's fields. Nothing below the header is touched.
 - `--check` reports what is wrong with a header.
 
