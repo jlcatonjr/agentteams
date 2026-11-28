@@ -195,7 +195,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Documented:** in known-limitations: gates that read HALTs from other team or surface directories block on an
   open HALT there, but a retraction recorded there does not void this log's older clearances. Record both the
   HALT and its retraction in the canonical governance log (the HALT first), or re-sign the clearance after the
-  retraction. The design is decided after 1.3.1.
+  retraction. The design is not decided yet.
 
 ### security (a retracted `integration-merge` HALT does not revive an older merge PASS, #616)
 
@@ -254,6 +254,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Who notices:** teams that retract a HALT and expected an older clearance, a standing exception or the
   spent-off excuse to resume: record a fresh decision after the retraction.
 - **Not changed:** a waiver issued before the retraction still clears (a waiver's issue time is not signed).
+- This corrects earlier release notes, which said the fix would ship in 1.3.1 and then 1.3.2.
 
 ### security (a HALT on a family id blocks every id under it after a colon, #636)
 
