@@ -57,7 +57,7 @@
     "agentteams/cli/security_gate.py": "7d83f299ebeded2613f86c6b502c6b563539a49454a5e490fdacc35f799d3167",
     "agentteams/cli/sign_decision_refusals.py": "a109723419fee6af01bb21841f189cb34fbb4330aca51b12ab3c53e47903ee73",
     "agentteams/cli/signed_ledger.py": "1f8cca0b62621e5713b6c1527bda3503716e5a95284df40298cec00d4d7c1bad",
-    "agentteams/cli/signer_location.py": "a1ef5ce01bf104fe0926f1ec47dfa3e9e73b23eb934e258ac283d1fab74a6a9b",
+    "agentteams/cli/signer_location.py": "cbf02c7157d91dab99744a47ebfbfc52a5c634031f375076f66124250d94122e",
     "agentteams/cli/toolchain_group.py": "b3c2fc6c9f219b49b413c252183c73c9b63ab9eaecf92e37595d74eff78da04e",
     "agentteams/cli/toolchain_group_commands.py": "2ca54934baf8094f22dc5966380b2dea14efce478136e8d43fa922ea81f24160",
     "agentteams/cli/wasm_agent_commands.py": "564048eeece12d44e0b122193d4e58a8829224588d5e0ee968416929699c1026",

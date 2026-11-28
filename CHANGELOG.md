@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (signing warns when the base interpreter's standard library is not root-owned)
+
+- **What changed:** the signers' install-location check has a new warning, criterion (f): the base interpreter's
+  prefix, standard library or executable, or any directory above them, is not owned by root or is group- or
+  world-writable. A venv or pipx install imports the standard library from its base interpreter, so a user-owned
+  base lets a non-root process replace code the signer runs before it reads the key. The warning names the
+  offending directories (paths under your home shown as `~/`) and says to sign from a root-owned interpreter.
+  It never refuses. `SECURITY.md` ("Signing from a trusted install") gains the matching step.
+- **Who notices:** an operator signing from a Homebrew or pyenv interpreter sees one more warning on every signing
+  run; signing still proceeds.
+
 ### security (a handoff that writes another surface's constitution or runs a self-update render is refused)
 
 - **What changed:** `sandbox_handoff` now refuses a handoff whose commands or `touches` name `.goosehints`,
