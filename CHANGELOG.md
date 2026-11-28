@@ -10,8 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **What changed:** `sandbox_handoff` now treats `.goosehints`, `AGENTS.override.md`, `CLAUDE.local.md` and
   `.github/instructions/` as trust roots, alongside `AGENTS.md`, and refuses a handoff whose commands or `touches`
-  name one. It also refuses a handoff that runs an `agentteams` or `build_team` command with `--self` (or `--sel`),
-  however invoked: that render rewrites this tool's constitution and every agent file. A vulnscan known entry whose
+  name one. It also refuses a handoff step that names the `agentteams` or `build_team` command and has a `--self` (or
+  `--sel`, `--self=…`) word anywhere in it, however invoked: that render rewrites this tool's constitution and
+  every agent file. A vulnscan known entry whose
   target, member name or detail names one of those files is refused too. The refusal says which rule matched:
   governance root, another surface's constitution, capability grant or signing material, or self-update render.
   `AGENTS.md` is matched as a whole file name. Command lines are split into words as bash splits them: `;`, `&&`,

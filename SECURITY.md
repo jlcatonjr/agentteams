@@ -175,13 +175,17 @@ default (#10); every in-process check is a speed bump only, because tampered cod
 3. Build the install on a base interpreter whose prefix, standard library and executable, and every directory
    above them, are owned by root and not group- or world-writable. A venv (pipx's included) imports the base
    interpreter's standard library, and `python -m venv --copies` copies the executable, not the standard
-   library. Check before you install, for example on macOS with a python.org build:
+   library. Check before you install, for example on macOS with a python.org build. Every line the loop prints
+   must show `root` as owner and no `w` in the group or other columns, and the `find` must print nothing:
    ```
-   ls -ld /Library/Frameworks/Python.framework/Versions/3.13 /Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13
-   find /Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13 \( ! -user root -o -perm -g+w -o -perm -o+w \) | head
+   P=/Library/Frameworks/Python.framework/Versions/3.13
+   for p in "$P/bin/python3.13" "$P/lib/python3.13"; do
+     p=$(realpath "$p"); while [ "$p" != / ]; do ls -ld "$p"; p=$(dirname "$p"); done
+   done
+   find "$P/lib/python3.13" \( ! -user root -o -perm -g+w -o -perm -o+w \) | head
    ```
-   The `find` must print nothing. Homebrew on Apple silicon (`/opt/homebrew`) and any interpreter under your
-   home directory are owned by your user, so the signer warns there (criterion (f)).
+   Homebrew's default ownership of its prefix is your user, and so is that of anything under your home
+   directory, so an interpreter from either draws the warning (criterion (f)).
 4. Install from that clone with `pipx install "./<clone>[signing]"`, with `PIPX_HOME` outside the project.
    Do not use a `git+https@tag` URL: it fetches the code again.
 5. Run the absolute console-script path. Never run `python -m agentteams` from a project root, because it

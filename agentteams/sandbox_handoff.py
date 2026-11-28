@@ -329,11 +329,34 @@ def _trust_root_rule(text: str) -> str:
     return ""
 
 
-#: A self-update render: an ``agentteams`` / ``build_team`` command with ``--self`` or the abbreviation argparse
-#: accepts for it (``--sel``). It rewrites this tool's own constitution and every agent file, so it is a trust-root
-#: write whatever the spec says (Rule 15: derived, not declared); the operator runs it directly. A consumer-project
-#: ``agentteams --update … --merge --yes`` is not one and stays an ordinary handoff.
-_SELF_RENDER = re.compile(r"(?:agentteams|build_team)\b[^;&|]*?(?:^|[\s'\"])--self?(?![\w-])")
+#: A self-update render: a step with a word naming this tool (``agentteams``, ``…/agentteams``, ``build_team.py``, or
+#: ``agentteams``/``build_team`` after ``-m``) and, anywhere in the same step, a ``--self`` word (``--sel`` is the
+#: abbreviation argparse accepts, ``--self=…`` is the same flag). It rewrites this tool's own constitution and every
+#: agent file, so it is a trust-root write whatever the spec says (Rule 15: derived, not declared); the operator
+#: runs it directly. Deliberately over-matching: the two words need not belong to one command, so ``';'`` quoted
+#: as an argument cannot split them. A consumer-project ``agentteams --update … --merge --yes`` is not one.
+_SELF_FLAG = re.compile(r"--self?(?:=.*)?", re.DOTALL)
+_TOOL_NAMES = frozenset({"agentteams", "build_team.py"})
+_TOOL_MODULES = ("agentteams", "build_team")
+
+
+def _step_words(run: str, depth: int = 0) -> list[str]:
+    """The words of ``run``, plus the words inside any word that is itself a command line (``bash -c '…'``)."""
+    words = _command_words(run)
+    if depth < 3:
+        words += [w for word in words if any(c.isspace() for c in word) for w in _step_words(word, depth + 1)]
+    return words
+
+
+def _is_self_render(run: str) -> bool:
+    """Whether ``run`` names this tool and a ``--self`` flag anywhere in the step (see :data:`_SELF_FLAG`)."""
+    words = _step_words(run)
+    names_tool = any(
+        w.rsplit("/", 1)[-1] in _TOOL_NAMES
+        or (prev == "-m" and w.split(".", 1)[0] in _TOOL_MODULES)
+        or (w.startswith("-m") and w[2:].split(".", 1)[0] in _TOOL_MODULES)
+        for prev, w in zip(["", *words], words))
+    return names_tool and any(_SELF_FLAG.fullmatch(w) for w in words)
 
 
 def _command_words(run: str) -> list[str]:
@@ -355,8 +378,8 @@ def trust_roots_named(spec: HandoffSpec) -> list[str]:
     """Return the trust roots / capability grants a spec's ``touches`` and commands name or write.
 
     Every ``touches`` entry and every command word is checked, message text included. A self-update render (an
-    ``agentteams`` / ``build_team`` command with ``--self``) is reported too, found in the command as written
-    (so inside a ``bash -c`` string) and in its words (so a quoted ``'--self'`` or ``--"self"``).
+    ``agentteams`` / ``build_team`` command with ``--self``) is reported too: any step with a word naming the tool
+    and a ``--self`` word, after quote removal and inside ``bash -c`` strings (see :data:`_SELF_FLAG`).
 
     Not caught (the check reads names, it does not run or resolve anything): a ``python -c`` import of the CLI,
     a wrapper script or ``make`` target, flags or paths built at run time, globs such as ``AGENTS.m?``, and a
@@ -376,7 +399,7 @@ def trust_roots_named(spec: HandoffSpec) -> list[str]:
     for step in (*spec.steps, *spec.verify):
         words = _command_words(step.run)
         hits |= {f"{w} ({rule})" for w in words if (rule := _trust_root_rule(w))}
-        if _SELF_RENDER.search(step.run) or _SELF_RENDER.search(" ".join(words)):
+        if _is_self_render(step.run):
             hits.add(f"{step.run} (self-update render with --self: the operator runs it directly)")
     return sorted(hits)
 

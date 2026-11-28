@@ -397,6 +397,13 @@ def test_a_name_that_only_contains_agents_md_is_not_a_trust_root(path):
     pytest.param("/opt/tools/venv/bin/agentteams --self --update", id="console-script-path"),
     pytest.param("bash -c 'agentteams --self --update --yes'", id="bash-c"),
     pytest.param("agentteams --check && agentteams --self", id="second-command"),
+    pytest.param("agentteams --description ';' --self --update --merge --yes", id="quoted-semicolon-argument"),
+    pytest.param("agentteams --description '&&' --self", id="quoted-and-argument"),
+    pytest.param("agentteams --description '|' --self", id="quoted-pipe-argument"),
+    pytest.param("agentteams --self=1 --update", id="self-with-value"),
+    pytest.param("agentteams --update --merge --yes --self", id="flag-after-other-options"),
+    pytest.param("python3 -magentteams --sel", id="attached-module"),
+    pytest.param("bash -c \"bash -c 'agentteams --self'\"", id="nested-bash-c"),
 ])
 def test_self_update_render_is_refused(cmd):
     with pytest.raises(sh.HandoffError, match="self-update render"):
@@ -408,6 +415,8 @@ def test_self_update_render_is_refused(cmd):
     pytest.param("agentteams --update --description brief.json --merge --yes", id="consumer-update-brief"),
     pytest.param("agentteams --check", id="check"),
     pytest.param("agentteams --sync --scan-security --security-offline", id="other-s-flags"),
+    pytest.param("echo --self", id="self-word-without-the-tool"),
+    pytest.param("grep -n -- --self docs/cli.md", id="self-word-in-a-search"),
 ])
 def test_a_consumer_update_render_is_an_ordinary_handoff(cmd):
     # Negative control: only --self is a self-update render.
@@ -424,6 +433,7 @@ def test_a_consumer_update_render_is_an_ordinary_handoff(cmd):
     pytest.param("git commit -m x; cp a CLAUDE.md", id="after-semicolon"),
     pytest.param("echo x>CLAUDE.md", id="attached-redirection"),
     pytest.param("cp evil x#; cp evil CLAUDE.md", id="hash-inside-a-word"),
+    pytest.param("git commit -m {x,CLAUDE.md}", id="brace-expansion-message"),
 ])
 def test_message_text_and_hidden_commands_are_still_trust_roots(cmd):
     with pytest.raises(sh.HandoffError, match="trust root"):
