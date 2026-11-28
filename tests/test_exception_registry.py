@@ -294,10 +294,38 @@ def test_audit_exceptions_notes_over_cap_rows_without_failing(tmp_path, capsys):
     assert "[NOTE] 'sandbox-os-off:claude' (2026-11-01) is signed" in capsys.readouterr().err
 
 
-def test_activating_families_follow_the_gates():
-    from agentteams.cli.adopt_merge_gate import ACTION
-    from agentteams.cli.sandbox_effects import GATE_POLICY_WEAKEN, SANDBOX_OS_OFF, SANDBOX_WASM_OFF
+def test_activating_families_follow_the_gates_cap_calls():
+    """Every gate that calls assert_within_aggregate_cap contributes its family, and no other family is listed."""
+    import re
 
-    families = er.activating_families()
-    assert ACTION in families and SANDBOX_OS_OFF in families and "s10-cooldown-exempt" in families
-    assert SANDBOX_WASM_OFF not in families and GATE_POLICY_WEAKEN not in families   # one-shot: no cap check
+    from agentteams.cli import adopt_merge_gate, reconcile_apply_gate, s10_deprecation_gate, s10_exempt_gate
+    from agentteams.cli.sandbox_effects import SANDBOX_RELAXATION_KINDS
+
+    cli = Path(er.__file__).parent
+    callers = sorted(f.name for f in cli.glob("*.py")
+                     if f.name != "exception_registry.py" and "assert_within_aggregate_cap(" in f.read_text("utf-8"))
+    sandbox_src = (cli / "sandbox_relaxation_gate.py").read_text("utf-8")
+    one_shot = {m.group(1) for m in re.finditer(r"Relaxation\((\w+), [^)]*standing=False\)", sandbox_src)}
+    from agentteams.cli import sandbox_effects
+
+    one_shot_kinds = {getattr(sandbox_effects, name) for name in one_shot}
+    expected = {
+        "adopt_merge_gate.py": {adopt_merge_gate.ACTION},
+        "reconcile_apply_gate.py": {reconcile_apply_gate.ACTION},
+        "s10_deprecation_gate.py": {s10_deprecation_gate.DEPRECATION_ACTION},
+        "s10_exempt_gate.py": {s10_exempt_gate.S10_EXEMPT_KIND},
+        "sandbox_relaxation_gate.py": set(SANDBOX_RELAXATION_KINDS) - one_shot_kinds,
+    }
+    assert callers == sorted(expected), "a gate started or stopped checking the cap: update ACTIVATING_FAMILIES"
+    assert one_shot_kinds == {"sandbox-wasm-off", "gate-policy-weaken"}
+    assert set(er.ACTIVATING_FAMILIES) == set().union(*expected.values())
+    assert {"reconcile-apply-widen", "s10-cooldown-deprecated"} <= set(er.ACTIVATING_FAMILIES)
+
+
+@pytest.mark.parametrize("exceptions", [["not-an-object"], [{"id": "x", "status": 7}],
+                                        [{"id": "x", "status": "active", "expires": 20990101}]])
+def test_signing_cap_check_refuses_a_malformed_entry_cleanly(exceptions, tmp_path):
+    _write(tmp_path, {"version": 1, "exceptions": exceptions})
+    activating, message = er.signing_cap_check(tmp_path, "sandbox-os-off:claude")
+    assert activating and "exception registry is malformed" in message and "--audit-exceptions" in message
+    assert er.signing_cap_check(tmp_path, "grant-cross-repo-write")[0] is False   # notice family: still reported

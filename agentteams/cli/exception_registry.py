@@ -486,23 +486,14 @@ def cap_notice(root: Path) -> str | None:
             f"`git log -p -- {path}` (a confined process could have written it before the file was protected).")
 
 
-def activating_families() -> tuple[str, ...]:
-    """The action families whose gate checks the aggregate cap before it activates a signed decision.
-
-    The adopt-merge, reconcile-widen and two cooldown gates, and the standing sandbox relaxations. ``sandbox-wasm-off``
-    and ``gate-policy-weaken`` are one-shot (never registered), so their gate does not check the cap.
-
-    Returns:
-        The family ids, matched against a row's ``action_reviewed`` with ``action_ids.action_matches``.
-    """
-    from agentteams.cli.adopt_merge_gate import ACTION as adopt_action
-    from agentteams.cli.reconcile_apply_gate import ACTION as reconcile_action
-    from agentteams.cli.s10_deprecation_gate import DEPRECATION_ACTION
-    from agentteams.cli.s10_exempt_gate import S10_EXEMPT_KIND
-    from agentteams.cli.sandbox_effects import GATE_POLICY_WEAKEN, SANDBOX_RELAXATION_KINDS, SANDBOX_WASM_OFF
-
-    standing = tuple(k for k in SANDBOX_RELAXATION_KINDS if k not in {SANDBOX_WASM_OFF, GATE_POLICY_WEAKEN})
-    return (adopt_action, reconcile_action, DEPRECATION_ACTION, S10_EXEMPT_KIND, *standing)
+#: The action families whose gate checks the aggregate cap before it activates a signed decision: the adopt-merge,
+#: reconcile-widen and two S-10 cooldown gates, and the standing sandbox relaxations. ``sandbox-wasm-off`` and
+#: ``gate-policy-weaken`` are one-shot (never registered), so their gate does not check the cap. Literals, so the
+#: signer does not import the gate modules before the key is read; a test ties the list to the gates' cap calls.
+ACTIVATING_FAMILIES: tuple[str, ...] = (
+    "adopt-orphans-merge", "reconcile-apply-widen", "s10-cooldown-deprecated", "s10-cooldown-exempt",
+    "sandbox-os-off", "wasm-grant-widen", "native-exec-keep", "wasm-to-os-switch", "mcp-approval-auto",
+)
 
 
 def signing_cap_check(root: Path, action: str, *, now: datetime | None = None) -> tuple[bool, str] | None:
@@ -519,15 +510,19 @@ def signing_cap_check(root: Path, action: str, *, now: datetime | None = None) -
 
     Returns:
         None when activation would stay within the cap; otherwise ``(activating, message)``, where ``activating`` says
-        whether *action* is in an :func:`activating_families` family (its gate would refuse it).
+        whether *action* is in an :data:`ACTIVATING_FAMILIES` family (its gate would refuse it). A malformed registry
+        (an entry that is not an object, a status or expiry that is not text) is a refusal like any other.
     """
     from agentteams.cli.action_ids import action_matches
 
-    activating = any(action_matches(action, family) for family in activating_families())
+    activating = any(action_matches(action, family) for family in ACTIVATING_FAMILIES)
     try:
         own = [str(e.get("id")) for e in entries_for(root, action)
                if str(e.get("status") or _ACTIVE_STATUS).strip().lower() == _ACTIVE_STATUS]
         assert_within_aggregate_cap(root, adding=1, now=now, retiring=own)
+    except (AttributeError, TypeError) as exc:   # a non-object entry, or a status/expiry that is not text
+        return activating, (f"exception registry is malformed ({type(exc).__name__}: {exc}), so the cap can't be "
+                            f"counted (fail-closed). Check with --audit-exceptions and fix {EXCEPTION_REGISTRY_REL}")
     except ExceptionRegistryError as exc:
         return activating, (f"{exc} Check with --audit-exceptions; to retire an entry, set its status to 'sunset' in "
                             f"{EXCEPTION_REGISTRY_REL}")
@@ -548,7 +543,7 @@ def over_cap_signed_rows(root: Path, *, now: datetime | None = None) -> list[str
     """Report each unconsumed, Ed25519-signed relaxing clearance whose gate would refuse it at the cap now.
 
     Advisory and read-only (``--audit-exceptions``): it lists PASS / CONDITIONAL PASS rows in an
-    :func:`activating_families` family that :func:`signing_cap_check` finds over the cap. The signature is not verified.
+    :data:`ACTIVATING_FAMILIES` family that :func:`signing_cap_check` finds over the cap. The signature is not verified.
 
     Args:
         root: The team directory.
@@ -599,9 +594,9 @@ def write_registry(root: Path, registry: dict) -> None:
 
 
 __all__ = [
+    "ACTIVATING_FAMILIES",
     "EXCEPTION_REGISTRY_REL",
     "ExceptionRegistryError",
-    "activating_families",
     "active_entry_for",
     "active_relaxing_exceptions",
     "assert_within_aggregate_cap",

@@ -22,6 +22,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -861,3 +862,75 @@ def test_sign_decision_refuses_expiry_into_a_log_without_the_column(tmp_path, mo
                                                                                  encoding="utf-8")
     rc, _out, err = _sign_with(argv, monkeypatch, capsys, key=tmp_path / "absent.key")
     assert rc == 1 and "['expires_at']" in err and "--migrate-decision-log" in err, err
+
+
+# --- every pinned module --sign-decision has imported when it reads the key is in the signing closure ----------
+
+_KEY_READ_PROBE = r'''
+import json, os, sys
+from pathlib import Path
+root, tmp, drop = Path(sys.argv[1]).resolve(), Path(sys.argv[2]), sys.argv[3]
+sys.path.insert(0, str(root))
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from agentteams import integrity
+from agentteams.cli import operator_signing as signing
+priv = Ed25519PrivateKey.generate()
+team = tmp / "team"
+(team / "references" / "authorized-verify-keys").mkdir(parents=True)
+(team / "references" / "agent-privilege.json").write_text("{}")
+(team / "references" / "security-approvers.txt").write_text("security\n")
+(team / "references" / "authorized-verify-keys" / "op-1.pub.pem").write_bytes(priv.public_key().public_bytes(
+    serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo))
+key = tmp / "op.key"
+key.write_bytes(priv.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                   serialization.NoEncryption()))
+key.chmod(0o600)
+os.environ["AGENTTEAMS_DECISION_ED25519_KEYFILE"] = str(key)
+(tmp / "spec.json").write_text(json.dumps({
+    "date": "2026-11-20", "action_reviewed": "sandbox-os-off:claude", "scope": "sandbox-os-off:claude",
+    "effect_relaxes": "sandbox-os-off:claude", "derives_from": "x", "key_id": "op-1", "author": "security",
+    "expires_at": "2099-01-01T00:00:00Z"}))
+closure = signing.SIGNING_CLOSURE - {drop}
+signing.presign_integrity_check = lambda: True
+signing._location_gate = lambda *a, **k: False
+signing._confirm = lambda *a, **k: True
+def at_key_read(_keyfile):
+    loaded = {Path(m.__file__).resolve() for m in list(sys.modules.values()) if getattr(m, "__file__", None)}
+    rels = {str(f.relative_to(root)) for f in loaded if f.is_relative_to(root)}
+    print(json.dumps(sorted((rels & set(integrity.ENFORCEMENT_MODULES)) - closure)))
+    return None
+signing._read_operator_private_key = at_key_read
+signing.sign_decision(team, str(tmp / "spec.json"))
+'''
+
+
+def _pinned_outside_closure_at_key_read(tmp: Path, drop: str = "") -> list[str]:
+    probe = tmp / "probe" / "probe.py"
+    probe.parent.mkdir()
+    probe.write_text(_KEY_READ_PROBE, encoding="utf-8")
+    work = tmp / "work"
+    work.mkdir()
+    proc = subprocess.run([sys.executable, "-I", str(probe), str(REPO), str(work), drop],
+                          capture_output=True, text=True, check=True)
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+def test_every_pinned_module_loaded_before_the_key_read_is_in_the_closure(tmp_path):
+    assert _pinned_outside_closure_at_key_read(tmp_path) == []
+
+
+def test_the_key_read_closure_check_sees_a_missing_module(tmp_path):
+    """NEGATIVE CONTROL: drop the cap check's module from the closure and the probe names it."""
+    assert _pinned_outside_closure_at_key_read(tmp_path, "agentteams/cli/exception_registry.py") == [
+        "agentteams/cli/exception_registry.py"]
+
+
+def test_sign_decision_refuses_a_malformed_registry_entry_before_the_key_read(tmp_path, monkeypatch, capsys):
+    from agentteams.cli import exception_registry as er
+
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(**_SANDBOX))
+    er.write_registry(tmp_path / "team", {"version": 1, "exceptions": [{"id": "x", "status": 7}]})
+    rc, out, err = _sign_with(argv, monkeypatch, capsys, key=tmp_path / "absent.key")
+    assert rc == 1 and out == "" and "exception registry is malformed" in err and "The key was not read." in err
+    assert "cannot read operator private key" not in err and "Traceback" not in err

@@ -31,7 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   clearance of those families that its gate would refuse now.
 - **Who notices:** an operator signing a sandbox relaxation, a cooldown exemption or deprecation, an adopt-merge or a
   reconcile widening while the registry is at its cap: the refusal now comes at signing, naming `--audit-exceptions`.
-  Signing other relaxing rows is unchanged apart from the notice.
+  Signing other relaxing rows is unchanged apart from the notice. For the adopt-merge and reconcile-widen families
+  the check is advisory: their gates register no entry, so a hand-written registry entry for the same action can let
+  a row sign that the gate then refuses. A malformed registry entry refuses signing with a message, not a traceback.
+  The modules this check loads before the key is read are now in the signing closure (drift in them refuses signing),
+  with the other pinned modules `--sign-decision` already loaded before the key read.
 
 ### security (every integrity-pinned whole-value check refuses a trailing newline)
 

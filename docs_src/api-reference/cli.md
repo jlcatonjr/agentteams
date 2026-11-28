@@ -178,7 +178,9 @@ on an id, or a `derives_from` parent, under an open HALT, #616), and
 `aggregate_cap_check(output_dir, row, *, relaxing)`, which returns `(refusal, notice)` for a relaxing `PASS` or
 `CONDITIONAL PASS` that would exceed the exception registry's aggregate cap
 (`exception_registry.signing_cap_check(root, action, *, now=None)`): a refusal when the row's family is one whose
-gate checks the cap (`exception_registry.activating_families()`), a notice otherwise.
+gate checks the cap (`exception_registry.ACTIVATING_FAMILIES`), a notice otherwise. For the adopt-merge and
+reconcile-widen families signing is advisory: their gates register no entry, so a hand-written registry entry for
+the same action can let a row sign that the gate then refuses (the gate decides).
 `exception_registry.over_cap_signed_rows(root, *, now=None)` lists the signed, unconsumed rows of those families
 that their gate would refuse now, for `--audit-exceptions`.
 
