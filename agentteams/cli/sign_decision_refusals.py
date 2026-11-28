@@ -204,6 +204,9 @@ def pre_key_refusal(output_dir: Path, row: dict[str, str], fieldnames: list[str]
 
     Returns:
         The refusal sentence, or None.
+
+    Raises:
+        Nothing: each check turns the ``RuntimeError`` it can meet (an unreadable roster or log) into a refusal.
     """
     return (identity_refusal(row) or lineage_refusal(output_dir, row) or author_refusal(output_dir, row, fieldnames)
             or open_halt_refusal(output_dir, row, fieldnames) or append_refusal(row, fieldnames))
