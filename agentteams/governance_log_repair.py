@@ -19,7 +19,7 @@ rows under the operator's constraints (2026-11-11) and @security's conditions (H
   ``repair LOG --apply DIGEST``) writes only when the recomputed digest equals the approved one, and by default
   only after the operator retypes the digest's first 8 characters on an interactive terminal. That prompt is a
   speed-bump against an unattended apply, not a security boundary (an agent can allocate a pseudo-terminal).
-  What makes any repair harmless is the column rules above: the decision cells (``decision``/``action_reviewed``, ``status``/``verdict``, ``scope``) stay byte-identical, and ``conditions_verified`` keeps its original text as a prefix (a re-join only appends ``,<fragment>`` to it), so its leading ``verified``/``pending`` token never changes.
+  What makes any repair harmless is the column rules above: the decision cells (``decision``/``action_reviewed``, ``status``/``verdict``, ``scope``, ``expires_at``) stay byte-identical, and ``conditions_verified`` keeps its original text as a prefix (a re-join only appends ``,<fragment>`` to it), so its leading ``verified``/``pending`` token never changes.
 * **Everything else stays byte-identical, and no concurrent append is lost.**
   - The file is locked and read once, and the plan is computed from exactly those bytes.
   - A backup ``LOG.bak-<UTC timestamp>`` is written atomically (exclusive create, fsync) to
@@ -58,7 +58,9 @@ FREE_TEXT_COLUMNS: frozenset[str] = frozenset({
     "proposed_touch_points", "resolved_evidence", "rationale_s", "rationale_b", "rationale_c", "rationale_p",
 })
 #: Columns whose value decides a gate outcome; a repair must leave their position and content alone.
-DECISION_COLUMNS: frozenset[str] = frozenset({"decision", "action_reviewed", "status", "verdict", "scope"})
+DECISION_COLUMNS: frozenset[str] = frozenset({
+    "decision", "action_reviewed", "status", "verdict", "scope", "expires_at",
+})
 #: Columns a gate reads by exact value: a re-join may land in one but must never move it.
 POSITIONED_COLUMNS: frozenset[str] = frozenset({"conditions_verified"})
 #: A log with any of these is signed or chained; a repair would void or break it.

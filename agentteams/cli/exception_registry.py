@@ -542,7 +542,7 @@ def _needs_operator(row: dict[str, str]) -> bool:
 def over_cap_signed_rows(root: Path, *, now: datetime | None = None) -> list[str]:
     """Report each unconsumed, Ed25519-signed relaxing clearance whose gate would refuse it at the cap now.
 
-    Advisory and read-only (``--audit-exceptions``): it lists PASS / CONDITIONAL PASS rows in an
+    Advisory and read-only (``--audit-exceptions``): it lists unexpired PASS / CONDITIONAL PASS rows in an
     :data:`ACTIVATING_FAMILIES` family that :func:`signing_cap_check` finds over the cap. The signature is not verified.
 
     Args:
@@ -553,6 +553,7 @@ def over_cap_signed_rows(root: Path, *, now: datetime | None = None) -> list[str
         One line per such row, or one line saying the decisions log can't be read; empty when none.
     """
     from agentteams.cli import decision_log as dl
+    from agentteams.cli.decision_expiry import expiry_problem
     from agentteams.cli.signed_ledger import SIG_SCHEME_ED25519
 
     try:
@@ -565,7 +566,8 @@ def over_cap_signed_rows(root: Path, *, now: datetime | None = None) -> list[str
         verdict = (row.get("verdict") or row.get("status") or "").strip().upper()
         if (verdict not in dl.CLEARING_VERDICTS or (row.get("consumed") or "").strip().lower() in {"yes", "true", "1"}
                 or (row.get("sig_scheme") or "").strip().lower() != SIG_SCHEME_ED25519
-                or not (row.get("signature") or "").strip() or not _needs_operator(row)):
+                or not (row.get("signature") or "").strip() or not _needs_operator(row)
+                or expiry_problem(row, now=now) is not None):   # an expired row activates nothing anyway
             continue
         found = signing_cap_check(root, action, now=now)
         if found is not None and found[0]:

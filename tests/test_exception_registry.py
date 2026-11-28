@@ -272,7 +272,8 @@ def _over_cap_team(tmp_path: Path, cap: int) -> Path:
                  _relax("2026-11-03", "native-exec-keep:claude", sig_scheme="hmac"),
                  _relax("2026-11-04", "wasm-grant-widen:claude", verdict="HALT"),
                  {"date": "2026-11-05", "action_reviewed": "grant-cross-repo-write", "effect_grants": "write:cross-repo"},
-                 _relax("2026-11-06", "sandbox-wasm-off:claude"))   # one-shot: its gate does not check the cap
+                 _relax("2026-11-06", "sandbox-wasm-off:claude"),   # one-shot: its gate does not check the cap
+                 _relax("2026-11-07", "native-exec-keep:goose", expires_at="2026-11-08T00:00:00Z"))   # expired
     return tmp_path
 
 

@@ -10,7 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **What changed:** a `PASS` or `CONDITIONAL PASS` may carry `expires_at` (ISO-8601 with an offset or `Z`). It is
   signed and chained when present, as the last optional signed column, so every existing signature still verifies.
-  From that time on the gate refuses the row, judged by the clock of the machine running it. The newest matching row
+  From that time on the row authorizes nothing, judged by the clock of the machine running the check: the
+  destructive-action gate refuses it; a standing sandbox or S-10 exception registered from it lapses at the earlier
+  of its sunset and `expires_at`, and stops carrying over once the row has expired; the off state a spent one-shot
+  sandbox relaxation left behind ends; an expired `derives_from` parent ends a toolchain group; and a vulnscan
+  known entry lapses with its clearance. A waiver's `expires_at` now goes through the same parser: a value
+  without a UTC offset refuses with a message instead of raising `TypeError`. A governance-log repair never moves
+  the `expires_at` cell. The newest matching row
   decides, so an expired row is not replaced by an older unexpired one. A value without an offset or one that does
   not parse refuses (fail-closed). A `HALT` or `HALT-RETRACTED` never expires. `--sign-decision` refuses a spec
   whose `expires_at` lacks an offset, does not parse, is not in the future or sits on a `HALT`, before the key is

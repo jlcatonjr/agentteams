@@ -300,7 +300,16 @@ gate), or it does not parse or has no UTC offset (fail-closed). None when the ce
 
 Raises `RuntimeError` naming the expiry. `security_gate._assert_destructive_action_allowed` calls it on the newest
 matching `PASS` / `CONDITIONAL PASS` after the row authenticates, so an expired newest row refuses and an older row
-is never tried in its place. Nothing is consumed.
+is never tried in its place. Nothing is consumed. The spent-off-state excuse (`sandbox_relaxation_gate`) and a
+toolchain group's lineage check (`toolchain_group.lineage_problem`) call it too; the standing carry-over
+(`_signed_lapse_reason`) and `vulnscan.known_report` use `expiry_problem`.
+
+### `parse_deadline(value) -> datetime` / `capped_by_expiry(when, row) -> datetime`
+
+`parse_deadline` is the one strict expiry parser (decision rows and security waivers): ISO-8601 with an explicit UTC
+offset or `Z`, else `ValueError`. `capped_by_expiry` returns the earlier of `when` and the row's `expires_at`
+(`when` when the row has none); the sandbox and S-10 gates register a standing exception's sunset through it.
+Every expiry check reads one clock, `decision_expiry._now()`.
 
 ### `spec_expiry_refusal(row, *, now=None) -> str | None`
 

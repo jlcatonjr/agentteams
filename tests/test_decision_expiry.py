@@ -28,13 +28,17 @@ from agentteams.cli import signed_ledger as sl  # noqa: E402
 _KEY_ID = "op-exp"
 _COLUMNS = ["timestamp", "requesting_agent", *dl.SIGNED_DECISION_COLUMNS]
 _LOG = "references/security-decisions.log.csv"
-_FUTURE = "2099-01-01T00:00:00Z"
-_PAST = "2000-01-01T00:00:00Z"
+_NOW = datetime(2026, 11, 28, tzinfo=UTC)
+_FUTURE = "2026-11-28T00:00:01Z"   # one second after the injected clock
+_PAST = "2026-11-28T00:00:00Z"     # exactly the injected clock: at the deadline it has expired
 
 
 @pytest.fixture(autouse=True)
 def _no_hmac_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agentteams.cli import decision_expiry
+
     monkeypatch.delenv("AGENTTEAMS_DECISION_SIGNING_KEY", raising=False)
+    monkeypatch.setattr(decision_expiry, "_now", lambda: _NOW)
 
 
 def _team(root: Path, private: Ed25519PrivateKey | None = None, key_id: str = _KEY_ID) -> str:
@@ -194,9 +198,6 @@ def test_a_log_without_the_column_loads(tmp_path: Path) -> None:
     _write(tmp_path, [_signed(_row(), pem)], columns)
     rows, fieldnames = dl._read_decision_rows(tmp_path)
     assert "expires_at" not in fieldnames and len(rows) == 1 and _clear(tmp_path)[0]
-
-
-_NOW = datetime(2026, 11, 28, tzinfo=UTC)
 
 
 @pytest.mark.parametrize("value, why", [

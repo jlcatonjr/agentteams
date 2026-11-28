@@ -135,6 +135,23 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
 - **Tracking:** the same CHANGELOG entry. A `verified:<evidence>` form is not in 1.1; it is planned for a later
   release.
 
+### A decision row's `expires_at`: what it does not cover
+
+- **What:** the gate refuses a `PASS` or `CONDITIONAL PASS` past its signed `expires_at`, and so do the carry-over
+  and sunset of a standing exception, the off state a spent one-shot sandbox relaxation left behind, a toolchain
+  group's `derives_from` parent and a vulnscan known entry's decision reference. Four limits remain:
+  - In an **unsigned** log the cell is not authenticated: a writer can delete it and so extend the clearance (adding
+    one only restricts). In a signed log the cell is signed, and deleting it, or its column, fails verification.
+  - The comparison uses the **clock of the machine running the gate**. Whoever controls that process's clock can
+    extend a clearance. Leave a margin for skew between the signer's and the gate's clocks.
+  - A **valid waiver** still authorizes an action whose newest `PASS` has expired: a waiver is its own clearance,
+    with its own `expires_at`, use count and signature.
+  - A row's `derives_from` **lineage** in the decisions log needs its parents recorded, not authorizing, so an
+    expired parent still counts as recorded there (it is not a live authorization). A toolchain group's parent
+    must be an authorizing row, so there an expired parent ends the group.
+- **Who:** operators who record time-bounded clearances.
+- **Workaround:** sign decision logs (a `signature` column) so the cell is bound; keep the gate's clock synchronized.
+
 ### Governance reads check for symlinks by path, so a directory swapped mid-read is a race
 
 - **What:** the decision gate refuses a symlinked `references/` directory or a symlinked switch or decisions log

@@ -284,7 +284,8 @@ def lineage_problem(doc: dict, governance_dir: Path, halt_dirs: tuple[Path, ...]
     """Why the file's ``derives_from`` lineage does not hold, or None (C-2 along the chain).
 
     Each parent must be recorded in *governance_dir*'s decisions log by an authorizing row (``PASS``, or ``CONDITIONAL
-    PASS`` with verified conditions) that is authentic now (approved author, signature, lineage); the whole ancestor
+    PASS`` with verified conditions) that is authentic and unexpired now (approved author, signature, lineage,
+    ``expires_at``); the whole ancestor
     chain must be recorded and acyclic; and no unretracted HALT on a parent or any ancestor may stand in any of
     *halt_dirs*' logs.
 
@@ -297,6 +298,7 @@ def lineage_problem(doc: dict, governance_dir: Path, halt_dirs: tuple[Path, ...]
         A one-line reason, or None.
     """
     from agentteams.cli import decision_log as dl
+    from agentteams.cli.decision_expiry import assert_unexpired
     from agentteams.cli.decision_lineage import _build_lineage_map, _row_action_id, _transitive_ancestors
 
     try:
@@ -327,6 +329,7 @@ def lineage_problem(doc: dict, governance_dir: Path, halt_dirs: tuple[Path, ...]
             dl._assert_authorizing_row_is_authentic(authorizing[-1], output_dir=governance_dir,
                                                     signing_active=dl._decision_signing_active(fieldnames),
                                                     action=lineage_action)
+            assert_unexpired(authorizing[-1], action=lineage_action)   # an expired parent no longer authorizes
             chain += [lineage_action, *sorted(_transitive_ancestors(lineage_action, lineage_map))]
         # C-2 along the whole chain, by exact id in every dir: a surface's own log rarely holds the parent row, so
         # its ancestor walk would find nothing; the governance log's chain is checked id by id instead.

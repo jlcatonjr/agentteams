@@ -21,7 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from agentteams.atomicio import atomic_rewrite_csv_rows
-from agentteams.cli.decision_expiry import assert_unexpired
+from agentteams.cli.decision_expiry import assert_unexpired, parse_deadline
 from agentteams.cli.signed_ledger import load_hmac_key, require_strong_hmac_key
 
 # --- migrate destructive-gate exemption -----------------------------------
@@ -586,9 +586,9 @@ def _validate_security_waiver(
             )
 
     try:
-        expires_at = datetime.fromisoformat(waiver.get("expires_at", "").replace("Z", "+00:00"))
+        expires_at = parse_deadline(waiver.get("expires_at", ""))
     except ValueError as exc:
-        raise RuntimeError("waiver expires_at is not a valid ISO-8601 timestamp") from exc
+        raise RuntimeError(f"waiver expires_at is not an ISO-8601 timestamp with a UTC offset ({exc})") from exc
     if expires_at <= datetime.now(UTC):
         raise RuntimeError("waiver has expired")
 
