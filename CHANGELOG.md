@@ -17,9 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Why:** nothing but reading each file could say which plans are open or what replaced what. With the header,
   `grep -l '^state: open'` does. The state is set by hand, never read off the step table: a third of plans show
   an unfinished step at every age.
-- The header is valid YAML front matter. Writes replace the file in one step and never go through a symbolic link.
-- The orchestrator template's plan-documentation step names both commands (one changed line; generated
-  orchestrator files change by that line at the next update). Existing plans are not converted and a missing
+- The header is valid YAML front matter. Writes replace the file in one step and never go through a symbolic
+  link. Only `.md` files are written. Control and invisible format characters in a value are refused.
+- The orchestrator template names the commands in its plan-documentation step and its plan close-out step (two
+  changed lines; generated orchestrator files change by those lines at the next update). The values go in
+  single quotes, so the shell does not expand them. Existing plans are not converted and a missing
   header fails nothing but `--check`.
 - Recommendation R4 of the plan-format research. R6 (required sections) is not built.
 

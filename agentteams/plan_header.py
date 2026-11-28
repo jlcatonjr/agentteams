@@ -31,9 +31,11 @@ import datetime
 import json
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 from agentteams.atomicio import read_regular_nofollow, replace_no_follow
+from agentteams.sandbox_handoff import iso_week
 
 #: Header fields, in the order they are written.
 FIELDS: tuple[str, ...] = ("type", "date", "week", "topic", "state", "outcome", "supersedes")
@@ -50,7 +52,12 @@ MAX_VALUE: int = 300
 #: A document larger than this is refused.
 MAX_BYTES: int = 5_000_000
 _FENCE = "---"
+#: Unicode categories no value may hold: control, format (bidi marks, zero-width), line and paragraph separators.
+_REFUSED_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})
+#: Stricter than the week patterns in ``gate_catch_ledger`` and ``redteam.workflow_trace``: this one is a
+#: check on what an author's file says, so week 00 and week 54 are refused.
 _WEEK_RE = re.compile(r"^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$")
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")  # ``date.fromisoformat`` alone also accepts 20261128 and 2026-W48-6
 _PLAIN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _./,()-]*$")
 
 
@@ -61,16 +68,20 @@ class HeaderError(ValueError):
 def _read(path: Path) -> str:
     try:
         return read_regular_nofollow(path, MAX_BYTES).decode("utf-8")
-    except FileNotFoundError:
+    except FileNotFoundError:  # an OSError too; let it through so a caller can tell "absent" from "unreadable"
         raise
     except (OSError, ValueError, UnicodeDecodeError) as exc:
         raise HeaderError(f"{path} cannot be read as a regular UTF-8 file of at most {MAX_BYTES} bytes: {exc}") from exc
 
 
 def _split(text: str) -> tuple[list[str] | None, str]:
-    """The header's lines (without the two fences) and the rest of *text*; ``None`` when there is no header."""
+    """The header's lines (without the two fences) and the rest of *text*; ``None`` when there is no header.
+
+    Not ``yaml_frontmatter.parse_yaml_front_matter``: that reader is lenient about what it accepts, and
+    this one has to hand back the rest of the file byte for byte and refuse a header that never closes.
+    """
     lines = text.split("\n")
-    if not lines or lines[0].rstrip("\r") != _FENCE:
+    if lines[0].rstrip("\r") != _FENCE:
         return None, text
     for number in range(1, len(lines)):
         if lines[number].rstrip("\r") == _FENCE:
@@ -109,8 +120,6 @@ def parse(text: str) -> dict[str, str] | None:
                 value = json.loads(value)
             except json.JSONDecodeError as exc:
                 raise HeaderError(f"header field {key!r} has a quoted value that does not parse") from exc
-            if not isinstance(value, str):
-                raise HeaderError(f"header field {key!r} is not text")
         fields[key] = value
     return fields
 
@@ -151,8 +160,8 @@ def problems(fields: dict[str, str] | None, path: Path | str) -> list[str]:
     for key, value in fields.items():
         if len(value) > MAX_VALUE:
             found.append(f"{key!r} is longer than {MAX_VALUE} characters")
-        if any(ord(ch) < 32 for ch in value):
-            found.append(f"{key!r} holds a control character")
+        if any(unicodedata.category(ch) in _REFUSED_CATEGORIES for ch in value):
+            found.append(f"{key!r} holds a control, format or line-separator character")
     kind = fields.get("type", "")
     if "type" in fields and kind not in TYPES:
         found.append(f"type {kind!r} is not one of {', '.join(TYPES)}")
@@ -162,6 +171,8 @@ def problems(fields: dict[str, str] | None, path: Path | str) -> list[str]:
     date = fields.get("date", "")
     if "date" in fields:
         try:
+            if not _DATE_RE.match(date):
+                raise ValueError(date)
             datetime.date.fromisoformat(date)
         except ValueError:
             found.append(f"date {date!r} is not YYYY-MM-DD")
@@ -194,13 +205,19 @@ def _folder_week(path: Path | str) -> str | None:
     return None
 
 
+def _require_text(**values: object) -> None:
+    for name, value in values.items():
+        if not isinstance(value, str):
+            raise TypeError(f"{name} must be text, not {type(value).__name__}")
+
+
 def new_header(path: Path | str, *, topic: str, kind: str | None = None, date: datetime.date | None = None,
                supersedes: str = "") -> dict[str, str]:
     """Write a header at the top of a document, creating the file when it does not exist.
 
     ``type`` comes from the file name (``.plan.md``, ``.report.md``) unless *kind* is given;
     ``week`` from a ``by-week/YYYY-Www`` folder in the path, else from the ISO week of the date.
-    The rest of an existing file is kept as it is, below the header.
+    The rest of an existing file is kept byte for byte below the header, after one blank line.
 
     Args:
         path: The document.
@@ -213,11 +230,15 @@ def new_header(path: Path | str, *, topic: str, kind: str | None = None, date: d
         The header that was written.
 
     Raises:
-        HeaderError: The document already has a header, the type cannot be worked out, a value
-            does not pass the check, or the file cannot be read as a regular file.
-        OSError: The file cannot be written, or it is a symbolic link.
+        HeaderError: The file name does not end in ``.md``, the document already has a header, the
+            type cannot be worked out or contradicts the file name, a value does not pass the
+            check, or the file is a symbolic link or cannot be read as a regular file.
+        TypeError: *topic* or *supersedes* is not text, or *date* is not a date.
+        OSError: The file cannot be written.
     """
     target = Path(path)
+    if target.suffix != ".md":
+        raise HeaderError(f"{target.name} is not a .md file")
     try:
         text = _read(target)
     except FileNotFoundError:
@@ -228,13 +249,16 @@ def new_header(path: Path | str, *, topic: str, kind: str | None = None, date: d
     if kind is None:
         raise HeaderError(f"{target.name} does not end in {' or '.join(TYPES.values())}; give the type")
     day = date or datetime.date.today()
-    iso = day.isocalendar()
-    fields = {"type": kind, "date": day.isoformat(), "week": _folder_week(target) or f"{iso.year}-W{iso.week:02d}",
+    _require_text(topic=topic, supersedes=supersedes)
+    if not isinstance(day, datetime.date):
+        raise TypeError("date must be a datetime.date")
+    week = _folder_week(target) or iso_week(datetime.datetime.combine(day, datetime.time()))
+    fields = {"type": kind, "date": day.isoformat()[:10], "week": week,
               "topic": " ".join(topic.split()), "state": "open", "outcome": "", "supersedes": " ".join(supersedes.split())}
     found = problems(fields, target)
     if found:
         raise HeaderError(f"{target}: " + "; ".join(found))
-    replace_no_follow(target, _render(fields) + ("\n" + text.lstrip("\n") if text.strip() else ""))
+    replace_no_follow(target, _render(fields) + ("\n" + text if text and not text.startswith("\n") else text))
     return fields
 
 
@@ -249,12 +273,15 @@ def set_fields(path: Path | str, **changes: str) -> dict[str, str]:
         The header as written.
 
     Raises:
-        HeaderError: The document has no header, a field is not the author's to set, or the result
-            does not pass the check (for example ``state`` closed with no ``outcome``).
+        HeaderError: The document has no header or is a symbolic link, a field is not the author's
+            to set, or the result does not pass the check (for example ``state`` closed with no
+            ``outcome``).
         FileNotFoundError: The document does not exist.
-        OSError: The file cannot be written, or it is a symbolic link.
+        TypeError: A value is not text.
+        OSError: The file cannot be written.
     """
     target = Path(path)
+    _require_text(**changes)
     text = _read(target)
     fields = parse(text)
     if fields is None:
@@ -300,7 +327,8 @@ def main(argv: list[str] | None = None) -> int:
         problem; 2 for a request that cannot be carried out.
 
     Raises:
-        Nothing. Refusals are printed to stderr and returned as exit status 2.
+        SystemExit: From ``argparse``, for ``--help`` and for arguments it rejects (status 2). Every
+            other refusal is printed to stderr and returned as exit status 2.
     """
     parser = argparse.ArgumentParser(
         prog="python -m agentteams.plan_header",

@@ -112,16 +112,76 @@ def test_long_values_and_control_characters_are_refused(plan: Path) -> None:
         ph.new_header(plan, topic="x" * 301, date=DAY)
     ph.new_header(plan, topic="a\nstate: closed", date=DAY)  # white space is folded: no second line can be injected
     assert ph.parse(plan.read_text(encoding="utf-8"))["topic"] == "a state: closed"
-    with pytest.raises(ph.HeaderError, match="control character"):
-        ph.set_fields(plan, outcome="a\x07b")
+    for bad in ("a\x07b", "a\u202eb", "a\u200bb"):
+        with pytest.raises(ph.HeaderError, match="control, format or line-separator"):
+            ph.set_fields(plan, outcome=bad)
+    ph.set_fields(plan, topic="a\u2028b\u0085c")  # line separators are white space: folded, not kept
+    assert ph.parse(plan.read_text(encoding="utf-8"))["topic"] == "a b c"
+
+
+def test_new_refuses_a_non_markdown_file_and_a_type_against_the_name(tmp_path: Path) -> None:
+    with pytest.raises(ph.HeaderError, match="is not a .md file"):
+        ph.new_header(tmp_path / "config.json", topic="x", kind="plan")
+    with pytest.raises(ph.HeaderError, match="file name ends in .plan.md"):
+        ph.new_header(tmp_path / "x.plan.md", topic="x", kind="report")
+    assert not list(tmp_path.iterdir())
+
+
+def test_new_keeps_a_body_that_is_only_blank_lines(tmp_path: Path) -> None:
+    path = tmp_path / "x.plan.md"
+    path.write_text("\n\n# T\n", encoding="utf-8")
+    ph.new_header(path, topic="x", date=DAY)
+    assert path.read_text(encoding="utf-8").endswith("supersedes:\n---\n\n\n# T\n")
 
 
 def test_a_link_is_not_written_through(plan: Path, tmp_path: Path) -> None:
     link = tmp_path / "linked.plan.md"
     link.symlink_to(plan)
-    with pytest.raises((ph.HeaderError, OSError)):
+    with pytest.raises(ph.HeaderError, match="cannot be read as a regular"):
         ph.new_header(link, topic="x", date=DAY)
+    with pytest.raises(ph.HeaderError, match="cannot be read as a regular"):
+        ph.set_fields(link, state="open")
     assert ph.check(plan) == ["no header"]  # the target is untouched
+
+
+def test_unreadable_input_is_a_refusal(tmp_path: Path) -> None:
+    binary = tmp_path / "b.plan.md"
+    binary.write_bytes(b"\xff\xfe\x00")
+    big = tmp_path / "big.plan.md"
+    big.write_bytes(b"x" * (ph.MAX_BYTES + 1))
+    folder = tmp_path / "d.plan.md"
+    folder.mkdir()
+    for path in (binary, big, folder):
+        with pytest.raises(ph.HeaderError, match="cannot be read as a regular"):
+            ph.new_header(path, topic="x", date=DAY)
+        assert "cannot be read as a regular" in ph.check(path)[0]
+
+
+def test_values_that_are_not_text_are_a_type_error(plan: Path) -> None:
+    with pytest.raises(TypeError, match="topic must be text"):
+        ph.new_header(plan, topic=3, date=DAY)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="date must be"):
+        ph.new_header(plan, topic="x", date="2026-11-28")  # type: ignore[arg-type]
+    ph.new_header(plan, topic="x", date=DAY, supersedes="tmp/by-week/2026-W47/old.plan.md")
+    assert ph.parse(plan.read_text(encoding="utf-8"))["supersedes"] == "tmp/by-week/2026-W47/old.plan.md"
+    with pytest.raises(TypeError, match="outcome must be text"):
+        ph.set_fields(plan, outcome=None)  # type: ignore[arg-type]
+
+
+def test_check_is_strict_about_date_week_type_and_topic(plan: Path) -> None:
+    def header(**over: str) -> list[str]:
+        fields = {"type": "plan", "date": "2026-11-28", "week": "2026-W48", "topic": "x", "state": "open",
+                  "outcome": "", "supersedes": "", **over}
+        plan.write_text("---\r\n" + "".join(f"{k}: {v}\r\n" for k, v in fields.items()) + "---\r\nbody\r\n", encoding="utf-8")
+        return ph.check(plan)
+
+    assert header() == []  # a CRLF header reads
+    assert header(date="20261128") == ["date '20261128' is not YYYY-MM-DD"]
+    assert header(date="2026-W48-6") == ["date '2026-W48-6' is not YYYY-MM-DD"]
+    assert header(date="2026-02-30") == ["date '2026-02-30' is not YYYY-MM-DD"]
+    assert header(week="2026-W54") == ["week '2026-W54' is not YYYY-Www"]
+    assert header(type="note") == ["type 'note' is not one of plan, report"]
+    assert header(topic="") == ["topic is empty"]
 
 
 def test_cli(plan: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -145,4 +205,9 @@ def test_cli(plan: Path, capsys: pytest.CaptureFixture[str]) -> None:
 
 def test_the_orchestrator_template_names_the_command() -> None:
     template = (Path(ph.__file__).parent / "templates" / "universal" / "orchestrator.template.md").read_text(encoding="utf-8")
-    assert "python -m agentteams.plan_header --new" in template and "--state closed --outcome" in template
+    assert "python -m agentteams.plan_header --new <that file> --topic '<subject words>'" in template
+    assert "--outcome '<one sentence>'" in template
+    line = next(ln for ln in template.splitlines() if "agentteams.plan_header" in ln)
+    assert '"' not in line.split("plan_header", 1)[1]  # double quotes would let the shell expand $ and backticks
+    assert "--state <closed|superseded|abandoned>" in line
+    assert sum("agentteams.plan_header --set" in ln for ln in template.splitlines()) == 2  # the close-out step names it too
