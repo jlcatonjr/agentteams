@@ -303,6 +303,26 @@ def test_a_failed_refresh_or_scan_mirror_off_is_reported(xdg: Path, feed: Feed, 
     assert rec["not_rescanned"][-1]["reason"].startswith("scan_mirror is off") and rec["rescanned"] == []
 
 
+def test_verify_never_uses_a_stale_mirror(xdg: Path, feed: Feed, tmp_path: Path, home: Path) -> None:  # noqa: F811
+    from tests.test_vulnscan_scan_mirror import _git_mirror, _stamp_on
+
+    root, mirror = _repo(tmp_path, "2.3.0")
+    sha = _git_mirror(mirror)
+    _stamp_on("2026-10-30", root, "ok " + sha)
+    _stamp_on(DAY, root, "failed fetch")
+    daily.run_daily(_cfg_m(root), today=DAY)   # the morning scan read the last good (stale) mirror
+    summary = (daily.paths.state_dir() / DAY / "summary.md").read_text(encoding="utf-8")
+    assert "(stale: last refreshed 2026-10-30" in summary
+    again = tmp_path / "bin" / "refresh.sh"
+    again.parent.mkdir()
+    again.write_text(f"#!/bin/bash\nprintf '{json.dumps({str(root): 'failed fetch'})}' > "
+                     f"\"{scan_mirror.stamp_path(DAY)}\"\necho refreshed\n", encoding="utf-8")
+    again.chmod(0o700)
+    rec, _ = verify.run_verify(_cfg_m(root), today=DAY, mirror_refresh=again, force=True)
+    assert rec["rescanned"] == [] and rec["findings"] == []
+    assert rec["not_rescanned"] == [{"root": str(root), "before": "failed fetch", "after": "failed fetch"}]
+
+
 def test_without_a_morning_run_or_while_a_lock_is_held_nothing_is_written(xdg: Path) -> None:  # noqa: F811
     rec, code = verify.run_verify(_cfg(), today=DAY)
     assert code == 3 and rec["state"] == "no-run"

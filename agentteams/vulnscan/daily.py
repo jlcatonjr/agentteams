@@ -97,7 +97,7 @@ DEFAULT_CONFIG: dict = {
     "stale_after_hours": 26,
     "governance_dir": "",        # team dir whose decision log the executor checks for HALTs (C-2)
     "handoff_required": False,   # true: open-pr waits for each repository orchestrator's approval (handoff.py)
-    "scan_mirror": "",           # worktree name: scan <repo>.worktrees/<name> when refreshed today (scan_mirror.py)
+    "scan_mirror": "",           # worktree name: scan <repo>.worktrees/<name>, fresh or last good (scan_mirror.py)
     # Agent mode (off by default): after the scan, the team runs in an isolated container and
     # requests actions that the executor performs only under a signed grant. See agent_run.DEFAULT_AGENT.
     "agent": {"enabled": False, "team_dir": "", "key_file": "", "budget_usd": 2.0},
@@ -656,7 +656,8 @@ def _collect(cfg: dict, today: str, run_dir: Path, total: Report, staged: list[s
             total.feed_errors.append(f"repo root missing: {root_spec.label}")
         elif root_spec.scanned:
             specs.append(root_spec)
-    mirrors = {s.path: scan_mirror.mirror_for(cfg, s.path, today) for s in specs}   # None: scan the checkout
+    choices = scan_mirror.choose_all(cfg, [s.path for s in specs], today, _FRESH.get())   # fresh, else last good
+    mirrors = {p: c.path if c else None for p, c in choices.items()}   # None: scan the checkout
 
     def scan(spec: Any) -> Report | Exception:   # network-bound: the roots are looked up at once
         try:
@@ -673,14 +674,12 @@ def _collect(cfg: dict, today: str, run_dir: Path, total: Report, staged: list[s
         coverage.drop_excluded(cfg, root, rep)   # defence in depth only
         for row in _freshness(root, rep):   # read-only, no fetch; labels fixed_upstream (T2-D)
             row["repo"] = coverage.under_root(root_s, row["repo"])
-            row["scanned"] = (f"mirror `{mirrors[root].name}`" if mirrors[root] else
-                              "checkout (no fresh mirror today)" if cfg.get("scan_mirror") else "checkout")
+            row["scanned"] = scan_mirror.label(cfg, choices[root])
             if (rows := _FRESH.get()) is not None:
                 rows.append(row)
         slug = (root.name or "root") if root_spec.source == "repo_roots" else plan_slug(root.resolve())
         record = {**rep.to_dict(), "target": str(root)}   # named after the checkout, like every finding
-        if mirrors[root]:
-            record["scanned_from"] = str(mirrors[root])
+        record.update(scan_mirror.record_fields(choices[root]))   # scanned_from(_as_of) when a mirror was read
         (run_dir / f"repos-{slug}.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
         _prefix_policy_labels(rep, root_s)
         total.merge(rep)
@@ -710,7 +709,7 @@ def _collect(cfg: dict, today: str, run_dir: Path, total: Report, staged: list[s
             total.feed_errors.append(f"{host}: not scanned: {exc}")
 
 
-#: The run's checkout-freshness rows (:func:`_freshness`), from _collect to _finish (None outside a run).
+#: The run's checkout-freshness rows (:func:`_freshness`; one scan-mirror tally row), _collect to _finish (None outside).
 _FRESH: contextvars.ContextVar[list[dict[str, Any]] | None] = contextvars.ContextVar("vulnscan_fresh", default=None)
 
 

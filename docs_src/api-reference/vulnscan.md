@@ -256,7 +256,7 @@ Every `agent.*` key is checked at load too (`agent_run.validate_agent`), not onl
 | `stale_after_hours` | `26` | Age after which commands (`daily` and `schedule status` included) warn that no daily run completed, and after which `daily --catch-up` runs the missed scan |
 | `governance_dir` | `""` | Used only by `halts`, to find a decision log when no grant names one. The executor uses the directory **signed into the grant** |
 | `handoff_required` | `false` | `true` puts every repository under handoff delivery: `open-pr` waits for the repository orchestrator's `approve-staged` verdict ([handoff](#agentteamsvulnscanhandoff)). A project's brief can ask for it alone with `vulnerability_scanning.delivery: handoff` |
-| `scan_mirror` | `""` | A worktree name. When set, the daily scan reads `<repo>.worktrees/<name>` (a detached worktree an operator job moves to `origin/HEAD`) instead of the checkout, but only when `<state>/scan-mirrors/<YYYY-MM-DD>.json` records it `ok` today; findings, fix plans and the freshness row stay named after the checkout ([Scan mirrors](#scan-mirrors)) |
+| `scan_mirror` | `""` | A worktree name. When set, the daily scan reads `<repo>.worktrees/<name>` (a detached worktree an operator job moves to `origin/HEAD`) instead of the checkout when `<state>/scan-mirrors/<YYYY-MM-DD>.json` records it `ok` today, or, after a failed refresh, the last good mirror of the previous 7 days (labelled stale); findings, fix plans and the freshness row stay named after the checkout ([Scan mirrors](#scan-mirrors)) |
 | `agent` | see below | Agent mode |
 | `confine` | `{}` | The tools container for git, npm and the server kit in executor ops and `apply-worktree` staging ([Subprocess confinement](#subprocess-confinement-tools-container)); `{}` takes the defaults below |
 | `catch_up` | `{"max_retries_per_day": 2}` | `daily --catch-up` also re-runs today's run when it exited 3 because of Docker (an `infra.*` code in `summary.json["infra_codes"]` or `remediation.docker`) and Docker is ready now, at most `max_retries_per_day` times per date (0–10; counted in the run directory's `infra-retry.count`) ([`catch_up_due`](#dailycatch_up_duecfg-dailycatch_upcfg)) |
@@ -600,11 +600,17 @@ A checkout kept on a feature branch is scanned as it is, which can be far behind
 `scan_mirror` set, the daily run scans the repository's default branch instead, from a detached worktree at
 `<repo>.worktrees/<scan_mirror>`. vulnscan never fetches: an operator job creates the worktree, fetches and moves it
 to `origin/HEAD` before the scan, and writes `<state>/scan-mirrors/<YYYY-MM-DD>.json` (`{"<checkout>": "ok <sha>"}`
-or `"failed <reason>"`). The scan uses a mirror only when that record says `ok` for today and the directory is real
-(not a symlink); otherwise it scans the checkout as before. Everything stays named after the checkout, so handoff
+or `"failed <reason>"`). The scan uses the mirror when that record says `ok` for today and the directory is real
+(not a symlink). When today's record does not say `ok` (a failed fetch, no record), it uses the **last good** mirror:
+the most recent `ok` record of the previous 7 days, and only while the worktree is the top of its own git worktree,
+clean, and at exactly that commit. The row is then labelled ``mirror `<name>` (stale: last refreshed <date>,
+<sha8>)``: a fix merged since then still shows until a refresh succeeds. With no such mirror it scans the checkout,
+labelled `checkout (no mirror refreshed in 7 days)`. The freshness section opens with one line, `Scan mirrors: N
+refreshed today, M failed (scanned from last good: K; from checkout: J)`, when `scan_mirror` is set. Everything stays named after the checkout, so handoff
 verdicts, retry holds and the executor are unchanged, and the operator's `exclude` paths and opted-out checkouts hold
 in the mirror too. The freshness table's *Scanned* column says which one was read, and the run's per-root
-`repos-<name>.json` keeps `target` = the checkout and adds `scanned_from` = the mirror path when one was used.
+`repos-<name>.json` keeps `target` = the checkout and adds `scanned_from` = the mirror path and
+`scanned_from_as_of` = the date of its `ok` record when one was used. `verify` re-scans fresh mirrors only.
 
 Two consequences of reading the default branch: a project brief's opt-outs are read from the mirror's copy of the
 brief, so an opt-out you have not committed and pushed does not apply; and `fix_mode: apply-worktree` still stages
@@ -1622,6 +1628,32 @@ Whether a `scan_mirror` value is usable: `""` (off) or one path component (no `/
 
 The mirror to scan for the checkout `root` on `day`, or `None` to scan the checkout: `<root>.worktrees/<scan_mirror>`
 when the key names a worktree (no `/`), the directory is real, and the day's record says `ok` for `root`.
+Fresh mirrors only: `verify` re-scans with it.
+
+#### `scan_mirror.last_good(cfg, root, day)`
+
+The mirror as of its most recent `ok` record of the `LAST_GOOD_DAYS` (7) days before `day`, as a `MirrorChoice`, or
+`None`. Only the most recent `ok` record counts, and only while the mirror is a real directory, the top of its own
+git worktree, at exactly that commit, with no tracked file changed.
+
+#### `scan_mirror.choose_all(cfg, roots, day, rows=None)`
+
+The daily scan's choice for each checkout: a fresh `MirrorChoice(path, fresh, sha, as_of)`, else `last_good`, else
+`None` (the checkout). With `scan_mirror` set and the run's freshness rows given, adds one `{"mirrors": line}` row
+(`tally`).
+
+#### `scan_mirror.tally(choices, record)`
+
+The line `Scan mirrors: N refreshed today, M failed (scanned from last good: K; from checkout: J)`.
+
+#### `scan_mirror.label(cfg, choice)`
+
+The freshness row's *Scanned* cell: ``mirror `<name>` ``, with ` (stale: last refreshed <date>, <sha8>)` for a last
+good mirror, `checkout (no mirror refreshed in 7 days)` with `scan_mirror` set, else `checkout`.
+
+#### `scan_mirror.record_fields(choice)`
+
+What `repos-<name>.json` adds: `scanned_from` and `scanned_from_as_of`, or nothing for the checkout.
 
 #### `scan_mirror.also_under(skips, root, mirror)`
 
