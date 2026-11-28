@@ -6,6 +6,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (a handoff that writes another surface's constitution or runs a self-update render is refused)
+
+- **What changed:** `sandbox_handoff` now refuses a handoff whose commands or `touches` name `.goosehints`,
+  `AGENTS.override.md`, `CLAUDE.local.md` or `.github/instructions/`, or that runs an `agentteams` or
+  `build_team.py` command with `--self` or `--update` (including abbreviations such as `--upd`): such a render
+  rewrites the constitution and every agent file. A vulnscan known entry whose target, member name or detail names
+  one of those files is refused too. The refusal now says which rule matched: governance root, another surface's
+  constitution, capability grant or signing material, or self-update render. The message of `git
+  commit|tag|merge|notes` and the `--title`/`--body` of `gh pr|issue create|edit|comment` are no longer checked,
+  because they are prose; `-F`, `--body-file`, `bash -c` strings, every other argument and a message containing
+  `$` or a backtick still are. `#` inside a word is no longer read as a comment, so text after it is checked.
+  `AGENTS.md` is now matched as a whole file name, so a name that only contains it (`custom-agents.md`) passes.
+- **Who notices:** an agent that wrote a handoff running `agentteams --self --update`: the operator now runs it
+  by hand. A handoff whose commit message or PR title mentions `CLAUDE.md` or the decisions log no longer needs
+  rewording.
+
 ### security (a decision row can carry a signed `expires_at` that the gate enforces)
 
 - **What changed:** a `PASS` or `CONDITIONAL PASS` may carry `expires_at` (ISO-8601 with an offset or `Z`). It is

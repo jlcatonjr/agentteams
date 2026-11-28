@@ -65,7 +65,8 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from agentteams.atomicio import write_new_atomic
-from agentteams.cli.governance_targets import target_is_governance_root
+from agentteams.handoff_words import command_words, is_self_update_render
+from agentteams.cli.governance_targets import target_is_elevated_constitution, target_is_governance_root
 # scan.py is integrity-pinned, so its pattern list is reused rather than edited or copied.
 from agentteams.scan import _CREDENTIAL_PATTERNS
 from agentteams.slugs import is_agent_slug
@@ -93,12 +94,15 @@ _EXTRA_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 #: Capability grants and signing material outside ``governance_targets.GOVERNANCE_TARGET_STEMS`` (which covers
-#: the constitution, rosters, integrity manifest, ledgers and verify keys). With those stems, a handoff naming
-#: any of them is refused even though the operator reviews it (C-3, Rule 15(c)): a reviewed-looking script is
-#: exactly how a forged grant would arrive. The operator changes these by hand. Case-insensitive substrings.
+#: the constitution, rosters, integrity manifest, ledgers and verify keys) and outside
+#: ``target_is_elevated_constitution`` (the other surfaces' constitution files: ``AGENTS.md``,
+#: ``AGENTS.override.md``, ``.goosehints``, ``CLAUDE.local.md``, ``.github/instructions/``). With those two, a
+#: handoff naming any of them is refused even though the operator reviews it (C-3, Rule 15(c)): a
+#: reviewed-looking script is exactly how a forged grant would arrive. The operator changes these by hand.
+#: Case-insensitive substrings.
 EXTRA_TRUST_ROOT_TOKENS: tuple[str, ...] = (
     ".claude/settings.json", ".claude/settings.local.json", ".claude/hooks", "settings.hooks.example.json",
-    "confined-run.example.sh", "management-authority.json", "agents.md", ".config/agentteams/keys",
+    "confined-run.example.sh", "management-authority.json", ".config/agentteams/keys",
     "agentteams_management_signing_key", "agentteams_decision_signing_key", "agentteams_proposal_ledger_key",
     ".agentteams/carveouts.json", "exception-registry.json", "carveout-high-water.json",
 )
@@ -310,23 +314,40 @@ def find_secrets(text: str) -> list[str]:
     return hits
 
 
+def _trust_root_rule(text: str) -> str:
+    """Name the rule ``text`` matches (empty when none): the reason printed beside it in a refusal."""
+    if target_is_governance_root(text):
+        return "governance root"
+    if target_is_elevated_constitution(text):
+        return "another surface's constitution"
+    if any(t in text.lower() for t in EXTRA_TRUST_ROOT_TOKENS):
+        return "capability grant or signing material"
+    return ""
+
+
 def trust_roots_named(spec: HandoffSpec) -> list[str]:
-    """Return the trust roots / capability grants a spec's ``touches`` and commands name.
+    """Return the trust roots / capability grants a spec's ``touches`` and commands name or write.
+
+    Every ``touches`` entry and every command word is checked, with one exclusion: the message of ``git
+    commit|tag|merge|notes`` (``-m``, ``--message``, ``-m<text>``, ``--message=<text>``) and the ``--title`` /
+    ``--body`` of ``gh pr|issue create|edit|comment``, which are prose, not write targets. ``-F`` /
+    ``--body-file``, ``bash -c`` strings and a message value containing ``$`` or a backtick are still checked.
+    A self-update render (an ``agentteams`` / ``build_team.py`` command with ``--self`` or ``--update``) is
+    reported too: it rewrites the constitution and the agent files.
 
     Args:
         spec: The spec to check.
 
     Returns:
-        The offending ``touches`` entries and command tokens, sorted and de-duplicated.
+        One ``"<entry or word> (<rule>)"`` per offending ``touches`` entry, command word or self-update command,
+        sorted and de-duplicated.
     """
-    candidates = list(spec.touches)
+    hits = {f"{t} ({rule})" for t in spec.touches if (rule := _trust_root_rule(t))}
     for step in (*spec.steps, *spec.verify):
-        try:
-            candidates += shlex.split(step.run, comments=True)
-        except ValueError:
-            candidates += step.run.split()
-    hits = {c for c in candidates
-            if target_is_governance_root(c) or any(t in c.lower() for t in EXTRA_TRUST_ROOT_TOKENS)}
+        words, skip = command_words(step.run)
+        hits |= {f"{w} ({rule})" for i, w in enumerate(words) if i not in skip and (rule := _trust_root_rule(w))}
+        if is_self_update_render(step.run, words):
+            hits.add(f"{step.run} (self-update render: renders the constitution and agent files)")
     return sorted(hits)
 
 

@@ -33,12 +33,24 @@ A JSON object with these keys. Any other key is refused, and so is a boolean fie
 
 **Refused:**
 
-- a spec whose commands or `touches` name a trust root or capability grant (`cli/governance_targets`
-  stems plus settings/hook files, `management-authority.json`, `AGENTS.md`, signing-key names, the carve-out
-  registry, `exception-registry.json` and `carveout-high-water.json`);
+- a spec whose commands or `touches` name a trust root or capability grant: a governance root (the
+  `cli/governance_targets` stems), another surface's constitution (`AGENTS.md`, `AGENTS.override.md`,
+  `.goosehints`, `CLAUDE.local.md`, `.github/instructions/`), or a capability grant or signing material
+  (settings/hook files, `management-authority.json`, signing-key names, the carve-out registry,
+  `exception-registry.json` and `carveout-high-water.json`). The refusal names which of these matched;
+- a self-update render: an `agentteams` or `build_team.py` command with `--self` or `--update` (or an
+  abbreviation argparse accepts, such as `--upd`). It rewrites the constitution and every agent file, so the
+  operator runs it by hand;
 - credential-shaped text (`scan`'s credential patterns plus literal `TOKEN=`/`--token` values; `$VAR`
   references are fine);
 - a script that fails `bash -n`.
+
+A message is prose, not a write target, so the trust-root check skips the message of `git commit`, `tag`,
+`merge` and `notes add|append` (`-m`, `--message`, `-m<text>`, `--message=<text>`) and the `--title` / `--body`
+of `gh pr|issue create|edit|comment`. Everything else is still checked: `touches`, `-F` / `--body-file`,
+`bash -c` strings, any other argument, and a message containing `$` or a backtick. The skip stops at the first
+option it does not know to take no value (in `git commit -F -m CLAUDE.md`, `CLAUDE.md` is a pathspec), and a
+command line with a line break skips nothing. `#` inside a word is not read as a comment.
 
 ## The script
 

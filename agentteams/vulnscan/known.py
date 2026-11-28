@@ -289,16 +289,22 @@ def is_trust_root(text: str) -> bool:
         text: A target, package name, detail or location.
 
     Returns:
-        True when the shared governance vocabulary or :data:`TRUST_ROOT_MARKERS` matches either form.
+        True when the shared governance vocabulary, another surface's constitution file (``AGENTS.md``,
+        ``.goosehints`` …) or :data:`TRUST_ROOT_MARKERS` matches either form.
     """
-    from agentteams.cli.governance_targets import canon_path, target_is_governance_root
+    from agentteams.cli.governance_targets import (
+        canon_path,
+        target_is_elevated_constitution,
+        target_is_governance_root,
+    )
 
     forms = [text]
     if "/" in text or text.startswith("~"):   # path-like: a symlink must not hide where it points
         forms.append(os.path.realpath(os.path.expanduser(text)))
     for form in forms:
         canon = canon_path(form)
-        if canon and (target_is_governance_root(form) or any(m in canon for m in TRUST_ROOT_MARKERS)):
+        if canon and (target_is_governance_root(form) or target_is_elevated_constitution(form)
+                      or any(m in canon for m in TRUST_ROOT_MARKERS)):
             return True
     return False
 
@@ -322,7 +328,8 @@ def refusal_reason(record: dict[str, Any]) -> str | None:
     hit = next((t for t in texts if t and is_trust_root(t)), None)
     if hit is not None:
         return f"{hit!r} names a trust root (signing store, roster, secrets, integrity manifest, constitution, " \
-               "grants/ledger, the known index or store, the decisions log, the vulnscan install)"
+               "another surface's constitution, grants/ledger, the known index or store, the decisions log, " \
+               "the vulnscan install)"
     return None
 
 
