@@ -33,12 +33,24 @@ A JSON object with these keys. Any other key is refused, and so is a boolean fie
 
 **Refused:**
 
-- a spec whose commands or `touches` name a trust root or capability grant (`cli/governance_targets`
-  stems plus settings/hook files, `management-authority.json`, `AGENTS.md`, signing-key names, the carve-out
-  registry, `exception-registry.json` and `carveout-high-water.json`);
+- a spec whose commands or `touches` name a trust root or capability grant: a governance root (the
+  `cli/governance_targets` stems), another surface's constitution (`AGENTS.md`, `AGENTS.override.md`,
+  `.goosehints`, `CLAUDE.local.md`, `.github/instructions/`), or a capability grant or signing material
+  (settings/hook files, `management-authority.json`, signing-key names, the carve-out registry,
+  `exception-registry.json` and `carveout-high-water.json`). The refusal names which of these matched;
+- a self-update render: an `agentteams` or `build_team` command with `--self` (or its abbreviation `--sel`),
+  however it is invoked (`python -m`, a console-script path, quoted, inside `bash -c`). It rewrites this tool's
+  constitution and every agent file, so the operator runs it directly. A consumer-project
+  `agentteams --update … --merge --yes` is an ordinary handoff;
 - credential-shaped text (`scan`'s credential patterns plus literal `TOKEN=`/`--token` values; `$VAR`
   references are fine);
 - a script that fails `bash -n`.
+
+Every command word is checked, commit messages and PR titles included. Words are split as bash splits them
+closely enough for this: quotes are removed, `;`, `&&`, `|` and redirections are words of their own, and `#`
+inside a word is not read as a comment. The check reads names; it does not run or resolve anything, so it does
+not catch a `python -c` import of the CLI, a wrapper script or `make` target, flags or paths built at run time,
+globs such as `AGENTS.m?`, or a symlink that already points at a trust root.
 
 ## The script
 

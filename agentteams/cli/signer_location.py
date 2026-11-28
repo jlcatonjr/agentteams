@@ -9,10 +9,13 @@ package, interpreter and prefix live:
   root of the project (``.claude/settings.json``; ``.`` is the project). The base interpreter
   (``sys.executable``, and ``sys.prefix`` outside a venv) counts as in a work tree only when that
   work tree does not git-ignore it (Homebrew's ``Cellar/``; see ``_base_interpreter_in_work_tree``).
-* **(b)–(e) warn**: (b) the package dir or its parent is owned by someone other than you or root,
+* **(b)–(f) warn**: (b) the package dir or its parent is owned by someone other than you or root,
   or is group/world-writable; (c) the dist-info ``RECORD`` hash of an installed file differs;
   (d) a ``.pth`` file in a site dir runs ``import`` lines; (e) the current directory is on
-  ``sys.path`` (``python -m agentteams`` from a project root imports the checkout).
+  ``sys.path`` (``python -m agentteams`` from a project root imports the checkout); (f) the base
+  interpreter (``sys.base_prefix``, its ``stdlib``/``platstdlib`` and the base executable, each with
+  every ancestor) is not root-owned or is group/world-writable, so a non-root process could replace
+  the standard library the signer imports (Homebrew and pyenv interpreters warn here). POSIX only.
 
 HONEST LIMITS: every check runs inside the process it judges, so tampered code can skip it, and
 ``RECORD`` lives in the same writable site dir as the files it hashes. These are speed bumps for an
@@ -30,6 +33,7 @@ import site
 import stat
 import subprocess
 import sys
+import sysconfig
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -40,7 +44,7 @@ from agentteams.git_exec import run_git
 class LocationFinding:
     """One install-location finding."""
 
-    criterion: str  # "a".."e"
+    criterion: str  # "a".."f"
     refuse: bool
     message: str
 
@@ -182,6 +186,65 @@ def _pth_imports() -> list[str]:
     return found
 
 
+def _ownership_problems(path: Path, *, root_only: bool) -> list[str]:
+    """What is wrong with who may write ``path``: owner not you-or-root (or not root), or group/world-writable.
+
+    A sticky-bit directory such as ``/tmp`` still counts as writable. A path that cannot be stat'ed has no
+    problems (it is not what the interpreter loads).
+    """
+    try:
+        st = path.stat()
+    except OSError:
+        return []
+    euid = os.geteuid() if hasattr(os, "geteuid") else None
+    problems = []
+    if root_only and st.st_uid != 0:
+        problems.append(f"is owned by uid {st.st_uid}, not root")
+    elif not root_only and euid is not None and st.st_uid not in (euid, 0):
+        problems.append(f"is owned by uid {st.st_uid}, not you or root")
+    if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        problems.append("is group- or world-writable")
+    return problems
+
+
+def _shown(path: Path) -> str:
+    """``path`` for a message, with the home directory shortened to ``~``."""
+    home = Path.home()
+    return "~/" + str(path.relative_to(home)) if path.is_relative_to(home) and path != home else str(path)
+
+
+#: How many offending base-interpreter paths criterion (f) names before summarizing the rest.
+_MAX_SHOWN = 6
+
+
+def _base_interpreter_finding() -> LocationFinding | None:
+    """Criterion (f): one warning naming each base-interpreter path, or ancestor, a non-root user could write."""
+    if not hasattr(os, "geteuid"):
+        return None
+    base = sys.base_prefix
+    paths = sysconfig.get_paths(vars={"installed_base": base, "installed_platbase": base, "base": base,
+                                      "platbase": base})
+    starts = [Path(base), Path(paths["stdlib"]), Path(paths["platstdlib"]),
+              Path(getattr(sys, "_base_executable", "") or sys.executable)]
+    seen: dict[Path, list[str]] = {}
+    for start in starts:
+        resolved = start.resolve()
+        for path in (resolved, *resolved.parents):
+            if path not in seen:
+                seen[path] = _ownership_problems(path, root_only=True)
+    # Writable paths first, then the shallowest: the directory nearest ``/`` is the one to fix or avoid.
+    bad = sorted(((p, why) for p, why in seen.items() if why),
+                 key=lambda pw: ("writable" not in pw[1][-1], len(pw[0].parts)))
+    if not bad:
+        return None
+    named = [f"{_shown(p)} {' and '.join(why)}" for p, why in bad[:_MAX_SHOWN]]
+    more = f", and {len(bad) - _MAX_SHOWN} more" if len(bad) > _MAX_SHOWN else ""
+    return LocationFinding("f", False, "the base interpreter is not root-owned, so a non-root process could replace "
+                           f"the standard library the signer imports: {'; '.join(named)}{more}. Sign from a "
+                           "root-owned interpreter (a python.org framework build or a fully root-owned system "
+                           'prefix); see SECURITY.md, "Signing from a trusted install"')
+
+
 def verify_install_location(project_roots: list[Path], cwd: Path | None = None) -> list[LocationFinding]:
     """Return the install-location findings for the running agentteams.
 
@@ -215,15 +278,8 @@ def verify_install_location(project_roots: list[Path], cwd: Path | None = None) 
                  else next((f"the agent-writable root {w}" for w in writable if _inside(path, w)), None))
         if where:
             out.append(LocationFinding("a", True, f"{label} ({path}) is inside {where}"))
-    euid = os.geteuid() if hasattr(os, "geteuid") else None
     for path in (pkg, pkg.parent):
-        st = path.stat() if path.exists() else None
-        if st is None:
-            continue
-        if euid is not None and st.st_uid not in (euid, 0):
-            out.append(LocationFinding("b", False, f"{path} is owned by uid {st.st_uid}, not you or root"))
-        if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
-            out.append(LocationFinding("b", False, f"{path} is group- or world-writable"))
+        out += [LocationFinding("b", False, f"{path} {why}") for why in _ownership_problems(path, root_only=False)]
     mismatched = _record_mismatches(pkg)
     if mismatched:
         out.append(LocationFinding("c", False, "installed files differ from the dist-info RECORD: "
@@ -234,6 +290,9 @@ def verify_install_location(project_roots: list[Path], cwd: Path | None = None) 
             p in ("", ".") or Path(p).resolve() == here for p in sys.path[:1]):
         out.append(LocationFinding("e", False, "the current directory is first on sys.path "
                                    "(`python -m agentteams` from a project imports its checkout)"))
+    base_finding = _base_interpreter_finding()
+    if base_finding is not None:
+        out.append(base_finding)
     return out
 
 

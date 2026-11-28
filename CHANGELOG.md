@@ -6,6 +6,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (a handoff that writes another surface's constitution or runs a `--self` render is refused)
+
+- **What changed:** `sandbox_handoff` now treats `.goosehints`, `AGENTS.override.md`, `CLAUDE.local.md` and
+  `.github/instructions/` as trust roots, alongside `AGENTS.md`, and refuses a handoff whose commands or `touches`
+  name one. It also refuses a handoff step that names the `agentteams` or `build_team` command and has a `--self` (or
+  `--sel`, `--self=…`) word anywhere in it, however invoked: that render rewrites this tool's constitution and
+  every agent file. A vulnscan known entry whose
+  target, member name or detail names one of those files is refused too. The refusal says which rule matched:
+  governance root, another surface's constitution, capability grant or signing material, or self-update render.
+  `AGENTS.md` is matched as a whole file name. Command lines are split into words as bash splits them: `;`, `&&`,
+  `|` and redirections separate words, and `#` inside a word is not a comment.
+- **Who notices:** an agent whose handoff contains an `agentteams --self` render: it is refused, and the operator
+  runs that command directly. A consumer-project `agentteams --update … --merge --yes` handoff is unchanged. A
+  handoff naming another surface's constitution file is refused. A name that only contains `agents.md`
+  (`custom-agents.md`) is no longer treated as `AGENTS.md`. A `#` inside a word (`x#`) no longer hides the rest of
+  the command line from the check.
+
+### security (signing warns when the base interpreter's standard library is not root-owned)
+
+- **What changed:** the signers' install-location check has a new warning, criterion (f): the base interpreter's
+  prefix, standard library or executable, or any directory above them, is not owned by root or is group- or
+  world-writable. A venv or pipx install imports the standard library from its base interpreter, so a user-owned
+  base lets a non-root process replace code the signer runs before it reads the key. The warning names the
+  offending directories (paths under your home shown as `~/`) and says to sign from a root-owned interpreter.
+  It never refuses. `SECURITY.md` ("Signing from a trusted install") gains the matching step.
+- **Who notices:** an operator signing from an Apple-silicon Homebrew interpreter, or one under their home
+  directory, sees one more warning on every signing run; signing still proceeds.
+
 ### security (a decision row can carry a signed `expires_at` that the gate enforces)
 
 - **What changed:** a `PASS` or `CONDITIONAL PASS` may carry `expires_at` (ISO-8601 with an offset or `Z`). It is

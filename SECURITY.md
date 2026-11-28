@@ -172,9 +172,23 @@ default (#10); every in-process check is a speed bump only, because tampered cod
    ```
    jlcatonjr@gmail.com namespaces="git" ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQDNF8Zpv1GmOFZ/1HdH7nz/pV67yOYlXoV6IlrkMcoLv6qnz6P3GWDoZ3KeCIWvrATqNG6F96/6C7lcBjBpdoNV2jOxDTnvgR02lR0GxBtuQCV1+rc7/VRHAEKZRIv4T2kccCZvmznFf2nzu9xCEBFAKA4LLm/prnYZcWH3Ttkp92POotQP3j0/kfrPp8+CHSrTIf9tbHXxFYgmmvNitcMkZGcLG9BxICHV/IrBc2Q5Bz2ey+uY6AViTryUgfHq2DdeQt4CA2w6AI4x6H3bftiCtq+WWgyVTU+570VwSMRAgrpLizMYkD6IdhReuBFHU1q8p+HxcY3ayxwazOlxVNEFeZKPXN9iZbpxOd4FdX5IP+1YtrrXQcmfIp1LiBeC1Y/hwdJQ+K3MaahULjCt2Yx8KaqaFro9Ilo/ryOJArL6S6oeyMtOkjjYBoZ6cL48zW8AuD33ppfm0uSJoxDU5r7rHfFgHOc0kEr1GNXVEOaz33Lpp1K3pGj6Qo6+8rWcf8T6qTO89hm3XsWc5NdCmA0vrR8Nb+klGqlMVADpmqZBcTyDNAMy+bM02l+NoAWwA0qXzhzQ1uJ/yX7u51Sq7W0PMDd0vx3Rdsmp6Rjy7Ta12ucmiZ8m8NeCv7Z1obwCUxDvaVTfoi7yvn0pa6CxokkJfPiR8Z0gvLTOc3aN/pH9ew==
    ```
-3. Install from that clone with `pipx install "./<clone>[signing]"`, with `PIPX_HOME` outside the project.
+3. Build the install on a base interpreter whose prefix, standard library and executable, and every directory
+   above them, are owned by root and not group- or world-writable. A venv (pipx's included) imports the base
+   interpreter's standard library, and `python -m venv --copies` copies the executable, not the standard
+   library. Check before you install, for example on macOS with a python.org build. Every line the loop prints
+   must show `root` as owner and no `w` in the group or other columns, and the `find` must print nothing:
+   ```
+   P=/Library/Frameworks/Python.framework/Versions/3.13
+   for p in "$P/bin/python3.13" "$P/lib/python3.13"; do
+     p=$(realpath "$p"); while [ "$p" != / ]; do ls -ld "$p"; p=$(dirname "$p"); done
+   done
+   find "$P/lib/python3.13" \( ! -user root -o -perm -g+w -o -perm -o+w \) | head
+   ```
+   Homebrew's default ownership of its prefix is your user, and so is that of anything under your home
+   directory, so an interpreter from either draws the warning (criterion (f)).
+4. Install from that clone with `pipx install "./<clone>[signing]"`, with `PIPX_HOME` outside the project.
    Do not use a `git+https@tag` URL: it fetches the code again.
-4. Run the absolute console-script path. Never run `python -m agentteams` from a project root, because it
+5. Run the absolute console-script path. Never run `python -m agentteams` from a project root, because it
    imports the project's checkout.
 
 Run the signer from a directory outside the install. With the current directory at `$HOME`, a pipx
@@ -187,7 +201,9 @@ carries no marker; a signed marker is planned for the next grant schema version.
 - the dist-info `RECORD` hashes differ (`RECORD` lives beside the files it hashes, so this is a speed bump
   too);
 - a `.pth` file runs `import` lines;
-- the current directory is on `sys.path`.
+- the current directory is on `sys.path`;
+- the base interpreter (its prefix, standard library or executable, or any directory above them) is not
+  root-owned, or is group- or world-writable.
 
 **Retiring a key.** `agentteams --retire-verify-key <old> --key-id <new> --team-dir <team>` signs a retirement record
 for `<old>` with `<new>` from this same trusted install, with the same review digest, confirmation and
