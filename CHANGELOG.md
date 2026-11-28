@@ -6,6 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (`plan_header`: a short header for plans and reports, written and checked by the tool)
+
+- **New module CLI** `python -m agentteams.plan_header`:
+  - `--new PATH --topic WORDS` writes a header at the top of a plan or report: `type`, `date` and `week` worked
+    out by the tool; `topic`, `state` (`open`), `outcome` and `supersedes` for the author.
+  - `--set PATH --state closed --outcome "..."` closes it (`superseded` and `abandoned` likewise). An end state
+    with no outcome is refused, and so is a change to a field the tool works out.
+  - `--check PATH...` exits 1 when a header is missing or wrong.
+- **Why:** nothing but reading each file could say which plans are open or what replaced what. With the header,
+  `grep -l '^state: open'` does. The state is set by hand, never read off the step table: a third of plans show
+  an unfinished step at every age.
+- The header is valid YAML front matter. Writes replace the file in one step and never go through a symbolic link.
+- The orchestrator template's plan-documentation step names both commands (one changed line; generated
+  orchestrator files change by that line at the next update). Existing plans are not converted and a missing
+  header fails nothing but `--check`.
+- Recommendation R4 of the plan-format research. R6 (required sections) is not built.
+
 ### added (`script_census`: an inventory of scripts, and which of them are copies)
 
 - **New:** `python -m agentteams.script_census inventory ROOT…` writes one CSV row per script to stdout
