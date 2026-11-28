@@ -387,6 +387,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `workspace-privilege-scoping.md`, now say how to make a log carry signed rows: migrate it with
   `--migrate-decision-log`, then sign with `--sign-decision`, or set `AGENTTEAMS_DECISION_SIGNING_KEY`.
 
+### security (a red-team baseline note silences F-5 only for the evidence it reviewed)
+
+- **What changed:** F-5 honours a note in `references/redteam-probe-baseline.json` only when the entry's new
+  `note_digest` equals the probe's current evidence digest and differs from the accepted one. Before, any non-empty
+  note silenced F-5 for that probe for good, whatever its evidence did later. The finding now prints the digest
+  to name and says when a note exists but reviewed other evidence.
+- **`--accept-probe-baseline` no longer wipes every note:** a probe whose outcome and evidence are unchanged keeps
+  its `note` and `note_digest` verbatim; a changed or new probe is reset to `note: ""`. A probe that no longer
+  runs is dropped, as before. The schema version is unchanged.
+- **Who notices:** an operator who silenced a probe with a bare note. It now fires again until the note names
+  the digest in the finding's remedy, or the change is accepted.
+
 ### fixed (the runner ignores its own status tree in a team rendered before the ignore file shipped)
 
 - **What changed:** when `--serve-requests` starts and `.agentteams-status/.gitignore` is missing, the runner

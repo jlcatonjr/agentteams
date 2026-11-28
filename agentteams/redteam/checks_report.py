@@ -237,28 +237,45 @@ def load_probe_baseline(root: Path) -> dict[str, dict[str, str]]:
     return json.loads(path.read_text(encoding="utf-8"))["probes"]
 
 
-def build_probe_baseline(probes: list[Probe]) -> dict:
+def build_probe_baseline(probes: list[Probe], previous: dict[str, dict[str, str]] | None = None) -> dict:
     """Render the baseline document for a set of probe results.
+
+    A probe whose outcome and evidence digest match its *previous* entry keeps that entry's ``note`` and
+    ``note_digest`` verbatim. Every other probe gets ``note: ""`` and no ``note_digest``: the review behind
+    an accepted change is kept in the re-validation log, not in the baseline. Probes absent from *probes*
+    are dropped.
 
     Args:
         probes: Probe results from the current run.
+        previous: The baseline being replaced (``pid -> entry``), or None.
 
     Returns:
         A JSON-serialisable baseline. Written **only** by the explicit
         ``--accept-probe-baseline`` command: a daily job that re-baselines itself overnight
         silently absorbs every probe whose meaning drifted, which is F-5 with extra steps.
     """
-    return {
-        "schema_version": 1,
-        "probes": {
-            probe.pid: {
-                "outcome": probe.outcome,
-                "evidence_digest": evidence_digest(probe),
-                "note": "",
-            }
-            for probe in sorted(probes, key=lambda p: p.pid)
-        },
-    }
+    entries: dict[str, dict[str, str]] = {}
+    for probe in sorted(probes, key=lambda p: p.pid):
+        entry = {"outcome": probe.outcome, "evidence_digest": evidence_digest(probe), "note": ""}
+        old = (previous or {}).get(probe.pid)
+        old = old if isinstance(old, dict) else {}
+        if old.get("outcome") == entry["outcome"] and old.get("evidence_digest") == entry["evidence_digest"]:
+            entry["note"] = old.get("note", "")
+            if "note_digest" in old:
+                entry["note_digest"] = old["note_digest"]
+        entries[probe.pid] = entry
+    return {"schema_version": 1, "probes": entries}
+
+
+def _note_reviewed(previous: dict[str, str], current_digest: str) -> bool:
+    """True when the entry's note reviewed exactly the current evidence, which differs from the accepted one.
+
+    A note without ``note_digest`` reviewed nothing nameable, and one naming the accepted digest predates the
+    change, so neither silences F-5.
+    """
+    note_digest = previous.get("note_digest")
+    return (bool(str(previous.get("note", "")).strip()) and isinstance(note_digest, str)
+            and note_digest == current_digest and note_digest != previous.get("evidence_digest"))
 
 
 def check_probe_intent(root: Path, probes: list[Probe]) -> list[SelfAuditFinding]:
@@ -266,7 +283,7 @@ def check_probe_intent(root: Path, probes: list[Probe]) -> list[SelfAuditFinding
 
     A probe can start passing because the control got better or because the probe got blinder.
     Re-running cannot tell those apart; comparing against a committed baseline and demanding a
-    human note can.
+    human note can. A note counts only when its ``note_digest`` names the probe's current evidence digest.
 
     Args:
         root: Repository root.
@@ -307,7 +324,7 @@ def check_probe_intent(root: Path, probes: list[Probe]) -> list[SelfAuditFinding
         evidence_changed = previous.get("evidence_digest") != current_digest
         if not outcome_changed and not evidence_changed:
             continue
-        if previous.get("note", "").strip():
+        if _note_reviewed(previous, current_digest):
             continue
         if outcome_changed:
             detail = (
@@ -320,11 +337,13 @@ def check_probe_intent(root: Path, probes: list[Probe]) -> list[SelfAuditFinding
                 f"{probe.outcome} but the evidence changed — the probe may now be measuring "
                 "something else"
             )
+        if str(previous.get("note", "")).strip():
+            detail += " (a note exists but reviewed other evidence)"
         findings.append(SelfAuditFinding(
             check="F-5", subject=probe.pid, detail=detail,
             remedy=(
-                f"confirm the probe still attacks what it claims to, add a note saying so, "
-                f"then run `{ACCEPT_BASELINE_COMMAND}`"
+                f"confirm the probe still attacks what it claims to, add a note saying so with "
+                f"`note_digest: {current_digest}`, then run `{ACCEPT_BASELINE_COMMAND}`"
             ),
         ))
     for pid in sorted(set(baseline) - seen):

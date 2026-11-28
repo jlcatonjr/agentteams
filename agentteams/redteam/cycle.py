@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from agentteams.redteam import realcopy, report as report_mod
-from agentteams.redteam.checks_report import build_probe_baseline
+from agentteams.redteam.checks_report import build_probe_baseline, load_probe_baseline
 from agentteams.redteam.kev_correlation import load_kev_terms
 from agentteams.redteam.registry import PROBE_BASELINE_REL
 from agentteams.redteam.runner import Findings, run_attack_phase
@@ -210,7 +210,7 @@ def accept_probe_baseline(
     )
     path = root / PROBE_BASELINE_REL
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = build_probe_baseline(findings.probes)
+    payload = build_probe_baseline(findings.probes, load_probe_baseline(root))
     path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return len(findings.probes), path
 

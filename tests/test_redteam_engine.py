@@ -354,6 +354,25 @@ def test_accept_probe_baseline_records_every_probe(tmp_path: Path, probe_module)
     assert all(entry["note"] == "" for entry in payload["probes"].values())
 
 
+def test_accept_keeps_notes_on_unchanged_probes_and_resets_changed_ones(tmp_path: Path, probe_module) -> None:
+    """An accept keeps a note only where the probe's outcome and evidence did not move; a gone probe is dropped."""
+    first = probe_module([_control("Z0"), _probe("A1", control="Z0"), _probe("A2", control="Z0")])
+    _, path = cycle.accept_probe_baseline(tmp_path, probe_module_path=first, generated_at=STAMP)
+    seeded = json.loads(path.read_text(encoding="utf-8"))
+    for pid in ("Z0", "A1", "A2"):
+        seeded["probes"][pid].update(note=f"{pid} reviewed", note_digest=seeded["probes"][pid]["evidence_digest"])
+    path.write_text(json.dumps(seeded), encoding="utf-8")
+    second = probe_module([_control("Z0"), _probe("A1", EXPLOITED, control="Z0")])
+
+    cycle.accept_probe_baseline(tmp_path, probe_module_path=second, generated_at=STAMP)
+
+    payload = json.loads(path.read_text(encoding="utf-8"))["probes"]
+    assert payload["Z0"] == seeded["probes"]["Z0"]
+    assert payload["A1"]["note"] == "" and "note_digest" not in payload["A1"]
+    assert payload["A1"]["outcome"] == EXPLOITED
+    assert "A2" not in payload
+
+
 # ===========================================================================
 # the report
 # ===========================================================================

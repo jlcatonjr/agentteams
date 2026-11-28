@@ -2,8 +2,11 @@
 
 F-5 (`check_probe_intent`) flags a probe whose outcome or evidence changed since `references/redteam-probe-baseline.json`
 was last accepted. `agentteams --redteam --redteam-probes tests.constitutional_redteam_battery --accept-probe-baseline`
-(operator only) re-records every digest and writes `note: ""` for every probe, so the review behind each accept is kept
-here, newest first, and committed with the baseline change it justifies.
+(operator only) re-records every digest. It keeps a probe's `note` and `note_digest` only when that probe's outcome and
+evidence are unchanged, and writes `note: ""` for every other probe, so the review behind each accept is kept here,
+newest first, and committed with the baseline change it justifies. A baseline note silences F-5 only when its
+`note_digest` names the probe's current evidence digest (printed in the finding's remedy) and differs from the
+accepted one: a note without it, or one whose evidence has moved on, silences nothing.
 
 ## 2026-11-22 — 1.3.0 pre-cut: E4 covers 275 modules
 
