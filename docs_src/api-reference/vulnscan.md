@@ -1967,10 +1967,13 @@ The audit fix `fix_path` runs on an npm lockfile (`run=npm_fix`, `counts=advisor
 `apply` (the remediation carve-out) and at least one flagged package, npm first runs with `--before` =
 `npm_ops.REMEDIATION_CUTOFF_DAYS` (14) days ago. That lockfile is kept, and the output starts `resolved inside the
 cooldown cutoff (14 days): every flagged package fixed`, only when npm printed no error and OSV finds no advisory
-left on a flagged package and none added. Otherwise the lockfile is restored byte for byte (written to a temp file
-and renamed), the first run's output is kept indented after a `cooldown cutoff (14 days) not kept (<why>); ran
-without a cutoff` line, and npm runs again exactly as it did before this step existed. An exception from the first
-run restores the lockfile, then propagates; an OSV error before it skips the first run. Very new transitive versions
+left on a flagged package and none added (an npm error, or `npm_fix`'s own `timed out`, `not installed` or `not run` note, is
+the reason when there is one). Otherwise, and on any exception after the first run starts, the lockfile is restored
+byte for byte (`atomicio.write_new_atomic`, permission bits kept), the first run's output is kept indented after a
+`cooldown cutoff (14 days) not kept (<why>); ran without a cutoff` line, and npm runs again exactly as it did
+before this step existed. The first run is skipped when OSV cannot be read beforehand, or when the folder holds
+both `npm_ops.NPM_LOCKFILES` (`npm-shrinkwrap.json` is the one npm reads) or a symlinked one. Raises what `run` or
+`counts` raise. Very new transitive versions
 the no-cutoff run brings in are not listed or marked yet.
 
 #### `npm_ops.npm_moves(lockfile, *, run, counts, base_lock=None, cooldown_days=0, private=())`

@@ -15,12 +15,11 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
-import tempfile
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
+from agentteams import atomicio
 from agentteams.vulnscan import _http, npm_groups, osv, project_policy, subproc_confine
 from agentteams.vulnscan.npm_major import in_workspaces
 from agentteams.vulnscan.manifests import npm_off_registry, parse
@@ -49,6 +48,10 @@ def semver_line(version: str) -> tuple[int, ...]:
 
 
 
+#: The npm lockfiles ``fix.npm_fix`` copies back (both, when both exist); ``fix`` re-exports this.
+NPM_LOCKFILES = ("package-lock.json", "npm-shrinkwrap.json")
+#: First words of a line saying npm failed or did not run: npm's own errors and :func:`.fix.npm_fix`'s notes.
+_NPM_FAILED = ("npm error", "npm ERR!", "npm not installed", "npm audit fix not run", "npm audit timed out")
 #: The release cutoff :func:`audit_fix` tries first on the remediation path (Rule S-10's cooldown, in days).
 REMEDIATION_CUTOFF_DAYS = 14
 
@@ -60,10 +63,12 @@ def audit_fix(lockfile: Path, run: Callable[..., str], counts: Callable[..., Cou
     With a positive ``cooldown_days``, or without ``apply``, this is exactly the one ``run`` call
     :func:`.fix.fix_path` always made. With ``cooldown_days`` 0 and ``apply`` (the executor's carve-out), npm runs
     first with ``--before`` = :data:`REMEDIATION_CUTOFF_DAYS` days ago. That lockfile is kept only when npm reported
-    no error and OSV (``counts``) finds no advisory left on any package the scan flagged and none added. Otherwise the
-    lockfile is restored byte for byte (atomically) and npm runs again exactly as without this step; an exception
-    from the first run restores it too, then propagates. A lockfile with
-    nothing flagged, or one OSV cannot read, skips the first run.
+    no error (nor one of :func:`.fix.npm_fix`'s own notes: timed out, not installed, not run) and OSV (``counts``)
+    finds no advisory left on any package the scan flagged and none added. Otherwise, and on any exception after
+    the first run starts, every lockfile in the folder (:data:`NPM_LOCKFILES`, each of which ``npm_fix`` may copy
+    back) is restored byte for byte, atomically; then npm runs again exactly as without this step. The first run
+    is skipped (today's run only) when nothing is flagged, OSV cannot be read, or the folder holds both lockfiles
+    or a symlinked one: npm then reads ``npm-shrinkwrap.json``, which the keep check would not see.
 
     Args:
         lockfile: package-lock.json or npm-shrinkwrap.json.
@@ -75,55 +80,49 @@ def audit_fix(lockfile: Path, run: Callable[..., str], counts: Callable[..., Cou
 
     Returns:
         npm's output, preceded by one line saying whether the cutoff lockfile was kept when the first run was tried.
+
+    Raises:
+        OSError, subprocess.SubprocessError, ValueError, ...: Whatever ``run`` or ``counts`` raise after the first
+            run started (the lockfiles are restored first), or the final run raises.
     """
     if cooldown_days > 0 or not apply:
         return run(lockfile.parent, cooldown_days=cooldown_days, apply=apply)
-    before_bytes = lockfile.read_bytes()
+    present = [lockfile.parent / n for n in NPM_LOCKFILES if os.path.lexists(lockfile.parent / n)]
     try:
-        before = counts(lockfile, private)
+        before = counts(lockfile, private) if present == [lockfile] and not lockfile.is_symlink() else None
     except _http.FeedError:
         before = None
-    if not before:   # nothing flagged, or not measurable: today's run only
+    if not before:   # nothing flagged, not measurable, or two lockfiles / a link: today's run only
         return run(lockfile.parent, cooldown_days=0, apply=True)
-    flagged = {(e, n) for e, n, _i in before}
+    flagged, saved, kept, out = {(e, n) for e, n, _i in before}, lockfile.read_bytes(), False, ""
     try:
         out = run(lockfile.parent, cooldown_days=REMEDIATION_CUTOFF_DAYS, apply=True)
-    except (OSError, subprocess.SubprocessError):   # e.g. a copy-back cut short: never leave a half-written lockfile
-        _restore(lockfile, before_bytes)
-        raise
-    why = next((ln[:200] for ln in out.splitlines() if ln.startswith(("npm error", "npm ERR!"))), "")
-    if not why:
-        try:
+        why = next((ln[:200] for ln in out.splitlines() if ln.startswith(_NPM_FAILED)), "")
+        if not why:
             after = counts(lockfile, private)
-        except _http.FeedError as exc:
-            after, why = None, f"OSV could not be read ({type(exc).__name__})"
-        if not why and after is None:
-            why = "the lockfile has no exact versions after it"
-        elif not why and (left := sorted({n for e, n, _i in after if (e, n) in flagged})):
-            why = "still vulnerable: " + ", ".join(left)[:200]
-        elif not why and after - before:
-            why = "it adds advisories: " + ", ".join(sorted({n for _e, n, _i in after - before}))[:200]
-    if not why:   # kept: the note, then npm's output
+            if after is None:
+                why = "the lockfile has no exact versions after it"
+            elif left := sorted({n for e, n, _i in after if (e, n) in flagged}):
+                why = "still vulnerable: " + ", ".join(left)[:200]
+            elif after - before:
+                why = "it adds advisories: " + ", ".join(sorted({n for _e, n, _i in after - before}))[:200]
+        kept = not why
+    except _http.FeedError as exc:
+        why = f"OSV could not be read ({type(exc).__name__})"
+    finally:
+        if not kept and lockfile.read_bytes() != saved:   # any exception, too: never a half-changed lockfile
+            _restore(lockfile, saved)
+    if kept:   # the note, then npm's output
         return f"resolved inside the cooldown cutoff ({REMEDIATION_CUTOFF_DAYS} days): every flagged package fixed\n" \
             + out
-    if lockfile.read_bytes() != before_bytes:
-        _restore(lockfile, before_bytes)
     shown = "\n".join("  " + ln for ln in out.splitlines())   # indented: never read as the final run's own error
     return (f"cooldown cutoff ({REMEDIATION_CUTOFF_DAYS} days) not kept ({why}); ran without a cutoff\n{shown}\n"
             + run(lockfile.parent, cooldown_days=0, apply=True))
 
 
 def _restore(path: Path, data: bytes) -> None:
-    """Write ``data`` to ``path`` atomically (a temp file in the same folder, then a rename), keeping its mode."""
-    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-        os.chmod(tmp, path.stat().st_mode & 0o777)
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+    """Replace ``path`` with ``data`` atomically (:func:`atomicio.write_new_atomic`), keeping its permission bits."""
+    atomicio.write_new_atomic(path.parent, path.name, data, mode=os.lstat(path).st_mode & 0o777)
 
 
 #: Most ``npm update`` moves :func:`npm_moves` tries on one lockfile (each is one npm run).

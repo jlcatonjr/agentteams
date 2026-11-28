@@ -22,8 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   could re-resolve any transitive entry to a release published hours ago that no scan had seen.
 - **Now:** npm first runs with `--before` 14 days ago. When OSV finds every package the scan flagged fixed in that
   lockfile, and no advisory added, it is kept and the output says `resolved inside the cooldown cutoff`. Otherwise
-  the lockfile is restored byte for byte and npm runs exactly as before. A first run that fails or is cut short
-  leaves the lockfile as it was.
+  the lockfile is restored byte for byte and npm runs exactly as before. A first run that fails, is cut short or
+  raises leaves the lockfile as it was. A folder holding both `package-lock.json` and `npm-shrinkwrap.json` gets
+  only the run without a cutoff, as before.
 - **Not done yet:** when the no-cutoff run is needed, the very new transitive versions it brings in are not listed
   in the PR or marked for review.
 - **Who notices:** operators of the remediation executor: more npm fixes use older releases, and each npm fix may

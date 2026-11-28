@@ -10,11 +10,12 @@ import re
 import shutil
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pytest
 
-from agentteams.vulnscan import _http, daily, executor, fix, osv, paths, runtimes, schedule
+from agentteams.vulnscan import _http, daily, executor, fix, npm_ops, osv, paths, runtimes, schedule
 from agentteams.vulnscan.__main__ import export_server_kit, main
 
 from tests.test_vulnscan_core import Feed, _adv
@@ -522,10 +523,6 @@ def test_v33_npm_fix_cutoff_only_for_a_positive_cooldown_and_copies_back_only_th
 
 # ---------------------------------------------------------------- npm remediation tries the cooldown cutoff first
 
-from collections import Counter  # noqa: E402
-
-from agentteams.vulnscan import npm_ops  # noqa: E402
-
 _ORIG = b'{"lock": "a@1 b@1"}\n'
 
 
@@ -582,10 +579,10 @@ def test_the_fallback_and_every_other_path_is_todays_single_run(tmp_path: Path) 
 
 def test_a_cutoff_run_adding_advisories_or_failing_is_not_kept(tmp_path: Path) -> None:
     lock = tmp_path / "package-lock.json"
-    for result, why in ((b'{"lock": "a@2 b@2 c@1"}\n', "it adds advisories: c"),):
-        lock.write_bytes(_ORIG)
-        run, counts, calls = _npm_fakes(lock, result)
-        assert f"not kept ({why})" in npm_ops.audit_fix(lock, run, counts, 0, True) and calls[1][1] == _ORIG
+    lock.write_bytes(_ORIG)
+    run, counts, calls = _npm_fakes(lock, b'{"lock": "a@2 b@2 c@1"}\n')
+    assert "not kept (it adds advisories: c)" in npm_ops.audit_fix(lock, run, counts, 0, True)
+    assert calls[1][1] == _ORIG
 
     def erroring(directory: Path, **kw: object) -> str:
         if kw["cooldown_days"]:
@@ -641,3 +638,68 @@ def test_fix_path_remediation_tries_the_cooldown_cutoff_first(tmp_path: Path, mo
     lock.write_bytes(_ORIG)
     fix.fix_path(repo, apply=True, manifests=[lock], cooldown_days=30)                 # control: a cooldown given
     assert [c[0]["cooldown_days"] for c in calls] == [30]
+
+
+def _after_first(lock: Path, second: object):
+    """A ``counts`` that answers the flagged lockfile first, then ``second`` (a value, or an exception to raise)."""
+    _run, counts, _calls = _npm_fakes(lock, b"")
+    seen: list[int] = []
+
+    def staged(path: Path, private: tuple[str, ...] = ()) -> Counter | None:
+        seen.append(1)
+        if len(seen) == 1:
+            return counts(path, private)
+        if isinstance(second, BaseException):
+            raise second
+        return second
+
+    return staged
+
+
+@pytest.mark.parametrize(("second", "why"), [
+    (_http.FeedError("osv down"), "OSV could not be read (FeedError)"),
+    (None, "the lockfile has no exact versions after it"),
+])
+def test_after_the_cutoff_run_an_unmeasurable_lockfile_is_not_kept(tmp_path: Path, second: object, why: str) -> None:
+    lock = tmp_path / "package-lock.json"
+    lock.write_bytes(_ORIG)
+    run, _counts, calls = _npm_fakes(lock, b'{"lock": "a@2 b@2"}\n')
+    out = npm_ops.audit_fix(lock, run, _after_first(lock, second), 0, True)
+    assert f"not kept ({why})" in out and calls[1][1] == _ORIG and out.endswith("fixed without cutoff")
+
+
+def test_any_exception_after_the_cutoff_run_restores_the_lockfile(tmp_path: Path) -> None:
+    lock = tmp_path / "package-lock.json"
+    lock.write_bytes(_ORIG)
+    run, _counts, calls = _npm_fakes(lock, b'{"lock": "a@2 b@2"}\n')
+    with pytest.raises(ValueError, match="parse"):
+        npm_ops.audit_fix(lock, run, _after_first(lock, ValueError("parse failed")), 0, True)
+    assert lock.read_bytes() == _ORIG and len(calls) == 1                             # restored, no fallback run
+
+
+@pytest.mark.parametrize("note", ["npm audit timed out after 600s", "npm not installed — run `npm audit ...`",
+                                  "npm audit fix not run: package.json or the lockfile is a symlink"])
+def test_npm_fix_s_own_notes_are_the_not_kept_reason(tmp_path: Path, note: str) -> None:
+    lock = tmp_path / "package-lock.json"
+    lock.write_bytes(_ORIG)
+    _run, counts, _calls = _npm_fakes(lock, b"")
+    out = npm_ops.audit_fix(lock, lambda d, **kw: note if kw["cooldown_days"] else "today", counts, 0, True)
+    assert out.startswith(f"cooldown cutoff (14 days) not kept ({note[:40]}")             # not "still vulnerable"
+
+
+def test_with_both_lockfiles_only_todays_run_happens_on_untouched_files(tmp_path: Path) -> None:
+    lock, shrink = tmp_path / "package-lock.json", tmp_path / "npm-shrinkwrap.json"
+    lock.write_bytes(_ORIG)
+    shrink.write_bytes(b'{"shrink": "a@1"}\n')
+    seen: list[tuple[dict, bytes, bytes]] = []
+
+    def run(directory: Path, **kw: object) -> str:
+        seen.append((kw, lock.read_bytes(), shrink.read_bytes() if shrink.exists() else b""))
+        return "today"
+
+    _run, counts, _calls = _npm_fakes(lock, b"")
+    assert npm_ops.audit_fix(lock, run, counts, 0, True) == "today"
+    assert seen == [({"cooldown_days": 0, "apply": True}, _ORIG, b'{"shrink": "a@1"}\n')]
+    shrink.unlink()                                                                   # control: one lockfile, cutoff first
+    npm_ops.audit_fix(lock, run, counts, 0, True)
+    assert seen[1][0] == {"cooldown_days": 14, "apply": True}
