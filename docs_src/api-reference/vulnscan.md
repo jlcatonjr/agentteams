@@ -1966,8 +1966,10 @@ The audit fix `fix_path` runs on an npm lockfile (`run=npm_fix`, `counts=advisor
 `cooldown_days`, or without `apply`, it is the one `npm_fix` call `fix_path` always made. With `cooldown_days` 0 and
 `apply` (the remediation carve-out) and at least one flagged package, npm first runs with `--before` =
 `npm_ops.REMEDIATION_CUTOFF_DAYS` (14) days ago. That lockfile is kept, and the output starts `resolved inside the
-cooldown cutoff (14 days): every flagged package fixed`, only when npm printed no error and OSV finds no advisory
-left on a flagged package and none added (an npm error, or `npm_fix`'s own `timed out`, `not installed` or `not run` note, is
+cooldown cutoff (14 days): every flagged package fixed`, only when npm printed no error, changed the lockfile (an
+unchanged one is not kept and OSV is not asked again) and OSV finds no advisory left on a flagged package and none
+added. A flagged package only a major upgrade fixes (held) means the first run cannot be kept: one extra
+lockfile-only npm run, no file changed (an npm error, or `npm_fix`'s own `timed out`, `not installed` or `not run` note, is
 the reason when there is one). Otherwise, and on any exception after the first run starts, the lockfile is restored
 byte for byte (`atomicio.write_new_atomic`, permission bits kept), the first run's output is kept indented after a
 `cooldown cutoff (14 days) not kept (<why>); ran without a cutoff` line, and npm runs again exactly as it did
