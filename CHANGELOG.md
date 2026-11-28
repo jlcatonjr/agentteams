@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gitignored file(s)`, plus how many files each `memory_index_extra_dirs` entry lost; a query against an index
   built before the change reports it stale until it is refreshed. Review the one-time diff of the committed index;
   to keep an ignored file indexed, name it in `memory_index_extra_files`.
+  A team whose `workSummaries/` or `references/plans/` is a link to a folder outside the project loses those files
+  from the index: a file whose real path is outside the project is left out.
 
 ### security (every integrity-pinned whole-value check refuses a trailing newline)
 

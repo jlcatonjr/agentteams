@@ -273,3 +273,12 @@ def test_an_index_built_with_the_ignored_files_reads_stale_afterwards(tmp_path: 
         {"existing_project_path": str(root), "memory_index_include_ignored": True}, out), root=root)
     now = build_team._memory_index_sources({"existing_project_path": str(root)}, out)
     assert "source file(s); there are" in index_staleness(old, now, root=root, complete_sources=True)
+
+
+@pytest.mark.parametrize("ignore", [":(*\n", "unrelated/\n"])
+def test_a_name_that_looks_like_pathspec_magic_is_classified_literally(tmp_path: Path, ignore: str):
+    root = _project(tmp_path, ignore=ignore)
+    (root / ":(top).md").write_text(f"# top\n\n{SECRET}\n", encoding="utf-8")
+    rels = _rels({"memory_index_extra_dirs": ["*.md"]}, root)
+    assert (":(top).md" in rels) is (ignore == "unrelated/\n")  # ignored: left out; negative control: indexed
+    assert "references/policy.md" in rels

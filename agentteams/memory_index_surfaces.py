@@ -321,13 +321,16 @@ def _git_ignored(project_root: Path, rels: list[str]) -> tuple[set[str], str | N
     """
     from agentteams.git_exec import run_git, scrubbed_env
 
+    # Each path goes as "./<rel>": a name starting with ":" would otherwise be read as pathspec magic (":(top)…"
+    # matches nothing, so the file reads as not ignored). GIT_LITERAL_PATHSPECS=1 is no fix: check-ignore then
+    # refuses every path ("pathspec magic not supported by this command: 'literal'").
     try:
         proc = run_git(project_root, "check-ignore", "--stdin", "-z", hardened=True, env=scrubbed_env(),
-                       timeout=_GIT_TIMEOUT_S, text=False, input=b"".join(os.fsencode(r) + b"\0" for r in rels))
+                       timeout=_GIT_TIMEOUT_S, text=False, input=b"".join(b"./" + os.fsencode(r) + b"\0" for r in rels))
     except (OSError, subprocess.SubprocessError) as exc:  # git missing or not executable; a hung git (timeout)
         return set(), f"could not run git ({type(exc).__name__})", False
     if proc.returncode in (0, 1):
-        return {os.fsdecode(r) for r in proc.stdout.split(b"\0") if r}, None, False
+        return {os.fsdecode(r).removeprefix("./") for r in proc.stdout.split(b"\0") if r}, None, False
     stderr = proc.stderr.decode("utf-8", "replace").strip()
     if _NOT_A_REPO in stderr:
         return set(), None, True
