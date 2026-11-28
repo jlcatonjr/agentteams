@@ -509,7 +509,7 @@ def test_gate_blocks_missing_required_header_columns(tmp_path):
         encoding="utf-8",
     )
 
-    with pytest.raises(RuntimeError, match="expected either the legacy header"):
+    with pytest.raises(RuntimeError, match="must contain at least the legacy columns"):
         _assert_destructive_action_allowed(tmp_path, action="prune")
 
 

@@ -538,6 +538,12 @@ else the working directory, and the brief found there. The report covers:
   - or is no longer governed, because no governing ref still holds the marker.
 
   A removed team dir gets one INFO line instead. The WARN repeats until the marker is restored.
+- **Constitutional gate (WARN):** where a Claude gate was emitted, `wired in project settings` (INFO), or
+  `NOT WIRED` / `UNKNOWN` with the reason: no `hooks.PreToolUse` entry in `.claude/settings.json` or
+  `settings.local.json` runs it, `disableAllHooks` there, a missing hook script, or an unreadable settings file. It
+  reads files only. Not checked, and said so: user-level and managed Claude settings (which can disable hooks), the
+  hook script's content, and the interpreter (`--check-wiring` checks that and gives the fix). A Claude generate or
+  `--update` prints one `NOTE` line when the gate is not wired.
 
 Exits `1` when any FAIL is reported.
 
@@ -1083,7 +1089,11 @@ scheduled job that re-baselined itself would clear its own flag every night and 
 nothing. Refused under `--dry-run`.
 
 Record the review in `references/redteam-probe-revalidation.md` (newest first) and commit it with the
-baseline change; the command writes `note: ""` for every probe.
+baseline change. The command keeps a probe's `note` and `note_digest` only when its outcome and evidence are
+unchanged, and writes `note: ""` for every other probe. A note silences F-5 only for the evidence its
+`note_digest` names: the probe's current digest, which the F-5 finding prints. A note without one silences nothing.
+The accept drops a kept `note_digest` naming other evidence than the accepted one, and an outcome change on
+unchanged evidence is cleared only by the accept.
 
 ### `--redteam-freshness-check`
 

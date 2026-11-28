@@ -387,6 +387,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `workspace-privilege-scoping.md`, now say how to make a log carry signed rows: migrate it with
   `--migrate-decision-log`, then sign with `--sign-decision`, or set `AGENTTEAMS_DECISION_SIGNING_KEY`.
 
+### added (`--doctor` and every Claude render say whether the project settings wire the constitutional gate)
+
+- **What changed:** `--doctor` has a "Constitutional gate" section. `wired in project settings` means only that
+  `.claude/settings.json` or `settings.local.json` has a `hooks.PreToolUse` entry running the gate, neither sets
+  `disableAllHooks`, and the hook script exists. The line names what is not checked: user-level and managed Claude
+  settings (which can disable hooks), the hook script's content, and the gate's interpreter (`--check-wiring` checks
+  that). Otherwise it reports `NOT WIRED` or `UNKNOWN` with the reason. It is a WARN and never changes the exit code.
+  A Claude generate or `--update` prints one `NOTE` line when the gate is not wired. Before, only `--check-wiring`
+  showed any of this.
+- **It reads files only:** neither path starts a process, so nothing an agent planted in the project runs.
+- **Who notices:** an operator of a Claude team whose gate hook was never merged into the project settings: the
+  team looked governed while no content-bearing write was checked. Nothing is written; agentteams still never edits
+  `settings.json`.
+
+### security (`--sign-decision` refuses, before the key is read, rows the gate or the log would refuse)
+
+- **What changed:** three new refusals run before the operator's key is read. (1) In a governed workspace, a
+  relaxing row must carry a `derives_from` that resolves through the log: the signer now runs the gate's own
+  traceability check, where before the row was signed and then refused by the gate. (2) A spec whose
+  `requesting_agent`, `owner` and `author` name different identities is refused: the signature binds the first
+  of them while the log's `author` column showed another. (3) A row the log cannot hold is refused: an existing
+  log whose header lacks a signing column or a key the row carries (the append refused these after the key
+  read), or a new log whose columns lack a key the row populates. `owner` is one: the new log has no such
+  column, so the stored row named no author and failed verification; name the author in `author`.
+- **Also:** the display before the confirm prompt shows `author (bound)`, the identity the signature binds. The
+  malformed-log error says the header must contain at least the listed columns. The `--adopt-orphans` help and
+  the adopted-agents page say the adoption decision needs a resolvable `derives_from`.
+- **Who notices:** an operator whose spec named two authors, or carried a populated key a new log silently
+  dropped; both used to sign, and now refuse. Each refusal says what to change. The gate is unchanged.
+
+### security (a red-team baseline note silences F-5 only for the evidence it reviewed)
+
+- **What changed:** F-5 honours a note in `references/redteam-probe-baseline.json` only when the entry's new
+  `note_digest` equals the probe's current evidence digest and differs from the accepted one. Before, any non-empty
+  note silenced F-5 for that probe for good, whatever its evidence did later. When the evidence changed, the
+  finding prints the digest to name and says when a note exists but reviewed other evidence. When only the
+  outcome changed, no note can clear it: the finding says only `--accept-probe-baseline` does.
+- **`--accept-probe-baseline` no longer wipes every note:** a probe whose outcome and evidence are unchanged keeps
+  its `note` verbatim, and its `note_digest` only when it names that same evidence; any other `note_digest` is
+  dropped, so a note written ahead for future evidence cannot survive the accept. A changed or new probe is reset
+  to `note: ""`. A probe that no longer runs is dropped, as before. The schema version is unchanged.
+- **Who notices:** an operator who silenced a probe with a bare note. It now fires again until the note names
+  the digest in the finding's remedy (evidence changes only), or the change is accepted.
+
+### fixed (the runner ignores its own status tree in a team rendered before the ignore file shipped)
+
+- **What changed:** when `--serve-requests` starts and `.agentteams-status/.gitignore` is missing, the runner
+  writes it, with the same content a render ships. An existing file, or a link at that name, is left as it is. The
+  write goes through a no-follow handle on the status folder, so a folder swapped for a link after the start-up
+  check stops the runner instead of redirecting the write.
+- **Who notices:** an operator of a team rendered before that file existed. The runner's heartbeat and sealed
+  results no longer show as untracked in `git status`; only the new ignore file does, to be committed once.
+
 ### fixed (vulnscan L1: a distro package with a pending update keeps its distro origin; #585 A2)
 
 - While a distro update is pending, `apt-cache policy` lists the installed version under `/var/lib/dpkg/status`

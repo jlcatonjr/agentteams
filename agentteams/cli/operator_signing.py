@@ -41,8 +41,7 @@ from pathlib import Path
 
 from agentteams.git_exec import run_git
 from agentteams.cli.sign_decision_refusals import (  # noqa: F401  (sign_decision_team_refusal: re-exported)
-    author_refusal,
-    open_halt_refusal,
+    pre_key_refusal,
     sign_decision_team_refusal,
 )
 
@@ -507,10 +506,9 @@ def sign_decision(output_dir: Path, spec_path: str, *, confirm_sha256: str | Non
     grant signing domain, signs the canonical payload with Ed25519, verifies it against the team's
     verify-key store, and appends the signed row.
 
-    Order (#9/#10): spec → classification and refusals (an authorizing row's author must be on the
-    roster; a clearance under an open HALT is refused) → preflight (env, key file present, integrity,
-    install location) → display → confirm → key read → sign. The signed row is built from the same
-    in-memory spec the review digest covers.
+    Order (#9/#10): spec → classification and refusals (``sign_decision_refusals.pre_key_refusal``) → preflight
+    (env, key file present, integrity, install location) → display → confirm → key read → sign. The signed row is
+    built from the same in-memory spec the review digest covers.
 
     Args:
         output_dir: The resolved team dir the row is appended under.
@@ -635,7 +633,7 @@ def sign_decision(output_dir: Path, spec_path: str, *, confirm_sha256: str | Non
               "(use --sign-dev-merge-authorization).", file=sys.stderr)
         return 1
     fieldnames = read[1] if read is not None else None
-    refusal = author_refusal(output_dir, row, fieldnames) or open_halt_refusal(output_dir, row, fieldnames)
+    refusal = pre_key_refusal(output_dir, row, fieldnames)
     if refusal:
         print(f"Error: {refusal}", file=sys.stderr)
         return 1
@@ -656,6 +654,7 @@ def sign_decision(output_dir: Path, spec_path: str, *, confirm_sha256: str | Non
     print(f"About to sign a {'constraint-relaxing' if relaxing else 'non-relaxing'} security decision:")
     print(f"  action_reviewed : {row.get('action_reviewed')}")
     print(f"  verdict         : {row.get('verdict')}")
+    print(f"  author (bound)  : {dl._decision_author(row)}")
     print(f"  derived class   : {derived_class}")
     print(f"  needs operator  : {needs_operator}")
     print(f"  grants          : {list(profile.grants_capabilities)}")

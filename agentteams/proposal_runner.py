@@ -44,7 +44,8 @@ from typing import Any, Callable
 from agentteams import confinement as _confinement
 from agentteams import proposals as P
 from agentteams import sealed_result as _seal
-from agentteams.atomicio import FileTooLargeError, read_regular_nofollow, write_new_atomic
+from agentteams.runner_mcp import STATUS_GITIGNORE
+from agentteams.atomicio import FileTooLargeError, read_regular_nofollow, replace_no_follow, write_new_atomic
 
 QUEUE_DIR_REL = ".agentteams-queue"
 REQUESTS_REL = ".agentteams-queue/requests"
@@ -353,6 +354,8 @@ class Runner:
             (self.root / rel).mkdir(mode=0o700, parents=True, exist_ok=True)
         for rel in (STATUS_REL, SEALED_RESULTS_REL):  # session-readable, never session-writable
             (self.root / rel).mkdir(mode=0o755, parents=True, exist_ok=True)
+        if not os.path.lexists(self.root / STATUS_REL / ".gitignore"):  # a team rendered before the file shipped
+            replace_no_follow(self.root / STATUS_REL / ".gitignore", STATUS_GITIGNORE)  # via a no-follow dir handle
         self._stop_heartbeat = threading.Event()
         self._progress = time.monotonic()
         #: The last heartbeat write failure (None when the last beat succeeded), for the serve loop to report.
