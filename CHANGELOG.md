@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (the term-index gate and the merge engine parse fences with one parser)
+
+- **What changed:** `agentteams --term-check` and the merge engine now read `AGENTTEAMS` fences through one
+  function, `unfenced.validate_fences`. Before, each had its own parser: the gate accepted a file that repeats a
+  well-closed section id, which the merge engine refuses.
+- **Who notices:** a team whose fenced files repeat a section id now gets a `FENCE` finding from
+  `--term-check` (the merge engine already refused that file). The merge engine's behaviour is unchanged: it
+  still ignores an `END` outside any fence, which the gate still refuses. The gate also refuses a line that
+  carries both a `BEGIN` and an `END` marker, as before; fence messages now use the merge engine's wording.
+- **Also:** `FENCE_BEGIN_RE` and `FENCE_END_RE` are public in `agentteams.unfenced` (the `_`-prefixed names
+  remain as aliases for one release); `term_index.__all__` lists `read_capped` and `escape`;
+  `TermIndexConfig` raises `TypeError` when `source_validator` or `region_filter` is set to something that
+  cannot be called; the term-check hook and `term_index.discover` take the register directory from the config
+  instead of restating `terminology`.
+
 ### security (whole-value validators refuse a value with a trailing newline; one shared slug check)
 
 - **What changed:** the carve-out registry, the retrofit fence id, the provider surface matrix and the vulnscan

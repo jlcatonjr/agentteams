@@ -22,6 +22,7 @@ existing ``from agentteams.fences import unfenced_lines`` still resolves.
 from __future__ import annotations
 
 import re
+from typing import NamedTuple
 
 from agentteams.front_matter_merge import _YAML_FM_RE
 
@@ -29,12 +30,81 @@ from agentteams.front_matter_merge import _YAML_FM_RE
 # Fence boundaries — the patterns that separate managed regions from prose.
 # ---------------------------------------------------------------------------
 
-_FENCE_BEGIN_RE = re.compile(
+FENCE_BEGIN_RE = re.compile(
     r"<!-- AGENTTEAMS:BEGIN (?P<sid>[a-z][a-z0-9_]*) v=\d+ -->",
 )
-_FENCE_END_RE = re.compile(
+FENCE_END_RE = re.compile(
     r"<!-- AGENTTEAMS:END (?P<sid>[a-z][a-z0-9_]*) -->",
 )
+#: The former private names, kept as aliases for one release.
+_FENCE_BEGIN_RE, _FENCE_END_RE = FENCE_BEGIN_RE, FENCE_END_RE
+
+
+class FenceSpan(NamedTuple):
+    """One well-formed fence, as character offsets into the text it was found in.
+
+    Attributes:
+        sid: The section id.
+        start: Offset of the BEGIN marker's line.
+        body_start: Offset just after the BEGIN marker's line.
+        body_end: Offset of the END marker's line.
+        end: Offset just after the END marker's line.
+    """
+
+    sid: str
+    start: int
+    body_start: int
+    body_end: int
+    end: int
+
+
+def validate_fences(text: str, *, orphan_end: str = "refuse") -> list[FenceSpan] | str:
+    """Parse the ``AGENTTEAMS`` fences of *text* under the merge engine's rules.
+
+    Lines are split with ``str.splitlines`` as the merge engine splits them. A fence is a BEGIN line, any lines,
+    and the END line with the same section id. Refused, as the first problem found: a BEGIN inside an open fence,
+    an END whose id is not the open fence's, a BEGIN with no END, a section id used twice, and (unless
+    *orphan_end* is ``"ignore"``) an END with no open fence.
+
+    Args:
+        text: The document.
+        orphan_end: ``"refuse"`` (the default) or ``"ignore"``: whether an END outside any fence is a problem.
+            The merge engine ignores it; the term-index gate refuses it.
+
+    Returns:
+        The fences in document order, or a description of the first problem.
+
+    Raises:
+        ValueError: *orphan_end* is neither ``"refuse"`` nor ``"ignore"``.
+    """
+    if orphan_end not in ("refuse", "ignore"):
+        raise ValueError(f"orphan_end must be 'refuse' or 'ignore', not {orphan_end!r}")
+    spans: list[FenceSpan] = []
+    seen: set[str] = set()
+    sid, start, body_start, pos = None, 0, 0, 0
+    for line in text.splitlines(keepends=True):
+        here, pos = pos, pos + len(line)
+        if sid is None:
+            begin = FENCE_BEGIN_RE.search(line)
+            if begin:
+                sid, start, body_start = begin.group("sid"), here, pos
+                if sid in seen:
+                    return f"Duplicate section_id '{sid}'"
+            elif orphan_end == "refuse" and (end := FENCE_END_RE.search(line)):
+                return f"Orphan END: '{end.group('sid')}' closes no open fence"
+            continue
+        end = FENCE_END_RE.search(line)
+        if end:
+            if end.group("sid") != sid:
+                return f"Mismatched END: expected '{sid}', got '{end.group('sid')}'"
+            spans.append(FenceSpan(sid, start, body_start, here, pos))
+            seen.add(sid)
+            sid = None
+        elif begin := FENCE_BEGIN_RE.search(line):
+            return f"Nested fence not allowed: '{begin.group('sid')}' inside '{sid}'"
+    if sid is not None:
+        return f"Unclosed fence: '{sid}' has no END marker"
+    return spans
 
 
 #: Language that carries an obligation, a prohibition, or a capability limit — i.e. a *rule* as

@@ -102,8 +102,8 @@ def _collect_active_slugs(source_dir: Path) -> set[str]:
 def term_check_command(source_dir: Path, output_root: Path) -> str | None:
     """The opt-in term-check hook command, or ``None`` when the team has no term register (#548).
 
-    A team opts in by keeping ``terminology/terms.json`` in its canonical agents directory. The hook is
-    advisory: it runs ``agentteams --term-check --term-check-advisory`` over that directory (fenced,
+    A team opts in by keeping ``terminology/terms.json`` (the gate's ``TEAM_CONFIG.dir_name``) in its
+    canonical agents directory. The hook is advisory: it runs ``agentteams --term-check --term-check-advisory`` over that directory (fenced,
     generated text only) and appends the report to ``.claude/hook-notices/term-check.log`` under
     ``$CLAUDE_PROJECT_DIR``. It never blocks a tool call; it exits 0 even when ``agentteams`` is not on
     ``PATH`` (the shell's error lands in the log). The log is appended to on every Write/Edit and is
@@ -116,7 +116,9 @@ def term_check_command(source_dir: Path, output_root: Path) -> str | None:
     Returns:
         The shell command, or ``None``.
     """
-    if not (source_dir / "terminology" / "terms.json").is_file():
+    from agentteams.cli.term_check import TEAM_CONFIG  # local: the gate module imports the term index
+
+    if not (source_dir / TEAM_CONFIG.dir_name / "terms.json").is_file():
         return None
     rel = Path(os.path.relpath(source_dir.resolve(), output_root.resolve())).as_posix()
     # Paths are anchored at $CLAUDE_PROJECT_DIR (else "."), not the session's working directory. The log
