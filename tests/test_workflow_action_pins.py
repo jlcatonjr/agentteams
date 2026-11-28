@@ -3,7 +3,7 @@
 A tag such as ``actions/checkout@v7`` can be moved to new code by the action's owner, and that code then runs in
 CI with the job's token. Each ``uses:`` must therefore name a 40-hex commit with the exact release tag as a trailing
 comment, and each pin must match ``references/dependency-pins.json`` ``github_actions``. Bump procedure:
-``references/git-procedures.md`` section J.
+``references/git-procedures.md`` section K.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ _PINS = _REPO / "references" / "dependency-pins.json"
 _USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(?P<ref>\S+)(?P<rest>.*)$")
 _PINNED = re.compile(r"^(?P<action>[\w.-]+/[\w.-]+(?:/[\w./-]+)?)@(?P<sha>[0-9a-f]{40})$")
 _TAG_COMMENT = re.compile(r"^\s+#\s+(?P<tag>v\d+\.\d+\.\d+)\s*$")
-_HOW = "pin it by commit SHA with '# vX.Y.Z' (references/git-procedures.md section J)"
+_HOW = "pin it by commit SHA with '# vX.Y.Z' (references/git-procedures.md section K)"
 _CHECKOUT = ("actions/checkout", "3d3c42e5aac5ba805825da76410c181273ba90b1", "v7.0.1")
 
 
