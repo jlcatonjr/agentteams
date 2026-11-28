@@ -186,7 +186,7 @@ def npmrc_private(path: Path) -> tuple[bool, set[str]]:
         return True, set()
     every, scopes = False, set()
     for line in text.splitlines():
-        m = _NPMRC_LINE.match(line)
+        m = _NPMRC_LINE.fullmatch(line)
         if not m or _host(m.group(2)) == NPM_PUBLIC:
             continue
         if m.group(1):

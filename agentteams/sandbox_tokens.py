@@ -54,7 +54,7 @@ def valid_rel(rel: str) -> str:
     if not isinstance(rel, str) or not rel:
         raise ValueError("a read path must be a non-empty project-relative path")
     for segment in rel.split("/"):
-        if segment in {"", ".", ".."} or not _SEGMENT_RE.match(segment):
+        if segment in {"", ".", ".."} or not _SEGMENT_RE.fullmatch(segment):
             raise ValueError(f"read path {rel!r} has a segment outside the guest-name grammar ([A-Za-z0-9._-]+, "
                              "no '.' or '..', no empty segment)")
     return rel

@@ -138,7 +138,7 @@ def build(*, ops: list[str], repo_roots: list[str], hosts: list[str], days: int,
         raise GrantError(f"days must be 1..{MAX_DAYS}")
     if not 1 <= max_uses <= MAX_USES:
         raise GrantError(f"max_uses must be 1..{MAX_USES}")
-    if not _KEY_ID_RE.match(key_id):
+    if not _KEY_ID_RE.fullmatch(key_id):
         raise GrantError(f"malformed key_id {key_id!r}")
     roots = sorted({str(Path(r).expanduser().resolve()) for r in repo_roots})
     if any(r == str(Path.home().resolve()) or r == "/" for r in roots):
@@ -149,7 +149,7 @@ def build(*, ops: list[str], repo_roots: list[str], hosts: list[str], days: int,
     if gov is None or not (gov / "references" / "security-decisions.log.csv").is_file():
         raise GrantError("governance_dir must be a team directory containing references/security-decisions.log.csv")
     hs = sorted(set(hosts))
-    if any(not _HOST_RE.match(h) or h == "all" for h in hs):
+    if any(not _HOST_RE.fullmatch(h) or h == "all" for h in hs):
         raise GrantError("hosts must be exact hosts.conf names (never 'all')")
     if any(op.startswith("server-") for op in ops) and not hs:
         raise GrantError("server operations need at least one host")
@@ -252,7 +252,7 @@ def install(record: dict[str, Any]) -> Path:
     Raises:
         GrantError: Unsigned or malformed record.
     """
-    if not _ID_RE.match(str(record.get("grant_id", ""))) or not record.get("signature"):
+    if not _ID_RE.fullmatch(str(record.get("grant_id", ""))) or not record.get("signature"):
         raise GrantError("refusing to install an unsigned or malformed grant")
     d = grants_dir()
     d.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -283,7 +283,7 @@ def revoke(grant_id: str) -> bool:
     Returns:
         Whether a file was removed.
     """
-    if not _ID_RE.match(grant_id):
+    if not _ID_RE.fullmatch(grant_id):
         return False
     path = grants_dir() / f"{grant_id}.json"
     if path.is_file() and not path.is_symlink():
@@ -313,7 +313,7 @@ def verify_key(key_id: str) -> str:
 
     directory = Path(os.path.expanduser(G.VERIFY_KEYS_DIR))
     path = directory / f"{key_id}.pub.pem"
-    if not _KEY_ID_RE.match(key_id):
+    if not _KEY_ID_RE.fullmatch(key_id):
         raise GrantError(f"no operator verify key {path}")
     # X7: whoever can write the directory can swap the key, so the directory is judged too. Each check looks at
     # the final component only (lstat / O_NOFOLLOW), never resolve() against a full path: /var → /private/var.
@@ -381,7 +381,7 @@ def verify(record: dict[str, Any], *, now: datetime | None = None) -> None:
     v2 = grant_v2.is_v2(record)
     if set(record) != {*FIELDS, *(grant_v2.EXTRA_FIELDS if v2 else ()), "signature"}:
         raise GrantError("unexpected or missing fields")
-    if not _ID_RE.match(str(record["grant_id"])):
+    if not _ID_RE.fullmatch(str(record["grant_id"])):
         raise GrantError("malformed grant_id")
     if set(record["ops"]) - OPS_V1 or not record["ops"]:
         raise GrantError(f"operations not honoured in v1: {sorted(set(record['ops']) - OPS_V1)}")

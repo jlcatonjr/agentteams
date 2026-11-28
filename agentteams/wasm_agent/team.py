@@ -160,7 +160,7 @@ def parse_agent_file(slug: str, text: str, *, where: str = "") -> AgentFile:
         values[key] = line[len(key) + 2:]
     lists = {}
     for key in ("tools", "delegates"):
-        m = _LIST_RE.match(values[key])
+        m = _LIST_RE.fullmatch(values[key])
         if m is None:
             raise TeamError(f"{where}: {key} must be a flow list of plain names")
         lists[key] = tuple(x for x in m.group(1).split(", ") if x)
@@ -191,7 +191,7 @@ def dumps(obj: Any) -> str:
 # --- the brief's wasm_runtime block (analyze) and runtime.json -----------------------------------------------------
 
 def _rel_path(value: object, where: str) -> str:
-    if not isinstance(value, str) or not _REL_RE.match(value) or any(p in (".", "..") for p in value.split("/")):
+    if not isinstance(value, str) or not _REL_RE.fullmatch(value) or any(p in (".", "..") for p in value.split("/")):
         raise ValueError(f"{where} must be a plain project-relative path (no '..', not absolute)")
     return value
 
@@ -523,7 +523,7 @@ def _prices_rel(runtime_bytes: bytes) -> str | None:
     except ValueError as exc:
         raise TeamError(f"{RUNTIME_REL}: not JSON") from exc
     rel = runtime.get("prices_file") if isinstance(runtime, dict) else None
-    if rel is not None and (not isinstance(rel, str) or not _REL_RE.match(rel)
+    if rel is not None and (not isinstance(rel, str) or not _REL_RE.fullmatch(rel)
                             or any(p in (".", "..") for p in rel.split("/"))):
         raise TeamError(f"{RUNTIME_REL}: prices_file must be a plain project-relative path")
     return rel

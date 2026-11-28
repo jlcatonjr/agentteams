@@ -94,7 +94,7 @@ def load_lineage(path: Path = LINEAGE_PATH) -> list[dict[str, Any]]:
     if not isinstance(entries, list) or not entries:
         raise ValueError(f"{path}: no 'versions' list")
     for n, e in enumerate(entries):
-        if not (isinstance(e, dict) and isinstance(e.get("sha256"), str) and _SHA256.match(e["sha256"])
+        if not (isinstance(e, dict) and isinstance(e.get("sha256"), str) and _SHA256.fullmatch(e["sha256"])
                 and isinstance(e.get("commit"), str) and isinstance(e.get("date"), str)
                 and isinstance(e.get("security"), bool)):
             raise ValueError(f"{path}: version {n} is malformed")

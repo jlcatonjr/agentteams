@@ -159,7 +159,7 @@ def run_dir_path(project_root: str | Path, run_id: str) -> Path:
     Raises:
         ValueError: A malformed run id.
     """
-    if not isinstance(run_id, str) or not RUN_ID_RE.match(run_id):
+    if not isinstance(run_id, str) or not RUN_ID_RE.fullmatch(run_id):
         raise ValueError("run_id must be 32 lowercase hex")
     return Path(os.path.realpath(str(project_root))).joinpath(*RUNS_REL, run_id)
 

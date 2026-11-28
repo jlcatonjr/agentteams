@@ -699,7 +699,7 @@ def origin_repo(wt: Path) -> str:
         ExecError: ``origin`` is not a URL gh can target.
     """
     url = git(wt, "config", "--get", "remote.origin.url").strip()
-    m = _ORIGIN_RE.match(url)
+    m = _ORIGIN_RE.fullmatch(url)
     if not m:
         raise ExecError("origin is not a GitHub repository URL (https://HOST/OWNER/REPO or git@HOST:OWNER/REPO); "
                         "open-pr will not let gh choose a repository")

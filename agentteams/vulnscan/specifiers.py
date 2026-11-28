@@ -263,7 +263,7 @@ def parse_specifier(text: str) -> SpecifierSet:
     pre = False
     norm = []
     for clause in clauses:
-        m = _CLAUSE.match(clause)
+        m = _CLAUSE.fullmatch(clause)
         if not m:
             raise ValueError(f"unreadable specifier: {clause[:40]!r}")
         op, ver = m.groups()
@@ -371,7 +371,7 @@ def parse_requirement(line: str, scope: str = "runtime") -> Requirement | str | 
     if text.startswith("-"):
         return None
     text = re.split(r"\s--?[A-Za-z]", " " + text, maxsplit=1)[0].strip() if " -" in text else text
-    m = _REQ.match(text)
+    m = _REQ.fullmatch(text)
     if not m:
         return "unreadable"
     name, _extras, spec, marker = m.groups()

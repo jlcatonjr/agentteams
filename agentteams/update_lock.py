@@ -262,7 +262,7 @@ def agentteams_commit() -> str:
             return "unknown"
         git_dir, common = found
         head = gitdirs.read_pointer(git_dir / "HEAD")
-        if _SHA_RE.match(head):
+        if _SHA_RE.fullmatch(head):
             return head
         ref = head[5:].strip() if head.startswith("ref: ") else ""
         if not ref.startswith("refs/") or ".." in ref.split("/"):
@@ -270,12 +270,12 @@ def agentteams_commit() -> str:
         for root in (git_dir, common):
             if os.path.lexists(root / ref):
                 sha = gitdirs.read_pointer(root / ref)
-                return sha if _SHA_RE.match(sha) else "unknown"
+                return sha if _SHA_RE.fullmatch(sha) else "unknown"
         if os.path.lexists(common / "packed-refs"):
             packed = read_regular_nofollow(common / "packed-refs", _MAX_PACKED_REFS).decode("utf-8", "replace")
             for line in packed.splitlines():
                 parts = line.split()
-                if len(parts) == 2 and parts[1] == ref and _SHA_RE.match(parts[0]):
+                if len(parts) == 2 and parts[1] == ref and _SHA_RE.fullmatch(parts[0]):
                     return parts[0]
     except (OSError, ValueError, gitdirs.GitDirError):
         return "unknown"

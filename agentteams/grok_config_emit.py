@@ -155,7 +155,7 @@ def grok_mcp_entry(server: dict[str, Any]) -> tuple[dict[str, Any] | None, str |
     if mechanism in ("secret-store", "oauth"):
         return None, f"credential mechanism '{mechanism}' not expressible in a project Grok config"
     ref = auth.get("credential_ref") if mechanism == "env" else None
-    if ref is not None and not _ENV_NAME_RE.match(str(ref)):
+    if ref is not None and not _ENV_NAME_RE.fullmatch(str(ref)):
         return None, f"credential_ref {ref!r} is not a plain environment variable name"
     transport = server.get("transport")
     if transport == "stdio":

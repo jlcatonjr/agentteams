@@ -6,6 +6,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (every integrity-pinned whole-value check refuses a trailing newline)
+
+- **What changed:** the integrity-pinned modules' whole-value checks now use `fullmatch` instead of `re.match`
+  on a pattern ending in `$` (162 calls in 62 pinned modules, plus `surface_matrix`), including the clearance-scope binding, the
+  relaxing-authorization and carve-out signing key ids, the key-retirement record, the toolchain-group key id,
+  the WASM runner's agent and path checks (patterns compiled with `re.ASCII`), the vulnscan ledgers and the
+  merge-PR head checks. Before, each accepted its value followed by a newline. For a value with no trailing
+  newline the result is unchanged.
+- **Kept as line parsers:** the Dockerfile `FROM` and `Cargo.lock` line patterns read lines that keep their
+  ending and consume it themselves. Not converted yet: one instance-id suffix check in the decision log, and
+  the checks in `wasm_exec` and the WASM MCP server, whose bytes are hash-pinned in the WASM bundle and need a
+  re-pin. A test now checks every pinned module, patterns compiled with flags included, and lists those
+  exceptions by name.
+- **Who notices:** only a caller that passes a newline-terminated id, key id, digest, date or path segment to
+  one of these checks; it is now refused and must strip the value first.
+
 ### fixed (the term-index gate and the merge engine parse fences with one parser)
 
 - **What changed:** `agentteams --term-check` and the merge engine now read `AGENTTEAMS` fences through one

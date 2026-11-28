@@ -34,7 +34,7 @@ def pr_of(row: dict[str, Any]) -> str:
         url = json.loads(str(row.get("detail") or "{}")).get("pr", "")
     except (ValueError, AttributeError):   # a detail that is not a JSON object names no PR
         return ""
-    return url if isinstance(url, str) and PR_URL.match(url) else ""
+    return url if isinstance(url, str) and PR_URL.fullmatch(url) else ""
 
 
 def lane_of(row: dict[str, Any]) -> str:
@@ -61,5 +61,5 @@ def lane_of(row: dict[str, Any]) -> str:
 
 def repo_of(url: str) -> str:
     """Return ``host/owner/repo`` (lower-case) of a PR URL, or ""."""
-    m = PR_URL.match(url)
+    m = PR_URL.fullmatch(url)
     return f"{m[1]}/{m[2]}/{m[3]}".lower() if m else ""

@@ -251,7 +251,7 @@ def _dockerfile(lines: list[str], scan: _Scan) -> None:
     for line, text in joined:
         word = text.split(None, 1)[0].upper() if text.split() else ""
         if word == "ARG" and not seen_from:
-            m = _ARG.match(text)
+            m = _ARG.fullmatch(text)
             if m and m.group(2) is not None:
                 args[m.group(1)] = m.group(2).strip("\"'")
             continue

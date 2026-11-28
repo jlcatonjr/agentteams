@@ -239,7 +239,7 @@ def _pre_key_refusal(old: str, new: str, team_dir: Path) -> str | None:
     host = agent_session()
     if host:
         return f"refusing to sign inside an agent session ({host}); run this from your own terminal"
-    if not (kr.KEY_ID_RE.match(old or "") and kr.KEY_ID_RE.match(new or "")) or old == new:
+    if not (kr.KEY_ID_RE.fullmatch(old or "") and kr.KEY_ID_RE.fullmatch(new or "")) or old == new:
         return "--retire-verify-key and --key-id must be two different key ids (letters, digits, '.', '_', '-')"
     team = sign_decision_team_refusal(team_dir)
     if team:

@@ -98,7 +98,7 @@ def _check_rel(agent: str, what: str, rel: object, protected_rel: tuple[str, ...
     if not isinstance(rel, str) or not rel or rel.startswith(("/", "~")) or "\\" in rel:
         raise ConfinementError(f"confined_programs.{agent}.{what} entries must be project-relative paths")
     parts = rel.strip("/").split("/")
-    if any(p in ("", ".", "..") or not _SEGMENT.match(p) for p in parts):
+    if any(p in ("", ".", "..") or not _SEGMENT.fullmatch(p) for p in parts):
         raise ConfinementError(f"confined_programs.{agent}.{what} {rel!r} must be a literal path of "
                                "[A-Za-z0-9._-] segments (no '.', '..' or wildcard)")
     # Case-folded on every platform (wave-3 @security S4): on a case-insensitive filesystem (darwin's default)
@@ -151,7 +151,7 @@ def validate_entry(agent: str, spec: dict[str, Any], control_plane_of: Callable[
     if set(spec) - _ENTRY_KEYS:
         raise ConfinementError(f"confined_programs.{agent}: a sandbox: wasm entry takes only sandbox and wasm "
                                f"(not {', '.join(sorted(set(spec) - _ENTRY_KEYS))})")
-    if not _AGENT.match(agent):
+    if not _AGENT.fullmatch(agent):
         raise ConfinementError(f"confined_programs.{agent}: a sandbox: wasm agent must be a plain slug")
     w = spec.get("wasm")
     if not isinstance(w, dict) or set(w) - _WASM_KEYS:
@@ -192,7 +192,7 @@ def program_modes(raw: object, *, reserved: tuple[str, ...] = ()) -> tuple[froze
     wasm: set[str] = set()
     native: set[str] = set()
     for agent, spec in (raw.items() if isinstance(raw, dict) else ()):
-        if agent in reserved or not isinstance(spec, dict) or not isinstance(agent, str) or not _AGENT.match(agent):
+        if agent in reserved or not isinstance(spec, dict) or not isinstance(agent, str) or not _AGENT.fullmatch(agent):
             continue
         (wasm if spec.get("sandbox") == "wasm" else native).add(agent)
     return frozenset(wasm), frozenset(native)
@@ -377,7 +377,7 @@ def _guest_path(root: str, rel: object, reads: list[str], language: str) -> tupl
     if not isinstance(rel, str) or not rel or rel.startswith(("/", "~")) or "\\" in rel:
         raise RunnerWasmError("argv[1] must be a project-relative path to the guest file")
     parts = rel.split("/")
-    if any(p in ("", ".", "..") or not _SEGMENT.match(p) or denied_name(p) for p in parts):
+    if any(p in ("", ".", "..") or not _SEGMENT.fullmatch(p) or denied_name(p) for p in parts):
         raise RunnerWasmError(f"argv[1] {rel!r} must be a literal path of [A-Za-z0-9._-] segments, not a secret")
     if not rel.lower().endswith(EXTENSIONS[language]):
         raise RunnerWasmError(f"a {language} guest must be a {'/'.join(EXTENSIONS[language])} file")

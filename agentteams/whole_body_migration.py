@@ -196,7 +196,7 @@ def _body_start(lines: list[str]) -> int:
             return i + 1
     if lines and lines[0].rstrip("\n") == "---":
         for i in range(1, len(lines)):
-            if _FM_CLOSE_RE.match(lines[i].rstrip("\n")):
+            if _FM_CLOSE_RE.fullmatch(lines[i].rstrip("\n")):
                 return i + 1
     return 0
 

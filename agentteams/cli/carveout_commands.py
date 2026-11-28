@@ -156,7 +156,7 @@ def run_sign_carveouts(project_dir: str | None, key_id: str | None, *, confirm_s
     if root != Path.cwd().resolve():
         print(f"Error: --sign-carveouts signs only the project it runs in; run it from {root}.", file=sys.stderr)
         return 1
-    if not key_id or not _KEY_ID_RE.match(key_id):
+    if not key_id or not _KEY_ID_RE.fullmatch(key_id):
         print("Error: --sign-carveouts needs --key-id <verify-key file stem>.", file=sys.stderr)
         return 1
     try:

@@ -167,7 +167,7 @@ def handoff_items(value: str | None) -> list[tuple[tuple[str, str], list[str]]]:
         chunk = lines[start:starts[n + 1] if n + 1 < len(starts) else len(lines)]
         while chunk and not chunk[-1].strip():
             chunk.pop()
-        fields = {m.group(1): m.group(2).strip("\"'") for line in chunk if (m := _FIELD_RE.match(line))}
+        fields = {m.group(1): m.group(2).strip("\"'") for line in chunk if (m := _FIELD_RE.fullmatch(line))}
         items.append(((fields.get("agent", ""), fields.get("label", "")), chunk))
     return items
 

@@ -167,11 +167,11 @@ def _origin_url(config_text: str) -> str:
     for line in config_text.splitlines():
         if line.lstrip().startswith(("#", ";")):
             continue
-        sec = _SECTION.match(line)
+        sec = _SECTION.fullmatch(line)
         if sec:
             in_origin = sec.group(1).lower() == "remote" and sec.group(2) == "origin"
             line = sec.group(3)
-        m = _URL_KEY.match(line) if in_origin else None
+        m = _URL_KEY.fullmatch(line) if in_origin else None
         if m and m.group(1):
             value = m.group(1)
             if len(value) >= 2 and value[0] == value[-1] == '"':
@@ -194,13 +194,13 @@ def origin_identity(url: str) -> str | None:
         The identity, or None when ``url`` is a local path, a ``file://`` URL or not a host URL.
     """
     url = url.strip()
-    m = re.match(r"^([A-Za-z][A-Za-z0-9+.-]*)://(?:[^@/]*@)?([^/]+)(/.*)?$", url)
+    m = re.fullmatch(r"^([A-Za-z][A-Za-z0-9+.-]*)://(?:[^@/]*@)?([^/]+)(/.*)?$", url)
     if m:
         if m.group(1).lower() == "file":
             return None
         host, rest = m.group(2), m.group(3) or ""
     else:   # scp-like: [user@]host:path (a colon before any slash)
-        m = re.match(r"^(?:[^@/:]+@)?([^/:]+):(?!//)(.*)$", url)
+        m = re.fullmatch(r"^(?:[^@/:]+@)?([^/:]+):(?!//)(.*)$", url)
         if not m or len(m.group(1)) == 1:   # one letter: a Windows drive, not a host
             return None
         host, rest = m.group(1), m.group(2)

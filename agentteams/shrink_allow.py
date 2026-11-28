@@ -95,7 +95,7 @@ def parse_entries(entries: Iterable[str]) -> frozenset[str]:
         entry = raw.strip()
         if not entry:
             continue
-        m = _ENTRY_RE.match(entry)
+        m = _ENTRY_RE.fullmatch(entry)
         if not m:
             raise ShrinkAllowError(
                 f"--shrink-allow {entry!r}: expected <rel path>:<fence id>@<12-hex digest of the "

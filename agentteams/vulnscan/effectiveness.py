@@ -130,7 +130,7 @@ def pr_stats(urls: list[str], *, now: datetime | None = None, view: Any = None) 
             st.unknown += 1
             continue
         state = str(data.get("state", "")).upper()
-        m = ops.PR_URL.match(url)
+        m = ops.PR_URL.fullmatch(url)
         ready = merge_digest.green(f"{m[1]}/{m[2]}/{m[3]}", int(m[4]), data) if m else None
         if ready:
             st.green.append(ready)

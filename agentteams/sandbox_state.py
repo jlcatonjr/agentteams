@@ -286,7 +286,7 @@ class SandboxState:
         switches = rec["os"], rec["wasm"]
         if any(v not in ON_OFF_VALUES for v in switches):
             return None
-        if not all(isinstance(rec[k], str) and _REASON_RE.match(rec[k]) for k in ("os_reason", "wasm_reason")):
+        if not all(isinstance(rec[k], str) and _REASON_RE.fullmatch(rec[k]) for k in ("os_reason", "wasm_reason")):
             return None
         langs = rec["wasm_languages"]
         if (not isinstance(langs, list) or len(set(langs)) != len(langs)

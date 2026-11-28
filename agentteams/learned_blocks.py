@@ -230,7 +230,7 @@ def parse_markdown(text: str) -> ParsedDoc:
 def _instructions_scalar(lines: list[str]) -> tuple[int, int, str]:
     """Return ``(first content line, end line exclusive, indent)`` of ``instructions: |``."""
     heads = [i for i, line in enumerate(lines) if line.startswith("instructions:")]
-    if len(heads) != 1 or not _INSTRUCTIONS_LINE_RE.match(lines[heads[0]].rstrip("\n")):
+    if len(heads) != 1 or not _INSTRUCTIONS_LINE_RE.fullmatch(lines[heads[0]].rstrip("\n")):
         raise LearnedBlockError("expected exactly one plain `instructions: |` block scalar")
     first = heads[0] + 1
     end = len(lines)
