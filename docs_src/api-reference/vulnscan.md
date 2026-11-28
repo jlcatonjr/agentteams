@@ -3524,7 +3524,18 @@ previous run's findings remediated, partly remediated, open, moved (not remediat
 remediated) and not assessed. Without it
 those rows are left out, so an unscanned target never reads as remediated. With `scanned`, fixed, new and net
 also count only targets this run covered, on both sides; the previous run's findings on any other target are
-carried on a row of their own ("Previous findings on targets this run did not scan").
+carried on a row of their own ("Previous findings on targets this run did not scan"). A previous finding of a
+kind and place whose feed failed in this run (`feed_failures`) is carried the same way, on the row "Previous
+findings whose feed failed in this run", and is never counted as fixed.
+
+#### `feed_failures(rep, aliases=None)` / `FeedFailures`
+
+What a run's own feed errors name as unanswered, per kind of finding: `packages` (targets whose OSV package
+query failed), `releases` (`(target, name)` for a failed release-data lookup of a runtime or the OS release, or
+an unread `requires_python`) and `images` (`<manifest>:<line>` of an image reference whose lookup failed).
+`FeedFailures.lost(finding, target=None)` says whether that run could have reported the finding at all. A
+verdict that is unknown for a lasting reason (a release line endoflife.date does not list) is not a failure
+here. The error wording read is the engine's, held together by a test that runs the engine with a failing feed.
 
 #### `fill_baseline(previous, previous_dir, targets, *, lookback=7)`
 
@@ -3544,7 +3555,8 @@ therefore never match each other. Statuses (`OUTCOMES`): `remediated`; `partly r
 or now at a higher version that is still vulnerable); `open`; `moved (not remediated)` (still there, but only
 under a tree `detect_moves` found renamed); `present elsewhere (not remediated)` (nothing at its place, but the
 later run has its key at a place no baseline finding of that key had, e.g. `/root/anaconda3` → `/opt/anaconda3` or
-another lockfile); `not assessed` (the target is not in `scanned`). Requirement-range
+another lockfile); `not assessed` (the target is not in `scanned`, or the later run's feed for the finding
+failed: `feed_failures`). Requirement-range
 findings are left out (no installed version). `aliases` maps a later target name to the baseline's (a renamed
 host, e.g. `{"jlc-prod": "vk-prod"}`); `path_aliases` maps a renamed location prefix the same way and reads as
 `open`. Returns a `Comparison` (`outcomes`, `new`: the later findings paired with no baseline finding, a new key or a known one at a new place, `moves`, `counts()`).

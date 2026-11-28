@@ -335,3 +335,146 @@ def test_fill_baseline_keeps_partial_findings_and_trusts_the_runs_own_feed_error
     base, notes = effectiveness.fill_baseline(prev, prev_dir, {"host-a"})
     assert {k.split("|")[3] for k in new_finding_keys(now, base)} == {"a2"}         # a1 kept from the partial run
     assert any("partial findings" in n for n in notes)
+
+
+# ---- a failed feed is not a scan (IM request VS3, 2026-11-27) ----
+
+
+def _runtime(target: str, name: str) -> Finding:
+    return Finding(kind="runtime", target=target, name=name, version="3.9", severity=3, detail=f"{name} 3.9 eol")
+
+
+def test_a_finding_lost_to_a_failed_osv_query_is_not_assessed_never_remediated() -> None:
+    """The target has a scan record, but its OSV query failed (no CA bundle): absence proves nothing."""
+    prev, now = Report(target="daily"), Report(target="daily")
+    prev.findings += _on("this-machine", "a", "b") + _on("host-up", "c")
+    now.feed_errors.append("OSV query for this-machine: https://api.osv.dev/v1/querybatch: failed after 5 attempts: "
+                           "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED]>")
+    counts = effectiveness.compare(prev, now, scanned={"this-machine", "host-up"}).counts()
+    assert counts[effectiveness.NOT_ASSESSED] == 2 and counts[effectiveness.REMEDIATED] == 1   # only host-up's "c"
+    md, _ = effectiveness.section(now, prev, stats=effectiveness.PrStats(), scanned={"this-machine", "host-up"})
+    assert "| Findings fixed since the previous run | 1 |" in md
+    assert "| Previous findings whose feed failed in this run (carried, not counted above) | 2 |" in md
+    assert "| Previous run's findings, per finding: not assessed | 2 |" in md
+    # Rule 12: the exclusion lasts one run. With the feed back, the same findings count again.
+    md2, _ = effectiveness.section(Report(target="daily"), prev, stats=effectiveness.PrStats(),
+                                   scanned={"this-machine", "host-up"})
+    assert "| Findings fixed since the previous run | 3 |" in md2 and "whose feed failed" not in md2
+
+
+def test_a_failed_osv_query_for_a_root_covers_the_repositories_under_it_and_its_home_spelling() -> None:
+    home = str(Path.home())
+    prev, now = Report(target="daily"), Report(target="daily")
+    prev.findings += _on("~/code/repo-a", "a") + _on(f"{home}/code/repo-b", "b") + _on("~/other/repo-c", "c")
+    now.feed_errors.append(f"OSV query for {home}/code (allowlisted non-npm sources): boom")
+    failed = effectiveness.feed_failures(now)
+    assert failed.packages == {f"{home}/code", "~/code"} and not failed.releases
+    scanned = {"~/code/repo-a", f"{home}/code/repo-b", "~/other/repo-c"}
+    by_name = {o.finding.name: o.status for o in effectiveness.compare(prev, now, scanned=scanned).outcomes}
+    assert by_name == {"a": effectiveness.NOT_ASSESSED, "b": effectiveness.NOT_ASSESSED, "c": effectiveness.REMEDIATED}
+    # a scan mirror's worktree is filed under its checkout, as scanned_targets() files it
+    now.feed_errors[:] = [f"OSV query for {home}/code/repo-a.worktrees/vulnscan-mirror: boom"]
+    assert f"{home}/code/repo-a" in effectiveness.feed_failures(now).packages
+
+
+def test_a_failed_feed_only_hides_the_finding_it_would_have_produced() -> None:
+    """Rule 12: an OSV failure leaves runtime findings assessed, a failed lookup hides that product only, and a
+    lasting unknown verdict hides nothing."""
+    from agentteams.vulnscan.report import OS_RELEASE
+
+    os_eol = Finding(kind="host", target="host-b", name=OS_RELEASE, version="20.04", severity=3)
+    audit = Finding(kind="host", target="host-b", name="host", severity=3, detail="sshd permits root login")
+    prev, now = Report(target="daily"), Report(target="daily")
+    prev.findings += _on("host-a", "a") + [_runtime("host-a", "python"), _runtime("host-b", "node"),
+                                           _runtime("host-b", "python"), os_eol, audit]
+    now.feed_errors += ["OSV query for host-a: boom",
+                        "host-b: java 21 at /usr/bin/java: release line 21 unknown to endoflife.date",
+                        "OSV range query for host-b: boom", "OSV details unavailable for 2 advisory(ies): X, Y"]
+    scanned = {"host-a", "host-b"}
+
+    def statuses() -> dict[tuple[str, str], str]:
+        return {(o.finding.target, o.finding.name): o.status
+                for o in effectiveness.compare(prev, now, scanned=scanned).outcomes}
+
+    fixed, unknown = effectiveness.REMEDIATED, effectiveness.NOT_ASSESSED
+    assert statuses() == {("host-a", "a"): unknown, ("host-a", "python"): fixed, ("host-b", "node"): fixed,
+                          ("host-b", "python"): fixed, ("host-b", OS_RELEASE): fixed, ("host-b", "host"): fixed}
+    now.feed_errors.append("host-b: node 18.1.0 at /usr/bin/node: release data unavailable: <urlopen error>")
+    got = statuses()
+    assert got[("host-b", "node")] == unknown                               # that product on that host, nothing else
+    assert got[("host-b", "python")] == got[("host-b", OS_RELEASE)] == got[("host-a", "python")] == fixed
+    now.feed_errors += ["host-b: OS ubuntu 20.04: release data unavailable: <urlopen error>",
+                        "host-b: requires_python of the fix release unread for 1 package(s) at /usr/lib/python3: x"]
+    got = statuses()
+    assert got[("host-b", OS_RELEASE)] == got[("host-b", "python")] == unknown
+    assert got[("host-b", "host")] == fixed                                 # an audit check is not a feed's answer
+
+
+def test_an_image_finding_lost_to_a_failed_lookup_is_not_assessed() -> None:
+    def image(line: int) -> Finding:
+        return Finding(kind="image", target="~/code/repo-a", name="golang", version="1.19", severity=3,
+                       locations=[f"docker/Dockerfile:{line}"])
+
+    prev, now = Report(target="daily"), Report(target="daily")
+    prev.findings += [image(1), image(7)]
+    now.feed_errors.append("docker/Dockerfile:7: go 1.19: release data unavailable: <urlopen error>")
+    by_line = {o.finding.locations[0]: o.status
+               for o in effectiveness.compare(prev, now, scanned={"~/code/repo-a"}).outcomes}
+    assert by_line == {"docker/Dockerfile:1": effectiveness.REMEDIATED,
+                       "docker/Dockerfile:7": effectiveness.NOT_ASSESSED}
+
+
+def test_the_engines_own_feed_error_wording_is_what_feed_failures_reads(monkeypatch: pytest.MonkeyPatch,
+                                                                         tmp_path: Path) -> None:
+    """Holds the parser to the engine: if an error is reworded there, this fails instead of the miscount returning."""
+    from agentteams.vulnscan import _http, engine, images, osv, runtimes
+    from agentteams.vulnscan.report import OS_RELEASE
+
+    def down(*_a: object, **_k: object) -> None:
+        raise _http.FeedError("https://api.osv.dev/v1/querybatch: failed after 5 attempts: CERTIFICATE_VERIFY_FAILED")
+
+    def unchecked(kind: str, version: str, path: str = "", manager: str = "") -> runtimes.RuntimeFinding:
+        return runtimes.RuntimeFinding(kind, version, path, manager, 0, "unchecked", "release data unavailable: down")
+
+    monkeypatch.setattr(osv, "vulnerable_ids", down)
+    monkeypatch.setattr(osv, "package_ids", down)
+    monkeypatch.setattr(runtimes, "evaluate", unchecked)
+    monkeypatch.setattr(runtimes, "evaluate_os", lambda key, version: unchecked(key, version))
+    rep = Report(target="host-a")
+    engine.analyze([("host-a", engine.Dep(ecosystem="npm", name="left-pad", version="1.0.0"))], rep)
+    engine._runtime_findings("host-a", [("node", "18.1.0", "/usr/bin/node", "tarball")], rep)
+    engine._os_findings("host-a", ("ubuntu", "20.04", "Ubuntu 20.04"), None, [], rep)
+    judgement = images.Judgement()
+    ref = type("Ref", (), {"line": 7})()
+    images._unchecked(unchecked("go", "1.19"), ref, "docker/Dockerfile", judgement)
+    rep.feed_errors += judgement.feed_errors
+    rep.feed_errors.append("host-a: requires_python of the fix release unread for 1 package(s) at /x: y")
+    failed = effectiveness.feed_failures(rep)
+    assert failed.packages == {"host-a"}
+    assert failed.releases == {("host-a", "node"), ("host-a", OS_RELEASE), ("host-a", "python")}
+    assert failed.images == {"docker/Dockerfile:7"}
+
+
+def test_the_later_runs_target_alias_is_applied_to_its_feed_errors() -> None:
+    prev, now = Report(target="daily"), Report(target="daily")
+    prev.findings += _on("old-name", "a")
+    now.feed_errors.append("OSV query for new-name: boom")
+    cmp = effectiveness.compare(prev, now, scanned={"old-name"}, aliases={"new-name": "old-name"})
+    assert cmp.counts()[effectiveness.NOT_ASSESSED] == 1
+
+
+def test_a_run_whose_osv_query_failed_is_not_used_as_a_baseline_for_that_target(tmp_path: Path) -> None:
+    """fill_baseline: the previous run has a scan record for the host, but its own feed errors say the query failed."""
+    from agentteams.vulnscan.report import new_finding_keys
+
+    _run_dir(tmp_path, "2026-01-01", _on("host-a", "a1", "a2"), ("host-a",))
+    prev_dir = _run_dir(tmp_path, "2026-01-02", [], ("host-a",))
+    rep = effectiveness.load_run(prev_dir)
+    rep.feed_errors.append("OSV query for host-a: boom")
+    (prev_dir / "summary.json").write_text(json.dumps(rep.to_dict()), encoding="utf-8")
+    prev = effectiveness.load_run(prev_dir)
+    now = Report(target="daily")
+    now.findings += _on("host-a", "a1", "a2")
+    assert len(new_finding_keys(now, prev)) == 2                      # without a baseline both read as new
+    base, notes = effectiveness.fill_baseline(prev, prev_dir, {"host-a"})
+    assert not new_finding_keys(now, base) and any("2026-01-01" in n for n in notes)
