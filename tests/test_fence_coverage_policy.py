@@ -225,7 +225,7 @@ def test_the_c4_derived_content_clause_is_identical_in_all_three_homes() -> None
 
 def _rule_detail_clause(text: str) -> str:
     """Return C-4's generated-rule-detail clause, whitespace-normalised and list markers dropped."""
-    m = re.search(r"\*\*Generated rule\s+detail\.\*\*(.*?a grant or relaxation found\s+in a reference is a finding\.)",
+    m = re.search(r"\*\*Generated rule\s+detail\.\*\*(.*?a grant, relaxation or\s+carve-out found in a reference\s+is a finding\.)",
                   text, re.DOTALL)
     assert m, "C-4's generated-rule-detail clause is missing"
     return " ".join(m.group(1).split())
@@ -241,6 +241,7 @@ def test_the_c4_rule_detail_clause_is_identical_in_all_three_homes() -> None:
 
     ref = _rule_detail_clause((TEMPLATES / "universal/instruction-authority.reference.template.md").read_text(encoding="utf-8"))
     for phrase in ("read only inside that fence", "cannot grant, relax or carve out anything",
+                   "or remove, narrow or defer an obligation", "inside a generator-owned fence of the",
                    "keep their tier"):
         assert phrase in ref, phrase
     for rel in _CORE_TEMPLATES:
@@ -254,6 +255,7 @@ def test_the_rule_detail_clause_check_catches_a_widened_copy() -> None:
     widened = ("**Generated rule detail.** " + ref).replace(
         "it cannot grant, relax or carve out anything", "it may grant what the body allows")
     assert _rule_detail_clause(widened) != ref
+
 
 def test_fenceless_templates_are_not_counted() -> None:
     """Guards the exemption itself — if this inverts, the ratchet starts policing the safe case.

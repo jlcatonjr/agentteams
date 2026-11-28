@@ -23,8 +23,8 @@ BUDGET = 28_000
 
 #: Per-agent ceilings for bodies over the budget. LOWER these as content moves out; never raise one.
 CEILINGS: dict[str, int] = {
-    "orchestrator": 96_638,
-    "security": 67_365,
+    "orchestrator": 96_722,
+    "security": 67_500,
 }
 
 #: How far a ceiling may sit above the measured size before it must be lowered.

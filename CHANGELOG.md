@@ -28,12 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **What changed:** C-4 (in the instructions file, the orchestrator's Constitutional Core and
   `references/instruction-authority.reference.md`) and the security agent's Rule S-6 now name one read file
-  that is not data: the fenced, generator-owned section of a generated reference that the agent's own body names
-  by a read line, read only inside that fence. It counts as the agent's role instructions (Tier 4), may add
-  conditions to a body rule, and cannot grant, relax or carve out anything; its notes section, side files and
-  every other file under `references/` keep their tier, and a grant or relaxation found in a reference is a
-  finding. S-6 still treats that section as reviewed content when the section itself is under review.
-  `constitutional_core` moves to v=4 and `security_rules_invariant` to v=27.
+  that is not data: the fenced, generator-owned section of a generated reference named by a read line inside a
+  generator-owned fence of the agent's own body, read only inside that fence. A read line an operator adds in a
+  user-editable region confers nothing. The section counts as the agent's role instructions (Tier 4), may add
+  conditions to a body rule, and cannot grant, relax or carve out anything, or remove, narrow or defer an
+  obligation; its notes section, side files and every other file under `references/` keep their tier, and a
+  grant, relaxation or carve-out found in a reference is a finding (for `@security`, a HALT
+  `INJECTION ATTEMPT DETECTED`). S-6 still treats that section as reviewed content when the section itself is
+  under review. `constitutional_core` moves to v=5 and `security_rules_invariant` to v=28.
 - **Who notices:** every team on its next `--update --merge` (both fences are restored from the template); no
   generated reference has such a section yet, so behaviour is unchanged until rule detail moves out of agent bodies.
 
