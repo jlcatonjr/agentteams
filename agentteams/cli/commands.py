@@ -61,7 +61,7 @@ def _run_verify_waivers(args: argparse.Namespace) -> int:
         if not is_valid:
             invalid += 1
             line += f" — {entry['detail']}"
-        print(line)
+        print(line + (" — not consulted (gates-only team dir)" if entry.get("consulted") == "no" else ""))
     print(f"\n{len(results)} waiver(s): {len(results) - invalid} valid, {invalid} invalid.")
     return 1 if invalid else 0
 

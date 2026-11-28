@@ -3,8 +3,9 @@ Ed25519-signed rows and reads no waiver.
 
 Before: a gates dir accepted HMAC-signed clearances, unsigned PASS rows (signing inactive) and waivers, so any
 holder of the shared secret could mint a sign-off. Each refusal below has a negative control: the same input in
-an unmarked dir is decided exactly as before. Turning the mode off counts only once the deletion reaches the
-upstream default branch (the signing-governed marker's ratchet).
+an unmarked dir is decided as before (unless git fails where a ``.git`` encloses it: then the mode is on). Turning
+the mode off counts only once the deletion reaches the upstream default branch (the signing-governed marker's
+ratchet, under the stricter gates-only policy).
 """
 
 from __future__ import annotations
@@ -155,7 +156,21 @@ def test_gates_only_ignores_the_freshness_waiver(tmp_path: Path, marked: bool, c
     _write_waiver(_team(tmp_path, marked=marked), action="security-intel-freshness")
     found = sg._latest_security_waiver(tmp_path, action="security-intel-freshness")
     assert (found is None) is marked
-    assert ("waivers are not consulted" in capsys.readouterr().err) is marked
+    assert ("waivers are not read" in capsys.readouterr().err) is marked
+
+
+@pytest.mark.parametrize("marked", [True, False])
+def test_the_hint_is_printed_in_a_marked_dir_without_a_waiver_log(tmp_path: Path, marked: bool, capsys) -> None:
+    _team(tmp_path, marked=marked)
+    assert waivers_disabled(tmp_path) is marked
+    assert ("only operator Ed25519-signed rows clear" in capsys.readouterr().err) is marked
+
+
+@pytest.mark.parametrize("marked", [True, False])
+def test_verify_waivers_marks_rows_not_consulted(tmp_path: Path, marked: bool) -> None:
+    _write_waiver(_team(tmp_path, marked=marked))
+    (report,) = sg.verify_waivers(tmp_path)
+    assert report["status"] == "valid" and report["consulted"] == ("no" if marked else "yes")
 
 
 def test_gates_only_hmac_retraction_does_not_clear_halt(tmp_path: Path) -> None:
@@ -204,10 +219,10 @@ def test_gates_only_waiver_beside_a_signed_row_is_not_spent(tmp_path: Path) -> N
 
 
 def test_gates_only_ed25519_row_from_an_unrostered_or_wrong_key_is_refused(tmp_path: Path) -> None:
+    pem = _ed25519_team(tmp_path, marked=True)   # importorskip runs here, before cryptography is imported below
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-    _ed25519_team(tmp_path, marked=True)
     stranger = Ed25519PrivateKey.generate().private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
     _write(tmp_path, [_ed25519(_row("prune", "PASS"), stranger, key_id="nobody")])
@@ -216,6 +231,39 @@ def test_gates_only_ed25519_row_from_an_unrostered_or_wrong_key_is_refused(tmp_p
     _write(tmp_path, [_ed25519(_row("prune", "PASS"), stranger)])   # the rostered key id, another key's signature
     allowed, reason = sg.check_clearance(tmp_path, action="prune")
     assert not allowed and "Ed25519" in reason
+    _write(tmp_path, [_ed25519(_row("prune", "PASS"), pem)])        # NEGATIVE CONTROL: the rostered key clears
+    assert sg.check_clearance(tmp_path, action="prune")[0]
+
+
+def test_gates_only_row_under_a_retired_key_is_refused(tmp_path: Path) -> None:
+    """A retirement record for the key (signed by another rostered key, empty snapshot) refuses its new rows.
+
+    Retirement records bind only in a generated team dir, so the marked dir here is ``.claude/agents``.
+    """
+    tmp_path = tmp_path / "proj" / ".claude" / "agents"
+    old = _ed25519_team(tmp_path, marked=True)
+    (tmp_path / "references" / "build-log.json").write_text(json.dumps({"project_name": "proj"}), encoding="utf-8")
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from agentteams.cli import key_retirement as kr
+    from agentteams.cli import signed_ledger as sl
+
+    new_key = Ed25519PrivateKey.generate()
+    (tmp_path / "references" / "authorized-verify-keys" / "op-new.pub.pem").write_bytes(new_key.public_key(
+    ).public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo))
+    new = new_key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                serialization.NoEncryption()).decode()
+    _write(tmp_path, [_ed25519(_row("prune", "PASS"), old)])
+    assert sg.check_clearance(tmp_path, action="prune")[0]         # NEGATIVE CONTROL: not yet retired
+    doc = {"key_id": _KEY_ID, "not_after": "2026-11-25", "signed_by": "op-new", "binding": kr.binding(tmp_path),
+           "signature_sha256": []}
+    doc["signature"] = sl.ed25519_sign(new, kr.signed_values(doc))
+    kr.record_path(tmp_path, _KEY_ID).write_text(json.dumps(doc), encoding="utf-8")
+    allowed, reason = sg.check_clearance(tmp_path, action="prune")
+    assert not allowed and "is retired" in reason
+    _write(tmp_path, [_ed25519(_row("prune", "PASS"), new, key_id="op-new")])
+    assert sg.check_clearance(tmp_path, action="prune")[0]         # the successor key clears
 
 
 def test_assert_operator_signed_checks_only_in_a_marked_dir(tmp_path: Path) -> None:
@@ -248,6 +296,7 @@ def test_gates_only_unreadable_marker_fails_closed(tmp_path: Path) -> None:
         assert gates_only_mode(tmp_path)
     finally:
         refs.chmod(0o755)
+    assert not gates_only_mode(tmp_path)                # NEGATIVE CONTROL: readable and absent, the mode is off
 
 
 def test_the_marker_is_a_governance_target() -> None:
@@ -261,9 +310,16 @@ def test_the_marker_is_a_governance_target() -> None:
 # --------------------------------------------------------------------------- turning it off (the ratchet)
 
 
-def _git(root: Path, *args: str) -> None:
-    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
-                    "-c", "init.defaultBranch=main", "-C", str(root), *args], check=True, capture_output=True)
+#: The fixtures' own git runs hermetic (no user or system config); the code under test inherits os.environ, so a
+#: test that injects a variable reaches it through monkeypatch.
+_HERMETIC = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def _git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c",
+                           "commit.gpgsign=false", "-c", "init.defaultBranch=main", "-c",
+                           "advice.graftFileDeprecated=false", "-C", str(root), *args],
+                          check=True, capture_output=True, text=True, env={**os.environ, **_HERMETIC}).stdout
 
 
 def _marked_repo(root: Path) -> Path:
@@ -361,4 +417,117 @@ def test_a_planted_repository_cannot_hide_the_tracked_marker(tmp_path: Path) -> 
     team = _marked_repo(tmp_path)
     (team / GATES_ONLY_MARKER).unlink()
     _git(team, "init", "-q")                            # the innermost repository knows nothing of the marker
+    assert gates_only_mode(team)
+
+
+# --------------------------------------------------------------------------- git failure and history rewriting
+
+
+def _off_by_the_default_branch(tmp_path: Path) -> Path:
+    """A clone whose marker deletion reached the default branch: a working git reads the mode as off."""
+    origin, team = _clone(tmp_path)
+    _git(origin, "rm", "-q", f"gates/{GATES_ONLY_MARKER}")
+    _git(origin, "commit", "-q", "-m", "operator turns it off")
+    _git(team.parent, "pull", "-q", "--ff-only")
+    assert not gates_only_mode(team)
+    return team
+
+
+@needs_git
+@pytest.mark.parametrize("failure", ["malformed-home-config", "no-git-on-path", "safe-directory"])
+@pytest.mark.parametrize("scenario", ["deleted-locally", "deletion-on-default-branch"])
+def test_any_git_failure_keeps_the_mode_on(tmp_path: Path, monkeypatch, capsys, failure: str,
+                                           scenario: str) -> None:
+    """Where a .git encloses the dir, a git that cannot answer reads as on, whatever the governance evidence."""
+    if scenario == "deleted-locally":
+        team = _marked_repo(tmp_path)
+        (team / GATES_ONLY_MARKER).unlink()
+    else:
+        team = _off_by_the_default_branch(tmp_path)   # NEGATIVE CONTROL inside: a working git says off
+    if failure == "malformed-home-config":
+        home = tmp_path / "home"
+        home.mkdir()
+        (home / ".gitconfig").write_text("[core\n bad")
+        monkeypatch.setenv("HOME", str(home))
+    elif failure == "no-git-on-path":
+        (tmp_path / "empty-bin").mkdir()
+        monkeypatch.setenv("PATH", str(tmp_path / "empty-bin"))
+    else:
+        monkeypatch.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+    capsys.readouterr()
+    assert gates_only_mode(team)
+    err = capsys.readouterr().err
+    assert "gates-only marker: git failed" in err and "signing-governed" not in err
+
+
+@needs_git
+def test_an_injected_git_config_variable_does_not_reach_the_check(tmp_path: Path, monkeypatch) -> None:
+    """The gates-only git runs scrubbed: GIT_CONFIG_GLOBAL and numbered config injection are dropped."""
+    team = _off_by_the_default_branch(tmp_path)
+    bad = tmp_path / "bad.gitconfig"
+    bad.write_text("[core\n bad")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(bad))
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.bare")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "true")
+    assert not gates_only_mode(team)                    # the variables are ignored: the honest answer stands
+    (team / GATES_ONLY_MARKER).parent.mkdir(exist_ok=True)
+    _git(team.parent, "checkout", "-q", "HEAD~1", "--", f"gates/{GATES_ONLY_MARKER}")
+    _git(team.parent, "rm", "-q", "--cached", f"gates/{GATES_ONLY_MARKER}")
+    (team / GATES_ONLY_MARKER).unlink()
+    _git(team.parent, "update-ref", "refs/remotes/origin/HEAD", "HEAD~1")   # HEAD~1 still has the marker
+    assert gates_only_mode(team)
+
+
+def test_no_enclosing_git_means_no_ratchet(tmp_path: Path, monkeypatch) -> None:
+    """Outside any repository the marker file alone decides, even with git missing."""
+    (tmp_path / "empty-bin").mkdir()
+    monkeypatch.setenv("PATH", str(tmp_path / "empty-bin"))
+    team = _team(tmp_path / "gates", marked=False)
+    assert not gates_only_mode(team)
+    (team / GATES_ONLY_MARKER).write_text("on\n")
+    assert gates_only_mode(team)
+
+
+def _deletion_without_a_remote(tmp_path: Path) -> tuple[Path, str]:
+    team = _marked_repo(tmp_path)
+    _git(tmp_path, "rm", "-q", f"gates/{GATES_ONLY_MARKER}")
+    _git(tmp_path, "commit", "-q", "-m", "off")
+    return team, _git(tmp_path, "rev-parse", "HEAD").strip()
+
+
+def _history(root: Path, **env: str) -> str:
+    return subprocess.run(["git", "-C", str(root), "log", "--all", "-1", "--format=%H", "--",
+                           f"gates/{GATES_ONLY_MARKER}"], capture_output=True, text=True,
+                          env={**os.environ, **_HERMETIC, **env}).stdout.strip()
+
+
+@needs_git
+@pytest.mark.parametrize("how", ["info-grafts", "graft-file-variable"])
+def test_a_graft_cannot_cut_the_markers_history(tmp_path: Path, monkeypatch, how: str) -> None:
+    team, deletion = _deletion_without_a_remote(tmp_path)
+    assert gates_only_mode(team)                        # no origin/HEAD, history touches the marker
+    if how == "info-grafts":
+        (tmp_path / ".git" / "info" / "grafts").write_text(deletion + "\n")
+        assert _history(tmp_path) == ""                 # SENSITIVITY: plain git no longer sees the marker
+    else:
+        graft = tmp_path / "grafts"
+        graft.write_text(deletion + "\n")
+        monkeypatch.setenv("GIT_GRAFT_FILE", str(graft))
+        assert _history(tmp_path, GIT_GRAFT_FILE=str(graft)) == ""
+    assert gates_only_mode(team)
+
+
+@needs_git
+@pytest.mark.parametrize("base", [None, "refs/elsewhere/"])
+def test_a_replace_ref_cannot_cut_the_markers_history(tmp_path: Path, monkeypatch, base: str | None) -> None:
+    team, deletion = _deletion_without_a_remote(tmp_path)
+    empty_tree = _git(tmp_path, "hash-object", "-t", "tree", "-w", os.devnull).strip()
+    fake = _git(tmp_path, "commit-tree", empty_tree, "-m", "fake").strip()
+    ref = f"{base or 'refs/replace/'}{deletion}"
+    _git(tmp_path, "update-ref", ref, fake)
+    env = {"GIT_REPLACE_REF_BASE": base} if base else {}
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    assert _history(tmp_path, **env) == ""              # SENSITIVITY: plain git follows the replacement
     assert gates_only_mode(team)

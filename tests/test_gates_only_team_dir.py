@@ -10,6 +10,8 @@ from __future__ import annotations
 import csv
 import json
 import os
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -46,8 +48,13 @@ _ROOT_USER = hasattr(os, "geteuid") and os.geteuid() == 0
 
 @pytest.fixture()
 def repo(tmp_path: Path) -> Path:
+    """A real (empty) git repository: a ``.git`` that git cannot read is a git failure, which reads as gates-only."""
+    if shutil.which("git") is None:
+        pytest.skip("git not installed")
     root = tmp_path / "repo"
-    (root / ".git").mkdir(parents=True)
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True,
+                   env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
     return root
 
 

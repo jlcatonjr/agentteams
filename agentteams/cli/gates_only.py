@@ -9,13 +9,19 @@ intelligence. HALT rows stay honoured unsigned: a restriction needs no signature
 Turning the mode on narrows, so anyone may commit the marker; any entry at the path counts (a file, a symbolic
 link, an untracked or git-ignored file). Turning it off relaxes, so it counts only once the deletion reaches the
 upstream default branch: the marker is judged by the signing-governed marker's own ratchet
-(:func:`agentteams.signing_switch._marker_tracked`), asked of every repository enclosing the team dir. A marker in
+(:func:`agentteams.signing_switch._marker_tracked`) under its stricter
+:data:`~agentteams.signing_switch.GATES_ONLY_POLICY`, asked of every repository enclosing the team dir. A marker in
 the index, in HEAD, its upstream or ``origin/HEAD`` keeps the mode on; so does any commit touching the marker path
-when ``origin/HEAD`` does not resolve. An entry that cannot be stat'd, or a git that hangs, keeps it on.
+when ``origin/HEAD`` does not resolve. An entry that cannot be stat'd keeps it on, and so does any git error,
+timeout or missing git wherever a ``.git`` encloses the team dir, even in a team dir that never added the marker.
+Without an enclosing ``.git`` there is no ratchet: the mode follows the marker file.
 
-HONEST LIMITS: an agent that can write ``.git`` can point ``origin/HEAD`` at a commit without the marker, the same
-residual as the signing-governed marker. The mode does not choose which keys verify: an Ed25519 row is verified
-against the team's verify-key store as everywhere else.
+HONEST LIMITS: an agent that can write ``.git`` can point ``origin/HEAD`` at a commit without the marker, or plant a
+``.git/shallow`` file that cuts the marker's history; the same class of residual as the signing-governed marker.
+The mode does not choose which keys verify: an Ed25519 row is verified against the team's verify-key store as
+everywhere else. Outside the mode: management directives (they never clear a destructive action, lift a HALT or
+change governance), a vulnscan known entry's ``decision_ref`` (the entry's own Ed25519 signature is the authority),
+the sandbox ``pre-governance`` carry-over, and the gate hook's own log (audit only).
 
 Stdlib only.
 """
@@ -41,29 +47,30 @@ def gates_only_mode(team_dir: Path) -> bool:
         still tracks the marker (see the module docstring); False otherwise.
     """
     from agentteams.cli.clearance_binding import _git_roots, lstat_or_none
-    from agentteams.signing_switch import _marker_tracked
+    from agentteams.signing_switch import GATES_ONLY_POLICY, _marker_tracked
 
     team_dir = Path(team_dir)
-    keywords = {"nested_governs": False, "unresolved_default_governs": True}
     try:  # an entry that cannot be stat'd, or a repository walk that cannot read a directory, keeps the mode on
         if lstat_or_none(team_dir / GATES_ONLY_MARKER, "gates-only marker") is not None:
             return True
-        if _marker_tracked(team_dir, GATES_ONLY_MARKER, **keywords):
-            return True
         roots = _git_roots(team_dir)
     except RuntimeError:
+        return True
+    if not roots:
+        return False  # no enclosing .git: no ratchet, the marker file alone decides
+    if _marker_tracked(team_dir, GATES_ONLY_MARKER, policy=GATES_ONLY_POLICY):
         return True
     starts = (Path(os.path.abspath(team_dir)), team_dir.resolve())
     for root in roots:  # a repository planted inside the project must not hide the one that tracks the marker
         start = next((s for s in starts if s.is_relative_to(root)), None)
         if start is not None and _marker_tracked(root, (start.relative_to(root) / GATES_ONLY_MARKER).as_posix(),
-                                                 **keywords):
+                                                 policy=GATES_ONLY_POLICY):
             return True
     return False
 
 
 def waivers_disabled(team_dir: Path) -> bool:
-    """Whether the waiver lookup is off for *team_dir* (gates-only mode); says so on stderr when a waiver log exists.
+    """Whether the waiver lookup is off for *team_dir* (gates-only mode); says so on stderr when it is.
 
     Args:
         team_dir: The team dir whose ``security-waivers.log.csv`` would be read.
@@ -73,10 +80,23 @@ def waivers_disabled(team_dir: Path) -> bool:
     """
     if not gates_only_mode(team_dir):
         return False
-    if os.path.lexists(Path(team_dir) / "references" / "security-waivers.log.csv"):
-        print(f"security gate: waivers are not consulted in a gates-only team dir ({GATES_ONLY_MARKER})",
-              file=sys.stderr)
+    print(f"security gate: {team_dir} is a gates-only team dir ({GATES_ONLY_MARKER}): only operator Ed25519-signed "
+          "rows clear; waivers are not read", file=sys.stderr)
     return True
+
+
+def mark_waivers_not_consulted(team_dir: Path, report: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Mark each ``verify_waivers`` row ``consulted: no`` in a gates-only team dir (its validity is unchanged).
+
+    Args:
+        team_dir: The team dir the waiver log was read from.
+        report: The rows ``security_gate.verify_waivers`` built.
+
+    Returns:
+        *report*, each row given a ``consulted`` key (``"no"`` in gates-only mode, else ``"yes"``).
+    """
+    consulted = "no" if report and gates_only_mode(team_dir) else "yes"
+    return [{**row, "consulted": consulted} for row in report]
 
 
 def assert_operator_signed(row: dict[str, str], *, output_dir: Path, action: str) -> None:
@@ -103,4 +123,5 @@ def assert_operator_signed(row: dict[str, str], *, output_dir: Path, action: str
     )
 
 
-__all__ = ["GATES_ONLY_MARKER", "assert_operator_signed", "gates_only_mode", "waivers_disabled"]
+__all__ = ["GATES_ONLY_MARKER", "assert_operator_signed", "gates_only_mode", "mark_waivers_not_consulted",
+           "waivers_disabled"]

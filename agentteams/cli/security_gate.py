@@ -23,7 +23,7 @@ from pathlib import Path
 from agentteams.atomicio import atomic_rewrite_csv_rows
 from agentteams.cli import decision_expiry
 from agentteams.cli.decision_expiry import assert_unexpired, parse_deadline
-from agentteams.cli.gates_only import waivers_disabled
+from agentteams.cli.gates_only import mark_waivers_not_consulted, waivers_disabled
 from agentteams.cli.signed_ledger import load_hmac_key, require_strong_hmac_key
 
 # --- migrate destructive-gate exemption -----------------------------------
@@ -654,7 +654,7 @@ def verify_waivers(output_dir: Path) -> list[dict[str, str]]:
             "status": status,
             "detail": detail,
         })
-    return results
+    return mark_waivers_not_consulted(output_dir, results)
 
 
 class OpenHaltError(RuntimeError):

@@ -12,14 +12,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   security gate refuses every authorizing row (`PASS`, `CONDITIONAL PASS`, `HALT-RETRACTED`) whose signed
   `sig_scheme` is not `ed25519`, so HMAC-signed and unsigned clearances no longer clear and an HMAC-signed
   retraction leaves its HALT open. No waiver is read there, including the `security-intel-freshness` waiver; a
-  waiver beside a valid signed row is not spent. A `HALT` is still honoured unsigned. Any entry at the marker path
-  turns the mode on. Turning it off follows the `signing-governed.marker` ratchet: the deletion counts only once git
-  no longer has the marker in the index, `HEAD`, the upstream or `origin/HEAD` of any repository enclosing the dir,
-  and, where `origin/HEAD` does not resolve, only if no commit touches the marker path. The marker's name is a
-  governance target, so handoffs and the vulnerability scan treat it as a trust root.
-- **Who notices:** nobody unless they add the marker. A team dir without it is decided exactly as before. An operator
-  who adds it to a gates dir holding HMAC-signed rows, or relying on a waiver, sees those refused until the rows are
-  re-signed with the operator's Ed25519 key.
+  waiver beside a valid signed row is not spent, and `--verify-waivers` marks each row "not consulted". A `HALT` is
+  still honoured unsigned. Any entry at the marker path turns the mode on. Turning it off follows the
+  `signing-governed.marker` ratchet: the deletion counts only once git no longer has the marker in the index,
+  `HEAD`, the upstream or `origin/HEAD` of any repository enclosing the dir. It is stricter in three ways: where
+  `origin/HEAD` does not resolve (no remote, a remote not named `origin`), the mode stays on once the marker was
+  ever committed and cannot be turned off there; any git error, timeout or missing `git` reads as on wherever a
+  `.git` encloses the dir; and git runs scrubbed, without grafts or replace objects. With no enclosing `.git`, the
+  marker file alone decides. Management directives, a vulnscan known entry's `decision_ref`, the sandbox
+  `pre-governance` carry-over and the gate hook's audit log are outside the mode. The marker's name is a governance
+  target, so handoffs and the vulnerability scan treat it as a trust root.
+- **Who notices:** an operator who adds the marker; before adding it, make sure the repository has an `origin`
+  remote whose default branch resolves, or the mode is permanent there. A team dir without the marker is decided as
+  before, except while git is failing in a repository that encloses it (a malformed git config, a `safe.directory`
+  refusal, `git` missing from `PATH`): then its HMAC-signed and unsigned clearances and its waivers are refused
+  until git works again.
 
 ### security (a decision row can carry a signed `expires_at` that the gate enforces)
 

@@ -39,12 +39,12 @@ from agentteams.cli.decision_lineage import (  # noqa: F401  (re-exported: tests
 from agentteams.cli.clearance_binding import lstat_or_none  # not Path.exists(): False on any OSError (3.14, C-2)
 from agentteams.cli.decision_expiry import EXPIRES_AT_FIELD
 from agentteams.cli.decision_text import TEXT_DIGEST_FIELD, assert_text_bound, bind_text_digest
-from agentteams.cli.gates_only import assert_operator_signed
 from agentteams.cli.effect_classifier import (
     EffectClassifierError,
     non_eligibility_reason,
     requires_operator_signature,
 )
+from agentteams.cli.gates_only import assert_operator_signed
 from agentteams.cli.signed_ledger import (
     SIG_SCHEME_ED25519,
     load_hmac_key,
