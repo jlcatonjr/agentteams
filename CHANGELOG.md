@@ -6,6 +6,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (a handoff that writes another surface's constitution or runs a `--self` render is refused)
+
+- **What changed:** `sandbox_handoff` now treats `.goosehints`, `AGENTS.override.md`, `CLAUDE.local.md` and
+  `.github/instructions/` as trust roots, alongside `AGENTS.md`, and refuses a handoff whose commands or `touches`
+  name one. It also refuses a handoff that runs an `agentteams` or `build_team` command with `--self` (or `--sel`),
+  however invoked: that render rewrites this tool's constitution and every agent file. A vulnscan known entry whose
+  target, member name or detail names one of those files is refused too. The refusal says which rule matched:
+  governance root, another surface's constitution, capability grant or signing material, or self-update render.
+  `AGENTS.md` is matched as a whole file name. Command lines are split into words as bash splits them: `;`, `&&`,
+  `|` and redirections separate words, and `#` inside a word is not a comment.
+- **Who notices:** an agent whose handoff contains an `agentteams --self` render: it is refused, and the operator
+  runs that command directly. A consumer-project `agentteams --update … --merge --yes` handoff is unchanged. A
+  handoff naming another surface's constitution file is refused. A name that only contains `agents.md`
+  (`custom-agents.md`) is no longer treated as `AGENTS.md`. A `#` inside a word (`x#`) no longer hides the rest of
+  the command line from the check.
+
 ### security (signing warns when the base interpreter's standard library is not root-owned)
 
 - **What changed:** the signers' install-location check has a new warning, criterion (f): the base interpreter's
@@ -16,22 +32,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It never refuses. `SECURITY.md` ("Signing from a trusted install") gains the matching step.
 - **Who notices:** an operator signing from a Homebrew or pyenv interpreter sees one more warning on every signing
   run; signing still proceeds.
-
-### security (a handoff that writes another surface's constitution or runs a self-update render is refused)
-
-- **What changed:** `sandbox_handoff` now refuses a handoff whose commands or `touches` name `.goosehints`,
-  `AGENTS.override.md`, `CLAUDE.local.md` or `.github/instructions/`, or that runs an `agentteams` or
-  `build_team.py` command with `--self` or `--update` (including abbreviations such as `--upd`): such a render
-  rewrites the constitution and every agent file. A vulnscan known entry whose target, member name or detail names
-  one of those files is refused too. The refusal now says which rule matched: governance root, another surface's
-  constitution, capability grant or signing material, or self-update render. The message of `git
-  commit|tag|merge|notes` and the `--title`/`--body` of `gh pr|issue create|edit|comment` are no longer checked,
-  because they are prose; `-F`, `--body-file`, `bash -c` strings, every other argument and a message containing
-  `$` or a backtick still are. `#` inside a word is no longer read as a comment, so text after it is checked.
-  `AGENTS.md` is now matched as a whole file name, so a name that only contains it (`custom-agents.md`) passes.
-- **Who notices:** an agent that wrote a handoff running `agentteams --self --update`: the operator now runs it
-  by hand. A handoff whose commit message or PR title mentions `CLAUDE.md` or the decisions log no longer needs
-  rewording.
 
 ### security (a decision row can carry a signed `expires_at` that the gate enforces)
 

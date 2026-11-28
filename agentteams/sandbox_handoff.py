@@ -46,6 +46,11 @@ CLI
      "touches": ["origin/feat/x (remote branch)", "GitHub PR"],
      "destructive": false, "clearance": "", "confirm": false, "cwd": ""}
 
+A spec that names a trust root (a governance root, another surface's constitution such as ``AGENTS.md``, a
+capability grant or signing material) or runs a self-update render (``agentteams --self``) is refused. The check
+reads names; it does not catch a ``python -c`` import of the CLI, a wrapper script or ``make`` target, flags or
+paths built at run time, globs such as ``AGENTS.m?``, or a pre-existing symlink (paths are not resolved).
+
 Stdlib only.
 """
 
@@ -65,7 +70,6 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from agentteams.atomicio import write_new_atomic
-from agentteams.handoff_words import command_words, is_self_update_render
 from agentteams.cli.governance_targets import target_is_elevated_constitution, target_is_governance_root
 # scan.py is integrity-pinned, so its pattern list is reused rather than edited or copied.
 from agentteams.scan import _CREDENTIAL_PATTERNS
@@ -325,15 +329,38 @@ def _trust_root_rule(text: str) -> str:
     return ""
 
 
+#: A self-update render: an ``agentteams`` / ``build_team`` command with ``--self`` or the abbreviation argparse
+#: accepts for it (``--sel``). It rewrites this tool's own constitution and every agent file, so it is a trust-root
+#: write whatever the spec says (Rule 15: derived, not declared); the operator runs it directly. A consumer-project
+#: ``agentteams --update … --merge --yes`` is not one and stays an ordinary handoff.
+_SELF_RENDER = re.compile(r"(?:agentteams|build_team)\b[^;&|]*?(?:^|[\s'\"])--self?(?![\w-])")
+
+
+def _command_words(run: str) -> list[str]:
+    """Split ``run`` into shell words: quotes removed, operators and redirections as words of their own.
+
+    ``#`` is kept as text, because bash reads ``x#CLAUDE.md`` as one word; unbalanced quotes fall back to a
+    whitespace split.
+    """
+    lexer = shlex.shlex(run, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    try:
+        return list(lexer)
+    except ValueError:
+        return run.split()
+
+
 def trust_roots_named(spec: HandoffSpec) -> list[str]:
     """Return the trust roots / capability grants a spec's ``touches`` and commands name or write.
 
-    Every ``touches`` entry and every command word is checked, with one exclusion: the message of ``git
-    commit|tag|merge|notes`` (``-m``, ``--message``, ``-m<text>``, ``--message=<text>``) and the ``--title`` /
-    ``--body`` of ``gh pr|issue create|edit|comment``, which are prose, not write targets. ``-F`` /
-    ``--body-file``, ``bash -c`` strings and a message value containing ``$`` or a backtick are still checked.
-    A self-update render (an ``agentteams`` / ``build_team.py`` command with ``--self`` or ``--update``) is
-    reported too: it rewrites the constitution and the agent files.
+    Every ``touches`` entry and every command word is checked, message text included. A self-update render (an
+    ``agentteams`` / ``build_team`` command with ``--self``) is reported too, found in the command as written
+    (so inside a ``bash -c`` string) and in its words (so a quoted ``'--self'`` or ``--"self"``).
+
+    Not caught (the check reads names, it does not run or resolve anything): a ``python -c`` import of the CLI,
+    a wrapper script or ``make`` target, flags or paths built at run time, globs such as ``AGENTS.m?``, and a
+    symlink that already points at a trust root.
 
     Args:
         spec: The spec to check.
@@ -341,13 +368,16 @@ def trust_roots_named(spec: HandoffSpec) -> list[str]:
     Returns:
         One ``"<entry or word> (<rule>)"`` per offending ``touches`` entry, command word or self-update command,
         sorted and de-duplicated.
+
+    Raises:
+        Nothing.
     """
     hits = {f"{t} ({rule})" for t in spec.touches if (rule := _trust_root_rule(t))}
     for step in (*spec.steps, *spec.verify):
-        words, skip = command_words(step.run)
-        hits |= {f"{w} ({rule})" for i, w in enumerate(words) if i not in skip and (rule := _trust_root_rule(w))}
-        if is_self_update_render(step.run, words):
-            hits.add(f"{step.run} (self-update render: renders the constitution and agent files)")
+        words = _command_words(step.run)
+        hits |= {f"{w} ({rule})" for w in words if (rule := _trust_root_rule(w))}
+        if _SELF_RENDER.search(step.run) or _SELF_RENDER.search(" ".join(words)):
+            hits.add(f"{step.run} (self-update render with --self: the operator runs it directly)")
     return sorted(hits)
 
 

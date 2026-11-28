@@ -291,6 +291,9 @@ def is_trust_root(text: str) -> bool:
     Returns:
         True when the shared governance vocabulary, another surface's constitution file (``AGENTS.md``,
         ``.goosehints`` …) or :data:`TRUST_ROOT_MARKERS` matches either form.
+
+    Raises:
+        Nothing.
     """
     from agentteams.cli.governance_targets import (
         canon_path,
@@ -317,6 +320,9 @@ def refusal_reason(record: dict[str, Any]) -> str | None:
 
     Returns:
         A reason, or None.
+
+    Raises:
+        Nothing for a shape-checked entry.
     """
     texts = [record["target"]]
     for m in record["members"]:

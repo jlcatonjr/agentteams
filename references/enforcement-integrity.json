@@ -222,7 +222,7 @@
     "agentteams/vulnscan/image_fix.py": "4324197c8b3358425c5735286231ed9a769bb821f4367402c43b6384dcf86f1e",
     "agentteams/vulnscan/images.py": "b2a70e4f1f4c9780759fa187b72c54c7b4227a393037f38b04c18f684fac54f7",
     "agentteams/vulnscan/infra_retry.py": "8bef61af0dfd50839c1c763ec7a15c242165d5259e47a7456dd106d8e4a017ea",
-    "agentteams/vulnscan/known.py": "2789b93dc38b0b6b9ae417a1f23ce7482d7e7ec8b4f9c6ff9f9a419e5d756ada",
+    "agentteams/vulnscan/known.py": "a438166e78868f4c3f1c05c3702bc1ce1388067d868be8158890a4b8f8eaea4f",
     "agentteams/vulnscan/known_cli.py": "5eb516655a00792be865282c541756ac62a5cb3613f4294946aebc809d7bceb1",
     "agentteams/vulnscan/known_report.py": "f91495a3cc2538bbff4be2b9c45a1776540f77f83903dd41de086d9fd983ed38",
     "agentteams/vulnscan/ledger.py": "868027137b42f2b84b912b6bdad608243ef587e25c874434c362b23b97aa37d3",

@@ -324,7 +324,7 @@ def test_reference_template_limits_scripts_to_refused_work_and_running_as_approv
     "rm -rf build", "git push --force origin x", "git push origin --delete feat/x", "git push origin :feat/x",
     "git reset --hard origin/main", "git clean -fdx", "git branch -D feat/x", "git worktree remove ../wt",
     "git checkout -- .", "git rebase main", "gh repo delete me/x --yes", "find . -name '*.pyc' -delete",
-    "agentteams --self --update --overwrite --yes", "agentteams --branch-post-merge feat/x --apply",
+    "agentteams --update --overwrite --yes", "agentteams --branch-post-merge feat/x --apply",
     "cd x && rm out.txt", "git -C ../wt push --force origin x", "git -C ../wt reset --hard HEAD~1",
     "git push -fu origin x", "git push --mirror backup", "bash -c \"rm -rf build\"", "/bin/rm x",
     "gh pr merge 5 --squash --delete-branch", "gh api -X DELETE repos/me/x/git/refs/heads/y",
@@ -334,22 +334,28 @@ def test_destructive_command_without_destructive_flag_is_refused(cmd):
     # Running a non-destructive script is unprompted, so destructiveness is derived from the commands.
     with pytest.raises(sh.HandoffError, match="destructive"):
         sh.spec_from_dict(_spec(steps=[{"title": "x", "run": cmd}]))
-    # Built unvalidated: a self-update render is also refused as a trust-root write, which is not this test's point.
-    spec = sh.HandoffSpec(slug="x", purpose="p", blocked_by="b", steps=(sh.HandoffStep("x", cmd),),
-                          destructive=True, clearance="row 9")
+    spec = sh.spec_from_dict(_spec(steps=[{"title": "x", "run": cmd}], destructive=True, clearance="row 9"))
     assert sh.destructive_commands(spec)
+
+
+def test_a_self_overwrite_is_destructive_and_a_trust_root_write():
+    cmd = "agentteams --self --update --overwrite --yes"
+    with pytest.raises(sh.HandoffError, match="destructive"):
+        sh.spec_from_dict(_spec(steps=[{"title": "x", "run": cmd}]))
+    with pytest.raises(sh.HandoffError, match="self-update render"):
+        sh.spec_from_dict(_spec(steps=[{"title": "x", "run": cmd}], destructive=True, clearance="row 9"))
+    assert sh.destructive_commands(_unvalidated(cmd))
 
 
 @pytest.mark.parametrize("cmd", [
     "git push -u origin feat/x", "gh pr create --fill --base main", "git worktree add ../wt feat/x",
-    "agentteams --self --update --merge --yes", "python -m pip install pkg==1.2.3", "git branch -vv",
+    "agentteams --update --merge --yes", "python -m pip install pkg==1.2.3", "git branch -vv",
     "echo format > out.txt", "git fetch --prune origin", "git -C ../wt push -u origin feat/x",
     "gh pr view feat/x --json mergeable,mergeStateStatus", "git checkout -b feat/y",
     "agentteams --branch-inventory", "git branch -vv --list",
 ])
 def test_ordinary_handoff_commands_are_not_flagged(cmd):
-    spec = sh.HandoffSpec(slug="x", purpose="p", blocked_by="b", steps=(sh.HandoffStep("x", cmd),))
-    assert sh.destructive_commands(spec) == []
+    assert sh.destructive_commands(sh.spec_from_dict(_spec(steps=[{"title": "x", "run": cmd}]))) == []
 
 
 # ---------------------------------------------------------------------------
@@ -359,63 +365,66 @@ def _unvalidated(*runs: str) -> sh.HandoffSpec:
     return sh.HandoffSpec(slug="x", purpose="p", blocked_by="b", steps=tuple(sh.HandoffStep("x", r) for r in runs))
 
 
-@pytest.mark.parametrize("target", [".goosehints", "AGENTS.override.md", "CLAUDE.local.md",
-                                    ".github/instructions/a.instructions.md", "AGENTS.md", "sub/agents.md"])
+@pytest.mark.parametrize("target", [
+    pytest.param(".goosehints", id="goosehints"), pytest.param("AGENTS.override.md", id="agents-override"),
+    pytest.param("CLAUDE.local.md", id="claude-local"),
+    pytest.param(".github/instructions/a.instructions.md", id="github-instructions"),
+    pytest.param("AGENTS.md", id="agents-md"), pytest.param("sub/agents.md", id="nested-agents-md"),
+])
 def test_elevated_constitution_files_are_trust_roots(target):
     for over in ({"steps": [{"title": "x", "run": f"cp a {target}"}]}, {"touches": [target]}):
         with pytest.raises(sh.HandoffError, match="another surface's constitution"):
             sh.spec_from_dict(_spec(**over))
 
 
-def test_a_repository_file_named_after_a_surface_is_not_a_trust_root():
-    # Negative control: the shared predicate matches whole names, so this repository's own adapter passes.
-    assert sh.spec_from_dict(_spec(steps=[{"title": "x", "run": "cp a agentteams/frameworks/agents_md.py"}]))
+@pytest.mark.parametrize("path", [
+    pytest.param("agentteams/frameworks/agents_md.py", id="adapter-module"),
+    pytest.param("docs/custom-agents.md", id="custom-agents-md"),
+])
+def test_a_name_that_only_contains_agents_md_is_not_a_trust_root(path):
+    # Negative control: the shared predicate matches whole names only.
+    assert sh.spec_from_dict(_spec(steps=[{"title": "x", "run": f"cp a {path}"}], touches=[path]))
 
 
 @pytest.mark.parametrize("cmd", [
-    "agentteams --self --update --merge --yes", "python build_team.py --update", "agentteams --upd",
-    "python -m agentteams '--self'", 'agentteams --"self" --check', "bash -c 'agentteams --update --yes'",
-    "agentteams --check && agentteams --sel",
+    pytest.param("agentteams --self --update --merge --yes", id="self-update"),
+    pytest.param("agentteams --self --check", id="self-check"),
+    pytest.param("agentteams --sel --update", id="abbreviated"),
+    pytest.param("python build_team.py --self", id="build-team-script"),
+    pytest.param("python -m build_team --self", id="build-team-module"),
+    pytest.param("python -m agentteams '--self' --update", id="quoted"),
+    pytest.param('agentteams --"self" --check', id="concatenated-quote"),
+    pytest.param("/opt/tools/venv/bin/agentteams --self --update", id="console-script-path"),
+    pytest.param("bash -c 'agentteams --self --update --yes'", id="bash-c"),
+    pytest.param("agentteams --check && agentteams --self", id="second-command"),
 ])
 def test_self_update_render_is_refused(cmd):
     with pytest.raises(sh.HandoffError, match="self-update render"):
         sh.spec_from_dict(_spec(steps=[{"title": "x", "run": cmd}]))
 
 
-@pytest.mark.parametrize("cmd", ["agentteams --check", "agentteams --sync", "agentteams --scan-security --security-offline"])
-def test_other_agentteams_commands_are_not_self_update_renders(cmd):
-    # Negative control: other modes, including flags that share a first letter, are not a self-update render.
-    assert not [h for h in sh.trust_roots_named(_unvalidated(cmd)) if "self-update" in h]
-
-
 @pytest.mark.parametrize("cmd", [
-    "git commit -m 'fix the security decisions log'", "git commit -a -m 'update CLAUDE.md wording'",
-    "git commit --message='CLAUDE.md wording'", "git commit -m'AGENTS.md note'", "git tag -s -m 'AGENTS.md' v1",
-    "git notes add -m 'see .goosehints'", "gh pr create --title 'CLAUDE.md wording'",
-    "gh pr comment 12 --body 'touches CLAUDE.local.md'", "gh issue create --draft --body=CLAUDE.md",
+    pytest.param("agentteams --update --merge --yes", id="consumer-update"),
+    pytest.param("agentteams --update --description brief.json --merge --yes", id="consumer-update-brief"),
+    pytest.param("agentteams --check", id="check"),
+    pytest.param("agentteams --sync --scan-security --security-offline", id="other-s-flags"),
 ])
-def test_commit_message_prose_is_not_a_trust_root(cmd):
+def test_a_consumer_update_render_is_an_ordinary_handoff(cmd):
+    # Negative control: only --self is a self-update render.
     assert sh.spec_from_dict(_spec(steps=[{"title": "x", "run": cmd}]))
 
 
 @pytest.mark.parametrize("cmd", [
-    "git commit -F CLAUDE.md", "gh pr create --body-file CLAUDE.md", "bash -c 'echo > CLAUDE.md'",
-    "bash -c \"git commit -m 'CLAUDE.md'\"",
-    # a message value that runs a command, or that hides a second command
-    'git commit --message="$(cp a CLAUDE.md)"', "git commit -m \"`cp a CLAUDE.md`\"", "git commit -m x; cp a CLAUDE.md",
-    "git commit -m x && cp a AGENTS.md", "git commit -m x > CLAUDE.md", "git commit -m 'x\ncp a CLAUDE.md'",
-    # a -m that is really another option's value, a pathspec, or another command's flag
-    "git commit -F -m CLAUDE.md", "git commit --foo -m -m CLAUDE.md", "git commit -m -m CLAUDE.md",
-    "git commit -- -m CLAUDE.md", "git commit -m x CLAUDE.md", "git commit -am CLAUDE.md",
-    "git merge -s ours -m CLAUDE.md", "cp -m CLAUDE.md x", "git push -m CLAUDE.md",
-    "git -C CLAUDE.md commit -m x", "GIT_DIR=CLAUDE.md git commit -m x",
-    # bash does not read a '#' inside a word as a comment
-    "cp evil x#; cp evil CLAUDE.md",
+    pytest.param("git commit -m 'update CLAUDE.md wording'", id="commit-message"),
+    pytest.param("git commit -m 'record the security decisions log fix'", id="commit-message-decisions-log"),
+    pytest.param("gh pr create --title 'CLAUDE.md wording'", id="pr-title"),
+    pytest.param("git commit -F CLAUDE.md", id="message-file"),
+    pytest.param("gh pr create --body-file CLAUDE.md", id="body-file"),
+    pytest.param("bash -c 'echo > CLAUDE.md'", id="bash-c"),
+    pytest.param("git commit -m x; cp a CLAUDE.md", id="after-semicolon"),
+    pytest.param("echo x>CLAUDE.md", id="attached-redirection"),
+    pytest.param("cp evil x#; cp evil CLAUDE.md", id="hash-inside-a-word"),
 ])
-def test_message_skip_still_checks_everything_else(cmd):
-    assert sh.trust_roots_named(_unvalidated(cmd)), cmd
-
-
-def test_touches_are_checked_even_when_a_message_names_the_same_file():
-    with pytest.raises(sh.HandoffError, match="governance root"):
-        sh.spec_from_dict(_spec(steps=[{"title": "x", "run": "git commit -m 'CLAUDE.md'"}], touches=["CLAUDE.md"]))
+def test_message_text_and_hidden_commands_are_still_trust_roots(cmd):
+    with pytest.raises(sh.HandoffError, match="trust root"):
+        sh.spec_from_dict(_spec(steps=[{"title": "x", "run": cmd}]))
