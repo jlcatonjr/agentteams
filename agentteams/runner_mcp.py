@@ -215,7 +215,7 @@ def install_files(manifest: dict) -> list[tuple[str, str]]:
         return []
     # The runner's status tree must exist before a sandbox names it in denyWrite (a missing denyWrite path stops
     # bwrap initializing), and what the runner writes there (heartbeat, sealed results) is never committed.
-    files = [(f"../../{STATUS_TREE}/.gitignore", "*\n!.gitignore\n")]
+    files = [(f"../../{STATUS_TREE}/.gitignore", STATUS_GITIGNORE)]
     if not manifest.get("mcp_grants"):
         return files
     source = server_content()
@@ -236,6 +236,8 @@ REQUIRED_CLAUDE_DENY: tuple[str, ...] = ("Edit(/.agentteams/**)", "Edit(/.claude
 #: The runner's session-readable status tree (2026-10-11). Claude Code applies a ``Read(...)`` deny to sandboxed
 #: subprocesses too, so a Read rule covering this tree cuts the orchestrator's CLI off from the runner.
 STATUS_TREE = ".agentteams-status"
+#: The status tree's ignore file: nothing the runner writes there is committed. The runner writes it too when missing.
+STATUS_GITIGNORE = "*\n!.gitignore\n"
 _STATUS_READ_BLOCKERS = ("/.agentteams-status/**", "/.agentteams-status", "**", "/**", "./**", "*")
 
 

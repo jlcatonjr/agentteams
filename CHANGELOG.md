@@ -387,6 +387,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `workspace-privilege-scoping.md`, now say how to make a log carry signed rows: migrate it with
   `--migrate-decision-log`, then sign with `--sign-decision`, or set `AGENTTEAMS_DECISION_SIGNING_KEY`.
 
+### fixed (the runner ignores its own status tree in a team rendered before the ignore file shipped)
+
+- **What changed:** when `--serve-requests` starts and `.agentteams-status/.gitignore` is missing, the runner
+  writes it, with the same content a render ships. An existing file, or a link at that name, is left as it is.
+- **Who notices:** an operator of a team rendered before that file existed. The runner's heartbeat and sealed
+  results no longer show as untracked in `git status`; only the new ignore file does, to be committed once.
+
 ### fixed (vulnscan L1: a distro package with a pending update keeps its distro origin; #585 A2)
 
 - While a distro update is pending, `apt-cache policy` lists the installed version under `/var/lib/dpkg/status`
