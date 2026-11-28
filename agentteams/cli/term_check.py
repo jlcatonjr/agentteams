@@ -75,9 +75,11 @@ def fenced_only(text: str) -> str:
 
 
 #: How agentteams reads a team's register: fenced text only, no reference-list sections, no source check.
-#: The generator differs from the module default because the fence filter changes what is indexed.
+#: The generator differs from the module default because the fence filter changes what is indexed. ``/2``: the
+#: filter now parses with the merge engine's parser, which can keep different text for the same input; an index
+#: built under ``/1+fenced`` is then reported as an advisory REBUILD rather than a STALE hand edit.
 TEAM_CONFIG = ti.TermIndexConfig(
-    generator="agentteams-term-index/1+fenced",
+    generator="agentteams-term-index/1+fenced/2",
     region_filter=fenced_only,
     rebuild_hint="--term-check checks live; it reads no committed index",
     glossary_hint="Check it: agentteams --term-check <agents dir>.",

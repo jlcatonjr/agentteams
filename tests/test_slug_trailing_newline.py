@@ -28,14 +28,15 @@ def test_patterns_reject_a_newline_under_fullmatch(pattern):
     assert pattern.fullmatch("agent") and not pattern.fullmatch("agent\n")
 
 
-@pytest.mark.parametrize("check", [slugs.is_agent_slug, slugs.is_safe_name])
-def test_shared_checks_refuse_a_newline(check):
+def test_shared_check_refuses_a_newline():
+    check = slugs.is_agent_slug
     assert check("ok") and not check("ok\n") and not check("\nok") and not check(None)
 
 
 def test_agent_slug_cap():
     assert slugs.is_agent_slug("a" * 80, max_len=80) and not slugs.is_agent_slug("a" * 81, max_len=80)
-    assert not slugs.is_agent_slug("Agent") and slugs.is_safe_name("Agent.v1") and not slugs.is_safe_name(".hidden")
+    assert not slugs.is_agent_slug("Agent")
+    assert slugs.SAFE_NAME_RE.fullmatch("Agent.v1") and not slugs.SAFE_NAME_RE.fullmatch(".hidden")
 
 
 def test_handoff_slug_refuses_a_newline_and_keeps_its_cap():
@@ -74,6 +75,8 @@ def test_no_slug_check_uses_match_any_more():
 
     root = Path(__file__).resolve().parent.parent / "agentteams"
     call = re.compile(r"\b_\w*SLUG\w*_RE\.match\(")          # _SLUG_RE, _SAFE_SLUG_RE, _SLUG_VALUE_RE, ...
+    # Negative control: the guard sees a .match( call and passes a .fullmatch( one.
+    assert call.search("ok = _SAFE_SLUG_RE.match(s)") and not call.search("ok = _SAFE_SLUG_RE.fullmatch(s)")
     offenders = [str(p.relative_to(root)) for p in root.rglob("*.py") if call.search(p.read_text("utf-8"))]
     assert not offenders, offenders
 

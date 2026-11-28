@@ -36,7 +36,7 @@ FENCE_BEGIN_RE = re.compile(
 FENCE_END_RE = re.compile(
     r"<!-- AGENTTEAMS:END (?P<sid>[a-z][a-z0-9_]*) -->",
 )
-#: The former private names, kept as aliases for one release.
+#: The private names, still used by this module, fences.py, emit.py, other modules and tests; same objects.
 _FENCE_BEGIN_RE, _FENCE_END_RE = FENCE_BEGIN_RE, FENCE_END_RE
 
 

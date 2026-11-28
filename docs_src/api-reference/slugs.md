@@ -23,10 +23,6 @@ pattern accepts `"agent\n"`, because `$` also matches just before a final newlin
 True when `value` is a `str` and the whole string is an agent slug no longer than `max_len` (no cap when
 `None`). `sandbox_handoff` caps at 80, the `--framework wasm` team loader at 64.
 
-### `is_safe_name(value)`
-
-True when `value` is a `str` and the whole string matches `SAFE_NAME_RE`.
-
 ## Local patterns kept on purpose
 
 `cli/routing_at_risk` keeps its own capped slug, because the same fragment is composed into its mention

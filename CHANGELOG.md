@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `TermIndexConfig` raises `TypeError` when `source_validator` or `region_filter` is set to something that
   cannot be called; the term-check hook and `term_index.discover` take the register directory from the config
   instead of restating `terminology`.
+- **Expect on update:** the gate's term-index generator is now `agentteams-term-index/1+fenced/2`, because its
+  fence filter can keep different text for the same file. An index built under the old generator is reported as
+  an advisory `REBUILD`, not as a `STALE` hand edit.
 
 ### security (whole-value validators refuse a value with a trailing newline; one shared slug check)
 
@@ -28,9 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   value with `fullmatch`. Before, `re.match` with a pattern ending in `$` accepted the same value followed by a
   newline (an entry id, a key id, a grant host, a repository name), because `$` also matches just before a final
   newline. Removing a vulnscan known entry or note no longer acts on such an id.
-- **One slug check:** the new `agentteams.slugs` holds the agent-slug and safe-name patterns that eleven modules
-  restated; they import it, and the handoff writer and the WASM team loader keep their length caps through
-  `is_agent_slug(value, max_len=…)`. No pattern changed its character class or cap. The module is integrity-pinned,
+- **One slug check:** the new `agentteams.slugs` holds the agent-slug and safe-name patterns. Eleven modules
+  that restated one of them now import it (eight the agent slug, three the safe name); two more, the handoff
+  writer and the WASM team loader, keep their length caps through `is_agent_slug(value, max_len=…)`. No pattern changed its character class or cap. The module is integrity-pinned,
   because pinned gates import it.
 - **Who notices:** only a caller that passed a newline-terminated value (for example a line read with
   `readline()` and not stripped) to one of these checks; it is now refused and must strip the value first.

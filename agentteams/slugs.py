@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-__all__ = ["AGENT_SLUG_RE", "SAFE_NAME_RE", "is_agent_slug", "is_safe_name"]
+__all__ = ["AGENT_SLUG_RE", "SAFE_NAME_RE", "is_agent_slug"]
 
 #: An agent slug. Apply with ``fullmatch`` only.
 AGENT_SLUG_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
@@ -30,15 +30,3 @@ def is_agent_slug(value: object, *, max_len: int | None = None) -> bool:
     """
     return isinstance(value, str) and bool(AGENT_SLUG_RE.fullmatch(value)) \
         and (max_len is None or len(value) <= max_len)
-
-
-def is_safe_name(value: object) -> bool:
-    """Return whether ``value`` is a whole safe file-name stem.
-
-    Args:
-        value: The candidate; anything but a ``str`` is refused.
-
-    Returns:
-        True when the whole string matches :data:`SAFE_NAME_RE`.
-    """
-    return isinstance(value, str) and bool(SAFE_NAME_RE.fullmatch(value))
