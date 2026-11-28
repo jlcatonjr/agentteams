@@ -20,7 +20,11 @@ pytestmark = pytest.mark.skipif(not hasattr(os, "geteuid"), reason="POSIX owners
 
 
 def _base(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
-    """A simulated base interpreter under ``tmp_path``; returns (base prefix, stdlib dir)."""
+    """A simulated base interpreter under ``tmp_path``; returns (base prefix, stdlib dir).
+
+    ``HOME`` is set to a directory beside the tree, so no message shortens a path to ``~/`` by accident.
+    """
+    monkeypatch.setenv("HOME", str((tmp_path / "home-elsewhere").resolve()))
     base = tmp_path / "base"
     stdlib = base / "lib" / "python3.12"
     stdlib.mkdir(parents=True)
@@ -74,8 +78,8 @@ def test_the_warning_shortens_the_home_directory(tmp_path, monkeypatch):
     """The message names a path under the operator's home as ``~/…``, never the home path itself."""
     home = (tmp_path / "home" / "someone").resolve()
     home.mkdir(parents=True)
-    monkeypatch.setenv("HOME", str(home))
     base, _ = _base(home / ".pyenv", monkeypatch)
+    monkeypatch.setenv("HOME", str(home))
     _fake_stat(monkeypatch, {base: (1234, 0o755)})
     found = sl._base_interpreter_finding()
     assert found is not None and "~/.pyenv/base is owned by uid 1234" in found.message

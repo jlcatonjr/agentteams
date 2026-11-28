@@ -30,8 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   base lets a non-root process replace code the signer runs before it reads the key. The warning names the
   offending directories (paths under your home shown as `~/`) and says to sign from a root-owned interpreter.
   It never refuses. `SECURITY.md` ("Signing from a trusted install") gains the matching step.
-- **Who notices:** an operator signing from a Homebrew or pyenv interpreter sees one more warning on every signing
-  run; signing still proceeds.
+- **Who notices:** an operator signing from an Apple-silicon Homebrew interpreter, or one under their home
+  directory, sees one more warning on every signing run; signing still proceeds.
 
 ### security (a decision row can carry a signed `expires_at` that the gate enforces)
 
