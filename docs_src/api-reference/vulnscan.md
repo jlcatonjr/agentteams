@@ -1914,8 +1914,11 @@ these files, and `executor_guard.refuse_plan_only` refuses a `stage-fix` where t
 `(rows, note)` for one `package-lock.json` / `npm-shrinkwrap.json`, from OSV; npm is not run. One
 `PinChange` per vulnerable package version, with `new` the smallest version the advisories call fixed.
 `stage-fix` runs `npm audit fix` on the lockfile as a whole, and npm picks the versions, so `new` is a
-floor, not a promise (the plan shows it as `≥`). npm runs without `--before` (`executor.REMEDIATION_COOLDOWN_DAYS` is 0):
-the fix releases, and the dependencies they pull in, fall under Rule S-10's remediation carve-out. Actions follow `plan_requirements`, with npm's limits:
+floor, not a promise (the plan shows it as `≥`). `executor.REMEDIATION_COOLDOWN_DAYS` is 0, so `stage-fix` first tries
+npm with a 14-day `--before` cutoff and keeps that lockfile when it fixes every flagged package
+(`npm_ops.audit_fix`); otherwise npm runs without
+`--before`: the fix releases, and the dependencies they pull in, fall under Rule S-10's remediation carve-out. Very
+new transitive versions that run brings in are not yet listed or marked. Actions follow `plan_requirements`, with npm's limits:
 `malicious`; `no-clean-release` (no advisory names a fix); `major-held` when the fix leaves the
 installed version's caret range (`1.x` → `2.x`, `0.3.x` → `0.4.x`), because npm without `--force` never takes it
 (with `allow_major`, `fix_path` takes a direct one through `npm_majors` instead); `workspace-held` when the lockfile's root package or
@@ -1953,6 +1956,19 @@ that row is `moves-with`, its note naming the parent. Which names are direct is 
 `npm_major.in_workspaces(lockfile)`, or why `package.json` is a symlink, unreadable or not an object), the rule
 `executor_guard.stage_major_packages` shares. Raises `FeedError` or `OSError`. `npm_fix` takes `install=False`;
 with it, it runs `npm install --no-audit --package-lock-only --ignore-scripts` with the audit fix's isolation.
+
+#### `npm_ops.audit_fix(lockfile, run, counts, cooldown_days, apply, private=())`
+
+The audit fix `fix_path` runs on an npm lockfile (`run=npm_fix`, `counts=advisory_counts`). With a positive
+`cooldown_days`, or without `apply`, it is the one `npm_fix` call `fix_path` always made. With `cooldown_days` 0 and
+`apply` (the remediation carve-out) and at least one flagged package, npm first runs with `--before` =
+`npm_ops.REMEDIATION_CUTOFF_DAYS` (14) days ago. That lockfile is kept, and the output starts `resolved inside the
+cooldown cutoff (14 days): every flagged package fixed`, only when npm printed no error and OSV finds no advisory
+left on a flagged package and none added. Otherwise the lockfile is restored byte for byte (written to a temp file
+and renamed), the first run's output is kept indented after a `cooldown cutoff (14 days) not kept (<why>); ran
+without a cutoff` line, and npm runs again exactly as it did before this step existed. An exception from the first
+run restores the lockfile, then propagates; an OSV error before it skips the first run. Very new transitive versions
+the no-cutoff run brings in are not listed or marked yet.
 
 #### `npm_ops.npm_moves(lockfile, *, run, counts, base_lock=None, cooldown_days=0, private=())`
 

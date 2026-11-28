@@ -9,8 +9,8 @@
   endings and every other byte of the file are preserved. A file that pins ``--hash`` values is
   held back (``hash-held``) rather than left with a stale hash, and a symlinked manifest is
   refused, never followed.
-- **npm lockfiles**: ``npm audit fix --package-lock-only --ignore-scripts`` (with ``--before=<cutoff>``
-  only for a positive ``cooldown_days``). It touches the lockfile only and runs no install scripts. Semver-major fixes
+- **npm lockfiles**: ``npm audit fix --package-lock-only --ignore-scripts`` (``--before=<cutoff>`` for a positive
+  ``cooldown_days``; at 0, a 14-day cutoff first: :func:`.npm_ops.audit_fix`), no scripts. Semver-major fixes
   are never forced (no ``--force``); with ``allow_major`` (the executor's ``stage-major``) a ``major-held`` package that
   is a direct dependency has its ``package.json`` spec raised to ``^<fixed version>`` and the lockfile re-resolved with
   ``npm install --package-lock-only --ignore-scripts`` first (:mod:`.npm_major`; npm workspaces stay held, and so does a
@@ -935,7 +935,7 @@ def fix_path(root: Path, *, apply: bool = False, allow_major: bool = False, cool
                     continue
                 res.changes += majors
                 res.npm += [(where, out)] if out else []
-            res.npm.append((where, npm_fix(path.parent, cooldown_days=cooldown_days, apply=apply)))
+            res.npm.append((where, npm_ops.audit_fix(path, npm_fix, advisory_counts, cooldown_days, apply, private)))
             if apply:   # what the audit fix left inside its range: exact-peer groups and direct parents
                 try:
                     res.npm += [(where, o) for o in npm_ops.npm_moves(path, run=npm_fix, counts=advisory_counts,

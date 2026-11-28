@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (vulnscan: npm remediation tries a 14-day release cutoff first)
+
+- **Before:** `stage-fix` ran `npm audit fix` with no release cutoff (Rule S-10's remediation carve-out), so npm
+  could re-resolve any transitive entry to a release published hours ago that no scan had seen.
+- **Now:** npm first runs with `--before` 14 days ago. When OSV finds every package the scan flagged fixed in that
+  lockfile, and no advisory added, it is kept and the output says `resolved inside the cooldown cutoff`. Otherwise
+  the lockfile is restored byte for byte and npm runs exactly as before. A first run that fails or is cut short
+  leaves the lockfile as it was.
+- **Not done yet:** when the no-cutoff run is needed, the very new transitive versions it brings in are not listed
+  in the PR or marked for review.
+- **Who notices:** operators of the remediation executor: more npm fixes use older releases, and each npm fix may
+  run npm twice.
+
 ### fixed (vulnscan: a refused or missed scheduled run leaves a durable record)
 
 - **Before:** the install guard overwrote `<state>/install-guard.json` on each refusal and deleted it on the next
