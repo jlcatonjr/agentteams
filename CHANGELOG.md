@@ -8,17 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### security (every integrity-pinned whole-value check refuses a trailing newline)
 
-- **What changed:** the integrity-pinned modules' whole-value checks now use `fullmatch` instead of `re.match`
-  on a pattern ending in `$` (162 calls in 62 pinned modules, plus `surface_matrix`), including the clearance-scope binding, the
-  relaxing-authorization and carve-out signing key ids, the key-retirement record, the toolchain-group key id,
-  the WASM runner's agent and path checks (patterns compiled with `re.ASCII`), the vulnscan ledgers and the
-  merge-PR head checks. Before, each accepted its value followed by a newline. For a value with no trailing
-  newline the result is unchanged.
-- **Kept as line parsers:** the Dockerfile `FROM` and `Cargo.lock` line patterns read lines that keep their
-  ending and consume it themselves. Not converted yet: one instance-id suffix check in the decision log, and
-  the checks in `wasm_exec` and the WASM MCP server, whose bytes are hash-pinned in the WASM bundle and need a
-  re-pin. A test now checks every pinned module, patterns compiled with flags included, and lists those
-  exceptions by name.
+- **What changed:** whole-value checks now use `fullmatch` instead of `re.match` on a pattern ending in `$`:
+  174 calls in 64 integrity-pinned modules and in `ingest` and `surface_matrix`. They include the clearance-scope
+  binding, the relaxing-authorization and carve-out signing key ids, the key-retirement record, the
+  toolchain-group key id, the WASM runner's agent and path checks (patterns compiled with `re.ASCII`), the
+  vulnscan ledgers, the merge-PR head checks and the brief's component slugs. Before, each accepted its value
+  followed by a newline. For a value with no trailing newline the result is unchanged. Three patterns also stop
+  admitting an embedded line break: the GitHub remote's `owner/name`, the registry's origin host and the
+  `--shrink-allow` entry path.
+- **Not converted yet:** one instance-id suffix check in the decision log, and the checks in `wasm_exec` and the
+  WASM MCP server, whose bytes are hash-pinned in the WASM bundle and need a re-pin. A test checks every pinned
+  module, patterns compiled with flags included, and names those exceptions.
 - **Who notices:** only a caller that passes a newline-terminated id, key id, digest, date or path segment to
   one of these checks; it is now refused and must strip the value first.
 
@@ -32,13 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   still ignores an `END` outside any fence, which the gate still refuses. The gate also refuses a line that
   carries both a `BEGIN` and an `END` marker, as before; fence messages now use the merge engine's wording.
 - **Also:** `FENCE_BEGIN_RE` and `FENCE_END_RE` are public in `agentteams.unfenced` (the `_`-prefixed names
-  remain as aliases for one release); `term_index.__all__` lists `read_capped` and `escape`;
+  are the same objects and are still used inside the package); `term_index.__all__` lists `read_capped` and `escape`;
   `TermIndexConfig` raises `TypeError` when `source_validator` or `region_filter` is set to something that
   cannot be called; the term-check hook and `term_index.discover` take the register directory from the config
   instead of restating `terminology`.
-- **Expect on update:** the gate's term-index generator is now `agentteams-term-index/1+fenced/2`, because its
-  fence filter can keep different text for the same file. An index built under the old generator is reported as
-  an advisory `REBUILD`, not as a `STALE` hand edit.
 
 ### security (whole-value validators refuse a value with a trailing newline; one shared slug check)
 

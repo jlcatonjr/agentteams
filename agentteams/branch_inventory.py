@@ -61,7 +61,7 @@ CSV_COLUMNS: tuple[str, ...] = (
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 _GITHUB_REMOTE_RE = re.compile(
     r"^(?:git@github\.com:|ssh://git@github\.com/|https://(?:[^@/]+@)?github\.com/)"
-    r"(?P<repo>[^/]+/[^/]+?)(?:\.git)?/?$"
+    r"(?P<repo>[^/\s]+/[^/\s]+?)(?:\.git)?/?$"
 )
 _WORKFLOW_BRANCH_RE = re.compile(r"""\bbranch\s*[:=]\s*['"]?([A-Za-z0-9_./${}()\-]+)""")
 _WORKFLOW_REF_RE = re.compile(r"""\bref\s*:\s*['"]?([A-Za-z0-9_./\-]+)['"]?\s*$""", re.M)

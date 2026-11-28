@@ -40,7 +40,7 @@ SHRINK_ALLOW_ENV = "AGENTTEAMS_SHRINK_ALLOW"
 #: Environment variable naming the review report to write (``.json``; a ``.md`` twin is written).
 SHRINK_REPORT_ENV = "AGENTTEAMS_SHRINK_REPORT"
 
-_ENTRY_RE = re.compile(r"^(?P<path>[^:\s][^:]*?):(?P<sid>[a-z][a-z0-9_]*)@(?P<digest>[0-9a-f]{12})$")
+_ENTRY_RE = re.compile(r"^(?P<path>[^:\s][^:\r\n]*?):(?P<sid>[a-z][a-z0-9_]*)@(?P<digest>[0-9a-f]{12})$")
 _TEMPLATES_REL = "agentteams/templates"
 
 

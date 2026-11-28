@@ -194,13 +194,13 @@ def origin_identity(url: str) -> str | None:
         The identity, or None when ``url`` is a local path, a ``file://`` URL or not a host URL.
     """
     url = url.strip()
-    m = re.fullmatch(r"^([A-Za-z][A-Za-z0-9+.-]*)://(?:[^@/]*@)?([^/]+)(/.*)?$", url)
+    m = re.fullmatch(r"^([A-Za-z][A-Za-z0-9+.-]*)://(?:[^@/]*@)?([^/\s]+)(/.*)?$", url)
     if m:
         if m.group(1).lower() == "file":
             return None
         host, rest = m.group(2), m.group(3) or ""
     else:   # scp-like: [user@]host:path (a colon before any slash)
-        m = re.fullmatch(r"^(?:[^@/:]+@)?([^/:]+):(?!//)(.*)$", url)
+        m = re.fullmatch(r"^(?:[^@/:]+@)?([^/:\s]+):(?!//)(.*)$", url)
         if not m or len(m.group(1)) == 1:   # one letter: a Windows drive, not a host
             return None
         host, rest = m.group(1), m.group(2)

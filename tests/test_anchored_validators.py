@@ -16,18 +16,15 @@ from agentteams import fence_inject, surface_matrix
 from agentteams.vulnscan import escalations, grant_v2, handoff, merge_digest, notes, run_records
 
 REPO = Path(__file__).resolve().parent.parent
-ROOT = REPO / "agentteams"
 
 #: Unpinned modules converted together with the pinned ones; every ENFORCEMENT_MODULES entry is checked too.
-EXTRA_MODULES = ("agentteams/fence_inject.py", "agentteams/surface_matrix.py")
+EXTRA_MODULES = ("agentteams/fence_inject.py", "agentteams/ingest.py", "agentteams/surface_matrix.py")
 
 #: ``(module, pattern)`` pairs whose ``.match`` is a line parse, not a whole-value check. Each entry permits any
 #: ``.match`` on that pattern in that module, so keep the list short and the reason exact.
-_BUNDLE = "hash-pinned WASM bundle (wasm_mcp.BUNDLE_SHA256 / SHA256): converting needs a re-pin; not converted yet"
+_BUNDLE = ("hash-pinned WASM bundle: accepted only until the bundle is re-pinned; the follow-up converts all seven, "
+           "re-pins the bundle hash in the same commit and deletes these entries")
 ALLOWED = {
-    ("agentteams/vulnscan/image_fix.py", "_FROM_LINE"): "Dockerfile lines keep their ending; the pattern consumes it",
-    ("agentteams/vulnscan/cargo_fix.py", "_FIELD"): "Cargo.lock lines split keepends; the pattern consumes \\r?\\n",
-    ("agentteams/vulnscan/cargo_fix.py", "_DEP"): "Cargo.lock lines split keepends; the pattern consumes \\r?\\n",
     ("agentteams/cli/decision_log.py", "_INSTANCE_ID_SUFFIX_RE"): "not converted yet: other open work edits this file",
     ("agentteams/wasm_exec.py", "_GUEST_RE"): _BUNDLE,
     ("agentteams/wasm_exec.py", "_ARGV0_RE"): _BUNDLE,
@@ -71,14 +68,18 @@ def _module_rel(dotted: str) -> str:
 _NAMES: dict[str, set[str]] = {}
 
 
+def _names_in(tree: ast.Module) -> set[str]:
+    """Module-level names bound to an anchored ``re.compile`` in *tree*."""
+    return {t.id for n in tree.body if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None
+            and _compiled_anchored(n.value)
+            for t in (n.targets if isinstance(n, ast.Assign) else [n.target]) if isinstance(t, ast.Name)}
+
+
 def _anchored_names(rel: str) -> set[str]:
-    """Module-level names bound to an anchored ``re.compile`` in *rel*."""
+    """Module-level names bound to an anchored ``re.compile`` in the repository file *rel* (cached)."""
     if rel not in _NAMES:
         path = REPO / rel
-        tree = ast.parse(path.read_text("utf-8")) if path.is_file() else ast.Module(body=[], type_ignores=[])
-        _NAMES[rel] = {t.id for n in tree.body if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None
-                       and _compiled_anchored(n.value)
-                       for t in (n.targets if isinstance(n, ast.Assign) else [n.target]) if isinstance(t, ast.Name)}
+        _NAMES[rel] = _names_in(ast.parse(path.read_text("utf-8"))) if path.is_file() else set()
     return _NAMES[rel]
 
 
@@ -86,9 +87,7 @@ def _anchored_match_calls(path: Path, rel: str = "") -> list[tuple[str, int]]:
     """``(pattern, line)`` for each ``.match(`` on an anchored pattern: local, imported by name, ``mod.NAME``, or
     an inline ``re.match("...$", value)``."""
     tree = ast.parse(path.read_text("utf-8"))
-    local = {t.id for n in tree.body if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None
-             and _compiled_anchored(n.value)
-             for t in (n.targets if isinstance(n, ast.Assign) else [n.target]) if isinstance(t, ast.Name)}
+    local = _names_in(tree)
     modules: dict[str, str] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.level == 0 and (node.module or "").startswith("agentteams"):
@@ -117,9 +116,13 @@ def _anchored_match_calls(path: Path, rel: str = "") -> list[tuple[str, int]]:
 
 
 def _guarded() -> list[str]:
-    from agentteams.integrity import ENFORCEMENT_MODULES
+    from agentteams.integrity import ENFORCEMENT_MODULES, INSTALLED_COPIES
 
-    return sorted({m for m in (*ENFORCEMENT_MODULES, *EXTRA_MODULES) if m.endswith(".py") and (REPO / m).is_file()})
+    # The per-install hook copies are gitignored and absent from a clean checkout; their tracked template is listed.
+    listed = {m for m in (*ENFORCEMENT_MODULES, *EXTRA_MODULES) if m.endswith(".py") and m not in INSTALLED_COPIES}
+    missing = sorted(m for m in listed if not (REPO / m).is_file())
+    assert not missing, f"listed modules missing on disk (a guard over nothing is not a pass): {missing}"
+    return sorted(listed)
 
 
 @pytest.mark.parametrize("rel", _guarded())
@@ -150,10 +153,20 @@ def test_guard_sees_a_match_call(tmp_path, src, hits):
     assert _anchored_match_calls(path) == hits
 
 
-def test_guard_resolves_imported_patterns():
-    """An imported anchored pattern counts: ``mod.NAME`` and ``from mod import NAME``."""
-    assert "KEY_ID_RE" in _anchored_names("agentteams/cli/key_retirement.py")
-    assert "_AGENT" in _anchored_names("agentteams/runner_wasm.py")       # compiled with re.ASCII
+@pytest.mark.parametrize("src, hits", [
+    ("from agentteams.cli import key_retirement as kr\nx = kr.KEY_ID_RE.match(v)\n", [("KEY_ID_RE", 2)]),
+    ("from agentteams.cli import key_retirement as kr\nx = kr.KEY_ID_RE.fullmatch(v)\n", []),
+    ("from agentteams.cli import key_retirement as kr\nx = kr.RECORD_FIELDS.match(v)\n", []),   # not a pattern
+    ("from agentteams.cli.key_retirement import KEY_ID_RE\nx = KEY_ID_RE.match(v)\n", [("KEY_ID_RE", 2)]),
+    ("from agentteams.cli.key_retirement import KEY_ID_RE as K\nx = K.match(v)\n", [("K", 2)]),
+    ("from agentteams.cli.key_retirement import KEY_ID_RE\nx = KEY_ID_RE.fullmatch(v)\n", []),
+    ("from agentteams.runner_wasm import _AGENT\nx = _AGENT.match(v)\n", [("_AGENT", 2)]),   # compiled re.ASCII
+])
+def test_guard_resolves_imported_patterns(tmp_path, src, hits):
+    """Both resolution paths, with negative controls: ``mod.NAME.match`` and ``from mod import NAME``."""
+    path = tmp_path / "m.py"
+    path.write_text(src, "utf-8")
+    assert _anchored_match_calls(path) == hits
 
 
 def test_fence_id_base():
@@ -269,3 +282,34 @@ def test_flagged_patterns_refuse_a_newline():
     assert sandbox_tokens.valid_rel("docs/a.md") == "docs/a.md"
     with pytest.raises(ValueError):
         sandbox_tokens.valid_rel("docs/a.md\n")
+
+
+def test_github_remote_owner_name_refuses_an_embedded_newline():
+    from agentteams.branch_inventory import github_repo_of
+
+    assert github_repo_of("https://github.com/o/r.git") == "o/r"
+    assert github_repo_of("https://github.com/o\nx/r") is None
+
+
+def test_registry_origin_host_refuses_an_embedded_newline():
+    from agentteams.vulnscan.registry import origin_identity
+
+    assert origin_identity("https://github.com/o/r.git") == origin_identity("git@github.com:o/r") == "github.com/o/r"
+    assert origin_identity("https://gith\nub.com/o/r") is None and origin_identity("gith\nub.com:o/r") is None
+
+
+def test_shrink_allow_path_refuses_an_embedded_newline():
+    from agentteams.shrink_allow import ShrinkAllowError, parse_entries
+
+    assert parse_entries(["a b/x.md:content@0123456789ab"])       # a space in a path stays valid
+    with pytest.raises(ShrinkAllowError):
+        parse_entries(["a\nb/x.md:content@0123456789ab"])
+
+
+def test_ingest_component_slug_refuses_a_trailing_newline():
+    from agentteams.ingest import validate
+
+    def slug_errors(slug):
+        return [e for e in validate({"components": [{"slug": slug}]}) if "Component slug" in e]
+
+    assert slug_errors("core-api") == [] and slug_errors("core-api\n")
