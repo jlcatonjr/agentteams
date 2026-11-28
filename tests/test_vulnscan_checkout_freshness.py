@@ -141,11 +141,10 @@ def test_a_failed_git_query_is_shown_not_dropped(tmp_path: Path, monkeypatch: py
 
 def test_run_health_counts_mirror_failures() -> None:
     row = {"repo": ".", "branch": "main", "behind": 0, "fetch_age_h": 1.0, "fixed_upstream": 0, "scanned": "checkout"}
-    tally = {"mirrors": "Scan mirrors: 1 refreshed today, 2 failed (scanned from last good: 1; from checkout: 1)"}
-    md = daily._freshness_section([tally, row])
+    tally = "Scan mirrors: 1 refreshed today, 2 failed (scanned from last good: 1; from checkout: 1)"
+    md = daily._freshness_section([row], tally)
     assert md.index("Scan mirrors: 1 refreshed today, 2 failed") < md.index("| Repository |")
-    assert md.count("| `.` |") == 1                       # the tally row is not a repository row
-    only = daily._freshness_section([tally])
+    only = daily._freshness_section([], tally)
     assert "Scan mirrors" in only and "| Repository |" not in only
-    assert "Scan mirrors" not in daily._freshness_section([row])   # control: scan_mirror unset, no tally row
+    assert "Scan mirrors" not in daily._freshness_section([row])   # control: scan_mirror unset, no tally line
     assert daily._freshness_section([]) == ""

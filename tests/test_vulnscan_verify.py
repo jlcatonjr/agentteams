@@ -304,10 +304,9 @@ def test_a_failed_refresh_or_scan_mirror_off_is_reported(xdg: Path, feed: Feed, 
 
 
 def test_verify_never_uses_a_stale_mirror(xdg: Path, feed: Feed, tmp_path: Path, home: Path) -> None:  # noqa: F811
-    from tests.test_vulnscan_scan_mirror import _git_mirror, _stamp_on
+    from tests.test_vulnscan_scan_mirror import _stamp_on, _worktree
 
-    root, mirror = _repo(tmp_path, "2.3.0")
-    sha = _git_mirror(mirror)
+    root, _mirror, sha = _worktree(tmp_path, "2.3.0", "2.3.0")
     _stamp_on("2026-10-30", root, "ok " + sha)
     _stamp_on(DAY, root, "failed fetch")
     daily.run_daily(_cfg_m(root), today=DAY)   # the morning scan read the last good (stale) mirror

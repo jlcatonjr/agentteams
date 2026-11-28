@@ -28,14 +28,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Before:** when the operator's mirror refresh failed (or did not run), the daily scan fell back to the working
   checkout. A checkout kept on a feature branch then filled the report with that branch's findings and NEW marks,
   and a finding on the default branch could go unreported that day.
-- **Now:** the daily scan reads the mirror as of its most recent `ok` record of the previous 7 days, but only while
-  the worktree is still a real directory, the top of its own worktree, clean, and at exactly the recorded commit.
-  Otherwise it scans the checkout as before. The *Scanned* cell says ``mirror `<name>` (stale: last refreshed
-  <date>, <sha8>)`` or `checkout (no mirror refreshed in 7 days)`, `repos-<name>.json` adds `scanned_from_as_of`,
-  and the freshness section opens with one line counting today's refreshes, failures and what each repository was
-  scanned from.
-- **Newly accepted (Rule 12):** scanning default-branch code up to 7 days old. A fix merged since then still shows
-  as open until a refresh succeeds; the label says so. `vulnscan verify` still re-scans fresh mirrors only.
+- **Now:** the daily scan reads the mirror as of its most recent `ok` record of the previous 7 days. Nothing inside
+  the mirror is trusted: it must be a real directory and a linked worktree of the checkout (`.git` a regular file
+  pointing into the checkout's `.git/worktrees`, its `commondir` leading back, no object alternates); its git config
+  must pass the same filter-driver check the executor uses before any other git runs there; it must sit at exactly
+  the recorded commit with no tracked change (submodules ignored), no skip-worktree or assume-unchanged entry, and
+  no untracked file, ignored files included. Otherwise it scans the checkout as before.
+- **Labels:** the *Scanned* cell says ``mirror `<name>` (stale: last refreshed <date>, <sha8>)`` (with `; moved
+  during the scan` when its HEAD changed while it was read), `checkout (last good mirror refused: <reason>)`, or
+  `checkout (no mirror refreshed in 7 days)`. `repos-<name>.json` adds `scanned_from_as_of`, and the freshness
+  section opens with one line counting today's refreshes, failures and what each repository was scanned from.
+- **Newly accepted (Rule 12):** scanning the default branch as of an `ok` record up to 7 days old. A fix merged
+  since that record still shows as open until a refresh succeeds; the label says so. `vulnscan verify` still
+  re-scans fresh mirrors only.
 - **Who notices:** operators with `scan_mirror` set, on a day the refresh fails: the *Scanned* column and the
   findings change; nothing changes when `scan_mirror` is off.
 

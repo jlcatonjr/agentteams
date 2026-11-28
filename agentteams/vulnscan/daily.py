@@ -656,8 +656,9 @@ def _collect(cfg: dict, today: str, run_dir: Path, total: Report, staged: list[s
             total.feed_errors.append(f"repo root missing: {root_spec.label}")
         elif root_spec.scanned:
             specs.append(root_spec)
-    choices = scan_mirror.choose_all(cfg, [s.path for s in specs], today, _FRESH.get())   # fresh, else last good
-    mirrors = {p: c.path if c else None for p, c in choices.items()}   # None: scan the checkout
+    choices = scan_mirror.choose_all(cfg, [s.path for s in specs], today)   # fresh, else last good, else checkout
+    mirrors = {p: c.path if c else None for p, c in choices.mirrors.items()}   # None: scan the checkout
+    _MIRROR_TALLY.set(choices.tally)
 
     def scan(spec: Any) -> Report | Exception:   # network-bound: the roots are looked up at once
         try:
@@ -671,15 +672,16 @@ def _collect(cfg: dict, today: str, run_dir: Path, total: Report, staged: list[s
         if isinstance(rep, Exception):
             total.feed_errors.append(f"scan of {root_s} stopped: {type(rep).__name__}: {rep}"[:400])
             continue
+        scan_mirror.recheck(choices, root)   # a last good mirror that moved while it was read is labelled so
         coverage.drop_excluded(cfg, root, rep)   # defence in depth only
         for row in _freshness(root, rep):   # read-only, no fetch; labels fixed_upstream (T2-D)
             row["repo"] = coverage.under_root(root_s, row["repo"])
-            row["scanned"] = scan_mirror.label(cfg, choices[root])
+            row["scanned"] = scan_mirror.label(cfg, choices, root)
             if (rows := _FRESH.get()) is not None:
                 rows.append(row)
         slug = (root.name or "root") if root_spec.source == "repo_roots" else plan_slug(root.resolve())
         record = {**rep.to_dict(), "target": str(root)}   # named after the checkout, like every finding
-        record.update(scan_mirror.record_fields(choices[root]))   # scanned_from(_as_of) when a mirror was read
+        record.update(scan_mirror.record_fields(choices.mirrors[root]))   # scanned_from(_as_of) when a mirror was read
         (run_dir / f"repos-{slug}.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
         _prefix_policy_labels(rep, root_s)
         total.merge(rep)
@@ -709,8 +711,10 @@ def _collect(cfg: dict, today: str, run_dir: Path, total: Report, staged: list[s
             total.feed_errors.append(f"{host}: not scanned: {exc}")
 
 
-#: The run's checkout-freshness rows (:func:`_freshness`; one scan-mirror tally row), _collect to _finish (None outside).
+#: The run's checkout-freshness rows (:func:`_freshness`), from _collect to _finish (None outside a run).
 _FRESH: contextvars.ContextVar[list[dict[str, Any]] | None] = contextvars.ContextVar("vulnscan_fresh", default=None)
+#: The run's scan-mirror tally line (:func:`scan_mirror.choose_all`; "" with ``scan_mirror`` off), _collect to _finish.
+_MIRROR_TALLY: contextvars.ContextVar[str] = contextvars.ContextVar("vulnscan_mirror_tally", default="")
 
 
 @contextlib.contextmanager
@@ -718,11 +722,13 @@ def _fresh_rows() -> Iterator[list[dict[str, Any]]]:
     """Collect the run's checkout-freshness rows (:data:`_FRESH`) for the duration of the block."""
     rows: list[dict[str, Any]] = []
     token, infra = _FRESH.set(rows), _INFRA.set(set())   # and the run's Docker reason codes (_note_infra)
+    tally = _MIRROR_TALLY.set("")
     try:
         yield rows
     finally:
         _FRESH.reset(token)
         _INFRA.reset(infra)
+        _MIRROR_TALLY.reset(tally)
 
 
 def _operator_excluded(cfg: dict, path: Path) -> bool:
@@ -908,7 +914,7 @@ def _finish(cfg: dict, state: Path, today: str, run_dir: Path, total: Report,
     code = total.exit_code(cfg.get("fail_on", "high"), bool(cfg.get("include_dev")))
     md = total.markdown(new_keys=new)
     md += ("\n" + known_report.markdown(total.known_entries)) if total.known_entries else ""
-    md += _freshness_section(_FRESH.get() or [])   # a new section after the per-repository ones
+    md += _freshness_section(_FRESH.get() or [], _MIRROR_TALLY.get())   # after the per-repository sections
     if notes:
         md += "\n## Notes\n\n" + "".join(f"- {n}\n" for n in notes)
     md += "\n" + coverage.section(cfg, report=total)

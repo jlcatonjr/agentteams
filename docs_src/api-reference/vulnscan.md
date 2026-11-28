@@ -603,10 +603,14 @@ A checkout kept on a feature branch is scanned as it is, which can be far behind
 to `origin/HEAD` before the scan, and writes `<state>/scan-mirrors/<YYYY-MM-DD>.json` (`{"<checkout>": "ok <sha>"}`
 or `"failed <reason>"`). The scan uses the mirror when that record says `ok` for today and the directory is real
 (not a symlink). When today's record does not say `ok` (a failed fetch, no record), it uses the **last good** mirror:
-the most recent `ok` record of the previous 7 days, and only while the worktree is the top of its own git worktree,
-clean, and at exactly that commit. The row is then labelled ``mirror `<name>` (stale: last refreshed <date>,
-<sha8>)``: a fix merged since then still shows until a refresh succeeds. With no such mirror it scans the checkout,
-labelled `checkout (no mirror refreshed in 7 days)`. The freshness section opens with one line, `Scan mirrors: N
+the most recent `ok` record of the previous 7 days, and only while nothing about the mirror has changed since
+(`scan_mirror.mirror_problem`: a linked worktree of the checkout, its git config checked before any other git runs
+there, at exactly that commit, with no tracked change, no hidden index entry and no untracked file). The row is
+then labelled ``mirror `<name>` (stale: last refreshed <date>, <sha8>)``: a fix merged since then still shows until
+a refresh succeeds. Otherwise it scans the checkout, labelled `checkout (last good mirror refused: <reason>)` or,
+with no `ok` record, `checkout (no mirror refreshed in 7 days)`. The checks run before the scans; a last good
+mirror whose HEAD changed by the time its scan finished gets `; moved during the scan` in its label (a change of
+its files at the same HEAD during the scan is not detected). The freshness section opens with one line, `Scan mirrors: N
 refreshed today, M failed (scanned from last good: K; from checkout: J)`, when `scan_mirror` is set. Everything stays named after the checkout, so handoff
 verdicts, retry holds and the executor are unchanged, and the operator's `exclude` paths and opted-out checkouts hold
 in the mirror too. The freshness table's *Scanned* column says which one was read, and the run's per-root
@@ -1633,24 +1637,39 @@ Fresh mirrors only: `verify` re-scans with it.
 
 #### `scan_mirror.last_good(cfg, root, day)`
 
-The mirror as of its most recent `ok` record of the `LAST_GOOD_DAYS` (7) days before `day`, as a `MirrorChoice`, or
-`None`. Only the most recent `ok` record counts, and only while the mirror is a real directory, the top of its own
-git worktree, at exactly that commit, with no tracked file changed.
+`(choice, reason)`: the mirror as of its most recent `ok` record of the `LAST_GOOD_DAYS` (7) days before `day`, as
+a `MirrorChoice`, and `""`; `(None, "")` with `scan_mirror` off, no real directory or no `ok` record; `(None,
+reason)` when the record exists but `mirror_problem` refuses the mirror, or `day` is not a date. Only the most recent
+`ok` record counts.
 
-#### `scan_mirror.choose_all(cfg, roots, day, rows=None)`
+#### `scan_mirror.mirror_problem(root, mirror, sha)`
 
-The daily scan's choice for each checkout: a fresh `MirrorChoice(path, fresh, sha, as_of)`, else `last_good`, else
-`None` (the checkout). With `scan_mirror` set and the run's freshness rows given, adds one `{"mirrors": line}` row
-(`tally`).
+Why `mirror` may not be scanned as `root`'s last good mirror at `sha`, or `""`. In order: `sha` is a full commit id;
+the mirror is a linked worktree of `root` (`.git` a regular file whose `gitdir:` is under `<root>/.git/worktrees/`,
+whose `commondir` leads back to `<root>/.git`, and the checkout's objects have no `alternates`), checked without
+running git; `fix.git_config_problem` passes before any other git runs there; git reads it as its own worktree at
+exactly `sha`; no index entry is skip-worktree or assume-unchanged; `git status --ignore-submodules=all` shows no
+tracked change; and no untracked file exists, ignored files included (the scanner reads every manifest on disk).
+
+#### `scan_mirror.choose_all(cfg, roots, day)`
+
+A `Choices(mirrors, refused, moved, tally)`: for each checkout a fresh `MirrorChoice(path, fresh, sha, as_of)`,
+else `last_good`, else `None` (the checkout); the reasons a last good mirror was refused; and, with `scan_mirror`
+set, the summary's `tally` line (`""` otherwise).
+
+#### `scan_mirror.recheck(choices, root)`
+
+After the scan: adds `root` to `choices.moved` when its last good mirror's HEAD is no longer the chosen commit.
 
 #### `scan_mirror.tally(choices, record)`
 
 The line `Scan mirrors: N refreshed today, M failed (scanned from last good: K; from checkout: J)`.
 
-#### `scan_mirror.label(cfg, choice)`
+#### `scan_mirror.label(cfg, choices, root)`
 
 The freshness row's *Scanned* cell: ``mirror `<name>` ``, with ` (stale: last refreshed <date>, <sha8>)` for a last
-good mirror, `checkout (no mirror refreshed in 7 days)` with `scan_mirror` set, else `checkout`.
+good mirror (and `; moved during the scan`); with `scan_mirror` set, `checkout (last good mirror refused: <reason>)`
+or `checkout (no mirror refreshed in 7 days)`; else `checkout`.
 
 #### `scan_mirror.record_fields(choice)`
 
