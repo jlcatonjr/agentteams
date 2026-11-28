@@ -658,6 +658,11 @@
         ["references/*-2026-*.adversarial.md", "references/private-notes.md"]
       ]
     },
+    "memory_index_include_ignored": {
+      "type": "boolean",
+      "default": false,
+      "description": "Optional. In a git repository the memory index leaves gitignored files out, so a committed index carries no snippet of them; files under workSummaries/ and references/plans/, and paths named in memory_index_extra_dirs or memory_index_extra_files, are kept although ignored. true keeps every gitignored file as well (the behaviour before the filter). Outside git it has no effect. See docs_src/api-reference/memory-index-surfaces.md."
+    },
     "code_index_extra_dirs": {
       "type": "array",
       "description": "Optional consumer-declared extra directories or glob patterns of local scripts merged into the code & API index's local-script partition, in addition to the git-tracked source files discovered by default. Each entry is a project-relative string: a directory (recursively scanned for *.py/*.sh) or a glob (literal expansion of *.py/*.sh). Absolute paths, traversal escapes, and symlinked escapes outside the project root are rejected. The code index is a gitignored local cache. See docs_src/api-reference/code-index.md.",

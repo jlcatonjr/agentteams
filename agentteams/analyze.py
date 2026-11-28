@@ -600,9 +600,9 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
         **({"mcp_catalog": mcp_catalog_opt_ins} if mcp_catalog_opt_ins else {}),
         **({"mcp_catalog_exclude": mcp_catalog_excludes} if mcp_catalog_excludes else {}),
         **({"protected_read_paths": list(description["protected_read_paths"])} if description.get("protected_read_paths") else {}),
-        # P3-3 opt-in: emit only when true (keeps the default block byte-identical); resolves
-        # denyRead `~/` paths to abspaths in the emitter so enforcement does not depend on `~`.
+        # P3-3 opt-in, emitted only when true: the emitter resolves denyRead `~/` paths to abspaths.
         **({"resolve_deny_read_abspath": True} if description.get("resolve_deny_read_abspath") else {}),
+        **({"memory_index_include_ignored": True} if description.get("memory_index_include_ignored") is True else {}),
         # Follow-up #8 phase 2 opt-in: emit only when true (flag off keeps the manifest and every
         # emitted sandbox byte-identical). Only a JSON true counts.
         **({"protect_prompt_roots": True} if description.get("protect_prompt_roots") is True else {}),

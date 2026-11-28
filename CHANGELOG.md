@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### changed (the memory index leaves gitignored files out)
+
+- **What changed:** in a git repository, building the memory index now leaves out files git ignores, so the
+  committed `memory-index.json` carries no snippet of a machine-local or restricted file that happens to exist at
+  build time (an ignored `bridge-*.report.md` under `references/` was indexed before). Kept although ignored: files
+  under `workSummaries/` and `references/plans/`, and paths named in `memory_index_extra_dirs` or
+  `memory_index_extra_files`. Tracked files are never left out. The new brief key
+  `memory_index_include_ignored: true` restores the old source set. Outside git nothing changes. If git is missing,
+  times out or refuses the repository, the index is built as before and the build says so.
+- **Who notices:** a team whose index sources include ignored files. On its next update or `--refresh-index` the
+  index shrinks (`source_count` drops) and the build prints `Memory index: skipped N gitignored file(s)`; a query
+  against an index built before the change reports it stale until it is refreshed. Review the one-time diff of the
+  committed index; to keep an ignored folder indexed, list it in `memory_index_extra_dirs`.
+
 ### security (every integrity-pinned whole-value check refuses a trailing newline)
 
 - **What changed:** whole-value checks now use `fullmatch` instead of `re.match` on a pattern ending in `$`:
