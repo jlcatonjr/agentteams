@@ -45,6 +45,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The modules this check loads before the key is read are now in the signing closure (drift in them refuses signing),
   with the other pinned modules `--sign-decision` already loaded before the key read.
 
+### changed (the memory index leaves gitignored files out)
+
+- **What changed:** in a git repository, building the memory index now leaves out files git ignores, so the
+  committed `memory-index.json` carries no snippet of a machine-local or restricted file that happens to exist at
+  build time (an ignored `bridge-*.report.md` under `references/` was indexed before). Kept although ignored: files
+  under `workSummaries/` and `references/plans/`, and the exact files in `memory_index_extra_files`. Folder and glob
+  entries in `memory_index_extra_dirs` are filtered like the defaults. Tracked files are never left out. A symlink is
+  kept only when its target passes too (a target outside the project is left out).
+- **Fails closed inside a repository:** a file git cannot classify (beyond a symlinked folder, inside a nested
+  repository or submodule) is left out, and when git is missing, times out or refuses the repository, every file
+  that needed its answer is left out; each case is counted in a build notice. Only outside any repository is the
+  source set unchanged. The new brief key `memory_index_include_ignored: true` restores the old source set.
+- **The control is the repository's `.gitignore`:** global excludes and `.git/info/exclude` count too, but only on
+  the machine that has them.
+- **Who notices:** a team whose index sources include ignored, linked or nested files. On its next update or
+  `--refresh-index` the index shrinks (`source_count` drops) and the build prints `Memory index: skipped N
+  gitignored file(s)`, plus how many files each `memory_index_extra_dirs` entry lost; a query against an index
+  built before the change reports it stale until it is refreshed. Review the one-time diff of the committed index;
+  to keep an ignored file indexed, name it in `memory_index_extra_files`.
+  A team whose `workSummaries/` or `references/plans/` is a link to a folder outside the project loses those files
+  from the index: a file whose real path is outside the project is left out.
+
 ### security (every integrity-pinned whole-value check refuses a trailing newline)
 
 - **What changed:** whole-value checks now use `fullmatch` instead of `re.match` on a pattern ending in `$`:
