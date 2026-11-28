@@ -174,7 +174,13 @@ F-2: the refusal sentence when `output_dir` holds neither `references/agent-priv
 `append_refusal(row, fieldnames)` (a cell the log could not hold),
 `author_refusal(output_dir, row, fieldnames)` (the row's author, read from the cells the log keeps
 (`stored_view(row, fieldnames)`), is off the approver roster) and `open_halt_refusal(output_dir, row, fieldnames)` (a clearance
-on an id, or a `derives_from` parent, under an open HALT, #616).
+on an id, or a `derives_from` parent, under an open HALT, #616), and
+`aggregate_cap_check(output_dir, row, *, relaxing)`, which returns `(refusal, notice)` for a relaxing `PASS` or
+`CONDITIONAL PASS` that would exceed the exception registry's aggregate cap
+(`exception_registry.signing_cap_check(root, action, *, now=None)`): a refusal when the row's family is one whose
+gate checks the cap (`exception_registry.activating_families()`), a notice otherwise.
+`exception_registry.over_cap_signed_rows(root, *, now=None)` lists the signed, unconsumed rows of those families
+that their gate would refuse now, for `--audit-exceptions`.
 
 ### `retire_verify_key(old, new, team_dir, includes, *, confirm_sha256=None, allow_checkout=False)` / `assert_signature_permitted(team_dir, key_id, signature)`
 

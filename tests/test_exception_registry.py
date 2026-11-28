@@ -241,3 +241,63 @@ def test_retiring_excludes_only_the_named_lapsed_entry(tmp_path):
     er.assert_within_aggregate_cap(tmp_path, adding=1, retiring=["stale"])
     with pytest.raises(er.ExceptionRegistryError):
         er.assert_within_aggregate_cap(tmp_path, adding=1, retiring=["other"])
+
+
+# --- signed relaxing clearances whose gate would refuse them at the cap (--audit-exceptions) -----------------
+
+def _signed_rows(root: Path, *rows: dict) -> None:
+    import csv
+
+    from agentteams.cli.decision_log import SIGNED_DECISION_COLUMNS
+
+    (root / "references").mkdir(parents=True, exist_ok=True)
+    with (root / "references" / "security-decisions.log.csv").open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=["timestamp", "requesting_agent", *SIGNED_DECISION_COLUMNS, "consumed"])
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({"verdict": "PASS", "author": "security", "sig_scheme": "ed25519", "key_id": "op-1",
+                             "signature": "ab12", **row})
+
+
+def _relax(date: str, action: str, **over: str) -> dict:
+    return {"date": date, "action_reviewed": action, "scope": action, "effect_relaxes": action, **over}
+
+
+def _over_cap_team(tmp_path: Path, cap: int) -> Path:
+    _write(tmp_path, {"version": 1, "cap": {"max_active_relaxing": cap},
+                      "exceptions": [_entry("held@1", action="s10-cooldown-exempt:o/r")]})
+    _signed_rows(tmp_path,
+                 _relax("2026-11-01", "sandbox-os-off:claude"),
+                 _relax("2026-11-02", "sandbox-os-off:goose", consumed="yes"),
+                 _relax("2026-11-03", "native-exec-keep:claude", sig_scheme="hmac"),
+                 _relax("2026-11-04", "wasm-grant-widen:claude", verdict="HALT"),
+                 {"date": "2026-11-05", "action_reviewed": "grant-cross-repo-write", "effect_grants": "write:cross-repo"},
+                 _relax("2026-11-06", "sandbox-wasm-off:claude"))   # one-shot: its gate does not check the cap
+    return tmp_path
+
+
+def test_over_cap_signed_rows_reported(tmp_path):
+    notes = er.over_cap_signed_rows(_over_cap_team(tmp_path, cap=1))
+    assert len(notes) == 1, notes
+    assert notes[0].startswith("'sandbox-os-off:claude' (2026-11-01) is signed, but its gate would refuse")
+    assert "over the cap of 1" in notes[0]
+
+
+def test_over_cap_signed_rows_silent_within_cap(tmp_path):
+    assert er.over_cap_signed_rows(_over_cap_team(tmp_path, cap=2)) == []   # negative control
+
+
+def test_audit_exceptions_notes_over_cap_rows_without_failing(tmp_path, capsys):
+    import build_team
+
+    assert build_team.main(["--audit-exceptions", "--output", str(_over_cap_team(tmp_path, cap=1))]) == 0
+    assert "[NOTE] 'sandbox-os-off:claude' (2026-11-01) is signed" in capsys.readouterr().err
+
+
+def test_activating_families_follow_the_gates():
+    from agentteams.cli.adopt_merge_gate import ACTION
+    from agentteams.cli.sandbox_effects import GATE_POLICY_WEAKEN, SANDBOX_OS_OFF, SANDBOX_WASM_OFF
+
+    families = er.activating_families()
+    assert ACTION in families and SANDBOX_OS_OFF in families and "s10-cooldown-exempt" in families
+    assert SANDBOX_WASM_OFF not in families and GATE_POLICY_WEAKEN not in families   # one-shot: no cap check

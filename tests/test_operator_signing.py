@@ -753,3 +753,78 @@ def test_sign_decision_refuses_a_clearance_whose_ancestor_is_halted(tmp_path, mo
     argv = _sd(tmp_path, monkeypatch, spec=_decision(derives_from="approved-cleanup"))   # rewrites spec.json
     rc, out, err = _sign_with(argv, monkeypatch, capsys, key=tmp_path / "absent.key")
     assert rc == 1 and "'approved-cleanup' is under an open HALT" in err and "The key was not read." in err
+
+
+# --- --sign-decision checks the aggregate cap of relaxing exceptions before the key is read --------------------
+# The registry is at its cap with one active entry. A row whose gate checks the cap (a standing sandbox relaxation)
+# is refused before the key file (absent here) is opened; any other relaxing row signs with a notice.
+
+def _at_cap(team: Path, cap: int = 1) -> Path:
+    from agentteams.cli import exception_registry as er
+
+    er.write_registry(team, {"version": 1, "cap": {"max_active_relaxing": cap}, "exceptions": [
+        {"id": "other@1", "action": "s10-cooldown-exempt:o/r", "status": "active", "relaxing": True,
+         "expires": _FAR}]})
+    return team / er.EXCEPTION_REGISTRY_REL
+
+
+_SANDBOX = {"action_reviewed": "sandbox-os-off:claude", "scope": "sandbox-os-off:claude", "effect_grants": None,
+            "effect_relaxes": "sandbox-os-off:claude"}
+
+
+def test_sign_decision_refuses_over_cap_activating_row(tmp_path, monkeypatch, capsys):
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(**_SANDBOX))
+    registry = _at_cap(tmp_path / "team")
+    before = registry.read_bytes()
+    rc, out, err = _sign_with(argv, monkeypatch, capsys, key=tmp_path / "absent.key")
+    assert rc == 1 and out == "", err
+    assert "its gate would refuse to activate it" in err and "over the cap of 1" in err
+    assert "--audit-exceptions" in err and "The key was not read." in err
+    assert "cannot read operator private key" not in err   # refused before the key file was opened
+    assert registry.read_bytes() == before
+    assert not (tmp_path / "team" / "references" / "security-decisions.log.csv").exists()
+
+
+def test_sign_decision_signs_activating_row_within_cap(tmp_path, monkeypatch, capsys):
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(**_SANDBOX))
+    _at_cap(tmp_path / "team", cap=2)   # negative control: the same row signs once the cap allows it
+    rc, _out, err = _sign_with(argv, monkeypatch, capsys)
+    assert rc == 0 and "aggregate cap" not in err and "over the cap" not in err, err
+
+
+def test_sign_decision_does_not_count_the_entry_its_gate_replaces(tmp_path, monkeypatch, capsys):
+    from agentteams.cli import exception_registry as er
+
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(**_SANDBOX))
+    er.write_registry(tmp_path / "team", {"version": 1, "exceptions": [   # lapsed entry for this very action
+        {"id": "old@1", "action": "sandbox-os-off:claude", "status": "active", "relaxing": True,
+         "expires": "2000-01-01T00:00:00Z"}]})
+    rc, _out, err = _sign_with(argv, monkeypatch, capsys)
+    assert rc == 0 and "over the cap" not in err and "active-but-expired" not in err, err
+
+
+def test_sign_decision_refuses_activating_row_on_malformed_registry(tmp_path, monkeypatch, capsys):
+    from agentteams.cli import exception_registry as er
+
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(**_SANDBOX))
+    (tmp_path / "team" / er.EXCEPTION_REGISTRY_REL).write_text("{not json", encoding="utf-8")
+    rc, _out, err = _sign_with(argv, monkeypatch, capsys, key=tmp_path / "absent.key")
+    assert rc == 1 and "exception registry is unreadable" in err and "--audit-exceptions" in err
+    assert "cannot read operator private key" not in err
+
+
+def test_sign_decision_notices_over_cap_non_activating_row(tmp_path, monkeypatch, capsys):
+    argv = _sd(tmp_path, monkeypatch)   # the default spec: a cross-repo write grant no gate registers
+    _at_cap(tmp_path / "team")
+    rc, _out, err = _sign_with(argv, monkeypatch, capsys)
+    assert rc == 0, err
+    assert "Notice: " in err and "over the cap of 1" in err and "not registered by a gate" in err
+
+
+@pytest.mark.parametrize("over", [{"verdict": "HALT"}, {"action_reviewed": "record-closure", "scope": None,
+                                                       "effect_relaxes": None, "derives_from": None}])
+def test_sign_decision_cap_skips_halts_and_non_relaxing_rows(over, tmp_path, monkeypatch, capsys):
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(**{**_SANDBOX, **over}))
+    _at_cap(tmp_path / "team")
+    rc, _out, err = _sign_with(argv, monkeypatch, capsys)
+    assert rc == 0 and "over the cap" not in err, err

@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (`--sign-decision` refuses a relaxing clearance its gate would refuse at the aggregate cap)
+
+- **What changed:** before the key is read, `--sign-decision` now checks a relaxing `PASS` or `CONDITIONAL PASS`
+  against the aggregate cap of relaxing exceptions (`references/exception-registry.json`), as if it activated now
+  and not counting the registry entries for its own action. A row in a family whose gate checks the cap (the
+  adopt-merge, reconcile-widen and S-10 cooldown families, and the standing sandbox relaxations) is refused, and so
+  is such a row while the registry is unreadable or holds a lapsed entry. Any other relaxing row still signs, with a
+  notice that no gate registers it. Before, the cap was checked only when the gate activated the row, so a row could
+  be signed that could never activate. `--audit-exceptions` also notes (exit code unchanged) each unconsumed signed
+  clearance of those families that its gate would refuse now.
+- **Who notices:** an operator signing a sandbox relaxation, a cooldown exemption or deprecation, an adopt-merge or a
+  reconcile widening while the registry is at its cap: the refusal now comes at signing, naming `--audit-exceptions`.
+  Signing other relaxing rows is unchanged apart from the notice.
+
 ### security (every integrity-pinned whole-value check refuses a trailing newline)
 
 - **What changed:** whole-value checks now use `fullmatch` instead of `re.match` on a pattern ending in `$`:

@@ -244,16 +244,17 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
 - **Tracking:** remediation log row 338 (fixed by #224). CHANGELOG `[1.0.0-rc.10]`, "1.0 must-fix set",
   "Disclosure".
 
-### The aggregate cap (constraint-relaxing-authorizations rule, clause d) is not consulted for operator-signed relaxing decisions
+### The aggregate cap (constraint-relaxing-authorizations rule, clause d) does not count signed relaxing decisions no gate registers
 
 - **What:** `exception_registry.assert_within_aggregate_cap` runs on the adopt-merge, sandbox-relaxation and S-10
   paths, and carve-outs (`.agentteams/carveouts.json`) count against the same cap both ways: when they render, and
   (since 2026-11-12) when an exception is minted and in `--audit-exceptions`. Other Ed25519-signed relaxing
-  decisions (cross-repo actions, grants) are bounded only by their own expiry.
+  decisions (cross-repo actions, grants) are bounded only by their own expiry. `--sign-decision` checks the cap for
+  every relaxing clearance, but for these it only prints a notice, and they are not counted.
 - **Who:** operators of signing-governed workspaces who sign relaxing decisions.
 - **Mitigation:** give every signed relaxing decision a short expiry, and review the decision log's open relaxing
-  rows at each release or fleet round. `--audit-exceptions` covers `references/exception-registry.json` and the
-  carve-outs pinned to the team, so it does not see these rows.
+  rows at each release or fleet round. `--audit-exceptions` covers `references/exception-registry.json`, the
+  carve-outs pinned to the team and the signed rows whose gate checks the cap, so it does not see these rows.
 - **Tracking:** remediation log row 337.
 
 ### A cap planted before the exception registry was protected stays in place
