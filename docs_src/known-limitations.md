@@ -395,9 +395,22 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
   - The opt-in gate decision log (`AGENTTEAMS_GATE_LOG`, an absolute path outside the project and any git work
     tree) records each invocation. This closes the "no record" part only: the log is evidence, not the boundary.
 - **Who:** all Claude teams with the gate hook installed.
-- **Mitigation:** deny or ask WebFetch and unneeded MCP servers in your settings' permission rules. Confine egress
-  (next entry).
+- **Mitigation:** a confined or exclusive Claude team's settings example carries `"WebFetch"` in `permissions.ask`,
+  so once merged every fetch prompts; `--check-wiring` notes when it is not merged. For other teams, deny or ask
+  WebFetch yourself. Deny unneeded MCP servers in your settings' permission rules. Confine egress (see the network
+  egress entry below).
 - **Tracking:** remediation log rows 388 and 413. Threat model v3, section 2a.
+
+### A script written by the agent and run later passes both checks
+
+- **What:** the gate scans a Write for high-severity content and a Bash command for an egress shape. A script the
+  agent decoded in-model, written with Write (no flagged phrase in it), then run as an ordinary command
+  (`python3 tool.py`, no egress shape on the command line) passes both. What the script does when it runs is not
+  inspected.
+- **Who:** all Claude teams with the gate hook installed.
+- **Mitigation:** none in the gate. Confine network egress (the entry on network egress below), so a script that
+  runs still cannot reach an unlisted host, and review agent-written executables before running them.
+- **Tracking:** threat model v3, section 2a (`references/redteam-threat-model.md`).
 
 ### The gate asks on some git config that runs a program, not all
 
@@ -456,11 +469,17 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
   - Claude Code ignores `sandbox.network.strictAllowlist` in project settings; it is honoured only in user or
     managed settings (row 410).
   - Under a user-level strict allowlist, the project's own `allowedDomains` are inert (row 414).
-  - So a repository cannot confine, or grant itself, egress.
+  - So a repository cannot confine, or grant itself, egress, and agentteams emits no project `sandbox.network`
+    block.
+  - Even a user-level strict allowlist binds only sandboxed Bash and its child processes. It does not cover MCP
+    servers, hooks, or markdown image and link URLs rendered into chat output, and a host it allows can still
+    carry data out.
 - **Who:** every team that relies on the project settings for network confinement.
 - **Mitigation:** set the allowlist in user or managed settings, or wrap the session in
   `sandbox/confine-run.sh --egress deny` (or `proxy`). `--egress proxy` on Linux needs a network namespace that
-  `egress-netns-wiring.sh` creates, and that script is not in the repository.
+  `egress-netns-wiring.sh` creates, and that script is not in the repository. `--check-wiring` reports, from the
+  project and user settings, whether a strict allowlist is set (`UNCONFINED` or `UNKNOWN` otherwise), and names a
+  project-scoped `strictAllowlist` as ignored. It does not read managed settings or see an outer wrapper.
 - **Tracking:** remediation log rows 387, 410 and 414.
 
 ## Codex (`--framework codex`)
