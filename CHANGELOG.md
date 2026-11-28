@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (the agent image script applies Rule S-10's release age to goose and claude too)
+
+- **Before:** `scripts/vulnscan-agent-image.sh` refused an unpinned codex version published less than 14 days ago,
+  but built an unpinned goose or claude version of any age.
+- **Now:** the same check covers goose (GitHub's release date) and claude (the npm registry's `time` entry for that
+  version). An unknown date counts as too new. `--trust-download`, with a recorded `@security` clearance, still
+  overrides it. The pinned versions are not age-checked. copilot is unchanged: only the version its committed
+  lockfile pins can be built.
+- **Who notices:** an operator building a goose or claude version newer than 14 days with `--cli-version`.
+
 ### security (vulnscan: npm remediation tries a 14-day release cutoff first)
 
 - **Before:** `stage-fix` ran `npm audit fix` with no release cutoff (Rule S-10's remediation carve-out), so npm

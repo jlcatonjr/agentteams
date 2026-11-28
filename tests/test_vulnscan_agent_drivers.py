@@ -356,3 +356,35 @@ def test_the_acceptance_script_strips_terminal_escapes(tmp_path: Path) -> None:
     assert proc.returncode == 0, proc.stderr
     assert not re.search(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]", proc.stdout), repr(proc.stdout)
     assert "boom" in proc.stdout and "red" in proc.stdout and "Error two bold" in proc.stdout
+
+
+def _s10(*args: str) -> subprocess.CompletedProcess:
+    script = Path(__file__).resolve().parents[1] / "scripts" / "vulnscan-agent-image.sh"
+    return subprocess.run(["bash", "-c", 'source "$1" && shift && s10_age_ok "$@"', "test", str(script), *args],
+                          env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=60, check=False)
+
+
+@pytest.mark.parametrize(("cli", "version", "age", "trust", "ok"), [
+    ("goose", "1.9.0", "3", "false", False),     # a young unpinned goose is refused
+    ("claude", "2.1.0", "-1", "false", False),   # an unknown release date is refused
+    ("claude", "2.1.0", "garbage", "false", False),
+    ("goose", "1.9.0", "3", "true", True),       # --trust-download (with a recorded clearance)
+    ("goose", "1.9.0", "14", "false", True),     # old enough
+    ("goose", "1.0.0", "0", "false", True),      # the pinned version needs no age
+])
+def test_the_s10_age_check(cli: str, version: str, age: str, trust: str, ok: bool) -> None:
+    proc = _s10(cli, version, "1.0.0", age, trust)
+    assert (proc.returncode == 0) is ok and proc.stdout == ""
+    assert ok or f"{cli} v{version} was published" in proc.stderr and "Rule S-10 needs 14" in proc.stderr
+
+
+def test_agent_image_script_age_checks_goose_and_claude() -> None:
+    text = (Path(__file__).resolve().parents[1] / "scripts" / "vulnscan-agent-image.sh").read_text(encoding="utf-8")
+    github = text.split('echo "== 1/4 $FRAMEWORK v$GV ($ASSET)"', 1)[1].split('echo "== 2/4', 1)[0]
+    check = 's10_age_ok "$FRAMEWORK" "$GV" "$PINV" "$AGE" "$TRUST" || exit 1'
+    assert check in github and github.index(check) < github.index('if [ "$FRAMEWORK" = codex ]; then\n  ID=')
+    claude = text.split('if [ "$FRAMEWORK" = claude ]; then', 1)[1].split('elif [ "$FRAMEWORK" = copilot ]', 1)[0]
+    assert "registry.npmjs.org/@anthropic-ai/claude-code" in claude and "|| echo -1" in claude
+    assert 's10_age_ok claude "$GV" "$PINV" "$AGE" "$TRUST" || exit 1' in claude
+    # negative control: codex keeps its check (the shared one runs for codex too), and its cosign step stays
+    assert "Rule S-10 needs 14" in text and "cosign verify-blob" in github

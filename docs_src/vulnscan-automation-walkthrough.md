@@ -346,7 +346,9 @@ Add the `agent` block to `~/.config/agentteams/vulnscan.json`, with `enabled` of
 ### Step 7: Build the agent image and prove its isolation
 
 `scripts/vulnscan-agent-image.sh` does all of this for the goose version agentteams pins (**1.54.0** in this
-release), checking the download against GitHub's published digest. To do it by hand, pick a goose version from
+release), checking the download against GitHub's published digest. Another version (`--cli-version`) must be at
+least 14 days old (Rule S-10), as for codex and claude, unless you pass `--trust-download` with a recorded
+`@security` clearance. To do it by hand, pick a goose version from
 the [goose releases page](https://github.com/block/goose/releases).
 Recipe validation and goose's flags were first verified live with **goose 1.37.0**. The image downloads
 `goose-<arch>.tar.bz2` from `releases/download/v<X.Y.Z>/`, where `<arch>` is
