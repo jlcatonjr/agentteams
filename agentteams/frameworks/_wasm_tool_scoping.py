@@ -78,7 +78,7 @@ def parse_tools_line(yaml_text: str | None) -> list[str] | None:
     if match is None:
         raise WasmToolScopeError("tools: must be a one-line flow list such as ['read', 'search']")
     scopes = [item.strip().strip("'\"") for item in match.group(1).split(",") if item.strip()]
-    bad = [s for s in scopes if not _SCOPE_RE.match(s)]
+    bad = [s for s in scopes if not _SCOPE_RE.fullmatch(s)]
     if bad:
         raise WasmToolScopeError(f"tools: entries {bad!r} are not plain scope names")
     return scopes

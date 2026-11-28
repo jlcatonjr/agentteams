@@ -28,7 +28,7 @@ def _previous_id(status: Path) -> str:
         rid = json.loads(status.read_text(encoding="utf-8")).get("run_id")
     except (OSError, ValueError, AttributeError):
         rid = None
-    if isinstance(rid, str) and _ID_RE.match(rid):
+    if isinstance(rid, str) and _ID_RE.fullmatch(rid):
         return rid
     return "earlier-" + datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
 

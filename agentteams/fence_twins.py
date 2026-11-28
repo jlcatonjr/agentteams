@@ -81,8 +81,8 @@ from agentteams.fence_twin_acks import TwinAck, ledger_row
 from agentteams.fences import _extract_fenced_regions, _fence_body, _write_lost_fence_sidecars
 from agentteams.unfenced import (
     CONSTRAINT_BEARING_RE,
-    _FENCE_BEGIN_RE,
-    _FENCE_END_RE,
+    FENCE_BEGIN_RE,
+    FENCE_END_RE,
     is_trackable_constraint_line,
 )
 from agentteams.user_regions import _reindent
@@ -195,8 +195,8 @@ def _line_states(lines: list[str]) -> list[tuple[str, bool]]:
     depth = 0
     in_code = False
     for line in lines:
-        if _FENCE_BEGIN_RE.search(line) or _FENCE_END_RE.search(line):
-            depth = max(0, depth + (1 if _FENCE_BEGIN_RE.search(line) else -1))
+        if FENCE_BEGIN_RE.search(line) or FENCE_END_RE.search(line):
+            depth = max(0, depth + (1 if FENCE_BEGIN_RE.search(line) else -1))
             in_code = False
             states.append(("marker", False))
             continue
@@ -564,10 +564,10 @@ def _keep_tail(text: str, bounds: tuple[int, int, int], sid: str,
     kept = (f"; kept {', '.join(repr(h) for h in headings)} from the twin (the template carries "
             f"{'them' if len(headings) > 1 else 'it'} outside the fence)")
     lines = text[end:].splitlines(keepends=True)
-    begin = _FENCE_BEGIN_RE.search(lines[0]) if lines else None
+    begin = FENCE_BEGIN_RE.search(lines[0]) if lines else None
     close = None
     if begin is not None and begin.group("sid") == sid and not _elsewhere(text, bounds):
-        ends = (i for i, line in enumerate(lines) if (m := _FENCE_END_RE.search(line)) and m.group("sid") == sid)
+        ends = (i for i, line in enumerate(lines) if (m := FENCE_END_RE.search(line)) and m.group("sid") == sid)
         close = next(ends, None)
     if close is not None and lines[close].endswith("\n"):
         at = end + sum(len(line) for line in lines[:close + 1])

@@ -44,6 +44,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Iterable, Mapping
 
+from agentteams.slugs import AGENT_SLUG_RE as _SLUG_RE
+
 if TYPE_CHECKING:
     from agentteams.wasm_exec import Grant, Limits
 
@@ -89,7 +91,6 @@ _GRANT_KEYS = ("read_paths", "scratch")
 _BRIEF_LIMIT_KEYS = ("fuel", "memory_mib", "timeout_s")
 #: Bytes per MiB: the brief's ``memory_mib`` unit (shared with ``runner_wasm``'s jail limits).
 MIB = 1 << 20
-_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _SUBSTRATE_VALUES = (None, "on", "off")
 

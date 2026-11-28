@@ -64,7 +64,7 @@ class InjectResult:
 
 def _unique_fence_id(existing_text: str, base: str = DEFAULT_RETROFIT_FENCE_ID) -> str:
     """Pick a retrofit fence id not already present in *existing_text*."""
-    if not _SAFE_FENCE_ID_RE.match(base):
+    if not _SAFE_FENCE_ID_RE.fullmatch(base):
         raise ValueError(
             f"fence-id base must match [a-z][a-z0-9_]*: {base!r}"
         )

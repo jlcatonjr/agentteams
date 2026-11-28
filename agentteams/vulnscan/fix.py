@@ -884,12 +884,12 @@ def fix_path(root: Path, *, apply: bool = False, allow_major: bool = False, cool
             res.refused.append((rel, ("lists private packages (project brief): npm would send them to the registry "
                                       "— this lockfile is " + OWN_PR)))
             continue
-        linked = [path] if REQ_NAME.match(path.name) else \
+        linked = [path] if REQ_NAME.fullmatch(path.name) else \
             [path.parent / n for n in ("package.json", *NPM_LOCKFILES)] if path.name in NPM_LOCKFILES else []
         if any(p.is_symlink() for p in linked):
             res.refused.append((rel, "a symlink (the manifest or its package.json) — never followed or edited"))
             continue
-        if REQ_NAME.match(path.name):
+        if REQ_NAME.fullmatch(path.name):
             try:
                 changes = plan_requirements(path, cooldown_days=cooldown_days, allow_major=allow_major, label=rel,
                                             private=private)

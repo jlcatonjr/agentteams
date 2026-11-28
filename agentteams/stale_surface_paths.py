@@ -19,7 +19,7 @@ import re
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
-from agentteams.unfenced import _FENCE_BEGIN_RE, _FENCE_END_RE
+from agentteams.unfenced import FENCE_BEGIN_RE, FENCE_END_RE
 from agentteams.user_regions import HEADINGS, find_region
 
 #: How many stale lines one notice quotes; the rest are counted.
@@ -69,8 +69,8 @@ def own_surface(output_dir: Path) -> str | None:
 def _masked_spans(text: str) -> list[tuple[int, int]]:
     """Character spans of every fenced block (``unfenced``'s markers) and every user region (``user_regions``)."""
     spans: list[tuple[int, int]] = []
-    for begin in _FENCE_BEGIN_RE.finditer(text):
-        end = next((e for e in _FENCE_END_RE.finditer(text, begin.end()) if e.group("sid") == begin.group("sid")), None)
+    for begin in FENCE_BEGIN_RE.finditer(text):
+        end = next((e for e in FENCE_END_RE.finditer(text, begin.end()) if e.group("sid") == begin.group("sid")), None)
         spans.append((begin.start(), end.end() if end else len(text)))   # an unclosed fence masks to the end
     for heading in HEADINGS:
         region = find_region(text, heading)

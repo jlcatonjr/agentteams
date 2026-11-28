@@ -250,7 +250,7 @@ def precheck(target: str, payload: dict[str, Any] | None) -> Target:
     esc = escalations.blocking(t.host)
     if esc is not None:
         raise ExecError(f"blocked by open escalation {esc.id} ({esc.kind}, scope {esc.scope}); see: vulnscan halts")
-    if not HEX64.match(str((payload or {}).get(CONFIRM_KEY, ""))):
+    if not HEX64.fullmatch(str((payload or {}).get(CONFIRM_KEY, ""))):
         raise ExecError("server-apply runs only the plan the operator confirmed: vulnscan act server-apply "
                         f"{target} (it shows the plan and its digest, then asks)")
     return t

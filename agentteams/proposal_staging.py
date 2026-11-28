@@ -129,7 +129,7 @@ def apply_direct(artifact: dict[str, Any], *, root: Path, policy: Policy, grant:
 
 
 def _load(root: Path, sid: Any) -> tuple[Path, dict[str, Any]]:
-    if not isinstance(sid, str) or not _SID_RE.match(sid):
+    if not isinstance(sid, str) or not _SID_RE.fullmatch(sid):
         raise ProposalError("bad staged id")
     path = root / STAGED_REL / f"{sid}.json"
     try:

@@ -22,6 +22,7 @@ from agentteams.yaml_frontmatter import (
     FRONT_MATTER_MODEL_LINE_RE,
     parse_yaml_front_matter as _parse_yaml_front_matter,
 )
+from agentteams.slugs import SAFE_NAME_RE as _SAFE_SLUG_RE
 
 
 # A.3: Escape-hatch capture for front-matter keys not already modeled.
@@ -442,9 +443,6 @@ def agent_unchanged(canonical_agent: dict[str, Any], native_agent: dict[str, Any
         True when the native file already represents the canonical agent.
     """
     return native_agent is not None and _semantic_agent(canonical_agent) == _semantic_agent(native_agent)
-
-
-_SAFE_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
 def require_safe_slug(slug: str) -> None:

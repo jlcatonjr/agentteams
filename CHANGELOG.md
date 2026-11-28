@@ -6,6 +6,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (every integrity-pinned whole-value check refuses a trailing newline)
+
+- **What changed:** whole-value checks now use `fullmatch` instead of `re.match` on a pattern ending in `$`:
+  174 calls in 64 integrity-pinned modules and in `ingest` and `surface_matrix`. They include the clearance-scope
+  binding, the relaxing-authorization and carve-out signing key ids, the key-retirement record, the
+  toolchain-group key id, the WASM runner's agent and path checks (patterns compiled with `re.ASCII`), the
+  vulnscan ledgers, the merge-PR head checks and the brief's component slugs. Before, each accepted its value
+  followed by a newline. For a value with no trailing newline the result is unchanged. Three patterns also stop
+  admitting an embedded line break: the GitHub remote's `owner/name`, the registry's origin host and the
+  `--shrink-allow` entry path.
+- **Not converted yet:** one instance-id suffix check in the decision log, and the checks in `wasm_exec` and the
+  WASM MCP server, whose bytes are hash-pinned in the WASM bundle and need a re-pin. A test checks every pinned
+  module, patterns compiled with flags included, and names those exceptions.
+- **Who notices:** only a caller that passes a newline-terminated id, key id, digest, date or path segment to
+  one of these checks; it is now refused and must strip the value first.
+
+### fixed (the term-index gate and the merge engine parse fences with one parser)
+
+- **What changed:** `agentteams --term-check` and the merge engine now read `AGENTTEAMS` fences through one
+  function, `unfenced.validate_fences`. Before, each had its own parser: the gate accepted a file that repeats a
+  well-closed section id, which the merge engine refuses.
+- **Who notices:** a team whose fenced files repeat a section id now gets a `FENCE` finding from
+  `--term-check` (the merge engine already refused that file). The merge engine's behaviour is unchanged: it
+  still ignores an `END` outside any fence, which the gate still refuses. The gate also refuses a line that
+  carries both a `BEGIN` and an `END` marker, as before; fence messages now use the merge engine's wording.
+- **Also:** `FENCE_BEGIN_RE` and `FENCE_END_RE` are public in `agentteams.unfenced` (the `_`-prefixed names
+  are the same objects and are still used inside the package); `term_index.__all__` lists `read_capped` and `escape`;
+  `TermIndexConfig` raises `TypeError` when `source_validator` or `region_filter` is set to something that
+  cannot be called; the term-check hook and `term_index.discover` take the register directory from the config
+  instead of restating `terminology`.
+
+### security (whole-value validators refuse a value with a trailing newline; one shared slug check)
+
+- **What changed:** the carve-out registry, the retrofit fence id, the provider surface matrix and the vulnscan
+  known-entry, escalation, server-grant, handoff, note, merge-digest and run-record checks now validate a whole
+  value with `fullmatch`. Before, `re.match` with a pattern ending in `$` accepted the same value followed by a
+  newline (an entry id, a key id, a grant host, a repository name), because `$` also matches just before a final
+  newline. Removing a vulnscan known entry or note no longer acts on such an id.
+- **One slug check:** the new `agentteams.slugs` holds the agent-slug and safe-name patterns. Eleven modules
+  that restated one of them now import it (eight the agent slug, three the safe name); two more, the handoff
+  writer and the WASM team loader, keep their length caps through `is_agent_slug(value, max_len=…)`. No pattern changed its character class or cap. The module is integrity-pinned,
+  because pinned gates import it.
+- **Who notices:** only a caller that passed a newline-terminated value (for example a line read with
+  `readline()` and not stripped) to one of these checks; it is now refused and must strip the value first.
+
 ### added (`script_census`: an inventory of scripts, and which of them are copies)
 
 - **New:** `python -m agentteams.script_census inventory ROOT…` writes one CSV row per script to stdout

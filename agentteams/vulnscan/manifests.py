@@ -211,9 +211,9 @@ def unsupported_ecosystem(name: str) -> str:
         return _UNSUPPORTED_FALLBACK[name][0]
     if name in _UNSUPPORTED_WITH_SIBLING:
         return _UNSUPPORTED_WITH_SIBLING[name][0]
-    if _CSPROJ.match(name):
+    if _CSPROJ.fullmatch(name):
         return "NuGet"
-    if _DOCKERFILE.match(name):
+    if _DOCKERFILE.fullmatch(name):
         return "container images"
     return ""
 
@@ -250,14 +250,14 @@ def discover(root: Path, *, include_worktrees: bool = False) -> list[Path]:
         dirnames[:] = sorted(keep)
         names = set(filenames)
         for name in sorted(names):
-            if name in LOCKFILES or name in PLAN_ONLY_LOCKS or name in UNSUPPORTED or REQ_SCAN_NAME.match(name) \
-                    or _DOCKERFILE.match(name):
+            if name in LOCKFILES or name in PLAN_ONLY_LOCKS or name in UNSUPPORTED or REQ_SCAN_NAME.fullmatch(name) \
+                    or _DOCKERFILE.fullmatch(name):
                 found.append(here / name)
             elif name in _UNSUPPORTED_FALLBACK and _UNSUPPORTED_FALLBACK[name][1] not in names:
                 found.append(here / name)
             elif name in _UNSUPPORTED_WITH_SIBLING and _UNSUPPORTED_WITH_SIBLING[name][1] in names:
                 found.append(here / name)
-            elif _CSPROJ.match(name) and "packages.lock.json" not in names:
+            elif _CSPROJ.fullmatch(name) and "packages.lock.json" not in names:
                 found.append(here / name)
         if "Cargo.lock" in names:
             cargo_dirs.add(here)
@@ -288,7 +288,7 @@ def parse(path: Path) -> Manifest:
     name = path.name
     m = Manifest(path=path)
     try:
-        if REQ_SCAN_NAME.match(name):
+        if REQ_SCAN_NAME.fullmatch(name):
             _requirements(path, m)
         elif name in ("package-lock.json", "npm-shrinkwrap.json"):
             _npm_lock(path, m)
@@ -352,7 +352,7 @@ def _pyproject(path: Path, m: Manifest) -> None:
     PEP 503 name and version) is not counted twice. A dependency with no exact pin that no requirements file
     alongside pins makes the file *unscannable* for that part (its pins are still scanned).
     """
-    siblings = sorted(p for p in path.parent.iterdir() if REQ_SCAN_NAME.match(p.name) and p.is_file())
+    siblings = sorted(p for p in path.parent.iterdir() if REQ_SCAN_NAME.fullmatch(p.name) and p.is_file())
     if not siblings:
         m.unscannable = "pyproject.toml without a lockfile — pin with uv/poetry lock or requirements"
         return

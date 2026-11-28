@@ -375,6 +375,7 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/cli/clearance_binding.py",      # the sha-bound clearance check operator scripts gate on
     "agentteams/cli/sandbox_effects.py",        # Rule 15/D7: the seven sandbox-relaxation kinds + token vocabulary
     "agentteams/sandbox_tokens.py",             # Rule 15/D7: the grant-token spelling sandbox_effects re-exports
+    "agentteams/slugs.py",                      # the slug checks, relied on by the pinned gates that import it
     "agentteams/cli/sandbox_relaxation_gate.py",  # Rule 15/D7: the Ed25519 gate for turning a sandbox off / widening
     "agentteams/cli/s10_exempt_gate.py",         # Rule 15: the Ed25519 gate for the S-10 local-repository carve-out
     "agentteams/cli/s10_deprecation_gate.py",    # Rule 15: the Ed25519 gate for the S-10 cooldown deprecation (#592)

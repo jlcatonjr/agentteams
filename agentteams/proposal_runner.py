@@ -546,7 +546,7 @@ class Runner:
                 raise RunnerError("unreadable request (not a regular JSON file)") from exc
             if channel == "orchestrator":  # first, so every later refusal is sealed too
                 key_hex = request.pop("reply_key", None) if isinstance(request, dict) else None
-                if not (isinstance(key_hex, str) and _KEY_RE.match(key_hex)):
+                if not (isinstance(key_hex, str) and _KEY_RE.fullmatch(key_hex)):
                     # Never answer in the clear where the session can read it: a client without a reply key is
                     # older than the sealed channel (downgrade refused, 2026-10-11).
                     raise RunnerError("this client is older than the runner's sealed orchestrator channel; use an "
@@ -574,7 +574,7 @@ class Runner:
         now = time.time()
         acks_fd = self._open_session_dir(ACKS_REL)
         try:
-            acks = {e.name for e in os.scandir(acks_fd) if _ID_RE.match(e.name)}
+            acks = {e.name for e in os.scandir(acks_fd) if _ID_RE.fullmatch(e.name)}
             for path in (self.root / RESULTS_REL).glob("*.json"):
                 if path.stem in acks or now - path.stat().st_mtime > RESULT_TTL_SECONDS:
                     path.unlink(missing_ok=True)
@@ -622,7 +622,7 @@ class Runner:
                         if entry.name[: -len(READY_SUFFIX)] + ".json" not in names:  # a marker without its request
                             os.unlink(entry.name, dir_fd=requests_fd)
                         continue
-                    if not (entry.name.endswith(".json") and _ID_RE.match(entry.name[: -len(".json")])):
+                    if not (entry.name.endswith(".json") and _ID_RE.fullmatch(entry.name[: -len(".json")])):
                         continue  # temp files, stray names: ignored, never opened
                     if not entry.is_file(follow_symlinks=False):
                         os.unlink(entry.name, dir_fd=requests_fd)
@@ -747,7 +747,7 @@ def poll_result(root: Path, request_id: str) -> dict[str, Any] | None:
     Raises:
         RunnerError: On a bad id, or a runner that stopped answering while the request is still pending.
     """
-    if not _ID_RE.match(request_id):
+    if not _ID_RE.fullmatch(request_id):
         raise RunnerError("bad request id")
     sealed_path = root / SEALED_RESULTS_REL / f"{request_id}.sealed"
     key = _REPLY_KEYS.get(request_id)
@@ -802,7 +802,7 @@ def wait_result(root: Path, request_id: str, *, timeout: float = 120.0) -> dict[
     Raises:
         RunnerError: On a bad id, a timeout, or a runner that stopped answering.
     """
-    if not _ID_RE.match(request_id):
+    if not _ID_RE.fullmatch(request_id):
         raise RunnerError("bad request id")
     deadline = time.time() + timeout
     while time.time() < deadline:

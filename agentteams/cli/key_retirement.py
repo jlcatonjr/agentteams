@@ -141,25 +141,25 @@ def validate(doc: object, key_id: str) -> dict:
     """
     if not isinstance(doc, dict) or set(doc) != set(RECORD_FIELDS):
         raise RuntimeError(f"a retirement record must have exactly the fields {sorted(RECORD_FIELDS)}")
-    if doc["key_id"] != key_id or not KEY_ID_RE.match(key_id):
+    if doc["key_id"] != key_id or not KEY_ID_RE.fullmatch(key_id):
         raise RuntimeError(f"the record names key {doc['key_id']!r}, not {key_id!r}")
     signer = doc["signed_by"]
-    if not isinstance(signer, str) or not KEY_ID_RE.match(signer) or signer == key_id:
+    if not isinstance(signer, str) or not KEY_ID_RE.fullmatch(signer) or signer == key_id:
         raise RuntimeError("signed_by must name a different key id (a key cannot sign its own retirement)")
     not_after = doc["not_after"]
     try:
-        if not isinstance(not_after, str) or not _DATE_RE.match(not_after):
+        if not isinstance(not_after, str) or not _DATE_RE.fullmatch(not_after):
             raise ValueError(not_after)
         date.fromisoformat(not_after)
     except ValueError as exc:
         raise RuntimeError(f"not_after must be a YYYY-MM-DD date, not {not_after!r}") from exc
-    if not (isinstance(doc["binding"], str) and _BINDING_RE.match(doc["binding"])):
+    if not (isinstance(doc["binding"], str) and _BINDING_RE.fullmatch(doc["binding"])):
         raise RuntimeError("binding must be '<project>:<team dir>'")
     digests = doc["signature_sha256"]
-    if (not isinstance(digests, list) or not all(isinstance(d, str) and _DIGEST_RE.match(d) for d in digests)
+    if (not isinstance(digests, list) or not all(isinstance(d, str) and _DIGEST_RE.fullmatch(d) for d in digests)
             or digests != sorted(set(digests))):
         raise RuntimeError("signature_sha256 must be a sorted list of distinct lowercase sha256 hex digests")
-    if not (isinstance(doc["signature"], str) and _SIGNATURE_RE.match(doc["signature"])):
+    if not (isinstance(doc["signature"], str) and _SIGNATURE_RE.fullmatch(doc["signature"])):
         raise RuntimeError("signature must be a lowercase hex Ed25519 signature")
     return doc
 
@@ -252,7 +252,7 @@ def binding(team_dir: Path) -> str:
     log = _read_json(Path(team_dir) / "references" / "build-log.json", "build log")
     project = _slugify(str(log.get("project_name", "") if isinstance(log, dict) else "")).strip("-")
     value = f"{project}:{Path(team_dir).resolve().relative_to(root).as_posix()}"
-    if not _BINDING_RE.match(value):
+    if not _BINDING_RE.fullmatch(value):
         raise RuntimeError(f"{team_dir}'s build log has no usable project_name to bind a retirement record to")
     return value
 
@@ -329,7 +329,7 @@ def applicable_records(team_dir: Path, key: bytes) -> list[tuple[Path, str]]:
         for path in _record_paths(d):
             rid = path.name[: -len(RECORD_SUFFIX)]
             pem = d / STORE_REL / f"{rid}.pub.pem"
-            if KEY_ID_RE.match(rid) and lstat_or_none(pem, "verify key") is not None and material(pem) == key:
+            if KEY_ID_RE.fullmatch(rid) and lstat_or_none(pem, "verify key") is not None and material(pem) == key:
                 found.append((d, rid))
     return found
 

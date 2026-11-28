@@ -42,7 +42,6 @@ collects the planned writes with zero filesystem side effects (no mkdir).
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -51,6 +50,7 @@ import jsonschema
 
 from agentteams.atomicio import _atomic_write_text
 from agentteams.backup import BACKUP_DIR_NAME
+from agentteams.slugs import SAFE_NAME_RE as _SAFE_SLUG_RE  # slugs become path components
 from agentteams.yaml_frontmatter import parse_yaml_front_matter
 
 __all__ = [
@@ -64,10 +64,6 @@ __all__ = [
 TEAM_FILE_NAME = "team.cai.json"
 # Default location convention under a project root (plan §5.5).
 DEFAULT_CANONICAL_SUBDIR = ".agentteams/canonical"
-
-# Slugs become path components; keep them filesystem-safe and
-# traversal-proof (no '/', no '..', no leading dot).
-_SAFE_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 # Top-level CAI keys that explode to files rather than living in
 # team.cai.json. Everything else passes through unchanged.

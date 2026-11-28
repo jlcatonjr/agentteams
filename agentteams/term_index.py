@@ -41,8 +41,8 @@ from agentteams._term_text import (
 __all__ = [
     "BAD", "FOREIGN", "MISSING", "NEUTRAL_SCHEMA", "OK", "RESEARCHTEAM_SCHEMA", "SCHEMA_VERSION",
     "Assessment", "Matcher", "SourceValidator", "TermIndexConfig", "assess", "check_project", "discover",
-    "disc_violations", "documents", "form_key", "glob_match", "load_register", "mask", "quoted_spans",
-    "read_document", "read_manifest", "register_text_problems", "shown", "stray_index_files",
+    "disc_violations", "documents", "escape", "form_key", "glob_match", "load_register", "mask", "quoted_spans",
+    "read_capped", "read_document", "read_manifest", "register_text_problems", "shown", "stray_index_files",
 ]
 
 NEUTRAL_SCHEMA = "agentteams-term-register"
@@ -170,6 +170,17 @@ class TermIndexConfig:
     rebuild_hint: str = "term-build"
     glossary_hint: str = "Where each term occurs: the term-index query."
 
+    def __post_init__(self) -> None:
+        """Refuse a callable field that is set to something that cannot be called.
+
+        Raises:
+            TypeError: ``source_validator`` or ``region_filter`` is neither ``None`` nor callable.
+        """
+        for name in ("source_validator", "region_filter"):
+            value = getattr(self, name)
+            if value is not None and not callable(value):
+                raise TypeError(f"TermIndexConfig.{name} must be None or callable, not {type(value).__name__}")
+
 
 @dataclass
 class Assessment:
@@ -202,7 +213,7 @@ def shown(path: str) -> str:
 
 
 def discover(base: Path, is_project: Callable[[Path], bool], *, pruned: frozenset[str] = frozenset(),
-             skip_dir: str = "terminology", max_depth: int = 12) -> list[Path]:
+             skip_dir: str = TermIndexConfig.dir_name, max_depth: int = 12) -> list[Path]:
     """Every project directory under ``base``, nested ones included, down to ``max_depth`` levels.
 
     Args:

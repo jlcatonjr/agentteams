@@ -34,6 +34,7 @@ from agentteams.unfenced import (  # noqa: F401
     _unfenced_regions,
     is_trackable_constraint_line,
     unfenced_lines,
+    validate_fences,
 )
 
 
@@ -702,42 +703,11 @@ def _extract_fenced_regions(content: str) -> dict[str, str] | str:
     Returns a dict mapping ``section_id`` to the full fenced block (including
     the BEGIN and END markers) on success, or an error message string on failure.
 
-    Failure conditions: unclosed BEGIN, duplicate section_id, mismatched END.
+    Failure conditions are :func:`agentteams.unfenced.validate_fences`'s: unclosed BEGIN,
+    duplicate section_id, mismatched END, nested BEGIN. An END outside any fence is ignored.
     """
-    regions: dict[str, str] = {}
-    lines = content.splitlines(keepends=True)
-    i = 0
-    while i < len(lines):
-        begin_match = _FENCE_BEGIN_RE.search(lines[i])
-        if begin_match:
-            sid = begin_match.group("sid")
-            if sid in regions:
-                return f"Duplicate section_id '{sid}'"
-            block_lines = [lines[i]]
-            i += 1
-            closed = False
-            while i < len(lines):
-                end_match = _FENCE_END_RE.search(lines[i])
-                if end_match:
-                    end_sid = end_match.group("sid")
-                    if end_sid != sid:
-                        return f"Mismatched END: expected '{sid}', got '{end_sid}'"
-                    block_lines.append(lines[i])
-                    closed = True
-                    i += 1
-                    break
-                # Check for nested BEGIN (not allowed)
-                if _FENCE_BEGIN_RE.search(lines[i]):
-                    nested_sid = _FENCE_BEGIN_RE.search(lines[i]).group("sid")
-                    return f"Nested fence not allowed: '{nested_sid}' inside '{sid}'"
-                block_lines.append(lines[i])
-                i += 1
-            if not closed:
-                return f"Unclosed fence: '{sid}' has no END marker"
-            regions[sid] = "".join(block_lines)
-        else:
-            i += 1
-    return regions
+    spans = validate_fences(content, orphan_end="ignore")
+    return spans if isinstance(spans, str) else {s.sid: content[s.start:s.end] for s in spans}
 
 
 def _kept_fenced_sections(rel_path: str, fresh_content: str, existing_text: str) -> bool:

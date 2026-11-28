@@ -37,8 +37,8 @@ class GreenPr:
     head: str      # 40-hex head commit
 
     def __post_init__(self) -> None:
-        if not _REPO.match(self.repo) or not isinstance(self.number, int) or self.number <= 0 \
-                or not _SHA.match(self.head):
+        if not _REPO.fullmatch(self.repo) or not isinstance(self.number, int) or self.number <= 0 \
+                or not _SHA.fullmatch(self.head):
             raise ValueError("not a valid remediation PR identifier")
 
 
@@ -61,7 +61,7 @@ def render_script(prs: list[GreenPr], run_name: str) -> str:
     """Return the digest script text."""
     lines = [
         "#!/usr/bin/env bash",
-        f"# vulnscan merge digest for run {run_name if _RUN_NAME.match(run_name) else '(unknown)'}: green "
+        f"# vulnscan merge digest for run {run_name if _RUN_NAME.fullmatch(run_name) else '(unknown)'}: green "
         "remediation PRs, one confirmation each.",
         "# Runs with YOUR gh credentials. Nothing merges unless you answer y. --match-head-commit makes GitHub",
         "# refuse a PR whose head moved after this file was written. Machine-local; never committed or published.",

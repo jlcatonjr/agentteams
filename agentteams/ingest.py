@@ -236,9 +236,9 @@ def _first_paragraph(text: str) -> str:
         next_stripped = lines[i + 1].strip() if i + 1 < n else ""
         is_boundary = (
             stripped.startswith(("#", ">", "|"))
-            or _SETEXT_OR_HR_RE.match(stripped)
+            or _SETEXT_OR_HR_RE.fullmatch(stripped)
             or _LIST_MARKER_RE.match(stripped)
-            or (not para and bool(_SETEXT_OR_HR_RE.match(next_stripped)))  # setext heading text
+            or (not para and bool(_SETEXT_OR_HR_RE.fullmatch(next_stripped)))  # setext heading text
         )
         if is_boundary:
             if para:
@@ -843,7 +843,7 @@ def validate(description: dict[str, Any]) -> list[str]:
         errors.append("project_goal is required and must not be empty")
 
     for component in description.get("components", []):
-        if not re.match(r"^[a-z0-9\-]+$", component.get("slug", "")):
+        if not re.fullmatch(r"^[a-z0-9\-]+$", component.get("slug", "")):
             errors.append(
                 f"Component slug must be lowercase alphanumeric with hyphens: {component.get('slug')!r}"
             )

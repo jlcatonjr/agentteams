@@ -116,7 +116,7 @@ def parse_updateinfo(parts: list[str]) -> UpdateInfo | None:
     """
     if len(parts) != 5 or parts[0] != "UPDATEINFO" or parts[1] not in UPDATEINFO_PASSES:
         return None
-    if not _CVE.match(parts[3]) or not parts[4]:
+    if not _CVE.fullmatch(parts[3]) or not parts[4]:
         return None
     return UpdateInfo(parts[1], parts[2], parts[3], parts[4])
 
@@ -133,7 +133,7 @@ def ubuntu_ecosystems(version_id: str) -> tuple[str, str] | None:
     """
     if not re.fullmatch(r"\d\d\.\d\d", version_id):
         return None
-    m = _LTS.match(version_id)
+    m = _LTS.fullmatch(version_id)
     suffix = ":LTS" if m and int(m.group(1)) % 2 == 0 else ""
     return f"Ubuntu:{version_id}{suffix}", f"Ubuntu:Pro:{version_id}{suffix}"
 
@@ -183,13 +183,13 @@ def _cves(advisory: str) -> list[str]:
     Raises:
         _http.FeedError: The advisory record could not be read.
     """
-    if _CVE.match(advisory):
+    if _CVE.fullmatch(advisory):
         return [advisory]
     rec = osv.details(advisory)
     found = []
     for field in ("aliases", "upstream"):
         vals = rec.get(field) if isinstance(rec, dict) else None
-        found += [v for v in (vals if isinstance(vals, list) else []) if isinstance(v, str) and _CVE.match(v)]
+        found += [v for v in (vals if isinstance(vals, list) else []) if isinstance(v, str) and _CVE.fullmatch(v)]
     return sorted(set(found))
 
 

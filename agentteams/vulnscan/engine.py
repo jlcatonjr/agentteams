@@ -156,7 +156,7 @@ def analyze(deps: list[tuple[str, Dep]], report: Report, *, distro_check: bool =
             per_target[target].append(d)
         for target, ds in per_target.items():
             locs = sorted({d.source for d in ds})
-            distro = distro_check and eco == "PyPI" and all(DISTRO_LOCATION.match(loc) for loc in locs)
+            distro = distro_check and eco == "PyPI" and all(DISTRO_LOCATION.fullmatch(loc) for loc in locs)
             scope = "runtime" if any(d.scope == "runtime" for d in ds) else "dev"
             report.findings.append(Finding(
                 kind="package", target=target, name=name, version=ver, ecosystem=eco, scope=scope,
@@ -398,10 +398,10 @@ def _shown(iv: specifiers.Interval) -> str:
 
 def _range_file(path: Path, m: Manifest, repo: Path) -> specifiers.RangeFile | None:
     """Return the unpinned requirements of an unscannable Python manifest, or None when it has none to check."""
-    if REQ_SCAN_NAME.match(path.name) and not m.deps and m.unpinned:
+    if REQ_SCAN_NAME.fullmatch(path.name) and not m.deps and m.unpinned:
         return specifiers.read_requirements(path, repo)
     if path.name == "pyproject.toml" and m.unscannable and not m.unscannable.startswith("could not parse"):
-        siblings = [p for p in path.parent.iterdir() if REQ_SCAN_NAME.match(p.name) and p.is_file()]
+        siblings = [p for p in path.parent.iterdir() if REQ_SCAN_NAME.fullmatch(p.name) and p.is_file()]
         return specifiers.read_pyproject(path, [d.name for d in m.deps]
                                          + [d.name for s in siblings for d in parse(s).deps])
     return None
@@ -483,7 +483,7 @@ def scan_path(root: Path, *, include_worktrees: bool = False, exclude: Iterable[
         if pol.level == "off" and target not in report.brief_off:
             report.brief_off.append(target)   # a brief cannot switch off what the operator scans
         in_repo = path.relative_to(repo).as_posix()
-        if unpinned_ranges and (REQ_SCAN_NAME.match(path.name) or path.name == "pyproject.toml"):
+        if unpinned_ranges and (REQ_SCAN_NAME.fullmatch(path.name) or path.name == "pyproject.toml"):
             index_files[target].append((path, repo))   # brief-excluded too: it still names the repository's index
         if pol.exclude_paths and project_policy.is_excluded(in_repo, pol.exclude_paths):
             report.excluded.append(f"{target}: {in_repo}")
@@ -701,7 +701,7 @@ def requires_python(name: str, version: str) -> str:
     """
     key = (name.lower(), version)
     if key not in _REQUIRES_PYTHON:
-        if not (_SAFE_NAME.match(name) and _SAFE_NAME.match(version)):
+        if not (_SAFE_NAME.fullmatch(name) and _SAFE_NAME.fullmatch(version)):
             raise _http.FeedError(f"{name[:40]!r} {version[:40]!r} is not a PyPI name and version")
         data = _http.fetch_json(f"{_http.PYPI_JSON}/{name}/{version}/json")
         info = (data or {}).get("info") if isinstance(data, dict) else None
@@ -724,7 +724,7 @@ def held_by_interpreter(target: str, pysites: list[tuple[str, str]], report: Rep
         report: Report holding the package findings; extended in place.
     """
     for loc, line in sorted(set(pysites)):
-        if DISTRO_LOCATION.match(loc) or not re.fullmatch(r"\d+\.\d+", line):
+        if DISTRO_LOCATION.fullmatch(loc) or not re.fullmatch(r"\d+\.\d+", line):
             continue
         cands = [f for f in report.findings if f.kind == "package" and f.ecosystem == "PyPI" and f.fix
                  and loc in f.locations and f.target == target]
@@ -775,7 +775,7 @@ def host_evidence(digest: str, files: str, deny: str) -> str:
         ``sha256:<hex>;files=N;deny=M``, or "" when the line is malformed or covers no file or no deny rule (a known
         entry then cannot key on it).
     """
-    if not (_HEX64.match(digest) and _COUNT.match(files) and _COUNT.match(deny)):
+    if not (_HEX64.fullmatch(digest) and _COUNT.fullmatch(files) and _COUNT.fullmatch(deny)):
         return ""
     return f"sha256:{digest};files={files};deny={deny}"
 

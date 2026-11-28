@@ -245,8 +245,8 @@ def check(formula: str, *, apply: bool, run: Runner = _default_run, today: date 
     if dry.returncode:
         raise ExecError(f"brew upgrade --dry-run {formula} failed (exit {dry.returncode})")
     lines = [ln.strip() for ln in (dry.stdout or "").splitlines() if ln.strip()]
-    ups = [m for ln in lines if (m := _UPGRADE.match(ln))]
-    other = [ln for ln in lines if not _UPGRADE.match(ln) and not _HEADER.match(ln)]
+    ups = [m for ln in lines if (m := _UPGRADE.fullmatch(ln))]
+    other = [ln for ln in lines if not _UPGRADE.fullmatch(ln) and not _HEADER.fullmatch(ln)]
     if len(ups) != 1 or ups[0][1] != formula or other:
         raise ExecError(f"the dry run must upgrade exactly {formula} and nothing else; it shows: {lines[:8]}")
     old, new = ups[0][2], ups[0][3]
@@ -288,7 +288,7 @@ def precheck(target: str, payload: dict[str, Any] | None) -> str:
     """
     if why := grant_v2.refused_formula(target):
         raise ExecError(f"runtime-patch refuses {target!r}: it {why}")
-    if not HEX64.match(str((payload or {}).get(CONFIRM_KEY, ""))):
+    if not HEX64.fullmatch(str((payload or {}).get(CONFIRM_KEY, ""))):
         raise ExecError(f"runtime-patch runs only the plan the operator confirmed: vulnscan act runtime-patch {target}")
     return target
 

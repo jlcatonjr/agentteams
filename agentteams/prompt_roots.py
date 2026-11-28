@@ -297,7 +297,7 @@ def _diff_file(rel: str, recorded: dict[str, str], current: dict[str, str] | Non
     if current is None:
         return [f"{rel!r}: removed or unreadable"]
     if WHOLE_FILE in recorded or WHOLE_FILE in current:
-        same = recorded == current and all(_HEX64.match(h) for h in recorded.values())
+        same = recorded == current and all(_HEX64.fullmatch(h) for h in recorded.values())
         return [] if same else [f"{rel!r}: content changed"]
     out = []
     for sid in sorted(set(recorded) | set(current)):
@@ -305,7 +305,7 @@ def _diff_file(rel: str, recorded: dict[str, str], current: dict[str, str] | Non
             out.append(f"{rel!r}: fenced region {sid!r} removed")
         elif sid not in recorded:
             out.append(f"{rel!r}: fenced region {sid!r} added")
-        elif not _HEX64.match(recorded[sid]) or recorded[sid] != current[sid]:
+        elif not _HEX64.fullmatch(recorded[sid]) or recorded[sid] != current[sid]:
             out.append(f"{rel!r}: fenced region {sid!r} changed")
     return out
 

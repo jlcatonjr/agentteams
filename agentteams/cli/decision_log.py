@@ -559,7 +559,7 @@ def _load_verify_key(output_dir: Path, key_id: str, *, signature: str) -> str:
             *unavailable* — the availability gate), or it cannot be read / escapes the store, or
             the key is retired and ``signature`` is not in its signed snapshot (``key_retirement``).
     """
-    if not key_id or not _KEY_ID_RE.match(key_id):
+    if not key_id or not _KEY_ID_RE.fullmatch(key_id):
         raise RuntimeError(f"relaxing authorization names a missing/invalid key_id ({key_id!r})")
     store = output_dir / _VERIFY_KEY_STORE_REL
     path = store / f"{key_id}.pub.pem"

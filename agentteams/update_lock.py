@@ -73,7 +73,7 @@ INVOKER_ENV_MARKERS: tuple[tuple[str, str], ...] = (
 
 #: Flags whose value is kept in recorded argv (a framework id, a policy name, adopted slugs).
 _KEPT_VALUE_FLAGS = frozenset({"--framework", "-f", "--shrink-policy", "--adopt-only"})
-_SLUG_VALUE_RE = re.compile(r"^[a-z0-9][a-z0-9,_-]{0,199}$")
+_SLUG_VALUE_RE = re.compile(r"^[a-z0-9][a-z0-9,_-]{0,199}$")  # not agentteams.slugs: a comma-joined slug list
 _SHA_RE = re.compile(r"^[0-9a-f]{40,64}$")
 _MAX_PACKED_REFS = 16 * 1024 * 1024
 _SANDBOX_ERRNOS = frozenset({errno.EPERM, errno.EACCES, errno.EROFS})
@@ -262,7 +262,7 @@ def agentteams_commit() -> str:
             return "unknown"
         git_dir, common = found
         head = gitdirs.read_pointer(git_dir / "HEAD")
-        if _SHA_RE.match(head):
+        if _SHA_RE.fullmatch(head):
             return head
         ref = head[5:].strip() if head.startswith("ref: ") else ""
         if not ref.startswith("refs/") or ".." in ref.split("/"):
@@ -270,12 +270,12 @@ def agentteams_commit() -> str:
         for root in (git_dir, common):
             if os.path.lexists(root / ref):
                 sha = gitdirs.read_pointer(root / ref)
-                return sha if _SHA_RE.match(sha) else "unknown"
+                return sha if _SHA_RE.fullmatch(sha) else "unknown"
         if os.path.lexists(common / "packed-refs"):
             packed = read_regular_nofollow(common / "packed-refs", _MAX_PACKED_REFS).decode("utf-8", "replace")
             for line in packed.splitlines():
                 parts = line.split()
-                if len(parts) == 2 and parts[1] == ref and _SHA_RE.match(parts[0]):
+                if len(parts) == 2 and parts[1] == ref and _SHA_RE.fullmatch(parts[0]):
                     return parts[0]
     except (OSError, ValueError, gitdirs.GitDirError):
         return "unknown"
