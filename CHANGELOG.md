@@ -130,12 +130,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   restore `Write`/`Edit` after turning `write_policy` off, or to add `Read` when switching a team to the
   read-only set; and any script that ignored the command's exit code.
 
-### docs (correction: #616 is not fixed in 1.3.1; it is planned for 1.3.2)
+### docs (correction: #616 is not fixed in 1.3.1, 1.3.2 or 1.3.3; it ships in 1.4.0)
 
 - The [1.3.0] and [1.3.0-rc.1] release notes said the known issue #616 would be fixed in 1.3.1. 1.3.1 shipped with
-  only the fix for a HALT with no usable id, so those two lines now say 1.3.2 here. The released text on `main` and
-  `release/1.3` is unchanged; the v1.3.1 GitHub release notes carry the same correction.
-- Until 1.3.2 the workaround stands: record no PASS on an id with an open HALT, and after a retraction treat rows
+  only the fix for a HALT with no usable id, and 1.3.2 and 1.3.3 did not take the fix either, so those two lines now
+  say 1.4.0 here. The fix is on `dev` (the two `#616` security entries in this section). The released text on `main` and
+  `release/1.3` is unchanged; the v1.3.1 GitHub release notes carry the first correction.
+- Until 1.4.0 the workaround stands: record no PASS on an id with an open HALT, and after a retraction treat rows
   newer than the HALT as void and record a fresh PASS.
 
 ### security (an operator can retire a verify key without revoking what it already signed)
@@ -891,8 +892,8 @@ rc.2, so the candidates were checked by CI and review only. The full changes are
   `--shrink-policy=allow`. Where a merge prints a stale cross-surface notice (F10), re-render that surface with
   `--update --overwrite` or delete the quoted lines.
 - **Supported from 1.3.0:** the WASM sandbox core is under SemVer (STABILITY.md §7, #568).
-- **Known issue (#616), to be fixed in 1.3.2.** A PASS recorded for an action while a HALT on it is open takes effect
-  when that HALT is retracted. Until 1.3.2, record no PASS on an id with an open HALT, and after a retraction treat
+- **Known issue (#616), to be fixed in 1.4.0.** A PASS recorded for an action while a HALT on it is open takes effect
+  when that HALT is retracted. Until 1.4.0, record no PASS on an id with an open HALT, and after a retraction treat
   rows newer than the HALT as void and record a fresh PASS.
 
 Install it from its signed tag, and verify the tag before installing.
@@ -961,8 +962,8 @@ stays at v1.2.2 until 1.3.0 is released. The entries below it are everything tha
   `--update --overwrite`, or delete the quoted lines by hand.
 - **Supported from 1.3.0:** the WASM sandbox core is under SemVer (STABILITY.md §7, #568). **Beta:**
   `agentteams.term_index` and `--term-check` (#548), and the WASM streaming session mode (#567).
-- **Known issue (#616), to be fixed in 1.3.2.** A PASS recorded for an action while a HALT on it is open takes effect
-  when that HALT is retracted. Until 1.3.2, record no PASS on an id with an open HALT, and after a retraction treat
+- **Known issue (#616), to be fixed in 1.4.0.** A PASS recorded for an action while a HALT on it is open takes effect
+  when that HALT is retracted. Until 1.4.0, record no PASS on an id with an open HALT, and after a retraction treat
   rows newer than the HALT as void and record a fresh PASS.
 
 Release-candidate soak: v1.3.0 follows once infrastructureManagement reports that every consumer repository rendered
