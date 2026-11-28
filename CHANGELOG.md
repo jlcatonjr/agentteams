@@ -67,8 +67,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   could re-resolve any transitive entry to a release published hours ago that no scan had seen.
 - **Now:** npm first runs with `--before` 14 days ago. When OSV finds every package the scan flagged fixed in that
   lockfile, and no advisory added, it is kept and the output says `resolved inside the cooldown cutoff`. Otherwise
-  the lockfile is restored byte for byte and npm runs exactly as before. A first run that fails or is cut short
-  leaves the lockfile as it was.
+  the lockfile is restored byte for byte and npm runs exactly as before. A first run that fails, is cut short or
+  raises leaves the lockfile as it was. A folder holding both `package-lock.json` and `npm-shrinkwrap.json` gets
+  only the run without a cutoff, as before.
 - **Not done yet:** when the no-cutoff run is needed, the very new transitive versions it brings in are not listed
   in the PR or marked for review.
 - **Who notices:** operators of the remediation executor: more npm fixes use older releases, and each npm fix may
@@ -101,10 +102,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the mirror is trusted: it must be a real directory and a linked worktree of the checkout (`.git` a regular file
   pointing into the checkout's `.git/worktrees`, its `commondir` leading back, no object alternates); its git config
   must pass the same filter-driver check the executor uses before any other git runs there; it must sit at exactly
-  the recorded commit with no tracked change (submodules ignored), no skip-worktree or assume-unchanged entry, and
-  no untracked file, ignored files included. Otherwise it scans the checkout as before.
+  the recorded commit with no tracked change (submodules ignored), no skip-worktree or assume-unchanged entry, no
+  populated submodule folder, and no untracked file, ignored files included. The day's refresh record is read
+  only as a regular file. Otherwise it scans the checkout as before.
 - **Labels:** the *Scanned* cell says ``mirror `<name>` (stale: last refreshed <date>, <sha8>)`` (with `; moved
-  during the scan` when its HEAD changed while it was read), `checkout (last good mirror refused: <reason>)`, or
+  by the end of the run` when its HEAD changed after it was chosen), `checkout (last good mirror refused: <reason>)`, or
   `checkout (no mirror refreshed in 7 days)`. `repos-<name>.json` adds `scanned_from_as_of`, and the freshness
   section opens with one line counting today's refreshes, failures and what each repository was scanned from.
 - **Newly accepted (Rule 12):** scanning the default branch as of an `ok` record up to 7 days old. A fix merged

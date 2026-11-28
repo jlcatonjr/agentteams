@@ -64,7 +64,7 @@ from agentteams.vulnscan.versions import is_final, major, version_key
 
 PYPI = _http.PYPI_JSON
 NPM_REGISTRY = "https://registry.npmjs.org/"    # fixed: a repository .npmrc cannot redirect the unattended fix
-NPM_LOCKFILES = ("package-lock.json", "npm-shrinkwrap.json")
+NPM_LOCKFILES = npm_ops.NPM_LOCKFILES   # defined in the leaf npm_ops, which snapshots them (audit_fix)
 #: The action of a transitive row ``stage-major`` moved with its raised direct parent (vfr-b.B3): fixed by the
 #: parent's row, so it is never counted as held or open on its own.
 MOVES_WITH = npm_groups.MOVES_WITH
