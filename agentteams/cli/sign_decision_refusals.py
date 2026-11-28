@@ -1,7 +1,8 @@
 """sign_decision_refusals.py — why ``--sign-decision`` refuses a spec before the key is read.
 
 Each check returns the refusal sentence, or None. ``operator_signing.sign_decision`` prints it and stops: the team
-dir is not one the gate reads, the spec names two authors, the row is relaxing but not traceable the way the gate
+dir is not one the gate reads, the spec names two authors, its ``expires_at`` is one the gate would not honour as
+written (``decision_expiry.spec_expiry_refusal``), the row is relaxing but not traceable the way the gate
 requires, the log cannot hold a cell the row populates, the row's author is off the roster the gate checks, or the
 row is a clearance the gate would treat as void (an id under an open HALT, #616), or the row's gate would refuse to
 activate it under the aggregate cap of relaxing exceptions.
@@ -224,7 +225,8 @@ def aggregate_cap_check(output_dir: Path, row: dict[str, str], *, relaxing: bool
 def pre_key_refusal(output_dir: Path, row: dict[str, str], fieldnames: list[str] | None) -> str | None:
     """The first refusal for a fully built row, in the order ``--sign-decision`` reports them, or None.
 
-    One author, a relaxing row traceable as the gate requires, an authorizing author on the roster, no clearance
+    One author, an ``expires_at`` the gate can read (a PASS or CONDITIONAL PASS, a UTC offset, in the future), a
+    relaxing row traceable as the gate requires, an authorizing author on the roster, no clearance
     under an open HALT, and a log that can hold every cell the row carries.
 
     Args:
@@ -238,9 +240,12 @@ def pre_key_refusal(output_dir: Path, row: dict[str, str], fieldnames: list[str]
     Raises:
         Nothing: each check turns the ``RuntimeError`` it can meet (an unreadable roster or log) into a refusal.
     """
-    return (identity_refusal(row) or lineage_refusal(output_dir, row) or author_refusal(output_dir, row, fieldnames)
-            or open_halt_refusal(output_dir, row, fieldnames) or append_refusal(row, fieldnames))
+    from agentteams.cli.decision_expiry import spec_expiry_refusal
+
+    return (identity_refusal(row) or spec_expiry_refusal(row) or lineage_refusal(output_dir, row)
+            or author_refusal(output_dir, row, fieldnames) or open_halt_refusal(output_dir, row, fieldnames)
+            or append_refusal(row, fieldnames))
 
 
-__all__ = ["aggregate_cap_check", "append_refusal","author_refusal", "identity_refusal", "lineage_refusal", "open_halt_refusal",
-           "pre_key_refusal", "sign_decision_team_refusal", "stored_view"]
+__all__ = ["aggregate_cap_check", "append_refusal", "author_refusal", "identity_refusal", "lineage_refusal",
+           "open_halt_refusal", "pre_key_refusal", "sign_decision_team_refusal", "stored_view"]

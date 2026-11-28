@@ -280,6 +280,31 @@ underlying predicates.
 The `--verify-integrity` report lines: signed rows that bind their text, those that don't, a missing column, and
 any mismatched row. Empty when the log is absent, unreadable or has no signed row. Advisory only.
 
+## Decision expiry
+
+> *Source: `agentteams/cli/decision_expiry.py`*
+
+An optional `expires_at` on a decision row, which the gate enforces. It is the entry after `text_digest` in
+`decision_log._OPTIONAL_SIGNED_AXES`, so it is signed and chained only when non-empty, and a row without it keeps
+its payload byte for byte. It applies to a `PASS` or `CONDITIONAL PASS`; a `HALT` or `HALT-RETRACTED` never expires.
+The value is ISO-8601 with an explicit offset or `Z`. The module is integrity-pinned and in the signing closure.
+
+### `expiry_problem(row, *, now=None) -> str | None`
+
+Why the row's `expires_at` stops it clearing: it is at or before `now` (by the clock of the machine running the
+gate), or it does not parse or has no UTC offset (fail-closed). None when the cell is empty or in the future.
+
+### `assert_unexpired(row, *, action, now=None)`
+
+Raises `RuntimeError` naming the expiry. `security_gate._assert_destructive_action_allowed` calls it on the newest
+matching `PASS` / `CONDITIONAL PASS` after the row authenticates, so an expired newest row refuses and an older row
+is never tried in its place. Nothing is consumed.
+
+### `spec_expiry_refusal(row, *, now=None) -> str | None`
+
+`--sign-decision`'s check of a spec's `expires_at`, run with the other pre-key refusals: refused on a verdict other
+than `PASS` / `CONDITIONAL PASS`, without a UTC offset, unparseable, or not in the future.
+
 ## Sandbox and WASM flags
 
 The switches and commands added by the WASM sandbox program, and where each is handled. Option semantics are in the

@@ -57,6 +57,7 @@ SIGNING_CLOSURE: frozenset[str] = frozenset({
     "agentteams/cli/signed_ledger.py",
     "agentteams/cli/decision_log.py",
     "agentteams/cli/decision_text.py",  # computes the signed text_digest
+    "agentteams/cli/decision_expiry.py",  # imported by decision_log at module level; checks the spec's expires_at
     "agentteams/cli/decision_lineage.py",  # imported by decision_log at module level
     "agentteams/cli/decision_authors.py",  # imported by decision_log at module level
     "agentteams/cli/sign_decision_refusals.py",  # sign_decision's refusals, run before the key read
@@ -666,6 +667,8 @@ def sign_decision(output_dir: Path, spec_path: str, *, confirm_sha256: str | Non
     print(f"  relaxes         : {list(profile.relaxes)}")
     print(f"  destructive/xrepo/bulk: {profile.destructive}/{profile.cross_repo}/{profile.bulk}")
     print(f"  derives_from    : {row.get('derives_from', '')}")
+    if (row.get("expires_at") or "").strip():
+        print(f"  expires_at      : {row['expires_at']} (the gate refuses the row from then on)")
     print(f"  key_id          : {row.get('key_id', '')}")
     print(f"  team dir        : {Path(output_dir).resolve()}")
     print(f"  signature values: {json.dumps(dl._decision_signature_values(row), ensure_ascii=True)}")

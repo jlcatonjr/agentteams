@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (a decision row can carry a signed `expires_at` that the gate enforces)
+
+- **What changed:** a `PASS` or `CONDITIONAL PASS` may carry `expires_at` (ISO-8601 with an offset or `Z`). It is
+  signed and chained when present, as the last optional signed column, so every existing signature still verifies.
+  From that time on the gate refuses the row, judged by the clock of the machine running it. The newest matching row
+  decides, so an expired row is not replaced by an older unexpired one. A value without an offset or one that does
+  not parse refuses (fail-closed). A `HALT` or `HALT-RETRACTED` never expires. `--sign-decision` refuses a spec
+  whose `expires_at` lacks an offset, does not parse, is not in the future or sits on a `HALT`, before the key is
+  read, and shows the value before the confirm gate. `--migrate-decision-log` adds the column, empty.
+- **Who notices:** an operator who wants a time-bounded clearance (a single overwrite valid for a day) can now
+  record one. A row without `expires_at`, and a log without the column, behave exactly as before. Signing a spec
+  with `expires_at` into an older log is refused until `--migrate-decision-log` adds the column.
+
 ### security (`--sign-decision` refuses a relaxing clearance its gate would refuse at the aggregate cap)
 
 - **What changed:** before the key is read, `--sign-decision` now checks a relaxing `PASS` or `CONDITIONAL PASS`

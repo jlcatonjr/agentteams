@@ -828,3 +828,36 @@ def test_sign_decision_cap_skips_halts_and_non_relaxing_rows(over, tmp_path, mon
     _at_cap(tmp_path / "team")
     rc, _out, err = _sign_with(argv, monkeypatch, capsys)
     assert rc == 0 and "over the cap" not in err, err
+
+
+# --- --sign-decision and a spec's expires_at --------------------------------------------------------------------
+
+def test_sign_decision_rejects_past_or_naive_expiry(tmp_path, monkeypatch, capsys):
+    for value in ("2000-01-01T00:00:00Z", "2099-01-01T00:00:00"):
+        argv = _sd(tmp_path, monkeypatch, spec=_decision(expires_at=value))
+        rc, out, err = _sign_with(argv, monkeypatch, capsys, key=tmp_path / "absent.key")
+        assert rc == 1 and out == "" and "expires_at" in err and "The key was not read." in err, err
+        assert "cannot read operator private key" not in err
+        shutil.rmtree(tmp_path / "team")
+
+
+def test_sign_decision_signs_and_shows_a_future_expiry(tmp_path, monkeypatch, capsys):
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(expires_at=_FAR))
+    rc, out, err = _sign_with(argv, monkeypatch, capsys)
+    assert rc == 0, err
+    assert f"  expires_at      : {_FAR}" in out and f'"expires_at={_FAR}"' in out
+    import csv
+
+    with (tmp_path / "team" / "references" / "security-decisions.log.csv").open(encoding="utf-8") as fh:
+        assert next(csv.DictReader(fh))["expires_at"] == _FAR
+
+
+def test_sign_decision_refuses_expiry_into_a_log_without_the_column(tmp_path, monkeypatch, capsys):
+    from agentteams.cli.decision_log import SIGNED_DECISION_COLUMNS
+
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(expires_at=_FAR))
+    cols = ["timestamp", "requesting_agent", *(c for c in SIGNED_DECISION_COLUMNS if c != "expires_at")]
+    (tmp_path / "team" / "references" / "security-decisions.log.csv").write_text(",".join(cols) + "\n",
+                                                                                 encoding="utf-8")
+    rc, _out, err = _sign_with(argv, monkeypatch, capsys, key=tmp_path / "absent.key")
+    assert rc == 1 and "['expires_at']" in err and "--migrate-decision-log" in err, err
