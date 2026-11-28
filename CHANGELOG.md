@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Shared, not copied: `api_impact.AGENT_DIRS` (the agent-directory order `ledger_dir` already used) and
   `handoff_payloads.worker_mp_context` (was the private `_validation_mp_context`).
 - Slice 2 of the script-consolidation plan. The recurrence check (Slice 3) is not built.
+- Under `python -m agentteams.script_census`, every refusal is `Error: ...` with exit 2. The entry point now runs
+  the imported module, so the rules module's refusals no longer escape as a traceback (found in review).
 
 ### added (`script_census`: an inventory of scripts, and which of them are copies)
 

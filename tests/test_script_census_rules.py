@@ -246,3 +246,17 @@ def test_mark_copies_adds_the_configured_snapshot_markers(repo: Path, capsys: py
     code, marked, _ = _run(capsys, monkeypatch, ["mark-copies", "--config", "references/script-census.json"], inventory_csv)
     kinds = {r["path"]: r["copy_kind"] for r in csv.DictReader(io.StringIO(marked))}
     assert code == 0 and kinds["old-2024/a.py"] == "snapshot" and kinds["tool.py"] == "authored"
+
+
+@pytest.mark.parametrize("argv", [
+    ["classify", "--config", "nope.json"],
+    ["fragments", "--config", "references/script-census.json", "--timeout", "nan"],
+])
+def test_under_python_m_a_rules_refusal_exits_2_without_a_traceback(repo: Path, argv: list[str]) -> None:
+    import subprocess
+    import sys
+    env = {**__import__("os").environ, "PYTHONPATH": str(Path(sc.__file__).resolve().parent.parent)}
+    proc = subprocess.run([sys.executable, "-m", "agentteams.script_census", *argv], input="path,root\nx.sh,.\n",
+                          capture_output=True, text=True, env=env, timeout=60)
+    assert proc.returncode == 2, proc.stderr
+    assert proc.stderr.startswith("Error: ") and "Traceback" not in proc.stderr

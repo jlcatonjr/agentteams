@@ -425,4 +425,8 @@ __all__ = ["COPY_KINDS", "CensusError", "GIT_TIMEOUT", "INVENTORY_COLUMNS", "MAX
            "tracked_blobs"]
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # Run the imported module, not this ``__main__`` copy: ``script_census_rules`` imports
+    # ``agentteams.script_census``, and a second copy would hold a second ``CensusError`` class that
+    # ``main``'s ``except`` does not name, so the rules' refusals would escape as tracebacks.
+    from agentteams.script_census import main as _main
+    sys.exit(_main())
