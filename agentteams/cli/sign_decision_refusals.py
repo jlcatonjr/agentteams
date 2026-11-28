@@ -1,8 +1,9 @@
 """sign_decision_refusals.py — why ``--sign-decision`` refuses a spec before the key is read.
 
 Each check returns the refusal sentence, or None. ``operator_signing.sign_decision`` prints it and stops: the team
-dir is not one the gate reads, the row's author is off the roster the gate checks, or the row is a clearance the gate
-would treat as void (an id under an open HALT, #616).
+dir is not one the gate reads, the spec names two authors, the row is relaxing but not traceable the way the gate
+requires, the log cannot hold a cell the row populates, the row's author is off the roster the gate checks, or the
+row is a clearance the gate would treat as void (an id under an open HALT, #616).
 
 Carved out of ``operator_signing`` (near the module-size ceiling). It runs in the signing process before the key is
 read, so it is integrity-pinned and part of the signing closure.
@@ -46,10 +47,84 @@ def stored_view(row: dict[str, str], fieldnames: list[str] | None) -> dict[str, 
     Returns:
         *row* restricted to those columns.
     """
+    kept = _kept_columns(fieldnames)
+    return {k: v for k, v in row.items() if k in kept}
+
+
+def _kept_columns(fieldnames: list[str] | None) -> set[str]:
+    """The columns a row is written under: the existing header, or the header a new log is created with."""
     from agentteams.cli import decision_log as dl
 
-    kept = {c.strip() for c in (fieldnames or ["timestamp", "requesting_agent", *dl.SIGNED_DECISION_COLUMNS])}
-    return {k: v for k, v in row.items() if k in kept}
+    return {c.strip() for c in (fieldnames or ["timestamp", "requesting_agent", *dl.SIGNED_DECISION_COLUMNS])}
+
+
+def identity_refusal(row: dict[str, str]) -> str | None:
+    """Why the spec names more than one author, or None.
+
+    The signature binds the first non-empty of ``requesting_agent``, ``owner`` and ``author``, so a spec that fills
+    two of them with different names binds one identity while the log's ``author`` column shows another.
+
+    Args:
+        row: The row being signed.
+
+    Returns:
+        The refusal sentence, or None.
+    """
+    named = {f: row[f].strip() for f in ("requesting_agent", "owner", "author") if (row.get(f) or "").strip()}
+    if len({v.lower().lstrip("@").strip() for v in named.values()}) <= 1:
+        return None
+    return (f"refusing to sign: the spec names different authors ({', '.join(f'{k}={v!r}' for k, v in named.items())})."
+            " The signature binds the first non-empty of requesting_agent, owner and author. Set one. The key was not "
+            "read.")
+
+
+def lineage_refusal(output_dir: Path, row: dict[str, str]) -> str | None:
+    """Why the gate would refuse this row as an untraceable relaxing exception, or None.
+
+    Runs the gate's own check (``decision_log._assert_relaxing_row_is_traceable``), so signer and gate cannot drift:
+    in a governed workspace a relaxing row must name a ``derives_from`` lineage that resolves through the log.
+
+    Args:
+        output_dir: The team dir.
+        row: The row being signed.
+
+    Returns:
+        The refusal sentence, or None.
+    """
+    from agentteams.cli import decision_log as dl
+
+    try:
+        dl._assert_relaxing_row_is_traceable(row, output_dir=output_dir, action=row.get("action_reviewed", ""))
+    except RuntimeError as exc:
+        return f"refusing to sign: {exc} The key was not read."
+    return None
+
+
+def append_refusal(row: dict[str, str], fieldnames: list[str] | None) -> str | None:
+    """Why the decisions log cannot hold this row as signed, or None. A pure check: nothing is read or written.
+
+    An existing log takes a row only when its header holds the signing columns and every key of the row (the append
+    refuses an unknown key). A new log is created with fixed columns, and a populated key outside them would be
+    dropped: a signed cell (``owner`` binds the author) voids the signature, and an unsigned one is lost unseen.
+
+    Args:
+        row: The row being signed, before its ``signature`` is set.
+        fieldnames: The existing log's header, or None when the signer creates the log.
+
+    Returns:
+        The refusal sentence, or None.
+    """
+    kept = _kept_columns(fieldnames)
+    if fieldnames is None:
+        missing = {k for k, v in row.items() if (v or "").strip()} - kept
+    else:
+        missing = ({"signature", "sig_scheme", "key_id", "derives_from"} | set(row)) - kept
+    if not missing:
+        return None
+    where = "the columns a new decisions log is created with" if fieldnames is None else "the decisions log's header"
+    return (f"refusing to sign: {where} lack {sorted(missing)}, which this row carries, so the row could not be "
+            "written as signed (name the author in \"author\"; migrate an older log with --migrate-decision-log). "
+            "The key was not read.")
 
 
 def author_refusal(output_dir: Path, row: dict[str, str], fieldnames: list[str] | None) -> str | None:
@@ -116,4 +191,23 @@ def open_halt_refusal(output_dir: Path, row: dict[str, str], fieldnames: list[st
     return None
 
 
-__all__ = ["author_refusal", "open_halt_refusal", "sign_decision_team_refusal", "stored_view"]
+def pre_key_refusal(output_dir: Path, row: dict[str, str], fieldnames: list[str] | None) -> str | None:
+    """The first refusal for a fully built row, in the order ``--sign-decision`` reports them, or None.
+
+    One author, a relaxing row traceable as the gate requires, an authorizing author on the roster, no clearance
+    under an open HALT, and a log that can hold every cell the row carries.
+
+    Args:
+        output_dir: The team dir.
+        row: The row being signed, before its ``signature`` is set.
+        fieldnames: The existing log's header, or None for a new log.
+
+    Returns:
+        The refusal sentence, or None.
+    """
+    return (identity_refusal(row) or lineage_refusal(output_dir, row) or author_refusal(output_dir, row, fieldnames)
+            or open_halt_refusal(output_dir, row, fieldnames) or append_refusal(row, fieldnames))
+
+
+__all__ = ["append_refusal", "author_refusal", "identity_refusal", "lineage_refusal", "open_halt_refusal",
+           "pre_key_refusal", "sign_decision_team_refusal", "stored_view"]

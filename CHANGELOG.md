@@ -387,6 +387,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `workspace-privilege-scoping.md`, now say how to make a log carry signed rows: migrate it with
   `--migrate-decision-log`, then sign with `--sign-decision`, or set `AGENTTEAMS_DECISION_SIGNING_KEY`.
 
+### security (`--sign-decision` refuses, before the key is read, rows the gate or the log would refuse)
+
+- **What changed:** three new refusals run before the operator's key is read. (1) In a governed workspace, a
+  relaxing row must carry a `derives_from` that resolves through the log: the signer now runs the gate's own
+  traceability check, where before the row was signed and then refused by the gate. (2) A spec whose
+  `requesting_agent`, `owner` and `author` name different identities is refused: the signature binds the first
+  of them while the log's `author` column showed another. (3) A row the log cannot hold is refused: an existing
+  log whose header lacks a signing column or a key the row carries (the append refused these after the key
+  read), or a new log whose columns lack a key the row populates. `owner` is one: the new log has no such
+  column, so the stored row named no author and failed verification; name the author in `author`.
+- **Also:** the display before the confirm prompt shows `author (bound)`, the identity the signature binds. The
+  malformed-log error says the header must contain at least the listed columns. The `--adopt-orphans` help and
+  the adopted-agents page say the adoption decision needs a resolvable `derives_from`.
+- **Who notices:** an operator whose spec named two authors, or carried a populated key a new log silently
+  dropped; both used to sign, and now refuse. Each refusal says what to change. The gate is unchanged.
+
 ### security (a red-team baseline note silences F-5 only for the evidence it reviewed)
 
 - **What changed:** F-5 honours a note in `references/redteam-probe-baseline.json` only when the entry's new

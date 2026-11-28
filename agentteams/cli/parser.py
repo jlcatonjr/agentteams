@@ -190,9 +190,9 @@ def _build_parser() -> argparse.ArgumentParser:
              "orchestrator is re-rendered (overwrite clearance). With --update (merge) "
              "every agent gets a routing row and the orchestrator's agents: list is "
              "extended append-only, gated as `adopt-orphans-merge`: governed workspaces "
-             "only, and a signed decision whose scope is adopt-orphans-merge and whose "
-             "effect_grants list exactly agents:<slug> for the slugs a --dry-run --json "
-             "reports.",
+             "only, and a signed decision whose scope is adopt-orphans-merge, whose effect_grants "
+             "list exactly agents:<slug> for the slugs a --dry-run --json reports, and whose "
+             "derives_from names the recorded decision it descends from.",
     )
     parser.add_argument(
         "--adopt-only",

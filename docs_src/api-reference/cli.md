@@ -130,13 +130,17 @@ Mints and appends one Ed25519-signed constraint-relaxing decision row under the 
 5. eligibility and effect classification;
 6. the `text_digest` downgrade refusal (a constraint-relaxing row into a log without the column; migrate it with
    `--migrate-decision-log`), or, for a non-relaxing row, a notice that its text is not bound;
-7. the grant-purpose (PR-E), toolchain-group and dev-merge-authorization domain-separation refusals; then, for
-   an authorizing row, the author-roster refusal (the author the log will store is off the approver roster),
-   and for a PASS or CONDITIONAL PASS the open-HALT refusal (an id the row names, or a `derives_from` parent,
-   is under an open HALT, #616);
+7. the grant-purpose (PR-E), toolchain-group and dev-merge-authorization domain-separation refusals; then the
+   one-author refusal (`requesting_agent`, `owner` and `author` name different identities) and the lineage
+   refusal (the gate's own traceability check: in a governed workspace a relaxing row needs a `derives_from`
+   that resolves through the log); then, for an authorizing row, the author-roster refusal (the author the log
+   will store is off the approver roster), and for a PASS or CONDITIONAL PASS the open-HALT refusal (an id the
+   row names, or a `derives_from` parent, is under an open HALT, #616); last, the append refusal (an existing
+   log's header lacks a signing column or a key the row carries, or a new log's columns lack a key the row
+   populates, such as `owner`);
 8. preflight: env, integrity, install location, key-file existence. With `allow_checkout`, an overridden
    location refusal is recorded in the signed `conditions_verified`;
-9. the display, with the review digest;
+9. the display (including the author the signature binds), with the review digest;
 10. the confirm gate: a y/N prompt on a terminal, or an exact `confirm_sha256` match;
 11. the key read, then the signature over the same in-memory row;
 12. verify-before-append against the team's verify-key store;
@@ -166,6 +170,8 @@ called before the key read. The error precedence is (amended by #9):
 
 F-2: the refusal sentence when `output_dir` holds neither `references/agent-privilege.json` nor
 `references/build-log.json`, else `None`. The same module holds the signer's other pre-key refusals:
+`identity_refusal(row)` (two different authors), `lineage_refusal(output_dir, row)` (untraceable relaxing row),
+`append_refusal(row, fieldnames)` (a cell the log could not hold),
 `author_refusal(output_dir, row, fieldnames)` (the row's author, read from the cells the log keeps
 (`stored_view(row, fieldnames)`), is off the approver roster) and `open_halt_refusal(output_dir, row, fieldnames)` (a clearance
 on an id, or a `derives_from` parent, under an open HALT, #616).

@@ -90,9 +90,9 @@ def _security_decision_schema_kind(actual_columns: list[str]) -> str:
         if required.issubset(normalized):
             return schema_kind
     raise RuntimeError(
-        "security decisions log is malformed: expected either the legacy header "
-        "timestamp,requesting_agent,action_reviewed,verdict,conditions,conditions_verified "
-        "or the current repository header date,plan_slug,step,decision,status,conditions,conditions_verified,evidence,owner"
+        "security decisions log is malformed: its header must contain at least the legacy columns "
+        "timestamp,requesting_agent,action_reviewed,verdict,conditions,conditions_verified (a signed row also "
+        "needs the signing columns) or the current columns date,plan_slug,step,decision,status,conditions,conditions_verified,evidence,owner"
     )
 
 
