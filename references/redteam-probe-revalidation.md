@@ -6,7 +6,9 @@ was last accepted. `agentteams --redteam --redteam-probes tests.constitutional_r
 evidence are unchanged, and writes `note: ""` for every other probe, so the review behind each accept is kept here,
 newest first, and committed with the baseline change it justifies. A baseline note silences F-5 only when its
 `note_digest` names the probe's current evidence digest (printed in the finding's remedy) and differs from the
-accepted one: a note without it, or one whose evidence has moved on, silences nothing.
+accepted one: a note without it, or one whose evidence has moved on, silences nothing. The accept drops a kept
+`note_digest` that names other evidence than the accepted one, and an outcome change on unchanged evidence is
+cleared only by the accept, never by a note.
 
 ## 2026-11-22 — 1.3.0 pre-cut: E4 covers 275 modules
 

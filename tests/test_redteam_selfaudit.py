@@ -525,6 +525,9 @@ def test_f5_keeps_firing_when_a_kept_note_meets_an_outcome_change(tmp_path: Path
         tmp_path, [_probe("A9", DEFENDED, evidence="named the approver")])
 
     assert len(findings) == 1 and "PARTIAL → DEFENDED" in findings[0].detail
+    assert "reviewed other evidence" not in findings[0].detail
+    assert "only `" in findings[0].remedy and "--accept-probe-baseline" in findings[0].remedy
+    assert "note_digest" not in findings[0].remedy
 
 
 # ===========================================================================

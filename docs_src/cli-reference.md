@@ -1090,6 +1090,8 @@ Record the review in `references/redteam-probe-revalidation.md` (newest first) a
 baseline change. The command keeps a probe's `note` and `note_digest` only when its outcome and evidence are
 unchanged, and writes `note: ""` for every other probe. A note silences F-5 only for the evidence its
 `note_digest` names: the probe's current digest, which the F-5 finding prints. A note without one silences nothing.
+The accept drops a kept `note_digest` naming other evidence than the accepted one, and an outcome change on
+unchanged evidence is cleared only by the accept.
 
 ### `--redteam-freshness-check`
 

@@ -418,13 +418,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **What changed:** F-5 honours a note in `references/redteam-probe-baseline.json` only when the entry's new
   `note_digest` equals the probe's current evidence digest and differs from the accepted one. Before, any non-empty
-  note silenced F-5 for that probe for good, whatever its evidence did later. The finding now prints the digest
-  to name and says when a note exists but reviewed other evidence.
+  note silenced F-5 for that probe for good, whatever its evidence did later. When the evidence changed, the
+  finding prints the digest to name and says when a note exists but reviewed other evidence. When only the
+  outcome changed, no note can clear it: the finding says only `--accept-probe-baseline` does.
 - **`--accept-probe-baseline` no longer wipes every note:** a probe whose outcome and evidence are unchanged keeps
-  its `note` and `note_digest` verbatim; a changed or new probe is reset to `note: ""`. A probe that no longer
-  runs is dropped, as before. The schema version is unchanged.
+  its `note` verbatim, and its `note_digest` only when it names that same evidence; any other `note_digest` is
+  dropped, so a note written ahead for future evidence cannot survive the accept. A changed or new probe is reset
+  to `note: ""`. A probe that no longer runs is dropped, as before. The schema version is unchanged.
 - **Who notices:** an operator who silenced a probe with a bare note. It now fires again until the note names
-  the digest in the finding's remedy, or the change is accepted.
+  the digest in the finding's remedy (evidence changes only), or the change is accepted.
 
 ### fixed (the runner ignores its own status tree in a team rendered before the ignore file shipped)
 

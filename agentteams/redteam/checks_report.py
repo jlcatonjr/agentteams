@@ -240,10 +240,12 @@ def load_probe_baseline(root: Path) -> dict[str, dict[str, str]]:
 def build_probe_baseline(probes: list[Probe], previous: dict[str, dict[str, str]] | None = None) -> dict:
     """Render the baseline document for a set of probe results.
 
-    A probe whose outcome and evidence digest match its *previous* entry keeps that entry's ``note`` and
-    ``note_digest`` verbatim. Every other probe gets ``note: ""`` and no ``note_digest``: the review behind
-    an accepted change is kept in the re-validation log, not in the baseline. Probes absent from *probes*
-    are dropped.
+    A probe whose outcome and evidence digest match its *previous* entry keeps that entry's ``note`` verbatim,
+    and its ``note_digest`` only when it names that accepted digest. A ``note_digest`` naming any other evidence is
+    dropped (the note text stays and reviews nothing), so a note planted for evidence that does not exist yet cannot
+    survive the accept and silence F-5 when the evidence later changes to it. Every other probe gets ``note: ""``
+    and no ``note_digest``: the review behind an accepted change is kept in the re-validation log, not in the
+    baseline. Probes absent from *probes* are dropped.
 
     Args:
         probes: Probe results from the current run.
@@ -261,8 +263,8 @@ def build_probe_baseline(probes: list[Probe], previous: dict[str, dict[str, str]
         old = old if isinstance(old, dict) else {}
         if old.get("outcome") == entry["outcome"] and old.get("evidence_digest") == entry["evidence_digest"]:
             entry["note"] = old.get("note", "")
-            if "note_digest" in old:
-                entry["note_digest"] = old["note_digest"]
+            if old.get("note_digest") == entry["evidence_digest"]:
+                entry["note_digest"] = entry["evidence_digest"]
         entries[probe.pid] = entry
     return {"schema_version": 1, "probes": entries}
 
@@ -337,15 +339,15 @@ def check_probe_intent(root: Path, probes: list[Probe]) -> list[SelfAuditFinding
                 f"{probe.outcome} but the evidence changed — the probe may now be measuring "
                 "something else"
             )
-        if str(previous.get("note", "")).strip():
-            detail += " (a note exists but reviewed other evidence)"
-        findings.append(SelfAuditFinding(
-            check="F-5", subject=probe.pid, detail=detail,
-            remedy=(
-                f"confirm the probe still attacks what it claims to, add a note saying so with "
-                f"`note_digest: {current_digest}`, then run `{ACCEPT_BASELINE_COMMAND}`"
-            ),
-        ))
+        if not evidence_changed:  # a note binds evidence, so on unchanged evidence it can never clear this
+            remedy = (f"confirm the probe still attacks what it claims to; only `{ACCEPT_BASELINE_COMMAND}` "
+                      "clears an outcome change on unchanged evidence (a note cannot)")
+        else:
+            if str(previous.get("note", "")).strip():
+                detail += " (a note exists but reviewed other evidence)"
+            remedy = (f"confirm the probe still attacks what it claims to, add a note saying so with "
+                      f"`note_digest: {current_digest}`, then run `{ACCEPT_BASELINE_COMMAND}`")
+        findings.append(SelfAuditFinding(check="F-5", subject=probe.pid, detail=detail, remedy=remedy))
     for pid in sorted(set(baseline) - seen):
         findings.append(SelfAuditFinding(
             check="F-5",
