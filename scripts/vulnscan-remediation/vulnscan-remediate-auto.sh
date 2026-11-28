@@ -48,7 +48,7 @@ VERIFY_TIMES="${VULNSCAN_VERIFY_TIMES:-17:15 18:45}"
 INSTALL_DIR="$CFG_DIR/vulnscan-remediation"
 # The tracked scripts --install copies (vulnscan-operator-actions.sh is site-local: never copied, never removed).
 FILES=(vulnscan-handoff-lib.sh vulnscan-git-lib.sh vulnscan-target-agents.sh vulnscan-remediate-auto.sh
-       vulnscan-ensure-docker.sh vulnscan-daily-wrapped.sh vulnscan-install-guard.sh)
+       vulnscan-ensure-docker.sh vulnscan-daily-wrapped.sh vulnscan-install-guard.sh vulnscan-staleness.sh)
 OPERATOR_ACTIONS="${VULNSCAN_OPERATOR_ACTIONS:-$INSTALL_DIR/vulnscan-operator-actions.sh}"
 MAX_ATTEMPTS="${MAX_ATTEMPTS:-8}"
 GIVE_UP_HOUR="${GIVE_UP_HOUR:-17}"
@@ -140,6 +140,11 @@ case "${1:-}" in
 esac
 
 # ------------------------------------------------------------------------------------------- run once
+# Record a daily run that has not completed recently, even when the guard refuses below (vulnscan-staleness.sh)
+if [[ -f "$SRC/vulnscan-staleness.sh" ]]; then
+  . "$SRC/vulnscan-staleness.sh"
+  staleness_check "$STATE_DIR" "$CFG_DIR/vulnscan.json"
+fi
 # Never remediate on the wrong code (vulnscan-install-guard.sh; an install from before the guard has no guard file)
 if [[ -f "$SRC/vulnscan-install-guard.sh" ]]; then
   . "$SRC/vulnscan-install-guard.sh"

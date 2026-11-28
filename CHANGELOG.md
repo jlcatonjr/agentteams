@@ -6,6 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (vulnscan: a refused or missed scheduled run leaves a durable record)
+
+- **Before:** the install guard overwrote `<state>/install-guard.json` on each refusal and deleted it on the next
+  pass, and discarded whether the desktop notification was shown. The stale-run warning lives in agentteams, so
+  it never fired while the guard refused every run: a broken deployment could silence the daily scan for a day or
+  more with no trace.
+- **Now:** every refusal is appended to `<state>/refusals.jsonl` (append-only, mode 0600, never through a symlink,
+  rotated once at 1 MiB) with `notified` (`true`, `false`, `"quiet"`) and `notify_rc`. A new
+  `vulnscan-staleness.sh`, sourced by the daily wrapper and the remediation runner before the guard, uses the
+  system python only: when no daily run has completed within `stale_after_hours` it writes
+  `<state>/staleness.json` and a `staleness` line (at most every 6 hours), and a fresh heartbeat removes it.
+  `vulnscan schedule status` prints the last refusal and the staleness record.
+- **Newly accepted (Rule 12):** two more files in the state directory, holding job names and problem text only.
+  The guard refuses exactly what it refused before.
+- **Who notices:** operators of the scheduled jobs, after re-running `vulnscan-remediate-auto.sh --install` (or
+  `vulnscan-deploy.sh --with-scripts`) so the installed copies include the new script.
+
 ### fixed (vulnscan: a failed scan-mirror refresh scans the last good mirror, never the working checkout)
 
 - **Before:** when the operator's mirror refresh failed (or did not run), the daily scan fell back to the working

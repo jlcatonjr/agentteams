@@ -183,6 +183,7 @@ field is passed to `ssh`, so an option such as `-oProxyCommand=…` runs a local
 | Ledger | `<state>/ledger.jsonl` | append-only, MAC-chained |
 | Server fix plans | `<state>/server-plans/<YYYY-MM-DD>/server-fixplan-<host>.md` | outside the run directory the agent container mounts ([server_fixplan](#agentteamsvulnscanserver_fixplan)) |
 | Heartbeat | `<state>/heartbeat.json` | read by the stale-run warning; written atomically. Also records `agentteams_version` and `remediation_blocked` (the number of [readiness](#agentteamsvulnscanremediation_status) blockers) |
+| Refused and missed runs | `<state>/refusals.jsonl`, `refusals.1.jsonl`; `<state>/staleness.json` | written by the scheduled jobs' shell scripts with the system python, before any agentteams import, so they exist while every run is refused. `refusals.jsonl` is append-only (mode 0600, never through a symlink, rotated once at 1 MiB): one line per install-guard refusal (`at`, `job`, `problem`, `fix`, `notified` = `true`, `false` or `"quiet"`, `notify_rc`) and, at most every 6 hours, a `staleness` line. `staleness.json` exists while no daily run has completed within `stale_after_hours` (`stale_since`, `last_run`, `hours`, `threshold`, `checked_at`); `schedule status` prints both |
 | Daily run lock | `<state>/daily.lock` | held for a whole daily run; a second run exits 3 |
 | Run directory | `<state>/<YYYY-MM-DD>/` | `summary.md`, `summary.json` (a same-day re-run first copies them to `summary.<HHMMSS>.{json,md}`, the time the earlier one was written; only `summary.json` is read back), `infra-retry.count` (catch-up retries), `fixplan-*.md`, `agent/` (earlier agent runs of the day under `agent/runs/<run id>/`), `agent-report/`, `gateway/` |
 | Request spool | `<state>/spool/requests/`, `results/`, `processed/` | the only path the agents write besides their sessions |
@@ -2039,7 +2040,13 @@ Remove the daily job (on macOS, both agents). Returns a `Plan`.
 
 Text: the mechanism, whether the job is installed (on macOS also the catch-up job), the config and state
 paths, and the heartbeat. The CLI prints the staleness warning before it. Given the config (the CLI passes it),
-a schedule drift is added as a `WARNING:` line.
+a schedule drift is added as a `WARNING:` line. It ends with `refusal_lines()`.
+
+#### `schedule.refusal_lines(state=None)`
+
+The last record in `<state>/refusals.jsonl` (`last refusal: <at> <job>: <problem> (notified: …)`) and, while
+`<state>/staleness.json` exists, a `WARNING: no daily run completed since …` line. Text from those files is reduced
+to printable characters; an unreadable file is reported as unreadable, never raised.
 
 #### `schedule.installed_time()` / `schedule.drift(cfg)`
 
