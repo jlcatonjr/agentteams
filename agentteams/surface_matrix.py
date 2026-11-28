@@ -85,7 +85,7 @@ class Matrix:
 
 def _clean(names: list[str]) -> list[str]:
     """Names copied into a file every provider reads: only name-shaped ones, the rest marked (C-4)."""
-    return [n if _NAME_RE.match(n) else "(invalid entry)" for n in names]
+    return [n if _NAME_RE.fullmatch(n) else "(invalid entry)" for n in names]
 
 
 def _front_matter_tools(text: str) -> list[str] | None:
@@ -130,7 +130,7 @@ def _toml_tools(text: str) -> list[str] | None:
     except tomllib.TOMLDecodeError:
         return None
     mode = data.get("sandbox_mode")
-    return [f"sandbox_mode={mode}"] if isinstance(mode, str) and _NAME_RE.match(mode) else None
+    return [f"sandbox_mode={mode}"] if isinstance(mode, str) and _NAME_RE.fullmatch(mode) else None
 
 
 def _notes(text: str) -> str:

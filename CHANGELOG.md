@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (whole-value validators refuse a value with a trailing newline; one shared slug check)
+
+- **What changed:** the carve-out registry, the retrofit fence id, the provider surface matrix and the vulnscan
+  known-entry, escalation, server-grant, handoff, note, merge-digest and run-record checks now validate a whole
+  value with `fullmatch`. Before, `re.match` with a pattern ending in `$` accepted the same value followed by a
+  newline (an entry id, a key id, a grant host, a repository name), because `$` also matches just before a final
+  newline. Removing a vulnscan known entry or note no longer acts on such an id.
+- **One slug check:** the new `agentteams.slugs` holds the agent-slug and safe-name patterns that eleven modules
+  restated; they import it, and the handoff writer and the WASM team loader keep their length caps through
+  `is_agent_slug(value, max_len=…)`. No pattern changed its character class or cap. The module is integrity-pinned,
+  because pinned gates import it.
+- **Who notices:** only a caller that passed a newline-terminated value (for example a line read with
+  `readline()` and not stripped) to one of these checks; it is now refused and must strip the value first.
+
 ### added (`script_census`: an inventory of scripts, and which of them are copies)
 
 - **New:** `python -m agentteams.script_census inventory ROOT…` writes one CSV row per script to stdout

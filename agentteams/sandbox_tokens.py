@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import re
 
-_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+from agentteams.slugs import AGENT_SLUG_RE as _SLUG_RE
+
 _SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 

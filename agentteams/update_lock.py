@@ -73,7 +73,7 @@ INVOKER_ENV_MARKERS: tuple[tuple[str, str], ...] = (
 
 #: Flags whose value is kept in recorded argv (a framework id, a policy name, adopted slugs).
 _KEPT_VALUE_FLAGS = frozenset({"--framework", "-f", "--shrink-policy", "--adopt-only"})
-_SLUG_VALUE_RE = re.compile(r"^[a-z0-9][a-z0-9,_-]{0,199}$")
+_SLUG_VALUE_RE = re.compile(r"^[a-z0-9][a-z0-9,_-]{0,199}$")  # not agentteams.slugs: a comma-joined slug list
 _SHA_RE = re.compile(r"^[0-9a-f]{40,64}$")
 _MAX_PACKED_REFS = 16 * 1024 * 1024
 _SANDBOX_ERRNOS = frozenset({errno.EPERM, errno.EACCES, errno.EROFS})

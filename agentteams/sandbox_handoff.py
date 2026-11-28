@@ -68,6 +68,7 @@ from agentteams.atomicio import write_new_atomic
 from agentteams.cli.governance_targets import target_is_governance_root
 # scan.py is integrity-pinned, so its pattern list is reused rather than edited or copied.
 from agentteams.scan import _CREDENTIAL_PATTERNS
+from agentteams.slugs import is_agent_slug
 
 #: First line after the shebang; :func:`handoff_status` keys on it.
 MARKER = "# AGENTTEAMS-SANDBOX-HANDOFF v1"
@@ -79,7 +80,6 @@ SANDBOX_ENV_MARKERS: dict[str, str] = {
     "CODEX_SANDBOX": "codex",
 }
 
-_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
 _RESULT_RE = re.compile(r"^HANDOFF-RESULT: (ok|failed)(?: rc=(\d+))?(?: step=(\d+))?", re.MULTILINE)
 _SHA_RE = re.compile(r"^HANDOFF-SCRIPT-SHA256: ([0-9a-f]{64})", re.MULTILINE)
 
@@ -394,7 +394,7 @@ def validate_spec(spec: HandoffSpec) -> None:
             clearance, a destructive command in a spec not marked ``destructive``, a ``cwd`` that escapes the root, a malformed ``requires`` name, a single-line field
             containing a newline, a trust-root path or signing-key name, or credential-shaped content.
     """
-    if not _SLUG_RE.fullmatch(spec.slug):
+    if not is_agent_slug(spec.slug, max_len=80):
         raise HandoffError(f"slug {spec.slug!r} must be lowercase letters, digits and hyphens (max 80)")
     if not spec.purpose:
         raise HandoffError("'purpose' is required: say what running the script accomplishes")
