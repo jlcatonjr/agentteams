@@ -93,68 +93,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **If you call `update_step` to set several rows that share an id,** fix the duplicate id first; that call now
   raises `ValueError`.
 
-### added (a `devops-bloat` agent for teams that manage pull requests, and a counts-only gate catch ledger; beta)
-
-- **New agent template:** `devops-bloat` judges whether each process gate (an audit, a clearance, a review, a
-  required artifact) earns what it costs. It is advisory, holds `read` and `search` only, and returns a findings table
-  for the operator. It may not recommend below a stated floor: the Constitutional Core, the constraint-relaxing rule,
-  the closing conflict audit, the `@security` review triggers, scanning, destructive-action clearance, signed releases,
-  and its own tier classification (it may say a path is tiered too low, never that a tier should be lowered).
-- **Who gets it:** teams whose brief sets `pr_management: true` or opts into `github-read` / `github-write`, the same
-  trigger as `pr-manager` and `pr-notifier`. **An existing team with that trigger gains the agent and
-  `references/devops-bloat.reference.md` on its next `--update`.** On Copilot, the orchestrator's widened `agents:`
-  list is held as a proposal until `--reconcile-front-matter --reconcile-apply` under a recorded
-  `reconcile-apply-widen` clearance. Teams without the trigger are unchanged.
-- **New beta module:** `python -m agentteams.gate_catch_ledger` derives, from the logs a team already keeps, how
-  often each gate fired and how often it caught something. Only `@security` has a usable denominator; the report says
-  so for every other gate instead of implying a rate. It emits counts only, never a log cell, and writes nothing unless
-  given `--output`. A repository with more than one team needs `--framework` or `--team-dir`.
-- **No rule or gate changes.** Other agents' text changes only by the new roster entry (the domain-agent list, and
-  on Copilot the orchestrator's `agents:` proposal). The agent is not a step any plan must pass, and nothing it
-  reports exempts a change from a required audit.
-
-### security (`--merge-pr` refuses release mechanics, pin moves and gate-code changes; D1, D3, D5)
-
-- **What was wrong:** the integration-branch merge gate checked a pull request's paths only. With a signed
-  authorization it would have merged, without the prompt, a forward merge of `main` or a release line into the
-  integration branch, a version bump, a `toolchain.lock` pin move, and a change to the gate's own modules. Those
-  modules are integrity-pinned, but a stale manifest only printed a warning, so the change could reach CI green.
-- **Now `--merge-pr` refuses, before the PASS is spent and again at merge time:**
-  - a pull request that carries a commit reachable from `main`, a `release/*` branch or a `v*` tag, or a commit
-    with the same patch as a release-only commit (a rebased or cherry-picked release). The check fetches those refs
-    from the remote into a temporary repository; any fetch or read error refuses;
-  - any change to `pyproject.toml` (its version, scripts, dependencies, packaging and tool tables all decide what is
-    installed or tested), to `capability_hints.LAST_RELEASE_TAG`, or a new release heading in `CHANGELOG.md`
-    (`## [X.Y.Z]` or `## [vX.Y.Z]`);
-  - a change to a `*.lock` file, a lockfile the base's workflows name, a file holding `NAME=owner/repo@<sha>` pin
-    lines at the base or the head (removing or deleting a pin counts), any module the base's integrity manifest
-    pins, `agentteams/capability_hints.py`, a packaging input (`setup.py`, `setup.cfg`, `MANIFEST.in`), an
-    interpreter start-up hook (`*.pth`, `sitecustomize.py`, `usercustomize.py`), a new top-level module or package,
-    a requirements or constraints file anywhere, a file the workflows pass to `pip -r`/`-c`, a package beside a
-    module the route may load (it would shadow it at import), or any added or changed `.so`, `.pyd`, `.pyc` or
-    `.pyo` file or anything under a `__pycache__/` directory. Paths are compared casefolded.
-- **`agentteams --merge-pr` now runs through its own entry point.** The `agentteams` console script
-  (`agentteams.cli.entry`) sends a `--merge-pr` invocation to `agentteams.cli.merge_pr_main` before the CLI and
-  render pipeline load, so only the gate's integrity-pinned modules run before the gate. Two tests check that tree,
-  from the source and in a fresh interpreter. The installed console script is the only supported route:
-  `python build_team.py --merge-pr` and `python -m agentteams.cli.merge_pr_main` refuse. The route requires
-  `--team-id` and reads the brief through a pinned reader, so it never loads the render pipeline or fleet discovery.
-  A test merges a pull request end to end through the entry point.
-- **A tripwire, not a control.** Before the PASS is spent and before `gh pr merge`, the route also refuses if any
-  `agentteams` module it has loaded is not in the integrity manifest's module list. It compares names, trusts each
-  module's `__file__`, skips modules without one and checks no hashes, so it catches an accidental unpinned import;
-  hostile code already in the install is stopped by the pins and the refusals above, not by this check.
-- A stale integrity manifest now fails the test suite instead of printing a warning.
-- **Accepted residue (operator ruling, 2026-11-26):** a forward merge squashed into one commit, or with each commit
-  edited, has no matching patch. It is refused when it brings a version change or a release heading, which a `.0`
-  forward merge does; one that brings neither is not detected mechanically.
-- **Known limits (accepted residue):** `pytest.ini`, `tox.ini` and an existing `conftest.py` are not sensitive
-  (they can deselect tests, which CI then does not run); a workflow's `pip -r "$VAR"` is not resolved; a new
-  top-level namespace package without an `__init__.py` is not refused; a bracketless `## v1.3.2` heading is not a
-  release heading; `--description` is accepted on the route but unused; the patch-id comparison refuses a pull
-  request whose patches are not valid UTF-8 (it fails closed).
-- These are refusals only: an ordinary feature or fix pull request still merges unprompted.
-
 ### added (a read-only listing of a team directory's open HALTs, judged by the gate's own rules; beta)
 
 - **New beta function:** `agentteams.cli.open_halts.open_halts(team_dir, action=None)` returns `HaltRow` entries
@@ -814,6 +752,116 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   including one whose derived class, printed four lines below, was `non-relaxing`. It now reads "non-relaxing" for
   such a row. An indeterminate row still reads "constraint-relaxing", because every gate treats it as relaxing.
 - Nothing about what is signed, refused or confirmed changes.
+
+## [1.3.3] - 2026-11-28
+
+### release notes
+
+agentteams 1.3.3 is v1.3.3-rc.1 with no further change. **The final keeps the backported feature**, the
+`devops-bloat` agent template, its method reference and the beta `agentteams.gate_catch_ledger` module, by the
+maintainer's decision. This is the exception to the backport policy stated in [1.3.3-rc.1]: a patch line normally
+takes only security, correctness and documentation fixes. The candidate was signed and published as a GitHub
+prerelease (`v1.3.3-rc.1`, 2026-11-28) but not soaked: no consumer installed it, so it was checked by CI and review
+only. The full change is in the [1.3.3-rc.1] section below; in short:
+
+- **Who is affected:** a team whose brief sets `pr_management: true`, or opts into `github-read` / `github-write`
+  under `mcp_catalog`, gains the advisory `devops-bloat` agent (`read` and `search` only) and
+  `references/devops-bloat.reference.md` on its next `--update`. On Copilot, the orchestrator's widened `agents:`
+  list is held as a proposal until `--reconcile-front-matter --reconcile-apply`. Other teams are unchanged.
+- **Opting out:** stay on `v1.3.2`. There is no separate switch.
+- **Unchanged:** no rule or gate changes; no new or required brief keys; no new console script. `devops-bloat` and
+  `agentteams.gate_catch_ledger` are beta (`STABILITY.md`).
+
+Install it from its signed tag, and verify the tag before installing.
+
+## [1.3.3-rc.1] - 2026-11-27
+
+### release notes
+
+agentteams 1.3.3-rc.1 is a release candidate on the 1.3 line that carries one feature from `dev`: the `devops-bloat`
+agent template, its method reference and the `agentteams.gate_catch_ledger` module (cherry-picked from `526128fe`,
+`1c7c4f08` and `9ad79700`). **This is an exception to the backport policy, made by the maintainer.** A patch line
+normally takes only security, correctness and documentation fixes, and `STABILITY.md` classes a new template, a new
+documented module and a schema addition as a minor release. As a release candidate it sits outside the SemVer
+contract; whether the final 1.3.3 keeps the feature is decided at that release. **Who is affected:** a team whose
+brief sets `pr_management: true` or opts into `github-read` / `github-write` gains one advisory agent holding `read`
+and `search` only, and `references/devops-bloat.reference.md`, on its next `--update`. There is no separate switch:
+the only way to avoid it is not to trigger the PR agents. It applies only on upgrading to this tag: a team pinned to
+`v1.3.2` or earlier is unaffected, and staying on `v1.3.2` is the way to opt out. To check a team, look in its brief
+for `pr_management`, or for `github-read` / `github-write` under `mcp_catalog`. Nothing else from `dev` is included.
+
+### added (a `devops-bloat` agent for teams that manage pull requests, and a counts-only gate catch ledger; beta)
+
+- **New agent template:** `devops-bloat` judges whether each process gate (an audit, a clearance, a review, a
+  required artifact) earns what it costs. It is advisory, holds `read` and `search` only, and returns a findings table
+  for the operator. It may not recommend below a stated floor: the Constitutional Core, the constraint-relaxing rule,
+  the closing conflict audit, the `@security` review triggers, scanning, destructive-action clearance, signed releases,
+  and its own tier classification (it may say a path is tiered too low, never that a tier should be lowered).
+- **Who gets it:** teams whose brief sets `pr_management: true` or opts into `github-read` / `github-write`, the same
+  trigger as `pr-manager` and `pr-notifier`. **An existing team with that trigger gains the agent and
+  `references/devops-bloat.reference.md` on its next `--update`.** On Copilot, the orchestrator's widened `agents:`
+  list is held as a proposal until `--reconcile-front-matter --reconcile-apply`. Teams without the trigger are unchanged.
+- **New beta module:** `python -m agentteams.gate_catch_ledger` derives, from the logs a team already keeps, how
+  often each gate fired and how often it caught something. Only `@security` has a usable denominator; the report says
+  so for every other gate instead of implying a rate. It emits counts only, never a log cell, and writes nothing unless
+  given `--output`. A repository with more than one team needs `--framework` or `--team-dir`.
+- **No rule or gate changes.** Other agents' text changes only by the new roster entry (the domain-agent list, and
+  on Copilot the orchestrator's `agents:` proposal). The agent is not a step any plan must pass, and nothing it
+  reports exempts a change from a required audit.
+
+## [1.3.2] - 2026-11-27
+
+### release notes
+
+agentteams 1.3.2 hardens the integration-branch merge gate on the 1.3 line (`agentteams --merge-pr`, #649). It now
+refuses, so the operator merges them instead, a pull request that carries release history or a version change, moves
+a pin or a dependency, touches packaging, start-up hooks or compiled code, or changes or shadows the gate's own
+integrity-pinned code. `--merge-pr` runs through a dedicated entry point that loads only pinned modules. **Action for
+existing teams:** reinstall agentteams, so the `agentteams` command uses the new entry point, and pass `--team-id` to
+`--merge-pr`; `python -m agentteams.cli.merge_pr_main` and `python build_team.py --merge-pr` now refuse. No merge
+authorization has been signed on any 1.3 release; nothing else from `dev` is included.
+
+### security (`--merge-pr` refuses release mechanics, pin moves and gate-code changes; D1, D3, D5)
+
+- **What was wrong:** the integration-branch merge gate checked a pull request's paths only. With a signed
+  authorization it would have merged, without the prompt, a forward merge of `main` or a release line into the
+  integration branch, a version bump, a `toolchain.lock` pin move, and a change to the gate's own modules. Those
+  modules are integrity-pinned, but a stale manifest only printed a warning, so the change could reach CI green.
+- **Now `--merge-pr` refuses, before the PASS is spent and again at merge time:**
+  - a pull request that carries a commit reachable from `main`, a `release/*` branch or a `v*` tag, or a commit
+    with the same patch as a release-only commit (a rebased or cherry-picked release). The check fetches those refs
+    from the remote into a temporary repository; any fetch or read error refuses;
+  - any change to `pyproject.toml` (its version, scripts, dependencies, packaging and tool tables all decide what is
+    installed or tested), to `capability_hints.LAST_RELEASE_TAG`, or a new release heading in `CHANGELOG.md`
+    (`## [X.Y.Z]` or `## [vX.Y.Z]`);
+  - a change to a `*.lock` file, a lockfile the base's workflows name, a file holding `NAME=owner/repo@<sha>` pin
+    lines at the base or the head (removing or deleting a pin counts), any module the base's integrity manifest
+    pins, `agentteams/capability_hints.py`, a packaging input (`setup.py`, `setup.cfg`, `MANIFEST.in`), an
+    interpreter start-up hook (`*.pth`, `sitecustomize.py`, `usercustomize.py`), a new top-level module or package,
+    a requirements or constraints file anywhere, a file the workflows pass to `pip -r`/`-c`, a package beside a
+    module the route may load (it would shadow it at import), or any added or changed `.so`, `.pyd`, `.pyc` or
+    `.pyo` file or anything under a `__pycache__/` directory. Paths are compared casefolded.
+- **`agentteams --merge-pr` now runs through its own entry point.** The `agentteams` console script
+  (`agentteams.cli.entry`) sends a `--merge-pr` invocation to `agentteams.cli.merge_pr_main` before the CLI and
+  render pipeline load, so only the gate's integrity-pinned modules run before the gate. Two tests check that tree,
+  from the source and in a fresh interpreter. The installed console script is the only supported route:
+  `python build_team.py --merge-pr` and `python -m agentteams.cli.merge_pr_main` refuse. The route requires
+  `--team-id` and reads the brief through a pinned reader, so it never loads the render pipeline or fleet discovery.
+  A test merges a pull request end to end through the entry point.
+- **A tripwire, not a control.** Before the PASS is spent and before `gh pr merge`, the route also refuses if any
+  `agentteams` module it has loaded is not in the integrity manifest's module list. It compares names, trusts each
+  module's `__file__`, skips modules without one and checks no hashes, so it catches an accidental unpinned import;
+  hostile code already in the install is stopped by the pins and the refusals above, not by this check.
+- A stale integrity manifest now fails the test suite instead of printing a warning.
+- **Accepted residue (operator ruling, 2026-11-26):** a forward merge squashed into one commit, or with each commit
+  edited, has no matching patch. It is refused when it brings a version change or a release heading, which a `.0`
+  forward merge does; one that brings neither is not detected mechanically.
+- **Known limits (accepted residue):** `pytest.ini`, `tox.ini` and an existing `conftest.py` are not sensitive
+  (they can deselect tests, which CI then does not run); a workflow's `pip -r "$VAR"` is not resolved; a new
+  top-level namespace package without an `__init__.py` is not refused; a bracketless `## v1.3.2` heading is not a
+  release heading; `--description` is accepted on the route but unused; the patch-id comparison refuses a pull
+  request whose patches are not valid UTF-8 (it fails closed).
+- These are refusals only: an ordinary feature or fix pull request still merges unprompted.
 
 ## [1.3.1] - 2026-11-25
 
