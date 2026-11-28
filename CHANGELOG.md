@@ -148,8 +148,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only the run without a cutoff, as before.
 - **Not done yet:** when the no-cutoff run is needed, the very new transitive versions it brings in are not listed
   in the PR or marked for review.
-- **Who notices:** operators of the remediation executor: more npm fixes use older releases, and each npm fix may
-  run npm twice.
+- **Who notices:** operators of the remediation executor: more npm fixes use older releases, and an npm fix with a
+  flagged package runs npm twice (also when that package is held for a major upgrade, which the first run cannot
+  fix; nothing it wrote is kept). OSV is asked once more beforehand, and not again when npm changed nothing.
 
 ### fixed (vulnscan: a refused or missed scheduled run leaves a durable record)
 

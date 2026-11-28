@@ -303,6 +303,15 @@ def _npm_world(tmp: Path, monkeypatch: pytest.MonkeyPatch, *, pkg: str = PKG, tr
     return calls
 
 
+def _assert_cutoff_then_plain(calls: list, first: list[str]) -> None:
+    """A flagged lockfile gets the lockfile-only audit fix twice: inside the 14-day cutoff (npm changed nothing
+    here, so it is not kept), then exactly today's run, with no cutoff (``npm_ops.audit_fix``)."""
+    assert [c[1] for c in calls] == [*first, "audit", "audit"]
+    cutoff, plain = calls[-2], calls[-1]
+    assert sum(a.startswith("--before=") for a in cutoff) == 1 and not any(a.startswith("--before") for a in plain)
+    assert [a for a in cutoff if not a.startswith("--before=")] == plain
+
+
 def test_a_direct_npm_major_rewrites_package_json_and_reresolves_the_lockfile(tmp_path: Path,
                                                                               monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _npm_world(tmp_path, monkeypatch)
@@ -334,7 +343,8 @@ def test_a_transitive_npm_major_stays_held(tmp_path: Path, monkeypatch: pytest.M
     rows = {c.name: c for c in res.changes}
     assert rows["express"].action == "fix" and rows["express"].major
     assert rows["qs"].action == "major-held" and not rows["qs"].major and "transitive only" in rows["qs"].note
-    assert "qs" not in (tmp_path / "package.json").read_text() and [c[1] for c in calls] == ["install", "audit"]
+    assert "qs" not in (tmp_path / "package.json").read_text()
+    _assert_cutoff_then_plain(calls, ["install"])   # qs is still flagged after the install: the cutoff is tried
 
 
 def test_only_transitive_majors_run_no_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -342,7 +352,8 @@ def test_only_transitive_majors_run_no_install(tmp_path: Path, monkeypatch: pyte
     calls = _npm_world(tmp_path, monkeypatch, pkg=pkg)
     res = fix.fix_path(tmp_path, apply=True, allow_major=True, allow_dirty=True)
     assert [c.action for c in res.changes] == ["major-held"] and "transitive only" in res.changes[0].note
-    assert (tmp_path / "package.json").read_text() == pkg and [c[1] for c in calls] == ["audit"]
+    assert (tmp_path / "package.json").read_text() == pkg
+    _assert_cutoff_then_plain(calls, [])
 
 
 def test_npm_workspaces_stay_held_under_stage_major(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -357,7 +368,7 @@ def test_without_allow_major_npm_majors_are_never_touched(tmp_path: Path, monkey
     calls = _npm_world(tmp_path, monkeypatch)
     res = fix.fix_path(tmp_path, apply=True, allow_dirty=True)
     assert res.changes == [] and (tmp_path / "package.json").read_text() == PKG
-    assert [c[1] for c in calls] == ["audit"]
+    _assert_cutoff_then_plain(calls, [])   # both lockfile-only audits: package.json is never npm's to write
 
 
 def test_rewrite_specs_keeps_every_other_byte() -> None:

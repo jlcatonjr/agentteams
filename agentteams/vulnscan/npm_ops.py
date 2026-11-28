@@ -63,12 +63,13 @@ def audit_fix(lockfile: Path, run: Callable[..., str], counts: Callable[..., Cou
     With a positive ``cooldown_days``, or without ``apply``, this is exactly the one ``run`` call
     :func:`.fix.fix_path` always made. With ``cooldown_days`` 0 and ``apply`` (the executor's carve-out), npm runs
     first with ``--before`` = :data:`REMEDIATION_CUTOFF_DAYS` days ago. That lockfile is kept only when npm reported
-    no error (nor one of :func:`.fix.npm_fix`'s own notes: timed out, not installed, not run) and OSV (``counts``)
-    finds no advisory left on any package the scan flagged and none added. Otherwise, and on any exception after
-    the first run starts, every lockfile in the folder (:data:`NPM_LOCKFILES`, each of which ``npm_fix`` may copy
-    back) is restored byte for byte, atomically; then npm runs again exactly as without this step. The first run
-    is skipped (today's run only) when nothing is flagged, OSV cannot be read, or the folder holds both lockfiles
-    or a symlinked one: npm then reads ``npm-shrinkwrap.json``, which the keep check would not see.
+    no error (nor one of :func:`.fix.npm_fix`'s own notes: timed out, not installed, not run), changed the lockfile,
+    and OSV (``counts``) finds no advisory left on any package flagged before it and none added. The first run is
+    skipped when nothing is flagged (after ``stage-major``'s install, too) or OSV cannot be read beforehand. Otherwise, and on any exception after the first run starts, the lockfile is
+    restored byte for byte, atomically; then npm runs again exactly as without this step. A folder holding both
+    :data:`NPM_LOCKFILES` (``npm_fix`` copies back each; npm reads ``npm-shrinkwrap.json``, which the keep check
+    would not see) or a symlinked one gets today's run only. Where a flagged package can only be fixed by a major
+    upgrade (held), the first run cannot be kept: it costs one npm run and changes nothing.
 
     Args:
         lockfile: package-lock.json or npm-shrinkwrap.json.
@@ -88,16 +89,20 @@ def audit_fix(lockfile: Path, run: Callable[..., str], counts: Callable[..., Cou
     if cooldown_days > 0 or not apply:
         return run(lockfile.parent, cooldown_days=cooldown_days, apply=apply)
     present = [lockfile.parent / n for n in NPM_LOCKFILES if os.path.lexists(lockfile.parent / n)]
+    if present != [lockfile] or lockfile.is_symlink():   # two lockfiles, or a link: today's run only
+        return run(lockfile.parent, cooldown_days=0, apply=True)
     try:
-        before = counts(lockfile, private) if present == [lockfile] and not lockfile.is_symlink() else None
+        before = counts(lockfile, private)
     except _http.FeedError:
         before = None
-    if not before:   # nothing flagged, not measurable, or two lockfiles / a link: today's run only
+    if not before:   # nothing flagged (stage-major's install may have fixed it all), or not measurable
         return run(lockfile.parent, cooldown_days=0, apply=True)
     flagged, saved, kept, out = {(e, n) for e, n, _i in before}, lockfile.read_bytes(), False, ""
     try:
         out = run(lockfile.parent, cooldown_days=REMEDIATION_CUTOFF_DAYS, apply=True)
         why = next((ln[:200] for ln in out.splitlines() if ln.startswith(_NPM_FAILED)), "")
+        if not why and lockfile.read_bytes() == saved:   # nothing to measure: OSV is not asked again
+            why = "npm changed nothing"
         if not why:
             after = counts(lockfile, private)
             if after is None:

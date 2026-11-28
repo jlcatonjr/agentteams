@@ -703,3 +703,17 @@ def test_with_both_lockfiles_only_todays_run_happens_on_untouched_files(tmp_path
     shrink.unlink()                                                                   # control: one lockfile, cutoff first
     npm_ops.audit_fix(lock, run, counts, 0, True)
     assert seen[1][0] == {"cooldown_days": 14, "apply": True}
+
+
+def test_an_unchanged_lockfile_after_the_cutoff_run_asks_osv_nothing_more(tmp_path: Path) -> None:
+    lock = tmp_path / "package-lock.json"
+    lock.write_bytes(_ORIG)
+    _run, counts, _calls = _npm_fakes(lock, b"")
+    asked: list[bytes] = []
+
+    def counting(path: Path, private: tuple[str, ...] = ()) -> Counter:
+        asked.append(path.read_bytes())
+        return counts(path, private)
+
+    out = npm_ops.audit_fix(lock, lambda d, **kw: "up to date", counting, 0, True)
+    assert asked == [_ORIG] and "not kept (npm changed nothing)" in out              # one lookup, before npm ran
