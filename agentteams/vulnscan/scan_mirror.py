@@ -7,22 +7,40 @@ on) do not change until someone pulls. With the config key ``scan_mirror`` set t
 moves to ``origin/HEAD`` before the scan, and every result (findings, fix plans, the freshness row) stays named
 after the checkout, so handoffs, holds and the executor see the repository they always saw.
 
-A mirror is used only when the refresh job recorded it fresh **today**: ``<state>/scan-mirrors/<YYYY-MM-DD>.json``
-maps a checkout path to ``"ok <sha>"`` (or ``"failed <reason>"``). Anything else (no key, no file, a failed fetch, a
-missing or symlinked directory) scans the checkout as before, and the freshness row says which was read.
+The refresh job records each day in ``<state>/scan-mirrors/<YYYY-MM-DD>.json``: a checkout path maps to
+``"ok <sha>"`` (or ``"failed <reason>"``). The daily scan reads the mirror when today's record says ``ok``. When it
+does not (a failed fetch, no record), the daily scan reads the **last good** mirror instead: the most recent ``ok``
+record of the previous :data:`LAST_GOOD_DAYS` days, used only while nothing about the worktree has changed since
+(:func:`mirror_problem`: nothing inside the mirror is trusted), and labelled stale. Anything else (no key, a missing
+or symlinked directory, a refused last good mirror) scans the checkout as before, and the freshness row says which
+was read and why. ``verify`` re-scans fresh mirrors only (:func:`mirror_for`).
 """
 
 from __future__ import annotations
 
+import datetime as _dt
 import json
+import subprocess
 from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from agentteams.vulnscan import engine, paths
 from agentteams.vulnscan.report import Report
 
 STAMP_DIR = "scan-mirrors"
+#: Days back the daily scan looks for a mirror's last ``ok`` record when today's refresh did not succeed.
+LAST_GOOD_DAYS = 7
+_GIT_TIMEOUT = 60   # seconds for each read-only git query of a last-good mirror
+
+
+class MirrorChoice(NamedTuple):
+    """The mirror the daily scan reads for one checkout: fresh today, or the last good one (stale)."""
+
+    path: Path
+    fresh: bool
+    sha: str
+    as_of: str
 
 
 def stamp_path(day: str) -> Path:
@@ -49,8 +67,26 @@ def valid_name(name: object) -> bool:
     return isinstance(name, str) and name not in {".", ".."} and "/" not in name and "\\" not in name
 
 
+def _mirror_dir(cfg: dict[str, Any], root: Path) -> Path | None:
+    """Return ``<root>.worktrees/<scan_mirror>`` when the key names a worktree and the directory is real, else None."""
+    name = str(cfg.get("scan_mirror") or "").strip()
+    if not name or not valid_name(name):
+        return None
+    mirror = root.parent / f"{root.name}.worktrees" / name
+    if mirror.parent.is_symlink() or mirror.is_symlink() or not mirror.is_dir():
+        return None
+    return mirror
+
+
+def _state(record: dict[str, str], root: Path) -> str:
+    """Return the record's entry for the checkout ``root`` (as given or resolved), or ""."""
+    return record.get(str(root), record.get(str(root.resolve()), ""))
+
+
 def mirror_for(cfg: dict[str, Any], root: Path, day: str) -> Path | None:
     """Return the mirror to scan for ``root`` today, or None to scan the checkout itself.
+
+    Fresh mirrors only: ``verify`` re-scans with this, so a mirror whose refresh failed is never re-scanned as new.
 
     Args:
         cfg: Daily config (``scan_mirror``: a worktree name, "" = off).
@@ -61,15 +97,230 @@ def mirror_for(cfg: dict[str, Any], root: Path, day: str) -> Path | None:
         ``<root>.worktrees/<scan_mirror>`` when the key is set, the directory is real, and today's record says
         ``ok`` for this checkout; else None.
     """
-    name = str(cfg.get("scan_mirror") or "").strip()
-    if not name or not valid_name(name):
-        return None
-    mirror = root.parent / f"{root.name}.worktrees" / name
-    if mirror.parent.is_symlink() or mirror.is_symlink() or not mirror.is_dir():
-        return None
+    mirror = _mirror_dir(cfg, root)
+    return mirror if mirror is not None and _state(read_stamp(day), root).startswith("ok ") else None
+
+
+class Choices(NamedTuple):
+    """The daily scan's mirror choices for a run (:func:`choose_all`)."""
+
+    mirrors: dict[Path, MirrorChoice | None]   # checkout -> what it is scanned from (None: the checkout)
+    refused: dict[Path, str]                   # checkout -> why its last good mirror was refused
+    moved: set[Path]                           # checkouts whose last good mirror moved during the scan (:func:`recheck`)
+    tally: str                                 # the summary's line (:func:`tally`); "" with scan_mirror off
+
+
+def last_good(cfg: dict[str, Any], root: Path, day: str) -> tuple[MirrorChoice | None, str]:
+    """Return the mirror as of its most recent ``ok`` record before ``day``, if nothing about it has changed since.
+
+    Only the most recent ``ok`` record of the previous :data:`LAST_GOOD_DAYS` days counts, and the mirror must pass
+    every check of :func:`mirror_problem`: nothing inside the mirror is trusted.
+
+    Args:
+        cfg: Daily config (``scan_mirror``).
+        root: The checkout.
+        day: The run's date, ``YYYY-MM-DD``.
+
+    Returns:
+        ``(choice, "")``; ``(None, "")`` when ``scan_mirror`` is off, the directory is not real or there is no ``ok``
+        record; ``(None, reason)`` when the record exists but the mirror is refused, or ``day`` is not a date.
+    """
+    mirror = _mirror_dir(cfg, root)
+    try:
+        start = _dt.date.fromisoformat(day)
+    except ValueError:
+        return None, f"the run date {day[:20]!r} is not YYYY-MM-DD"
+    for back in range(1, LAST_GOOD_DAYS + 1) if mirror is not None else ():
+        as_of = (start - _dt.timedelta(days=back)).isoformat()
+        state = _state(read_stamp(as_of), root)
+        if state.startswith("ok "):
+            sha = state[3:].strip()
+            why = mirror_problem(root, mirror, sha)
+            return (None, why) if why else (MirrorChoice(mirror, False, sha, as_of), "")
+    return None, ""
+
+
+def _worktree_shape(root: Path, mirror: Path) -> str:
+    """Return why ``mirror`` is not a plain linked worktree of the checkout ``root``, or "" (no git is run).
+
+    The refresh job makes the mirror with ``git worktree add`` from the checkout, so ``.git`` must be a regular file
+    whose ``gitdir:`` resolves to ``<root>/.git/worktrees/<id>``, that directory's ``commondir`` must lead back to
+    ``<root>/.git``, and the checkout's object store may not borrow objects (``objects/info/alternates``).
+    """
+    common = root / ".git"
+    link = mirror / ".git"
+    if common.is_symlink() or not common.is_dir():
+        return "the checkout's .git is not a directory"
+    if link.is_symlink() or not link.is_file():
+        return "its .git is not a worktree link file"
+    try:
+        text = link.read_text(encoding="utf-8").strip()
+        gitdir = (mirror / text[len("gitdir:"):].strip()).resolve() if text.startswith("gitdir:") else None
+        if gitdir is None or gitdir.parent != (common / "worktrees").resolve() or gitdir.is_symlink() \
+                or not gitdir.is_dir():
+            return "its .git does not point into the checkout's .git/worktrees"
+        back = (gitdir / (gitdir / "commondir").read_text(encoding="utf-8").strip()).resolve()
+    except (OSError, ValueError):
+        return "its worktree link is unreadable"
+    if back != common.resolve():
+        return "its worktree's commondir is not the checkout's .git"
+    if (common / "objects" / "info" / "alternates").exists():
+        return "the checkout's object store has alternates"
+    return ""
+
+
+def mirror_problem(root: Path, mirror: Path, sha: str) -> str:
+    """Return why ``mirror`` may not be scanned as the checkout's last good mirror at ``sha``, or "".
+
+    In order: ``sha`` is a full commit id; the mirror is a plain linked worktree of ``root`` (no git run,
+    :func:`_worktree_shape`); its git config passes :func:`.fix.git_config_problem` before any other git runs there
+    (a ``filter`` driver would run under ``git status``); it is the top of its worktree at exactly ``sha``; no index
+    entry is skip-worktree or assume-unchanged (either hides an edit from ``status``); no tracked file differs
+    (submodules ignored, so no git runs inside them); and no untracked file exists, ignored files included, since
+    the scanner reads every manifest on disk.
+
+    Args:
+        root: The checkout.
+        mirror: Its mirror directory (:func:`_mirror_dir`).
+        sha: The commit the last ``ok`` record names.
+
+    Returns:
+        A short reason, or "" (the mirror may be scanned).
+    """
+    from agentteams.vulnscan import executor, fix   # lazy: hardened, read-only git; fix imports the executor
+
+    if len(sha) not in (40, 64) or any(c not in "0123456789abcdef" for c in sha):
+        return "its record names no commit id"
+    if why := _worktree_shape(root, mirror):
+        return why
+    if why := fix.git_config_problem(mirror):
+        return f"its git config: {why[:120]}"
+
+    def q(*args: str) -> subprocess.CompletedProcess:
+        return executor.query_git(mirror, *args, timeout=_GIT_TIMEOUT)
+
+    try:
+        top = q("rev-parse", "--show-toplevel", "HEAD")
+        lines = top.stdout.split("\n") if top.returncode == 0 else []
+        if len(lines) < 2 or Path(lines[0]).resolve() != mirror.resolve():
+            return "git does not read it as its own worktree"
+        if lines[1] != sha:
+            return f"it moved from {sha[:8]} to {lines[1][:8]}"
+        flags = q("ls-files", "-v", "-z")
+        if flags.returncode or any(e[:1] == "S" or e[:1].islower() for e in flags.stdout.split("\0") if e):
+            return "an index entry is skip-worktree or assume-unchanged"
+        dirty = q("status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all")
+        if dirty.returncode or dirty.stdout.strip():
+            return "a tracked file was changed"
+        extra = q("ls-files", "--others", "--directory", "-z")
+        if extra.returncode or extra.stdout.strip("\0"):
+            return "it has untracked files"
+    except (OSError, ValueError, subprocess.SubprocessError):   # a hung, missing or unconfinable git
+        return "git could not be run in it"
+    return ""
+
+
+def choose_all(cfg: dict[str, Any], roots: Iterable[Path], day: str) -> Choices:
+    """Return the daily scan's mirror for each checkout: fresh today, else the last good one, else the checkout.
+
+    Args:
+        cfg: Daily config (``scan_mirror``).
+        roots: The checkouts to scan.
+        day: The run's date, ``YYYY-MM-DD``.
+
+    Returns:
+        The choices, the reasons a last good mirror was refused, and the summary's tally line.
+    """
     record = read_stamp(day)
-    state = record.get(str(root), record.get(str(root.resolve()), ""))
-    return mirror if state.startswith("ok ") else None
+    out = Choices({}, {}, set(), "")
+    for root in roots:
+        fresh = mirror_for(cfg, root, day)
+        if fresh is not None:
+            out.mirrors[root] = MirrorChoice(fresh, True, _state(record, root)[3:].strip(), day)
+            continue
+        out.mirrors[root], why = last_good(cfg, root, day)
+        if why:
+            out.refused[root] = why
+    return out._replace(tally=tally(out.mirrors, record) if cfg.get("scan_mirror") else "")
+
+
+def recheck(choices: Choices, root: Path) -> None:
+    """After the scan, note when the checkout's last good mirror no longer sits at the commit it was chosen at.
+
+    The checks of :func:`mirror_problem` ran before the scans; a mirror moved while it was read is labelled so.
+
+    Args:
+        choices: :func:`choose_all`'s result (``moved`` is updated).
+        root: The checkout.
+    """
+    from agentteams.vulnscan import executor   # lazy
+
+    c = choices.mirrors.get(root)
+    if c is None or c.fresh:
+        return
+    try:
+        head = executor.query_git(c.path, "rev-parse", "HEAD", timeout=_GIT_TIMEOUT)
+        same = head.returncode == 0 and head.stdout.strip() == c.sha
+    except (OSError, ValueError, subprocess.SubprocessError):
+        same = False
+    if not same:
+        choices.moved.add(root)
+
+
+def tally(choices: dict[Path, MirrorChoice | None], record: dict[str, str]) -> str:
+    """Return the summary's line counting today's refreshes and what each checkout was scanned from.
+
+    Args:
+        choices: :attr:`Choices.mirrors`.
+        record: Today's refresh record (:func:`read_stamp`).
+
+    Returns:
+        ``Scan mirrors: N refreshed today, M failed (scanned from last good: K; from checkout: J)``.
+    """
+    states = [_state(record, root) for root in choices]
+    ok = sum(s.startswith("ok ") for s in states)
+    failed = sum(s.startswith("failed") for s in states)
+    stale = sum(c is not None and not c.fresh for c in choices.values())
+    checkout = sum(c is None for c in choices.values())
+    return (f"Scan mirrors: {ok} refreshed today, {failed} failed "
+            f"(scanned from last good: {stale}; from checkout: {checkout})")
+
+
+def label(cfg: dict[str, Any], choices: Choices, root: Path) -> str:
+    """Return the freshness row's *Scanned* cell for the checkout ``root``.
+
+    Args:
+        cfg: Daily config (``scan_mirror``).
+        choices: :func:`choose_all`'s result.
+        root: The checkout.
+
+    Returns:
+        ``mirror `<name>```; ``mirror `<name>` (stale: last refreshed <date>, <sha8>)``, with ``; moved during the
+        scan`` when :func:`recheck` saw it move; with ``scan_mirror`` set, ``checkout (last good mirror refused:
+        <reason>)`` or ``checkout (no mirror refreshed in 7 days)``; else ``checkout``.
+    """
+    choice = choices.mirrors.get(root)
+    if choice is not None:
+        moved = "; moved during the scan" if root in choices.moved else ""
+        stale = "" if choice.fresh else f" (stale: last refreshed {choice.as_of}, {choice.sha[:8]}{moved})"
+        return f"mirror `{choice.path.name}`{stale}"
+    if not cfg.get("scan_mirror"):
+        return "checkout"
+    if why := choices.refused.get(root):
+        return f"checkout (last good mirror refused: {why})"
+    return f"checkout (no mirror refreshed in {LAST_GOOD_DAYS} days)"
+
+
+def record_fields(choice: MirrorChoice | None) -> dict[str, str]:
+    """Return what ``repos-<name>.json`` adds for a checkout scanned from ``choice``.
+
+    Args:
+        choice: The checkout's :attr:`Choices.mirrors` entry.
+
+    Returns:
+        ``{"scanned_from": <mirror>, "scanned_from_as_of": <YYYY-MM-DD of its ok record>}``, or {} (the checkout).
+    """
+    return {"scanned_from": str(choice.path), "scanned_from_as_of": choice.as_of} if choice is not None else {}
 
 
 def read_stamp(day: str, path: Path | None = None) -> dict[str, str]:

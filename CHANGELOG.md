@@ -51,6 +51,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Who notices:** only a caller that passed a newline-terminated value (for example a line read with
   `readline()` and not stripped) to one of these checks; it is now refused and must strip the value first.
 
+### security (the agent image script applies Rule S-10's release age to goose and claude too)
+
+- **Before:** `scripts/vulnscan-agent-image.sh` refused an unpinned codex version published less than 14 days ago,
+  but built an unpinned goose or claude version of any age.
+- **Now:** the same check covers goose (GitHub's release date) and claude (the npm registry's `time` entry for that
+  version). An unknown date counts as too new. `--trust-download`, with a recorded `@security` clearance, still
+  overrides it. The pinned versions are not age-checked. copilot is unchanged: only the version its committed
+  lockfile pins can be built.
+- **Who notices:** an operator building a goose or claude version newer than 14 days with `--cli-version`.
+
+### security (vulnscan: npm remediation tries a 14-day release cutoff first)
+
+- **Before:** `stage-fix` ran `npm audit fix` with no release cutoff (Rule S-10's remediation carve-out), so npm
+  could re-resolve any transitive entry to a release published hours ago that no scan had seen.
+- **Now:** npm first runs with `--before` 14 days ago. When OSV finds every package the scan flagged fixed in that
+  lockfile, and no advisory added, it is kept and the output says `resolved inside the cooldown cutoff`. Otherwise
+  the lockfile is restored byte for byte and npm runs exactly as before. A first run that fails or is cut short
+  leaves the lockfile as it was.
+- **Not done yet:** when the no-cutoff run is needed, the very new transitive versions it brings in are not listed
+  in the PR or marked for review.
+- **Who notices:** operators of the remediation executor: more npm fixes use older releases, and each npm fix may
+  run npm twice.
+
+### fixed (vulnscan: a refused or missed scheduled run leaves a durable record)
+
+- **Before:** the install guard overwrote `<state>/install-guard.json` on each refusal and deleted it on the next
+  pass, and discarded whether the desktop notification was shown. The stale-run warning lives in agentteams, so
+  it never fired while the guard refused every run: a broken deployment could silence the daily scan for a day or
+  more with no trace.
+- **Now:** every refusal is appended to `<state>/refusals.jsonl` (append-only, mode 0600, never through a symlink,
+  rotated once at 1 MiB) with `notified` (`true`, `false`, `"quiet"`) and `notify_rc`. A new
+  `vulnscan-staleness.sh`, sourced by the daily wrapper and the remediation runner before the guard, uses the
+  system python only: when no daily run has completed within `stale_after_hours` it writes
+  `<state>/staleness.json` (through a temp file created exclusively, so a planted link is never written through)
+  and a `staleness` line (at most every 6 hours), and a fresh heartbeat removes it.
+  `vulnscan schedule status` prints the last refusal and the staleness record.
+- **Newly accepted (Rule 12):** two more files in the state directory, holding job names and problem text only.
+  The guard refuses exactly what it refused before.
+- **Who notices:** operators of the scheduled jobs, after re-running `vulnscan-remediate-auto.sh --install` (or
+  `vulnscan-deploy.sh --with-scripts`) so the installed copies include the new script.
+
+### fixed (vulnscan: a failed scan-mirror refresh scans the last good mirror, never the working checkout)
+
+- **Before:** when the operator's mirror refresh failed (or did not run), the daily scan fell back to the working
+  checkout. A checkout kept on a feature branch then filled the report with that branch's findings and NEW marks,
+  and a finding on the default branch could go unreported that day.
+- **Now:** the daily scan reads the mirror as of its most recent `ok` record of the previous 7 days. Nothing inside
+  the mirror is trusted: it must be a real directory and a linked worktree of the checkout (`.git` a regular file
+  pointing into the checkout's `.git/worktrees`, its `commondir` leading back, no object alternates); its git config
+  must pass the same filter-driver check the executor uses before any other git runs there; it must sit at exactly
+  the recorded commit with no tracked change (submodules ignored), no skip-worktree or assume-unchanged entry, and
+  no untracked file, ignored files included. Otherwise it scans the checkout as before.
+- **Labels:** the *Scanned* cell says ``mirror `<name>` (stale: last refreshed <date>, <sha8>)`` (with `; moved
+  during the scan` when its HEAD changed while it was read), `checkout (last good mirror refused: <reason>)`, or
+  `checkout (no mirror refreshed in 7 days)`. `repos-<name>.json` adds `scanned_from_as_of`, and the freshness
+  section opens with one line counting today's refreshes, failures and what each repository was scanned from.
+- **Newly accepted (Rule 12):** scanning the default branch as of an `ok` record up to 7 days old. A fix merged
+  since that record still shows as open until a refresh succeeds; the label says so. `vulnscan verify` still
+  re-scans fresh mirrors only.
+- **Who notices:** operators with `scan_mirror` set, on a day the refresh fails: the *Scanned* column and the
+  findings change; nothing changes when `scan_mirror` is off.
+
 ### added (`script_census`: an inventory of scripts, and which of them are copies)
 
 - **New:** `python -m agentteams.script_census inventory ROOT…` writes one CSV row per script to stdout

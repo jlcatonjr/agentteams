@@ -346,7 +346,9 @@ Add the `agent` block to `~/.config/agentteams/vulnscan.json`, with `enabled` of
 ### Step 7: Build the agent image and prove its isolation
 
 `scripts/vulnscan-agent-image.sh` does all of this for the goose version agentteams pins (**1.54.0** in this
-release), checking the download against GitHub's published digest. To do it by hand, pick a goose version from
+release), checking the download against GitHub's published digest. Another version (`--cli-version`) must be at
+least 14 days old (Rule S-10), as for codex and claude, unless you pass `--trust-download` with a recorded
+`@security` clearance. To do it by hand, pick a goose version from
 the [goose releases page](https://github.com/block/goose/releases).
 Recipe validation and goose's flags were first verified live with **goose 1.37.0**. The image downloads
 `goose-<arch>.tar.bz2` from `releases/download/v<X.Y.Z>/`, where `<arch>` is
@@ -1077,7 +1079,8 @@ mode, and it is recorded in `operator-clearances.log`. It also loads the same-da
 | `vulnscan-target-agents.sh` | Gives each repository with fixable findings a goose orchestrator and puts the manager team on its roster. Both are operator-only: in auto mode it only reports what is missing, because a roster is a trust root and the brief is drafted from README text |
 | `vulnscan-handoff-lib.sh` | Shared helpers (sourced) |
 | `vulnscan-git-lib.sh` | Hardened git (`hgit` / `hgit_net`), sourced by the other scripts: the vulnscan executor's git flags, a pinned upload-pack/receive-pack, the gh credential helper for github.com only, and a refusal of any repository whose own config could run code (filter, http, url, pager, credential, ... keys, apart from an exact allowlist of harmless ones) |
-| `vulnscan-install-guard.sh` | Sourced first by the daily wrapper and the remediation runner: refuses a venv without `agentteams.vulnscan` or not installed from the commit `vulnscan-deploy.sh` recorded (exit 4, a notification at most every 6 hours) |
+| `vulnscan-install-guard.sh` | Sourced first by the daily wrapper and the remediation runner: refuses a venv without `agentteams.vulnscan` or not installed from the commit `vulnscan-deploy.sh` recorded (exit 4, a notification at most every 6 hours, a line in `<state>/refusals.jsonl`) |
+| `vulnscan-staleness.sh` | Sourced by the same two scripts before the guard: when no daily run has completed within `stale_after_hours`, writes `<state>/staleness.json` and a line in `refusals.jsonl`, with the system python only, so the record exists while the guard refuses every run |
 | `vulnscan-deploy.sh` | Reinstalls the package from a commit; see [Deploying a new version](#deploying-a-new-version) |
 
 The handoff steps themselves come from a site-local `vulnscan-operator-actions.sh` in the install folder
@@ -1180,6 +1183,14 @@ imports `agentteams.vulnscan` and was installed from that commit's archive
 `<state>/install-guard.json`: a `pipx install --force` of a release tag or of PyPI, or of another checkout.
 The venv is shared, so never update agentteams on this machine that way; re-run
 `vulnscan-deploy.sh` instead. The guard reaches the installed jobs with `--with-scripts`.
+
+**When the runs stop, look here.** `install-guard.json` is only the current refusal and is removed by the next
+run that passes. Every refusal is also appended to `<state>/refusals.jsonl`, with whether its notification was
+shown (`notified`: `true`, `false` when `osascript` failed, `"quiet"` for a repeat within 6 hours). Before the
+guard runs, the jobs also check the heartbeat: when no daily run has completed within `stale_after_hours`
+(default 26), `<state>/staleness.json` says since when, and a `staleness` line is added to the same log at most
+every 6 hours. `vulnscan schedule status` prints the last refusal and the staleness record. Both files are
+written without importing agentteams, so a broken install cannot silence them.
 
 ### Your routine
 

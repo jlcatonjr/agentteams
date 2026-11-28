@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -91,7 +92,7 @@ def test_without_a_fresh_mirror_the_checkout_is_scanned_as_before(xdg: Path, fee
     _stamp(root, "failed fetch")
     rep, _, run_dir = daily.run_daily(_cfg(repo_roots=[str(root)], scan_mirror="vulnscan-mirror"), today=DAY)
     assert [(f.target, f.version) for f in rep.findings if f.name == "PyJWT"] == [(str(root), "2.3.0")]
-    assert "| checkout (no fresh mirror today) |" in (run_dir / "summary.md").read_text(encoding="utf-8")
+    assert "| checkout (no mirror refreshed in 7 days) |" in (run_dir / "summary.md").read_text(encoding="utf-8")
     assert "scanned_from" not in json.loads((run_dir / "repos-app.json").read_text(encoding="utf-8"))
 
 
@@ -118,3 +119,218 @@ def test_a_symlinked_worktrees_folder_or_a_bad_record_scans_the_checkout(xdg: Pa
     mirror.parent.rename(moved)
     mirror.parent.symlink_to(moved)
     assert scan_mirror.mirror_for(on, root, DAY) is None
+
+
+_GIT_ENV = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "PATH": "/usr/bin:/bin"}
+
+
+def _g(where: Path, *args: str) -> str:
+    """Run git in ``where`` isolated from the user's and the system's config (local only, no network)."""
+    return subprocess.run(["git", "-C", str(where), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True,
+                          env={**_GIT_ENV, "HOME": str(where)}, capture_output=True, text=True).stdout.strip()
+
+
+def _worktree(tmp_path: Path, pin: str, mirror_pin: str) -> tuple[Path, Path, str]:
+    """A checkout at ``pin`` (uncommitted) whose committed ``mirror_pin`` the mirror, a linked worktree, holds."""
+    root = tmp_path / "code" / "app"
+    root.mkdir(parents=True)
+    _g(root, "init", "-q")
+    (root / "requirements.txt").write_text(f"PyJWT=={mirror_pin}\n", encoding="utf-8")
+    _g(root, "add", "-A")
+    _g(root, "commit", "-q", "-m", "m")
+    mirror = tmp_path / "code" / "app.worktrees" / "vulnscan-mirror"
+    _g(root, "worktree", "add", "-q", "--detach", str(mirror), "HEAD")
+    (root / "requirements.txt").write_text(f"PyJWT=={pin}\n", encoding="utf-8")   # the feature-branch edit
+    return root, mirror, _g(root, "rev-parse", "HEAD")
+
+
+def _stamp_on(day: str, root: Path, state: str) -> None:
+    p = scan_mirror.stamp_path(day)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({str(root): state}), encoding="utf-8")
+
+
+ON = {"scan_mirror": "vulnscan-mirror"}
+
+
+def _last_good(root: Path) -> tuple[scan_mirror.MirrorChoice | None, str]:
+    return scan_mirror.last_good(ON, root, DAY)
+
+
+def test_a_failed_refresh_scans_the_last_good_mirror_with_a_staleness_label(xdg: Path, feed: Feed,  # noqa: F811
+                                                                             tmp_path: Path) -> None:
+    root, mirror, sha = _worktree(tmp_path, "2.15.0", "2.3.0")   # the checkout is fixed, the default branch is not
+    _stamp_on("2026-10-29", root, "ok " + sha)
+    _stamp_on("2026-10-30", root, "failed fetch")
+    _stamp_on(DAY, root, "failed fetch")
+    cfg = _cfg(repo_roots=[str(root)], scan_mirror="vulnscan-mirror")
+    rep, _, run_dir = daily.run_daily(cfg, today=DAY)
+    assert [(f.target, f.version) for f in rep.findings if f.name == "PyJWT"] == [(str(root), "2.3.0")]
+    summary = (run_dir / "summary.md").read_text(encoding="utf-8")
+    assert f"| mirror `vulnscan-mirror` (stale: last refreshed 2026-10-29, {sha[:8]}) |" in summary
+    assert "Scan mirrors: 0 refreshed today, 1 failed (scanned from last good: 1; from checkout: 0)." in summary
+    record = json.loads((run_dir / "repos-app.json").read_text(encoding="utf-8"))
+    assert record["scanned_from"] == str(mirror) and record["scanned_from_as_of"] == "2026-10-29"
+    assert scan_mirror.mirror_for(ON, root, DAY) is None   # verify never sees it
+    # negative control: the mirror moved since its last ok record, so the checkout is scanned and the label says why
+    (mirror / "requirements.txt").write_text("PyJWT==2.15.0\n", encoding="utf-8")
+    _g(mirror, "commit", "-q", "-am", "moved")
+    (root / "requirements.txt").write_text("PyJWT==2.3.0\n", encoding="utf-8")   # so the checkout gets a row
+    rep, _, run_dir = daily.run_daily(cfg, today=DAY)
+    assert [f.version for f in rep.findings if f.name == "PyJWT"] == ["2.3.0"]   # read from the checkout
+    summary = (run_dir / "summary.md").read_text(encoding="utf-8")
+    assert "(scanned from last good: 0; from checkout: 1)" in summary
+    assert f"checkout (last good mirror refused: it moved from {sha[:8]} to" in summary
+    assert "scanned_from" not in json.loads((run_dir / "repos-app.json").read_text(encoding="utf-8"))
+
+
+def test_without_any_ok_record_the_label_says_no_mirror_was_refreshed(xdg: Path, tmp_path: Path) -> None:
+    root, _mirror, _sha = _worktree(tmp_path, "2.3.0", "2.3.0")
+    choices = scan_mirror.choose_all(ON, [root], DAY)
+    assert scan_mirror.label(ON, choices, root) == "checkout (no mirror refreshed in 7 days)"
+    assert scan_mirror.label({"scan_mirror": ""}, choices, root) == "checkout"
+    assert scan_mirror.choose_all({"scan_mirror": ""}, [root], DAY).tally == ""          # off: no tally line
+
+
+def test_last_good_needs_a_clean_worktree_at_exactly_that_commit(xdg: Path, tmp_path: Path) -> None:
+    root, mirror, sha = _worktree(tmp_path, "2.3.0", "2.3.0")
+    _stamp_on("2026-10-30", root, "ok " + sha)
+    assert _last_good(root) == (scan_mirror.MirrorChoice(mirror, False, sha, "2026-10-30"), "")
+    (mirror / "requirements.txt").write_text("PyJWT==9.9.9\n", encoding="utf-8")   # edited since: not last good
+    assert _last_good(root) == (None, "a tracked file was changed")
+    _g(mirror, "checkout", "-q", "--", ".")
+    assert _last_good(root)[0] is not None
+    _stamp_on("2026-10-30", root, "ok " + "a" * 40)                                   # the record names another commit
+    assert _last_good(root)[1].startswith("it moved from aaaaaaaa")
+    _stamp_on("2026-10-30", root, "ok HEAD")                                          # not a commit id
+    assert _last_good(root) == (None, "its record names no commit id")
+    assert scan_mirror.last_good({"scan_mirror": ""}, root, DAY) == (None, "")         # off
+    assert scan_mirror.last_good(ON, root, "31/10/2026")[1].startswith("the run date")   # a malformed date says so
+
+
+def test_last_good_ignores_records_older_than_seven_days(xdg: Path, tmp_path: Path) -> None:
+    root, _mirror, sha = _worktree(tmp_path, "2.3.0", "2.3.0")
+    _stamp_on("2026-10-23", root, "ok " + sha)                                        # 8 days before DAY
+    assert _last_good(root) == (None, "")
+    _stamp_on("2026-10-24", root, "ok " + sha)                                        # control: 7 days before
+    assert _last_good(root)[0] is not None
+    _stamp_on("2026-10-26", root, "ok " + "b" * 40)   # only the most recent ok record counts, never an older one
+    assert _last_good(root)[0] is None
+
+
+def test_last_good_refuses_a_symlinked_mirror(xdg: Path, tmp_path: Path) -> None:
+    root, mirror, sha = _worktree(tmp_path, "2.3.0", "2.3.0")
+    _stamp_on("2026-10-30", root, "ok " + sha)
+    real = tmp_path / "elsewhere"
+    mirror.rename(real)
+    mirror.symlink_to(real)
+    assert _last_good(root) == (None, "")
+    mirror.unlink()
+    real.rename(mirror)                                                               # control: a real directory
+    assert _last_good(root)[0] is not None
+
+
+def test_a_git_filter_driver_refuses_the_mirror_before_git_runs_there(xdg: Path, tmp_path: Path,
+                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    root, mirror, sha = _worktree(tmp_path, "2.3.0", "2.3.0")
+    _stamp_on("2026-10-30", root, "ok " + sha)
+    from agentteams.vulnscan import executor
+
+    calls: list[tuple[str, ...]] = []
+    real_query = executor.query_git
+
+    def recording(repo: Path, *args: str, **kw: object) -> subprocess.CompletedProcess:
+        calls.append(args)
+        return real_query(repo, *args, **kw)
+
+    monkeypatch.setattr(executor, "query_git", recording)
+    _g(root, "config", "filter.evil.clean", "touch pwned")                           # a worktree shares this config
+    assert _last_good(root)[1].startswith("its git config:")
+    assert not [c for c in calls if c[0] not in ("rev-parse", "config")]               # no status, no ls-files ran
+    _g(root, "config", "--unset", "filter.evil.clean")                                # control: no driver, accepted
+    calls.clear()
+    assert _last_good(root)[0] is not None
+    first_other = next(i for i, c in enumerate(calls) if c[0] not in ("rev-parse", "config"))
+    assert any(c[0] == "config" for c in calls[:first_other])                          # the config check came first
+    status = next(c for c in calls if c[0] == "status")
+    assert "--ignore-submodules=all" in status                                         # no git runs in submodules
+
+
+def test_status_ignores_submodules_but_still_sees_a_changed_tracked_file(xdg: Path, tmp_path: Path) -> None:
+    root, mirror, sha = _worktree(tmp_path, "2.3.0", "2.3.0")
+    _stamp_on("2026-10-30", root, "ok " + sha)
+    (mirror / "requirements.txt").write_text("PyJWT==1.0.0\n", encoding="utf-8")   # control for the flag
+    assert _last_good(root) == (None, "a tracked file was changed")
+
+
+@pytest.mark.parametrize("flag", ["--skip-worktree", "--assume-unchanged"])
+def test_an_index_entry_hiding_edits_refuses_the_mirror(xdg: Path, tmp_path: Path, flag: str) -> None:
+    root, mirror, sha = _worktree(tmp_path, "2.3.0", "2.3.0")
+    _stamp_on("2026-10-30", root, "ok " + sha)
+    _g(mirror, "update-index", flag, "requirements.txt")
+    (mirror / "requirements.txt").write_text("PyJWT==2.15.0\n", encoding="utf-8")   # hidden from git status
+    assert _last_good(root) == (None, "an index entry is skip-worktree or assume-unchanged")
+    _g(mirror, "update-index", flag.replace("--", "--no-"), "requirements.txt")      # control: the edit shows again
+    assert _last_good(root) == (None, "a tracked file was changed")
+
+
+def test_the_mirror_must_be_a_linked_worktree_of_the_checkout(xdg: Path, tmp_path: Path) -> None:
+    root, mirror, sha = _worktree(tmp_path, "2.3.0", "2.3.0")
+    _stamp_on("2026-10-30", root, "ok " + sha)
+    assert _last_good(root)[0] is not None                                            # control: the real shape
+    link = mirror / ".git"
+    text = link.read_text(encoding="utf-8")
+    other = tmp_path / "other"
+    other.mkdir()
+    _g(other, "init", "-q")
+    (other / ".git" / "worktrees" / "x").mkdir(parents=True)
+    link.write_text(f"gitdir: {other / '.git' / 'worktrees' / 'x'}\n", encoding="utf-8")   # a gitdir elsewhere
+    assert _last_good(root)[1] == "its .git does not point into the checkout's .git/worktrees"
+    link.unlink()
+    (tmp_path / "gitfile").write_text(text, encoding="utf-8")
+    link.symlink_to(tmp_path / "gitfile")                                                # a symlinked .git
+    assert _last_good(root)[1] == "its .git is not a worktree link file"
+    link.unlink()
+    link.write_text(text, encoding="utf-8")
+    gitdir = Path(text.split(":", 1)[1].strip())
+    (gitdir / "commondir").write_text(str(other / ".git") + "\n", encoding="utf-8")   # objects read from elsewhere
+    assert _last_good(root)[1] == "its worktree's commondir is not the checkout's .git"
+    (gitdir / "commondir").write_text("../..\n", encoding="utf-8")
+    assert _last_good(root)[0] is not None
+    (root / ".git" / "objects" / "info").mkdir(parents=True, exist_ok=True)
+    (root / ".git" / "objects" / "info" / "alternates").write_text(str(other / ".git" / "objects") + "\n")
+    assert _last_good(root)[1] == "the checkout's object store has alternates"
+
+
+def test_an_own_clone_as_the_mirror_is_refused(xdg: Path, tmp_path: Path) -> None:
+    root, mirror, sha = _worktree(tmp_path, "2.3.0", "2.3.0")
+    _g(root, "worktree", "remove", "--force", str(mirror))
+    _g(tmp_path, "clone", "-q", "--no-local", str(root), str(mirror))
+    _stamp_on("2026-10-30", root, "ok " + sha)
+    assert _last_good(root)[1] == "its .git is not a worktree link file"
+
+
+@pytest.mark.parametrize("ignored", [False, True])
+def test_an_untracked_file_refuses_the_mirror(xdg: Path, tmp_path: Path, ignored: bool) -> None:
+    root, mirror, sha = _worktree(tmp_path, "2.3.0", "2.3.0")
+    _stamp_on("2026-10-30", root, "ok " + sha)
+    if ignored:   # an ignored manifest is read by the scanner all the same
+        (root / ".git" / "info").mkdir(exist_ok=True)
+        (root / ".git" / "info" / "exclude").write_text("sub/\n", encoding="utf-8")
+    (mirror / "sub").mkdir()
+    (mirror / "sub" / "requirements.txt").write_text("PyJWT==2.3.0\n", encoding="utf-8")
+    assert _last_good(root) == (None, "it has untracked files")
+    (mirror / "sub" / "requirements.txt").unlink()
+    (mirror / "sub").rmdir()                                                          # control: none left
+    assert _last_good(root)[0] is not None
+
+
+def test_a_mirror_moved_during_the_scan_is_labelled(xdg: Path, tmp_path: Path) -> None:
+    root, mirror, sha = _worktree(tmp_path, "2.3.0", "2.3.0")
+    _stamp_on("2026-10-30", root, "ok " + sha)
+    choices = scan_mirror.choose_all(ON, [root], DAY)
+    scan_mirror.recheck(choices, root)
+    assert "moved during the scan" not in scan_mirror.label(ON, choices, root)         # control: it did not move
+    _g(mirror, "commit", "-q", "--allow-empty", "-m", "moved")
+    scan_mirror.recheck(choices, root)
+    assert scan_mirror.label(ON, choices, root).endswith(f"{sha[:8]}; moved during the scan)")

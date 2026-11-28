@@ -518,3 +518,126 @@ def test_v33_npm_fix_cutoff_only_for_a_positive_cooldown_and_copies_back_only_th
     assert '"fixed": true' in (repo / "package-lock.json").read_text()
     assert (repo / "package.json").read_text() == pkg and sorted(p.name for p in repo.iterdir()) == [
         "package-lock.json", "package.json"]
+
+
+# ---------------------------------------------------------------- npm remediation tries the cooldown cutoff first
+
+from collections import Counter  # noqa: E402
+
+from agentteams.vulnscan import npm_ops  # noqa: E402
+
+_ORIG = b'{"lock": "a@1 b@1"}\n'
+
+
+def _npm_fakes(lock: Path, cutoff_result: bytes, *, raise_on_cutoff: bool = False):
+    """A fake ``fix.npm_fix`` (records each call and the lockfile it saw) and a fake ``advisory_counts``."""
+    calls: list[tuple[dict, bytes]] = []
+
+    def run(directory: Path, **kw: object) -> str:
+        calls.append((kw, lock.read_bytes()))
+        if kw.get("cooldown_days") == npm_ops.REMEDIATION_CUTOFF_DAYS:
+            lock.write_bytes(cutoff_result[: len(cutoff_result) // 2] if raise_on_cutoff else cutoff_result)
+            if raise_on_cutoff:
+                raise OSError("copy-back cut short")
+            return "fixed with cutoff"
+        lock.write_bytes(b'{"lock": "a@2 b@2"}\n')   # today's run, no cutoff
+        return "fixed without cutoff"
+
+    def counts(path: Path, private: tuple[str, ...] = ()) -> Counter:
+        text = path.read_text(encoding="utf-8")
+        return Counter({("npm", n, f"GHSA-{n}"): 1 for n in ("a", "b", "c") if f"{n}@1" in text})
+
+    return run, counts, calls
+
+
+def test_npm_remediation_keeps_the_cooldown_lockfile_when_it_fixes_every_flagged_package(tmp_path: Path) -> None:
+    lock = tmp_path / "package-lock.json"
+    lock.write_bytes(_ORIG)
+    run, counts, calls = _npm_fakes(lock, b'{"lock": "a@2 b@2 (older releases)"}\n')
+    out = npm_ops.audit_fix(lock, run, counts, 0, True)
+    assert [c[0] for c in calls] == [{"cooldown_days": 14, "apply": True}]          # no second run
+    assert out.startswith("resolved inside the cooldown cutoff (14 days)") and "fixed with cutoff" in out
+    assert lock.read_bytes() == b'{"lock": "a@2 b@2 (older releases)"}\n'
+    # negative control: the cutoff run leaves b vulnerable, so the lockfile is restored and today's run follows
+    lock.write_bytes(_ORIG)
+    run, counts, calls = _npm_fakes(lock, b'{"lock": "a@2 b@1"}\n')
+    out = npm_ops.audit_fix(lock, run, counts, 0, True)
+    assert [c[0] for c in calls] == [{"cooldown_days": 14, "apply": True}, {"cooldown_days": 0, "apply": True}]
+    assert calls[1][1] == _ORIG                                                       # byte for byte as before
+    assert out.startswith("cooldown cutoff (14 days) not kept (still vulnerable: b); ran without a cutoff")
+    assert out.endswith("fixed without cutoff") and "\n  fixed with cutoff\n" in out   # the first run indented
+
+
+def test_the_fallback_and_every_other_path_is_todays_single_run(tmp_path: Path) -> None:
+    lock = tmp_path / "package-lock.json"
+    for cooldown, apply in ((30, True), (0, False), (7, False)):
+        lock.write_bytes(_ORIG)
+        run, counts, calls = _npm_fakes(lock, b"unused")
+        assert npm_ops.audit_fix(lock, run, counts, cooldown, apply) == "fixed without cutoff"
+        assert [c[0] for c in calls] == [{"cooldown_days": cooldown, "apply": apply}]
+    lock.write_bytes(b'{"lock": "c@2"}\n')                                            # nothing flagged: no cutoff run
+    run, counts, calls = _npm_fakes(lock, b"unused")
+    assert npm_ops.audit_fix(lock, run, counts, 0, True) == "fixed without cutoff" and len(calls) == 1
+
+
+def test_a_cutoff_run_adding_advisories_or_failing_is_not_kept(tmp_path: Path) -> None:
+    lock = tmp_path / "package-lock.json"
+    for result, why in ((b'{"lock": "a@2 b@2 c@1"}\n', "it adds advisories: c"),):
+        lock.write_bytes(_ORIG)
+        run, counts, calls = _npm_fakes(lock, result)
+        assert f"not kept ({why})" in npm_ops.audit_fix(lock, run, counts, 0, True) and calls[1][1] == _ORIG
+
+    def erroring(directory: Path, **kw: object) -> str:
+        if kw["cooldown_days"]:
+            lock.write_bytes(b'{"lock": "a@2 b@2"}\n')
+            return "npm error ETARGET no matching version"
+        return "today"
+
+    lock.write_bytes(_ORIG)
+    _run, counts, _calls = _npm_fakes(lock, b"")
+    out = npm_ops.audit_fix(lock, erroring, counts, 0, True)
+    assert "not kept (npm error ETARGET" in out and out.endswith("today") and lock.read_bytes() == _ORIG
+    assert not [ln for ln in out.splitlines() if ln.startswith("npm error")]          # never read as the final run's
+
+
+def test_a_cutoff_run_cut_short_leaves_no_half_written_lockfile(tmp_path: Path) -> None:
+    lock = tmp_path / "package-lock.json"
+    lock.write_bytes(_ORIG)
+    lock.chmod(0o640)
+    run, counts, calls = _npm_fakes(lock, b'{"lock": "a@2 b@2"}\n', raise_on_cutoff=True)
+    with pytest.raises(OSError, match="cut short"):
+        npm_ops.audit_fix(lock, run, counts, 0, True)
+    assert lock.read_bytes() == _ORIG and lock.stat().st_mode & 0o777 == 0o640 and len(calls) == 1
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["package-lock.json"]         # no temp file left
+
+
+def test_an_unreadable_feed_before_the_cutoff_run_means_todays_run_only(tmp_path: Path) -> None:
+    lock = tmp_path / "package-lock.json"
+    lock.write_bytes(_ORIG)
+    run, _counts, calls = _npm_fakes(lock, b"unused")
+
+    def no_feed(path: Path, private: tuple[str, ...] = ()) -> Counter:
+        raise _http.FeedError("osv down")
+
+    assert npm_ops.audit_fix(lock, run, no_feed, 0, True) == "fixed without cutoff" and len(calls) == 1
+
+
+def test_fix_path_remediation_tries_the_cooldown_cutoff_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "package.json").write_text('{"name": "x", "version": "1.0.0"}', encoding="utf-8")
+    lock = repo / "package-lock.json"
+    lock.write_bytes(_ORIG)
+    run, counts, calls = _npm_fakes(lock, b'{"lock": "a@2 b@2"}\n')
+    monkeypatch.setattr(fix, "npm_fix", run)
+    monkeypatch.setattr(fix, "advisory_counts", counts)
+    monkeypatch.setattr(fix.npm_ops, "npm_moves", lambda *a, **k: [])
+    monkeypatch.setattr(fix, "git_config_problem", lambda d: "")
+    monkeypatch.setattr(fix, "_dirty", lambda p: False)
+    res = fix.fix_path(repo, apply=True, manifests=[lock])
+    assert [c[0]["cooldown_days"] for c in calls] == [14]
+    assert any(out.startswith("resolved inside the cooldown cutoff") for _w, out in res.npm)
+    calls.clear()
+    lock.write_bytes(_ORIG)
+    fix.fix_path(repo, apply=True, manifests=[lock], cooldown_days=30)                 # control: a cooldown given
+    assert [c[0]["cooldown_days"] for c in calls] == [30]
