@@ -34,6 +34,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Who notices:** an operator signing from an Apple-silicon Homebrew interpreter, or one under their home
   directory, sees one more warning on every signing run; signing still proceeds.
 
+### security (a sandboxed Claude team asks before every WebFetch; `--check-wiring` reports network egress)
+
+- **What changed:** the settings example of every Claude team that gets the `sandbox` block now carries
+  `"WebFetch"` in `permissions.ask`: a confined team, an exclusive team, and a cooperative team with the OS sandbox
+  switched on (`os_sandbox: on` / `--os-sandbox on`). The constitutional gate never sees WebFetch and the sandbox
+  block confines no egress, so once the example is merged every fetch prompts. A cooperative team without the OS
+  sandbox is unchanged. agentteams still never edits `.claude/settings.json`: an existing `permissions.allow` entry for
+  WebFetch stays where it is, and nothing takes effect until the operator merges the block. `--check-wiring` on a
+  Claude team adds advisory lines, which never change its exit status: a `sandbox.network.strictAllowlist` in
+  `.claude/settings.json` or `settings.local.json` is named IGNORED (Claude Code honours it only in user or managed
+  settings); network egress is reported as a strict allowlist set in `~/.claude/settings.json`, `UNCONFINED` (with
+  how to confine it), or `UNKNOWN` when that file is missing, unreadable, a symlink, over 1 MiB or not a JSON
+  object. A user strict allowlist is reported NOT IN EFFECT unless the effective settings (`settings.local.json`,
+  then `settings.json`, then the user file) have `sandbox.enabled` literally `true` and `allowUnsandboxedCommands`
+  `false`. A sandboxed team is told when the WebFetch ask rule is not merged, and every team when a
+  `permissions.allow` holds a WebFetch rule or `permissions.defaultMode` is `bypassPermissions` (neither ordering
+  is verified for the installed Claude Code; the lines say so). The report reads only those files,
+  starts no process and prints no settings value. agentteams still emits no project `sandbox.network` block: a
+  repository cannot confine or grant itself egress. MCP egress, URLs rendered into chat output, a script the agent
+  writes and runs later, and data sent through an allowed host stay documented limitations.
+- **Who notices:** an operator who merges a regenerated confined, exclusive or cooperative-with-OS-sandbox example
+  gets one prompt per fetch, including fetches to domains approved before; a headless `claude -p` run of such a
+  team that fetches has no one to answer that prompt, so plan for its fetches not to run. Every Claude `--check-wiring` prints the new egress lines, which now read the user settings file (values
+  are never printed). Teams that do not merge the new rule see no change in behaviour.
+
 ### security (a decision row can carry a signed `expires_at` that the gate enforces)
 
 - **What changed:** a `PASS` or `CONDITIONAL PASS` may carry `expires_at` (ISO-8601 with an offset or `Z`). It is
