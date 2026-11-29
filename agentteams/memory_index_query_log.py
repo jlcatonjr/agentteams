@@ -79,6 +79,7 @@ def _open_log_dir(root: Path) -> int:
         dir_fd = os.open(folder, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | _NOFOLLOW)
     except OSError as exc:
         raise OSError(f"{folder} is a symbolic link or not a folder; nothing was logged") from exc
+    ready = False
     try:
         try:
             fd = os.open(".gitignore", os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW, 0o644, dir_fd=dir_fd)
@@ -93,9 +94,10 @@ def _open_log_dir(root: Path) -> int:
             if "*" not in (line.strip() for line in lines):
                 raise OSError(f"{folder}/.gitignore has no '*' line, so the log could be committed; "
                               "nothing was logged") from None
-    except BaseException:
-        os.close(dir_fd)
-        raise
+        ready = True
+    finally:
+        if not ready:
+            os.close(dir_fd)
     return dir_fd
 
 
