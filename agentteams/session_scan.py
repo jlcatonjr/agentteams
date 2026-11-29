@@ -76,7 +76,7 @@ def _scan_pending_blocked_steps(
     """Return open rows from the gitignored plan-steps tree (current + legacy layout).
 
     Open is every status but ``done`` (or the legacy ``completed``): ``pending``, ``in_progress``, ``blocked``,
-    and any value outside that vocabulary, which is flagged ``not a Rule 9 status`` rather than dropped. The
+    and any value outside that vocabulary, which is flagged ``not a plan-rule status`` rather than dropped. The
     name is kept for callers.
     """
     exclude = {p.resolve() for p in (exclude_paths or set())}
@@ -107,7 +107,7 @@ def _scan_pending_blocked_steps(
             issues.append(RepoIssue(
                 source="steps_csv", path=rel,
                 detail=f"{agent}: {action} (status={status}"
-                       + ("" if status in _OPEN_STATUSES else "; not a Rule 9 status") + ")",
+                       + ("" if status in _OPEN_STATUSES else "; not a plan-rule status") + ")",
             ))
     return issues
 

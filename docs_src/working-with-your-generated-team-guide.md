@@ -195,7 +195,8 @@ settings; it cannot cap them. Two things deal with that:
   `workSummaries/`, or allow a tool it does not know. It writes the first offending rule to `hook.log`.
 
 **The wiring command checks the script before running it.** The `Stop` block carries the SHA-256 of the launcher as
-emitted. On every Stop it re-hashes `.claude/hooks/work-summary-stop.py` and runs it only on a match; otherwise it
+emitted. On every Stop it reads `.claude/hooks/work-summary-stop.py` once, hashes those bytes and runs those same bytes
+only on a match; otherwise it
 shows an error and launches nothing. After `--update --merge` changes the launcher, review it and merge the block
 again.
 
