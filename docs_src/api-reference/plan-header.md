@@ -19,7 +19,7 @@ grep -l '^state: open' tmp/by-week/*/*.plan.md
 - `--new` writes the header at the top of a `.md` document. The rest of an existing file is kept, byte
   for byte, below it; only a leading byte-order mark is dropped, since the header must come first.
 - `--set` changes the author's fields. Nothing below the header is touched.
-- `--check` reports what is wrong with a header.
+- `--check` reports what is wrong with a header, and which required sections are missing.
 
 **Who fills in what.**
 
@@ -47,8 +47,9 @@ added freely, in any order.
 | `plan` | `Design`, `Steps`, `Acceptance` |
 | `report` | `Summary` (or `Bottom line`), `Findings`, `Recommendation` (or `Recommendations`) |
 
-- `--check` reports each one that has no `## ` heading. Case and a trailing colon do not matter; a
-  heading inside a fenced code block, or at another level, does not count.
+- `--check` reports each one that has no `## ` heading. Case, a trailing colon or full stop, up to three
+  leading spaces and closing `#` marks do not matter. A heading inside a fenced code block, or at another
+  level, does not count.
 - `--new` writes the three headings into a file that does not exist yet or holds only white space. It
   leaves an existing body as it is.
 - The plan rule in the generated instruction files and the orchestrator's plan step name these
@@ -113,7 +114,8 @@ the check.
 
 ### check(path)
 
-The problems with a document's header as a list of sentences; empty when it passes.
+The problems with a document's header and its required sections, as a list of sentences; empty when
+it passes. A document without a header gives only `no header`; its sections are checked once it has one.
 
 ### parse(text)
 

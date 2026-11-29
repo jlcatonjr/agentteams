@@ -251,3 +251,34 @@ def test_the_instruction_templates_state_the_sections() -> None:
     for rel in ("copilot-instructions.template.md", "universal/orchestrator.template.md"):
         text = (root / rel).read_text(encoding="utf-8")
         assert "`## Design`, `## Steps` and `## Acceptance`" in text, rel
+
+
+@pytest.mark.parametrize(("body", "missing"), [
+    ("````\n```\n## Design\n```\n````\n## Steps\n## Acceptance\n", ["Design"]),     # a 3-tick block inside a 4-tick fence
+    ("```\n```python\n## Design\n```\n## Steps\n## Acceptance\n", ["Design"]),  # an info string does not close
+    ("~~~\n```\n## Design\n~~~\n## Steps\n## Acceptance\n", ["Design"]),          # backticks inside tildes do not close it
+    ("    ```\n## Design\n## Steps\n## Acceptance\n", []),                           # 4-space indent is not a fence
+    ("```x``` text\n## Design\n## Steps\n## Acceptance\n", []),                      # not an opener
+    ("```\n## Design\n", ["Design", "Steps", "Acceptance"]),                          # an unclosed fence hides the rest
+    ("  ## Design ##\n## Steps.\n##\tAcceptance\n", []),                             # indent, closing hashes, full stop, tab
+    ("##Design\n## Steps\n## Acceptance\n", ["Design"]),                             # no space: not a heading
+])
+def test_missing_sections_follows_commonmark_fences_and_headings(body: str, missing: list[str]) -> None:
+    assert ph.missing_sections("plan", body) == missing
+
+
+def test_missing_sections_refuses_an_unknown_type_or_non_text() -> None:
+    with pytest.raises(ph.HeaderError, match="type 'note'"):
+        ph.missing_sections("note", "")
+    with pytest.raises(TypeError, match="body must be text"):
+        ph.missing_sections("plan", None)  # type: ignore[arg-type]
+
+
+def test_a_whitespace_only_file_gets_the_skeleton_and_a_headerless_file_only_fails_for_its_header(tmp_path: Path) -> None:
+    path = tmp_path / "x.plan.md"
+    path.write_text("  \n\n", encoding="utf-8")
+    ph.new_header(path, topic="x", date=DAY)
+    assert path.read_text(encoding="utf-8").endswith("---\n\n## Design\n\n\n## Steps\n\n\n## Acceptance\n")
+    other = tmp_path / "y.plan.md"
+    other.write_text("# No sections\n", encoding="utf-8")
+    assert ph.check(other) == ["no header"]

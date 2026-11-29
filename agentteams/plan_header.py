@@ -315,30 +315,58 @@ def set_fields(path: Path | str, **changes: str) -> dict[str, str]:
     return fields
 
 
-def missing_sections(kind: str, body: str) -> list[str]:
-    """The required sections of *kind* that *body* has no ``## `` heading for.
+#: CommonMark fences and level-2 ATX headings. A copy of the rule in the integrity-pinned
+#: ``vulnscan/publish.py`` (``_fence_opener``/``_closes``), which this module may not import from.
+_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_H2_RE = re.compile(r"^ {0,3}##[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
 
-    A heading counts whatever its case and trailing punctuation; headings inside fenced code are
-    ignored, and other sections may be added freely and in any order.
+
+def _opens_fence(line: str) -> str | None:
+    match = _FENCE_OPEN_RE.match(line)
+    if not match or (match.group(1)[0] == "`" and "`" in match.group(2)):
+        return None  # a backtick fence's info string may not hold a backtick
+    return match.group(1)
+
+
+def _closes_fence(line: str, bar: str) -> bool:
+    return re.fullmatch(r" {0,3}" + re.escape(bar[0]) + "{" + str(len(bar)) + r",}[ \t]*", line) is not None
+
+
+def missing_sections(kind: str, body: str) -> list[str]:
+    """The required sections of *kind* that *body* has no level-2 heading for.
+
+    A heading is ``## Name`` (up to three spaces before it, closing ``#`` marks allowed) whatever its
+    case and a trailing ``:`` or ``.``. Headings inside fenced code are ignored (CommonMark fences:
+    backticks or tildes, closed by a run of the same character at least as long). Other sections may
+    be added freely and in any order.
 
     Args:
         kind: A document type from :data:`TYPES`.
         body: The document below its header.
 
     Returns:
-        The first accepted name of each missing section, in :data:`SECTIONS` order. Empty for a
-        type without required sections.
+        The first accepted name of each missing section, in :data:`SECTIONS` order.
+
+    Raises:
+        HeaderError: *kind* is not a type in :data:`TYPES`.
+        TypeError: *body* is not text.
     """
+    if kind not in TYPES:
+        raise HeaderError(f"type {kind!r} is not one of {', '.join(TYPES)}")
+    _require_text(body=body)
     present: set[str] = set()
-    fence = ""
+    bar: str | None = None
     for line in body.splitlines():
-        stripped = line.strip()
-        if stripped.startswith(("```", "~~~")):
-            marker = stripped[:3]
-            fence = "" if fence == marker else (fence or marker)
+        if bar is not None:
+            if _closes_fence(line, bar):
+                bar = None
             continue
-        if not fence and line.startswith("## "):
-            present.add(line[3:].strip().rstrip(":.").strip().casefold())
+        bar = _opens_fence(line)
+        if bar is not None:
+            continue
+        heading = _H2_RE.match(line)
+        if heading:
+            present.add(heading.group(1).rstrip(":.").strip().casefold())
     return [names[0] for names in SECTIONS.get(kind, ())
             if not any(name.casefold() in present for name in names)]
 
@@ -348,14 +376,15 @@ def _skeleton(kind: str) -> str:
 
 
 def check(path: Path | str) -> list[str]:
-    """What is wrong with a document's header; an empty list when it passes.
+    """What is wrong with a document's header and its required sections; an empty list when it passes.
 
     Args:
         path: The document.
 
     Returns:
         One sentence per problem, including each required section with no ``## `` heading. A
-        document without a header gives ``["no header"]``.
+        document without a header gives ``["no header"]`` alone: its sections are checked once it
+        has one.
 
     Raises:
         FileNotFoundError: The document does not exist.
