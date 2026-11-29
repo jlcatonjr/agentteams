@@ -59,7 +59,7 @@ then steps.csv, then git status).
   (already marked resolved at that same site).
 - **Plan-steps tree** — globs `tmp/by-week/**/*.steps.csv` and legacy `tmp/*.steps.csv` (both
   gitignored — absent on a fresh clone is a valid empty result, not an error), reads each with
-  `agentteams.plan_steps.read_steps()`, and reports rows whose `status` is `pending` or `blocked`.
+  `agentteams.plan_steps.read_steps()`, and reports every row whose `status` is not `done` (a value outside the known ones is flagged `not a plan-rule status`).
 - **`git status --short`** — reports untracked files under the gitignored `tmp/` tree, and any
   modified file not in `known_output_paths`. Paths are always repo-relative, never absolute.
 
