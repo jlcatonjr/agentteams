@@ -114,6 +114,15 @@ def test_a_linked_gitignore_stops_logging(tmp_path: Path) -> None:
     assert not ql.log_path(tmp_path).exists()
 
 
+def test_an_existing_gitignore_too_large_to_check_whole_stops_logging(tmp_path: Path) -> None:
+    (tmp_path / ql.LOG_DIR_NAME).mkdir()
+    (tmp_path / ql.LOG_DIR_NAME / ".gitignore").write_text("*\n" + "#" * 70000 + "\n!memory-index-queries.jsonl\n",
+                                                          encoding="utf-8")
+    with pytest.raises(OSError, match="larger than 65536 bytes"):
+        ql.record(tmp_path, "q", k=1, strategy="lexical", hits=[])
+    assert not ql.log_path(tmp_path).exists()
+
+
 def test_an_existing_gitignore_with_comments_and_a_star_is_accepted(tmp_path: Path) -> None:
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     (tmp_path / ql.LOG_DIR_NAME).mkdir()

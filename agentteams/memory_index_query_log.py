@@ -63,6 +63,8 @@ def log_path(root: Path) -> Path:
 
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _IGNORE_TEXT = "# Local state written by agentteams; never committed.\n*\n"
+#: An existing ``.gitignore`` larger than this is refused: git reads all of it, so one read in part could hide a ``!``.
+_MAX_IGNORE_BYTES = 65536
 
 
 def _open_log_dir(root: Path) -> int:
@@ -91,7 +93,11 @@ def _open_log_dir(root: Path) -> int:
             with os.fdopen(fd, "rb") as fh:
                 if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
                     raise OSError(f"{folder}/.gitignore is not a regular file; nothing was logged") from None
-                lines = fh.read(65536).decode("utf-8", errors="replace").splitlines()
+                raw = fh.read(_MAX_IGNORE_BYTES + 1)
+            if len(raw) > _MAX_IGNORE_BYTES:
+                raise OSError(f"{folder}/.gitignore is larger than {_MAX_IGNORE_BYTES} bytes, so it cannot be checked "
+                              "whole; nothing was logged") from None
+            lines = raw.decode("utf-8", errors="replace").splitlines()
             rules = [line.strip() for line in lines if line.strip() and not line.strip().startswith("#")]
             if "*" not in rules or any(rule.startswith("!") for rule in rules):
                 raise OSError(f"{folder}/.gitignore does not ignore everything (it needs a '*' line and no '!' line), "

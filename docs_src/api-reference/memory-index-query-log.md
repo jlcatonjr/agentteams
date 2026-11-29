@@ -36,8 +36,8 @@ Only the boolean `true` switches it on. Rebuild or update the team, or pass the 
 **It is never committed.** Queries can hold words a team would not publish. So the folder
 `.agentteams-local/` is created with its own `.gitignore` of `*`, and git ignores everything in it in
 any repository, whatever that repository's own ignore rules say. When the folder already has a
-`.gitignore` that is not a regular file with a `*` line, or that has any `!` line (which would
-un-ignore the log), nothing is logged. Only `git add -f` gets past this: once the log has been
+`.gitignore` that is not a regular file with a `*` line, that has any `!` line (which would
+un-ignore the log), or that is larger than 65,536 bytes (too large to check whole), nothing is logged. Only `git add -f` gets past this: once the log has been
 force-added, git tracks its later lines too.
 
 **It never gets in the way.** A failure to log prints one line on stderr and leaves the query's result
