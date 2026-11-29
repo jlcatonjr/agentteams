@@ -1,6 +1,7 @@
 # `script_census` — AgentTeamsModule
 
-Lists the scripts under one or more directories and marks which of them are copies.
+Lists the scripts under one or more directories and marks which of them are copies. The same command
+also sorts them into families, finds repeated fragments, and checks which recur (see below).
 
 > *Source: `agentteams/script_census.py`*
 
@@ -8,7 +9,7 @@ Lists the scripts under one or more directories and marks which of them are copi
 
 **Why it exists.** Sessions leave scripts behind: a query written for one question, a driver copied
 and adjusted each week. A review of them starts with two facts that are tedious to gather by hand:
-which scripts exist, and which are only copies of something else. These two commands gather them.
+which scripts exist, and which are only copies of something else. `inventory` and `mark-copies` gather them.
 They are the first steps of the review in `references/script-consolidation.reference.md`.
 
 **What it does.**
@@ -26,9 +27,10 @@ it tracks), and the blob ids of scanned files are computed in Python.
 **Mind the `root` column.** A root is written to the CSV exactly as you gave it. Give relative
 roots when the output will be saved in the repository, so that no home path lands in a file.
 
-**Not in this module.** Sorting scripts into families and finding repeated fragments are in
-[`script_census_rules`](script-census-rules.md), reached through the same command. Ranking scripts by
-use and running across several repositories are not built.
+**The other subcommands.** `classify` and `fragments` are in
+[`script_census_rules`](script-census-rules.md), and `check` is in
+[`script_census_check`](script-census-check.md); all are reached through this command. Ranking scripts
+by use and running across several repositories are not built.
 
 ## Command line
 

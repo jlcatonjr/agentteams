@@ -123,6 +123,15 @@ that is not valid, or matching that did not finish in `timeout` seconds.
 Returns `(found, unreadable)`, where `found` holds dicts keyed by `FRAGMENT_COLUMNS` in inventory
 order and then rule order. Raises as `classify`.
 
+### read_json(path, what)
+
+Reads a small JSON file the census is given, with the configuration's limits: no link followed, a
+regular file of at most `MAX_CONFIG_BYTES`. Raises `CensusError` otherwise.
+
+### row_location(row)
+
+A row's root and path joined with `/`, as `fragments` and `check` report it.
+
 ### Constants
 
 `CONFIG_NAME`, `MATCH_TIMEOUT`, `MAX_CONFIG_BYTES`, `UNCLASSIFIED`, `FRAGMENT_COLUMNS`.
