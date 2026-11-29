@@ -96,7 +96,7 @@ def record(payload: object, now: datetime.datetime | None = None) -> bool:
     tool_input = payload.get("tool_input")
     name = tool_input.get("subagent_type") if isinstance(tool_input, dict) else None
     session = payload.get("session_id")
-    tag = hashlib.sha256(session.encode("utf-8")).hexdigest()[:8] if isinstance(session, str) and session else ""
+    tag = hashlib.sha256(session.encode("utf-8", "replace")).hexdigest()[:8] if isinstance(session, str) and session else ""
     stamp = (now or datetime.datetime.now(datetime.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
     line = f"{stamp},{agent_slug(name)},{tag}\n"
     try:

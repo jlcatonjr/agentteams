@@ -130,11 +130,12 @@ def test_wired_command_runs_the_bytes_it_hashed() -> None:
 
 def test_the_script_never_blocks_and_prints_nothing(tmp_path) -> None:
     env = {"PATH": "/usr/bin:/bin", "AGENTTEAMS_GATE_FIRINGS_LOG": str(tmp_path / "f.csv")}
-    for stdin in (json.dumps(_call()), "not json", "", "[1, 2]", "[" * 200000):
+    lone_surrogate = json.dumps(_call(session_id="\ud800"))  # ASCII-escaped: decodes to an unencodable string
+    for stdin in (json.dumps(_call()), "not json", "", "[1, 2]", "[" * 200000, lone_surrogate):
         done = subprocess.run([sys.executable, "-I", str(_COUNTER)], input=stdin, env=env,
                               capture_output=True, text=True, timeout=20)
         assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
-    assert len((tmp_path / "f.csv").read_text(encoding="utf-8").splitlines()) == 2
+    assert len((tmp_path / "f.csv").read_text(encoding="utf-8").splitlines()) == 3
 
 
 def test_the_script_is_stdlib_only_and_starts_nothing() -> None:
