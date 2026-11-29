@@ -530,7 +530,9 @@ milestone PRs, so `main` never carries unreleased code.
   `dev` moves to the next `.dev0`.
   - Release candidates are release-commit PRs into the line, each signed by the operator.
   - Soak fixes land on `dev` first and are copied with `git cherry-pick -x`.
-  - The final is a version-and-CHANGELOG-only commit on the line.
+  - The final is a version-and-CHANGELOG commit on the line that also updates the install pins in `README.md`,
+    `SECURITY.md` and `docs_src/` to the new tag (`tests/test_docs_release_literals.py` fails until it does;
+    operator decision, 2026-11-29). A patch release commit does the same. A release candidate leaves them alone.
 - **After every final or patch tag:**
   1. Open the main-to-vX.Y.Z PR, with its head at the tag commit. Check that `git merge-tree` is clean and that the
      merged tree equals the tag's tree (#560, #565, #586). Merge it with a **merge commit**, never squash or rebase.
@@ -662,7 +664,7 @@ branch-protection or ruleset endpoint, and `--apply`, prompt through the constit
 ## J. `--merge-pr` Runs Only from the Pinned Install (operator ruling D10, 2026-11-28)
 
 The signed `.agentteams/dev-merge-authorization.json` lets `agentteams --merge-pr N` merge a pull request into
-`dev` without the gate's prompt (`references/integration-branch.reference.md`). Its parent decision row,
+`dev` without the gate's prompt (the *Integration-branch merge authorization* section of `docs_src/cli-reference.md`). Its parent decision row,
 `integration-branch-merges-2026-11`, sits in the shared checkout's gitignored governance log, so the authorization
 verifies only there. Agents run `--merge-pr` only as exactly this command, which uses the root-owned agentteams
 1.3.2 install at `/opt/agentteams-signer/venv-v1.3.2-pyorg`:

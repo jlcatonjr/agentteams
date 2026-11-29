@@ -173,7 +173,8 @@ You only need this for context:
      (A patch may have a candidate first too, `vX.Y.Z-rc.N`, as 1.3.3 did.)
    - **Soak.** Downstream repositories trial each candidate, installed from its signed tag. Fixes found there land
      on `dev` first and are copied to the line.
-   - **Final.** `vX.Y.0` is a version-and-CHANGELOG-only commit on the line, signed like any release. Then the line is
+   - **Final.** `vX.Y.0` is a version-and-CHANGELOG commit on the line, which also updates the install commands in
+     the docs to the new tag, signed like any release. Then the line is
      merged forward into `main` and `dev`, as for a patch.
 4. **Repositories release in order:** agentteams → researchteam → mathAgents → baseAgent. Each one moves its pins only
    after verifying the upstream tag's signature.

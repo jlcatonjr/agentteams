@@ -106,7 +106,7 @@ It refuses, and leaves the file unchanged, when:
 
 ### `validate(path)`
 
-Checks a steps CSV against the Rule 9 contract and returns `(errors, warnings)`.
+Checks a steps CSV against the plan rule's contract and returns `(errors, warnings)`.
 
 - **Errors**, only when the file is unusable: no `step` column and no legacy `step_id` either.
 - **Warnings**, under warn-first:
