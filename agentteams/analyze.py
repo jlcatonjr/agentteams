@@ -653,6 +653,7 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
         # Rule S-10 cooldown deprecation request (agentteams#592): strictly the boolean True, anything else is False.
         # Only cli/s10_deprecation_gate turns it into s10_cooldown_deprecated_authorized, which the render reads.
         "s10_cooldown_deprecated": description.get("s10_cooldown_deprecated") is True,
+        "memory_index_query_log": description.get("memory_index_query_log") is True,  # R7, opt-in, local only
     }
     # MCP-suitability detection (report §5). Advisory only — populated solely
     # when the description declares mcp_hints, so manifests for projects without

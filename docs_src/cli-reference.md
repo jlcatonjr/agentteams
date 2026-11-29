@@ -580,6 +580,10 @@ Query an existing `references/memory-index.json` and print ranked hits (title, p
 
 The query is read-only. A stale index (a source changed, added or removed since the build) is reported on stderr with the reason and is never rebuilt; run `--refresh-index`. Without `--description`, or with one that doesn't exist, the project's brief is found under `--project` (else the working directory): `.agentteams/brief.json`, then `brief.json`, then `.github/agents/_build-description.json`. A symlinked brief, or one whose `existing_project_path` names another project, is not used. When the selected surface has no index, another surface's copy is queried and named on stderr.
 
+When the brief sets `memory_index_query_log: true`, each query is also appended to the local log
+`.agentteams-local/memory-index-queries.jsonl`, a folder that ignores itself in git. It is off by default; see
+[`memory_index_query_log`](api-reference/memory-index-query-log.md).
+
 ### `--query-k N`
 
 Number of ranked results to return with `--query-index`. Default: `5`.
