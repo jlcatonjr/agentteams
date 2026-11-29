@@ -672,6 +672,14 @@ env -i HOME="$HOME" PATH=/opt/homebrew/bin:/usr/bin:/bin /opt/agentteams-signer/
 ```
 
 To check the authorization, use the same command with `--verify-dev-merge-authorization` in place of `--merge-pr N`.
+
+**Before running it, check what the pull request changes** (`gh pr diff N --name-only`). `--merge-pr` refuses, by
+design, a pull request that changes a module pinned in `references/enforcement-integrity.json`, the manifest itself,
+a pin or lockfile, a packaging input, or release mechanics (`agentteams/cli/dev_merge_release.py`). Those are operator
+merges (ruling D3): hand the operator `gh pr merge N --merge --match-head-commit <head sha>` in a `.sh`, and do not
+wrap `--merge-pr` in a handoff for them. A refused run can still spend a use of the authorization. Each merge that does
+go through `--merge-pr` also needs its own `@security` PASS on `dev-merge:<owner>/<name>:pr-<N>-<head sha>`. (PR #666,
+2026-11-28: an agent tried the command, then wrapped it in a handoff, for a pull request that changed `integrity.py`.)
 The project root is the team dir's parent project, so the command works from any directory.
 
 - Never through `python -m`, never from another install (an editable install or a worktree checkout included), and

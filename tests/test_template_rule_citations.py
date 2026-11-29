@@ -37,4 +37,4 @@ def test_the_check_sees_what_it_should() -> None:
     assert _CITATION.search("the Rule-12 partition")
     assert not _CITATION.search("re-enter Invariant Rule 2 below")
     assert not _CITATION.search("see rule 7 of this table")
-    assert not _CITATION.search(_CODE_SPAN.sub("", "listed as `not a Rule 9 status`"))
+    assert not _CITATION.search(_CODE_SPAN.sub("", "the tool prints `Rule 9` here"))

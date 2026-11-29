@@ -6,6 +6,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (the work-summary Stop hook now runs the bytes it checked)
+
+- **The wired command and the launcher's own re-exec hashed one read of `work-summary-stop.py` and ran a second.**
+  A file swapped between the two reads would have run unchecked, outside the sandbox. Both now read the file once,
+  check those bytes against the digest and run those same bytes, and the detached worker is held to the digest
+  that was checked, not to a fresh read. It mattered only where something could write `.claude/hooks/`.
+- **If you wired the hook, merge `settings.worksummary.example.json` again after `--update --merge`.** The launcher
+  and the command both changed, so the old command refuses the new launcher until you do.
+
+### changed (one name per rule in templates and tool messages)
+
+- Templates say "constraint-relaxing rule" and "plan rule" throughout (two each had a second name).
+- `plan_steps`, `plan_steps_todo` and `session_scan` messages say "plan-rule" where they said "Rule 9", which is a
+  different rule in the orchestrator's own list. A session scan now prints `not a plan-rule status`.
+
+### docs (release page brought up to date)
+
+- `docs_src/release-and-branching.md` named `release/1.2` and `v1.2.2` as current. It now names `release/1.3` and
+  `v1.3.3`, with `dev` at `1.4.0.dev0`.
+
 ### added (`script_census check`: which families and fragments recur, and which are new)
 
 - **New subcommand** `python -m agentteams.script_census check` reads an inventory on stdin, applies the

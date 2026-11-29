@@ -10,7 +10,7 @@ details are in `SECURITY.md`.
 
 ## The model in brief
 
-- **`dev`** is where development happens, for the next minor version (today `1.3.0.dev0`). Every change except an
+- **`dev`** is where development happens, for the next minor version (today `1.4.0.dev0`). Every change except an
   urgent hotfix lands there first: contributors through a pull request into `dev`, Jim by merging locally. `dev`
   triggers no CI on push.
 - **`main`** is the latest release. After each release, one **main-to-vX.Y.Z pull request** brings `main` up to that
@@ -18,7 +18,7 @@ details are in `SECURITY.md`.
 - **A hotfix** is the one exception. An urgent fix can reach `main` by a hotfix pull request, and `main` is then merged
   into `dev`. Apart from a hotfix, `main` carries only released code, so a local install of `main` (for example
   `pip install -e .`) and the docs site show released behaviour.
-- **Releases are signed tags,** `v1.2.0`, `v1.2.1`, …, and they are what users install and pin.
+- **Releases are signed tags,** `v1.3.0`, `v1.3.1`, …, and they are what users install and pin.
 - **`release/X.Y`** is a release line. It is cut from `dev` at the minor version's first release candidate, and it
   then takes only reviewed fixes for that line: each fix lands on `dev` first and is copied over with
   `git cherry-pick -x` (a *backport*). Its commits are unsigned between tags, so it is not for installing or pinning.
@@ -33,33 +33,33 @@ details are in `SECURITY.md`.
 |---|---|---|
 | `dev` | Development, the next minor version | Invited contributors, through a pull request; Jim, by local merge |
 | `main` | The latest signed release | Jim only, by a main-to-vX.Y.Z pull request or a hotfix pull request |
-| `release/1.2` | The current release line: reviewed fixes for the next 1.2 patch; unsigned between tags; not for pinning | Jim only, by backport from `dev` (or `main`, for a hotfix) |
-| `release/1.1`, `release/1.0` | Older lines: fixes only on request | Jim only, by backport |
+| `release/1.3` | The current release line: reviewed fixes for the next 1.3 patch; unsigned between tags; not for pinning | Jim only, by backport from `dev` (or `main`, for a hotfix) |
+| `release/1.2`, `release/1.1`, `release/1.0` | Older lines: fixes only on request | Jim only, by backport |
 | `vX.Y.Z`, `vX.Y.Z-rc.N` | One exact release, signed by Jim, never moved; what you install and pin | Jim only |
 | Your work branch (`feat/…`, `fix/…`, `docs/…`, `chore/…`) | One change, deleted after merge | Its author |
 
-Today `main` and `release/1.2` are at `v1.2.2`, and `dev` is `1.3.0.dev0`. The older lines' latest tags are `v1.1.4`
-and `v1.0.7`. `release/1.3` will be cut from `dev` at `v1.3.0-rc.1`.
+Today `main` and `release/1.3` are at `v1.3.3`, and `dev` is `1.4.0.dev0`. The older lines' latest tags are `v1.2.2`,
+`v1.1.4` and `v1.0.7`. `release/1.4` will be cut from `dev` at `v1.4.0-rc.1`.
 
 The name `release/<X.Y>` is reserved for maintained lines. Never create a `release/*` branch, locally or on GitHub.
 
 ## Using agentteams
 
-Install the latest signed release tag: today `v1.2.2`.
+Install the latest signed release tag: today `v1.3.3`.
 
 ```bash
-pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.2.2"
+pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.3.3"
 ```
 
 **Verified install,** for a governed team, an experiment or a paper. Clone the tag into a directory of its own, check its signature with repository config neutralised, then install from that checkout:
 
 ```bash
-git clone --branch v1.2.2 https://github.com/jlcatonjr/agentteams.git agentteams-v1.2.2
-cd agentteams-v1.2.2
+git clone --branch v1.3.3 https://github.com/jlcatonjr/agentteams.git agentteams-v1.3.3
+cd agentteams-v1.3.3
 git -c gpg.format=ssh -c gpg.ssh.program=/usr/bin/ssh-keygen \
     -c gpg.ssh.allowedSignersFile=$HOME/.config/agentteams/allowed_signers \
     -c gpg.program=/usr/bin/gpg -c core.fsmonitor=false -c core.hooksPath=/dev/null \
-    tag -v v1.2.2 && pip install .
+    tag -v v1.3.3 && pip install .
 ```
 
 The `&&` stops the install if the signature check fails. The output must also show the release key's full fingerprint, which begins `SHA256:IPdnLwlF`, not just "Good signature"; if it doesn't, stop and uninstall. "Verifying a release" below explains how to set up `allowed_signers` once. For a patch release, repeat this with the new tag in a new directory.
@@ -112,7 +112,7 @@ agentteams is public, and you have read access only. Pull requests are currently
 
 1. **Land the fix on `dev` first,** as above. It reaches the next minor release with the rest of `dev`.
 2. **Ask for a backport** if it should ship sooner, in a patch on a release line. Comment on the merged pull request,
-   naming the line and the reason, for example "please backport to 1.2: fixes a refused install". Jim adds the
+   naming the line and the reason, for example "please backport to 1.3: fixes a refused install". Jim adds the
    label (`needs-backport-1.1` or `needs-backport-1.0`, where the line has one). Only these qualify:
    - security fixes;
    - correctness fixes;
@@ -152,7 +152,7 @@ GitHub enforces the release rules with five active rulesets:
 
 1. only an admin can create `release/*` branches;
 2. `release/*` lines take changes only through a pull request with passing checks, with no force-push and no deletion;
-3. `release/1.2`, the current line, has its own copy of rule 2;
+3. `release/1.3`, the current line, has its own copy of rule 2;
 4. only an admin can create `v*` tags;
 5. `v*` tags can't be moved or deleted.
 
@@ -192,7 +192,7 @@ copy inside the repository you are checking, or confirm the fingerprint with Jim
    git -c gpg.format=ssh -c gpg.ssh.program=/usr/bin/ssh-keygen \
        -c gpg.ssh.allowedSignersFile=$HOME/.config/agentteams/allowed_signers \
        -c gpg.program=/usr/bin/gpg -c core.fsmonitor=false -c core.hooksPath=/dev/null \
-       tag -v v1.2.2
+       tag -v v1.3.3
    ```
 
 3. Check that the output shows the full fingerprint from `SECURITY.md`, not just "Good signature".

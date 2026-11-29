@@ -324,7 +324,7 @@ def validate(path: Path | str) -> tuple[list[str], list[str]]:
         return [], [f"{path}: empty file (no header row)"]
     if "step" not in header:
         if "step_id" in header:                       # the older phase/step_id schema (plan_steps_todo reads it)
-            return [], [f"{path}: legacy step_id schema, not the Rule 9 columns {list(RUNTIME_COLUMNS)}"]
+            return [], [f"{path}: legacy step_id schema, not the plan-rule columns {list(RUNTIME_COLUMNS)}"]
         return [f"{path}: no 'step' column (found: {header})"], []
     errors: list[str] = []
     warns = [f"{path}: missing required column {c!r}" for c in RUNTIME_COLUMNS if c not in header]
@@ -415,7 +415,7 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(
         prog="python -m agentteams.plan_steps",
-        description="Validate plan steps CSVs against the Rule 9 contract, or update one step.")
+        description="Validate plan steps CSVs against the plan rule's contract, or update one step.")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", nargs="+", metavar="STEPS_CSV", help="Steps CSVs to validate.")
     mode.add_argument("--set", nargs=2, metavar=("STEPS_CSV", "STEP"), dest="set_step",
