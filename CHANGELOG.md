@@ -15,16 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **If you wired the hook, merge `settings.worksummary.example.json` again after `--update --merge`.** The launcher
   and the command both changed, so the old command refuses the new launcher until you do.
 
-### changed (one name per rule in templates and tool messages)
+### changed (one name per rule in templates and plan-tool messages)
 
 - Templates say "constraint-relaxing rule" and "plan rule" throughout (two each had a second name).
 - `plan_steps`, `plan_steps_todo` and `session_scan` messages say "plan-rule" where they said "Rule 9", which is a
   different rule in the orchestrator's own list. A session scan now prints `not a plan-rule status`.
 
-### docs (release page brought up to date)
+### docs (install instructions and the release page brought up to date)
 
 - `docs_src/release-and-branching.md` named `release/1.2` and `v1.2.2` as current. It now names `release/1.3` and
-  `v1.3.3`, with `dev` at `1.4.0.dev0`.
+  `v1.3.3`, with `dev` at `1.4.0.dev0`, and says a patch may have a release candidate first.
+- `README.md`, `docs_src/index.md` and `docs_src/getting-started.md` told readers to install `v1.0.1` or `v1.2.2`,
+  and the README called `main` the development branch. All three now install `v1.3.3`.
 
 ### added (`script_census check`: which families and fragments recur, and which are new)
 
@@ -56,8 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New test `tests/test_template_rule_citations.py` refuses a capitalised "Rule N" or "Rule-N" in any Markdown
   template. Lower-case "rule N" and "Invariant rule N" are still allowed, and files that are not Markdown are not
   checked.
-- Not changed: tool messages and this repository's own documents still say "Rule 9" for the plan rule
-  (`plan_steps`, `session_scan`'s `not a Rule 9 status`), and some rules still go by two names across templates.
+- Not changed: some of this repository's own documents, comments and other tool messages still say "Rule 9" for
+  the plan rule or "constraint-relaxing-authorizations rule" (see the "changed" entry above for what was renamed).
 - Not changed: the two lists still exist and still overlap. Both are outside the update fences, so an edit to
   either reaches only newly generated teams.
 

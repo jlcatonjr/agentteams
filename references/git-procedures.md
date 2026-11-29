@@ -677,7 +677,8 @@ To check the authorization, use the same command with `--verify-dev-merge-author
 design, a pull request that changes a module pinned in `references/enforcement-integrity.json`, the manifest itself,
 a pin or lockfile, a packaging input, or release mechanics (`agentteams/cli/dev_merge_release.py`). Those are operator
 merges (ruling D3): hand the operator `gh pr merge N --merge --match-head-commit <head sha>` in a `.sh`, and do not
-wrap `--merge-pr` in a handoff for them. A refused run can still spend a use of the authorization. Each merge that does
+wrap `--merge-pr` in a handoff for them. A run refused at the merge-time re-check has already spent its `@security` PASS;
+record a new one to retry. Each merge that does
 go through `--merge-pr` also needs its own `@security` PASS on `dev-merge:<owner>/<name>:pr-<N>-<head sha>`. (PR #666,
 2026-11-28: an agent tried the command, then wrapped it in a handoff, for a pull request that changed `integrity.py`.)
 The project root is the team dir's parent project, so the command works from any directory.

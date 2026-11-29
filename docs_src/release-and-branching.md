@@ -113,7 +113,7 @@ agentteams is public, and you have read access only. Pull requests are currently
 1. **Land the fix on `dev` first,** as above. It reaches the next minor release with the rest of `dev`.
 2. **Ask for a backport** if it should ship sooner, in a patch on a release line. Comment on the merged pull request,
    naming the line and the reason, for example "please backport to 1.3: fixes a refused install". Jim adds the
-   label (`needs-backport-1.1` or `needs-backport-1.0`, where the line has one). Only these qualify:
+   label (`needs-backport-X.Y`, where the line has one). Only these qualify:
    - security fixes;
    - correctness fixes;
    - documentation fixes.
@@ -170,6 +170,7 @@ You only need this for context:
    - **Freeze.** New features stop landing for that version, and `dev` passes the full test and docs checks.
    - **Cut.** Jim creates `release/X.Y` from that `dev` commit, and `dev` moves on to the next development version.
    - **Release candidates.** Each `vX.Y.0-rc.N` is tagged on the line through its own release-commit pull request.
+     (A patch may have a candidate first too, `vX.Y.Z-rc.N`, as 1.3.3 did.)
    - **Soak.** Downstream repositories trial each candidate, installed from its signed tag. Fixes found there land
      on `dev` first and are copied to the line.
    - **Final.** `vX.Y.0` is a version-and-CHANGELOG-only commit on the line, signed like any release. Then the line is
