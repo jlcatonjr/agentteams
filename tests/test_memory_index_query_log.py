@@ -94,11 +94,12 @@ def test_the_brief_key_reaches_the_manifest_and_both_schemas() -> None:
     assert build_manifest({**description, ql.BRIEF_KEY: "true"})[ql.BRIEF_KEY] is False
 
 
-@pytest.mark.parametrize("existing", ["node_modules/\n", "# empty\n"])
-def test_an_existing_gitignore_without_a_star_stops_logging(tmp_path: Path, existing: str) -> None:
+@pytest.mark.parametrize("existing", ["node_modules/\n", "# empty\n", "# *\n", "*\n!memory-index-queries.jsonl\n",
+                                      "*\n!*\n", "*\n  !*.jsonl\n"])
+def test_an_existing_gitignore_that_does_not_ignore_everything_stops_logging(tmp_path: Path, existing: str) -> None:
     (tmp_path / ql.LOG_DIR_NAME).mkdir()
     (tmp_path / ql.LOG_DIR_NAME / ".gitignore").write_text(existing, encoding="utf-8")
-    with pytest.raises(OSError, match="has no '\\*' line"):
+    with pytest.raises(OSError, match="does not ignore everything"):
         ql.record(tmp_path, "q", k=1, strategy="lexical", hits=[])
     assert not ql.log_path(tmp_path).exists()
 
@@ -111,6 +112,16 @@ def test_a_linked_gitignore_stops_logging(tmp_path: Path) -> None:
     with pytest.raises(OSError):
         ql.record(tmp_path, "q", k=1, strategy="lexical", hits=[])
     assert not ql.log_path(tmp_path).exists()
+
+
+def test_an_existing_gitignore_with_comments_and_a_star_is_accepted(tmp_path: Path) -> None:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / ql.LOG_DIR_NAME).mkdir()
+    (tmp_path / ql.LOG_DIR_NAME / ".gitignore").write_text("# kept by a person\n*\n", encoding="utf-8")
+    ql.record(tmp_path, "q", k=1, strategy="lexical", hits=[])
+    ignored = subprocess.run(["git", "-C", str(tmp_path), "check-ignore", "-q",
+                              f"{ql.LOG_DIR_NAME}/{ql.LOG_NAME}"])
+    assert ignored.returncode == 0
 
 
 def test_a_secret_shaped_query_is_redacted(tmp_path: Path) -> None:

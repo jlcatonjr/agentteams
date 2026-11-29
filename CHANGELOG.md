@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   appends one JSON line to `.agentteams-local/memory-index-queries.jsonl` at the project root. The line holds
   the time, the query (cut to 500 characters), `k`, the strategy, the hit count and the hit paths.
 - **Never committed:** the folder holds its own `.gitignore` of `*`, so git ignores it in any repository; a
-  `.gitignore` already there without a `*` line stops logging. A query the secret scanner rates high is recorded
+  `.gitignore` already there without a `*` line, or with any `!` line, stops logging. A query the secret scanner rates high is recorded
   as redacted, without its text.
 - **Never in the way:** a failure to log is one line on stderr and changes neither the result nor the exit
   status. The log stops at 5,000,000 bytes, and nothing is written through a symbolic link.

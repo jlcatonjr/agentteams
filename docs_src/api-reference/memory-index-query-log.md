@@ -28,15 +28,17 @@ Only the boolean `true` switches it on. Rebuild or update the team, or pass the 
 
 - `query` is the text as asked, cut to 500 characters. `paths` are the results in rank order.
 - Snippets and scores are not recorded.
-- A query the secret scanner rates high, such as one holding a token, is not written: its entry has
-  `"query": null` and `"redacted": true`, and keeps the counts and paths.
+- A query the secret scanner rates high, such as one holding a token or an access key, is not written:
+  its entry has `"query": null` and `"redacted": true`, and keeps the counts and paths. Only findings
+  rated high are redacted; a query with, say, a password in plain words is written as asked.
 - Text that is not plain ASCII is written as JSON escapes.
 
 **It is never committed.** Queries can hold words a team would not publish. So the folder
 `.agentteams-local/` is created with its own `.gitignore` of `*`, and git ignores everything in it in
 any repository, whatever that repository's own ignore rules say. When the folder already has a
-`.gitignore` that is not a regular file with a `*` line, nothing is logged. Only `git add -f` gets past
-this.
+`.gitignore` that is not a regular file with a `*` line, or that has any `!` line (which would
+un-ignore the log), nothing is logged. Only `git add -f` gets past this: once the log has been
+force-added, git tracks its later lines too.
 
 **It never gets in the way.** A failure to log prints one line on stderr and leaves the query's result
 and exit status as they were. Logging stops, with that one line, once the log reaches 5,000,000 bytes.

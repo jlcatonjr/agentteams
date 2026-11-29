@@ -70,7 +70,8 @@ def _open_log_dir(root: Path) -> int:
 
     Every later open is relative to this descriptor, so the folder cannot be swapped for a link
     between the check and the write. Its ``.gitignore`` is created when missing; an existing one
-    must be a regular file with a ``*`` line, or nothing is logged.
+    must be a regular file with a ``*`` line and no ``!`` line (a negation would un-ignore the log),
+    or nothing is logged.
     """
     folder = root / LOG_DIR_NAME
     if not os.path.lexists(folder):
@@ -91,9 +92,10 @@ def _open_log_dir(root: Path) -> int:
                 if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
                     raise OSError(f"{folder}/.gitignore is not a regular file; nothing was logged") from None
                 lines = fh.read(65536).decode("utf-8", errors="replace").splitlines()
-            if "*" not in (line.strip() for line in lines):
-                raise OSError(f"{folder}/.gitignore has no '*' line, so the log could be committed; "
-                              "nothing was logged") from None
+            rules = [line.strip() for line in lines if line.strip() and not line.strip().startswith("#")]
+            if "*" not in rules or any(rule.startswith("!") for rule in rules):
+                raise OSError(f"{folder}/.gitignore does not ignore everything (it needs a '*' line and no '!' line), "
+                              "so the log could be committed; nothing was logged") from None
         ready = True
     finally:
         if not ready:
@@ -124,7 +126,7 @@ def record(root: Path, query: str, *, k: int, strategy: str, hits: Sequence[dict
 
     Raises:
         OSError: The folder or the log is a symbolic link or not a regular file, the folder's
-            ``.gitignore`` is not a regular file with a ``*`` line, the log is at
+            ``.gitignore`` is not a regular file with a ``*`` line and no ``!`` line, the log is at
             :data:`MAX_LOG_BYTES`, or it cannot be written.
     """
     text = query[:MAX_QUERY_CHARS]

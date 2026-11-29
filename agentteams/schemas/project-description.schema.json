@@ -652,7 +652,7 @@
     "memory_index_query_log": {
       "type": "boolean",
       "default": false,
-      "description": "Opt-in: when true, every --query-index call appends one JSON line (time, query text cut to 500 characters, k, strategy, hit count, hit paths) to .agentteams-local/memory-index-queries.jsonl at the project root. That folder holds its own .gitignore of '*', so the log is never committed. A query the secret scanner rates high is recorded as redacted, without its text. The log stops at 5,000,000 bytes. A failure to log never changes a query's result. Off by default. Used to rerun the retrieval experiment on real queries. See docs_src/api-reference/memory-index-query-log.md."
+      "description": "Opt-in: when true, every --query-index call appends one JSON line (time, query text cut to 500 characters, k, strategy, hit count, hit paths) to .agentteams-local/memory-index-queries.jsonl at the project root. That folder holds its own .gitignore of '*', so the log is never committed (an existing .gitignore there without '*' or with a '!' line stops logging). A query the secret scanner rates high is recorded as redacted, without its text. The log stops at 5,000,000 bytes. A failure to log never changes a query's result. Off by default. Used to rerun the retrieval experiment on real queries. See docs_src/api-reference/memory-index-query-log.md."
     },
     "memory_index_exclude": {
       "type": "array",
