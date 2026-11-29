@@ -223,6 +223,14 @@ it before wiring this one. Otherwise both launch.
 
 ---
 
+## Counting How Often Each Gate Runs (optional, Claude Code)
+
+A Claude team that has `@devops-bloat` also receives an optional hook that counts agent calls, so a process
+review can say how often each audit or review agent ran. It is off until you merge
+`.claude/settings.gatefirings.example.json` into your `.claude/settings.json`. It records the time, the agent's
+slug and a short hash of the session id, in a file outside the repository, and nothing else. See
+[`gate_catch_ledger`](api-reference/gate-catch-ledger.md#the-gate-firing-counter).
+
 ## Reviewing One-Off Scripts
 
 Sessions leave scripts behind: a query written for one question, a driver copied and adjusted each week. Ask

@@ -375,6 +375,18 @@ def _no_real_operator_key_dir(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_gate_firings_log(tmp_path_factory, monkeypatch):
+    """No test may read the operator's real gate firing log: the catch ledger looks for one by default.
+
+    Tests that want the real derivation (tests/test_gate_firing_counter.py) restore it themselves.
+    """
+    import agentteams.gate_catch_ledger as ledger
+
+    monkeypatch.delenv("AGENTTEAMS_GATE_FIRINGS_LOG", raising=False)
+    monkeypatch.setattr(ledger, "_claude_config_dir", lambda: tmp_path_factory.getbasetemp() / "no-claude-config")
+
+
+@pytest.fixture(autouse=True)
 def _no_real_hmac_key_dir(tmp_path_factory, monkeypatch):
     """No test may read the operator's real ~/.config/agentteams/keys/<kind>-hmac.key (hmac-key-autoresolve).
 

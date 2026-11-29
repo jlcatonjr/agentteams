@@ -335,6 +335,7 @@ class ClaudeAdapter(FrameworkAdapter):
         A team that has ``work-summarizer`` also gets the optional work-summary Stop hook
         (``hooks/work-summary-stop.py``) with its OWN example, ``settings.worksummary.example.json``,
         so that wiring the gate never switches it on. See ``_work_summary_hook_emit``.
+        A team with ``devops-bloat`` gets the optional gate firing counter likewise (``_gate_firing_hook_emit``).
 
         Args:
             manifest: The team manifest. ``host_features`` gates the sandbox block;
@@ -350,6 +351,9 @@ class ClaudeAdapter(FrameworkAdapter):
 
         # Optional and separate from the gate: its own example file, inert until merged.
         files.extend(work_summary_hook_files(manifest))
+        from agentteams.frameworks._gate_firing_hook_emit import gate_firing_hook_files
+
+        files.extend(gate_firing_hook_files(manifest))  # optional too, with its own example
         hook = _read_template_asset("hooks/constitutional-gate.py")
         example = _read_template_asset("hooks/settings.hooks.example.json")
         if not hook:

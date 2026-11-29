@@ -29,7 +29,7 @@ python -m agentteams.parallel_plan <plan>.steps.csv --all    # every row, done/b
 
 By default only the remaining steps are scheduled: `done` rows are dropped and satisfy their dependents; a
 `blocked` or `in_progress` row is held (a running step is not dispatched again) and its dependents wait, each
-reported as a warning. Check a CSV against the Rule 9 contract with `python -m agentteams.plan_steps --check <plan>.steps.csv`.
+reported as a warning. Check a CSV against the plan rule's CSV contract with `python -m agentteams.plan_steps --check <plan>.steps.csv`.
 
 From Python:
 
