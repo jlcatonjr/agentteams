@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### changed (plans and reports have at most three required sections, checked by `plan_header --check`)
+
+- **Plans:** `## Design`, `## Steps` and `## Acceptance`. **Reports:** `## Summary` (or `Bottom line`), `## Findings`
+  and `## Recommendation` (or `Recommendations`). Other sections may be added in any order.
+- `python -m agentteams.plan_header --check` reports each missing one, so a document with a header and without
+  them now fails the check. `--new` writes the headings into a file that does not exist yet; an existing body is
+  left as it is.
+- **Where every session sees them:** the plan rule in the generated instruction files (Rule 9) and the
+  orchestrator's plan step name the three plan sections. The orchestrator's cross-plan scan now says what an open
+  plan is: one whose header says `state: open`, or, without a header, one with a step not `done`. Generated
+  instruction and orchestrator files change by those lines at the next update.
+- Recommendation R6 of the plan-format research. Existing plans are not converted.
+
 ### added (an opt-in, local log of real `--query-index` calls)
 
 - **New brief key** `memory_index_query_log` (boolean, default false). When true, each `--query-index` call
@@ -109,7 +122,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   changed lines; generated orchestrator files change by those lines at the next update). The values go in
   single quotes, so the shell does not expand them. Existing plans are not converted and a missing
   header fails nothing but `--check`.
-- Recommendation R4 of the plan-format research. R6 (required sections) is not built.
+- Recommendation R4 of the plan-format research. R6 (required sections) is the entry above.
 
 ### added (`script_census classify` and `fragments`: families and repeated fragments, by the repository's rules)
 
