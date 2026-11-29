@@ -8,7 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### tests (install commands in the docs must name the latest release)
 
-- New `tests/test_docs_release_literals.py`: every `agentteams.git@vX.Y.Z` install pin and every "today `vX.Y.Z`"
+- New `tests/test_docs_release_literals.py`: every release tag written in an install command (the `pip` pin, the
+  `git clone --branch` and `tag -v` lines, "today `vX.Y.Z`" and two similar phrases)
   in `README.md`, `SECURITY.md`, `STABILITY.md` and `docs_src/` must equal `capability_hints.LAST_RELEASE_TAG`. A
   release pull request that sets the tag now fails until those pages are updated, so a final or patch release
   commit is no longer version-and-CHANGELOG only. Not checked while the tag is a release candidate.

@@ -164,7 +164,8 @@ You only need this for context:
 
 1. **Fixes accumulate on `dev`.** The ones requested for a patch are copied to the current release line with
    `git cherry-pick -x`.
-2. **A patch release.** Jim bumps the version on the release line in a pull request, signs `vX.Y.Z` from his own
+2. **A patch release.** Jim bumps the version on the release line in a pull request, which also updates the
+   install commands in the docs to the new tag, signs `vX.Y.Z` from his own
    terminal, and publishes the GitHub release. The line is then merged forward into `main` and `dev`.
 3. **A new minor version:**
    - **Freeze.** New features stop landing for that version, and `dev` passes the full test and docs checks.
