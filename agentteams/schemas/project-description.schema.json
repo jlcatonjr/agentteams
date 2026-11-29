@@ -649,6 +649,11 @@
         ["Projects/Alpha/00-scope.md", "docs/operator/runbook.md"]
       ]
     },
+    "memory_index_query_log": {
+      "type": "boolean",
+      "default": false,
+      "description": "Opt-in: when true, every --query-index call appends one JSON line (time, query text cut to 500 characters, k, strategy, hit count, hit paths) to .agentteams-local/memory-index-queries.jsonl at the project root. That folder holds its own .gitignore of '*', so the log is never committed. It stops at 5 MB. A failure to log never changes a query's result. Off by default. Used to rerun the retrieval experiment on real queries. See docs_src/api-reference/memory-index-query-log.md."
+    },
     "memory_index_exclude": {
       "type": "array",
       "description": "Optional consumer-declared project-relative paths/globs to EXCLUDE from the durable memory index, even when they would otherwise be swept in by the built-in defaults (workSummaries/, docs_src/, references/) or by memory_index_extra_dirs. Each entry is matched against a source's project-relative posix path as a directory prefix (entry, or entry + '/') or an fnmatch glob. Use this when durable content has been relocated out of the repository (e.g. to a private work-docs repo) so its paths and content snippets are not embedded in the committed, publicly-visible index. Absolute paths are ignored. See docs_src/api-reference/memory-index.md.",

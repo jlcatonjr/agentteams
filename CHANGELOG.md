@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (an opt-in, local log of real `--query-index` calls)
+
+- **New brief key** `memory_index_query_log` (boolean, default false). When true, each `--query-index` call
+  appends one JSON line to `.agentteams-local/memory-index-queries.jsonl` at the project root. The line holds
+  the time, the query (cut to 500 characters), `k`, the strategy, the hit count and the hit paths.
+- **Never committed:** the folder holds its own `.gitignore` of `*`, so git ignores it in any repository.
+- **Never in the way:** a failure to log is one line on stderr and changes neither the result nor the exit
+  status. The log stops at 5,000,000 bytes, and nothing is written through a symbolic link.
+- **Why:** the retrieval experiment ran on synthetic queries; this records real ones so it can be rerun.
+  Recommendation R7 of the plan-format research. New module `agentteams/memory_index_query_log.py`; the key is
+  in both the project-description and team-manifest schemas.
+
 ### fixed (templates cite a rule by name, not by a number that means two different rules)
 
 - **A generated team has two numbered rule lists**, the instructions file's Constitutional Rules and the

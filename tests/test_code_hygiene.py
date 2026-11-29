@@ -79,6 +79,7 @@ LENGTH_ALLOWLIST: frozenset[str] = frozenset({
     # WASM P13 (wave 6) added the three-line report_wasm_enforcement call in _emit_host_mcp_artifacts_if_enabled
     # (the verdict lives in the integrity-pinned wasm_enforcement.py): 1287. commands.py is 1155 after P13's
     # two-line printing of --convert-from's [WASM-ENFORCEMENT] notices (logic in wasm_enforcement.projection_notice).
+    # R7 (2026-11-28) added the two-line opt-in query-log call in _run_query_index (logic in memory_index_query_log.py).
     "agentteams/cli/artifacts.py",
     "agentteams/cli/commands.py",
     # fences.py (1130; 1442 after the 2026-10-10 fence-twins hook): itself a CH-07 carve of emit.py (the fence/merge extraction the

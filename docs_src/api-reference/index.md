@@ -73,6 +73,7 @@ This reference defines the **supported public API surface** (documented modules 
 |--------|------|
 | [`enrich`](enrich.md) | Default-value audit and context-aware placeholder enrichment |
 | [`memory-index`](memory-index.md) | Lexical (BM25) search index for work summaries and documentation |
+| [`memory_index_query_log`](memory-index-query-log.md) | Opt-in, local log of real `--query-index` calls (brief key `memory_index_query_log`); never committed |
 | [`memory-index-incremental`](memory-index-incremental.md) | In-place single-document index patching; declines conservatively to a full rebuild |
 | [`memory-index-store`](memory-index-store.md) | On-disk layout of the committed index: compact lines, size-capped native shards read without reassembly |
 | [`memory-index-surfaces`](memory-index-surfaces.md) | The index across a project's surfaces: all-surface refresh, query fallback, finding the brief, coverage report |

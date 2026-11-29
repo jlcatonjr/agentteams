@@ -1176,7 +1176,8 @@ def _run_query_index(
               "rebuilds it; run `agentteams --refresh-index` (it rebuilds every surface's copy).", file=sys.stderr)
 
     hits = query_index(index, query, k=k, strategy=strategy)
-
+    from agentteams.memory_index_query_log import maybe_record  # opt-in (brief), local, self-ignoring (R7)
+    maybe_record(manifest, root, query, k=k, strategy=strategy, hits=hits)
     print(f"Query: {query!r}")
     from agentteams.memory_index import RETRIEVAL_CONTENT_AUTHORITY
 
