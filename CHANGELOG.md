@@ -23,6 +23,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Evidence for CH-08, not a conformance check; `references/code-hygiene-mechanization.reference.md` says so.
   New module `agentteams/script_census_check.py`. Slice 3 of the script-consolidation plan.
 
+### fixed (templates cite a rule by name, not by a number that means two different rules)
+
+- **A generated team has two numbered rule lists**, the instructions file's Constitutional Rules and the
+  orchestrator's own rules, and the same number names a different rule in each. Templates cited "Rule 9", "Rule 11",
+  "Rule 12" and "Rule 14" without saying which list, and "Rule 14" (re-check an auditor's evidence) and the
+  "Rule 11" retrospective are rules of this repository that a generated team does not have under those numbers.
+- 31 lines in 12 templates now name the rule: the plan rule, the daily-work-summary rule, the
+  cross-repository-writes rule, the destructive-operations rule, the bridge-refresh rule, the conflict-audit rule,
+  a retrospective lesson. Where the cited rule does not exist in a generated team, the sentence now states
+  the obligation itself ("an auditor's evidence is a claim to re-check, not ground truth").
+- New test `tests/test_template_rule_citations.py` refuses a capitalised "Rule N" or "Rule-N" in any Markdown
+  template. Lower-case "rule N" and "Invariant rule N" are still allowed, and files that are not Markdown are not
+  checked.
+- Not changed: tool messages and this repository's own documents still say "Rule 9" for the plan rule
+  (`plan_steps`, `session_scan`'s `not a Rule 9 status`), and some rules still go by two names across templates.
+- Not changed: the two lists still exist and still overlap. Both are outside the update fences, so an edit to
+  either reaches only newly generated teams.
+
+### added (gate firing counter: an optional count of agent calls, read by the catch ledger)
+
+- **A Claude team with `@devops-bloat` now receives `.claude/hooks/gate-firing-counter.py` and
+  `.claude/settings.gatefirings.example.json`.** Both are inert until the operator merges the example's
+  `PreToolUse` block. Once wired, each agent call appends one row (time, agent slug, an 8-digit hash of the
+  session id) to a file outside the repository. The hook never blocks a call and starts no process.
+- **`python -m agentteams.gate_catch_ledger` reads that file** (found automatically, or `--firings-log FILE`) and
+  reports calls per gate agent with the period they cover. Until now only `@security` had a firing count.
+  Counts start on the day the hook is wired; the report says so and gives no rate across periods.
+- New `gate_catch_ledger.default_firings_log` and `firing_ledger`; `build_ledger` takes `firings_log` and returns
+  a `firings` section, and `coverage` gains `firings_log` and `gates_with_call_count`. A call count is not a
+  catch denominator, so `gates_with_denominator` is unchanged. Beta, like the rest of the module.
+- New module `agentteams/frameworks/_gate_firing_hook_emit.py`. It and the hook template are pinned in the
+  integrity manifest.
+
 ### added (`plan_header`: a short header for plans and reports, written and checked by the tool)
 
 - **New module CLI** `python -m agentteams.plan_header`:
@@ -191,12 +224,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   restore `Write`/`Edit` after turning `write_policy` off, or to add `Read` when switching a team to the
   read-only set; and any script that ignored the command's exit code.
 
-### docs (correction: #616 is not fixed in 1.3.1; it is planned for 1.3.2)
+### docs (correction: #616 is not fixed in 1.3.1, 1.3.2 or 1.3.3; it ships in 1.4.0)
 
 - The [1.3.0] and [1.3.0-rc.1] release notes said the known issue #616 would be fixed in 1.3.1. 1.3.1 shipped with
-  only the fix for a HALT with no usable id, so those two lines now say 1.3.2 here. The released text on `main` and
-  `release/1.3` is unchanged; the v1.3.1 GitHub release notes carry the same correction.
-- Until 1.3.2 the workaround stands: record no PASS on an id with an open HALT, and after a retraction treat rows
+  only the fix for a HALT with no usable id, and 1.3.2 and 1.3.3 did not take the fix either, so those two lines now
+  say 1.4.0 here. The fix is on `dev` (the two `#616` security entries in this section). The released text on `main` and
+  `release/1.3` is unchanged; the v1.3.1 GitHub release notes carry the first correction.
+- Until 1.4.0 the workaround stands: record no PASS on an id with an open HALT, and after a retraction treat rows
   newer than the HALT as void and record a fresh PASS.
 
 ### security (an operator can retire a verify key without revoking what it already signed)
@@ -952,8 +986,8 @@ rc.2, so the candidates were checked by CI and review only. The full changes are
   `--shrink-policy=allow`. Where a merge prints a stale cross-surface notice (F10), re-render that surface with
   `--update --overwrite` or delete the quoted lines.
 - **Supported from 1.3.0:** the WASM sandbox core is under SemVer (STABILITY.md §7, #568).
-- **Known issue (#616), to be fixed in 1.3.2.** A PASS recorded for an action while a HALT on it is open takes effect
-  when that HALT is retracted. Until 1.3.2, record no PASS on an id with an open HALT, and after a retraction treat
+- **Known issue (#616), to be fixed in 1.4.0.** A PASS recorded for an action while a HALT on it is open takes effect
+  when that HALT is retracted. Until 1.4.0, record no PASS on an id with an open HALT, and after a retraction treat
   rows newer than the HALT as void and record a fresh PASS.
 
 Install it from its signed tag, and verify the tag before installing.
@@ -1022,8 +1056,8 @@ stays at v1.2.2 until 1.3.0 is released. The entries below it are everything tha
   `--update --overwrite`, or delete the quoted lines by hand.
 - **Supported from 1.3.0:** the WASM sandbox core is under SemVer (STABILITY.md §7, #568). **Beta:**
   `agentteams.term_index` and `--term-check` (#548), and the WASM streaming session mode (#567).
-- **Known issue (#616), to be fixed in 1.3.2.** A PASS recorded for an action while a HALT on it is open takes effect
-  when that HALT is retracted. Until 1.3.2, record no PASS on an id with an open HALT, and after a retraction treat
+- **Known issue (#616), to be fixed in 1.4.0.** A PASS recorded for an action while a HALT on it is open takes effect
+  when that HALT is retracted. Until 1.4.0, record no PASS on an id with an open HALT, and after a retraction treat
   rows newer than the HALT as void and record a fresh PASS.
 
 Release-candidate soak: v1.3.0 follows once infrastructureManagement reports that every consumer repository rendered

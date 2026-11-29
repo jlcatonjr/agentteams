@@ -256,7 +256,7 @@ Trigger examples: "Summarize this month", "Monthly summary for YYYY-MM"
 
 Implements the orchestrator's *Past-Day Backfill Obligation* — fills **recent past active-day** daily-summary gaps automatically at session close (not on explicit request). This **overrides (daily-only)** the "fill missing daily summaries only when requested" gating above: daily gaps are now filled on request **or** automatically via this workflow; weekly/monthly in-synthesis gap-fill stays user-gated.
 
-**All semantics are defined once** in `references/work-summary-backfill.reference.md` → *Automatic Trigger (session-close sweep)*. Do **not** restate the window, the `AUTO_BACKFILL_LOOKBACK_CAP_DAYS` cap, or the Rule-12 partition here — read them there.
+**All semantics are defined once** in `references/work-summary-backfill.reference.md` → *Automatic Trigger (session-close sweep)*. Do **not** restate the window, the `AUTO_BACKFILL_LOOKBACK_CAP_DAYS` cap, or the daily-work-summary-rule partition here — read them there.
 
 1. Confirm the trigger preconditions (executed-work gate held; a gap exists). If not, no-op.
 2. Resolve the window (`[latest_on_file + 1, yesterday]`, capped to `AUTO_BACKFILL_LOOKBACK_CAP_DAYS`; canonical clock = git author-date, repo-local TZ).

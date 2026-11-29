@@ -192,6 +192,13 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     # Template only: this repository has no installed copy until an operator wires one.
     "agentteams/templates/universal/hooks/work-summary-stop.py",
     "agentteams/frameworks/_work_summary_hook_emit.py",
+    # The optional gate firing counter (2026-11-28). Once an operator wires it, the script runs on
+    # every agent call, outside the sandbox. It only appends a row to a file outside the project; a
+    # silent edit could make it block calls, record prompts, or write elsewhere, and would ship to
+    # every Claude team with a devops-bloat agent. The emitter decides which teams get it and keeps
+    # its example apart from the gate's. Template only: no installed copy here until wired.
+    "agentteams/templates/universal/hooks/gate-firing-counter.py",
+    "agentteams/frameworks/_gate_firing_hook_emit.py",
     ".claude/hooks/constitutional-gate.py",                          # this repo's installed Claude hook
     ".github/hooks/constitutional-gate.py",                          # this repo's installed copilot hook
     # Exception-governance hardening (2026-W38). These carry constitutional weight now:

@@ -16,6 +16,12 @@ What it reads:
   (claimed catches). Clean audits are logged only sometimes, so this gate has **no reliable denominator**.
 * the gitignored plan-step files under ``<root>/tmp/by-week/<week>/`` — steps that name a gate agent: a
   *lower bound* on firings.
+* the firing log written by the optional gate firing counter (a Claude Code hook a team may wire; see
+  ``agentteams/frameworks/_gate_firing_hook_emit.py``) — one row per agent call. Where it exists, every
+  gate agent has a call count **from the day the hook was wired**, and nothing earlier. A call count is
+  not a catch denominator. It is found at ``AGENTTEAMS_GATE_FIRINGS_LOG`` if set, otherwise
+  ``<claude config dir>/logs/agentteams-gate-firings/<project>-<hash>/firings.csv``, or given with
+  ``--firings-log``.
 
 The team directory is the framework's agents directory (``.claude/agents``, ``.github/agents`` ...). It
 is taken from ``--team-dir`` or ``--framework``; with neither, it is detected, and a repository holding
@@ -32,7 +38,7 @@ A re-recorded verdict counts as another firing. Classification is by leading ver
 approximate; unclassified rows are counted. A source that is absent is reported as absent, never as zero.
 
 Run: ``python -m agentteams.gate_catch_ledger [--root DIR] [--framework ID | --team-dir DIR]
-[--security-log FILE] [--json] [--output FILE]``. Exit 0 whatever the ledger shows (this reports; it
+[--security-log FILE] [--firings-log FILE] [--json] [--output FILE]``. Exit 0 whatever the ledger shows (this reports; it
 does not gate); exit 1 when ``--output`` cannot be written; exit 2 on a usage error, including a
 repository with more than one team and no ``--framework`` or ``--team-dir``.
 """
@@ -42,7 +48,9 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime
+import hashlib
 import json
+import os
 import re
 import sys
 import warnings
@@ -95,6 +103,7 @@ _FALSE_RE = re.compile(
 _SPACE_RE = re.compile(r"[\s_-]+")
 _MONTH_RE = re.compile(r"^(\d{4}-\d{2})")
 _WEEK_RE = re.compile(r"^\d{4}-W\d{2}$")
+_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _CONDITIONAL_RE = re.compile(
     r"^(?:CONDITIONAL|(?:PASS(?:ED)?|CLEAR(?:ED)?|APPROVED?|ALLOW(?:ED)?) (?:WITH|\(CONDITIONAL))"
 )
@@ -127,6 +136,8 @@ def _read_rows(path: Path) -> tuple[str, list[dict[str, str]]]:
     rows: list[dict[str, str]] = []
     if not path.exists():
         return "absent", rows
+    if not path.is_file():
+        return "unreadable", rows  # a directory or a FIFO: never opened
     try:
         with path.open(newline="", encoding="utf-8", errors="replace") as handle:
             for row in csv.DictReader(handle):
@@ -262,6 +273,81 @@ def conflict_ledger(rows: list[dict[str, str]]) -> dict[str, Any]:
     }
 
 
+def _claude_config_dir() -> Path:
+    """Return the Claude config directory (``CLAUDE_CONFIG_DIR``, else ``~/.claude``)."""
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude").expanduser()
+
+
+def default_firings_log(root: Path) -> Path:
+    """Return where the gate firing counter records agent calls for the project at ``root``.
+
+    The same derivation as the emitted hook (``templates/universal/hooks/gate-firing-counter.py``):
+    ``AGENTTEAMS_GATE_FIRINGS_LOG`` if set, otherwise a per-project folder in the Claude config directory.
+
+    Args:
+        root: Repository root.
+
+    Returns:
+        The path; it need not exist.
+    """
+    override = os.environ.get("AGENTTEAMS_GATE_FIRINGS_LOG")
+    if override:
+        return Path(override).expanduser()
+    resolved = root.resolve()
+    config = _claude_config_dir()
+    digest = hashlib.sha256(str(resolved).encode("utf-8")).hexdigest()[:8]
+    return config / "logs" / "agentteams-gate-firings" / f"{resolved.name}-{digest}" / "firings.csv"
+
+
+def firing_ledger(rows: list[dict[str, str]]) -> dict[str, Any] | None:
+    """Summarise the gate firing counter's rows (one per agent call).
+
+    Args:
+        rows: Rows with ``timestamp``, ``agent`` and ``session`` cells.
+
+    Returns:
+        ``None`` when no row carries a usable date. Otherwise the period covered (``first_day`` to
+        ``last_day``), the number of calls and of sessions, calls and calling sessions for each gate
+        agent (a gate never called in the period is counted as 0), the calls to every other agent as
+        one number, and the rows skipped as malformed. Agent names outside the gate list are never
+        echoed.
+    """
+    calls: Counter[str] = Counter()
+    sessions: dict[str, set[str]] = {gate: set() for gate in GATE_AGENTS}
+    all_sessions: set[str] = set()
+    days: list[str] = []
+    other = malformed = 0
+    for row in rows:
+        day = row.get("timestamp", "").strip()[:10]
+        if not _DAY_RE.match(day):
+            malformed += 1
+            continue
+        days.append(day)
+        session = row.get("session", "").strip()
+        if session:
+            all_sessions.add(session)
+        agent = row.get("agent", "").strip().lower()
+        if agent in sessions:
+            calls[agent] += 1
+            if session:
+                sessions[agent].add(session)
+        else:
+            other += 1
+    if not days:
+        return None
+    return {
+        "first_day": min(days),
+        "last_day": max(days),
+        "calls": len(days),
+        "sessions": len(all_sessions),
+        "gate_calls": {gate: calls.get(gate, 0) for gate in GATE_AGENTS},
+        "gate_sessions": {gate: len(sessions[gate]) for gate in GATE_AGENTS},
+        "other_agent_calls": other,
+        "malformed_rows": malformed,
+        "conflict_findings_in_period": None,
+    }
+
+
 def gates_named(agent_cell: str) -> set[str]:
     """Return the gate agents an ``agent`` cell names, tolerating spaces, underscores and capitals.
 
@@ -358,17 +444,19 @@ def resolve_team_dir(root: Path, framework: str | None = None, team_dir: Path | 
     return found[0] if found else None
 
 
-def build_ledger(root: Path, team_dir: Path | None = None, security_log: Path | None = None) -> dict[str, Any]:
+def build_ledger(root: Path, team_dir: Path | None = None, security_log: Path | None = None,
+                 firings_log: Path | None = None) -> dict[str, Any]:
     """Build the whole ledger for one repository and team.
 
     Args:
         root: Repository root (plan-step files are read from here).
         team_dir: The team directory holding ``references/``; ``None`` when the repository has no team.
         security_log: A security decisions log to read instead of the team directory's own.
+        firings_log: The gate firing counter's file; ``None`` looks in :func:`default_firings_log`.
 
     Returns:
-        A JSON-serialisable dict with ``coverage``, ``security``, ``conflict_auditor`` and ``plans``
-        sections. A source that is absent, unreadable or yields nothing countable gives ``None`` for
+        A JSON-serialisable dict with ``coverage``, ``security``, ``conflict_auditor``, ``firings`` and
+        ``plans`` sections. A source that is absent, unreadable or yields nothing countable gives ``None`` for
         its section (no denominator, never zero); its state is in ``coverage``.
     """
     absent: tuple[str, list[dict[str, str]]] = ("absent", [])
@@ -382,6 +470,14 @@ def build_ledger(root: Path, team_dir: Path | None = None, security_log: Path | 
     if security is not None and not security["firings"]:
         security = None  # rows but no recognisable verdict: no denominator
     conflict = conflict_ledger(conflict_rows) if conflict_state == "found" and conflict_rows else None
+    firings_state, firing_rows = _read_rows(firings_log if firings_log is not None else default_firings_log(root))
+    firings = firing_ledger(firing_rows) if firings_state == "found" and firing_rows else None
+    if firings is not None and conflict is not None:
+        firings["conflict_findings_in_period"] = sum(
+            1 for row in conflict_rows
+            if not _is_non_finding_row(row)
+            and firings["first_day"] <= row.get("date", "").strip()[:10] <= firings["last_day"]
+        )
     without = ["conflict-auditor"] + [g for g in GATE_AGENTS if g not in {"security", "conflict-auditor"}]
     if security is None:
         without.insert(0, "security")
@@ -392,7 +488,9 @@ def build_ledger(root: Path, team_dir: Path | None = None, security_log: Path | 
         "conflict_log": conflict_state,
         "plan_steps": "found" if plans["plans"] else ("unreadable" if plans["unreadable_files"] else "absent"),
         "plan_weeks": plans["weeks_covered"],
+        "firings_log": firings_state if firings is not None or firings_state != "found" else "empty",
         "gates_with_denominator": ["security"] if security is not None else [],
+        "gates_with_call_count": list(GATE_AGENTS) if firings is not None else [],
         "gates_without_denominator": without,
         "notes": [
             "A logged catch is a claim; some audit findings are wrong.",
@@ -405,10 +503,18 @@ def build_ledger(root: Path, team_dir: Path | None = None, security_log: Path | 
             "Do not retire a gate on absence of catches alone: first show it still fires on a seeded defect.",
         ],
     }
+    if firings is not None:
+        coverage["notes"] += [
+            "Agent calls are counted only from the day the firing hook was wired: set them beside catches "
+            "dated in the same period, never beside all-time totals.",
+            "An agent call is a firing, not a catch, and a call made outside Claude Code is not counted.",
+            "A call count is not a catch denominator: only a gate whose catches are logged can have a rate.",
+        ]
     return {
         "coverage": coverage,
         "security": security,
         "conflict_auditor": conflict,
+        "firings": firings,
         "plans": plans if plans["plans"] else None,
     }
 
@@ -439,10 +545,12 @@ def render_markdown(ledger: dict[str, Any]) -> str:
     out.append(f"- Security decisions log: {cov['security_log'].upper()}")
     out.append(f"- Conflict log: {cov['conflict_log'].upper()}")
     out.append(f"- Team directory: {'found' if cov['team_dir_found'] else 'NOT FOUND'}")
+    out.append(f"- Firing log (agent calls): {cov['firings_log'].upper()}")
     plan_state = f"{len(weeks)} week(s), {weeks[0]} to {weeks[-1]}" if weeks else cov["plan_steps"].upper()
     out.append(f"- Plan step files: {plan_state}")
     out.append(f"- Gates with a firing count: {', '.join(cov['gates_with_denominator']) or 'none'}")
-    out.append(f"- Gates without a denominator: {', '.join(cov['gates_without_denominator'])}")
+    out.append(f"- Gates without a denominator: {', '.join(cov['gates_without_denominator']) or 'none'}")
+    out.append(f"- Gates with a call count (calls, not catches): {', '.join(cov['gates_with_call_count']) or 'none'}")
     out += [f"- {note}" for note in cov["notes"]]
     out.append("")
 
@@ -482,6 +590,24 @@ def render_markdown(ledger: dict[str, Any]) -> str:
             "",
         ]
 
+    fir = ledger["firings"]
+    out += ["## Agent calls counted by the firing hook", ""]
+    if fir is None:
+        out += ["No firing log: no call counts. Counting starts when the optional hook is wired.", ""]
+    else:
+        out += [
+            f"Period: {fir['first_day']} to {fir['last_day']}. {fir['calls']} call(s) in {fir['sessions']} session(s); "
+            f"{fir['other_agent_calls']} to agents that are not gates; {fir['malformed_rows']} malformed row(s).",
+            "",
+            "| Gate | Calls | Sessions calling it |",
+            "|---|---|---|",
+        ]
+        out += [f"| @{gate} | {count} | {fir['gate_sessions'][gate]} |" for gate, count in fir["gate_calls"].items()]
+        out.append("")
+        if fir["conflict_findings_in_period"] is not None:
+            out += [f"Conflict-log findings dated in the same period: {fir['conflict_findings_in_period']} "
+                    "(one audit can log several findings, so this is not a rate).", ""]
+
     plans = ledger["plans"]
     out += ["## Plan steps naming a gate agent (lower bound on firings)", ""]
     if plans is None:
@@ -519,6 +645,8 @@ def main(argv: list[str] | None = None) -> int:
                        help="The team directory holding references/ (absolute, or relative to --root).")
     parser.add_argument("--security-log", type=Path, default=None,
                         help="Read this security decisions log instead of the team directory's own.")
+    parser.add_argument("--firings-log", type=Path, default=None,
+                        help="Read agent calls from this file instead of the firing counter's default location.")
     parser.add_argument("--json", action="store_true", help="Emit JSON instead of Markdown.")
     parser.add_argument("--output", type=Path, default=None,
                         help="Write the report here instead of printing it. Use an untracked location.")
@@ -528,7 +656,7 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(f"gate_catch_ledger: {exc}", file=sys.stderr)
         return 2
-    ledger = build_ledger(args.root, team_dir, args.security_log)
+    ledger = build_ledger(args.root, team_dir, args.security_log, args.firings_log)
     text = json.dumps(ledger, indent=2, sort_keys=True) if args.json else render_markdown(ledger)
     if args.output is None:
         print(text)

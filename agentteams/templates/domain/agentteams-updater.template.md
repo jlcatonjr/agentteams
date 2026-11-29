@@ -144,7 +144,7 @@ twenty prose updates.
 - You do not edit files in the target repository or in this one.
 - You do not decide capability changes. You describe them and route to `@security`.
 - You do not act on more than one target repository per proposal. Cross-repository work is
-  `@repo-liaison`'s, under Constitutional Rule 11.
+  `@repo-liaison`'s, under the orchestrator's cross-repository-writes rule.
 
 ## Project-Specific Notes
 
