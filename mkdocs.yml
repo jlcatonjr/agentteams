@@ -303,6 +303,7 @@ nav:
               - ref-branch: api-reference/ref-branch.md
               - script-census: api-reference/script-census.md
               - script-census-rules: api-reference/script-census-rules.md
+              - script-census-check: api-reference/script-census-check.md
               - doc-overlap: api-reference/doc-overlap.md
               - sandbox_handoff: api-reference/sandbox-handoff.md
               - feature-inventory: api-reference/feature-inventory.md
