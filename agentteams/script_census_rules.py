@@ -66,6 +66,46 @@ def find_config(repo: Path | str = ".") -> Path | None:
     return None
 
 
+def read_json(path: Path | str, what: str = "") -> Any:
+    """Read a small JSON file the census is given: no link followed, a regular file, bounded.
+
+    Args:
+        path: The file.
+        what: What the file is, put before the path in a refusal (for example ``"baseline"``).
+
+    Returns:
+        The parsed JSON.
+
+    Raises:
+        CensusError: The file is a symbolic link, not a regular file, larger than
+            :data:`MAX_CONFIG_BYTES`, unreadable, or not JSON (including JSON too deep to parse).
+    """
+    label = f"{what} {path}" if what else str(path)
+    raw = read_regular(str(path), MAX_CONFIG_BYTES)  # no link followed, no FIFO or device, bounded
+    if raw is None:
+        raise CensusError(f"{label} is not a readable regular file of at most {MAX_CONFIG_BYTES} bytes "
+                          "(a symbolic link is not followed)")
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
+        raise CensusError(f"{label} cannot be read as JSON: {type(exc).__name__}: {exc}"[:300]) from exc
+
+
+def row_location(row: dict[str, str]) -> str:
+    """Where an inventory row's script is, as its root and path joined with ``/``: unique across roots.
+
+    Args:
+        row: An inventory row with ``root`` and ``path``.
+
+    Returns:
+        The joined location.
+
+    Raises:
+        KeyError: The row has no ``root`` or ``path``.
+    """
+    return f"{row['root'].replace(os.sep, '/').rstrip('/')}/{row['path']}"
+
+
 def load_config(path: Path | str | None = None, *, repo: Path | str = ".") -> dict[str, Any]:
     """Read the configuration and check it against the bundled schema.
 
@@ -85,14 +125,7 @@ def load_config(path: Path | str | None = None, *, repo: Path | str = ".") -> di
     found = Path(path) if path is not None else find_config(repo)
     if found is None:
         raise CensusError(f"no configuration: pass --config FILE or create references/{CONFIG_NAME}")
-    raw = read_regular(str(found), MAX_CONFIG_BYTES)  # no link followed, no FIFO or device, bounded
-    if raw is None:
-        raise CensusError(f"{found} is not a readable regular file of at most {MAX_CONFIG_BYTES} bytes "
-                          "(a symbolic link is not followed)")
-    try:
-        config = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
-        raise CensusError(f"{found} cannot be read as JSON: {type(exc).__name__}: {exc}"[:300]) from exc
+    config = read_json(found)
     try:
         import jsonschema
     except ImportError as exc:  # a declared dependency; absent only in a stripped install
@@ -253,10 +286,9 @@ def fragments(rows: Iterable[dict[str, str]], config: dict[str, Any], *, max_byt
     found, unreadable = _match(listed, rules, first_only=False, max_bytes=max_bytes, timeout=timeout)
     out: list[dict[str, str]] = []
     for row, names in zip(listed, found):
-        where = f"{row['root'].replace(os.sep, '/').rstrip('/')}/{row['path']}"
-        out.extend({"path": where, "fragment": name} for name in names)
+        out.extend({"path": row_location(row), "fragment": name} for name in names)
     return out, unreadable
 
 
 __all__ = ["CONFIG_NAME", "FRAGMENT_COLUMNS", "MATCH_TIMEOUT", "MAX_CONFIG_BYTES", "UNCLASSIFIED", "classify",
-           "find_config", "fragments", "load_config"]
+           "find_config", "fragments", "load_config", "read_json", "row_location"]

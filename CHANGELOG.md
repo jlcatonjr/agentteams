@@ -20,6 +20,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Recommendation R7 of the plan-format research. New module `agentteams/memory_index_query_log.py`; the key is
   in both the project-description and team-manifest schemas.
 
+### added (`script_census check`: which families and fragments recur, and which are new)
+
+- **New subcommand** `python -m agentteams.script_census check` reads an inventory on stdin, applies the
+  repository's rules, and prints `signal<TAB>key<TAB>count<TAB>paths` for every family and fragment found in at
+  least `--threshold` distinct scripts (default 3). Identical copies count once. It exits 1 when one is new.
+- **What the repository already knows is left out:** `--declared FILE` lists intended recurrences with a reason
+  (counted, never failed); `--baseline FILE` holds the ones already seen, keyed by the scripts' SHA-256, so a
+  rename changes nothing.
+- Each script is hashed from its own bytes; the inventory's `sha256` column (text on stdin) is not used, so a
+  hand-made row cannot carry a forged or smuggled value into a baseline.
+- `--write-baseline FILE` is the only write. It is refused for a location that is absolute, starts with a
+  backslash, has a `..` component or is very long (a home path would be committed). It is also refused when the
+  secret scanner finds anything in the rule names or paths. The content hashes are the tool's own digests and
+  are not scanned, since the scanner reads every SHA-256 as a credential.
+- Evidence for CH-08, not a conformance check; `references/code-hygiene-mechanization.reference.md` says so.
+  New module `agentteams/script_census_check.py`. Slice 3 of the script-consolidation plan.
+
 ### fixed (templates cite a rule by name, not by a number that means two different rules)
 
 - **A generated team has two numbered rule lists**, the instructions file's Constitutional Rules and the
@@ -110,7 +127,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   own listing; rows read from stdin cannot name a file outside their root.
 - **Checked on this repository:** `tmp` and `scripts` gave about 650 scripts in under a second, 3 of them
   byte-identical copies of tracked files.
-- **Not included:** classifying scripts into families, a recurrence check, usage ranking, fleet-wide runs.
+- **Not included in this slice:** classifying scripts into families and a recurrence check (added below, in
+  later slices), usage ranking, fleet-wide runs.
 
 ### changed (memory search finds a document by the words of its file name and title)
 

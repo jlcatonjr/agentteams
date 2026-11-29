@@ -327,6 +327,38 @@ def _write_csv(rows: Iterable[dict[str, str]], columns: Sequence[str], *, delimi
     writer.writerows(rows)
 
 
+def _run_check(args: argparse.Namespace, reader: Iterable[dict[str, str]], config: dict[str, object],
+               timeout: float) -> int:
+    from agentteams import script_census_check as chk
+
+    threshold = args.threshold if args.threshold is not None else chk.THRESHOLD
+    chk.check_threshold(threshold)  # before a baseline is read, so its threshold message is not misleading
+    declared = chk.load_declared(args.declared)
+    baseline = chk.load_baseline(args.baseline, threshold=threshold) if args.baseline else {}
+    found, unreadable = chk.recurrences(reader, config, threshold=threshold, max_bytes=args.max_bytes, timeout=timeout)
+    if args.write_baseline:
+        written = chk.baseline_from(found, declared, threshold=threshold)
+        try:
+            chk.write_baseline(written, args.write_baseline)
+        except OSError as exc:
+            raise CensusError(f"{args.write_baseline} cannot be written ({exc.strerror or exc}); a symbolic link "
+                              "is not written through") from exc
+        print(f"# wrote {len(written['recurrences'])} recurrence(s) to {args.write_baseline}", file=sys.stderr)
+        return 0
+    new, held, declared_found, stale = chk.compare(found, declared, baseline)
+    _write_csv(({"signal": r.signal, "key": r.key, "count": str(r.count), "paths": " ".join(r.paths)} for r in new),
+               chk.CHECK_COLUMNS, delimiter="\t")
+    print(f"# recurring (at least {threshold} distinct scripts): {len(found)}; new: {len(new)}; "
+          f"held by the baseline: {len(held)}; declared: {len(declared_found)}", file=sys.stderr)
+    if stale:
+        print(f"# no longer recurring, drop at the next --write-baseline: {', '.join(stale)}", file=sys.stderr)
+    unused = sorted(set(declared) - set(declared_found))
+    if unused:
+        print(f"# declared but not recurring: {', '.join(unused)}", file=sys.stderr)
+    print(f"# could not be read: {unreadable}", file=sys.stderr)
+    return 1 if new else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the command line.
 
@@ -334,8 +366,9 @@ def main(argv: list[str] | None = None) -> int:
         argv: Arguments, or ``None`` for ``sys.argv[1:]``.
 
     Returns:
-        0 when the table was written; 2 for a request that cannot be carried out, which includes
-        pattern matching that did not finish in time.
+        0 when the table was written or ``check --write-baseline`` wrote its baseline; 1 when ``check``
+        finds a new recurrence; 2 for a request that cannot be carried out, which includes pattern
+        matching that did not finish in time.
 
     Raises:
         Nothing. Refusals are printed to stderr and returned as exit status 2.
@@ -358,19 +391,28 @@ def main(argv: list[str] | None = None) -> int:
     mark.add_argument("--snapshot-marker", action="append", default=[], metavar="NAME",
                       help="another folder-name pattern that marks a snapshot (repeatable)")
     cls = sub.add_parser("classify", help="read an inventory on stdin and add family, by the first matching family rule")
+    chk = sub.add_parser("check", help="read an inventory on stdin and print the families and fragments that recur; "
+                                       "exit 1 when one is new")
     frag = sub.add_parser("fragments", help="read an inventory on stdin and write path<TAB>fragment for each fragment rule found")
-    for cmd in (cls, frag):
+    chk.add_argument("--threshold", type=int, default=None, metavar="N",
+                     help="a family or fragment in at least N distinct scripts recurs (default 3)")
+    chk.add_argument("--declared", metavar="FILE", help="recurrences that are intended, each with a reason")
+    held = chk.add_mutually_exclusive_group()
+    held.add_argument("--baseline", metavar="FILE", help="recurrences already seen; only new ones are printed")
+    held.add_argument("--write-baseline", metavar="FILE", help="record the current recurrences in FILE and exit 0")
+    for cmd in (cls, frag, chk):
         cmd.add_argument("--max-bytes", type=int, default=MAX_BYTES, metavar="N",
                          help=f"the limit the inventory was made with (default {MAX_BYTES}); a larger file is not read")
         cmd.add_argument("--timeout", type=float, default=None, metavar="SECONDS",
-                         help=f"stop all pattern matching after this long (default {rules.MATCH_TIMEOUT:g})")
-    for cmd in (inv, mark, cls, frag):
+                         help=f"stop pattern matching after this long (default {rules.MATCH_TIMEOUT:g}); check "
+                              "runs two passes, families then fragments, each with this limit")
+    for cmd in (inv, mark, cls, frag, chk):
         cmd.add_argument("--config", metavar="FILE",
-                         help="the rules file (default for classify and fragments: references/script-census.json, "
-                              "then the agent directory's references/)")
+                         help="the rules file (default for classify, fragments and check: "
+                              "references/script-census.json, then the agent directory's references/)")
     args = parser.parse_args(argv)
     try:
-        needs_config = args.command in ("classify", "fragments")
+        needs_config = args.command in ("classify", "fragments", "check")
         config = rules.load_config(args.config) if (args.config or needs_config) else {}
         if args.command == "inventory":
             roots = args.roots or list(config.get("roots", []))
@@ -393,6 +435,8 @@ def main(argv: list[str] | None = None) -> int:
             raise CensusError("stdin is not an inventory: it has no 'path' and 'root' columns")
         if needs_config:
             timeout = args.timeout if args.timeout is not None else rules.MATCH_TIMEOUT
+            if args.command == "check":
+                return _run_check(args, reader, config, timeout)
             if args.command == "classify":
                 classified, unreadable = rules.classify(reader, config, max_bytes=args.max_bytes, timeout=timeout)
                 _write_csv(classified, [*(c for c in header if c != "family"), "family"])

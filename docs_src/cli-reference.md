@@ -2353,6 +2353,7 @@ python -m agentteams.script_census inventory [ROOT ...] [OPTIONS] > inventory.cs
 python -m agentteams.script_census mark-copies [OPTIONS] < inventory.csv
 python -m agentteams.script_census classify [OPTIONS] < inventory.csv
 python -m agentteams.script_census fragments [OPTIONS] < inventory.csv
+python -m agentteams.script_census check [OPTIONS] < inventory.csv
 ```
 
 - `inventory` writes one CSV row per script to stdout: `path, size, lines, sha256, ext, root`. What it leaves
@@ -2363,9 +2364,13 @@ python -m agentteams.script_census fragments [OPTIONS] < inventory.csv
   run inside a scanned folder.
 - `classify` adds `family` and `fragments` writes `path<TAB>fragment`, both by rules in the repository's
   `references/script-census.json`. No rule ships with the tool, and a pattern that runs too long is stopped.
-- Exit status: 0 when the table was written, 2 for a request that cannot be carried out.
-- Options and API: [`script_census`](api-reference/script-census.md) and
-  [`script_census_rules`](api-reference/script-census-rules.md).
+- `check` prints the families and fragments found in at least three distinct scripts. Declared and baselined
+  ones are left out, and it exits 1 when one is new. `--write-baseline` records the current set.
+- Exit status: 0 when the table was written, 1 when `check` finds a new recurrence, 2 for a request that cannot
+  be carried out.
+- Options and API: [`script_census`](api-reference/script-census.md),
+  [`script_census_rules`](api-reference/script-census-rules.md) and
+  [`script_census_check`](api-reference/script-census-check.md).
 
 ## Plan Step Helper
 
