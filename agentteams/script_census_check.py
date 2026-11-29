@@ -20,8 +20,9 @@ it already knows:
   a file does not change it. Only a recurrence the baseline does not hold, or one with scripts whose content it
   has not seen, is printed, and then the exit status is 1.
 
-``--write-baseline FILE`` is the only write. It is refused when an inventory root is absolute (a home path
-would land in the file) or when the secret scanner finds anything in the rule names or paths it would hold.
+``--write-baseline FILE`` is the only write. It is refused when a location it would hold is absolute (a home path
+would land in the file), starts with a backslash or a drive letter, has a ``..`` component or is longer than
+:data:`MAX_LOCATION`, or when the secret scanner finds anything in the rule names or paths it would hold.
 """
 
 from __future__ import annotations

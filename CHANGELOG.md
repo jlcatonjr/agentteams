@@ -122,7 +122,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   changed lines; generated orchestrator files change by those lines at the next update). The values go in
   single quotes, so the shell does not expand them. Existing plans are not converted and a missing
   header fails nothing but `--check`.
-- Recommendation R4 of the plan-format research. R6 (required sections) is the entry above.
+- Recommendation R4 of the plan-format research. R6 (required sections) is the first entry under [Unreleased].
 
 ### added (`script_census classify` and `fragments`: families and repeated fragments, by the repository's rules)
 
