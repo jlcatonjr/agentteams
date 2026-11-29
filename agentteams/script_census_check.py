@@ -181,8 +181,8 @@ def write_baseline(baseline: dict[str, Any], path: Path | str) -> None:
         path: The JSON file to write. It is replaced in one step, never through a symbolic link.
 
     Raises:
-        CensusError: A location in it is absolute, starts with a backslash, has a ``..`` component or is
-            longer than :data:`MAX_LOCATION`; or the secret scanner finds anything in its keys or
+        CensusError: A location in it is absolute, starts with a backslash or a drive letter, has a ``..``
+            component or is longer than :data:`MAX_LOCATION`; or the secret scanner finds anything in its keys or
             locations (the content hashes are this module's own digests and are not scanned).
         OSError: The file cannot be written.
     """
