@@ -1155,7 +1155,10 @@ def _run_refresh_index(manifest: dict, output_dir: Path, *, explicit_output: boo
 def _run_query_index(
     manifest: dict, output_dir: Path, query: str, k: int, strategy: str = "lexical"
 ) -> int:
-    """Query memory-index.json and print ranked hits. Read-only: a stale index is reported, never rebuilt.
+    """Query memory-index.json and print ranked hits. The index is never written: a stale one is reported, not rebuilt.
+
+    The one write is opt-in: with ``memory_index_query_log: true`` in the brief, the query is appended to the
+    self-ignoring local log (:mod:`agentteams.memory_index_query_log`).
 
     When this surface has no index, another surface's copy of the project is queried instead (baseAgent P6).
     """

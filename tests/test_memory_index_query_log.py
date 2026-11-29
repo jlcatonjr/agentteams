@@ -80,14 +80,51 @@ def test_a_failure_to_log_is_one_stderr_line_not_an_error(tmp_path: Path, capsys
 
 
 def test_the_brief_key_reaches_the_manifest_and_both_schemas() -> None:
+    from agentteams import ingest
     from agentteams.analyze import build_manifest
 
     root = Path(ql.__file__).parent
     for name in ("project-description.schema.json", "team-manifest.schema.json"):
         schema = json.loads((root / "schemas" / name).read_text(encoding="utf-8"))
         assert schema["properties"][ql.BRIEF_KEY]["type"] == "boolean"
-    import inspect
-    assert '"memory_index_query_log": description.get("memory_index_query_log") is True' in inspect.getsource(build_manifest)
+    brief = root.parent / "examples" / "software-project" / "brief.json"
+    description = ingest.load(brief)
+    assert build_manifest(description)[ql.BRIEF_KEY] is False
+    assert build_manifest({**description, ql.BRIEF_KEY: True})[ql.BRIEF_KEY] is True
+    assert build_manifest({**description, ql.BRIEF_KEY: "true"})[ql.BRIEF_KEY] is False
+
+
+@pytest.mark.parametrize("existing", ["node_modules/\n", "# empty\n"])
+def test_an_existing_gitignore_without_a_star_stops_logging(tmp_path: Path, existing: str) -> None:
+    (tmp_path / ql.LOG_DIR_NAME).mkdir()
+    (tmp_path / ql.LOG_DIR_NAME / ".gitignore").write_text(existing, encoding="utf-8")
+    with pytest.raises(OSError, match="has no '\\*' line"):
+        ql.record(tmp_path, "q", k=1, strategy="lexical", hits=[])
+    assert not ql.log_path(tmp_path).exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symbolic links")
+def test_a_linked_gitignore_stops_logging(tmp_path: Path) -> None:
+    (tmp_path / ql.LOG_DIR_NAME).mkdir()
+    (tmp_path / "real-ignore").write_text("*\n", encoding="utf-8")
+    (tmp_path / ql.LOG_DIR_NAME / ".gitignore").symlink_to(tmp_path / "real-ignore")
+    with pytest.raises(OSError):
+        ql.record(tmp_path, "q", k=1, strategy="lexical", hits=[])
+    assert not ql.log_path(tmp_path).exists()
+
+
+def test_a_secret_shaped_query_is_redacted(tmp_path: Path) -> None:
+    token = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    ql.record(tmp_path, f"why does {token} fail", k=5, strategy="lexical", hits=HITS, now=WHEN)
+    text = ql.log_path(tmp_path).read_text(encoding="utf-8")
+    entry = json.loads(text)
+    assert token not in text and entry["query"] is None and entry["redacted"] is True and entry["hits"] == 2
+
+
+def test_a_query_that_is_not_utf8_is_logged_not_a_crash(tmp_path: Path) -> None:
+    query = b"caf\xe9 index".decode("utf-8", "surrogateescape")
+    ql.maybe_record({ql.BRIEF_KEY: True}, tmp_path, query, k=1, strategy="lexical", hits=[])
+    assert json.loads(ql.log_path(tmp_path).read_text(encoding="ascii"))["query"] == query
 
 
 @pytest.mark.parametrize("switch", [True, False])

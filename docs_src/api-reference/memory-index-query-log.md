@@ -28,10 +28,15 @@ Only the boolean `true` switches it on. Rebuild or update the team, or pass the 
 
 - `query` is the text as asked, cut to 500 characters. `paths` are the results in rank order.
 - Snippets and scores are not recorded.
+- A query the secret scanner rates high, such as one holding a token, is not written: its entry has
+  `"query": null` and `"redacted": true`, and keeps the counts and paths.
+- Text that is not plain ASCII is written as JSON escapes.
 
 **It is never committed.** Queries can hold words a team would not publish. So the folder
 `.agentteams-local/` is created with its own `.gitignore` of `*`, and git ignores everything in it in
-any repository, whatever that repository's own ignore rules say.
+any repository, whatever that repository's own ignore rules say. When the folder already has a
+`.gitignore` that is not a regular file with a `*` line, nothing is logged. Only `git add -f` gets past
+this.
 
 **It never gets in the way.** A failure to log prints one line on stderr and leaves the query's result
 and exit status as they were. Logging stops, with that one line, once the log reaches 5,000,000 bytes.
@@ -49,8 +54,8 @@ Whether the manifest's `memory_index_query_log` is the boolean `True`.
 ### record(root, query, *, k, strategy, hits, now)
 
 Appends one line and returns the log file. Raises `OSError` when the folder or the log is a symbolic
-link or not the right kind of file, when the log has reached `MAX_LOG_BYTES`, or when it cannot be
-written.
+link or not the right kind of file, when the folder's `.gitignore` has no `*` line, when the log has
+reached `MAX_LOG_BYTES`, or when it cannot be written.
 
 ### maybe_record(manifest, root, query, *, k, strategy, hits)
 

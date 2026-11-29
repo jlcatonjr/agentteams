@@ -9,7 +9,9 @@ that holds its own ``.gitignore`` of ``*``, so git ignores everything in it in a
 contain words a team would not publish, which is why the folder ignores itself rather than relying on the
 repository's own ignore rules.
 
-A failure to log never changes a query's result or exit status: it prints one line to stderr.
+A query the secret scanner rates high (a token, a key) is not written: its entry says ``"redacted": true``
+and keeps only the counts and paths. A failure to log never changes a query's result or exit status: it
+prints one line to stderr.
 """
 
 from __future__ import annotations
@@ -59,20 +61,50 @@ def log_path(root: Path) -> Path:
     return root / LOG_DIR_NAME / LOG_NAME
 
 
-def _log_dir(root: Path) -> Path:
-    """The log folder, created with its ``.gitignore`` when missing; never a link."""
+_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_IGNORE_TEXT = "# Local state written by agentteams; never committed.\n*\n"
+
+
+def _open_log_dir(root: Path) -> int:
+    """A descriptor for the log folder, created when missing, opened without following a link.
+
+    Every later open is relative to this descriptor, so the folder cannot be swapped for a link
+    between the check and the write. Its ``.gitignore`` is created when missing; an existing one
+    must be a regular file with a ``*`` line, or nothing is logged.
+    """
     folder = root / LOG_DIR_NAME
-    if os.path.lexists(folder):
-        if not stat.S_ISDIR(os.lstat(folder).st_mode):
-            raise OSError(f"{folder} is a symbolic link or not a folder; nothing was logged")
-    else:
-        folder.mkdir(mode=0o700)
-    ignore = folder / ".gitignore"
-    if not os.path.lexists(ignore):
-        fd = os.open(ignore, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o644)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write("# Local state written by agentteams; never committed.\n*\n")
-    return folder
+    try:
+        os.mkdir(folder, 0o700)
+    except FileExistsError:
+        pass
+    try:
+        dir_fd = os.open(folder, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | _NOFOLLOW)
+    except OSError as exc:
+        raise OSError(f"{folder} is a symbolic link or not a folder; nothing was logged") from exc
+    try:
+        try:
+            fd = os.open(".gitignore", os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW, 0o644, dir_fd=dir_fd)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(_IGNORE_TEXT)
+        except FileExistsError:
+            fd = os.open(".gitignore", os.O_RDONLY | _NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+            with os.fdopen(fd, "rb") as fh:
+                if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                    raise OSError(f"{folder}/.gitignore is not a regular file; nothing was logged") from None
+                lines = fh.read(65536).decode("utf-8", errors="replace").splitlines()
+            if "*" not in (line.strip() for line in lines):
+                raise OSError(f"{folder}/.gitignore has no '*' line, so the log could be committed; "
+                              "nothing was logged") from None
+    except BaseException:
+        os.close(dir_fd)
+        raise
+    return dir_fd
+
+
+def _secret_shaped(query: str) -> bool:
+    from agentteams.scan import scan_content
+
+    return any(f.severity == "high" for f in scan_content(query, "<query>"))
 
 
 def record(root: Path, query: str, *, k: int, strategy: str, hits: Sequence[dict[str, Any]],
@@ -91,29 +123,38 @@ def record(root: Path, query: str, *, k: int, strategy: str, hits: Sequence[dict
         The log file.
 
     Raises:
-        OSError: The folder or the log is a symbolic link or not a regular file, the log is at
+        OSError: The folder or the log is a symbolic link or not a regular file, the folder's
+            ``.gitignore`` is not a regular file with a ``*`` line, the log is at
             :data:`MAX_LOG_BYTES`, or it cannot be written.
     """
-    folder = _log_dir(root)
+    text = query[:MAX_QUERY_CHARS]
+    redacted = _secret_shaped(text)
     entry = {
         "time": (now or datetime.datetime.now(datetime.timezone.utc)).isoformat(timespec="seconds"),
-        "query": query[:MAX_QUERY_CHARS], "k": k, "strategy": strategy,
+        "query": None if redacted else text, "k": k, "strategy": strategy,
         "hits": len(hits), "paths": [str(h.get("path", "")) for h in hits],
     }
-    line = (json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8")
-    target = folder / LOG_NAME
-    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(target, flags, 0o600)
+    if redacted:
+        entry["redacted"] = True
+    # ASCII escapes: a query that is not valid UTF-8 reaches Python as lone surrogates, which cannot be encoded.
+    line = (json.dumps(entry) + "\n").encode("ascii")
+    dir_fd = _open_log_dir(root)
+    try:
+        fd = os.open(LOG_NAME, os.O_WRONLY | os.O_APPEND | os.O_CREAT | _NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=dir_fd)
+    except OSError as exc:
+        os.close(dir_fd)
+        raise OSError(f"{root / LOG_DIR_NAME / LOG_NAME} cannot be opened ({exc.strerror}); nothing was logged") from exc
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
-            raise OSError(f"{target} is not a regular file; nothing was logged")
+            raise OSError(f"{root / LOG_DIR_NAME / LOG_NAME} is not a regular file; nothing was logged")
         if st.st_size + len(line) > MAX_LOG_BYTES:
-            raise OSError(f"{target} has reached {MAX_LOG_BYTES} bytes; nothing was logged")
+            raise OSError(f"{root / LOG_DIR_NAME / LOG_NAME} has reached {MAX_LOG_BYTES} bytes; nothing was logged")
         os.write(fd, line)
     finally:
         os.close(fd)
-    return target
+        os.close(dir_fd)
+    return log_path(root)
 
 
 def maybe_record(manifest: dict[str, Any], root: Path, query: str, *, k: int, strategy: str,
@@ -135,7 +176,7 @@ def maybe_record(manifest: dict[str, Any], root: Path, query: str, *, k: int, st
         return
     try:
         record(root, query, k=k, strategy=strategy, hits=hits)
-    except OSError as exc:
+    except (OSError, ValueError) as exc:  # ValueError: anything the encoding or scanner refuses
         print(f"  !  The query was not logged ({exc}).", file=sys.stderr)
 
 
