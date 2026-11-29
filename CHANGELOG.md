@@ -6,6 +6,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (templates cite a rule by name, not by a number that means two different rules)
+
+- **A generated team has two numbered rule lists**, the instructions file's Constitutional Rules and the
+  orchestrator's own rules, and the same number names a different rule in each. Templates cited "Rule 9", "Rule 11",
+  "Rule 12" and "Rule 14" without saying which list, and "Rule 14" (re-check an auditor's evidence) and the
+  "Rule 11" retrospective are rules of this repository that a generated team does not have under those numbers.
+- 30 citations in 12 templates now name the rule: the plan rule, the daily-work-summary rule, the
+  cross-repository-writes rule, the destructive-operations rule, the bridge-refresh rule, the conflict-audit rule,
+  a retrospective lesson. Where the cited rule does not exist in a generated team, the sentence now states
+  the obligation itself ("an auditor's evidence is a claim to re-check, not ground truth").
+- New test `tests/test_template_rule_citations.py` refuses a capitalised "Rule N" or "Rule-N" in any Markdown
+  template. Lower-case "rule N" and "Invariant rule N" are still allowed, and files that are not Markdown are not
+  checked.
+- Not changed: the two lists still exist and still overlap. Both are outside the update fences, so an edit to
+  either reaches only newly generated teams.
+
 ### added (gate firing counter: an optional count of agent calls, read by the catch ledger)
 
 - **A Claude team with `@devops-bloat` now receives `.claude/hooks/gate-firing-counter.py` and
@@ -19,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a `firings` section, and `coverage` gains `firings_log`. Beta, like the rest of the module.
 - New module `agentteams/frameworks/_gate_firing_hook_emit.py`. It and the hook template are pinned in the
   integrity manifest.
+
 ### added (`plan_header`: a short header for plans and reports, written and checked by the tool)
 
 - **New module CLI** `python -m agentteams.plan_header`:
