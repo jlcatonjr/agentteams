@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (gate firing counter: an optional count of agent calls, read by the catch ledger)
+
+- **A Claude team with `@devops-bloat` now receives `.claude/hooks/gate-firing-counter.py` and
+  `.claude/settings.gatefirings.example.json`.** Both are inert until the operator merges the example's
+  `PreToolUse` block. Once wired, each agent call appends one row (time, agent slug, an 8-digit hash of the
+  session id) to a file outside the repository. The hook never blocks a call and starts no process.
+- **`python -m agentteams.gate_catch_ledger` reads that file** (found automatically, or `--firings-log FILE`) and
+  reports calls per gate agent with the period they cover. Until now only `@security` had a firing count.
+  Counts start on the day the hook is wired; the report says so and gives no rate across periods.
+- New `gate_catch_ledger.default_firings_log` and `firing_ledger`; `build_ledger` takes `firings_log` and returns
+  a `firings` section, and `coverage` gains `firings_log`. Beta, like the rest of the module.
+- New module `agentteams/frameworks/_gate_firing_hook_emit.py`. It and the hook template are pinned in the
+  integrity manifest.
 ### added (`plan_header`: a short header for plans and reports, written and checked by the tool)
 
 - **New module CLI** `python -m agentteams.plan_header`:
