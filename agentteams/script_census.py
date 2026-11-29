@@ -332,12 +332,17 @@ def _run_check(args: argparse.Namespace, reader: Iterable[dict[str, str]], confi
     from agentteams import script_census_check as chk
 
     threshold = args.threshold if args.threshold is not None else chk.THRESHOLD
+    chk.check_threshold(threshold)  # before a baseline is read, so its threshold message is not misleading
     declared = chk.load_declared(args.declared)
     baseline = chk.load_baseline(args.baseline, threshold=threshold) if args.baseline else {}
     found, unreadable = chk.recurrences(reader, config, threshold=threshold, max_bytes=args.max_bytes, timeout=timeout)
     if args.write_baseline:
         written = chk.baseline_from(found, declared, threshold=threshold)
-        chk.write_baseline(written, args.write_baseline)
+        try:
+            chk.write_baseline(written, args.write_baseline)
+        except OSError as exc:
+            raise CensusError(f"{args.write_baseline} cannot be written ({exc.strerror or exc}); a symbolic link "
+                              "is not written through") from exc
         print(f"# wrote {len(written['recurrences'])} recurrence(s) to {args.write_baseline}", file=sys.stderr)
         return 0
     new, held, declared_found, stale = chk.compare(found, declared, baseline)
@@ -361,8 +366,9 @@ def main(argv: list[str] | None = None) -> int:
         argv: Arguments, or ``None`` for ``sys.argv[1:]``.
 
     Returns:
-        0 when the table was written; 1 when ``check`` finds a new recurrence; 2 for a request that
-        cannot be carried out, which includes pattern matching that did not finish in time.
+        0 when the table was written or ``check --write-baseline`` wrote its baseline; 1 when ``check``
+        finds a new recurrence; 2 for a request that cannot be carried out, which includes pattern
+        matching that did not finish in time.
 
     Raises:
         Nothing. Refusals are printed to stderr and returned as exit status 2.
@@ -398,11 +404,12 @@ def main(argv: list[str] | None = None) -> int:
         cmd.add_argument("--max-bytes", type=int, default=MAX_BYTES, metavar="N",
                          help=f"the limit the inventory was made with (default {MAX_BYTES}); a larger file is not read")
         cmd.add_argument("--timeout", type=float, default=None, metavar="SECONDS",
-                         help=f"stop all pattern matching after this long (default {rules.MATCH_TIMEOUT:g})")
+                         help=f"stop pattern matching after this long (default {rules.MATCH_TIMEOUT:g}); check "
+                              "runs two passes, families then fragments, each with this limit")
     for cmd in (inv, mark, cls, frag, chk):
         cmd.add_argument("--config", metavar="FILE",
-                         help="the rules file (default for classify and fragments: references/script-census.json, "
-                              "then the agent directory's references/)")
+                         help="the rules file (default for classify, fragments and check: "
+                              "references/script-census.json, then the agent directory's references/)")
     args = parser.parse_args(argv)
     try:
         needs_config = args.command in ("classify", "fragments", "check")

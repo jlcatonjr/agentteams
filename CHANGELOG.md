@@ -14,9 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **What the repository already knows is left out:** `--declared FILE` lists intended recurrences with a reason
   (counted, never failed); `--baseline FILE` holds the ones already seen, keyed by the scripts' SHA-256, so a
   rename changes nothing.
-- `--write-baseline FILE` is the only write: refused for an absolute path (a home path would be committed) and
-  when the secret scanner finds anything in the rule names or paths. The content hashes are the tool's own
-  digests and are not scanned, since the scanner reads every SHA-256 as a credential.
+- Each script is hashed from its own bytes; the inventory's `sha256` column (text on stdin) is not used, so a
+  hand-made row cannot carry a forged or smuggled value into a baseline.
+- `--write-baseline FILE` is the only write. It is refused for a location that is absolute, starts with a
+  backslash, has a `..` component or is very long (a home path would be committed). It is also refused when the
+  secret scanner finds anything in the rule names or paths. The content hashes are the tool's own digests and
+  are not scanned, since the scanner reads every SHA-256 as a credential.
 - Evidence for CH-08, not a conformance check; `references/code-hygiene-mechanization.reference.md` says so.
   New module `agentteams/script_census_check.py`. Slice 3 of the script-consolidation plan.
 

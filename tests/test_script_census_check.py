@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -121,13 +122,19 @@ def test_a_baseline_of_another_threshold_or_shape_is_refused(repo: Path) -> None
 def test_writing_a_baseline_is_refused_for_an_absolute_root_or_a_secret(repo: Path) -> None:
     target = repo / "b.json"
     absolute = sc.inventory([str(repo / "scripts")])[0]
-    with pytest.raises(sc.CensusError, match="absolute path"):
+    with pytest.raises(sc.CensusError, match="which is absolute, outside the repository"):
         chk.write_baseline(chk.baseline_from(_found(absolute), {}, threshold=3), target)
+    for where in ("../outside/x.py", "\\\\host\\share\\x.py", "C:/x.py", "scripts/" + "x" * 4100):
+        found = [chk.Recurrence("fragment-recurrence", "x", [where], ["0" * 64])]
+        with pytest.raises(sc.CensusError, match="which is absolute, outside the repository"):
+            chk.write_baseline(chk.baseline_from(found, {}, threshold=3), target)
     secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
     found = [chk.Recurrence("fragment-recurrence", "x", [f"scripts/{secret}.py"], ["0" * 64])]
     with pytest.raises(sc.CensusError, match="secret scanner found"):
         chk.write_baseline(chk.baseline_from(found, {}, threshold=3), target)
     assert not target.exists()
+    if sys.platform == "win32":
+        return
     link = repo / "link.json"
     link.symlink_to(repo / "elsewhere.json")
     with pytest.raises(OSError):
@@ -138,8 +145,47 @@ def test_writing_a_baseline_is_refused_for_an_absolute_root_or_a_secret(repo: Pa
 def test_bad_input_is_refused(repo: Path) -> None:
     with pytest.raises(sc.CensusError, match="at least 2"):
         chk.recurrences(_rows(), CONFIG, threshold=1, max_bytes=sc.MAX_BYTES, timeout=30)
-    with pytest.raises(sc.CensusError, match="no 'sha256'"):
-        chk.recurrences([{"path": "tool0.py", "root": "scripts"}], CONFIG, max_bytes=sc.MAX_BYTES, timeout=30)
+    with pytest.raises(sc.CensusError, match="no 'path' or 'root'"):
+        chk.recurrences([{"path": "tool0.py"}], CONFIG, max_bytes=sc.MAX_BYTES, timeout=30)
+    with pytest.raises(sc.CensusError, match="at least 2"):
+        chk.check_threshold(True)
+    assert chk.load_declared(None) == {}
+    (repo / "bad.json").write_text("{not json", encoding="utf-8")
+    with pytest.raises(sc.CensusError, match="baseline .*bad.json cannot be read as JSON"):
+        chk.load_baseline(repo / "bad.json", threshold=3)
+
+
+def test_the_sha256_column_is_ignored_so_nothing_can_be_smuggled_or_forged(repo: Path) -> None:
+    rows = _rows()
+    token = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    for row in rows:
+        row["sha256"] = token  # every row claims the same "content"
+    found = _found(rows)
+    assert [r.count for r in found] == [3, 3]  # still three distinct scripts each
+    text = json.dumps(chk.baseline_from(found, {}, threshold=3))
+    assert token not in text and all(len(c) == 64 for r in found for c in r.content)
+    baseline_path = repo / "b.json"
+    chk.write_baseline(chk.baseline_from(found, {}, threshold=3), baseline_path)
+    (repo / "scripts" / "tool9.py").write_text("import argparse\nargparse.ArgumentParser()  # 9\n", encoding="utf-8")
+    forged = _rows()
+    for row in forged:
+        row["sha256"] = "0" * 64
+    new, _, _, _ = chk.compare(_found(forged), {}, chk.load_baseline(baseline_path, threshold=3))
+    assert [r.id for r in new] == ["family-recurrence:cli"]  # a forged hash cannot make the new script look held
+
+
+def test_an_unreadable_script_counts_toward_nothing(repo: Path) -> None:
+    rows = _rows()
+    (repo / "scripts" / "tool2.py").unlink()
+    ids = [r.id for r in _found(rows)]
+    assert ids == []  # two readable scripts are left under each rule
+
+
+def test_a_runaway_pattern_in_check_is_stopped(repo: Path) -> None:
+    (repo / "scripts" / "long.py").write_text("a" * 40 + "!\n", encoding="utf-8")
+    config = {"fragment_rules": [{"fragment": "runaway", "pattern": r"(a+)+$"}]}
+    with pytest.raises(sc.CensusError, match="exceeded 2s while rule 'runaway'"):
+        chk.recurrences(_rows(), config, max_bytes=sc.MAX_BYTES, timeout=2)
 
 
 def _run(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, argv: list[str], stdin: str) -> tuple[int, str, str]:
@@ -159,9 +205,22 @@ def test_cli_exit_codes_and_columns(repo: Path, capsys: pytest.CaptureFixture[st
     assert code == 0 and "wrote 2 recurrence(s)" in err
     code, out, err = _run(capsys, monkeypatch, ["check", "--baseline", "b.json"], inventory_csv)
     assert code == 0 and out == "signal\tkey\tcount\tpaths\n" and "held by the baseline: 2" in err
-    code, _, err = _run(capsys, monkeypatch, ["check", "--threshold", "1"], inventory_csv)
-    assert code == 2 and "at least 2" in err
+    code, _, err = _run(capsys, monkeypatch, ["check", "--threshold", "1", "--baseline", "b.json"], inventory_csv)
+    assert code == 2 and "at least 2" in err  # the threshold is checked before the baseline is read
+    (repo / "declared.json").write_text(json.dumps({"recurrences": [
+        {"signal": "family-recurrence", "key": "cli", "reason": "r"},
+        {"signal": "fragment-recurrence", "key": "never", "reason": "r"}]}), encoding="utf-8")
+    (repo / "scripts" / "tool2.py").unlink()
+    _, inventory_csv, _ = _run(capsys, monkeypatch, ["inventory", "scripts"], "")
+    code, _, err = _run(capsys, monkeypatch, ["check", "--baseline", "b.json", "--declared", "declared.json"], inventory_csv)
+    assert code == 0 and "drop at the next --write-baseline: family-recurrence:cli, fragment-recurrence:main-guard" in err
+    assert "declared but not recurring: family-recurrence:cli, fragment-recurrence:never" in err
+    if sys.platform != "win32":
+        (repo / "link.json").symlink_to(repo / "elsewhere.json")
+        code, _, err = _run(capsys, monkeypatch, ["check", "--write-baseline", "link.json"], inventory_csv)
+        assert code == 2 and "cannot be written" in err and not (repo / "elsewhere.json").exists()
     code, _, err = _run(capsys, monkeypatch, ["check", "--baseline", "missing.json"], inventory_csv)
     assert code == 2 and "missing.json" in err
-    with pytest.raises(SystemExit):  # argparse: the two are exclusive
+    with pytest.raises(SystemExit) as stopped:  # argparse: the two are exclusive
         sc.main(["check", "--baseline", "b.json", "--write-baseline", "c.json"])
+    assert stopped.value.code == 2

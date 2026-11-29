@@ -8,7 +8,8 @@ at least ``--threshold`` scripts (default 3):
     signal<TAB>key<TAB>count<TAB>paths
 
 ``signal`` is ``family-recurrence`` or ``fragment-recurrence``. Scripts with identical bytes count once: copies
-are ``mark-copies``' business, not recurrence.
+are ``mark-copies``' business, not recurrence. The content of each script is hashed here, from its bytes; the
+inventory's ``sha256`` column is text from stdin and is not used.
 
 What it prints is evidence for a judgment (CH-08), not a conformance check. Two files let a repository say what
 it already knows:
@@ -25,16 +26,16 @@ would land in the file) or when the secret scanner finds anything in the rule na
 
 from __future__ import annotations
 
+import hashlib
 import json
-import os
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
-from pathlib import Path
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from agentteams.atomicio import replace_no_follow
-from agentteams.script_census import CensusError, read_regular
-from agentteams.script_census_rules import MAX_CONFIG_BYTES, classify, fragments
+from agentteams.script_census import CensusError, read_row
+from agentteams.script_census_rules import classify, fragments, read_json, row_location
 
 #: The two signals, in the order they are printed.
 SIGNALS: tuple[str, ...] = ("family-recurrence", "fragment-recurrence")
@@ -44,6 +45,8 @@ THRESHOLD: int = 3
 CHECK_COLUMNS: tuple[str, ...] = ("signal", "key", "count", "paths")
 #: Format version written into a baseline.
 BASELINE_VERSION: int = 1
+#: The longest location a baseline may hold, in characters.
+MAX_LOCATION: int = 4096
 
 
 @dataclass
@@ -53,7 +56,7 @@ class Recurrence:
     signal: str
     key: str
     paths: list[str]
-    content: list[str] = field(default_factory=list)  # sorted distinct SHA-256 of the scripts
+    content: list[str]  # sorted distinct SHA-256 of the scripts' bytes
 
     @property
     def count(self) -> int:
@@ -66,60 +69,62 @@ class Recurrence:
         return f"{self.signal}:{self.key}"
 
 
-def _read_json(path: Path | str, what: str) -> Any:
-    raw = read_regular(str(path), MAX_CONFIG_BYTES)
-    if raw is None:
-        raise CensusError(f"{what} {path} is not a readable regular file of at most {MAX_CONFIG_BYTES} bytes "
-                          "(a symbolic link is not followed)")
-    try:
-        return json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
-        raise CensusError(f"{what} {path} cannot be read as JSON: {type(exc).__name__}: {exc}"[:300]) from exc
-
-
 def recurrences(rows: Iterable[dict[str, str]], config: dict[str, Any], *, threshold: int = THRESHOLD,
                 max_bytes: int, timeout: float) -> tuple[list[Recurrence], int]:
     """Every family and fragment found in at least *threshold* distinct scripts.
 
     Args:
-        rows: Inventory rows (at least ``path``, ``root`` and ``sha256``).
+        rows: Inventory rows (at least ``path`` and ``root``).
         config: A configuration from :func:`script_census_rules.load_config`.
         threshold: The least number of distinct scripts that makes a recurrence; at least 2.
         max_bytes: Files larger than this are not read.
-        timeout: Seconds allowed for each of the two matching passes.
+        timeout: Seconds allowed for each of the two matching passes (families, then fragments), so the
+            whole check can take twice as long.
 
     Returns:
         ``(found, unreadable)``: recurrences ordered by signal and then key, each with its paths sorted,
-        and the number of scripts that could not be read. ``unclassified`` is never a family recurrence.
+        and the number of scripts that could not be read. ``unclassified`` is never a family recurrence, and a
+        script that cannot be read counts toward none: it has no content to compare.
 
     Raises:
-        CensusError: *threshold* is below 2, a row has no ``sha256``, or matching is refused (see
+        CensusError: *threshold* is below 2, a row is not an inventory row, or matching is refused (see
             :func:`script_census_rules.classify`).
     """
-    if not isinstance(threshold, int) or threshold < 2:
-        raise CensusError("the threshold must be a whole number of at least 2")
+    check_threshold(threshold)
     listed = [dict(row) for row in rows]
-    if any(not row.get("sha256") for row in listed):
-        raise CensusError("a row has no 'sha256': the input is not an inventory")
-    content = {_where(row): row["sha256"] for row in listed}
+    content: dict[str, str] = {}
+    for row in listed:  # read_row refuses a row with no path or root before anything is matched
+        data = read_row(row, max_bytes)
+        if data is not None:
+            content[row_location(row)] = hashlib.sha256(data).hexdigest()
     groups: dict[tuple[str, str], set[str]] = {}
     classified, unreadable = classify(listed, config, max_bytes=max_bytes, timeout=timeout)
     for row in classified:
         if row["family"] != "unclassified":
-            groups.setdefault(("family-recurrence", row["family"]), set()).add(_where(row))
+            groups.setdefault(("family-recurrence", row["family"]), set()).add(row_location(row))
     found, _ = fragments(listed, config, max_bytes=max_bytes, timeout=timeout)
     for hit in found:
         groups.setdefault(("fragment-recurrence", hit["fragment"]), set()).add(hit["path"])
     out = []
     for (signal, key), paths in sorted(groups.items(), key=lambda item: (SIGNALS.index(item[0][0]), item[0][1])):
-        distinct = sorted({content[p] for p in paths})
+        readable = sorted(p for p in paths if p in content)
+        distinct = sorted({content[p] for p in readable})
         if len(distinct) >= threshold:
-            out.append(Recurrence(signal, key, sorted(paths), distinct))
+            out.append(Recurrence(signal, key, readable, distinct))
     return out, unreadable
 
 
-def _where(row: dict[str, str]) -> str:
-    return f"{row['root'].replace(os.sep, '/').rstrip('/')}/{row['path']}"
+def check_threshold(threshold: object) -> None:
+    """Refuse a threshold that is not a whole number of at least 2.
+
+    Args:
+        threshold: The value to check.
+
+    Raises:
+        CensusError: It is not an ``int`` of at least 2.
+    """
+    if not isinstance(threshold, int) or isinstance(threshold, bool) or threshold < 2:
+        raise CensusError("the threshold must be a whole number of at least 2")
 
 
 def load_declared(path: Path | str | None) -> dict[str, str]:
@@ -136,7 +141,7 @@ def load_declared(path: Path | str | None) -> dict[str, str]:
     """
     if path is None:
         return {}
-    data = _read_json(path, "declared-recurrence file")
+    data = read_json(path, "declared-recurrence file")
     entries = data.get("recurrences") if isinstance(data, dict) else None
     if not isinstance(entries, list) or set(data) != {"recurrences"}:
         raise CensusError(f"{path}: expected an object with one key, 'recurrences', holding a list")
@@ -175,17 +180,21 @@ def write_baseline(baseline: dict[str, Any], path: Path | str) -> None:
         path: The JSON file to write. It is replaced in one step, never through a symbolic link.
 
     Raises:
-        CensusError: A path in it is absolute, or the secret scanner finds anything in its keys or
-            paths (the content hashes are this module's own digests and are not scanned).
+        CensusError: A location in it is absolute, starts with a backslash, has a ``..`` component or is
+            longer than :data:`MAX_LOCATION`; or the secret scanner finds anything in its keys or
+            locations (the content hashes are this module's own digests and are not scanned).
         OSError: The file cannot be written.
     """
     from agentteams.scan import scan_content
 
     for entry in baseline["recurrences"].values():
         for where in entry["paths"]:
-            if where.startswith("/") or (len(where) > 1 and where[1] == ":"):
-                raise CensusError(f"the baseline would hold the absolute path {where[:80]!r}; "
-                                  "make the inventory with relative roots")
+            outside = (where.startswith(("/", "\\")) or PureWindowsPath(where).drive
+                       or ".." in PurePosixPath(where.replace("\\", "/")).parts)
+            if outside or len(where) > MAX_LOCATION:
+                raise CensusError(f"the baseline would hold {where[:80]!r}, which is absolute, outside the "
+                                  f"repository or longer than {MAX_LOCATION} characters; make the inventory with "
+                                  "relative roots inside the repository")
     text = json.dumps(baseline, indent=2, sort_keys=True) + "\n"
     # Scan what came from the repository: the keys (rule names) and the paths. The content hashes are
     # SHA-256 digests this module computed, and to the scanner every one looks like a credential.
@@ -211,7 +220,7 @@ def load_baseline(path: Path | str, *, threshold: int) -> dict[str, list[str]]:
     Raises:
         CensusError: The file cannot be read, is not a baseline, or was made with another threshold.
     """
-    data = _read_json(path, "baseline")
+    data = read_json(path, "baseline")
     held = data.get("recurrences") if isinstance(data, dict) else None
     if not isinstance(held, dict) or data.get("version") != BASELINE_VERSION:
         raise CensusError(f"{path} is not a census baseline (version {BASELINE_VERSION})")
@@ -252,5 +261,5 @@ def compare(found: Sequence[Recurrence], declared: dict[str, str],
     return new, held, declared_found, sorted(k for k in baseline if k not in present)
 
 
-__all__ = ["BASELINE_VERSION", "CHECK_COLUMNS", "Recurrence", "SIGNALS", "THRESHOLD", "baseline_from", "compare",
-           "load_baseline", "load_declared", "recurrences", "write_baseline"]
+__all__ = ["BASELINE_VERSION", "CHECK_COLUMNS", "MAX_LOCATION", "Recurrence", "SIGNALS", "THRESHOLD", "baseline_from",
+           "check_threshold", "compare", "load_baseline", "load_declared", "recurrences", "write_baseline"]
