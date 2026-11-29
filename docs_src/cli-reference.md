@@ -2380,6 +2380,23 @@ python -m agentteams.plan_steps --set PLAN.steps.csv STEP [--status S] [--note T
 - Use `--set` instead of writing a script to edit the CSV.
 - API: [`plan_steps`](api-reference/plan_steps.md).
 
+## Plan Header Helper
+
+A module CLI that writes, changes or checks the short header at the top of a plan or report.
+
+```
+python -m agentteams.plan_header --new PATH --topic WORDS [OPTIONS]
+python -m agentteams.plan_header --set PATH [--state STATE] [--outcome TEXT] [OPTIONS]
+python -m agentteams.plan_header --check PATH [MORE ...]
+```
+
+- `--new` works out `type`, `date` and `week` and writes an `open` header above whatever the file holds.
+- `--set` closes a document: `--state closed`, `superseded` or `abandoned`, each with an `--outcome` sentence.
+  The state is set by hand; it is never read off the step table.
+- `--check` exits 1 when a header is missing or wrong.
+- With the header in place, `grep -l '^state: open'` lists the open plans.
+- Fields, rules and API: [`plan_header`](api-reference/plan-header.md).
+
 ## Documentation Overlap Helper
 
 A module CLI that finds passages repeated across Markdown files. It is read-only unless `--yes` or
