@@ -18,8 +18,9 @@ What it reads:
   *lower bound* on firings.
 * the firing log written by the optional gate firing counter (a Claude Code hook a team may wire; see
   ``agentteams/frameworks/_gate_firing_hook_emit.py``) — one row per agent call. Where it exists, every
-  gate has a firing count **from the day the hook was wired**, and nothing earlier. It is found at
-  ``<claude config dir>/logs/agentteams-gate-firings/<project>-<hash>/firings.csv`` or given with
+  gate agent has a call count **from the day the hook was wired**, and nothing earlier. A call count is
+  not a catch denominator. It is found at ``AGENTTEAMS_GATE_FIRINGS_LOG`` if set, otherwise
+  ``<claude config dir>/logs/agentteams-gate-firings/<project>-<hash>/firings.csv``, or given with
   ``--firings-log``.
 
 The team directory is the framework's agents directory (``.claude/agents``, ``.github/agents`` ...). It
@@ -480,10 +481,6 @@ def build_ledger(root: Path, team_dir: Path | None = None, security_log: Path | 
     without = ["conflict-auditor"] + [g for g in GATE_AGENTS if g not in {"security", "conflict-auditor"}]
     if security is None:
         without.insert(0, "security")
-    counted = ["security"] if security is not None else []
-    if firings is not None:
-        counted += [g for g in GATE_AGENTS if g not in counted]
-        without = []
     coverage = {
         "generated": datetime.date.today().isoformat(),
         "team_dir_found": team_dir is not None,
@@ -492,7 +489,8 @@ def build_ledger(root: Path, team_dir: Path | None = None, security_log: Path | 
         "plan_steps": "found" if plans["plans"] else ("unreadable" if plans["unreadable_files"] else "absent"),
         "plan_weeks": plans["weeks_covered"],
         "firings_log": firings_state if firings is not None or firings_state != "found" else "empty",
-        "gates_with_denominator": counted,
+        "gates_with_denominator": ["security"] if security is not None else [],
+        "gates_with_call_count": list(GATE_AGENTS) if firings is not None else [],
         "gates_without_denominator": without,
         "notes": [
             "A logged catch is a claim; some audit findings are wrong.",
@@ -510,6 +508,7 @@ def build_ledger(root: Path, team_dir: Path | None = None, security_log: Path | 
             "Agent calls are counted only from the day the firing hook was wired: set them beside catches "
             "dated in the same period, never beside all-time totals.",
             "An agent call is a firing, not a catch, and a call made outside Claude Code is not counted.",
+            "A call count is not a catch denominator: only a gate whose catches are logged can have a rate.",
         ]
     return {
         "coverage": coverage,
@@ -551,6 +550,7 @@ def render_markdown(ledger: dict[str, Any]) -> str:
     out.append(f"- Plan step files: {plan_state}")
     out.append(f"- Gates with a firing count: {', '.join(cov['gates_with_denominator']) or 'none'}")
     out.append(f"- Gates without a denominator: {', '.join(cov['gates_without_denominator']) or 'none'}")
+    out.append(f"- Gates with a call count (calls, not catches): {', '.join(cov['gates_with_call_count']) or 'none'}")
     out += [f"- {note}" for note in cov["notes"]]
     out.append("")
 

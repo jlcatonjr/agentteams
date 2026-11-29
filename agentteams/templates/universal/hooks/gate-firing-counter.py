@@ -20,7 +20,8 @@ failure to write is ignored. It starts no process and opens no network connectio
 
 Where the file is: ``AGENTTEAMS_GATE_FIRINGS_LOG`` if set, otherwise
 ``<claude config dir>/logs/agentteams-gate-firings/<project>-<hash>/firings.csv``. It stops growing at
-8 MB, and a path that is a symbolic link or not a regular file is never written to. To switch the hook off without unwiring it: ``AGENTTEAMS_GATE_FIRINGS_DISABLE=1``.
+8 MB, and a path that is a symbolic link or not a regular file is never written to. Hook input
+longer than 4 MB is not counted. To switch the hook off without unwiring it: ``AGENTTEAMS_GATE_FIRINGS_DISABLE=1``.
 
 Standard library only. Emitted by agentteams; ``--update --merge`` replaces it.
 """
@@ -122,7 +123,7 @@ def main() -> int:
     """
     try:
         payload = json.loads(sys.stdin.read(MAX_INPUT))
-    except ValueError:  # not JSON, or not text: nothing to count
+    except (ValueError, RecursionError):  # not JSON, not text, or nested too deep: nothing to count
         return 0
     record(payload)
     return 0

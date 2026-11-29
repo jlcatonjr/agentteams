@@ -56,7 +56,7 @@ timestamp,agent,session
 
 - `agent` is the called agent's name reduced to a slug. No prompt, description or path is kept.
 - `session` is the first 8 hex digits of the SHA-256 of the session id.
-- The file is outside the repository and stops growing at 8 MB.
+- The file is outside the repository and stops growing at 8 MB. Hook input longer than 4 MB is not counted.
 - The hook never blocks a call, prints nothing and starts no process. A row it cannot write is skipped.
 - A path that is a symbolic link, or is not a regular file, is never written to.
 - The wired command carries the script's SHA-256 and runs the script only on a match (a mismatch shows an
@@ -73,6 +73,8 @@ How to read the counts:
 - They start on the day you wire the hook. Set them beside catches dated in the same period, never
   beside all-time totals. The report gives the period and the conflict-log findings dated inside it.
 - A call is a firing, not a catch. One audit can log several findings, so findings per call is not a rate.
+- A call count is not a catch denominator. `coverage.gates_with_call_count` lists the gate agents counted;
+  `gates_with_denominator` still lists only gates whose catches are logged as a rule.
 - A gate agent never called in the period is reported as 0. Calls to other agents are reported as one
   number, without their names.
 - A call made outside Claude Code is not counted.

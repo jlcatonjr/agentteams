@@ -130,7 +130,7 @@ def test_wired_command_runs_the_bytes_it_hashed() -> None:
 
 def test_the_script_never_blocks_and_prints_nothing(tmp_path) -> None:
     env = {"PATH": "/usr/bin:/bin", "AGENTTEAMS_GATE_FIRINGS_LOG": str(tmp_path / "f.csv")}
-    for stdin in (json.dumps(_call()), "not json", "", "[1, 2]"):
+    for stdin in (json.dumps(_call()), "not json", "", "[1, 2]", "[" * 200000):
         done = subprocess.run([sys.executable, "-I", str(_COUNTER)], input=stdin, env=env,
                               capture_output=True, text=True, timeout=20)
         assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
@@ -285,6 +285,7 @@ def test_ledger_without_a_firing_log_says_so(tmp_path) -> None:
     built = ledger.build_ledger(tmp_path)
     assert built["firings"] is None and built["coverage"]["firings_log"] == "absent"
     assert "conflict-auditor" in built["coverage"]["gates_without_denominator"]
+    assert built["coverage"]["gates_with_call_count"] == []
     assert "No firing log: no call counts." in ledger.render_markdown(built)
 
 
@@ -300,12 +301,14 @@ def test_ledger_with_a_firing_log_gives_every_gate_a_count_for_the_period_only(t
     log.write_text("timestamp,agent,session\n2026-11-28T01:00:00Z,conflict-auditor,aa\n", encoding="utf-8")
     built = ledger.build_ledger(tmp_path, team, firings_log=log)
     assert built["coverage"]["firings_log"] == "found"
-    assert built["coverage"]["gates_without_denominator"] == []
-    assert set(built["coverage"]["gates_with_denominator"]) == set(ledger.GATE_AGENTS)
+    # A call count is not a catch denominator: the two lists are separate (conflict audit, 2026-11-28).
+    assert built["coverage"]["gates_with_call_count"] == list(ledger.GATE_AGENTS)
+    assert built["coverage"]["gates_with_denominator"] == []
+    assert "adversarial" in built["coverage"]["gates_without_denominator"]
     assert built["firings"]["conflict_findings_in_period"] == 1
     text = ledger.render_markdown(built)
     assert "| @conflict-auditor | 1 | 1 |" in text and "Period: 2026-11-28 to 2026-11-28." in text
-    assert "Gates without a denominator: none" in text and "this is not a rate" in text
+    assert "Gates with a call count (calls, not catches): adversarial," in text and "this is not a rate" in text
 
 
 def test_an_empty_firing_log_is_not_a_denominator(tmp_path) -> None:
