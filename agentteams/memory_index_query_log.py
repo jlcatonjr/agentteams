@@ -73,10 +73,8 @@ def _open_log_dir(root: Path) -> int:
     must be a regular file with a ``*`` line, or nothing is logged.
     """
     folder = root / LOG_DIR_NAME
-    try:
-        os.mkdir(folder, 0o700)
-    except FileExistsError:
-        pass
+    if not os.path.lexists(folder):
+        os.mkdir(folder, 0o700)  # a race that creates it first is an OSError: one stderr line, nothing logged
     try:
         dir_fd = os.open(folder, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | _NOFOLLOW)
     except OSError as exc:
