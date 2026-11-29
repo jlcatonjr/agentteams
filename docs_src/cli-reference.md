@@ -2377,7 +2377,7 @@ python -m agentteams.plan_steps --check PLAN.steps.csv [MORE ...]
 python -m agentteams.plan_steps --set PLAN.steps.csv STEP [--status S] [--note TEXT | --append-note TEXT]
 ```
 
-- `--check` validates against the Rule 9 contract. It exits 1 on an error; warnings do not change the exit code.
+- `--check` validates against the plan rule's contract ("Every request must generate a plan"). It exits 1 on an error; warnings do not change the exit code.
 - `--set` marks one step. The status must be `pending`, `in_progress`, `done` or `blocked`. Only that row is
   rewritten; every other byte of the file is kept. It exits 1, and writes nothing, when the status is outside
   that set, the step id names no row or more than one, the step's row has more cells than the header, or the

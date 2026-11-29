@@ -105,7 +105,7 @@ content a future agent will **execute**, not a sentence describing a past event.
 ## Output and ownership — reuse this project's own plan mechanism
 
 Part 2 is itself multi-step work. It does not get a free-floating suggestion; it follows this
-team's own mandatory-plan rule exactly like any other multi-step request:
+team's own plan rule exactly like any other multi-step request:
 
 - A summary at `tmp/by-week/YYYY-Www/<plan-slug>.plan.md` and a step CSV at
   `tmp/by-week/YYYY-Www/<plan-slug>.steps.csv`, before the first infrastructure-building step

@@ -116,11 +116,16 @@ _HARMLESS_INHERITED = frozenset({
     "Bash", "WebFetch", "WebSearch", "NotebookEdit",
 })
 _EDIT_TOOLS = frozenset({"Edit", "Write", "MultiEdit"})
-#: sha256 of this file as this process loaded it; the detached worker refuses to run a file that no longer matches.
-_SELF_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-#: The detached worker's entry: verify the file against the digest, then run it (mirrors the wired settings command).
-_REEXEC = ("import hashlib,runpy,sys;p,h=sys.argv[1:3];sys.argv=[p,*sys.argv[3:]];"
-           "hashlib.sha256(open(p,'rb').read()).hexdigest()==h or sys.exit(1);runpy.run_path(p,run_name='__main__')")
+#: sha256 of the bytes this process is running: the digest its verifying entry checked and handed over, or, when the
+#: file was loaded another way (a test, a scheduler), the digest of the file as read now. The detached worker refuses
+#: to run a file that no longer matches.
+_SELF_SHA256 = globals().get("__agentteams_sha256__") or hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+#: The detached worker's entry (mirrors the wired settings command): read the file once, check those bytes against
+#: the digest, then run those same bytes. Hashing one read and running another would let a file swapped in between
+#: run unchecked (@security, 2026-11-28).
+_REEXEC = ("import hashlib,sys;p,h=sys.argv[1:3];b=open(p,'rb').read();sys.argv=[p,*sys.argv[3:]];"
+           "hashlib.sha256(b).hexdigest()==h or sys.exit(1);"
+           "exec(compile(b,p,'exec'),{'__name__':'__main__','__file__':p,'__agentteams_sha256__':h})")
 #: The only rule shape judged at all: a tool name, optionally one ``(spec)`` with no nested parentheses, and nothing
 #: after it. Anything else (``Edit(workSummaries/**) Write``, ``Edit(x)(y)``) is refused rather than parsed, because
 #: Claude Code may read the trailing text as a further rule (SEC review of 1.2.0 cut item 4).
