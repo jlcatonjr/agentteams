@@ -154,6 +154,16 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/collab_watch/writes.py",
     "agentteams/cli/collab_send_gate.py",
     "agentteams/data/collab_watch/send.sh.template",
+    # The operator-run installer (condition 7; SEC-2026-11-30-collab-watch-design 3, 8, 10, 11): the agent-session and
+    # tty refusals, the gh pin and token-withholding auth display, the snapshot's copy, manifest, seal and the
+    # verify_snapshot check every unit run starts with, and the unit renderers and their templates (the -I snapshot
+    # interpreter, the 300 s floor, the escaping). A silent edit to any of them changes what the unattended service runs.
+    "agentteams/collab_watch/install.py",
+    "agentteams/collab_watch/snapshot.py",
+    "agentteams/collab_watch/units.py",
+    "agentteams/data/collab_watch/launchd.plist.template",
+    "agentteams/data/collab_watch/systemd.service.template",
+    "agentteams/data/collab_watch/systemd.timer.template",
     # The Codex runner emitter (Phase 1a/1b, 2026-10-08): builds .codex/confined-run.example.sh (the launcher
     # flags, CODEX_HOME placement, the in-launcher self-probe) and pins the role gate's hash. A silent edit
     # dropping a --protect, the self-probe or the gate's pin check weakens every emitted Codex boundary.

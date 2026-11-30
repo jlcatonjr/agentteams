@@ -35,6 +35,8 @@ REF_RE = re.compile(rf"^{REF_TEXT}\Z")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}\Z")
 WATCH_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,80}\Z")
 ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}\Z")
+#: gh's version as the installer recorded it (informational: the sha256 pin is the check).
+GH_VERSION_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}\Z")
 
 BACKENDS = ("gh", "command", "anonymous")
 BLOCKER_KINDS = ("pr_merged", "pr_closed", "issue_closed", "tag_exists", "checks_green")
@@ -154,9 +156,11 @@ def _validate_backends(raw: Any) -> dict[str, Any]:
     raw = _keys(raw, "backends", set(), {"gh", "command"})
     out: dict[str, Any] = {}
     if "gh" in raw:
-        gh = _keys(raw["gh"], "backends.gh", {"path"}, {"sha256", "env"})
+        gh = _keys(raw["gh"], "backends.gh", {"path"}, {"sha256", "version", "env"})
         out["gh"] = {"path": _abs_path(gh["path"], "backends.gh.path"),
                      "sha256": _match(SHA256_RE, gh["sha256"], "backends.gh.sha256") if "sha256" in gh else None,
+                     "version": _match(GH_VERSION_RE, gh["version"], "backends.gh.version") if "version" in gh
+                     else None,
                      "env": _env_names(gh.get("env", []), "backends.gh.env")}
     if "command" in raw:
         cmd = _keys(raw["command"], "backends.command", {"argv", "sha256"}, {"env"})
