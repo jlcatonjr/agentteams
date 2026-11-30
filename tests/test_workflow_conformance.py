@@ -425,6 +425,20 @@ def test_shell_writes_and_subagent_messages() -> None:
     assert events[0]["plan_artifact"] == "steps"
 
 
+def test_the_tracked_plan_folder_holds_plan_artifacts() -> None:
+    """A plan in the tracked ``plans/<week>/`` folder is a plan artifact; one under another ``plans/`` folder is not."""
+    lines = _claude(
+        {"type": "tool_use", "id": "t1", "name": "Write", "input": {"file_path": "/w/plans/2026-W48/p.plan.md"}},
+        {"type": "tool_use", "id": "t2", "name": "Bash",
+         "input": {"command": "python -m agentteams.plan_steps write_steps plans/2026-W48/p.steps.csv"}},
+        {"type": "tool_use", "id": "t3", "name": "Write", "input": {"file_path": "/w/docs/plans/2026-W48/p.plan.md"}},
+    )
+    events = workflow_trace.normalise("claude", lines, work_tree="/w", session_slug="s")["events"]
+    assert [(e["path"], e["plan_artifact"]) for e in events] == [
+        ("plans/2026-W48/p.plan.md", "plan"), ("plans/2026-W48/p.steps.csv", "steps"),
+        ("docs/plans/2026-W48/p.plan.md", None)]
+
+
 def test_restating_the_final_check_heading_is_not_recursion() -> None:
     """Two announcements with no action between are one entry; re-entry after an action is a FAIL."""
     restated = _score([{"kind": "workflow", "workflow": "11"}, {"kind": "workflow", "workflow": "11"},

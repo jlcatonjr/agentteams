@@ -6,6 +6,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### changed (generated teams save plans in a tracked `plans/` folder)
+
+- **What changed:** the plan rule of a new team names `plans/YYYY-Www/<plan-slug>.plan.md` and its `.steps.csv`, a
+  tracked folder, instead of the `tmp/by-week/` plan folder most repositories gitignore, and says to commit both
+  before the session closes. A new fenced, template-owned section, "Session work is committed", states the rule in
+  the instruction file and the orchestrator, points at `@security` Rule S-8 for scrubbing machine paths before a
+  commit, and keeps operator handoff scripts in the old folder. Every reader of plans now reads `plans/` first and
+  the old plan folder second, counting a plan found in both once: the session scan (open steps), the gate-catch
+  ledger, `plan_header` (the week folder), the red-team workflow trace, the work-summarizer agent and its Stop hook.
+  The session scan reports a plan file under `plans/` that git does not track, and, once a team has a `plans/`
+  week folder, a plan left in the old plan folder for that week or a later one. `plans/` is indexed by the memory
+  index and skipped by the staleness scan and the API-impact check, like `workSummaries/`.
+- **Who notices:** a new team writes its plans to `plans/`. An existing team's next `--update --merge` adds the
+  fenced section to its instruction file and orchestrator and prints a notice that its own (unfenced) plan rule
+  differs from the template's; that rule keeps naming the old plan folder until the team edits it, and the fenced
+  section tells agents to use `plans/` meanwhile. Earlier plans stay where they are and are still read; moving them
+  is optional and goes through `@security`. A team whose CI fails on session-scan findings sees new findings once
+  it has a `plans/` week folder and leaves a plan uncommitted or in the old plan folder.
+
 ### security (a handoff that writes another surface's constitution or runs a `--self` render is refused)
 
 - **What changed:** `sandbox_handoff` now treats `.goosehints`, `AGENTS.override.md`, `CLAUDE.local.md` and

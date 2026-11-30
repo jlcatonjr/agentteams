@@ -5,7 +5,7 @@
 Read this guide if you:
 
 - Have just generated an agent team with AgentTeams and want to know how to use it effectively day-to-day
-- Want to understand how plan documentation (`tmp/by-week/`) integrates with your team's orchestrator
+- Want to understand how plan documentation (`plans/`) integrates with your team's orchestrator
 - Need to understand when to invoke `@adversarial` vs `@conflict-auditor` vs other governance agents
 - Want to use work summary reporting to track session output across days and weeks
 
@@ -33,7 +33,7 @@ A session begins when you invoke the orchestrator (or a domain agent directly) w
 3. After each step, audits remaining steps with governance agents
 4. Closes the session with a conflict audit and Final Check
 
-You do not need to manage this flow manually — the orchestrator handles it. What you should know is when and why the plan artifacts end up in `tmp/by-week/`.
+You do not need to manage this flow manually — the orchestrator handles it. What you should know is when and why the plan artifacts end up in `plans/`.
 
 ---
 
@@ -43,10 +43,20 @@ You do not need to manage this flow manually — the orchestrator handles it. Wh
 
 For every task involving two or more implementation steps, the orchestrator creates:
 
-- `tmp/by-week/YYYY-Www/<plan-slug>.plan.md` — summary: goal, agent sequence, success criteria, rollback notes
-- `tmp/by-week/YYYY-Www/<plan-slug>.steps.csv` — step-by-step record
+- `plans/YYYY-Www/<plan-slug>.plan.md` — summary: goal, agent sequence, success criteria, rollback notes
+- `plans/YYYY-Www/<plan-slug>.steps.csv` — step-by-step record
 
-The ISO week folder (`YYYY-Www`) is created automatically if it does not exist.
+The ISO week folder (`YYYY-Www`) is created automatically if it does not exist. `plans/` is a tracked folder:
+both files are committed before the session closes, after machine paths and other machine-specific details are
+removed (`@security` Rule S-8). Do not add `plans/` to `.gitignore`.
+
+Teams generated before this rule saved plans in `tmp/by-week/YYYY-Www/`, which most repositories ignore. Those
+plans are still read. After `agentteams --update --merge`, the team's instruction file and orchestrator carry a
+fenced "Session work is committed" section that sends new plans to `plans/`; the team's own numbered plan rule is
+not rewritten (the merge prints a notice that it differs from the template), so edit it to name `plans/` when you
+are ready. Once `plans/` has a week folder, the Final Check's session scan reports a plan left untracked or written
+to `tmp/by-week/` for that week or a later one. Moving older plans is optional; clear the move with `@security`
+first, like any bulk move.
 
 ### Steps CSV Format
 
@@ -69,7 +79,7 @@ After each step completes, the orchestrator updates `status` to `done` and runs 
 If you add the optional `depends_on` column and fill `inputs`/`outputs` with concrete repo-relative paths, the orchestrator can identify steps whose domains are **independent** and dispatch them together as a **wave** instead of strictly one at a time (Workflow 0A — Parallelization Analysis). Compute the schedule yourself with:
 
 ```
-python -m agentteams.parallel_plan tmp/by-week/YYYY-Www/<plan-slug>.steps.csv
+python -m agentteams.parallel_plan plans/YYYY-Www/<plan-slug>.steps.csv
 ```
 
 Independence is conservative and fail-safe: steps share a wave only when their read/write footprints are disjoint and neither touches shared mutable state (git, databases, locks, the network, migrations). Destructive, cross-repository, and `--bridge-refresh` steps always run alone. Actual concurrency happens only where the host runtime supports concurrent subagents (e.g. Claude's `agent` tool); elsewhere the independent set is surfaced as an "any-order" recommendation. The per-step `@conflict-auditor` cadence is preserved (run per member at wave join). Full contract: `references/parallelization.reference.md`.
@@ -87,8 +97,8 @@ Add `severity`, `breadth`, `cost` and `confidence` columns, with a rationale col
 closeout rows `kind=closing`. Then run:
 
 ```bash
-python -m agentteams.plan_priority tmp/by-week/YYYY-Www/<plan-slug>.steps.csv
-python -m agentteams.parallel_plan tmp/by-week/YYYY-Www/<plan-slug>.steps.csv --priority
+python -m agentteams.plan_priority plans/YYYY-Www/<plan-slug>.steps.csv
+python -m agentteams.parallel_plan plans/YYYY-Www/<plan-slug>.steps.csv --priority
 ```
 
 - **Safety floor.** An item rated severity 5 is never pushed below the `next` band, however costly
@@ -102,7 +112,7 @@ Full rubric: `references/net-benefit-prioritization.reference.md`.
 
 ### Complex Requests: Item Plans and a Metaplan
 
-When a request bundles two or more separable items (several features, defects, or audit findings), the orchestrator runs Workflow 0C. It writes one development or remediation plan per item, then a metaplan, `tmp/by-week/YYYY-Www/<meta-slug>.plan.md` + `.steps.csv`, with one row per item plan, and schedules them with `agentteams.parallel_plan`. `@adversarial` and `@conflict-auditor` audit the metaplan and every item plan, and the plans are revised on their findings before any implementation starts. Implementation then runs in rounds: independent items advance together, and a destructive, cross-repository, shared-state or operator step runs alone.
+When a request bundles two or more separable items (several features, defects, or audit findings), the orchestrator runs Workflow 0C. It writes one development or remediation plan per item, then a metaplan, `plans/YYYY-Www/<meta-slug>.plan.md` + `.steps.csv`, with one row per item plan, and schedules them with `agentteams.parallel_plan`. `@adversarial` and `@conflict-auditor` audit the metaplan and every item plan, and the plans are revised on their findings before any implementation starts. Implementation then runs in rounds: independent items advance together, and a destructive, cross-repository, shared-state or operator step runs alone.
 
 ### Keeping the API Current After Each Change
 
@@ -135,7 +145,7 @@ When all rows reach `done`, the orchestrator invokes `@work-summarizer` to appen
 > "Summarize today's work" or "Daily summary for 2026-05-11"
 
 The orchestrator invokes `@work-summarizer`, which reads:
-- `tmp/by-week/` plan artifacts for the current week
+- `plans/` plan artifacts for the current week, then earlier ones in `tmp/by-week/`
 - Legacy undated plans in `tmp/` (fallback)
 - Git history and diffs for the day
 
@@ -161,7 +171,7 @@ Once wired, each time a session stops the launcher checks whether today's daily 
 
 - **a day with commits** is current when the summary has a `## Plans Implemented` section and already covers the
   latest commit (it names the commit's short hash, or the hook's last successful run was for that commit);
-- **a planning-only day** is current when a summary exists and no plan file under `tmp/by-week/` has changed since
+- **a planning-only day** is current when a summary exists and no plan file under `plans/` or `tmp/by-week/` has changed since
   the last successful run.
 
 Only when the summary is out of date does it run `@work-summarizer`, in the background, as an ordinary Claude Code

@@ -326,6 +326,18 @@ def test_plan_ledger_counts_gate_mentions_and_skips_non_week_folders(root: Path)
     assert plans["gate_steps"]["code-hygiene"] == 0
 
 
+def test_plan_ledger_reads_the_tracked_plan_folder_and_counts_a_copy_once(root: Path) -> None:
+    week = root / "plans" / "2031-W06"
+    week.mkdir(parents=True)
+    (week / "three.steps.csv").write_text(STEPS_CSV, encoding="utf-8")
+    copy = root / "plans" / "2031-W05"
+    copy.mkdir()
+    (copy / "one.steps.csv").write_text(STEPS_CSV, encoding="utf-8")  # also in tmp/by-week: counted once
+    plans = _build(root)["plans"]
+    assert plans["plans"] == 3 and plans["steps"] == 12
+    assert plans["weeks_covered"] == ["2031-W05", "2031-W06"]
+
+
 @pytest.mark.parametrize(
     ("cell", "expected"),
     [

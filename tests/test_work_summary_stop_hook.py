@@ -660,3 +660,16 @@ def test_detached_entry_returns_at_once_and_prints_nothing(project) -> None:
     while time.time() < deadline and not (calls() and not (rdir / "lock").exists()):
         time.sleep(0.1)
     assert len(calls()) == 1
+
+
+def test_plan_digest_reads_the_tracked_plan_folder_and_the_earlier_one(hook, tmp_path) -> None:
+    assert hook.plan_digest(tmp_path, 0.0) == ("", 0)
+    tracked = tmp_path / "plans" / "2026-W48" / "x.plan.md"
+    tracked.parent.mkdir(parents=True)
+    tracked.write_text("plan")
+    (tracked.parent / "notes.txt").write_text("not a plan")  # negative control: not a plan artifact
+    digest, count = hook.plan_digest(tmp_path, 0.0)
+    assert count == 1 and digest
+    _plan(tmp_path)
+    assert hook.plan_digest(tmp_path, 0.0)[1] == 2
+    assert hook.plan_digest(tmp_path, time.time() + 3600) == ("", 0)  # nothing changed after that midnight

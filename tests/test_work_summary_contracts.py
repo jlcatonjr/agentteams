@@ -40,7 +40,8 @@ def test_orchestrator_template_routes_and_tracks_work_summaries() -> None:
 def test_copilot_instructions_template_matches_work_summary_plan_contract() -> None:
     text = Path("agentteams/templates/copilot-instructions.template.md").read_text(encoding="utf-8")
 
-    assert "tmp/by-week/YYYY-Www/<plan-slug>.plan.md" in text
+    assert "plans/YYYY-Www/<plan-slug>.plan.md" in text  # the tracked plan folder
+    assert "tmp/by-week/YYYY-Www/<plan-slug>.plan.md" not in text
     assert "legacy undated plans from `tmp/`" in text
-    assert "canonical `tmp/by-week/` plan artifacts" in text
+    assert "plan artifacts in `plans/` (earlier ones in `tmp/by-week/` and `tmp/`)" in text
     assert "Completed plans must be captured in daily work summaries" in text

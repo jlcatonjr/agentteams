@@ -249,7 +249,7 @@ def _stat(path: Path) -> os.stat_result | None:
 
 
 def plan_digest(root: Path, midnight: float) -> tuple[str, int]:
-    """Fingerprint the plan artifacts changed today.
+    """Fingerprint the plan artifacts under ``plans/`` and ``tmp/by-week/`` changed today.
 
     Args:
         root: The project root.
@@ -259,10 +259,9 @@ def plan_digest(root: Path, midnight: float) -> tuple[str, int]:
         ``(digest, file count)``; the digest is ``""`` when no plan file changed today. It covers
         each file's path, size and modification time, so any further edit changes it.
     """
-    base = root / "tmp" / "by-week"
     rows: list[str] = []
-    if base.is_dir():
-        for path in sorted(base.rglob("*")):
+    for base in (root / "plans", root / "tmp" / "by-week"):  # the tracked plan folder, then the earlier one
+        for path in sorted(base.rglob("*")) if base.is_dir() else ():
             if not path.name.endswith(_PLAN_SUFFIXES):
                 continue
             st = _stat(path)
@@ -489,7 +488,7 @@ def build_prompt(root: Path, decision: dict, today: str, audit_ran: bool, extra:
     )
     if decision["kind"] == "commits":
         body = (
-            shell + "Also read this repository's tmp/by-week/ plan artifacts for intent. "
+            shell + "Also read this repository's plans/ and tmp/by-week/ plan artifacts for intent. "
             + contract + audit +
             " Then run Workflow D (Automatic Backfill Sweep) for THIS repository, within the "
             "limits your team's work-summary-backfill reference defines. The executed-work gate is "
@@ -499,8 +498,8 @@ def build_prompt(root: Path, decision: dict, today: str, audit_ran: bool, extra:
         body = (
             shell + "When this hook looked, git showed no commits since midnight; check the "
             "evidence file's first section, and if it lists commits, treat this as a "
-            "commit-bearing day. Otherwise use the *.plan.md and *.steps.csv files under "
-            "tmp/by-week/ modified since midnight as primary evidence of planning, investigation "
+            "commit-bearing day. Otherwise use the *.plan.md and *.steps.csv files under plans/ "
+            "and tmp/by-week/ modified since midnight as primary evidence of planning, investigation "
             "and research work. Do NOT run Workflow D. " + contract + audit
         )
     return head + body + extra
