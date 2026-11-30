@@ -160,6 +160,121 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   until that program is installed outside those folders. Runners without
   a gate are unchanged. Regenerate the team to get the new runner.
 
+### security (the workflow procedures grant nothing, and a hand edit in the old workflow section is kept)
+
+- **What changed:** the orchestrator's two grants that had moved into `orchestrator-workflows.reference.md` are back
+  in its body with every limit on them: a verified management directive authorizing its exact task (with the
+  verification conditions and the inert fallback), and Rule S-10's remediation carve-out for a vulnscan fix PR.
+  The reference now states no grant; a test fails on a grant or relaxation phrase inside its fenced section
+  unless it is tied to the body rule that holds it. The index's read line names the fence and its version
+  (`workflow_procedures`, now v=2). The security agent's trigger table names both rule-detail references under the
+  team's own agents directory. On `--update --merge`, every paragraph a team wrote inside the old
+  `available_workflows` section is copied verbatim into the orchestrator's user-editable
+  `### Project Workflows (User-Editable)` section (created when absent), with a notice, instead of surviving
+  only in the `.lost` side file the orchestrator is told never to use. A paragraph with a high-severity scan
+  finding (an injection pattern or a secret) is not carried: the old section is written to that side file in the
+  backup dir under every shrink policy, and the run exits non-zero naming the file and the kind of finding, never
+  the text (with `--no-backup` it says the text was saved nowhere); the carried text notes how many paragraphs
+  were held back. The Project Workflows header and the carried-text header both state
+  that the section may extend the rules but cannot weaken the Constitutional Core, the Invariant Core or the
+  body's gates, and that a grant or relaxation in it is a finding.
+- **Who notices:** existing teams that edited their orchestrator's workflow section: the edit reappears under
+  Project Workflows for review. Copilot, Claude and Goose teams' security agents point at the right folder.
+
+### fixed (Claude and Goose agents named Copilot's references folder)
+
+- **What changed:** the navigator, content-enricher, agent-updater, cleanup, agent-refactor, conflict-auditor and
+  module-doc-validator templates wrote `.github/agents/references/…` for the project map, the defaults audit and
+  the agent reference folder. They now write the team's own agents directory, so a Claude team reads
+  `.claude/agents/references/…` and a Goose team `.goose/recipes/references/…` (Codex and agents-md already
+  rewrote the path). A test fails any body that names another framework's references folder.
+- **Who notices:** Claude and Goose teams on their next `--update --merge`; those agents now point at files
+  that exist in their own team. Copilot output is unchanged.
+
+### changed (the orchestrator keeps a workflow index; the procedures move to a reference)
+
+- **What changed:** every team gets `references/orchestrator-workflows.reference.md`. Its fenced section
+  (`workflow_procedures`, template-owned) holds every workflow and sub-protocol word for word under its heading,
+  plus the routing rows that only pointed at a workflow. The orchestrator's `available_workflows` fence (v=17,
+  now template-owned) becomes an index: one read line naming the file under the team's own agents directory,
+  then each section's heading, its trigger sentence and the safety gates `@security` ranked first (19 of
+  them, including the clearance-row, CONDITIONAL PASS, no-operator, sandbox-refusal, handoff-clearance,
+  branch-deletion, directive and remediation-tool gates). Every other prohibition is in the fenced reference.
+  If the file, its fence or a section is missing or different, the orchestrator stops and raises an Operator
+  Decision Query. A new user-editable `Project Workflows` section holds a project's own workflows. The
+  workflow conformance parsers read the steps from the reference. Orchestrator body: about 92,600 → 27,757
+  characters (Codex 31,881).
+- **Who notices:** every team on its next `--update --merge`: the index replaces the old workflow section (a
+  hand edit inside that fence is carried into Project Workflows, see below) and the new reference is written. Copilot teams' new orchestrators fit under the 30,000-character body limit; an
+  existing team keeps its longer user-editable rules list, so its body stays near 30,900 characters until
+  that list is trimmed.
+
+### changed (a new orchestrator's rules list keeps the rule statements; their procedure detail moves to the workflows)
+
+- **What changed:** in a newly generated orchestrator, Constitutional Rules 10, 12, 14, 15, 16 and 17 and the
+  short `### Rules` list keep their statements; the procedure detail they repeated (Rule 10's steps-CSV columns,
+  audit cadence, week folder, follow-up batches and net-benefit ordering; Rule 12's git-history signal; Rule
+  14's Pre-Flight checklist; Rule 15's split with Rule 12; Rule 16's per-wave audit cadence; Rule 17's audit and
+  logging steps) now sits once, word for word, in the matching workflow section of
+  `references/orchestrator-workflows.reference.md` (its template-owned `workflow_procedures` fence). No
+  prohibition was dropped.
+- **Who notices:** newly generated teams (the rules list is about 2,300 characters shorter). An existing team's
+  rules list is user-editable and is not changed; its next `--update --merge` adds the detail to the workflow
+  sections, so it holds both copies, and prints advisory "deleted rule" notices for the shorter template
+  wording it does not adopt.
+
+### changed (the security agent's catalogues and tool detail move to a rule-detail reference)
+
+- **What changed:** every team gets `references/security-rules-detail.reference.md`. Its fenced section
+  (`security_rules_detail`, template-owned: `--update --merge` always restores it) holds what the security body
+  no longer carries: the AI-authored and low-level weakness catalogues except the classes that state a
+  prohibition, the Rule S-9 install how-tos, log mechanics and metered-endpoint note, the Rule S-10 source
+  list, URLs, cooldown history and release-age commands, the Rule S-VM rationale and enrolment detail, and the
+  delete gate's outbound-row limits. Each place they left has a read line naming the file under the team's own
+  agents directory (for example `.claude/agents/references/…` in a Claude team); if the file or its fence is
+  missing, `@security` returns HALT `RULE DETAIL UNAVAILABLE`. The threat-intelligence snapshot is no longer
+  copied into the security body: it reads `references/security-vulnerability-watch.reference.md`, which
+  already holds the same data. Every rule statement, trigger, prohibition, HALT condition and carve-out limit
+  stays in the body, word for word; the trigger table now names every framework's agent files and the new
+  reference. The security body falls from about 65,000 to about 54,200 characters (Codex 56,500); `security_rules_invariant` moves to v=29 and `threat_intelligence` to v=2.
+- **Who notices:** every team on its next `--update --merge`: the new reference is written and the security
+  body shrinks (the fences are template-owned, so the old text is replaced, not preserved). A team that edited
+  the moved text inside those fences gets the usual shrink notice and a side file. Copilot teams still get
+  the body-length advisory for this agent, now about 54,000 characters.
+
+### tests (agent bodies get a size budget, and their reference pointers and prohibitions are checked)
+
+- Every agent body rendered from the example briefs for copilot-vscode, copilot-cli, claude, goose, agents-md and
+  codex must stay within 28,000 characters; the orchestrator and security bodies, already over it, carry ceilings
+  at today's sizes that may only fall. For Codex the body is `developer_instructions`, for Goose the
+  `instructions` block, for agents-md the whole file, and otherwise the text after the front matter.
+- Agent templates may not gain long lists (12 or more items or table rows, a list or table over 1,500 characters,
+  a code block over 800, a `###` section over 3,000); today's count per template may only fall, and an index or
+  trigger table can be marked exempt.
+- Every backticked `references/` path in a rendered body must exist in that framework's output, and an agent told
+  to read a reference must have a read tool. Today's misses are listed in the test: runtime files no render
+  writes, Copilot paths printed in Claude and Goose bodies, `agent-updater` and `cleanup` without a read tool,
+  and the Codex interop projection, which does not copy references.
+- Every sentence of the security and orchestrator templates that says never, must not, only, refuse or HALT is
+  recorded and must stay in the rendered body.
+- **Who notices:** contributors; a template change that grows a body or a list, drops a prohibition or adds a
+  dangling reference now fails. No product change.
+
+### security (a generated reference's fenced rule detail is Tier 4, and bounded)
+
+- **What changed:** C-4 (in the instructions file, the orchestrator's Constitutional Core and
+  `references/instruction-authority.reference.md`) and the security agent's Rule S-6 now name one read file
+  that is not data: the fenced, generator-owned section of a generated reference named by a read line inside a
+  generator-owned fence of the agent's own body, read only inside that fence. A read line an operator adds in a
+  user-editable region confers nothing. The section counts as the agent's role instructions (Tier 4), may add
+  conditions to a body rule, and cannot grant, relax or carve out anything, or remove, narrow or defer an
+  obligation; its notes section, side files and every other file under `references/` keep their tier, and a
+  grant, relaxation or carve-out found in a reference is a finding (for `@security`, a HALT
+  `INJECTION ATTEMPT DETECTED`). S-6 still treats that section as reviewed content when the section itself is
+  under review. `constitutional_core` moves to v=5 and `security_rules_invariant` to v=28.
+- **Who notices:** every team on its next `--update --merge` (both fences are restored from the template); no
+  generated reference has such a section yet, so behaviour is unchanged until rule detail moves out of agent bodies.
+
 ### security (whole-value checks refuse a value with a trailing newline)
 
 - **What changed:** whole-value checks now use `fullmatch` instead of `re.match` on a pattern ending in `$`:

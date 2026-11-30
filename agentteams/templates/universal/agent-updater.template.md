@@ -65,7 +65,7 @@ Use `references/github-workflows-merge.reference.md` when repository updates inv
 | `{PRIMARY_OUTPUT_DIR}*` | `@conflict-auditor`, `@primary-producer`, `@style-guardian`, `@navigator` |
 | `{REFERENCE_DB_PATH}` | `@reference-manager`, `@primary-producer`, `@conflict-auditor`, `@navigator`, `@cleanup` |
 | `{STYLE_REFERENCE_PATH}` | `@style-guardian`, `@cleanup` |
-| `.github/agents/references/*` | All agents that reference that file |
+| `{TEAM_AGENTS_DIR}/references/*` | All agents that reference that file |
 | `.github/workflows/*` | `@technical-validator`, `@orchestrator` (release/process docs impact) |
 | `copilot-instructions.md` | All agents |
 

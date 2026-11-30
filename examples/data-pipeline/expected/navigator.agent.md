@@ -32,7 +32,7 @@ You are the **repository navigator** for SalesDataPipeline. You maintain the pro
 
 > ⚙️ **USER-EDITABLE** — project-specific rules, overrides, and extensions for this agent. This section lies outside every `AGENTTEAMS` fence and is preserved verbatim across `agentteams --update --merge`.
 
-<!-- AGENTTEAMS:BEGIN invariant_core v=2 -->
+<!-- AGENTTEAMS:BEGIN invariant_core v=3 -->
 ## Invariant Core
 
 > ⛔ **Do not modify or omit.**

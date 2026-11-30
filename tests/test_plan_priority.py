@@ -506,7 +506,9 @@ def _render_surface(framework: str) -> dict[str, str]:
 def test_every_surface_renders_the_clause_and_the_reference(framework):
     files = _render_surface(framework)
     instr = [c for r, c in files.items() if "copilot-instructions" in r.lower() or r.endswith("CLAUDE.md")]
-    orch = [c for r, c in files.items() if "orchestrator" in r.lower() and "reference" not in r.lower()]
+    # Rule 10's clause moved from a new orchestrator's rules list to its procedures reference.
+    orch = [c for r, c in files.items() if "orchestrator" in r.lower()
+            and ("reference" not in r.lower() or r.endswith("orchestrator-workflows.reference.md"))]
     assert instr and any(_CLAUSE_CORE in " ".join(c.split()) for c in instr), framework
     assert orch and any(_CLAUSE_CORE in " ".join(c.split()) for c in orch), framework
     refs = [c for r, c in files.items() if r.endswith("net-benefit-prioritization.reference.md")]

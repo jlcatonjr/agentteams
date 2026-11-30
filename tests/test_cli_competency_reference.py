@@ -3,6 +3,8 @@ Workflow 0's capability-gap check, emitted for every framework, and the Goose ca
 file cross-links the generic methodology doc."""
 from __future__ import annotations
 
+from tests import _orchestrator_text as _ot
+
 from pathlib import Path
 
 import pytest
@@ -15,7 +17,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def _orch() -> str:
-    return (_EXPECTED / "orchestrator.agent.md").read_text(encoding="utf-8")
+    return _ot.rendered(_EXPECTED)
 
 
 def _cli_discovery_reference() -> str:

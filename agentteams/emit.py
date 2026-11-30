@@ -31,7 +31,7 @@ from agentteams.atomicio import (  # noqa: F401 — re-exported for callers/test
     _target_mode,
 )
 from agentteams.user_regions import merge_carry as _merge_carry, overwrite_carry as _overwrite_carry
-from agentteams.hygiene_rules import HYGIENE_REF_NAME, migrate_project_rules
+from agentteams.project_text_carry import carry_project_text
 
 from agentteams.fences import (  # noqa: E402,F401  (carved for CH-07; re-exported)
     _merge_front_matter,
@@ -628,12 +628,11 @@ def emit_all(
                 twin_source=(twin_sources or {}).get(rel_path), twin_drop=twin_drop is not False and backup_path is not None,
                 fence_baseline=_fence_bl.get(rel_path))
             _sa.track(_allow_used, _pinned, rel_path, existing_text, merge_result)
-            if rel_path.endswith(HYGIENE_REF_NAME):  # IM item 26: project rules leave the managed fence, never dropped
-                merge_result.merged_content, _moved = migrate_project_rules(existing_text, merge_result.merged_content)
-                result.notices += [f"{rel_path}: {n}" for n in _moved]
-            # Front-matter drift: the template's front matter moved on while this file kept its
-            # own. Merge cannot fix it — front matter lies outside every fence and is preserved
-            # deliberately — so the remediation is to say so. Without this, a template `tools:`
+            _moved, _bad = carry_project_text(rel_path, existing_text, merge_result, _fence_bl.get(rel_path), backup_path)
+            result.notices += [f"{rel_path}: {n}" for n in _moved]
+            result.errors += [f"{rel_path}: {e}" for e in _bad]
+            # Front-matter drift: the template's front matter moved on while this file kept its own; merge
+            # cannot fix it (front matter is outside every fence), so say so. Without this, a template `tools:`
             # change reaches new teams only, and no run output mentions it (verified 2026-07-30
             # against two downstream repos).
             # Three-way front-matter merge. Front matter cannot be fenced (YAML must be the
