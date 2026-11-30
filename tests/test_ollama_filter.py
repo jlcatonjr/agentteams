@@ -5,6 +5,7 @@ The live tests run a fake "Ollama" on 127.0.0.1 and the filter in front of it, i
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import socket
@@ -276,8 +277,9 @@ def test_non_string_configuration_is_refused(bad: Any) -> None:
         F.check_upstream(bad)
 
 
-def test_a_request_past_the_worker_cap_gets_503() -> None:
-    """IM-3a follow-up: each worker may hold MAX_BODY, so a connection past the cap is refused without being read."""
+def test_a_connection_past_the_worker_cap_gets_503() -> None:
+    """IM-3a follow-up: each worker may hold MAX_BODY, so a connection past the cap is refused without being read.
+    The second client sends nothing, so no unread input can turn the server's close into a reset that loses the 503."""
     _FakeOllama.show = {"details": {}}
     upstream = _upstream()
     srv = F.start(model=PIN, upstream=f"127.0.0.1:{upstream.server_address[1]}", workers=1)
@@ -285,18 +287,43 @@ def test_a_request_past_the_worker_cap_gets_503() -> None:
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=10) as held:
             held.sendall(b"POST /api/chat HTTP/1.1\r\nHost: x\r\n")   # headers never finished: the one slot is held
-            time.sleep(0.2)
+            time.sleep(0.2)   # connections are accepted in order, so the held one has the slot
             with socket.create_connection(("127.0.0.1", port), timeout=10) as second:
-                second.sendall(b"GET /api/version HTTP/1.1\r\nHost: x\r\n\r\n")
                 assert second.recv(4096).startswith(b"HTTP/1.1 503 ")
-        time.sleep(0.2)
-        assert _call(port, "GET", "/api/version")[0] == 200   # the slot is released when the held connection ends
+        assert _eventually_200(port)   # the slot is released when the held connection ends
     finally:
         srv.shutdown()
         upstream.shutdown()
 
 
-@pytest.mark.parametrize("workers", [0, -1, F.MAX_WORKERS + 1, "4"])
+def test_an_idle_connection_is_dropped_and_frees_its_slot(monkeypatch: pytest.MonkeyPatch) -> None:
+    """@security SEC-2026-11-30: without a timeout, MAX_WORKERS idle sockets would lock every agent out."""
+    monkeypatch.setattr(F, "IDLE_TIMEOUT_S", 0.3)
+    _FakeOllama.show = {"details": {}}
+    upstream = _upstream()
+    srv = F.start(model=PIN, upstream=f"127.0.0.1:{upstream.server_address[1]}", workers=1)
+    port = srv.server_address[1]
+    try:
+        held = socket.create_connection(("127.0.0.1", port), timeout=10)
+        held.sendall(b"POST /api/chat HTTP/1.1\r\n")   # then idle, never closed by the client
+        assert _eventually_200(port)   # the server drops it after the idle timeout
+        held.close()
+    finally:
+        srv.shutdown()
+        upstream.shutdown()
+
+
+def _eventually_200(port: int, deadline_s: float = 10.0) -> bool:
+    end = time.monotonic() + deadline_s
+    while time.monotonic() < end:
+        with contextlib.suppress(OSError):   # a reset while the slot is still held: try again until the deadline
+            if _call(port, "GET", "/api/version")[0] == 200:
+                return True
+        time.sleep(0.05)
+    return False
+
+
+@pytest.mark.parametrize("workers", [0, -1, F.MAX_WORKERS + 1, "4", True])
 def test_a_worker_count_out_of_range_is_refused(workers: Any) -> None:
     with pytest.raises(F.FilterConfigError, match="workers"):
         F.start(model=PIN, workers=workers)

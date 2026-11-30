@@ -42,9 +42,12 @@ MODEL_KEYS = frozenset({"model", "name"})
 #: The only upstream hosts accepted: Ollama must be on this machine.
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1"})
 MAX_BODY = 32 << 20
-#: The most requests served at once. Each may hold up to MAX_BODY in memory, so the cap bounds the filter's memory;
-#: a request past it gets 503 without its body being read.
+#: The most connections served at once. Each may hold up to MAX_BODY in memory, so the cap bounds the filter's memory;
+#: a connection past it gets 503 without anything being read.
 MAX_WORKERS = 16
+#: Seconds a connection may sit idle (headers unfinished, or between keep-alive requests) before it is closed and its
+#: slot freed, so idle sockets can't hold every slot.
+IDLE_TIMEOUT_S = 60.0
 #: The only request headers forwarded to Ollama (M2). Everything else, ``Expect`` and any ``X-*`` included, is dropped.
 FORWARD_HEADERS = frozenset({"content-type", "accept", "user-agent"})
 #: Response headers that describe the filter-to-Ollama hop, not the reply: never copied back.
@@ -188,6 +191,7 @@ def make_handler(upstream: tuple[str, int], model: str,
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+        timeout = IDLE_TIMEOUT_S   # socketserver applies it to the connection: an idle client is dropped
 
         def log_message(self, fmt: str, *args: Any) -> None:  # paths only, never bodies or queries
             if log is not None:
@@ -255,7 +259,7 @@ def make_handler(upstream: tuple[str, int], model: str,
 
 
 class _BoundedServer(ThreadingHTTPServer):
-    """A ThreadingHTTPServer that serves at most :data:`MAX_WORKERS` requests at once and answers 503 past that."""
+    """A ThreadingHTTPServer that serves at most :data:`MAX_WORKERS` connections at once and answers 503 past that."""
 
     daemon_threads = True
 
@@ -271,7 +275,13 @@ class _BoundedServer(ThreadingHTTPServer):
                 self.handle_error(request, client_address)   # the client went away; logged by socketserver
             self.shutdown_request(request)
             return
-        super().process_request(request, client_address)
+        started = False
+        try:
+            super().process_request(request, client_address)
+            started = True
+        finally:
+            if not started:   # the worker thread never started, so its own finally never runs: free the slot here
+                self._slots.release()
 
     def process_request_thread(self, request: Any, client_address: Any) -> None:
         try:
@@ -289,7 +299,7 @@ def start(*, model: str, upstream: str = "127.0.0.1:11434", port: int = 0,
         upstream: Ollama's loopback ``host:port``.
         port: The port to listen on (0 picks a free one). It must not be Ollama's own port.
         log: Optional sink for one line per request.
-        workers: The most requests served at once (1 to :data:`MAX_WORKERS`); a request past it gets 503.
+        workers: The most connections served at once (1 to :data:`MAX_WORKERS`); one past it gets 503.
 
     Returns:
         The running server; ``server.server_address[1]`` is its port. Call ``shutdown()`` to stop it.
@@ -300,7 +310,7 @@ def start(*, model: str, upstream: str = "127.0.0.1:11434", port: int = 0,
     """
     check_model(model)
     up = check_upstream(upstream)
-    if not isinstance(workers, int) or not 1 <= workers <= MAX_WORKERS:
+    if isinstance(workers, bool) or not isinstance(workers, int) or not 1 <= workers <= MAX_WORKERS:
         raise FilterConfigError(f"workers {workers!r} is not 1-{MAX_WORKERS}")
     if not isinstance(port, int) or not 0 <= port < 65536:
         raise FilterConfigError(f"listen port {port!r} is not 0-65535")
