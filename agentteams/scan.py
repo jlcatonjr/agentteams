@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from agentteams.backup import BACKUP_DIR_NAME as _BACKUP_DIR_NAME
-from agentteams._scan_public_hashes import check_public_hash_exemption, is_labelled_public_identifier
+from agentteams._scan_public_hashes import check_public_hash_exemption, is_public_identifier, public_key_body_spans
 # Operational-JSON exemption (which pipeline-written JSON skips the absolute-path / entropy /
 # placeholder detectors): carved to the integrity-pinned ``scan_operational`` module.
 from agentteams.scan_operational import (  # noqa: F401  (re-exported)
@@ -301,7 +301,7 @@ def scan_content(content: str, filename: str = "<string>") -> list[ScanFinding]:
     findings: list[ScanFinding] = []
     module_owned = _is_module_owned_path(filename)
     lines = content.splitlines()
-    previous_norm = ""
+    previous_norm, pem_public = "", public_key_body_spans(lines)
     for line_num, line in enumerate(lines, start=1):
         norm = _normalize_for_matching(line)
         _check_injection(
@@ -311,7 +311,7 @@ def scan_content(content: str, filename: str = "<string>") -> list[ScanFinding]:
             previous_line=previous_norm,
             raw_line=line,
         )
-        _check_line(line, line_num, filename, findings)
+        _check_line(line, line_num, filename, findings, public_key_span=pem_public.get(line_num))
         previous_norm = norm
     return findings
 
@@ -485,7 +485,7 @@ def _scan_file(file_path: Path, agents_dir: Path, report: ScanReport) -> None:
     is_operational_json = _is_operational_json(file_path, agents_dir)
     module_owned = _is_module_owned_path(rel_path)
     lines = content.splitlines()
-    previous_norm = ""
+    previous_norm, pem_public = "", public_key_body_spans(lines)
     for line_num, line in enumerate(lines, start=1):
         norm = _normalize_for_matching(line)
         _check_injection(
@@ -499,7 +499,7 @@ def _scan_file(file_path: Path, agents_dir: Path, report: ScanReport) -> None:
             line, line_num, rel_path, report.findings,
             skip_pii_path=is_operational_json,
             skip_entropy=is_operational_json,
-            skip_placeholders=is_operational_json,
+            skip_placeholders=is_operational_json, public_key_span=pem_public.get(line_num),
         )
         previous_norm = norm
 
@@ -687,6 +687,7 @@ def _check_line(
     skip_pii_path: bool = False,
     skip_entropy: bool = False,
     skip_placeholders: bool = False,
+    public_key_span: tuple[int, int] | None = None,
 ) -> None:
     """Check a single line for all security patterns."""
     stripped = line.strip()
@@ -746,7 +747,7 @@ def _check_line(
         # (a secret keyword is on the line) keeps its wider net deliberately.
         if not secret_context and _looks_like_filesystem_path(token):
             continue
-        if not secret_context and is_labelled_public_identifier(line, token_match.start(), token_match.end()):
+        if not secret_context and is_public_identifier(line, token_match.start(), token_match.end(), public_key_span):
             continue
         # #460: a public lockfile SRI hash or GitHub commit-URL SHA, bound to this exact token
         # span (never the line). Context-free branch only, like the path guard above.

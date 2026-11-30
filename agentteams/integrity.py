@@ -587,7 +587,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     # because their repository pins agentteams; an unpinned edit could quietly lift every lock.
     "agentteams/_fleet_locks.py",
     # Scanner public-hash exemptions (2026-11-12, #460). _scan_public_hashes decides which high-entropy tokens
-    # the C-4 credential detector suppresses (lockfile SRI bodies, GitHub commit-URL SHAs); an unpinned edit could
+    # the C-4 credential detector suppresses (lockfile SRI bodies, GitHub commit-URL SHAs, labelled git ids, SSH key
+    # fingerprints, PEM public-key bodies); an unpinned edit could
     # widen it into a blanket credential exemption.
     "agentteams/_scan_public_hashes.py",
     "agentteams/integrity.py",           # self, so removing an entry is itself detectable
