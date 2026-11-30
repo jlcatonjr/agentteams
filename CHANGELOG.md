@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   between `PUBLIC KEY` headers, and an unterminated block. Text placed where the key bytes go in a well-formed block
   (43 base64 characters, or up to 76 for the 448-bit types) is not reported.
 
+### changed (agentteams' own brief no longer indexes example outputs)
+
+- `.github/agents/_build-description.json` drops `examples` from `memory_index_extra_dirs`, as #615 already did in
+  `references/_self-build-description.template.json`. The two now agree, so a self-build from the tracked brief
+  keeps the `examples/*/expected` snapshots out of the memory index (457 to 228 documents on a rebuild). No code
+  changes.
+
 ### changed (plans and reports have at most three required sections, checked by `plan_header --check`)
 
 - **Plans:** `## Design`, `## Steps` and `## Acceptance`. **Reports:** `## Summary` (or `Bottom line`), `## Findings`
