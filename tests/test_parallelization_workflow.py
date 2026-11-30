@@ -113,7 +113,7 @@ def test_workflow_0b_fences_are_at_v3():
     spawn-authority query funnel added its routing rows + Workflows 12/13 to the same fences."""
     orch = _orch()
     assert "<!-- AGENTTEAMS:BEGIN routing_table_rows v=7" in orch
-    assert "<!-- AGENTTEAMS:BEGIN available_workflows v=15" in orch  # v=15: directive scope gate is a benign-verb check (IM item 05); v=6: Sandbox Operator Handoff; v=7: vulnscan PR review; v=8: Workflow 0C metaplan; v=9: Operator Decision Query; v=10: API Impact Review; v=11: net-benefit ordering in Workflow 0C/10; v=12: read-only agents return governance-log rows; v=13: Final Check Part A runs plan_steps --check; v=14: gh when authenticated (CI gate)
+    assert "<!-- AGENTTEAMS:BEGIN available_workflows v=16" in orch  # v=16: rules-list procedure detail moved into the workflows; v=15: directive scope gate is a benign-verb check (IM item 05); v=6: Sandbox Operator Handoff; v=7: vulnscan PR review; v=8: Workflow 0C metaplan; v=9: Operator Decision Query; v=10: API Impact Review; v=11: net-benefit ordering in Workflow 0C/10; v=12: read-only agents return governance-log rows; v=13: Final Check Part A runs plan_steps --check; v=14: gh when authenticated (CI gate)
 
 
 def test_reference_template_has_coordinated_concurrency_sections():
@@ -214,7 +214,11 @@ def test_plan_rule_carries_the_net_benefit_clause_in_both_constitution_templates
     rule9 = next(ln for ln in instr.splitlines() if ln.startswith("9. **Every request must generate a plan**"))
     rule10 = next(ln for ln in orch.splitlines() if ln.startswith("10. **Every request must generate a plan**"))
     assert _NB_CLAUSE in rule9
-    assert _NB_CLAUSE in rule10
+    # A new orchestrator keeps Rule 10's statement; its procedure detail, this clause included, sits in
+    # the Pre-Execution Requirement workflow section.
+    assert "before the first step executes" in rule10
+    pre = orch[orch.index("### Pre-Execution Requirement: Plan Documentation"):orch.index("### Workflow 0A")]
+    assert " ".join(_NB_CLAUSE.split()) in " ".join(pre.split())
     assert not any(ln.startswith("18. ") for ln in orch.splitlines())
 
 

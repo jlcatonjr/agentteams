@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### changed (a new orchestrator's rules list keeps the rule statements; their procedure detail moves to the workflows)
+
+- **What changed:** in a newly generated orchestrator, Constitutional Rules 10, 12, 14, 15, 16 and 17 and the
+  short `### Rules` list keep their statements; the procedure detail they repeated (Rule 10's steps-CSV columns,
+  audit cadence, week folder, follow-up batches and net-benefit ordering; Rule 12's git-history signal; Rule
+  14's Pre-Flight checklist; Rule 15's split with Rule 12; Rule 16's per-wave audit cadence; Rule 17's audit and
+  logging steps) now sits once, word for word, in the matching workflow section of the fenced
+  `available_workflows` section (v=16). No prohibition was dropped.
+- **Who notices:** newly generated teams (the rules list is about 2,300 characters shorter). An existing team's
+  rules list is user-editable and is not changed; its next `--update --merge` adds the detail to the workflow
+  sections, so it holds both copies, and prints advisory "deleted rule" notices for the shorter template
+  wording it does not adopt.
+
 ### changed (the security agent's catalogues and tool detail move to a rule-detail reference)
 
 - **What changed:** every team gets `references/security-rules-detail.reference.md`. Its fenced section

@@ -44,12 +44,12 @@ TEMPLATES = Path(__file__).resolve().parents[1] / "agentteams/templates"
 #: Both are why classification now uses the engine's own marker regexes: a test and a merge engine
 #: that disagree about what a fence is will disagree about what is protected.
 #:
-#: `orchestrator.template.md` holds 11 of the 19 and is the known, deliberate case: its
+#: `orchestrator.template.md` holds 10 of them and is the known, deliberate case: its
 #: constitutional-rules list is designated USER-EDITABLE because projects extend it, and a fence
 #: spanning the list would delete their additions on merge. The fix is to split a fenced
 #: security-critical core from the unfenced extension region, not to fence the list as it stands.
 FENCE_COVERAGE_BASELINE: dict[str, int] = {
-    "universal/orchestrator.template.md": 11,
+    "universal/orchestrator.template.md": 10,
     "copilot-instructions.template.md": 3,  # 2->3: Constitutional Rule 11 (exception-governance
                                             # guardrail, 2026-W38); durable enforcement is the pinned
                                             # code, not this prose.

@@ -129,10 +129,10 @@ def test_the_extractor_finds_each_keyword() -> None:
 def test_the_baseline_was_taken_from_these_templates() -> None:
     """Every recorded sentence came from its template's extraction, not from hand-written text.
 
-    Once content moves to a reference this can no longer hold for the template alone; a later change
-    that moves text extends this check to the template plus its reference rather than dropping it.
+    A sentence is found by the same whitespace-collapsed search the rendered check uses, so one moved
+    within the template (a rule's procedure detail into its workflow section) still counts. Once content
+    moves to a reference, a later change extends this check to the template plus that reference.
     """
     for slug, sentences in _baseline().items():
-        current = set(must_stay_sentences((TEMPLATES / f"{slug}.template.md").read_text(encoding="utf-8")))
-        extra = [s for s in sentences if s not in current]
+        extra = missing_from((TEMPLATES / f"{slug}.template.md").read_text(encoding="utf-8"), sentences)
         assert not extra, f"{slug}: recorded sentences not found in the template: {extra[:3]}"
