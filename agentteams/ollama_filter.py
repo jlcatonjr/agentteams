@@ -42,6 +42,13 @@ MODEL_KEYS = frozenset({"model", "name"})
 #: The only upstream hosts accepted: Ollama must be on this machine.
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1"})
 MAX_BODY = 32 << 20
+#: The most connections served at once. Each may hold up to MAX_BODY in memory, so the cap bounds the filter's memory;
+#: a connection past it gets 503 without anything being read.
+MAX_WORKERS = 16
+#: Seconds a connection may sit idle (headers unfinished, or between keep-alive requests) before it is closed and its
+#: slot freed, so idle sockets can't hold every slot. A long pause in Ollama's own output doesn't count: that waits on
+#: the upstream read (600 s). Only a client that stops reading a stream for this long is cut off mid-reply.
+IDLE_TIMEOUT_S = 60.0
 #: The only request headers forwarded to Ollama (M2). Everything else, ``Expect`` and any ``X-*`` included, is dropped.
 FORWARD_HEADERS = frozenset({"content-type", "accept", "user-agent"})
 #: Response headers that describe the filter-to-Ollama hop, not the reply: never copied back.
@@ -61,15 +68,16 @@ def check_model(model: str) -> None:
 
     Raises:
         FilterConfigError: The name isn't a non-empty string, ends in a ``cloud`` tag (Ollama runs those on its own
-            servers), or has a first path segment that names a registry host (it contains ``.`` or ``:``, as in
-            ``host/ns/x``).
+            servers), or names a registry host: two or more ``/`` (Ollama reads ``a/b/c`` as host, namespace and
+            model), or a first segment containing ``.`` or ``:``.
     """
     if not isinstance(model, str) or not model or model != model.strip() or any(ord(c) < 0x21 for c in model):
         raise FilterConfigError("the pinned model must be a non-empty name without spaces or control characters")
     tag = model.rpartition(":")[2] if ":" in model.rpartition("/")[2] else ""
     if tag == "cloud" or tag.endswith("-cloud"):
         raise FilterConfigError(f"{model!r} is a cloud model: Ollama runs it off this machine")
-    if "/" in model and re.search(r"[.:]", model.split("/", 1)[0]):
+    if model.count("/") >= 2 or ("/" in model and re.search(r"[.:]", model.split("/", 1)[0])):
+        # Ollama reads a three-segment name as host/namespace/model, whatever the host looks like.
         raise FilterConfigError(f"{model!r} names a registry host; pin a local model name")
 
 
@@ -184,6 +192,7 @@ def make_handler(upstream: tuple[str, int], model: str,
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+        timeout = IDLE_TIMEOUT_S   # socketserver applies it to the connection: an idle client is dropped
 
         def log_message(self, fmt: str, *args: Any) -> None:  # paths only, never bodies or queries
             if log is not None:
@@ -250,8 +259,40 @@ def make_handler(upstream: tuple[str, int], model: str,
     return Handler
 
 
+class _BoundedServer(ThreadingHTTPServer):
+    """A ThreadingHTTPServer that serves at most :data:`MAX_WORKERS` connections at once and answers 503 past that."""
+
+    daemon_threads = True
+
+    def __init__(self, *args: Any, workers: int = MAX_WORKERS, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._slots = threading.BoundedSemaphore(workers)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self._slots.acquire(blocking=False):
+            try:
+                request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            except OSError:
+                self.handle_error(request, client_address)   # the client went away; logged by socketserver
+            self.shutdown_request(request)
+            return
+        started = False
+        try:
+            super().process_request(request, client_address)
+            started = True
+        finally:
+            if not started:   # the worker thread never started, so its own finally never runs: free the slot here
+                self._slots.release()
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
+
+
 def start(*, model: str, upstream: str = "127.0.0.1:11434", port: int = 0,
-          log: Callable[[str], None] | None = None) -> ThreadingHTTPServer:
+          log: Callable[[str], None] | None = None, workers: int = MAX_WORKERS) -> ThreadingHTTPServer:
     """Start the filter on 127.0.0.1 in a daemon thread.
 
     Args:
@@ -259,6 +300,7 @@ def start(*, model: str, upstream: str = "127.0.0.1:11434", port: int = 0,
         upstream: Ollama's loopback ``host:port``.
         port: The port to listen on (0 picks a free one). It must not be Ollama's own port.
         log: Optional sink for one line per request.
+        workers: The most connections served at once (1 to :data:`MAX_WORKERS`); one past it gets 503.
 
     Returns:
         The running server; ``server.server_address[1]`` is its port. Call ``shutdown()`` to stop it.
@@ -269,13 +311,14 @@ def start(*, model: str, upstream: str = "127.0.0.1:11434", port: int = 0,
     """
     check_model(model)
     up = check_upstream(upstream)
+    if isinstance(workers, bool) or not isinstance(workers, int) or not 1 <= workers <= MAX_WORKERS:
+        raise FilterConfigError(f"workers {workers!r} is not 1-{MAX_WORKERS}")
     if not isinstance(port, int) or not 0 <= port < 65536:
         raise FilterConfigError(f"listen port {port!r} is not 0-65535")
     if port and port == up[1]:
         raise FilterConfigError("the filter can't listen on Ollama's own port")
     check_remote(up, model)
-    srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(up, model, log))
-    srv.daemon_threads = True
+    srv = _BoundedServer(("127.0.0.1", port), make_handler(up, model, log), workers=workers)
     threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
     return srv
 

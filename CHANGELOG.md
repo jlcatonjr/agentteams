@@ -34,6 +34,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Integrity-pinned (SEC-2026-11-30-collab-watch-design). The notice drafts, the installers and the model reviewer come
   in later changes.
 
+### security (the Ollama filter refuses any multi-segment model name, and caps concurrent requests)
+
+- **Newly refused:** `python -m agentteams.ollama_filter --model` with a name of two or more `/` segments, such as
+  `evil/ns/x:latest`. Ollama reads `a/b/c` as host, namespace and model whatever the host looks like; before, only a
+  first segment containing `.` or `:` was refused. One segment (`library/llama3.2`) is still accepted.
+- **New limit:** the filter serves at most 16 connections at once (`MAX_WORKERS`; `start(workers=...)` for fewer). A
+  connection past the cap gets `503` before anything is read, so the filter's memory stays bounded at 16 × 32 MiB.
+- **Migration:** pin a local model name.
+
 ### security (a Goose `exclusive` egress may reach Ollama only through the new filter)
 
 - **New:** `python -m agentteams.ollama_filter --model MODEL --port PORT`, a loopback filter the operator runs outside
