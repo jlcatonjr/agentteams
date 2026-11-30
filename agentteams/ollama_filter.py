@@ -60,10 +60,11 @@ def check_model(model: str) -> None:
         model: The model name the operator asked to pin, such as ``qwen3:8b``.
 
     Raises:
-        FilterConfigError: The name isn't a non-empty string, ends in a ``cloud`` tag (Ollama runs those on its own servers), or has
-            a first path segment that names a registry host (it contains ``.`` or ``:``, as in ``host/ns/x``).
+        FilterConfigError: The name isn't a non-empty string, ends in a ``cloud`` tag (Ollama runs those on its own
+            servers), or has a first path segment that names a registry host (it contains ``.`` or ``:``, as in
+            ``host/ns/x``).
     """
-    if not isinstance(model, str) or not model or any(ord(c) < 0x21 for c in model):
+    if not isinstance(model, str) or not model or model != model.strip() or any(ord(c) < 0x21 for c in model):
         raise FilterConfigError("the pinned model must be a non-empty name without spaces or control characters")
     tag = model.rpartition(":")[2] if ":" in model.rpartition("/")[2] else ""
     if tag == "cloud" or tag.endswith("-cloud"):
@@ -82,7 +83,8 @@ def check_upstream(upstream: str) -> tuple[str, int]:
         The host and port.
 
     Raises:
-        FilterConfigError: The value isn't a string, the host isn't a loopback address literal (a name such as ``localhost`` is refused too:
+        FilterConfigError: The value isn't a string, the host isn't a loopback address literal (a name such as
+            ``localhost`` is refused too:
             the filter never resolves a name), or the port isn't 1-65535.
     """
     if not isinstance(upstream, str):
@@ -148,7 +150,8 @@ def check_remote(upstream: tuple[str, int], model: str) -> None:
     """
     conn = http.client.HTTPConnection(*upstream, timeout=30)
     try:
-        conn.request("POST", "/api/show", body=json.dumps({"model": model}), headers={"Content-Type": "application/json"})
+        conn.request("POST", "/api/show", body=json.dumps({"model": model}),
+                     headers={"Content-Type": "application/json"})
         resp = conn.getresponse()
         raw = resp.read(MAX_BODY)
         info = json.loads(raw) if resp.status == 200 else None

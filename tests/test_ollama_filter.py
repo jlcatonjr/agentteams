@@ -26,7 +26,7 @@ def test_a_local_model_may_be_pinned(model: str) -> None:
     F.check_model(model)
 
 
-@pytest.mark.parametrize("model", ["", " qwen3:8b", "qwen 3", "gpt-oss:120b-cloud", "deepseek:cloud",
+@pytest.mark.parametrize("model", ["", " qwen3:8b", "qwen3:8b\u00a0", "qwen 3", "gpt-oss:120b-cloud", "deepseek:cloud",
                                    "registry.example.com/ns/x", "host:5000/ns/x", "exfil-probe.invalid/ns/x"])
 def test_a_cloud_or_registry_model_is_refused(model: str) -> None:
     with pytest.raises(F.FilterConfigError):
@@ -202,6 +202,7 @@ def test_a_padded_transfer_encoding_header_never_reaches_ollama(chain: Any) -> N
         sock.sendall(raw)
         status = sock.recv(4096).split(b" ", 2)[1]
     if status == b"200":
+        assert _FakeOllama.seen == [("POST", "/api/chat")]   # one request forwarded, nothing smuggled behind it
         assert not any(k.strip() == "transfer-encoding" for k in _FakeOllama.headers_seen[-1])
     else:
         assert status in (b"400", b"413") and _FakeOllama.seen == []
