@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (the signer checks every pinned module it has loaded when it reads the key)
+
+- **Before:** `--sign-decision` loaded 16 integrity-pinned modules before reading the Ed25519 key (among them
+  `signing_switch.py`, which holds the governance check, and `drift.py`) that were not in `SIGNING_CLOSURE`. Drift in
+  one of them only warned, and the key was then read.
+- **Now:** they are in `SIGNING_CLOSURE`, so drift in any of them refuses before the key is read. A subprocess test
+  records which pinned modules are loaded at the key read and fails if one is missing; a negative control removes
+  `signing_switch.py` and checks that the test names it. `drift.py` is also integrity-pinned now, because the
+  `--merge-pr` route loads it.
+- **Who notices:** an operator whose install has drifted in one of those modules: signing refuses where it used to
+  warn. Re-record the manifest from a trusted checkout, or restore the module.
+
 ### tests (a flaky race test made deterministic; #611)
 
 - The over-cap frame test's fake guest blocks after its oversized line, so only the session's frame-cap kill can end

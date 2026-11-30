@@ -75,6 +75,14 @@ SIGNING_CLOSURE: frozenset[str] = frozenset({
     "agentteams/cli/signer_location.py",
     "agentteams/frameworks/_sandbox_emit.py",
     "agentteams/integrity.py",
+    # Imported by --sign-decision before the key is read (tests/test_operator_signing.py checks the whole set): the
+    # modules the team-dir, lineage and author checks load (the governance predicate in signing_switch among them).
+    "agentteams/__init__.py", "agentteams/cli/__init__.py", "agentteams/frameworks/__init__.py",
+    "agentteams/cli/sandbox_effects.py", "agentteams/cli/clearance_binding.py", "agentteams/cli/dev_merge.py",
+    "agentteams/cli/frozen_surfaces.py", "agentteams/cli/toolchain_group.py", "agentteams/drift.py",
+    "agentteams/frameworks/_control_plane_protect.py", "agentteams/frameworks/_prompt_root_protect.py",
+    "agentteams/frameworks/_signing_key_paths.py", "agentteams/governance_logs.py", "agentteams/manifest_format.py",
+    "agentteams/sandbox_tokens.py", "agentteams/signing_switch.py",
 })
 
 #: Finding reasons that refuse regardless of the module (nothing can be verified).
