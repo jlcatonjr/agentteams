@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (the vulnscan gateway counts reasoning effort in `spend.json`)
+
+- **What changed:** the gateway reads the reasoning effort each relayed call asks for (`output_config.effort` on the
+  messages route, `reasoning.effort` on the responses route, `reasoning.effort` or `reasoning_effort` on the chat
+  route) and `spend.json` gains `efforts`, a count per level. Only the level is recorded: a name outside `none`,
+  `minimal`, `low`, `medium`, `high`, `xhigh` and `max` is counted as `other`, never written as sent. The request
+  policy is unchanged: nothing that was refused is now relayed, and nothing relayed is now refused.
+- **Who notices:** an operator reading `spend.json` or the agent run's `status.json` sees the new `efforts` object; a
+  reader that rejects unknown keys would need to accept it (the bundled readers already do).
+
 ### added (`--check-wiring` reports session model and effort drift on a Claude team)
 
 - **What changed:** `--check-wiring` on a Claude team compares the live `.claude/settings.json` `model`,

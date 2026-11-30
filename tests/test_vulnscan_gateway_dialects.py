@@ -557,3 +557,52 @@ def test_read_key_prefers_the_dialect_name(tmp_path: Path) -> None:
     assert gateway.read_key(path, gateway.KEY_NAMES[d.CHAT]) == "or"
     path.write_text("bare-key\n")
     assert gateway.read_key(path, gateway.KEY_NAMES[d.RESPONSES]) == "bare-key"
+
+
+# ---------------------------------------------------------------- reasoning effort counted in spend.json
+
+def test_messages_effort_counted_in_spend(upstream: Upstream, tmp_path: Path) -> None:
+    out = tmp_path / "spend.json"
+    meter = gateway.Meter(1.0, out)
+    for effort in ("high", "high", "low"):
+        upstream.script.append(_json({"type": "message", "usage": {"input_tokens": 1, "output_tokens": 1,
+                                                                   "cost": 0.0001}}))
+        sent = _messages(output_config={"effort": effort})
+        assert _drive(_handler(meter), _request("/v1/messages", sent))[0] == 200
+    upstream.script.append(_json({"type": "message", "usage": {"input_tokens": 1, "output_tokens": 1, "cost": 0.0001}}))
+    assert _drive(_handler(meter), _request("/v1/messages", _messages()))[0] == 200     # no effort: not counted
+    assert json.loads(out.read_text())["efforts"] == {"high": 2, "low": 1}
+
+
+def test_unknown_effort_recorded_as_other_not_verbatim(upstream: Upstream, tmp_path: Path) -> None:
+    out = tmp_path / "spend.json"
+    meter = gateway.Meter(1.0, out)
+    odd = "Z" * 200
+    upstream.script.append(_json({"object": "response", "usage": {"input_tokens": 1, "output_tokens": 1,
+                                                                  "cost": 0.0001}}))
+    assert _drive(_handler(meter), _request("/v1/responses", _responses(reasoning={"effort": odd})))[0] == 200
+    text = out.read_text()
+    assert json.loads(text)["efforts"] == {"other": 1} and odd not in text and "ZZZZ" not in text
+
+
+@pytest.mark.parametrize(("dialect", "body", "want"), [
+    (d.MESSAGES, {"output_config": {"effort": "max"}}, "max"),
+    (d.MESSAGES, {"output_config": {"format": {}}}, ""),
+    (d.RESPONSES, {"reasoning": {"effort": "minimal"}}, "minimal"),
+    (d.RESPONSES, {"reasoning": {"effort": ["high"]}}, "other"),
+    (d.CHAT, {"reasoning": {"effort": "medium"}}, "medium"),
+    (d.CHAT, {"reasoning_effort": "xhigh"}, "xhigh"),
+    (d.CHAT, {"reasoning_effort": "HIGH"}, "other"),
+    (d.CHAT, {}, ""),
+])
+def test_effort_of_reads_each_dialect_and_counts_only_known_names(dialect: str, body: dict[str, Any],
+                                                                  want: str) -> None:
+    assert d.effort_of(dialect, body) == want
+
+
+def test_the_meter_never_counts_a_name_outside_the_known_set() -> None:
+    meter = gateway.Meter(1.0, None)
+    meter.effort("")
+    meter.effort("evil\nline")
+    meter.effort("low")
+    assert dict(meter.efforts) == {"other": 1, "low": 1}

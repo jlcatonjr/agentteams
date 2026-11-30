@@ -2340,7 +2340,9 @@ counted as `refused`. Runs and debriefs keep TCP on the internal container netwo
 **`spend.json`** adds `reserved_usd` and `reserved_tokens` (0 between calls), `drained` (replies read
 on after a client hang-up), `drain_cut` (drains cut short by the timeout), `refusal_reasons`, and
 the DLP counts `dlp_blocks`, `dlp_redactions` and `dlp_response_flags` (each `{class: count}`; class
-names only). The agent run copies `spend.json` into `status.json`, and `vulnscan review` lists DLP
+names only), and `efforts`: relayed calls per reasoning effort asked for (`{level: count}`; a name from
+`gateway_dialects.EFFORTS_COUNTED`, any other value counted as `other`, a call that sets none not counted). The
+agent run copies `spend.json` into `status.json`, and `vulnscan review` lists DLP
 blocks and reply flags of the latest run under **Anomalies**, with the redaction counts beside them.
 
 #### `gateway_dlp` and `gateway_peer`
@@ -2359,7 +2361,9 @@ allowed_uid, on_deny)`.
 
 The per-dialect policy and parsers behind the gateway: `ROUTES`, the allowlists above,
 `check_request(dialect, raw, *, models, max_output_tokens, chat_reserve_tokens, dlp, responses_reserve_tokens, chat_reasoning)` (raises `PolicyError`
-for a refusal; `dlp` is the DLP hook, and `Checked.redactions` its counts),
+for a refusal; `dlp` is the DLP hook, and `Checked.redactions` its counts; `Checked.effort` is
+`effort_of(dialect, body)`: `output_config.effort` (messages), `reasoning.effort` (responses), `reasoning.effort` else
+`reasoning_effort` (chat), as a counted name, `other` or `""`),
 `upstream_headers(dialect, client, up, anthropic_betas)`, `usage_for(dialect, payload)`
 (returns `(Usage, found)`), `load_prices(path)`, `parse_prices(text)` (the same checks on text the caller
 already read; the WASM launcher passes its lock-verified bytes), `priced(prices, model, usage)` and
