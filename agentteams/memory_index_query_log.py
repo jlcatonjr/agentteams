@@ -132,8 +132,8 @@ def record(root: Path, query: str, *, k: int, strategy: str, hits: Sequence[dict
 
     Raises:
         OSError: The folder or the log is a symbolic link or not a regular file, the folder's
-            ``.gitignore`` is not a regular file with a ``*`` line and no ``!`` line, the log is at
-            :data:`MAX_LOG_BYTES`, or it cannot be written.
+            ``.gitignore`` is not a regular file of at most 65,536 bytes with a ``*`` line and no ``!`` line,
+            the log is at :data:`MAX_LOG_BYTES`, or it cannot be written.
     """
     text = query[:MAX_QUERY_CHARS]
     redacted = _secret_shaped(text)

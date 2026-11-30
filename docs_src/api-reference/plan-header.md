@@ -19,7 +19,7 @@ grep -l '^state: open' tmp/by-week/*/*.plan.md
 - `--new` writes the header at the top of a `.md` document. The rest of an existing file is kept, byte
   for byte, below it; only a leading byte-order mark is dropped, since the header must come first.
 - `--set` changes the author's fields. Nothing below the header is touched.
-- `--check` reports what is wrong with a header.
+- `--check` reports what is wrong with a header, and which required sections are missing.
 
 **Who fills in what.**
 
@@ -36,6 +36,24 @@ grep -l '^state: open' tmp/by-week/*/*.plan.md
 **The state is never worked out from the step table.** A plan with an unfinished step is not thereby
 open: in practice a third of plans show one at every age. The author closes the plan and says how it
 ended.
+
+## Required sections
+
+Each type has at most three required sections, chosen from current practice. Other sections may be
+added freely, in any order.
+
+| Type | Required `## ` headings |
+|---|---|
+| `plan` | `Design`, `Steps`, `Acceptance` |
+| `report` | `Summary` (or `Bottom line`), `Findings`, `Recommendation` (or `Recommendations`) |
+
+- `--check` reports each one that has no `## ` heading. Case, a trailing colon or full stop, up to three
+  leading spaces and closing `#` marks do not matter. A heading inside a fenced code block, or at another
+  level, does not count.
+- `--new` writes the three headings into a file that does not exist yet or holds only white space. It
+  leaves an existing body as it is.
+- The plan rule in the generated instruction files and the orchestrator's plan step name these
+  sections, so every session sees them.
 
 ## The header
 
@@ -74,7 +92,8 @@ python -m agentteams.plan_header --check PATH [PATH ...]
   are not expanded.
 - `--set` refuses `type`, `date` and `week`, a state outside the four, and an end state with no
   outcome. A refusal writes nothing.
-- `--check` prints `OK` or `FAIL` per file, with one line per problem. A file with no header fails.
+- `--check` prints `OK` or `FAIL` per file, with one line per problem. A file with no header fails, and
+  so does one missing a required section.
 - Exit status: 0 when the header was written or every checked file passes; 1 when `--check` finds a
   problem; 2 for a request that cannot be carried out.
 - A symbolic link is neither read nor written through. Writes replace the file in one step.
@@ -95,7 +114,8 @@ the check.
 
 ### check(path)
 
-The problems with a document's header as a list of sentences; empty when it passes.
+The problems with a document's header and its required sections, as a list of sentences; empty when
+it passes. A document without a header gives only `no header`; its sections are checked once it has one.
 
 ### parse(text)
 
@@ -104,7 +124,11 @@ that never closes, a line that is not `key: value`, a repeated key, or a bad quo
 
 ### problems(fields, path)
 
-What is wrong with a parsed header. `check` is `problems(parse(text), path)`.
+What is wrong with a parsed header. `check` adds the missing sections to it.
+
+### missing_sections(kind, body)
+
+The required sections of `kind` that `body` has no `## ` heading for, in order.
 
 ### main(argv)
 
@@ -112,7 +136,7 @@ The command line. Returns the exit status.
 
 ### Constants
 
-`FIELDS`, `DERIVED_FIELDS`, `TYPES`, `STATES`, `END_STATES`, `MAX_VALUE`, `MAX_BYTES`.
+`FIELDS`, `DERIVED_FIELDS`, `TYPES`, `SECTIONS`, `STATES`, `END_STATES`, `MAX_VALUE`, `MAX_BYTES`.
 
 ### HeaderError
 

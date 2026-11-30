@@ -16,7 +16,8 @@ DAY = datetime.date(2026, 11, 28)
 def plan(tmp_path: Path) -> Path:
     path = tmp_path / "tmp" / "by-week" / "2026-W48" / "census.plan.md"
     path.parent.mkdir(parents=True)
-    path.write_text("# Census\n\nBody with --- a rule\n\n---\n\nmore\n", encoding="utf-8")
+    path.write_text("# Census\n\n## Design\n\nBody with --- a rule\n\n---\n\n## Steps\n\nmore\n\n## Acceptance\n\nok\n",
+                    encoding="utf-8")
     return path
 
 
@@ -35,7 +36,9 @@ def test_type_comes_from_the_file_name_and_week_from_the_date_outside_by_week(tm
     report = tmp_path / "references" / "plans" / "x.report.md"
     fields = ph.new_header(report, topic="x", date=datetime.date(2026, 1, 1))  # creates the file and its folder
     assert (fields["type"], fields["week"]) == ("report", "2026-W01")
-    assert report.read_text(encoding="utf-8").endswith("supersedes:\n---\n")
+    assert report.read_text(encoding="utf-8").endswith(
+        "supersedes:\n---\n\n## Summary\n\n\n## Findings\n\n\n## Recommendation\n")  # a new file gets the sections
+    assert ph.check(report) == []
     with pytest.raises(ph.HeaderError, match="does not end in"):
         ph.new_header(tmp_path / "notes.md", topic="x")
     assert ph.new_header(tmp_path / "notes.md", topic="x", kind="plan")["type"] == "plan"
@@ -129,10 +132,11 @@ def test_new_refuses_a_non_markdown_file_and_a_type_against_the_name(tmp_path: P
 
 def test_a_leading_byte_order_mark_is_dropped_not_moved(tmp_path: Path) -> None:
     path = tmp_path / "x.plan.md"
-    path.write_bytes(b"\xef\xbb\xbf# T\nbody\n")
+    body = b"# T\n## Design\n## Steps\n## Acceptance\n"
+    path.write_bytes(b"\xef\xbb\xbf" + body)
     ph.new_header(path, topic="x", date=DAY)
     data = path.read_bytes()
-    assert data.startswith(b"---\n") and b"\xef\xbb\xbf" not in data and data.endswith(b"---\n\n# T\nbody\n")
+    assert data.startswith(b"---\n") and b"\xef\xbb\xbf" not in data and data.endswith(b"---\n\n" + body)
     path.write_bytes(b"\xef\xbb\xbf" + data)  # a header behind a mark still reads, and --set drops the mark
     assert ph.check(path) == []
     ph.set_fields(path, state="abandoned", outcome="Dropped.")
@@ -143,7 +147,7 @@ def test_new_keeps_a_body_that_is_only_blank_lines(tmp_path: Path) -> None:
     path = tmp_path / "x.plan.md"
     path.write_text("\n\n# T\n", encoding="utf-8")
     ph.new_header(path, topic="x", date=DAY)
-    assert path.read_text(encoding="utf-8").endswith("supersedes:\n---\n\n\n# T\n")
+    assert path.read_text(encoding="utf-8").endswith("supersedes:\n---\n\n\n# T\n")  # a body is kept, not given sections
 
 
 def test_a_link_is_not_written_through(plan: Path, tmp_path: Path) -> None:
@@ -184,7 +188,7 @@ def test_check_is_strict_about_date_week_type_and_topic(plan: Path) -> None:
     def header(**over: str) -> list[str]:
         fields = {"type": "plan", "date": "2026-11-28", "week": "2026-W48", "topic": "x", "state": "open",
                   "outcome": "", "supersedes": "", **over}
-        plan.write_text("---\r\n" + "".join(f"{k}: {v}\r\n" for k, v in fields.items()) + "---\r\nbody\r\n", encoding="utf-8")
+        plan.write_text("---\r\n" + "".join(f"{k}: {v}\r\n" for k, v in fields.items()) + "---\r\n## Design\r\n## Steps\r\n## Acceptance\r\n", encoding="utf-8")
         return ph.check(plan)
 
     assert header() == []  # a CRLF header reads
@@ -223,3 +227,58 @@ def test_the_orchestrator_template_names_the_command() -> None:
     assert '"' not in line.split("plan_header", 1)[1]  # double quotes would let the shell expand $ and backticks
     assert "--state <closed|superseded|abandoned>" in line
     assert sum("agentteams.plan_header --set" in ln for ln in template.splitlines()) == 2  # the close-out step names it too
+
+
+def test_check_names_each_missing_section(tmp_path: Path) -> None:
+    path = tmp_path / "x.plan.md"
+    path.write_text("# T\n\n## design:\n\n```\n## Steps\n```\n\n### Acceptance\n", encoding="utf-8")
+    ph.new_header(path, topic="x", date=DAY)
+    # case and a trailing colon are fine; a heading in a code fence or at level 3 does not count
+    assert ph.check(path) == ["missing section '## Steps'", "missing section '## Acceptance'"]
+
+
+def test_report_sections_accept_their_alternative_names(tmp_path: Path) -> None:
+    path = tmp_path / "x.report.md"
+    path.write_text("## Bottom line\n\n## Findings\n\n## Recommendations\n\n## Appendix\n", encoding="utf-8")
+    ph.new_header(path, topic="x", date=DAY)
+    assert ph.check(path) == []
+    assert ph.missing_sections("report", "## Summary\n") == ["Findings", "Recommendation"]
+    assert all(len(names) <= 3 for names in ph.SECTIONS.values())  # R6: at most three per type
+
+
+def test_the_instruction_templates_state_the_sections() -> None:
+    root = Path(ph.__file__).parent / "templates"
+    for rel in ("copilot-instructions.template.md", "universal/orchestrator.template.md"):
+        text = (root / rel).read_text(encoding="utf-8")
+        assert "`## Design`, `## Steps` and `## Acceptance`" in text, rel
+
+
+@pytest.mark.parametrize(("body", "missing"), [
+    ("````\n```\n## Design\n```\n````\n## Steps\n## Acceptance\n", ["Design"]),     # a 3-tick block inside a 4-tick fence
+    ("```\n```python\n## Design\n```\n## Steps\n## Acceptance\n", ["Design"]),  # an info string does not close
+    ("~~~\n```\n## Design\n~~~\n## Steps\n## Acceptance\n", ["Design"]),          # backticks inside tildes do not close it
+    ("    ```\n## Design\n## Steps\n## Acceptance\n", []),                           # 4-space indent is not a fence
+    ("```x``` text\n## Design\n## Steps\n## Acceptance\n", []),                      # not an opener
+    ("```\n## Design\n", ["Design", "Steps", "Acceptance"]),                          # an unclosed fence hides the rest
+    ("  ## Design ##\n## Steps.\n##\tAcceptance\n", []),                             # indent, closing hashes, full stop, tab
+    ("##Design\n## Steps\n## Acceptance\n", ["Design"]),                             # no space: not a heading
+])
+def test_missing_sections_follows_commonmark_fences_and_headings(body: str, missing: list[str]) -> None:
+    assert ph.missing_sections("plan", body) == missing
+
+
+def test_missing_sections_refuses_an_unknown_type_or_non_text() -> None:
+    with pytest.raises(ph.HeaderError, match="type 'note'"):
+        ph.missing_sections("note", "")
+    with pytest.raises(TypeError, match="body must be text"):
+        ph.missing_sections("plan", None)  # type: ignore[arg-type]
+
+
+def test_a_whitespace_only_file_gets_the_skeleton_and_a_headerless_file_only_fails_for_its_header(tmp_path: Path) -> None:
+    path = tmp_path / "x.plan.md"
+    path.write_text("  \n\n", encoding="utf-8")
+    ph.new_header(path, topic="x", date=DAY)
+    assert path.read_text(encoding="utf-8").endswith("---\n\n## Design\n\n\n## Steps\n\n\n## Acceptance\n")
+    other = tmp_path / "y.plan.md"
+    other.write_text("# No sections\n", encoding="utf-8")
+    assert ph.check(other) == ["no header"]

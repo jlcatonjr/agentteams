@@ -2402,7 +2402,9 @@ python -m agentteams.plan_header --check PATH [MORE ...]
 - `--new` works out `type`, `date` and `week` and writes an `open` header above whatever the file holds.
 - `--set` closes a document: `--state closed`, `superseded` or `abandoned`, each with an `--outcome` sentence.
   The state is set by hand; it is never read off the step table.
-- `--check` exits 1 when a header is missing or wrong.
+- `--check` exits 1 when a header is missing or wrong, or a required section is missing: `## Design`,
+  `## Steps` and `## Acceptance` for a plan; `## Summary`, `## Findings` and `## Recommendation` for a report.
+  `--new` writes those headings into a new file.
 - With the header in place, `grep -l '^state: open'` lists the open plans.
 - Fields, rules and API: [`plan_header`](api-reference/plan-header.md).
 

@@ -56,8 +56,8 @@ Whether the manifest's `memory_index_query_log` is the boolean `True`.
 ### record(root, query, *, k, strategy, hits, now)
 
 Appends one line and returns the log file. Raises `OSError` when the folder or the log is a symbolic
-link or not the right kind of file, when the folder's `.gitignore` has no `*` line, when the log has
-reached `MAX_LOG_BYTES`, or when it cannot be written.
+link or not the right kind of file, when the folder's `.gitignore` has no `*` line, has a `!` line or
+is over 65,536 bytes, when the log has reached `MAX_LOG_BYTES`, or when it cannot be written.
 
 ### maybe_record(manifest, root, query, *, k, strategy, hits)
 

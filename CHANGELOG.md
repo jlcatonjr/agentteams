@@ -6,14 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### tests (install commands in the docs must name the latest release)
+### changed (plans and reports have at most three required sections, checked by `plan_header --check`)
 
-- New `tests/test_docs_release_literals.py`: every release tag written in an install command (the `pip` pin, the
-  `git clone --branch` and `tag -v` lines, "today `vX.Y.Z`" and two similar phrases)
-  in `README.md`, `SECURITY.md`, `STABILITY.md` and `docs_src/` must equal `capability_hints.LAST_RELEASE_TAG`. A
-  release pull request that sets the tag now fails until those pages are updated, so a final or patch release
-  commit is no longer version-and-CHANGELOG only. Not checked while the tag is a release candidate.
-- Three more stale pins fixed: `SECURITY.md` (two) and `docs_src/cli-reference.md` named `v1.0.1`.
+- **Plans:** `## Design`, `## Steps` and `## Acceptance`. **Reports:** `## Summary` (or `Bottom line`), `## Findings`
+  and `## Recommendation` (or `Recommendations`). Other sections may be added in any order.
+- `python -m agentteams.plan_header --check` reports each missing one, so a document with a header and without
+  them now fails the check. `--new` writes the headings into a file that does not exist yet; an existing body is
+  left as it is.
+- **Where every session sees them:** the plan rule in the generated instruction files (Rule 9) and the
+  orchestrator's plan step name the three plan sections. The orchestrator's cross-plan scan now says what an open
+  plan is: one whose header says `state: open`, or, without a header, one with a step not `done`. Generated
+  instruction and orchestrator files change by those lines at the next update.
+- Recommendation R6 of the plan-format research. Existing plans are not converted.
 
 ### added (an opt-in, local log of real `--query-index` calls)
 
@@ -28,6 +32,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Why:** the retrieval experiment ran on synthetic queries; this records real ones so it can be rerun.
   Recommendation R7 of the plan-format research. New module `agentteams/memory_index_query_log.py`; the key is
   in both the project-description and team-manifest schemas.
+
+### tests (install commands in the docs must name the latest release)
+
+- New `tests/test_docs_release_literals.py`: every release tag written in an install command (the `pip` pin, the
+  `git clone --branch` and `tag -v` lines, "today `vX.Y.Z`" and two similar phrases)
+  in `README.md`, `SECURITY.md`, `STABILITY.md` and `docs_src/` must equal `capability_hints.LAST_RELEASE_TAG`. A
+  release pull request that sets the tag now fails until those pages are updated, so a final or patch release
+  commit is no longer version-and-CHANGELOG only. Not checked while the tag is a release candidate.
+- Three more stale pins fixed: `SECURITY.md` (two) and `docs_src/cli-reference.md` named `v1.0.1`.
 
 ### security (the work-summary Stop hook now runs the bytes it checked)
 
@@ -118,7 +131,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   changed lines; generated orchestrator files change by those lines at the next update). The values go in
   single quotes, so the shell does not expand them. Existing plans are not converted and a missing
   header fails nothing but `--check`.
-- Recommendation R4 of the plan-format research. R6 (required sections) is not built.
+- Recommendation R4 of the plan-format research. R6 (required sections) is the first entry under [Unreleased].
 
 ### added (`script_census classify` and `fragments`: families and repeated fragments, by the repository's rules)
 
