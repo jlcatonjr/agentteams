@@ -50,12 +50,17 @@ def check_package_record(package_dir: Path) -> PackageSource:
     """
     package_dir = Path(package_dir).resolve()
     owners = []
+    if package_dir.name != PACKAGE:
+        raise SnapshotError(f"{package_dir} is not an installed {PACKAGE} package directory")
+    # locate_file only joins paths, so every distribution in a shared site-packages would "own" the package. A
+    # distribution owns it only when its RECORD lists the package's __init__.py (@security, cbd52af9 condition 1).
     for dist in metadata.distributions(path=[str(package_dir.parent)]):
-        init = Path(str(dist.locate_file(f"{PACKAGE}/__init__.py")))
-        if init.parent.resolve() == package_dir and dist.read_text("RECORD") is not None:
+        record = dist.read_text("RECORD")
+        if record is None:
+            continue
+        listed = {row[0] for row in csv.reader(io.StringIO(record)) if row}
+        if f"{PACKAGE}/__init__.py" in listed:
             owners.append(dist)
-        elif init.parent.resolve() == package_dir:
-            raise SnapshotError(f"{dist.metadata['Name']} beside {package_dir} has no RECORD; reinstall from a wheel")
     if len(owners) != 1:
         raise SnapshotError(f"{package_dir} is not in a git checkout, and {len(owners)} installed distributions with "
                             "a RECORD own it (need exactly one); install from a wheel or a clean checkout")

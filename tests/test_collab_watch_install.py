@@ -585,8 +585,26 @@ def test_a_wheel_install_copy_refuses_drift_from_its_record(tmp_path: Path, case
 def test_a_wheel_install_without_a_record_is_refused(tmp_path: Path) -> None:
     pkg = _wheel_site(tmp_path)
     (pkg.parent / "agentteams-1.0.dist-info" / "RECORD").unlink()
-    with pytest.raises(cws.SnapshotError, match="no RECORD"):
+    with pytest.raises(cws.SnapshotError, match="need exactly one"):
         cwr.check_package_record(pkg)
+
+
+def test_other_distributions_beside_the_package_do_not_count_as_owners(tmp_path: Path) -> None:
+    """@security cbd52af9 condition 1: a shared site-packages holds other packages (pip, say); only a RECORD that lists
+    agentteams/__init__.py owns the package, and a dist-info with no RECORD is ignored."""
+    pkg = _wheel_site(tmp_path)
+    site = pkg.parent
+    (site / "pip").mkdir()
+    (site / "pip" / "__init__.py").write_text("")
+    other = site / "pip-24.0.dist-info"
+    other.mkdir()
+    (other / "METADATA").write_text("Metadata-Version: 2.1\nName: pip\nVersion: 24.0\n")
+    (other / "RECORD").write_text("pip/__init__.py,sha256=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU,0\n")
+    bare = site / "norecord-1.0.dist-info"
+    bare.mkdir()
+    (bare / "METADATA").write_text("Metadata-Version: 2.1\nName: norecord\nVersion: 1.0\n")
+    source = cwr.check_package_record(pkg)
+    assert set(source.blobs) == {"__init__.py", "x.py"}
 
 
 def test_a_record_entry_without_a_hash_is_refused(tmp_path: Path) -> None:

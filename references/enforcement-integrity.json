@@ -82,7 +82,7 @@
     "agentteams/collab_watch/state.py": "b297376db19d10384854bd0fb55be6c8b8cb528286879ba11e65b24132990e73",
     "agentteams/collab_watch/terminal.py": "e400a1e87d73e8c4dc20f588a4fd131565f69ff99c1fe19f51b8e3f3d73fc40f",
     "agentteams/collab_watch/units.py": "9cde1d44c65d5ff5befcf01380de6ca3e3dc5baac41936889cac472eb514f56e",
-    "agentteams/collab_watch/wheel_record.py": "8c26b89a24d287e5f9676d5dc766557ce00f6f9391bc9125208f29f63af8300d",
+    "agentteams/collab_watch/wheel_record.py": "10dd8f24843bb92b6cae844885354ec8f6a8329fac2d866a9bc1956d239a0990",
     "agentteams/collab_watch/writes.py": "1111f8585f4d300a9fde14a5b9605803190b08eaeb30c82e6c9f23df8a65321c",
     "agentteams/confinement.py": "ad3ad548127200c7232de3f860fce6880d77c9e34272d7e995b36ea037f8e2c4",
     "agentteams/data/agentteams-runner-mcp.py": "4620bcf383dd819e030be287b19fd95b0d57b881301b1aaeb8f663b672c28db9",
