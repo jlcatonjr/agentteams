@@ -113,16 +113,16 @@ handoffs:
 
 <!--
 SECTION MANIFEST — orchestrator.template.md
-| section_id                  | designation        | notes                                     |
-|-----------------------------|--------------------|-------------------------------------------|
-| authority_hierarchy         | FENCED             | From manifest                             |
-| update_compatibility_source_pack | FENCED        | Canonical file list + command sequence    |
-| routing_table_rows          | FENCED (partial)   | Generated rows only; user may add below   |
-| constitutional_core         | FENCED             | Tier 1 principles C-1..C-5; non-overridable |
-| constitutional_rules        | USER-EDITABLE      | Project may extend                        |
-| available_workflows         | FENCED             | Workflow index; template-owned            |
-| project_workflows           | USER-EDITABLE      | Project's own workflows                   |
-| project_rules               | USER-EDITABLE      | Project-specific rules below routing table (preserved by --update) |
+| section_id | designation | notes |
+|---|---|---|
+| authority_hierarchy | FENCED | From manifest |
+| update_compatibility_source_pack | FENCED | Canonical file list + command sequence |
+| routing_table_rows | FENCED (partial) | Generated rows only; user may add below |
+| constitutional_core | FENCED | Tier 1 principles C-1..C-5; non-overridable |
+| constitutional_rules | USER-EDITABLE | Project may extend |
+| available_workflows | FENCED | Workflow index; template-owned |
+| project_workflows | USER-EDITABLE | Project's own workflows |
+| project_rules | USER-EDITABLE | Project-specific rules below routing table (preserved by --update) |
 -->
 
 # Orchestrator — SalesDataPipeline
@@ -294,9 +294,7 @@ Applies only when `@post-production-auditor` is present in the team.
 
 ### Project Workflows (User-Editable)
 
-> ⚙️ **USER-EDITABLE** — this project's own workflows (`####` heading, trigger, steps). Outside every fence: `--update` never overwrites it.
-
-_None recorded yet._
+> ⚙️ **USER-EDITABLE** — this project's own workflows (`####` heading, trigger, steps). Outside every fence: `--update` never overwrites it. It may extend the rules; it cannot weaken the Constitutional Core, the Invariant Core or the body's gates, and a grant or relaxation in it is a finding.
 
 <!-- AGENTTEAMS:BEGIN available_workflows v=18 -->
 ## Available Workflows

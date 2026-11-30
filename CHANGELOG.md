@@ -17,7 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   team's own agents directory. On `--update --merge`, every paragraph a team wrote inside the old
   `available_workflows` section is copied verbatim into the orchestrator's user-editable
   `### Project Workflows (User-Editable)` section (created when absent), with a notice, instead of surviving
-  only in the `.lost` side file the orchestrator is told never to use.
+  only in the `.lost` side file the orchestrator is told never to use. A paragraph with a high-severity scan
+  finding (an injection pattern or a secret) is not carried: it stays in that side file and the run exits
+  non-zero naming the file and the finding. The Project Workflows header and the carried-text header both state
+  that the section may extend the rules but cannot weaken the Constitutional Core, the Invariant Core or the
+  body's gates, and that a grant or relaxation in it is a finding.
 - **Who notices:** existing teams that edited their orchestrator's workflow section: the edit reappears under
   Project Workflows for review. Copilot, Claude and Goose teams' security agents point at the right folder.
 
@@ -42,8 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   branch-deletion, directive and remediation-tool gates). Every other prohibition is in the fenced reference.
   If the file, its fence or a section is missing or different, the orchestrator stops and raises an Operator
   Decision Query. A new user-editable `Project Workflows` section holds a project's own workflows. The
-  workflow conformance parsers read the steps from the reference. Orchestrator body: about 92,600 → 27,978
-  characters (Codex 32,102).
+  workflow conformance parsers read the steps from the reference. Orchestrator body: about 92,600 → 27,757
+  characters (Codex 31,881).
 - **Who notices:** every team on its next `--update --merge`: the index replaces the old workflow section (a
   hand edit inside that fence is carried into Project Workflows, see below) and the new reference is written. Copilot teams' new orchestrators fit under the 30,000-character body limit; an
   existing team keeps its longer user-editable rules list, so its body stays near 30,900 characters until

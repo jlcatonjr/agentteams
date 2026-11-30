@@ -38,6 +38,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from agentteams.unfenced import validate_fences
+
 #: Repo-relative path of the template the spec is derived from.
 TEMPLATE_REL = "agentteams/templates/universal/orchestrator.template.md"
 #: The orchestrator body keeps an index (heading, trigger, gates); the numbered steps live in this reference
@@ -153,18 +155,24 @@ def with_procedures(template_text: str, procedures_text: str) -> str:
 
 
 def fence_body_span(text: str, sid: str) -> tuple[int, int] | None:
-    """Return ``(start, end)`` of fence *sid*'s body in *text*: after its BEGIN line, up to its END marker.
+    """Return ``(start, end)`` of fence *sid*'s body in *text*: after its BEGIN line, up to its END line.
+
+    Parsed as the merge engine parses fences (:func:`agentteams.unfenced.validate_fences`), so a BEGIN line may
+    be indented, as in a Goose recipe.
 
     Args:
-        text: A template, rendered file or reference text (a BEGIN line may be indented, as in a Goose recipe).
+        text: A template, rendered file or reference text.
         sid: The fence's section id.
 
     Returns:
-        The body's start and end offsets, or None when the fence is absent or unclosed.
+        The body's start and end offsets, or None when the fence is absent or the text's fences do not parse.
+
+    Raises:
+        Nothing.
     """
-    m = re.search(rf"^[ \t]*<!-- AGENTTEAMS:BEGIN {re.escape(sid)} v=\d+ -->\n", text, re.M)
-    end = text.find(f"<!-- AGENTTEAMS:END {sid} -->", m.end() if m else 0)
-    return (m.end(), end) if m and end >= m.end() else None
+    spans = validate_fences(text, orphan_end="ignore")
+    span = None if isinstance(spans, str) else next((s for s in spans if s.sid == sid), None)
+    return (span.body_start, span.body_end) if span else None
 
 
 def load_template(root: Path) -> str:

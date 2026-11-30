@@ -128,17 +128,26 @@ def test_a_planted_relaxation_is_caught() -> None:
 
 # --- the body gates are copies of the procedures ---------------------------------------------------------
 
+def gates_missing_from(procedures_text: str, gates: list[str]) -> list[str]:
+    """The *gates* not present word for word inside the ``workflow_procedures`` fence of *procedures_text*."""
+    fence = _flat(_fence(procedures_text, "workflow_procedures"))
+    return [g for g in gates if _flat(g) not in fence]
+
+
 def test_every_body_gate_is_also_in_the_procedures_fence() -> None:
-    fence = _flat(_fence(_procedures_template(), "workflow_procedures"))
-    missing = [g for g in json.loads(GATES.read_text(encoding="utf-8")) if _flat(g) not in fence]
+    missing = gates_missing_from(_procedures_template(), json.loads(GATES.read_text(encoding="utf-8")))
     assert not missing, f"body gates the procedures no longer hold word for word: {missing}"
 
 
 def test_a_drifted_gate_is_caught() -> None:
-    """Negative control: a body gate reworded in the procedures is reported."""
+    """Negative control: the real check reports a body gate reworded in the procedures."""
     gates = json.loads(GATES.read_text(encoding="utf-8"))
-    fence = _flat(_fence(_procedures_template(), "workflow_procedures")).replace(_flat(gates[1]), "reworded")
-    assert _flat(gates[1]) not in fence
+    text = _procedures_template()
+    first = gates[1].split()[0] + " " + gates[1].split()[1]
+    drifted = text.replace(first, first.upper(), 1)
+    assert first in text and drifted != text
+    assert gates_missing_from(drifted, gates) == [gates[1]]
+    assert gates_missing_from(text, gates) == []
 
 
 # --- the security agent names both references under its own agents directory ----------------------------
