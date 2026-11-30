@@ -333,18 +333,14 @@ def print_gate_inactive_note(manifest: dict[str, Any], project_root: Path) -> bo
     return True
 
 
-#: Effort levels ``effortLevel`` may hold. Only such a level is ever echoed from the live file; a live model is never
-#: echoed (a model-shaped string can be anything, a key included).
-_SESSION_LEVELS = frozenset({"low", "medium", "high", "xhigh", "max"})
-
-
 def runtime_drift(project_root: Path, manifest: dict[str, Any]) -> list[str]:
     """Warning lines where the live ``.claude/settings.json`` session keys differ from the brief's ``agent_runtime``.
 
     Compared: ``model``, ``env.CLAUDE_CODE_SUBAGENT_MODEL`` and ``effortLevel`` against the values the settings
     example carries (:func:`agentteams.frameworks._claude_model.session_values`). A key the example omits (an
     orchestrator effort of ``max``) is not compared. Nothing is reported when the live file is absent or unreadable
-    (the gate check reports that). Only a recognised effort level is echoed from the live file, never a model.
+    (the gate check reports that). Only a level ``effortLevel`` takes (``CLAUDE_SESSION_EFFORTS``) is echoed from
+    the live file, never a model.
     Advisory: the caller never changes the exit status for these lines.
 
     Args:
@@ -357,6 +353,7 @@ def runtime_drift(project_root: Path, manifest: dict[str, Any]) -> list[str]:
     Raises:
         agentteams.agent_runtime.AgentRuntimeError: The manifest's ``agent_runtime`` record is malformed.
     """
+    from agentteams.agent_runtime import CLAUDE_SESSION_EFFORTS
     from agentteams.frameworks._claude_egress_check import _read
     from agentteams.frameworks._claude_model import CLAUDE_SUBAGENT_MODEL_ENV, session_values
 
@@ -375,7 +372,8 @@ def runtime_drift(project_root: Path, manifest: dict[str, Any]) -> list[str]:
             continue
         if have is None:
             found = f"sets no {key}"
-        elif key == "effortLevel" and isinstance(have, str) and have in _SESSION_LEVELS:
+        # Only a level is echoed, never a live model: a model-shaped string can be anything, a key included.
+        elif key == "effortLevel" and isinstance(have, str) and have in CLAUDE_SESSION_EFFORTS:
             found = f"{key} is {have!r}"
         else:
             found = f"{key} is set to another value"

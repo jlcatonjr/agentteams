@@ -97,3 +97,8 @@ def test_check_wiring_reports_effort_drift(tmp_path: Path) -> None:
         drift.stdout[-3000:] + drift.stderr[-2000:]
     assert "effortLevel is" not in same.stdout and "the brief sets orchestrator" not in same.stdout
     assert drift.returncode == same.returncode
+
+
+def test_a_live_max_effort_level_is_not_echoed_because_effortlevel_cannot_take_it(tmp_path: Path) -> None:
+    lines = wc.runtime_drift(_live(tmp_path, {**_MATCHING, "effortLevel": "max"}), _manifest())
+    assert lines and "effortLevel is set to another value" in lines[0] and "'max'" not in lines[0]
