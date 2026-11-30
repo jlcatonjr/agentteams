@@ -249,7 +249,9 @@ python -m agentteams.collab_watch --config /srv/example/collab-watch/config.json
 terminal. It shares that check with `send` (`terminal.check_operator_terminal`). Then, in order:
 
 1. **Pins.** It records `gh`'s absolute path, version and sha256 in the installed config, as `backends.gh.path`,
-   `version` and `sha256`, after the custody check every backend run makes. It shows `gh auth status` with every
+   `version` and `sha256`, after the custody check every backend run makes. When the config already pins
+   `backends.gh.sha256` and `gh` now hashes differently, it refuses. Check the upgrade, then pass `--repin-gh`
+   (`install --repin-gh`) to accept the new hash. It shows `gh auth status` with every
    token line withheld, warns when the token has write scopes, and recommends a fine-grained, read-only token. It
    never reads or prints a token. On Linux it records `notify-send`'s absolute path in `notify.notify_send`. macOS
    notifications always use `/usr/bin/osascript`.
@@ -266,7 +268,14 @@ terminal. It shares that check with `send` (`terminal.check_operator_terminal`).
    `git status --ignored --untracked-files=all` must list nothing but bytecode. Each file's bytes, as copied, must
    then hash to the blob id `git ls-tree` gives at `HEAD`, and the file set must equal the commit's. That catches an
    edit hidden by `--skip-worktree` or `--assume-unchanged`, and one made after the status check. The commit is
-   recorded. A `:` in `gh`'s directory, or a `$` in the systemd unit's `PATH`, is refused.
+   recorded.
+
+   A package outside any checkout (a wheel, non-editable install) is held to the dist-info `RECORD` of the one
+   distribution installed beside it (`wheel_record.check_package_record`). Each copied file's bytes must match its
+   `sha256=` entry, read once and compared before writing. A missing `RECORD`, an entry without a hash, a file
+   `RECORD` doesn't list, a mismatch, or a listed file missing on disk is refused. Bytecode is skipped on both sides.
+   `RECORD` is written by the installer (pip), so it proves the files weren't changed after install, not that the
+   wheel is genuine. Install from a hash-pinned wheel (`pip install --require-hashes`) for that. A `:` in `gh`'s directory, or a `$` in the systemd unit's `PATH`, is refused.
 3. **Unit.** It renders the unit:
    - on macOS, `~/Library/LaunchAgents/agentteams.collab-watch.plist`;
    - elsewhere, `agentteams-collab-watch.service` and `.timer` in `$XDG_CONFIG_HOME/systemd/user`.
@@ -339,7 +348,8 @@ are printed).
 | `send.send_draft(cfg, config_path, meta_path, *, session=None, isatty=None, ask=input, out=print, gh=None) -> int` | The operator-only send, in the order above; returns `SENT`, `REFUSED`, `REFUSED_SPENT` or `GH_FAILED`. |
 | `install.run_install(config_path, watchlist_path, state_dir, *, interval=None, ...) -> int`, `install.run_uninstall(state_dir, ...) -> int` | The operator-run installer, in the order above, and the printed removal commands. |
 | `terminal.check_operator_terminal(session=None, isatty=None)`, `terminal.session_from(env)` | The agent-session and tty refusal shared by `send` and `install` (`OperatorRefused`). |
-| `pins.pin_gh(gh, run)`, `pins.pin_tools(raw, platform, run)`, `pins.auth_status_lines(text)`, `pins.find_tool(name)`, `install.render_send_sh(python, config)` | The `gh` pin, the token-withholding auth display, the custody-checked lookup of git and notify-send, and `send.sh`'s rendering. |
+| `pins.pin_gh(gh, run, *, repin=False)`, `pins.pin_tools(raw, platform, run, *, repin_gh=False)`, `pins.auth_status_lines(text)`, `pins.find_tool(name)`, `install.render_send_sh(python, config)` | The `gh` pin (`PinRefused` on a changed gh without `--repin-gh`), the token-withholding auth display, the custody-checked lookup of git and notify-send, and `send.sh`'s rendering. |
+| `wheel_record.check_package_record(package_dir) -> PackageSource` | A wheel install's dist-info `RECORD` digests, which the copy must match (`SnapshotError`). |
 | `snapshot.verify_snapshot(root, manifest_sha256, *, package_dir=None)`, `snapshot.check_package_source(package_dir, *, git) -> PackageSource`, `snapshot.copy_package(src, dest, source=None)`, `snapshot.git_blob_id`, `snapshot.write_manifest`, `snapshot.seal` | The pin checked at every unit start, the editable-install refusal, and the snapshot's copy, manifest and seal (`SnapshotError`). |
 | `units.service_argv(...)`, `units.render_launchd(...)`, `units.render_systemd(...)`, `units.lint_units(...)`, `units.load_commands(...)`, `units.uninstall_commands(...)` | The unit's command line, the two renderers (escaping, 300 s floor; `UnitError`), the linter call, and the printed commands. |
 | `agentteams.cli.collab_send_gate.check_send(governance_dir, action)`, `spend_send(...)`, `authorize_target(governance_dir, repo, *, consume)` | The per-send clearance (read-only, then spent) and the per-repository target grant (`CollabGateError`). |
