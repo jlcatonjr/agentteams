@@ -1,0 +1,14 @@
+# collab-watch: runs @@UNIT_NAME@@.service every @@INTERVAL@@ s (at least 300). Rendered by
+# `python -m agentteams.collab_watch install`; enabled by the operator with systemctl --user enable --now.
+# @security SEC-2026-11-30-collab-watch-design, condition 10. Integrity-pinned.
+[Unit]
+Description=agentteams collab-watch: poll every @@INTERVAL@@ s
+
+[Timer]
+OnActiveSec=60s
+OnUnitActiveSec=@@INTERVAL@@s
+AccuracySec=30s
+Unit=@@UNIT_NAME@@.service
+
+[Install]
+WantedBy=timers.target

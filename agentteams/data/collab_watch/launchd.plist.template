@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- collab-watch: one poll every @@INTERVAL@@ s, run from a sha256-pinned snapshot by its own interpreter with -I.
+     Rendered by `python -m agentteams.collab_watch install` (agentteams/collab_watch/units.py); every value is
+     XML-escaped. The operator loads it with `launchctl bootstrap`; the installer never does.
+     @security SEC-2026-11-30-collab-watch-design, conditions 7 and 10. Integrity-pinned. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>@@LABEL@@</string>
+  <key>ProgramArguments</key>
+  <array>
+@@PROGRAM_ARGUMENTS@@
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>@@PATH@@</string>
+    <key>LANG</key>
+    <string>C.UTF-8</string>
+  </dict>
+  <key>WorkingDirectory</key>
+  <string>/</string>
+  <key>StartInterval</key>
+  <integer>@@INTERVAL@@</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>LowPriorityIO</key>
+  <true/>
+  <key>Umask</key>
+  <integer>63</integer>
+  <key>StandardOutPath</key>
+  <string>@@LOG_DIR@@/service.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>@@LOG_DIR@@/service.err.log</string>
+</dict>
+</plist>

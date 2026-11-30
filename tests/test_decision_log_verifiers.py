@@ -502,7 +502,7 @@ def test_every_gate_call_site_is_listed():
     files = [*(repo / "agentteams").rglob("*.py"), repo / "build_team.py"]
     sources = {f: f.read_text(encoding="utf-8") for f in files}
     constants = dict(_re.findall(r'^([A-Z_]+)\s*=\s*"([a-z][a-z0-9-]*)"', "\n".join(sources.values()), _re.M))
-    call = _re.compile(r"(?:_assert_destructive_action_allowed|check_clearance|_assert_no_unretracted_halt)"
+    call = _re.compile(r"(?:_assert_destructive_action_allowed|check_clearance|spend_clearance|_assert_no_unretracted_halt)"
                        r"\([^)]*?action=(\"[^\"]+\"|[A-Za-z_]+)")
     dynamic = []
     sandbox_sites: list[str] = []
@@ -570,6 +570,23 @@ def test_every_gate_call_site_is_listed():
                 # #616: the signer's refusal of a clearance under an open HALT. HALT scans only, never a clearance.
                 assert "_assert_no_unretracted_halt(output_dir, action=halt_scan_action)" in text
                 assert "_assert_destructive_action_allowed" not in text and "check_clearance" not in text
+            elif arg in {"action", "halt_id"} and path.name == "collab_send_gate.py":
+                # collab-send:<64 hex> (check_send refuses any other shape before its gate calls) and the per-repository
+                # grant collab-send-target:<owner>/<name> (target_action), whose HALT scan also covers the family.
+                from agentteams.cli.collab_send_gate import (
+                    _SEND_ACTION_RE,
+                    SEND_FAMILY,
+                    TARGET_KIND,
+                    target_action,
+                )
+
+                assert {SEND_FAMILY, TARGET_KIND} <= set(GATE_ACTIONS)
+                assert _SEND_ACTION_RE.pattern == r"^collab-send:[0-9a-f]{64}\Z"
+                assert target_action("O/R") == "collab-send-target:o/r"
+                assert text.count("action = target_action(repo)") == 1
+                assert "for halt_id in (TARGET_KIND, action):" in text
+                assert text.index("if not isinstance(action, str) or not _SEND_ACTION_RE.match(action):") < \
+                    text.index("check_clearance(governance_dir, action=action")
             elif arg == "lineage_action" and path.name == "toolchain_group.py":
                 lineage_sites.append(arg)  # the group file's derives_from chain (v1.1.3): exactly one site, below
             else:

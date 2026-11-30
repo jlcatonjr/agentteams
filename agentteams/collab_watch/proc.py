@@ -50,6 +50,26 @@ def _custody_refusal(path: str) -> str | None:
     return None
 
 
+def file_sha256(path: str | os.PathLike[str]) -> str:
+    """The sha256 of a regular file, read without following a symlink (the one file hasher in collab-watch).
+
+    Args:
+        path: The file.
+
+    Returns:
+        The hex digest.
+
+    Raises:
+        OSError: The file can't be opened (missing, a symlink, unreadable).
+    """
+    digest = hashlib.sha256()
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def check_executable(path: str, sha256: str | None) -> str:
     """Check a backend executable before a run: absolute, safely owned, a regular executable, and its hash.
 
@@ -86,14 +106,11 @@ def check_executable(path: str, sha256: str | None) -> str:
         if why:
             raise FetchError(f"the backend executable is not safely owned: {why}")
     if sha256 is not None:
-        digest = hashlib.sha256()
         try:
-            with open(real, "rb") as fh:
-                for chunk in iter(lambda: fh.read(1 << 20), b""):
-                    digest.update(chunk)
+            digest = file_sha256(real)
         except OSError as exc:
             raise FetchError(f"the backend executable can't be read: {type(exc).__name__}") from exc
-        if digest.hexdigest() != sha256:
+        if digest != sha256:
             raise FetchError("the backend executable's sha256 does not match the pin in the config; refusing to run it")
     return real
 
@@ -153,7 +170,7 @@ def _kill_group(proc: subprocess.Popen) -> None:
 
 
 def run_bounded(argv: list[str], env: Mapping[str, str], *, timeout: float = TIMEOUT_S,
-                stdout_cap: int = STDOUT_CAP) -> tuple[int, bytes, bytes]:
+                stdout_cap: int = STDOUT_CAP, stdin_data: bytes | None = None) -> tuple[int, bytes, bytes]:
     """Run argv (never a shell) with a timeout and capped output; the child is killed when either is exceeded.
 
     Args:
@@ -161,6 +178,9 @@ def run_bounded(argv: list[str], env: Mapping[str, str], *, timeout: float = TIM
         env: Its whole environment.
         timeout: Seconds before it is killed.
         stdout_cap: The most stdout bytes accepted.
+        stdin_data: Bytes fed to the child's stdin, which is then closed (default: stdin is ``/dev/null``). Written
+            through the same select loop as the output is read, so a child that writes before it reads can't
+            deadlock it.
 
     Returns:
         ``(returncode, stdout, stderr)``; stderr is capped at :data:`STDERR_CAP` silently.
@@ -169,7 +189,8 @@ def run_bounded(argv: list[str], env: Mapping[str, str], *, timeout: float = TIM
         FetchError: It can't start, exceeds the timeout, or writes more than *stdout_cap* bytes.
     """
     try:
-        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL if stdin_data is None else subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 env=dict(env), cwd="/", shell=False, close_fds=True, start_new_session=True)
     except OSError as exc:
         raise FetchError(f"the backend did not start: {type(exc).__name__}") from exc
@@ -182,6 +203,10 @@ def run_bounded(argv: list[str], env: Mapping[str, str], *, timeout: float = TIM
         raise FetchError("the backend's output pipes did not open")
     sel.register(proc.stdout, selectors.EVENT_READ, out)
     sel.register(proc.stderr, selectors.EVENT_READ, err)
+    pending = memoryview(stdin_data or b"")
+    if proc.stdin is not None:
+        os.set_blocking(proc.stdin.fileno(), False)
+        sel.register(proc.stdin, selectors.EVENT_WRITE, None)
     problem = None
     try:
         while sel.get_map() and problem is None:
@@ -190,6 +215,15 @@ def run_bounded(argv: list[str], env: Mapping[str, str], *, timeout: float = TIM
                 problem = f"the backend timed out after {timeout:g} s"
                 break
             for key, _ in sel.select(left):
+                if key.data is None:   # the child's stdin
+                    try:
+                        pending = pending[os.write(key.fd, pending[:65536]):]
+                    except BrokenPipeError:   # the child stopped reading: the rest is not delivered
+                        pending = pending[:0]
+                    if not pending:
+                        sel.unregister(key.fileobj)
+                        key.fileobj.close()
+                    continue
                 chunk = os.read(key.fd, 65536)
                 if not chunk:
                     sel.unregister(key.fileobj)
@@ -212,6 +246,9 @@ def run_bounded(argv: list[str], env: Mapping[str, str], *, timeout: float = TIM
             proc.wait()
         proc.stdout.close()
         proc.stderr.close()
+        if proc.stdin is not None and not proc.stdin.closed:
+            with contextlib.suppress(BrokenPipeError):
+                proc.stdin.close()
     if problem is not None:
         raise FetchError(problem)
     return rc, bytes(out), bytes(err[:STDERR_CAP])

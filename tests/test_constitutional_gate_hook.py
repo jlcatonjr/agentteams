@@ -577,9 +577,34 @@ def test_a_fleet_run_without_a_lock_lift_is_not_gated() -> None:
 
 # ── The scanner check covers the hook's project, the cwd and the imported tree ─────────────────────
 
-def _gate_in_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scan_digest: str | None):
-    """Install the gate in ``tmp_path/proj`` with a manifest pinning ``agentteams/scan.py``; cwd ``proj/sub``."""
+_SCANNER_FILES = ("agentteams/scan.py", "agentteams/_scan_public_hashes.py", "agentteams/scan_operational.py",
+                  "agentteams/__init__.py")
+_UNRELATED = "agentteams/fences.py"  # pinned, and not part of the scanner
+
+
+def _pin_in_project(proj: Path, recorded: dict[str, str | None]) -> None:
+    """Copy the scanner modules and one unrelated pinned module into *proj* and write its manifest.
+
+    *recorded* overrides what the manifest says for a module: a digest, or ``None`` to leave the module out.
+    Each call rewrites the whole manifest. ``proj/agentteams`` and ``proj/references`` must exist.
+    """
     import hashlib
+
+    modules = {}
+    for rel in (*_SCANNER_FILES, _UNRELATED):
+        data = (REPO / rel).read_bytes()
+        (proj / rel).write_bytes(data)
+        digest = recorded.get(rel, hashlib.sha256(data).hexdigest())
+        if digest is not None:
+            modules[rel] = digest
+    (proj / "references" / "enforcement-integrity.json").write_text(json.dumps({"modules": modules}), encoding="utf-8")
+
+
+def _gate_in_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scan_digest: str | None):
+    """Install the gate in ``tmp_path/proj`` with a manifest pinning the scanner modules; cwd ``proj/sub``.
+
+    *scan_digest* replaces the recorded digest of ``agentteams/scan.py``; ``None`` records the true one.
+    """
     import importlib.util
 
     proj = tmp_path / "proj"
@@ -587,11 +612,7 @@ def _gate_in_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scan_diges
     (proj / "sub").mkdir()
     (proj / "agentteams").mkdir()
     (proj / "references").mkdir()
-    scan = (REPO / "agentteams" / "scan.py").read_bytes()
-    (proj / "agentteams" / "scan.py").write_bytes(scan)
-    digest = scan_digest if scan_digest is not None else hashlib.sha256(scan).hexdigest()
-    (proj / "references" / "enforcement-integrity.json").write_text(
-        json.dumps({"modules": {"agentteams/scan.py": digest}}), encoding="utf-8")
+    _pin_in_project(proj, {"agentteams/scan.py": scan_digest} if scan_digest is not None else {})
     hook = proj / ".claude" / "hooks" / "constitutional-gate.py"
     hook.write_bytes(TEMPLATE.read_bytes())
     monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
@@ -650,6 +671,81 @@ def test_an_undecodable_or_too_deep_manifest_asks_instead_of_crashing(
     gate, proj = _gate_in_project(tmp_path, monkeypatch, None)
     (proj / "references" / "enforcement-integrity.json").write_bytes(manifest)
     assert _write_verdict(gate) == ("ask", "scanner-unverified")
+
+
+@pytest.mark.parametrize("stale", _SCANNER_FILES)
+def test_a_stale_pin_of_any_scanner_module_asks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stale: str) -> None:
+    # Every one of these runs when the scanner is imported, so an edit to any can change its verdict.
+    gate, proj = _gate_in_project(tmp_path, monkeypatch, None)
+    _pin_in_project(proj, {stale: "0" * 64})
+    assert _write_verdict(gate) == ("ask", "scanner-unverified")
+
+
+@pytest.mark.parametrize("left_out", _SCANNER_FILES)
+def test_a_manifest_that_leaves_out_a_scanner_module_asks(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, left_out: str) -> None:
+    gate, proj = _gate_in_project(tmp_path, monkeypatch, None)
+    _pin_in_project(proj, {left_out: None})
+    assert _write_verdict(gate) == ("ask", "scanner-unverified")
+
+
+def test_a_missing_scanner_exemption_module_asks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Without the ask, the hook's import of the scanner would raise, and a crash lets the write through.
+    gate, proj = _gate_in_project(tmp_path, monkeypatch, None)
+    (proj / "agentteams" / "_scan_public_hashes.py").unlink()
+    assert _write_verdict(gate) == ("ask", "scanner-unverified")
+
+
+def test_a_stale_pin_of_an_unrelated_module_does_not_ask(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Only the scanner's own modules gate a write: a stale pin elsewhere must not ask on every write.
+    gate, proj = _gate_in_project(tmp_path, monkeypatch, None)
+    assert _write_verdict(gate) == ("pass", "scan")
+    _pin_in_project(proj, {_UNRELATED: "0" * 64})
+    assert _write_verdict(gate) == ("pass", "scan")
+    _pin_in_project(proj, {_UNRELATED: None})
+    assert _write_verdict(gate) == ("pass", "scan")
+
+
+_LOADED_BY_THE_SCANNER = """
+import sys
+import agentteams.scan as scan
+scan.scan_content("-----BEGIN PUBLIC KEY-----\\nx = 1\\n", filename="a.md")
+print("\\n".join(sorted(m.__file__ for n, m in sys.modules.items() if n.split(".")[0] == "agentteams")))
+"""
+
+
+def test_every_module_the_scanner_loads_is_pinned_and_verified_by_the_gate(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Guard for a later split of scan.py or a new import in it: whatever a fresh interpreter loads from the
+    # package on importing the scanner and scanning content must be pinned and named in the hook's list.
+    import ast
+
+    from agentteams import integrity
+
+    proc = subprocess.run([sys.executable, "-c", _LOADED_BY_THE_SCANNER], cwd=REPO, capture_output=True,
+                          text=True, timeout=120, env={**os.environ, "PYTHONPATH": str(REPO)})
+    assert proc.returncode == 0, proc.stderr
+    loaded = sorted(Path(line).resolve().relative_to(REPO).as_posix() for line in proc.stdout.splitlines())
+    assert "agentteams/scan.py" in loaded and "agentteams/__init__.py" in loaded
+    gate, _ = _gate_in_project(tmp_path, monkeypatch, None)
+    assert [rel for rel in loaded if rel not in integrity.ENFORCEMENT_MODULES] == []
+    assert [rel for rel in loaded if rel != "agentteams/scan.py" and rel not in gate._SCANNER_MODULES] == []
+    # An import inside a function, or by name at run time, would load a module the run above may not reach.
+    for rel in loaded:
+        tree = ast.parse((REPO / rel).read_text(encoding="utf-8"))
+        nested = [n.lineno for fn in ast.walk(tree) if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
+                  for n in ast.walk(fn) if isinstance(n, (ast.Import, ast.ImportFrom))]
+        by_name = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Call)
+                   and getattr(n.func, "id", getattr(n.func, "attr", "")) in ("__import__", "import_module")
+                   and [getattr(arg, "value", None) for arg in n.args] != ["math"]]
+        assert (rel, nested, by_name) == (rel, [], [])
+
+
+def test_the_scanner_names_the_backup_directory_without_importing_backup() -> None:
+    # backup.py is not pinned, so the scanner must not load it; the name it would import is kept equal here.
+    from agentteams import backup, scan
+
+    assert scan._BACKUP_DIR_NAME == backup.BACKUP_DIR_NAME
 
 
 def test_an_unreadable_pinned_scanner_asks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
