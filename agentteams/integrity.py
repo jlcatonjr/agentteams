@@ -46,6 +46,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
                                          # same constitutional weight and must be tracked too.
     "agentteams/cli/decision_chain.py",  # the decisions log's hash chain (deletion detection)
     "agentteams/cli/decision_text.py",   # binds a signed row's conditions/evidence (text_digest)
+    "agentteams/cli/decision_expiry.py",  # a signed row's expires_at, which the gate enforces
+    "agentteams/cli/gates_only.py",  # the gates-only mode: Ed25519-only clearances, no waivers
     "agentteams/governance_logs.py",     # the one appender of signed decision rows: lock, chain-break,
                                          # check_log and forged-record guards, confirm-time prefix (#470)
     "agentteams/cli/decision_lineage.py",  # C-2: derives_from lineage, so a rename can't evade a HALT
@@ -419,6 +421,7 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/cli/clearance_binding.py",      # the sha-bound clearance check operator scripts gate on
     "agentteams/cli/sandbox_effects.py",        # Rule 15/D7: the seven sandbox-relaxation kinds + token vocabulary
     "agentteams/sandbox_tokens.py",             # Rule 15/D7: the grant-token spelling sandbox_effects re-exports
+    "agentteams/slugs.py",                      # the slug checks, relied on by the pinned gates that import it
     "agentteams/cli/sandbox_relaxation_gate.py",  # Rule 15/D7: the Ed25519 gate for turning a sandbox off / widening
     "agentteams/cli/s10_exempt_gate.py",         # Rule 15: the Ed25519 gate for the S-10 local-repository carve-out
     "agentteams/cli/s10_deprecation_gate.py",    # Rule 15: the Ed25519 gate for the S-10 cooldown deprecation (#592)

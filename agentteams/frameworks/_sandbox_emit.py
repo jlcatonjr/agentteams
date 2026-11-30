@@ -118,6 +118,13 @@ _SIGNING_KEY_COMMENT_LINES: list[str] = [
     ".github/copilot-instructions.md (Edit-tool writable).",
 ]
 
+#: Why the confined example asks before every WebFetch.
+_WEBFETCH_ASK_COMMENT_LINES: list[str] = [
+    "",
+    "`permissions.ask` carries \"WebFetch\": the constitutional gate never sees WebFetch and this sandbox",
+    "block confines no network egress, so every fetch asks first (one prompt per fetch; a headless",
+    "`claude -p` run has no one to answer it). To remove it: delete that entry.",
+]
 
 from agentteams.frameworks._signing_key_paths import (  # noqa: F401  re-exported (carved for CH-07)
     SIGNING_KEY_DIR,
@@ -852,9 +859,13 @@ def _inject_sandbox_block(
     for rule in rules:
         if rule not in deny:
             deny.append(rule)
+    # The gate never sees WebFetch and this block confines no egress, so every fetch asks (one prompt per fetch).
+    ask = permissions.setdefault("ask", [])
+    if "WebFetch" not in ask:
+        ask.append("WebFetch")
     comment = data.get("_comment")
     if isinstance(comment, list):
-        extra = list(_SANDBOX_COMMENT_LINES) + _SIGNING_KEY_COMMENT_LINES
+        extra = list(_SANDBOX_COMMENT_LINES) + _SIGNING_KEY_COMMENT_LINES + _WEBFETCH_ASK_COMMENT_LINES
         if deny_read:
             extra += (
                 _READ_EXCLUSION_ABSPATH_COMMENT_LINES

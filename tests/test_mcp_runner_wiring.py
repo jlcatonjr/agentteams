@@ -84,10 +84,12 @@ def test_teams_without_the_switch_have_no_wiring_checks_and_no_grants_means_no_s
     assert switched and not [p for p in switched if "C13" in p]
 
 
-def test_check_wiring_cli_reports_the_runner_problems(rendered):
+def test_check_wiring_cli_reports_the_runner_problems(rendered, tmp_path):
+    home = str(tmp_path / "home")  # the egress report reads the user settings file: never the real one
     proc = subprocess.run([sys.executable, str(REPO / "build_team.py"), "--check-wiring", "--description",
                            str(rendered.parent / "brief.json"), "--framework", "claude",
-                           "--output", str(rendered / ".claude/agents")], capture_output=True, text=True, timeout=300)
+                           "--output", str(rendered / ".claude/agents")], capture_output=True, text=True, timeout=300,
+                          env={**os.environ, "HOME": home, "USERPROFILE": home})
     assert proc.returncode == 1 and "@security C11" in proc.stdout
 
 

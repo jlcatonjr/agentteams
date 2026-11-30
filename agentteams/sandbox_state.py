@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping
 from agentteams import _sandbox_profiles as _profiles
 from agentteams.sandbox_tokens import native_exec_token, read_token, scratch_token, valid_rel
 from agentteams.wasm_config import ON_OFF_VALUES, validate_on_off
+from agentteams.slugs import AGENT_SLUG_RE as _SLUG_RE
 
 if TYPE_CHECKING:
     from agentteams.gate_policy import RecordedPolicy
@@ -49,7 +50,6 @@ BUILD_LOG_EXCEPTIONS_KEY = "sandbox_exceptions"
 
 _BUILD_LOG_REL = "references/build-log.json"
 _LIMIT_KEYS: tuple[str, ...] = ("fuel", "max_memory_bytes", "timeout_s")
-_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _REASON_RE = re.compile(r"^[a-z][a-z0-9:._-]{0,127}$")
 _SUBSTRATE_VALUES = (None, "on", "off")
 
@@ -286,7 +286,7 @@ class SandboxState:
         switches = rec["os"], rec["wasm"]
         if any(v not in ON_OFF_VALUES for v in switches):
             return None
-        if not all(isinstance(rec[k], str) and _REASON_RE.match(rec[k]) for k in ("os_reason", "wasm_reason")):
+        if not all(isinstance(rec[k], str) and _REASON_RE.fullmatch(rec[k]) for k in ("os_reason", "wasm_reason")):
             return None
         langs = rec["wasm_languages"]
         if (not isinstance(langs, list) or len(set(langs)) != len(langs)

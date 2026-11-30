@@ -5,7 +5,7 @@ SECTION MANIFEST
 | sandbox_handoff | FENCED      |
 -->
 
-<!-- AGENTTEAMS:BEGIN sandbox_handoff v=3 -->
+<!-- AGENTTEAMS:BEGIN sandbox_handoff v=4 -->
 # Sandbox Operator Handoff Reference — ProjectRepositories
 
 How an agent running inside an OS sandbox finishes work the sandbox refuses: it writes a reviewable
@@ -77,8 +77,11 @@ reviewable shape:
 `write` validates `bash -n`, and **refuses** a spec that is destructive without a `clearance`, names a
 trust root or capability grant (settings/hook files, approver or manager rosters,
 `management-authority.json`, the integrity manifest, signing keys, the carve-out registry,
-`exception-registry.json`, `carveout-high-water.json` — the operator changes those by hand),
-or carries credential-shaped text. Scripts reference credentials through variables the operator already
+`exception-registry.json`, `carveout-high-water.json`, and the other surfaces' constitution files
+`AGENTS.md`, `AGENTS.override.md`, `.goosehints`, `CLAUDE.local.md` and `.github/instructions/` — the
+operator changes those by hand), runs a self-update render (`agentteams … --self`: the operator runs those
+directly), or carries credential-shaped text. Commit messages and PR titles are checked too, so do not name
+those files in them. Scripts reference credentials through variables the operator already
 has (`"$GITHUB_TOKEN"`), never literal values.
 
 **Signing and approval steps name no key the tool can find itself.** The operator signers
@@ -193,6 +196,6 @@ When the operator says it ran (or at the next turn), run
 | Create a worktree | `git worktree add <dir> <branch>` | The worktree's `.git` gitfile is outside most sandbox grants. |
 | Delete a merged branch | `agentteams --branch-post-merge <branch> --apply` (grant) or `agentteams --branch-cleanup` (clearance) | Destructive — authorization first; raw `git branch -d` only where the branch-lifecycle reference allows it without agentteams. The host may already have deleted the remote branch on merge: treat that as success (§4). |
 | Install a missing tool | `brew install …` / `python -m pip install …` | Says why the tool is needed; pins a version where it can. |
-| Regenerate agent files a sandbox cannot write | `agentteams --update … --merge --yes` | Never `--overwrite` or `--bridge-refresh` without their own clearance. |
+| Regenerate agent files a sandbox cannot write | `agentteams --update … --merge --yes` | Not with `--self`: the operator runs a self-update directly. Never `--overwrite` or `--bridge-refresh` without their own clearance. |
 | Open a URL or app | `open <url>` | Not destructive; often fits in the closing message instead of a script. |
 <!-- AGENTTEAMS:END sandbox_handoff -->

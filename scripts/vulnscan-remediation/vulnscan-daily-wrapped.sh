@@ -69,6 +69,11 @@ rescan() {   # keep the partial summary, run the daily scan again, count the ret
   return $rc
 }
 
+# Record a daily run that has not completed recently before the guard can refuse this one (vulnscan-staleness.sh).
+if [[ "${1:-}" != --ensure-only && -f "$HERE/vulnscan-staleness.sh" ]]; then
+  . "$HERE/vulnscan-staleness.sh"
+  staleness_check "$STATE" "${AGENTTEAMS_VULNSCAN_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/agentteams}/vulnscan.json"
+fi
 # Never scan on the wrong code: a release-tag or PyPI reinstall over the deployed venv (vulnscan-install-guard.sh).
 # A copy installed before the guard existed has no guard file next to it and runs as before.
 if [[ "${1:-}" != --ensure-only && -f "$HERE/vulnscan-install-guard.sh" ]]; then

@@ -72,8 +72,11 @@ Operator flow:
 
 1. Run `agentteams --update --adopt-orphans --dry-run --json`. The `adopt_orphans_merge` object
    names the orchestrator, the exact `agents_to_add` and the clearance status.
-2. Sign a decision with `action_reviewed=adopt-orphans-merge`, `scope=adopt-orphans-merge` and
-   `effect_grants=agents:<a>;agents:<b>…` matching that list (`--sign-decision`).
+2. Sign a decision with `action_reviewed=adopt-orphans-merge`, `scope=adopt-orphans-merge`,
+   `effect_grants=agents:<a>;agents:<b>…` matching that list, and `derives_from` naming the recorded
+   decision it descends from (`--sign-decision`). The `effect_grants` make the row relaxing, so in this
+   governed workspace `--sign-decision` refuses a spec without a resolvable `derives_from` before the key
+   is read, as the gate would refuse the row.
 3. Run `agentteams --update --adopt-orphans`.
 
 ## Subset adoption (`--adopt-only SLUG[,SLUG...]`)

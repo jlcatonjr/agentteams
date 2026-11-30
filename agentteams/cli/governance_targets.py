@@ -42,6 +42,7 @@ GOVERNANCE_TARGET_STEMS: tuple[str, ...] = (
     "enforcement-integrity",       # the integrity manifest
     "agent-privilege",             # the strict-signing switch
     "signing-governed",            # the governed-workspace assertion marker
+    "clearance-gates-only",        # the gates-only marker (Ed25519-only clearances, no waivers)
     "management-directive",        # the directive ledger / machinery
     "security-decision",           # the decision ledger
     "claude-md",                   # the constitution (root CLAUDE.md and .claude/CLAUDE.md; dot-folded)

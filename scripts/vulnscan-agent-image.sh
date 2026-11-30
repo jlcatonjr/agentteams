@@ -10,9 +10,10 @@
 #      sha256 against the digest GitHub publishes for that release asset (refuses on a mismatch, or when GitHub
 #      publishes none unless --trust-download is given), and, for the version agentteams pins
 #      (agent_drivers.<CLI>.image), against the digest recorded there too; codex: when cosign is installed,
-#      also verifies the binary's sigstore bundle (identity: openai/codex's rust-release workflow for the tag),
-#      and a version other than the pinned one must be 14 days old (Rule S-10) unless --trust-download
-#      (not S-10's scan-remediation carve-out: a younger CLI needs a recorded @security clearance);
+#      also verifies the binary's sigstore bundle (identity: openai/codex's rust-release workflow for the tag);
+#      goose, codex and claude: a version other than the pinned one must be 14 days old (Rule S-10; claude's
+#      release date is read from the npm registry) unless --trust-download (not S-10's scan-remediation
+#      carve-out: a younger CLI needs a recorded @security clearance);
 #      copilot: no release checksum exists; the build runs `npm ci --ignore-scripts` from the committed
 #      lockfile (agentteams/data/vulnscan_agent/copilot/) and `npm audit signatures`, and checks the installed
 #      tree's hash against the one agentteams pins (only the pinned version has a lockfile);
@@ -39,13 +40,25 @@ gpg_status_ok() {
   grep -q "^\[GNUPG:\] GOODSIG ${fpr: -16} " <<<"$status" || return 1
   grep -q "^\[GNUPG:\] VALIDSIG $fpr " <<<"$status" || return 1
 }
-# Sourced (tests): define the function only.
+# s10_age_ok CLI VERSION PINNED AGE TRUST: Rule S-10 for an agent CLI. A version other than the pinned one must have
+# been published at least 14 days ago (AGE in days, -1 when unknown, so refused) unless TRUST is true
+# (--trust-download). This is not S-10's scan-remediation carve-out: a younger CLI needs a recorded @security
+# clearance. Prints the refusal on stderr.
+s10_age_ok() {
+  local cli="$1" v="$2" pinned="$3" age="$4" trust="$5"
+  [[ "$age" =~ ^-?[0-9]+$ ]] || age=-1
+  if [ "$v" != "$pinned" ] && [ "$age" -lt 14 ] && [ "$trust" != true ]; then
+    echo "$cli v$v was published $age day(s) ago (unknown: -1): Rule S-10 needs 14; use the pinned v$pinned, or --trust-download with a recorded @security clearance" >&2
+    return 1
+  fi
+}
+# Sourced (tests): define the functions only.
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 
 FRAMEWORK="${FRAMEWORK:-goose}"; GV=""; SRC="$(cd "$(dirname "$0")/.." && pwd)"; TRUST=false
 while [ $# -gt 0 ]; do case "$1" in
   --cli-version|--goose-version) GV="${2:?$1 needs a value}"; shift;; --source) SRC="${2:?--source needs a value}"; shift;;
-  --trust-download) TRUST=true;; -h|--help) sed -n '2,28p' "$0"; exit 0;;
+  --trust-download) TRUST=true;; -h|--help) sed -n '2,30p' "$0"; exit 0;;
   *) echo "unknown option: $1" >&2; exit 2;; esac; shift; done
 case "$FRAMEWORK" in
   goose|claude|copilot|codex) ;;
@@ -103,8 +116,17 @@ print(m["platforms"][sys.argv[2]]["checksum"])' "$WORK/manifest.json" "$CPLAT" "
     echo "sha256 MISMATCH: the manifest lists $SHA, agentteams pins $PINSHA for v$GV — refusing" >&2; exit 1
   fi
   echo "sha256 $SHA ($CPLAT, from the signed manifest; the build re-checks the binary)"
+  if [ "$GV" != "$PINV" ]; then   # the release date, from the npm registry's time map for the same version
+    AGE="$(curl -fsSL https://registry.npmjs.org/@anthropic-ai/claude-code 2>/dev/null | "$PY" -P -c 'import json, sys
+from datetime import datetime, timezone
+t = json.load(sys.stdin).get("time", {}).get(sys.argv[1])
+print((datetime.now(timezone.utc) - datetime.fromisoformat(t.replace("Z", "+00:00"))).days if t else -1)' "$GV" \
+      2>/dev/null || echo -1)"
+    s10_age_ok claude "$GV" "$PINV" "$AGE" "$TRUST" || exit 1
+  fi
 elif [ "$FRAMEWORK" = copilot ]; then
-  # Copilot CLI: no published checksum (plan revision 12). The build runs npm ci from the committed lockfile and
+  # Copilot CLI: no published checksum (plan revision 12). No release-age check either: only the version the
+  # committed lockfile pins can be built, and a new version needs a new lockfile and tree hash in a reviewed commit. The build runs npm ci from the committed lockfile and
   # npm audit signatures, and checks the installed tree against the hash agentteams pins for this architecture.
   echo "== 1/4 copilot v$GV ($DARCH): committed lockfile"
   LOCKV="$("$PY" -P -c 'from agentteams.vulnscan import agent_drivers_copilot as c; print(c.lockfile_version())')"
@@ -146,10 +168,8 @@ elif $TRUST; then
 else
   echo "GitHub publishes no digest for $ASSET; verify $SHA yourself, then re-run with --trust-download" >&2; exit 1
 fi
+s10_age_ok "$FRAMEWORK" "$GV" "$PINV" "$AGE" "$TRUST" || exit 1   # goose and codex alike
 if [ "$FRAMEWORK" = codex ]; then
-  if [ "$GV" != "$PINV" ] && [ "$AGE" -lt 14 ] && ! $TRUST; then
-    echo "codex v$GV was published $AGE day(s) ago (unknown: -1): Rule S-10 needs 14; use the pinned v$PINV, or --trust-download with a recorded @security clearance" >&2; exit 1
-  fi
   ID="https://github.com/openai/codex/.github/workflows/rust-release.yml@refs/tags/$TAG"
   if command -v cosign >/dev/null; then
     curl -fsSL -o "$WORK/codex.sigstore" "https://github.com/$REPO/releases/download/$TAG/codex-$XARCH.sigstore"

@@ -135,6 +135,23 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
 - **Tracking:** the same CHANGELOG entry. A `verified:<evidence>` form is not in 1.1; it is planned for a later
   release.
 
+### A decision row's `expires_at`: what it does not cover
+
+- **What:** the gate refuses a `PASS` or `CONDITIONAL PASS` past its signed `expires_at`, and so do the carry-over
+  and sunset of a standing exception, the off state a spent one-shot sandbox relaxation left behind, a toolchain
+  group's `derives_from` parent and a vulnscan known entry's decision reference. Four limits remain:
+  - In an **unsigned** log the cell is not authenticated: a writer can delete it and so extend the clearance (adding
+    one only restricts). In a signed log the cell is signed, and deleting it, or its column, fails verification.
+  - The comparison uses the **clock of the machine running the gate**. Whoever controls that process's clock can
+    extend a clearance. Leave a margin for skew between the signer's and the gate's clocks.
+  - A **valid waiver** still authorizes an action whose newest `PASS` has expired: a waiver is its own clearance,
+    with its own `expires_at`, use count and signature.
+  - A row's `derives_from` **lineage** in the decisions log needs its parents recorded, not authorizing, so an
+    expired parent still counts as recorded there (it is not a live authorization). A toolchain group's parent
+    must be an authorizing row, so there an expired parent ends the group.
+- **Who:** operators who record time-bounded clearances.
+- **Workaround:** sign decision logs (a `signature` column) so the cell is bound; keep the gate's clock synchronized.
+
 ### Governance reads check for symlinks by path, so a directory swapped mid-read is a race
 
 - **What:** the decision gate refuses a symlinked `references/` directory or a symlinked switch or decisions log
@@ -244,16 +261,17 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
 - **Tracking:** remediation log row 338 (fixed by #224). CHANGELOG `[1.0.0-rc.10]`, "1.0 must-fix set",
   "Disclosure".
 
-### The aggregate cap (constraint-relaxing-authorizations rule, clause d) is not consulted for operator-signed relaxing decisions
+### The aggregate cap (constraint-relaxing-authorizations rule, clause d) does not count signed relaxing decisions no gate registers
 
 - **What:** `exception_registry.assert_within_aggregate_cap` runs on the adopt-merge, sandbox-relaxation and S-10
   paths, and carve-outs (`.agentteams/carveouts.json`) count against the same cap both ways: when they render, and
   (since 2026-11-12) when an exception is minted and in `--audit-exceptions`. Other Ed25519-signed relaxing
-  decisions (cross-repo actions, grants) are bounded only by their own expiry.
+  decisions (cross-repo actions, grants) are bounded only by their own expiry. `--sign-decision` checks the cap for
+  every relaxing clearance, but for these it only prints a notice, and they are not counted.
 - **Who:** operators of signing-governed workspaces who sign relaxing decisions.
 - **Mitigation:** give every signed relaxing decision a short expiry, and review the decision log's open relaxing
-  rows at each release or fleet round. `--audit-exceptions` covers `references/exception-registry.json` and the
-  carve-outs pinned to the team, so it does not see these rows.
+  rows at each release or fleet round. `--audit-exceptions` covers `references/exception-registry.json`, the
+  carve-outs pinned to the team and the signed rows whose gate checks the cap, so it does not see these rows.
 - **Tracking:** remediation log row 337.
 
 ### A cap planted before the exception registry was protected stays in place
@@ -377,9 +395,25 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
   - The opt-in gate decision log (`AGENTTEAMS_GATE_LOG`, an absolute path outside the project and any git work
     tree) records each invocation. This closes the "no record" part only: the log is evidence, not the boundary.
 - **Who:** all Claude teams with the gate hook installed.
-- **Mitigation:** deny or ask WebFetch and unneeded MCP servers in your settings' permission rules. Confine egress
-  (next entry).
+- **Mitigation:** the settings example of a confined, an exclusive, or a cooperative team with the OS sandbox on
+  carries `"WebFetch"` in `permissions.ask`, so once merged every fetch prompts. A headless `claude -p` run of such
+  a team has no one to answer the prompt, so its fetches do not go through. `--check-wiring` notes when the rule is
+  not merged, when a `permissions.allow` holds a WebFetch rule, and when `permissions.defaultMode` is
+  `bypassPermissions` (how either interacts with the ask rule is not verified). For other teams, deny or ask
+  WebFetch yourself. Deny unneeded MCP servers in your settings' permission rules. Confine egress (see the network
+  egress entry below).
 - **Tracking:** remediation log rows 388 and 413. Threat model v3, section 2a.
+
+### A script written by the agent and run later passes both checks
+
+- **What:** the gate scans a Write for high-severity content and a Bash command for an egress shape. A script the
+  agent decoded in-model, written with Write (no flagged phrase in it), then run as an ordinary command
+  (`python3 tool.py`, no egress shape on the command line) passes both. What the script does when it runs is not
+  inspected.
+- **Who:** all Claude teams with the gate hook installed.
+- **Mitigation:** none in the gate. Confine network egress (the entry on network egress below), so a script that
+  runs still cannot reach an unlisted host, and review agent-written executables before running them.
+- **Tracking:** threat model v3, section 2a (`references/redteam-threat-model.md`).
 
 ### The gate asks on some git config that runs a program, not all
 
@@ -438,11 +472,18 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
   - Claude Code ignores `sandbox.network.strictAllowlist` in project settings; it is honoured only in user or
     managed settings (row 410).
   - Under a user-level strict allowlist, the project's own `allowedDomains` are inert (row 414).
-  - So a repository cannot confine, or grant itself, egress.
+  - So a repository cannot confine, or grant itself, egress, and agentteams emits no project `sandbox.network`
+    block.
+  - Even a user-level strict allowlist binds only sandboxed Bash and its child processes. It does not cover MCP
+    servers, hooks, or markdown image and link URLs rendered into chat output, and a host it allows can still
+    carry data out.
 - **Who:** every team that relies on the project settings for network confinement.
 - **Mitigation:** set the allowlist in user or managed settings, or wrap the session in
   `sandbox/confine-run.sh --egress deny` (or `proxy`). `--egress proxy` on Linux needs a network namespace that
-  `egress-netns-wiring.sh` creates, and that script is not in the repository.
+  `egress-netns-wiring.sh` creates, and that script is not in the repository. `--check-wiring` reports, from the
+  project and user settings, whether a strict allowlist is set (`UNCONFINED` or `UNKNOWN` otherwise; `NOT IN
+  EFFECT` when `sandbox.enabled` is not `true` or `allowUnsandboxedCommands` is not `false` in the effective
+  settings), and names a project-scoped `strictAllowlist` as ignored. It does not read managed settings or see an outer wrapper.
 - **Tracking:** remediation log rows 387, 410 and 414.
 
 ## Codex (`--framework codex`)
@@ -492,14 +533,23 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
   ([`interop_write_policy`](api-reference/interop-write-policy.md#codex-imports-since-2026-10-27); found by
   mathAgents).
 
-### The Codex role gate is not pinned to a codex-cli version
+### The Codex role gate runs only on the codex-cli versions it was tested on
 
-- **What:** the generated role gate reads Codex's hook input, including fields Codex does not document. A future
-  codex-cli release could change those fields, and nothing in the gate or the launcher detects that.
-- **Who:** Codex teams under `write_policy: orchestrator-only`.
-- **Workaround:** pin codex-cli yourself, and re-run your launcher checks after any Codex upgrade.
-- **Tracking:** 1.0 known limitation. A version pin that fails closed on an untested codex-cli is planned for 1.0.x
-  (found by baseAgent).
+- **What:** the generated role gate reads Codex's hook input, including fields Codex does not document, and a
+  codex-cli release could change them. So `.codex/confined-run.example.sh`, when it starts the gate (under
+  `write_policy: orchestrator-only`, or with WASM on), refuses to launch unless `codex --version` reports exactly a
+  tested version (today `codex-cli 0.160.1`). An unreadable answer, an error or no answer within 10 seconds also
+  refuses. There is no switch to run an untested version: a version is added only in an agentteams release, after
+  the hook probes are re-run on it.
+- **Who:** Codex teams under the role gate that run a newer or older codex-cli. Until agentteams lists their
+  version, the runner refuses every launch.
+- **Workaround:** install a tested version (for example `npm install -g @openai/codex@0.160.1`), or update
+  agentteams to a release that lists yours.
+- **Residual:** the runner resolves `codex` once, refuses it inside the project, `CODEX_HOME` or a write root, and
+  starts exactly that path, but it trusts what that program says about itself. A wrapper outside those paths that
+  prints a tested version while starting another release passes. `codex --version` runs outside the launcher, as
+  the operator; a check that times out is killed, but a child process it started is not.
+- **Tracking:** 1.0 known limitation, now a refusal (found by baseAgent).
 
 ## Copilot (`--framework copilot-vscode`, `--framework copilot-cli`)
 

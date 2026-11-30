@@ -26,6 +26,7 @@ Integrity-pinned: it emits a boundary (the runner) and pins the gate's hash.
 from __future__ import annotations
 
 import hashlib
+import re
 import sys
 from typing import Any
 
@@ -33,6 +34,7 @@ from agentteams.frameworks._codex_role_gate_emit import (
     CODEX_HOOKS_PROJECT_PATH,
     CODEX_ROLE_GATE_PROJECT_PATH,
     CODEX_ROLE_GATE_SHA256,
+    CODEX_TESTED_VERSIONS,
     codex_hooks_json,
     codex_role_gate_enabled,
     role_gate_output_files,
@@ -79,7 +81,8 @@ def codex_sandbox_feature_enabled(manifest: dict[str, Any]) -> bool:
 
 
 #: Runs INSIDE the launcher as ``bash -c "$SELF_PROBE" codex-confined <codex args>`` and then becomes Codex
-#: (``exec``), so the probe and Codex run under the same profile. It checks that the boundary the runner asked
+#: (``exec "$AGENTTEAMS_CODEX_BIN"``: under a gate, the absolute path the runner version-checked; else ``codex``), so the
+#: probe and Codex run under the same profile. It checks that the boundary the runner asked
 #: for actually holds, from the inside, and refuses to start Codex otherwise (exit 3). Whether a key, a legacy
 #: key file or ``.agentteams`` exists is read OUTSIDE (``AGENTTEAMS_PROBE_*``), because inside, a path the
 #: profile denies can look absent and a probe would pass trivially. ``: >>`` opens for append and writes
@@ -101,7 +104,7 @@ _RUNNER_SELF_PROBE = (
     'unwritable "$CODEX_HOME/config.toml"; unwritable "$CODEX_HOME/hooks.json"\n'
     'if [ "$AGENTTEAMS_PROBE_GATE" = 1 ]; then\n'
     '  unwritable "$AGENTTEAMS_ROOT/.codex/hooks.json"; unwritable "$AGENTTEAMS_ROOT/.agentteams/bin/codex-role-gate.py"; fi\n'
-    "exec codex \"$@\"'\n"
+    "exec \"$AGENTTEAMS_CODEX_BIN\" \"$@\"'\n"
 )
 
 
@@ -145,14 +148,18 @@ def _runner_label(gate: bool, wasm_gate: bool = False) -> str:
     )
 
 
-def _runner_gate_block(readfs: bool = True) -> str:
+def _runner_gate_block(writable: str, readfs: bool = True) -> str:
     """Return the runner lines that enforce the role gate's preconditions before launch.
 
     Checks the gate, the read-only server and ``.codex/hooks.json`` against their pins (refusing a missing,
     symlinked or changed copy), then puts the read-only server's entry in ``CODEX_HOME/config.toml``:
     written when the file is empty, required verbatim when the operator has their own config.
 
+    Also resolves ``codex`` and ``python3`` once, to absolute paths outside every path agents can write
+    (:func:`_runner_outside_block`), and refuses a codex-cli the gate was not tested on (:func:`_runner_version_block`).
+
     Args:
+        writable: The runner's write-root bash expressions, space-separated (as passed to ``--writable``).
         readfs: False for the WASM-mode gate (P13): no read-only server is pinned or configured.
 
     Returns:
@@ -163,6 +170,7 @@ def _runner_gate_block(readfs: bool = True) -> str:
     hooks_sha = hashlib.sha256(codex_hooks_json().encode("utf-8")).hexdigest()
     policy = "write_policy orchestrator-only" if readfs else "the WASM native-exec gate"
     return (
+        _runner_outside_block(writable) + _runner_version_block() +
         f"# {policy}: the role gate's files must be exactly what agentteams shipped.\n"
         'sha(){ { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | cut -d" " -f1; }\n'
         'pin(){ if [ ! -f "$1" ] || [ -L "$1" ] || [ "$(sha "$1")" != "$2" ]; then\n'
@@ -176,12 +184,7 @@ def _runner_gate_block(readfs: bool = True) -> str:
         '# writable PATH entry (a project venv, say) can stand in for python3. Override: AGENTTEAMS_CODEX_PYTHON.\n'
         'PY="${AGENTTEAMS_CODEX_PYTHON:-$(command -v python3 || true)}"\n'
         'case "$PY" in /*) ;; *) echo "REFUSING: no absolute python3 (set AGENTTEAMS_CODEX_PYTHON)." >&2; exit 2 ;; esac\n'
-        '# Follow a symlinked interpreter to its target, so a link outside the project into it is caught.\n'
-        'n=0; while [ -L "$PY" ] && [ "$n" -lt 40 ]; do\n'
-        '  t="$(readlink "$PY")"; case "$t" in /*) PY="$t" ;; *) PY="$(dirname "$PY")/$t" ;; esac; n=$((n + 1)); done\n'
-        'PY="$(cd "$(dirname "$PY")" && pwd -P)/$(basename "$PY")"\n'
-        'case "$PY/" in "$ROOT"/*|"$CODEX_HOME"/*|*[\\"\\\\]*|*[[:cntrl:]]*)\n'
-        '  echo "REFUSING: python3 at $PY is inside a path agents can write (or unquotable); set AGENTTEAMS_CODEX_PYTHON to an interpreter outside the project." >&2; exit 2 ;; esac\n'
+        'outside "$PY" python3 "set AGENTTEAMS_CODEX_PYTHON to an interpreter outside the project."; PY="$RESOLVED"\n'
         + ('if grep -qs agentteams_readfs "$ROOT/.codex/config.toml"; then   # any form: table, dotted key, inline\n'
            '  echo "REFUSING: $ROOT/.codex/config.toml mentions agentteams_readfs; only the runner may define that server." >&2; exit 2; fi\n'
            if readfs else '') +
@@ -195,6 +198,87 @@ def _runner_gate_block(readfs: bool = True) -> str:
         f'  echo "REFUSING: nested Codex config or hooks found; under {policy} only $ROOT/.codex/ may hold them:" >&2\n'
         '  printf \'%s\\n\' "$NESTED" >&2; exit 2; fi\n'
         + (_readfs_config_block(READFS_PROTECTED_PATH) if readfs else "")
+    )
+
+
+#: Seconds the runner waits for ``codex --version`` before refusing.
+_VERSION_TIMEOUT_SECONDS = 10
+_VERSION_RE = re.compile(r"[0-9]+(?:\.[0-9]+)+", re.ASCII)
+
+
+def _runner_outside_block(writable: str) -> str:
+    """Return the bash ``outside`` function: resolve an absolute program path and refuse one agents could write.
+
+    ``outside PATH WHAT HINT`` follows PATH's symlinks (at most 40), makes its directory physical, and refuses
+    (exit 2) a result inside the project, ``CODEX_HOME`` or a write root, or one with a quote, backslash or
+    control character. It sets ``RESOLVED``. The runner uses it for ``python3`` and for ``codex``.
+
+    Args:
+        writable: The runner's write-root bash expressions, space-separated.
+
+    Returns:
+        Bash lines.
+    """
+    return (
+        f'WROOTS=( "$ROOT" "$CODEX_HOME" {writable} )\n'
+        '# Follow a symlinked program to its target, so a link from outside into a writable path is caught.\n'
+        'outside(){ local p="$1" n=0 t r\n'
+        '  while [ -L "$p" ] && [ "$n" -lt 40 ]; do\n'
+        '    t="$(readlink "$p")"; case "$t" in /*) p="$t" ;; *) p="$(dirname "$p")/$t" ;; esac; n=$((n + 1)); done\n'
+        '  p="$(cd "$(dirname "$p")" && pwd -P)/$(basename "$p")"\n'
+        '  for r in "${WROOTS[@]}"; do r="$(cd "$r" 2>/dev/null && pwd -P || printf %s "$r")"\n'
+        '    case "$p/" in "$r"/*) echo "REFUSING: $2 at $p is inside a path agents can write; $3" >&2; exit 2 ;; esac; done\n'
+        '  case "$p" in *[\\"\\\\]*|*[[:cntrl:]]*) echo "REFUSING: $2 at $p is unquotable; $3" >&2; exit 2 ;; esac\n'
+        '  RESOLVED="$p"; }\n'
+    )
+
+
+def _runner_version_block() -> str:
+    """Return the runner lines that refuse a codex-cli the role gate was not tested on.
+
+    Resolves ``codex`` once (``CODEX_BIN``, through ``outside``), runs ``"$CODEX_BIN" --version`` outside the
+    launcher, and the launcher later starts that same path (``AGENTTEAMS_CODEX_BIN``). The output must be exactly
+    ``codex-cli <v>`` and one newline, byte for byte (so a NUL that bash would drop still refuses), for a ``<v>`` in
+    :data:`CODEX_TESTED_VERSIONS`, with exit 0 within :data:`_VERSION_TIMEOUT_SECONDS`. Anything else refuses with
+    exit 2. There is no way to accept another version short of adding it to the tuple, which re-pins this module.
+
+    Returns:
+        Bash lines.
+
+    Raises:
+        ValueError: When :data:`CODEX_TESTED_VERSIONS` is empty or an entry is not a dotted number.
+    """
+    if not CODEX_TESTED_VERSIONS:
+        raise ValueError("CODEX_TESTED_VERSIONS is empty: the Codex runner would refuse every codex-cli")
+    bad = [v for v in CODEX_TESTED_VERSIONS if not (isinstance(v, str) and _VERSION_RE.fullmatch(v))]
+    if bad:
+        raise ValueError(f"CODEX_TESTED_VERSIONS entries must be dotted numbers such as 0.160.1, not {bad!r}")
+    tested = ", ".join(CODEX_TESTED_VERSIONS)
+    patterns = "|".join(f"$'{len(f'codex-cli {v}'.encode()) + 1}:codex-cli {v}\\n'" for v in CODEX_TESTED_VERSIONS)
+    secs = _VERSION_TIMEOUT_SECONDS
+    return (
+        "# The role gate reads hook input Codex does not document, so it runs only on a codex-cli it was tested on.\n"
+        "# codex is resolved once; the launcher starts exactly the path checked here.\n"
+        'CODEX_BIN="$(command -v codex || true)"\n'
+        'case "$CODEX_BIN" in /*) ;; *) echo "REFUSING: codex on PATH is not a program file ($CODEX_BIN)." >&2; exit 2 ;; esac\n'
+        'outside "$CODEX_BIN" codex "install codex-cli outside the project and its write roots."; CODEX_BIN="$RESOLVED"\n'
+        "# Output goes to a file, not a pipe, so a process that keeps the output open cannot stall the check.\n"
+        'VF="$(mktemp "${TMPDIR:-/tmp}/codex-version.XXXXXX")" || {\n'
+        '  echo "REFUSING: cannot create a temporary file to read codex --version (check TMPDIR)." >&2; exit 2; }\n'
+        """trap 'rm -f "$VF"; exit 2' INT TERM HUP\n"""
+        '"$CODEX_BIN" --version </dev/null >"$VF" 2>/dev/null & VP=$!\n'
+        """{ trap 'kill "$VS"; exit 0' TERM; """
+        f'sleep {secs} & VS=$!; wait "$VS"; kill -9 "$VP"; }} >/dev/null 2>&1 & VW=$!\n'
+        'VR=0; wait "$VP" || VR=$?; kill "$VW" 2>/dev/null || true\n'
+        'VB="$(wc -c < "$VF")"; CV="$(cat "$VF"; echo .)"; rm -f "$VF"; trap - INT TERM HUP\n'
+        'CV="${CV%.}"; [ "$VR" = 0 ] || CV=""\n'
+        f'case "$((VB)):$CV" in {patterns}) ;; *)\n'
+        '  SEEN="$( { printf %s "$CV" | head -n 1 | LC_ALL=C tr -cd "[:print:]" | cut -c1-80; } || true)"\n'
+        f'  echo "REFUSING: the agentteams role gate was tested only on codex-cli {tested}, and $CODEX_BIN --version" >&2\n'
+        f'  echo "  reported \'${{SEEN:-nothing usable (it failed, printed nothing or took over {secs} seconds)}}\'. A codex-cli it was not tested on may" >&2\n'
+        '  echo "  send hook input the gate misreads, which would let spawned agents past it. Install a tested version" >&2\n'
+        f'  echo "  (for example: npm install -g @openai/codex@{CODEX_TESTED_VERSIONS[-1]}) and rerun, or update agentteams" >&2\n'
+        '  echo "  to a release that lists yours." >&2; exit 2 ;; esac\n'
     )
 
 
@@ -275,6 +359,7 @@ def _build_codex_runner(manifest: dict[str, Any]) -> str:
     from agentteams.frameworks._write_roots import runner_exclude_flags, validate_write_roots
 
     roots = validate_write_roots(manifest.get("workspace_write_roots") or ["."], manifest)
+    root_exprs = " ".join(_runner_root_expr(r) for r in roots)
     writable_flags = " ".join(f"--writable {_runner_root_expr(r)}" for r in roots)
     exclude_flags, skipped_note = runner_exclude_flags(manifest)
     gate = codex_role_gate_enabled(manifest)
@@ -282,7 +367,7 @@ def _build_codex_runner(manifest: dict[str, Any]) -> str:
 
     wasm_gate = codex_wasm_gate_enabled(manifest)   # P13: never together with gate (needs no write_policy)
     hook = gate or wasm_gate
-    gate_block = _runner_gate_block() if gate else (_runner_gate_block(readfs=False) if wasm_gate else "")
+    gate_block = _runner_gate_block(root_exprs, readfs=gate) if hook else ""
     # METAPLAN R1 (P00 D11): .agentteams is protected unconditionally below; when WASM is on, also each MCP config
     # path that launches agentteams_wasm (validated plain relative paths, so safe unquoted in the loop).
     from agentteams.frameworks._control_plane_protect import control_plane_for
@@ -294,7 +379,8 @@ def _build_codex_runner(manifest: dict[str, Any]) -> str:
     # Under the write policy the runner pins WASM mode off and marks the policy, so the gate never runs in WASM mode
     # there whatever the launcher's environment carries (an explicit --setenv wins over --env-allow).
     policy_flags = " --setenv AGENTTEAMS_CODEX_WASM=0 --setenv AGENTTEAMS_CODEX_WRITE_POLICY=1" if gate else ""
-    py_setenv = ((' --setenv AGENTTEAMS_PYTHON="$PY"' if hook else "") + policy_flags
+    py_setenv = ((' --setenv AGENTTEAMS_PYTHON="$PY" --setenv AGENTTEAMS_CODEX_BIN="$CODEX_BIN"' if hook
+                  else " --setenv AGENTTEAMS_CODEX_BIN=codex") + policy_flags
                  + (runner_env_flags(manifest) if wasm_gate else ""))
     return (
         "#!/usr/bin/env bash\n"

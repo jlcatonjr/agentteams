@@ -15,9 +15,10 @@ out (both stated in ``wasm_enforcement``). Integrity-pinned: it decides when the
 
 from __future__ import annotations
 
-import re
 import sys
 from typing import Any
+
+from agentteams.slugs import AGENT_SLUG_RE as _SLUG_RE
 
 __all__ = [
     "codex_wasm_gate_emitted",
@@ -25,8 +26,6 @@ __all__ = [
     "runner_env_flags",
     "wasm_gate_output_files",
 ]
-
-_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 
 def codex_wasm_gate_enabled(manifest: dict[str, Any]) -> bool:

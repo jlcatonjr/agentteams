@@ -13,7 +13,14 @@ and tests resolve these symbols from `agentteams.emit` unchanged.
 ## Key surface
 - `MergeResult` — outcome of a single fenced-content merge (replaced/added/orphaned/preserved
   sections, parse errors, shrink notices, lost-fence bodies).
-- `_extract_fenced_regions(content)` — map of `section_id → fenced body` (or an error string).
+- `_extract_fenced_regions(content)` — map of `section_id → fenced body` (or an error string). It parses with
+  `unfenced.validate_fences(content, orphan_end="ignore")`, the parser the `--term-check` gate also uses
+  (strictly), so both judge a file's fences alike.
+- `unfenced.validate_fences(text, *, orphan_end="refuse")` — the fences as `FenceSpan` character offsets
+  (`sid`, `start`, `body_start`, `body_end`, `end`), or the first problem: a nested BEGIN, a mismatched END, an
+  unclosed BEGIN, a repeated section id, and (unless `orphan_end="ignore"`) an END outside any fence.
+  `unfenced.FENCE_BEGIN_RE` / `FENCE_END_RE` are the public marker patterns (the `_`-prefixed names remain as
+  aliases for one release).
 - `_merge_fenced_content(...)` — re-render only the template-owned fenced regions, preserving
   user content outside fences; honors the shrink policy.
 - `_detect_fence_shrink(...)` — heuristic that flags a regenerated fence body as materially

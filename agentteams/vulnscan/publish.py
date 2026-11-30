@@ -129,9 +129,9 @@ def build(*, ops_repo: str, remote_url: str, node_id: str, owner_id: int, govern
         raise PublishError(f"days must be 1..{MAX_DAYS}")
     if not 1 <= max_uses <= MAX_USES:
         raise PublishError(f"max_uses must be 1..{MAX_USES}")
-    if not _KEY_ID_RE.match(key_id):
+    if not _KEY_ID_RE.fullmatch(key_id):
         raise PublishError(f"malformed key_id {key_id!r}")
-    if not isinstance(node_id, str) or not _NODE_ID_RE.match(node_id):
+    if not isinstance(node_id, str) or not _NODE_ID_RE.fullmatch(node_id):
         raise PublishError(f"malformed node_id {node_id!r}")
     if isinstance(owner_id, bool) or not isinstance(owner_id, int) or owner_id <= 0:
         raise PublishError("owner_id must be a positive integer (the GitHub numeric user id)")
@@ -188,7 +188,7 @@ def install(record: dict[str, Any]) -> Path:
     Raises:
         PublishError: Unsigned or malformed record.
     """
-    if not _ID_RE.match(str(record.get("grant_id", ""))) or not record.get("signature"):
+    if not _ID_RE.fullmatch(str(record.get("grant_id", ""))) or not record.get("signature"):
         raise PublishError("refusing to install an unsigned or malformed publish grant")
     d = grants_dir()
     d.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -208,7 +208,7 @@ def revoke(grant_id: str) -> bool:
     Returns:
         Whether a file was removed.
     """
-    if not _ID_RE.match(grant_id):
+    if not _ID_RE.fullmatch(grant_id):
         return False
     path = grants_dir() / f"{grant_id}.json"
     if path.is_file():
@@ -232,12 +232,12 @@ def verify(record: dict[str, Any], *, now: datetime | None = None) -> None:
     now = now or datetime.now(UTC)
     if not isinstance(record, dict) or set(record) != {*FIELDS, "signature"}:
         raise PublishError("unexpected or missing fields")
-    if not _ID_RE.match(str(record["grant_id"])):
+    if not _ID_RE.fullmatch(str(record["grant_id"])):
         raise PublishError("malformed grant_id")
     owner = record["owner_id"]
     if isinstance(owner, bool) or not isinstance(owner, int) or owner <= 0:
         raise PublishError("malformed owner_id")
-    if not isinstance(record["node_id"], str) or not _NODE_ID_RE.match(record["node_id"]):
+    if not isinstance(record["node_id"], str) or not _NODE_ID_RE.fullmatch(record["node_id"]):
         raise PublishError("malformed node_id")
     _check_remote_url(record["remote_url"])
     issued = datetime.fromisoformat(record["issued"])
@@ -364,7 +364,7 @@ def _fence_opener(line: str) -> tuple[str, bool] | None:
         true only for a backtick run immediately followed by ``text`` (what ``report_store.fence``
         writes) — or ``None`` when the line opens no fence.
     """
-    m = _FENCE_OPEN.match(line)
+    m = _FENCE_OPEN.fullmatch(line)
     if not m:
         return None
     bar, info = m.group(1), m.group(2)
@@ -454,7 +454,7 @@ def _check_files(files: dict[str, str]) -> tuple[dict[str, str], int]:
         raise executor.ExecError(f"{len(files)} files exceed the cap of {MAX_FILES}")
     out: dict[str, str] = {}
     for name, text in files.items():
-        if not isinstance(name, str) or not _NAME_RE.match(name) or not isinstance(text, str):
+        if not isinstance(name, str) or not _NAME_RE.fullmatch(name) or not isinstance(text, str):
             raise executor.ExecError(f"bad file name or content: {str(name)[:80]!r}")
         if "\x00" in text:
             raise executor.ExecError(f"{name}: contains NUL")
@@ -597,7 +597,7 @@ def _branch_checks(repo: Path) -> list[str]:
     if not heads:
         return []
     sha = heads[0]
-    if not _SHA_RE.match(sha):
+    if not _SHA_RE.fullmatch(sha):
         return [f"unexpected ls-remote output for {BRANCH}"]
     executor.git(repo, "fetch", "-q", "--no-tags", "origin", f"refs/heads/{BRANCH}", push=True)
     listed = executor.git(repo, "ls-tree", "-r", "--name-only", sha, "--", ".github/workflows").strip()
@@ -628,7 +628,7 @@ def preflight(grant_record: dict[str, Any]) -> list[str]:
             return problems
         view = _gh_json("repo", "view", str(grant_record["remote_url"]), "--json", "id,isPrivate,nameWithOwner")
         nwo = str(view.get("nameWithOwner", ""))
-        if not _NWO_RE.match(nwo) or ".." in nwo:
+        if not _NWO_RE.fullmatch(nwo) or ".." in nwo:
             return [f"gh repo view returned a malformed nameWithOwner {nwo[:100]!r}"]
         if view.get("id") != grant_record["node_id"]:
             problems.append(f"repository node id {view.get('id')!r} is not the pinned {grant_record['node_id']!r}")
@@ -662,7 +662,7 @@ def preflight(grant_record: dict[str, Any]) -> list[str]:
 
 def _run_date(run_dir: Path) -> str:
     name = Path(run_dir).name
-    return name if _DATE_RE.match(name) else f"{datetime.now(UTC):%Y-%m-%d}"
+    return name if _DATE_RE.fullmatch(name) else f"{datetime.now(UTC):%Y-%m-%d}"
 
 
 def _fresh_worktree(repo: Path, wt: Path, base: str) -> None:
@@ -678,7 +678,7 @@ def _commit(repo: Path, files: dict[str, str], rel: str, run_id: str) -> str:
     heads = executor.git(repo, "ls-remote", "--heads", "origin", f"refs/heads/{BRANCH}", push=True).split()
     parent = heads[0] if heads else ""
     if parent:
-        if not _SHA_RE.match(parent):
+        if not _SHA_RE.fullmatch(parent):
             raise executor.ExecError(f"unexpected ls-remote output for {BRANCH}")
         executor.git(repo, "fetch", "-q", "--no-tags", "origin", f"refs/heads/{BRANCH}", push=True)
     wt = paths.state_dir() / "publish-wt"
@@ -755,7 +755,7 @@ def publish(grant_record: dict[str, Any], run_dir: Path, run_id: str, files: dic
             rows = ledger.read()
         except ValueError as exc:
             return {"status": "refused", "detail": f"ledger integrity failure — refusing everything: {exc}"}
-        if not isinstance(run_id, str) or not _RUN_ID_RE.match(run_id):
+        if not isinstance(run_id, str) or not _RUN_ID_RE.fullmatch(run_id):
             return _refuse(grant_record, str(run_id), "malformed run_id")
         try:
             _gate(grant_record, rows)

@@ -84,8 +84,8 @@ def test_text_digest_is_sha256_of_the_length_prefixed_stripped_texts() -> None:
     assert text_digest_for({"conditions": "x"}) == text_digest_for({"conditions": "x", "evidence": ""})
 
 
-def test_text_digest_is_the_last_optional_signed_axis() -> None:
-    assert dl._OPTIONAL_SIGNED_AXES[-1] == TEXT_DIGEST_FIELD
+def test_text_digest_is_the_last_optional_signed_axis_before_expires_at() -> None:
+    assert dl._OPTIONAL_SIGNED_AXES[-2:] == (TEXT_DIGEST_FIELD, "expires_at")
     assert TEXT_DIGEST_FIELD in dl.SIGNED_DECISION_COLUMNS
 
 

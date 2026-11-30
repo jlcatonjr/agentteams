@@ -229,7 +229,7 @@ def _yaml_tree(text: str) -> dict:
     for raw in text.splitlines():
         if not raw.strip() or raw.lstrip().startswith("#") or "\t" in raw[:len(raw) - len(raw.lstrip())]:
             continue
-        hit = _YAML_KEY.match(raw)
+        hit = _YAML_KEY.fullmatch(raw)
         if not hit or raw.lstrip().startswith("- "):
             continue
         indent, key, value = len(hit.group(1)), _unquote(hit.group(2)), hit.group(3)
@@ -473,10 +473,10 @@ def read_gemfile_lock(path: Path) -> LockRead:
         elif line == "  specs:":
             in_specs = True
         elif in_specs and line.startswith("    ") and not line.startswith("     "):
-            hit = _GEM_SPEC.match(line)
+            hit = _GEM_SPEC.fullmatch(line)
             if not hit:
                 raise _unusual("Gemfile.lock: a gem")
-            if not remotes or not all(_RUBYGEMS.match(r) for r in remotes):
+            if not remotes or not all(_RUBYGEMS.fullmatch(r) for r in remotes):
                 other += 1
                 continue
             name, version = hit.group(1), _GEM_PLATFORM.sub("", hit.group(2))
@@ -514,7 +514,7 @@ def read_gradle_lockfile(path: Path) -> LockRead:
         line = raw.strip()
         if not line or line.startswith("#") or line.startswith("empty="):
             continue
-        hit = _GRADLE_LINE.match(line)
+        hit = _GRADLE_LINE.fullmatch(line)
         if not hit:
             raise Unreadable("gradle.lockfile: a malformed line: not read")
         name, version = f"{hit.group(1)}:{hit.group(2)}", hit.group(3)

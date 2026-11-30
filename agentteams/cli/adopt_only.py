@@ -58,8 +58,8 @@ from agentteams.cli.json_mode import is_json_mode, json_stdout
 from agentteams.cli.output_target import resolve_output_dir
 from agentteams.frameworks.registry import FRAMEWORKS
 from agentteams.yaml_frontmatter import parse_yaml_front_matter
+from agentteams.slugs import AGENT_SLUG_RE as _SLUG_RE
 
-_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _FENCE_RE = re.compile(
     r"^(?P<indent>[ \t]*)<!-- AGENTTEAMS:BEGIN routing_table_rows\b[^\n]*-->\n"
     r"(?P<body>.*?)"

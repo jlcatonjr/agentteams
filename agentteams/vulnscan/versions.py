@@ -63,7 +63,7 @@ def version_key(version: str) -> tuple:
     if "!" in v:
         head, v = v.split("!", 1)
         epoch = _num(head) if head.isascii() and head.isdigit() else 0
-    m = _SPLIT.match(v)
+    m = _SPLIT.fullmatch(v)
     if not m:
         return (epoch, (), -1, _tokens(v))
     nums = tuple(_num(p) for p in m.group(1).split("."))
@@ -105,7 +105,7 @@ def is_final(version: str) -> bool:
     Returns:
         Whether the version is a final release.
     """
-    return bool(_FINAL.match(version.strip()))
+    return bool(_FINAL.fullmatch(version.strip()))
 
 
 def major(version: str) -> int | None:
@@ -117,5 +117,5 @@ def major(version: str) -> int | None:
     Returns:
         The major version number.
     """
-    m = _SPLIT.match(version.strip().lstrip("vV"))
+    m = _SPLIT.fullmatch(version.strip().lstrip("vV"))
     return _num(m.group(1).split(".")[0]) if m else None

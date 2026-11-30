@@ -193,7 +193,7 @@ def validate(doc: object, *, signed: bool = True) -> dict:
     seq = doc.get("sequence")
     if not isinstance(seq, int) or isinstance(seq, bool) or seq < 1:
         raise DevMergeError("sequence must be a positive integer")
-    if not isinstance(doc.get("key_id"), str) or not tg._KEY_ID_RE.match(doc["key_id"]):
+    if not isinstance(doc.get("key_id"), str) or not tg._KEY_ID_RE.fullmatch(doc["key_id"]):
         raise DevMergeError("key_id must be a bare key-file stem")
     ws = doc.get("workspaces")
     if not isinstance(ws, list) or not ws:
@@ -355,7 +355,7 @@ def merge_action_id(repo: str, number: int, head_sha: str) -> str:
         ValueError: *repo* is not ``owner/name``, *number* is not a positive integer, or *head_sha* is not 40 hex.
     """
     if not (isinstance(repo, str) and _REPO_ID_RE.fullmatch(repo)) or isinstance(number, bool) or not (
-            isinstance(number, int) and number > 0) or not (isinstance(head_sha, str) and _SHA_RE.match(head_sha.lower())):
+            isinstance(number, int) and number > 0) or not (isinstance(head_sha, str) and _SHA_RE.fullmatch(head_sha.lower())):
         raise ValueError("merge_action_id needs owner/name, a positive PR number and a 40-hex head commit")
     return f"{ACTION_FAMILY}:{repo.lower()}:pr-{number}-{head_sha.lower()}"
 
@@ -420,7 +420,7 @@ def pr_problem(*, repo: str, branch: str, default_branch: str, pull: dict, view:
         return "it is not open"
     if pull.get("draft"):
         return "it is a draft"
-    if not _SHA_RE.match(str(head.get("sha") or "")):
+    if not _SHA_RE.fullmatch(str(head.get("sha") or "")):
         return "its head commit is unknown"
     if str(view.get("mergeStateStatus") or "").upper() != "CLEAN":
         return f"its merge state is {view.get('mergeStateStatus') or 'unknown'}, not CLEAN"
@@ -547,7 +547,7 @@ def _gather(gh: GhRunner, repo: str, number: int) -> tuple[str, dict, dict, list
         raise _GhError("the repository's default branch could not be read")
     files = _files(gh, repo, number, pull.get("changed_files"))
     head_sha = str((pull.get("head") or {}).get("sha") or "").lower()
-    runs = _head_runs(gh, repo, head_sha) if _SHA_RE.match(head_sha) else []
+    runs = _head_runs(gh, repo, head_sha) if _SHA_RE.fullmatch(head_sha) else []
     return default_branch, pull, view, _required_checks(gh, repo, number), files, runs
 
 

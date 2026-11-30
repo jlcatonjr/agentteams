@@ -13,8 +13,11 @@ files even inside a write root, plus the whole `.claude` dir so it cannot be ren
 replaced — F-4, mechanism-verified, product-unverified), `denyRead`/`allowRead` (for `exclusive`), and the
 `allowUnsandboxedCommands: false` escape-hatch closure. Claude Code applies it natively once the operator
 merges the example into their live `settings.json`. **The block emits no network/egress directive** —
-claude network confinement is Claude Code's own product default, which agentteams neither emits nor
-verifies.
+on purpose: Claude Code ignores `sandbox.network.strictAllowlist` in project settings, and under a
+user-level strict allowlist a project's own `allowedDomains` are inert, so a project block would read as a
+boundary it is not. `--check-wiring` reports whether the user settings set a strict allowlist (it does not
+confine anything itself). Because neither the block nor the gate covers `WebFetch`, the same branch adds
+`"WebFetch"` to `permissions.ask`: every fetch prompts once merged.
 
 The block is **inert until merged** — agentteams ships an *example*, never writes the operator's
 `settings.json`. `verify_sandbox_wiring` (P1-3) is the read-only, output-only check that the block was

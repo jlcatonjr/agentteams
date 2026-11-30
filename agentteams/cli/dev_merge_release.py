@@ -235,7 +235,7 @@ def release_problem(*, repo_url: str, base_branch: str, head_ref: str, head_sha:
         ReleaseCheckError: A check could not be completed (the caller refuses).
     """
     git = git or run_git
-    if not _SHA_RE.match(head_sha) or (base_sha is not None and not _SHA_RE.match(base_sha)):
+    if not _SHA_RE.fullmatch(head_sha) or (base_sha is not None and not _SHA_RE.fullmatch(base_sha)):
         raise ReleaseCheckError("the base or head commit is unknown")
     with tempfile.TemporaryDirectory(prefix="agentteams-merge-pr-") as tmp:
         d = Path(tmp)

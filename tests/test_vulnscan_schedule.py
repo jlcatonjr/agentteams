@@ -417,3 +417,29 @@ def test_the_job_runs_python_with_safe_path() -> None:
     assert schedule._program()[1] == "-P"
     assert "<string>-P</string>" in schedule.launchd_plist(9, 0)
 
+
+
+# ---------------------------------------------------------------- the scheduled jobs' refusal and staleness records
+
+def test_status_names_the_last_refusal_and_the_staleness_record(env: dict[str, Path],
+                                                                 monkeypatch: pytest.MonkeyPatch) -> None:
+    _use(monkeypatch, "cron")
+    state = env["tmp"] / "state"
+    state.mkdir()
+    assert "last refusal" not in schedule.status() and schedule.refusal_lines() == []   # control: no records
+    (state / "refusals.jsonl").write_text(
+        '{"at": "2026-11-15T05:48:00+00:00", "job": "daily", "problem": "old", "notified": true}\n'
+        '{"at": "2026-11-16T11:00:00+00:00", "job": "remediation", "problem": "no vulnscan\\u001b[2J", '
+        '"notified": "quiet"}\n', encoding="utf-8")
+    (state / "staleness.json").write_text(
+        '{"stale_since": "2026-11-16T07:48:00+00:00", "last_run": "2026-11-15T05:48:00+00:00", "hours": 30.0, '
+        '"threshold": 26.0, "checked_at": "2026-11-16T11:00:00+00:00"}', encoding="utf-8")
+    text = schedule.status()
+    assert "last refusal: 2026-11-16T11:00:00+00:00 remediation: no vulnscan?[2J (notified: quiet)" in text
+    assert "WARNING: no daily run completed since 2026-11-15T05:48:00+00:00 (stale since 2026-11-16T07:48" in text
+    assert "\x1b" not in text
+    (state / "refusals.jsonl").write_text("{broken\n", encoding="utf-8")
+    (state / "staleness.json").write_text("[]", encoding="utf-8")
+    assert schedule.refusal_lines() == ["last refusal: the last line of refusals.jsonl is unreadable",
+                                        "WARNING: staleness.json exists but is unreadable: the scheduled runs may "
+                                        "have stopped"]

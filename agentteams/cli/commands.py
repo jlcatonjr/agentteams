@@ -61,7 +61,7 @@ def _run_verify_waivers(args: argparse.Namespace) -> int:
         if not is_valid:
             invalid += 1
             line += f" — {entry['detail']}"
-        print(line)
+        print(line + (" — not consulted (gates-only team dir)" if entry.get("consulted") == "no" else ""))
     print(f"\n{len(results)} waiver(s): {len(results) - invalid} valid, {invalid} invalid.")
     return 1 if invalid else 0
 
@@ -1108,6 +1108,8 @@ def _run_audit_exceptions(args: argparse.Namespace) -> int:
     problems = er.audit_exceptions(output_dir)
     if (notice := er.cap_notice(output_dir)):  # 2026-11-12: a raised cap may predate the registry's protection
         print(f"  [NOTE] {notice}", file=sys.stderr)
+    for note in er.over_cap_signed_rows(output_dir):  # advisory: the exit code is unchanged
+        print(f"  [NOTE] {note}", file=sys.stderr)
     if not log_path.exists() and not problems:  # active carve-outs can breach the default cap without a registry
         print(f"No exception registry found at {log_path}")
         return 0

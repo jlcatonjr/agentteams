@@ -45,7 +45,7 @@ component table.
 | Network access to www.cisa.gov, api.first.org and services.nvd.nist.gov | generating the team (Step 4) fetches CISA KEV, FIRST EPSS and NVD records (and queries OSV.dev); MITRE CVE is listed as a source but not fetched | `curl -s -o /dev/null -w '%{http_code}\n' https://api.first.org/data/v1/epss` prints `200` |
 | git | scans and fixes | `git --version` |
 | A fetchable `origin` with `origin/HEAD` set, in each repository you grant `stage-fix` | `stage-fix` fetches `origin` and bases the fix on `origin/HEAD` (without it, on `origin/main`) | `git -C <repo> symbolic-ref refs/remotes/origin/HEAD` prints a ref; if not, `git -C <repo> remote set-head origin --auto` |
-| npm, if any repository has a `package-lock.json` | `stage-fix` updates npm lockfiles with `npm audit fix --package-lock-only` (it contacts the npm registry) | `npm --version` |
+| npm, if any repository has a `package-lock.json` | `stage-fix` updates npm lockfiles with `npm audit fix --package-lock-only` (it contacts the npm registry). It first tries releases at least 14 days old (`--before`) and keeps that lockfile when it fixes every flagged package; otherwise it runs with no cutoff, and the very new transitive versions that run brings in are not yet listed or marked | `npm --version` |
 | GitHub CLI, signed in | `open-pr` pushes a branch and opens a pull request | `gh auth status` |
 | ssh access to your servers, non-interactive, as root or with passwordless `sudo` | server audits run with `BatchMode=yes` and `sudo -n` | `ssh -o BatchMode=yes <host> sudo -n true` |
 | Docker (Docker Desktop on macOS or Linux, or Docker Engine on Linux) | the agent container and its gateway, and the tools container the executor runs `git`, `npm` and `ssh` in ([Step 7b](#step-7b-build-the-tools-image-the-executor-runs-in)). On Linux Docker Engine the agent and gateway containers run as you (rootful) or as root mapped to you (rootless). The tools container always runs as your uid, so under rootless Docker its self-test fails and confined `git`, `npm` and `ssh` operations are refused (fail closed) until a later release; use a rootful Engine for remediation operations. `userns-remap` is not supported | `docker info` |
@@ -346,7 +346,9 @@ Add the `agent` block to `~/.config/agentteams/vulnscan.json`, with `enabled` of
 ### Step 7: Build the agent image and prove its isolation
 
 `scripts/vulnscan-agent-image.sh` does all of this for the goose version agentteams pins (**1.54.0** in this
-release), checking the download against GitHub's published digest. To do it by hand, pick a goose version from
+release), checking the download against GitHub's published digest. Another version (`--cli-version`) must be at
+least 14 days old (Rule S-10), as for codex and claude, unless you pass `--trust-download` with a recorded
+`@security` clearance. To do it by hand, pick a goose version from
 the [goose releases page](https://github.com/block/goose/releases).
 Recipe validation and goose's flags were first verified live with **goose 1.37.0**. The image downloads
 `goose-<arch>.tar.bz2` from `releases/download/v<X.Y.Z>/`, where `<arch>` is
@@ -1077,7 +1079,8 @@ mode, and it is recorded in `operator-clearances.log`. It also loads the same-da
 | `vulnscan-target-agents.sh` | Gives each repository with fixable findings a goose orchestrator and puts the manager team on its roster. Both are operator-only: in auto mode it only reports what is missing, because a roster is a trust root and the brief is drafted from README text |
 | `vulnscan-handoff-lib.sh` | Shared helpers (sourced) |
 | `vulnscan-git-lib.sh` | Hardened git (`hgit` / `hgit_net`), sourced by the other scripts: the vulnscan executor's git flags, a pinned upload-pack/receive-pack, the gh credential helper for github.com only, and a refusal of any repository whose own config could run code (filter, http, url, pager, credential, ... keys, apart from an exact allowlist of harmless ones) |
-| `vulnscan-install-guard.sh` | Sourced first by the daily wrapper and the remediation runner: refuses a venv without `agentteams.vulnscan` or not installed from the commit `vulnscan-deploy.sh` recorded (exit 4, a notification at most every 6 hours) |
+| `vulnscan-install-guard.sh` | Sourced first by the daily wrapper and the remediation runner: refuses a venv without `agentteams.vulnscan` or not installed from the commit `vulnscan-deploy.sh` recorded (exit 4, a notification at most every 6 hours, a line in `<state>/refusals.jsonl`) |
+| `vulnscan-staleness.sh` | Sourced by the same two scripts before the guard: when no daily run has completed within `stale_after_hours`, writes `<state>/staleness.json` and a line in `refusals.jsonl`, with the system python only, so the record exists while the guard refuses every run |
 | `vulnscan-deploy.sh` | Reinstalls the package from a commit; see [Deploying a new version](#deploying-a-new-version) |
 
 The handoff steps themselves come from a site-local `vulnscan-operator-actions.sh` in the install folder
@@ -1135,6 +1138,7 @@ Each run passes the same install guard as the daily job, waits for the wrapper l
 2. It runs your scan-mirror refresh job, `bash SCRIPT refresh` (`VULNSCAN_MIRROR_REFRESH`, by default
    `~/.local/share/agentteams/vauto/vauto-a-mirrors.sh`; skipped when no file is there). Then it re-scans
    each repository whose mirror moved to a new commit since the morning: one whose default branch moved today.
+   A mirror the morning scan read as the *last good* one (today's refresh had failed) is never re-scanned here.
 3. It re-runs the read-only L1 audit on each configured server that an executor `server-*` op ran against
    today.
 4. It writes `<run>/verify.json`, with each of the morning's findings for those repositories and hosts:
@@ -1147,6 +1151,12 @@ It stages nothing, writes no fix plan, opens no PR, starts no agent and sends no
 and not writable by anyone else, and so must every folder above it up to your home folder, or it is not run. The
 morning's
 `summary.*` stays as it was. `verify.json` names your repositories and hosts, so it is never published.
+
+When the morning refresh fails, the daily scan reads each repository's last good mirror (its most recent `ok`
+record of the past 7 days) if nothing about it has changed since, and the freshness table's *Scanned* cell says
+``mirror `<name>` (stale: last refreshed <date>, <sha8>)``. A mirror that fails any check is not read: the cell says
+`checkout (last good mirror refused: <reason>)`, or `checkout (no mirror refreshed in 7 days)` when there is no
+`ok` record at all. The checks are listed in the [API reference](api-reference/vulnscan.md#scan-mirrors).
 
 To compare any two runs finding by finding, run
 `python -m agentteams.vulnscan effectiveness BASE LATER --csv rows.csv`, where `BASE` and `LATER` are run
@@ -1180,6 +1190,14 @@ imports `agentteams.vulnscan` and was installed from that commit's archive
 `<state>/install-guard.json`: a `pipx install --force` of a release tag or of PyPI, or of another checkout.
 The venv is shared, so never update agentteams on this machine that way; re-run
 `vulnscan-deploy.sh` instead. The guard reaches the installed jobs with `--with-scripts`.
+
+**When the runs stop, look here.** `install-guard.json` is only the current refusal and is removed by the next
+run that passes. Every refusal is also appended to `<state>/refusals.jsonl`, with whether its notification was
+shown (`notified`: `true`, `false` when `osascript` failed, `"quiet"` for a repeat within 6 hours). Before the
+guard runs, the jobs also check the heartbeat: when no daily run has completed within `stale_after_hours`
+(default 26), `<state>/staleness.json` says since when, and a `staleness` line is added to the same log at most
+every 6 hours. `vulnscan schedule status` prints the last refusal and the staleness record. Both files are
+written without importing agentteams, so a broken install cannot silence them.
 
 ### Your routine
 

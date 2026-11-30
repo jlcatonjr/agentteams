@@ -215,7 +215,7 @@ def clearance_action(scope: str, path: Path) -> str:
         ValueError: *scope* is not a plain action id.
         OSError: *path* can't be read.
     """
-    if not _SCOPE_RE.match(scope):
+    if not _SCOPE_RE.fullmatch(scope):
         raise ValueError(f"'{scope}' is not a plain action id")
     return f"{scope}:sha256-{hashlib.sha256(path.read_bytes()).hexdigest()}"
 

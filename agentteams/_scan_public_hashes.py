@@ -133,7 +133,7 @@ def sri_body_spans(line: str, filepath: str) -> list[tuple[int, int]]:
         return []
     values: list[tuple[int, str]] = []
     if name == "yarn.lock":
-        match = _YARN_INTEGRITY_RE.match(line)
+        match = _YARN_INTEGRITY_RE.fullmatch(line)
         if match is not None:
             group = "quoted" if match.group("quoted") is not None else "bare"
             values.append((match.start(group), match.group(group)))

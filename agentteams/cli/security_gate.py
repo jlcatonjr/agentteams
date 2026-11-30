@@ -21,6 +21,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 from agentteams.atomicio import atomic_rewrite_csv_rows
+from agentteams.cli import decision_expiry
+from agentteams.cli.decision_expiry import assert_unexpired, parse_deadline
+from agentteams.cli.gates_only import mark_waivers_not_consulted, waivers_disabled
 from agentteams.cli.signed_ledger import load_hmac_key, require_strong_hmac_key
 
 # --- migrate destructive-gate exemption -----------------------------------
@@ -270,6 +273,7 @@ def _assert_destructive_action_allowed(
             decision, output_dir=output_dir, signing_active=signing_active, action=action
         )
         _assert_not_older_than_a_retraction(output_dir, read, action=action, index=decision_index, also=also)
+        assert_unexpired(decision, action=action)   # the newest row decides; an older one never stands in
         # W11: a suffix that reads as a restriction and is not one. Advisory — see
         # decision_log.scope_suffix_warning for why this warns rather than refuses.
         warning = scope_suffix_warning(decision, action)
@@ -580,7 +584,9 @@ def _consume_security_waiver_use(output_dir: Path, waiver: dict[str, str], *, ac
 
 
 def _latest_security_waiver(output_dir: Path, *, action: str) -> dict[str, str] | None:
-    """Return the latest valid security waiver for an action keyword, if present."""
+    """Return the latest valid security waiver for an action keyword, if present (never in a gates-only team dir)."""
+    if waivers_disabled(output_dir):
+        return None
     log_path = output_dir / "references" / "security-waivers.log.csv"
     if not log_path.exists():
         return None
@@ -654,10 +660,10 @@ def _validate_security_waiver(
             )
 
     try:
-        expires_at = datetime.fromisoformat(waiver.get("expires_at", "").replace("Z", "+00:00"))
+        expires_at = parse_deadline(waiver.get("expires_at", ""))
     except ValueError as exc:
-        raise RuntimeError("waiver expires_at is not a valid ISO-8601 timestamp") from exc
-    if expires_at <= datetime.now(UTC):
+        raise RuntimeError(f"waiver expires_at is not an ISO-8601 timestamp with a UTC offset ({exc})") from exc
+    if expires_at <= decision_expiry._now():
         raise RuntimeError("waiver has expired")
 
     try:
@@ -718,7 +724,7 @@ def verify_waivers(output_dir: Path) -> list[dict[str, str]]:
             "status": status,
             "detail": detail,
         })
-    return results
+    return mark_waivers_not_consulted(output_dir, results)
 
 
 class OpenHaltError(RuntimeError):

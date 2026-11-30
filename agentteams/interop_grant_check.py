@@ -41,6 +41,7 @@ from typing import Any, Iterable
 from agentteams import capability_map as _cm
 from agentteams import write_policy as _write_policy
 from agentteams.yaml_frontmatter import parse_yaml_front_matter
+from agentteams.slugs import SAFE_NAME_RE as _SLUG_RE
 
 #: The surface enforces the declared grant (Claude ``tools``, Copilot ``tools``, a goose recipe run directly,
 #: Codex under the ``write_policy: "orchestrator-only"`` role gate).
@@ -57,7 +58,6 @@ SURFACE_DEFAULT: frozenset[str] = frozenset({"read", "edit", "search", "execute"
 _READ_CLASS: frozenset[str] = frozenset({"read", "search"})
 #: Goose extension names whose tools map to canonical scopes (``capability_map.goose_grants_to_canonical``).
 _GOOSE_MAPPED = frozenset({"developer", "analyze", "summon", "agentteams_readfs", "todo", "<unparsed>"})
-_SLUG_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _TOOLS_LINE_RE = re.compile(r"^(?:tools|allowed-tools):[ \t]*(.*)$", re.MULTILINE)
 _BANNER_LEAD = "> **Projection grant note (agentteams):**"
 _BANNER_RE = re.compile(r"\n*" + re.escape(_BANNER_LEAD) + r"[^\n]*(?:\n>[^\n]*)*\n?")

@@ -184,9 +184,9 @@ def _parse(content: str) -> tuple[dict[str, str], str]:
     if tuple(fields) != _HEADER_KEYS:
         raise ValueError("the stored report header is malformed")
     checks = (
-        _STATE_RE.match(fields["run state"]), _REQUEST_ID_RE.match(fields["request id"]),
-        _TS_RE.match(fields["submitted"]), fields["finalized"] == "-" or _TS_RE.match(fields["finalized"]),
-        fields["body bytes"].isdigit(), _SHA_RE.match(fields["body sha256"]),
+        _STATE_RE.fullmatch(fields["run state"]), _REQUEST_ID_RE.fullmatch(fields["request id"]),
+        _TS_RE.fullmatch(fields["submitted"]), fields["finalized"] == "-" or _TS_RE.fullmatch(fields["finalized"]),
+        fields["body bytes"].isdigit(), _SHA_RE.fullmatch(fields["body sha256"]),
     )
     if not all(checks):
         raise ValueError("the stored report header is malformed")
@@ -220,7 +220,7 @@ def save(run_dir: Path, markdown: str, *, request_id: str) -> Path:
     size = len(markdown.encode("utf-8"))
     if size > REPORT_MAX_BYTES:
         raise ValueError(f"the report is {size} bytes; the limit is {REPORT_MAX_BYTES}")
-    if not isinstance(request_id, str) or not _REQUEST_ID_RE.match(request_id):
+    if not isinstance(request_id, str) or not _REQUEST_ID_RE.fullmatch(request_id):
         raise ValueError(f"malformed request id {str(request_id)[:80]!r}")
     fenced = fence(markdown)
     raw = fenced.encode("utf-8")
@@ -292,7 +292,7 @@ def archive(run_dir: Path, name: str) -> str | None:
         ValueError: ``name`` is malformed, or the report directory is unsafe.
         FileExistsError: The archive name is taken.
     """
-    if not _REQUEST_ID_RE.match(name) or name.startswith("."):
+    if not _REQUEST_ID_RE.fullmatch(name) or name.startswith("."):
         raise ValueError(f"malformed archive name {name[:80]!r}")
     target = f"{name}.report.md"
     with _report_dir(Path(run_dir), create=False) as dfd:
@@ -342,7 +342,7 @@ def _latest_run(run_dir: Path) -> dict[str, str]:
     if not isinstance(data, dict):
         return {}
     rid, started = data.get("run_id"), data.get("started")
-    return {"run_id": rid if isinstance(rid, str) and _REQUEST_ID_RE.match(rid) else "?",
+    return {"run_id": rid if isinstance(rid, str) and _REQUEST_ID_RE.fullmatch(rid) else "?",
             "started": started} if isinstance(started, str) else {}
 
 

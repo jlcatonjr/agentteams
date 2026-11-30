@@ -171,7 +171,7 @@ def validate_pins(doc: Mapping[str, Any]) -> list[str]:
         if not is_pinned_version(entry.get("version")):
             problems.append(f"{where}.version is not a dotted version")
         src = entry.get("source") or {}
-        if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", str(src.get("repo", ""))):
+        if not re.fullmatch(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", str(src.get("repo", ""))):
             problems.append(f"{where}.source.repo malformed")
         plats = entry.get("platforms")
         if not isinstance(plats, Mapping) or not plats:
@@ -184,7 +184,7 @@ def validate_pins(doc: Mapping[str, Any]) -> list[str]:
             problems.extend(_validate_platform_entry(pe, pw))
         for i, m in enumerate(entry.get("runtime_mounts", [])):
             mw = f"{where}.runtime_mounts[{i}]"
-            if not _RUNTIME_GUEST.match(str(m.get("guest", ""))):
+            if not _RUNTIME_GUEST.fullmatch(str(m.get("guest", ""))):
                 problems.append(f"{mw}: guest must match /lib[/...]")
             for pkey, pe in plats.items():
                 tree = pe.get("tree") or {}
@@ -201,7 +201,7 @@ def _validate_platform_entry(pe: Mapping[str, Any], pw: str) -> list[str]:
     if not isinstance(pe.get("size"), int) or pe["size"] <= 0:
         problems.append(f"{pw}.size must be a positive int")
     for key, val in _digest_values(pe):
-        if val != TODO_PIN and not _HEX64.match(str(val)):
+        if val != TODO_PIN and not _HEX64.fullmatch(str(val)):
             problems.append(f"{pw}.{key} is neither 64 hex chars nor {TODO_PIN}")
     if pe.get("archive") not in ARCHIVE_KINDS:
         problems.append(f"{pw}.archive must be one of {sorted(ARCHIVE_KINDS)}")
@@ -829,7 +829,7 @@ def install(project_root: Path, components: Sequence[str], *, platform: str | No
         entry = pins["components"][comp]
         version = str(entry["version"])
         pe = _platform_entry(entry, plat)
-        if not SAFE_SEGMENT.match(version):
+        if not SAFE_SEGMENT.fullmatch(version):
             raise WasmRuntimeError(f"{comp}: unsafe version {version!r}")
         final = idir / comp / version
         if os.path.lexists(final):
