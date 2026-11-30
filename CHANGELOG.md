@@ -6,6 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (the gate hook checks every module the scanner loads before trusting it)
+
+- **Fixed:** before a write, the constitutional-gate hook asked (`scanner-unverified`) only when
+  `agentteams/scan.py` did not match the integrity manifest. Importing the scanner also runs
+  `agentteams/_scan_public_hashes.py`, `agentteams/scan_operational.py` and `agentteams/__init__.py`, so an edit
+  to one of those could change the scanner's verdict and leave the hook trusting it. The hook now asks when the
+  manifest records a different digest for any of the four, or does not list it.
+- **Fixed:** `agentteams/scan.py` imported one constant from `agentteams/backup.py`, which is not in the manifest,
+  so an edit there ran inside the scanner unchecked. The scanner no longer imports it.
+- **Who is asked more often:** a checkout whose integrity manifest lags an edit to one of the four modules, or
+  was recorded before they were pinned (the last on 2026-11-26), is asked on each write until the manifest is
+  re-recorded with `agentteams --write-integrity-manifest`. That includes a project whose `agentteams` is an
+  editable install of such a checkout: the hook also checks the tree `agentteams` is imported from. A project
+  with no manifest, using a released install, is unaffected.
+- An installed hook is a byte-for-byte copy of the template, so a project gets the hook fix when its installed
+  hook is next replaced from the template.
+
 ### fixed (a failed feed is not counted as remediated when the scan root is reached through a symlink)
 
 - **What was wrong:** the engine names a failed OSV query after the resolved path it scanned, while the daily
