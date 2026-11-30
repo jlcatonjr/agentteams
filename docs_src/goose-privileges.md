@@ -347,12 +347,20 @@ use path 1.
   **bidirectional** channel — agentteams cannot close data exfiltration *through* it; bound
   it with the proxy's own content/rate controls. Do not read the allow as "exfiltration
   closed".
-- **Never point the egress at Ollama directly.** If `goose_egress_proxy` is Ollama's port
-  (`localhost:11434`, or the port in `OLLAMA_HOST`), the agent can call `/api/pull` with a
-  model named `host/ns/x`, and Ollama then connects to `host` (measured 2026-11-23). That is
-  a channel off the machine, not just to a local model. Put a loopback filter in front of
-  Ollama that allows only the inference routes and a pinned model; Seatbelt can't filter
-  by URL path. A render-time warning for this case is planned (@security, 2026-11-23).
+- **Reach Ollama only through the filter.** If `goose_egress_proxy` is Ollama's port, the
+  agent can call `/api/pull` with a model named `host/ns/x`, and Ollama then tries to fetch
+  from `host` (measured 2026-11-23). That is a channel off the machine, not just to a local
+  model. So a render with `privilege_profile: "exclusive"` refuses an egress on Ollama's port,
+  or with no port at all (which re-allows every port). Run the loopback filter outside the
+  session and point the egress at its port:
+  `python -m agentteams.ollama_filter --model qwen3:8b --port 11500`, then
+  `"goose_egress_proxy": "localhost:11500"` ([ollama_filter](api-reference/ollama-filter.md)).
+  - **What the render can see.** It knows Ollama's port as `11434` plus the port in the
+    `OLLAMA_HOST` of the shell that renders. An Ollama started elsewhere, for example by a
+    launchd job, on another port is invisible to it. Pointing the egress at that port isn't
+    refused, so keep Ollama on a port the render knows, or set `OLLAMA_HOST` when rendering.
+  - **`*:PORT` reaches every host.** In Seatbelt's `remote ip`, `*` is a wildcard host, so
+    `*:PORT` allows that port on every host, not just loopback. Use `localhost:PORT`.
 - **Denies files, not env vars.** A secret already exported into the agent's environment is
   not covered by a filesystem read-deny.
 

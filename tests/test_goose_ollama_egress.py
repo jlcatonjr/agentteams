@@ -121,3 +121,21 @@ def test_the_refusal_is_exclusive_goose_only(profile: str, framework: str) -> No
 
     analyze.build_manifest({"project_goal": "x", "privilege_profile": profile, "goose_egress_proxy": "localhost:11434"},
                            framework=framework)
+
+
+_EGRESS_CANDIDATES = [f"{h}{p}" for h in ("localhost", "*") for p in
+                      ("", ":11434", ":011434", ":9999", ":8888", ":1", ":65535", ":99999", ":²", ":abc")]
+
+
+@pytest.mark.parametrize("ollama_host", [None, "127.0.0.1:9999"])
+def test_the_refusal_and_the_warning_agree_on_every_egress_the_emitter_accepts(
+        monkeypatch: pytest.MonkeyPatch, ollama_host: str | None) -> None:
+    """M6 (SEC-2026-11-29-ollama-filter-impl): build_manifest refuses exactly what the emitter would warn about."""
+    if ollama_host:
+        monkeypatch.setenv("OLLAMA_HOST", ollama_host)
+    accepted = [e for e in _EGRESS_CANDIDATES if G._seatbelt_egress_rule(e) is not None]
+    assert len(accepted) > 10
+    for endpoint in accepted:
+        refused = E.ollama_egress_refusal(endpoint) is not None
+        warned = E.ollama_egress_warning(G._seatbelt_egress_rule(endpoint)) is not None
+        assert refused == warned, endpoint

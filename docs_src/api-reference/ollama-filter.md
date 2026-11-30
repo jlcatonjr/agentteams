@@ -36,21 +36,32 @@ Then set `"goose_egress_proxy": "localhost:11500"` in the brief. `--upstream` de
   - Keys are compared case-insensitively, because Go's JSON decoder matches them that way.
   - Every key/value pair is checked as parsed, so a duplicate key can't hide another model.
 - **Refused models.** A cloud model (a `cloud` or `-cloud` tag, which Ollama runs off the machine), and a
-  registry-qualified name (`host/ns/x`).
-- **Bodies.** A body is capped at 32 MiB and needs a plain `Content-Length`; a transfer encoding is refused.
-  Responses stream through unchanged. The log carries method, path and outcome, never a body or query.
+  registry-qualified name (`host/ns/x`). At start, the filter asks Ollama's `/api/show` about the pinned model. It
+  refuses to start if Ollama doesn't have the model, or reports `remote_host` or `remote_model`, as a local alias
+  of a cloud model does.
+- **Requests.**
+  - A body is capped at 32 MiB and needs a plain `Content-Length`; a transfer encoding is refused, and so is a body
+    that is nested too deeply to parse.
+  - Only `Content-Type`, `Accept` and `User-Agent` are forwarded (`FORWARD_HEADERS`), and the path is forwarded
+    without its query string.
+  - Every refusal closes the connection, so nothing pipelined after it is served.
+  - An unreachable Ollama is a 502.
+- **Responses** stream through unchanged. The log carries method, path and outcome, never a body or query.
 
 ## Public surface
 
 | Name | Purpose |
 |---|---|
-| `start(*, model, upstream="127.0.0.1:11434", port=0, log=None) -> ThreadingHTTPServer` | Starts the filter in a daemon thread. Raises `FilterConfigError` for a refused model, upstream or port. |
+| `start(*, model, upstream="127.0.0.1:11434", port=0, log=None) -> ThreadingHTTPServer` | Starts the filter in a daemon thread. Raises `FilterConfigError` for a refused model, upstream or port, or when `check_remote` refuses. |
+| `check_remote(upstream, model) -> None` | Asks Ollama's `/api/show`; raises `FilterConfigError` for a missing or remote model. |
 | `main(argv=None) -> int` | The CLI. Returns 2 when the configuration is refused. |
 | `check_model(model) -> None` | Raises `FilterConfigError` for an empty, cloud or registry-qualified model. |
 | `check_upstream(upstream) -> tuple[str, int]` | Parses a loopback upstream; raises `FilterConfigError` otherwise. |
-| `check_body(body, model) -> str \| None` | Why a POST body is refused, or None. |
+| `check_body(body, model) -> tuple[int, str] \| None` | `(400, reason)` for a malformed body, `(403, reason)` for another model, or None. |
 | `make_handler(upstream, model, log=None)` | The request-handler class `start` serves. |
-| `ALLOWED`, `MODEL_KEYS`, `LOOPBACK_HOSTS`, `MAX_BODY` | The route allowlist, model keys, accepted upstream hosts and body cap. |
+| `ALLOWED`, `MODEL_KEYS`, `LOOPBACK_HOSTS`, `FORWARD_HEADERS`, `MAX_BODY` | The route allowlist, model keys, accepted upstream hosts, forwarded headers and body cap. |
 | `FilterConfigError` | A `ValueError` for a refused configuration. |
 
-*Security:* SEC-2026-11-23-im-sealed-mail-B; SEC-2026-11-24-sealed-mail-1-4-design, condition C7.
+*Security:* SEC-2026-11-23-im-sealed-mail-B; SEC-2026-11-24-sealed-mail-1-4-design, condition C7;
+SEC-2026-11-29-ollama-filter-impl. The filter is a security boundary: run it from a reviewed install, not a working
+checkout.
