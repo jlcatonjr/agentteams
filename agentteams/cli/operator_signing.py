@@ -59,6 +59,7 @@ SIGNING_CLOSURE: frozenset[str] = frozenset({
     "agentteams/cli/decision_text.py",  # computes the signed text_digest
     "agentteams/cli/decision_expiry.py",  # imported by decision_log at module level; checks the spec's expires_at
     "agentteams/cli/decision_lineage.py",  # imported by decision_log at module level
+    "agentteams/cli/gates_only.py",  # imported by decision_log at module level
     "agentteams/cli/decision_authors.py",  # imported by decision_log at module level
     "agentteams/cli/sign_decision_refusals.py",  # sign_decision's refusals, run before the key read
     "agentteams/cli/key_retirement.py",  # every verify-key load applies a retired key's snapshot

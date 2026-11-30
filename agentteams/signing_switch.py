@@ -48,7 +48,7 @@ from pathlib import Path
 from agentteams.atomicio import replace_no_follow
 from agentteams.drift import is_interop_marker
 from agentteams.frameworks._sandbox_emit import GOVERNED_MARKER_REL, TEAM_MARKER_REL
-from agentteams.git_exec import HARDENED_ENV, git_argv
+from agentteams.git_exec import HARDENED_ENV, git_argv, scrubbed_env
 
 #: The switch, relative to a team's agents dir.
 SWITCH_REL = "references/agent-privilege.json"
@@ -284,15 +284,64 @@ _GIT_REDIRECT_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CEILING_
                      "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT")
 #: Refs whose tree keeps a team governed: the checkout, its upstream, and the remote default branch. A deletion
 #: committed on the agent's own branch alone does not end governance (@security item 17 condition 4).
-_GOVERNING_REFS = ("HEAD", "refs/remotes/origin/HEAD")  # + the upstream, resolved first (absent: skipped)
+_DEFAULT_BRANCH_REF = "refs/remotes/origin/HEAD"  # the remote default branch
+_GOVERNING_REFS = ("HEAD", _DEFAULT_BRANCH_REF)  # + the upstream, resolved first (absent: skipped)
+#: Variables that rewrite history for a read (grafts, replace refs, a shallow file); a strict query drops them and
+#: points ``GIT_GRAFT_FILE`` at an empty file, because dropping it alone falls back to ``.git/info/grafts``.
+_HISTORY_REWRITE_ENV = ("GIT_GRAFT_FILE", "GIT_REPLACE_REF_BASE", "GIT_NO_REPLACE_OBJECTS", "GIT_SHALLOW_FILE")
 
 
-def _git(base: Path, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess:
-    """Hardened git in ``base``, with no inherited repository redirection (raises like ``subprocess.run``)."""
-    env = {k: v for k, v in os.environ.items() if k not in _GIT_REDIRECT_ENV and not k.startswith("GIT_CONFIG_KEY_")
-           and not k.startswith("GIT_CONFIG_VALUE_")}
-    return subprocess.run(git_argv(base, *args, hardened=True), input=stdin, capture_output=True, text=True,
-                          env={**env, **HARDENED_ENV}, timeout=10, check=False, stdin=None if stdin else subprocess.DEVNULL)
+@dataclass(frozen=True)
+class MarkerPolicy:
+    """How :func:`_marker_tracked` judges a marker whose deletion relaxes something.
+
+    Attributes:
+        label: What a tracked marker makes the team, for messages.
+        nested_governs: A repository nested inside the project between its root and the team dir reads as tracked.
+        unresolved_default_governs: Where ``origin/HEAD`` does not resolve, any commit touching the marker path
+            keeps it tracked (the deletion is not shown to have reached the default branch).
+        git_failure_governs: Any git error, timeout or missing git reads as tracked. The caller asks only where an
+            enclosing ``.git`` exists.
+        strict_git: Run git with :func:`agentteams.git_exec.scrubbed_env`, no grafts and no replace objects.
+    """
+
+    label: str
+    nested_governs: bool
+    unresolved_default_governs: bool
+    git_failure_governs: bool
+    strict_git: bool
+
+
+#: The signing-governed marker's ratchet (unchanged since IM item 17).
+SIGNING_GOVERNED_POLICY = MarkerPolicy("signing-governed", nested_governs=True, unresolved_default_governs=False,
+                                       git_failure_governs=False, strict_git=False)
+#: The gates-only marker's stricter rule (:mod:`agentteams.cli.gates_only`): every doubt keeps the mode on.
+GATES_ONLY_POLICY = MarkerPolicy("gates-only", nested_governs=False, unresolved_default_governs=True,
+                                 git_failure_governs=True, strict_git=True)
+
+
+def _git(base: Path, *args: str, stdin: str | None = None, strict: bool = False) -> subprocess.CompletedProcess:
+    """Hardened git in ``base``, with no inherited repository redirection (raises like ``subprocess.run``).
+
+    *strict* (:attr:`MarkerPolicy.strict_git`) also scrubs the environment and reads no grafts or replace objects.
+    """
+    argv = git_argv(base, *args, hardened=True)
+    if strict:
+        env = {k: v for k, v in scrubbed_env().items() if k not in _HISTORY_REWRITE_ENV} | {"GIT_GRAFT_FILE": os.devnull}
+        argv.insert(1, "--no-replace-objects")
+    else:
+        env = {k: v for k, v in os.environ.items() if k not in _GIT_REDIRECT_ENV
+               and not k.startswith("GIT_CONFIG_KEY_") and not k.startswith("GIT_CONFIG_VALUE_")} | HARDENED_ENV
+    return subprocess.run(argv, input=stdin, capture_output=True, text=True, env=env, timeout=10, check=False,
+                          stdin=None if stdin else subprocess.DEVNULL)
+
+
+def _git_failed(policy: MarkerPolicy, agents_dir: Path, why: str) -> bool:
+    """Report a git failure under a policy that reads it as tracked, and return True (fail closed)."""
+    first = (why.strip().splitlines() or ["no message"])[0]
+    print(f"{policy.label} marker: git failed for {agents_dir} ({first}); treating it as {policy.label} "
+          "(fail-closed)", file=sys.stderr)
+    return True
 
 
 def _project_root(agents_dir: Path) -> Path:
@@ -342,7 +391,8 @@ def _git_refused(agents_dir: Path, stderr: str) -> bool:
     return False
 
 
-def _marker_tracked(agents_dir: Path) -> bool:
+def _marker_tracked(agents_dir: Path, marker: str = GOVERNED_MARKER, *,
+                    policy: MarkerPolicy = SIGNING_GOVERNED_POLICY) -> bool:
     """True when git still governs ``agents_dir`` through a tracked marker (IM item 17, G-22-7).
 
     Governed when the marker is in the index, or in the tree of HEAD, its upstream, or ``origin/HEAD``. So a
@@ -353,29 +403,49 @@ def _marker_tracked(agents_dir: Path) -> bool:
     them, the existence test alone with a warning). Not a work tree or no git: False, the existence test alone, as
     before. git runs hardened in a repository the agent can write: no fsmonitor or hooks from its config, and no
     inherited ``GIT_DIR``/``GIT_INDEX_FILE``/… .
+
+    That is :data:`SIGNING_GOVERNED_POLICY`. The gates-only marker is judged by this same ratchet under
+    :data:`GATES_ONLY_POLICY` (see :class:`MarkerPolicy` for what each field changes).
     """
-    base, rel = agents_dir, Path(GOVERNED_MARKER)
+    base, rel = agents_dir, Path(marker)
     while not base.is_dir():  # a removed team dir (git rm of its last file) still counts: ask from an ancestor
         if base.parent == base:
             return False
         base, rel = base.parent, Path(base.name) / rel
+    def git(*args: str, stdin: str | None = None) -> subprocess.CompletedProcess:
+        return _git(base, *args, stdin=stdin, strict=policy.strict_git)
+
+    failing = policy.git_failure_governs
     try:
-        top = _git(base, "rev-parse", "--show-toplevel")
+        top = git("rev-parse", "--show-toplevel")
         if top.returncode != 0:
-            return _git_refused(agents_dir, top.stderr or "")
+            return _git_failed(policy, agents_dir, top.stderr) if failing else _git_refused(agents_dir, top.stderr or "")
         root, top_dir = _project_root(agents_dir).resolve(), Path(top.stdout.strip()).resolve()
-        if top_dir != root and top_dir.is_relative_to(root):
+        if policy.nested_governs and top_dir != root and top_dir.is_relative_to(root):
             return True  # a repository nested inside the project answers for itself: fail closed
-        if _git(base, "ls-files", "--error-unmatch", "--", str(rel)).returncode == 0:
+        listed = git("ls-files", "--error-unmatch", "--", str(rel))
+        if listed.returncode == 0:
             return True
-        upstream = _git(base, "rev-parse", "--verify", "-q", "@{upstream}").stdout.strip()
+        up = git("rev-parse", "--verify", "-q", "@{upstream}")  # 1 = no upstream; anything else is a failure
+        if failing and up.returncode not in (0, 1):
+            return _git_failed(policy, agents_dir, up.stderr)
+        upstream = up.stdout.strip()
         refs = (*_GOVERNING_REFS, *((upstream,) if upstream else ()))
-        found = _git(base, "cat-file", "--batch-check", stdin="".join(f"{r}:./{rel.as_posix()}\n" for r in refs))
+        found = git("cat-file", "--batch-check", stdin="".join(f"{r}:./{rel.as_posix()}\n" for r in refs))
+        if found.returncode == 0 and any(" blob " in ln for ln in found.stdout.splitlines()):
+            return True
+        if failing and (found.returncode != 0 or listed.returncode != 1):  # ls-files: 1 = not tracked, else an error
+            return _git_failed(policy, agents_dir, found.stderr or listed.stderr)
+        if not policy.unresolved_default_governs or git("rev-parse", "-q", "--verify", _DEFAULT_BRANCH_REF).returncode == 0:
+            return False  # origin/HEAD resolves and lacks the marker: the deletion reached the default branch
+        history = git("log", "--all", "-1", "--format=%H", "--", str(rel))
+        if failing and history.returncode != 0:
+            return _git_failed(policy, agents_dir, history.stderr)
+        return bool(history.stdout.strip())
     except subprocess.TimeoutExpired:
         return True  # fail closed: a hung git must not read as "not governed"
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return False
-    return found.returncode == 0 and any(" blob " in ln for ln in found.stdout.splitlines())
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        return _git_failed(policy, agents_dir, str(exc)) if failing else False
 
 
 def is_governed(*dirs: Path) -> bool:

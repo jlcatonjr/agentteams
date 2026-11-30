@@ -59,6 +59,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   team that fetches has no one to answer that prompt, so plan for its fetches not to run. Every Claude `--check-wiring` prints the new egress lines, which now read the user settings file (values
   are never printed). Teams that do not merge the new rule see no change in behaviour.
 
+### security (opt-in gates-only mode: only Ed25519-signed rows clear, and no waiver is read)
+
+- **What changed:** a team dir holding `references/clearance-gates-only.marker` is in gates-only mode. There the
+  security gate refuses every authorizing row (`PASS`, `CONDITIONAL PASS`, `HALT-RETRACTED`) whose signed
+  `sig_scheme` is not `ed25519`, so HMAC-signed and unsigned clearances no longer clear and an HMAC-signed
+  retraction leaves its HALT open. No waiver is read there, including the `security-intel-freshness` waiver; a
+  waiver beside a valid signed row is not spent, and `--verify-waivers` marks each row "not consulted". A `HALT` is
+  still honoured unsigned. Any entry at the marker path turns the mode on. Turning it off follows the
+  `signing-governed.marker` ratchet: the deletion counts only once git no longer has the marker in the index,
+  `HEAD`, the upstream or `origin/HEAD` of any repository enclosing the dir. It is stricter in three ways: where
+  `origin/HEAD` does not resolve (no remote, a remote not named `origin`), the mode stays on once the marker was
+  ever committed and cannot be turned off there; any git error, timeout or missing `git` reads as on wherever a
+  `.git` encloses the dir; and git runs scrubbed, without grafts or replace objects. With no enclosing `.git`, the
+  marker file alone decides. Management directives, a vulnscan known entry's `decision_ref`, the sandbox
+  `pre-governance` carry-over and the gate hook's audit log are outside the mode. The marker's name is a governance
+  target, so handoffs and the vulnerability scan treat it as a trust root.
+- **Who notices:** an operator who adds the marker; before adding it, make sure the repository has an `origin`
+  remote whose default branch resolves, or the mode is permanent there. A team dir without the marker is decided as
+  before, except while git is failing in a repository that encloses it (a malformed git config, a `safe.directory`
+  refusal, `git` missing from `PATH`): then its HMAC-signed and unsigned clearances and its waivers are refused
+  until git works again. This includes a stray, empty or unreadable `.git` in the team dir or any folder above it:
+  git cannot read it, so the gate prints `gates-only marker: git failed for <team dir> (<git's message>); treating
+  it as gates-only (fail-closed)` and refuses that team's HMAC-signed and unsigned rows and its waivers even though
+  it never added the marker. Remove the stray `.git` (or make it readable) and the gate decides as before.
+
 ### security (a decision row can carry a signed `expires_at` that the gate enforces)
 
 - **What changed:** a `PASS` or `CONDITIONAL PASS` may carry `expires_at` (ISO-8601 with an offset or `Z`). It is
