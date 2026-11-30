@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (a Goose `exclusive` egress may reach Ollama only through the new filter)
+
+- **New:** `python -m agentteams.ollama_filter --model MODEL --port PORT`, a loopback filter the operator runs outside
+  every agent session.
+  - It forwards only inference and read-only metadata routes, and pins one model, compared case-insensitively over
+    every key/value pair.
+  - It refuses cloud models, registry-qualified names, a non-loopback upstream, and listening on Ollama's own port.
+  - `/api/pull` and `/api/push` never pass. Ollama's pull fetches from whatever registry host a model name names, so
+    without the filter an agent that reaches Ollama has a channel off the machine.
+- **Newly refused:** a brief with `privilege_profile: "exclusive"` whose `goose_egress_proxy` reaches Ollama's port
+  (`11434`, or the port in `OLLAMA_HOST`), or has no port (`localhost` or `*`, which re-allow every port) now fails at
+  render with a `ValueError`. #621 only warned.
+- **Migration:** run the filter and set `goose_egress_proxy` to `localhost:PORT`, the filter's port. An egress on any
+  other named port is unaffected, and so is a `confined` profile, whose egress is open anyway.
+
 ### fixed (the scanner no longer reports an Ed25519 PEM public key as a credential)
 
 - `agentteams.scan` reported the base64 body of a `-----BEGIN PUBLIC KEY-----` block as a high credential finding, so

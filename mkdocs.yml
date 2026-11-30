@@ -344,6 +344,7 @@ nav:
               - proposal_runner: api-reference/proposal-runner.md
               - runner_wasm: api-reference/runner-wasm.md
               - sealed_result: api-reference/sealed-result.md
+              - ollama_filter: api-reference/ollama-filter.md
               - git_exec: api-reference/git-exec.md
               - source_provenance: api-reference/source-provenance.md
               - user_regions: api-reference/user-regions.md
