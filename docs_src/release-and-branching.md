@@ -164,7 +164,8 @@ You only need this for context:
 
 1. **Fixes accumulate on `dev`.** The ones requested for a patch are copied to the current release line with
    `git cherry-pick -x`.
-2. **A patch release.** Jim bumps the version on the release line in a pull request, signs `vX.Y.Z` from his own
+2. **A patch release.** Jim bumps the version on the release line in a pull request, which also updates the
+   install commands in the docs to the new tag, signs `vX.Y.Z` from his own
    terminal, and publishes the GitHub release. The line is then merged forward into `main` and `dev`.
 3. **A new minor version:**
    - **Freeze.** New features stop landing for that version, and `dev` passes the full test and docs checks.
@@ -173,7 +174,8 @@ You only need this for context:
      (A patch may have a candidate first too, `vX.Y.Z-rc.N`, as 1.3.3 did.)
    - **Soak.** Downstream repositories trial each candidate, installed from its signed tag. Fixes found there land
      on `dev` first and are copied to the line.
-   - **Final.** `vX.Y.0` is a version-and-CHANGELOG-only commit on the line, signed like any release. Then the line is
+   - **Final.** `vX.Y.0` is a version-and-CHANGELOG commit on the line, which also updates the install commands in
+     the docs to the new tag, signed like any release. Then the line is
      merged forward into `main` and `dev`, as for a patch.
 4. **Repositories release in order:** agentteams → researchteam → mathAgents → baseAgent. Each one moves its pins only
    after verifying the upstream tag's signature.

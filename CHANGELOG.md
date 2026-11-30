@@ -33,6 +33,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Recommendation R7 of the plan-format research. New module `agentteams/memory_index_query_log.py`; the key is
   in both the project-description and team-manifest schemas.
 
+### tests (install commands in the docs must name the latest release)
+
+- New `tests/test_docs_release_literals.py`: every release tag written in an install command (the `pip` pin, the
+  `git clone --branch` and `tag -v` lines, "today `vX.Y.Z`" and two similar phrases)
+  in `README.md`, `SECURITY.md`, `STABILITY.md` and `docs_src/` must equal `capability_hints.LAST_RELEASE_TAG`. A
+  release pull request that sets the tag now fails until those pages are updated, so a final or patch release
+  commit is no longer version-and-CHANGELOG only. Not checked while the tag is a release candidate.
+- Three more stale pins fixed: `SECURITY.md` (two) and `docs_src/cli-reference.md` named `v1.0.1`.
+
 ### security (the work-summary Stop hook now runs the bytes it checked)
 
 - **The wired command and the launcher's own re-exec hashed one read of `work-summary-stop.py` and ran a second.**
