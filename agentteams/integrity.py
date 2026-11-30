@@ -132,7 +132,7 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/ollama_filter.py",
     # collab-watch (SEC-2026-11-30-collab-watch-design, condition 7): the GET-only allowlist and backends, the
     # request budget, the config and watchlist validator, the one untrusted-text sanitizer, the state directory's
-    # worktree refusal, the outputs (the only GitHub write: the tracking issue), the poll's outbox ordering, and the
+    # worktree refusal, the outputs (the tracking issue's guards), the poll's outbox ordering, and the
     # CLI's agent-session refusal. A silent edit to any of them widens what the unattended service reads or writes.
     "agentteams/collab_watch/budget.py",
     "agentteams/collab_watch/cli.py",
@@ -144,6 +144,16 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/collab_watch/proc.py",
     "agentteams/collab_watch/sanitize.py",
     "agentteams/collab_watch/state.py",
+    # Notice drafts and the operator-only send (condition 5; SEC-2026-11-30-collab-watch-send-impl): the draft
+    # allowlists (targets, recipients, mentions, references, the content scan) and the clearance digest, the send
+    # verb's agent-session and tty refusals and its spend-before-gh order, the two GitHub writes, the send gate (exact
+    # PASS, exact-id HALT retraction, signed log, the operator's Ed25519 target grant), and send.sh, which refuses an
+    # agent session and execs the verb with a clean environment.
+    "agentteams/collab_watch/drafts.py",
+    "agentteams/collab_watch/send.py",
+    "agentteams/collab_watch/writes.py",
+    "agentteams/cli/collab_send_gate.py",
+    "agentteams/data/collab_watch/send.sh.template",
     # The Codex runner emitter (Phase 1a/1b, 2026-10-08): builds .codex/confined-run.example.sh (the launcher
     # flags, CODEX_HOME placement, the in-launcher self-probe) and pins the role gate's hash. A silent edit
     # dropping a --protect, the self-probe or the gate's pin check weakens every emitted Codex boundary.

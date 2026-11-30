@@ -6,6 +6,7 @@ fake opener.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -21,8 +22,10 @@ import pytest
 from agentteams.collab_watch import budget as cwb
 from agentteams.collab_watch import fetch as cwf
 from agentteams.collab_watch import proc as cwproc
+from agentteams.collab_watch import writes
 from agentteams.collab_watch.budget import (
     FetchError,
+    NotSent,
     RateLimited,
     RequestBudget,
     Response,
@@ -445,4 +448,41 @@ def test_post_issue_failing_its_pin_is_not_sent(tmp_path: Path) -> None:
     gh = tmp_path / "gh"
     write_exe(gh, "print('{}')")
     with pytest.raises(NotSent):
-        cwf.GhBackend(str(gh), sha256="0" * 64).post_issue(UP, "t", "b")
+        writes.post_issue(cwf.GhBackend(str(gh), sha256="0" * 64), UP, "t", "b")
+
+
+# ------------------------------------------------------------------------------------------------- stdin and writes
+def test_run_bounded_feeds_stdin_without_deadlocking(tmp_path: Path) -> None:
+    """A child that echoes more than a pipe buffer while it reads gets all of stdin, and stdout is all read."""
+    exe = tmp_path / "echo"
+    write_exe(exe, "import sys\nsys.stdout.buffer.write(sys.stdin.buffer.read())")
+    data = bytes(range(256)) * 2000   # 512 KB, past every platform's pipe buffer
+    rc, out, _err = cwproc.run_bounded([str(exe)], {"PATH": cwproc.SAFE_PATH}, stdin_data=data)
+    assert rc == 0 and out == data
+
+
+def test_run_bounded_stdin_defaults_to_devnull(tmp_path: Path) -> None:
+    exe = tmp_path / "echo"
+    write_exe(exe, "import sys\nsys.stdout.write(repr(sys.stdin.read()))")
+    assert cwproc.run_bounded([str(exe)], {"PATH": cwproc.SAFE_PATH})[1] == b"''"
+
+
+def test_post_comment_needs_a_pinned_gh(tmp_path: Path) -> None:
+    record = tmp_path / "r.json"
+    gh = tmp_path / "gh"
+    write_exe(gh, gh_script(record))
+    with pytest.raises(NotSent, match="sha256"):
+        writes.post_comment(cwf.GhBackend(str(gh)), UP, "pull", 19, b"hello")
+    assert not record.exists()
+
+
+@pytest.mark.parametrize("args", [("bad slug", "pull", 19, b"x"), (UP, "discussion", 19, b"x"), (UP, "pull", 0, b"x"),
+                                  (UP, "pull", 19, b""), (UP, "pull", True, b"x")])
+def test_post_comment_refuses_a_bad_target_before_running_gh(tmp_path: Path, args: tuple) -> None:
+    record = tmp_path / "r.json"
+    gh = tmp_path / "gh"
+    write_exe(gh, gh_script(record))
+    pin = hashlib.sha256(gh.read_bytes()).hexdigest()
+    with pytest.raises(NotSent):
+        writes.post_comment(cwf.GhBackend(str(gh), sha256=pin), *args)
+    assert not record.exists()
