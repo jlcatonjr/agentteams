@@ -287,6 +287,7 @@ nav:
               - plan_steps: api-reference/plan_steps.md
               - plan-header: api-reference/plan-header.md
               - plan-paths: api-reference/plan-paths.md
+              - plan-scan: api-reference/plan-scan.md
               - plan-steps-todo: api-reference/plan-steps-todo.md
               - liaison-logs: api-reference/liaison-logs.md
               - mcp_need: api-reference/mcp-need.md
