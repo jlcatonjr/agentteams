@@ -71,7 +71,7 @@
     "agentteams/collab_watch/fetch.py": "043d96e4210d5b7fd581bb342aa2651252d8459980aae1331addfe7e892f98f9",
     "agentteams/collab_watch/outputs.py": "8abebc7421c9a6ed263b15fd58c401a6b00a924b5a2970d91c3dd245051de735",
     "agentteams/collab_watch/poll.py": "873953de0028331b73ecb923b28a8eb2548566e1126d907418a5cd48a4812e80",
-    "agentteams/collab_watch/proc.py": "4deee701366d2d3bbeec6d44d0d9247299bf3beab30d827451e3071cd1541f07",
+    "agentteams/collab_watch/proc.py": "3380372250b7f3aa5b183412508e79a0981d788570aed0948542eb502ca5ffb9",
     "agentteams/collab_watch/sanitize.py": "94168ea30a2b5cb895be79a2298fb742c39ebabdd50b83ab635b6d6e586e3b78",
     "agentteams/collab_watch/state.py": "b297376db19d10384854bd0fb55be6c8b8cb528286879ba11e65b24132990e73",
     "agentteams/confinement.py": "ad3ad548127200c7232de3f860fce6880d77c9e34272d7e995b36ea037f8e2c4",

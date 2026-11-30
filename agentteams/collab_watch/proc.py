@@ -44,7 +44,8 @@ def _custody_refusal(path: str) -> str | None:
     if st.st_uid not in (0, os.geteuid()):
         return f"{path} is owned by another user"
     sticky_dir = stat.S_ISDIR(st.st_mode) and st.st_mode & stat.S_ISVTX
-    if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH) and not sticky_dir:
+    # A symlink's own mode bits mean nothing (Linux always shows 0777); only its owner and its directory matter.
+    if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH) and not sticky_dir and not stat.S_ISLNK(st.st_mode):
         return f"{path} is group- or world-writable"
     return None
 

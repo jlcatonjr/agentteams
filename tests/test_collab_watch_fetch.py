@@ -366,6 +366,8 @@ def test_check_executable_checks_the_configured_symlinks_own_directory(tmp_path:
     with pytest.raises(FetchError, match="writable"):
         cwproc.check_executable(str(link), digest)
     open_dir.chmod(0o755)
+    if hasattr(os, "lchmod"):
+        os.lchmod(link, 0o777)  # as Linux always reports a symlink: its mode bits must not count
     assert cwproc.check_executable(str(link), digest) == str(exe.resolve())
 
 
