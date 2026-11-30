@@ -530,13 +530,15 @@ milestone PRs, so `main` never carries unreleased code.
   `dev` moves to the next `.dev0`.
   - Release candidates are release-commit PRs into the line, each signed by the operator.
   - Soak fixes land on `dev` first and are copied with `git cherry-pick -x`.
-  - The final is a version-and-CHANGELOG-only commit on the line.
+  - The final is a version-and-CHANGELOG commit on the line that also updates the release tag written in the install
+    commands of every page `tests/test_docs_release_literals.py` checks (it fails until they match;
+    operator decision, 2026-11-29). A patch release commit does the same. A release candidate leaves them alone.
 - **After every final or patch tag:**
   1. Open the main-to-vX.Y.Z PR, with its head at the tag commit. Check that `git merge-tree` is clean and that the
      merged tree equals the tag's tree (#560, #565, #586). Merge it with a **merge commit**, never squash or rebase.
   2. Open a forward-merge PR into `dev` (#566, #582). `dev` keeps its own version; the CHANGELOG gains the release's
      section verbatim and drops the shipped entries from `[Unreleased]`. The non-CHANGELOG diff against `dev` is
-     only `capability_hints.LAST_RELEASE_TAG`.
+     only `capability_hints.LAST_RELEASE_TAG` and the release tag in the docs' install commands.
   3. Verify CI and the Pages deploy.
 - If a release renames a CI job that `main` requires, switch the required checks first (§I).
 
@@ -659,7 +661,41 @@ branch-protection or ruleset endpoint, and `--apply`, prompt through the constit
 
 ---
 
-## J. Workflow Action Pins (2026-11-25)
+## J. `--merge-pr` Runs Only from the Pinned Install (operator ruling D10, 2026-11-28)
+
+The signed `.agentteams/dev-merge-authorization.json` lets `agentteams --merge-pr N` merge a pull request into
+`dev` without the gate's prompt (the `--merge-pr` section of `docs_src/cli-reference.md`). Its parent decision row,
+`integration-branch-merges-2026-11`, sits in the shared checkout's gitignored governance log, so the authorization
+verifies only there. Agents run `--merge-pr` only as exactly this command, which uses the root-owned agentteams
+1.3.2 install at `/opt/agentteams-signer/venv-v1.3.2-pyorg`:
+
+```bash
+env -i HOME="$HOME" PATH=/opt/homebrew/bin:/usr/bin:/bin /opt/agentteams-signer/venv-v1.3.2-pyorg/bin/agentteams --merge-pr N --team-id agentteamsmodule --output "$HOME/githubrepositories/agentteams/.github/agents"
+```
+
+To check the authorization, use the same command with `--verify-dev-merge-authorization` in place of `--merge-pr N`.
+
+**Before running it, check what the pull request changes** (`gh pr diff N --name-only`). `--merge-pr` refuses, by
+design, a pull request that changes a module pinned in `references/enforcement-integrity.json`, the manifest itself,
+a pin or lockfile, a packaging input, or release mechanics (`agentteams/cli/dev_merge_release.py`). Those are operator
+merges (ruling D3): hand the operator `gh pr merge N --merge --match-head-commit <head sha>` in a `.sh`, and do not
+wrap `--merge-pr` in a handoff for them. A run refused at the merge-time re-check has already spent its `@security` PASS;
+record a new one to retry. Each merge that does
+go through `--merge-pr` also needs its own `@security` PASS on `dev-merge:<owner>/<name>:pr-<N>-<head sha>`. (PR #666,
+2026-11-28: an agent tried the command, then wrapped it in a handoff, for a pull request that changed `integrity.py`.)
+The project root is the team dir's parent project, so the command works from any directory.
+
+- Never through `python -m`, never from another install (an editable install or a worktree checkout included), and
+  never with any `PYTHON*` variable set.
+- **Why:** older agentteams copies on this machine also accept the signed file, but without the 1.3.2 refusals. The
+  file carries no minimum version until 1.4.0, so the install that runs it is the only safeguard.
+- The install's path and version change only by an operator-merged edit of this section, never by substituting a
+  newer install informally.
+- This binds cooperative agents only. It does not stop a hostile process.
+
+---
+
+## K. Workflow Action Pins (2026-11-25)
 
 Every `uses:` in `.github/workflows/*.yml` names a full commit SHA with the exact release tag as a comment
 (`uses: actions/checkout@<40-hex sha>   # v7.0.1`), never a tag or branch. A tag can be moved by the action's owner;

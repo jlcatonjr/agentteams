@@ -580,6 +580,10 @@ Query an existing `references/memory-index.json` and print ranked hits (title, p
 
 The query is read-only. A stale index (a source changed, added or removed since the build) is reported on stderr with the reason and is never rebuilt; run `--refresh-index`. Without `--description`, or with one that doesn't exist, the project's brief is found under `--project` (else the working directory): `.agentteams/brief.json`, then `brief.json`, then `.github/agents/_build-description.json`. A symlinked brief, or one whose `existing_project_path` names another project, is not used. When the selected surface has no index, another surface's copy is queried and named on stderr.
 
+When the brief sets `memory_index_query_log: true`, each query is also appended to the local log
+`.agentteams-local/memory-index-queries.jsonl`, a folder that ignores itself in git. It is off by default; see
+[`memory_index_query_log`](api-reference/memory-index-query-log.md).
+
 ### `--query-k N`
 
 Number of ranked results to return with `--query-index`. Default: `5`.
@@ -1091,7 +1095,7 @@ Search for newly disclosed AI-adversary techniques and write candidate strings �
 triage only** — to `references/redteam-freshness-candidates.md`.
 
 **Operator command, not part of the standing audit or any cycle phase.** Requires
-`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.0.1"` (never from PyPI); without it, exits `2` with a clear message. Uses
+`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.3.3"` (never from PyPI); without it, exits `2` with a clear message. Uses
 `agentteams.research.search` (a small, fixed, declared query set — never open-ended) but not
 `agentteams.research.verify`'s automated corroboration, which needs a caller-supplied LLM chat
 function this command has no plumbing for. Results are raw search output, never claimed as
@@ -2341,11 +2345,15 @@ python -m agentteams.ref_branch [REPO] --show PATH
 
 ## Script Census Helper
 
-A read-only module CLI for the first steps of a script review: which scripts exist, and which are copies.
+A read-only module CLI for the first steps of a script review: which scripts exist, which are copies,
+which family each belongs to, and which fragments recur.
 
 ```
-python -m agentteams.script_census inventory ROOT [ROOT ...] [OPTIONS] > inventory.csv
+python -m agentteams.script_census inventory [ROOT ...] [OPTIONS] > inventory.csv
 python -m agentteams.script_census mark-copies [OPTIONS] < inventory.csv
+python -m agentteams.script_census classify [OPTIONS] < inventory.csv
+python -m agentteams.script_census fragments [OPTIONS] < inventory.csv
+python -m agentteams.script_census check [OPTIONS] < inventory.csv
 ```
 
 - `inventory` writes one CSV row per script to stdout: `path, size, lines, sha256, ext, root`. What it leaves
@@ -2354,8 +2362,15 @@ python -m agentteams.script_census mark-copies [OPTIONS] < inventory.csv
   `missing`.
 - A symbolic link below a root is never followed or read, a root that is a link is refused, and git is never
   run inside a scanned folder.
-- Exit status: 0 when the table was written, 2 for a request that cannot be carried out.
-- Options and API: [`script_census`](api-reference/script-census.md).
+- `classify` adds `family` and `fragments` writes `path<TAB>fragment`, both by rules in the repository's
+  `references/script-census.json`. No rule ships with the tool, and a pattern that runs too long is stopped.
+- `check` prints the families and fragments found in at least three distinct scripts. Declared and baselined
+  ones are left out, and it exits 1 when one is new. `--write-baseline` records the current set.
+- Exit status: 0 when the table was written, 1 when `check` finds a new recurrence, 2 for a request that cannot
+  be carried out.
+- Options and API: [`script_census`](api-reference/script-census.md),
+  [`script_census_rules`](api-reference/script-census-rules.md) and
+  [`script_census_check`](api-reference/script-census-check.md).
 
 ## Plan Step Helper
 
@@ -2366,13 +2381,32 @@ python -m agentteams.plan_steps --check PLAN.steps.csv [MORE ...]
 python -m agentteams.plan_steps --set PLAN.steps.csv STEP [--status S] [--note TEXT | --append-note TEXT]
 ```
 
-- `--check` validates against the Rule 9 contract. It exits 1 on an error; warnings do not change the exit code.
+- `--check` validates against the plan rule's contract ("Every request must generate a plan"). It exits 1 on an error; warnings do not change the exit code.
 - `--set` marks one step. The status must be `pending`, `in_progress`, `done` or `blocked`. Only that row is
   rewritten; every other byte of the file is kept. It exits 1, and writes nothing, when the status is outside
   that set, the step id names no row or more than one, the step's row has more cells than the header, or the
   table lacks the column being set.
 - Use `--set` instead of writing a script to edit the CSV.
 - API: [`plan_steps`](api-reference/plan_steps.md).
+
+## Plan Header Helper
+
+A module CLI that writes, changes or checks the short header at the top of a plan or report.
+
+```
+python -m agentteams.plan_header --new PATH --topic WORDS [OPTIONS]
+python -m agentteams.plan_header --set PATH [--state STATE] [--outcome TEXT] [OPTIONS]
+python -m agentteams.plan_header --check PATH [MORE ...]
+```
+
+- `--new` works out `type`, `date` and `week` and writes an `open` header above whatever the file holds.
+- `--set` closes a document: `--state closed`, `superseded` or `abandoned`, each with an `--outcome` sentence.
+  The state is set by hand; it is never read off the step table.
+- `--check` exits 1 when a header is missing or wrong, or a required section is missing: `## Design`,
+  `## Steps` and `## Acceptance` for a plan; `## Summary`, `## Findings` and `## Recommendation` for a report.
+  `--new` writes those headings into a new file.
+- With the header in place, `grep -l '^state: open'` lists the open plans.
+- Fields, rules and API: [`plan_header`](api-reference/plan-header.md).
 
 ## Documentation Overlap Helper
 

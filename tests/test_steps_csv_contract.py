@@ -67,7 +67,7 @@ def test_session_scan_keeps_in_progress_and_unknown_rows_open(tmp_path):
     issues = session_scan._scan_pending_blocked_steps(tmp_path)
     details = " ".join(i.detail for i in issues)
     assert "doing (status=in_progress)" in details
-    assert "huh (status=todo; not a Rule 9 status)" in details
+    assert "huh (status=todo; not a plan-rule status)" in details
     assert "fin" not in details and "old" not in details and "wait (status=pending)" in details
 
 
