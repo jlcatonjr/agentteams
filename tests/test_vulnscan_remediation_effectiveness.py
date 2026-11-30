@@ -455,6 +455,39 @@ def test_the_engines_own_feed_error_wording_is_what_feed_failures_reads(monkeypa
     assert failed.images == {"docker/Dockerfile:7"}
 
 
+def test_a_failed_feed_for_a_root_reached_through_a_symlink_is_not_assessed(monkeypatch: pytest.MonkeyPatch,
+                                                                            tmp_path: Path) -> None:
+    """The engine names a failed OSV query after the resolved root; the daily run files findings under the root's
+    label. Reported by infrastructureManagement, 2026-11-30 (macOS /tmp is a symlink)."""
+    from agentteams.vulnscan import _http, daily, engine, osv
+
+    def down(*_a: object, **_k: object) -> None:
+        raise _http.FeedError("https://api.osv.dev/v1/querybatch: HTTP 503")
+
+    monkeypatch.setattr(osv, "vulnerable_ids", down)
+    monkeypatch.setattr(osv, "package_ids", down)
+    (tmp_path / "real" / "repos").mkdir(parents=True)
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    label = str(tmp_path / "link" / "repos")
+    rep = engine.scan_path(Path(label))                                  # its own OSV query fails
+    assert rep.target == str((tmp_path / "real" / "repos").resolve())  # what the engine names in its errors
+    engine.analyze_sources([], rep)
+    rep.feed_errors.append(f"OSV query for {rep.target}-other: HTTP 503")   # another root's error: left alone
+    daily._name_under_root(rep, label)
+    assert rep.feed_errors == [f"OSV query for {label}: https://api.osv.dev/v1/querybatch: HTTP 503",
+                               f"OSV query for {label} (allowlisted non-npm sources): "
+                               "https://api.osv.dev/v1/querybatch: HTTP 503",
+                               f"OSV query for {rep.target}-other: HTTP 503"]
+    prev, now = Report(target="daily"), Report(target="daily")
+    prev.findings += _on(f"{label}/app", "a")
+    now.feed_errors += rep.feed_errors
+    cmp = effectiveness.compare(prev, now, scanned={f"{label}/app"})
+    assert [o.status for o in cmp.outcomes] == [effectiveness.NOT_ASSESSED]
+    md, _ = effectiveness.section(now, prev, stats=effectiveness.PrStats(), scanned={f"{label}/app"})
+    assert "| Findings fixed since the previous run | 0 |" in md
+    assert "| Previous findings whose feed failed in this run (carried, not counted above) | 1 |" in md
+
+
 def test_the_later_runs_target_alias_is_applied_to_its_feed_errors() -> None:
     prev, now = Report(target="daily"), Report(target="daily")
     prev.findings += _on("old-name", "a")
