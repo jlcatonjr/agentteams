@@ -238,3 +238,25 @@ def test_template_text_wrapped_or_moved_is_not_carried() -> None:
     merged, notices, _ = carry_workflow_edits(_old_team(new, procedures, _OLD_WRAPPED_STEP + "\n\n" + TEAM_TEXT),
                                               new, None)
     assert "carried 1 paragraph" in notices[0] and TEAM_TEXT in merged
+
+
+def test_a_side_file_that_cannot_be_written_is_reported_as_not_saved(tmp_path: Path) -> None:
+    """The error matches what happened: a side-file path that resolves out of the backup dir is refused."""
+    from agentteams.backup import lost_sidecar_name
+
+    new, procedures = _files("copilot-vscode")
+    out, backup_dir, outside = tmp_path / "agents", tmp_path / "backup", tmp_path / "outside.md"
+    out.mkdir()
+    backup_dir.mkdir()
+    outside.write_text("untouched\n", encoding="utf-8")
+    (backup_dir / lost_sidecar_name("orchestrator.agent.md", "available_workflows")).symlink_to(outside)
+    (out / "orchestrator.agent.md").write_text(_old_team(new, procedures, TEAM_TEXT + "\n\n" + SECRET),
+                                               encoding="utf-8")
+    result = emit.emit_all([("orchestrator.agent.md", new)], output_dir=out, merge=True, yes=True,
+                           shrink_policy="allow", backup_path=backup_dir)
+    errors = " ".join(result.errors)
+    assert "not carried and not saved: the side file could not be written" in errors
+    assert "only in the side file" not in errors and "AKIA" not in errors
+    assert outside.read_text(encoding="utf-8") == "untouched\n"
+    assert SECRET not in (out / "orchestrator.agent.md").read_text(encoding="utf-8")
+    assert _finalize_exit_code(result, argparse.Namespace()) != 0
