@@ -418,7 +418,7 @@ def _render_hook_block(agentteams_path: str, *, code_index_hook: bool = False, r
 
     A refresh failure never aborts a commit. The block fails one in two cases: the API-impact step's strict mode
     (``git config agentteams.apiDocsStrict true``), and :mod:`agentteams.plan_scan`, which refuses a commit whose
-    staged ``plans/`` plan or steps CSV holds a high-severity scan finding, or that it cannot scan (also when no
+    staged ``plans/`` file holds a high-severity scan finding, or that it cannot scan (also when no
     interpreter qualifies and ``plans/`` files are staged).
 
     In an agent session (a variable in ``update_lock.INVOKER_ENV_MARKERS`` is set) the two map refreshes are skipped
@@ -476,7 +476,7 @@ def _render_hook_block(agentteams_path: str, *, code_index_hook: bool = False, r
         '            if [ -n "$_at_mark" ]; then printf \'%s\\t%s\\n\' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_at_why" >> "$_at_mark" 2>/dev/null || true; fi\n'
         '        fi\n'
         "        # No interpreter to scan staged plans/ files with: refuse rather than commit them unscanned.\n"
-        '        if ! git -C "$_at_root" diff --cached --quiet --diff-filter=ACMR -- ":(top)plans/" 2>/dev/null; then\n'
+        '        if ! git -C "$_at_root" diff --cached --quiet --diff-filter=ACMRT -- ":(top,icase)plans/" 2>/dev/null; then\n'
         '            echo "agentteams: plans/ files staged but no Python to scan them; commit refused (bypass: git commit --no-verify)" >&2\n'
         "            _at_rc=1\n"
         "        fi\n"
@@ -505,8 +505,8 @@ def _render_hook_block(agentteams_path: str, *, code_index_hook: bool = False, r
         "            fi\n"
         "        fi\n"
         f"{code_index_clause}"
-        "        # BLOCKING: staged plans/ plans and steps CSVs are scanned for secrets and machine paths (Rules S-1, S-8).\n"
-        '        if ! git -C "$_at_root" diff --cached --quiet --diff-filter=ACMR -- ":(top)plans/" 2>/dev/null; then\n'
+        "        # BLOCKING: every staged plans/ file is scanned for secrets and machine paths (Rules S-1, S-8).\n"
+        '        if ! git -C "$_at_root" diff --cached --quiet --diff-filter=ACMRT -- ":(top,icase)plans/" 2>/dev/null; then\n'
         f'            {run} -m agentteams.plan_scan --repo "$_at_root" || _at_rc=1\n'
         "        fi\n"
         "        # API impact: report what the staged diff changes in the API (deletions and renames\n"

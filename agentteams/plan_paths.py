@@ -23,10 +23,12 @@ LEGACY_PLAN_FOLDER_KEY = "legacy_plan_folder"
 #: File-name endings of the plan artifacts a session must commit.
 PLAN_SUFFIXES: tuple[str, ...] = (".plan.md", ".steps.csv")
 #: Folder names whose ``YYYY-Www`` child is a plan week folder.
-_WEEK_PARENTS = frozenset({"plans", "by-week"})
+_WEEK_PARENTS = frozenset({PLAN_DIR, PurePath(LEGACY_PLAN_DIR).name})
 #: An ISO week folder name, ``YYYY-Www`` with week 01 to 53, as a regular-expression fragment (no anchors).
 WEEK_PATTERN = r"\d{4}-W(?:0[1-9]|[1-4]\d|5[0-3])"
 _WEEK_RE = re.compile(WEEK_PATTERN)
+#: A folder name that looks like a week but is not one: week 00 or above 53, one digit, or a lower-case ``w``.
+_WEEK_LIKE_RE = re.compile(r"\d{4}-[Ww]\d+")
 
 
 _SESSION_WORK_FENCE_RE = re.compile(
@@ -93,6 +95,25 @@ def week_folder(path: Path | str) -> str | None:
     return None
 
 
+def misnamed_week_folders(root: Path) -> list[str]:
+    """The folders directly under ``plans/`` or ``tmp/by-week/`` named like a week that :func:`is_week` refuses.
+
+    Readers skip such a folder, so its plans would vanish from every count; callers report them instead.
+
+    Args:
+        root: The repository root.
+
+    Returns:
+        Repository-relative folder paths, ``plans/`` first, each folder's names sorted.
+    """
+    found: list[str] = []
+    for base in (PLAN_DIR, LEGACY_PLAN_DIR):
+        folder = root / base
+        names = sorted(p.name for p in folder.iterdir() if p.is_dir()) if folder.is_dir() else []
+        found.extend(f"{base}/{name}" for name in names if _WEEK_LIKE_RE.fullmatch(name) and not is_week(name))
+    return found
+
+
 def plan_files(root: Path, pattern: str) -> list[Path]:
     """The plan files matching *pattern* under ``plans/``, then ``tmp/by-week/``.
 
@@ -147,4 +168,5 @@ def differing_copies(root: Path) -> list[tuple[Path, Path]]:
 
 
 __all__ = ["LEGACY_PLAN_DIR", "LEGACY_PLAN_FOLDER_KEY", "PLAN_DIR", "PLAN_SUFFIXES", "WEEK_PATTERN",
-           "apply_plan_folder", "differing_copies", "is_week", "plan_files", "placeholders", "week_folder"]
+           "apply_plan_folder", "differing_copies", "is_week", "misnamed_week_folders", "plan_files", "placeholders",
+           "week_folder"]

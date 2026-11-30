@@ -61,3 +61,17 @@ def test_apply_plan_folder_removes_only_the_section_and_its_row() -> None:
     assert pp.apply_plan_folder(text, "tmp/by-week") == "| a | FENCED |\nbefore\n\nafter\n"
     assert pp.apply_plan_folder(text, "plans") == text
     assert pp.apply_plan_folder(text, None) == text  # a render without the placeholder keeps the section
+
+
+def test_misnamed_week_folders(tmp_path: Path) -> None:
+    for rel in ("plans/2026-W53", "plans/2026-W00", "plans/drafts", "tmp/by-week/2026-w48", "tmp/by-week/2026-W54"):
+        (tmp_path / rel).mkdir(parents=True)
+    assert pp.misnamed_week_folders(tmp_path) == ["plans/2026-W00", "tmp/by-week/2026-W54", "tmp/by-week/2026-w48"]
+
+
+def test_the_standalone_work_summary_hook_names_the_same_folders() -> None:
+    """The Stop hook cannot import agentteams, so it spells both folders out; they must match this module's."""
+    hook = (Path(__file__).resolve().parent.parent / "agentteams" / "templates" / "universal" / "hooks"
+            / "work-summary-stop.py").read_text(encoding="utf-8")
+    legacy = " / ".join(f'"{part}"' for part in pp.LEGACY_PLAN_DIR.split("/"))  # "tmp" / "by-week"
+    assert f'for base in (root / "{pp.PLAN_DIR}", root / {legacy}):' in hook

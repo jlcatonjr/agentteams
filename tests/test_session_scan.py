@@ -136,7 +136,7 @@ def test_scan_repo_issues_combines_all_three_sources(tmp_path):
     (tmp_path / "CHANGELOG.md").write_text(
         "### Known Issues / Bugs\n\n- **KNOWN ISSUE: X** — needs a fix.\n\n### Added\n\n- Y\n"
     )
-    d = tmp_path / "tmp" / "by-week" / "2026-W99"
+    d = tmp_path / "tmp" / "by-week" / "2026-W50"  # a real week: W99 would add a misnamed-folder finding
     d.mkdir(parents=True)
     (d / "x.steps.csv").write_text(
         "step,agent,action,inputs,outputs,status,notes\n"
@@ -255,3 +255,13 @@ def test_a_working_copy_that_differs_from_the_tracked_plan_is_reported(tmp_path)
     issues = ss._scan_plan_locations(tmp_path, runner=_ls_files("plans/2026-W48/x.plan.md", "plans/2026-W48/y.plan.md"))
     assert [(i.path, i.detail) for i in issues] == [
         ("tmp/by-week/2026-W48/x.plan.md", "differs from plans/2026-W48/x.plan.md, which is the copy read; reconcile them")]
+
+
+def test_misnamed_week_folders_are_reported_even_before_the_move(tmp_path):
+    for rel in ("plans/2026-W00/a.plan.md", "plans/2026-w48/b.plan.md", "tmp/by-week/2026-W54/c.plan.md",
+                "tmp/by-week/2026-W5/d.plan.md", "tmp/by-week/2026-W48/e.plan.md", "tmp/by-week/infra-audit/f.md"):
+        _write(tmp_path, rel, "# x\n")
+    issues = ss._scan_plan_locations(tmp_path, runner=_ls_files())  # no valid plans/ week folder: the gate is closed
+    assert [i.path for i in issues] == ["plans/2026-W00", "plans/2026-w48", "tmp/by-week/2026-W5",
+                                        "tmp/by-week/2026-W54"]  # negative controls: W48 and infra-audit
+    assert all("named like a week but not one" in i.detail for i in issues)

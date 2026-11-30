@@ -57,6 +57,24 @@ def test_a_clean_plan_and_other_files_pass(repo: Path) -> None:
     assert plan_scan.main(["--repo", str(repo)]) == 0
 
 
+def test_every_file_under_plans_is_scanned_whatever_its_name_or_case(repo: Path, capsys) -> None:
+    _stage(repo, "Plans/2026-W48/X.PLAN.MD", _CLEAN + _SECRET)  # upper-case folder and suffix
+    _stage(repo, "plans/2026-W48/notes.txt", _CLEAN + _HOME)  # not a plan or steps CSV, scanned all the same
+    high = {f.file.lower() for f in plan_scan.scan_staged_plans(repo) if f.severity == "high"}
+    assert high == {"plans/2026-w48/x.plan.md", "plans/2026-w48/notes.txt"}  # folder case follows the disk
+    assert plan_scan.main(["--repo", str(repo)]) == 1
+    assert "ghp_" not in capsys.readouterr().err
+
+
+def test_a_file_that_is_not_utf8_is_refused_and_named(repo: Path, capsys) -> None:
+    path = repo / "plans" / "2026-W48" / "blob.bin"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"\xff\xfe token \x80")
+    assert _git(repo, "add", "plans").returncode == 0
+    assert plan_scan.main(["--repo", str(repo)]) == 1
+    assert "plans/2026-W48/blob.bin is not UTF-8 text" in capsys.readouterr().err
+
+
 def test_the_staged_content_is_scanned_not_the_working_tree(repo: Path) -> None:
     _stage(repo, "plans/2026-W48/x.plan.md", _CLEAN + _SECRET)
     (repo / "plans" / "2026-W48" / "x.plan.md").write_text(_CLEAN, encoding="utf-8")  # cleaned, not restaged

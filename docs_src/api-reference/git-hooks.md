@@ -127,8 +127,8 @@ The installed hook calls `python -m agentteams.git_hooks --refresh` /
 
 ## Plan scan (blocking)
 
-Inside the refresh block, when the commit adds or changes anything under `plans/`, the hook runs
-[`python -m agentteams.plan_scan`](plan-scan.md). It scans each staged `*.plan.md` and `*.steps.csv` as staged and
+Inside the refresh block, when the commit adds or changes anything under `plans/` (any case), the hook runs
+[`python -m agentteams.plan_scan`](plan-scan.md). It scans every staged file there as staged and
 refuses the commit on a high-severity finding, on a file it cannot read, or on a git failure. When no qualifying
 interpreter is found and `plans/` files are staged, the hook refuses the commit instead of skipping the scan.
 Bypass: `git commit --no-verify`.

@@ -69,8 +69,10 @@ then steps.csv, then git status, then plan location).
   (never added, or gitignored), and each one under `tmp/by-week/<week>/` whose `plans/<week>/` copy is not
   tracked, for weeks from the first week folder under `plans/` on; earlier weeks are history and are not
   reported. A `tmp/by-week/` plan or steps CSV whose `plans/` copy has other bytes is reported as well (the
-  readers take the `plans/` copy, so an edit to the other would be hidden); identical copies are silent. A git
-  failure reports nothing from this source.
+  readers take the `plans/` copy, so an edit to the other would be hidden); identical copies are silent. A
+  folder under `plans/` or `tmp/by-week/` named like a week but not one (week 00 or above 53, one digit, a
+  lower-case `w`) is reported whether or not `plans/` has a week folder, since every reader skips it. A git
+  failure reports nothing else from this source.
 
 ## CLI
 

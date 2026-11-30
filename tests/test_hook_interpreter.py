@@ -343,3 +343,19 @@ def test_in_tree_hook_drops_an_import_path_inside_the_working_tree(tmp_path: Pat
     proc = _change(repo, env)
     assert proc.returncode == 0, proc.stderr
     assert flag.exists() is (not inside)
+
+
+def test_no_python_and_staged_plans_refuses_the_commit(tmp_path: Path):
+    """With no Python 3.11+ the plan scan cannot run, so a commit that stages plans/ files is refused, not skipped."""
+    env = _env([_fake_bin(tmp_path)])
+    repo = _repo(tmp_path, env)
+    _install(repo, recorded="")
+    plan = repo / "plans" / "2026-W48" / "x.plan.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("# x\n")
+    _run(repo, env, "add", "plans")
+    proc = _run(repo, env, "commit", "-q", "-m", "plan")
+    assert proc.returncode != 0 and "plans/ files staged but no Python to scan them" in proc.stderr
+    _run(repo, env, "reset", "-q")  # negative control: the same hook lets a commit without plans/ through
+    proc = _change(repo, env)
+    assert proc.returncode == 0 and "no Python to scan them" not in proc.stderr

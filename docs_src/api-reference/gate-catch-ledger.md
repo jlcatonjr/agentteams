@@ -149,6 +149,8 @@ Return the gate agents a plan step's `agent` cell names, tolerating spaces, unde
 > *Source: `agentteams/gate_catch_ledger.py`*
 
 Count plan steps that name a gate agent, per ISO week, under `root`.
+Folders named like a week but not one (week 00 or above 53, one digit, a lower-case `w`) are not
+counted; they are listed in `misnamed_week_folders` and in a coverage note.
 
 ### `resolve_team_dir(root, framework=None, team_dir=None)`
 

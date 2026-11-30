@@ -59,7 +59,7 @@ from pathlib import Path
 from typing import Any
 
 from agentteams.liaison_logs import CONFLICT_LOG_CSV, SECURITY_DECISIONS_CSV
-from agentteams.plan_paths import is_week, plan_files
+from agentteams.plan_paths import is_week, misnamed_week_folders, plan_files
 from agentteams.plan_steps import read_steps
 
 #: Log locations inside a team directory (the framework's agents directory).
@@ -369,7 +369,8 @@ def plan_ledger(root: Path) -> dict[str, Any]:
 
     Returns:
         Weeks covered, plan and step totals, per-gate step counts (a lower bound on firings), the
-        per-week plan count, and how many files were unreadable or had malformed rows.
+        per-week plan count, how many files were unreadable or had malformed rows, and the folders named like a
+        week but not one (week 00 or above 53, one digit, lower case), whose plans are not counted.
     """
     per_gate: Counter[str] = Counter()
     per_week: Counter[str] = Counter()
@@ -398,6 +399,7 @@ def plan_ledger(root: Path) -> dict[str, Any]:
         "steps": steps,
         "unreadable_files": unreadable,
         "files_with_malformed_rows": malformed,
+        "misnamed_week_folders": misnamed_week_folders(root),
         "gate_steps": {gate: per_gate[gate] for gate in GATE_AGENTS},
         "plans_by_week": dict(sorted(per_week.items())),
     }
@@ -503,6 +505,9 @@ def build_ledger(root: Path, team_dir: Path | None = None, security_log: Path | 
             "Do not retire a gate on absence of catches alone: first show it still fires on a seeded defect.",
         ],
     }
+    if plans["misnamed_week_folders"]:
+        coverage["notes"].append("Not counted, named like a week but not one (weeks 01-53, upper-case W): "
+                                 + ", ".join(plans["misnamed_week_folders"]) + ".")
     if firings is not None:
         coverage["notes"] += [
             "Agent calls are counted only from the day the firing hook was wired: set them beside catches "

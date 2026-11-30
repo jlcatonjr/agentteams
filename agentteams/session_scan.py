@@ -27,7 +27,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable
 
-from agentteams.plan_paths import LEGACY_PLAN_DIR, PLAN_DIR, PLAN_SUFFIXES, differing_copies, is_week, plan_files
+from agentteams.plan_paths import (LEGACY_PLAN_DIR, PLAN_DIR, PLAN_SUFFIXES, differing_copies, is_week,
+                                   misnamed_week_folders, plan_files)
 from agentteams.plan_steps import DONE_STATUSES, STATUSES, read_steps
 
 _KNOWN_ISSUES_HEADING_RE = re.compile(r"^#{1,6}\s*.*Known Issues.*$", re.IGNORECASE)
@@ -151,17 +152,21 @@ def _scan_plan_locations(repo_root: Path, *, runner: GitRunner = _run_git) -> li
     ``tmp/by-week/<week>/`` whose ``plans/<week>/`` copy is not tracked, for weeks from the first week folder under
     ``plans/`` on. Earlier weeks are the history from before the move and are not reported. A ``tmp/by-week/`` file
     whose ``plans/`` copy has other bytes is reported too: readers take the ``plans/`` copy and would hide the edit.
+    So are folders under either plan folder named like a week but not one, whatever the gate says: readers skip them.
     """
+    # Reported before the gate below: every reader skips such a folder, so its plans would vanish silently.
+    issues = [RepoIssue(source="plan_location", path=folder,
+                        detail="named like a week but not one (weeks 01-53, upper-case W): its plans are skipped")
+              for folder in misnamed_week_folders(repo_root)]
     plans = repo_root / PLAN_DIR
     weeks = sorted(p.name for p in plans.iterdir() if p.is_dir() and is_week(p.name)) if plans.is_dir() else []
     # No week folder under plans/ yet: the team has not moved, and its tmp/by-week/ plans are not findings.
     if not weeks:
-        return []
+        return issues
     result = runner(["-C", str(repo_root), "ls-files", "-z", "--", PLAN_DIR])
     if result.returncode != 0:
-        return []
+        return issues
     tracked = set(result.stdout.split("\0"))
-    issues: list[RepoIssue] = []
     for path in sorted(plans.rglob("*")):
         rel = path.relative_to(repo_root).as_posix()
         if path.name.endswith(PLAN_SUFFIXES) and path.is_file() and rel not in tracked:

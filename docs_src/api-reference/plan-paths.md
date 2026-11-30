@@ -40,6 +40,11 @@ under `tmp/by-week/`. A `tmp/by-week/` path whose part below the folder was alre
 out: the tracked copy is the plan. Each folder's paths are sorted. Matches are not checked to be regular files; the
 reader reports one it cannot read.
 
+### `misnamed_week_folders(root: Path) -> list[str]`
+
+The folders directly under `plans/` or `tmp/by-week/` named like a week (`YYYY-W<digits>`, either case of `w`)
+that `is_week` refuses. Readers skip them; `session_scan` and `gate_catch_ledger` report them.
+
 ### `differing_copies(root: Path) -> list[tuple[Path, Path]]`
 
 The `(plans/ copy, tmp/by-week/ copy)` pairs whose bytes differ, for every plan or steps CSV under `tmp/by-week/`
