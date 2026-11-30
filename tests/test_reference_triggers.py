@@ -46,17 +46,14 @@ KNOWN_DANGLING: dict[str, str] = {
     "references/bibliography.bib": "supplied by a research project",
     # Named at the project root, but no render writes the file.
     "references/bridge-refresh-safety.md": "named by four agents; no template emits it",
-    # Created by the agent that owns it; the Copilot path is also printed for Claude and Goose teams.
-    ".github/agents/references/defaults-audit.csv": "written by content-enricher; Copilot path in Claude/Goose",
-    ".github/agents/references/project-map.md": "written by navigator; Copilot path in Claude/Goose",
-    ".github/agents/references/project-references.bib": "supplied by the project; Copilot path in Claude/Goose",
-    ".agents/references/defaults-audit.csv": "written by content-enricher",
-    ".agents/references/project-map.md": "written by navigator",
-    ".agents/references/project-references.bib": "supplied by the project",
-    ".codex/agents/references/defaults-audit.csv": "written by content-enricher",
-    ".codex/agents/references/project-map.md": "written by navigator",
-    ".codex/agents/references/project-references.bib": "supplied by the project",
+    # Created by the agent that owns it, in the team's own agents directory ({agents}: see AGENTS_DIRS).
+    "{agents}/references/defaults-audit.csv": "written by content-enricher",
+    "{agents}/references/project-map.md": "written by navigator",
+    "{agents}/references/project-references.bib": "supplied by the project",
 }
+
+#: Each framework's agents directory, as a body writes it. A path under one is reported as ``{agents}/…``.
+AGENTS_DIRS: dict[str, str] = {fw: agents_dir_for(fw, Path(".")).as_posix() for fw in R.FRAMEWORKS}
 
 #: Agents whose body has a read line but whose tool list has no read tool. Empty this table.
 KNOWN_NO_READ_TOOL: dict[str, str] = {
@@ -86,14 +83,59 @@ def resolves(path: str, root: Path, references: Path) -> bool:
     return (root / path).is_file()
 
 
+def _normalised(path: str) -> str:
+    for agents in sorted(set(AGENTS_DIRS.values()), key=len, reverse=True):
+        if path.startswith(agents + "/"):
+            return "{agents}" + path[len(agents):]
+    return path
+
+
 def dangling(bodies: dict[str, str], root: Path, references: Path) -> dict[str, set[str]]:
-    """Map each unresolved reference path to the agents whose bodies name it."""
+    """Map each unresolved reference path (agents directory shown as ``{agents}``) to the agents naming it."""
     out: dict[str, set[str]] = {}
     for slug, body in bodies.items():
         for path in set(R.REFERENCE_PATH_RE.findall(body)):
             if not resolves(path, root, references):
+                out.setdefault(_normalised(path), set()).add(slug)
+    return out
+
+
+def foreign_reference_paths(framework: str, bodies: dict[str, str]) -> dict[str, set[str]]:
+    """Reference paths under another framework's agents directory (a Copilot path in a Claude team)."""
+    own = AGENTS_DIRS[framework]
+    others = {d for d in AGENTS_DIRS.values() if d != own and not own.startswith(d + "/")}
+    out: dict[str, set[str]] = {}
+    for slug, body in bodies.items():
+        for path in set(R.REFERENCE_PATH_RE.findall(body)):
+            if any(path.startswith(d + "/references/") for d in others) and not path.startswith(own + "/"):
                 out.setdefault(path, set()).add(slug)
     return out
+
+
+#: Foreign paths that come from a brief, not a template. Empty this table.
+KNOWN_FOREIGN: dict[str, str] = {
+    ".github/agents/references/project-references.bib": "the project-repositories brief's reference_db_path",
+}
+
+
+@pytest.mark.parametrize("framework", R.FRAMEWORKS)
+def test_no_body_names_another_frameworks_references(framework: str) -> None:
+    found = {p: sorted(s) for brief in R.BRIEFS for p, s in foreign_reference_paths(
+        framework, R.bodies(brief, framework)).items() if p not in KNOWN_FOREIGN}
+    assert not found, f"{framework}: bodies name another framework's references directory: {found}"
+
+
+def test_no_known_foreign_entry_is_stale() -> None:
+    seen = {p for fw in R.FRAMEWORKS for b in R.BRIEFS for p in foreign_reference_paths(fw, R.bodies(b, fw))}
+    assert set(KNOWN_FOREIGN) <= seen, f"KNOWN_FOREIGN entries no longer seen: {set(KNOWN_FOREIGN) - seen}"
+
+
+def test_a_foreign_reference_path_is_caught() -> None:
+    """Negative control: a Copilot references path in a Claude body is reported; the Claude one is not."""
+    bodies = {"navigator": "Keep `.github/agents/references/project-map.md` current.",
+              "cleanup": "Keep `.claude/agents/references/project-map.md` current."}
+    assert foreign_reference_paths("claude", bodies) == {
+        ".github/agents/references/project-map.md": {"navigator"}}
 
 
 def tool_names(text: str) -> set[str]:

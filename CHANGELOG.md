@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (Claude and Goose agents named Copilot's references folder)
+
+- **What changed:** the navigator, content-enricher, agent-updater, cleanup, agent-refactor, conflict-auditor and
+  module-doc-validator templates wrote `.github/agents/references/…` for the project map, the defaults audit and
+  the agent reference folder. They now write the team's own agents directory, so a Claude team reads
+  `.claude/agents/references/…` and a Goose team `.goose/recipes/references/…` (Codex and agents-md already
+  rewrote the path). A test fails any body that names another framework's references folder.
+- **Who notices:** Claude and Goose teams on their next `--update --merge`; those agents now point at files
+  that exist in their own team. Copilot output is unchanged.
+
 ### changed (the orchestrator keeps a workflow index; the procedures move to a reference)
 
 - **What changed:** every team gets `references/orchestrator-workflows.reference.md`. Its fenced section
