@@ -89,6 +89,9 @@ A watchlist entry naming a repository the config doesn't list is refused.
   - A missing cursor starts at the present, so a lost state file never replays history.
 - **Events.**
   - Blockers (`pr_merged`, `pr_closed`, `issue_closed`, `tag_exists`, `checks_green`) fire once, on the change.
+  - `checks_green` reads GitHub check runs only, one page of 100. It is green only when every run has completed with
+    `success`, `neutral` or `skipped` and `total_count` equals the runs read, so a commit with more than 100 runs never
+    clears. Commit statuses (the older status API) are not read: a CI that reports only through it never clears.
   - Branch heads are compared with `compare/OLD...NEW`. A force-push is a `branch_rewritten` event, and a truncated
     compare is a `many_commits` event.
   - `since=` listings stop after ten pages, with a `truncated` event.

@@ -71,9 +71,13 @@ def evaluate_blocker(entry: dict[str, Any], fetch: Fetcher) -> BlockerResult:
         body = _must(fetch.get(slug, f"commits/{target}/check-runs?per_page=100"), f"checks for {target}")
         runs = body.get("check_runs")
         runs = runs if isinstance(runs, list) else []
-        green = bool(runs) and all(isinstance(r, dict) and r.get("status") == "completed"
+        total = body.get("total_count")
+        # One page is read; a commit with more runs than that page holds (or no count) is never green.
+        complete = isinstance(total, int) and not isinstance(total, bool) and total == len(runs)
+        green = complete and bool(runs) and all(isinstance(r, dict) and r.get("status") == "completed"
                                    and r.get("conclusion") in GREEN for r in runs)
-        return BlockerResult(green, f"{len(runs)} check run(s) on {target}; green={str(green).lower()}",
+        return BlockerResult(green, f"{len(runs)} of {total if complete else '?'} check run(s) on {target}; "
+                             f"green={str(green).lower()}",
                              f"{web}/commit/{target}")
     raise FetchError(f"unknown blocker kind {kind!r}")
 

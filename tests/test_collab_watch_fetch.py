@@ -9,6 +9,8 @@ from __future__ import annotations
 import io
 import json
 import os
+import sys
+import time
 import urllib.error
 import urllib.request
 from email.message import Message
@@ -389,6 +391,29 @@ def test_check_executable_refuses_a_symlink_another_user_owns(
     with pytest.raises(FetchError, match="owned by another user"):
         cwproc.check_executable(str(link), digest)
     assert cwproc.check_executable(str(exe), digest) == str(exe.resolve())
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_a_timeout_kills_the_backends_children_too(tmp_path: Path) -> None:
+    """IM-3a #678 nit 3: a wrapper's child (such as gh) is stopped with it at the timeout."""
+    pidfile = tmp_path / "grandchild.pid"
+    code = ("import subprocess, sys, time; "
+            "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+            f"open({str(pidfile)!r}, 'w').write(str(p.pid)); time.sleep(60)")
+    with pytest.raises(FetchError, match="timed out"):
+        cwproc.run_bounded([sys.executable, "-c", code], {"PATH": cwproc.SAFE_PATH}, timeout=1.5)
+    pid = int(pidfile.read_text())
+    deadline = time.monotonic() + 5
+    while _alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not _alive(pid)
 
 
 @pytest.mark.parametrize("kwargs,exc", [

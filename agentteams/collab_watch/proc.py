@@ -12,9 +12,11 @@ Carved out of :mod:`agentteams.collab_watch.fetch`. Integrity-pinned. Stdlib onl
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import selectors
+import signal
 import stat
 import subprocess
 import time
@@ -141,6 +143,14 @@ def build_env(passthrough: list[str], extra: Mapping[str, str]) -> dict[str, str
     return env
 
 
+def _kill_group(proc: subprocess.Popen) -> None:
+    """Kill the backend and everything it started: it leads its own session, so its group holds a wrapper's children."""
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(proc.pid, signal.SIGKILL)
+    with contextlib.suppress(ProcessLookupError):
+        proc.kill()
+
+
 def run_bounded(argv: list[str], env: Mapping[str, str], *, timeout: float = TIMEOUT_S,
                 stdout_cap: int = STDOUT_CAP) -> tuple[int, bytes, bytes]:
     """Run argv (never a shell) with a timeout and capped output; the child is killed when either is exceeded.
@@ -166,7 +176,7 @@ def run_bounded(argv: list[str], env: Mapping[str, str], *, timeout: float = TIM
     deadline = time.monotonic() + timeout
     sel = selectors.DefaultSelector()
     if proc.stdout is None or proc.stderr is None:
-        proc.kill()
+        _kill_group(proc)
         proc.wait()
         raise FetchError("the backend's output pipes did not open")
     sel.register(proc.stdout, selectors.EVENT_READ, out)
@@ -197,7 +207,7 @@ def run_bounded(argv: list[str], env: Mapping[str, str], *, timeout: float = TIM
     finally:
         sel.close()
         if problem is not None:
-            proc.kill()
+            _kill_group(proc)
             proc.wait()
         proc.stdout.close()
         proc.stderr.close()

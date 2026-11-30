@@ -75,8 +75,15 @@ def test_a_blocker_fires_once_on_change(tmp_path: Path) -> None:
     ("tag_exists", "v1.0.0", {"git/ref/tags/v1.0.0": ok({"ref": "refs/tags/v1.0.0"})}, True),
     ("tag_exists", "v2.0.0", {}, False),
     ("checks_green", "main", {"commits/main/check-runs*": ok({"check_runs": []})}, False),
-    ("checks_green", "main", {"commits/main/check-runs*": ok({"check_runs": [
+    ("checks_green", "main", {"commits/main/check-runs*": ok({"total_count": 2, "check_runs": [
         {"status": "completed", "conclusion": "success"}, {"status": "completed", "conclusion": "skipped"}]})}, True),
+    # IM-3a #678 finding 1: runs beyond the one page read, or no count at all, are never green.
+    ("checks_green", "main", {"commits/main/check-runs*": ok({"total_count": 101, "check_runs": [
+        {"status": "completed", "conclusion": "success"}] * 100})}, False),
+    ("checks_green", "main", {"commits/main/check-runs*": ok({"check_runs": [
+        {"status": "completed", "conclusion": "success"}]})}, False),
+    ("checks_green", "main", {"commits/main/check-runs*": ok({"total_count": True, "check_runs": [
+        {"status": "completed", "conclusion": "success"}]})}, False),
     ("checks_green", "main", {"commits/main/check-runs*": ok({"check_runs": [
         {"status": "completed", "conclusion": "success"}, {"status": "in_progress", "conclusion": None}]})}, False),
 ])

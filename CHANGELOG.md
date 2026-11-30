@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Backend executables** must be owned by root or the user, with no group- or world-writable directory above them.
   A `command` helper that is a symlink to a shell or interpreter is refused. A helper's full stderr is scanned
   before it is truncated for the log.
+- **`checks_green`** reads one page of check runs and clears only when `total_count` equals the runs read, so more
+  than 100 runs never clear. Commit statuses are not read. A backend that times out is killed with its children.
 - **Schemas:** `agentteams/schemas/collab-watch-config.schema.json` and `collab-watch-watchlist.schema.json`. A
   watchlist entry naming a repository the config doesn't list is refused.
 - Integrity-pinned (SEC-2026-11-30-collab-watch-design). The notice drafts, the installers and the model reviewer come
