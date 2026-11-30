@@ -1,0 +1,111 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "collab-watch-watchlist.schema.json",
+  "title": "collab-watch watchlist",
+  "description": "The blockers a team waits on, for python -m agentteams.collab_watch. Live data, validated against the config on every run: agentteams.collab_watch.config.validate_watchlist refuses an entry whose repo the config does not list, and a duplicate id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "entries"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "entries": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "repo",
+          "kind",
+          "target"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,80}$"
+          },
+          "repo": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/(?!\\.{1,2}$)[A-Za-z0-9._-]{1,100}$",
+            "description": "Must be listed in the config's repos."
+          },
+          "kind": {
+            "enum": [
+              "pr_merged",
+              "pr_closed",
+              "issue_closed",
+              "tag_exists",
+              "checks_green"
+            ]
+          },
+          "target": {
+            "description": "A PR or issue number for pr_merged, pr_closed and issue_closed; a ref (no '/') for tag_exists and checks_green.",
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9999999
+              },
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,199}$"
+              }
+            ]
+          },
+          "urgency": {
+            "enum": [
+              "low",
+              "normal",
+              "high"
+            ],
+            "default": "normal"
+          },
+          "on_clear": {
+            "type": "string",
+            "maxLength": 600,
+            "description": "The team's follow-up note. Kept in the local inbox only; never in a notification or a tracking issue."
+          },
+          "plan": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "pr_merged",
+                    "pr_closed",
+                    "issue_closed"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "target": {
+                  "type": "integer"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "target": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

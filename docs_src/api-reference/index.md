@@ -73,6 +73,7 @@ This reference defines the **supported public API surface** (documented modules 
 |--------|------|
 | [`enrich`](enrich.md) | Default-value audit and context-aware placeholder enrichment |
 | [`memory-index`](memory-index.md) | Lexical (BM25) search index for work summaries and documentation |
+| [`memory_index_query_log`](memory-index-query-log.md) | Opt-in, local log of real `--query-index` calls (brief key `memory_index_query_log`); never committed |
 | [`memory-index-incremental`](memory-index-incremental.md) | In-place single-document index patching; declines conservatively to a full rebuild |
 | [`memory-index-store`](memory-index-store.md) | On-disk layout of the committed index: compact lines, size-capped native shards read without reassembly |
 | [`memory-index-surfaces`](memory-index-surfaces.md) | The index across a project's surfaces: all-surface refresh, query fallback, finding the brief, coverage report |
@@ -106,6 +107,7 @@ This reference defines the **supported public API surface** (documented modules 
 | [`man`](man.md) | Generate and validate the project man-page source |
 | [`handoff_payloads`](handoff_payloads.md) | Typed handoff payload substrate for plan `.steps.csv` artifacts |
 | [`plan_steps`](plan_steps.md) | Tolerant reader for plan `.steps.csv` artifacts |
+| [`plan_header`](plan-header.md) | A short header for plans and reports (type, date, week, topic, state, outcome), written and checked by the tool |
 | [`plan_steps_todo`](plan-steps-todo.md) | TodoWrite projection of plan `.steps.csv` (CSV is canonical; TodoWrite is the projection) |
 | [`liaison_logs`](liaison-logs.md) | Cross-repository coordination logs and artifacts |
 | [`mcp_need`](mcp-need.md) | Agent MCP-need protocol under the orchestrator-only switch: the procedure reference and the need register |
@@ -123,6 +125,8 @@ This reference defines the **supported public API surface** (documented modules 
 | [`plan_priority`](plan-priority.md) | Expected-net-benefit ordering of plan items (severity, breadth, cost, confidence) |
 | [`ref_branch`](ref-branch.md) | The default-branch ref: read files from it, and report how far behind and how recently fetched a checkout is |
 | [`script_census`](script-census.md) | Scripts under one or more folders: an inventory with every omission counted, and which files are copies |
+| [`script_census_check`](script-census-check.md) | Which script families and fragments recur, with declared exceptions and a content-keyed baseline; exits 1 on a new one |
+| [`script_census_rules`](script-census-rules.md) | Families and repeated fragments among inventoried scripts, by rules the repository writes; slow patterns are stopped |
 | [`doc_overlap`](doc-overlap.md) | Repeated passages across Markdown files: detect, move to a docs-site snippet, and hold a baseline |
 | [`sandbox_handoff`](sandbox-handoff.md) | Operator handoff scripts: the reviewable `.sh` plus hash-checked command a sandboxed agent gives the operator for work the sandbox refuses |
 | [`feature_inventory`](feature-inventory.md) | Generated inventory of the shipped feature surface |
@@ -167,6 +171,8 @@ This reference defines the **supported public API surface** (documented modules 
 | [`proposal_runner`](proposal-runner.md) | Orchestrator-only-writes pilot (P4a): the out-of-session runner that alone holds the ledger key and serves the orchestrator's queue |
 | [`runner_wasm`](runner-wasm.md) | The runner's `sandbox: wasm` jails: `wasm:<lang> <path>` commands run as the pinned wasmtime in a fresh OS wrap, and the `wasm-to-os-switch` gate (WASM P12) |
 | [`sealed_result`](sealed-result.md) | Seals the orchestrator's runner results (in the session-readable `.agentteams-status/` tree) to the process that queued each request |
+| [`ollama_filter`](ollama-filter.md) | The loopback filter in front of Ollama: the only route a Goose `exclusive` egress may give an agent to Ollama (inference routes, one pinned model) |
+| [`collab_watch`](collab-watch.md) | A GitHub collaboration monitor the operator runs: GET-only reads on an exact allowlist, blockers and coauthor activity in a local inbox, a counts-only notification, and an optional tracking issue in the team's own repository |
 | [`git_exec`](git-exec.md) | The one git core: argv, run, and the read-only hardening against repo-planted config |
 | [`source_provenance`](source-provenance.md) | Which agentteams code is running (kind, commit, branch, dirty, on_remote), recorded in build-log.json and printed by `--version` |
 | [`user_regions`](user-regions.md) | The user-editable Notes/Rules regions of generated files, carried across `--overwrite` (P5a) |

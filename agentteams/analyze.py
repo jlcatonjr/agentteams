@@ -18,6 +18,7 @@ from typing import Any
 # re-exported so analyze._plan_output_files resolves unchanged.
 from agentteams.write_policy import manifest_fields as _wp_manifest_fields
 from agentteams.write_policy import resolve as _wp_resolve
+from agentteams.frameworks._goose_egress import checked_goose_egress  # SEC-2026-11-24 C7
 from agentteams import agent_refactor_codes as _agent_refactor_codes
 from agentteams import branch_model as _branch_model
 from agentteams import github_management as _github_management
@@ -293,7 +294,7 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
     # Sanctioned loopback egress proxy for an EXCLUSIVE goose team (network-isolated). Wired
     # here so it is reachable (audit 2026-W39, C1): the goose Seatbelt emitter re-allows this
     # ONE loopback endpoint. Seatbelt accepts only localhost/* as the host.
-    goose_egress_proxy = description.get("goose_egress_proxy")
+    goose_egress_proxy = checked_goose_egress(description.get("goose_egress_proxy"), framework, privilege_profile)
     coordination_write_roots = description.get("coordination_write_roots")
     goose_tool_scoping = description.get("goose_tool_scoping")
     # Orchestrator-only-writes pilot (opt-in): only the non-default value reaches the manifest, so a team
@@ -653,6 +654,7 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
         # Rule S-10 cooldown deprecation request (agentteams#592): strictly the boolean True, anything else is False.
         # Only cli/s10_deprecation_gate turns it into s10_cooldown_deprecated_authorized, which the render reads.
         "s10_cooldown_deprecated": description.get("s10_cooldown_deprecated") is True,
+        "memory_index_query_log": description.get("memory_index_query_log") is True,  # R7, opt-in, local only
     }
     # MCP-suitability detection (report §5). Advisory only — populated solely
     # when the description declares mcp_hints, so manifests for projects without

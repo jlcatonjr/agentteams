@@ -109,6 +109,28 @@ SECURITY_RELEVANT: dict[str, str] = {
     "agentteams/frameworks/_sandbox_emit.py": "P00",
     "agentteams/frameworks/_goose_sandbox_emit.py": "P00",
     "agentteams/frameworks/_goose_egress.py": "W48: the Ollama egress warning (SEC-2026-11-23-im-sealed-mail-B/C)",
+    "agentteams/ollama_filter.py": "the Ollama loopback filter (SEC-2026-11-24-sealed-mail-1-4-design C7)",
+    # collab-watch, phase 1 (SEC-2026-11-30-collab-watch-design, condition 7).
+    "agentteams/collab_watch/budget.py":
+        "collab-watch: per-run cap, backoff, anonymous hourly allowance",
+    "agentteams/collab_watch/cli.py":
+        "collab-watch: the agent-session refusal for poll with filing",
+    "agentteams/collab_watch/clock.py":
+        "collab-watch: the clock the budget, backoff and health windows read",
+    "agentteams/collab_watch/config.py":
+        "collab-watch: config and watchlist validation, the argv and env refusals",
+    "agentteams/collab_watch/fetch.py":
+        "collab-watch: the GET path allowlist and the gh, command and anonymous backends",
+    "agentteams/collab_watch/outputs.py":
+        "collab-watch: inbox escaping, notification argv, the tracking-issue write",
+    "agentteams/collab_watch/poll.py":
+        "collab-watch: outbox before side effects; when an issue is filed",
+    "agentteams/collab_watch/proc.py":
+        "collab-watch: executable custody and pin, env allowlist, bounds, stderr scan",
+    "agentteams/collab_watch/sanitize.py":
+        "collab-watch: the one untrusted-text sanitizer",
+    "agentteams/collab_watch/state.py":
+        "collab-watch: 0700/0600 state dir, refused inside a git worktree",
     "agentteams/frameworks/_codex_sandbox_emit.py": "P00",
     "agentteams/frameworks/_linux_sandbox_emit.py": "P00",
     "agentteams/frameworks/_grok_sandbox_emit.py": "P00",

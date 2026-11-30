@@ -1,0 +1,395 @@
+"""One collab-watch run end to end, offline (SEC-2026-11-30-collab-watch-design conditions 2, 6, 8, 10).
+
+Blockers, activity, all-or-nothing per source, pagination truncation, the outbox ordering, the minimum interval,
+health episodes and the CLI.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+from pathlib import Path
+
+import pytest
+
+from agentteams.collab_watch import cli, outputs
+from agentteams.collab_watch import poll as cwp
+from agentteams.collab_watch.budget import FetchError, Response
+from agentteams.collab_watch.health import find_problems, health_transition
+from agentteams.collab_watch.state import STATE_FILE, Lock, State, check_state_dir
+from tests._collab_watch_fakes import (
+    COAUTHOR,
+    OPERATOR,
+    T0,
+    TEAM,
+    UP,
+    FakeBackend,
+    config,
+    ok,
+    raw_config,
+    sha,
+    watchlist,
+)
+
+LATER = T0 + dt.timedelta(minutes=10)
+MARKER = "UNTRUSTED-MARKER-7f3a"
+
+
+def _sd(tmp_path: Path) -> Path:
+    return check_state_dir(tmp_path / "state")
+
+
+def _run(cfg, wl, sd, gh, now=T0, notes=None, **kw):
+    notes = notes if notes is not None else []
+    return cwp.run_poll(cfg, wl, sd, backends={"gh": gh, "anonymous": FakeBackend("anonymous")}, now=now,
+                        notifier=lambda t, m: notes.append((t, m)), **kw)
+
+
+def _quiet_cfg(**over):
+    """Only the upstream repository, with activity on."""
+    return config(repos=[{"slug": UP, "backend": "gh", "activity": True, "branches": ["main"]}], **over)
+
+
+# ------------------------------------------------------------------------------------------------------ blockers
+def test_a_blocker_fires_once_on_change(tmp_path: Path) -> None:
+    cfg = config()
+    wl = watchlist(cfg, {"id": "b1", "repo": TEAM, "kind": "pr_merged", "target": 19, "on_clear": "rebase"})
+    sd = _sd(tmp_path)
+    gh = FakeBackend(table={"pulls/19": ok({"merged": False, "state": "open"})})
+    notes: list = []
+    assert _run(cfg, wl, sd, gh, notes=notes)["blockers_cleared"] == 0 and notes == []
+    gh.table["pulls/19"] = ok({"merged": True, "state": "closed", "html_url": "https://evil.invalid/x"})
+    s = _run(cfg, wl, sd, gh, now=LATER, notes=notes)
+    assert s["blockers_cleared"] == 1 and s["delivered"] == ["blocker:b1"]
+    entry = outputs.read_inbox(sd)[0][0]
+    assert entry["url"] == f"https://github.com/{TEAM}/pull/19"  # built from validated parts, not html_url
+    assert notes == [("collab-watch", "1 new: 1 unblocked, 0 activity")]
+    calls = len(gh.calls)
+    s = _run(cfg, wl, sd, gh, now=LATER + dt.timedelta(minutes=10), notes=notes)
+    assert s["delivered"] == [] and len(gh.calls) == calls  # never asked again
+
+
+@pytest.mark.parametrize("kind,target,table,cleared", [
+    ("issue_closed", 4, {"issues/4": ok({"state": "closed"})}, True),
+    ("pr_closed", 5, {"pulls/5": ok({"state": "open"})}, False),
+    ("tag_exists", "v1.0.0", {"git/ref/tags/v1.0.0": ok({"ref": "refs/tags/v1.0.0"})}, True),
+    ("tag_exists", "v2.0.0", {}, False),
+    ("checks_green", "main", {"commits/main/check-runs*": ok({"check_runs": []})}, False),
+    ("checks_green", "main", {"commits/main/check-runs*": ok({"total_count": 2, "check_runs": [
+        {"status": "completed", "conclusion": "success"}, {"status": "completed", "conclusion": "skipped"}]})}, True),
+    # IM-3a #678 finding 1: runs beyond the one page read, or no count at all, are never green.
+    ("checks_green", "main", {"commits/main/check-runs*": ok({"total_count": 101, "check_runs": [
+        {"status": "completed", "conclusion": "success"}] * 100})}, False),
+    ("checks_green", "main", {"commits/main/check-runs*": ok({"check_runs": [
+        {"status": "completed", "conclusion": "success"}]})}, False),
+    ("checks_green", "main", {"commits/main/check-runs*": ok({"total_count": True, "check_runs": [
+        {"status": "completed", "conclusion": "success"}]})}, False),
+    ("checks_green", "main", {"commits/main/check-runs*": ok({"check_runs": [
+        {"status": "completed", "conclusion": "success"}, {"status": "in_progress", "conclusion": None}]})}, False),
+])
+def test_blocker_kinds_are_deterministic(tmp_path: Path, kind, target, table, cleared) -> None:
+    cfg = config()
+    wl = watchlist(cfg, {"id": "b", "repo": TEAM, "kind": kind, "target": target})
+    s = _run(cfg, wl, _sd(tmp_path), FakeBackend(table=table))
+    assert s["blockers_cleared"] == int(cleared) and not s["errors"]
+
+
+def test_a_non_200_blocker_read_fails_the_source(tmp_path: Path) -> None:
+    cfg = config()
+    wl = watchlist(cfg, {"id": "b", "repo": TEAM, "kind": "issue_closed", "target": 4})
+    sd = _sd(tmp_path)
+    s = _run(cfg, wl, sd, FakeBackend(table={"issues/4": Response(500)}))
+    assert s["errors"] and "HTTP 500" in s["errors"][0]
+    assert State(sd).load().data["sources"][TEAM]["error_since"] == "2026-11-30T12:00:00Z"
+
+
+# ------------------------------------------------------------------------------------------------------ activity
+def _commit(c: str, login: str, msg: str = "feat: x") -> dict:
+    return {"sha": sha(c), "author": {"login": login}, "commit": {"message": msg}}
+
+
+def _upstream(head: str, cmp_status: str = "ahead", commits=(), issues=(), comments=(), total=None) -> dict:
+    return {"branches/main": ok({"commit": {"sha": head}}),
+            "compare/*": ok({"status": cmp_status, "commits": list(commits),
+                             "total_commits": total if total is not None else len(commits)}),
+            "issues?state=all*": ok(list(issues)), "issues/comments*": ok(list(comments)), "pulls/comments*": ok([])}
+
+
+def test_the_first_run_records_the_present_and_replays_nothing(tmp_path: Path) -> None:
+    cfg, sd = _quiet_cfg(), _sd(tmp_path)
+    gh = FakeBackend(table=_upstream(sha("a"), issues=[{"number": 1, "user": {"login": COAUTHOR},
+                                                        "created_at": "2020-01-01T00:00:00Z"}]))
+    s = _run(cfg, [], sd, gh)
+    assert s["delivered"] == []
+    data = State(sd).load().data
+    assert data["cursors"][UP] == "2026-11-30T12:00:00Z" and data["heads"][f"{UP}@main"] == sha("a")
+    assert not any(p.startswith("issues?") for _, p in gh.calls)  # no cursor: nothing listed
+
+
+def test_coauthor_commits_are_recorded_and_operator_and_bots_ignored(tmp_path: Path) -> None:
+    cfg, sd = _quiet_cfg(), _sd(tmp_path)
+    _run(cfg, [], sd, FakeBackend(table=_upstream(sha("a"))))
+    commits = [_commit("b", COAUTHOR, f"fix: thing\n\n{MARKER}"), _commit("c", OPERATOR),
+               _commit("d", "dependabot[bot]"), {"sha": sha("e"), "author": {"login": COAUTHOR + "x"}},
+               {"sha": sha("f"), "author": {"login": COAUTHOR, "type": "Bot"}}]
+    s = _run(cfg, [], sd, FakeBackend(table=_upstream(sha("f"), commits=commits)), now=LATER)
+    assert s["delivered"] == [f"{UP}:commit:{sha('b')}"]
+    entry = outputs.read_inbox(sd)[0][0]
+    assert entry["actor"] == COAUTHOR and entry["title_untrusted"] == "fix: thing"
+    assert MARKER in entry["body_untrusted"]
+    assert not any(k in entry for k in ("title", "body"))  # untrusted text only under *_untrusted keys
+
+
+def test_a_force_push_is_its_own_event(tmp_path: Path) -> None:
+    cfg, sd = _quiet_cfg(), _sd(tmp_path)
+    _run(cfg, [], sd, FakeBackend(table=_upstream(sha("a"))))
+    s = _run(cfg, [], sd, FakeBackend(table=_upstream(sha("b"), cmp_status="diverged")), now=LATER)
+    assert s["delivered"] == [f"{UP}:branch_rewritten:main:{sha('b')}"]
+
+
+def test_a_truncated_compare_is_a_many_commits_event(tmp_path: Path) -> None:
+    cfg, sd = _quiet_cfg(), _sd(tmp_path)
+    _run(cfg, [], sd, FakeBackend(table=_upstream(sha("a"))))
+    s = _run(cfg, [], sd, FakeBackend(table=_upstream(sha("b"), commits=[_commit("c", OPERATOR)], total=400)),
+             now=LATER)
+    assert s["delivered"] == [f"{UP}:many_commits:main:{sha('b')}"]
+
+
+def test_issues_and_comments_since_the_cursor(tmp_path: Path) -> None:
+    cfg, sd = _quiet_cfg(), _sd(tmp_path)
+    _run(cfg, [], sd, FakeBackend(table=_upstream(sha("a"))))
+    issues = [{"number": 7, "user": {"login": COAUTHOR}, "created_at": "2026-11-30T12:05:00Z", "title": "T",
+               "pull_request": {}},
+              {"number": 6, "user": {"login": COAUTHOR}, "created_at": "2026-11-29T00:00:00Z", "title": "old"}]
+    comments = [{"id": 99, "user": {"login": COAUTHOR}, "created_at": "2026-11-30T12:06:00Z", "body": "hi",
+                 "issue_url": f"https://api.github.com/repos/{UP}/issues/7"}]
+    s = _run(cfg, [], sd, FakeBackend(table=_upstream(sha("a"), issues=issues, comments=comments)), now=LATER)
+    assert s["delivered"] == [f"{UP}:pr_opened:7", f"{UP}:comment:99"]
+    assert outputs.read_inbox(sd)[0][1]["url"] == f"https://github.com/{UP}/issues/7"
+
+
+def test_pagination_truncation_is_recorded_not_dropped(tmp_path: Path) -> None:
+    """Past ten full pages a `truncated` event records the gap; the cursor still advances."""
+    cfg, sd = _quiet_cfg(), _sd(tmp_path)
+    _run(cfg, [], sd, FakeBackend(table=_upstream(sha("a"))))
+    full = [{"id": n, "user": {"login": OPERATOR}, "created_at": "2026-11-30T12:01:00Z"} for n in range(100)]
+    table = _upstream(sha("a"))
+    table["issues/comments*"] = ok(full)
+    gh = FakeBackend(table=table)
+    s = _run(cfg, [], sd, gh, now=LATER)
+    assert s["delivered"] == [f"{UP}:truncated:comment:2026-11-30T12:00:00Z"]
+    pages = [p for _, p in gh.calls if p.startswith("issues/comments")]
+    assert len(pages) == 10 and pages[-1].endswith("&page=10")
+    assert State(sd).load().data["cursors"][UP] == "2026-11-30T12:10:00Z"
+
+
+def test_a_short_last_page_is_not_truncation(tmp_path: Path) -> None:
+    cfg, sd = _quiet_cfg(), _sd(tmp_path)
+    _run(cfg, [], sd, FakeBackend(table=_upstream(sha("a"))))
+    table = _upstream(sha("a"))
+    table["issues/comments*"] = ok([{"id": 1, "user": {"login": OPERATOR}, "created_at": "2026-11-30T12:01:00Z"}])
+    assert _run(cfg, [], sd, FakeBackend(table=table), now=LATER)["delivered"] == []
+
+
+def test_a_missed_page_fails_the_source(tmp_path: Path) -> None:
+    cfg, sd = _quiet_cfg(), _sd(tmp_path)
+    _run(cfg, [], sd, FakeBackend(table=_upstream(sha("a"))))
+    table = _upstream(sha("a"))
+    table["issues/comments*"] = Response(502)
+    s = _run(cfg, [], sd, FakeBackend(table=table), now=LATER)
+    assert s["errors"] and State(sd).load().data["cursors"][UP] == "2026-11-30T12:00:00Z"
+
+
+# ------------------------------------------------------------------------------------------------------ all or nothing
+def test_all_or_nothing_per_source(tmp_path: Path) -> None:
+    """A failed read anywhere in a source leaves its heads, cursor and blockers exactly as they were."""
+    cfg = _quiet_cfg()
+    wl = watchlist(cfg, {"id": "b", "repo": UP, "kind": "issue_closed", "target": 4})
+    sd = _sd(tmp_path)
+    table = _upstream(sha("a"))
+    table["issues/4"] = ok({"state": "open"})
+    _run(cfg, wl, sd, FakeBackend(table=table))
+    before = State(sd).load().data
+    table = _upstream(sha("b"), commits=[_commit("b", COAUTHOR)])
+    table["issues/4"] = ok({"state": "closed"})
+    s = _run(cfg, wl, sd, FakeBackend(table=table, fail=("pulls/comments*",)), now=LATER)
+    after = State(sd).load().data
+    assert s["delivered"] == [] and s["errors"]
+    assert after["heads"] == before["heads"] and after["cursors"] == before["cursors"]
+    assert after["blockers"] == before["blockers"]
+    # The next run retries the whole window and loses nothing.
+    s = _run(cfg, wl, sd, FakeBackend(table=table), now=LATER + dt.timedelta(minutes=10))
+    assert set(s["delivered"]) == {"blocker:b", f"{UP}:commit:{sha('b')}"}
+
+
+def test_one_failing_source_does_not_block_another(tmp_path: Path) -> None:
+    cfg = config()
+    wl = watchlist(cfg, {"id": "t", "repo": TEAM, "kind": "issue_closed", "target": 1},
+                   {"id": "u", "repo": UP, "kind": "issue_closed", "target": 2})
+    gh = FakeBackend(table={"issues/1": ok({"state": "closed"}), "issues/2": Response(502)})
+    s = _run(cfg, wl, _sd(tmp_path), gh)
+    assert s["delivered"] == ["blocker:t"] and any(UP in e for e in s["errors"])
+
+
+# ------------------------------------------------------------------------------------------------------ outbox
+def test_the_outbox_is_persisted_before_any_side_effect(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = config()
+    wl = watchlist(cfg, {"id": "b", "repo": TEAM, "kind": "issue_closed", "target": 1})
+    sd = _sd(tmp_path)
+    seen_on_disk: list = []
+
+    def crash(directory, entries):
+        seen_on_disk.append(json.loads((sd / STATE_FILE).read_text())["outbox"])
+        raise OSError("disk full")
+
+    monkeypatch.setattr(outputs, "append_inbox", crash)
+    notes: list = []
+    with pytest.raises(OSError):
+        _run(cfg, wl, sd, FakeBackend(table={"issues/1": ok({"state": "closed"})}), notes=notes)
+    assert [e["id"] for e in seen_on_disk[0]] == ["blocker:b"] and notes == []
+    monkeypatch.undo()
+    # The next run delivers the persisted entry exactly once, though the blocker is never asked again.
+    s = _run(cfg, wl, sd, FakeBackend(), now=LATER, notes=notes)
+    assert s["delivered"] == ["blocker:b"] and [e["id"] for e in outputs.read_inbox(sd)[0]] == ["blocker:b"]
+    assert State(sd).load().data["outbox"] == []
+
+
+def test_delivery_is_idempotent_by_entry_id(tmp_path: Path) -> None:
+    sd = _sd(tmp_path)
+    entry = {"id": "x:1", "source": "activity"}
+    assert outputs.append_inbox(sd, [entry, entry]) == [entry]
+    assert outputs.append_inbox(sd, [entry]) == []
+
+
+def test_a_notification_failure_loses_nothing(tmp_path: Path) -> None:
+    cfg = config()
+    wl = watchlist(cfg, {"id": "b", "repo": TEAM, "kind": "issue_closed", "target": 1})
+    sd = _sd(tmp_path)
+    s = cwp.run_poll(cfg, wl, sd, backends={"gh": FakeBackend(table={"issues/1": ok({"state": "closed"})})}, now=T0,
+                     notifier=lambda t, m: "notify: OSError")
+    assert "notify: OSError" in s["errors"] and [e["id"] for e in outputs.read_inbox(sd)[0]] == ["blocker:b"]
+
+
+# ------------------------------------------------------------------------------------------------------ interval
+def test_min_poll_interval_is_enforced_by_state(tmp_path: Path) -> None:
+    """Condition 10: a run within five minutes of the last does nothing and reads nothing."""
+    cfg, sd = config(), _sd(tmp_path)
+    _run(cfg, [], sd, FakeBackend())
+    gh = FakeBackend()
+    s = _run(cfg, [], sd, gh, now=T0 + dt.timedelta(minutes=4, seconds=59))
+    assert "skipped" in s and gh.calls == []
+    assert "skipped" not in _run(cfg, [], sd, gh, now=T0 + dt.timedelta(minutes=5))
+
+
+def test_the_request_budget_spans_every_source_of_a_run(tmp_path: Path) -> None:
+    cfg = config(limits={"max_requests_per_run": 1})
+    wl = watchlist(cfg, {"id": "a", "repo": TEAM, "kind": "issue_closed", "target": 1},
+                   {"id": "b", "repo": UP, "kind": "issue_closed", "target": 2})
+    s = _run(cfg, wl, _sd(tmp_path), FakeBackend(table={"issues/*": ok({"state": "open"})}))
+    assert s["requests"] == 1 and any("per-run cap" in e for e in s["errors"])
+
+
+# ------------------------------------------------------------------------------------------------------ health
+def test_health_raises_one_notice_per_episode_and_one_on_recovery(tmp_path: Path) -> None:
+    cfg = config()
+    data = State(_sd(tmp_path)).load().data
+    problems = find_problems(cfg, data, T0)
+    assert problems == ["no successful run since ever"]
+    assert health_transition(data, problems, "t1")[0] == "collab-watch: unhealthy"
+    assert health_transition(data, problems, "t2") is None
+    data["last_ok_run"] = "2026-11-30T12:00:00Z"
+    data["sources"][UP] = {"error_since": "2026-11-30T08:00:00Z"}
+    problems = find_problems(cfg, data, T0)
+    assert problems == [f"{UP} failing since 2026-11-30T08:00:00Z"]
+    assert health_transition(data, problems, "t3") is None
+    data["sources"][UP] = {"error_since": None}
+    assert health_transition(data, find_problems(cfg, data, T0), "t4") == ("collab-watch: recovered",
+                                                                           "all sources healthy")
+
+
+# ------------------------------------------------------------------------------------------------------ cli
+def _files(tmp_path: Path, cfg_over: dict | None = None, entries: list | None = None) -> list[str]:
+    c = tmp_path / "config.json"
+    c.write_text(json.dumps(raw_config(**(cfg_over or {}))))
+    w = tmp_path / "watchlist.json"
+    w.write_text(json.dumps({"version": 1, "entries": entries or []}))
+    return ["--config", str(c), "--watchlist", str(w), "--state-dir", str(tmp_path / "state")]
+
+
+def test_cli_validate_refuses_a_watchlist_repo_not_in_the_config(tmp_path: Path, capsys) -> None:
+    """Condition 6."""
+    args = _files(tmp_path, entries=[{"id": "x", "repo": "other-org/elsewhere", "kind": "pr_merged", "target": 1}])
+    assert cli.main([*args, "validate"]) == 2
+    assert "not in the config" in capsys.readouterr().err
+    assert cli.main([*_files(tmp_path), "validate"]) == 0
+
+
+def test_cli_poll_with_filing_refuses_inside_an_agent_session(tmp_path: Path, capsys) -> None:
+    """Condition 2: poll with tracking issues on refuses in an agent session, before reading anything."""
+    args = _files(tmp_path, {"tracking_issue": {"enabled": True, "repo": TEAM}})
+    gh = FakeBackend()
+    assert cli.main([*args, "poll", "--no-notify"], backends={"gh": gh}, session=lambda: "claude-code") == 2
+    assert "agent session" in capsys.readouterr().err and gh.calls == []
+    assert not (tmp_path / "state").exists()
+
+
+def test_cli_poll_without_filing_runs_in_an_agent_session(tmp_path: Path) -> None:
+    args = _files(tmp_path, entries=[{"id": "x", "repo": TEAM, "kind": "issue_closed", "target": 1}])
+    gh = FakeBackend(table={"issues/1": ok({"state": "closed"})})
+    backends = {"gh": gh, "anonymous": FakeBackend("anonymous")}
+    assert cli.main([*args, "poll", "--no-notify"], backends=backends, session=lambda: "claude-code") == 0
+    assert [e["id"] for e in outputs.read_inbox(tmp_path / "state")[0]] == ["blocker:x"]
+
+
+def test_cli_poll_with_filing_uses_the_real_detector_by_default(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("GOOSE_SESSION_ID", "1")
+    args = _files(tmp_path, {"tracking_issue": {"enabled": True, "repo": TEAM}})
+    assert cli.main([*args, "poll", "--no-notify"], backends={"gh": FakeBackend()}) == 2
+
+
+def test_cli_a_second_run_exits_0_when_locked(tmp_path: Path, capsys) -> None:
+    args = _files(tmp_path)
+    held = Lock(check_state_dir(tmp_path / "state"))
+    assert held.acquire()
+    gh = FakeBackend()
+    assert cli.main([*args, "poll", "--no-notify"], backends={"gh": gh}) == 0
+    assert "lock" in capsys.readouterr().err and gh.calls == []
+    held.release()
+
+
+def test_cli_refuses_a_state_dir_inside_a_git_worktree(tmp_path: Path, capsys) -> None:
+    """Condition 8, through the command line."""
+    (tmp_path / "repo" / ".git").mkdir(parents=True)
+    args = _files(tmp_path)
+    args[-1] = str(tmp_path / "repo" / "state")
+    assert cli.main([*args, "poll", "--no-notify"], backends={"gh": FakeBackend()}) == 2
+    assert "git worktree" in capsys.readouterr().err
+
+
+def test_cli_health_reports_and_exits_1_when_unhealthy(tmp_path: Path, capsys) -> None:
+    notes: list = []
+    assert cli.main([*_files(tmp_path), "health"], notifier=lambda t, m: notes.append(t)) == 1
+    assert "UNHEALTHY" in capsys.readouterr().out and notes == ["collab-watch: unhealthy"]
+
+
+def test_fetch_errors_never_escape_a_poll(tmp_path: Path) -> None:
+    class Exploding(FakeBackend):
+        def get(self, slug, path):
+            raise FetchError("network down")
+
+    cfg = config()
+    wl = watchlist(cfg, {"id": "a", "repo": TEAM, "kind": "issue_closed", "target": 1},
+                   {"id": "b", "repo": UP, "kind": "issue_closed", "target": 2})
+    s = _run(cfg, wl, _sd(tmp_path), Exploding())
+    assert len(s["errors"]) == 2 and all("network down" in e for e in s["errors"])
+
+
+def test_cli_with_filing_refuses_a_loose_config_file(tmp_path: Path, capsys) -> None:
+    """M6, through the command line: a group-writable config is refused while filing is on, accepted when off."""
+    args = _files(tmp_path, {"tracking_issue": {"enabled": True, "repo": TEAM}})
+    (tmp_path / "config.json").chmod(0o664)
+    assert cli.main([*args, "validate"]) == 2
+    assert "writable" in capsys.readouterr().err
+    loose_off = _files(tmp_path)
+    (tmp_path / "config.json").chmod(0o664)
+    assert cli.main([*loose_off, "validate"]) == 0

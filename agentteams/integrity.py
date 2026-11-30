@@ -130,6 +130,21 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     # every emitted goose/macOS boundary without tripping --verify-integrity or E4.
     "agentteams/frameworks/_goose_sandbox_emit.py",
     "agentteams/frameworks/_goose_egress.py",
+    "agentteams/ollama_filter.py",
+    # collab-watch (SEC-2026-11-30-collab-watch-design, condition 7): the GET-only allowlist and backends, the
+    # request budget, the config and watchlist validator, the one untrusted-text sanitizer, the state directory's
+    # worktree refusal, the outputs (the only GitHub write: the tracking issue), the poll's outbox ordering, and the
+    # CLI's agent-session refusal. A silent edit to any of them widens what the unattended service reads or writes.
+    "agentteams/collab_watch/budget.py",
+    "agentteams/collab_watch/cli.py",
+    "agentteams/collab_watch/clock.py",
+    "agentteams/collab_watch/config.py",
+    "agentteams/collab_watch/fetch.py",
+    "agentteams/collab_watch/outputs.py",
+    "agentteams/collab_watch/poll.py",
+    "agentteams/collab_watch/proc.py",
+    "agentteams/collab_watch/sanitize.py",
+    "agentteams/collab_watch/state.py",
     # The Codex runner emitter (Phase 1a/1b, 2026-10-08): builds .codex/confined-run.example.sh (the launcher
     # flags, CODEX_HOME placement, the in-launcher self-probe) and pins the role gate's hash. A silent edit
     # dropping a --protect, the self-probe or the gate's pin check weakens every emitted Codex boundary.
@@ -193,6 +208,13 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     # Template only: this repository has no installed copy until an operator wires one.
     "agentteams/templates/universal/hooks/work-summary-stop.py",
     "agentteams/frameworks/_work_summary_hook_emit.py",
+    # The optional gate firing counter (2026-11-28). Once an operator wires it, the script runs on
+    # every agent call, outside the sandbox. It only appends a row to a file outside the project; a
+    # silent edit could make it block calls, record prompts, or write elsewhere, and would ship to
+    # every Claude team with a devops-bloat agent. The emitter decides which teams get it and keeps
+    # its example apart from the gate's. Template only: no installed copy here until wired.
+    "agentteams/templates/universal/hooks/gate-firing-counter.py",
+    "agentteams/frameworks/_gate_firing_hook_emit.py",
     ".claude/hooks/constitutional-gate.py",                          # this repo's installed Claude hook
     ".github/hooks/constitutional-gate.py",                          # this repo's installed copilot hook
     # Exception-governance hardening (2026-W38). These carry constitutional weight now:
@@ -581,7 +603,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     # because their repository pins agentteams; an unpinned edit could quietly lift every lock.
     "agentteams/_fleet_locks.py",
     # Scanner public-hash exemptions (2026-11-12, #460). _scan_public_hashes decides which high-entropy tokens
-    # the C-4 credential detector suppresses (lockfile SRI bodies, GitHub commit-URL SHAs); an unpinned edit could
+    # the C-4 credential detector suppresses (lockfile SRI bodies, GitHub commit-URL SHAs, labelled git ids, SSH key
+    # fingerprints, PEM public-key bodies); an unpinned edit could
     # widen it into a blanket credential exemption.
     "agentteams/_scan_public_hashes.py",
     "agentteams/integrity.py",           # self, so removing an entry is itself detectable

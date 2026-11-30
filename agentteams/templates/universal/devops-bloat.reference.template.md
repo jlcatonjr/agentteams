@@ -112,7 +112,11 @@ safety floor. Do not introduce a second ranking.
 ## 7. Evidence the agent uses
 
 - `python -m agentteams.gate_catch_ledger` — a counts-only catch ledger derived from the logs the
-  team already keeps. It reports its own coverage; treat a gate it lists as "without a denominator"
+  team already keeps. Where the optional gate firing counter is wired (Claude Code; see
+  `settings.gatefirings.example.json`), it also counts calls to each gate agent, from the day of wiring.
+  Compare those calls only with catches dated in the same period. A call count is not a catch
+  denominator: only a gate whose catches are logged can have a rate, and zero logged catches for a gate
+  that logs none proves nothing. It reports its own coverage; treat a gate it lists as "without a denominator"
   accordingly. The agent does not run it: the operator or the orchestrator runs it and supplies the
   report, and the agent says `UNVERIFIED: no ledger report` if none is supplied.
 - The mechanical red-team run (`agentteams --redteam`), where the team runs one, for whether

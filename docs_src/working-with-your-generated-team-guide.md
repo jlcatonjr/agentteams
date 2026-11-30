@@ -195,7 +195,8 @@ settings; it cannot cap them. Two things deal with that:
   `workSummaries/`, or allow a tool it does not know. It writes the first offending rule to `hook.log`.
 
 **The wiring command checks the script before running it.** The `Stop` block carries the SHA-256 of the launcher as
-emitted. On every Stop it re-hashes `.claude/hooks/work-summary-stop.py` and runs it only on a match; otherwise it
+emitted. On every Stop it reads `.claude/hooks/work-summary-stop.py` once, hashes those bytes and runs those same bytes
+only on a match; otherwise it
 shows an error and launches nothing. After `--update --merge` changes the launcher, review it and merge the block
 again.
 
@@ -222,6 +223,14 @@ If you already run a user-level Stop hook that launches a summarizer for the sam
 it before wiring this one. Otherwise both launch.
 
 ---
+
+## Counting How Often Each Gate Runs (optional, Claude Code)
+
+A Claude team that has `@devops-bloat` also receives an optional hook that counts agent calls, so a process
+review can say how often each audit or review agent ran. It is off until you merge
+`.claude/settings.gatefirings.example.json` into your `.claude/settings.json`. It records the time, the agent's
+slug and a short hash of the session id, in a file outside the repository, and nothing else. See
+[`gate_catch_ledger`](api-reference/gate-catch-ledger.md#the-gate-firing-counter).
 
 ## Reviewing One-Off Scripts
 
