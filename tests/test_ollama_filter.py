@@ -9,6 +9,7 @@ import http.client
 import json
 import socket
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -27,7 +28,8 @@ def test_a_local_model_may_be_pinned(model: str) -> None:
 
 
 @pytest.mark.parametrize("model", ["", " qwen3:8b", "qwen3:8b\u00a0", "qwen 3", "gpt-oss:120b-cloud", "deepseek:cloud",
-                                   "registry.example.com/ns/x", "host:5000/ns/x", "exfil-probe.invalid/ns/x"])
+                                   "registry.example.com/ns/x", "host:5000/ns/x", "exfil-probe.invalid/ns/x",
+                                   "evil/ns/x:latest", "a/b/c/d"])
 def test_a_cloud_or_registry_model_is_refused(model: str) -> None:
     with pytest.raises(F.FilterConfigError):
         F.check_model(model)
@@ -272,3 +274,29 @@ def test_non_string_configuration_is_refused(bad: Any) -> None:
         F.check_model(bad)
     with pytest.raises(F.FilterConfigError):
         F.check_upstream(bad)
+
+
+def test_a_request_past_the_worker_cap_gets_503() -> None:
+    """IM-3a follow-up: each worker may hold MAX_BODY, so a connection past the cap is refused without being read."""
+    _FakeOllama.show = {"details": {}}
+    upstream = _upstream()
+    srv = F.start(model=PIN, upstream=f"127.0.0.1:{upstream.server_address[1]}", workers=1)
+    port = srv.server_address[1]
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as held:
+            held.sendall(b"POST /api/chat HTTP/1.1\r\nHost: x\r\n")   # headers never finished: the one slot is held
+            time.sleep(0.2)
+            with socket.create_connection(("127.0.0.1", port), timeout=10) as second:
+                second.sendall(b"GET /api/version HTTP/1.1\r\nHost: x\r\n\r\n")
+                assert second.recv(4096).startswith(b"HTTP/1.1 503 ")
+        time.sleep(0.2)
+        assert _call(port, "GET", "/api/version")[0] == 200   # the slot is released when the held connection ends
+    finally:
+        srv.shutdown()
+        upstream.shutdown()
+
+
+@pytest.mark.parametrize("workers", [0, -1, F.MAX_WORKERS + 1, "4"])
+def test_a_worker_count_out_of_range_is_refused(workers: Any) -> None:
+    with pytest.raises(F.FilterConfigError, match="workers"):
+        F.start(model=PIN, workers=workers)
