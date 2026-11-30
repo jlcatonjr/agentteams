@@ -570,6 +570,14 @@ def test_every_gate_call_site_is_listed():
                 # #616: the signer's refusal of a clearance under an open HALT. HALT scans only, never a clearance.
                 assert "_assert_no_unretracted_halt(output_dir, action=halt_scan_action)" in text
                 assert "_assert_destructive_action_allowed" not in text and "check_clearance" not in text
+            elif arg == "action" and path.name == "send.py":
+                # collab-send:<sha256> only: the draft's clearance_id, which load_draft re-derives from the body's hash.
+                from agentteams.collab_watch.drafts import CLEARANCE_FAMILY, clearance_id
+
+                assert CLEARANCE_FAMILY == "collab-send" and CLEARANCE_FAMILY in GATE_ACTIONS
+                assert clearance_id("0" * 64) == "collab-send:" + "0" * 64
+                assert text.count('action = meta["clearance_id"]') == 1
+                assert text.count("check_send_clearance(governance, action)") == 2
             elif arg == "lineage_action" and path.name == "toolchain_group.py":
                 lineage_sites.append(arg)  # the group file's derives_from chain (v1.1.3): exactly one site, below
             else:

@@ -1,0 +1,19 @@
+#!/bin/sh
+# collab-watch send: the operator's wrapper around the pinned send verb. It holds no logic of its own: every check
+# (agent session, terminal, sha256, allowlists, content scan, @security clearance, typed SEND, spend before gh) is
+# in `python -m agentteams.collab_watch send` (agentteams/collab_watch/send.py, integrity-pinned).
+#
+# The installer replaces @@PYTHON@@ with the pinned install's absolute interpreter and @@CONFIG@@ with the absolute
+# path of the operator's config. Usage: send.sh DRAFT_META   (a draft's metadata file in the config's drafts_dir)
+# @security SEC-2026-11-30-collab-watch-design, condition 5. Integrity-pinned.
+set -eu
+if [ ! -t 0 ] || [ ! -t 1 ]; then
+  echo "collab-watch send: refused: run this from your own terminal (stdin and stdout must be a tty)" >&2
+  exit 2
+fi
+if [ "$#" -ne 1 ]; then
+  echo "usage: send.sh DRAFT_META" >&2
+  exit 2
+fi
+exec /usr/bin/env -i HOME="${HOME:?}" LANG=C.UTF-8 PATH=/usr/bin:/bin \
+  "@@PYTHON@@" -I -m agentteams.collab_watch --config "@@CONFIG@@" send "$1"

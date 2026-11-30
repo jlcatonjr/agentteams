@@ -41,7 +41,7 @@ GATE_ACTIONS: tuple[str, ...] = ("overwrite", "prune", "restore-backup", "adopt-
                                  "branch-cleanup", "vulnscan-remediation", "vulnscan-publish", "wasm-pin-remediation",
                                  "vulnscan-known", "server-apply", *SANDBOX_RELAXATION_KINDS, "s10-cooldown-exempt",
                                  "s10-cooldown-deprecated", "carveout", "s10-toolchain-group", "integration-merge", "dev-merge",
-                                 "reconcile-apply-widen")
+                                 "reconcile-apply-widen", "collab-send")
 
 
 def action_matches(action_reviewed: str, action: str) -> bool:

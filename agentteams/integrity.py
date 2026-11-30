@@ -144,6 +144,12 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/collab_watch/proc.py",
     "agentteams/collab_watch/sanitize.py",
     "agentteams/collab_watch/state.py",
+    # Notice drafts and the operator-only send (condition 5): the draft allowlists (targets, recipients, mentions,
+    # references, the content scan), the send verb's agent-session and tty refusals, its clearance and HALT checks and
+    # its spend-before-gh order, and send.sh, the wrapper that execs it with a clean environment.
+    "agentteams/collab_watch/drafts.py",
+    "agentteams/collab_watch/send.py",
+    "agentteams/data/collab_watch/send.sh.template",
     # The Codex runner emitter (Phase 1a/1b, 2026-10-08): builds .codex/confined-run.example.sh (the launcher
     # flags, CODEX_HOME placement, the in-launcher self-probe) and pins the role gate's hash. A silent edit
     # dropping a --protect, the self-probe or the gate's pin check weakens every emitted Codex boundary.

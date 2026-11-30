@@ -33,8 +33,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   than 100 runs never clear. Commit statuses are not read. A backend that times out is killed with its children.
 - **Schemas:** `agentteams/schemas/collab-watch-config.schema.json` and `collab-watch-watchlist.schema.json`. A
   watchlist entry naming a repository the config doesn't list is refused.
-- Integrity-pinned (SEC-2026-11-30-collab-watch-design). The notice drafts, the installers and the model reviewer come
-  in later changes.
+- Integrity-pinned (SEC-2026-11-30-collab-watch-design). The installers and the model reviewer come in later changes.
+
+### added (collab-watch: notice drafts and the operator-only send)
+
+- **`draft`** writes a notice draft: a read-only body and metadata naming its sha256 and the clearance id
+  `collab-send:<sha256>`. It sends nothing. It refuses a target or recipient outside the config's new
+  `allowed_targets` and `allowed_recipients`, an `@mention` of anyone who isn't a recipient, a reference to another
+  issue or pull request (`owner/repo#N`, `#N`, or a `github.com/OWNER/REPO/(issues|pull)/N` URL in any scheme or
+  case), and a body the content scanner flags.
+- **`send DRAFT_META`**, run by the operator through `send.sh` (`agentteams/data/collab_watch/send.sh.template`),
+  is the only sender. It refuses inside an agent session or without a terminal, and re-checks the draft's sha256 and
+  every allowlist. It needs a `@security` PASS naming exactly `collab-send:<sha256>` in the config's `governance_dir`
+  and no open HALT on it or on `collab-send`. A `HALT-RETRACTED` clears only its own exact id. It then asks for a
+  typed `SEND`, spends the clearance, and only then runs `gh {pr|issue} comment --body-file` through the
+  sha256-pinned `gh`. A clearance sends once.
+- New optional config keys: `allowed_targets`, `allowed_recipients`, `drafts_dir`, `governance_dir`. `drafts.py`,
+  `send.py` and `send.sh.template` are integrity-pinned (condition 7).
 
 ### security (the Ollama filter refuses any multi-segment model name, and caps concurrent requests)
 

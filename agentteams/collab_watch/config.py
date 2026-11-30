@@ -1,7 +1,9 @@
 """config.py — load and validate collab-watch's config and watchlist.
 
 The config is the operator's pinned policy: which repositories are read and through which backend, who counts as a
-coauthor, the caps, and whether a tracking issue may be filed (and where). The watchlist is the team's live data: the
+coauthor, the caps, whether a tracking issue may be filed (and where), and the notice-draft policy (the targets
+and recipients a draft may address, the drafts directory, and the governance directory whose decisions log clears a
+send). The watchlist is the team's live data: the
 blockers it waits on. A watchlist entry naming a repository the config doesn't list is refused
 (@security SEC-2026-11-30-collab-watch-design, 6).
 
@@ -53,6 +55,9 @@ MAX_ARG_CHARS = 512
 DEFAULT_LIMITS = {"max_requests_per_run": 200, "anonymous_per_hour": 60, "min_poll_interval_s": 300}
 DEFAULT_HEALTH = {"stale_after_s": 7200}
 DEFAULT_TRACKING = {"enabled": False, "max_per_day": 3}
+#: The kinds of GitHub thread a notice draft may comment on.
+TARGET_KINDS = ("issue", "pull")
+MAX_SEND_LIST = 50
 
 
 class ConfigError(ValueError):
@@ -187,6 +192,26 @@ def _validate_repo(raw: Any, i: int, backends: dict[str, Any]) -> dict[str, Any]
             "activity": _bool(r.get("activity", False), f"{where}.activity"), "branches": list(branches)}
 
 
+def _validate_send_policy(c: dict[str, Any]) -> dict[str, Any]:
+    """The notice-draft policy: who and where a draft may address, the drafts dir and the governance dir."""
+    targets = c.get("allowed_targets", [])
+    if not isinstance(targets, list) or len(targets) > MAX_SEND_LIST:
+        raise ConfigError(f"allowed_targets: must be a list of at most {MAX_SEND_LIST} targets")
+    out_targets = []
+    for i, raw in enumerate(targets):
+        t = _keys(raw, f"allowed_targets[{i}]", {"repo", "kind", "number"}, set())
+        if t["kind"] not in TARGET_KINDS:
+            raise ConfigError(f"allowed_targets[{i}].kind: must be one of {TARGET_KINDS}")
+        out_targets.append({"repo": _match(SLUG_RE, t["repo"], f"allowed_targets[{i}].repo"), "kind": t["kind"],
+                            "number": _int(t["number"], f"allowed_targets[{i}].number", 1, 9_999_999)})
+    recipients = c.get("allowed_recipients", [])
+    if not isinstance(recipients, list) or len(recipients) > MAX_SEND_LIST:
+        raise ConfigError(f"allowed_recipients: must be a list of at most {MAX_SEND_LIST} logins")
+    return {"allowed_targets": out_targets,
+            "allowed_recipients": [_match(LOGIN_RE, n, "allowed_recipients") for n in recipients],
+            **{k: _abs_path(c[k], k) if k in c else None for k in ("drafts_dir", "governance_dir")}}
+
+
 def validate_config(raw: Any) -> dict[str, Any]:
     """Validate a config and fill its defaults.
 
@@ -199,10 +224,13 @@ def validate_config(raw: Any) -> dict[str, Any]:
     Raises:
         ConfigError: Anything the schema refuses, a duplicate repository, a backend in use but not configured, an
             anonymous backend on a repository not marked public, a refused environment name or command argv, or a
-            tracking issue whose repository isn't the config's own ``team_repo`` or whose ``gh`` isn't sha256-pinned.
+            tracking issue whose repository isn't the config's own ``team_repo`` or whose ``gh`` isn't sha256-pinned,
+            or a malformed notice-draft policy (``allowed_targets``, ``allowed_recipients``, ``drafts_dir``,
+            ``governance_dir``).
     """
     c = _keys(raw, "config", {"version", "team_repo", "operator", "repos"},
-              {"coauthors", "ignore_authors", "backends", "limits", "notify", "tracking_issue", "health"})
+              {"coauthors", "ignore_authors", "backends", "limits", "notify", "tracking_issue", "health",
+               "allowed_targets", "allowed_recipients", "drafts_dir", "governance_dir"})
     if c["version"] != 1:
         raise ConfigError("config.version: must be 1")
     team_repo = _match(SLUG_RE, c["team_repo"], "team_repo")
@@ -245,7 +273,8 @@ def validate_config(raw: Any) -> dict[str, Any]:
             raise ConfigError("tracking_issue: filing needs backends.gh.sha256 set; an unpinned gh follows its "
                               "package manager's symlink, so an unvetted upgrade would hold the write path")
     return {"version": 1, "team_repo": team_repo, "operator": operator, **people, "backends": backends,
-            "repos": repos, "limits": limits, "health": health, "notify": notify, "tracking_issue": tracking}
+            "repos": repos, "limits": limits, "health": health, "notify": notify, "tracking_issue": tracking,
+            **_validate_send_policy(c)}
 
 
 def check_config_file(path: Path) -> None:

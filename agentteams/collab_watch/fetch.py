@@ -9,9 +9,11 @@ Backends (@security SEC-2026-11-30-collab-watch-design, 3, 4, 10):
 * :class:`GhBackend` runs ``gh api --method GET --include repos/SLUG/PATH`` by its absolute path, with an environment
   allowlist, ``GH_PROMPT_DISABLED=1`` and never ``GH_DEBUG``. No path can hold ``{``, so gh's ``{owner}``
   placeholder expansion never applies, and it runs from ``/`` so no checkout's remote is read either.
-* **The one write lives here too:** :meth:`GhBackend.post_issue` (``gh api --method POST repos/TEAM/issues``) opens a
+* **The writes live here too:** :meth:`GhBackend.post_issue` (``gh api --method POST repos/TEAM/issues``) opens a
   tracking issue, and it is called only by :func:`agentteams.collab_watch.outputs.file_tracking_issue`, which checks
-  the target, the cap and the agent session first.
+  the target, the cap and the agent session first. :meth:`GhBackend.post_comment` (``gh {pr|issue} comment``) posts
+  a notice draft, and it is called only by :func:`agentteams.collab_watch.send.send_draft`, after the operator's
+  clearance is spent.
 * :class:`CommandBackend` runs a configured argv whose absolute executable is sha256-checked before every run
   (:func:`agentteams.collab_watch.proc.check_executable`), with no shell, the validated path as the last argv element, an environment
   allowlist, a 30 s timeout and a 10 MiB stdout cap. It succeeds only on exit 0 with stdout
@@ -184,6 +186,37 @@ class GhBackend:
         if isinstance(number, bool) or not isinstance(number, int) or number <= 0:
             raise FetchError("gh issue POST: the reply holds no issue number")
         return number
+
+    def post_comment(self, repo: str, kind: str, number: int, body_file: str) -> None:
+        """Post one comment, ``gh {pr|issue} comment N --repo REPO --body-file FILE``: the operator's send.
+
+        Called only by :func:`agentteams.collab_watch.send.send_draft`, after its checks and after it has spent the
+        draft's clearance. gh must be sha256-pinned.
+
+        Args:
+            repo: ``owner/name``.
+            kind: ``issue`` or ``pull``.
+            number: The issue or pull-request number.
+            body_file: A private copy of the checked body.
+
+        Raises:
+            NotSent: The arguments are invalid, or gh is unpinned or fails its checks: nothing was sent.
+            FetchError: gh exits non-zero (the comment may or may not exist).
+        """
+        if (not isinstance(repo, str) or not SLUG_RE.match(repo) or kind not in ("issue", "pull")
+                or isinstance(number, bool) or not isinstance(number, int) or number < 1):
+            raise NotSent("comment target refused")
+        if self.sha256 is None:
+            raise NotSent("sending needs backends.gh.sha256 set")
+        try:
+            exe = check_executable(self.path, self.sha256)
+        except FetchError as exc:
+            raise NotSent(str(exc)) from exc
+        verb = "pr" if kind == "pull" else "issue"
+        rc, _out, err = self.runner([exe, verb, "comment", str(number), "--repo", repo, "--body-file", body_file],
+                                    self._env())
+        if rc != 0:
+            raise FetchError(f"gh {verb} comment failed (exit {rc}): {scrub_stderr(err)}")
 
 
 def _split_included(out: bytes) -> tuple[int | None, dict[str, str], bytes]:
