@@ -110,6 +110,8 @@ This reference defines the **supported public API surface** (documented modules 
 | [`handoff_payloads`](handoff_payloads.md) | Typed handoff payload substrate for plan `.steps.csv` artifacts |
 | [`plan_steps`](plan_steps.md) | Tolerant reader for plan `.steps.csv` artifacts |
 | [`plan_header`](plan-header.md) | A short header for plans and reports (type, date, week, topic, state, outcome), written and checked by the tool |
+| [`plan_paths`](plan-paths.md) | Where plans live: the tracked `plans/` folder, then the earlier plan folder, a plan in both read once |
+| [`plan_scan`](plan-scan.md) | Pre-commit scan of staged `plans/` files; a secret or a home-directory path refuses the commit |
 | [`plan_steps_todo`](plan-steps-todo.md) | TodoWrite projection of plan `.steps.csv` (CSV is canonical; TodoWrite is the projection) |
 | [`liaison_logs`](liaison-logs.md) | Cross-repository coordination logs and artifacts |
 | [`mcp_need`](mcp-need.md) | Agent MCP-need protocol under the orchestrator-only switch: the procedure reference and the need register |

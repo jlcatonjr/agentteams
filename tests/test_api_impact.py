@@ -108,7 +108,7 @@ def test_cli_schema_and_structural_changes(repo: Path):
 
 def test_tests_docs_work_records_and_snapshots_are_not_impact(repo: Path):
     for rel in ("tests/test_core.py", "docs_src/page.md", "tmp/by-week/x.plan.md", "workSummaries/d.md",
-                "references/plans/p.plan.md", "examples/demo/expected/out.md"):
+                "references/plans/p.plan.md", "plans/2026-W48/p.plan.md", "examples/demo/expected/out.md"):
         _write(repo, rel, "def test_x():\n    pass\n" if rel.endswith(".py") else "x\n")
     _git(repo, "add", "-A")
     assert not ai.detect(repo).impactful

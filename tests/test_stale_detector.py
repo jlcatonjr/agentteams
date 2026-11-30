@@ -761,3 +761,10 @@ class TestPinBridgeOverlap:
         d.mkdir(parents=True, exist_ok=True)
         (d / "bridge-manifest.json").write_text(json.dumps({"source_dir": "x"}), encoding="utf-8")
         assert any(f.code == "PIN_BRIDGE_OVERLAP" for f in sd.detect_unsyncable_pin(tmp_path))
+
+
+def test_stale_detector_skips_plan_dir():
+    """Plans in the tracked plan folder are dated records, like work summaries; a root file is still scanned."""
+    assert sd._skip_rel("plans/2026-W48/x.plan.md") and sd._skip_rel("workSummaries/d.md")
+    assert not sd._skip_rel("docs/plans/x.md") and not sd._skip_rel("plans.md")  # negative controls
+    assert not sd._skip_rel("plans/2026-W48/x.plan.md", conflict_only=True)  # conflict markers are still found

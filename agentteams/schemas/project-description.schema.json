@@ -651,6 +651,11 @@
         ["Projects/Alpha/00-scope.md", "docs/operator/runbook.md"]
       ]
     },
+    "legacy_plan_folder": {
+      "type": "boolean",
+      "default": false,
+      "description": "Opt-out, off by default. A team saves the plan rule's plan and steps CSV in the tracked folder plans/YYYY-Www/ and commits them; its instruction file carries a 'Plans are committed' section (session_work_rule) saying so. True keeps the earlier wording, tmp/by-week/YYYY-Www/ (usually gitignored), and leaves that section out of the render. Readers of plans read plans/ and tmp/by-week/ either way."
+    },
     "memory_index_query_log": {
       "type": "boolean",
       "default": false,

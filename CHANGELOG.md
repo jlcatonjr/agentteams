@@ -68,6 +68,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `"agent_runtime": {"agents": {"security": {"effort": "high"}}}` (the key `agent_runtime.agents.security.effort`).
   Briefs that set no `agent_runtime` otherwise render as before.
 
+### security (the pre-commit hook refuses a staged plan holding a secret or a home-directory path)
+
+- **What changed:** the pre-commit hook `--install-git-hooks` writes now runs `python -m agentteams.plan_scan`
+  whenever the commit adds or changes a file under `plans/` (matched without regard to case, so `Plans/` counts).
+  It reads every staged file there, whatever its name, from the index the commit is built from (also for
+  `git commit <path>`; read with `git cat-file blob`, so no textconv driver alters it) and scans it with
+  `agentteams.scan`; a high-severity finding (a credential, an absolute path with a user name, an injection
+  pattern) refuses the commit and names the file, line and category, never the matched text. A staged file that
+  holds a NUL byte (binary, or UTF-16 without a BOM), is not UTF-8 text or cannot be read, a git failure, or no qualifying Python interpreter also refuses it.
+  Bypass: `git commit --no-verify`.
+- **Who notices:** a team that commits plans to `plans/` with its agentteams git hooks installed: a plan carrying
+  a token or a `/Users/<name>/` path is refused until it is cleaned and restaged. A plan that quotes an injection
+  phrase (a security plan, say) is refused too. Commits that stage nothing under `plans/` are unchanged.
+
+### changed (generated teams save plans in a tracked `plans/` folder)
+
+- **What changed:** the plan rule of a new team names `plans/YYYY-Www/<plan-slug>.plan.md` and its `.steps.csv`, a
+  tracked folder, instead of the `tmp/by-week/` plan folder most repositories gitignore, and says to commit both
+  before the session closes. A new fenced, template-owned section, "Plans are committed", states the rule in
+  the team's instruction file (the file every agent loads), cites `@security` Rules S-1 (secrets) and S-8 (machine paths), and
+  keeps operator handoff scripts in the old folder. A brief key, `legacy_plan_folder: true`, opts a team out: its
+  render keeps the earlier plan-rule wording and leaves the section out. Every reader of plans now reads `plans/`
+  first and the old plan folder second, counting a plan found in both once: the session scan (open steps), the
+  gate-catch ledger, `plan_header` (the week folder), the red-team workflow trace, the work-summarizer agent and
+  its Stop hook. The session scan reports a plan file under `plans/` that git does not track, a copy in the old
+  plan folder whose bytes differ from its `plans/` copy, and, once a team has a `plans/` week folder, a plan left
+  in the old plan folder for that week or a later one. A folder under either plan folder named like a week but not
+  one (week 00 or above 53, one digit, a lower-case `w`) is reported by the session scan and listed in the
+  gate-catch ledger's notes, since every reader skips its plans. `plans/` is indexed by the memory index and skipped by the
+  staleness scan and the API-impact check, like `workSummaries/`. The gate-catch ledger and the workflow trace
+  now accept only weeks 01 to 53 in a week folder name.
+- **Who notices:** a new team writes its plans to `plans/`. An existing team's next `--update --merge` adds the
+  fenced section to its instruction file and prints a notice that its own (unfenced) plan rule
+  differs from the template's; that rule keeps naming the old plan folder until the team edits it, and the fenced
+  section tells agents to use `plans/` meanwhile. A team that sets `legacy_plan_folder: true` sees neither.
+  Earlier plans stay where they are and are still read; moving them is optional and goes through `@security`. A
+  team whose CI fails on session-scan findings sees new findings once it has a `plans/` week folder and leaves a
+  plan uncommitted, edits a working copy that differs from the tracked one, or writes a plan to the old folder.
+
 ### security (a handoff that writes another surface's constitution or runs a `--self` render is refused)
 
 - **What changed:** `sandbox_handoff` now treats `.goosehints`, `AGENTS.override.md`, `CLAUDE.local.md` and

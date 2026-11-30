@@ -59,7 +59,7 @@ AGENT_DIRS: tuple[str, ...] = (".github/agents", ".claude/agents", "agents")  # 
 
 #: Path prefixes whose added/removed/renamed files are not structural API changes.
 STRUCTURAL_EXCLUDES: tuple[str, ...] = (
-    "docs/", "docs_src/", "tests/", "test/", "tmp/", "workSummaries/", "references/plans/",
+    "docs/", "docs_src/", "tests/", "test/", "tmp/", "workSummaries/", "references/plans/", "plans/",
 )
 
 #: Most files a checklist entry lists before it reports only the total.
