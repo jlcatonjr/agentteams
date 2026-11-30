@@ -362,6 +362,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `row_check`. `drafts.py`, `send.py`, `writes.py`, `cli/collab_send_gate.py` and `send.sh.template` are
   integrity-pinned.
 
+### added (collab-watch: the operator-run service installer)
+
+- **New:** `python -m agentteams.collab_watch --config CONFIG [--watchlist WATCHLIST] install [--interval SECONDS]`.
+  It refuses inside an agent session (the `INVOKER_ENV_MARKERS` variables, through the check `send` now shares) and
+  without a terminal. Then it:
+  - pins `gh`: its path, version and sha256 go into the installed config as `backends.gh.path`, `version` (a new
+    optional, informational key) and `sha256`. It shows `gh auth status` with token lines withheld, and recommends a
+    fine-grained, read-only token. On Linux it records `notify-send`'s absolute path;
+  - copies the installed package into a private venv under the state root, with the pinned config and a rendered
+    `send.sh`. It records every file's sha256 in a manifest and seals the tree (directories 0500, files 0400). A
+    package in a git checkout (an editable install) must be fully committed, and every copied file must hash to its
+    blob at `HEAD`, so an edit hidden by `--skip-worktree` is refused;
+  - renders and lints a launchd agent (`plutil -lint`) or a systemd user service and timer (`systemd-analyze verify`,
+    skipped with a notice when missing), at least 300 s apart. It shows the unit, and writes it only after the
+    operator types `INSTALL`. Before that it writes only under the state root;
+  - runs `validate` and a first `poll` as the unit will, then prints the `launchctl bootstrap` or
+    `systemctl --user enable --now` command. It runs none of them.
+- **New:** `--snapshot DIR --snapshot-sha256 HEX`, which the unit passes. Before anything else runs, the command checks
+  the snapshot against its manifest. A changed, added, missing or writable file, a retargeted link, a different
+  manifest, or an `agentteams` imported from outside the snapshot exits 2. The watchlist stays live and unpinned.
+- **New:** `uninstall` prints the commands that stop the service and remove its unit and snapshots. It deletes nothing.
+- Exit codes: 0 installed, 1 the snapshot's `validate` or first `poll` was refused, 2 refused before any unit file was
+  written, 3 a unit file failed after another was written. `--interval` under 300 is refused.
+- `install.py`, `snapshot.py`, `units.py` and the three unit templates are integrity-pinned
+  (SEC-2026-11-30-collab-watch-design, conditions 3, 7, 8, 10 and 11).
+
 ### security (the Ollama filter refuses any multi-segment model name, and caps concurrent requests)
 
 - **Newly refused:** `python -m agentteams.ollama_filter --model` with a name of two or more `/` segments, such as
