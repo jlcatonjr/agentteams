@@ -46,7 +46,8 @@ MAX_BODY = 32 << 20
 #: a connection past it gets 503 without anything being read.
 MAX_WORKERS = 16
 #: Seconds a connection may sit idle (headers unfinished, or between keep-alive requests) before it is closed and its
-#: slot freed, so idle sockets can't hold every slot.
+#: slot freed, so idle sockets can't hold every slot. A long pause in Ollama's own output doesn't count: that waits on
+#: the upstream read (600 s). Only a client that stops reading a stream for this long is cut off mid-reply.
 IDLE_TIMEOUT_S = 60.0
 #: The only request headers forwarded to Ollama (M2). Everything else, ``Expect`` and any ``X-*`` included, is dropped.
 FORWARD_HEADERS = frozenset({"content-type", "accept", "user-agent"})
