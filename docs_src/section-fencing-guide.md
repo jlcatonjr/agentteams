@@ -61,6 +61,24 @@ SECTION MANIFEST
 
 ---
 
+### Why the orchestrator's Constitutional Rules list is unfenced
+
+The orchestrator template's Constitutional Rules list is NOT FENCED, deliberately, and that remains correct: the
+SECTION MANIFEST designates `constitutional_rules` USER-EDITABLE ("Project may extend"), and a
+fence spanning the list would replace it wholesale on `--update --merge`, deleting project-added
+rules. The ⛔ banner and that designation conflict, and the designation wins because its failure
+mode is data loss.
+
+What resolves the conflict: the security-load-bearing content lives in `constitutional_core`,
+which is fenced and therefore restored on every merge, while this operational list stays unfenced
+and extensible. The core states principles the list does not restate, so nothing is duplicated,
+and the fence sits beside the list rather than around it.
+
+The trade this leaves standing, stated plainly: an unfenced list cannot *receive* template
+additions either. A rule added to this template will never reach an already-generated team. That
+is the same defect from the other direction, and fencing the core does not solve it — adopting a
+new operational rule remains a manual edit in each deployed team.
+
 ## The USER-EDITABLE Gap
 
 For sections like `Domain Agent Routing`, the template generates a base set of rows (fenced), but you may need to add project-specific rows below the fence. AgentTeams templates intentionally leave a gap between fenced and user-editable regions:

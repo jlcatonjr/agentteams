@@ -6,6 +6,8 @@ every generated team), so they do not depend on regenerated example fixtures.
 
 from __future__ import annotations
 
+from tests import _orchestrator_text as _ot
+
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).parent.parent
@@ -16,7 +18,7 @@ REF = TEMPLATES / "universal" / "parallelization.reference.template.md"
 
 
 def _orch() -> str:
-    return ORCH.read_text(encoding="utf-8")
+    return _ot.template()
 
 
 def test_workflow_0a_exists():
@@ -52,9 +54,9 @@ def test_pre_execution_requirement_mentions_optional_depends_on():
 
 
 def test_routing_row_is_inside_routing_fence():
-    orch = _orch()
-    begin = orch.index("<!-- AGENTTEAMS:BEGIN routing_table_rows")
-    end = orch.index("<!-- AGENTTEAMS:END routing_table_rows")
+    # The rows routing into a workflow sit with the procedures (the body's index already names them).
+    orch = _ot.procedures_fence()
+    begin, end = 0, len(orch)
     row = orch.index("Parallel dispatch of independent plan steps")
     assert begin < row < end
 
@@ -101,9 +103,8 @@ def test_workflow_0b_is_inside_available_workflows_fence():
 
 
 def test_coordinated_concurrency_routing_row_is_inside_routing_fence():
-    orch = _orch()
-    begin = orch.index("<!-- AGENTTEAMS:BEGIN routing_table_rows")
-    end = orch.index("<!-- AGENTTEAMS:END routing_table_rows")
+    orch = _ot.procedures_fence()
+    begin, end = 0, len(orch)
     row = orch.index("Coordinated concurrent dispatch of overlapping plan steps")
     assert begin < row < end
 
@@ -112,8 +113,8 @@ def test_workflow_0b_fences_are_at_v3():
     """Both fences carrying the 0B feature were bumped v=1 -> v=2 (0B), then v=2 -> v=3 when the
     spawn-authority query funnel added its routing rows + Workflows 12/13 to the same fences."""
     orch = _orch()
-    assert "<!-- AGENTTEAMS:BEGIN routing_table_rows v=7" in orch
-    assert "<!-- AGENTTEAMS:BEGIN available_workflows v=16" in orch  # v=16: rules-list procedure detail moved into the workflows; v=15: directive scope gate is a benign-verb check (IM item 05); v=6: Sandbox Operator Handoff; v=7: vulnscan PR review; v=8: Workflow 0C metaplan; v=9: Operator Decision Query; v=10: API Impact Review; v=11: net-benefit ordering in Workflow 0C/10; v=12: read-only agents return governance-log rows; v=13: Final Check Part A runs plan_steps --check; v=14: gh when authenticated (CI gate)
+    assert "<!-- AGENTTEAMS:BEGIN routing_table_rows v=8" in orch
+    assert "<!-- AGENTTEAMS:BEGIN available_workflows v=17" in orch  # v=17: the fence is an index, procedures in references/orchestrator-workflows.reference.md (routing rows that only named a workflow moved there: routing v=8); v=16: rules-list procedure detail moved into the workflows; v=15: directive scope gate is a benign-verb check (IM item 05); v=6: Sandbox Operator Handoff; v=7: vulnscan PR review; v=8: Workflow 0C metaplan; v=9: Operator Decision Query; v=10: API Impact Review; v=11: net-benefit ordering in Workflow 0C/10; v=12: read-only agents return governance-log rows; v=13: Final Check Part A runs plan_steps --check; v=14: gh when authenticated (CI gate)
 
 
 def test_reference_template_has_coordinated_concurrency_sections():
@@ -146,9 +147,7 @@ def test_workflow_0c_metaplan_is_fenced_and_routed():
     begin = orch.index("<!-- AGENTTEAMS:BEGIN available_workflows")
     end = orch.index("<!-- AGENTTEAMS:END available_workflows")
     assert begin < orch.index("### Workflow 0C: Complex-Task Metaplan") < end
-    rbegin = orch.index("<!-- AGENTTEAMS:BEGIN routing_table_rows")
-    rend = orch.index("<!-- AGENTTEAMS:END routing_table_rows")
-    assert rbegin < orch.index("`@orchestrator` → Workflow 0C") < rend
+    assert "`@orchestrator` → Workflow 0C" in _ot.procedures_fence()
     assert "steps 5–8 run as **Workflow 0C (Complex-Task Metaplan)** instead" in orch
 
 
@@ -214,10 +213,11 @@ def test_plan_rule_carries_the_net_benefit_clause_in_both_constitution_templates
     rule9 = next(ln for ln in instr.splitlines() if ln.startswith("9. **Every request must generate a plan**"))
     rule10 = next(ln for ln in orch.splitlines() if ln.startswith("10. **Every request must generate a plan**"))
     assert _NB_CLAUSE in rule9
-    # A new orchestrator keeps Rule 10's statement; its procedure detail, this clause included, sits in
-    # the Pre-Execution Requirement workflow section.
+    # A new orchestrator keeps Rule 10's statement; its procedure detail, this clause included, moved to
+    # the Pre-Execution Requirement section of the procedures reference.
     assert "before the first step executes" in rule10
-    pre = orch[orch.index("### Pre-Execution Requirement: Plan Documentation"):orch.index("### Workflow 0A")]
+    pre = _ot.procedures_fence()
+    pre = pre[pre.index("### Pre-Execution Requirement: Plan Documentation"):pre.index("### Workflow 0A")]
     assert " ".join(_NB_CLAUSE.split()) in " ".join(pre.split())
     assert not any(ln.startswith("18. ") for ln in orch.splitlines())
 

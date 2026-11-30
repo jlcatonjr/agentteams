@@ -1,3 +1,4 @@
+from tests import _orchestrator_text as _ot
 from pathlib import Path
 
 
@@ -25,7 +26,7 @@ def test_work_summary_reference_templates_match_new_contract() -> None:
 
 
 def test_orchestrator_template_routes_and_tracks_work_summaries() -> None:
-    text = Path("agentteams/templates/universal/orchestrator.template.md").read_text(encoding="utf-8")
+    text = _ot.template()
 
     assert "label: Summarize Work Period" in text
     assert "Daily/weekly/monthly work summary reporting" in text

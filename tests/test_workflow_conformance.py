@@ -459,3 +459,25 @@ def test_a_one_model_panel_is_accepted_and_every_draw_deviations_are_flagged() -
     ok = [{**r, "conforming": 5, "first_deviations": []} for r in results]
     clean = conformance_report.build_conformance_report(RC, {"draws": 5, "min_conforming": 4}, panel, ok)
     assert conformance_report.check_conformance_report(clean, RC, TEMPLATE) == []
+
+
+# --- the index/procedures split ----------------------------------------------------------------------------
+
+def test_every_live_workflow_parses_required_steps_from_the_procedures() -> None:
+    """The steps come from the procedures reference; every live workflow still has a required invocation."""
+    assert workflow_spec.check_live_workflows_have_steps(TEMPLATE) == []
+
+
+def test_the_bare_index_has_no_steps_and_is_caught() -> None:
+    """Negative control: parsing the orchestrator template alone (the index) finds no steps to check."""
+    bare = (ROOT / workflow_spec.TEMPLATE_REL).read_text(encoding="utf-8")
+    problems = workflow_spec.check_live_workflows_have_steps(bare)
+    assert "Workflow 1: no required invocation parsed" in problems
+    assert len(problems) >= 10
+
+
+def test_a_missing_procedures_fence_is_refused() -> None:
+    """Negative control: a reference without its fence cannot be spliced in silently."""
+    bare = (ROOT / workflow_spec.TEMPLATE_REL).read_text(encoding="utf-8")
+    with pytest.raises(ValueError):
+        workflow_spec.with_procedures(bare, "no fence here")

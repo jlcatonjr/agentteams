@@ -47,7 +47,7 @@ BASELINE: dict[str, int] = {
     "universal/conflict-auditor.template.md": 1,
     "universal/git-operations.template.md": 1,
     "universal/navigator.template.md": 1,
-    "universal/orchestrator.template.md": 26,
+    "universal/orchestrator.template.md": 5,
     "universal/repo-liaison.template.md": 1,
     "universal/security.template.md": 9,
 }

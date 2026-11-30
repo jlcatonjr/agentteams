@@ -110,7 +110,7 @@ def test_no_adopted_agents_renders_routing_table_unchanged():
     out = render.resolve_placeholders(_ORCH_TEMPLATE.read_text(), m["auto_resolved_placeholders"])
     assert "{ADOPTED_AGENT_ROUTING_ROWS}" not in out
     # The last fixed row is still immediately followed by the fence end (byte-identical).
-    assert "a single domain subagent |\n<!-- AGENTTEAMS:END routing_table_rows -->" in out
+    assert '"restore old version" |\n<!-- AGENTTEAMS:END routing_table_rows -->' in out
 
 
 def test_adopted_rows_render_inside_routing_fence_sorted(tmp_path):
@@ -131,7 +131,7 @@ def test_adopted_rows_render_inside_routing_fence_sorted(tmp_path):
         "`.claude/agents/zeta.md` — edit it there, never via a template |",
     ]
     # Rows are table rows directly under the last fixed row — no blank line splits the table.
-    assert "a single domain subagent |\n| Alpha:" in fence
+    assert '"restore old version" |\n| Alpha:' in fence
 
 
 def test_adopted_rows_are_deterministic():

@@ -14,6 +14,7 @@ teams and `--init` seeds it into new ones:
 These assert TEXT PRESENCE / structure, not resolve-first *behavior* — a known, deliberate limit
 of structural enforcement for a governance rule (see the plan's QF-4/QF-8).
 """
+from tests import _orchestrator_text as _ot
 
 from pathlib import Path
 
@@ -69,13 +70,13 @@ def test_escalation_ledger_stub_created_with_header(tmp_path):
 # --------------------------------------------------------------------------- #
 
 def test_orchestrator_routing_and_workflow_versions_bumped():
-    text = ORCH.read_text(encoding="utf-8")
-    assert "<!-- AGENTTEAMS:BEGIN routing_table_rows v=7 -->" in text
-    assert "<!-- AGENTTEAMS:BEGIN available_workflows v=16 -->" in text  # v=16: rules-list procedure detail moved into the workflows; v=15: directive scope gate is a benign-verb check (IM item 05); v=6: Sandbox Operator Handoff; v=7: vulnscan PR review; v=8: Workflow 0C metaplan; v=9: Operator Decision Query; v=10: API Impact Review; v=11: net-benefit ordering in Workflow 0C/10; v=12: read-only agents return governance-log rows; v=13: Final Check Part A runs plan_steps --check; v=14: gh when authenticated (CI gate)
+    text = _ot.template()
+    assert "<!-- AGENTTEAMS:BEGIN routing_table_rows v=8 -->" in text
+    assert "<!-- AGENTTEAMS:BEGIN available_workflows v=17 -->" in text  # v=17: index + procedures reference; v=16: rules-list procedure detail moved into the workflows; v=15: directive scope gate is a benign-verb check (IM item 05); v=6: Sandbox Operator Handoff; v=7: vulnscan PR review; v=8: Workflow 0C metaplan; v=9: Operator Decision Query; v=10: API Impact Review; v=11: net-benefit ordering in Workflow 0C/10; v=12: read-only agents return governance-log rows; v=13: Final Check Part A runs plan_steps --check; v=14: gh when authenticated (CI gate)
 
 
 def test_orchestrator_has_funnel_routing_row_and_workflows():
-    text = ORCH.read_text(encoding="utf-8")
+    text = _ot.template()
     assert "`@orchestrator` → Workflow 12" in text
     assert "`@orchestrator` → Workflow 13" in text
     assert "### Workflow 12: Spawn-Authority Query Funnel" in text
@@ -83,7 +84,7 @@ def test_orchestrator_has_funnel_routing_row_and_workflows():
 
 
 def test_workflow9_step4_is_role_conditional_and_preserves_peer_path():
-    text = ORCH.read_text(encoding="utf-8")
+    text = _ot.template()
     # role-conditional edit present
     assert "Role-conditional surfacing" in text
     # the peer/initiator/standalone path still surfaces to the user (not removed)
@@ -94,7 +95,7 @@ def test_workflow14_honor_side_raises_interactive_operator_query():
     """A manager-relayed task that is inert or refused must return to the operator as a single
     interactive query — not a silent stall, vague re-ask, or bare refusal (the friction the
     management model exists to remove)."""
-    text = ORCH.read_text(encoding="utf-8")
+    text = _ot.template()
     assert "Interactive operator query (standard protocol)" in text
     # inert (step 3) and refused (step 4) both route into the query, not a dead end
     assert "fall through to the interactive operator query" in text  # step 3 inert
@@ -109,14 +110,13 @@ def test_feature_carries_no_new_unfenced_constitutional_rule():
     --merge). The funnel's operative content must live in the fenced routing rows + Workflows
     12/13 + the shipped reference, NOT as a numbered constitutional rule. This mirrors the repo's
     own `test_no_rule_18_added_to_constitutional_rules` guard."""
-    text = ORCH.read_text(encoding="utf-8")
+    text = _ot.template()
     region = text[text.index("### Constitutional Rules"):
                   text.index("<!-- AGENTTEAMS:BEGIN authority_hierarchy")]
     assert "\n18." not in region and "18. " not in region
-    # Funnel routing rows live INSIDE the fenced routing_table_rows block.
-    fence = text[text.index("<!-- AGENTTEAMS:BEGIN routing_table_rows"):
-                 text.index("<!-- AGENTTEAMS:END routing_table_rows")]
-    assert "Workflow 12" in fence and "Workflow 13" in fence
+    # Funnel routing rows live inside a template-owned fence: the procedures reference's.
+    fence = _ot.procedures_fence()
+    assert "`@orchestrator` → Workflow 12" in fence and "`@orchestrator` → Workflow 13" in fence
 
 
 # --------------------------------------------------------------------------- #

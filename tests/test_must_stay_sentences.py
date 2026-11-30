@@ -8,6 +8,14 @@ form of *refuse*, or *HALT*, taken from the templates before any content moved. 
 rendered body of that agent, for every example brief and all six frameworks. A ``{PLACEHOLDER}`` in a
 recorded sentence matches up to :data:`PLACEHOLDER_SPAN` characters of rendered text; whitespace is
 compared collapsed.
+
+**The orchestrator is the one exception** (operator ruling R-f): its body keeps the workflow index plus as
+many safety gates as fit the 28,000-character Copilot budget, and its other prohibitions moved to the
+template-owned ``workflow_procedures`` fence of ``references/orchestrator-workflows.reference.md``, which
+its body's read line names (Tier 4 under C-4: it may add conditions, never relax). So an orchestrator
+sentence must be in the body **or** inside that fence of the rendered reference, and the gates fixed in
+``tests/fixtures/orchestrator_body_gates.json`` (chosen by ``@security``, in priority order) must be in the
+body itself.
 """
 
 from __future__ import annotations
@@ -22,6 +30,8 @@ import pytest
 from tests import _rendered_bodies as R
 
 BASELINE = Path(__file__).parent / "fixtures" / "must_stay_sentences.json"
+BODY_GATES = Path(__file__).parent / "fixtures" / "orchestrator_body_gates.json"
+PROCEDURES = "orchestrator-workflows.reference.md"
 TEMPLATES = R.ROOT / "agentteams" / "templates" / "universal"
 PLACEHOLDER_SPAN = 400
 
@@ -95,14 +105,48 @@ def test_the_baseline_covers_both_agents() -> None:
     assert any("HALT" in s for s in data["security"]) and any("never" in s for s in data["orchestrator"])
 
 
+def procedures_fence(text: str) -> str:
+    """The ``workflow_procedures`` fence of a rendered procedures reference (empty when it is absent)."""
+    a = text.find("<!-- AGENTTEAMS:BEGIN workflow_procedures ")
+    b = text.find("<!-- AGENTTEAMS:END workflow_procedures -->")
+    return text[a:b] if 0 <= a < b else ""
+
+
+def _where_sentences_may_be(brief: str, framework: str, slug: str) -> str:
+    body = R.bodies(brief, framework)[slug]
+    if slug != "orchestrator":
+        return body
+    ref = R.references_dir(brief, framework) / PROCEDURES
+    return body + "\n" + procedures_fence(ref.read_text(encoding="utf-8"))
+
+
 @pytest.mark.parametrize("framework", R.FRAMEWORKS)
 @pytest.mark.parametrize("brief", R.BRIEFS)
 def test_every_must_stay_sentence_is_in_the_rendered_body(brief: str, framework: str) -> None:
-    bodies = R.bodies(brief, framework)
     for slug, sentences in _baseline().items():
-        lost = missing_from(bodies[slug], sentences)
+        lost = missing_from(_where_sentences_may_be(brief, framework, slug), sentences)
         assert not lost, (f"{brief}/{framework}: {slug} lost {len(lost)} prohibition sentence(s), e.g. "
                           f"{lost[:3]}. A prohibition, HALT condition or carve-out limit stays in the body.")
+
+
+@pytest.mark.parametrize("framework", R.FRAMEWORKS)
+@pytest.mark.parametrize("brief", R.BRIEFS)
+def test_the_fixed_orchestrator_gates_are_in_the_body_itself(brief: str, framework: str) -> None:
+    gates = json.loads(BODY_GATES.read_text(encoding="utf-8"))
+    assert gates, "the fixed body-gate list is empty"
+    lost = missing_from(R.bodies(brief, framework)["orchestrator"], gates)
+    assert not lost, f"{brief}/{framework}: orchestrator body lost fixed gate(s) {lost}"
+
+
+def test_a_sentence_only_in_the_procedures_notes_is_not_enough() -> None:
+    """Negative control: text outside the ``workflow_procedures`` fence (the notes) does not count."""
+    ref = (R.references_dir("software-project", "claude") / PROCEDURES).read_text(encoding="utf-8")
+    fence = procedures_fence(ref)
+    assert fence and "## Project notes" not in fence
+    sentence = "Never let the orchestrator skip this invented gate."
+    assert missing_from(fence + ref[ref.index("## Project notes"):] + sentence, [sentence]) == []
+    assert missing_from(fence, [sentence]) == [sentence]
+    assert procedures_fence(ref.replace("<!-- AGENTTEAMS:END workflow_procedures -->", "")) == ""
 
 
 def test_a_removed_or_reworded_sentence_is_caught() -> None:
@@ -129,10 +173,13 @@ def test_the_extractor_finds_each_keyword() -> None:
 def test_the_baseline_was_taken_from_these_templates() -> None:
     """Every recorded sentence came from its template's extraction, not from hand-written text.
 
-    A sentence is found by the same whitespace-collapsed search the rendered check uses, so one moved
-    within the template (a rule's procedure detail into its workflow section) still counts. Once content
-    moves to a reference, a later change extends this check to the template plus that reference.
+    For the orchestrator the template's text is read together with the procedures reference template's
+    ``workflow_procedures`` fence, where its moved prohibitions live.
     """
     for slug, sentences in _baseline().items():
-        extra = missing_from((TEMPLATES / f"{slug}.template.md").read_text(encoding="utf-8"), sentences)
+        text = (TEMPLATES / f"{slug}.template.md").read_text(encoding="utf-8")
+        if slug == "orchestrator":
+            text += "\n" + procedures_fence(
+                (TEMPLATES / "orchestrator-workflows.reference.template.md").read_text(encoding="utf-8"))
+        extra = missing_from(text, sentences)
         assert not extra, f"{slug}: recorded sentences not found in the template: {extra[:3]}"

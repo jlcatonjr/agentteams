@@ -299,10 +299,8 @@ _BRIEF_DERIVED_FENCES: frozenset[str] = frozenset([
 #: rotation is expected", which is a different claim; conflating them would obscure both.
 #: A fence belongs here only when the project has no legitimate reason to extend its body.
 _TEMPLATE_AUTHORITATIVE_FENCES: frozenset[str] = frozenset([
-    "invariant_core",
-    "security_authority",
-    "security_rules_invariant",
-    "security_verdict_contract",
+    "invariant_core", "security_authority", "security_rules_invariant", "security_verdict_contract",
+    "available_workflows", "workflow_procedures",  # orchestrator index + procedures: read as Tier 4 (C-4).
     # Follow-up #16 (@security APPROVED 2026-09-30): the C-1..C-5 principles and the AGENTS.md
     # Constitutional Rules baseline. Projects extend the rules outside these fences (the
     # unfenced rules/extensions sections), so a shrink-preserve must not pin a tampered copy.

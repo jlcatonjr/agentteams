@@ -6,6 +6,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### changed (the orchestrator keeps a workflow index; the procedures move to a reference)
+
+- **What changed:** every team gets `references/orchestrator-workflows.reference.md`. Its fenced section
+  (`workflow_procedures`, template-owned) holds every workflow and sub-protocol word for word under its heading,
+  plus the routing rows that only pointed at a workflow. The orchestrator's `available_workflows` fence (v=17,
+  now template-owned) becomes an index: one read line naming the file under the team's own agents directory,
+  then each section's heading, its trigger sentence and the safety gates `@security` ranked first (19 of
+  them, including the clearance-row, CONDITIONAL PASS, no-operator, sandbox-refusal, handoff-clearance,
+  branch-deletion, directive and remediation-tool gates). Every other prohibition is in the fenced reference.
+  If the file, its fence or a section is missing or different, the orchestrator stops and raises an Operator
+  Decision Query. A new user-editable `Project Workflows` section holds a project's own workflows. The
+  workflow conformance parsers read the steps from the reference. Orchestrator body: about 92,600 → 27,084
+  characters (Codex 31,208).
+- **Who notices:** every team on its next `--update --merge`: the index replaces the old workflow section (a
+  hand edit inside that fence is saved to a `.lost.available_workflows` side file and reported) and the new
+  reference is written. Copilot teams' new orchestrators fit under the 30,000-character body limit; an
+  existing team keeps its longer user-editable rules list, so its body stays near 30,900 characters until
+  that list is trimmed.
+
 ### changed (a new orchestrator's rules list keeps the rule statements; their procedure detail moves to the workflows)
 
 - **What changed:** in a newly generated orchestrator, Constitutional Rules 10, 12, 14, 15, 16 and 17 and the

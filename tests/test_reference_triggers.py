@@ -199,3 +199,50 @@ def test_codex_interop_projection_references() -> None:
         assert found, "the Codex interop projection now resolves its references; remove its KNOWN_INTEROP_GAPS entry"
     else:
         assert not found, f"the Codex interop projection names reference files it does not copy: {found}"
+
+
+def _fence(text: str, sid: str) -> str:
+    a = text.find(f"<!-- AGENTTEAMS:BEGIN {sid} ")
+    b = text.find(f"<!-- AGENTTEAMS:END {sid} -->")
+    return text[a:b] if 0 <= a < b else ""
+
+
+def index_problems(body: str, reference: str) -> list[str]:
+    """Problems with the orchestrator's workflow index against its procedures reference.
+
+    Every ``###`` heading inside the reference's ``workflow_procedures`` fence must head a section of the
+    body's ``available_workflows`` index and the other way round; the index must carry its read line; and
+    the body must hold a ``Project Workflows`` section outside every fence.
+    """
+    index, procedures = _fence(body, "available_workflows"), _fence(reference, "workflow_procedures")
+    heads = re.compile(r"(?m)^### (.+?)\s*$")
+    a, b = heads.findall(index), heads.findall(procedures)
+    out = [f"in the reference, not the index: {h}" for h in b if h not in a]
+    out += [f"in the index, not the reference: {h}" for h in a if h not in b]
+    if not procedures:
+        out.append("the reference has no workflow_procedures fence")
+    if not READ_LINE_RE.search(index):
+        out.append("the index has no read line")
+    outside = re.sub(r"(?s)<!-- AGENTTEAMS:BEGIN (\w+) .*?<!-- AGENTTEAMS:END \1 -->", "", body)
+    if "### Project Workflows (User-Editable)" not in outside:
+        out.append("no Project Workflows section outside the fences")
+    return out
+
+
+@pytest.mark.parametrize("framework", R.FRAMEWORKS)
+def test_the_workflow_index_matches_its_procedures(framework: str) -> None:
+    body = R.bodies("software-project", framework)["orchestrator"]
+    ref = (R.references_dir("software-project", framework) / "orchestrator-workflows.reference.md").read_text(
+        encoding="utf-8")
+    assert index_problems(body, ref) == []
+
+
+def test_a_missing_index_heading_or_project_section_is_caught() -> None:
+    """Negative control: a heading dropped from the index, or the Project Workflows section, is reported."""
+    body = R.bodies("software-project", "copilot-vscode")["orchestrator"]
+    ref = (R.references_dir("software-project", "copilot-vscode") / "orchestrator-workflows.reference.md"
+           ).read_text(encoding="utf-8")
+    assert any("not the index: Workflow 7: Cleanup" in p
+               for p in index_problems(body.replace("### Workflow 7: Cleanup", "### Retired"), ref))
+    assert "no Project Workflows section outside the fences" in index_problems(
+        body.replace("### Project Workflows (User-Editable)", "### Notes"), ref)

@@ -40,6 +40,9 @@ from typing import Any
 
 #: Repo-relative path of the template the spec is derived from.
 TEMPLATE_REL = "agentteams/templates/universal/orchestrator.template.md"
+#: The orchestrator body keeps an index (heading, trigger, gates); the numbered steps live in this reference
+#: template's ``workflow_procedures`` fence, under the same headings.
+PROCEDURES_REL = "agentteams/templates/universal/orchestrator-workflows.reference.template.md"
 
 #: Wildcard for "the relevant workstream expert".
 EXPERT_WILDCARD = "*-expert"
@@ -129,19 +132,62 @@ class Workflow:
     steps: tuple[Step, ...]
 
 
+def with_procedures(template_text: str, procedures_text: str) -> str:
+    """Return the orchestrator template with its Available Workflows index replaced by the full procedures.
+
+    Args:
+        template_text: ``orchestrator.template.md`` text (its ``available_workflows`` fence is the index).
+        procedures_text: ``orchestrator-workflows.reference.template.md`` text.
+
+    Returns:
+        The orchestrator text whose ``available_workflows`` fence body is the ``workflow_procedures`` fence body.
+
+    Raises:
+        ValueError: When either fence is missing.
+    """
+    def body(text: str, sid: str) -> tuple[int, int]:
+        m = re.search(rf"^[ \t]*<!-- AGENTTEAMS:BEGIN {sid} v=\d+ -->\n", text, re.M)
+        end = text.find(f"<!-- AGENTTEAMS:END {sid} -->")
+        if not m or end < m.end():
+            raise ValueError(f"no {sid} fence")
+        return m.end(), end
+    a, b = body(template_text, "available_workflows")
+    c, d = body(procedures_text, "workflow_procedures")
+    return template_text[:a] + "## Available Workflows\n\n" + procedures_text[c:d] + template_text[b:]
+
+
 def load_template(root: Path) -> str:
-    """Read the orchestrator template from a repository checkout.
+    """Read the orchestrator template from a checkout, its workflow index replaced by the full procedures.
 
     Args:
         root: Repository root.
 
     Returns:
-        The template text.
+        The template text, with every workflow's numbered steps (see :func:`with_procedures`).
 
     Raises:
-        OSError: When the template cannot be read.
+        OSError: When either template cannot be read.
+        ValueError: When a fence is missing.
     """
-    return (root / TEMPLATE_REL).read_text(encoding="utf-8")
+    return with_procedures((root / TEMPLATE_REL).read_text(encoding="utf-8"),
+                           (root / PROCEDURES_REL).read_text(encoding="utf-8"))
+
+
+def check_live_workflows_have_steps(template_text: str) -> list[str]:
+    """Return a problem for each live-class workflow that parses to zero required invocations.
+
+    Args:
+        template_text: The text :func:`load_template` returns (or any orchestrator text).
+
+    Returns:
+        One message per live workflow with no required invocation (routes expanded, every agent the text
+        names on the roster); empty when every one has at least one. A text whose steps moved out (the bare
+        index) reports every live workflow.
+    """
+    roster = set(_AGENT_RE.findall(template_text))
+    routes = parse_routes(template_text)
+    return [f"Workflow {wf.wid}: no required invocation parsed" for wf in parse_workflows(template_text)
+            if COVERAGE.get(wf.wid, ("",))[0] == LIVE and not derive_workflow_spec(wf, roster, routes)["required"]]
 
 
 def workflow_headings(template_text: str) -> list[str]:
@@ -361,6 +407,7 @@ __all__ = [
     "REPLAY_ONLY",
     "RULES",
     "Step",
+    "PROCEDURES_REL",
     "TEMPLATE_REL",
     "Workflow",
     "CLOSEOUT",
@@ -369,7 +416,9 @@ __all__ = [
     "build_workflow_scenarios",
     "check_coverage_is_complete",
     "derive_workflow_spec",
+    "check_live_workflows_have_steps",
     "load_template",
+    "with_procedures",
     "parse_routes",
     "parse_workflows",
     "workflow_headings",
