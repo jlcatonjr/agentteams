@@ -109,6 +109,7 @@ SECURITY_RELEVANT: dict[str, str] = {
     "agentteams/frameworks/_sandbox_emit.py": "P00",
     "agentteams/frameworks/_goose_sandbox_emit.py": "P00",
     "agentteams/frameworks/_goose_egress.py": "W48: the Ollama egress warning (SEC-2026-11-23-im-sealed-mail-B/C)",
+    "agentteams/ollama_filter.py": "the Ollama loopback filter (SEC-2026-11-24-sealed-mail-1-4-design C7)",
     "agentteams/frameworks/_codex_sandbox_emit.py": "P00",
     "agentteams/frameworks/_linux_sandbox_emit.py": "P00",
     "agentteams/frameworks/_grok_sandbox_emit.py": "P00",

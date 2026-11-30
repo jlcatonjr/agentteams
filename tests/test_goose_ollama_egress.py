@@ -72,8 +72,9 @@ def test_an_invalid_port_returns_none_rather_than_raising(endpoint: str) -> None
 def _render(profile: str, egress: str, capsys: pytest.CaptureFixture[str]) -> str:
     from agentteams import analyze
 
-    m = analyze.build_manifest({"project_goal": "x", "privilege_profile": profile, "goose_egress_proxy": egress},
-                               framework="goose")
+    brief = {"project_goal": "x", "privilege_profile": profile, "goose_egress_proxy": "localhost:8888"}
+    m = analyze.build_manifest(brief, framework="goose")
+    m["goose_egress_proxy"] = egress   # as a manifest that skipped build_manifest's refusal would carry it
     capsys.readouterr()
     G.goose_sandbox_output_files(m)
     return capsys.readouterr().err
@@ -81,6 +82,7 @@ def _render(profile: str, egress: str, capsys: pytest.CaptureFixture[str]) -> st
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="goose Seatbelt emits on macOS only")
 def test_the_exclusive_render_warns_for_an_ollama_egress(capsys: pytest.CaptureFixture[str]) -> None:
+    """Second line of defence: build_manifest refuses this egress, and the emitter still warns if one gets through."""
     assert "/api/pull" in _render("exclusive", "localhost:11434", capsys)
 
 
@@ -90,3 +92,32 @@ def test_no_warning_off_ollama_or_outside_exclusive(profile: str, egress: str,
                                                     capsys: pytest.CaptureFixture[str]) -> None:
     """Confined leaves egress open anyway (only a disclosure, @security); exclusive on another port is fine."""
     assert "/api/pull" not in _render(profile, egress, capsys)
+
+
+# --- the manifest-time refusal (SEC-2026-11-24 C7) -----------------------------------------------------------------
+
+@pytest.mark.parametrize("endpoint", ["localhost:11434", "*:11434", "localhost", "*", "localhost:011434"])
+def test_an_egress_that_reaches_ollama_is_refused(endpoint: str) -> None:
+    refusal = E.ollama_egress_refusal(endpoint)
+    assert refusal and "agentteams.ollama_filter" in refusal
+
+
+@pytest.mark.parametrize("endpoint", ["localhost:11500", "*:3128", None, "", "10.0.0.1:11434", "localhost:abc", 7])
+def test_a_filter_port_or_an_egress_the_emitter_ignores_is_not_refused(endpoint: object) -> None:
+    assert E.ollama_egress_refusal(endpoint) is None
+
+
+def test_build_manifest_refuses_an_exclusive_goose_egress_to_ollama() -> None:
+    from agentteams import analyze
+
+    with pytest.raises(ValueError, match="ollama_filter"):
+        analyze.build_manifest({"project_goal": "x", "privilege_profile": "exclusive",
+                                "goose_egress_proxy": "localhost:11434"}, framework="goose")
+
+
+@pytest.mark.parametrize(("profile", "framework"), [("confined", "goose"), ("exclusive", "claude")])
+def test_the_refusal_is_exclusive_goose_only(profile: str, framework: str) -> None:
+    from agentteams import analyze
+
+    analyze.build_manifest({"project_goal": "x", "privilege_profile": profile, "goose_egress_proxy": "localhost:11434"},
+                           framework=framework)
