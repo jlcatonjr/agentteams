@@ -4,8 +4,9 @@ It notices blockers clearing (from a watchlist the team writes) and coauthor act
 raises one counts-only desktop notification, and, when the operator turns it on, files a tracking issue in the team's
 own repository. Every decision is deterministic; no model is involved.
 
-Run it as ``python -m agentteams.collab_watch --config CONFIG [--watchlist WATCHLIST] {validate,poll,health}``;
-``draft`` writes a notice draft and ``send`` is the operator-only send (through ``send.sh``).
+Run it as ``python -m agentteams.collab_watch --config CONFIG [--watchlist WATCHLIST]
+{validate,poll,health,draft,send}``: ``draft`` writes a notice draft, and ``send`` is the operator-only send (run
+through ``send.sh``).
 
 Modules: :mod:`.config` (config and watchlist), :mod:`.sanitize` (the one untrusted-text sanitizer), :mod:`.fetch`
 (GET-only reads), :mod:`.writes` (the tracking issue and a notice comment, the only GitHub writes), :mod:`.drafts`

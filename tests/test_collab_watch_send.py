@@ -14,6 +14,7 @@ import os
 import pty
 import re
 import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -30,8 +31,9 @@ from tests._collab_watch_fakes import COAUTHOR, TEAM, UP, raw_config, write_exe
 from tests._sandbox_gate_helpers import _log, _retraction, _row, _stub_sig, _team
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "agentteams" / "data" / "collab_watch" / "send.sh.template"
-OWN = {"repo": TEAM, "kind": "issue", "number": 7}          # the team's own repository: no target grant needed
-OUTSIDE = {"repo": UP, "kind": "pull", "number": 19}        # outside team_repo: needs the operator's Ed25519 grant
+OWN = {"repo": TEAM, "kind": "issue", "number": 7}          # the team's own repository: it needs a grant too
+OUTSIDE = {"repo": UP, "kind": "pull", "number": 19}        # a repository whose grant the tests record or withhold
+TODAY = datetime.now(UTC).date().isoformat()              # a grant's 90-day sunset counts from its signed date
 OTHER = "octo-other"
 BODY = f"Hi @{COAUTHOR}: {TEAM}#7 is ready."
 MARKER_NAMES = [var for var, _who in INVOKER_ENV_MARKERS]
@@ -49,7 +51,7 @@ def halt(action: str) -> dict[str, str]:
 def grant_row(repo: str, *, scheme: str = "ed25519", **over: str) -> dict[str, str]:
     """The operator's per-repository target grant, signed after the cross-repo effect is set."""
     action = gate.target_action(repo)
-    row = _row(action, relaxes="", scheme=scheme) | {"effect_cross_repo": "yes"} | over
+    row = _row(action, relaxes="", scheme=scheme, stamp=TODAY) | {"effect_cross_repo": "yes"} | over
     row["signature"] = _stub_sig(dl._decision_signature_values(row)) if scheme == "ed25519" else "ab" * 32
     return row
 
@@ -58,7 +60,7 @@ class Rig:
     """A config, a fake pinned gh, a governed signed team dir, and a written draft."""
 
     def __init__(self, tmp_path: Path, *, target: dict | None = None, gh_rc: int = 0, recipients=(COAUTHOR,),
-                 body: str = BODY) -> None:
+                 body: str = BODY, grant: bool = True) -> None:
         self.tmp = tmp_path
         self.record = tmp_path / "gh-record.json"
         self.gh = tmp_path / "bin" / "gh"
@@ -81,6 +83,8 @@ class Rig:
         self.meta = drafts.write_draft(self.cfg, target or OWN, list(recipients), body)
         self.action = json.loads(self.meta.read_text())["clearance_id"]
         self.log = self.gov / "references" / "security-decisions.log.csv"
+        if grant:   # the operator's grant for the target repository (every repository needs one)
+            self.add(grant_row((target or OWN)["repo"]))
 
     def add(self, *rows: dict[str, str]) -> None:
         _log(self.gov, *rows)
@@ -143,7 +147,7 @@ def test_the_clearance_is_spent_before_gh_runs(tmp_path: Path, stub_ed25519) -> 
     rig.add(pass_row(rig.action))
     assert rig.send() == cws.GH_FAILED
     assert len(rig.calls()) == 1
-    assert rig.consumed() == [rig.action]
+    assert rig.action in rig.consumed()
 
 
 def test_a_refusal_after_the_spend_exits_3(rig: Rig) -> None:
@@ -155,7 +159,7 @@ def test_a_refusal_after_the_spend_exits_3(rig: Rig) -> None:
         rig.gh.write_text(rig.gh.read_text() + "\n# changed\n")
         return "SEND"
     assert rig.send(ask=ask) == cws.REFUSED_SPENT
-    assert rig.calls() == [] and rig.consumed() == [rig.action]
+    assert rig.calls() == [] and rig.action in rig.consumed()
 
 
 def test_send_refuses_inside_an_agent_session(rig: Rig) -> None:
@@ -287,7 +291,7 @@ def test_a_halt_recorded_while_the_operator_reads_refuses_the_spend(rig: Rig, la
         rig.add(*(make[k](a.format(action=rig.action)) for k, a in (item.split(":", 1) for item in late)))
         return "SEND"
     assert rig.send(ask=ask) == cws.REFUSED
-    assert rig.calls() == [] and rig.consumed() == []
+    assert rig.calls() == [] and rig.action not in rig.consumed()
 
 
 # ----------------------------------------------------------------------------------------- HALT (C5, IM open item 1)
@@ -343,10 +347,10 @@ def test_a_halt_on_another_draft_does_not_block_this_one(rig: Rig) -> None:
 # ---------------------------------------------------------------------------------- target grant (operator ruling)
 @pytest.fixture
 def outside(tmp_path: Path, stub_ed25519) -> Rig:
-    return Rig(tmp_path, target=OUTSIDE)
+    return Rig(tmp_path, target=OUTSIDE, grant=False)
 
 
-def test_a_target_outside_team_repo_is_refused_without_a_grant(outside: Rig) -> None:
+def test_a_target_is_refused_without_a_grant(outside: Rig) -> None:
     outside.add(pass_row(outside.action))
     _refused_untouched(outside, outside.log_bytes(), cws.REFUSED)
 
@@ -355,7 +359,7 @@ def test_a_symmetric_only_target_grant_is_refused(outside: Rig) -> None:
     """Rule 15(b): a valid HMAC grant is valid but insufficient for a cross-repository effect."""
     outside.add(grant_row(UP, scheme="hmac"), pass_row(outside.action))
     with pytest.raises(gate.CollabGateError, match="ed25519"):
-        gate.authorize_target(outside.gov, UP, team_repo=TEAM, consume=False)
+        gate.authorize_target(outside.gov, UP, consume=False)
     assert outside.send() == cws.REFUSED and outside.calls() == []
 
 
@@ -378,19 +382,32 @@ def test_an_ed25519_target_grant_allows_sends_to_that_repo_and_is_signed_once(ou
 def test_a_target_grant_of_the_wrong_shape_is_refused(outside: Rig, over: dict) -> None:
     outside.add(grant_row(UP, **over))
     with pytest.raises(gate.CollabGateError):
-        gate.authorize_target(outside.gov, UP, team_repo=TEAM, consume=False)
+        gate.authorize_target(outside.gov, UP, consume=False)
 
 
 def test_a_halt_on_the_target_family_ends_a_grant(outside: Rig) -> None:
     outside.add(grant_row(UP), halt("collab-send-target"))
     with pytest.raises(gate.CollabGateError):
-        gate.authorize_target(outside.gov, UP, team_repo=TEAM, consume=False)
+        gate.authorize_target(outside.gov, UP, consume=False)
 
 
-def test_the_team_repo_needs_no_target_grant(rig: Rig) -> None:
-    gate.authorize_target(rig.gov, TEAM.upper(), team_repo=TEAM, consume=True)
+def test_the_team_repo_needs_its_own_grant(tmp_path: Path, stub_ed25519) -> None:
+    """Operator ruling 2026-11-30: no exemption for team_repo, which comes from the unsigned config."""
+    rig = Rig(tmp_path, target=OWN, grant=False)
     rig.add(pass_row(rig.action))
+    _refused_untouched(rig, rig.log_bytes(), cws.REFUSED)
+    rig.add(grant_row(TEAM))   # with the operator's grant it sends
     assert rig.send() == cws.SENT
+
+
+def test_setting_team_repo_to_the_target_does_not_skip_the_grant(outside: Rig) -> None:
+    """Anything running as the operator can edit the config; pointing team_repo at the target changes nothing."""
+    outside.raw["team_repo"] = UP
+    outside.config_path.write_text(json.dumps(outside.raw))
+    outside.cfg = cwc.validate_config(outside.raw)
+    assert outside.cfg["team_repo"] == UP
+    outside.add(pass_row(outside.action))
+    _refused_untouched(outside, outside.log_bytes(), cws.REFUSED)
 
 
 def test_a_target_grant_needs_a_governed_governance_dir(tmp_path: Path, stub_ed25519) -> None:
@@ -398,7 +415,7 @@ def test_a_target_grant_needs_a_governed_governance_dir(tmp_path: Path, stub_ed2
     (rig.gov / "references" / "agent-privilege.json").write_text('{"enforce_decision_signing": false}')
     rig.add(grant_row(UP))
     with pytest.raises(gate.CollabGateError, match="not governed"):
-        gate.authorize_target(rig.gov, UP, team_repo=TEAM, consume=False)
+        gate.authorize_target(rig.gov, UP, consume=False)
 
 
 # ------------------------------------------------------------------------------------------------------------ send.sh

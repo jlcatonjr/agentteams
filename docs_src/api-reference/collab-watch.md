@@ -205,7 +205,7 @@ The verb, in order:
    - any open `HALT` on that id, on the bare `collab-send` family or on a derives-from ancestor refuses;
    - a `HALT-RETRACTED` clears only a HALT with its own exact id, never a suffixed one;
    - a HALT on another draft's id doesn't block this one;
-5. for a target outside `team_repo`, needs the operator's grant for that repository (see below);
+5. needs the operator's grant for the target repository, the team's own included (see below);
 6. shows the target, the recipients and the body, and requires the operator to type `SEND`;
 7. re-checks, then spends the clearance, so a second send of the same draft is refused;
 8. only then runs `gh {pr|issue} comment N --repo OWNER/REPO --body-file -` through the pinned `gh`, with
@@ -221,8 +221,9 @@ Exit codes:
 | 3 | Refused after the clearance was spent: `gh` never ran, or refused before sending. Record a new clearance to retry. |
 | 1 | `gh` failed after starting, so the comment may exist. Check the thread before recording a new clearance. |
 
-**Target grants.** A send to a repository other than `team_repo` reaches across repositories, so Rule 15 applies
-(operator ruling, 2026-11-30). It needs a decision row with:
+**Target grants.** Every send target needs the operator's grant, the team's own repository included (operator
+rulings, 2026-11-30). A comment reaches across repositories, so Rule 15 applies. `team_repo` comes from the unsigned
+config, so it can't exempt anything. A grant is a decision row with:
 
 - `action_reviewed` and `scope` both `collab-send-target:<owner>/<name>`;
 - `effect_cross_repo=yes`, and no `effect_grants` or `effect_targets`;
@@ -263,7 +264,7 @@ on the grant's id or on the `collab-send-target` family ends it. Only this machi
 | `sanitize.clean_text`, `sanitize.clean_line`, `sanitize.untrusted_fields`, `sanitize.md_untrusted`, `sanitize.md_cell` | The one sanitizer for text collab-watch did not write. |
 | `drafts.check_draft(cfg, target, recipients, body)`, `drafts.write_draft(...)`, `drafts.load_draft(cfg, meta_path)`, `drafts.clearance_digest(target, recipients, body)` | The notice-draft policy check, the read-only draft files, the no-follow re-read with its digests re-checked (`DraftError`), and the clearance digest. |
 | `send.send_draft(cfg, config_path, meta_path, *, session=None, isatty=None, ask=input, out=print, gh=None) -> int` | The operator-only send, in the order above; returns `SENT`, `REFUSED`, `REFUSED_SPENT` or `GH_FAILED`. |
-| `agentteams.cli.collab_send_gate.check_send(governance_dir, action)`, `spend_send(...)`, `authorize_target(governance_dir, repo, *, team_repo, consume)` | The per-send clearance (read-only, then spent) and the per-repository target grant (`CollabGateError`). |
+| `agentteams.cli.collab_send_gate.check_send(governance_dir, action)`, `spend_send(...)`, `authorize_target(governance_dir, repo, *, consume)` | The per-send clearance (read-only, then spent) and the per-repository target grant (`CollabGateError`). |
 
 *Security:* SEC-2026-11-30-collab-watch-design (ALLOW-WITH-CONDITIONS); SEC-2026-11-30-collab-watch-engine-impl
 (CONDITIONAL PASS, M1-M6). Design:

@@ -9,11 +9,12 @@ Two clearances, both in the governance dir's decisions log:
   ``collab-send`` family or on a derives-from ancestor), and every HALT that names it is retracted by its own exact
   id (:func:`agentteams.cli.security_gate.halt_not_retracted_by_exact_id`, IM open item 1). :func:`spend_send` runs
   the same checks and spends it, once.
-* **Per target repository outside the config's ``team_repo``** (operator ruling 2026-11-30): ``collab-send-target:
-  <owner>/<name>``, a cross-repository effect, so Rule 15 applies. Modelled on
+* **Per target repository** (operator rulings 2026-11-30): ``collab-send-target:<owner>/<name>``, a
+  cross-repository effect, so Rule 15 applies. Every target needs one, the team's own repository included: the
+  config that names ``team_repo`` is unsigned, so it can't exempt anything. Modelled on
   :mod:`agentteams.cli.s10_exempt_gate`. The governance dir must be governed (``enforce_decision_signing``), so the
-  decision log's elevated chokepoint applies: the row must be the operator's **Ed25519** signature (a valid HMAC is
-  valid-but-insufficient), with traceable lineage. The newest row must carry ``scope`` equal to the action and
+  decision log's elevated chokepoint applies: the row must carry the operator's **Ed25519** signature (a valid HMAC
+  is valid-but-insufficient), with traceable lineage. The newest row must carry ``scope`` equal to the action and
   ``effect_cross_repo=yes``, with no ``effect_grants`` or ``effect_targets``, and must classify as an operator-signed
   exception (``effect_classifier.requires_operator_signature``). It is spent once and registered in the exception
   registry under the aggregate cap, with a :data:`TARGET_TTL_DAYS` sunset from its signed date. Later sends to that
@@ -211,14 +212,12 @@ def _authorize(governance_dir: Path, action: str, *, consume: bool, now: datetim
     }, now=now)
 
 
-def authorize_target(governance_dir: Path, repo: str, *, team_repo: str, consume: bool,
-                     now: datetime | None = None) -> None:
-    """Allow a send to *repo*, or refuse. The team's own repository needs no grant.
+def authorize_target(governance_dir: Path, repo: str, *, consume: bool, now: datetime | None = None) -> None:
+    """Allow a send to *repo*, or refuse. Every repository needs its own grant; nothing in the config exempts one.
 
     Args:
         governance_dir: The team dir holding the decisions log and the exception registry.
         repo: The target ``owner/name``.
-        team_repo: The config's ``team_repo``.
         consume: True to spend a new grant row and register it; False only checks (a registered grant is never
             spent again).
         now: Reference time (default now, UTC).
@@ -226,8 +225,6 @@ def authorize_target(governance_dir: Path, repo: str, *, team_repo: str, consume
     Raises:
         CollabGateError: The governance dir isn't governed, or no registered or new Ed25519 grant covers *repo*.
     """
-    if repo.casefold() == team_repo.casefold():
-        return
     action = target_action(repo)
     try:
         if not _enforce_decision_signing(governance_dir):
@@ -235,5 +232,4 @@ def authorize_target(governance_dir: Path, repo: str, *, team_repo: str, consume
                                "Ed25519 signature can't be required")
         _authorize(governance_dir, action, consume=consume, now=now or datetime.now(UTC))
     except (RuntimeError, ExceptionRegistryError, OSError, ValueError) as exc:
-        raise CollabGateError(f"a send to {repo} (outside team_repo) is not granted ({exc}); {target_hint(repo)}") \
-            from exc
+        raise CollabGateError(f"a send to {repo} is not granted ({exc}); {target_hint(repo)}") from exc

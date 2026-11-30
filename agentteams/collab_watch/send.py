@@ -11,7 +11,7 @@ agent session and a missing terminal, then execs it with a clean environment. :f
    absolute path, custody and sha256 pin (:func:`agentteams.collab_watch.proc.check_executable`);
 4. check the clearances in the config's ``governance_dir`` through :mod:`agentteams.cli.collab_send_gate`: a signed
    decisions log, a PASS naming exactly ``collab-send:<digest>``, no HALT on it that isn't retracted by its own exact
-   id, and, for a target outside ``team_repo``, the operator's Ed25519 grant for that repository;
+   id, and the operator's Ed25519 grant for the target repository (every repository, the team's own included);
 5. show the target, the recipients and the body, and require the operator to type ``SEND``;
 6. re-check, then spend the clearance (and a new target grant), so a second send of the same draft is refused;
 7. only then post with ``gh {pr|issue} comment N --repo OWNER/REPO --body-file -`` through the pinned gh, the body on
@@ -73,7 +73,7 @@ def _prepare(cfg: dict[str, Any], config_path: Path, meta_path: Path,
     if not cfg.get("governance_dir"):
         raise SendRefused("the config sets no governance_dir")
     governance = Path(cfg["governance_dir"])
-    authorize_target(governance, meta["target"]["repo"], team_repo=cfg["team_repo"], consume=False)
+    authorize_target(governance, meta["target"]["repo"], consume=False)
     check_send(governance, meta["clearance_id"])
     return meta, body, data, gh, governance
 
@@ -120,7 +120,7 @@ def send_draft(cfg: dict[str, Any], config_path: Path, meta_path: Path, *,
         return refuse("not confirmed; nothing was sent and the clearance is unspent")
     action, t = meta["clearance_id"], meta["target"]
     try:   # spend before gh runs: a failure afterwards can't replay it (one PASS, one comment)
-        authorize_target(governance, t["repo"], team_repo=cfg["team_repo"], consume=True)
+        authorize_target(governance, t["repo"], consume=True)
         spend_send(governance, action)   # re-checks first: a HALT may have landed while the operator read
     except CollabGateError as exc:
         return refuse(exc)

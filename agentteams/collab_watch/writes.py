@@ -14,11 +14,9 @@ stays in :mod:`agentteams.collab_watch.fetch`. Integrity-pinned. Stdlib only.
 
 from __future__ import annotations
 
-import json
-
 from agentteams.collab_watch.budget import FetchError, NotSent
 from agentteams.collab_watch.config import SLUG_RE, TARGET_KINDS
-from agentteams.collab_watch.fetch import GhBackend
+from agentteams.collab_watch.fetch import GhBackend, parse_json
 from agentteams.collab_watch.proc import check_executable, scrub_stderr
 
 
@@ -56,10 +54,7 @@ def post_issue(gh: GhBackend, repo: str, title: str, body: str) -> int:
                               "-f", f"title={title}", "-f", f"body={body}"], gh.run_env())
     if rc != 0:
         raise FetchError(f"gh issue POST failed (exit {rc}): {scrub_stderr(err)}")
-    try:
-        reply = json.loads(out.decode("utf-8"))
-    except ValueError as exc:
-        raise FetchError("gh issue POST: the reply is not JSON") from exc
+    reply = parse_json(out, "gh issue POST")
     number = reply.get("number") if isinstance(reply, dict) else None
     if isinstance(number, bool) or not isinstance(number, int) or number <= 0:
         raise FetchError("gh issue POST: the reply holds no issue number")

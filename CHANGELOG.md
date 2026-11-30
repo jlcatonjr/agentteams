@@ -56,9 +56,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the sha256-pinned `gh`, with the checked bytes on stdin.
 
   A clearance sends once. Exit codes: 0 sent, 2 refused, 3 refused after the clearance was spent, 1 `gh` failed.
-- **A target outside `team_repo`** needs the operator's Ed25519-signed `collab-send-target:<owner>/<name>` grant
-  (`effect_cross_repo=yes`). A grant is registered once per repository under the aggregate cap, with a 90-day sunset.
-  Only the machinery ships (operator ruling, 2026-11-30; Rule 15).
+- **Every send target**, the team's own repository included, needs the operator's Ed25519-signed
+  `collab-send-target:<owner>/<name>` grant (`effect_cross_repo=yes`). `team_repo` comes from the unsigned config, so
+  it exempts nothing. A grant is registered once per repository under the aggregate cap, with a 90-day sunset. Only
+  the machinery ships (operator rulings, 2026-11-30; Rule 15).
 - New optional config keys: `allowed_targets`, `allowed_recipients`, `drafts_dir`, `governance_dir`. The tracking
   issue's POST moved to the new `collab_watch/writes.py`, beside the comment post. `security_gate` gains the public
   `spend_clearance`, `decision_signing_active` and `halt_not_retracted_by_exact_id`, and `check_clearance` takes a
