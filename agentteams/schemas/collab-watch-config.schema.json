@@ -1,0 +1,233 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "collab-watch-config.schema.json",
+  "title": "collab-watch config",
+  "description": "The operator's pinned policy for python -m agentteams.collab_watch: which repositories are read and through which backend, who counts as a coauthor, the caps, and whether a tracking issue may be filed. agentteams.collab_watch.config.validate_config enforces this contract by hand (stdlib only) plus the cross-field rules noted in each description.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "team_repo",
+    "operator",
+    "repos"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "team_repo": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/(?!\\.{1,2}$)[A-Za-z0-9._-]{1,100}$",
+      "description": "The team's own repository (owner/name): the only place a tracking issue may be filed."
+    },
+    "operator": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$",
+      "description": "The operator's GitHub login; their own activity is ignored."
+    },
+    "coauthors": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$"
+      },
+      "description": "Logins whose activity is recorded, matched exactly."
+    },
+    "ignore_authors": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$"
+      },
+      "description": "Logins always ignored (bots are ignored anyway)."
+    },
+    "backends": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "gh": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "pattern": "^/",
+              "description": "The absolute path to gh."
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "When set, gh's resolved executable must hash to this before every run."
+            },
+            "env": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"
+              },
+              "description": "Environment variable names passed through to the backend (an allowlist). GH_DEBUG, DEBUG, GH_HOST, GH_REPO, pagers, editors, browsers, PATH and loader or interpreter hooks (LD_*, DYLD_*, PYTHON*) are refused by the validator."
+            }
+          }
+        },
+        "command": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "argv",
+            "sha256"
+          ],
+          "properties": {
+            "argv": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "description": "The helper's argv; argv[0] is an absolute executable, never a shell or interpreter. The validated path repos/OWNER/NAME/PATH is appended as the last element. The validator refuses an argv the content scanner rates high."
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "argv[0]'s resolved executable must hash to this before every run."
+            },
+            "env": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"
+              },
+              "description": "Environment variable names passed through to the backend (an allowlist). GH_DEBUG, DEBUG, GH_HOST, GH_REPO, pagers, editors, browsers, PATH and loader or interpreter hooks (LD_*, DYLD_*, PYTHON*) are refused by the validator."
+            }
+          }
+        }
+      }
+    },
+    "repos": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "slug",
+          "backend"
+        ],
+        "properties": {
+          "slug": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/(?!\\.{1,2}$)[A-Za-z0-9._-]{1,100}$"
+          },
+          "backend": {
+            "enum": [
+              "gh",
+              "command",
+              "anonymous"
+            ],
+            "description": "gh and command must be configured under backends; anonymous needs public: true."
+          },
+          "public": {
+            "type": "boolean",
+            "default": false,
+            "description": "Marks a public repository; required true for the anonymous backend."
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "activity": {
+            "type": "boolean",
+            "default": false,
+            "description": "Record coauthor commits, issues, PRs and comments."
+          },
+          "branches": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,199}$"
+            }
+          }
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_requests_per_run": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 200
+        },
+        "anonymous_per_hour": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60,
+          "default": 60
+        },
+        "min_poll_interval_s": {
+          "type": "integer",
+          "minimum": 300,
+          "maximum": 86400,
+          "default": 300
+        }
+      }
+    },
+    "notify": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "desktop": {
+          "type": "boolean",
+          "default": true
+        },
+        "notify_send": {
+          "type": "string",
+          "pattern": "^/",
+          "description": "Linux: the absolute path to notify-send. macOS always uses /usr/bin/osascript."
+        }
+      }
+    },
+    "tracking_issue": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Off by default. When on, repo must equal team_repo and the gh backend must be configured."
+        },
+        "repo": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/(?!\\.{1,2}$)[A-Za-z0-9._-]{1,100}$"
+        },
+        "max_per_day": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 3
+        }
+      }
+    },
+    "health": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "stale_after_s": {
+          "type": "integer",
+          "minimum": 600,
+          "maximum": 604800,
+          "default": 7200
+        }
+      }
+    }
+  }
+}

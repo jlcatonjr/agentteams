@@ -6,6 +6,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (collab-watch, a GitHub collaboration monitor: phase 1, the engine)
+
+- **New:** `python -m agentteams.collab_watch --config CONFIG [--watchlist WATCHLIST] {validate,poll,health}`, a
+  standing monitor the operator runs. It records blockers clearing (`pr_merged`, `pr_closed`, `issue_closed`,
+  `tag_exists`, `checks_green`) and coauthor commits, issues, PRs and comments in a local inbox, and shows one
+  notification with counts only. No model is involved.
+- **Reads** are GET only, on an exact path allowlist, through one backend per repository:
+  - `gh`, by its absolute path, with `GH_PROMPT_DISABLED=1` and never `GH_DEBUG`;
+  - `command`, a sha256-pinned helper with no shell, a 30 s timeout and a 10 MiB stdout cap;
+  - `anonymous`, opt-in for a public repository, at most 60 requests an hour.
+- **Rate limits.** Each run has a request cap. `Retry-After`, `X-RateLimit-Remaining: 0`, a 403 or a 429 starts a
+  backoff, and a run within five minutes of the last does nothing.
+- **State** is applied all or nothing per repository. It lives in a 0700 directory outside every git worktree, and the
+  outbox is saved before any side effect.
+- **Untrusted text** is bounded, stripped of control characters, and stored only under `*_untrusted` keys. In the
+  Markdown inbox it can't form a link or an image.
+- **The tracking issue** is off by default. It is filed only in the config's own `team_repo`, only through a
+  sha256-pinned `gh`, at most N a day, never inside an agent session, and from ids and counts only, with no links.
+  The day's count is saved before the POST, and a filing that was never confirmed is left for the operator to check
+  rather than filed again. While filing is on, a config file that others could change is refused.
+- **Backend executables** must be owned by root or the user, with no group- or world-writable directory above them.
+  A `command` helper that is a symlink to a shell or interpreter is refused. A helper's full stderr is scanned
+  before it is truncated for the log.
+- **`checks_green`** reads one page of check runs and clears only when `total_count` equals the runs read, so more
+  than 100 runs never clear. Commit statuses are not read. A backend that times out is killed with its children.
+- **Schemas:** `agentteams/schemas/collab-watch-config.schema.json` and `collab-watch-watchlist.schema.json`. A
+  watchlist entry naming a repository the config doesn't list is refused.
+- Integrity-pinned (SEC-2026-11-30-collab-watch-design). The notice drafts, the installers and the model reviewer come
+  in later changes.
+
 ### security (the Ollama filter refuses any multi-segment model name, and caps concurrent requests)
 
 - **Newly refused:** `python -m agentteams.ollama_filter --model` with a name of two or more `/` segments, such as
