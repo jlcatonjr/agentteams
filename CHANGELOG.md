@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (the scanner no longer reports an Ed25519 PEM public key as a credential)
+
+- `agentteams.scan` reported the base64 body of a `-----BEGIN PUBLIC KEY-----` block as a high credential finding, so
+  a scan of a diff that adds a verify key under `references/authorized-verify-keys/` returned HALT.
+- The body lines of a complete `PUBLIC KEY` block are no longer reported when the body is exactly an Ed25519, X25519,
+  Ed448 or X448 public key. This holds for a file and for added or removed lines in a diff, at any path.
+- Still reported: RSA and EC public keys, certificates, `PRIVATE KEY` blocks, a private key or any other base64
+  between `PUBLIC KEY` headers, and an unterminated block. Text placed where the key bytes go in a well-formed block
+  (43 base64 characters, or up to 76 for the 448-bit types) is not reported.
+
 ### changed (plans and reports have at most three required sections, checked by `plan_header --check`)
 
 - **Plans:** `## Design`, `## Steps` and `## Acceptance`. **Reports:** `## Summary` (or `Bottom line`), `## Findings`

@@ -133,6 +133,21 @@ security issues.
     credentials are unchanged. A secret shaped exactly like one of these hashes, in exactly
     that position, is not reported. Nor is a secret of 23 characters or fewer in a commit
     URL's owner or repo segment, the same length floor the path guard uses.
+- The body of a PEM public key is not reported by the context-free entropy detector
+  (`public_key_body_spans`, in the integrity-pinned `agentteams/_scan_public_hashes.py`), so a
+  verify key committed as `<key-id>.pub.pem` no longer halts a scan. The exemption needs a
+  complete `-----BEGIN PUBLIC KEY-----` … `-----END PUBLIC KEY-----` block of one to four body
+  lines, each line alone on its line and all with the same prefix (nothing, or one diff `+`,
+  `-` or space, then optional indentation). The joined body must be exactly the base64 of an
+  Ed25519, X25519, Ed448 or X448 public key, whose encoding is fixed apart from the key bytes.
+  It does not depend on the file's path.
+
+    Still reported: RSA and EC public keys (their variable-length fields could carry arbitrary
+    text), `RSA PUBLIC KEY` blocks, certificates, OpenSSH `ssh-ed25519 …` lines, a `PRIVATE KEY`
+    block, a private key or any other base64 between `PUBLIC KEY` headers, an unterminated block,
+    a body line that carries anything else, a file that starts with a byte-order mark, and the
+    same body on a keyword-context line. Text placed where the key bytes go in a well-formed
+    block is not reported: 43 base64 characters (Ed25519, X25519) or up to 76 (Ed448, X448).
 
 **Returns:** `ScanReport`
 
