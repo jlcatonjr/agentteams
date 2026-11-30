@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import urllib.error
 import urllib.request
 from email.message import Message
@@ -347,6 +348,47 @@ def test_check_executable_refuses_another_owner(tmp_path: Path, monkeypatch: pyt
     monkeypatch.setattr(cwproc.os, "geteuid", lambda: 54321)
     with pytest.raises(FetchError, match="owned by another user"):
         cwproc.check_executable(str(exe), digest)
+
+
+def test_check_executable_checks_the_configured_symlinks_own_directory(tmp_path: Path) -> None:
+    """S1: a symlink in an open directory is refused even when its target is safely kept."""
+    safe = tmp_path / "safe"
+    safe.mkdir()
+    exe = safe / "helper"
+    digest = write_exe(exe, "print(1)")
+    open_dir = tmp_path / "open"
+    open_dir.mkdir()
+    link = open_dir / "helper"
+    link.symlink_to(exe)
+    open_dir.chmod(0o777)
+    with pytest.raises(FetchError, match="writable"):
+        cwproc.check_executable(str(link), digest)
+    open_dir.chmod(0o755)
+    assert cwproc.check_executable(str(link), digest) == str(exe.resolve())
+
+
+def test_check_executable_refuses_a_symlink_another_user_owns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S1: a symlink planted by another user is refused, without following it."""
+    exe = tmp_path / "helper"
+    digest = write_exe(exe, "print(1)")
+    link = tmp_path / "gh"
+    link.symlink_to(exe)
+    real_lstat = os.lstat
+
+    def fake_lstat(path: object, *a: object, **k: object) -> os.stat_result:
+        st = real_lstat(path, *a, **k)
+        if str(path) == str(link):
+            fields = list(st)
+            fields[4] = 54321  # st_uid
+            return os.stat_result(fields)
+        return st
+
+    monkeypatch.setattr(cwproc.os, "lstat", fake_lstat)
+    with pytest.raises(FetchError, match="owned by another user"):
+        cwproc.check_executable(str(link), digest)
+    assert cwproc.check_executable(str(exe), digest) == str(exe.resolve())
 
 
 @pytest.mark.parametrize("kwargs,exc", [

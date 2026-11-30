@@ -53,7 +53,9 @@ def check_executable(path: str, sha256: str | None) -> str:
     A symlink is resolved and the file it names is hashed and run, so the bytes checked are the bytes executed. That
     file and every directory above it up to ``/`` must be owned by root or the current user and not be group- or
     world-writable (a sticky directory such as ``/tmp`` is allowed: no one else can replace an entry in it), so a swap
-    between the hash and the exec needs an owner-level write.
+    between the hash and the exec needs an owner-level write. The configured path's own entries, symlinks included,
+    are checked the same way without being followed, so a symlink or directory another user placed in a sticky
+    directory is refused, pinned or not (@security S1).
 
     Args:
         path: The configured absolute path.
@@ -71,7 +73,12 @@ def check_executable(path: str, sha256: str | None) -> str:
     real = os.path.realpath(path)
     if not os.path.isfile(real) or not os.access(real, os.X_OK):
         raise FetchError("the backend executable is missing or not executable")
-    for part in (real, *(str(p) for p in Path(real).parents)):
+    configured = Path(path)
+    chain = [real, *(str(p) for p in Path(real).parents)]
+    # The configured path's own entries, symlinks included, are checked without following them (@security S1):
+    # a symlink another user planted in a sticky directory is owned by them and refused here.
+    chain += [str(p) for p in (configured, *configured.parents) if str(p) not in chain]
+    for part in chain:
         why = _custody_refusal(part)
         if why:
             raise FetchError(f"the backend executable is not safely owned: {why}")
