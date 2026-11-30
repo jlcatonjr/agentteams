@@ -265,3 +265,11 @@ def test_misnamed_week_folders_are_reported_even_before_the_move(tmp_path):
     assert [i.path for i in issues] == ["plans/2026-W00", "plans/2026-w48", "tmp/by-week/2026-W5",
                                         "tmp/by-week/2026-W54"]  # negative controls: W48 and infra-audit
     assert all("named like a week but not one" in i.detail for i in issues)
+
+
+def test_plan_suffixes_are_matched_without_regard_to_case(tmp_path):
+    _write(tmp_path, "plans/2026-W48/x.PLAN.MD", "# x\n")
+    _write(tmp_path, "tmp/by-week/2026-W48/y.Steps.CSV")
+    _write(tmp_path, "tmp/by-week/2026-W48/z.txt", "not a plan\n")  # negative control
+    issues = ss._scan_plan_locations(tmp_path, runner=_ls_files())
+    assert [i.path for i in issues] == ["plans/2026-W48/x.PLAN.MD", "tmp/by-week/2026-W48/y.Steps.CSV"]

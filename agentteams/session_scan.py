@@ -169,12 +169,12 @@ def _scan_plan_locations(repo_root: Path, *, runner: GitRunner = _run_git) -> li
     tracked = set(result.stdout.split("\0"))
     for path in sorted(plans.rglob("*")):
         rel = path.relative_to(repo_root).as_posix()
-        if path.name.endswith(PLAN_SUFFIXES) and path.is_file() and rel not in tracked:
+        if path.name.lower().endswith(PLAN_SUFFIXES) and path.is_file() and rel not in tracked:
             issues.append(RepoIssue(source="plan_location", path=rel, detail="plan not committed: add it to git"))
     for path in sorted((repo_root / LEGACY_PLAN_DIR).glob("*/*")):
         week, rel = path.parent.name, path.relative_to(repo_root).as_posix()
         copy = f"{PLAN_DIR}/{week}/{path.name}"
-        if (path.name.endswith(PLAN_SUFFIXES) and is_week(week) and week >= weeks[0] and path.is_file()
+        if (path.name.lower().endswith(PLAN_SUFFIXES) and is_week(week) and week >= weeks[0] and path.is_file()
                 and copy not in tracked):
             issues.append(RepoIssue(source="plan_location", path=rel,
                                     detail=f"plan not on a tracked path: move it to {copy}"))

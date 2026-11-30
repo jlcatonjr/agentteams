@@ -15,8 +15,9 @@ built from (so `git commit <path>`, which uses a temporary index, is covered), n
 finding (a credential, an absolute path with a user name, an injection pattern) refuses the commit. The message
 names the file, line and category, never the matched text.
 
-It fails closed: a staged file it cannot read or that is not UTF-8 text (the message names it), or a git query
-that fails, refuses the commit.
+It fails closed: a staged file it cannot read, that holds a NUL byte (binary, or UTF-16 without a BOM, whose NULs
+would hide its text from the scan) or that is not UTF-8 text (the message names it), or a git query that fails,
+refuses the commit. A UTF-8 byte-order mark is allowed.
 Bypass: `git commit --no-verify`.
 
 ## Command line

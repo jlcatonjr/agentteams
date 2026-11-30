@@ -81,6 +81,29 @@ def test_the_staged_content_is_scanned_not_the_working_tree(repo: Path) -> None:
     assert plan_scan.main(["--repo", str(repo)]) == 1
 
 
+@pytest.mark.parametrize("codec", ["utf-16-le", "utf-16-be"])
+def test_bomless_utf16_with_a_planted_secret_is_refused(repo: Path, capsys, codec: str) -> None:
+    """ASCII text in BOM-less UTF-16 is valid UTF-8 full of NULs, which would hide the token from the scanner."""
+    path = repo / "plans" / "2026-W48" / "x.plan.md"
+    path.parent.mkdir(parents=True)
+    path.write_bytes((_CLEAN + _SECRET).encode(codec))
+    assert _git(repo, "add", "plans").returncode == 0
+    assert plan_scan.main(["--repo", str(repo)]) == 1
+    err = capsys.readouterr().err
+    assert "plans/2026-W48/x.plan.md holds a NUL byte" in err and "ghp_" not in err
+
+
+def test_a_utf8_bom_is_allowed(repo: Path) -> None:
+    path = repo / "plans" / "2026-W48" / "x.plan.md"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(_CLEAN.encode("utf-8-sig"))  # negative control: a clean plan with a UTF-8 BOM
+    assert _git(repo, "add", "plans").returncode == 0
+    assert plan_scan.main(["--repo", str(repo)]) == 0
+    path.write_bytes((_CLEAN + _SECRET).encode("utf-8-sig"))  # and the BOM does not hide a secret
+    assert _git(repo, "add", "plans").returncode == 0
+    assert plan_scan.main(["--repo", str(repo)]) == 1
+
+
 def test_a_git_failure_refuses(tmp_path: Path) -> None:
     assert plan_scan.main(["--repo", str(tmp_path)]) == 1  # not a repository: fail closed
 

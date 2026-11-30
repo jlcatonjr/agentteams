@@ -8,8 +8,9 @@ be committed, not the working tree; ``git cat-file blob``, so no textconv driver
 :func:`agentteams.scan.scan_content`: a credential, an absolute path with a user name, or any other high-severity
 finding refuses the commit.
 
-It fails closed: a staged file it cannot read or that is not UTF-8 text, or a git query that fails, refuses the
-commit too. Messages name the file, never the matched text. Bypass: ``git commit --no-verify``.
+It fails closed: a staged file it cannot read, that holds a NUL byte (binary, or UTF-16 without a BOM, whose
+NULs would hide its text from the scan) or that is not UTF-8 text, or a git query that fails, refuses the commit
+too. Messages name the file, never the matched text. Bypass: ``git commit --no-verify``.
 
     python -m agentteams.plan_scan [--repo PATH]
 """
@@ -62,13 +63,15 @@ def scan_staged_plans(repo_root: Path) -> list[ScanFinding]:
         The findings, every severity.
 
     Raises:
-        PlanScanError: When git fails, or a staged file cannot be read or decoded as UTF-8.
+        PlanScanError: When git fails, or a staged file cannot be read, holds a NUL byte or is not UTF-8.
     """
     findings: list[ScanFinding] = []
     for rel in staged_plan_paths(repo_root):
         blob = run_git(repo_root, "cat-file", "blob", f":{rel}", text=False)
         if blob.returncode != 0:
             raise PlanScanError(f"cannot read the staged {rel}")
+        if b"\0" in blob.stdout:  # UTF-16 without a BOM decodes as UTF-8 with NULs that hide text from the scan
+            raise PlanScanError(f"{rel} holds a NUL byte (binary or UTF-16 text)")
         try:
             text = blob.stdout.decode("utf-8")
         except UnicodeDecodeError as exc:

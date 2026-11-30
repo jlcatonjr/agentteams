@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `git commit <path>`; read with `git cat-file blob`, so no textconv driver alters it) and scans it with
   `agentteams.scan`; a high-severity finding (a credential, an absolute path with a user name, an injection
   pattern) refuses the commit and names the file, line and category, never the matched text. A staged file that
-  is not UTF-8 text or cannot be read, a git failure, or no qualifying Python interpreter also refuses it.
+  holds a NUL byte (binary, or UTF-16 without a BOM), is not UTF-8 text or cannot be read, a git failure, or no qualifying Python interpreter also refuses it.
   Bypass: `git commit --no-verify`.
 - **Who notices:** a team that commits plans to `plans/` with its agentteams git hooks installed: a plan carrying
   a token or a `/Users/<name>/` path is refused until it is cleaned and restaged. A plan that quotes an injection
