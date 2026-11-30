@@ -107,13 +107,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **What changed:** before the key is read, `--sign-decision` now checks a relaxing `PASS` or `CONDITIONAL PASS`
   against the aggregate cap of relaxing exceptions (`references/exception-registry.json`), as if it activated now
   and not counting the registry entries for its own action. A row in a family whose gate checks the cap (the
-  adopt-merge, reconcile-widen and S-10 cooldown families, and the standing sandbox relaxations) is refused, and so
+  adopt-merge, reconcile-widen and S-10 cooldown families, the standing sandbox relaxations and collab-watch's
+  `collab-send-target` repository grants) is refused, and so
   is such a row while the registry is unreadable or holds a lapsed entry. Any other relaxing row still signs, with a
   notice that no gate registers it. Before, the cap was checked only when the gate activated the row, so a row could
   be signed that could never activate. `--audit-exceptions` also notes (exit code unchanged) each unconsumed signed
   clearance of those families that its gate would refuse now.
-- **Who notices:** an operator signing a sandbox relaxation, a cooldown exemption or deprecation, an adopt-merge or a
-  reconcile widening while the registry is at its cap: the refusal now comes at signing, naming `--audit-exceptions`.
+- **Who notices:** an operator signing a sandbox relaxation, a cooldown exemption or deprecation, an adopt-merge, a
+  reconcile widening or a collab-watch send-target grant while the registry is at its cap: the refusal now comes at signing, naming `--audit-exceptions`.
   Signing other relaxing rows is unchanged apart from the notice. For the adopt-merge and reconcile-widen families
   the check is advisory: their gates register no entry, so a hand-written registry entry for the same action can let
   a row sign that the gate then refuses. A malformed registry entry refuses signing with a message, not a traceback.

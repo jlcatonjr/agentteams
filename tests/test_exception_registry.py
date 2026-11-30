@@ -299,7 +299,8 @@ def test_activating_families_follow_the_gates_cap_calls():
     """Every gate that calls assert_within_aggregate_cap contributes its family, and no other family is listed."""
     import re
 
-    from agentteams.cli import adopt_merge_gate, reconcile_apply_gate, s10_deprecation_gate, s10_exempt_gate
+    from agentteams.cli import (adopt_merge_gate, collab_send_gate, reconcile_apply_gate, s10_deprecation_gate,
+                                s10_exempt_gate)
     from agentteams.cli.sandbox_effects import SANDBOX_RELAXATION_KINDS
 
     cli = Path(er.__file__).parent
@@ -312,6 +313,7 @@ def test_activating_families_follow_the_gates_cap_calls():
     one_shot_kinds = {getattr(sandbox_effects, name) for name in one_shot}
     expected = {
         "adopt_merge_gate.py": {adopt_merge_gate.ACTION},
+        "collab_send_gate.py": {collab_send_gate.TARGET_KIND},
         "reconcile_apply_gate.py": {reconcile_apply_gate.ACTION},
         "s10_deprecation_gate.py": {s10_deprecation_gate.DEPRECATION_ACTION},
         "s10_exempt_gate.py": {s10_exempt_gate.S10_EXEMPT_KIND},

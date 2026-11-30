@@ -37,7 +37,7 @@
     "agentteams/cli/dev_merge_release.py": "d11b05c9e6dbc71851ac04cc12095852b7dbb7c9fb6729bc994d722a30c818c3",
     "agentteams/cli/effect_classifier.py": "58a7451e50bf0ff398be7b4f84e8341c261f75dfc87612b53c1f70b6246beee7",
     "agentteams/cli/entry.py": "3d7c8d2d1b6ecefb70e51577962c5f7622d0c2b9ee635fa6a2e8e0fc32acbed3",
-    "agentteams/cli/exception_registry.py": "ffe13f7bad090e34ef16807e73ac081d2a83c30e56ca37932d2bd12c07cc7416",
+    "agentteams/cli/exception_registry.py": "1931b9e37f8b11c24870ce916f93ecb12a799a3c3fd183d5a32e03aecd79cb4a",
     "agentteams/cli/frozen_surfaces.py": "21be6d82bf7b0215bc26581abd52bb10cc4064c9ef04278c0cd9c7242aa96852",
     "agentteams/cli/gates_only.py": "fe8f65c0d933eb4a133f9d136683fb3983c9602b9d0ee3a815aa7d64017f26f5",
     "agentteams/cli/governance_targets.py": "3d9e5c333c194922b976d75997ff7da263554a0a2fd4cc31c9290235f646bebe",
