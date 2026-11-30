@@ -1,4 +1,4 @@
-"""cli.py — ``python -m agentteams.collab_watch {validate,poll,health}``.
+"""cli.py — ``python -m agentteams.collab_watch {validate,poll,health,draft,send}``.
 
 * With tracking issues on, every command first refuses a config file that is a symlink, inside a git worktree, not
   the user's own, or group- or world-writable (SEC-2026-11-30-collab-watch-engine-impl, M6).
@@ -9,7 +9,8 @@
 * ``health`` reports, and raises a notice once per episode and once on recovery.
 * ``draft`` writes a notice draft (:mod:`agentteams.collab_watch.drafts`); it sends nothing.
 * ``send DRAFT_META`` is the operator-only send (:mod:`agentteams.collab_watch.send`), normally run through
-  ``send.sh``.
+  ``send.sh``. Its exit codes are its own: 0 sent, 2 refused with nothing spent, 3 refused after the clearance was
+  spent, 1 gh failed after starting.
 
 Both ``poll`` and ``health`` take the state directory's lock; a second run sees it held and exits 0. Exit codes: 0
 ran (or was skipped), 1 a source failed or the service is unhealthy, 2 refused (config, watchlist, state directory
@@ -28,6 +29,7 @@ from typing import Any
 from agentteams.collab_watch import outputs
 from agentteams.collab_watch.clock import iso, utc_now
 from agentteams.collab_watch.config import (
+    TARGET_KINDS,
     ConfigError,
     check_config_file,
     load_config,
@@ -67,7 +69,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--no-notify", action="store_true", help="show no desktop notification")
     d = sub.add_parser("draft", help="write a notice draft (sends nothing)")
     d.add_argument("--repo", required=True, help="the target repository, owner/name")
-    d.add_argument("--kind", required=True, choices=("issue", "pull"))
+    d.add_argument("--kind", required=True, choices=TARGET_KINDS)
     d.add_argument("--number", required=True, type=int)
     d.add_argument("--recipient", required=True, action="append", help="a login the draft addresses (repeatable)")
     d.add_argument("--body-file", required=True, type=Path, help="the body (UTF-8 Markdown)")

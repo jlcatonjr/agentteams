@@ -37,19 +37,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### added (collab-watch: notice drafts and the operator-only send)
 
-- **`draft`** writes a notice draft: a read-only body and metadata naming its sha256 and the clearance id
-  `collab-send:<sha256>`. It sends nothing. It refuses a target or recipient outside the config's new
-  `allowed_targets` and `allowed_recipients`, an `@mention` of anyone who isn't a recipient, a reference to another
-  issue or pull request (`owner/repo#N`, `#N`, or a `github.com/OWNER/REPO/(issues|pull)/N` URL in any scheme or
-  case), and a body the content scanner flags.
-- **`send DRAFT_META`**, run by the operator through `send.sh` (`agentteams/data/collab_watch/send.sh.template`),
-  is the only sender. It refuses inside an agent session or without a terminal, and re-checks the draft's sha256 and
-  every allowlist. It needs a `@security` PASS naming exactly `collab-send:<sha256>` in the config's `governance_dir`
-  and no open HALT on it or on `collab-send`. A `HALT-RETRACTED` clears only its own exact id. It then asks for a
-  typed `SEND`, spends the clearance, and only then runs `gh {pr|issue} comment --body-file` through the
-  sha256-pinned `gh`. A clearance sends once.
-- New optional config keys: `allowed_targets`, `allowed_recipients`, `drafts_dir`, `governance_dir`. `drafts.py`,
-  `send.py` and `send.sh.template` are integrity-pinned (condition 7).
+- **`draft`** writes a notice draft: a read-only body, and metadata naming the clearance id `collab-send:<digest>`.
+  The digest covers the body, the target repository, kind and number, and the recipients, so an edit to any of them
+  needs a new clearance. Writing a draft sends nothing. It refuses:
+  - a target or recipient outside the config's new `allowed_targets` and `allowed_recipients`;
+  - an `@mention` of anyone who isn't a recipient;
+  - a reference to another issue or pull request: `owner/repo#N`, or a bare `#N` not glued to a word character;
+  - any `github.com` URL (any subdomain, scheme or case, percent- and HTML-decoded) that isn't exactly an allowed
+    target's page;
+  - a body the content scanner flags.
+- **`send DRAFT_META`** is the only sender. The operator runs it through `send.sh`
+  (`agentteams/data/collab_watch/send.sh.template`), which refuses an agent session and a missing terminal. The verb:
+  - re-checks the draft and every allowlist;
+  - needs a signed decisions log in the config's `governance_dir`, and a `@security` PASS naming exactly
+    `collab-send:<digest>`, with no open HALT on it or on `collab-send`. A `HALT-RETRACTED` clears only its own exact
+    id;
+  - asks for a typed `SEND`, spends the clearance, and only then runs `gh {pr|issue} comment --body-file -` through
+    the sha256-pinned `gh`, with the checked bytes on stdin.
+
+  A clearance sends once. Exit codes: 0 sent, 2 refused, 3 refused after the clearance was spent, 1 `gh` failed.
+- **A target outside `team_repo`** needs the operator's Ed25519-signed `collab-send-target:<owner>/<name>` grant
+  (`effect_cross_repo=yes`). A grant is registered once per repository under the aggregate cap, with a 90-day sunset.
+  Only the machinery ships (operator ruling, 2026-11-30; Rule 15).
+- New optional config keys: `allowed_targets`, `allowed_recipients`, `drafts_dir`, `governance_dir`. The tracking
+  issue's POST moved to the new `collab_watch/writes.py`, beside the comment post. `security_gate` gains the public
+  `spend_clearance`, `decision_signing_active` and `halt_not_retracted_by_exact_id`, and `check_clearance` takes a
+  `row_check`. `drafts.py`, `send.py`, `writes.py`, `cli/collab_send_gate.py` and `send.sh.template` are
+  integrity-pinned.
 
 ### security (the Ollama filter refuses any multi-segment model name, and caps concurrent requests)
 

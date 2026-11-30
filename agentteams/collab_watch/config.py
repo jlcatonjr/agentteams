@@ -23,10 +23,12 @@ from typing import Any
 
 from agentteams.atomicio import read_regular_nofollow
 
-#: GitHub login: no ``[bot]`` suffix, since a bot is never a coauthor.
-LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\Z")
+#: A GitHub login or owner (no ``[bot]`` suffix, since a bot is never a coauthor), and a repository name, unanchored.
+LOGIN_TEXT = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})"
+REPO_TEXT = r"[A-Za-z0-9._-]{1,100}"
+LOGIN_RE = re.compile(rf"^{LOGIN_TEXT}\Z")
 #: ``owner/name``; a name of ``.`` or ``..`` is refused.
-SLUG_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/(?!\.{1,2}\Z)[A-Za-z0-9._-]{1,100}\Z")
+SLUG_RE = re.compile(rf"^{LOGIN_TEXT}/(?!\.{{1,2}}\Z){REPO_TEXT}\Z")
 #: A branch, tag or commit ref. No ``/``: a slash would let a ref add path segments.
 REF_TEXT = r"[A-Za-z0-9_][A-Za-z0-9._-]{0,199}"
 REF_RE = re.compile(rf"^{REF_TEXT}\Z")

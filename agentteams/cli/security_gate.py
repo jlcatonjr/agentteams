@@ -101,7 +101,8 @@ from agentteams.cli.decision_log import (  # noqa: E402,F401
 )
 
 
-def check_clearance(output_dir: Path, *, action: str) -> tuple[bool, str]:
+def check_clearance(output_dir: Path, *, action: str,
+                    row_check: Callable[[dict[str, str]], None] | None = None) -> tuple[bool, str]:
     """Evaluate the gate for *action* WITHOUT consuming anything. Read-only.
 
     ``_assert_destructive_action_allowed`` marks the decision or waiver it accepts as used —
@@ -114,15 +115,84 @@ def check_clearance(output_dir: Path, *, action: str) -> tuple[bool, str]:
     Args:
         output_dir: The generated team's output directory.
         action: The destructive action id, e.g. ``"overwrite"``.
+        row_check: The caller's own conditions on the selected row (see :func:`_assert_destructive_action_allowed`);
+            with it no waiver is accepted.
 
     Returns:
         ``(allowed, reason)``. ``reason`` is empty when allowed, otherwise the refusal message.
     """
     try:
-        _assert_destructive_action_allowed(output_dir, action=action, consume=False)
+        _assert_destructive_action_allowed(output_dir, action=action, consume=False, row_check=row_check)
         return True, ""
     except RuntimeError as exc:
         return False, str(exc)
+
+
+def spend_clearance(output_dir: Path, *, action: str,
+                    row_check: Callable[[dict[str, str]], None] | None = None) -> None:
+    """Enforce the gate for *action* and spend the clearance it accepts: the public form of the enforcing call.
+
+    Args:
+        output_dir: The team dir holding the decisions log.
+        action: The action id.
+        row_check: As for :func:`check_clearance`; with it only the checked row is spent and no waiver is accepted.
+
+    Raises:
+        RuntimeError: Anything the gate refuses (a HALT, no usable clearance, an unauthenticated row).
+    """
+    _assert_destructive_action_allowed(output_dir, action=action, consume=True, row_check=row_check)
+
+
+def decision_signing_active(output_dir: Path) -> bool:
+    """Whether *output_dir*'s decisions log is signed (its header carries a ``signature`` column).
+
+    Args:
+        output_dir: The team dir holding ``references/security-decisions.log.csv``.
+
+    Returns:
+        False when there is no log or it is unsigned.
+
+    Raises:
+        RuntimeError: The log is unreadable or malformed (fail-closed).
+    """
+    read = _read_decision_rows(output_dir)
+    return read is not None and _decision_signing_active(read[1])
+
+
+def halt_not_retracted_by_exact_id(output_dir: Path, action: str) -> str | None:
+    """Return the id of a HALT that blocks *action* and has not been retracted by its own exact id, or None.
+
+    Stricter than the gate's own scan, which lets an exact retraction of the gate action clear a HALT on a suffixed
+    id in its family (#596). Here each HALT naming *action* (its id, a suffixed id, or a colon parent such as a bare
+    family) is scanned under its own id, so only a ``HALT-RETRACTED`` carrying exactly that id clears it. A HALT with
+    no usable id is the gate's own case and is not repeated here.
+
+    Args:
+        output_dir: The team dir holding the decisions log.
+        action: The action id.
+
+    Returns:
+        The blocking HALT's id as written, or None.
+
+    Raises:
+        RuntimeError: The log is unreadable or malformed (fail-closed).
+    """
+    from agentteams.cli.action_ids import _colon_parent, action_matches, halt_has_no_id
+
+    read = _read_decision_rows(output_dir)
+    if read is None:
+        return None
+    rows, fieldnames = read
+    signing = _decision_signing_active(fieldnames)
+    for row in rows:
+        reviewed = (row.get("action_reviewed") or row.get("decision") or "").strip()
+        verdict = (row.get("verdict") or row.get("status") or "").strip().upper()
+        if verdict != "HALT" or halt_has_no_id(reviewed):
+            continue
+        blocks = action_matches(reviewed, action) or _colon_parent(reviewed, action)
+        if blocks and _open_halt_for(rows, reviewed, output_dir=output_dir, signing_active=signing) is not None:
+            return reviewed
+    return None
 
 
 def _assert_destructive_action_allowed(

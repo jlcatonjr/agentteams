@@ -24,7 +24,7 @@ python -m agentteams.collab_watch --config config.json health
 
 Exit codes: 0 means it ran (or was skipped because it was too soon, or another run held the lock). 1 means a source
 failed or the service is unhealthy. 2 means something was refused: the config, the watchlist, the state directory, or
-an agent session.
+an agent session. `send` has its own exit codes; see below.
 
 ## Config and watchlist
 
@@ -134,14 +134,16 @@ narrows that. Run the service from a reviewed install, not a working checkout.
 
 ## Notice drafts and the operator-only send
 
-An agent may prepare a comment for a collaborator, but it can't post one. `draft` writes the comment to disk, and only
-the operator can send it, from their own terminal, after `@security` has cleared that exact text.
+An agent may prepare a comment for a collaborator, but it can't post one. `draft` writes the comment to disk. Only
+the operator can send it, from their own terminal, after `@security` has cleared that exact text for that exact
+target and those recipients.
 
 The config's notice-draft policy (all optional, so an existing config stays valid):
 
 ```json
 {
-  "allowed_targets": [{"repo": "octo-org/example", "kind": "pull", "number": 19}],
+  "allowed_targets": [{"repo": "octo-org/example-team", "kind": "issue", "number": 7},
+                      {"repo": "octo-org/example", "kind": "pull", "number": 19}],
   "allowed_recipients": ["octo-coauthor"],
   "drafts_dir": "/home/user/.local/state/agentteams-collab-watch/drafts",
   "governance_dir": "/home/user/team/.github/agents"
@@ -149,40 +151,88 @@ The config's notice-draft policy (all optional, so an existing config stays vali
 ```
 
 ```bash
-python -m agentteams.collab_watch --config config.json draft --repo octo-org/example --kind pull --number 19 \
+python -m agentteams.collab_watch --config config.json draft --repo octo-org/example-team --kind issue --number 7 \
   --recipient octo-coauthor --body-file note.md
-send.sh /home/user/.local/state/agentteams-collab-watch/drafts/<sha256>.json   # the operator, in a terminal
+send.sh /home/user/.local/state/agentteams-collab-watch/drafts/<digest>.json   # the operator, in a terminal
 ```
 
-- **`draft`** writes `<sha256>.body` and `<sha256>.json`, both read-only (0400), into `drafts_dir` (created 0700 and
-  refused inside a git worktree). The metadata names the target, the recipients, the body's sha256 and the
-  clearance id `collab-send:<sha256>`. It sends nothing. It refuses:
-  - a target not in `allowed_targets`, or a recipient not in `allowed_recipients`;
-  - an `@mention` of anyone who isn't one of the draft's recipients, and any team mention. HTML character
-    references such as `&#64;` are decoded before the check;
-  - a reference to any issue or pull request that isn't an allowed target: `owner/repo#N`, `owner/repo@SHA`, a bare
-    `#N` or `GH-N` (read against the draft's own repository), and URLs of the form
-    `github.com/OWNER/REPO/(issues|pull|pulls|discussions)/N`, with any scheme or none, `www.` or not, in any case,
-    whatever follows the number;
-  - a body that `agentteams.scan.scan_content` flags, or one holding control characters or bidirectional overrides.
-- **`send DRAFT_META`** is the only sender. The operator runs it through `send.sh` (installed from
-  `agentteams/data/collab_watch/send.sh.template`), which refuses without a terminal and execs the verb under
-  `env -i` with `python -I`. The verb, in order:
-  1. refuses inside an agent session and unless stdin and stdout are terminals, and refuses a config file that
-     others could change;
-  2. re-reads the draft from `drafts_dir` without following a symlink, and re-checks its sha256;
-  3. re-runs every `draft` check, and checks `gh`'s absolute path, custody and sha256 pin (required);
-  4. checks the clearance in `governance_dir`'s decisions log. It needs a `PASS` naming exactly
-     `collab-send:<sha256>`: a suffixed id or a waiver doesn't count. Any open `HALT` on that id, on the bare
-     `collab-send` family or on a derives-from ancestor refuses. A `HALT-RETRACTED` clears only a HALT with its own
-     exact id, never a suffixed one. A HALT on another draft's id doesn't block this one;
-  5. shows the target, the recipients and the body, and requires the operator to type `SEND`;
-  6. spends the clearance, so a second send of the same body is refused;
-  7. only then runs `gh {pr|issue} comment N --repo OWNER/REPO --body-file FILE` through the pinned `gh`, with
-     `GH_PROMPT_DISABLED=1` and without `GH_DEBUG`. It posts from a private copy of the checked bytes.
+### `draft`
 
-  Exit codes: 0 sent, 2 refused, 1 `gh` failed after the clearance was spent (check the thread before recording a
-  new one).
+`draft` writes `<digest>.body` and `<digest>.json` into `drafts_dir`, both read-only (0400). The directory is created
+0700 and refused inside a git worktree. The metadata names:
+
+- the target and the recipients;
+- the body's sha256;
+- the clearance id `collab-send:<digest>`. The digest is the sha256 of a canonical encoding of the body's sha256, the
+  target repository (lower-cased), kind and number, and the sorted, lower-cased recipients. An edit to any of them
+  changes the id, so a PASS recorded for the original no longer applies.
+
+It sends nothing. It refuses:
+
+- a target not in `allowed_targets`, or a recipient not in `allowed_recipients` (or named twice);
+- an `@mention` of anyone who isn't one of the draft's recipients, and any team mention;
+- a reference to any issue or pull request that isn't an allowed target:
+  - `owner/repo#N` and `owner/repo@SHA`;
+  - a bare `#N` or `GH-N`, read against the draft's own repository, unless a word character is glued to its front
+    (`x-#12` and `a/#12` are references; `a1#12` is not);
+- any `github.com` URL that isn't exactly an allowed target's `/OWNER/REPO/(issues|pull)/N` page, optionally with a
+  trailing `/` or a `#fragment`. That covers any subdomain (`api.`, `gist.`), any scheme or none and any case. It also
+  covers another page of an allowed target, such as `/pull/19/files` or `?diff=split`;
+- a body that `agentteams.scan.scan_content` flags, or one holding control characters or bidirectional overrides.
+
+The mention and reference checks run on the body as written. They run again after HTML character references
+(`&#64;`) and percent-encoding (`%2F`) are decoded, repeatedly, until the text stops changing.
+
+### `send DRAFT_META`
+
+`send` is the only sender. The operator runs it through `send.sh`, installed from
+`agentteams/data/collab_watch/send.sh.template`. The wrapper:
+
+1. refuses when any agent-session marker is set (the variables `agentteams.update_lock.INVOKER_ENV_MARKERS` lists).
+   It checks first, because `env -i` would strip them;
+2. refuses without a terminal;
+3. execs the verb under `env -i` with `python -I`.
+
+The verb, in order:
+
+1. refuses inside an agent session, and unless stdin and stdout are terminals;
+2. refuses a config file others could change. It re-reads the draft from `drafts_dir` without following a symlink,
+   and re-checks the body's sha256 and the clearance digest;
+3. re-runs every `draft` check, and checks `gh`'s absolute path, custody and sha256 pin (required);
+4. checks `governance_dir` (`agentteams.cli.collab_send_gate`):
+   - its decisions log must be signed (the config that names it is not);
+   - it needs a `PASS` naming exactly `collab-send:<digest>`. A suffixed id or a waiver doesn't count;
+   - any open `HALT` on that id, on the bare `collab-send` family or on a derives-from ancestor refuses;
+   - a `HALT-RETRACTED` clears only a HALT with its own exact id, never a suffixed one;
+   - a HALT on another draft's id doesn't block this one;
+5. for a target outside `team_repo`, needs the operator's grant for that repository (see below);
+6. shows the target, the recipients and the body, and requires the operator to type `SEND`;
+7. re-checks, then spends the clearance, so a second send of the same draft is refused;
+8. only then runs `gh {pr|issue} comment N --repo OWNER/REPO --body-file -` through the pinned `gh`, with
+   `GH_PROMPT_DISABLED=1` and without `GH_DEBUG`. The body goes on stdin, from the exact bytes that were hashed, so no
+   file is read between the check and the post.
+
+Exit codes:
+
+| Code | Meaning |
+|---|---|
+| 0 | Sent. |
+| 2 | Refused. Nothing was posted, and the per-send clearance is unspent. |
+| 3 | Refused after the clearance was spent: `gh` never ran, or refused before sending. Record a new clearance to retry. |
+| 1 | `gh` failed after starting, so the comment may exist. Check the thread before recording a new clearance. |
+
+**Target grants.** A send to a repository other than `team_repo` reaches across repositories, so Rule 15 applies
+(operator ruling, 2026-11-30). It needs a decision row with:
+
+- `action_reviewed` and `scope` both `collab-send-target:<owner>/<name>`;
+- `effect_cross_repo=yes`, and no `effect_grants` or `effect_targets`;
+- `derives_from` naming a recorded decision.
+
+`governance_dir` must be governed (`enforce_decision_signing`), so the row must carry the operator's **Ed25519**
+signature. A valid HMAC signature is not sufficient. The first send spends the row and registers it in the exception
+registry, under the aggregate cap, with a 90-day sunset from its signed date. Later sends to that repository carry
+over through the registry entry, which re-verifies its row each time: one grant per repository, not per send. A HALT
+on the grant's id or on the `collab-send-target` family ends it. Only this machinery ships; no grant does.
 
 ## Public surface
 
@@ -196,8 +246,9 @@ send.sh /home/user/.local/state/agentteams-collab-watch/drafts/<sha256>.json   #
 | `fetch.check_path(slug, path)` | Raises `FetchError` for a path not on `PATH_ALLOW`. |
 | `proc.check_executable(path, sha256)` | Resolves a backend executable, checks its and its directories' ownership and modes, and its hash; raises `FetchError`. |
 | `fetch.Fetcher(backend, budget).get(slug, path) -> Response` | The one read path: allowlist, budget, backend, rate-limit feedback. |
-| `fetch.GhBackend`, `fetch.CommandBackend`, `fetch.AnonymousBackend`, `fetch.make_backends(cfg)` | The three backends. `GhBackend.post_issue` is the only write; it raises `NotSent` when it fails before sending. |
-| `proc.run_bounded(argv, env, *, timeout=30, stdout_cap=10 MiB)`, `proc.scrub_stderr(raw)`, `proc.build_env` | The bounded subprocess runner, the full-stderr scan done before logging, and the environment allowlist. |
+| `fetch.GhBackend`, `fetch.CommandBackend`, `fetch.AnonymousBackend`, `fetch.make_backends(cfg)` | The three read backends; `GhBackend.run_env()` is gh's whole environment. |
+| `writes.post_issue(gh, repo, title, body)`, `writes.post_comment(gh, repo, kind, number, body)` | The only two GitHub writes; each raises `NotSent` when it fails before sending. |
+| `proc.run_bounded(argv, env, *, timeout=30, stdout_cap=10 MiB, stdin_data=None)`, `proc.scrub_stderr(raw)`, `proc.build_env` | The bounded subprocess runner, the full-stderr scan done before logging, and the environment allowlist. |
 | `budget.RequestBudget(rate, now, *, max_per_run, anonymous_per_hour=60)` | The per-run cap, the backoff and the anonymous allowance. |
 | `budget.FetchError`, `budget.RateLimited`, `budget.NotSent`, `budget.Response` | A failed read, a refused or rate-limited read, a write that failed before sending, and a reply (a body only on 200). |
 | `clock.utc_now`, `clock.iso`, `clock.parse_iso`, `clock.try_parse_iso` | UTC to the second, in GitHub's timestamp format. |
@@ -210,10 +261,9 @@ send.sh /home/user/.local/state/agentteams-collab-watch/drafts/<sha256>.json   #
 | `outputs.check_issue_target(cfg)`, `outputs.file_tracking_issue(...)`, `outputs.issue_title`, `outputs.issue_body` | The tracking issue's guards (`IssueRefused`) and its fixed template. |
 | `health.find_problems(cfg, data, now)`, `health.health_transition(data, problems, now)` | Health problems, and the notice due on each episode or recovery. |
 | `sanitize.clean_text`, `sanitize.clean_line`, `sanitize.untrusted_fields`, `sanitize.md_untrusted`, `sanitize.md_cell` | The one sanitizer for text collab-watch did not write. |
-| `drafts.check_draft(cfg, target, recipients, body)`, `drafts.write_draft(...)`, `drafts.load_draft(cfg, meta_path)` | The notice-draft policy check, the read-only draft files, and the no-follow, sha256-checked re-read (`DraftError`). |
-| `send.send_draft(cfg, config_path, meta_path, *, session=None, isatty=None, ask=input, out=print, gh=None) -> int` | The operator-only send, in the order above. |
-| `send.check_send_clearance(governance_dir, action)` | The read-only clearance and exact-id HALT check (`SendRefused`). |
-| `fetch.GhBackend.post_comment(repo, kind, number, body_file)` | The comment post; `NotSent` when it fails before sending. |
+| `drafts.check_draft(cfg, target, recipients, body)`, `drafts.write_draft(...)`, `drafts.load_draft(cfg, meta_path)`, `drafts.clearance_digest(target, recipients, body)` | The notice-draft policy check, the read-only draft files, the no-follow re-read with its digests re-checked (`DraftError`), and the clearance digest. |
+| `send.send_draft(cfg, config_path, meta_path, *, session=None, isatty=None, ask=input, out=print, gh=None) -> int` | The operator-only send, in the order above; returns `SENT`, `REFUSED`, `REFUSED_SPENT` or `GH_FAILED`. |
+| `agentteams.cli.collab_send_gate.check_send(governance_dir, action)`, `spend_send(...)`, `authorize_target(governance_dir, repo, *, team_repo, consume)` | The per-send clearance (read-only, then spent) and the per-repository target grant (`CollabGateError`). |
 
 *Security:* SEC-2026-11-30-collab-watch-design (ALLOW-WITH-CONDITIONS); SEC-2026-11-30-collab-watch-engine-impl
 (CONDITIONAL PASS, M1-M6). Design:

@@ -98,13 +98,26 @@ def test_check_draft_refuses_a_mention_of_anyone_not_a_recipient(tmp_path: Path,
         drafts.check_draft(cfg, TARGET, [COAUTHOR], body)   # OTHER is allowed, but not a recipient of this draft
 
 
+@pytest.mark.parametrize("body", ["see #19", f"see {UP}#19", "fixes GH-19", "a1#20 is not a reference",
+                                  f"{UP}#19, then #19.", f"see {TEAM}#7"])
+def test_check_draft_accepts_a_short_reference_to_an_allowed_target(tmp_path: Path, body: str) -> None:
+    """Positive controls: ``#19`` and ``owner/repo#19`` name an allowed target; a word character glued to ``#``
+    makes no reference."""
+    drafts.check_draft(cfg_for(tmp_path), TARGET, [COAUTHOR], body)
+
+
+def test_check_draft_refuses_a_recipient_named_twice(tmp_path: Path) -> None:
+    with pytest.raises(drafts.DraftError, match="twice"):
+        drafts.check_draft(cfg_for(tmp_path), TARGET, [COAUTHOR, COAUTHOR.upper()], "hello")
+
+
 def test_check_draft_matches_mentions_case_insensitively(tmp_path: Path) -> None:
     drafts.check_draft(cfg_for(tmp_path), TARGET, [COAUTHOR], f"hi @{COAUTHOR.upper()}")
 
 
 @pytest.mark.parametrize("body", [
     f"see {UP}#20", "see octo-org/elsewhere#19", f"see {UP}@0123abcd", "see #20", "fixes GH-3",
-    f"x{UP}#20", "&#35;20",
+    f"x{UP}#20", "&#35;20", "x-#12", "a/#12", "(#12)", "&#x23;12", "%2312",
 ])
 def test_check_draft_refuses_a_short_reference_outside_the_targets(tmp_path: Path, body: str) -> None:
     with pytest.raises(drafts.DraftError, match="references"):
@@ -121,14 +134,33 @@ def test_check_draft_refuses_a_short_reference_outside_the_targets(tmp_path: Pat
     f"ftp://github.com//{UP}//issues//20",
     f"https://github.com/{UP}/discussions/20",
     f"[here](https://github.com/{TEAM}/issues/8#issuecomment-5)",
+    # Exactly an allowed target's page or nothing: an allowed target's other pages and every other host refuse.
+    f"https://github.com/{UP}/pull/19/files",
+    f"https://github.com/{UP}/pull/19?diff=split",
+    f"https://api.github.com/repos/{UP}/issues/19",
+    f"https://api.github.com/{UP}/pull/19",
+    f"https://evil.github.com/{UP}/pull/19",
+    f"https://gist.github.com/{COAUTHOR}/abc",
+    "https://github.com/octo-org",
+    "github.com",
+    # Percent-encoded and HTML-encoded forms are decoded before matching.
+    f"https://github%2Ecom/{UP}/pull/20",
+    "https://github.com/octo-org%2Fexample/pull/20",
+    f"https%3A%2F%2Fgithub.com%2F{UP.replace('/', '%2F')}%2Fpull%2F20",
+    f"https://github&#46;com/{UP}/pull/20",
+    f"https://github.com/{UP}/pull/%32%30",
 ])
 def test_check_draft_refuses_a_url_reference_outside_the_targets(tmp_path: Path, url: str) -> None:
-    """IM open item 3: the URL form, any scheme, www., case, trailing path or fragment."""
-    with pytest.raises(drafts.DraftError, match="links to"):
+    """IM open item 3 and send-impl 4: any github.com URL that isn't exactly an allowed target's page refuses.
+
+    An HTML-encoded form may be refused first as the bare reference its ``&#NN;`` spells, which is refused too.
+    """
+    with pytest.raises(drafts.DraftError, match="links to|references"):
         drafts.check_draft(cfg_for(tmp_path), TARGET, [COAUTHOR], f"see {url}")
 
 
-@pytest.mark.parametrize("url", [f"https://WWW.GitHub.com/{UP}/PULL/19/files#r1", f"github.com/{TEAM}/issues/7"])
+@pytest.mark.parametrize("url", [f"https://WWW.GitHub.com/{UP}/PULL/19#r1", f"github.com/{TEAM}/issues/7/",
+                                 f"(https://github.com/{UP}/pull/19).", f"https://github.com/{UP}/pull/19#issuecomment-1"])
 def test_check_draft_accepts_a_url_reference_to_an_allowed_target(tmp_path: Path, url: str) -> None:
     drafts.check_draft(cfg_for(tmp_path), TARGET, [COAUTHOR], f"see {url}")
 
@@ -149,9 +181,11 @@ def test_check_draft_refuses_control_characters_and_empty_bodies(tmp_path: Path,
 def test_write_draft_writes_a_read_only_body_and_metadata(tmp_path: Path) -> None:
     body = f"Hi @{COAUTHOR}, {UP}#19 merged."
     meta_path = drafts.write_draft(cfg_for(tmp_path), TARGET, [COAUTHOR], body)
-    digest = hashlib.sha256(body.encode()).hexdigest()
+    digest = drafts.clearance_digest(TARGET, [COAUTHOR], body.encode())
     meta = json.loads(meta_path.read_text())
-    assert meta["sha256"] == digest and meta["clearance_id"] == f"collab-send:{digest}"
+    assert meta["body_sha256"] == hashlib.sha256(body.encode()).hexdigest()
+    assert meta["clearance_sha256"] == digest and meta["clearance_id"] == f"collab-send:{digest}"
+    assert meta_path.name == f"{digest}.json"
     assert meta["target"] == TARGET and meta["recipients"] == [COAUTHOR]
     body_path = meta_path.parent / meta["body_file"]
     assert body_path.read_text() == body
@@ -160,6 +194,36 @@ def test_write_draft_writes_a_read_only_body_and_metadata(tmp_path: Path) -> Non
     assert stat.S_IMODE(os.lstat(meta_path.parent).st_mode) == 0o700
     with pytest.raises(drafts.DraftError, match="already exists"):
         drafts.write_draft(cfg_for(tmp_path), TARGET, [COAUTHOR], body)
+
+
+def test_the_clearance_digest_covers_the_target_and_the_recipients() -> None:
+    """Send-impl 2: the same body to another target, or to other recipients, needs another clearance."""
+    base = drafts.clearance_digest(TARGET, [COAUTHOR], b"hello")
+    assert drafts.clearance_digest(dict(TARGET, number=20), [COAUTHOR], b"hello") != base
+    assert drafts.clearance_digest(dict(TARGET, repo=TEAM), [COAUTHOR], b"hello") != base
+    assert drafts.clearance_digest(dict(TARGET, kind="issue"), [COAUTHOR], b"hello") != base
+    assert drafts.clearance_digest(TARGET, [OTHER], b"hello") != base
+    assert drafts.clearance_digest(TARGET, [COAUTHOR], b"hello!") != base
+
+
+def test_the_clearance_digest_ignores_case_and_order() -> None:
+    """Negative control: GitHub's case-insensitive names and the recipients' order don't change the clearance."""
+    base = drafts.clearance_digest(TARGET, [COAUTHOR], b"hello")
+    assert drafts.clearance_digest(dict(TARGET, repo=UP.upper()), [COAUTHOR.upper()], b"hello") == base
+    assert drafts.clearance_digest(TARGET, [OTHER, COAUTHOR], b"x") == drafts.clearance_digest(TARGET, [COAUTHOR, OTHER],
+                                                                                             b"x")
+
+
+@pytest.mark.parametrize("edit", [{"version": True}, {"target": dict(TARGET, number=20)},
+                                  {"recipients": [OTHER]}])
+def test_load_draft_refuses_edited_metadata(tmp_path: Path, edit: dict) -> None:
+    cfg = cfg_for(tmp_path, allowed_recipients=[COAUTHOR, OTHER])
+    meta_path = drafts.write_draft(cfg, TARGET, [COAUTHOR], "hello")
+    meta = json.loads(meta_path.read_text()) | edit
+    os.chmod(meta_path, 0o600)
+    meta_path.write_text(json.dumps(meta))
+    with pytest.raises(drafts.DraftError):
+        drafts.load_draft(cfg, meta_path)
 
 
 def test_write_draft_writes_nothing_when_refused(tmp_path: Path) -> None:
@@ -178,7 +242,7 @@ def test_write_draft_needs_a_drafts_dir(tmp_path: Path) -> None:
 def test_load_draft_refuses_an_edited_body(tmp_path: Path) -> None:
     cfg = cfg_for(tmp_path)
     meta_path = drafts.write_draft(cfg, TARGET, [COAUTHOR], "hello")
-    assert drafts.load_draft(cfg, meta_path)[1] == "hello"   # negative control
+    assert drafts.load_draft(cfg, meta_path)[1:] == ("hello", b"hello")   # negative control
     body_path = meta_path.with_suffix(".body")
     os.chmod(body_path, 0o600)
     body_path.write_text("hello, edited")
