@@ -118,7 +118,7 @@ def _latest_record(report_root: Path) -> Path | None:
     """The record of the latest run directory beside *report_root*, older than it, that has one."""
     try:
         runs = sorted((d for d in report_root.parent.iterdir()
-                       if _RUN_ID_RE.match(d.name) and d.name < report_root.name), reverse=True)
+                       if _RUN_ID_RE.fullmatch(d.name) and d.name < report_root.name), reverse=True)
     except OSError:
         return None
     return next((d / SEEN_FILE for d in runs if (d / SEEN_FILE).exists() or (d / SEEN_FILE).is_symlink()), None)

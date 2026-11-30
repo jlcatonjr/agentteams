@@ -103,7 +103,9 @@ This step is needed when the team's `references/security-decisions.log.csv` is o
 
 - it still has the 7-column legacy header
   (`timestamp,requesting_agent,action_reviewed,verdict,conditions,conditions_verified,consumed`);
-- it was migrated before 1.0 (full header, short rows).
+- it was migrated before 1.0 (full header, short rows);
+- it lacks the optional `expires_at` column, which `--sign-decision` needs before it signs a spec that sets one (the
+  column is added empty; rows without a value never expire).
 
 Otherwise the command is a no-op.
 

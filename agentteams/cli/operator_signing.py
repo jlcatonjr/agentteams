@@ -41,8 +41,8 @@ from pathlib import Path
 
 from agentteams.git_exec import run_git
 from agentteams.cli.sign_decision_refusals import (  # noqa: F401  (sign_decision_team_refusal: re-exported)
-    author_refusal,
-    open_halt_refusal,
+    aggregate_cap_check,
+    pre_key_refusal,
     sign_decision_team_refusal,
 )
 
@@ -57,7 +57,9 @@ SIGNING_CLOSURE: frozenset[str] = frozenset({
     "agentteams/cli/signed_ledger.py",
     "agentteams/cli/decision_log.py",
     "agentteams/cli/decision_text.py",  # computes the signed text_digest
+    "agentteams/cli/decision_expiry.py",  # imported by decision_log at module level; checks the spec's expires_at
     "agentteams/cli/decision_lineage.py",  # imported by decision_log at module level
+    "agentteams/cli/gates_only.py",  # imported by decision_log at module level
     "agentteams/cli/decision_authors.py",  # imported by decision_log at module level
     "agentteams/cli/sign_decision_refusals.py",  # sign_decision's refusals, run before the key read
     "agentteams/cli/key_retirement.py",  # every verify-key load applies a retired key's snapshot
@@ -75,6 +77,15 @@ SIGNING_CLOSURE: frozenset[str] = frozenset({
     "agentteams/cli/signer_location.py",
     "agentteams/frameworks/_sandbox_emit.py",
     "agentteams/integrity.py",
+    # Imported by --sign-decision before the key is read (tests/test_operator_signing.py checks the whole set): the
+    # aggregate-cap check, and the modules the team-dir, lineage and author checks already loaded.
+    "agentteams/__init__.py", "agentteams/cli/__init__.py", "agentteams/frameworks/__init__.py",
+    "agentteams/cli/exception_registry.py", "agentteams/carveout_checks.py", "agentteams/carveouts.py",
+    "agentteams/cli/sandbox_effects.py", "agentteams/cli/clearance_binding.py", "agentteams/cli/dev_merge.py",
+    "agentteams/cli/frozen_surfaces.py", "agentteams/cli/toolchain_group.py", "agentteams/drift.py",
+    "agentteams/frameworks/_control_plane_protect.py", "agentteams/frameworks/_prompt_root_protect.py",
+    "agentteams/frameworks/_signing_key_paths.py", "agentteams/governance_logs.py", "agentteams/manifest_format.py",
+    "agentteams/sandbox_tokens.py", "agentteams/signing_switch.py", "agentteams/slugs.py",
 })
 
 #: Finding reasons that refuse regardless of the module (nothing can be verified).
@@ -507,10 +518,9 @@ def sign_decision(output_dir: Path, spec_path: str, *, confirm_sha256: str | Non
     grant signing domain, signs the canonical payload with Ed25519, verifies it against the team's
     verify-key store, and appends the signed row.
 
-    Order (#9/#10): spec → classification and refusals (an authorizing row's author must be on the
-    roster; a clearance under an open HALT is refused) → preflight (env, key file present, integrity,
-    install location) → display → confirm → key read → sign. The signed row is built from the same
-    in-memory spec the review digest covers.
+    Order (#9/#10): spec → classification and refusals (``sign_decision_refusals.pre_key_refusal``, then the aggregate
+    cap) → preflight (env, key file present, integrity, install location) → display → confirm → key read → sign. The
+    signed row is built from the same in-memory spec the review digest covers.
 
     Args:
         output_dir: The resolved team dir the row is appended under.
@@ -635,10 +645,13 @@ def sign_decision(output_dir: Path, spec_path: str, *, confirm_sha256: str | Non
               "(use --sign-dev-merge-authorization).", file=sys.stderr)
         return 1
     fieldnames = read[1] if read is not None else None
-    refusal = author_refusal(output_dir, row, fieldnames) or open_halt_refusal(output_dir, row, fieldnames)
+    cap_refusal, cap_note = aggregate_cap_check(output_dir, row, relaxing=needs_operator)
+    refusal = pre_key_refusal(output_dir, row, fieldnames) or cap_refusal
     if refusal:
         print(f"Error: {refusal}", file=sys.stderr)
         return 1
+    if cap_note:
+        print(f"Notice: {cap_note}", file=sys.stderr)
     preflight = _signing_preflight(_project_roots(output_dir), allow_checkout, str(row.get("key_id") or ""))
     if preflight is None:
         return 1
@@ -656,6 +669,7 @@ def sign_decision(output_dir: Path, spec_path: str, *, confirm_sha256: str | Non
     print(f"About to sign a {'constraint-relaxing' if relaxing else 'non-relaxing'} security decision:")
     print(f"  action_reviewed : {row.get('action_reviewed')}")
     print(f"  verdict         : {row.get('verdict')}")
+    print(f"  author (bound)  : {dl._decision_author(row)}")
     print(f"  derived class   : {derived_class}")
     print(f"  needs operator  : {needs_operator}")
     print(f"  grants          : {list(profile.grants_capabilities)}")
@@ -663,6 +677,8 @@ def sign_decision(output_dir: Path, spec_path: str, *, confirm_sha256: str | Non
     print(f"  relaxes         : {list(profile.relaxes)}")
     print(f"  destructive/xrepo/bulk: {profile.destructive}/{profile.cross_repo}/{profile.bulk}")
     print(f"  derives_from    : {row.get('derives_from', '')}")
+    if (row.get("expires_at") or "").strip():
+        print(f"  expires_at      : {row['expires_at']} (the gate refuses the row from then on)")
     print(f"  key_id          : {row.get('key_id', '')}")
     print(f"  team dir        : {Path(output_dir).resolve()}")
     print(f"  signature values: {json.dumps(dl._decision_signature_values(row), ensure_ascii=True)}")

@@ -337,7 +337,7 @@ def _security_releases(feed: str | None, cycle: str) -> list[str] | None:
                 out = None
             else:
                 out = [v for v, info in data.items()
-                       if re.match(r"^\d+\.\d+\.\d+$", v) and cycle_of("php", v) == cycle
+                       if re.fullmatch(r"^\d+\.\d+\.\d+$", v) and cycle_of("php", v) == cycle
                        and isinstance(info, dict) and "security" in (info.get("tags") or [])]
         else:
             out = None   # no machine-readable security flag (python.org and every product without a feed)

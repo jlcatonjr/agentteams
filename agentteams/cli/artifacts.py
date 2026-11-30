@@ -971,25 +971,24 @@ def _memory_index_root(manifest: dict, output_dir: Path) -> Path:
     return Path(epp) if epp else output_dir.parent.parent
 
 
-def _memory_index_sources(manifest: dict, output_dir: Path) -> list[Path]:
+def _memory_index_sources(manifest: dict, output_dir: Path, notes: list[str] | None = None) -> list[Path]:
     """Collect durable text sources for the memory index (F8).
 
     RSR1-aware: durable, project-local sources only. Scratch, cache and snapshot
     directories are excluded by name (``_SCRATCH_DIR_NAMES``) from **every**
     recursive scan, including consumer-declared ``memory_index_extra_dirs``.
 
-    Note what this *automatic* rule is *not*: it is not "exclude gitignored paths".
-    ``workSummaries/`` and ``references/plans/`` are gitignored here yet are the
-    durable history this index exists to serve — gitignore marks "local", not
-    "disposable", and conflating the two would gut the feature. The rule is
-    therefore about *scratch*, identified by directory name.
+    In a repository, gitignored or unclassifiable files are left out (``finish_sources``),
+    except under ``workSummaries/`` and ``references/plans/`` (local, yet the durable history
+    this index serves) and files named in ``memory_index_extra_files``;
+    ``memory_index_include_ignored: true`` keeps all.
 
     Separately, an operator may *opt in* to dropping specific durable sources via
     the manifest's ``memory_index_exclude`` (project-relative paths/globs). That is
     a deliberate, declared choice — e.g. when durable content has been relocated to
     a private repository and must not be embedded in the committed, public index —
     and is distinct from the automatic scratch rule above: it removes exactly what
-    the operator names, nothing by inference. Prefers the manifest's ``existing_project_path`` (the
+    the operator names, nothing by inference. *notes* collects build notices. Prefers ``existing_project_path`` (the
     operator's explicit signal of the project root, e.g. when ``--output``
     is non-standard); falls back to inferring from ``output_dir`` when
     absent (standard layout: ``<project>/.github/agents`` or
@@ -1019,7 +1018,7 @@ def _memory_index_sources(manifest: dict, output_dir: Path) -> list[Path]:
     #   - a directory otherwise (recursively scanned for *.md).
     # Safety: reject absolute paths, traversal that escapes project_root, and
     # symlinked escapes (post-glob realpath check).
-    extra = manifest.get("memory_index_extra_dirs")
+    extra, extras = manifest.get("memory_index_extra_dirs"), {}
     if isinstance(extra, list):
         try:
             project_root_resolved = project_root.resolve()
@@ -1053,15 +1052,10 @@ def _memory_index_sources(manifest: dict, output_dir: Path) -> list[Path]:
                     real.relative_to(project_root_resolved)
                 except (ValueError, OSError):
                     continue
-                sources.append(c)
-    from agentteams.memory_index_surfaces import extra_files  # named files (baseAgent P7)
+                extras.setdefault(raw, []).append(c)
+    from agentteams.memory_index_surfaces import finish_sources  # named files, gitignore, excludes
 
-    sources.extend(f for f in extra_files(manifest, project_root) if f not in sources)
-    exclude = manifest.get("memory_index_exclude")
-    if isinstance(exclude, list) and exclude:
-        from agentteams.memory_index import apply_memory_index_exclude
-        sources = apply_memory_index_exclude(sources, project_root, exclude)
-    return sources
+    return finish_sources(manifest, project_root, sources, extras, notes)
 MEMORY_INDEX_VCACHE_REL_PATH = "references/memory-index.vcache"
 
 
@@ -1244,11 +1238,11 @@ def _write_memory_index(manifest: dict, output_dir: Path, *, report: bool = True
                 f"({exc}); falling back to full rebuild."
             )
 
-    sources = _memory_index_sources(manifest, output_dir)
+    sources = _memory_index_sources(manifest, output_dir, notes := [])
     if report:  # baseAgent P7: say what the default sources leave out, and what an open entry sweeps in
         from agentteams.memory_index_surfaces import coverage_notices
 
-        for notice in coverage_notices(manifest, _memory_index_root(manifest, output_dir), sources):
+        for notice in notes + coverage_notices(manifest, _memory_index_root(manifest, output_dir), sources):
             print(f"  ℹ  Memory index: {notice}")
     index = build_memory_index(
         sources,

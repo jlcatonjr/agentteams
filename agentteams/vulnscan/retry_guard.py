@@ -62,7 +62,7 @@ def plan_digest(repo: str, day: str | None = None) -> str:
     """Return the sha256 of the newest fix plan for ``repo`` written on or before ``day`` (any day when None), or ""."""
     state = paths.state_dir()
     try:
-        days = sorted((p.name for p in state.iterdir() if _RUN_DIR.match(p.name) and p.is_dir()), reverse=True)
+        days = sorted((p.name for p in state.iterdir() if _RUN_DIR.fullmatch(p.name) and p.is_dir()), reverse=True)
     except OSError:
         return ""
     name = f"fixplan-{_slug(repo)}.md"

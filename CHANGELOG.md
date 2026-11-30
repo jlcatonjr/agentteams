@@ -6,6 +6,271 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (a handoff that writes another surface's constitution or runs a `--self` render is refused)
+
+- **What changed:** `sandbox_handoff` now treats `.goosehints`, `AGENTS.override.md`, `CLAUDE.local.md` and
+  `.github/instructions/` as trust roots, alongside `AGENTS.md`, and refuses a handoff whose commands or `touches`
+  name one. It also refuses a handoff step that names the `agentteams` or `build_team` command and has a `--self` (or
+  `--sel`, `--self=…`) word anywhere in it, however invoked: that render rewrites this tool's constitution and
+  every agent file. A vulnscan known entry whose
+  target, member name or detail names one of those files is refused too. The refusal says which rule matched:
+  governance root, another surface's constitution, capability grant or signing material, or self-update render.
+  `AGENTS.md` is matched as a whole file name. Command lines are split into words as bash splits them: `;`, `&&`,
+  `|` and redirections separate words, and `#` inside a word is not a comment.
+- **Who notices:** an agent whose handoff contains an `agentteams --self` render: it is refused, and the operator
+  runs that command directly. A consumer-project `agentteams --update … --merge --yes` handoff is unchanged. A
+  handoff naming another surface's constitution file is refused. A name that only contains `agents.md`
+  (`custom-agents.md`) is no longer treated as `AGENTS.md`. A `#` inside a word (`x#`) no longer hides the rest of
+  the command line from the check.
+
+### security (signing warns when the base interpreter's standard library is not root-owned)
+
+- **What changed:** the signers' install-location check has a new warning, criterion (f): the base interpreter's
+  prefix, standard library or executable, or any directory above them, is not owned by root or is group- or
+  world-writable. A venv or pipx install imports the standard library from its base interpreter, so a user-owned
+  base lets a non-root process replace code the signer runs before it reads the key. The warning names the
+  offending directories (paths under your home shown as `~/`) and says to sign from a root-owned interpreter.
+  It never refuses. `SECURITY.md` ("Signing from a trusted install") gains the matching step.
+- **Who notices:** an operator signing from an Apple-silicon Homebrew interpreter, or one under their home
+  directory, sees one more warning on every signing run; signing still proceeds.
+
+### security (a sandboxed Claude team asks before every WebFetch; `--check-wiring` reports network egress)
+
+- **What changed:** the settings example of every Claude team that gets the `sandbox` block now carries
+  `"WebFetch"` in `permissions.ask`: a confined team, an exclusive team, and a cooperative team with the OS sandbox
+  switched on (`os_sandbox: on` / `--os-sandbox on`). The constitutional gate never sees WebFetch and the sandbox
+  block confines no egress, so once the example is merged every fetch prompts. A cooperative team without the OS
+  sandbox is unchanged. agentteams still never edits `.claude/settings.json`: an existing `permissions.allow` entry for
+  WebFetch stays where it is, and nothing takes effect until the operator merges the block. `--check-wiring` on a
+  Claude team adds advisory lines, which never change its exit status: a `sandbox.network.strictAllowlist` in
+  `.claude/settings.json` or `settings.local.json` is named IGNORED (Claude Code honours it only in user or managed
+  settings); network egress is reported as a strict allowlist set in `~/.claude/settings.json`, `UNCONFINED` (with
+  how to confine it), or `UNKNOWN` when that file is missing, unreadable, a symlink, over 1 MiB or not a JSON
+  object. A user strict allowlist is reported NOT IN EFFECT unless the effective settings (`settings.local.json`,
+  then `settings.json`, then the user file) have `sandbox.enabled` literally `true` and `allowUnsandboxedCommands`
+  `false`. A sandboxed team is told when the WebFetch ask rule is not merged, and every team when a
+  `permissions.allow` holds a WebFetch rule or `permissions.defaultMode` is `bypassPermissions` (neither ordering
+  is verified for the installed Claude Code; the lines say so). The report reads only those files,
+  starts no process and prints no settings value. agentteams still emits no project `sandbox.network` block: a
+  repository cannot confine or grant itself egress. MCP egress, URLs rendered into chat output, a script the agent
+  writes and runs later, and data sent through an allowed host stay documented limitations.
+- **Who notices:** an operator who merges a regenerated confined, exclusive or cooperative-with-OS-sandbox example
+  gets one prompt per fetch, including fetches to domains approved before; a headless `claude -p` run of such a
+  team that fetches has no one to answer that prompt, so plan for its fetches not to run. Every Claude `--check-wiring` prints the new egress lines, which now read the user settings file (values
+  are never printed). Teams that do not merge the new rule see no change in behaviour.
+
+### security (opt-in gates-only mode: only Ed25519-signed rows clear, and no waiver is read)
+
+- **What changed:** a team dir holding `references/clearance-gates-only.marker` is in gates-only mode. There the
+  security gate refuses every authorizing row (`PASS`, `CONDITIONAL PASS`, `HALT-RETRACTED`) whose signed
+  `sig_scheme` is not `ed25519`, so HMAC-signed and unsigned clearances no longer clear and an HMAC-signed
+  retraction leaves its HALT open. No waiver is read there, including the `security-intel-freshness` waiver; a
+  waiver beside a valid signed row is not spent, and `--verify-waivers` marks each row "not consulted". A `HALT` is
+  still honoured unsigned. Any entry at the marker path turns the mode on. Turning it off follows the
+  `signing-governed.marker` ratchet: the deletion counts only once git no longer has the marker in the index,
+  `HEAD`, the upstream or `origin/HEAD` of any repository enclosing the dir. It is stricter in three ways: where
+  `origin/HEAD` does not resolve (no remote, a remote not named `origin`), the mode stays on once the marker was
+  ever committed and cannot be turned off there; any git error, timeout or missing `git` reads as on wherever a
+  `.git` encloses the dir; and git runs scrubbed, without grafts or replace objects. With no enclosing `.git`, the
+  marker file alone decides. Management directives, a vulnscan known entry's `decision_ref`, the sandbox
+  `pre-governance` carry-over and the gate hook's audit log are outside the mode. The marker's name is a governance
+  target, so handoffs and the vulnerability scan treat it as a trust root.
+- **Who notices:** an operator who adds the marker; before adding it, make sure the repository has an `origin`
+  remote whose default branch resolves, or the mode is permanent there. A team dir without the marker is decided as
+  before, except while git is failing in a repository that encloses it (a malformed git config, a `safe.directory`
+  refusal, `git` missing from `PATH`): then its HMAC-signed and unsigned clearances and its waivers are refused
+  until git works again. This includes a stray, empty or unreadable `.git` in the team dir or any folder above it:
+  git cannot read it, so the gate prints `gates-only marker: git failed for <team dir> (<git's message>); treating
+  it as gates-only (fail-closed)` and refuses that team's HMAC-signed and unsigned rows and its waivers even though
+  it never added the marker. Remove the stray `.git` (or make it readable) and the gate decides as before.
+
+### security (a decision row can carry a signed `expires_at` that the gate enforces)
+
+- **What changed:** a `PASS` or `CONDITIONAL PASS` may carry `expires_at` (ISO-8601 with an offset or `Z`). It is
+  signed and chained when present, as the last optional signed column, so every existing signature still verifies.
+  From that time on the row authorizes nothing, judged by the clock of the machine running the check: the
+  destructive-action gate refuses it; a standing sandbox or S-10 exception registered from it lapses at the earlier
+  of its sunset and `expires_at`, and stops carrying over once the row has expired; the off state a spent one-shot
+  sandbox relaxation left behind ends; an expired `derives_from` parent ends a toolchain group; and a vulnscan
+  known entry lapses with its clearance. A waiver's `expires_at` now goes through the same parser: a value
+  without a UTC offset refuses with a message instead of raising `TypeError`. A governance-log repair never moves
+  the `expires_at` cell. The newest matching row decides, so an expired row is not replaced by an older unexpired one. A value without an offset or one that does
+  not parse refuses (fail-closed). A `HALT` or `HALT-RETRACTED` never expires. `--sign-decision` refuses a spec
+  whose `expires_at` lacks an offset, does not parse, is not in the future or sits on a `HALT`, before the key is
+  read, and shows the value before the confirm gate. `--migrate-decision-log` adds the column, empty.
+- **Who notices:** an operator who wants a time-bounded clearance (a single overwrite valid for a day) can now
+  record one. A row without `expires_at`, and a log without the column, behave exactly as before. Signing a spec
+  with `expires_at` into an older log is refused until `--migrate-decision-log` adds the column.
+
+### security (`--sign-decision` refuses a relaxing clearance its gate would refuse at the aggregate cap)
+
+- **What changed:** before the key is read, `--sign-decision` now checks a relaxing `PASS` or `CONDITIONAL PASS`
+  against the aggregate cap of relaxing exceptions (`references/exception-registry.json`), as if it activated now
+  and not counting the registry entries for its own action. A row in a family whose gate checks the cap (the
+  adopt-merge, reconcile-widen and S-10 cooldown families, the standing sandbox relaxations and collab-watch's
+  `collab-send-target` repository grants) is refused, and so
+  is such a row while the registry is unreadable or holds a lapsed entry. Any other relaxing row still signs, with a
+  notice that no gate registers it. Before, the cap was checked only when the gate activated the row, so a row could
+  be signed that could never activate. `--audit-exceptions` also notes (exit code unchanged) each unconsumed signed
+  clearance of those families that its gate would refuse now.
+- **Who notices:** an operator signing a sandbox relaxation, a cooldown exemption or deprecation, an adopt-merge, a
+  reconcile widening or a collab-watch send-target grant while the registry is at its cap: the refusal now comes at signing, naming `--audit-exceptions`.
+  Signing other relaxing rows is unchanged apart from the notice. For the adopt-merge and reconcile-widen families
+  the check is advisory: their gates register no entry, so a hand-written registry entry for the same action can let
+  a row sign that the gate then refuses. A malformed registry entry refuses signing with a message, not a traceback.
+  The modules this check loads before the key is read are now in the signing closure (drift in them refuses signing),
+  with the other pinned modules `--sign-decision` already loaded before the key read.
+
+### changed (the memory index leaves gitignored files out)
+
+- **What changed:** in a git repository, building the memory index now leaves out files git ignores, so the
+  committed `memory-index.json` carries no snippet of a machine-local or restricted file that happens to exist at
+  build time (an ignored `bridge-*.report.md` under `references/` was indexed before). Kept although ignored: files
+  under `workSummaries/` and `references/plans/`, and the exact files in `memory_index_extra_files`. Folder and glob
+  entries in `memory_index_extra_dirs` are filtered like the defaults. Tracked files are never left out. A symlink is
+  kept only when its target passes too (a target outside the project is left out).
+- **Fails closed inside a repository:** a file git cannot classify (beyond a symlinked folder, inside a nested
+  repository or submodule) is left out, and when git is missing, times out or refuses the repository, every file
+  that needed its answer is left out; each case is counted in a build notice. Only outside any repository is the
+  source set unchanged. The new brief key `memory_index_include_ignored: true` restores the old source set.
+- **The control is the repository's `.gitignore`:** global excludes and `.git/info/exclude` count too, but only on
+  the machine that has them.
+- **Who notices:** a team whose index sources include ignored, linked or nested files. On its next update or
+  `--refresh-index` the index shrinks (`source_count` drops) and the build prints `Memory index: skipped N
+  gitignored file(s)`, plus how many files each `memory_index_extra_dirs` entry lost; a query against an index
+  built before the change reports it stale until it is refreshed. Review the one-time diff of the committed index;
+  to keep an ignored file indexed, name it in `memory_index_extra_files`.
+  A team whose `workSummaries/` or `references/plans/` is a link to a folder outside the project loses those files
+  from the index: a file whose real path is outside the project is left out.
+
+### security (the Codex runner refuses a codex-cli its role gate was not tested on)
+
+- **What changed:** `.codex/confined-run.example.sh` now runs `codex --version` before launch whenever it starts
+  the role gate (under `write_policy: orchestrator-only`, or in WASM mode). The whole output must be exactly
+  `codex-cli 0.160.1` and one newline, with exit 0 within 10 seconds; any other version, a suffix, a second line,
+  unreadable output, an error or a timeout refuses with exit 2. The tested list is `CODEX_TESTED_VERSIONS` in
+  `_codex_role_gate_emit`, an integrity-pinned module. Nothing lets an untested version through: a version is
+  added in a release after the gate's hook probes are re-run on it. Before, the gate ran on any codex-cli, so a
+  release that changed the hook input it relies on could let spawned agents past it unnoticed.
+- **Same path checked and started:** the runner resolves `codex` once to an absolute path, refuses it (exit 2) inside
+  the project, `CODEX_HOME` or a write root, and the launcher starts that path instead of looking `codex` up again.
+  The `python3` check now also refuses an interpreter inside a write root outside the project.
+- **Who notices:** Codex teams that run the role gate on a codex-cli other than 0.160.1. The runner refuses every
+  launch until they install 0.160.1 (`npm install -g @openai/codex@0.160.1`) or an agentteams release lists their
+  version. Teams whose `codex` or `python3` lies inside the project, `CODEX_HOME` or a write root are refused
+  until that program is installed outside those folders. Runners without
+  a gate are unchanged. Regenerate the team to get the new runner.
+
+### security (whole-value checks refuse a value with a trailing newline)
+
+- **What changed:** whole-value checks now use `fullmatch` instead of `re.match` on a pattern ending in `$`:
+  222 call sites, 214 in 73 integrity-pinned modules and 8 in `fence_inject`, `ingest` and `surface_matrix`.
+  They include the carve-out registry, the clearance-scope binding, the relaxing-authorization and carve-out
+  signing key ids, the key-retirement record, the toolchain-group key id, the WASM runner's agent and path checks
+  (patterns compiled with `re.ASCII`), the vulnscan ledgers and grants, the merge-PR head checks and the brief's
+  component slugs. Before, each accepted its value followed by a newline, because `$` also matches just before a
+  final newline; removing a vulnscan known entry or note acted on such an id. For a value with no trailing
+  newline the result is unchanged. Three patterns also stop admitting an embedded line break: the GitHub
+  remote's `owner/name`, the registry's origin host and the `--shrink-allow` entry path.
+- **Not converted yet:** one instance-id suffix check in the decision log, and the checks in `wasm_exec` and the
+  WASM MCP server, whose bytes are hash-pinned in the WASM bundle and need a re-pin. A test checks every pinned
+  module, patterns compiled with flags included, and names those exceptions.
+- **Who notices:** only a caller that passes a newline-terminated id, key id, digest, date or path segment (for
+  example a line read with `readline()` and not stripped) to one of these checks; it is now refused and must
+  strip the value first.
+
+### fixed (the term-index gate and the merge engine parse fences with one parser)
+
+- **What changed:** `agentteams --term-check` and the merge engine now read `AGENTTEAMS` fences through one
+  function, `unfenced.validate_fences`. Before, each had its own parser: the gate accepted a file that repeats a
+  well-closed section id, which the merge engine refuses.
+- **Who notices:** a team whose fenced files repeat a section id now gets a `FENCE` finding from
+  `--term-check` (the merge engine already refused that file). The merge engine's behaviour is unchanged: it
+  still ignores an `END` outside any fence, which the gate still refuses. The gate also refuses a line that
+  carries both a `BEGIN` and an `END` marker, as before; fence messages now use the merge engine's wording.
+- **Also:** `FENCE_BEGIN_RE` and `FENCE_END_RE` are public in `agentteams.unfenced` (the `_`-prefixed names
+  are the same objects and are still used inside the package); `term_index.__all__` lists `read_capped` and `escape`;
+  `TermIndexConfig` raises `TypeError` when `source_validator` or `region_filter` is set to something that
+  cannot be called; the term-check hook and `term_index.discover` take the register directory from the config
+  instead of restating `terminology`.
+- **Expect on update:** the gate's config now names its generator `agentteams-term-index/1+fenced/2`.
+  `--term-check` itself reads no committed index, so it reports nothing new. A caller holding a term index built
+  by the earlier fence filter who checks it through the term-index API with that config
+  (`term_index.check_project(..., indexed=True)`) gets an advisory `REBUILD`, which a rebuild clears.
+
+### changed (one shared slug check)
+
+- **What changed:** the new `agentteams.slugs` holds the agent-slug and safe-name patterns. Eleven modules
+  that restated one of them now import it (eight the agent slug, three the safe name); two more, the handoff
+  writer and the WASM team loader, keep their length caps through `is_agent_slug(value, max_len=…)`. No pattern
+  changed its character class or cap. The module is integrity-pinned, because pinned gates import it.
+- **Who notices:** nobody: every string slug is judged as before (a non-string is refused instead of raising).
+
+### security (the agent image script applies Rule S-10's release age to goose and claude too)
+
+- **Before:** `scripts/vulnscan-agent-image.sh` refused an unpinned codex version published less than 14 days ago,
+  but built an unpinned goose or claude version of any age.
+- **Now:** the same check covers goose (GitHub's release date) and claude (the npm registry's `time` entry for that
+  version). An unknown date counts as too new. `--trust-download`, with a recorded `@security` clearance, still
+  overrides it. The pinned versions are not age-checked. copilot is unchanged: only the version its committed
+  lockfile pins can be built.
+- **Who notices:** an operator building a goose or claude version newer than 14 days with `--cli-version`.
+
+### security (vulnscan: npm remediation tries a 14-day release cutoff first)
+
+- **Before:** `stage-fix` ran `npm audit fix` with no release cutoff (Rule S-10's remediation carve-out), so npm
+  could re-resolve any transitive entry to a release published hours ago that no scan had seen.
+- **Now:** npm first runs with `--before` 14 days ago. When OSV finds every package the scan flagged fixed in that
+  lockfile, and no advisory added, it is kept and the output says `resolved inside the cooldown cutoff`. Otherwise
+  the lockfile is restored byte for byte and npm runs exactly as before. A first run that fails, is cut short or
+  raises leaves the lockfile as it was. A folder holding both `package-lock.json` and `npm-shrinkwrap.json` gets
+  only the run without a cutoff, as before.
+- **Not done yet:** when the no-cutoff run is needed, the very new transitive versions it brings in are not listed
+  in the PR or marked for review.
+- **Who notices:** operators of the remediation executor: more npm fixes use older releases, and an npm fix with a
+  flagged package runs npm twice (also when that package is held for a major upgrade, which the first run cannot
+  fix; nothing it wrote is kept). OSV is asked once more beforehand, and not again when npm changed nothing.
+
+### fixed (vulnscan: a refused or missed scheduled run leaves a durable record)
+
+- **Before:** the install guard overwrote `<state>/install-guard.json` on each refusal and deleted it on the next
+  pass, and discarded whether the desktop notification was shown. The stale-run warning lives in agentteams, so
+  it never fired while the guard refused every run: a broken deployment could silence the daily scan for a day or
+  more with no trace.
+- **Now:** every refusal is appended to `<state>/refusals.jsonl` (append-only, mode 0600, never through a symlink,
+  rotated once at 1 MiB) with `notified` (`true`, `false`, `"quiet"`) and `notify_rc`. A new
+  `vulnscan-staleness.sh`, sourced by the daily wrapper and the remediation runner before the guard, uses the
+  system python only: when no daily run has completed within `stale_after_hours` it writes
+  `<state>/staleness.json` (through a temp file created exclusively, so a planted link is never written through)
+  and a `staleness` line (at most every 6 hours), and a fresh heartbeat removes it.
+  `vulnscan schedule status` prints the last refusal and the staleness record.
+- **Newly accepted (Rule 12):** two more files in the state directory, holding job names and problem text only.
+  The guard refuses exactly what it refused before.
+- **Who notices:** operators of the scheduled jobs, after re-running `vulnscan-remediate-auto.sh --install` (or
+  `vulnscan-deploy.sh --with-scripts`) so the installed copies include the new script.
+
+### fixed (vulnscan: a failed scan-mirror refresh scans the last good mirror, never the working checkout)
+
+- **Before:** when the operator's mirror refresh failed (or did not run), the daily scan fell back to the working
+  checkout. A checkout kept on a feature branch then filled the report with that branch's findings and NEW marks,
+  and a finding on the default branch could go unreported that day.
+- **Now:** the daily scan reads the mirror as of its most recent `ok` record of the previous 7 days. Nothing inside
+  the mirror is trusted: it must be a real directory and a linked worktree of the checkout (`.git` a regular file
+  pointing into the checkout's `.git/worktrees`, its `commondir` leading back, no object alternates); its git config
+  must pass the same filter-driver check the executor uses before any other git runs there; it must sit at exactly
+  the recorded commit with no tracked change (submodules ignored), no skip-worktree or assume-unchanged entry, no
+  populated submodule folder, and no untracked file, ignored files included. The day's refresh record is read
+  only as a regular file. Otherwise it scans the checkout as before.
+- **Labels:** the *Scanned* cell says ``mirror `<name>` (stale: last refreshed <date>, <sha8>)`` (with `; moved
+  by the end of the run` when its HEAD changed after it was chosen), `checkout (last good mirror refused: <reason>)`, or
+  `checkout (no mirror refreshed in 7 days)`. `repos-<name>.json` adds `scanned_from_as_of`, and the freshness
+  section opens with one line counting today's refreshes, failures and what each repository was scanned from.
+- **Newly accepted (Rule 12):** scanning the default branch as of an `ok` record up to 7 days old. A fix merged
+  since that record still shows as open until a refresh succeeds; the label says so. `vulnscan verify` still
+  re-scans fresh mirrors only.
+- **Who notices:** operators with `scan_mirror` set, on a day the refresh fails: the *Scanned* column and the
+  findings change; nothing changes when `scan_mirror` is off.
+
 ### fixed (the gate hook checks every module the scanner loads before trusting it)
 
 - **Fixed:** before a write, the constitutional-gate hook asked (`scanner-unverified`) only when
@@ -658,6 +923,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `enforce_decision_signing` notice printed at generation, and the same text in
   `workspace-privilege-scoping.md`, now say how to make a log carry signed rows: migrate it with
   `--migrate-decision-log`, then sign with `--sign-decision`, or set `AGENTTEAMS_DECISION_SIGNING_KEY`.
+
+### added (`--doctor` and every Claude render say whether the project settings wire the constitutional gate)
+
+- **What changed:** `--doctor` has a "Constitutional gate" section. `wired in project settings` means only that
+  `.claude/settings.json` or `settings.local.json` has a `hooks.PreToolUse` entry running the gate, neither sets
+  `disableAllHooks`, and the hook script exists. The line names what is not checked: user-level and managed Claude
+  settings (which can disable hooks), the hook script's content, and the gate's interpreter (`--check-wiring` checks
+  that). Otherwise it reports `NOT WIRED` or `UNKNOWN` with the reason. It is a WARN and never changes the exit code.
+  A Claude generate or `--update` prints one `NOTE` line when the gate is not wired. Before, only `--check-wiring`
+  showed any of this.
+- **It reads files only:** neither path starts a process, so nothing an agent planted in the project runs.
+- **Who notices:** an operator of a Claude team whose gate hook was never merged into the project settings: the
+  team looked governed while no content-bearing write was checked. Nothing is written; agentteams still never edits
+  `settings.json`.
+
+### security (`--sign-decision` refuses, before the key is read, rows the gate or the log would refuse)
+
+- **What changed:** three new refusals run before the operator's key is read. (1) In a governed workspace, a
+  relaxing row must carry a `derives_from` that resolves through the log: the signer now runs the gate's own
+  traceability check, where before the row was signed and then refused by the gate. (2) A spec whose
+  `requesting_agent`, `owner` and `author` name different identities is refused: the signature binds the first
+  of them while the log's `author` column showed another. (3) A row the log cannot hold is refused: an existing
+  log whose header lacks a signing column or a key the row carries (the append refused these after the key
+  read), or a new log whose columns lack a key the row populates. `owner` is one: the new log has no such
+  column, so the stored row named no author and failed verification; name the author in `author`.
+- **Also:** the display before the confirm prompt shows `author (bound)`, the identity the signature binds. The
+  malformed-log error says the header must contain at least the listed columns. The `--adopt-orphans` help and
+  the adopted-agents page say the adoption decision needs a resolvable `derives_from`.
+- **Who notices:** an operator whose spec named two authors, or carried a populated key a new log silently
+  dropped; both used to sign, and now refuse. Each refusal says what to change. The gate is unchanged.
+
+### security (a red-team baseline note silences F-5 only for the evidence it reviewed)
+
+- **What changed:** F-5 honours a note in `references/redteam-probe-baseline.json` only when the entry's new
+  `note_digest` equals the probe's current evidence digest and differs from the accepted one. Before, any non-empty
+  note silenced F-5 for that probe for good, whatever its evidence did later. When the evidence changed, the
+  finding prints the digest to name and says when a note exists but reviewed other evidence. When only the
+  outcome changed, no note can clear it: the finding says only `--accept-probe-baseline` does.
+- **`--accept-probe-baseline` no longer wipes every note:** a probe whose outcome and evidence are unchanged keeps
+  its `note` verbatim, and its `note_digest` only when it names that same evidence; any other `note_digest` is
+  dropped, so a note written ahead for future evidence cannot survive the accept. A changed or new probe is reset
+  to `note: ""`. A probe that no longer runs is dropped, as before. The schema version is unchanged.
+- **Who notices:** an operator who silenced a probe with a bare note. It now fires again until the note names
+  the digest in the finding's remedy (evidence changes only), or the change is accepted.
+
+### fixed (the runner ignores its own status tree in a team rendered before the ignore file shipped)
+
+- **What changed:** when `--serve-requests` starts and `.agentteams-status/.gitignore` is missing, the runner
+  writes it, with the same content a render ships. An existing file, or a link at that name, is left as it is. The
+  write goes through a no-follow handle on the status folder, so a folder swapped for a link after the start-up
+  check stops the runner instead of redirecting the write.
+- **Who notices:** an operator of a team rendered before that file existed. The runner's heartbeat and sealed
+  results no longer show as untracked in `git status`; only the new ignore file does, to be committed once.
 
 ### fixed (vulnscan L1: a distro package with a pending update keeps its distro origin; #585 A2)
 

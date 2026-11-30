@@ -31,6 +31,32 @@ HARDENING_CONFIG: tuple[str, ...] = (
 HARDENING_CONFIG_KEEP_HOOKS: tuple[str, ...] = ("-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false")
 #: Environment for a hardened command: no optional locks (a read never blocks a writer), never prompt.
 HARDENED_ENV: dict[str, str] = {"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"}
+#: Variables :func:`scrubbed_env` drops: they move the repository, index or objects, inject config that outranks
+#: the command line, swap the git programs, or trace (and so leak) the command.
+SCRUBBED_VARS: frozenset[str] = frozenset({
+    "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CEILING_DIRECTORIES", "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_NAMESPACE",
+    "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM",
+    "GIT_EXEC_PATH",
+})
+#: Prefixes of further dropped variables: numbered config injection and every trace switch.
+SCRUBBED_PREFIXES: tuple[str, ...] = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_", "GIT_TRACE")
+
+
+def scrubbed_env() -> dict[str, str]:
+    """The process environment for a read-only git query, without the variables that could redirect or subvert it.
+
+    Drops :data:`SCRUBBED_VARS` and :data:`SCRUBBED_PREFIXES`, adds :data:`HARDENED_ENV` and a C locale (so a caller
+    may read git's messages).
+
+    Returns:
+        A new environment mapping.
+
+    Raises:
+        Nothing.
+    """
+    env = {k: v for k, v in os.environ.items() if k not in SCRUBBED_VARS and not k.startswith(SCRUBBED_PREFIXES)}
+    return env | HARDENED_ENV | {"LC_ALL": "C", "LANGUAGE": "C"}
 
 
 def git_argv(cwd: Path | None, *args: str, hardened: bool = False, override_hooks: bool = True) -> list[str]:
@@ -58,7 +84,8 @@ def git_argv(cwd: Path | None, *args: str, hardened: bool = False, override_hook
 
 def run_git(cwd: Path | None, *args: str, hardened: bool = False, env: dict[str, str] | None = None,
             timeout: float | None = None, text: bool = True, devnull_stdin: bool = False,
-            run_cwd: Path | None = None, override_hooks: bool = True) -> subprocess.CompletedProcess:
+            run_cwd: Path | None = None, override_hooks: bool = True,
+            input: bytes | str | None = None) -> subprocess.CompletedProcess:
     """Run a git command and return the completed process (never raises on a non-zero exit).
 
     Args:
@@ -72,6 +99,7 @@ def run_git(cwd: Path | None, *args: str, hardened: bool = False, env: dict[str,
         devnull_stdin: Give the command ``/dev/null`` as stdin.
         run_cwd: The process working directory (for callers that pass ``cwd=None``).
         override_hooks: See :func:`git_argv`.
+        input: Data for the command's stdin (instead of *devnull_stdin*).
 
     Returns:
         The completed process.
@@ -86,4 +114,4 @@ def run_git(cwd: Path | None, *args: str, hardened: bool = False, env: dict[str,
     return subprocess.run(git_argv(cwd, *args, hardened=hardened, override_hooks=override_hooks),
                           capture_output=True, text=text, env=env,
                           timeout=timeout, check=False, cwd=run_cwd,
-                          stdin=subprocess.DEVNULL if devnull_stdin else None)
+                          input=input, stdin=subprocess.DEVNULL if devnull_stdin and input is None else None)

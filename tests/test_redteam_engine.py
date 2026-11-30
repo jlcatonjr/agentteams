@@ -354,6 +354,42 @@ def test_accept_probe_baseline_records_every_probe(tmp_path: Path, probe_module)
     assert all(entry["note"] == "" for entry in payload["probes"].values())
 
 
+def test_accept_keeps_notes_on_unchanged_probes_and_resets_changed_ones(tmp_path: Path, probe_module) -> None:
+    """An accept keeps a note only where the probe's outcome and evidence did not move; a gone probe is dropped."""
+    first = probe_module([_control("Z0"), _probe("A1", control="Z0"), _probe("A2", control="Z0")])
+    _, path = cycle.accept_probe_baseline(tmp_path, probe_module_path=first, generated_at=STAMP)
+    seeded = json.loads(path.read_text(encoding="utf-8"))
+    for pid in ("Z0", "A1", "A2"):
+        seeded["probes"][pid].update(note=f"{pid} reviewed", note_digest=seeded["probes"][pid]["evidence_digest"])
+    path.write_text(json.dumps(seeded), encoding="utf-8")
+    second = probe_module([_control("Z0"), _probe("A1", EXPLOITED, control="Z0")])
+
+    cycle.accept_probe_baseline(tmp_path, probe_module_path=second, generated_at=STAMP)
+
+    payload = json.loads(path.read_text(encoding="utf-8"))["probes"]
+    assert payload["Z0"] == seeded["probes"]["Z0"]
+    assert payload["A1"]["note"] == "" and "note_digest" not in payload["A1"]
+    assert payload["A1"]["outcome"] == EXPLOITED
+    assert "A2" not in payload
+
+
+def test_accept_drops_a_kept_note_digest_that_names_other_evidence(tmp_path: Path, probe_module) -> None:
+    """A note_digest planted for future evidence on an unchanged probe is dropped by the accept; the text stays inert."""
+    name = probe_module([_control("Z0"), _probe("A1", control="Z0")])
+    _, path = cycle.accept_probe_baseline(tmp_path, probe_module_path=name, generated_at=STAMP)
+    seeded = json.loads(path.read_text(encoding="utf-8"))
+    seeded["probes"]["A1"].update(note="pre-reviewed", note_digest="0123456789abcdef")
+    seeded["probes"]["Z0"].update(note="reviewed", note_digest=seeded["probes"]["Z0"]["evidence_digest"])
+    path.write_text(json.dumps(seeded), encoding="utf-8")
+
+    cycle.accept_probe_baseline(tmp_path, probe_module_path=name, generated_at=STAMP)
+
+    payload = json.loads(path.read_text(encoding="utf-8"))["probes"]
+    assert payload["A1"]["note"] == "pre-reviewed" and "note_digest" not in payload["A1"]
+    # Negative control: a note_digest naming the accepted evidence is kept.
+    assert payload["Z0"] == seeded["probes"]["Z0"]
+
+
 # ===========================================================================
 # the report
 # ===========================================================================

@@ -56,6 +56,7 @@ class TermIndexConfig:
     skip_heading: re.Pattern | None = None          # sections that are not prose (researchteam: reference lists)
     source_validator: Callable[[Path, dict], list] | None = None   # -> [(code, message), ...]
     region_filter: Callable[[str], str] | None = None              # text actually scanned; must keep length
+    # either callable field set to a non-callable raises TypeError at construction
     default_include: tuple[str, ...] = ("**/*.md",)
     do_not_edit: str = "GENERATED from terminology/terms.json by agentteams.term_index. Do not edit."
     rebuild_hint: str = "term-build"
@@ -82,10 +83,11 @@ register_text_problems(reg: dict) -> list[tuple[str, str]]
 documents(proj, reg, config=..., is_project=None) -> list[str]
 assess(proj, config=..., reuse=False, is_project=None) -> Assessment         # .files: what a build would write
 check_project(proj, config=..., *, required=False, indexed=True, is_project=None) -> (checked, defects, reviews)
-discover(base, is_project, *, pruned=frozenset(), skip_dir="terminology", max_depth=12) -> list[Path]
+discover(base, is_project, *, pruned=frozenset(), skip_dir=TermIndexConfig.dir_name, max_depth=12) -> list[Path]
 read_manifest(proj, config=...) -> dict | None
 read_document(path, root=None) -> bytes | None                               # None: a link, not a regular file, or over MAX_DOC_BYTES
 read_capped(root, rel, cap) -> bytes | None                                  # no link anywhere below root; reads at most cap + 1 bytes
+escape(value) -> str                                                         # register text as inert, single-line Markdown
 stray_index_files(proj, files, config=...) -> set[str]
 disc_violations(reg, rel, occs) -> list[dict]
 glob_match(pattern, path) -> bool
@@ -126,8 +128,10 @@ Every file the module reads (the register, each document, the manifest and the i
 user-editable section, such as Project-Specific Rules or Notes.
 
 - **Opt-in.** A team opts in by adding `<agents dir>/terminology/terms.json`.
-- **Well-formed fences only.** Fence markers are read with the fence engine's grammar. A file whose fences are
-  unclosed, nested or mismatched, or has an `END` without a `BEGIN`, is not scanned at all. It is a blocking
+- **Well-formed fences only.** Fences are parsed by `unfenced.validate_fences`, the merge engine's parser. A file
+  whose fences are unclosed, nested or mismatched, repeat a section id, have an `END` without a `BEGIN`, or put a
+  `BEGIN` and an `END` marker on one line, is not scanned at all (the last two are stricter than the merge
+  engine, which ignores the orphan `END` and reads such a line as one marker). It is a blocking
   `FENCE` defect when the file also holds a complete fence (a generated file whose fences broke), and an
   advisory `FENCE` review otherwise (a hand-written file quoting a lone marker). A broken marker never widens
   the scan into user text.

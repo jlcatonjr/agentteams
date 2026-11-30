@@ -28,6 +28,7 @@ ssh-agent). Otherwise those hosts show up as unreachable (exit 3), never as clea
 
 from __future__ import annotations
 
+import json
 import os
 import platform
 import plistlib
@@ -473,6 +474,60 @@ def drift(cfg: dict | None) -> str:
             "installed time) so they agree")
 
 
+def _printable(value: object, limit: int = 300) -> str:
+    """Return ``value`` as one line of printable text, at most ``limit`` characters (state files are not trusted)."""
+    return "".join(c if c.isprintable() else "?" for c in str(value))[:limit]
+
+
+def refusal_lines(state: Path | None = None) -> list[str]:
+    """Return ``schedule status``'s lines for the last refused or missed run, from the scheduled jobs' records.
+
+    The install guard appends every refusal, and the staleness check a daily run that has not completed recently,
+    to ``<state>/refusals.jsonl``; the staleness check keeps the current state in ``<state>/staleness.json``
+    (``scripts/vulnscan-remediation/vulnscan-staleness.sh``). Both are written without importing agentteams, so
+    they exist even while every scheduled run is refused.
+
+    Args:
+        state: The state directory; defaults to :func:`paths.state_dir`.
+
+    Returns:
+        ``last refusal: ...`` when ``refusals.jsonl`` holds a record and ``WARNING: no daily run completed ...``
+        when ``staleness.json`` exists; an unreadable file is reported as unreadable, never raised.
+    """
+    state = state or paths.state_dir()
+    out: list[str] = []
+    try:
+        with (state / "refusals.jsonl").open("rb") as f:
+            f.seek(max(f.seek(0, os.SEEK_END) - 65536, 0))
+            tail = f.read().decode("utf-8", "replace").splitlines()
+    except FileNotFoundError:
+        tail = []
+    except OSError as exc:
+        out.append(f"last refusal: refusals.jsonl unreadable ({type(exc).__name__})")
+        tail = []
+    for line in reversed(tail):
+        if not line.strip():
+            continue
+        try:
+            rec = json.loads(line)
+            out.append(f"last refusal: {_printable(rec['at'], 40)} {_printable(rec['job'], 60)}: "
+                       f"{_printable(rec.get('problem') or 'no daily run completed recently')} "
+                       f"(notified: {_printable(rec.get('notified', '?'), 20)})")
+        except (ValueError, TypeError, KeyError):
+            out.append("last refusal: the last line of refusals.jsonl is unreadable")
+        break
+    if not (state / "staleness.json").exists():
+        return out
+    try:
+        stale = json.loads((state / "staleness.json").read_text(encoding="utf-8"))
+        out.append(f"WARNING: no daily run completed since {_printable(stale.get('last_run') or 'ever', 40)} "
+                   f"(stale since {_printable(stale['stale_since'], 40)}, threshold "
+                   f"{_printable(stale.get('threshold'), 10)}h; checked {_printable(stale.get('checked_at'), 40)})")
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        out.append("WARNING: staleness.json exists but is unreadable: the scheduled runs may have stopped")
+    return out
+
+
 def status(cfg: dict | None = None) -> str:
     """Describe whether the job is installed and when it last ran.
 
@@ -482,7 +537,7 @@ def status(cfg: dict | None = None) -> str:
         cfg: Daily config; when given, a schedule drift (:func:`drift`) is added as a warning line.
 
     Returns:
-        Human-readable status.
+        Human-readable status, ending with the last refused or missed run (:func:`refusal_lines`).
     """
     mech = _mechanism()
     extra = ""
@@ -499,4 +554,5 @@ def status(cfg: dict | None = None) -> str:
     last = hb.read_text(encoding="utf-8").strip() if hb.exists() else "(no run recorded)"
     warn = drift(cfg)
     return (f"mechanism: {mech}\ninstalled: {installed}{extra}\nconfig: {paths.config_file()}\nstate: {paths.state_dir()}"
-            f"\nlast run: {last}" + (f"\nWARNING: {warn}" if warn else ""))
+            f"\nlast run: {last}" + (f"\nWARNING: {warn}" if warn else "")
+            + "".join(f"\n{line}" for line in refusal_lines()))

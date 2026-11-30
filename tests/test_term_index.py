@@ -269,9 +269,9 @@ def test_fenced_only_keeps_offsets_and_drops_user_sections() -> None:
 
 @pytest.mark.parametrize("text, problem", [
     ("<!-- AGENTTEAMS:BEGIN x v=1 -->\nalpha unclosed\n## Project-Specific Notes\nalpha", "no END marker"),
-    ("<!-- AGENTTEAMS:BEGIN x v=1 -->\n<!-- AGENTTEAMS:BEGIN y v=1 -->\nalpha\n<!-- AGENTTEAMS:END y -->\n", "opens inside"),
-    ("<!-- AGENTTEAMS:BEGIN x v=1 -->\nalpha\n<!-- AGENTTEAMS:END y -->\n", "does not close 'x'"),
-    ("alpha\n<!-- AGENTTEAMS:END y -->\n", "an open fence"),
+    ("<!-- AGENTTEAMS:BEGIN x v=1 -->\n<!-- AGENTTEAMS:BEGIN y v=1 -->\nalpha\n<!-- AGENTTEAMS:END y -->\n", "Nested fence not allowed"),
+    ("<!-- AGENTTEAMS:BEGIN x v=1 -->\nalpha\n<!-- AGENTTEAMS:END y -->\n", "expected 'x', got 'y'"),
+    ("alpha\n<!-- AGENTTEAMS:END y -->\n", "closes no open fence"),
 ])
 def test_broken_fences_keep_nothing(text: str, problem: str) -> None:
     kept, found = fence_scan(text)
@@ -385,6 +385,37 @@ def test_the_hook_command_runs_from_any_directory(tmp_path: Path) -> None:
     assert subprocess.run(["bash", "-c", cmd], cwd=elsewhere, env=env).returncode == 0
     assert (tmp_path / "proj" / ".claude" / "hook-notices" / "term-check.log").is_file()
     assert not (elsewhere / ".claude").exists()
+
+
+def test_hooks_emit_uses_config_dir_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The hook looks for the register where the gate reads it, not at a restated directory name."""
+    import dataclasses
+
+    from agentteams.cli import term_check
+
+    src = tmp_path / "agents"
+    (src / "glossary").mkdir(parents=True)
+    (src / "glossary" / "terms.json").write_text("{}", encoding="utf-8")
+    assert hooks_emit.term_check_command(src, tmp_path) is None          # control: the default dir is absent
+    monkeypatch.setattr(term_check, "TEAM_CONFIG", dataclasses.replace(TEAM_CONFIG, dir_name="glossary"))
+    assert "--term-check" in hooks_emit.term_check_command(src, tmp_path)
+
+
+def test_discover_skips_the_config_dir_by_default() -> None:
+    import inspect
+
+    assert inspect.signature(ti.discover).parameters["skip_dir"].default == ti.TermIndexConfig().dir_name
+
+
+@pytest.mark.parametrize("field", ["source_validator", "region_filter"])
+def test_term_index_config_rejects_non_callable_validator(field: str) -> None:
+    with pytest.raises(TypeError, match=field):
+        ti.TermIndexConfig(**{field: "not callable"})
+    assert getattr(ti.TermIndexConfig(**{field: lambda *a: a}), field) is not None   # control: a callable is kept
+
+
+def test_public_helpers_are_exported() -> None:
+    assert {"read_capped", "escape"} <= set(ti.__all__) and all(hasattr(ti, n) for n in ti.__all__)
 
 
 # ----------------------------------------------------------------------------- researchteam #193 limits

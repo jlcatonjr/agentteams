@@ -68,7 +68,7 @@ from typing import Any
 
 from agentteams import fence_twins
 from agentteams.fences import _WHOLE_BODY_FENCE
-from agentteams.unfenced import _FENCE_BEGIN_RE, _FENCE_END_RE
+from agentteams.unfenced import FENCE_BEGIN_RE, FENCE_END_RE
 from agentteams.user_regions import HEADINGS as _USER_HEADINGS, find_region
 
 #: The section id ``_normalize_generated_content`` uses when it wraps an entire unfenced body (single-sourced
@@ -166,12 +166,12 @@ def _units(lines: list[str]) -> list[tuple[str, str, list[str]]]:
 
     i = 0
     while i < len(lines):
-        m = _FENCE_BEGIN_RE.search(lines[i])
+        m = FENCE_BEGIN_RE.search(lines[i])
         if m:
             flush()
             buf, in_code, cont = [], False, True
             j = i
-            while j < len(lines) - 1 and not _FENCE_END_RE.search(lines[j]):
+            while j < len(lines) - 1 and not FENCE_END_RE.search(lines[j]):
                 j += 1
             units.append(("fence", m.group("sid"), lines[i:j + 1]))
             i = j + 1
@@ -196,7 +196,7 @@ def _body_start(lines: list[str]) -> int:
             return i + 1
     if lines and lines[0].rstrip("\n") == "---":
         for i in range(1, len(lines)):
-            if _FM_CLOSE_RE.match(lines[i].rstrip("\n")):
+            if _FM_CLOSE_RE.fullmatch(lines[i].rstrip("\n")):
                 return i + 1
     return 0
 
@@ -286,8 +286,8 @@ def _heading_sites(text: str) -> list[tuple[str, int, str | None]]:
     sid: str | None = None
     in_code = False
     for line in text.splitlines():
-        m = _FENCE_BEGIN_RE.search(line)
-        if m or _FENCE_END_RE.search(line):
+        m = FENCE_BEGIN_RE.search(line)
+        if m or FENCE_END_RE.search(line):
             sid, in_code = (m.group("sid") if m else None), False
             continue
         if _CODE_RE.match(line):
@@ -308,7 +308,7 @@ def _headings(text: str) -> tuple[set[str], set[str]]:
 def _last_end(lines: list[str]) -> int:
     """Index of the last fence END marker line, or -1."""
     for i in range(len(lines) - 1, -1, -1):
-        if _FENCE_END_RE.search(lines[i]):
+        if FENCE_END_RE.search(lines[i]):
             return i
     return -1
 
@@ -432,12 +432,12 @@ def migrate(new_rendered: str, existing: str, existing_regions: Mapping[str, str
         new_rendered = new_rendered[:notes[0]] + new_rendered[notes[1]:]
     d_lines = existing.splitlines(keepends=True)
     r_lines = new_rendered.splitlines(keepends=True)
-    begin = next((i for i, x in enumerate(d_lines) if (m := _FENCE_BEGIN_RE.search(x))
+    begin = next((i for i, x in enumerate(d_lines) if (m := FENCE_BEGIN_RE.search(x))
                   and m.group("sid") == WHOLE_BODY_FENCE), None)
-    end = next((i for i in range(begin or 0, len(d_lines)) if (m := _FENCE_END_RE.search(d_lines[i]))
+    end = next((i for i in range(begin or 0, len(d_lines)) if (m := FENCE_END_RE.search(d_lines[i]))
                 and m.group("sid") == WHOLE_BODY_FENCE), None) if begin is not None else None
     r_start, r_end = _body_start(r_lines), _last_end(r_lines)
-    first_r = next((x for x in r_lines[r_start:] if _FENCE_BEGIN_RE.search(x)), None)
+    first_r = next((x for x in r_lines[r_start:] if FENCE_BEGIN_RE.search(x)), None)
     if begin is None or end is None or r_end < r_start or first_r is None:
         return None
     if _indent(first_r) != _indent(d_lines[begin]):

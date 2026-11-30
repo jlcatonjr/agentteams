@@ -162,6 +162,10 @@
         "type": "string"
       }
     },
+    "memory_index_include_ignored": {
+      "type": "boolean",
+      "description": "Present (true) only when the brief keeps gitignored files in the memory index; absent, they are left out except under workSummaries/, references/plans/ and the exact memory_index_extra_files."
+    },
     "advisories": {
       "type": "array",
       "description": "Non-fatal conditions the generator detected and wants an operator to see. Present only when at least one fired; absent otherwise. An advisory never blocks generation \u2014 it records a decision the descriptor's author may want to revisit (e.g. a research-type project with no external-retrieval capability enabled).",

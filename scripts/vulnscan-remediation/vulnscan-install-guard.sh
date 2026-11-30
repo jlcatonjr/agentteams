@@ -12,8 +12,10 @@
 #   2. when vulnscan-deploy.sh recorded a deploy (<state>/deployed.json, {"commit": <sha>, ...}), the installed
 #      distribution came from that commit's archive (its direct_url.json names .../agentteams-<first 8 of sha>).
 #      No record (a deploy before this check existed) checks 1 only.
-# A refusal is written to <state>/install-guard.json, logged on stderr and shown as a desktop notification; the
-# fix is to re-run vulnscan-deploy.sh. Needs PY from the caller; the state dir is passed explicitly, so a STATE
+# A refusal is written to <state>/install-guard.json (the current state, removed by the next pass), appended to
+# <state>/refusals.jsonl (the history: vulnscan_record in vulnscan-staleness.sh, with whether the notification was
+# shown, skipped as quiet, or failed and osascript's exit status), logged on stderr and shown as a desktop
+# notification; the fix is to re-run vulnscan-deploy.sh. Needs PY from the caller; the state dir is passed explicitly, so a STATE
 # inherited from the environment cannot redirect the check. Reads JSON
 # with the system python (/usr/bin/python3 -I), since the venv itself is what may be broken.
 
@@ -54,6 +56,18 @@ json.dump({"refused": sys.argv[1], "job": sys.argv[2], "fix": "re-run scripts/vu
            "notified": old.get("notified") if quiet else now.isoformat(timespec="seconds")}, open(sys.argv[3], "w"))
 print(1 if quiet else 0)' "$problem" "$who" "$state/install-guard.json" 2>/dev/null || echo 0)"
   echo "$(date -u +%FT%TZ) install-guard: REFUSED $who: $problem; re-run vulnscan-deploy.sh" >&2
-  [[ "$quiet" == 1 ]] || osascript -e "display notification \"${who//\"/\'} refused: ${problem//\"/\'}. Re-run vulnscan-deploy.sh.\" with title \"vulnscan: wrong agentteams installed\"" >/dev/null 2>&1 || true
+  local notified=quiet rc=""
+  if [[ "$quiet" != 1 ]]; then
+    osascript -e "display notification \"${who//\"/\'} refused: ${problem//\"/\'}. Re-run vulnscan-deploy.sh.\" with title \"vulnscan: wrong agentteams installed\"" >/dev/null 2>&1 \
+      && rc=0 || rc=$?
+    if [[ $rc == 0 ]]; then notified=json:true; else notified=json:false; fi
+  fi
+  if declare -F vulnscan_record >/dev/null || { [[ -f "${BASH_SOURCE[0]%/*}/vulnscan-staleness.sh" ]] \
+       && . "${BASH_SOURCE[0]%/*}/vulnscan-staleness.sh"; }; then
+    vulnscan_record "$state" "$who" problem "$problem" fix "re-run scripts/vulnscan-remediation/vulnscan-deploy.sh" \
+      notified "$notified" notify_rc "json:${rc:-null}"
+  else
+    echo "$(date -u +%FT%TZ) install-guard: no vulnscan-staleness.sh beside the guard: refusal not kept in refusals.jsonl" >&2
+  fi
   return 1
 }

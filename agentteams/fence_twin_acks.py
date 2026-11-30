@@ -83,7 +83,7 @@ def _row_problem(row: dict[str, str]) -> str:
         return "file must be the output-relative path the merge notice prints"
     if not _HEADING_RE.match(heading):
         return "heading must be the twin's heading line (## ... to ###### ...)"
-    if not _DIGEST_RE.match(digest):
+    if not _DIGEST_RE.fullmatch(digest):
         return f"digest must be {DIGEST_HEX} lowercase hex characters, as the kept-twin notice prints it"
     if len(reason) < MIN_REASON_CHARS:
         return f"reason is {len(reason)} characters; at least {MIN_REASON_CHARS} are required"

@@ -655,7 +655,7 @@ def _cap_output(data: bytes) -> tuple[str, bool]:
 
 
 def _check_base(root: Path, rel: str, base: Any) -> Path:
-    if not (base == "absent" or (isinstance(base, str) and _HEX64.match(base))):
+    if not (base == "absent" or (isinstance(base, str) and _HEX64.fullmatch(base))):
         raise ProposalError('base_sha256 must be a sha256 hex digest or "absent"')
     target = Path(os.path.realpath(root)) / rel
     current = _sha256(target)

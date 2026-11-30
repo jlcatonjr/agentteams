@@ -182,7 +182,7 @@ def _check_member(m: Any) -> dict[str, Any]:
             if not m["version"] or m["evidence"] or m["ids"]:
                 raise KnownError("an os-release entry keys on its version (no evidence, no advisory ids)")
         elif m["name"] == "host" and m["detail"].startswith(DOCROOT_DETAIL_PREFIX):
-            if not _EVIDENCE_RE.match(m["evidence"]) or m["version"] or m["ids"]:
+            if not _EVIDENCE_RE.fullmatch(m["evidence"]) or m["version"] or m["ids"]:
                 raise KnownError("a web-root host entry keys on its evidence: the audit's digest over the files' "
                                  "HMACs and the nginx deny rule (at least one of each); the audit must emit HOSTEVIDENCE")
         else:
@@ -224,7 +224,7 @@ def finding_identity(f: Finding) -> tuple[str, ...]:
 def _check_shape(record: dict[str, Any]) -> None:
     if not isinstance(record, dict) or (set(record) != {*FIELDS, "signature"} and set(record) != set(FIELDS)):
         raise KnownError("unexpected or missing fields (an entry has no prefix, scope or effect_class field)")
-    if not ENTRY_ID_RE.match(str(record["entry_id"])):
+    if not ENTRY_ID_RE.fullmatch(str(record["entry_id"])):
         raise KnownError("malformed entry_id")
     if record["kind"] not in ENTRY_KINDS:
         raise KnownError(f"kind must be one of {', '.join(ENTRY_KINDS)}")
@@ -254,14 +254,14 @@ def _check_shape(record: dict[str, Any]) -> None:
         raise KnownError("decision_ref must be {plan_slug, step} naming a decision-log row")
     _text(ref["plan_slug"], "decision_ref.plan_slug", limit=200)
     _text(ref["step"], "decision_ref.step", limit=200)
-    if not _KEY_ID_RE.match(str(record["key_id"])):
+    if not _KEY_ID_RE.fullmatch(str(record["key_id"])):
         raise KnownError(f"malformed key_id {record['key_id']!r}")
     _text(record["governance_dir"], "governance_dir", limit=1024)
     if not Path(record["governance_dir"]).is_absolute():
         raise KnownError("governance_dir must be absolute")
     lineage, count, renews = record["lineage"], record["renewal_count"], record["renews"]
     if not isinstance(lineage, list) or len(lineage) > MAX_LINEAGE \
-            or any(not ENTRY_ID_RE.match(str(i)) for i in lineage):
+            or any(not ENTRY_ID_RE.fullmatch(str(i)) for i in lineage):
         raise KnownError(f"lineage must list at most {MAX_LINEAGE} entry ids")
     if record["entry_id"] in lineage or len(set(lineage)) != len(lineage):
         raise KnownError("lineage repeats an id")
@@ -289,16 +289,25 @@ def is_trust_root(text: str) -> bool:
         text: A target, package name, detail or location.
 
     Returns:
-        True when the shared governance vocabulary or :data:`TRUST_ROOT_MARKERS` matches either form.
+        True when the shared governance vocabulary, another surface's constitution file (``AGENTS.md``,
+        ``.goosehints`` …) or :data:`TRUST_ROOT_MARKERS` matches either form.
+
+    Raises:
+        Nothing.
     """
-    from agentteams.cli.governance_targets import canon_path, target_is_governance_root
+    from agentteams.cli.governance_targets import (
+        canon_path,
+        target_is_elevated_constitution,
+        target_is_governance_root,
+    )
 
     forms = [text]
     if "/" in text or text.startswith("~"):   # path-like: a symlink must not hide where it points
         forms.append(os.path.realpath(os.path.expanduser(text)))
     for form in forms:
         canon = canon_path(form)
-        if canon and (target_is_governance_root(form) or any(m in canon for m in TRUST_ROOT_MARKERS)):
+        if canon and (target_is_governance_root(form) or target_is_elevated_constitution(form)
+                      or any(m in canon for m in TRUST_ROOT_MARKERS)):
             return True
     return False
 
@@ -311,6 +320,9 @@ def refusal_reason(record: dict[str, Any]) -> str | None:
 
     Returns:
         A reason, or None.
+
+    Raises:
+        Nothing for a shape-checked entry.
     """
     texts = [record["target"]]
     for m in record["members"]:
@@ -322,7 +334,8 @@ def refusal_reason(record: dict[str, Any]) -> str | None:
     hit = next((t for t in texts if t and is_trust_root(t)), None)
     if hit is not None:
         return f"{hit!r} names a trust root (signing store, roster, secrets, integrity manifest, constitution, " \
-               "grants/ledger, the known index or store, the decisions log, the vulnscan install)"
+               "another surface's constitution, grants/ledger, the known index or store, the decisions log, " \
+               "the vulnscan install)"
     return None
 
 
@@ -591,7 +604,7 @@ def install(record: dict[str, Any]) -> Path:
         KnownError: Unsigned or malformed record.
         FileExistsError: An entry with this id exists.
     """
-    if not ENTRY_ID_RE.match(str(record.get("entry_id", ""))) or not record.get("signature"):
+    if not ENTRY_ID_RE.fullmatch(str(record.get("entry_id", ""))) or not record.get("signature"):
         raise KnownError("refusing to install an unsigned or malformed entry")
     d = store_dir()
     d.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -611,7 +624,7 @@ def remove(entry_id: str) -> bool:
     Returns:
         Whether a file was removed.
     """
-    if not ENTRY_ID_RE.match(entry_id):
+    if not ENTRY_ID_RE.fullmatch(entry_id):
         return False
     path = store_dir() / f"{entry_id}.json"
     if path.is_file() and not path.is_symlink():

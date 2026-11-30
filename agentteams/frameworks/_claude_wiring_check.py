@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -263,5 +264,75 @@ def gate_warnings(project_root: Path) -> list[str]:
     return gate_and_deny_merged(ex, lv, _read_live(claude_dir / "settings.local.json"))[1]
 
 
-__all__ = ["GATE_COMMAND", "GATE_SCRIPT", "GATE_TOOLS", "gate_and_deny_merged", "gate_warnings",
-           "verify_emitted_sandbox_merged"]
+#: What :func:`gate_status` does not establish, named wherever its result is printed.
+GATE_NOT_CHECKED = ("not checked: user-level and managed Claude settings (which can disable hooks), the hook "
+                    "script's content (only its presence) and the gate's interpreter; run --check-wiring for the "
+                    "interpreter")
+#: The :func:`gate_status` statuses.
+GATE_WIRED, GATE_NOT_WIRED, GATE_UNKNOWN = "wired in project settings", "NOT WIRED", "UNKNOWN"
+
+
+def gate_status(project_root: Path) -> tuple[str, list[str]] | None:
+    """Whether the project's own Claude settings wire the constitutional gate, read from files only.
+
+    :data:`GATE_NOT_WIRED` when ``disableAllHooks`` is true in ``.claude/settings.json`` or
+    ``.claude/settings.local.json``, when no ``hooks.PreToolUse`` entry in either runs exactly :data:`GATE_COMMAND`
+    with a matcher covering the required tools, or when the hook script is missing; :data:`GATE_UNKNOWN` when either
+    file is unreadable; else :data:`GATE_WIRED`. That is all it establishes (:data:`GATE_NOT_CHECKED`): it starts
+    no process, so it runs nothing an agent could plant in the project (the interpreter check, which runs Python in
+    the hooks dir, stays with ``--check-wiring``). The reasons are fixed phrases: no live settings value is echoed.
+
+    Args:
+        project_root: The project root.
+
+    Returns:
+        ``(status, reasons)``, or None when no Claude gate was emitted (neither the hook script nor the example).
+
+    Raises:
+        None.
+    """
+    claude_dir = project_root / ".claude"
+    hook = claude_dir / "hooks" / GATE_SCRIPT
+    example = _read_live(claude_dir / "settings.hooks.example.json")
+    if not hook.is_file() and not example:
+        return None
+    live, local = _read_live(claude_dir / "settings.json"), _read_live(claude_dir / "settings.local.json")
+    if live is None or local is None:
+        return GATE_UNKNOWN, [".claude/settings.json or settings.local.json is unreadable or not a JSON object"]
+    reasons = []
+    if any(s.get("disableAllHooks") is True for s in (live, local)):
+        reasons.append("disableAllHooks is true in the project settings")
+    command, tools = _example_gate(example or {})
+    entries = _gate_entries(live, command) + _gate_entries(local, command)
+    if not any(_covers(e.get("matcher"), tools) for e in entries):
+        reasons.append("no hooks.PreToolUse entry in .claude/settings.json or settings.local.json runs the gate")
+    if not hook.is_file():
+        reasons.append(f"the hook script .claude/hooks/{GATE_SCRIPT} is missing")
+    return (GATE_NOT_WIRED, reasons) if reasons else (GATE_WIRED, [])
+
+
+def print_gate_inactive_note(manifest: dict[str, Any], project_root: Path) -> bool:
+    """After a Claude render or ``--update``: one stderr NOTE when the project settings do not wire the gate.
+
+    Args:
+        manifest: The team manifest (only a ``claude`` team is checked).
+        project_root: The project root.
+
+    Returns:
+        True iff the note was printed.
+
+    Raises:
+        None.
+    """
+    found = gate_status(project_root) if manifest.get("framework") == "claude" else None
+    if found is None or found[0] == GATE_WIRED:
+        return False
+    print(f"  NOTE: constitutional gate: {found[0]} ({'; '.join(found[1])}), so no content-bearing write is "
+          "checked. Run `agentteams --check-wiring` for the fix (operator step; agentteams never edits settings.json).",
+          file=sys.stderr)
+    return True
+
+
+__all__ = ["GATE_COMMAND", "GATE_NOT_CHECKED", "GATE_NOT_WIRED", "GATE_SCRIPT", "GATE_TOOLS", "GATE_UNKNOWN",
+           "GATE_WIRED", "gate_and_deny_merged", "gate_status", "gate_warnings",
+           "print_gate_inactive_note", "verify_emitted_sandbox_merged"]

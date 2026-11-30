@@ -642,3 +642,55 @@ def test_runner_start_refuses_when_a_wasm_jails_runtime_is_absent(project, key_f
         R.Runner(root, root / "brief.json", P.load_policy(brief, brief_rel="brief.json"))
     assert R.Runner(root, root / "brief.json", P.load_policy({**brief, "confined_programs": {}},
                                                              brief_rel="brief.json")).close() is None
+
+
+def _status_entries(root):
+    out = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=root, check=True,
+                         capture_output=True, text=True).stdout
+    return [line for line in out.splitlines() if R.STATUS_REL in line]
+
+
+def test_runner_ignores_its_status_tree_in_a_team_rendered_without_the_ignore_file(runner, project):
+    """A team rendered before the status tree's ignore file shipped must not show the heartbeat in git status."""
+    root, _ = project
+    assert (root / R.STATUS_HEARTBEAT_REL).is_file()
+    assert (root / R.STATUS_REL / ".gitignore").read_text() == R.STATUS_GITIGNORE
+    # Only the ignore file itself is left to commit, exactly as a fresh render ships it.
+    assert _status_entries(root) == [f"?? {R.STATUS_REL}/.gitignore"]
+
+
+def test_runner_keeps_an_existing_status_ignore_file_and_follows_no_link(project, key_file, tmp_path):
+    root, policy = project
+    (root / R.STATUS_REL).mkdir()
+    target = tmp_path / "outside.txt"
+    target.write_text("operator\n")
+    (root / R.STATUS_REL / ".gitignore").symlink_to(target)
+    r = R.Runner(root, root / "brief.json", policy)
+    r.close()
+    assert (root / R.STATUS_REL / ".gitignore").is_symlink()
+    assert target.read_text() == "operator\n"
+    (root / R.STATUS_REL / ".gitignore").unlink()
+    (root / R.STATUS_REL / ".gitignore").write_text("heartbeat\n")
+    r = R.Runner(root, root / "brief.json", policy)
+    r.close()
+    assert (root / R.STATUS_REL / ".gitignore").read_text() == "heartbeat\n"
+
+
+def test_a_status_dir_swapped_for_a_link_before_the_ignore_write_is_refused(project, key_file, tmp_path, monkeypatch):
+    """The ignore file is written through a no-follow handle on the status dir, so a swap after the check fails."""
+    root, policy = project
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    real_lexists = os.path.lexists
+
+    def _swap(path):
+        if str(path).endswith(f"{R.STATUS_REL}/.gitignore"):
+            status = root / R.STATUS_REL
+            status.rename(tmp_path / "moved-status")
+            status.symlink_to(outside)
+        return real_lexists(path)
+
+    monkeypatch.setattr(R.os.path, "lexists", _swap)
+    with pytest.raises(OSError):
+        R.Runner(root, root / "brief.json", policy)
+    assert list(outside.iterdir()) == []

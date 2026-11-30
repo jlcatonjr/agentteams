@@ -129,7 +129,7 @@ def rewrite_specs(text: str, specs: dict[str, tuple[str, str]]) -> str:
             for k, v in specs.items()):
         raise TypeError("rewrite_specs takes a string and a {name: (section, spec)} dict of strings")
     for name, (section, spec) in specs.items():
-        if section not in DEP_SECTIONS or not _SPEC.match(spec):
+        if section not in DEP_SECTIONS or not _SPEC.fullmatch(spec):
             raise ValueError(f"{name}: only a {'/'.join(DEP_SECTIONS)} spec of the form ^X.Y.Z is written")
     expected = json.loads(text)
     if not isinstance(expected, dict):
@@ -183,7 +183,7 @@ def check_package_json_edit(rel: str, old: bytes, new: bytes) -> None:
             if x[name] == y[name]:
                 continue
             was, now = x[name], y[name]
-            m = _SPEC.match(now) if isinstance(now, str) else None
+            m = _SPEC.fullmatch(now) if isinstance(now, str) else None
             if not (isinstance(was, str) and m and direct_section({section: {name: was}}, name)) or \
                     tuple(map(int, m.groups())) <= _numbers(was):
                 raise ValueError(f"{rel}: {section}.{name}: {str(was)[:40]} -> {str(now)[:40]} is not a raise "

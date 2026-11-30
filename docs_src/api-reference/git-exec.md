@@ -32,5 +32,6 @@ The module is integrity-pinned: the pinned `proposals`, `operator_signing`, `sig
 | Name | Purpose |
 |---|---|
 | `git_argv(cwd, *args, hardened=False, override_hooks=True) -> list[str]` | Build the argv (`-C cwd` unless `cwd` is `None`). |
-| `run_git(cwd, *args, hardened=False, env=None, timeout=None, text=True, devnull_stdin=False, run_cwd=None, override_hooks=True)` | Run it; returns the `CompletedProcess` and never raises on a non-zero exit. |
+| `run_git(cwd, *args, hardened=False, env=None, timeout=None, text=True, devnull_stdin=False, run_cwd=None, override_hooks=True, input=None)` | Run it (`input` is fed to stdin); returns the `CompletedProcess` and never raises on a non-zero exit. |
 | `HARDENING_CONFIG`, `HARDENED_ENV` | The overrides above. |
+| `scrubbed_env() -> dict[str, str]` | The process environment without `SCRUBBED_VARS` (the variables that move the repository, index or objects, `GIT_CONFIG_PARAMETERS`/`_COUNT`/`_GLOBAL`/`_SYSTEM`/`_NOSYSTEM`, `GIT_EXEC_PATH`) and `SCRUBBED_PREFIXES` (`GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*`, `GIT_TRACE*`), plus `HARDENED_ENV` and a C locale. For a read-only query whose answer must come from the repository itself; the memory index's gitignore filter uses it. |

@@ -153,7 +153,7 @@ def validate(doc: object, *, signed: bool = True) -> dict:
     seq = doc.get("sequence")
     if not isinstance(seq, int) or isinstance(seq, bool) or seq < 1:
         raise ToolchainGroupError("sequence must be a positive integer")
-    if not isinstance(doc.get("key_id"), str) or not _KEY_ID_RE.match(doc["key_id"]):
+    if not isinstance(doc.get("key_id"), str) or not _KEY_ID_RE.fullmatch(doc["key_id"]):
         raise ToolchainGroupError("key_id must be a bare key-file stem")
     group = doc.get("group")
     if not isinstance(group, list) or not group or not all(isinstance(r, str) and _REPO_ID_RE.fullmatch(r)
@@ -263,7 +263,7 @@ def workspace_repo(project_root: Path) -> str | None:
                               capture_output=True, text=True, timeout=10, check=False)
     except (OSError, subprocess.SubprocessError):
         return None
-    m = _ORIGIN_RE.match(proc.stdout.strip()) if proc.returncode == 0 else None
+    m = _ORIGIN_RE.fullmatch(proc.stdout.strip()) if proc.returncode == 0 else None
     return m.group(1) if m and _REPO_ID_RE.fullmatch(m.group(1)) else None
 
 
@@ -284,7 +284,8 @@ def lineage_problem(doc: dict, governance_dir: Path, halt_dirs: tuple[Path, ...]
     """Why the file's ``derives_from`` lineage does not hold, or None (C-2 along the chain).
 
     Each parent must be recorded in *governance_dir*'s decisions log by an authorizing row (``PASS``, or ``CONDITIONAL
-    PASS`` with verified conditions) that is authentic now (approved author, signature, lineage); the whole ancestor
+    PASS`` with verified conditions) that is authentic and unexpired now (approved author, signature, lineage,
+    ``expires_at``); the whole ancestor
     chain must be recorded and acyclic; and no unretracted HALT on a parent or any ancestor may stand in any of
     *halt_dirs*' logs.
 
@@ -297,6 +298,7 @@ def lineage_problem(doc: dict, governance_dir: Path, halt_dirs: tuple[Path, ...]
         A one-line reason, or None.
     """
     from agentteams.cli import decision_log as dl
+    from agentteams.cli.decision_expiry import assert_unexpired
     from agentteams.cli.decision_lineage import _build_lineage_map, _row_action_id, _transitive_ancestors
 
     try:
@@ -327,6 +329,7 @@ def lineage_problem(doc: dict, governance_dir: Path, halt_dirs: tuple[Path, ...]
             dl._assert_authorizing_row_is_authentic(authorizing[-1], output_dir=governance_dir,
                                                     signing_active=dl._decision_signing_active(fieldnames),
                                                     action=lineage_action)
+            assert_unexpired(authorizing[-1], action=lineage_action)   # an expired parent no longer authorizes
             chain += [lineage_action, *sorted(_transitive_ancestors(lineage_action, lineage_map))]
         # C-2 along the whole chain, by exact id in every dir: a surface's own log rarely holds the parent row, so
         # its ancestor walk would find nothing; the governance log's chain is checked id by id instead.
@@ -607,9 +610,9 @@ def _parse_lock(lockfile: Path) -> tuple[dict[str, tuple[str, str]], dict[str, s
     tags: dict[str, str] = {}
     for number, line in enumerate(lockfile.read_text(encoding="utf-8").splitlines(), 1):
         line = line.strip()
-        if (m := _LOCK_PIN_RE.match(line)):
+        if (m := _LOCK_PIN_RE.fullmatch(line)):
             into, value = pins, (m.group(2), m.group(3))
-        elif (m := _LOCK_TAG_RE.match(line)):
+        elif (m := _LOCK_TAG_RE.fullmatch(line)):
             into, value = tags, m.group(2)
         elif _LOCK_PINLIKE_RE.match(line):
             raise ToolchainLockError(f"{lockfile}:{number}: looks like a pin or tag but is malformed: {line!r}")

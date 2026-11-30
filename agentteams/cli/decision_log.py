@@ -37,12 +37,14 @@ from agentteams.cli.decision_lineage import (  # noqa: F401  (re-exported: tests
     _transitive_ancestors,
 )
 from agentteams.cli.clearance_binding import lstat_or_none  # not Path.exists(): False on any OSError (3.14, C-2)
+from agentteams.cli.decision_expiry import EXPIRES_AT_FIELD
 from agentteams.cli.decision_text import TEXT_DIGEST_FIELD, assert_text_bound, bind_text_digest
 from agentteams.cli.effect_classifier import (
     EffectClassifierError,
     non_eligibility_reason,
     requires_operator_signature,
 )
+from agentteams.cli.gates_only import assert_operator_signed
 from agentteams.cli.signed_ledger import (
     SIG_SCHEME_ED25519,
     load_hmac_key,
@@ -90,9 +92,9 @@ def _security_decision_schema_kind(actual_columns: list[str]) -> str:
         if required.issubset(normalized):
             return schema_kind
     raise RuntimeError(
-        "security decisions log is malformed: expected either the legacy header "
-        "timestamp,requesting_agent,action_reviewed,verdict,conditions,conditions_verified "
-        "or the current repository header date,plan_slug,step,decision,status,conditions,conditions_verified,evidence,owner"
+        "security decisions log is malformed: its header must contain at least the legacy columns "
+        "timestamp,requesting_agent,action_reviewed,verdict,conditions,conditions_verified (a signed row also "
+        "needs the signing columns) or the current columns date,plan_slug,step,decision,status,conditions,conditions_verified,evidence,owner"
     )
 
 
@@ -252,8 +254,8 @@ def _decision_signature_payload(row: dict[str, str]) -> str:
 #: class (``effect_classifier``), so leaving them unsigned let a keyless writer clear a narrow
 #: scope (widening the grant) or rewrite a signed row's granted capabilities while its signature
 #: still verified (security review of merge-mode adopt, condition 1, 2026-10-05). ``text_digest``
-#: (last, so earlier ordering is unchanged) binds the free-text ``conditions``/``evidence``; a
-#: mismatch fails like a bad signature (:mod:`agentteams.cli.decision_text`). Rows without these
+#: binds the free-text ``conditions``/``evidence``; a mismatch fails like a bad signature
+#: (:mod:`agentteams.cli.decision_text`). ``expires_at`` comes after it. Rows without these
 #: columns sign exactly as before.
 _OPTIONAL_SIGNED_AXES: tuple[str, ...] = (
     _DERIVES_FROM_FIELD,
@@ -268,6 +270,7 @@ _OPTIONAL_SIGNED_AXES: tuple[str, ...] = (
     "effect_cross_repo",
     "effect_bulk",
     TEXT_DIGEST_FIELD,
+    EXPIRES_AT_FIELD,   # last: a row without it signs as before (agentteams.cli.decision_expiry)
 )
 
 
@@ -356,7 +359,7 @@ SIGNED_DECISION_COLUMNS: tuple[str, ...] = (
     "date", "action_reviewed", "verdict", "scope", "conditions", "conditions_verified",
     "evidence", "author", "derives_from", "effect_class", "effect_grants", "effect_targets",
     "effect_relaxes", "effect_destructive", "effect_cross_repo", "effect_bulk", TEXT_DIGEST_FIELD,
-    "sig_scheme", "key_id", "prev_digest", "signature",
+    EXPIRES_AT_FIELD, "sig_scheme", "key_id", "prev_digest", "signature",
 )
 
 
@@ -559,7 +562,7 @@ def _load_verify_key(output_dir: Path, key_id: str, *, signature: str) -> str:
             *unavailable* — the availability gate), or it cannot be read / escapes the store, or
             the key is retired and ``signature`` is not in its signed snapshot (``key_retirement``).
     """
-    if not key_id or not _KEY_ID_RE.match(key_id):
+    if not key_id or not _KEY_ID_RE.fullmatch(key_id):
         raise RuntimeError(f"relaxing authorization names a missing/invalid key_id ({key_id!r})")
     store = output_dir / _VERIFY_KEY_STORE_REL
     path = store / f"{key_id}.pub.pem"
@@ -651,10 +654,8 @@ def _assert_authorizing_row_is_authentic(
     signed ``sig_scheme`` is ed25519 is always Ed25519-verified, never HMAC, whatever its verdict (rc.11).
     """
     if not _scope_permits(row, action):
-        raise RuntimeError(
-            f"decision authorizing '{action}' declares scope {row.get('scope')!r}, which does "
-            f"not include '{action}'"
-        )
+        raise RuntimeError(f"decision authorizing '{action}' declares scope {row.get('scope')!r}, which does "
+                           f"not include '{action}'")
 
     # Workstream E: categorical non-eligibility, checked BEFORE any signature so a valid signature
     # cannot buy an ineligible effect. Some effects (writing a governance/trust root, a sweeping
@@ -700,6 +701,7 @@ def _assert_authorizing_row_is_authentic(
         _assert_relaxing_row_is_traceable(row, output_dir=output_dir, action=action)
         _assert_ed25519_sufficient(row, output_dir=output_dir, action=action)
         return
+    assert_operator_signed(row, output_dir=output_dir, action=action)  # gates-only mode: nothing but ed25519 below
     if (row.get("sig_scheme") or "").strip().lower() == SIG_SCHEME_ED25519:
         # rc.11: dispatch on the SIGNED scheme. An ed25519 row (any authorizing verdict, governed or not)
         # verifies against the team's verify key and never falls back to HMAC (fail-closed), so no

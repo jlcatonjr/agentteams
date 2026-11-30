@@ -46,6 +46,11 @@ CLI
      "touches": ["origin/feat/x (remote branch)", "GitHub PR"],
      "destructive": false, "clearance": "", "confirm": false, "cwd": ""}
 
+A spec that names a trust root (a governance root, another surface's constitution such as ``AGENTS.md``, a
+capability grant or signing material) or runs a self-update render (``agentteams --self``) is refused. The check
+reads names; it does not catch a ``python -c`` import of the CLI, a wrapper script or ``make`` target, flags or
+paths built at run time, globs such as ``AGENTS.m?``, or a pre-existing symlink (paths are not resolved).
+
 Stdlib only.
 """
 
@@ -65,9 +70,10 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from agentteams.atomicio import write_new_atomic
-from agentteams.cli.governance_targets import target_is_governance_root
+from agentteams.cli.governance_targets import target_is_elevated_constitution, target_is_governance_root
 # scan.py is integrity-pinned, so its pattern list is reused rather than edited or copied.
 from agentteams.scan import _CREDENTIAL_PATTERNS
+from agentteams.slugs import is_agent_slug
 
 #: First line after the shebang; :func:`handoff_status` keys on it.
 MARKER = "# AGENTTEAMS-SANDBOX-HANDOFF v1"
@@ -79,7 +85,6 @@ SANDBOX_ENV_MARKERS: dict[str, str] = {
     "CODEX_SANDBOX": "codex",
 }
 
-_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
 _RESULT_RE = re.compile(r"^HANDOFF-RESULT: (ok|failed)(?: rc=(\d+))?(?: step=(\d+))?", re.MULTILINE)
 _SHA_RE = re.compile(r"^HANDOFF-SCRIPT-SHA256: ([0-9a-f]{64})", re.MULTILINE)
 
@@ -93,12 +98,15 @@ _EXTRA_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 #: Capability grants and signing material outside ``governance_targets.GOVERNANCE_TARGET_STEMS`` (which covers
-#: the constitution, rosters, integrity manifest, ledgers and verify keys). With those stems, a handoff naming
-#: any of them is refused even though the operator reviews it (C-3, Rule 15(c)): a reviewed-looking script is
-#: exactly how a forged grant would arrive. The operator changes these by hand. Case-insensitive substrings.
+#: the constitution, rosters, integrity manifest, ledgers and verify keys) and outside
+#: ``target_is_elevated_constitution`` (the other surfaces' constitution files: ``AGENTS.md``,
+#: ``AGENTS.override.md``, ``.goosehints``, ``CLAUDE.local.md``, ``.github/instructions/``). With those two, a
+#: handoff naming any of them is refused even though the operator reviews it (C-3, Rule 15(c)): a
+#: reviewed-looking script is exactly how a forged grant would arrive. The operator changes these by hand.
+#: Case-insensitive substrings.
 EXTRA_TRUST_ROOT_TOKENS: tuple[str, ...] = (
     ".claude/settings.json", ".claude/settings.local.json", ".claude/hooks", "settings.hooks.example.json",
-    "confined-run.example.sh", "management-authority.json", "agents.md", ".config/agentteams/keys",
+    "confined-run.example.sh", "management-authority.json", ".config/agentteams/keys",
     "agentteams_management_signing_key", "agentteams_decision_signing_key", "agentteams_proposal_ledger_key",
     ".agentteams/carveouts.json", "exception-registry.json", "carveout-high-water.json",
 )
@@ -310,23 +318,89 @@ def find_secrets(text: str) -> list[str]:
     return hits
 
 
+def _trust_root_rule(text: str) -> str:
+    """Name the rule ``text`` matches (empty when none): the reason printed beside it in a refusal."""
+    if target_is_governance_root(text):
+        return "governance root"
+    if target_is_elevated_constitution(text):
+        return "another surface's constitution"
+    if any(t in text.lower() for t in EXTRA_TRUST_ROOT_TOKENS):
+        return "capability grant or signing material"
+    return ""
+
+
+#: A self-update render: a step with a word naming this tool (``agentteams``, ``…/agentteams``, ``build_team.py``, or
+#: ``agentteams``/``build_team`` after ``-m``) and, anywhere in the same step, a ``--self`` word (``--sel`` is the
+#: abbreviation argparse accepts, ``--self=…`` is the same flag). It rewrites this tool's own constitution and every
+#: agent file, so it is a trust-root write whatever the spec says (Rule 15: derived, not declared); the operator
+#: runs it directly. Deliberately over-matching: the two words need not belong to one command, so ``';'`` quoted
+#: as an argument cannot split them. A consumer-project ``agentteams --update … --merge --yes`` is not one.
+_SELF_FLAG = re.compile(r"--self?(?:=.*)?", re.DOTALL)
+_TOOL_NAMES = frozenset({"agentteams", "build_team.py"})
+_TOOL_MODULES = ("agentteams", "build_team")
+
+
+def _step_words(run: str, depth: int = 0) -> list[str]:
+    """The words of ``run``, plus the words inside any word that is itself a command line (``bash -c '…'``)."""
+    words = _command_words(run)
+    if depth < 3:
+        words += [w for word in words if any(c.isspace() for c in word) for w in _step_words(word, depth + 1)]
+    return words
+
+
+def _is_self_render(run: str) -> bool:
+    """Whether ``run`` names this tool and a ``--self`` flag anywhere in the step (see :data:`_SELF_FLAG`)."""
+    words = _step_words(run)
+    names_tool = any(
+        w.rsplit("/", 1)[-1] in _TOOL_NAMES
+        or (prev == "-m" and w.split(".", 1)[0] in _TOOL_MODULES)
+        or (w.startswith("-m") and w[2:].split(".", 1)[0] in _TOOL_MODULES)
+        for prev, w in zip(["", *words], words))
+    return names_tool and any(_SELF_FLAG.fullmatch(w) for w in words)
+
+
+def _command_words(run: str) -> list[str]:
+    """Split ``run`` into shell words: quotes removed, operators and redirections as words of their own.
+
+    ``#`` is kept as text, because bash reads ``x#CLAUDE.md`` as one word; unbalanced quotes fall back to a
+    whitespace split.
+    """
+    lexer = shlex.shlex(run, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    try:
+        return list(lexer)
+    except ValueError:
+        return run.split()
+
+
 def trust_roots_named(spec: HandoffSpec) -> list[str]:
-    """Return the trust roots / capability grants a spec's ``touches`` and commands name.
+    """Return the trust roots / capability grants a spec's ``touches`` and commands name or write.
+
+    Every ``touches`` entry and every command word is checked, message text included. A self-update render (an
+    ``agentteams`` / ``build_team`` command with ``--self``) is reported too: any step with a word naming the tool
+    and a ``--self`` word, after quote removal and inside ``bash -c`` strings (see :data:`_SELF_FLAG`).
+
+    Not caught (the check reads names, it does not run or resolve anything): a ``python -c`` import of the CLI,
+    a wrapper script or ``make`` target, flags or paths built at run time, globs such as ``AGENTS.m?``, and a
+    symlink that already points at a trust root.
 
     Args:
         spec: The spec to check.
 
     Returns:
-        The offending ``touches`` entries and command tokens, sorted and de-duplicated.
+        One ``"<entry or word> (<rule>)"`` per offending ``touches`` entry, command word or self-update command,
+        sorted and de-duplicated.
+
+    Raises:
+        Nothing.
     """
-    candidates = list(spec.touches)
+    hits = {f"{t} ({rule})" for t in spec.touches if (rule := _trust_root_rule(t))}
     for step in (*spec.steps, *spec.verify):
-        try:
-            candidates += shlex.split(step.run, comments=True)
-        except ValueError:
-            candidates += step.run.split()
-    hits = {c for c in candidates
-            if target_is_governance_root(c) or any(t in c.lower() for t in EXTRA_TRUST_ROOT_TOKENS)}
+        words = _command_words(step.run)
+        hits |= {f"{w} ({rule})" for w in words if (rule := _trust_root_rule(w))}
+        if _is_self_render(step.run):
+            hits.add(f"{step.run} (self-update render with --self: the operator runs it directly)")
     return sorted(hits)
 
 
@@ -394,7 +468,7 @@ def validate_spec(spec: HandoffSpec) -> None:
             clearance, a destructive command in a spec not marked ``destructive``, a ``cwd`` that escapes the root, a malformed ``requires`` name, a single-line field
             containing a newline, a trust-root path or signing-key name, or credential-shaped content.
     """
-    if not _SLUG_RE.fullmatch(spec.slug):
+    if not is_agent_slug(spec.slug, max_len=80):
         raise HandoffError(f"slug {spec.slug!r} must be lowercase letters, digits and hyphens (max 80)")
     if not spec.purpose:
         raise HandoffError("'purpose' is required: say what running the script accomplishes")

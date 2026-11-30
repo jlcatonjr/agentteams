@@ -210,7 +210,7 @@ def _blocks(lines: list[str]) -> list[dict[str, Any]]:
             out.append({"start": i, "end": len(lines)})
             if len(out) > 1:
                 out[-2]["end"] = i
-        elif out and (m := _FIELD.match(line)):
+        elif out and (m := _FIELD.fullmatch(line)):
             out[-1].setdefault(m[1], m[2])
     return out
 
@@ -244,8 +244,8 @@ def check_lock_edit(rel: str, old: bytes, new: bytes, *, planned: dict[tuple[str
         if x == y:
             continue
         blk = next((k for k in blocks if k["start"] < i < k["end"]), None)
-        mx, my = _FIELD.match(x), _FIELD.match(y)
-        dx, dy = _DEP.match(x), _DEP.match(y)
+        mx, my = _FIELD.fullmatch(x), _FIELD.fullmatch(y)
+        dx, dy = _DEP.fullmatch(x), _DEP.fullmatch(y)
         if blk and mx and my and mx[1] == my[1] == "version":
             src, name = str(blk.get("source", "")), str(blk.get("name", ""))
             if not (src.startswith(CRATES_IO_SOURCES) and CRATE_NAME.fullmatch(name) and blk.get("version") == mx[2]

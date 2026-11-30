@@ -241,3 +241,103 @@ def test_retiring_excludes_only_the_named_lapsed_entry(tmp_path):
     er.assert_within_aggregate_cap(tmp_path, adding=1, retiring=["stale"])
     with pytest.raises(er.ExceptionRegistryError):
         er.assert_within_aggregate_cap(tmp_path, adding=1, retiring=["other"])
+
+
+# --- signed relaxing clearances whose gate would refuse them at the cap (--audit-exceptions) -----------------
+
+def _signed_rows(root: Path, *rows: dict) -> None:
+    import csv
+
+    from agentteams.cli.decision_log import SIGNED_DECISION_COLUMNS
+
+    (root / "references").mkdir(parents=True, exist_ok=True)
+    with (root / "references" / "security-decisions.log.csv").open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=["timestamp", "requesting_agent", *SIGNED_DECISION_COLUMNS, "consumed"])
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({"verdict": "PASS", "author": "security", "sig_scheme": "ed25519", "key_id": "op-1",
+                             "signature": "ab12", **row})
+
+
+def _relax(date: str, action: str, **over: str) -> dict:
+    return {"date": date, "action_reviewed": action, "scope": action, "effect_relaxes": action, **over}
+
+
+def _over_cap_team(tmp_path: Path, cap: int) -> Path:
+    _write(tmp_path, {"version": 1, "cap": {"max_active_relaxing": cap},
+                      "exceptions": [_entry("held@1", action="s10-cooldown-exempt:o/r")]})
+    _signed_rows(tmp_path,
+                 _relax("2026-11-01", "sandbox-os-off:claude"),
+                 _relax("2026-11-02", "sandbox-os-off:goose", consumed="yes"),
+                 _relax("2026-11-03", "native-exec-keep:claude", sig_scheme="hmac"),
+                 _relax("2026-11-04", "wasm-grant-widen:claude", verdict="HALT"),
+                 {"date": "2026-11-05", "action_reviewed": "grant-cross-repo-write", "effect_grants": "write:cross-repo"},
+                 _relax("2026-11-06", "sandbox-wasm-off:claude"),   # one-shot: its gate does not check the cap
+                 _relax("2026-11-07", "native-exec-keep:goose", expires_at="2026-11-08T00:00:00Z"))   # expired
+    return tmp_path
+
+
+def test_over_cap_signed_rows_reported(tmp_path):
+    notes = er.over_cap_signed_rows(_over_cap_team(tmp_path, cap=1))
+    assert len(notes) == 1, notes
+    assert notes[0].startswith("'sandbox-os-off:claude' (2026-11-01) is signed, but its gate would refuse")
+    assert "over the cap of 1" in notes[0]
+
+
+def test_over_cap_signed_rows_silent_within_cap(tmp_path):
+    assert er.over_cap_signed_rows(_over_cap_team(tmp_path, cap=2)) == []   # negative control
+
+
+def test_audit_exceptions_notes_over_cap_rows_without_failing(tmp_path, capsys):
+    import build_team
+
+    assert build_team.main(["--audit-exceptions", "--output", str(_over_cap_team(tmp_path, cap=1))]) == 0
+    assert "[NOTE] 'sandbox-os-off:claude' (2026-11-01) is signed" in capsys.readouterr().err
+
+
+def test_activating_families_follow_the_gates_cap_calls():
+    """Every gate that calls assert_within_aggregate_cap contributes its family, and no other family is listed."""
+    import re
+
+    from agentteams.cli import (adopt_merge_gate, collab_send_gate, reconcile_apply_gate, s10_deprecation_gate,
+                                s10_exempt_gate)
+    from agentteams.cli.sandbox_effects import SANDBOX_RELAXATION_KINDS
+
+    cli = Path(er.__file__).parent
+    callers = sorted(f.name for f in cli.glob("*.py")
+                     if f.name != "exception_registry.py" and "assert_within_aggregate_cap(" in f.read_text("utf-8"))
+    sandbox_src = (cli / "sandbox_relaxation_gate.py").read_text("utf-8")
+    one_shot = {m.group(1) for m in re.finditer(r"Relaxation\((\w+), [^)]*standing=False\)", sandbox_src)}
+    from agentteams.cli import sandbox_effects
+
+    one_shot_kinds = {getattr(sandbox_effects, name) for name in one_shot}
+    expected = {
+        "adopt_merge_gate.py": {adopt_merge_gate.ACTION},
+        "collab_send_gate.py": {collab_send_gate.TARGET_KIND},
+        "reconcile_apply_gate.py": {reconcile_apply_gate.ACTION},
+        "s10_deprecation_gate.py": {s10_deprecation_gate.DEPRECATION_ACTION},
+        "s10_exempt_gate.py": {s10_exempt_gate.S10_EXEMPT_KIND},
+        "sandbox_relaxation_gate.py": set(SANDBOX_RELAXATION_KINDS) - one_shot_kinds,
+    }
+    assert callers == sorted(expected), "a gate started or stopped checking the cap: update ACTIVATING_FAMILIES"
+    assert one_shot_kinds == {"sandbox-wasm-off", "gate-policy-weaken"}
+    assert set(er.ACTIVATING_FAMILIES) == set().union(*expected.values())
+    assert {"reconcile-apply-widen", "s10-cooldown-deprecated"} <= set(er.ACTIVATING_FAMILIES)
+
+
+@pytest.mark.parametrize("exceptions", [["not-an-object"], [{"id": "x", "status": 7}],
+                                        [{"id": "x", "status": "active", "expires": 20990101}]])
+def test_signing_cap_check_refuses_a_malformed_entry_cleanly(exceptions, tmp_path):
+    _write(tmp_path, {"version": 1, "exceptions": exceptions})
+    activating, message = er.signing_cap_check(tmp_path, "sandbox-os-off:claude")
+    assert activating and "exception registry is malformed" in message and "--audit-exceptions" in message
+    assert er.signing_cap_check(tmp_path, "grant-cross-repo-write")[0] is False   # notice family: still reported
+
+
+def test_a_registry_that_is_not_utf8_refuses_cleanly(tmp_path):
+    (tmp_path / "references").mkdir()
+    (tmp_path / er.EXCEPTION_REGISTRY_REL).write_bytes(b'{"exceptions": ["\xff\xfe"]}')
+    with pytest.raises(er.ExceptionRegistryError, match="exception registry is unreadable"):
+        er.load_registry(tmp_path)
+    activating, message = er.signing_cap_check(tmp_path, "sandbox-os-off:claude")
+    assert activating and "unreadable" in message

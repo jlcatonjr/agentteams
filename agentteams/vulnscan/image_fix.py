@@ -203,7 +203,7 @@ def plan_file(path: Path, rel: str, today: _dt.date | None = None) -> ImagePlan:
         except LookupError as exc:
             out.feed_errors.append(f"{rel}:{ref.line}: {exc}")
             continue
-        m = _FROM_LINE.match(lines[ref.line - 1]) if tag and 0 < ref.line <= len(lines) else None
+        m = _FROM_LINE.fullmatch(lines[ref.line - 1]) if tag and 0 < ref.line <= len(lines) else None
         parsed = images.parse_ref(m.group(2), ref.line, "FROM") if m else None
         if tag and risk:
             why = risk
@@ -272,7 +272,7 @@ def apply(root: Path, bumps: list[Bump]) -> None:
             raise ValueError(f"{rel}: {hazard(data)}")
         lines = _split_lines(data.decode("utf-8"))
         for b in group:
-            m = _FROM_LINE.match(lines[b.line - 1]) if 0 < b.line <= len(lines) else None
+            m = _FROM_LINE.fullmatch(lines[b.line - 1]) if 0 < b.line <= len(lines) else None
             if m is None or not m.group(2).endswith(":" + b.old_tag):
                 raise ValueError(f"{rel}:{b.line}: FROM line changed since it was planned")
             token = m.group(2)[: -len(b.old_tag)] + b.new_tag
@@ -314,7 +314,7 @@ def check_from_edit(rel: str, old: bytes, new: bytes) -> None:
         if a == b:
             continue
         changed += 1
-        ma, mb = _FROM_LINE.match(a), _FROM_LINE.match(b)
+        ma, mb = _FROM_LINE.fullmatch(a), _FROM_LINE.fullmatch(b)
         if not ma or not mb or (ma.group(1), ma.group(3), ma.group(4)) != (mb.group(1), mb.group(3), mb.group(4)) \
                 or a.rstrip().endswith("\\"):
             raise ValueError(f"refusing {rel}:{n}: only a FROM line's image tag may change")

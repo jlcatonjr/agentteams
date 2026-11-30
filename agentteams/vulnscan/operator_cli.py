@@ -90,7 +90,7 @@ def iso_date(text: str) -> str:
         argparse.ArgumentTypeError: Not a ``YYYY-MM-DD`` date.
     """
     try:
-        ok = bool(_DATE_RE.match(text)) and date.fromisoformat(text).isoformat() == text
+        ok = bool(_DATE_RE.fullmatch(text)) and date.fromisoformat(text).isoformat() == text
     except ValueError:
         ok = False
     if not ok:
@@ -101,7 +101,7 @@ def iso_date(text: str) -> str:
 def _run_dir(day: str | None) -> Path | None:
     state = paths.state_dir()
     if day:
-        if not _DATE_RE.match(day):   # also for callers that bypass the parser
+        if not _DATE_RE.fullmatch(day):   # also for callers that bypass the parser
             return None
         d = state / day
         return d if d.is_dir() else None

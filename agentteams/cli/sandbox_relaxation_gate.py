@@ -53,6 +53,7 @@ from agentteams.cli.decision_log import (
     _enforce_decision_signing,
     _read_decision_rows,
 )
+from agentteams.cli.decision_expiry import assert_unexpired, capped_by_expiry, expiry_problem
 from agentteams.cli.effect_classifier import EffectClassifierError, requires_operator_signature
 from agentteams.cli.exception_registry import (
     ExceptionRegistryError,
@@ -110,16 +111,19 @@ def _signed_at(row: dict[str, str]) -> datetime:
 
 
 def _signed_sunset(row: dict[str, str], ttl_days: int) -> datetime:
-    """When *row*'s standing exception lapses: its signed date plus *ttl_days* (agentteams#595); ValueError if undated."""
-    return _signed_at(row) + timedelta(days=ttl_days)
+    """When *row*'s standing exception lapses: its signed date plus *ttl_days* (agentteams#595), or the row's
+    ``expires_at`` when that is earlier; ValueError if undated."""
+    return capped_by_expiry(_signed_at(row) + timedelta(days=ttl_days), row)
 
 
 def _signed_lapse_reason(row: dict[str, str], now: datetime, ttl_days: int) -> str | None:
     """Why *row* is past its signed sunset (signed date + *ttl_days*) at *now*, or undated / future-dated; else None.
 
     The registry's own ``expires`` is unsigned (agentteams#595), so a standing exception is bounded by this too: it
-    lapses at the earlier of the two.
+    lapses at the earlier of the two, and at the row's signed ``expires_at`` (or refuses an unreadable one).
     """
+    if (expired := expiry_problem(row, now=now)) is not None:
+        return f"is bound to a decision row that {expired}"
     try:
         signed = _signed_at(row)
     except ValueError:
@@ -544,6 +548,7 @@ def _spent_off_row(team_dir: Path, action: str) -> dict[str, str]:
         raise RuntimeError(f"the newest {action} decision is a CONDITIONAL PASS whose conditions are not verified")
     _assert_authorizing_row_is_authentic(row, output_dir=team_dir, signing_active=_decision_signing_active(
         fieldnames), action=action)
+    assert_unexpired(row, action=action)   # the off state a clearance left behind ends when the clearance expires
     # C-2: this excuse skips authorize(), so it repeats authorize()'s HALT checks (family and exact action).
     relaxation_action, relaxation_family = action, action.split(":", 1)[0]
     security_gate._assert_no_unretracted_halt(team_dir, action=relaxation_family)

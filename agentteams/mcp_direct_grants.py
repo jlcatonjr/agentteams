@@ -124,7 +124,7 @@ def _require_bounded(binding: dict[str, Any]) -> None:
 
 
 def _public_key(key_id: str) -> str:
-    if not _KEY_ID_RE.match(key_id or ""):
+    if not _KEY_ID_RE.fullmatch(key_id or ""):
         raise ProposalError(f"malformed key_id {key_id!r}")
     directory = Path(os.path.expanduser(VERIFY_KEYS_DIR))
     path = directory / f"{key_id}.pub.pem"

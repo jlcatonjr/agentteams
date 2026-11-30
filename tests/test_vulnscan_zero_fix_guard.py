@@ -96,7 +96,9 @@ def test_unchanged_dry_run_and_unreadable_are_not_measured(tmp_path: Path, monke
     root = _tree(tmp_path, _lock(qs="6.14.2"))
     monkeypatch.setattr(fix, "npm_fix", lambda directory, **kw: "up to date")
     res = fix.fix_path(root, apply=True, allow_dirty=True)
-    assert res.resolved == 0 and seen == []                    # nothing changed: OSV is not asked
+    # nothing changed, so the measurement asks OSV nothing; the one lookup is the cutoff-first run's check that
+    # something is flagged (npm_ops.audit_fix), made before npm runs and not repeated when npm changes nothing
+    assert res.resolved == 0 and [k[1] for k in seen] == ["qs"]
     assert fix.fix_path(root, apply=False, npm=False).resolved is None
     _npm_writes(monkeypatch, "{not json")
     assert fix.fix_path(root, apply=True, allow_dirty=True).resolved is None   # unknown, so never refused

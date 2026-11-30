@@ -9,8 +9,8 @@
   endings and every other byte of the file are preserved. A file that pins ``--hash`` values is
   held back (``hash-held``) rather than left with a stale hash, and a symlinked manifest is
   refused, never followed.
-- **npm lockfiles**: ``npm audit fix --package-lock-only --ignore-scripts`` (with ``--before=<cutoff>``
-  only for a positive ``cooldown_days``). It touches the lockfile only and runs no install scripts. Semver-major fixes
+- **npm lockfiles**: ``npm audit fix --package-lock-only --ignore-scripts`` (``--before=<cutoff>`` for a positive
+  ``cooldown_days``; at 0, a 14-day cutoff first: :func:`.npm_ops.audit_fix`), no scripts. Semver-major fixes
   are never forced (no ``--force``); with ``allow_major`` (the executor's ``stage-major``) a ``major-held`` package that
   is a direct dependency has its ``package.json`` spec raised to ``^<fixed version>`` and the lockfile re-resolved with
   ``npm install --package-lock-only --ignore-scripts`` first (:mod:`.npm_major`; npm workspaces stay held, and so does a
@@ -64,7 +64,7 @@ from agentteams.vulnscan.versions import is_final, major, version_key
 
 PYPI = _http.PYPI_JSON
 NPM_REGISTRY = "https://registry.npmjs.org/"    # fixed: a repository .npmrc cannot redirect the unattended fix
-NPM_LOCKFILES = ("package-lock.json", "npm-shrinkwrap.json")
+NPM_LOCKFILES = npm_ops.NPM_LOCKFILES   # defined in the leaf npm_ops, which snapshots them (audit_fix)
 #: The action of a transitive row ``stage-major`` moved with its raised direct parent (vfr-b.B3): fixed by the
 #: parent's row, so it is never counted as held or open on its own.
 MOVES_WITH = npm_groups.MOVES_WITH
@@ -884,12 +884,12 @@ def fix_path(root: Path, *, apply: bool = False, allow_major: bool = False, cool
             res.refused.append((rel, ("lists private packages (project brief): npm would send them to the registry "
                                       "— this lockfile is " + OWN_PR)))
             continue
-        linked = [path] if REQ_NAME.match(path.name) else \
+        linked = [path] if REQ_NAME.fullmatch(path.name) else \
             [path.parent / n for n in ("package.json", *NPM_LOCKFILES)] if path.name in NPM_LOCKFILES else []
         if any(p.is_symlink() for p in linked):
             res.refused.append((rel, "a symlink (the manifest or its package.json) — never followed or edited"))
             continue
-        if REQ_NAME.match(path.name):
+        if REQ_NAME.fullmatch(path.name):
             try:
                 changes = plan_requirements(path, cooldown_days=cooldown_days, allow_major=allow_major, label=rel,
                                             private=private)
@@ -935,7 +935,7 @@ def fix_path(root: Path, *, apply: bool = False, allow_major: bool = False, cool
                     continue
                 res.changes += majors
                 res.npm += [(where, out)] if out else []
-            res.npm.append((where, npm_fix(path.parent, cooldown_days=cooldown_days, apply=apply)))
+            res.npm.append((where, npm_ops.audit_fix(path, npm_fix, advisory_counts, cooldown_days, apply, private)))
             if apply:   # what the audit fix left inside its range: exact-peer groups and direct parents
                 try:
                     res.npm += [(where, o) for o in npm_ops.npm_moves(path, run=npm_fix, counts=advisory_counts,

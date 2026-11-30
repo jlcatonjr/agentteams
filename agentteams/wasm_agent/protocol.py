@@ -167,7 +167,7 @@ def encode_event(event: Mapping[str, Any]) -> bytes:
     want = {"run_id", "step", "agent", "mounts", "limits", "carry", "event"}
     if set(event) != want:
         raise ProtocolError("shape", f"event keys must be exactly {sorted(want)}")
-    if not isinstance(event["run_id"], str) or not RUN_ID_RE.match(event["run_id"]):
+    if not isinstance(event["run_id"], str) or not RUN_ID_RE.fullmatch(event["run_id"]):
         raise ProtocolError("shape", "run_id must be 32 lowercase hex")
     body = event["event"]
     if not isinstance(body, Mapping) or body.get("kind") not in EVENT_KINDS:
@@ -252,7 +252,7 @@ def _carry(value: Any) -> Any:
 
 
 def _id(value: Any, what: str) -> str:
-    if not isinstance(value, str) or not ID_RE.match(value):
+    if not isinstance(value, str) or not ID_RE.fullmatch(value):
         raise ProtocolError("shape", f"{what} must match [A-Za-z0-9_-]{{1,64}}")
     return value
 
@@ -338,7 +338,7 @@ def decode_op(stdout: bytes, *, expect_ids: frozenset[str], toolset: frozenset[s
             raise ProtocolError("shape", "delegate op: task is a string, budget an object or null")
         return DelegateOp(_id(doc["id"], "id"), agent, doc["task"], doc["budget"], _carry(doc["carry"]))
     status, reason = doc["status"], doc.get("reason", "")
-    if status not in ("ok", "failed") or not isinstance(reason, str) or (reason and not _REASON_RE.match(reason)):
+    if status not in ("ok", "failed") or not isinstance(reason, str) or (reason and not _REASON_RE.fullmatch(reason)):
         raise ProtocolError("shape", "done op: status ok|failed, reason a short code")
     return DoneOp(status, reason)
 

@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-_SLUG = r"[a-z0-9][a-z0-9-]{0,63}"
+_SLUG = r"[a-z0-9][a-z0-9-]{0,63}"  # local, not agentteams.slugs: capped, and composed into the mention patterns
 #: A backticked agent mention: `@slug`, as agentteams renders routing rows and workflow steps.
 _MENTION = re.compile(rf"`@({_SLUG})`")
 #: A bare ``@slug`` in prose; it counts only when an agent file with that slug exists (condition 5).

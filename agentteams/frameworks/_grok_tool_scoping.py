@@ -96,9 +96,9 @@ def split_tool_list(value: str) -> list[str]:
 
 
 def _translate(entry: str, *, deny: bool, changes: list[str]) -> str | None:
-    if _MCP_RE.match(entry):
+    if _MCP_RE.fullmatch(entry):
         return entry
-    m = _ENTRY_RE.match(entry)
+    m = _ENTRY_RE.fullmatch(entry)
     if not m:
         raise ValueError(f"tool entry {entry!r} is not a recognisable tool name")
     name, scope = m.group("name"), m.group("scope") or ""

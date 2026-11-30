@@ -18,6 +18,7 @@ from typing import Any
 from .base import FrameworkAdapter
 from .format_spec import AGENT_FILE_EXTENSION, FORMAT_SPECS
 from agentteams.yaml_frontmatter import parse_yaml_front_matter as _parse_yaml_front_matter
+from agentteams.slugs import AGENT_SLUG_RE as _SLUG_RE
 
 #: The VS Code Copilot agent-file front-matter contract, now DERIVED from the single source
 #: (format_spec) rather than duplicated — both ``required_front_matter_keys()`` and
@@ -96,7 +97,6 @@ _AGENTS_BLOCK_RE = re.compile(r"(?ms)^agents:\s*\n((?:[ \t]+-\s*[^\n]+\n)+)")
 _HANDOFF_SECTION_RE = re.compile(r"(?ms)^handoffs:\s*\n((?:[ \t]+[^\n]*\n)*)")
 _HANDOFF_ENTRY_START_RE = re.compile(r"^[ \t]*-\s+label:\s*", re.MULTILINE)
 _HANDOFF_AGENT_LINE_RE = re.compile(r"^[ \t]*agent:\s*['\"]?([a-z0-9][a-z0-9\-]*)['\"]?\s*$", re.MULTILINE)
-_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9\-]*$")
 
 
 def _get_team_slugs(manifest: dict[str, Any]) -> frozenset[str]:
