@@ -411,8 +411,8 @@ def make_handler(*, model: str = "", key: str = "", upstream: str = "https://ope
                     meter.refuse(f"{dialect}: {why}")
                     self._deny(402, why, dialect)
                     return
-                meter.effort(checked.effort)
-                try:
+                try:   # counted inside: a failed spend.json write still releases the reservation
+                    meter.effort(checked.effort)
                     self._relay(dialect, checked, headers)
                 finally:
                     if tokens:

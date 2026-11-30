@@ -606,3 +606,35 @@ def test_the_meter_never_counts_a_name_outside_the_known_set() -> None:
     meter.effort("evil\nline")
     meter.effort("low")
     assert dict(meter.efforts) == {"other": 1, "low": 1}
+
+
+def test_a_failed_effort_write_still_releases_the_reservation(upstream: Upstream,
+                                                             monkeypatch: pytest.MonkeyPatch) -> None:
+    """A ``spend.json`` write that fails while counting the effort never strands the call's reservation."""
+    meter = gateway.Meter(1.0, None, max_tokens=100_000)
+
+    def _fail(level: str) -> None:
+        raise OSError("spend.json not writable")
+
+    monkeypatch.setattr(meter, "effort", _fail)
+    srv, cli = socket.socketpair()
+    raised: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            _handler(meter)(srv, ("127.0.0.1", 0), object())
+        except OSError as exc:
+            raised.append(exc)
+        finally:
+            srv.close()
+
+    t = threading.Thread(target=run)
+    t.start()
+    cli.sendall(_request("/v1/messages", _messages(output_config={"effort": "high"})))
+    cli.shutdown(socket.SHUT_WR)
+    while cli.recv(65536):
+        pass
+    cli.close()
+    t.join(10)
+    assert not t.is_alive() and raised and not upstream.received
+    assert meter.reserved_tokens == 0 and meter.reserved_usd == 0.0
