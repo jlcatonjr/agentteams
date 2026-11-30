@@ -136,10 +136,12 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     # CLI's agent-session refusal. A silent edit to any of them widens what the unattended service reads or writes.
     "agentteams/collab_watch/budget.py",
     "agentteams/collab_watch/cli.py",
+    "agentteams/collab_watch/clock.py",
     "agentteams/collab_watch/config.py",
     "agentteams/collab_watch/fetch.py",
     "agentteams/collab_watch/outputs.py",
     "agentteams/collab_watch/poll.py",
+    "agentteams/collab_watch/proc.py",
     "agentteams/collab_watch/sanitize.py",
     "agentteams/collab_watch/state.py",
     # The Codex runner emitter (Phase 1a/1b, 2026-10-08): builds .codex/confined-run.example.sh (the launcher

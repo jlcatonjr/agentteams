@@ -117,3 +117,19 @@ def test_the_lock_is_exclusive(tmp_path: Path) -> None:
     assert second.acquire() is True
     second.release()
     assert stat.S_IMODE(os.lstat(d / "lock").st_mode) == 0o600
+
+
+def test_state_type_checks_its_directory() -> None:
+    with pytest.raises(ValueError):
+        cws.State("relative")
+    with pytest.raises(ValueError):
+        cws.State(42)  # type: ignore[arg-type]
+
+
+def test_try_parse_iso_returns_none_for_anything_else() -> None:
+    from agentteams.collab_watch.clock import iso, try_parse_iso
+
+    assert try_parse_iso("2026-11-30T12:00:00Z") is not None
+    assert iso(try_parse_iso("2026-11-30T12:00:00Z")) == "2026-11-30T12:00:00Z"
+    for bad in (None, 5, "", "2026-11-30", "2026-11-30T12:00:00Z\n"):
+        assert try_parse_iso(bad) is None

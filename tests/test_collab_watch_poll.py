@@ -61,7 +61,7 @@ def test_a_blocker_fires_once_on_change(tmp_path: Path) -> None:
     gh.table["pulls/19"] = ok({"merged": True, "state": "closed", "html_url": "https://evil.invalid/x"})
     s = _run(cfg, wl, sd, gh, now=LATER, notes=notes)
     assert s["blockers_cleared"] == 1 and s["delivered"] == ["blocker:b1"]
-    entry = outputs.read_inbox(sd)[0]
+    entry = outputs.read_inbox(sd)[0][0]
     assert entry["url"] == f"https://github.com/{TEAM}/pull/19"  # built from validated parts, not html_url
     assert notes == [("collab-watch", "1 new: 1 unblocked, 0 activity")]
     calls = len(gh.calls)
@@ -127,7 +127,7 @@ def test_coauthor_commits_are_recorded_and_operator_and_bots_ignored(tmp_path: P
                {"sha": sha("f"), "author": {"login": COAUTHOR, "type": "Bot"}}]
     s = _run(cfg, [], sd, FakeBackend(table=_upstream(sha("f"), commits=commits)), now=LATER)
     assert s["delivered"] == [f"{UP}:commit:{sha('b')}"]
-    entry = outputs.read_inbox(sd)[0]
+    entry = outputs.read_inbox(sd)[0][0]
     assert entry["actor"] == COAUTHOR and entry["title_untrusted"] == "fix: thing"
     assert MARKER in entry["body_untrusted"]
     assert not any(k in entry for k in ("title", "body"))  # untrusted text only under *_untrusted keys
@@ -158,7 +158,7 @@ def test_issues_and_comments_since_the_cursor(tmp_path: Path) -> None:
                  "issue_url": f"https://api.github.com/repos/{UP}/issues/7"}]
     s = _run(cfg, [], sd, FakeBackend(table=_upstream(sha("a"), issues=issues, comments=comments)), now=LATER)
     assert s["delivered"] == [f"{UP}:pr_opened:7", f"{UP}:comment:99"]
-    assert outputs.read_inbox(sd)[1]["url"] == f"https://github.com/{UP}/issues/7"
+    assert outputs.read_inbox(sd)[0][1]["url"] == f"https://github.com/{UP}/issues/7"
 
 
 def test_pagination_truncation_is_recorded_not_dropped(tmp_path: Path) -> None:
@@ -243,7 +243,7 @@ def test_the_outbox_is_persisted_before_any_side_effect(tmp_path: Path, monkeypa
     monkeypatch.undo()
     # The next run delivers the persisted entry exactly once, though the blocker is never asked again.
     s = _run(cfg, wl, sd, FakeBackend(), now=LATER, notes=notes)
-    assert s["delivered"] == ["blocker:b"] and [e["id"] for e in outputs.read_inbox(sd)] == ["blocker:b"]
+    assert s["delivered"] == ["blocker:b"] and [e["id"] for e in outputs.read_inbox(sd)[0]] == ["blocker:b"]
     assert State(sd).load().data["outbox"] == []
 
 
@@ -260,7 +260,7 @@ def test_a_notification_failure_loses_nothing(tmp_path: Path) -> None:
     sd = _sd(tmp_path)
     s = cwp.run_poll(cfg, wl, sd, backends={"gh": FakeBackend(table={"issues/1": ok({"state": "closed"})})}, now=T0,
                      notifier=lambda t, m: "notify: OSError")
-    assert "notify: OSError" in s["errors"] and [e["id"] for e in outputs.read_inbox(sd)] == ["blocker:b"]
+    assert "notify: OSError" in s["errors"] and [e["id"] for e in outputs.read_inbox(sd)[0]] == ["blocker:b"]
 
 
 # ------------------------------------------------------------------------------------------------------ interval
@@ -331,7 +331,7 @@ def test_cli_poll_without_filing_runs_in_an_agent_session(tmp_path: Path) -> Non
     gh = FakeBackend(table={"issues/1": ok({"state": "closed"})})
     backends = {"gh": gh, "anonymous": FakeBackend("anonymous")}
     assert cli.main([*args, "poll", "--no-notify"], backends=backends, session=lambda: "claude-code") == 0
-    assert [e["id"] for e in outputs.read_inbox(tmp_path / "state")] == ["blocker:x"]
+    assert [e["id"] for e in outputs.read_inbox(tmp_path / "state")[0]] == ["blocker:x"]
 
 
 def test_cli_poll_with_filing_uses_the_real_detector_by_default(tmp_path: Path, monkeypatch) -> None:
@@ -375,3 +375,14 @@ def test_fetch_errors_never_escape_a_poll(tmp_path: Path) -> None:
                    {"id": "b", "repo": UP, "kind": "issue_closed", "target": 2})
     s = _run(cfg, wl, _sd(tmp_path), Exploding())
     assert len(s["errors"]) == 2 and all("network down" in e for e in s["errors"])
+
+
+def test_cli_with_filing_refuses_a_loose_config_file(tmp_path: Path, capsys) -> None:
+    """M6, through the command line: a group-writable config is refused while filing is on, accepted when off."""
+    args = _files(tmp_path, {"tracking_issue": {"enabled": True, "repo": TEAM}})
+    (tmp_path / "config.json").chmod(0o664)
+    assert cli.main([*args, "validate"]) == 2
+    assert "writable" in capsys.readouterr().err
+    loose_off = _files(tmp_path)
+    (tmp_path / "config.json").chmod(0o664)
+    assert cli.main([*loose_off, "validate"]) == 0

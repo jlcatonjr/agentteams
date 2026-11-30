@@ -10,8 +10,9 @@ import pytest
 
 from agentteams.collab_watch import outputs, sanitize
 from agentteams.collab_watch import poll as cwp
-from agentteams.collab_watch.budget import FetchError
+from agentteams.collab_watch.budget import FetchError, NotSent
 from agentteams.collab_watch.fetch import GhBackend
+from agentteams.collab_watch.health import find_problems
 from agentteams.collab_watch.state import State, check_state_dir
 from tests._collab_watch_fakes import (
     T0,
@@ -38,7 +39,6 @@ def test_clean_text_strips_controls_and_bidi_and_bounds_length() -> None:
 def test_untrusted_fields_are_stored_only_under_untrusted_keys() -> None:
     out = sanitize.untrusted_fields({"title": "t\x07", "body": "b" * 5000})
     assert out == {"title_untrusted": "t", "body_untrusted": "b" * sanitize.MAX_BODY}
-    assert all(sanitize.is_untrusted_key(k) for k in out)
 
 
 # ------------------------------------------------------------------------------------------------------ inbox
@@ -112,7 +112,7 @@ def test_issue_body_has_no_untrusted_or_on_clear_text() -> None:
     body = outputs.issue_body(_hostile_entry(), {"events": 3, "Bad Name": 9})
     title = outputs.issue_title(_hostile_entry())
     assert MARKER not in body and MARKER not in title and "evil.invalid" not in body
-    assert f"https://github.com/{UP}/issues/7" in body and "- **events:** 3" in body and "Bad Name" not in body
+    assert f"`{UP}#7`" in body and "- **events:** 3" in body and "Bad Name" not in body
     assert title == f"collab-watch: issue_opened in {UP}"
 
 
@@ -212,21 +212,65 @@ def test_a_poll_files_each_issue_once_within_the_daily_cap(tmp_path: Path) -> No
     assert s["issues_filed"] == [103] and calls == ["blocker:b1", "blocker:b2", "blocker:b3"]
 
 
-def test_a_failed_filing_is_retried_next_run_and_never_duplicated(tmp_path: Path) -> None:
+def test_a_filing_that_failed_before_sending_is_rolled_back_and_retried(tmp_path: Path) -> None:
     attempts: list = []
 
     def flaky(entry, cfg, counts, today):
         attempts.append(entry["id"])
         if len(attempts) == 1:
-            raise FetchError("gh down")
+            raise NotSent("gh failed its pin check")
         return 7
 
     s = _poll(tmp_path, config(**FILING), flaky)
-    assert s["issues_filed"] == [] and any("retried" in e for e in s["errors"])
+    data = State(tmp_path / "s").load().data
+    assert s["issues_filed"] == [] and data["issue_days"] == {"2026-11-30": 0} and data["issue_begun"] == {}
     s = _poll(tmp_path, config(**FILING), flaky, now=T0 + dt.timedelta(minutes=10))
     assert s["issues_filed"] == [7]
     s = _poll(tmp_path, config(**FILING), flaky, now=T0 + dt.timedelta(minutes=20))
     assert s["issues_filed"] == [] and attempts == ["blocker:b1", "blocker:b1"]
+
+
+def test_a_filing_with_an_unknown_outcome_needs_an_operator_check(tmp_path: Path) -> None:
+    """M4: gh failed after it started, so the issue may exist: never filed again, still counted."""
+    attempts: list = []
+
+    def ambiguous(entry, cfg, counts, today):
+        attempts.append(entry["id"])
+        raise FetchError("gh issue POST failed (exit 1)")
+
+    s = _poll(tmp_path, config(**FILING), ambiguous)
+    data = State(tmp_path / "s").load().data
+    assert any("operator check" in e for e in s["errors"])
+    assert data["issue_check"] == ["blocker:b1"] and data["issue_pending"] == [] and data["issue_days"] == {
+        "2026-11-30": 1}
+    _poll(tmp_path, config(**FILING), ambiguous, now=T0 + dt.timedelta(minutes=10))
+    assert attempts == ["blocker:b1"]
+    problems = find_problems(config(**FILING), State(tmp_path / "s").load().data, T0)
+    assert any("without confirmation" in p for p in problems)
+
+
+def test_a_crash_after_the_post_cannot_exceed_the_cap_or_refile(tmp_path: Path) -> None:
+    """M4: the count and the begun record are saved before the POST; a crash leaves them on disk."""
+    calls: list = []
+
+    class Crash(BaseException):
+        """Stands in for the process dying right after the POST."""
+
+    def dies(entry, cfg, counts, today):
+        calls.append(entry["id"])
+        on_disk = json.loads((tmp_path / "s" / "state.json").read_text())
+        assert on_disk["issue_begun"] == {entry["id"]: "2026-11-30T12:00:00Z"}
+        assert on_disk["issue_days"] == {"2026-11-30": 1}
+        raise Crash()
+
+    with pytest.raises(Crash):
+        _poll(tmp_path, config(**FILING), dies, targets=(1, 2))
+    filed: list = []
+    s = _poll(tmp_path, config(**FILING), lambda e, c, n, t: filed.append((e["id"], t)) or 9,
+              now=T0 + dt.timedelta(minutes=10), targets=(1, 2))
+    data = State(tmp_path / "s").load().data
+    assert data["issue_check"] == ["blocker:b1"] and calls == ["blocker:b1"]
+    assert filed == [("blocker:b2", 1)] and s["issues_filed"] == [9] and data["issue_days"] == {"2026-11-30": 2}
 
 
 def test_the_default_filer_refuses_inside_an_agent_session(tmp_path: Path, monkeypatch) -> None:
@@ -235,3 +279,34 @@ def test_the_default_filer_refuses_inside_an_agent_session(tmp_path: Path, monke
     s = _poll(tmp_path, config(**FILING), None)
     assert s["issues_filed"] == [] and any("agent session" in e for e in s["errors"])
     assert State(tmp_path / "s").load().data["issue_pending"] == ["blocker:b1"]
+
+
+def test_issue_body_links_no_repository() -> None:
+    """M5: no URL at all, and repository references only as code spans (no cross-reference event)."""
+    for repo in (UP, TEAM):
+        entry = {**_hostile_entry(), "repo": repo, "id": f"{repo}:issue_opened:7"}
+        body = outputs.issue_body(entry, {"events": 1})
+        assert "http" not in body and "github.com" not in body
+        for line in body.splitlines():
+            assert repo not in line.replace(f"`{repo}`", "").replace(f"`{repo}#7`", "").replace(
+                f"`{repo}:issue_opened:7`", "")
+
+
+def test_read_inbox_counts_malformed_lines_and_the_poll_reports_them(tmp_path: Path) -> None:
+    """code-hygiene 2: malformed lines are counted and reported, never dropped silently."""
+    sd = check_state_dir(tmp_path / "s")
+    (sd / outputs.INBOX_JSONL).write_text('{"id": "a"}\nnot json\n[1]\n{"no": "id"}\n')
+    entries, malformed = outputs.read_inbox(sd)
+    assert [e["id"] for e in entries] == ["a"] and malformed == 3
+    s = _poll(tmp_path, config(), None)
+    assert any("3 malformed" in e for e in s["errors"])
+    assert "3 malformed line(s)" in (sd / outputs.INBOX_MD).read_text()
+
+
+def test_read_inbox_refuses_a_symlink(tmp_path: Path) -> None:
+    sd = check_state_dir(tmp_path / "s")
+    real = tmp_path / "elsewhere.jsonl"
+    real.write_text('{"id": "a"}\n')
+    (sd / outputs.INBOX_JSONL).symlink_to(real)
+    with pytest.raises(OSError):
+        outputs.read_inbox(sd)

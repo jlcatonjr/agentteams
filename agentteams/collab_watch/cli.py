@@ -1,5 +1,7 @@
 """cli.py — ``python -m agentteams.collab_watch {validate,poll,health}``.
 
+* With tracking issues on, every command first refuses a config file that is a symlink, inside a git worktree, not
+  the user's own, or group- or world-writable (SEC-2026-11-30-collab-watch-engine-impl, M6).
 * ``validate`` checks the config and the watchlist (a watchlist naming a repository the config doesn't list is
   refused) and reads nothing from GitHub.
 * ``poll`` runs one poll (:func:`agentteams.collab_watch.poll.run_poll`) and then a health check. With tracking
@@ -21,8 +23,13 @@ from pathlib import Path
 from typing import Any
 
 from agentteams.collab_watch import outputs
-from agentteams.collab_watch.budget import iso, utc_now
-from agentteams.collab_watch.config import ConfigError, load_config, load_watchlist
+from agentteams.collab_watch.clock import iso, utc_now
+from agentteams.collab_watch.config import (
+    ConfigError,
+    check_config_file,
+    load_config,
+    load_watchlist,
+)
 from agentteams.collab_watch.fetch import make_backends
 from agentteams.collab_watch.health import find_problems, health_transition
 from agentteams.collab_watch.poll import run_poll
@@ -93,6 +100,8 @@ def main(argv: list[str] | None = None, *, backends: dict[str, Any] | None = Non
     args = build_parser().parse_args(argv)
     try:
         cfg = load_config(args.config)
+        if cfg["tracking_issue"]["enabled"]:
+            check_config_file(args.config)
         watchlist = load_watchlist(args.watchlist, cfg)
     except ConfigError as exc:
         _err(f"refused: {exc}")

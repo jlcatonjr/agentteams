@@ -1,4 +1,4 @@
-"""budget.py — the request budget, the read errors and reply type, and the clock.
+"""budget.py — the request budget, and the read errors and reply type.
 
 @security SEC-2026-11-30-collab-watch-design, condition 10.
 
@@ -15,6 +15,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from agentteams.collab_watch.clock import iso, try_parse_iso
+
 #: The most unauthenticated requests GitHub allows an address in an hour.
 ANONYMOUS_HOURLY_MAX = 60
 #: Backoff after a 403 or 429 that names no wait, and the longest backoff any header can ask for.
@@ -24,6 +26,10 @@ MAX_BACKOFF_S = 3600
 
 class FetchError(Exception):
     """A read failed; the source it belongs to fails for this run and nothing of it is applied."""
+
+
+class NotSent(FetchError):
+    """A write failed before anything reached GitHub (a refused target, a failed pin check); safe to retry."""
 
 
 class RateLimited(FetchError):
@@ -37,48 +43,6 @@ class Response:
     status: int
     body: Any = None
     headers: Mapping[str, str] = field(default_factory=dict)
-
-
-def utc_now() -> _dt.datetime:
-    """The current UTC time, to the second.
-
-    Returns:
-        An aware datetime.
-
-    Raises:
-        Nothing.
-    """
-    return _dt.datetime.now(_dt.UTC).replace(microsecond=0)
-
-
-def iso(t: _dt.datetime) -> str:
-    """Format a UTC time as GitHub does (``YYYY-MM-DDTHH:MM:SSZ``).
-
-    Args:
-        t: An aware datetime.
-
-    Returns:
-        The timestamp.
-
-    Raises:
-        Nothing.
-    """
-    return t.astimezone(_dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def parse_iso(s: str) -> _dt.datetime:
-    """Parse a timestamp :func:`iso` wrote.
-
-    Args:
-        s: ``YYYY-MM-DDTHH:MM:SSZ``.
-
-    Returns:
-        An aware datetime.
-
-    Raises:
-        ValueError: Any other shape.
-    """
-    return _dt.datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=_dt.UTC)
 
 
 class RequestBudget:
@@ -97,7 +61,18 @@ class RequestBudget:
             now: The run's time.
             max_per_run: The most requests this run may make.
             anonymous_per_hour: The anonymous allowance, at most :data:`ANONYMOUS_HOURLY_MAX`.
+
+        Raises:
+            TypeError: *rate* isn't a dict or *now* isn't an aware datetime.
+            ValueError: A cap isn't a positive integer.
         """
+        if not isinstance(rate, dict):
+            raise TypeError("rate must be the state's rate section (a dict)")
+        if not isinstance(now, _dt.datetime) or now.tzinfo is None:
+            raise TypeError("now must be an aware datetime")
+        for name, value in (("max_per_run", max_per_run), ("anonymous_per_hour", anonymous_per_hour)):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
         self.rate, self.now, self.max_per_run = rate, now, max_per_run
         self.anonymous_per_hour = min(anonymous_per_hour, ANONYMOUS_HOURLY_MAX)
         self.used = 0
@@ -156,7 +131,5 @@ def _digits(value: str | None) -> bool:
 
 
 def _parses_after(stamp: Any, t: _dt.datetime) -> bool:
-    try:
-        return parse_iso(stamp) > t
-    except (TypeError, ValueError):
-        return False
+    parsed = try_parse_iso(stamp)
+    return parsed is not None and parsed > t

@@ -30,7 +30,8 @@ STATE_FILE = "state.json"
 MAX_STATE_BYTES = 16 << 20
 #: How many seen event ids are kept (newest first).
 MAX_SEEN = 5000
-_SECTIONS = ("heads", "cursors", "blockers", "seen", "sources", "issues", "issue_days", "rate", "health")
+_SECTIONS = ("heads", "cursors", "blockers", "seen", "sources", "issues", "issue_days", "issue_begun", "rate", "health")
+_LISTS = ("outbox", "issue_pending", "issue_check")
 
 
 class StateDirError(RuntimeError):
@@ -136,7 +137,12 @@ class State:
 
         Args:
             directory: The directory :func:`check_state_dir` returned.
+
+        Raises:
+            ValueError: *directory* isn't an absolute path.
         """
+        if not isinstance(directory, (str, Path)) or not Path(directory).is_absolute():
+            raise ValueError("the state directory must be an absolute path (from check_state_dir)")
         self.dir = Path(directory)
         self.data: dict[str, Any] = {}
         self.reset_reason: str | None = None
@@ -166,10 +172,9 @@ class State:
             data, self.reset_reason = {}, f"the state file was corrupt; moved to {aside.name}; starting from now"
         for key in _SECTIONS:
             data.setdefault(key, {})
-        if not isinstance(data.get("outbox"), list):
-            data["outbox"] = []
-        if not isinstance(data.get("issue_pending"), list):
-            data["issue_pending"] = []
+        for key in _LISTS:
+            if not isinstance(data.get(key), list):
+                data[key] = []
         self.data = data
         return self
 

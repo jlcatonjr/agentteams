@@ -64,13 +64,18 @@ A watchlist entry naming a repository the config doesn't list is refused.
   - A ref holds no `/`, and no path can hold `{`, so gh's `{owner}` expansion never applies.
 - **Backends.** Each repository uses one:
   - **`gh`** runs by its absolute path, from `/`, with an environment allowlist and `GH_PROMPT_DISABLED=1`, and never
-    with `GH_DEBUG`. An optional `sha256` pin is checked before every run.
+    with `GH_DEBUG`. Its `sha256` pin is checked before every run when set, and is required while the tracking issue
+    is on.
+  - For both `gh` and `command`, the resolved executable and every directory above it must be owned by root or the
+    current user and not be group- or world-writable (a sticky directory such as `/tmp` is allowed). Swapping the file
+    between the hash check and the run then needs an owner-level write.
   - **`command`** is a helper whose absolute executable is sha256-pinned and checked before every run.
     - It runs with no shell, and the validated path is its last argv element.
     - It gets an environment allowlist, a 30 s timeout and a 10 MiB stdout cap.
     - It succeeds only on exit 0 with stdout `{"status": 200, "body": ...}`.
-    - Its stderr is truncated and passed through `agentteams.scan.scan_content` before it is logged.
-    - The config refuses a shell or interpreter as `argv[0]`, and any argv the content scanner rates high.
+    - Its full stderr is passed through `agentteams.scan.scan_content`, and only then truncated for the log.
+    - The config refuses a shell or interpreter as `argv[0]`, or a symlink to one, and any argv the content scanner
+      rates high.
   - **`anonymous`** is an unauthenticated GET to `https://api.github.com`. It is opt-in for a repository marked
     `"public": true`, allows at most 60 requests an hour, and never follows a redirect.
 - **Rate limits.**
@@ -104,12 +109,19 @@ A watchlist entry naming a repository the config doesn't list is refused.
 - **Tracking issue.**
   - It is off by default, and is the service's only GitHub write.
   - Its target comes only from the config and must equal `team_repo`. It is filed only by `POST repos/TEAM/issues`
-    through the `gh` backend, and at most `max_per_day` a day.
-  - The title and body hold only ids, counts, the validated slug and number, and links built from them. They never
-    hold `on_clear` or untrusted text.
+    through a sha256-pinned `gh` backend, and at most `max_per_day` a day.
+  - The title and body hold only ids, counts, and the validated slug and number. They hold no URL, and every
+    repository reference is a code span, so GitHub adds no cross-reference to a watched repository. They never hold
+    `on_clear` or untrusted text.
+  - The day's count is raised, and the entry recorded as begun, and saved, before the POST. A crash after the POST
+    can't exceed the cap. A filing that began but was never confirmed moves to `issue_check`: it is never filed again,
+    and `health` reports it until the operator checks.
   - `poll` refuses to run inside an agent session while filing is on, and so does the filing call itself.
-- **Health.** `health` reports two problems: no successful run within `health.stale_after_s`, and a source failing for
-  longer than that. It raises one notice per episode and one on recovery.
+  - While filing is on, every command refuses a config file that is a symlink, inside a git worktree, not owned by the
+    current user, or group- or world-writable.
+- **Health.** `health` reports three problems: no successful run within `health.stale_after_s`, a source failing for
+  longer than that, and tracking issues awaiting an operator check. It raises one notice per episode and one on
+  recovery.
 
 **Disclosed limit.** The allowlist and the backend choice are policy, not a barrier. The user who runs the service can
 edit its config, and the operator's `gh` token can usually write. A fine-grained, read-only token for the `gh` login
@@ -123,23 +135,26 @@ narrows that. Run the service from a reviewed install, not a working checkout.
 | `poll.run_poll(cfg, watchlist, state_dir, *, backends, now=None, notifier=None, issue_filer=None) -> dict` | One run: read, stage, persist the outbox, deliver. The caller holds the lock. |
 | `config.load_config(path)`, `config.validate_config(raw)` | Read and validate a config; raise `ConfigError`. |
 | `config.load_watchlist(path, cfg)`, `config.validate_watchlist(raw, cfg)` | Read and validate a watchlist against the config; raise `ConfigError`. |
+| `config.check_config_file(path)` | Refuses a config file that is a symlink, in a git worktree, not the user's, or group/world-writable (`ConfigError`). |
 | `fetch.check_path(slug, path)` | Raises `FetchError` for a path not on `PATH_ALLOW`. |
-| `fetch.check_executable(path, sha256)` | Resolves and hash-checks a backend executable; raises `FetchError`. |
+| `proc.check_executable(path, sha256)` | Resolves a backend executable, checks its and its directories' ownership and modes, and its hash; raises `FetchError`. |
 | `fetch.Fetcher(backend, budget).get(slug, path) -> Response` | The one read path: allowlist, budget, backend, rate-limit feedback. |
-| `fetch.GhBackend`, `fetch.CommandBackend`, `fetch.AnonymousBackend`, `fetch.make_backends(cfg)` | The three backends. `GhBackend.post_issue` is the only write. |
-| `fetch.run_bounded(argv, env, *, timeout=30, stdout_cap=10 MiB)`, `fetch.scrub_stderr(raw)` | The bounded subprocess runner, and the stderr scan done before logging. |
+| `fetch.GhBackend`, `fetch.CommandBackend`, `fetch.AnonymousBackend`, `fetch.make_backends(cfg)` | The three backends. `GhBackend.post_issue` is the only write; it raises `NotSent` when it fails before sending. |
+| `proc.run_bounded(argv, env, *, timeout=30, stdout_cap=10 MiB)`, `proc.scrub_stderr(raw)`, `proc.build_env` | The bounded subprocess runner, the full-stderr scan done before logging, and the environment allowlist. |
 | `budget.RequestBudget(rate, now, *, max_per_run, anonymous_per_hour=60)` | The per-run cap, the backoff and the anonymous allowance. |
-| `budget.FetchError`, `budget.RateLimited`, `budget.Response` | A failed read, a refused or rate-limited read, and a reply (a body only on 200). |
+| `budget.FetchError`, `budget.RateLimited`, `budget.NotSent`, `budget.Response` | A failed read, a refused or rate-limited read, a write that failed before sending, and a reply (a body only on 200). |
+| `clock.utc_now`, `clock.iso`, `clock.parse_iso`, `clock.try_parse_iso` | UTC to the second, in GitHub's timestamp format. |
 | `state.default_state_dir(env=None, platform=None)`, `state.check_state_dir(path)` | The default state directory, and the 0700, outside-every-worktree check (`StateDirError`). |
 | `state.State`, `state.Lock` | The state file (atomic, corrupt moved aside) and the run lock. |
 | `blockers.evaluate_blocker(entry, fetch)`, `blockers.collect_blockers(...)` | Deterministic blocker checks, staged. |
 | `activity.collect_activity(rc, cfg, state, fetch, now)`, `activity.is_coauthor(user, cfg)` | Coauthor activity since the cursor, staged. |
-| `outputs.append_inbox`, `outputs.read_inbox`, `outputs.render_inbox`, `outputs.write_inbox_md` | The JSONL inbox (idempotent by id) and its Markdown table. |
+| `outputs.append_inbox`, `outputs.read_inbox`, `outputs.render_inbox`, `outputs.write_inbox_md` | The JSONL inbox (idempotent by id; read without following a symlink, size-capped, malformed lines counted and reported) and its Markdown table. |
 | `outputs.notify_argv`, `outputs.desktop_notify`, `outputs.counts_message` | The counts-only notification. |
 | `outputs.check_issue_target(cfg)`, `outputs.file_tracking_issue(...)`, `outputs.issue_title`, `outputs.issue_body` | The tracking issue's guards (`IssueRefused`) and its fixed template. |
 | `health.find_problems(cfg, data, now)`, `health.health_transition(data, problems, now)` | Health problems, and the notice due on each episode or recovery. |
 | `sanitize.clean_text`, `sanitize.clean_line`, `sanitize.untrusted_fields`, `sanitize.md_untrusted`, `sanitize.md_cell` | The one sanitizer for text collab-watch did not write. |
 
-*Security:* SEC-2026-11-30-collab-watch-design (ALLOW-WITH-CONDITIONS). Design:
+*Security:* SEC-2026-11-30-collab-watch-design (ALLOW-WITH-CONDITIONS); SEC-2026-11-30-collab-watch-engine-impl
+(CONDITIONAL PASS, M1-M6). Design:
 `references/plans/2026-11-30-collab-watch-design.plan.md`. The notice drafts with an operator-only send, the
 installers, and the phase 2 model reviewer are separate changes, each with its own review.

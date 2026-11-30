@@ -7,7 +7,8 @@ own repository. Every decision is deterministic; no model is involved.
 Run it as ``python -m agentteams.collab_watch --config CONFIG [--watchlist WATCHLIST] {validate,poll,health}``.
 
 Modules: :mod:`.config` (config and watchlist), :mod:`.sanitize` (the one untrusted-text sanitizer), :mod:`.fetch`
-(GET-only reads and the request budget), :mod:`.state` (state directory, lock, atomic state), :mod:`.blockers`,
+(GET-only reads and the one write), :mod:`.proc` (running a backend executable), :mod:`.budget` (the request
+budget), :mod:`.clock`, :mod:`.state` (state directory, lock, atomic state), :mod:`.blockers`,
 :mod:`.activity`, :mod:`.outputs` (inbox, notification, tracking issue), :mod:`.health`, :mod:`.poll` and
 :mod:`.cli`. Design: ``references/plans/2026-11-30-collab-watch-design.plan.md``; ruling
 SEC-2026-11-30-collab-watch-design. Stdlib only.

@@ -22,8 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   outbox is saved before any side effect.
 - **Untrusted text** is bounded, stripped of control characters, and stored only under `*_untrusted` keys. In the
   Markdown inbox it can't form a link or an image.
-- **The tracking issue** is off by default. It is filed only in the config's own `team_repo`, only through `gh`, at
-  most N a day, never inside an agent session, and from ids and counts only.
+- **The tracking issue** is off by default. It is filed only in the config's own `team_repo`, only through a
+  sha256-pinned `gh`, at most N a day, never inside an agent session, and from ids and counts only, with no links.
+  The day's count is saved before the POST, and a filing that was never confirmed is left for the operator to check
+  rather than filed again. While filing is on, a config file that others could change is refused.
+- **Backend executables** must be owned by root or the user, with no group- or world-writable directory above them.
+  A `command` helper that is a symlink to a shell or interpreter is refused. A helper's full stderr is scanned
+  before it is truncated for the log.
 - **Schemas:** `agentteams/schemas/collab-watch-config.schema.json` and `collab-watch-watchlist.schema.json`. A
   watchlist entry naming a repository the config doesn't list is refused.
 - Integrity-pinned (SEC-2026-11-30-collab-watch-design). The notice drafts, the installers and the model reviewer come

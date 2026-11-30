@@ -206,3 +206,64 @@ def test_a_trailing_newline_never_passes_an_anchor(field: str, value: str) -> No
     """Every pattern is anchored with \\Z: Python's ``$`` would admit a trailing newline."""
     with pytest.raises(cwc.ConfigError):
         config(**{field: value})
+
+
+def test_filing_requires_a_sha256_pinned_gh() -> None:
+    """M1: an unpinned gh follows its package manager's symlink; filing refuses it."""
+    c = raw_config(tracking_issue={"enabled": True, "repo": TEAM})
+    del c["backends"]["gh"]["sha256"]
+    with pytest.raises(cwc.ConfigError, match="sha256"):
+        cwc.validate_config(c)
+    assert cwc.validate_config(raw_config(tracking_issue={"enabled": True, "repo": TEAM}))["tracking_issue"]["enabled"]
+
+
+@pytest.mark.parametrize("target", ["/bin/sh", "/bin/bash", "/bin/zsh", "/usr/bin/python3"])
+def test_command_backend_refuses_a_symlink_to_a_shell_or_interpreter(tmp_path: Path, target: str) -> None:
+    """M3: the interpreter refusal applies to realpath(argv[0]) too."""
+    if not Path(target).exists():
+        pytest.skip(f"{target} absent here")
+    link = tmp_path / "innocent-helper"
+    link.symlink_to(target)
+    with pytest.raises(cwc.ConfigError, match="interpreter"):
+        cwc.validate_config(_with_command([str(link)]))
+
+
+# ------------------------------------------------------------------------------------------------------ config file (M6)
+def _cfg_file(tmp_path: Path) -> Path:
+    p = tmp_path / "config.json"
+    p.write_text("{}", encoding="utf-8")
+    p.chmod(0o600)
+    return p
+
+
+def test_check_config_file_accepts_an_owned_private_file_outside_checkouts(tmp_path: Path) -> None:
+    cwc.check_config_file(_cfg_file(tmp_path))
+
+
+def test_check_config_file_refuses_a_symlink(tmp_path: Path) -> None:
+    link = tmp_path / "link.json"
+    link.symlink_to(_cfg_file(tmp_path))
+    with pytest.raises(cwc.ConfigError, match="symlink"):
+        cwc.check_config_file(link)
+
+
+@pytest.mark.parametrize("mode", [0o620, 0o602, 0o666])
+def test_check_config_file_refuses_group_or_world_writable(tmp_path: Path, mode: int) -> None:
+    p = _cfg_file(tmp_path)
+    p.chmod(mode)
+    with pytest.raises(cwc.ConfigError, match="writable"):
+        cwc.check_config_file(p)
+
+
+def test_check_config_file_refuses_another_owner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    p = _cfg_file(tmp_path)
+    monkeypatch.setattr(cwc.os, "geteuid", lambda: 54321)
+    with pytest.raises(cwc.ConfigError, match="owned"):
+        cwc.check_config_file(p)
+
+
+def test_check_config_file_refuses_a_file_inside_a_git_worktree(tmp_path: Path) -> None:
+    repo = tmp_path / "checkout"
+    (repo / ".git").mkdir(parents=True)
+    with pytest.raises(cwc.ConfigError, match="git worktree"):
+        cwc.check_config_file(_cfg_file(repo))

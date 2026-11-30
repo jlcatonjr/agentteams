@@ -24,13 +24,8 @@ from typing import Any
 from agentteams.collab_watch import outputs
 from agentteams.collab_watch.activity import collect_activity
 from agentteams.collab_watch.blockers import collect_blockers
-from agentteams.collab_watch.budget import (
-    FetchError,
-    RequestBudget,
-    iso,
-    parse_iso,
-    utc_now,
-)
+from agentteams.collab_watch.budget import FetchError, NotSent, RequestBudget
+from agentteams.collab_watch.clock import iso, try_parse_iso, utc_now
 from agentteams.collab_watch.fetch import Backend, Fetcher
 from agentteams.collab_watch.sanitize import clean_line
 from agentteams.collab_watch.state import State
@@ -40,12 +35,8 @@ IssueFiler = Callable[[dict[str, Any], dict[str, Any], dict[str, int], int], int
 
 
 def _too_soon(data: dict[str, Any], now: _dt.datetime, interval: int) -> bool:
-    last = data.get("last_run")
-    try:
-        age = (now - parse_iso(last)).total_seconds()
-    except (TypeError, ValueError):
-        return False
-    return 0 <= age < interval
+    last = try_parse_iso(data.get("last_run"))
+    return last is not None and 0 <= (now - last).total_seconds() < interval
 
 
 def _read_sources(cfg: dict[str, Any], watchlist: list[dict[str, Any]], st: State, backends: Mapping[str, Backend],
@@ -138,7 +129,9 @@ def run_poll(cfg: dict[str, Any], watchlist: list[dict[str, Any]], state_dir: Pa
     st.save()
     summary["delivered"] = [e["id"] for e in delivered]
     if delivered:
-        outputs.write_inbox_md(state_dir, stamp)
+        malformed = outputs.write_inbox_md(state_dir, stamp)
+        if malformed:
+            summary["errors"].append(f"inbox: {malformed} malformed line(s) in inbox.jsonl were skipped")
         if notifier is not None:
             err = notifier("collab-watch", outputs.counts_message(delivered))
             if err:
@@ -150,32 +143,63 @@ def run_poll(cfg: dict[str, Any], watchlist: list[dict[str, Any]], state_dir: Pa
 
 def _file_pending(cfg: dict[str, Any], st: State, state_dir: Path, summary: dict[str, Any],
                   filer: IssueFiler, now: _dt.datetime) -> None:
-    """File pending tracking issues one at a time, saving after each; a failure is retried next run."""
+    """File pending tracking issues one at a time (@security SEC-2026-11-30-collab-watch-engine-impl, M4).
+
+    Before each POST the day's count is raised and the entry recorded as begun, and the state is saved, so a crash
+    after the POST can neither exceed ``max_per_day`` nor file the issue twice. On the next run a begun entry that was
+    never confirmed moves to ``issue_check`` (needs an operator check) instead of being filed again. A failure the
+    filer proves happened before anything was sent (:class:`NotSent`, :class:`outputs.IssueRefused`) is rolled back
+    and retried next run; any other failure leaves the entry for the operator to check.
+    """
+    data = st.data
     day = now.strftime("%Y-%m-%d")
-    st.data["issue_days"] = {day: int(st.data["issue_days"].get(day, 0))}
-    by_id = {e["id"]: e for e in outputs.read_inbox(state_dir)}
+    data["issue_days"] = {day: int(data["issue_days"].get(day, 0))}
+    for eid in list(data["issue_begun"]):
+        _needs_check(data, eid, summary, "a filing began on an earlier run and was never confirmed")
+    st.save()
+    entries, _ = outputs.read_inbox(state_dir)
+    by_id = {e["id"]: e for e in entries}
+    cap = cfg["tracking_issue"]["max_per_day"]
     counts = {"blockers_cleared": summary["blockers_cleared"], "events": summary["events"],
-              "pending": len(st.data["issue_pending"])}
-    for eid in list(st.data["issue_pending"]):
+              "pending": len(data["issue_pending"])}
+    for eid in list(data["issue_pending"]):
         entry = by_id.get(eid)
-        if eid in st.data["issues"] or entry is None:
-            st.data["issue_pending"].remove(eid)
+        if eid in data["issues"] or entry is None:
+            data["issue_pending"].remove(eid)
             st.save()
             continue
-        if st.data["issue_days"][day] >= cfg["tracking_issue"]["max_per_day"]:
-            summary["errors"].append(f"tracking issue: today's cap of {cfg['tracking_issue']['max_per_day']} is "
-                                     "spent; the rest wait for tomorrow")
+        if data["issue_days"][day] >= cap:
+            summary["errors"].append(f"tracking issue: today's cap of {cap} is spent; the rest wait for tomorrow")
             break
+        before = data["issue_days"][day]
+        data["issue_days"][day] = before + 1
+        data["issue_begun"][eid] = iso(now)
+        st.save()
         try:
-            number = filer(entry, cfg, counts, st.data["issue_days"][day])
-        except outputs.IssueRefused as exc:
-            summary["errors"].append(f"tracking issue: {exc}")
+            number = filer(entry, cfg, counts, before)
+        except (outputs.IssueRefused, NotSent) as exc:
+            data["issue_days"][day] = before
+            del data["issue_begun"][eid]
+            st.save()
+            summary["errors"].append(f"tracking issue: {clean_line(exc, 200)} (nothing was sent)")
             break
         except (FetchError, OSError) as exc:
-            summary["errors"].append(f"tracking issue for {eid}: {clean_line(exc, 200)} (retried next run)")
+            _needs_check(data, eid, summary, clean_line(exc, 200))
+            st.save()
             break
-        st.data["issues"][eid] = number
-        st.data["issue_days"][day] += 1
-        st.data["issue_pending"].remove(eid)
+        data["issues"][eid] = number
+        del data["issue_begun"][eid]
+        data["issue_pending"].remove(eid)
         summary["issues_filed"].append(number)
         st.save()
+
+
+def _needs_check(data: dict[str, Any], eid: str, summary: dict[str, Any], why: str) -> None:
+    """Move a begun, unconfirmed filing to ``issue_check``: it is never filed again without the operator."""
+    data["issue_begun"].pop(eid, None)
+    if eid in data["issue_pending"]:
+        data["issue_pending"].remove(eid)
+    if eid not in data["issue_check"]:
+        data["issue_check"].append(eid)
+    summary["errors"].append(f"tracking issue for {eid} may or may not have been filed ({why}); it needs an "
+                             "operator check and will not be filed again")

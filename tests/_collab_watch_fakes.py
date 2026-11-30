@@ -18,6 +18,8 @@ UP = "octo-org/example"
 PUB = "octo-org/example-public"
 OPERATOR = "octo-operator"
 COAUTHOR = "octo-coauthor"
+#: A placeholder sha256 pin for the fake gh in configs (filing requires one).
+GH_PIN = "1" * 64
 T0 = dt.datetime(2026, 11, 30, 12, 0, 0, tzinfo=dt.UTC)
 
 
@@ -30,7 +32,7 @@ def raw_config(**over: Any) -> dict[str, Any]:
     """An unvalidated config with three repositories (two through gh, one anonymous); no activity is watched."""
     c: dict[str, Any] = {
         "version": 1, "team_repo": TEAM, "operator": OPERATOR, "coauthors": [COAUTHOR],
-        "backends": {"gh": {"path": "/usr/local/bin/gh"}},
+        "backends": {"gh": {"path": "/usr/local/bin/gh", "sha256": GH_PIN}},
         "repos": [
             {"slug": TEAM, "backend": "gh"},
             {"slug": UP, "backend": "gh"},

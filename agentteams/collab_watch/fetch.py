@@ -1,4 +1,4 @@
-"""fetch.py — collab-watch's GitHub reads: GET only, an exact path allowlist, three backends and a request budget.
+"""fetch.py — collab-watch's GitHub access: GET-only reads on an exact allowlist, three backends, and the one write.
 
 Every read goes through :class:`Fetcher`, which checks the path against :data:`PATH_ALLOW` (:func:`check_path`),
 takes one request from the run's :class:`RequestBudget`, asks the repository's backend, and feeds the reply's
@@ -8,13 +8,15 @@ Backends (@security SEC-2026-11-30-collab-watch-design, 3, 4, 10):
 
 * :class:`GhBackend` runs ``gh api --method GET --include repos/SLUG/PATH`` by its absolute path, with an environment
   allowlist, ``GH_PROMPT_DISABLED=1`` and never ``GH_DEBUG``. No path can hold ``{``, so gh's ``{owner}``
-  placeholder expansion never applies, and it runs from ``/`` so no checkout's remote is read either. Its
-  :meth:`GhBackend.post_issue` is the service's only write (see :mod:`agentteams.collab_watch.outputs`).
+  placeholder expansion never applies, and it runs from ``/`` so no checkout's remote is read either.
+* **The one write lives here too:** :meth:`GhBackend.post_issue` (``gh api --method POST repos/TEAM/issues``) opens a
+  tracking issue, and it is called only by :func:`agentteams.collab_watch.outputs.file_tracking_issue`, which checks
+  the target, the cap and the agent session first.
 * :class:`CommandBackend` runs a configured argv whose absolute executable is sha256-checked before every run
-  (:func:`check_executable`), with no shell, the validated path as the last argv element, an environment
+  (:func:`agentteams.collab_watch.proc.check_executable`), with no shell, the validated path as the last argv element, an environment
   allowlist, a 30 s timeout and a 10 MiB stdout cap. It succeeds only on exit 0 with stdout
   ``{"status": 200, "body": ...}``. Its stderr is truncated and passed through ``agentteams.scan.scan_content``
-  before it is logged (:func:`scrub_stderr`).
+  before it is logged (:func:`agentteams.collab_watch.proc.scrub_stderr`).
 * :class:`AnonymousBackend` is an unauthenticated ``urllib`` GET to ``https://api.github.com``, opt-in per public
   repository, at most 60 requests an hour, and never follows a redirect.
 
@@ -24,20 +26,24 @@ token can write. Integrity-pinned. Stdlib only.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
-import selectors
-import subprocess
-import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import Any, Protocol
 
-from agentteams.collab_watch.budget import FetchError, RequestBudget, Response
-from agentteams.collab_watch.config import REF_TEXT, SLUG_RE
+from agentteams.collab_watch.budget import FetchError, NotSent, RequestBudget, Response
+from agentteams.collab_watch.config import REF_TEXT, SHA256_RE, SLUG_RE
+from agentteams.collab_watch.proc import (
+    STDOUT_CAP,
+    TIMEOUT_S,
+    build_env,
+    check_executable,
+    run_bounded,
+    scrub_stderr,
+)
 from agentteams.collab_watch.sanitize import clean_line
 
 TS_TEXT = r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"
@@ -52,13 +58,6 @@ PATH_ALLOW: tuple[re.Pattern[str], ...] = tuple(re.compile(rf"^{p}\Z") for p in 
     rf"pulls/comments\?since={TS_TEXT}&per_page=100{_PAGE}",
 ))
 API_ROOT = "https://api.github.com"
-TIMEOUT_S = 30
-STDOUT_CAP = 10 << 20
-STDERR_CAP = 64 << 10
-STDERR_LOGGED = 300
-#: The fixed PATH every backend subprocess gets.
-SAFE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
-_BASE_ENV = ("HOME", "LANG", "LC_ALL", "TMPDIR", "USER", "LOGNAME")
 
 
 class Backend(Protocol):
@@ -87,143 +86,6 @@ def check_path(slug: str, path: str) -> None:
         raise FetchError(f"path not on the allowlist: {clean_line(path, 200)!r}")
 
 
-def check_executable(path: str, sha256: str | None) -> str:
-    """Check a backend executable before a run: absolute, a regular executable file, and (when pinned) its hash.
-
-    A symlink is resolved and the file it names is hashed and run, so the bytes checked are the bytes executed.
-
-    Args:
-        path: The configured absolute path.
-        sha256: The pinned hex digest, or None for an unpinned ``gh``.
-
-    Returns:
-        The resolved path to execute.
-
-    Raises:
-        FetchError: The path is relative, not an executable regular file, or its sha256 differs from the pin.
-    """
-    if not os.path.isabs(path):
-        raise FetchError("the backend executable must be an absolute path")
-    real = os.path.realpath(path)
-    if not os.path.isfile(real) or not os.access(real, os.X_OK):
-        raise FetchError("the backend executable is missing or not executable")
-    if sha256 is not None:
-        digest = hashlib.sha256()
-        try:
-            with open(real, "rb") as fh:
-                for chunk in iter(lambda: fh.read(1 << 20), b""):
-                    digest.update(chunk)
-        except OSError as exc:
-            raise FetchError(f"the backend executable can't be read: {type(exc).__name__}") from exc
-        if digest.hexdigest() != sha256:
-            raise FetchError("the backend executable's sha256 does not match the pin in the config; refusing to run it")
-    return real
-
-
-def scrub_stderr(raw: bytes) -> str:
-    """Make a backend's stderr safe to log: truncated, cleaned, and withheld when the content scanner objects.
-
-    Args:
-        raw: The captured stderr.
-
-    Returns:
-        A short single line, or a note that it was withheld.
-
-    Raises:
-        Nothing.
-    """
-    from agentteams.scan import scan_content
-
-    text = clean_line(raw.decode("utf-8", "replace"), STDERR_LOGGED)
-    findings = scan_content(text, "<collab-watch-stderr>")
-    if findings:
-        return f"[stderr withheld: {len(findings)} content-scanner finding(s)]"
-    return text
-
-
-def build_env(passthrough: list[str], extra: Mapping[str, str]) -> dict[str, str]:
-    """Build a backend's environment from an allowlist; nothing else of the caller's reaches it.
-
-    Args:
-        passthrough: Names the config allows through (already validated by the config).
-        extra: Values collab-watch sets itself.
-
-    Returns:
-        The environment.
-
-    Raises:
-        Nothing.
-    """
-    env = {"PATH": SAFE_PATH}
-    for name in (*_BASE_ENV, *passthrough):
-        if name in os.environ:
-            env[name] = os.environ[name]
-    env.update(extra)
-    return env
-
-
-def run_bounded(argv: list[str], env: Mapping[str, str], *, timeout: float = TIMEOUT_S,
-                stdout_cap: int = STDOUT_CAP) -> tuple[int, bytes, bytes]:
-    """Run argv (never a shell) with a timeout and capped output; the child is killed when either is exceeded.
-
-    Args:
-        argv: The command.
-        env: Its whole environment.
-        timeout: Seconds before it is killed.
-        stdout_cap: The most stdout bytes accepted.
-
-    Returns:
-        ``(returncode, stdout, stderr)``; stderr is capped at :data:`STDERR_CAP` silently.
-
-    Raises:
-        FetchError: It can't start, exceeds the timeout, or writes more than *stdout_cap* bytes.
-    """
-    try:
-        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                env=dict(env), cwd="/", shell=False, close_fds=True, start_new_session=True)
-    except OSError as exc:
-        raise FetchError(f"the backend did not start: {type(exc).__name__}") from exc
-    out, err = bytearray(), bytearray()
-    deadline = time.monotonic() + timeout
-    sel = selectors.DefaultSelector()
-    assert proc.stdout is not None and proc.stderr is not None
-    sel.register(proc.stdout, selectors.EVENT_READ, out)
-    sel.register(proc.stderr, selectors.EVENT_READ, err)
-    problem = None
-    try:
-        while sel.get_map() and problem is None:
-            left = deadline - time.monotonic()
-            if left <= 0:
-                problem = f"the backend timed out after {timeout:g} s"
-                break
-            for key, _ in sel.select(left):
-                chunk = os.read(key.fd, 65536)
-                if not chunk:
-                    sel.unregister(key.fileobj)
-                    continue
-                buf = key.data
-                if buf is out and len(out) + len(chunk) > stdout_cap:
-                    problem = f"the backend wrote more than {stdout_cap} bytes to stdout"
-                    break
-                if buf is out or len(err) < STDERR_CAP:
-                    buf.extend(chunk)
-        if problem is None:
-            try:
-                rc = proc.wait(max(0.1, deadline - time.monotonic()))
-            except subprocess.TimeoutExpired:
-                problem = f"the backend timed out after {timeout:g} s"
-    finally:
-        sel.close()
-        if problem is not None:
-            proc.kill()
-            proc.wait()
-        proc.stdout.close()
-        proc.stderr.close()
-    if problem is not None:
-        raise FetchError(problem)
-    return rc, bytes(out), bytes(err[:STDERR_CAP])
-
-
 def _json(data: bytes, what: str) -> Any:
     try:
         return json.loads(data.decode("utf-8"))
@@ -245,7 +107,19 @@ class GhBackend:
             sha256: Its pinned digest, checked before every run when set.
             env: Extra environment names allowed through.
             runner: :func:`run_bounded`, or a test double.
+
+        Raises:
+            TypeError: An argument has the wrong type.
+            ValueError: *path* isn't absolute, *sha256* isn't a hex digest, or an *env* name isn't a string.
         """
+        if not isinstance(path, str) or not os.path.isabs(path):
+            raise ValueError("gh's path must be an absolute path")
+        if sha256 is not None and (not isinstance(sha256, str) or not SHA256_RE.match(sha256)):
+            raise ValueError("gh's sha256 must be None or a 64-character hex digest")
+        if env is not None and (not isinstance(env, list) or not all(isinstance(n, str) for n in env)):
+            raise ValueError("env must be a list of environment variable names")
+        if not callable(runner):
+            raise TypeError("runner must be callable")
         self.path, self.sha256, self.env, self.runner = path, sha256, list(env or []), runner
 
     def _env(self) -> dict[str, str]:
@@ -292,11 +166,15 @@ class GhBackend:
             The new issue's number.
 
         Raises:
-            FetchError: The slug is invalid, gh fails, or the reply holds no issue number.
+            NotSent: The slug is invalid or gh fails its checks: nothing was sent.
+            FetchError: gh fails after starting, or the reply holds no issue number (the issue may exist).
         """
-        if not SLUG_RE.match(repo):
-            raise FetchError("issue target refused")
-        exe = check_executable(self.path, self.sha256)
+        if not isinstance(repo, str) or not SLUG_RE.match(repo):
+            raise NotSent("issue target refused")
+        try:
+            exe = check_executable(self.path, self.sha256)
+        except FetchError as exc:
+            raise NotSent(str(exc)) from exc
         rc, out, err = self.runner([exe, "api", "--method", "POST", f"repos/{repo}/issues",
                                     "-f", f"title={title}", "-f", f"body={body}"], self._env())
         if rc != 0:

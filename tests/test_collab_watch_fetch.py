@@ -17,6 +17,7 @@ import pytest
 
 from agentteams.collab_watch import budget as cwb
 from agentteams.collab_watch import fetch as cwf
+from agentteams.collab_watch import proc as cwproc
 from agentteams.collab_watch.budget import (
     FetchError,
     RateLimited,
@@ -54,17 +55,17 @@ def test_check_executable_refuses_a_sha256_mismatch(tmp_path: Path) -> None:
     """Condition 4: the pinned helper is hashed before every run; a changed helper is refused."""
     exe = tmp_path / "helper"
     digest = write_exe(exe, "print('{}')")
-    assert cwf.check_executable(str(exe), digest) == str(exe.resolve())
+    assert cwproc.check_executable(str(exe), digest) == str(exe.resolve())
     exe.write_text(exe.read_text() + "# edited\n")
     with pytest.raises(FetchError, match="sha256"):
-        cwf.check_executable(str(exe), digest)
+        cwproc.check_executable(str(exe), digest)
 
 
 def test_check_executable_refuses_a_relative_or_missing_path(tmp_path: Path) -> None:
     with pytest.raises(FetchError, match="absolute"):
-        cwf.check_executable("helper", None)
+        cwproc.check_executable("helper", None)
     with pytest.raises(FetchError, match="missing"):
-        cwf.check_executable(str(tmp_path / "nope"), None)
+        cwproc.check_executable(str(tmp_path / "nope"), None)
 
 
 # ------------------------------------------------------------------------------------------------------ gh backend
@@ -81,7 +82,7 @@ def test_gh_backend_runs_get_with_a_scrubbed_environment(tmp_path: Path, monkeyp
     assert seen["argv"][1:] == ["api", "--method", "GET", "--include", f"repos/{UP}/pulls/19"]
     assert seen["env"]["GH_PROMPT_DISABLED"] == "1"
     assert "GH_DEBUG" not in seen["env"] and "SOME_SECRET" not in seen["env"]
-    assert seen["env"]["PATH"] == cwf.SAFE_PATH
+    assert seen["env"]["PATH"] == cwproc.SAFE_PATH
     assert seen["cwd"] == "/"
 
 
@@ -139,19 +140,19 @@ def test_command_backend_sha256_mismatch_is_refused_before_running(tmp_path: Pat
 
 def test_command_backend_timeout(tmp_path: Path) -> None:
     exe, digest = _helper(tmp_path, "import time; time.sleep(30)")
-    backend = cwf.CommandBackend([exe], digest, runner=lambda argv, env: cwf.run_bounded(argv, env, timeout=1))
+    backend = cwf.CommandBackend([exe], digest, runner=lambda argv, env: cwproc.run_bounded(argv, env, timeout=1))
     with pytest.raises(FetchError, match="timed out"):
         backend.get(UP, "pulls/3")
-    assert cwf.TIMEOUT_S == 30
+    assert cwproc.TIMEOUT_S == 30
 
 
 def test_command_backend_stdout_cap(tmp_path: Path) -> None:
     exe, digest = _helper(tmp_path, "import sys; sys.stdout.write('x' * 300000); sys.stdout.flush()")
-    backend = cwf.CommandBackend([exe], digest, runner=lambda argv, env: cwf.run_bounded(argv, env,
+    backend = cwf.CommandBackend([exe], digest, runner=lambda argv, env: cwproc.run_bounded(argv, env,
                                                                                          stdout_cap=100000))
     with pytest.raises(FetchError, match="more than 100000 bytes"):
         backend.get(UP, "pulls/3")
-    assert cwf.STDOUT_CAP == 10 * 1024 * 1024
+    assert cwproc.STDOUT_CAP == 10 * 1024 * 1024
 
 
 @pytest.mark.parametrize("script,match", [
@@ -178,7 +179,7 @@ def test_command_backend_stderr_is_scanned_before_logging(tmp_path: Path) -> Non
     with pytest.raises(FetchError) as info:
         cwf.CommandBackend([exe], digest).get(UP, "pulls/3")
     assert token not in str(info.value) and "withheld" in str(info.value)
-    assert len(cwf.scrub_stderr(b"plain failure " * 100)) <= cwf.STDERR_LOGGED
+    assert len(cwproc.scrub_stderr(b"plain failure " * 100)) <= cwproc.STDERR_LOGGED
 
 
 def test_command_backend_env_is_an_allowlist(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -307,3 +308,72 @@ def test_the_fetcher_checks_the_path_before_spending_or_asking() -> None:
     with pytest.raises(FetchError, match="allowlist"):
         fetch.get(UP, "pulls/1/merge")
     assert backend.calls == [] and budget.used == 0
+
+
+# ------------------------------------------------------------------------------------------------------ review follow-ups
+def test_scrub_stderr_scans_the_full_stderr_before_truncating() -> None:
+    """M2: a credential that starts just before the truncation point is still caught."""
+    token = "ghp_" + "Ab1" * 12
+    raw = ("x" * (cwproc.STDERR_LOGGED - 5) + token + " tail").encode()
+    out = cwproc.scrub_stderr(raw)
+    assert "withheld" in out and "ghp_" not in out
+    assert cwproc.scrub_stderr(b"plain failure") == "plain failure"
+
+
+def test_check_executable_refuses_a_world_writable_parent(tmp_path: Path) -> None:
+    """TOCTOU: a hash-then-exec swap must need an owner-level write."""
+    d = tmp_path / "open"
+    d.mkdir()
+    exe = d / "helper"
+    digest = write_exe(exe, "print(1)")
+    d.chmod(0o777)
+    with pytest.raises(FetchError, match="writable"):
+        cwproc.check_executable(str(exe), digest)
+    d.chmod(0o1777)  # sticky: no one else can replace an entry in it
+    assert cwproc.check_executable(str(exe), digest) == str(exe.resolve())
+
+
+def test_check_executable_refuses_a_group_writable_executable(tmp_path: Path) -> None:
+    exe = tmp_path / "helper"
+    digest = write_exe(exe, "print(1)")
+    exe.chmod(0o775)
+    with pytest.raises(FetchError, match="writable"):
+        cwproc.check_executable(str(exe), digest)
+
+
+def test_check_executable_refuses_another_owner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    exe = tmp_path / "helper"
+    digest = write_exe(exe, "print(1)")
+    monkeypatch.setattr(cwproc.os, "geteuid", lambda: 54321)
+    with pytest.raises(FetchError, match="owned by another user"):
+        cwproc.check_executable(str(exe), digest)
+
+
+@pytest.mark.parametrize("kwargs,exc", [
+    ({"path": "gh"}, ValueError), ({"path": "/usr/bin/gh", "sha256": "abc"}, ValueError),
+    ({"path": "/usr/bin/gh", "env": "GH_TOKEN"}, ValueError), ({"path": "/usr/bin/gh", "runner": 3}, TypeError),
+])
+def test_gh_backend_type_checks_its_arguments(kwargs: dict, exc: type) -> None:
+    path = kwargs.pop("path")
+    with pytest.raises(exc):
+        cwf.GhBackend(path, **kwargs)
+
+
+@pytest.mark.parametrize("args,exc", [
+    (([], T0), TypeError), (({}, T0.replace(tzinfo=None)), TypeError), (({}, "now"), TypeError),
+])
+def test_request_budget_type_checks_its_arguments(args: tuple, exc: type) -> None:
+    with pytest.raises(exc):
+        RequestBudget(*args, max_per_run=5)
+    with pytest.raises(ValueError):
+        RequestBudget({}, T0, max_per_run=0)
+
+
+def test_post_issue_failing_its_pin_is_not_sent(tmp_path: Path) -> None:
+    """M4: a pre-send failure is distinguishable from an ambiguous one."""
+    from agentteams.collab_watch.budget import NotSent
+
+    gh = tmp_path / "gh"
+    write_exe(gh, "print('{}')")
+    with pytest.raises(NotSent):
+        cwf.GhBackend(str(gh), sha256="0" * 64).post_issue(UP, "t", "b")

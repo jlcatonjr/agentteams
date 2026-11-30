@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -130,9 +131,9 @@ def _argv_refusal(argv: list[str]) -> str | None:
     """Why a command-backend argv is refused (a high-rated argv), or None."""
     from agentteams.scan import scan_content
 
-    exe = os.path.basename(argv[0])
-    if exe in INTERPRETERS or _INTERPRETER_RE.match(exe):
-        return f"{exe} is a shell or interpreter; pin the wrapper itself"
+    for exe in (os.path.basename(argv[0]), os.path.basename(os.path.realpath(argv[0]))):
+        if exe in INTERPRETERS or _INTERPRETER_RE.match(exe):
+            return f"{exe} is a shell or interpreter (or a link to one); pin the wrapper itself"
     for arg in argv:
         if not arg or len(arg) > MAX_ARG_CHARS or any(ord(c) < 0x20 or ord(c) == 0x7f for c in arg):
             return "an argument is empty, too long or holds a control character"
@@ -198,7 +199,7 @@ def validate_config(raw: Any) -> dict[str, Any]:
     Raises:
         ConfigError: Anything the schema refuses, a duplicate repository, a backend in use but not configured, an
             anonymous backend on a repository not marked public, a refused environment name or command argv, or a
-            tracking issue whose repository isn't the config's own ``team_repo``.
+            tracking issue whose repository isn't the config's own ``team_repo`` or whose ``gh`` isn't sha256-pinned.
     """
     c = _keys(raw, "config", {"version", "team_repo", "operator", "repos"},
               {"coauthors", "ignore_authors", "backends", "limits", "notify", "tracking_issue", "health"})
@@ -240,8 +241,44 @@ def validate_config(raw: Any) -> dict[str, Any]:
             raise ConfigError("tracking_issue.repo: must be set and equal team_repo (the team's own repository)")
         if "gh" not in backends:
             raise ConfigError("tracking_issue: filing needs the gh backend configured")
+        if backends["gh"]["sha256"] is None:
+            raise ConfigError("tracking_issue: filing needs backends.gh.sha256 set; an unpinned gh follows its "
+                              "package manager's symlink, so an unvetted upgrade would hold the write path")
     return {"version": 1, "team_repo": team_repo, "operator": operator, **people, "backends": backends,
             "repos": repos, "limits": limits, "health": health, "notify": notify, "tracking_issue": tracking}
+
+
+def check_config_file(path: Path) -> None:
+    """Refuse a config file someone other than the operator could have changed (required while filing is on).
+
+    @security SEC-2026-11-30-collab-watch-engine-impl, M6.
+
+    Args:
+        path: The config file.
+
+    Raises:
+        ConfigError: It is a symlink or not a regular file, is inside a git worktree (or a ``.git`` pointer on its way
+            can't be vetted), isn't owned by the current user, or is group- or world-writable.
+    """
+    from agentteams.gitdirs import GitDirError, git_dirs
+
+    path = Path(path).absolute()
+    try:
+        st = os.lstat(path)
+    except OSError as exc:
+        raise ConfigError(f"{path}: {exc}") from exc
+    if not stat.S_ISREG(st.st_mode):
+        raise ConfigError(f"{path} is a symlink or not a regular file")
+    if st.st_uid != os.geteuid():
+        raise ConfigError(f"{path} is not owned by the current user")
+    if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        raise ConfigError(f"{path} is group- or world-writable")
+    try:
+        inside = git_dirs(path.parent)
+    except (GitDirError, OSError) as exc:
+        raise ConfigError(f"can't tell whether {path} is inside a git worktree ({exc})") from exc
+    if inside is not None:
+        raise ConfigError(f"{path} is inside a git worktree; keep the config outside every checkout")
 
 
 def repo_config(cfg: dict[str, Any], slug: str) -> dict[str, Any] | None:

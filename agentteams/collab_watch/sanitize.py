@@ -84,21 +84,6 @@ def untrusted_fields(fields: Mapping[str, object], *, limit: int = MAX_FIELD,
     return out
 
 
-def is_untrusted_key(key: str) -> bool:
-    """True when *key* names a field holding untrusted text.
-
-    Args:
-        key: A record key.
-
-    Returns:
-        Whether it ends in :data:`UNTRUSTED_SUFFIX`.
-
-    Raises:
-        Nothing.
-    """
-    return key.endswith(UNTRUSTED_SUFFIX)
-
-
 def md_untrusted(value: object, limit: int = 120) -> str:
     """Render untrusted text as inert Markdown for one table cell.
 

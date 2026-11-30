@@ -115,6 +115,8 @@ SECURITY_RELEVANT: dict[str, str] = {
         "collab-watch: per-run cap, backoff, anonymous hourly allowance",
     "agentteams/collab_watch/cli.py":
         "collab-watch: the agent-session refusal for poll with filing",
+    "agentteams/collab_watch/clock.py":
+        "collab-watch: the clock the budget, backoff and health windows read",
     "agentteams/collab_watch/config.py":
         "collab-watch: config and watchlist validation, the argv and env refusals",
     "agentteams/collab_watch/fetch.py":
@@ -123,6 +125,8 @@ SECURITY_RELEVANT: dict[str, str] = {
         "collab-watch: inbox escaping, notification argv, the tracking-issue write",
     "agentteams/collab_watch/poll.py":
         "collab-watch: outbox before side effects; when an issue is filed",
+    "agentteams/collab_watch/proc.py":
+        "collab-watch: executable custody and pin, env allowlist, bounds, stderr scan",
     "agentteams/collab_watch/sanitize.py":
         "collab-watch: the one untrusted-text sanitizer",
     "agentteams/collab_watch/state.py":
