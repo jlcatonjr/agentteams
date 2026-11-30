@@ -628,8 +628,9 @@ def emit_all(
                 twin_source=(twin_sources or {}).get(rel_path), twin_drop=twin_drop is not False and backup_path is not None,
                 fence_baseline=_fence_bl.get(rel_path))
             _sa.track(_allow_used, _pinned, rel_path, existing_text, merge_result)
-            _moved, _bad = carry_project_text(rel_path, existing_text, merge_result, _fence_bl.get(rel_path))
-            result.notices += [f"{rel_path}: {n}" for n in _moved]; result.errors += [f"{rel_path}: {e}" for e in _bad]
+            _moved, _bad = carry_project_text(rel_path, existing_text, merge_result, _fence_bl.get(rel_path), backup_path)
+            result.notices += [f"{rel_path}: {n}" for n in _moved]
+            result.errors += [f"{rel_path}: {e}" for e in _bad]
             # Front-matter drift: the template's front matter moved on while this file kept its own; merge
             # cannot fix it (front matter is outside every fence), so say so. Without this, a template `tools:`
             # change reaches new teams only, and no run output mentions it (verified 2026-07-30

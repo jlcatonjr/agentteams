@@ -29,9 +29,11 @@ file, so a hand edit left only there would be lost in practice.
   but cannot weaken the Constitutional Core, the Invariant Core or the body's gates, and a grant or relaxation in
   it is a finding.
 - A paragraph with a high-severity scan finding (`agentteams.scan`: an injection pattern or a secret) is not
-  carried. The old body is kept as the `.lost.available_workflows` side file (the dispatcher adds it to the
-  merge result's lost bodies and a shrink notice when the merge did not), and the dispatcher returns an error
-  naming the finding, which fails the run. Clean paragraphs of the same block are still carried.
+  carried. The dispatcher writes the old body to the `.lost.available_workflows` side file in the backup dir
+  itself, under every shrink policy (the merge's own side-file writer, which `--shrink-policy=allow` skips, is
+  left unchanged for every other fence), and returns an error naming the kind of finding and where the text
+  was saved, never the text; with no backup dir the error says the text was not saved. Clean paragraphs of the
+  same block are still carried, under a note and a notice saying how many were held back.
 - Fences are parsed with `unfenced.validate_fences`, the merge engine's parser; a file whose fences do not parse
   carries nothing.
 - Any other file is returned unchanged.
@@ -42,6 +44,6 @@ Wording from an older template version is carried too; the notice asks the team 
 |---|---|
 | `PROJECT_HEADING` | `"### Project Workflows (User-Editable)"`. |
 | `LIMITS` | The sentence both headers carry. |
-| `carry_project_text(rel_path, old_text, merge_result, baseline)` | Dispatcher; updates `merge_result.merged_content`; returns `(notices, errors)`. |
+| `carry_project_text(rel_path, old_text, merge_result, baseline, backup_path)` | Dispatcher; updates `merge_result.merged_content`, writes a held-back side file; returns `(notices, errors)`. |
 | `carry_workflow_edits(old_text, merged_text, baseline)` | The orchestrator carry; returns `(merged_text, notices, refused)`. |
 | `fence_span(text, sid)` | The fence as the merge engine parses it (`unfenced.FenceSpan`), or None. |

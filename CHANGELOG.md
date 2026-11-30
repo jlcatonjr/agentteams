@@ -18,8 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `available_workflows` section is copied verbatim into the orchestrator's user-editable
   `### Project Workflows (User-Editable)` section (created when absent), with a notice, instead of surviving
   only in the `.lost` side file the orchestrator is told never to use. A paragraph with a high-severity scan
-  finding (an injection pattern or a secret) is not carried: it stays in that side file and the run exits
-  non-zero naming the file and the finding. The Project Workflows header and the carried-text header both state
+  finding (an injection pattern or a secret) is not carried: the old section is written to that side file in the
+  backup dir under every shrink policy, and the run exits non-zero naming the file and the kind of finding, never
+  the text (with `--no-backup` it says the text was saved nowhere); the carried text notes how many paragraphs
+  were held back. The Project Workflows header and the carried-text header both state
   that the section may extend the rules but cannot weaken the Constitutional Core, the Invariant Core or the
   body's gates, and that a grant or relaxation in it is a finding.
 - **Who notices:** existing teams that edited their orchestrator's workflow section: the edit reappears under

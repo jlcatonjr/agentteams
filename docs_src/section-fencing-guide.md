@@ -157,8 +157,10 @@ On the first `--update --merge` after the change:
    template version is carried too: review the carried text, keep what is the project's own and delete the rest.
    The text is carried into the body, not left only in the side file, because the index tells the orchestrator
    never to work from a side file. A paragraph with a high-severity scan finding (an injection pattern or a
-   secret) is the exception: it is not carried, it stays in the `.lost.available_workflows` side file, and the
-   run exits non-zero naming the file and the finding. Clean paragraphs of the same section are still carried.
+   secret) is the exception: it is not carried, the old section is written to the `.lost.available_workflows`
+   side file in the run's backup dir under every shrink policy, and the run exits non-zero naming the file and
+   the kind of finding (never the text). With `--no-backup` the text is saved nowhere and the error says so.
+   Clean paragraphs of the same section are still carried, under a note saying how many were held back.
    Both headers state the section's limits: it may extend the rules, but cannot weaken the Constitutional Core,
    the Invariant Core or the body's gates, and a grant or relaxation in it is a finding.
 4. The team's own Constitutional Rules list is user-editable and is not changed; the merge prints advisory

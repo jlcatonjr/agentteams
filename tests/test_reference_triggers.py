@@ -246,7 +246,8 @@ def test_codex_interop_projection_references() -> None:
 
 def _fence(text: str, sid: str) -> str:
     span = fence_body_span(text, sid)
-    return text[slice(*span)] if span else ""
+    assert span, f"no parseable {sid} fence"  # an unparsed fence must fail, not compare as empty
+    return text[slice(*span)]
 
 
 def index_problems(body: str, reference: str) -> list[str]:
@@ -261,8 +262,6 @@ def index_problems(body: str, reference: str) -> list[str]:
     a, b = heads.findall(index), heads.findall(procedures)
     out = [f"in the reference, not the index: {h}" for h in b if h not in a]
     out += [f"in the index, not the reference: {h}" for h in a if h not in b]
-    if not procedures:
-        out.append("the reference has no workflow_procedures fence")
     if not READ_LINE_RE.search(index):
         out.append("the index has no read line")
     outside = re.sub(r"(?s)<!-- AGENTTEAMS:BEGIN (\w+) .*?<!-- AGENTTEAMS:END \1 -->", "", body)
@@ -288,3 +287,12 @@ def test_a_missing_index_heading_or_project_section_is_caught() -> None:
                for p in index_problems(body.replace("### Workflow 7: Cleanup", "### Retired"), ref))
     assert "no Project Workflows section outside the fences" in index_problems(
         body.replace("### Project Workflows (User-Editable)", "### Notes"), ref)
+
+
+def test_an_unparsed_fence_fails_rather_than_comparing_empty() -> None:
+    """Negative control: a reference whose procedures fence does not parse fails the check outright."""
+    body = R.bodies("software-project", "copilot-vscode")["orchestrator"]
+    ref = (R.references_dir("software-project", "copilot-vscode") / "orchestrator-workflows.reference.md"
+           ).read_text(encoding="utf-8")
+    with pytest.raises(AssertionError, match="no parseable workflow_procedures fence"):
+        index_problems(body, ref.replace("<!-- AGENTTEAMS:END workflow_procedures -->", ""))

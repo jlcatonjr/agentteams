@@ -12,8 +12,10 @@ may have added by hand:
   the user-editable ``### Project Workflows (User-Editable)`` section (created when the file has none), just
   before the fence. The carried lines keep their indentation, so a Goose recipe's block scalar and a Codex
   TOML string stay valid. A paragraph with a high-severity scan finding (an injection pattern or a secret) is
-  not carried: it stays only in the ``.lost.available_workflows`` side file, and the run fails naming the
-  file and the finding. Clean paragraphs of the same block are still carried.
+  not carried. The old body is written to the ``.lost.available_workflows`` side file in the run's backup dir
+  (under every shrink policy), and the run fails naming the file and the kind of finding, never the text. With
+  no backup dir the text is saved nowhere and the error says so. Clean paragraphs of the same block are still
+  carried, under a note saying how many were held back.
 
 Fences are parsed with the merge engine's own parser (:func:`agentteams.unfenced.validate_fences`); a file
 whose fences do not parse carries nothing.
@@ -31,6 +33,7 @@ from typing import Any
 
 from agentteams import fence_baseline as _fence_baseline
 from agentteams.frameworks.registry import FRAMEWORKS
+from agentteams.fences import _write_lost_fence_sidecars
 from agentteams.hygiene_rules import HYGIENE_REF_NAME, migrate_project_rules
 from agentteams.unfenced import FenceSpan, validate_fences
 
@@ -140,7 +143,8 @@ def carry_workflow_edits(old_text: str, merged_text: str,
     Returns:
         ``(merged_text, notices, refused)``. Nothing changes when the fence is absent or unparseable in either
         text, was not replaced, is proved unedited by the build log, or holds only template text. ``refused``
-        names each high-severity scan finding in a paragraph that was therefore left out.
+        names the kind (``injection``, ``credential``) of each high-severity scan finding in a paragraph that
+        was therefore left out; the carried-text note and the notice say how many were left out.
 
     Raises:
         OSError: When the orchestrator or procedures template cannot be read.
@@ -155,6 +159,7 @@ def carry_workflow_edits(old_text: str, merged_text: str,
     findings = {i: _scan_flags(p) for i, p in enumerate(edited)}
     carried = [p for i, p in enumerate(edited) if not findings[i]]
     refused = sorted({f for fs in findings.values() for f in fs})
+    held = len(edited) - len(carried)
     if not carried:
         return merged_text, [], refused
     line = merged_text[new.start:new.body_start]
@@ -163,37 +168,42 @@ def carry_workflow_edits(old_text: str, merged_text: str,
     if PROJECT_HEADING not in merged_text:
         block += (f"{indent}{PROJECT_HEADING}\n\n{indent}> ⚙️ **USER-EDITABLE** — this project's own workflows. "
                   f"Outside every fence: `--update` never overwrites it. {LIMITS}\n\n")
-    block += (f"{indent}{CARRIED_HEADING}\n\n{indent}> {LIMITS}\n\n"
+    note = (f" {held} paragraph(s) of the same section were held back (scan finding) and are not here; the text "
+            "below may refer to them." if held else "")
+    block += (f"{indent}{CARRIED_HEADING}\n\n{indent}> {LIMITS}{note}\n\n"
               + "\n\n".join("\n".join(p) for p in carried) + "\n\n")
     notices = [f"carried {len(carried)} paragraph(s) from the replaced workflow section into '{PROJECT_HEADING}', "
                "verbatim: the section is now a template-owned index, and the orchestrator never works from a "
-               "side file. Review them: keep what is this project's own, delete old template wording."]
+               "side file. Review them: keep what is this project's own, delete old template wording."
+               + (f" {held} paragraph(s) were held back; the carried text may refer to them." if held else "")]
     return merged_text[:new.start] + block + merged_text[new.start:], notices, refused
 
 
 def _scan_flags(paragraph: list[str]) -> list[str]:
-    """High-severity injection or secret findings of the scanner in one paragraph."""
+    """The kinds of the scanner's high-severity findings in one paragraph (a kind, never the matched text)."""
     from agentteams.scan import scan_content
 
-    return sorted({f.message for f in scan_content("\n".join(paragraph), "orchestrator") if f.severity == "high"})
+    return sorted({f.category for f in scan_content("\n".join(paragraph), "orchestrator") if f.severity == "high"})
 
 
-def carry_project_text(rel_path: str, old_text: str, merge_result: Any,
-                       baseline: dict[str, str] | None) -> tuple[list[str], list[str]]:
+def carry_project_text(rel_path: str, old_text: str, merge_result: Any, baseline: dict[str, str] | None,
+                       backup_path: Path | None) -> tuple[list[str], list[str]]:
     """Carry project text out of the template-owned fences of *rel_path* (see the module docstring).
 
-    Updates ``merge_result.merged_content``. When a paragraph is refused, it makes sure the old
-    ``available_workflows`` body is kept as the ``.lost`` side file (``lost_fence_bodies`` plus a shrink notice,
-    which ``emit_all`` turns into the side file in the backup dir).
+    Updates ``merge_result.merged_content`` and nothing else on it. When a paragraph is held back, it writes the
+    old ``available_workflows`` body to the ``.lost`` side file in *backup_path* itself, so the side file exists
+    under every shrink policy; other fences' lost bodies are left to the merge's own side-file writer.
 
     Args:
         rel_path: The output-relative path being merged.
         old_text: The file before the merge.
         merge_result: The file's :class:`agentteams.fences.MergeResult`.
         baseline: This file's fence digests from the build log, or None.
+        backup_path: The run's backup dir, or None (``--no-backup``).
 
     Returns:
-        ``(notices, errors)``; a non-empty ``errors`` must fail the run.
+        ``(notices, errors)``; a non-empty ``errors`` must fail the run. An error names the kind of finding and
+        where the text was saved, never the text.
 
     Raises:
         OSError: When a template the comparison reads cannot be read.
@@ -204,15 +214,16 @@ def carry_project_text(rel_path: str, old_text: str, merge_result: Any,
     if Path(rel_path).name.split(".")[0] != "orchestrator":
         return [], []
     merge_result.merged_content, notices, refused = carry_workflow_edits(old_text, merge_result.merged_content, baseline)
-    if not refused:
-        return notices, []
     old = fence_span(old_text, SID)
-    merge_result.lost_fence_bodies.setdefault(SID, old_text[old.body_start:old.body_end])
-    if not any(n.startswith(f"fence '{SID}':") for n in merge_result.shrink_notices):
-        merge_result.shrink_notices.append(f"fence '{SID}': replaced; text not carried is in the .lost sidecar")
-    return notices, [f"the old {SID} section holds text with a high-severity scan finding ({'; '.join(refused)}); "
-                     f"it was not carried into the agent's body and is only in the .lost.{SID} side file in this "
-                     "run's backup dir. Review it there; carry what is legitimate by hand."]
+    if not refused or old is None:
+        return notices, []
+    written = _write_lost_fence_sidecars(backup_path, rel_path, {SID: old_text[old.body_start:old.body_end]}) \
+        if backup_path is not None else {}
+    where = (f"it is only in the side file {written[SID]}" if SID in written else
+             "it was not carried and not saved: this run has no backup dir" if backup_path is None else
+             "it was not carried and not saved: the side file could not be written")
+    return notices, [f"the old {SID} section holds text with a high-severity scan finding ({', '.join(refused)}); "
+                     f"{where}. Review it before carrying anything by hand."]
 
 
 __all__ = ["LIMITS", "PROJECT_HEADING", "carry_project_text", "carry_workflow_edits", "fence_span"]

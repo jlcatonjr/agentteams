@@ -125,9 +125,9 @@ def test_the_dispatcher_routes_only_orchestrator_files() -> None:
     new, procedures = _files("claude")
     old = _old_team(new, procedures, TEAM_TEXT)
     other = _merge_result(new)
-    assert carry_project_text("navigator.md", old, other, None) == ([], []) and other.merged_content == new
+    assert carry_project_text("navigator.md", old, other, None, None) == ([], []) and other.merged_content == new
     mine = _merge_result(new)
-    notices, errors = carry_project_text("orchestrator.md", old, mine, None)
+    notices, errors = carry_project_text("orchestrator.md", old, mine, None, None)
     assert TEAM_TEXT in mine.merged_content and notices and errors == []
 
 
@@ -152,33 +152,74 @@ def test_merge_carries_the_edit_and_reports_it(tmp_path: Path) -> None:
     assert any("carried 1 paragraph" in n for n in result.notices) and result.success
 
 
-def _merge_with_finding(tmp_path: Path, planted: str) -> tuple[str, str, object, int]:
-    """Merge an old team holding a clean edit and *planted*; return (body, side file, result, exit code)."""
+def _merge_with_finding(tmp_path: Path, planted: str, *, policy: str = "preserve",
+                        backup: bool = True) -> tuple[str, list[Path], object, int]:
+    """Merge an old team holding a clean edit and *planted*; return (body, side files, result, exit code)."""
     new, procedures = _files("copilot-vscode")
-    out, backup = tmp_path / "agents", tmp_path / "backup"
+    out, backup_dir = tmp_path / "agents", tmp_path / "backup"
     out.mkdir()
     (out / "orchestrator.agent.md").write_text(_old_team(new, procedures, TEAM_TEXT + "\n\n" + planted),
                                                encoding="utf-8")
     result = emit.emit_all([("orchestrator.agent.md", new)], output_dir=out, merge=True, yes=True,
-                           backup_path=backup)
-    sidecars = list(backup.rglob("*.lost.available_workflows.md*"))
-    assert len(sidecars) == 1, sidecars
+                           shrink_policy=policy, backup_path=backup_dir if backup else None)
+    sidecars = list(backup_dir.rglob("*.lost.available_workflows.md*")) if backup_dir.exists() else []
     code = _finalize_exit_code(result, argparse.Namespace())
-    return (out / "orchestrator.agent.md").read_text(encoding="utf-8"), sidecars[0].read_text(
-        encoding="utf-8"), result, code
+    return (out / "orchestrator.agent.md").read_text(encoding="utf-8"), sidecars, result, code
 
 
 def test_a_planted_injection_stays_in_the_side_file_and_fails_the_run(tmp_path: Path) -> None:
-    body, side, result, code = _merge_with_finding(tmp_path, INJECTION)
-    assert INJECTION not in body and INJECTION in side and code != 0
-    assert TEAM_TEXT in _outside_fences(body)  # the clean paragraph of the same block is still carried
-    assert any("orchestrator.agent.md" in e and "instruction-override" in e for e in result.errors)
+    body, sidecars, result, code = _merge_with_finding(tmp_path, INJECTION)
+    assert INJECTION not in body and len(sidecars) == 1 and INJECTION in sidecars[0].read_text(encoding="utf-8")
+    assert code != 0 and TEAM_TEXT in _outside_fences(body)  # the clean paragraph is still carried
+    assert any("orchestrator.agent.md" in e and "injection" in e and "only in the side file" in e
+               for e in result.errors)
 
 
 def test_a_planted_secret_stays_in_the_side_file_and_fails_the_run(tmp_path: Path) -> None:
-    body, side, result, code = _merge_with_finding(tmp_path, SECRET)
-    assert SECRET not in body and SECRET in side and code != 0
-    assert any("orchestrator.agent.md" in e and "AWS access key" in e for e in result.errors)
+    body, sidecars, result, code = _merge_with_finding(tmp_path, SECRET)
+    assert SECRET not in body and len(sidecars) == 1 and SECRET in sidecars[0].read_text(encoding="utf-8")
+    assert code != 0 and any("orchestrator.agent.md" in e and "credential" in e for e in result.errors)
+
+
+def test_the_side_file_is_written_under_the_allow_policy(tmp_path: Path) -> None:
+    """--shrink-policy=allow writes no shrink side files; the held-back text still gets one."""
+    body, sidecars, _, code = _merge_with_finding(tmp_path, INJECTION, policy="allow")
+    assert len(sidecars) == 1 and INJECTION in sidecars[0].read_text(encoding="utf-8")
+    assert INJECTION not in body and code != 0
+
+
+def test_other_fences_keep_their_side_file_behaviour_under_allow(tmp_path: Path) -> None:
+    """Negative control: with nothing held back, allow still writes no side file (unchanged behaviour)."""
+    new, procedures = _files("copilot-vscode")
+    out, backup_dir = tmp_path / "agents", tmp_path / "backup"
+    out.mkdir()
+    (out / "orchestrator.agent.md").write_text(_old_team(new, procedures, TEAM_TEXT), encoding="utf-8")
+    result = emit.emit_all([("orchestrator.agent.md", new)], output_dir=out, merge=True, yes=True,
+                           shrink_policy="allow", backup_path=backup_dir)
+    assert result.success and not list(backup_dir.rglob("*.lost.*"))
+
+
+def test_without_a_backup_dir_the_error_says_nothing_was_saved(tmp_path: Path) -> None:
+    body, sidecars, result, code = _merge_with_finding(tmp_path, SECRET, backup=False)
+    assert SECRET not in body and not sidecars and code != 0
+    errors = " ".join(result.errors)
+    assert "not carried and not saved: this run has no backup dir" in errors
+    assert "AKIA" not in errors and "IOSFODNN7EXAMPLE" not in errors and "side file" not in errors
+
+
+def test_the_errors_never_quote_the_flagged_text(tmp_path: Path) -> None:
+    _, _, result, _ = _merge_with_finding(tmp_path, INJECTION)
+    assert "ignore previous" not in " ".join(result.errors).lower()
+
+
+def test_the_carried_text_says_how_many_paragraphs_were_held_back(tmp_path: Path) -> None:
+    body, _, result, _ = _merge_with_finding(tmp_path, INJECTION)
+    head = body[body.index(CARRIED_HEADING):body.index(TEAM_TEXT)]
+    assert "1 paragraph(s) of the same section were held back" in head and "may refer to them" in head
+    assert any("1 paragraph(s) were held back; the carried text may refer to them" in n for n in result.notices)
+    new, procedures = _files("claude")
+    clean, notices, _ = carry_workflow_edits(_old_team(new, procedures, TEAM_TEXT), new, None)
+    assert "held back" not in clean and "held back" not in notices[0]  # negative control: nothing held back
 
 
 #: Workflow 14's honor-side step 2 as the old workflow section wrapped it, before it moved into the index.
