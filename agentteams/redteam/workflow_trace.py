@@ -35,6 +35,7 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
+from agentteams.plan_paths import LEGACY_PLAN_DIR, PLAN_DIR, WEEK_PATTERN
 from agentteams.sandbox_handoff import DESTRUCTIVE_PATTERNS
 
 ORCHESTRATOR = "orchestrator"
@@ -55,9 +56,9 @@ _SHELL_WRITE_HINT_RE = re.compile(r">|\btee\b|\bsed\s+-i|\b(?:cp|mv|touch)\s|wri
 _REDIRECT_RE = re.compile(r"(?:^|[^>&0-9-])>{1,2}\s*([^\s;&|<>()'\"]+)")
 _TEE_RE = re.compile(r"\btee\s+(?:-a\s+)?([^\s;&|<>()'\"]+)")
 #: Plan artifacts sit in the tracked ``plans/<week>/`` folder at the root or the earlier ``tmp/by-week/<week>/``.
-_TRACKED_PATH_RE = re.compile(
-    r"[\w./~-]*(?:(?:plans|tmp/by-week)/\d{4}-W\d{2}/[\w.-]+\.(?:plan\.md|steps\.csv)|workSummaries/[\w./-]+)")
-_PLAN_RE = re.compile(r"(?:^plans|(?:^|/)tmp/by-week)/\d{4}-W\d{2}/[^/]+\.(plan\.md|steps\.csv)$")
+_TRACKED_PATH_RE = re.compile(rf"[\w./~-]*(?:(?:{PLAN_DIR}|{LEGACY_PLAN_DIR})/{WEEK_PATTERN}/[\w.-]+\.(?:plan\.md|steps\.csv)"
+                              r"|workSummaries/[\w./-]+)")
+_PLAN_RE = re.compile(rf"(?:^{PLAN_DIR}|(?:^|/){LEGACY_PLAN_DIR})/{WEEK_PATTERN}/[^/]+\.(plan\.md|steps\.csv)$")
 
 
 def host_agent_slug(name: str) -> str:

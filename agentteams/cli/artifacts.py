@@ -17,8 +17,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agentteams.atomicio import _atomic_write_text
-from agentteams.backup import _BACKUP_DIR_NAME
 from agentteams.backup import BACKUP_DIR_NAME as _BACKUP_DIR_NAME
+from agentteams.plan_paths import PLAN_DIR
 
 # Re-exported for build_team's namespace (see module docstring) and tests:
 # _require_jsonschema and _SCHEMA_VALIDATOR_CACHE were carved into schema_cache
@@ -996,7 +996,7 @@ def _memory_index_sources(manifest: dict, output_dir: Path, notes: list[str] | N
     """
     project_root = _memory_index_root(manifest, output_dir)
     sources: list[Path] = []
-    for history in ("workSummaries", "plans"):  # work summaries and tracked plans (plan_paths.PLAN_DIR): durable history
+    for history in ("workSummaries", PLAN_DIR):  # work summaries and tracked plans: the durable history substrate
         ws = project_root / history
         if ws.is_dir():
             sources.extend(_durable(sorted(ws.rglob("*.md"))))

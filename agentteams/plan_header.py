@@ -39,7 +39,7 @@ import unicodedata
 from pathlib import Path
 
 from agentteams.atomicio import read_regular_nofollow, replace_no_follow
-from agentteams.plan_paths import week_folder
+from agentteams.plan_paths import is_week, week_folder
 from agentteams.sandbox_handoff import iso_week
 
 #: Header fields, in the order they are written.
@@ -65,9 +65,6 @@ MAX_BYTES: int = 5_000_000
 _FENCE = "---"
 #: Unicode categories no value may hold: control, format (bidi marks, zero-width), line and paragraph separators.
 _REFUSED_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})
-#: Stricter than the week patterns in ``gate_catch_ledger`` and ``redteam.workflow_trace``: this one is a
-#: check on what an author's file says, so week 00 and week 54 are refused.
-_WEEK_RE = re.compile(r"^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")  # ``date.fromisoformat`` alone also accepts 20261128 and 2026-W48-6
 _PLAIN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _./,()-]*$")
 
@@ -190,10 +187,10 @@ def problems(fields: dict[str, str] | None, path: Path | str) -> list[str]:
         except ValueError:
             found.append(f"date {date!r} is not YYYY-MM-DD")
     week = fields.get("week", "")
-    if "week" in fields and not _WEEK_RE.match(week):
+    if "week" in fields and not is_week(week):
         found.append(f"week {week!r} is not YYYY-Www")
     folder = _folder_week(path)
-    if folder and _WEEK_RE.match(week) and week != folder:
+    if folder and is_week(week) and week != folder:
         found.append(f"week is {week} but the file is in the week folder {folder}")
     if "topic" in fields and not fields["topic"]:
         found.append("topic is empty")

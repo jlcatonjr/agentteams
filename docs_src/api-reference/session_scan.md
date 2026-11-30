@@ -68,7 +68,9 @@ then steps.csv, then git status, then plan location).
   plans there). Reports each `*.plan.md` or `*.steps.csv` under `plans/` that `git ls-files` does not list
   (never added, or gitignored), and each one under `tmp/by-week/<week>/` whose `plans/<week>/` copy is not
   tracked, for weeks from the first week folder under `plans/` on; earlier weeks are history and are not
-  reported. A git failure reports nothing from this source.
+  reported. A `tmp/by-week/` plan or steps CSV whose `plans/` copy has other bytes is reported as well (the
+  readers take the `plans/` copy, so an edit to the other would be hidden); identical copies are silent. A git
+  failure reports nothing from this source.
 
 ## CLI
 

@@ -59,7 +59,7 @@ from pathlib import Path
 from typing import Any
 
 from agentteams.liaison_logs import CONFLICT_LOG_CSV, SECURITY_DECISIONS_CSV
-from agentteams.plan_paths import plan_files
+from agentteams.plan_paths import is_week, plan_files
 from agentteams.plan_steps import read_steps
 
 #: Log locations inside a team directory (the framework's agents directory).
@@ -103,7 +103,6 @@ _FALSE_RE = re.compile(
 )
 _SPACE_RE = re.compile(r"[\s_-]+")
 _MONTH_RE = re.compile(r"^(\d{4}-\d{2})")
-_WEEK_RE = re.compile(r"^\d{4}-W\d{2}$")
 _DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _CONDITIONAL_RE = re.compile(
     r"^(?:CONDITIONAL|(?:PASS(?:ED)?|CLEAR(?:ED)?|APPROVED?|ALLOW(?:ED)?) (?:WITH|\(CONDITIONAL))"
@@ -377,7 +376,7 @@ def plan_ledger(root: Path) -> dict[str, Any]:
     steps = plans = unreadable = malformed = 0
     for path in plan_files(root, PLAN_GLOB):
         week = path.parent.name
-        if not _WEEK_RE.match(week):
+        if not is_week(week):
             continue
         try:
             with warnings.catch_warnings(record=True) as caught:

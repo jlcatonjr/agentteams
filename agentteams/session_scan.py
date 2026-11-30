@@ -27,7 +27,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable
 
-from agentteams.plan_paths import LEGACY_PLAN_DIR, PLAN_DIR, PLAN_SUFFIXES, is_week, plan_files
+from agentteams.plan_paths import LEGACY_PLAN_DIR, PLAN_DIR, PLAN_SUFFIXES, differing_copies, is_week, plan_files
 from agentteams.plan_steps import DONE_STATUSES, STATUSES, read_steps
 
 _KNOWN_ISSUES_HEADING_RE = re.compile(r"^#{1,6}\s*.*Known Issues.*$", re.IGNORECASE)
@@ -149,7 +149,8 @@ def _scan_plan_locations(repo_root: Path, *, runner: GitRunner = _run_git) -> li
     Applies once the repository has a ``plans/`` folder, the sign that its team saves plans there. Reports each
     plan or steps file under ``plans/`` that git does not track (never added, or gitignored), and each one under
     ``tmp/by-week/<week>/`` whose ``plans/<week>/`` copy is not tracked, for weeks from the first week folder under
-    ``plans/`` on. Earlier weeks are the history from before the move and are not reported.
+    ``plans/`` on. Earlier weeks are the history from before the move and are not reported. A ``tmp/by-week/`` file
+    whose ``plans/`` copy has other bytes is reported too: readers take the ``plans/`` copy and would hide the edit.
     """
     plans = repo_root / PLAN_DIR
     weeks = sorted(p.name for p in plans.iterdir() if p.is_dir() and is_week(p.name)) if plans.is_dir() else []
@@ -172,6 +173,10 @@ def _scan_plan_locations(repo_root: Path, *, runner: GitRunner = _run_git) -> li
                 and copy not in tracked):
             issues.append(RepoIssue(source="plan_location", path=rel,
                                     detail=f"plan not on a tracked path: move it to {copy}"))
+    for tracked_copy, earlier in differing_copies(repo_root):
+        copy = tracked_copy.relative_to(repo_root).as_posix()
+        issues.append(RepoIssue(source="plan_location", path=earlier.relative_to(repo_root).as_posix(),
+                                detail=f"differs from {copy}, which is the copy read; reconcile them"))
     return issues
 
 

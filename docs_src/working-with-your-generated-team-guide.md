@@ -47,12 +47,14 @@ For every task involving two or more implementation steps, the orchestrator crea
 - `plans/YYYY-Www/<plan-slug>.steps.csv` — step-by-step record
 
 The ISO week folder (`YYYY-Www`) is created automatically if it does not exist. `plans/` is a tracked folder:
-both files are committed before the session closes, after machine paths and other machine-specific details are
-removed (`@security` Rule S-8). Do not add `plans/` to `.gitignore`.
+both files are committed before the session closes, after secrets (`@security` Rule S-1) and machine paths and
+other machine-specific details (Rule S-8) are removed. Do not add `plans/` to `.gitignore`. With agentteams' git
+hooks installed, the pre-commit hook scans the staged `plans/` files and refuses a commit with a high-severity
+finding. A brief that sets `legacy_plan_folder: true` keeps the earlier `tmp/by-week/` wording instead.
 
 Teams generated before this rule saved plans in `tmp/by-week/YYYY-Www/`, which most repositories ignore. Those
 plans are still read. After `agentteams --update --merge`, the team's instruction file and orchestrator carry a
-fenced "Session work is committed" section that sends new plans to `plans/`; the team's own numbered plan rule is
+fenced "Plans are committed" section that sends new plans to `plans/`; the team's own numbered plan rule is
 not rewritten (the merge prints a notice that it differs from the template), so edit it to name `plans/` when you
 are ready. Once `plans/` has a week folder, the Final Check's session scan reports a plan left untracked or written
 to `tmp/by-week/` for that week or a later one. Moving older plans is optional; clear the move with `@security`

@@ -215,20 +215,9 @@ new operational rule remains a manual edit in each deployed team.
 17. **Post-Deliverable Retrospective** *(summary — operative logic lives in the fenced workflow subroutine; this constitutional line is a non-load-bearing reminder)* — When a primary deliverable is produced or revised (Workflow 1, Workflow 2, or Workflow 3's corrections-made branch) and has passed its audit chain, evaluate the session for (a) generalizable lessons about this project's own agent infrastructure and (b) remediation items for the AgentTeamsModule tool itself; audit both via `@adversarial` and `@conflict-auditor`; apply (a) via `@agent-updater` and log (b) to `references/agentteams-remediation-log.csv`. Also fires at the close of any ad-hoc session that produced or revised a deliverable without entering a numbered workflow. Does not apply to Workflow 4 (would double-count already-retrospected deliverables) or Workflows 5–10 (governance/maintenance, not deliverable production). All semantics (category definitions, dedup rule, content-safety check, CSV schema, destination rule) are defined once in `references/retrospective-remediation.reference.md` — do not restate them here.
 
 <!-- AGENTTEAMS:BEGIN session_work_rule v=1 -->
-### Session work is committed (plans on a tracked path)
-
-All session work is public: the plans, steps CSVs, notes, drafts, scripts and records a session produces are
-committed to a tracked path before the session closes. The plan and steps CSV the plan rule requires live in
-`plans/YYYY-Www/<plan-slug>.plan.md` and `plans/YYYY-Www/<plan-slug>.steps.csv`, a folder this repository does not
-gitignore. Where another rule or workflow of this team still names `tmp/by-week/YYYY-Www/` for a plan or steps CSV,
-use `plans/YYYY-Www/` instead. `tmp/by-week/` is read only for plans written before the move; operator handoff
-scripts and their logs, which carry machine paths, stay there.
-
-Before committing, remove machine-specific information (hostnames, user names, home-directory paths, private
-addresses, tokens), as `@security` Rule S-8 requires of every tracked file. Moving earlier plans out of
-`tmp/by-week/` is optional and, like any bulk move, needs `@security` clearance first.
+### Plans are committed (a tracked plan folder)
+The plan rule's plan and steps CSV live in `plans/YYYY-Www/`, a folder this repository does not gitignore, and are committed before the session closes; where another rule or workflow still names `tmp/by-week/YYYY-Www/` for them, use `plans/YYYY-Www/` (`tmp/by-week/` is read only for earlier plans and keeps operator handoff scripts). Before committing, remove secrets (`@security` Rule S-1) and machine-specific information such as home-directory paths (Rule S-8); the pre-commit hook, where installed, refuses a staged plan with a high-severity scan finding. Moving earlier plans is optional and needs `@security` clearance, like any bulk move.
 <!-- AGENTTEAMS:END session_work_rule -->
-
 <!-- AGENTTEAMS:BEGIN authority_hierarchy v=1 -->
 ### Authority Hierarchy
 

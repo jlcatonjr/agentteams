@@ -245,3 +245,13 @@ def test_plan_locations_against_a_real_git_index(tmp_path):
 def test_git_failure_reports_no_plan_locations(tmp_path):
     _write(tmp_path, "plans/2026-W48/x.plan.md", "# x\n")
     assert ss._scan_plan_locations(tmp_path, runner=lambda argv: _cp(rc=128)) == []
+
+
+def test_a_working_copy_that_differs_from_the_tracked_plan_is_reported(tmp_path):
+    _write(tmp_path, "plans/2026-W48/x.plan.md", "# x\n")
+    _write(tmp_path, "tmp/by-week/2026-W48/x.plan.md", "# x, edited after the commit\n")
+    _write(tmp_path, "plans/2026-W48/y.plan.md", "# y\n")
+    _write(tmp_path, "tmp/by-week/2026-W48/y.plan.md", "# y\n")  # negative control: identical, silent
+    issues = ss._scan_plan_locations(tmp_path, runner=_ls_files("plans/2026-W48/x.plan.md", "plans/2026-W48/y.plan.md"))
+    assert [(i.path, i.detail) for i in issues] == [
+        ("tmp/by-week/2026-W48/x.plan.md", "differs from plans/2026-W48/x.plan.md, which is the copy read; reconcile them")]
