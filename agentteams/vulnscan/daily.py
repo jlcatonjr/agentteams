@@ -682,7 +682,7 @@ def _collect(cfg: dict, today: str, run_dir: Path, total: Report, staged: list[s
         if mirrors[root]:
             record["scanned_from"] = str(mirrors[root])
         (run_dir / f"repos-{slug}.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
-        _prefix_policy_labels(rep, root_s)
+        _name_under_root(rep, root_s)
         total.merge(rep)
         repos = sorted({f.target for f in rep.findings if f.kind == "package" and f.fix and not f.malicious})
         for f in rep.findings:
@@ -731,8 +731,17 @@ def _operator_excluded(cfg: dict, path: Path) -> bool:
     return any(coverage.within(path, x) for x in coverage.exclusions(cfg))
 
 
-def _prefix_policy_labels(rep: Report, root_s: str) -> None:
-    """Name the repositories in ``opted_out``, ``brief_off``, ``excluded``, ``withheld`` and ``sources`` under the root."""
+def _name_under_root(rep: Report, root_s: str) -> None:
+    """Name one root's repositories (``opted_out``, ``brief_off``, ``excluded``, ``withheld``, ``sources``) and its
+    failed OSV queries under the root's label.
+
+    The engine names a failed OSV query after the path it scanned, resolved (a mirror, or the checkout through a
+    symlink). Findings are named under the label, so the error is too: effectiveness matches the two by name, and
+    an error under another name hid nothing, so the root's findings read as remediated on the day it failed.
+    """
+    rep.feed_errors = [f"{e[:m.start('target')]}{root_s}{e[m.end('target'):]}"
+                       if (m := effectiveness._OSV_QUERY_FAILED.match(e)) and m["target"] == rep.target else e
+                       for e in rep.feed_errors]
     rep.opted_out = [coverage.under_root(root_s, t) for t in rep.opted_out]
     rep.brief_off = [coverage.under_root(root_s, t) for t in rep.brief_off]
     for name in ("excluded", "withheld", "sources"):

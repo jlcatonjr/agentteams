@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (a failed feed is not counted as remediated when the scan root is reached through a symlink)
+
+- **What was wrong:** the engine names a failed OSV query after the resolved path it scanned, while the daily
+  run files findings under the root as configured. When that path ran through a symlink (macOS `/tmp` is one),
+  the error matched none of the root's findings, so they were still counted as fixed on a day the query failed.
+  Reported by infrastructureManagement on 2026-11-30.
+- **What changed:** the daily run renames a root's failed OSV query to the root's configured name before the
+  comparison, as it already does for the root's findings.
+- **Not changed:** a run recorded before this change keeps its errors under the resolved name. Compared as the
+  later run, it can still count such a root's findings as fixed. Read as the baseline (the previous run, or an
+  earlier one standing in for it), it can be taken as a complete scan of that root, so the first run after the
+  update can count the root's findings as new. The per-root `repos-*.json` records and `verify.json` keep the
+  resolved name.
+
 ### added (collab-watch, a GitHub collaboration monitor: phase 1, the engine)
 
 - **New:** `python -m agentteams.collab_watch --config CONFIG [--watchlist WATCHLIST] {validate,poll,health}`, a
