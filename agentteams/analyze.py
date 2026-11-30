@@ -656,9 +656,7 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
         "s10_cooldown_deprecated": description.get("s10_cooldown_deprecated") is True,
         "memory_index_query_log": description.get("memory_index_query_log") is True,  # R7, opt-in, local only
     }
-    # MCP-suitability detection (report §5). Advisory only — populated solely
-    # when the description declares mcp_hints, so manifests for projects without
-    # MCP integrations are unchanged. Never auto-provisions a server.
+    # MCP-suitability detection (report §5): advisory, populated only when the brief declares mcp_hints; never provisions.
     mcp_candidates = detect_mcp_candidates(
         description, write_policy=write_policy == "orchestrator-only", roster=all_slugs,
         components=[c["slug"] for c in components])
@@ -668,14 +666,15 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
         manifest["git_workflow"] = git_workflow
     if "wasm_sandbox" in description:  # P01: carried only when the brief has the block (else byte-identical)
         manifest["wasm_sandbox"] = _wasm_sandbox_record(description, all_slugs)
+    if "agent_runtime" in description:  # model and effort per role; carried only when present
+        from agentteams import agent_runtime as _agent_runtime
+        manifest["agent_runtime"] = _agent_runtime.to_manifest(_agent_runtime.parse(description))
     if "wasm_runtime" in description:  # P08 (--framework wasm runtime.json): carried only when present
         from agentteams.wasm_agent.team import normalize_wasm_runtime
         manifest["wasm_runtime"] = normalize_wasm_runtime(description["wasm_runtime"])
-    # Specified-server automation (report §5.4/§6): copy operator-DECLARED server
-    # definitions through to the manifest verbatim. Populated solely when the
-    # description declares mcp_servers, so manifests without specified servers are
-    # unchanged. Each entry is validated against mcp-server.schema.json at emission
-    # (mcp_emit._inert_problems); inert here — nothing is provisioned.
+    # Specified-server automation (report §5.4/§6): copy operator-DECLARED server definitions through to the
+    # manifest verbatim, only when the description declares mcp_servers (else unchanged). Each entry is validated
+    # against mcp-server.schema.json at emission (mcp_emit._inert_problems); inert here — nothing is provisioned.
     declared_servers = description.get("mcp_servers")
     if isinstance(declared_servers, list) and declared_servers:
         # D.3 bug fix: mcp-server.schema.json requires mcp_server_schema_version
