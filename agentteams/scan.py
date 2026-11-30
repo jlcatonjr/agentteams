@@ -28,7 +28,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from agentteams.backup import BACKUP_DIR_NAME as _BACKUP_DIR_NAME
+_BACKUP_DIR_NAME = ".agentteams-backups"  # = backup.BACKUP_DIR_NAME (tested); not imported: backup.py is not pinned
 from agentteams._scan_public_hashes import check_public_hash_exemption, is_public_identifier, public_key_body_spans
 # Operational-JSON exemption (which pipeline-written JSON skips the absolute-path / entropy /
 # placeholder detectors): carved to the integrity-pinned ``scan_operational`` module.

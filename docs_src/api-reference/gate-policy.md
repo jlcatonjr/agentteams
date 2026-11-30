@@ -50,6 +50,15 @@ The default `ask` classes:
 - `fs-delete`, `infra-delete`, `db-delete`, `interpreter-delete`;
 - `command-too-long`, `git-config-write`, `scanner-unverified`, `no-interpreter`.
 
+`scanner-unverified` is the hook's check of the content scanner before it trusts the scanner's verdict on a write.
+The modules checked are the ones whose code runs when the scanner is imported: `agentteams/scan.py`,
+`agentteams/_scan_public_hashes.py`, `agentteams/scan_operational.py` and `agentteams/__init__.py`. The hook asks
+when the integrity manifest records a different digest for one of them, or does not list it, and when the
+manifest cannot be read. Under a confined or exclusive privilege profile (unless the team was generated with
+`--allow-fallback-fail-open`) it also asks when a manifest that should be there is missing. It checks the hook's
+project, the working directory and the tree `agentteams` is imported from. A stale entry for any other pinned
+module does not ask here; `agentteams --verify-integrity` reports it.
+
 **Reads of git config.** For `git-alias-config` and the `git config` keys of `publication-channel`
 (`remote.*.url`, `url.*.insteadOf`, any `include.` or `includeIf.` key), the read exemption is a positive,
 fail-closed rule. A command naming such a key stays silent only when both hold:
