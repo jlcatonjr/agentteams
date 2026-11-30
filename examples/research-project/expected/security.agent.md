@@ -9,6 +9,7 @@ handoffs:
     agent: orchestrator
     prompt: "Security review is complete. Return to the orchestrator with findings."
     send: false
+reasoning-effort: medium
 ---
 
 <!--

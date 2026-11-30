@@ -217,6 +217,7 @@ nav:
               - render: api-reference/render.md
               - placeholder-scan: api-reference/placeholder-scan.md
               - emit: api-reference/emit.md
+              - emit-report: api-reference/emit-report.md
               - fences: api-reference/fences.md
               - fence-baseline: api-reference/fence-baseline.md
               - project-text-carry: api-reference/project-text-carry.md
@@ -382,6 +383,7 @@ nav:
               - branch-inventory: api-reference/branch-inventory.md
               - branch-model: api-reference/branch-model.md
               - agent-refactor-codes: api-reference/agent-refactor-codes.md
+              - agent-runtime: api-reference/agent-runtime.md
               - github-management: api-reference/github-management.md
               - release-required-checks: api-reference/release-required-checks.md
               - project-notes: api-reference/project-notes.md
