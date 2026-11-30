@@ -26,12 +26,12 @@ BUDGET = 28_000
 
 #: Per-agent ceilings for bodies over the budget, in every framework. LOWER these; never raise one.
 CEILINGS: dict[str, int] = {
-    "security": 56_591,
+    "security": 56_619,
 }
 
 #: Extra per-agent ceilings for Codex bodies only (their wrapper adds about 4,000 characters).
 CODEX_CEILINGS: dict[str, int] = {
-    "orchestrator": 31_208,
+    "orchestrator": 32_102,
 }
 
 

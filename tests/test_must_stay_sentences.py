@@ -3,8 +3,10 @@
 When procedures and rule detail move from these two agents into reference files, a prohibition, a HALT
 condition or a limit on a carve-out must not move with them: an agent that skips a reference would then act
 without it. ``tests/fixtures/must_stay_sentences.json`` records every sentence of
-``security.template.md`` and ``orchestrator.template.md`` that contains *never*, *must not*, *only*, a
-form of *refuse*, or *HALT*, taken from the templates before any content moved. Each one must appear in the
+``security.template.md`` and ``orchestrator.template.md`` that contains *never*, *must* (so *must not*),
+*do not*, *only*, a form of *refuse*, or *HALT*, taken from the templates as they stood before the
+orchestrator's workflows moved (the commit that moved the security rule detail; no security prohibition
+moved there). Each one must appear in the
 rendered body of that agent, for every example brief and all six frameworks. A ``{PLACEHOLDER}`` in a
 recorded sentence matches up to :data:`PLACEHOLDER_SPAN` characters of rendered text; whitespace is
 compared collapsed.
@@ -27,6 +29,7 @@ from pathlib import Path
 
 import pytest
 
+from agentteams.redteam.workflow_spec import fence_body_span
 from tests import _rendered_bodies as R
 
 BASELINE = Path(__file__).parent / "fixtures" / "must_stay_sentences.json"
@@ -35,7 +38,7 @@ PROCEDURES = "orchestrator-workflows.reference.md"
 TEMPLATES = R.ROOT / "agentteams" / "templates" / "universal"
 PLACEHOLDER_SPAN = 400
 
-KEYWORD_RE = re.compile(r"\bnever\b|\bmust not\b|\bonly\b|\brefus\w*|\bHALT", re.IGNORECASE)
+KEYWORD_RE = re.compile(r"\bnever\b|\bmust\b|\bdo not\b|\bonly\b|\brefus\w*|\bHALT", re.IGNORECASE)
 _UNIT_START_RE = re.compile(r"^\s*(?:[-*+] |\d+[.)] |#{1,6} |<!--|```|>|\|)")
 _SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9*_`\"(❌✅⛔])")
 _MARKER_RE = re.compile(r"^(?:[-*+]|\d+[.)]|>)\s+")
@@ -106,10 +109,9 @@ def test_the_baseline_covers_both_agents() -> None:
 
 
 def procedures_fence(text: str) -> str:
-    """The ``workflow_procedures`` fence of a rendered procedures reference (empty when it is absent)."""
-    a = text.find("<!-- AGENTTEAMS:BEGIN workflow_procedures ")
-    b = text.find("<!-- AGENTTEAMS:END workflow_procedures -->")
-    return text[a:b] if 0 <= a < b else ""
+    """The ``workflow_procedures`` fence body of a procedures reference (empty when it is absent)."""
+    span = fence_body_span(text, "workflow_procedures")
+    return text[slice(*span)] if span else ""
 
 
 def _where_sentences_may_be(brief: str, framework: str, slug: str) -> str:

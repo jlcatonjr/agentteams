@@ -114,7 +114,7 @@ def test_workflow_0b_fences_are_at_v3():
     spawn-authority query funnel added its routing rows + Workflows 12/13 to the same fences."""
     orch = _orch()
     assert "<!-- AGENTTEAMS:BEGIN routing_table_rows v=8" in orch
-    assert "<!-- AGENTTEAMS:BEGIN available_workflows v=17" in orch  # v=17: the fence is an index, procedures in references/orchestrator-workflows.reference.md (routing rows that only named a workflow moved there: routing v=8); v=16: rules-list procedure detail moved into the workflows; v=15: directive scope gate is a benign-verb check (IM item 05); v=6: Sandbox Operator Handoff; v=7: vulnscan PR review; v=8: Workflow 0C metaplan; v=9: Operator Decision Query; v=10: API Impact Review; v=11: net-benefit ordering in Workflow 0C/10; v=12: read-only agents return governance-log rows; v=13: Final Check Part A runs plan_steps --check; v=14: gh when authenticated (CI gate)
+    assert "<!-- AGENTTEAMS:BEGIN available_workflows v=18" in orch  # v=18: read line names the procedures fence version; grants back in the body; v=17: the fence is an index, procedures in references/orchestrator-workflows.reference.md (routing rows that only named a workflow moved there: routing v=8); v=16: rules-list procedure detail moved into the workflows; v=15: directive scope gate is a benign-verb check (IM item 05); v=6: Sandbox Operator Handoff; v=7: vulnscan PR review; v=8: Workflow 0C metaplan; v=9: Operator Decision Query; v=10: API Impact Review; v=11: net-benefit ordering in Workflow 0C/10; v=12: read-only agents return governance-log rows; v=13: Final Check Part A runs plan_steps --check; v=14: gh when authenticated (CI gate)
 
 
 def test_reference_template_has_coordinated_concurrency_sections():

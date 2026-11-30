@@ -219,6 +219,7 @@ nav:
               - emit: api-reference/emit.md
               - fences: api-reference/fences.md
               - fence-baseline: api-reference/fence-baseline.md
+              - project-text-carry: api-reference/project-text-carry.md
               - fence-twins: api-reference/fence-twins.md
               - fence-twin-acks: api-reference/fence-twin-acks.md
               - whole-body-migration: api-reference/whole-body-migration.md

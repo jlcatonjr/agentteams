@@ -481,3 +481,11 @@ def test_a_missing_procedures_fence_is_refused() -> None:
     bare = (ROOT / workflow_spec.TEMPLATE_REL).read_text(encoding="utf-8")
     with pytest.raises(ValueError):
         workflow_spec.with_procedures(bare, "no fence here")
+
+
+def test_scenarios_refuse_the_bare_index() -> None:
+    """Negative control: the orchestrator template alone (the index) holds no steps, so it is refused."""
+    bare = (ROOT / workflow_spec.TEMPLATE_REL).read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="workflow steps missing"):
+        workflow_spec.build_workflow_scenarios(bare, {"agent_slug_list": sorted(CORE)})
+    assert workflow_spec.build_workflow_scenarios(TEMPLATE, {"agent_slug_list": sorted(CORE)})

@@ -72,7 +72,7 @@ def test_escalation_ledger_stub_created_with_header(tmp_path):
 def test_orchestrator_routing_and_workflow_versions_bumped():
     text = _ot.template()
     assert "<!-- AGENTTEAMS:BEGIN routing_table_rows v=8 -->" in text
-    assert "<!-- AGENTTEAMS:BEGIN available_workflows v=17 -->" in text  # v=17: index + procedures reference; v=16: rules-list procedure detail moved into the workflows; v=15: directive scope gate is a benign-verb check (IM item 05); v=6: Sandbox Operator Handoff; v=7: vulnscan PR review; v=8: Workflow 0C metaplan; v=9: Operator Decision Query; v=10: API Impact Review; v=11: net-benefit ordering in Workflow 0C/10; v=12: read-only agents return governance-log rows; v=13: Final Check Part A runs plan_steps --check; v=14: gh when authenticated (CI gate)
+    assert "<!-- AGENTTEAMS:BEGIN available_workflows v=18 -->" in text  # v=18: read line names the procedures fence version; grants back in the body; v=17: index + procedures reference; v=16: rules-list procedure detail moved into the workflows; v=15: directive scope gate is a benign-verb check (IM item 05); v=6: Sandbox Operator Handoff; v=7: vulnscan PR review; v=8: Workflow 0C metaplan; v=9: Operator Decision Query; v=10: API Impact Review; v=11: net-benefit ordering in Workflow 0C/10; v=12: read-only agents return governance-log rows; v=13: Final Check Part A runs plan_steps --check; v=14: gh when authenticated (CI gate)
 
 
 def test_orchestrator_has_funnel_routing_row_and_workflows():

@@ -27,6 +27,7 @@ from pathlib import Path
 import pytest
 
 from agentteams.frameworks.registry import agents_dir_for
+from agentteams.redteam.workflow_spec import fence_body_span
 from agentteams.yaml_frontmatter import parse_yaml_front_matter
 from tests import _rendered_bodies as R
 
@@ -244,9 +245,8 @@ def test_codex_interop_projection_references() -> None:
 
 
 def _fence(text: str, sid: str) -> str:
-    a = text.find(f"<!-- AGENTTEAMS:BEGIN {sid} ")
-    b = text.find(f"<!-- AGENTTEAMS:END {sid} -->")
-    return text[a:b] if 0 <= a < b else ""
+    span = fence_body_span(text, sid)
+    return text[slice(*span)] if span else ""
 
 
 def index_problems(body: str, reference: str) -> list[str]:

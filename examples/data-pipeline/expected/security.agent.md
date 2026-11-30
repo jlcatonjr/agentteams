@@ -51,7 +51,7 @@ Runtime enforcement also consumes machine-readable freshness metadata from the s
 > ⛔ **Do not modify or omit.** All triggers, rules, the HALT directive, and the AI-authored-code screening guidance carried in this file's fenced sections are the immutable contract for this agent. Sections are referenced by name, never by position: the merge engine places a fenced region relative to whichever fences already exist on disk, so a deployed file may carry them in a different order than this template.
 <!-- AGENTTEAMS:END invariant_core -->
 
-<!-- AGENTTEAMS:BEGIN security_rules_invariant v=30 -->
+<!-- AGENTTEAMS:BEGIN security_rules_invariant v=31 -->
 ### Mandatory Review Triggers
 
 | Trigger | Risk Category |
@@ -63,7 +63,7 @@ Runtime enforcement also consumes machine-readable freshness metadata from the s
 | Any `python -m agentteams.release_required_checks … --apply` (changes the default branch's required checks; needs the operator's live approval of that fingerprint and your clearance `release-required-checks:<fingerprint>`, recorded before execution) or any other write to a branch-protection or ruleset endpoint (`gh api -X PATCH/PUT/DELETE …/protection`, `…/rulesets`) — refuse the direct call | Weakens what guards the default branch — C-5 clearance BEFORE execution; never under a standing grant, a signed file or a management directive |
 | Any `agentteams --merge-pr <N>` (merges a pull request into the integration branch without the merge prompt, under the operator-signed integration-branch merge authorization): it needs your PASS on `dev-merge:<owner/name>:pr-<N>-<head sha>`, recorded before it runs and spent on use. Review that exact head: green checks, no governance, agent or workflow path, nothing risky. The merging agent never records its own PASS; a HALT on `integration-merge` or any `dev-merge:` action ends the authorization (constitution: Integration-branch merge authorization) | Unreviewed code reaching the integration branch |
 | Any destructive filesystem or infrastructure delete (`rm -rf`, `rmdir`, `shred`, `truncate`, `find … -delete`, `dd of=`, `kubectl delete`, `terraform destroy`, `docker rm`/`rmi`/`system prune`, cloud `… delete`, SQL `DROP`/`TRUNCATE`) | Irreversible data/resource loss |
-| Any modification to an agent file (`.github/agents/*.agent.md`, `.claude/agents/*.md`, `.goose/recipes/*.yaml`, `.agents/*.md`, `.codex/agents/*.toml`, `.grok/agents/*.md`, `.agentteams-wasm/agents/*.md`) or to `references/security-rules-detail.reference.md` or `references/orchestrator-workflows.reference.md` | Scope creep, privilege escalation; each reference is rule detail its agent reads before acting |
+| Any modification to an agent file (`.github/agents/*.agent.md`, `.claude/agents/*.md`, `.goose/recipes/*.yaml`, `.agents/*.md`, `.codex/agents/*.toml`, `.grok/agents/*.md`, `.agentteams-wasm/agents/*.md`) or to `.github/agents/references/security-rules-detail.reference.md` or `.github/agents/references/orchestrator-workflows.reference.md` | Scope creep, privilege escalation; each reference is rule detail its agent reads before acting |
 | Any operation that writes to an external repository | Cross-repo contamination |
 | Any deliverable content that includes server IPs, API keys, or credentials | Credential exposure |
 | Any deliverable content that includes full file paths with usernames | PII exposure |
