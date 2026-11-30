@@ -345,6 +345,7 @@ nav:
               - runner_wasm: api-reference/runner-wasm.md
               - sealed_result: api-reference/sealed-result.md
               - ollama_filter: api-reference/ollama-filter.md
+              - collab_watch: api-reference/collab-watch.md
               - git_exec: api-reference/git-exec.md
               - source_provenance: api-reference/source-provenance.md
               - user_regions: api-reference/user-regions.md

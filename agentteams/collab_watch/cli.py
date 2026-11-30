@@ -1,0 +1,142 @@
+"""cli.py — ``python -m agentteams.collab_watch {validate,poll,health}``.
+
+* ``validate`` checks the config and the watchlist (a watchlist naming a repository the config doesn't list is
+  refused) and reads nothing from GitHub.
+* ``poll`` runs one poll (:func:`agentteams.collab_watch.poll.run_poll`) and then a health check. With tracking
+  issues enabled it refuses to run inside an agent session (@security SEC-2026-11-30-collab-watch-design, 2).
+* ``health`` reports, and raises a notice once per episode and once on recovery.
+
+Both ``poll`` and ``health`` take the state directory's lock; a second run sees it held and exits 0. Exit codes: 0
+ran (or was skipped), 1 a source failed or the service is unhealthy, 2 refused (config, watchlist, state directory
+or agent session). Integrity-pinned. Stdlib only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from agentteams.collab_watch import outputs
+from agentteams.collab_watch.budget import iso, utc_now
+from agentteams.collab_watch.config import ConfigError, load_config, load_watchlist
+from agentteams.collab_watch.fetch import make_backends
+from agentteams.collab_watch.health import find_problems, health_transition
+from agentteams.collab_watch.poll import run_poll
+from agentteams.collab_watch.state import (
+    Lock,
+    State,
+    StateDirError,
+    check_state_dir,
+    default_state_dir,
+)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """The argument parser.
+
+    Returns:
+        The parser.
+
+    Raises:
+        Nothing.
+    """
+    ap = argparse.ArgumentParser(prog="python -m agentteams.collab_watch",
+                                 description="Watch a project's GitHub collaboration: blockers clearing and coauthor "
+                                             "activity, recorded in a local inbox.")
+    ap.add_argument("--config", type=Path, required=True, help="the config file (the operator's pinned policy)")
+    ap.add_argument("--watchlist", type=Path, help="the watchlist file (the team's blockers); none means no blockers")
+    ap.add_argument("--state-dir", type=Path, help=f"default {default_state_dir()}")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("validate", help="check the config and the watchlist")
+    for name, text in (("poll", "run one poll, then a health check"), ("health", "report the service's health")):
+        p = sub.add_parser(name, help=text)
+        p.add_argument("--no-notify", action="store_true", help="show no desktop notification")
+    return ap
+
+
+def _err(msg: str) -> None:
+    print(f"collab-watch: {msg}", file=sys.stderr)
+
+
+def _health(cfg: dict[str, Any], state_dir: Path, notifier: Callable[[str, str], str | None] | None) -> list[str]:
+    st = State(state_dir).load()
+    now = utc_now()
+    problems = find_problems(cfg, st.data, now)
+    notice = health_transition(st.data, problems, iso(now))
+    st.save()
+    if notice and notifier is not None:
+        notifier(*notice)
+    return problems
+
+
+def main(argv: list[str] | None = None, *, backends: dict[str, Any] | None = None,
+         notifier: Callable[[str, str], str | None] | None = None,
+         session: Callable[[], str | None] | None = None) -> int:
+    """Run the command line.
+
+    Args:
+        argv: The arguments (default ``sys.argv[1:]``).
+        backends: Backend doubles for tests (default built from the config).
+        notifier: A notification double for tests (default the desktop notification).
+        session: The agent-session detector (default ``agentteams.cli.dev_merge.agent_session``).
+
+    Returns:
+        The exit code.
+
+    Raises:
+        Nothing beyond argparse's own exit.
+    """
+    args = build_parser().parse_args(argv)
+    try:
+        cfg = load_config(args.config)
+        watchlist = load_watchlist(args.watchlist, cfg)
+    except ConfigError as exc:
+        _err(f"refused: {exc}")
+        return 2
+    if args.cmd == "validate":
+        print(f"ok: {len(cfg['repos'])} repositories, {len(watchlist)} watchlist entries, tracking issue "
+              f"{'on' if cfg['tracking_issue']['enabled'] else 'off'}")
+        return 0
+    if args.cmd == "poll" and cfg["tracking_issue"]["enabled"]:
+        if session is None:
+            from agentteams.cli.dev_merge import agent_session as session
+        host = session()
+        if host:
+            _err(f"refused: tracking issues are on, and this is an agent session ({host}); run poll from the "
+                 "operator's own service or terminal")
+            return 2
+    try:
+        state_dir = check_state_dir(args.state_dir or default_state_dir())
+    except StateDirError as exc:
+        _err(f"refused: {exc}")
+        return 2
+    if notifier is None and not args.no_notify:
+        def notifier(title: str, message: str) -> str | None:
+            return outputs.desktop_notify(title, message, cfg)
+    elif args.no_notify:
+        notifier = None
+    lock = Lock(state_dir)
+    try:
+        if not lock.acquire():
+            _err("another run holds the lock; exiting")
+            return 0
+        if args.cmd == "health":
+            problems = _health(cfg, state_dir, notifier)
+            print("healthy" if not problems else "UNHEALTHY: " + "; ".join(problems))
+            return 1 if problems else 0
+        detector = session
+
+        def filer(entry: dict[str, Any], c: dict[str, Any], counts: dict[str, int], today: int) -> int:
+            return outputs.file_tracking_issue(entry, c, counts, today, session=detector)
+        summary = run_poll(cfg, watchlist, state_dir, backends=backends or make_backends(cfg), notifier=notifier,
+                           issue_filer=filer)
+        print(json.dumps(summary, indent=1, sort_keys=True))
+        if "skipped" not in summary:
+            _health(cfg, state_dir, notifier)
+        return 1 if summary.get("errors") else 0
+    finally:
+        lock.release()

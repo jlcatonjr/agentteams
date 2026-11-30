@@ -6,6 +6,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (collab-watch, a GitHub collaboration monitor: phase 1, the engine)
+
+- **New:** `python -m agentteams.collab_watch --config CONFIG [--watchlist WATCHLIST] {validate,poll,health}`, a
+  standing monitor the operator runs. It records blockers clearing (`pr_merged`, `pr_closed`, `issue_closed`,
+  `tag_exists`, `checks_green`) and coauthor commits, issues, PRs and comments in a local inbox, and shows one
+  notification with counts only. No model is involved.
+- **Reads** are GET only, on an exact path allowlist, through one backend per repository:
+  - `gh`, by its absolute path, with `GH_PROMPT_DISABLED=1` and never `GH_DEBUG`;
+  - `command`, a sha256-pinned helper with no shell, a 30 s timeout and a 10 MiB stdout cap;
+  - `anonymous`, opt-in for a public repository, at most 60 requests an hour.
+- **Rate limits.** Each run has a request cap. `Retry-After`, `X-RateLimit-Remaining: 0`, a 403 or a 429 starts a
+  backoff, and a run within five minutes of the last does nothing.
+- **State** is applied all or nothing per repository. It lives in a 0700 directory outside every git worktree, and the
+  outbox is saved before any side effect.
+- **Untrusted text** is bounded, stripped of control characters, and stored only under `*_untrusted` keys. In the
+  Markdown inbox it can't form a link or an image.
+- **The tracking issue** is off by default. It is filed only in the config's own `team_repo`, only through `gh`, at
+  most N a day, never inside an agent session, and from ids and counts only.
+- **Schemas:** `agentteams/schemas/collab-watch-config.schema.json` and `collab-watch-watchlist.schema.json`. A
+  watchlist entry naming a repository the config doesn't list is refused.
+- Integrity-pinned (SEC-2026-11-30-collab-watch-design). The notice drafts, the installers and the model reviewer come
+  in later changes.
+
 ### security (a Goose `exclusive` egress may reach Ollama only through the new filter)
 
 - **New:** `python -m agentteams.ollama_filter --model MODEL --port PORT`, a loopback filter the operator runs outside
