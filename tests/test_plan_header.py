@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from tests import _orchestrator_text as _ot
+
 import datetime
 from pathlib import Path
 
@@ -220,7 +222,8 @@ def test_cli(plan: Path, capsys: pytest.CaptureFixture[str]) -> None:
 
 
 def test_the_orchestrator_template_names_the_command() -> None:
-    template = (Path(ph.__file__).parent / "templates" / "universal" / "orchestrator.template.md").read_text(encoding="utf-8")
+    # The orchestrator's procedures live in its workflows reference; read the template with them spliced in.
+    template = _ot.template()
     assert "python -m agentteams.plan_header --new <that file> --topic '<subject words>'" in template
     assert "--outcome '<one sentence>'" in template
     line = next(ln for ln in template.splitlines() if "agentteams.plan_header" in ln)
@@ -249,7 +252,7 @@ def test_report_sections_accept_their_alternative_names(tmp_path: Path) -> None:
 def test_the_instruction_templates_state_the_sections() -> None:
     root = Path(ph.__file__).parent / "templates"
     for rel in ("copilot-instructions.template.md", "universal/orchestrator.template.md"):
-        text = (root / rel).read_text(encoding="utf-8")
+        text = _ot.template() if rel.startswith("universal/orchestrator") else (root / rel).read_text(encoding="utf-8")
         assert "`## Design`, `## Steps` and `## Acceptance`" in text, rel
 
 
