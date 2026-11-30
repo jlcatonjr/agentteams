@@ -4,7 +4,7 @@ This verb is the only sender; ``agentteams/data/collab_watch/send.sh.template`` 
 agent session and a missing terminal, then execs it with a clean environment. :func:`send_draft` runs, in this order
 (@security SEC-2026-11-30-collab-watch-design 2, 3, 5; SEC-2026-11-30-collab-watch-send-impl):
 
-1. refuse inside an agent session (``dev_merge.agent_session``) and without a terminal on stdin and stdout;
+1. refuse inside an agent session and without a terminal on stdin and stdout;
 2. refuse a config file others could change, re-read the draft without following a symlink, and re-check its body
    sha256 and its clearance digest (body, target and recipients);
 3. re-check the allowlists and the content scan (:func:`agentteams.collab_watch.drafts.load_draft`), and gh's
@@ -42,6 +42,7 @@ from agentteams.collab_watch.drafts import DraftError, load_draft
 from agentteams.collab_watch.fetch import GhBackend
 from agentteams.collab_watch.proc import check_executable
 from agentteams.collab_watch.sanitize import clean_line
+from agentteams.collab_watch.terminal import OperatorRefused, check_operator_terminal
 
 SENT, GH_FAILED, REFUSED, REFUSED_SPENT = 0, 1, 2, 3
 
@@ -88,7 +89,7 @@ def send_draft(cfg: dict[str, Any], config_path: Path, meta_path: Path, *,
         cfg: The validated config.
         config_path: Its file.
         meta_path: The draft's metadata file.
-        session: The agent-session detector (default ``agentteams.cli.dev_merge.agent_session``).
+        session: The agent-session detector (default: :func:`agentteams.collab_watch.terminal.session_from`).
         isatty: Whether stdin and stdout are terminals (default: asks ``sys``).
         ask: Reads the operator's answer.
         out: Shows a line to the operator.
@@ -100,18 +101,14 @@ def send_draft(cfg: dict[str, Any], config_path: Path, meta_path: Path, *,
     Raises:
         Nothing: every refusal is reported on stderr and returned as an exit code.
     """
-    if session is None:
-        from agentteams.cli.dev_merge import agent_session as session
-
     def refuse(why: object, code: int = REFUSED) -> int:
         print(f"collab-watch send: refused: {clean_line(why, 600)}", file=sys.stderr)
         return code
 
-    host = session()
-    if host:
-        return refuse(f"this is an agent session ({host}); the operator sends from their own terminal")
-    if not (isatty() if isatty is not None else sys.stdin.isatty() and sys.stdout.isatty()):
-        return refuse("stdin and stdout must be a terminal")
+    try:
+        check_operator_terminal(session, isatty)
+    except OperatorRefused as exc:
+        return refuse(exc)
     try:
         meta, body, data, gh, governance = _prepare(cfg, config_path, meta_path, gh)
     except (ConfigError, DraftError, FetchError, SendRefused, CollabGateError, OSError) as exc:

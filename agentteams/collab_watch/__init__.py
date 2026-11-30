@@ -13,7 +13,8 @@ Modules: :mod:`.config` (config and watchlist), :mod:`.sanitize` (the one untrus
 and :mod:`.send` (notice drafts and the operator-only send), :mod:`.proc` (running a backend executable), :mod:`.budget` (the request
 budget), :mod:`.clock`, :mod:`.state` (state directory, lock, atomic state), :mod:`.blockers`,
 :mod:`.activity`, :mod:`.outputs` (inbox, notification, tracking issue), :mod:`.health`, :mod:`.poll`,
-:mod:`.install`, :mod:`.snapshot` and :mod:`.units` (the installer, its sealed snapshot and its service units) and
+:mod:`.install`, :mod:`.pins`, :mod:`.snapshot` and :mod:`.units` (the installer, its tool pins, its sealed snapshot
+and its service units), :mod:`.terminal` (the operator-only check ``send`` and ``install`` share) and
 :mod:`.cli`. Design: ``references/plans/2026-11-30-collab-watch-design.plan.md``; ruling
 SEC-2026-11-30-collab-watch-design. Stdlib only.
 """

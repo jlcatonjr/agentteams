@@ -159,6 +159,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     # verify_snapshot check every unit run starts with, and the unit renderers and their templates (the -I snapshot
     # interpreter, the 300 s floor, the escaping). A silent edit to any of them changes what the unattended service runs.
     "agentteams/collab_watch/install.py",
+    "agentteams/collab_watch/pins.py",
+    "agentteams/collab_watch/terminal.py",   # the operator-only check send and install share
     "agentteams/collab_watch/snapshot.py",
     "agentteams/collab_watch/units.py",
     "agentteams/data/collab_watch/launchd.plist.template",

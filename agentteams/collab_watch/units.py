@@ -26,7 +26,7 @@ from xml.sax.saxutils import escape
 LABEL = "agentteams.collab-watch"
 UNIT_NAME = "agentteams-collab-watch"
 MIN_INTERVAL_S = 300
-#: The fixed part of the service's PATH; on macOS gh's directory is put in front.
+#: The fixed part of the service's PATH; gh's directory, when gh is configured, is put in front (both platforms).
 BASE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 PLUTIL = "/usr/bin/plutil"
 SYSTEMD_ANALYZE = ("/usr/bin/systemd-analyze", "/bin/systemd-analyze")
@@ -56,6 +56,10 @@ def template(name: str) -> str:
 def _plain(value: str) -> str:
     if not value or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
         raise UnitError(f"{value!r}: empty, or holds a control character")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise UnitError(f"{value!r}: not valid UTF-8, so it can't go in a unit") from exc
     return value
 
 
@@ -93,11 +97,13 @@ def service_path(gh_path: str | None) -> str:
         The PATH value.
 
     Raises:
-        Nothing.
+        UnitError: gh's directory holds a ``:`` (it would split PATH).
     """
     if not gh_path:
         return BASE_PATH
     gh_dir = os.path.dirname(gh_path)
+    if ":" in gh_dir:
+        raise UnitError(f"{gh_dir!r}: a ':' in gh's directory would split PATH")
     return BASE_PATH if gh_dir in BASE_PATH.split(":") else f"{gh_dir}:{BASE_PATH}"
 
 
@@ -145,6 +151,13 @@ def systemd_quote(value: str) -> str:
     return '"' + value.replace("%", "%%").replace("$", "$$") + '"'
 
 
+def _no_dollar(value: str) -> str:
+    # systemd doesn't expand $ in Environment=, so doubling it (as ExecStart needs) would put "$$" in PATH.
+    if "$" in value:
+        raise UnitError(f"{value!r}: a '$' can't go in the service's PATH")
+    return value
+
+
 def render_systemd(argv: list[str], path_env: str, interval: int) -> tuple[str, str]:
     """Render the systemd user service and its timer.
 
@@ -157,11 +170,11 @@ def render_systemd(argv: list[str], path_env: str, interval: int) -> tuple[str, 
         ``(service, timer)`` texts.
 
     Raises:
-        UnitError: A value can't be quoted, or the interval is below the minimum.
+        UnitError: A value can't be quoted, PATH holds a ``$``, or the interval is below the minimum.
     """
     service = (template("systemd.service.template").replace("@@UNIT_NAME@@", UNIT_NAME)
                .replace("@@EXEC_START@@", " ".join(systemd_quote(a) for a in argv))
-               .replace("@@ENV_PATH@@", systemd_quote("PATH=" + path_env)))
+               .replace("@@ENV_PATH@@", systemd_quote("PATH=" + _no_dollar(path_env))))
     timer = (template("systemd.timer.template").replace("@@UNIT_NAME@@", UNIT_NAME)
              .replace("@@INTERVAL@@", _interval(interval)))
     return service, timer

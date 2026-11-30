@@ -151,6 +151,10 @@ def main(argv: list[str] | None = None, *, backends: dict[str, Any] | None = Non
         from agentteams.collab_watch.install import run_uninstall
 
         return run_uninstall(args.state_dir)
+    if args.cmd == "install":   # it reads and checks the config itself, once
+        from agentteams.collab_watch.install import run_install
+
+        return run_install(args.config.absolute(), args.watchlist, args.state_dir, interval=args.interval)
     try:
         cfg = load_config(args.config)
         if cfg["tracking_issue"]["enabled"]:
@@ -165,10 +169,7 @@ def main(argv: list[str] | None = None, *, backends: dict[str, Any] | None = Non
         return 0
     if args.cmd == "draft":
         return _draft(cfg, args)
-    if args.cmd == "install":
-        from agentteams.collab_watch.install import run_install
 
-        return run_install(args.config.absolute(), args.watchlist, args.state_dir, interval=args.interval)
     if args.cmd == "send":
         from agentteams.collab_watch.send import send_draft
 

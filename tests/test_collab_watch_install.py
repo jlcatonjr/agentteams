@@ -19,15 +19,18 @@ from pathlib import Path
 import pytest
 
 from agentteams.collab_watch import install as cwi
+from agentteams.collab_watch import pins as cwp
 from agentteams.collab_watch import snapshot as cws
 from agentteams.collab_watch import units as cwu
 from agentteams.collab_watch.cli import main as cli_main
+from agentteams.collab_watch.budget import FetchError
 from agentteams.collab_watch.config import validate_config
+from agentteams.collab_watch.terminal import OperatorRefused, check_operator_terminal
 from agentteams.update_lock import INVOKER_ENV_MARKERS
 from tests._collab_watch_fakes import raw_config
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-MARKERS = [v for v, _ in INVOKER_ENV_MARKERS] + ["CLAUDE_CODE_SSE_PORT"]
+MARKERS = [v for v, _ in INVOKER_ENV_MARKERS]
 VERSION_OUT = b"gh version 2.63.0 (2026-01-01)\nhttps://github.com/cli/cli/releases/tag/v2.63.0\n"
 AUTH_OUT = (b"github.com\n  Logged in to github.com account octo-operator (keyring)\n"
             b"  - Active account: true\n  - Token: gho_************************************\n"
@@ -103,7 +106,7 @@ def _install(d: dict, platform: str = "darwin", env: dict | None = None, **kw) -
     return cwi.run_install(d["config"], kw.pop("watchlist", None), kw.pop("state_dir", d["state"]),
                            platform=platform, env=env, isatty=kw.pop("isatty", lambda: True),
                            ask=lambda _p: answers.pop(0), out=d["out"].append, run=d["run"], package_dir=d["pkg"],
-                           source_check=lambda _p: "a" * 40, make_venv=_fake_venv, **kw)
+                           source_check=lambda _p: None, make_venv=_fake_venv, **kw)
 
 
 def _snapshot(d: dict) -> Path:
@@ -127,7 +130,17 @@ def test_install_refuses_without_a_terminal(setup: dict, capsys: pytest.CaptureF
 
 
 def test_check_operator_terminal_accepts_a_plain_terminal() -> None:
-    cwi.check_operator_terminal({"HOME": "/srv/example", "TERM": "xterm"}, True)
+    """Negative control. CLAUDE_CODE_SSE_PORT alone is not a marker: an IDE's own terminal sets it (H1)."""
+    check_operator_terminal(lambda: None, lambda: True)
+    assert cwi.session_from({"HOME": "/srv/example", "CLAUDE_CODE_SSE_PORT": "1"}) is None
+    with pytest.raises(OperatorRefused, match="agent session"):
+        check_operator_terminal(lambda: "goose", lambda: True)
+
+
+def test_install_refuses_an_interval_under_five_minutes_even_zero(setup: dict,
+                                                                  capsys: pytest.CaptureFixture[str]) -> None:
+    assert _install(setup, interval=0) == 2
+    assert "at least 300" in capsys.readouterr().err and not setup["state"].exists()
 
 
 def test_install_refuses_a_state_dir_inside_a_git_worktree(setup: dict, capsys: pytest.CaptureFixture[str]) -> None:
@@ -181,8 +194,11 @@ def test_install_reports_a_refused_validate_and_prints_no_load_command(setup: di
 
 def test_install_on_linux_writes_a_user_service_and_timer(setup: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     """Condition 11 too: notify-send is recorded by its absolute path."""
-    monkeypatch.setattr(cwi.shutil, "which", lambda name, path=None: "/usr/bin/notify-send"
-                        if name == "notify-send" else None)
+    tool = setup["tmp"] / "tools" / "notify-send"
+    tool.parent.mkdir()
+    tool.write_text("#!/bin/sh\n")
+    os.chmod(tool, 0o700)
+    monkeypatch.setattr(cwp.shutil, "which", lambda name, path=None: str(tool) if name == "notify-send" else None)
     xdg = setup["tmp"] / "xdg"
     assert _install(setup, platform="linux", env={"HOME": str(setup["home"]), "XDG_CONFIG_HOME": str(xdg)}) == 0
     service = (xdg / "systemd" / "user" / f"{cwu.UNIT_NAME}.service").read_text()
@@ -191,7 +207,7 @@ def test_install_on_linux_writes_a_user_service_and_timer(setup: dict, monkeypat
     assert f'ExecStart="{snap}/venv/bin/python" "-I" "-m" "agentteams.collab_watch" "--snapshot"' in service
     assert "OnUnitActiveSec=300s" in timer and f"Unit={cwu.UNIT_NAME}.service" in timer
     pinned = json.loads((snap / "config.json").read_text())
-    assert pinned["notify"]["notify_send"] == "/usr/bin/notify-send"
+    assert pinned["notify"]["notify_send"] == os.path.realpath(tool)
     assert "systemctl --user enable --now" in "\n".join(setup["out"])
 
 
@@ -209,15 +225,39 @@ def test_install_pins_gh_path_version_and_sha256_and_never_prints_a_token(setup:
 
 
 def test_pin_gh_notes_a_changed_binary(setup: dict) -> None:
-    pinned, lines = cwi.pin_gh({"path": str(setup["gh"]), "sha256": "0" * 64}, setup["run"])
+    pinned, lines = cwp.pin_gh({"path": str(setup["gh"]), "sha256": "0" * 64}, setup["run"])
     assert pinned["sha256"] == cws.file_sha256(setup["gh"])
     assert any("has changed" in line for line in lines)
 
 
 def test_pin_gh_refuses_a_group_writable_gh(setup: dict) -> None:
     os.chmod(setup["gh"], 0o770)
-    with pytest.raises(cwi.FetchError, match="not safely owned"):
-        cwi.pin_gh({"path": str(setup["gh"])}, setup["run"])
+    with pytest.raises(FetchError, match="not safely owned"):
+        cwp.pin_gh({"path": str(setup["gh"])}, setup["run"])
+
+
+def test_find_tool_refuses_a_group_writable_helper(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """H10: git and notify-send get the backend custody check (no pin); a writable binary is refused."""
+    tool = tmp_path / "git"
+    tool.write_text("#!/bin/sh\n")
+    os.chmod(tool, 0o700)
+    monkeypatch.setattr(cwp.shutil, "which", lambda name, path=None: str(tool))
+    assert cwp.find_tool("git") == os.path.realpath(tool)
+    os.chmod(tool, 0o770)
+    with pytest.raises(FetchError, match="not safely owned"):
+        cwp.find_tool("git")
+    with pytest.raises(cws.SnapshotError, match="not safely owned"):
+        cwi._git_runner(FakeRun())(["status"], tmp_path)
+
+
+def test_install_refuses_a_group_writable_notify_send(setup: dict, monkeypatch: pytest.MonkeyPatch,
+                                                      capsys: pytest.CaptureFixture[str]) -> None:
+    tool = setup["tmp"] / "notify-send"
+    tool.write_text("#!/bin/sh\n")
+    os.chmod(tool, 0o772)
+    monkeypatch.setattr(cwp.shutil, "which", lambda name, path=None: str(tool))
+    assert _install(setup, platform="linux") == 2
+    assert "not safely owned" in capsys.readouterr().err
 
 
 # ------------------------------------------------------------------------------------------------ rendering
@@ -256,6 +296,67 @@ def test_send_sh_is_rendered_into_the_snapshot_with_its_interpreter_and_config(s
     assert f'exec /usr/bin/env -i HOME="${{HOME:?}}" LANG=C.UTF-8 PATH=/usr/bin:/bin \\\n  ' \
            f'"{snap}/venv/bin/python" -I -m agentteams.collab_watch --config "{snap}/config.json" send "$1"' in script
     assert stat.S_IMODE(os.lstat(snap / "send.sh").st_mode) == 0o500
+
+
+def test_systemd_path_refuses_dollar_and_gh_dir_colon() -> None:
+    with pytest.raises(cwu.UnitError, match=r"\$"):
+        cwu.render_systemd(["/x"], "/opt/$HOME/bin:/usr/bin", 300)
+    with pytest.raises(cwu.UnitError, match="split PATH"):
+        cwu.service_path("/opt/a:b/gh")
+    assert cwu.service_path("/opt/gh/bin/gh") == "/opt/gh/bin:" + cwu.BASE_PATH
+
+
+def test_install_reports_a_path_that_isnt_utf8_as_a_refusal(setup: dict, monkeypatch: pytest.MonkeyPatch,
+                                                            capsys: pytest.CaptureFixture[str]) -> None:
+    """A lone surrogate (a non-UTF-8 byte from the file system) is refused, never a traceback."""
+    real = cwu.service_argv
+    monkeypatch.setattr(cwu, "service_argv", lambda *a: [*real(*a), "/srv/\udcff"])
+    assert _install(setup) == 2
+    assert "UTF-8" in capsys.readouterr().err
+
+
+def test_an_encoding_error_past_the_unit_check_is_still_a_refusal(setup: dict, monkeypatch: pytest.MonkeyPatch,
+                                                                  capsys: pytest.CaptureFixture[str]) -> None:
+    """@security install-impl 3: a UnicodeEncodeError anywhere in the install path is caught as a ValueError."""
+    monkeypatch.setattr(cwu, "render_launchd", lambda *a: "<plist>\udcff</plist>\n")
+    assert _install(setup) == 2
+    assert "encode" in capsys.readouterr().err
+
+
+def test_a_unit_write_failing_after_another_is_exit_3(setup: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+
+    def write(path: Path, text: str) -> None:
+        calls.append(path)
+        if path.suffix == ".timer":
+            raise OSError("disk full")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    monkeypatch.setattr(cwi, "_write_unit", write)
+    assert _install(setup, platform="linux") == cwi.PARTIAL
+    assert [p.suffix for p in calls] == [".service", ".timer"]
+    assert "systemctl --user disable --now" in "\n".join(setup["out"])
+
+
+@pytest.mark.parametrize(("poll_rc", "want"), [(1, 0), (2, 1)])
+def test_the_first_poll_exit_codes(setup: dict, poll_rc: int, want: int) -> None:
+    """Exit 1 (a source failed) still installs, with a warning; exit 2 (refused) is a failed install."""
+    setup["run"] = FakeRun(poll_rc=poll_rc)
+    assert _install(setup) == want
+    text = "\n".join(setup["out"])
+    assert ("launchctl bootstrap gui/" in text) == (want == 0)
+    assert ("unhealthy" in text) == (poll_rc == 1)
+
+
+def test_uninstall_prints_commands_and_deletes_nothing(setup: dict) -> None:
+    assert _install(setup) == 0
+    snap = _snapshot(setup)
+    lines: list[str] = []
+    assert cwi.run_uninstall(setup["state"], platform="darwin", env={"HOME": str(setup["home"])},
+                             out=lines.append) == 0
+    text = "\n".join(lines)
+    assert f"launchctl bootout gui/{os.getuid()}/{cwu.LABEL}" in text and f"rm -rf {snap}" in text
+    assert snap.is_dir() and (setup["home"] / "Library" / "LaunchAgents" / f"{cwu.LABEL}.plist").exists()
 
 
 def test_send_sh_refuses_a_path_its_quotes_cant_hold() -> None:
@@ -330,12 +431,14 @@ def test_copy_package_refuses_a_symlink_inside_the_package(tmp_path: Path) -> No
         cws.copy_package(pkg, tmp_path / "copy")
 
 
-def test_cli_refuses_a_snapshot_it_is_not_running_from(sealed: tuple[Path, str], tmp_path: Path) -> None:
+def test_cli_refuses_a_snapshot_it_is_not_running_from(sealed: tuple[Path, str], tmp_path: Path,
+                                                       capsys: pytest.CaptureFixture[str]) -> None:
     """The in-process interpreter's agentteams is not the snapshot's, so --snapshot refuses before the config."""
     snap, digest = sealed
     rc = cli_main(["--snapshot", str(snap), "--snapshot-sha256", digest, "--config", str(tmp_path / "none.json"),
                    "poll"])
     assert rc == 2
+    assert "agentteams is not running from that snapshot" in capsys.readouterr().err
 
 
 # ------------------------------------------------------------------------------------------------ source check
@@ -359,10 +462,56 @@ def test_check_package_source_refuses_an_uncommitted_checkout(tmp_path: Path) ->
     _git(repo, "commit", "-q", "-m", "x")
     (pkg / "__pycache__").mkdir()
     (pkg / "__pycache__" / "a.cpython-311.pyc").write_bytes(b"\0")
-    assert len(cws.check_package_source(pkg, git=_git_runner) or "") == 40   # bytecode alone is fine
+    source = cws.check_package_source(pkg, git=_git_runner)   # bytecode alone is fine
+    assert source is not None and len(source.commit) in (40, 64) and set(source.blobs) == {"a.py"}
     (pkg / "a.py").write_text("A = 2\n")
     with pytest.raises(cws.SnapshotError, match="uncommitted"):
         cws.check_package_source(pkg, git=_git_runner)
+
+
+def _committed(tmp_path: Path) -> Path:
+    repo = tmp_path / "checkout"
+    pkg = repo / "agentteams"
+    pkg.mkdir(parents=True)
+    (pkg / "a.py").write_text("A = 1\n")
+    (pkg / "b.py").write_text("B = 1\n")
+    _git(repo, "init", "-q")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "x")
+    return pkg
+
+
+@pytest.mark.parametrize("extra", ["untracked.py", "ignored.dat"])
+def test_check_package_source_refuses_untracked_and_ignored_files(tmp_path: Path, extra: str) -> None:
+    pkg = _committed(tmp_path)
+    (pkg.parent / ".gitignore").write_text("*.dat\n")
+    _git(pkg.parent, "add", ".gitignore")
+    _git(pkg.parent, "commit", "-q", "-m", "ignore")
+    (pkg / extra).write_text("x\n")
+    with pytest.raises(cws.SnapshotError, match="untracked or ignored"):
+        cws.check_package_source(pkg, git=_git_runner)
+
+
+def test_the_copy_refuses_an_edit_hidden_by_skip_worktree(tmp_path: Path) -> None:
+    """@security install-impl 1: git status is clean, but the bytes copied are not the commit's."""
+    pkg = _committed(tmp_path)
+    source = cws.check_package_source(pkg, git=_git_runner)
+    assert source is not None and set(source.blobs) == {"a.py", "b.py"}
+    assert cws.copy_package(pkg, tmp_path / "ok", source) == 2   # negative control: the clean copy
+    _git(pkg.parent, "update-index", "--skip-worktree", "agentteams/a.py")
+    (pkg / "a.py").write_text("A = 666\n")
+    hidden = cws.check_package_source(pkg, git=_git_runner)
+    assert hidden == source   # git status shows nothing
+    with pytest.raises(cws.SnapshotError, match="not the file committed"):
+        cws.copy_package(pkg, tmp_path / "copy", hidden)
+
+
+def test_the_copy_refuses_a_committed_file_missing_on_disk(tmp_path: Path) -> None:
+    pkg = _committed(tmp_path)
+    source = cws.check_package_source(pkg, git=_git_runner)
+    (pkg / "b.py").unlink()
+    with pytest.raises(cws.SnapshotError, match="missing files"):
+        cws.copy_package(pkg, tmp_path / "copy", source)
 
 
 def test_check_package_source_passes_a_package_outside_any_checkout(tmp_path: Path) -> None:

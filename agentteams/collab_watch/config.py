@@ -36,7 +36,8 @@ SHA256_RE = re.compile(r"^[0-9a-f]{64}\Z")
 WATCH_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,80}\Z")
 ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}\Z")
 #: gh's version as the installer recorded it (informational: the sha256 pin is the check).
-GH_VERSION_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}\Z")
+GH_VERSION_TEXT = r"[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}"
+GH_VERSION_RE = re.compile(rf"^{GH_VERSION_TEXT}\Z")
 
 BACKENDS = ("gh", "command", "anonymous")
 BLOCKER_KINDS = ("pr_merged", "pr_closed", "issue_closed", "tag_exists", "checks_green")

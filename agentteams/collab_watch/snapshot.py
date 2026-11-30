@@ -13,7 +13,8 @@ unit too. It catches drift and a careless edit, and makes a deliberate one take 
 barrier against the user the service runs as. The base interpreter the venv links to is recorded, not hashed.
 
 :func:`check_package_source` refuses to snapshot a package that sits in a git checkout with uncommitted, untracked
-or ignored files (an editable install), so the snapshot is always a recorded commit. Integrity-pinned. Stdlib only.
+or ignored files (an editable install), and :func:`copy_package` holds every byte it copies to that commit's blob ids,
+so the snapshot is always exactly a recorded commit. Integrity-pinned. Stdlib only.
 """
 
 from __future__ import annotations
@@ -25,9 +26,10 @@ import stat
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from agentteams.atomicio import read_regular_nofollow, write_new_atomic
+from agentteams.collab_watch.proc import file_sha256
 from agentteams.gitdirs import GitDirError, git_dirs
 
 MANIFEST = "MANIFEST.json"
@@ -46,26 +48,6 @@ class SnapshotError(RuntimeError):
     """A snapshot that can't be built, or one that fails its manifest."""
 
 
-def file_sha256(path: Path) -> str:
-    """The sha256 of a regular file, read without following a symlink.
-
-    Args:
-        path: The file.
-
-    Returns:
-        The hex digest.
-
-    Raises:
-        OSError: The file can't be opened (missing, a symlink, unreadable).
-    """
-    digest = hashlib.sha256()
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-    with os.fdopen(fd, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def _entries(root: Path) -> Iterator[tuple[str, Path, os.stat_result]]:
     """Every entry under *root* (not following links), as ``(posix relative path, path, lstat)``, parents first."""
     stack = [root]
@@ -81,20 +63,51 @@ def _entries(root: Path) -> Iterator[tuple[str, Path, os.stat_result]]:
                 stack.append(path)
 
 
-def copy_package(src: Path, dest: Path) -> int:
+class PackageSource(NamedTuple):
+    """A package's committed state: the ``HEAD`` commit and each tracked file's git blob id at that commit."""
+
+    commit: str
+    blobs: dict[str, str]
+
+
+def git_blob_id(data: bytes, commit: str) -> str:
+    """The git object id of a blob holding *data*, in the repository's object format (read from the commit's length).
+
+    Args:
+        data: The file's bytes.
+        commit: A commit id from the same repository (40 hex characters for sha1, 64 for sha256).
+
+    Returns:
+        The blob id.
+
+    Raises:
+        Nothing.
+    """
+    h = hashlib.sha1(usedforsecurity=False) if len(commit) == 40 else hashlib.sha256()
+    h.update(b"blob %d\0" % len(data))
+    h.update(data)
+    return h.hexdigest()
+
+
+def copy_package(src: Path, dest: Path, source: PackageSource | None = None) -> int:
     """Copy a package's regular files (no bytecode) into *dest*; a symlink or special file in it is refused.
 
     The copy holds the real bytes: a link inside the package could point anywhere, so it is refused, not followed.
+    With *source*, the bytes actually read and written must be exactly ``HEAD``'s: each file's blob id must equal the
+    commit's, and the file set must equal the commit's. That catches an edit ``git status`` doesn't show
+    (``--assume-unchanged``, ``--skip-worktree``) and one made between the status check and the copy.
 
     Args:
         src: The package directory.
         dest: The new directory to create.
+        source: The committed state to match, or None for a package outside any checkout.
 
     Returns:
         The number of files copied.
 
     Raises:
-        SnapshotError: The package holds a symlink or a special file.
+        SnapshotError: The package holds a symlink or a special file, or (with *source*) a file that isn't the
+            commit's, or misses one of the commit's files.
         OSError: A read or write fails.
     """
     dest.mkdir(mode=0o700)
@@ -112,30 +125,36 @@ def copy_package(src: Path, dest: Path) -> int:
             if path.name.endswith(SKIP_SUFFIXES):
                 continue
             data = read_regular_nofollow(path, 64 << 20)
+            if source is not None and source.blobs.get(rel) != git_blob_id(data, source.commit):
+                raise SnapshotError(f"{rel} is not the file committed at {source.commit[:12]}; the copy must match "
+                                    "the recorded commit (check for --skip-worktree or --assume-unchanged)")
             write_new_atomic((dest / rel).parent, path.name, data, mode=0o600)
             count += 1
         else:
             raise SnapshotError(f"{path} is a symlink or special file; the snapshot copies only real files")
+    if source is not None and count != len(source.blobs):
+        raise SnapshotError(f"the package on disk is missing files committed at {source.commit[:12]}")
     return count
 
 
-def check_package_source(package_dir: Path, *, git: GitRunner) -> str | None:
+def check_package_source(package_dir: Path, *, git: GitRunner) -> PackageSource | None:
     """Refuse a package directory in a git checkout unless every file in it is committed.
 
     An editable install runs straight from a working tree, so the snapshot would hold whatever is on disk. Inside a
     checkout, ``git status --porcelain --ignored --untracked-files=all`` on the package must list nothing but bytecode,
-    and the snapshot records ``HEAD``. A package outside any checkout (a wheel install) is copied as it is.
+    every tracked file must be a regular file, and the commit and its blob ids are returned so :func:`copy_package` can
+    hold the copy to them. A package outside any checkout (a wheel install) is copied as it is.
 
     Args:
         package_dir: The directory ``agentteams`` is imported from.
         git: Runs ``git ARGS`` in a directory and returns ``(returncode, stdout)``.
 
     Returns:
-        The checkout's ``HEAD`` commit, or None when the package is not in a checkout.
+        The committed state, or None when the package is not in a checkout.
 
     Raises:
-        SnapshotError: The package has uncommitted, untracked or ignored files, git fails, or a ``.git`` pointer on
-            the way can't be vetted.
+        SnapshotError: The package has uncommitted, untracked or ignored files or a tracked link or submodule, git
+            fails, or a ``.git`` pointer on the way can't be vetted.
     """
     try:
         inside = git_dirs(package_dir)
@@ -156,7 +175,17 @@ def check_package_source(package_dir: Path, *, git: GitRunner) -> str | None:
     commit = out.decode("ascii", "replace").strip()
     if rc != 0 or len(commit) not in (40, 64):
         raise SnapshotError(f"git rev-parse HEAD failed in {package_dir}")
-    return commit
+    rc, out = git(["ls-tree", "-r", "-z", commit, "--", "."], package_dir)
+    if rc != 0:
+        raise SnapshotError(f"git ls-tree failed in {package_dir}")
+    blobs: dict[str, str] = {}
+    for rec in (r.decode("utf-8", "surrogateescape") for r in out.split(b"\0") if r):
+        info, _, rel = rec.partition("\t")
+        mode, kind, oid = info.split(" ")
+        if kind != "blob" or mode not in ("100644", "100755"):
+            raise SnapshotError(f"{rel} is committed as a link or submodule; the snapshot copies only real files")
+        blobs[rel] = oid
+    return PackageSource(commit, blobs)
 
 
 def _record(root: Path) -> dict[str, str]:
