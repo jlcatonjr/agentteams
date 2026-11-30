@@ -6,6 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (vulnscan no longer counts a finding as remediated when its feed failed)
+
+- **What was wrong:** when a run could not reach OSV or endoflife.date (for example a Python build with no CA
+  bundle, so every HTTPS call failed), the findings it could no longer see were counted as fixed in the
+  summary's "Remediation effectiveness" section and as `remediated` in the per-finding comparison and in
+  `verify.json`. The run still exited 3 and said "partially unscanned".
+- **What changed:** a finding whose feed failed in the later run is now `not assessed`. The section carries
+  such findings on a row of their own, "Previous findings whose feed failed in this run", and leaves them out
+  of fixed, new and net. This covers a failed OSV package query (package findings on that target), a failed
+  release-data lookup (that runtime, OS release or image reference) and an unread `requires_python`.
+- **Expect on update:** on a day with feed errors the "fixed" count is lower than before and the new row
+  appears. On the day after, a target whose OSV query failed is compared with its last complete scan, not with
+  the failed run, so its findings are not marked new again. A run with no feed errors, following a run with
+  none, reports as before.
+- **Not changed:** on the failure day itself the "new findings" count still looks at every finding, and nothing
+  yet counts how many days in a row a target went unassessed.
+
 ### changed (agentteams' own brief no longer indexes example outputs)
 
 - `.github/agents/_build-description.json` drops `examples` from `memory_index_extra_dirs`, as #615 already did in
