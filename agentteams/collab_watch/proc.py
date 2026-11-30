@@ -50,6 +50,26 @@ def _custody_refusal(path: str) -> str | None:
     return None
 
 
+def file_sha256(path: str | os.PathLike[str]) -> str:
+    """The sha256 of a regular file, read without following a symlink (the one file hasher in collab-watch).
+
+    Args:
+        path: The file.
+
+    Returns:
+        The hex digest.
+
+    Raises:
+        OSError: The file can't be opened (missing, a symlink, unreadable).
+    """
+    digest = hashlib.sha256()
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def check_executable(path: str, sha256: str | None) -> str:
     """Check a backend executable before a run: absolute, safely owned, a regular executable, and its hash.
 
@@ -86,14 +106,11 @@ def check_executable(path: str, sha256: str | None) -> str:
         if why:
             raise FetchError(f"the backend executable is not safely owned: {why}")
     if sha256 is not None:
-        digest = hashlib.sha256()
         try:
-            with open(real, "rb") as fh:
-                for chunk in iter(lambda: fh.read(1 << 20), b""):
-                    digest.update(chunk)
+            digest = file_sha256(real)
         except OSError as exc:
             raise FetchError(f"the backend executable can't be read: {type(exc).__name__}") from exc
-        if digest.hexdigest() != sha256:
+        if digest != sha256:
             raise FetchError("the backend executable's sha256 does not match the pin in the config; refusing to run it")
     return real
 

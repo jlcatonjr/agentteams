@@ -1,4 +1,4 @@
-"""cli.py — ``python -m agentteams.collab_watch {validate,poll,health,draft,send}``.
+"""cli.py — ``python -m agentteams.collab_watch {validate,poll,health,draft,send,install,uninstall}``.
 
 * With tracking issues on, every command first refuses a config file that is a symlink, inside a git worktree, not
   the user's own, or group- or world-writable (SEC-2026-11-30-collab-watch-engine-impl, M6).
@@ -8,6 +8,11 @@
   issues enabled it refuses to run inside an agent session (@security SEC-2026-11-30-collab-watch-design, 2).
 * ``health`` reports, and raises a notice once per episode and once on recovery.
 * ``draft`` writes a notice draft (:mod:`agentteams.collab_watch.drafts`); it sends nothing.
+* ``install`` is the operator-run service installer (:mod:`agentteams.collab_watch.install`): a sealed snapshot, a
+  launchd or systemd unit, a first ``validate`` and ``poll``; it prints the load commands and runs none of them.
+  ``uninstall`` prints the commands that remove it.
+* ``--snapshot DIR --snapshot-sha256 HEX`` (the installed unit passes both) checks the snapshot against its manifest
+  before anything else runs, and refuses on any mismatch (:func:`agentteams.collab_watch.snapshot.verify_snapshot`).
 * ``send DRAFT_META`` is the operator-only send (:mod:`agentteams.collab_watch.send`), normally run through
   ``send.sh``. Its exit codes are its own: 0 sent, 2 refused with nothing spent, 3 refused after the clearance was
   spent, 1 gh failed after starting.
@@ -62,6 +67,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--config", type=Path, required=True, help="the config file (the operator's pinned policy)")
     ap.add_argument("--watchlist", type=Path, help="the watchlist file (the team's blockers); none means no blockers")
     ap.add_argument("--state-dir", type=Path, help=f"default {default_state_dir()}")
+    ap.add_argument("--snapshot", type=Path, help="the installed snapshot this run comes from (set by the unit)")
+    ap.add_argument("--snapshot-sha256", help="the snapshot manifest's sha256 (set by the unit)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("validate", help="check the config and the watchlist")
     for name, text in (("poll", "run one poll, then a health check"), ("health", "report the service's health")):
@@ -75,6 +82,9 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--body-file", required=True, type=Path, help="the body (UTF-8 Markdown)")
     s = sub.add_parser("send", help="operator only: post a cleared draft (run it through send.sh)")
     s.add_argument("draft_meta", type=Path, help="the draft's metadata file in drafts_dir")
+    i = sub.add_parser("install", help="operator only: snapshot, render and lint the service unit, check it")
+    i.add_argument("--interval", type=int, help="seconds between polls (default limits.min_poll_interval_s; >= 300)")
+    sub.add_parser("uninstall", help="print the commands that stop and remove the service (runs nothing)")
     return ap
 
 
@@ -126,6 +136,25 @@ def main(argv: list[str] | None = None, *, backends: dict[str, Any] | None = Non
         Nothing beyond argparse's own exit.
     """
     args = build_parser().parse_args(argv)
+    if args.snapshot is not None or args.snapshot_sha256 is not None:
+        import agentteams
+        from agentteams.collab_watch.snapshot import SnapshotError, verify_snapshot
+
+        try:
+            if args.snapshot is None or args.snapshot_sha256 is None:
+                raise SnapshotError("--snapshot and --snapshot-sha256 go together")
+            verify_snapshot(args.snapshot, args.snapshot_sha256, package_dir=Path(agentteams.__file__).parent)
+        except SnapshotError as exc:
+            _err(f"refused: {exc}")
+            return 2
+    if args.cmd == "uninstall":
+        from agentteams.collab_watch.install import run_uninstall
+
+        return run_uninstall(args.state_dir)
+    if args.cmd == "install":   # it reads and checks the config itself, once
+        from agentteams.collab_watch.install import run_install
+
+        return run_install(args.config.absolute(), args.watchlist, args.state_dir, interval=args.interval)
     try:
         cfg = load_config(args.config)
         if cfg["tracking_issue"]["enabled"]:
@@ -140,6 +169,7 @@ def main(argv: list[str] | None = None, *, backends: dict[str, Any] | None = Non
         return 0
     if args.cmd == "draft":
         return _draft(cfg, args)
+
     if args.cmd == "send":
         from agentteams.collab_watch.send import send_draft
 
