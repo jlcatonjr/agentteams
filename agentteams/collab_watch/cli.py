@@ -1,4 +1,4 @@
-"""cli.py — ``python -m agentteams.collab_watch {validate,poll,health}``.
+"""cli.py — ``python -m agentteams.collab_watch {validate,poll,health,draft,send}``.
 
 * With tracking issues on, every command first refuses a config file that is a symlink, inside a git worktree, not
   the user's own, or group- or world-writable (SEC-2026-11-30-collab-watch-engine-impl, M6).
@@ -7,6 +7,10 @@
 * ``poll`` runs one poll (:func:`agentteams.collab_watch.poll.run_poll`) and then a health check. With tracking
   issues enabled it refuses to run inside an agent session (@security SEC-2026-11-30-collab-watch-design, 2).
 * ``health`` reports, and raises a notice once per episode and once on recovery.
+* ``draft`` writes a notice draft (:mod:`agentteams.collab_watch.drafts`); it sends nothing.
+* ``send DRAFT_META`` is the operator-only send (:mod:`agentteams.collab_watch.send`), normally run through
+  ``send.sh``. Its exit codes are its own: 0 sent, 2 refused with nothing spent, 3 refused after the clearance was
+  spent, 1 gh failed after starting.
 
 Both ``poll`` and ``health`` take the state directory's lock; a second run sees it held and exits 0. Exit codes: 0
 ran (or was skipped), 1 a source failed or the service is unhealthy, 2 refused (config, watchlist, state directory
@@ -25,6 +29,7 @@ from typing import Any
 from agentteams.collab_watch import outputs
 from agentteams.collab_watch.clock import iso, utc_now
 from agentteams.collab_watch.config import (
+    TARGET_KINDS,
     ConfigError,
     check_config_file,
     load_config,
@@ -62,7 +67,30 @@ def build_parser() -> argparse.ArgumentParser:
     for name, text in (("poll", "run one poll, then a health check"), ("health", "report the service's health")):
         p = sub.add_parser(name, help=text)
         p.add_argument("--no-notify", action="store_true", help="show no desktop notification")
+    d = sub.add_parser("draft", help="write a notice draft (sends nothing)")
+    d.add_argument("--repo", required=True, help="the target repository, owner/name")
+    d.add_argument("--kind", required=True, choices=TARGET_KINDS)
+    d.add_argument("--number", required=True, type=int)
+    d.add_argument("--recipient", required=True, action="append", help="a login the draft addresses (repeatable)")
+    d.add_argument("--body-file", required=True, type=Path, help="the body (UTF-8 Markdown)")
+    s = sub.add_parser("send", help="operator only: post a cleared draft (run it through send.sh)")
+    s.add_argument("draft_meta", type=Path, help="the draft's metadata file in drafts_dir")
     return ap
+
+
+def _draft(cfg: dict[str, Any], args: argparse.Namespace) -> int:
+    from agentteams.atomicio import read_regular_nofollow
+    from agentteams.collab_watch import drafts
+
+    try:
+        body = read_regular_nofollow(args.body_file, drafts.MAX_BODY_BYTES).decode("utf-8")
+        meta = drafts.write_draft(cfg, {"repo": args.repo, "kind": args.kind, "number": args.number},
+                                  args.recipient, body)
+    except (drafts.DraftError, OSError, ValueError) as exc:
+        _err(f"refused: {exc}")
+        return 2
+    print(f"draft written: {meta}")
+    return 0
 
 
 def _err(msg: str) -> None:
@@ -110,6 +138,12 @@ def main(argv: list[str] | None = None, *, backends: dict[str, Any] | None = Non
         print(f"ok: {len(cfg['repos'])} repositories, {len(watchlist)} watchlist entries, tracking issue "
               f"{'on' if cfg['tracking_issue']['enabled'] else 'off'}")
         return 0
+    if args.cmd == "draft":
+        return _draft(cfg, args)
+    if args.cmd == "send":
+        from agentteams.collab_watch.send import send_draft
+
+        return send_draft(cfg, args.config, args.draft_meta, session=session)
     if args.cmd == "poll" and cfg["tracking_issue"]["enabled"]:
         if session is None:
             from agentteams.cli.dev_merge import agent_session as session

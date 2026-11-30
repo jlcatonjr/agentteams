@@ -270,6 +270,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Who notices:** operators with `scan_mirror` set, on a day the refresh fails: the *Scanned* column and the
   findings change; nothing changes when `scan_mirror` is off.
 
+### fixed (the gate hook checks every module the scanner loads before trusting it)
+
+- **Fixed:** before a write, the constitutional-gate hook asked (`scanner-unverified`) only when
+  `agentteams/scan.py` did not match the integrity manifest. Importing the scanner also runs
+  `agentteams/_scan_public_hashes.py`, `agentteams/scan_operational.py` and `agentteams/__init__.py`, so an edit
+  to one of those could change the scanner's verdict and leave the hook trusting it. The hook now asks when the
+  manifest records a different digest for any of the four, or does not list it.
+- **Fixed:** `agentteams/scan.py` imported one constant from `agentteams/backup.py`, which is not in the manifest,
+  so an edit there ran inside the scanner unchecked. The scanner no longer imports it.
+- **Who is asked more often:** a checkout whose integrity manifest lags an edit to one of the four modules, or
+  was recorded before they were pinned (the last on 2026-11-26), is asked on each write until the manifest is
+  re-recorded with `agentteams --write-integrity-manifest`. That includes a project whose `agentteams` is an
+  editable install of such a checkout: the hook also checks the tree `agentteams` is imported from. A project
+  with no manifest, using a released install, is unaffected.
+- An installed hook is a byte-for-byte copy of the template, so a project gets the hook fix when its installed
+  hook is next replaced from the template.
+
+### fixed (a failed feed is not counted as remediated when the scan root is reached through a symlink)
+
+- **What was wrong:** the engine names a failed OSV query after the resolved path it scanned, while the daily
+  run files findings under the root as configured. When that path ran through a symlink (macOS `/tmp` is one),
+  the error matched none of the root's findings, so they were still counted as fixed on a day the query failed.
+  Reported by infrastructureManagement on 2026-11-30.
+- **What changed:** the daily run renames a root's failed OSV query to the root's configured name before the
+  comparison, as it already does for the root's findings.
+- **Not changed:** a run recorded before this change keeps its errors under the resolved name. Compared as the
+  later run, it can still count such a root's findings as fixed. Read as the baseline (the previous run, or an
+  earlier one standing in for it), it can be taken as a complete scan of that root, so the first run after the
+  update can count the root's findings as new. The per-root `repos-*.json` records and `verify.json` keep the
+  resolved name.
+
 ### added (collab-watch, a GitHub collaboration monitor: phase 1, the engine)
 
 - **New:** `python -m agentteams.collab_watch --config CONFIG [--watchlist WATCHLIST] {validate,poll,health}`, a
@@ -297,8 +328,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   than 100 runs never clear. Commit statuses are not read. A backend that times out is killed with its children.
 - **Schemas:** `agentteams/schemas/collab-watch-config.schema.json` and `collab-watch-watchlist.schema.json`. A
   watchlist entry naming a repository the config doesn't list is refused.
-- Integrity-pinned (SEC-2026-11-30-collab-watch-design). The notice drafts, the installers and the model reviewer come
-  in later changes.
+- Integrity-pinned (SEC-2026-11-30-collab-watch-design). The installers and the model reviewer come in later changes.
+
+### added (collab-watch: notice drafts and the operator-only send)
+
+- **`draft`** writes a notice draft: a read-only body, and metadata naming the clearance id `collab-send:<digest>`.
+  The digest covers the body, the target repository, kind and number, and the recipients, so an edit to any of them
+  needs a new clearance. Writing a draft sends nothing. It refuses:
+  - a target or recipient outside the config's new `allowed_targets` and `allowed_recipients`;
+  - an `@mention` of anyone who isn't a recipient;
+  - a reference to another issue or pull request: `owner/repo#N`, or a bare `#N` not glued to a word character;
+  - any `github.com` URL (any subdomain, scheme or case, percent- and HTML-decoded) that isn't exactly an allowed
+    target's page;
+  - a body the content scanner flags.
+- **`send DRAFT_META`** is the only sender. The operator runs it through `send.sh`
+  (`agentteams/data/collab_watch/send.sh.template`), which refuses an agent session and a missing terminal. The verb:
+  - re-checks the draft and every allowlist;
+  - needs a signed decisions log in the config's `governance_dir`, and a `@security` PASS naming exactly
+    `collab-send:<digest>`, with no open HALT on it or on `collab-send`. A `HALT-RETRACTED` clears only its own exact
+    id;
+  - asks for a typed `SEND`, spends the clearance, and only then runs `gh {pr|issue} comment --body-file -` through
+    the sha256-pinned `gh`, with the checked bytes on stdin.
+
+  A clearance sends once. Exit codes: 0 sent, 2 refused, 3 refused after the clearance was spent, 1 `gh` failed.
+- **Every send target**, the team's own repository included, needs the operator's Ed25519-signed
+  `collab-send-target:<owner>/<name>` grant (`effect_cross_repo=yes`). `team_repo` comes from the unsigned config, so
+  it exempts nothing. A grant is registered once per repository under the aggregate cap, with a 90-day sunset. Only
+  the machinery ships (operator rulings, 2026-11-30; Rule 15).
+- New optional config keys: `allowed_targets`, `allowed_recipients`, `drafts_dir`, `governance_dir`. The tracking
+  issue's POST moved to the new `collab_watch/writes.py`, beside the comment post. `security_gate` gains the public
+  `spend_clearance`, `decision_signing_active` and `halt_not_retracted_by_exact_id`, and `check_clearance` takes a
+  `row_check`. `drafts.py`, `send.py`, `writes.py`, `cli/collab_send_gate.py` and `send.sh.template` are
+  integrity-pinned.
 
 ### security (the Ollama filter refuses any multi-segment model name, and caps concurrent requests)
 

@@ -3618,6 +3618,9 @@ an unread `requires_python`) and `images` (`<manifest>:<line>` of an image refer
 `FeedFailures.lost(finding, target=None)` says whether that run could have reported the finding at all. A
 verdict that is unknown for a lasting reason (a release line endoflife.date does not list) is not a failure
 here. The error wording read is the engine's, held together by a test that runs the engine with a failing feed.
+The engine names a failed OSV query after the path it scanned, resolved (a scan mirror, or the checkout through
+any symlink); the daily run renames that error in its summary to the root's label, as it names the root's
+findings, so the two match. The per-root `repos-*.json` records and `verify.json` keep the resolved name.
 
 #### `fill_baseline(previous, previous_dir, targets, *, lookback=7)`
 

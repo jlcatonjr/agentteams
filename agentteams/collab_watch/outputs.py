@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from agentteams.atomicio import read_regular_nofollow
+from agentteams.collab_watch import writes
 from agentteams.collab_watch.budget import FetchError
 from agentteams.collab_watch.config import SLUG_RE
 from agentteams.collab_watch.fetch import GhBackend
@@ -330,7 +331,7 @@ def file_tracking_issue(entry: dict[str, Any], cfg: dict[str, Any], counts: dict
         gh = GhBackend(conf["path"], sha256=conf["sha256"], env=conf["env"])
     if not isinstance(gh, GhBackend):
         raise IssueRefused("tracking issues are filed only through the gh backend")
-    number = gh.post_issue(target, issue_title(entry), issue_body(entry, counts))
+    number = writes.post_issue(gh, target, issue_title(entry), issue_body(entry, counts))
     if number <= 0:
         raise FetchError("no issue number")
     return number

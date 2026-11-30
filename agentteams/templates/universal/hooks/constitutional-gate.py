@@ -942,7 +942,7 @@ def main(payload: object, raw: bytes = b"") -> str:
         integrity = _import_integrity(raw)
         integrity_findings = _verify_scanner_roots(integrity)
         tampered = [f for f in integrity_findings
-                    if f.rel_path.endswith("scan.py") or f.reason == "manifest-unreadable"]
+                    if f.rel_path.endswith(_SCANNER_MODULES) or f.reason == "manifest-unreadable"]
         # PR-D (row 31): a MISSING manifest where one is expected (this repo ships it, or the
         # scanner runs from inside the project) leaves the scanner unverifiable. Under the
         # confined fail-closed policy that is `ask` (not `deny`: a deleted manifest is also what
@@ -954,7 +954,7 @@ def main(payload: object, raw: bytes = b"") -> str:
                 "the content scanner does not match the integrity manifest ("
                 + "; ".join(f.describe() for f in tampered)
                 + "). Its verdict on this write cannot be trusted. Regenerate the manifest if "
-                "you changed scan.py deliberately, or investigate.",
+                "you changed the scanner deliberately, or investigate.",
                 "scanner-unverified", "none", ["scanner-unverified"],
             )
 
@@ -975,6 +975,14 @@ def main(payload: object, raw: bytes = b"") -> str:
             _ask_git_config("scan")
         return "scan"
     return "none"
+
+
+#: Path endings of every module whose code runs when ``agentteams.scan`` is imported: any of them can change the
+#: scanner's verdict, so a stale, missing or unmanifested one leaves it untrusted. The bare ``scan.py`` ending is
+#: the original test, kept so that nothing that asked before stops asking. A test in
+#: ``tests/test_constitutional_gate_hook.py`` loads the scanner and fails when it loads a module not listed here.
+_SCANNER_MODULES = ("scan.py", "agentteams/_scan_public_hashes.py", "agentteams/scan_operational.py",
+                    "agentteams/__init__.py")
 
 
 def _verify_scanner_roots(integrity) -> list:
