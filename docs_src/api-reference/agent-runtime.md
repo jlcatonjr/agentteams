@@ -1,6 +1,6 @@
 # `agent_runtime`: model and reasoning effort per role
 
-*Module:* `agentteams/agent_runtime.py`. *Flags:* `agentteams/cli/agent_runtime_switch.py`. *Since:* 1.3.0 (agentteams #508).
+*Module:* `agentteams/agent_runtime.py`. *Flags:* `agentteams/cli/agent_runtime_switch.py`. *Since:* 1.4.0 (agentteams #508).
 
 A team has two roles: the **orchestrator** (`orchestrator`, `bridge-orchestrator`) and the **subagents**, which is
 every other agent. The brief sets the model and the reasoning effort for each role, and can override them for a

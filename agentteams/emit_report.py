@@ -39,6 +39,12 @@ def print_dry_run_report(
             explicitly, because the caller has redirected ``sys.stdout`` to stderr so that
             progress narration cannot corrupt the JSON document — see
             :func:`agentteams.cli.generate.run_generate`.
+
+    Returns:
+        None.
+
+    Raises:
+        Nothing.
     """
     out = stream if stream is not None else sys.stdout
     import json as _json
@@ -92,7 +98,21 @@ def _dry_run_counts(report: DryRunReport) -> dict[str, int]:
 
 
 def print_summary(result: EmitResult, manifest: dict[str, Any]) -> None:
-    """Print a human-readable summary of the emit operation."""
+    """Print a human-readable summary of the emit operation.
+
+    Counts, legacy-skip and shrink notices, the ``agent_runtime`` values this framework does not write, the open
+    manual placeholders, cross-reference warnings, errors and the next steps.
+
+    Args:
+        result: The emit result.
+        manifest: The team manifest (project name, framework, placeholders, ``agent_runtime``).
+
+    Returns:
+        None.
+
+    Raises:
+        agentteams.agent_runtime.AgentRuntimeError: The manifest's ``agent_runtime`` record is malformed.
+    """
     project = manifest.get("project_name", "")
     framework = manifest.get("framework", "")
 

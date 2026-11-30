@@ -1,7 +1,7 @@
 # `emit_report`: the run's printed reports
 
 *Module:* `agentteams/emit_report.py`. It was carved from [`emit`](emit.md) to keep that module under the CH-07 line
-ceiling (agentteams #508). `emit` re-exports both functions, so existing callers keep working.
+ceiling. `emit` re-exports both functions, so existing callers keep working.
 
 | Function | Purpose |
 |---|---|

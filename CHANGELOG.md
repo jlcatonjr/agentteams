@@ -62,8 +62,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Not changed:** the team-builder agent, and bridge stubs (built from a source team, not a brief).
 - **Who notices:** every Claude and VS Code Copilot team on its next render or `--update --merge`: each agent file
   gains an effort line at `medium`. A user who ran subagents at a higher session effort sees them drop to `medium`
-  until the brief sets `agent_runtime.subagents.effort`. Briefs that set no `agent_runtime` otherwise render as
-  before.
+  until the brief sets `agent_runtime.subagents.effort`. The review-critical agents (`security`, `adversarial`,
+  `conflict-auditor`, `code-hygiene`) drop to `medium` the same way; no warning is shown for that, because `medium`
+  is the default. To keep one higher, set it per agent in the brief, for example
+  `"agent_runtime": {"agents": {"security": {"effort": "high"}}}` (the key `agent_runtime.agents.security.effort`).
+  Briefs that set no `agent_runtime` otherwise render as before.
 
 ### security (a handoff that writes another surface's constitution or runs a `--self` render is refused)
 

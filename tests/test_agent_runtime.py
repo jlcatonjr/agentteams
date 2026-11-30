@@ -297,7 +297,7 @@ def test_update_never_writes_a_changed_model_only_proposes_it():
 
 # --- module layout --------------------------------------------------------------------------------------------------
 
-def test_claude_py_under_1000_lines_after_port():
+def test_claude_py_stays_under_975_lines_after_port():
     """The Claude runtime helper lives in ``_claude_model`` so ``claude.py`` keeps its line budget (CH-07)."""
     from pathlib import Path
 
