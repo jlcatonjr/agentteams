@@ -755,6 +755,13 @@ brief's, and each gate's `exec`). For each xcrun launcher in `/usr/bin` it print
 paths the Seatbelt profile will allow (the real tool as a `literal`, git's helpers as a `subpath`). When they can't be resolved it prints a `WARNING` naming the
 launcher: confined calls to it will fail (exit 71). These lines are advisory and don't change the exit status.
 
+On a Claude team it also compares the live `.claude/settings.json` session keys with the brief's `agent_runtime`:
+`model`, `env.CLAUDE_CODE_SUBAGENT_MODEL` and `effortLevel` against the values the settings example carries. Each
+difference is one `warning:` line, for example `warning: .claude/settings.json effortLevel is 'high'; the brief sets
+orchestrator effort 'medium'`. A missing key is reported as not set. Only a recognised effort level is echoed from the
+live file; a live model is never printed. An orchestrator effort of `max` is not compared, because `effortLevel`
+does not take it. These lines are advisory and don't change the exit status.
+
 ### `--os-sandbox {on,off}`
 
 Overrides the brief's `os_sandbox` for this run. `off` suppresses every OS boundary agentteams emits for the

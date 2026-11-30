@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (`--check-wiring` reports session model and effort drift on a Claude team)
+
+- **What changed:** `--check-wiring` on a Claude team compares the live `.claude/settings.json` `model`,
+  `env.CLAUDE_CODE_SUBAGENT_MODEL` and `effortLevel` with the values the brief's `agent_runtime` puts in the
+  settings example, and prints one `warning:` line per difference or missing key. Only a recognised effort level is
+  echoed from the live file; a live model is never printed. An orchestrator effort of `max` is not compared. The
+  lines never change the exit status.
+- **Who notices:** an operator who has not merged the settings example's session keys, or who changed them by hand,
+  sees up to three new warning lines on every Claude `--check-wiring`; the exit code is unchanged.
+
 ### added (model and reasoning effort per role, on every provider)
 
 - **The brief's new `agent_runtime` block** sets the orchestrator's and the subagents' model and reasoning effort,

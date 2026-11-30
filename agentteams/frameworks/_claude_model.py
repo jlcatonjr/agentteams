@@ -143,6 +143,25 @@ def _claude_runtime(content: str, model: str | None, agent_slug: str,
     return model, effort
 
 
+def session_values(manifest: dict[str, Any] | None) -> dict[str, str | None]:
+    """The session keys the Claude settings example carries for *manifest*'s ``agent_runtime``.
+
+    Args:
+        manifest: The team manifest (its ``agent_runtime``); None means every default.
+
+    Returns:
+        ``model`` (the orchestrator's Claude model), ``subagent_model`` (``env.CLAUDE_CODE_SUBAGENT_MODEL``) and
+        ``effortLevel`` (the orchestrator's effort; None for ``max``, which the setting does not take).
+
+    Raises:
+        agentteams.agent_runtime.AgentRuntimeError: The manifest's ``agent_runtime`` record is malformed.
+    """
+    runtime = _ar.from_manifest(manifest or {})
+    return {"model": runtime.roles["orchestrator"].model.get("claude", CLAUDE_ORCHESTRATOR_MODEL_DEFAULT),
+            "subagent_model": runtime.roles["subagents"].model.get("claude", CLAUDE_AGENT_MODEL_DEFAULT),
+            "effortLevel": _ar.session_effort(runtime, "claude")}
+
+
 def inject_session_model(example_text: str, manifest: dict[str, Any] | None = None) -> str:
     """Return the Claude settings example with the session-model keys added.
 
@@ -172,15 +191,13 @@ def inject_session_model(example_text: str, manifest: dict[str, Any] | None = No
         raise ValueError(f"settings.hooks.example.json is not valid JSON; cannot add the session model: {exc}") from exc
     if not isinstance(data, dict):
         raise ValueError("settings.hooks.example.json did not parse to a JSON object; cannot add the session model")
-    runtime = _ar.from_manifest(manifest or {})
-    orchestrator_model = runtime.roles["orchestrator"].model.get("claude", CLAUDE_ORCHESTRATOR_MODEL_DEFAULT)
-    subagent_model = runtime.roles["subagents"].model.get("claude", CLAUDE_AGENT_MODEL_DEFAULT)
+    values = session_values(manifest)
+    orchestrator_model, subagent_model, level = values["model"], values["subagent_model"], values["effortLevel"]
     data.setdefault("model", orchestrator_model)
     env = data.setdefault("env", {})
     if not isinstance(env, dict):
         raise ValueError("settings.hooks.example.json `env` is not an object; cannot add the session model")
     env.setdefault(CLAUDE_SUBAGENT_MODEL_ENV, subagent_model)
-    level = _ar.session_effort(runtime, "claude")
     if level is not None:
         data.setdefault("effortLevel", level)
     comment = data.setdefault("_comment", [])
