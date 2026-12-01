@@ -6,6 +6,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (public, read-only security-gate lookups; term-index embedding surfaces) (#638)
+
+- **What changed:** `agentteams.cli.security_gate` gains `latest_security_decision(output_dir, *, action)` and
+  `latest_security_waiver(output_dir, *, action)`, public read-only wrappers over the private lookups the gate
+  uses. They consult no HALT: a verdict comes from `check_clearance`. With `check_clearance` they are documented
+  in the new API page `security_gate` and covered by SemVer. `sign_decision_row` and the effect classifier
+  (`derive_effect_class`, `requires_operator_signature`, `RELAXING`) stay internal, as `STABILITY.md` now says.
+  `term_index` imports `_term_text` relatively inside a package and absolutely otherwise, so the two files can be
+  vendored; `TermIndexConfig` gains `noreg_hint`; new `manifest_is_current(proj, config)`, strict on the
+  generator (an index from another generator version is not current); a symbolic-link `terminology/index/` is
+  one `SYMLINK` defect instead of a `STALE` defect per index file. Python floor for the two term modules:
+  >=3.11, 3.10 best-effort, not tested.
+- **Who notices:** an embedding project can drop its imports of `_latest_security_decision` and
+  `_latest_security_waiver` for the public names. A consumer that matched `STALE` to detect a symlinked
+  index directory must now match `SYMLINK`.
+
+### added (a governance term register; the C-5 restatement drift fixed) (#548)
+
+- **What changed:** `agentteams/data/governance-terms.json` registers the governance terms: six qualified senses of
+  "tier", `governed workspace` and C-1 to C-5. `agentteams.term_governance` (beta) checks the shipped templates
+  against it: a bare "Tier N" only in the templates where it means the authority tier, and a copy of a principle
+  between `term-restatement` markers byte-identical to the fenced constitutional core. The templates now pass:
+  the instruction-authority reference's C-5 line matches the core again; the non-authority tiers are written
+  "source tier", "fetch tier", "capture tier", "risk tier" and "rule tier"; and the instruction file gains a
+  fenced, template-authoritative *Governed workspace* section (`governed_workspace_term`) that the
+  constraint-relaxing rule and `@security`'s Rule S-10 point to. Fence versions bumped: `security_rules_invariant`
+  v=33, `content` v=2 in the Unix-philosophy mapping, and four `@tool-doc-researcher` sections. API page:
+  `term_governance`.
+- **Who notices:** a team that runs `--update --merge` sees the renamed tier labels in `@tool-doc-researcher`,
+  `@post-production-auditor`, `@work-summarizer` and two references, the corrected C-5 line, and a new
+  *Governed workspace* section in its instruction file. A template author whose new text writes a bare tier
+  number, or edits a marked restatement, fails `tests/test_term_governance.py`.
+
 ### added (the vulnscan gateway counts reasoning effort in `spend.json`)
 
 - **What changed:** the gateway reads the reasoning effort each relayed call asks for (`output_config.effort` on the

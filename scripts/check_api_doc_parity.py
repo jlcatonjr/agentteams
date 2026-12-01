@@ -25,8 +25,11 @@ writes docs. Remediation routes to the doc author. Classifications:
 
 Name normalization: page ``foo-bar.md`` maps to module ``foo_bar`` (dashes ↔
 underscores), and to a package ``agentteams/foo_bar/`` when that directory exists.
-``index.md`` and ``feature-inventory.md`` are documentation-only pages with no
-backing module and are ignored.
+A page whose module does not follow that rule is named in ``_PAGE_MODULES``
+(``security-gate.md`` → ``agentteams/cli/security_gate.py``) and is still checked
+against that module. The documentation-only pages in ``_NON_MODULE_PAGES``
+(``index``, ``feature-inventory``, ``workspace-privilege-scoping``) have no backing
+module and are ignored.
 
 Usage::
 
@@ -55,6 +58,11 @@ _DOCS_DIR = _ROOT / "docs_src" / "api-reference"
 # module's reference — like feature-inventory it documents a capability, not an API.
 _NON_MODULE_PAGES = frozenset({"index", "feature-inventory", "workspace-privilege-scoping"})
 
+# Pages whose module is not found by the name rule, mapped explicitly (path under agentteams/, no ``.py``), so a
+# deleted module still makes its page STALE_PAGE. security-gate: the public read-only lookups of the cli
+# package's security_gate.py (#638); tests/test_security_gate_no_replay.py checks the page's signatures.
+_PAGE_MODULES: dict[str, str] = {"security-gate": "cli/security_gate"}
+
 # Modules that are intentionally internal and not expected to carry a public
 # API-reference page. Anything starting with ``_`` is treated as private too.
 #   atomicio, errors — internal infrastructure imported by sibling modules.
@@ -75,8 +83,8 @@ class ParityResult:
 
 
 def _module_name_for_page(stem: str) -> str:
-    """Normalize a page filename stem to its candidate module name."""
-    return stem.replace("-", "_")
+    """Normalize a page filename stem to its candidate module name (an explicit ``_PAGE_MODULES`` entry wins)."""
+    return _PAGE_MODULES.get(stem, stem.replace("-", "_"))
 
 
 def _module_exists(name: str, pkg_dir: Path = _PKG_DIR) -> bool:

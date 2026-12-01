@@ -5,7 +5,7 @@ SECTION MANIFEST
 | content    | FENCED       |
 -->
 
-<!-- AGENTTEAMS:BEGIN content v=1 -->
+<!-- AGENTTEAMS:BEGIN content v=2 -->
 # Unix Philosophy — Code Hygiene Mapping (WebAppBackend)
 
 > **Purpose:** Document how code-hygiene rules align with principles from Unix system design and software architecture
@@ -39,7 +39,7 @@ These principles are drawn from Unix system design literature and represent a wi
 
 ## Rule-to-Principle Mapping
 
-> **Important:** This mapping is organized by principle strength. **Tier 1 rules** show strong Unix alignment. **Tier 2 rules** are pragmatic project requirements that happen to align. **Tier 3 rules** are project-specific and may not reflect Unix philosophy directly, but serve operational needs.
+> **Important:** This mapping is organized by principle strength (the rule tier). **Rule tier 1** rules show strong Unix alignment. **Rule tier 2** rules are pragmatic project requirements that happen to align. **Rule tier 3** rules are project-specific and may not reflect Unix philosophy directly, but serve operational needs.
 
 ### 1. Do One Thing, Do It Well
 
@@ -154,11 +154,11 @@ Understanding the alignment between rules and design principles helps developers
 
 **For `@code-hygiene` agent enforcement:**
 - When a rule is violated, consult this mapping to understand which design principle is at stake and why it matters.
-- Be aware that Tier 1 rules express foundational principles, while Tier 2–3 rules are pragmatic project needs.
+- Be aware that rule tier 1 rules express foundational principles, while rule tier 2–3 rules are pragmatic project needs.
 
 **For rule extensions or modifications:**
-- New rules should be clearly classified (Tier 1, 2, or 3) and justified.
-- If a rule evolves such that its tier changes (e.g., from Tier 1 to Tier 2), update this mapping and notify `@agent-updater`.
+- New rules should be clearly classified (rule tier 1, 2, or 3) and justified.
+- If a rule evolves such that its rule tier changes (e.g., from rule tier 1 to rule tier 2), update this mapping and notify `@agent-updater`.
 
 **For maintenance and governance:**
 - When `code-hygiene-rules.reference.md` changes, this file must be updated in coordination (see header notes).

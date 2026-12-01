@@ -361,6 +361,8 @@ nav:
               - bridge-sources: api-reference/bridge-sources.md
               - hooks-emit: api-reference/hooks-emit.md
               - term-index: api-reference/term-index.md
+              - term-governance: api-reference/term-governance.md
+              - security-gate: api-reference/security-gate.md
               - instructions-split: api-reference/instructions-split.md
               - schedule-emit: api-reference/schedule-emit.md
               - goose-config: api-reference/goose-config.md

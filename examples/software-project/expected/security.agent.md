@@ -52,7 +52,7 @@ Runtime enforcement also consumes machine-readable freshness metadata from the s
 > ⛔ **Do not modify or omit.** All triggers, rules, the HALT directive, and the AI-authored-code screening guidance carried in this file's fenced sections are the immutable contract for this agent. Sections are referenced by name, never by position: the merge engine places a fenced region relative to whichever fences already exist on disk, so a deployed file may carry them in a different order than this template.
 <!-- AGENTTEAMS:END invariant_core -->
 
-<!-- AGENTTEAMS:BEGIN security_rules_invariant v=32 -->
+<!-- AGENTTEAMS:BEGIN security_rules_invariant v=33 -->
 ### Mandatory Review Triggers
 
 | Trigger | Risk Category |
@@ -275,9 +275,9 @@ known-vulnerable, malicious, too new to trust, or not the latest stable release.
   repositories: none for this project, so the cooldown applies to every release. A repository is named here only when the operator's signed toolchain-group
   file (`.agentteams/toolchain-group.json`; the constitution's "First-party toolchain group") covers this workspace, or, during migration,
   a signed per-repository decision still does; in a workspace without decision signing, the brief's
-  `s10_cooldown_exempt_repos` names them. A brief edit alone exempts nothing in a governed workspace.
-  The same operator cuts, signs and reviews these releases, so the registry-detection window the
-  cooldown buys does not apply. A pin move to such a release needs this repository's own `@security`
+  `s10_cooldown_exempt_repos` names them. A brief edit alone exempts nothing in a governed workspace (see the constitution).
+  The operator cuts, signs and reviews each release, so the cooldown's detection window is moot.
+  A pin move to such a release needs this repository's own `@security`
   review and **no per-release operator decision row**. Nothing else is lifted: the release must
   still pass the vulnerability search above and Rule S-9's identity check (an annotated tag that
   verifies against the operator's release key and peels to the locked commit; check it with
