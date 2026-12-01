@@ -14,7 +14,8 @@ and :mod:`.send` (notice drafts and the operator-only send), :mod:`.proc` (runni
 budget), :mod:`.clock`, :mod:`.state` (state directory, lock, atomic state), :mod:`.blockers`,
 :mod:`.activity`, :mod:`.outputs` (inbox, notification, tracking issue), :mod:`.health`, :mod:`.poll`,
 :mod:`.install`, :mod:`.pins`, :mod:`.snapshot` and :mod:`.units` (the installer, its tool pins, its sealed snapshot
-and its service units), :mod:`.terminal` (the operator-only check ``send`` and ``install`` share) and
+and its service units), :mod:`.terminal` (the operator-only check ``send`` and ``install`` share), :mod:`.wheel_record` (a wheel
+install's RECORD check) and
 :mod:`.cli`. Design: ``references/plans/2026-11-30-collab-watch-design.plan.md``; ruling
 SEC-2026-11-30-collab-watch-design. Stdlib only.
 """

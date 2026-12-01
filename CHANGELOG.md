@@ -599,6 +599,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the snapshot against its manifest. A changed, added, missing or writable file, a retargeted link, a different
   manifest, or an `agentteams` imported from outside the snapshot exits 2. The watchlist stays live and unpinned.
 - **New:** `uninstall` prints the commands that stop the service and remove its unit and snapshots. It deletes nothing.
+- **A wheel install is checked too:** outside a git checkout, every copied file must match the `sha256=` entry in the
+  dist-info `RECORD` of the distribution installed beside it. A missing `RECORD`, a hashless entry, an unlisted or
+  missing file, or a mismatch is refused. `RECORD` is written by pip, so it shows nothing changed since install, not
+  that the wheel is genuine: install from a hash-pinned wheel.
+- **`--repin-gh`:** when the config already pins `backends.gh.sha256` and `gh` has changed, `install` refuses unless
+  the operator passes `--repin-gh`.
 - Exit codes: 0 installed, 1 the snapshot's `validate` or first `poll` was refused, 2 refused before any unit file was
   written, 3 a unit file failed after another was written. `--interval` under 300 is refused.
 - `install.py`, `snapshot.py`, `units.py` and the three unit templates are integrity-pinned

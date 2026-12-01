@@ -19,6 +19,7 @@ so the snapshot is always exactly a recorded commit. Integrity-pinned. Stdlib on
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -64,10 +65,43 @@ def _entries(root: Path) -> Iterator[tuple[str, Path, os.stat_result]]:
 
 
 class PackageSource(NamedTuple):
-    """A package's committed state: the ``HEAD`` commit and each tracked file's git blob id at that commit."""
+    """The state a package copy must match: each file's expected digest, and where those digests came from.
 
-    commit: str
+    ``kind`` is ``"git"`` (``commit`` is ``HEAD``; digests are git blob ids at it) or ``"record"`` (a wheel install;
+    digests are the dist-info ``RECORD``'s urlsafe-base64 sha256, see :mod:`agentteams.collab_watch.wheel_record`).
+    """
+
+    commit: str | None
     blobs: dict[str, str]
+    kind: str = "git"
+    label: str = ""
+
+    def digest(self, data: bytes) -> str:
+        """The digest of *data* in this source's form.
+
+        Args:
+            data: A file's bytes.
+
+        Returns:
+            A git blob id, or RECORD's urlsafe-base64 sha256 without padding.
+
+        Raises:
+            Nothing.
+        """
+        if self.kind == "record":
+            return base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode("ascii")
+        return git_blob_id(data, self.commit or "")
+
+    def where(self) -> str:
+        """Name the source in a refusal.
+
+        Returns:
+            ``the commit X`` or ``the dist-info RECORD of NAME``.
+
+        Raises:
+            Nothing.
+        """
+        return self.label or f"the commit {(self.commit or '')[:12]}"
 
 
 def git_blob_id(data: bytes, commit: str) -> str:
@@ -93,8 +127,9 @@ def copy_package(src: Path, dest: Path, source: PackageSource | None = None) -> 
     """Copy a package's regular files (no bytecode) into *dest*; a symlink or special file in it is refused.
 
     The copy holds the real bytes: a link inside the package could point anywhere, so it is refused, not followed.
-    With *source*, the bytes actually read and written must be exactly ``HEAD``'s: each file's blob id must equal the
-    commit's, and the file set must equal the commit's. That catches an edit ``git status`` doesn't show
+    With *source*, the bytes actually read and written must be exactly the source's: each file's digest (a git blob
+    id at ``HEAD``, or a dist-info ``RECORD`` sha256) must equal the recorded one, and the file set must equal the
+    recorded set (bytecode aside). That catches an edit ``git status`` doesn't show
     (``--assume-unchanged``, ``--skip-worktree``) and one made between the status check and the copy.
 
     Args:
@@ -125,15 +160,16 @@ def copy_package(src: Path, dest: Path, source: PackageSource | None = None) -> 
             if path.name.endswith(SKIP_SUFFIXES):
                 continue
             data = read_regular_nofollow(path, 64 << 20)
-            if source is not None and source.blobs.get(rel) != git_blob_id(data, source.commit):
-                raise SnapshotError(f"{rel} is not the file committed at {source.commit[:12]}; the copy must match "
-                                    "the recorded commit (check for --skip-worktree or --assume-unchanged)")
+            if source is not None and source.blobs.get(rel) != source.digest(data):
+                why = "listed with a different hash" if rel in source.blobs else "not listed"
+                raise SnapshotError(f"{rel} is not the file recorded in {source.where()} ({why}); the copy must match "
+                                    "it (for a checkout, check for --skip-worktree or --assume-unchanged)")
             write_new_atomic((dest / rel).parent, path.name, data, mode=0o600)
             count += 1
         else:
             raise SnapshotError(f"{path} is a symlink or special file; the snapshot copies only real files")
     if source is not None and count != len(source.blobs):
-        raise SnapshotError(f"the package on disk is missing files committed at {source.commit[:12]}")
+        raise SnapshotError(f"the package on disk is missing files recorded in {source.where()}")
     return count
 
 
