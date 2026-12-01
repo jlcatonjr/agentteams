@@ -29,9 +29,17 @@ REPO_TEXT = r"[A-Za-z0-9._-]{1,100}"
 LOGIN_RE = re.compile(rf"^{LOGIN_TEXT}\Z")
 #: ``owner/name``; a name of ``.`` or ``..`` is refused.
 SLUG_RE = re.compile(rf"^{LOGIN_TEXT}/(?!\.{{1,2}}\Z){REPO_TEXT}\Z")
-#: A branch, tag or commit ref. No ``/``: a slash would let a ref add path segments.
+#: A tag or commit ref (and a blocker target). No ``/``: a slash would let a ref add path segments.
 REF_TEXT = r"[A-Za-z0-9_][A-Za-z0-9._-]{0,199}"
 REF_RE = re.compile(rf"^{REF_TEXT}\Z")
+#: One ``/``-separated segment of a branch name.
+BRANCH_SEG_TEXT = r"[A-Za-z0-9_][A-Za-z0-9._-]*"
+#: A branch in ``repos[].branches`` only (@security SEC-2026-12-01-collab-watch-config-relax): segments joined by
+#: ``/``, at most 200 characters, never ``..``, ``@{``, a segment ending ``.lock``, an empty segment, or a leading or
+#: trailing ``/``. Its ``/`` is sent as ``%2F`` (``branches/SEG%2FSEG``), so it never adds a path segment.
+BRANCH_TEXT = (rf"(?=[^\n]{{1,200}}\Z)(?![^\n]*\.\.)(?![^\n]*@\{{)(?![^\n]*\.lock(?:/|\Z))"
+               rf"{BRANCH_SEG_TEXT}(?:/{BRANCH_SEG_TEXT})*")
+BRANCH_RE = re.compile(rf"^{BRANCH_TEXT}\Z")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}\Z")
 WATCH_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,80}\Z")
 ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}\Z")
@@ -138,18 +146,34 @@ def _env_names(value: Any, where: str) -> list[str]:
 
 
 def _argv_refusal(argv: list[str]) -> str | None:
-    """Why a command-backend argv is refused (a high-rated argv), or None."""
+    """Why a command-backend argv is refused, or None.
+
+    @security SEC-2026-11-30-collab-watch-design 4 and SEC-2026-12-01-collab-watch-config-relax. Refused: a shell or
+    interpreter as ``argv[0]`` (or its realpath); an empty, overlong or control-character argument; ``argv[0]``'s
+    realpath inside a git worktree (the sha256 pin covers the wrapper's bytes, not files it sources from a checkout);
+    a scanner finding rated high in any category but ``PII`` (a home-directory path is PII-shaped, not dangerous);
+    and a credential finding at any severity. The reason never quotes the argv, which stays out of every log.
+    """
+    from agentteams.gitdirs import GitDirError, git_dirs
     from agentteams.scan import scan_content
 
-    for exe in (os.path.basename(argv[0]), os.path.basename(os.path.realpath(argv[0]))):
+    real = os.path.realpath(argv[0])
+    for exe in (os.path.basename(argv[0]), os.path.basename(real)):
         if exe in INTERPRETERS or _INTERPRETER_RE.match(exe):
-            return f"{exe} is a shell or interpreter (or a link to one); pin the wrapper itself"
+            return "argv[0] is a shell or interpreter (or a link to one); pin the wrapper itself"
     for arg in argv:
         if not arg or len(arg) > MAX_ARG_CHARS or any(ord(c) < 0x20 or ord(c) == 0x7f for c in arg):
             return "an argument is empty, too long or holds a control character"
-    high = [f for f in scan_content("\n".join(argv), "<collab-watch-argv>") if f.severity == "high"]
-    if high:
-        return f"the content scanner rates the argv high ({high[0].category})"
+    try:
+        inside = git_dirs(Path(real).parent)
+    except (GitDirError, OSError):
+        return "can't tell whether argv[0] is inside a git worktree"
+    if inside is not None:
+        return "argv[0] is inside a git worktree; install the wrapper outside every checkout"
+    refused = [f for f in scan_content("\n".join(argv), "<collab-watch-argv>")
+               if f.category == "credential" or (f.severity == "high" and f.category != "PII")]
+    if refused:
+        return f"the content scanner flags the argv ({refused[0].category})"
     return None
 
 
@@ -191,9 +215,9 @@ def _validate_repo(raw: Any, i: int, backends: dict[str, Any]) -> dict[str, Any]
         raise ConfigError(f"{where}: backend {backend!r} is not configured under \"backends\"")
     branches = r.get("branches", [])
     if not isinstance(branches, list) or len(branches) > 20:
-        raise ConfigError(f"{where}.branches: must be a list of at most 20 refs")
+        raise ConfigError(f"{where}.branches: must be a list of at most 20 branch names")
     for b in branches:
-        _match(REF_RE, b, f"{where}.branches")
+        _match(BRANCH_RE, b, f"{where}.branches")
     return {"slug": slug, "backend": backend, "public": public,
             "enabled": _bool(r.get("enabled", True), f"{where}.enabled"),
             "activity": _bool(r.get("activity", False), f"{where}.activity"), "branches": list(branches)}

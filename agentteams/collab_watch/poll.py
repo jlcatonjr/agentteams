@@ -11,12 +11,18 @@ The order is the guarantee:
    lands. A crash anywhere in step 3 repeats nothing and loses nothing on the next run.
 
 A run within ``limits.min_poll_interval_s`` (at least five minutes) of the last one does nothing.
+
+After a reset (a missing or corrupt state, :mod:`agentteams.collab_watch.state`), each source's first successful read
+records its blockers as a baseline without firing, and no tracking issue is filed for the rest of that UTC day: the
+lost record of what already fired and how many issues were filed can then never replay or reset.
+
 Integrity-pinned (it decides when an issue is filed). Stdlib only.
 """
 
 from __future__ import annotations
 
 import datetime as _dt
+import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -28,8 +34,9 @@ from agentteams.collab_watch.budget import FetchError, NotSent, RequestBudget
 from agentteams.collab_watch.clock import iso, try_parse_iso, utc_now
 from agentteams.collab_watch.fetch import Backend, Fetcher
 from agentteams.collab_watch.sanitize import clean_line
-from agentteams.collab_watch.state import State
+from agentteams.collab_watch.state import HOLD_PENDING, State
 
+_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
 Notifier = Callable[[str, str], "str | None"]
 IssueFiler = Callable[[dict[str, Any], dict[str, Any], dict[str, int], int], int]
 
@@ -43,16 +50,21 @@ def _read_sources(cfg: dict[str, Any], watchlist: list[dict[str, Any]], st: Stat
                   budget: RequestBudget, now: str, summary: dict[str, Any]) -> list[dict[str, Any]]:
     """Step 1: read each source and apply only the ones that fully succeeded."""
     data = st.data
+    rebase = data["rebaseline"]
+    if rebase and not isinstance(rebase.get("done"), dict):
+        rebase["done"] = {}
     new: list[dict[str, Any]] = []
-    for rc in (r for r in cfg["repos"] if r["enabled"]):
+    enabled = [r for r in cfg["repos"] if r["enabled"]]
+    for rc in enabled:
         slug = rc["slug"]
+        baseline = bool(rebase) and slug not in rebase["done"]
         try:
             backend = backends.get(rc["backend"])
             if backend is None:
                 raise FetchError(f"backend {rc['backend']!r} is not available")
             fetch = Fetcher(backend, budget)
             mine = [e for e in watchlist if e["repo"] == slug]
-            blocker_updates, cleared = collect_blockers(mine, data["blockers"], fetch, now)
+            blocker_updates, cleared = collect_blockers(mine, data["blockers"], fetch, now, baseline=baseline)
             heads, cursor, events = ({}, None, [])
             if rc["activity"]:
                 heads, cursor, events = collect_activity(rc, cfg, data, fetch, now)
@@ -67,12 +79,17 @@ def _read_sources(cfg: dict[str, Any], watchlist: list[dict[str, Any]], st: Stat
         if cursor is not None:
             data["cursors"][slug] = cursor
         data["sources"][slug] = {"last_ok": now, "error_since": None, "last_error": None}
+        if baseline:
+            rebase["done"][slug] = now
+            summary["baselined"] += len(blocker_updates)
         summary["blockers_cleared"] += len(cleared)
         for entry in [*cleared, *events]:
             if entry["id"] in data["seen"]:
                 continue
             data["seen"][entry["id"]] = now
             new.append(entry)
+    if rebase and all(r["slug"] in rebase["done"] for r in enabled):
+        data["rebaseline"] = {}
     return new
 
 
@@ -92,25 +109,34 @@ def run_poll(cfg: dict[str, Any], watchlist: list[dict[str, Any]], state_dir: Pa
             used only when ``tracking_issue.enabled``.
 
     Returns:
-        A summary: ``skipped`` (a reason) when the run was too soon, else counts, delivered entry ids, issues filed
-        and errors.
+        A summary: ``skipped`` (a reason) when the run was too soon, else counts, delivered entry ids, issues filed,
+        errors and notices (a reset's baseline, a filing hold).
 
     Raises:
         OSError: The state or inbox can't be written.
+        agentteams.collab_watch.state.StateTooLargeError: The state file is over its size cap.
     """
     now = now or utc_now()
     stamp = iso(now)
     st = State(state_dir).load(stamp.replace(":", ""))
     if _too_soon(st.data, now, cfg["limits"]["min_poll_interval_s"]):
         return {"skipped": f"the last run was less than {cfg['limits']['min_poll_interval_s']} s ago"}
-    summary: dict[str, Any] = {"blockers_cleared": 0, "events": 0, "delivered": [], "issues_filed": [], "errors": []}
+    summary: dict[str, Any] = {"blockers_cleared": 0, "events": 0, "delivered": [], "issues_filed": [], "errors": [],
+                               "notices": [], "baselined": 0}
     if st.reset_reason:
         summary["errors"].append(st.reset_reason)
+    hold = st.data.get("filing_hold")
+    if hold == HOLD_PENDING or (hold and not (isinstance(hold, str) and _DAY_RE.match(hold))):
+        st.data["filing_hold"] = now.strftime("%Y-%m-%d")
+    was_rebaselining = bool(st.data["rebaseline"])
     budget = RequestBudget(st.data["rate"], now, max_per_run=cfg["limits"]["max_requests_per_run"],
                            anonymous_per_hour=cfg["limits"]["anonymous_per_hour"])
     new = _read_sources(cfg, watchlist, st, backends, budget, stamp, summary)
     summary["events"] = sum(1 for e in new if e["source"] == "activity")
     summary["requests"] = budget.used
+    if was_rebaselining and summary["baselined"]:
+        summary["notices"].append(f"the state was reset (missing or corrupt): {summary['baselined']} blocker(s) "
+                                  "recorded as a baseline without firing; only later changes fire")
 
     # 2. Persist the outbox before any side effect.
     filing = cfg["tracking_issue"]["enabled"]
@@ -124,6 +150,11 @@ def run_poll(cfg: dict[str, Any], watchlist: list[dict[str, Any]], state_dir: Pa
     st.save()
 
     # 3. Deliver.
+    keep = {*st.data["issue_pending"], *(e["id"] for e in st.data["outbox"])}
+    rotated = outputs.rotate_inbox_if_full(state_dir, st.data["outbox"], stamp.replace(":", ""), keep)
+    if rotated:
+        summary["errors"].append(f"inbox: inbox.jsonl reached its {outputs.MAX_INBOX_BYTES >> 20} MiB cap; moved it "
+                                 f"to {rotated} and started a new one (pending entries carried over)")
     delivered = outputs.append_inbox(state_dir, st.data["outbox"])
     st.data["outbox"] = []
     st.save()
@@ -149,10 +180,18 @@ def _file_pending(cfg: dict[str, Any], st: State, state_dir: Path, summary: dict
     after the POST can neither exceed ``max_per_day`` nor file the issue twice. On the next run a begun entry that was
     never confirmed moves to ``issue_check`` (needs an operator check) instead of being filed again. A failure the
     filer proves happened before anything was sent (:class:`NotSent`, :class:`outputs.IssueRefused`) is rolled back
-    and retried next run; any other failure leaves the entry for the operator to check.
+    and retried next run; any other failure leaves the entry for the operator to check. While ``filing_hold`` names
+    today (the state was reset today), nothing is filed.
     """
     data = st.data
     day = now.strftime("%Y-%m-%d")
+    hold = data.get("filing_hold")
+    if isinstance(hold, str) and _DAY_RE.match(hold) and hold < day:
+        del data["filing_hold"]
+    elif hold:
+        summary["notices"].append(f"tracking issue: filing is held until the end of {hold} (UTC) because the state "
+                                  "was reset and the day's count was lost; pending issues wait")
+        return
     data["issue_days"] = {day: int(data["issue_days"].get(day, 0))}
     for eid in list(data["issue_begun"]):
         _needs_check(data, eid, summary, "a filing began on an earlier run and was never confirmed")

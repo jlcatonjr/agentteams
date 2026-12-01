@@ -47,6 +47,7 @@ from agentteams.collab_watch.state import (
     Lock,
     State,
     StateDirError,
+    StateTooLargeError,
     check_state_dir,
     default_state_dir,
 )
@@ -214,5 +215,8 @@ def main(argv: list[str] | None = None, *, backends: dict[str, Any] | None = Non
         if "skipped" not in summary:
             _health(cfg, state_dir, notifier)
         return 1 if summary.get("errors") else 0
+    except StateTooLargeError as exc:
+        _err(f"refused: {exc}")
+        return 2
     finally:
         lock.release()

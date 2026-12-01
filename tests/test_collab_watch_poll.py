@@ -26,9 +26,11 @@ from tests._collab_watch_fakes import (
     FakeBackend,
     config,
     ok,
+    prime_state,
     raw_config,
     sha,
     watchlist,
+    write_exe,
 )
 
 LATER = T0 + dt.timedelta(minutes=10)
@@ -37,6 +39,11 @@ MARKER = "UNTRUSTED-MARKER-7f3a"
 
 def _sd(tmp_path: Path) -> Path:
     return check_state_dir(tmp_path / "state")
+
+
+def _primed(tmp_path: Path) -> Path:
+    """A state directory with a state file from an earlier run (not a reset, so a clearing blocker fires)."""
+    return prime_state(_sd(tmp_path))
 
 
 def _run(cfg, wl, sd, gh, now=T0, notes=None, **kw):
@@ -90,7 +97,7 @@ def test_a_blocker_fires_once_on_change(tmp_path: Path) -> None:
 def test_blocker_kinds_are_deterministic(tmp_path: Path, kind, target, table, cleared) -> None:
     cfg = config()
     wl = watchlist(cfg, {"id": "b", "repo": TEAM, "kind": kind, "target": target})
-    s = _run(cfg, wl, _sd(tmp_path), FakeBackend(table=table))
+    s = _run(cfg, wl, _primed(tmp_path), FakeBackend(table=table))
     assert s["blockers_cleared"] == int(cleared) and not s["errors"]
 
 
@@ -227,7 +234,7 @@ def test_one_failing_source_does_not_block_another(tmp_path: Path) -> None:
     wl = watchlist(cfg, {"id": "t", "repo": TEAM, "kind": "issue_closed", "target": 1},
                    {"id": "u", "repo": UP, "kind": "issue_closed", "target": 2})
     gh = FakeBackend(table={"issues/1": ok({"state": "closed"}), "issues/2": Response(502)})
-    s = _run(cfg, wl, _sd(tmp_path), gh)
+    s = _run(cfg, wl, _primed(tmp_path), gh)
     assert s["delivered"] == ["blocker:t"] and any(UP in e for e in s["errors"])
 
 
@@ -235,7 +242,7 @@ def test_one_failing_source_does_not_block_another(tmp_path: Path) -> None:
 def test_the_outbox_is_persisted_before_any_side_effect(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     cfg = config()
     wl = watchlist(cfg, {"id": "b", "repo": TEAM, "kind": "issue_closed", "target": 1})
-    sd = _sd(tmp_path)
+    sd = _primed(tmp_path)
     seen_on_disk: list = []
 
     def crash(directory, entries):
@@ -264,7 +271,7 @@ def test_delivery_is_idempotent_by_entry_id(tmp_path: Path) -> None:
 def test_a_notification_failure_loses_nothing(tmp_path: Path) -> None:
     cfg = config()
     wl = watchlist(cfg, {"id": "b", "repo": TEAM, "kind": "issue_closed", "target": 1})
-    sd = _sd(tmp_path)
+    sd = _primed(tmp_path)
     s = cwp.run_poll(cfg, wl, sd, backends={"gh": FakeBackend(table={"issues/1": ok({"state": "closed"})})}, now=T0,
                      notifier=lambda t, m: "notify: OSError")
     assert "notify: OSError" in s["errors"] and [e["id"] for e in outputs.read_inbox(sd)[0]] == ["blocker:b"]
@@ -337,6 +344,7 @@ def test_cli_poll_without_filing_runs_in_an_agent_session(tmp_path: Path) -> Non
     args = _files(tmp_path, entries=[{"id": "x", "repo": TEAM, "kind": "issue_closed", "target": 1}])
     gh = FakeBackend(table={"issues/1": ok({"state": "closed"})})
     backends = {"gh": gh, "anonymous": FakeBackend("anonymous")}
+    prime_state(check_state_dir(tmp_path / "state"))
     assert cli.main([*args, "poll", "--no-notify"], backends=backends, session=lambda: "claude-code") == 0
     assert [e["id"] for e in outputs.read_inbox(tmp_path / "state")[0]] == ["blocker:x"]
 
@@ -393,3 +401,187 @@ def test_cli_with_filing_refuses_a_loose_config_file(tmp_path: Path, capsys) -> 
     loose_off = _files(tmp_path)
     (tmp_path / "config.json").chmod(0o664)
     assert cli.main([*loose_off, "validate"]) == 0
+
+
+# ------------------------------------------------------------------------------------------------------ F8: 403s in a run
+def test_a_plain_403_on_one_repo_does_not_stop_another_on_the_same_backend(tmp_path: Path) -> None:
+    """F8: a repository the token can't read fails alone; the backend sets no backoff, this run or the next."""
+    cfg = config()
+    wl = watchlist(cfg, {"id": "a", "repo": TEAM, "kind": "issue_closed", "target": 1},
+                   {"id": "b", "repo": UP, "kind": "issue_closed", "target": 2})
+    sd = _primed(tmp_path)
+    gh = FakeBackend(table={"issues/1": Response(403), "issues/2": ok({"state": "closed"})})
+    s = _run(cfg, wl, sd, gh)
+    assert s["delivered"] == ["blocker:b"]
+    assert [e for e in s["errors"] if "HTTP 403" in e] and all(TEAM in e for e in s["errors"])
+    assert State(sd).load().data["rate"]["backoff_until"] == {}
+
+
+@pytest.mark.parametrize("headers", [{"retry-after": "120"}, {"x-ratelimit-remaining": "0"}])
+def test_a_rate_limit_403_on_one_repo_backs_off_the_backend(tmp_path: Path, headers: dict) -> None:
+    cfg = config()
+    wl = watchlist(cfg, {"id": "a", "repo": TEAM, "kind": "issue_closed", "target": 1},
+                   {"id": "b", "repo": UP, "kind": "issue_closed", "target": 2})
+    sd = _primed(tmp_path)
+    gh = FakeBackend(table={"issues/1": Response(403, None, headers), "issues/2": ok({"state": "closed"})})
+    s = _run(cfg, wl, sd, gh)
+    assert s["delivered"] == [] and any("backing off" in e for e in s["errors"])
+    assert "gh" in State(sd).load().data["rate"]["backoff_until"]
+
+
+# ------------------------------------------------------------------------------------------------------ F7: reset
+FILING = {"tracking_issue": {"enabled": True, "repo": TEAM, "max_per_day": 2}}
+
+
+def _lose_state(sd: Path, how: str) -> None:
+    if how == "corrupt":
+        (sd / STATE_FILE).write_text("{not json")
+    else:
+        (sd / STATE_FILE).unlink()
+        if how == "deleted-then-health":   # health loads and saves first; the marks must survive it
+            State(sd).load().save()
+
+
+@pytest.mark.parametrize("how", ["deleted", "corrupt", "deleted-then-health"])
+def test_a_cleared_blocker_is_not_refired_or_refiled_after_a_reset(tmp_path: Path, how: str) -> None:
+    """F7: the lost record of what fired is replaced by a baseline, never a replay."""
+    cfg = config(**FILING)
+    wl = watchlist(cfg, {"id": "b", "repo": TEAM, "kind": "issue_closed", "target": 1})
+    sd = _primed(tmp_path)
+    gh = FakeBackend(table={"issues/1": ok({"state": "closed"})})
+    filed: list = []
+
+    def filer(entry, c, counts, today):
+        filed.append(entry["id"])
+        return 50 + len(filed)
+
+    assert _run(cfg, wl, sd, gh, issue_filer=filer)["issues_filed"] == [51]
+    _lose_state(sd, how)
+    s = _run(cfg, wl, sd, gh, now=LATER, issue_filer=filer)
+    assert s["delivered"] == [] and s["blockers_cleared"] == 0
+    assert any("baseline" in n for n in s["notices"])
+    assert State(sd).load().data["blockers"]["b"]["baseline"] is True
+    for day in (0, 1):
+        s = _run(cfg, wl, sd, gh, now=LATER + dt.timedelta(days=day, minutes=10), issue_filer=filer)
+        assert s["delivered"] == [] and s["issues_filed"] == []
+    assert filed == ["blocker:b"] and [e["id"] for e in outputs.read_inbox(sd)[0]] == ["blocker:b"]
+
+
+@pytest.mark.parametrize("how", ["deleted", "corrupt"])
+def test_the_daily_filing_cap_holds_across_a_reset(tmp_path: Path, how: str) -> None:
+    """F7: the day's count is lost with the state, so the rest of that day files nothing; the next day files."""
+    cfg = config(**FILING)
+    wl = watchlist(cfg, *({"id": f"b{n}", "repo": TEAM, "kind": "issue_closed", "target": n} for n in (1, 2, 3)))
+    sd = _primed(tmp_path)
+    table = {"issues/1": ok({"state": "closed"}), "issues/2": ok({"state": "closed"}), "issues/3": ok({"state": "open"})}
+    gh = FakeBackend(table=table)
+    filed: list = []
+
+    def filer(entry, c, counts, today):
+        filed.append(entry["id"])
+        return 60 + len(filed)
+
+    _run(cfg, wl, sd, gh, issue_filer=filer)
+    assert filed == ["blocker:b1", "blocker:b2"]            # today's cap of 2 is spent
+    _lose_state(sd, how)
+    _run(cfg, wl, sd, gh, now=LATER, issue_filer=filer)     # the reset run: baseline (b3 still open)
+    gh.table["issues/3"] = ok({"state": "closed"})
+    s = _run(cfg, wl, sd, gh, now=LATER + dt.timedelta(minutes=10), issue_filer=filer)
+    assert s["delivered"] == ["blocker:b3"] and s["issues_filed"] == []
+    assert any("held" in n for n in s["notices"]) and filed == ["blocker:b1", "blocker:b2"]
+    s = _run(cfg, wl, sd, gh, now=T0 + dt.timedelta(days=1), issue_filer=filer)
+    assert s["issues_filed"] == [63] and filed[-1] == "blocker:b3"
+    assert "filing_hold" not in State(sd).load().data
+
+
+def test_a_blocker_that_clears_after_a_reset_still_fires(tmp_path: Path) -> None:
+    """F7 negative control: the baseline records the present; a later change fires as usual."""
+    cfg = config()
+    wl = watchlist(cfg, {"id": "b", "repo": TEAM, "kind": "issue_closed", "target": 1})
+    sd = _sd(tmp_path)                                      # no state at all: a reset
+    gh = FakeBackend(table={"issues/1": ok({"state": "open"})})
+    s = _run(cfg, wl, sd, gh)
+    assert s["delivered"] == [] and State(sd).load().data["rebaseline"] == {}
+    gh.table["issues/1"] = ok({"state": "closed"})
+    assert _run(cfg, wl, sd, gh, now=LATER)["delivered"] == ["blocker:b"]
+
+
+def test_a_source_that_fails_on_the_reset_run_baselines_on_its_first_success(tmp_path: Path) -> None:
+    """F7: the baseline is per source, so a source down during the reset run can't replay later either."""
+    cfg = config()
+    wl = watchlist(cfg, {"id": "u", "repo": UP, "kind": "issue_closed", "target": 2})
+    sd = _sd(tmp_path)
+    assert _run(cfg, wl, sd, FakeBackend(table={"issues/2": Response(502)}))["errors"]
+    assert State(sd).load().data["rebaseline"]
+    s = _run(cfg, wl, sd, FakeBackend(table={"issues/2": ok({"state": "closed"})}), now=LATER)
+    assert s["delivered"] == [] and State(sd).load().data["rebaseline"] == {}
+
+
+# ------------------------------------------------------------------------------------------------------ F9: size caps
+def test_a_full_inbox_is_rotated_and_delivery_goes_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """F9: an inbox at its cap is moved aside (pending entries carried), never an uncaught error every poll."""
+    monkeypatch.setattr(outputs, "MAX_INBOX_BYTES", 4000)
+    cfg = config(**FILING)
+    wl = watchlist(cfg, {"id": "b", "repo": TEAM, "kind": "issue_closed", "target": 1})
+    sd = _primed(tmp_path)
+    st = State(sd).load()
+    st.data["issue_pending"] = ["old:pending"]
+    st.save()
+    filler = "".join(json.dumps({"id": f"old:{n}", "pad": "x" * 80}) + "\n" for n in range(60))
+    old = json.dumps({"id": "old:pending", "kind": "issue_closed", "repo": TEAM}) + "\n" + filler
+    (sd / outputs.INBOX_JSONL).write_text(old)
+    filed: list = []
+    s = _run(cfg, wl, sd, FakeBackend(table={"issues/1": ok({"state": "closed"})}),
+             issue_filer=lambda e, c, n, t: filed.append(e["id"]) or 70 + len(filed))
+    assert s["delivered"] == ["blocker:b"] and any("moved it to inbox.jsonl.full-" in e for e in s["errors"])
+    assert (sd / "inbox.jsonl.full-2026-11-30T120000Z").read_text() == old
+    assert [e["id"] for e in outputs.read_inbox(sd)[0]] == ["old:pending", "blocker:b"]
+    assert filed == ["old:pending", "blocker:b"] and State(sd).load().data["outbox"] == []
+    s = _run(cfg, wl, sd, FakeBackend(), now=LATER)        # the next poll is ordinary
+    assert not s["errors"]
+
+
+def test_an_oversized_state_is_refused_not_emptied(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    """F9: a state over its cap is refused with a clear error; it is never moved aside as corrupt (F7's trigger)."""
+    from agentteams.collab_watch import state as cws
+
+    monkeypatch.setattr(cws, "MAX_STATE_BYTES", 2000)
+    args = _files(tmp_path)
+    sd = check_state_dir(tmp_path / "state")
+    big = json.dumps({"outbox": [{"id": f"e{n}", "pad": "x" * 50} for n in range(60)]})
+    (sd / STATE_FILE).write_text(big)
+    with pytest.raises(cws.StateTooLargeError):
+        State(sd).load("stamp")
+    for cmd in ("poll", "health"):
+        assert cli.main([*args, cmd, "--no-notify"], backends={"gh": FakeBackend(), "anonymous": FakeBackend()}) == 2
+        assert "larger than" in capsys.readouterr().err
+    assert (sd / STATE_FILE).read_text() == big and not list(sd.glob("state.json.corrupt-*"))
+
+
+# ------------------------------------------------------------------------------------------------------ SEC-2026-12-01
+def test_a_slash_branch_is_fetched_with_an_encoded_slash(tmp_path: Path) -> None:
+    cfg = config(repos=[{"slug": UP, "backend": "gh", "activity": True, "branches": ["dev/main"]}])
+    sd = _sd(tmp_path)
+    table = _upstream(sha("a"))
+    table["branches/dev%2Fmain"] = table.pop("branches/main")
+    gh = FakeBackend(table=table)
+    s = _run(cfg, [], sd, gh)
+    assert not s["errors"] and (UP, "branches/dev%2Fmain") in gh.calls
+    assert State(sd).load().data["heads"] == {f"{UP}@dev/main": sha("a")}
+
+
+def test_a_command_backend_argv_never_reaches_logs_state_or_inbox(tmp_path: Path, capsys) -> None:
+    """SEC-2026-12-01: argv text (a home path, a flag) appears in no output collab-watch writes or prints."""
+    marker = "ARGVMARK-5e1c"
+    home = tmp_path / f"{marker}-home"
+    home.mkdir()
+    exe = home / "gh-read"
+    pin = write_exe(exe, "import sys; sys.stderr.write('helper down'); sys.exit(3)")
+    args = _files(tmp_path, {"backends": {"command": {"argv": [str(exe), f"--profile={marker}"], "sha256": pin}},
+                             "repos": [{"slug": UP, "backend": "command"}]},
+                  entries=[{"id": "x", "repo": UP, "kind": "issue_closed", "target": 1}])
+    assert cli.main([*args, "poll", "--no-notify"]) == 1
+    out = capsys.readouterr()
+    assert "helper down" in out.out and marker not in out.out + out.err
+    for path in (tmp_path / "state").iterdir():
+        assert marker not in path.read_text(errors="replace"), path.name

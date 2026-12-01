@@ -2,15 +2,17 @@
 
 @security SEC-2026-11-30-collab-watch-design, condition 10.
 
-:class:`RequestBudget` is shared by every read of one run: a per-run request cap, a per-backend backoff that
-``Retry-After``, ``X-RateLimit-Remaining: 0``, a 403 or a 429 starts, and the anonymous backend's allowance of at most
-60 requests an hour. Its state lives in the state file's ``rate`` section, so a backoff and the anonymous hour
+:class:`RequestBudget` is shared by every read of one run: a per-run request cap, a per-backend backoff, and the
+anonymous backend's allowance of at most 60 requests an hour. A backoff starts on ``Retry-After``,
+``X-RateLimit-Remaining: 0``, a 429, or a 403 whose body says it is a rate limit. A 403 that is none of those (a
+repository the token can't read) is not a rate limit: it fails only that read's source, never the whole backend. Its state lives in the state file's ``rate`` section, so a backoff and the anonymous hour
 survive between runs. Carved out of :mod:`agentteams.collab_watch.fetch`. Integrity-pinned. Stdlib only.
 """
 
 from __future__ import annotations
 
 import datetime as _dt
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -19,9 +21,12 @@ from agentteams.collab_watch.clock import iso, try_parse_iso
 
 #: The most unauthenticated requests GitHub allows an address in an hour.
 ANONYMOUS_HOURLY_MAX = 60
-#: Backoff after a 403 or 429 that names no wait, and the longest backoff any header can ask for.
+#: Backoff after a rate limit that names no wait, and the longest backoff any header can ask for.
 DEFAULT_BACKOFF_S = 300
 MAX_BACKOFF_S = 3600
+#: How much of a non-200 body is searched for GitHub's rate-limit message.
+LIMIT_MESSAGE_SCAN = 64 << 10
+_LIMIT_MESSAGE_RE = re.compile(r"rate[ -]?limit", re.IGNORECASE)
 
 
 class FetchError(Exception):
@@ -38,11 +43,37 @@ class RateLimited(FetchError):
 
 @dataclass(frozen=True)
 class Response:
-    """One reply. ``body`` is set only for a 200; any other status carries no body."""
+    """One reply. ``body`` is set only for a 200; any other status carries no body.
+
+    ``limit_message`` is True when a non-200 body said it was a rate limit (GitHub's secondary limit can answer
+    403 with that message and no rate-limit header); the body itself is not kept.
+    """
 
     status: int
     body: Any = None
     headers: Mapping[str, str] = field(default_factory=dict)
+    limit_message: bool = False
+
+
+def mentions_rate_limit(body: Any) -> bool:
+    """Whether a non-200 reply's body says it is a rate limit.
+
+    Fail-safe: anything that can't be read as text (or a dict's ``message``) is not a rate-limit message.
+
+    Args:
+        body: The raw bytes, text, or parsed JSON of the body.
+
+    Returns:
+        True when the first :data:`LIMIT_MESSAGE_SCAN` bytes or characters mention a rate limit.
+
+    Raises:
+        Nothing.
+    """
+    if isinstance(body, dict):
+        body = body.get("message")
+    if isinstance(body, (bytes, bytearray)):
+        body = bytes(body[:LIMIT_MESSAGE_SCAN]).decode("latin-1")
+    return isinstance(body, str) and _LIMIT_MESSAGE_RE.search(body[:LIMIT_MESSAGE_SCAN]) is not None
 
 
 class RequestBudget:
@@ -101,30 +132,37 @@ class RequestBudget:
         self.used += 1
 
     def observe(self, backend: str, response: Response) -> None:
-        """Back off when a reply asks for it: ``Retry-After``, ``X-RateLimit-Remaining: 0``, a 403 or a 429.
+        """Back off when a reply asks for it.
+
+        ``Retry-After`` or ``X-RateLimit-Remaining: 0`` on any reply starts a backoff. A 429 is always a rate limit.
+        A 403 is one only when it carries one of those headers or its body says so (:func:`mentions_rate_limit`);
+        any other 403 is returned like any non-200, so it fails only the source that asked.
 
         Args:
             backend: The backend's name.
             response: The reply.
 
         Raises:
-            RateLimited: The reply is a 403 or 429.
+            RateLimited: The reply is a 429, or a 403 that is a rate limit.
         """
-        h = response.headers
+        h = response.headers if isinstance(response.headers, Mapping) else {}
+        retry, remaining = h.get("retry-after"), h.get("x-ratelimit-remaining")
+        exhausted = isinstance(remaining, str) and remaining.strip() == "0"
         wait = None
-        if _digits(h.get("retry-after")):
-            wait = int(h["retry-after"])
-        elif h.get("x-ratelimit-remaining", "").strip() == "0":
+        if _digits(retry):
+            wait = int(retry)
+        elif exhausted:
             reset = h.get("x-ratelimit-reset", "")
             wait = int(reset) - int(self.now.timestamp()) if _digits(reset) else DEFAULT_BACKOFF_S
-        if wait is None and response.status in (403, 429):
+        limited = response.status == 429 or (response.status == 403 and (
+            retry is not None or exhausted or response.limit_message is True))
+        if wait is None and limited:
             wait = DEFAULT_BACKOFF_S
         if wait is not None:
             wait = min(max(wait, 60), MAX_BACKOFF_S)
             self.rate["backoff_until"][backend] = iso(self.now + _dt.timedelta(seconds=wait))
-        if response.status in (403, 429):
+        if limited:
             raise RateLimited(f"{backend}: HTTP {response.status}; backing off {wait} s")
-
 
 def _digits(value: str | None) -> bool:
     return isinstance(value, str) and value.strip().isascii() and value.strip().isdigit()

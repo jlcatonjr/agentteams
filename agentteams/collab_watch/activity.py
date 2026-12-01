@@ -109,7 +109,9 @@ def _branch_events(fetch: Fetcher, rc: dict[str, Any], cfg: dict[str, Any], head
     staged: dict[str, str] = {}
     events: list[dict[str, Any]] = []
     for br in rc["branches"]:
-        body = _ok(fetch.get(slug, f"branches/{br}"), f"branches/{br}")
+        # A '/' in a branch is sent as %2F, so it never adds a path segment; {br} itself only names a state key, an
+        # entry id and a link, never a filesystem path.
+        body = _ok(fetch.get(slug, f"branches/{br.replace('/', '%2F')}"), f"branches/{br}")
         new = ((body or {}).get("commit") or {}).get("sha") if isinstance(body, dict) else None
         if not isinstance(new, str) or not _SHA40_RE.match(new):
             raise FetchError(f"branches/{br}: no commit sha in the reply")
