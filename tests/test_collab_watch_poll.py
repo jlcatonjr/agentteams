@@ -251,8 +251,8 @@ def test_the_outbox_is_persisted_before_any_side_effect(tmp_path: Path, monkeypa
 
     monkeypatch.setattr(outputs, "append_inbox", crash)
     notes: list = []
-    with pytest.raises(OSError):
-        _run(cfg, wl, sd, FakeBackend(table={"issues/1": ok({"state": "closed"})}), notes=notes)
+    s = _run(cfg, wl, sd, FakeBackend(table={"issues/1": ok({"state": "closed"})}), notes=notes)
+    assert any("delivery failed" in e for e in s["errors"])   # reported, not a crash (R4)
     assert [e["id"] for e in seen_on_disk[0]] == ["blocker:b"] and notes == []
     monkeypatch.undo()
     # The next run delivers the persisted entry exactly once, though the blocker is never asked again.
@@ -619,6 +619,44 @@ def test_a_lost_state_beside_an_inbox_is_an_error_and_a_notification(tmp_path: P
     assert notes == [("collab-watch: state reset", "the state was lost; blockers were re-baselined without firing")]
     s = _run(cfg, wl, sd, gh, now=LATER + dt.timedelta(minutes=10), notes=notes)
     assert not s["errors"] and len(notes) == 1  # reported once
+
+
+def test_a_lost_state_reason_survives_a_failed_notification(tmp_path: Path) -> None:
+    """R3: the reset reason leaves the state only once its notification went out; a failed one is retried."""
+    cfg = config()
+    wl = watchlist(cfg, {"id": "b", "repo": TEAM, "kind": "issue_closed", "target": 1})
+    sd = _primed(tmp_path)
+    gh = FakeBackend(table={"issues/1": ok({"state": "closed"})})
+    _run(cfg, wl, sd, gh)
+    (sd / STATE_FILE).unlink()
+    State(sd).load().save()
+    backends = {"gh": gh, "anonymous": FakeBackend("anonymous")}
+    s = cwp.run_poll(cfg, wl, sd, backends=backends, now=LATER, notifier=lambda t, m: "notify: failed")
+    assert "notify: failed" in s["errors"] and State(sd).load().data.get("reset_reason")
+    notes: list = []
+    s = _run(cfg, wl, sd, gh, now=LATER + dt.timedelta(minutes=10), notes=notes)
+    assert any("state was lost" in e for e in s["errors"]) and notes[0][0] == "collab-watch: state reset"
+    assert "reset_reason" not in State(sd).load().data
+
+
+def test_a_failed_delivery_keeps_the_outbox_and_is_not_an_ok_run(tmp_path: Path, monkeypatch) -> None:
+    """R4: an inbox write that fails is a reported error, keeps the outbox, and stamps no last_ok_run."""
+    cfg = config()
+    wl = watchlist(cfg, {"id": "b", "repo": TEAM, "kind": "issue_closed", "target": 1})
+    sd = _primed(tmp_path)
+    before = State(sd).load().data.get("last_ok_run")
+    gh = FakeBackend(table={"issues/1": ok({"state": "closed"})})
+
+    def broken(*_a, **_k):
+        raise OSError("hard links not supported")
+    monkeypatch.setattr(outputs, "append_inbox", broken)
+    s = _run(cfg, wl, sd, gh)
+    assert any("delivery failed" in e for e in s["errors"]) and s["delivered"] == []
+    data = State(sd).load().data
+    assert [e["id"] for e in data["outbox"]] == ["blocker:b"] and data.get("last_ok_run") == before
+    monkeypatch.undo()
+    s = _run(cfg, wl, sd, gh, now=LATER)
+    assert "blocker:b" in s["delivered"] and State(sd).load().data["last_ok_run"]
 
 
 def test_a_fresh_state_directory_stays_quiet(tmp_path: Path) -> None:

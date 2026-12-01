@@ -123,8 +123,9 @@ def run_poll(cfg: dict[str, Any], watchlist: list[dict[str, Any]], state_dir: Pa
         return {"skipped": f"the last run was less than {cfg['limits']['min_poll_interval_s']} s ago"}
     summary: dict[str, Any] = {"blockers_cleared": 0, "events": 0, "delivered": [], "issues_filed": [], "errors": [],
                                "notices": [], "baselined": 0}
-    # A reset's reason is kept in the state until a poll reports it, so a health run that loaded first can't hide it.
-    reset_reason = st.data.pop("reset_reason", None)
+    # A reset's reason stays in the state until a poll's notification about it goes out, so neither a health run
+    # that loaded first nor a crash before the notification can hide it.
+    reset_reason = st.data.get("reset_reason")
     if reset_reason:
         summary["errors"].append(clean_line(reset_reason, 300))
     hold = st.data.get("filing_hold")
@@ -147,24 +148,34 @@ def run_poll(cfg: dict[str, Any], watchlist: list[dict[str, Any]], state_dir: Pa
         pending = st.data["issue_pending"]
         pending.extend(e["id"] for e in new if e["id"] not in st.data["issues"] and e["id"] not in pending)
     st.data["last_run"] = stamp
-    if not summary["errors"]:
-        st.data["last_ok_run"] = stamp
     st.save()
 
     # 3. Deliver.
     keep = {*st.data["issue_pending"], *(e["id"] for e in st.data["outbox"])}
-    rotated = outputs.rotate_inbox_if_full(state_dir, st.data["outbox"], stamp.replace(":", ""), keep)
+    try:
+        rotated = outputs.rotate_inbox_if_full(state_dir, st.data["outbox"], stamp.replace(":", ""), keep)
+        delivered = outputs.append_inbox(state_dir, st.data["outbox"])
+    except OSError as exc:   # the outbox is kept for the next run; no last_ok_run, so health reports it
+        summary["errors"].append(f"inbox: delivery failed, entries kept for the next run: {clean_line(exc, 200)}")
+        rotated, delivered = None, []
+    else:
+        st.data["outbox"] = []
     if rotated:
         summary["errors"].append(f"inbox: inbox.jsonl reached its {outputs.MAX_INBOX_BYTES >> 20} MiB cap; moved it "
                                  f"to {rotated} and started a new one (pending entries carried over)")
-    delivered = outputs.append_inbox(state_dir, st.data["outbox"])
-    st.data["outbox"] = []
+    if not summary["errors"]:
+        st.data["last_ok_run"] = stamp   # only once delivery succeeded
     st.save()
     summary["delivered"] = [e["id"] for e in delivered]
-    if reset_reason and notifier is not None:
-        err = notifier("collab-watch: state reset", "the state was lost; blockers were re-baselined without firing")
+    if reset_reason:
+        err = None
+        if notifier is not None:
+            err = notifier("collab-watch: state reset", "the state was lost; blockers were re-baselined without firing")
         if err:
             summary["errors"].append(err)
+        else:   # reported and notified: only now may the reason leave the state
+            st.data.pop("reset_reason", None)
+            st.save()
     if delivered:
         malformed = outputs.write_inbox_md(state_dir, stamp)
         if malformed:
