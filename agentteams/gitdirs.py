@@ -11,9 +11,8 @@ are ``lstat``-ed and refused when they are links, and every file is read ``O_NOF
 point back at the ``.git`` file that named it (its ``gitdir`` file), so a ``.git`` file cannot borrow another
 checkout's git directory.
 
-Shared by :mod:`agentteams.update_lock`, :mod:`agentteams.integrity`, ``vulnscan/scan_mirror.py`` and the
-collab-watch modules; ``vulnscan/registry.py``, ``vulnscan/subproc_confine.py`` and ``git_hooks.py`` still carry
-their own lookups.
+Shared by :mod:`agentteams.update_lock`, ``vulnscan/scan_mirror.py`` and the collab-watch modules;
+``vulnscan/registry.py``, ``vulnscan/subproc_confine.py`` and ``git_hooks.py`` still carry their own lookups.
 """
 
 from __future__ import annotations

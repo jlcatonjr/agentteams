@@ -659,6 +659,32 @@ def test_a_failed_delivery_keeps_the_outbox_and_is_not_an_ok_run(tmp_path: Path,
     assert "blocker:b" in s["delivered"] and State(sd).load().data["last_ok_run"]
 
 
+def test_an_inbox_that_is_not_a_regular_file_is_a_reported_error(tmp_path: Path) -> None:
+    """A directory at inbox.jsonl: delivery and filing report it; nothing crashes and nothing moves to issue_check."""
+    cfg = config(tracking_issue={"enabled": True, "repo": TEAM})
+    wl = watchlist(cfg, {"id": "b", "repo": TEAM, "kind": "issue_closed", "target": 1})
+    sd = _primed(tmp_path)
+    (sd / "inbox.jsonl").mkdir()
+    s = _run(cfg, wl, sd, FakeBackend(table={"issues/1": ok({"state": "closed"})}),
+             issue_filer=lambda *a: pytest.fail("nothing may be filed"))
+    assert any("delivery failed" in e for e in s["errors"]) and s["delivered"] == []
+    data = State(sd).load().data
+    assert [e["id"] for e in data["outbox"]] == ["blocker:b"] and data["issue_check"] == []
+
+
+def test_a_rotation_is_reported_even_when_the_append_then_fails(tmp_path: Path, monkeypatch) -> None:
+    cfg = config()
+    wl = watchlist(cfg, {"id": "b", "repo": TEAM, "kind": "issue_closed", "target": 1})
+    sd = _primed(tmp_path)
+    monkeypatch.setattr(outputs, "rotate_inbox_if_full", lambda *a: "inbox.jsonl.full-X")
+
+    def broken(*_a, **_k):
+        raise OSError("disk full")
+    monkeypatch.setattr(outputs, "append_inbox", broken)
+    s = _run(cfg, wl, sd, FakeBackend(table={"issues/1": ok({"state": "closed"})}))
+    assert any("inbox.jsonl.full-X" in e for e in s["errors"]) and any("delivery failed" in e for e in s["errors"])
+
+
 def test_a_fresh_state_directory_stays_quiet(tmp_path: Path) -> None:
     cfg = config()
     wl = watchlist(cfg, {"id": "b", "repo": TEAM, "kind": "issue_closed", "target": 1})

@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from agentteams.atomicio import read_regular_nofollow
+from agentteams.gitdirs import worktree_refusal
 
 #: A GitHub login or owner (no ``[bot]`` suffix, since a bot is never a coauthor), and a repository name, unanchored.
 LOGIN_TEXT = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})"
@@ -155,7 +156,6 @@ def _argv_refusal(argv: list[str]) -> str | None:
     a scanner finding rated high in any category but ``PII`` (a home-directory path is PII-shaped, not dangerous);
     and a credential finding at any severity. The reason never quotes the argv, which stays out of every log.
     """
-    from agentteams.gitdirs import worktree_refusal
     from agentteams.scan import scan_content
 
     real = os.path.realpath(argv[0])
@@ -318,7 +318,6 @@ def check_config_file(path: Path) -> None:
         ConfigError: It is a symlink or not a regular file, is inside a git worktree (or a ``.git`` pointer on its way
             can't be vetted), isn't owned by the current user, or is group- or world-writable.
     """
-    from agentteams.gitdirs import worktree_refusal
 
     path = Path(path).absolute()
     try:

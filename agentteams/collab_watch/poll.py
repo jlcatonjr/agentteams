@@ -113,7 +113,7 @@ def run_poll(cfg: dict[str, Any], watchlist: list[dict[str, Any]], state_dir: Pa
         errors and notices (a reset's baseline, a filing hold).
 
     Raises:
-        OSError: The state or inbox can't be written.
+        OSError: The state can't be written.
         agentteams.collab_watch.state.StateTooLargeError: The state file is over its size cap.
     """
     now = now or utc_now()
@@ -152,19 +152,19 @@ def run_poll(cfg: dict[str, Any], watchlist: list[dict[str, Any]], state_dir: Pa
 
     # 3. Deliver.
     keep = {*st.data["issue_pending"], *(e["id"] for e in st.data["outbox"])}
+    rotated, delivered = None, []
     try:
         rotated = outputs.rotate_inbox_if_full(state_dir, st.data["outbox"], stamp.replace(":", ""), keep)
         delivered = outputs.append_inbox(state_dir, st.data["outbox"])
-    except OSError as exc:   # the outbox is kept for the next run; no last_ok_run, so health reports it
+    except (OSError, ValueError) as exc:   # unwritable, or not a regular file: the outbox waits for the next run
         summary["errors"].append(f"inbox: delivery failed, entries kept for the next run: {clean_line(exc, 200)}")
-        rotated, delivered = None, []
     else:
         st.data["outbox"] = []
     if rotated:
         summary["errors"].append(f"inbox: inbox.jsonl reached its {outputs.MAX_INBOX_BYTES >> 20} MiB cap; moved it "
                                  f"to {rotated} and started a new one (pending entries carried over)")
     if not summary["errors"]:
-        st.data["last_ok_run"] = stamp   # only once delivery succeeded
+        st.data["last_ok_run"] = stamp   # a run with no errors so far, delivery included
     st.save()
     summary["delivered"] = [e["id"] for e in delivered]
     if reset_reason:
@@ -213,7 +213,12 @@ def _file_pending(cfg: dict[str, Any], st: State, state_dir: Path, summary: dict
     for eid in list(data["issue_begun"]):
         _needs_check(data, eid, summary, "a filing began on an earlier run and was never confirmed")
     st.save()
-    entries, _ = outputs.read_inbox(state_dir)
+    try:
+        entries, _ = outputs.read_inbox(state_dir)
+    except (OSError, ValueError) as exc:   # unreadable: no entry may be judged missing, so nothing is filed
+        summary["errors"].append("tracking issue: the inbox can't be read, so nothing was filed: "
+                                 f"{clean_line(exc, 200)}")
+        return
     by_id = {e["id"]: e for e in entries}
     cap = cfg["tracking_issue"]["max_per_day"]
     counts = {"blockers_cleared": summary["blockers_cleared"], "events": summary["events"],

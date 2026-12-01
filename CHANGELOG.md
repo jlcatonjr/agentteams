@@ -28,7 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     is missing now moves to `issue_check` with an error instead of being dropped. A state file over 16 MiB is now
     refused instead of being treated as corrupt and emptied: `poll` exits 2, `health` reports it, and both
     notify. An inbox write that fails (for example on a filesystem without hard links) is a reported error that
-    keeps the entries for the next run, and a run counts as successful for `health` only once delivery succeeded.
+    keeps the entries for the next run; `health` counts a run as successful only when it had no errors, delivery
+    included.
 - **Who notices:** an operator whose state was lost no longer gets a duplicate tracking issue for a blocker that
   had already cleared, and sees one baseline notice; a blocker that was already clear on the very first run of a new
   install no longer fires. One unreadable repository no longer silences the others. A full inbox is rotated with a
