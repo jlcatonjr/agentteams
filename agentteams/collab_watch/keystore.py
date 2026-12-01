@@ -108,15 +108,59 @@ def default_keychain(*, run: Run | None = None, security: str = SECURITY) -> str
         KeyUnavailable: ``security`` fails its custody check or exits non-zero, or names no absolute
             ``.keychain``/``.keychain-db`` path free of control characters.
     """
-    try:
-        exe = check_executable(security, None)
-        rc, out, _err = (run or _default_run)([exe, "default-keychain", "-d", "user"], build_env([], {}))
-    except FetchError as exc:
-        raise KeyUnavailable(f"the default keychain could not be found: {exc}") from exc
-    path = out.decode("utf-8", "replace").strip().strip('"')
-    if rc != 0 or not os.path.isabs(path) or not path.endswith((".keychain", ".keychain-db")) \
-            or any(ord(c) < 0x20 or ord(c) == 0x7F for c in path):
+    rc, out = _security([security, "default-keychain", "-d", "user"], run)
+    path = _keychain_path(out.decode("utf-8", "replace").strip()) if rc == 0 else None
+    if path is None:
         raise KeyUnavailable("security did not name a default keychain file")
+    return path
+
+
+def item_keychains(service: str, account: str | None = None, *, run: Run | None = None,
+                   security: str = SECURITY) -> list[str]:
+    """The keychains the selftest's barrier probe must name: the one holding the item, then the default if different.
+
+    The item is looked up outside the sandbox **without** ``-w`` (attributes only, never the secret), so a probe that
+    later fails inside the child is known to have had something to find (@security, reviewer-impl condition 2a).
+
+    Args:
+        service: The item's service.
+        account: The item's account, or None for any.
+        run: Runs an argv with an environment (default :func:`agentteams.collab_watch.proc.run_bounded`).
+        security: The keychain tool's absolute path.
+
+    Returns:
+        One or two absolute keychain paths, the item's first.
+
+    Raises:
+        KeyUnavailable: The item isn't found, its ``keychain:`` line names no keychain file, or :func:`default_keychain`
+            fails.
+    """
+    argv = [security, "find-generic-password", "-s", service, *(["-a", account] if account else [])]
+    rc, out = _security(argv, run)
+    first = out.decode("utf-8", "replace").splitlines()[:1] if rc == 0 else []
+    path = _keychain_path(first[0].removeprefix("keychain:").strip()) \
+        if first and first[0].startswith("keychain:") else None
+    if path is None:
+        raise KeyUnavailable(f"no {service} item was found outside the sandbox, so the barrier probe has nothing "
+                             "to test")
+    default = default_keychain(run=run, security=security)
+    return [path] if default == path else [path, default]
+
+
+def _security(argv: list[str], run: Run | None) -> tuple[int, bytes]:
+    try:
+        exe = check_executable(argv[0], None)
+        rc, out, _err = (run or _default_run)([exe, *argv[1:]], build_env([], {}))
+    except FetchError as exc:
+        raise KeyUnavailable(f"the keychain tool could not be run: {exc}") from exc
+    return rc, out
+
+
+def _keychain_path(text: str) -> str | None:
+    path = text.strip().strip('"')
+    if not os.path.isabs(path) or not path.endswith((".keychain", ".keychain-db")) \
+            or any(ord(c) < 0x20 or ord(c) == 0x7F for c in path):
+        return None
     return path
 
 

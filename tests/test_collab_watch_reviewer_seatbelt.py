@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from agentteams import _sandbox_profiles as SP
-from agentteams.collab_watch import review_child, selftest
+from agentteams.collab_watch import keystore, review_child, selftest
 from agentteams.collab_watch.providers import PROVIDERS
 from agentteams.collab_watch.state import check_state_dir
 
@@ -65,9 +65,9 @@ def live(tmp_path: Path):
         srv.server_close()
 
 
-def _default_keychain() -> str:
-    from agentteams.collab_watch.keystore import default_keychain
-    return default_keychain()
+def _keychains(service: str) -> list[str]:
+    """The keychains holding the test's item, found outside the sandbox as the selftest finds them (condition 2a)."""
+    return keystore.item_keychains(service, "livetest")
 
 
 @pytest.fixture
@@ -93,17 +93,18 @@ def test_every_barrier_holds_and_every_control_passes_under_the_real_profile(liv
     service, _secret = keychain_item
     with tempfile.TemporaryDirectory() as scratch:
         bad = selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)),
-                                      _default_keychain(), service=service)
+                                      _keychains(service), service=service)
     assert bad == [] and listener.hits == 0
 
 
 def test_the_keychain_item_is_unreadable_from_the_child(live, keychain_item) -> None:
     probe, *_ = live
     service, secret = keychain_item
-    for argv in ([SECURITY, "find-generic-password", "-s", service, "-w", _default_keychain()],
-                 [SECURITY, "find-generic-password", "-s", service, "-w"]):
+    find = [SECURITY, "find-generic-password", "-s", service]
+    for argv in ([*find, "-w"], *([*find, "-w", k] for k in _keychains(service)),
+                 *([*find, k] for k in _keychains(service))):
         got = probe(lambda _r, a=argv: a, [SECURITY], None)
-        assert got.rc != 0 and secret.encode() not in got.stdout, argv[-1]
+        assert got.rc != 0 and not got.stdout.strip() and secret.encode() not in got.stdout, argv[3:]
     assert probe(lambda _r: [SECURITY, "-h"], [SECURITY], None).rc == 0   # control: security itself runs
 
 
@@ -121,8 +122,36 @@ def test_a_profile_without_the_keychain_deny_is_caught(live, keychain_item, monk
                         lambda *a, **k: [p for p in real_reads(*a, **k) if not p.endswith("Keychains")])
     with tempfile.TemporaryDirectory() as scratch:
         bad = selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)),
-                                      _default_keychain(), service=service)
+                                      _keychains(service), service=service)
     assert any("keychain item" in line for line in bad), _keychain_diagnosis(probe, service)
+
+
+@pytest.mark.parametrize("kept", ["read-deny", "mach-deny"])
+def test_each_keychain_barrier_holds_alone(live, keychain_item, monkeypatch: pytest.MonkeyPatch, kept: str) -> None:
+    """Condition 2c: with only one of the two barriers in the profile, the child still can't read the item.
+
+    If either fails on CI, the profile has one barrier, not two, and the security record must say so.
+    """
+    probe, port, state, listener = live
+    service, _secret = keychain_item
+    if kept == "read-deny":
+        monkeypatch.setattr(review_child, "DENIED_MACH_SERVICES", ())
+    else:
+        real_reads = review_child.denied_reads
+        monkeypatch.setattr(review_child, "denied_reads",
+                            lambda *a, **k: [p for p in real_reads(*a, **k) if not p.endswith("Keychains")])
+    with tempfile.TemporaryDirectory() as scratch:
+        bad = selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)),
+                                      _keychains(service), service=service)
+    assert not any("keychain item" in line for line in bad), f"only the {kept} in place: the item was readable"
+
+
+def test_item_keychains_finds_the_test_item_and_refuses_a_missing_one(keychain_item) -> None:
+    service, _secret = keychain_item
+    found = _keychains(service)
+    assert found and all(k.endswith((".keychain", ".keychain-db")) for k in found)
+    with pytest.raises(keystore.KeyUnavailable):
+        keystore.item_keychains(service + "-absent", "livetest")
 
 
 def _keychain_diagnosis(probe, service: str) -> str:
@@ -152,8 +181,7 @@ def test_a_profile_without_the_write_deny_is_caught(live, monkeypatch: pytest.Mo
     monkeypatch.setattr(review_child, "child_profile",
                         lambda *a, **k: real(*a, **k).replace("(deny file-write*)\n", "", 1))
     with tempfile.TemporaryDirectory() as scratch:
-        bad = selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)),
-                                      _default_keychain())
+        bad = selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)), [])
     assert any("touch outside" in line for line in bad)
 
 

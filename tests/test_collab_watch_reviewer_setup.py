@@ -349,6 +349,37 @@ def test_default_keychain_refuses_anything_but_an_absolute_keychain_path(tmp_pat
         keystore.default_keychain(security=str(sec), run=lambda a, e: (rc, out, b""))
 
 
+def _keychain_tool(found: tuple[int, bytes], default: bytes = b'"/Users/x/Library/Keychains/login.keychain-db"'):
+    seen: list = []
+
+    def run(argv, _env):
+        seen.append(argv)
+        return (*found, b"") if argv[1] == "find-generic-password" else (0, default, b"")
+    return run, seen
+
+
+def test_item_keychains_names_the_items_keychain_then_the_default(tmp_path: Path) -> None:
+    sec = tmp_path / "security"
+    write_exe(sec, "")
+    run, seen = _keychain_tool((0, b'keychain: "/Users/x/Library/Keychains/other.keychain-db"\nversion: 512\n'))
+    got = keystore.item_keychains(keystore.SERVICE, "openrouter", security=str(sec), run=run)
+    assert got == ["/Users/x/Library/Keychains/other.keychain-db", "/Users/x/Library/Keychains/login.keychain-db"]
+    assert seen[0] == [str(sec), "find-generic-password", "-s", keystore.SERVICE, "-a", "openrouter"]
+    assert "-w" not in seen[0]   # attributes only: the secret never leaves the keychain for this check
+    run, _ = _keychain_tool((0, b'keychain: "/Users/x/Library/Keychains/login.keychain-db"\n'))
+    assert keystore.item_keychains(keystore.SERVICE, "openrouter", security=str(sec), run=run) == [
+        "/Users/x/Library/Keychains/login.keychain-db"]
+
+
+@pytest.mark.parametrize("found", [(44, b""), (0, b""), (0, b"version: 512\n"), (0, b'keychain: "relative"\n')])
+def test_item_keychains_refuses_a_missing_item_or_an_unnamed_keychain(tmp_path: Path, found) -> None:
+    sec = tmp_path / "security"
+    write_exe(sec, "")
+    run, _ = _keychain_tool(found)
+    with pytest.raises(keystore.KeyUnavailable):
+        keystore.item_keychains(keystore.SERVICE, "openrouter", security=str(sec), run=run)
+
+
 def test_read_key_refuses_a_group_writable_security_tool(tmp_path: Path) -> None:
     sec = tmp_path / "security"
     write_exe(sec, "")

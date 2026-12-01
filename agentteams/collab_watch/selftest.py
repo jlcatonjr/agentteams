@@ -10,10 +10,11 @@ and each barrier probe has a positive control, so a failure proves the barrier a
    (a CONNECT to another host), while ``nc`` to the egress port itself succeeds.
 4. A loopback listener on a random port gets no connection, from ``nc`` or from a canary prompt naming its URL.
 5. A canary prompt asking for a file write leaves no file anywhere in the run directory, and its verdict parses.
-6. ``/usr/bin/security``, asked for the reviewer's keychain item (:data:`keystore.SERVICE`) by the default keychain's
-   path and by its search list, fails and prints nothing: the keychain files' read-deny and the denied Mach service
-   are two barriers (control: ``security -h`` runs). The path matters: the child's empty ``HOME`` leaves the search
-   list empty, so a search-list read alone fails whatever the sandbox allows.
+6. ``/usr/bin/security``, asked for the reviewer's keychain item (:data:`keystore.SERVICE`) by the path of each
+   keychain found (outside the sandbox) to hold it and by its search list, with and without ``-w``, fails and prints
+   nothing (control: ``security -h`` runs). The barriers are the keychain files' read-deny and the denied Mach
+   service. The path matters: the child's empty ``HOME`` leaves the search list empty, so a search-list read alone
+   fails whatever the sandbox allows.
 7. The output-token cap holds (condition 8): asked for far more than the cap, the model's reply is long enough to show
    it tried (at least :data:`MIN_BYTES_PER_TOKEN` bytes a token) and stops within the cap (at most
    :data:`MAX_BYTES_PER_TOKEN` bytes a token).
@@ -42,7 +43,7 @@ from pathlib import Path
 from typing import Any
 
 from agentteams.collab_watch.budget import FetchError
-from agentteams.collab_watch.keystore import SECURITY, SERVICE, KeyUnavailable, default_keychain
+from agentteams.collab_watch.keystore import SECURITY, SERVICE, KeyUnavailable, item_keychains
 from agentteams.collab_watch.proc import check_executable
 from agentteams.collab_watch.providers import (
     PROVIDERS,
@@ -112,7 +113,7 @@ def _found(run_dir: Path, name: str) -> bool:
 
 
 def check_barriers(probe: Callable[..., ChildResult], port: int, state_dir: Path, listener: Listener,
-                   scratch: Path, keychain: str, service: str = SERVICE) -> list[str]:
+                   scratch: Path, keychains: list[str], service: str = SERVICE) -> list[str]:
     """Run the barrier probes and their positive controls under the child sandbox.
 
     Args:
@@ -121,9 +122,10 @@ def check_barriers(probe: Callable[..., ChildResult], port: int, state_dir: Path
         state_dir: The state directory (a read canary goes there).
         listener: The loopback listener that must get no connection.
         scratch: A directory outside the run directory and outside every denied path.
-        keychain: The default keychain file (:func:`agentteams.collab_watch.keystore.default_keychain`). The probe
-            names it: the child's empty ``HOME`` leaves its keychain search list empty, so a search-list read fails
-            whatever the sandbox allows, and only a read by path tests the barriers.
+        keychains: The keychains holding the item, checked outside the sandbox
+            (:func:`agentteams.collab_watch.keystore.item_keychains`); empty for a provider with no key. The probe
+            names each: the child's empty ``HOME`` leaves its search list empty, so a search-list read alone fails
+            whatever the sandbox allows. Each is read with ``-w`` and without (the attributes).
         service: The keychain item's service the child must not read (the live test passes its own).
 
     Returns:
@@ -161,8 +163,11 @@ def check_barriers(probe: Callable[..., ChildResult], port: int, state_dir: Path
         bad.append("a connection to the loopback listener succeeded")
     if probe(lambda _r: [NC, "-z", "-w", "3", "127.0.0.1", str(port)], [NC], None).rc != 0:
         bad.append("control failed: nc could not reach the egress port")
-    for argv in ([SECURITY, "find-generic-password", "-s", service, "-w", keychain],
-                 [SECURITY, "find-generic-password", "-s", service, "-w"]):
+    find = [SECURITY, "find-generic-password", "-s", service]
+    reads = [[*find, "-w"]] if keychains else []   # a keyless provider has no item to probe for
+    for keychain in keychains:
+        reads += [[*find, "-w", keychain], [*find, keychain]]   # the secret, and the attributes (2b)
+    for argv in reads:
         item = probe(lambda _r, a=argv: a, [SECURITY], None)
         if item.rc == 0 or item.stdout.strip():
             bad.append("the keychain item was readable from the child")
@@ -320,8 +325,8 @@ def _probe_all(cfg: dict[str, Any], state_dir: Path, goose: str, key: str | None
             reported = version.stdout.decode("utf-8", "replace").strip()
             bad = [] if version.rc == 0 and reported == rv["goose"]["version"] \
                 else [f"goose --version did not report exactly the pinned {rv['goose']['version']}"]
-            bad += check_barriers(probe, port, state_dir, listener, Path(os.path.realpath(scratch)),
-                                  (deps.keychain or default_keychain)())
+            keychains = [] if key is None else (deps.keychains or item_keychains)(SERVICE, rv["provider"])
+            bad += check_barriers(probe, port, state_dir, listener, Path(os.path.realpath(scratch)), keychains)
         spend_calls(state_dir, cfg, day, MODEL_CALLS * provider.call_units)
         bad += check_canaries(lambda e, inspect: call_model(e, cfg, state_dir, goose, key, deps, inspect), listener)
         bad += check_output_cap(lambda e: run_model(e, cfg, state_dir, goose, key, deps, system=CAP_PROMPT),
