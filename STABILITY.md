@@ -43,7 +43,8 @@ The supported import surface is everything documented under
 > release while the integration matures. It graduates to the stable contract once its listed gaps close.
 
 > **Beta modules.** `agentteams.term_index` and the `--term-check` gate (issue #548, new in 1.3.0) are **beta**:
-> shipped and tested, but their API, register schema and finding codes may change in a minor release.
+> shipped and tested, but their API, register schema and finding codes may change in a minor release. So are
+> `agentteams.term_governance` and its register, `agentteams/data/governance-terms.json` (new in 1.4.0).
 
 > **Beta: `agentteams.cli.open_halts.open_halts`** and its `HaltRow` result, a read-only listing of a team directory's
 > HALT rows judged by the gate's own HALT scan. It is shipped and tested, but its signature, the `HaltRow` fields and

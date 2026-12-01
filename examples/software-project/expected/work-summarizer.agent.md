@@ -221,10 +221,10 @@ it ends the header-absent runaway.
 
 On a commit-bearing day therefore:
 - Produce (or maintain) exactly one `## Plans Implemented` section synthesizing the day's work.
-- **Fold-and-clear:** the incremental/Tier-1 capture channel writes raw breadcrumbs under a
+- **Fold-and-clear:** the incremental capture channel (capture tier 1) writes raw breadcrumbs under a
   `## Incremental Capture (unsynthesized — Tier-1)` section (an *unsynthesized* holding area, not a
   synthesized body). When that section is present, merge its breadcrumbs into `## Plans Implemented`
-  (de-duplicated against commits already covered), then REMOVE the Tier-1 section.
+  (de-duplicated against commits already covered), then REMOVE that capture-tier-1 section.
 - Per the `append` idempotency rule above, when no new evidence exists since the last synthesis,
   do **not** add a fresh addendum — update the `## Plans Implemented` body in place (or no-op).
 

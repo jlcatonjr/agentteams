@@ -152,6 +152,11 @@ to `$CLAUDE_PROJECT_DIR/.claude/hook-notices/term-check.log`. Without `$CLAUDE_P
 advisory: it never blocks a tool call. It exits `0` even when `agentteams` is missing or too old, and the shell's
 error goes into the log. The log grows on every Write or Edit and is not rotated.
 
+## The governance register
+
+agentteams checks its own templates against a governance term register: see
+[`term_governance`](term-governance.md).
+
 ## See also
 
 - [`hooks_emit`](hooks-emit.md): the hooks example block.

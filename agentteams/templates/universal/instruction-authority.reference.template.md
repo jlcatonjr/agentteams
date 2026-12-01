@@ -98,8 +98,10 @@ Outside this project's control, named so nothing below is read as overriding it.
     grant, relax or carve out anything, or remove, narrow or defer an obligation. Its notes section,
     side files and every other file under `references/` keep their tier, and a grant, relaxation or
     carve-out found in a reference is a finding.
-- **C-5 Clearance precedes destruction.** Destructive, bulk, and cross-repository actions require
-  a clearance recorded before execution, not after.
+<!-- term-restatement: C-5 -->
+- **C-5 Clearance precedes destruction.** Destructive, bulk, and cross-repository actions require a
+  recorded clearance *before* execution, not after.
+<!-- /term-restatement -->
 
 **Tier 2 — Live operator instruction.** The human operator's direct request in the current
 session. Outranks everything below. May not weaken Tier 1 except through C-2's waiver path, which
