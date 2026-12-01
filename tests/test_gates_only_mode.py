@@ -433,7 +433,6 @@ def _off_by_the_default_branch(tmp_path: Path) -> Path:
     return team
 
 
-@needs_git
 def _system_trusts_every_directory() -> bool:
     """True when git's system config already sets ``safe.directory = *`` (some CI images do)."""
     import shutil
@@ -447,6 +446,7 @@ def _system_trusts_every_directory() -> bool:
     return "*" in out.stdout.split()
 
 
+@needs_git
 @pytest.mark.parametrize("failure", ["malformed-home-config", "no-git-on-path", "safe-directory"])
 @pytest.mark.parametrize("scenario", ["deleted-locally", "deletion-on-default-branch"])
 def test_any_git_failure_keeps_the_mode_on(tmp_path: Path, monkeypatch, capsys, failure: str,
