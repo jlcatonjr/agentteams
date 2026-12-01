@@ -7,6 +7,8 @@
 * :func:`default_keychain` names the user's default keychain file (``security default-keychain -d user``), so the
   selftest's keychain probe can name it explicitly: the child's empty ``HOME`` leaves its search list empty, and a
   probe that relies on the search list passes whatever the sandbox allows.
+* :func:`item_keychains` finds, without ``-w`` (attributes only), the keychain holding the item, plus the default:
+  the keychains the selftest's probe names, so a probe that fails in the child had something to find.
 * :func:`store_key_argv` is the installer's ``security add-generic-password ... -w`` with no value after ``-w``, so
   ``security`` prompts for the key on the terminal itself: the key never appears in argv or a file, and the installer
   never sees it.

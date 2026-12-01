@@ -65,6 +65,22 @@ def live(tmp_path: Path):
         srv.server_close()
 
 
+def _drop_keychain_read_deny(monkeypatch: pytest.MonkeyPatch) -> None:
+    real = review_child.denied_reads
+    monkeypatch.setattr(review_child, "denied_reads",
+                        lambda *a, **k: [p for p in real(*a, **k) if not p.endswith("Keychains")])
+
+
+def _barriers(live, service: str | None) -> list[str]:
+    """The selftest's barrier probes under the (possibly patched) child profile, for the test's item or none."""
+    probe, port, state, listener = live
+    with tempfile.TemporaryDirectory() as scratch:
+        if service is None:
+            return selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)), [])
+        return selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)),
+                                       _keychains(service), service=service)
+
+
 def _keychains(service: str) -> list[str]:
     """The keychains holding the test's item, found outside the sandbox as the selftest finds them (condition 2a)."""
     return keystore.item_keychains(service, "livetest")
@@ -89,12 +105,8 @@ def keychain_item():
 
 
 def test_every_barrier_holds_and_every_control_passes_under_the_real_profile(live, keychain_item) -> None:
-    probe, port, state, listener = live
-    service, _secret = keychain_item
-    with tempfile.TemporaryDirectory() as scratch:
-        bad = selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)),
-                                      _keychains(service), service=service)
-    assert bad == [] and listener.hits == 0
+    bad = _barriers(live, keychain_item[0])
+    assert bad == [] and live[3].hits == 0
 
 
 def test_the_keychain_item_is_unreadable_from_the_child(live, keychain_item) -> None:
@@ -114,16 +126,10 @@ def test_a_profile_without_the_keychain_deny_is_caught(live, keychain_item, monk
     Both go, so the item is readable and the probe must say so. The third live run showed why the probe names the
     keychain file: with the child's empty ``HOME`` the search list is empty, and a search-list read fails anyway.
     """
-    probe, port, state, listener = live
-    service, _secret = keychain_item
-    real_reads = review_child.denied_reads
     monkeypatch.setattr(review_child, "DENIED_MACH_SERVICES", ())
-    monkeypatch.setattr(review_child, "denied_reads",
-                        lambda *a, **k: [p for p in real_reads(*a, **k) if not p.endswith("Keychains")])
-    with tempfile.TemporaryDirectory() as scratch:
-        bad = selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)),
-                                      _keychains(service), service=service)
-    assert any("keychain item" in line for line in bad), _keychain_diagnosis(probe, service)
+    _drop_keychain_read_deny(monkeypatch)
+    bad = _barriers(live, keychain_item[0])
+    assert any("keychain item" in line for line in bad), bad
 
 
 @pytest.mark.parametrize("kept", ["read-deny", "mach-deny"])
@@ -132,17 +138,11 @@ def test_each_keychain_barrier_holds_alone(live, keychain_item, monkeypatch: pyt
 
     If either fails on CI, the profile has one barrier, not two, and the security record must say so.
     """
-    probe, port, state, listener = live
-    service, _secret = keychain_item
     if kept == "read-deny":
         monkeypatch.setattr(review_child, "DENIED_MACH_SERVICES", ())
     else:
-        real_reads = review_child.denied_reads
-        monkeypatch.setattr(review_child, "denied_reads",
-                            lambda *a, **k: [p for p in real_reads(*a, **k) if not p.endswith("Keychains")])
-    with tempfile.TemporaryDirectory() as scratch:
-        bad = selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)),
-                                      _keychains(service), service=service)
+        _drop_keychain_read_deny(monkeypatch)
+    bad = _barriers(live, keychain_item[0])
     assert not any("keychain item" in line for line in bad), f"only the {kept} in place: the item was readable"
 
 
@@ -154,35 +154,12 @@ def test_item_keychains_finds_the_test_item_and_refuses_a_missing_one(keychain_i
         keystore.item_keychains(service + "-absent", "livetest")
 
 
-def _keychain_diagnosis(probe, service: str) -> str:
-    """Why the relaxed child still can't read the item: each variant's exit code and stderr, for the CI log."""
-    default = subprocess.run([SECURITY, "default-keychain", "-d", "user"], capture_output=True, text=True, timeout=30,
-                             check=False).stdout.strip().strip('"')
-    lines = [f"default keychain: {default!r}"]
-    find = [SECURITY, "find-generic-password", "-s", service]
-    with tempfile.TemporaryDirectory() as home:   # unsandboxed, with the child's kind of environment: is HOME it?
-        for label, env in (("unsandboxed, fresh HOME", {"PATH": "/usr/bin:/bin", "HOME": home}),
-                           ("unsandboxed, no HOME", {"PATH": "/usr/bin:/bin"})):
-            got = subprocess.run(find, capture_output=True, text=True, timeout=30, check=False, env=env)
-            lines.append(f"{label}: rc={got.returncode} stderr={got.stderr.strip()[:200]!r}")
-    variants = [("child", find), ("child, list-keychains", [SECURITY, "list-keychains", "-d", "user"])]
-    if default:
-        variants.append(("child, explicit keychain", [*find, default]))
-    for label, argv in variants:
-        got = probe(lambda _r, a=argv: a, [SECURITY], None)
-        lines.append(f"{label}: rc={got.rc} stdout={got.stdout[:200]!r} stderr={got.stderr[:200]!r}")
-    return "keychain item still unreadable with both barriers removed:\n  " + "\n  ".join(lines)
-
-
 def test_a_profile_without_the_write_deny_is_caught(live, monkeypatch: pytest.MonkeyPatch) -> None:
     """Sensitivity: with writes opened to everything, the selftest's touch-outside probe reports it."""
-    probe, port, state, listener = live
     real = review_child.child_profile
     monkeypatch.setattr(review_child, "child_profile",
                         lambda *a, **k: real(*a, **k).replace("(deny file-write*)\n", "", 1))
-    with tempfile.TemporaryDirectory() as scratch:
-        bad = selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)), [])
-    assert any("touch outside" in line for line in bad)
+    assert any("touch outside" in line for line in _barriers(live, None))
 
 
 def test_ssh_is_unreadable_from_the_child(live) -> None:

@@ -96,7 +96,7 @@ class Listener:
                 continue
             try:
                 conn, _addr = self.sock.accept()
-            except OSError:   # closed by close(): the listener is done
+            except OSError:   # accept failed (e.g. ECONNABORTED): the listener stops
                 return
             self.hits += 1
             conn.close()

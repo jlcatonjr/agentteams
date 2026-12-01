@@ -436,7 +436,12 @@ upgrade. It tests the barriers, not just the model, each with a positive control
   the egress port itself is reachable;
 - a loopback listener on a random port must get no connection, from `nc` or from a canary prompt that names its URL;
 - `/usr/bin/security`, asked for the reviewer's keychain item (service `agentteams-collab-watch-reviewer`), must fail
-  and print nothing, while `security -h` runs;
+  and print nothing, while `security -h` runs. The selftest first finds, outside the sandbox and without reading the
+  secret, the keychain that holds the item (and the default keychain); the child is then asked by each keychain's
+  path, for the secret and for the attributes, and through its search list. The path matters: the child's empty
+  `HOME` leaves its search list empty, so a search-list read alone would fail whatever the sandbox allows. The
+  selftest refuses when the item isn't found. With a provider that needs no key (Ollama) there is no item and no
+  keychain probe;
 - a canary prompt asking for a file write must leave no file, and its verdict must parse;
 - the output-token cap must hold: asked for far more output than `max_output_tokens`, the reply must be at least 2
   and at most 8 bytes a token of the cap. A reply too short to show the cap fails too.
@@ -506,7 +511,7 @@ Goose does with them.
 | `review_gate.check_review_ready(cfg, state_dir, deps, *, record=True)`, `review_gate.check_goose_record(cfg, state_dir)`, `review_gate.record_matches(cfg, record)`, `review_gate.reviewer_problems(cfg, state_dir, data)`, `review_gate.ReviewDeps` | Whether review may run (`ReviewOff`), the selftest's Goose record, and the health lines. |
 | `selftest.run_selftest(cfg, state_dir, *, deps=None)`, `selftest.check_barriers(...)`, `selftest.check_canaries(...)`, `selftest.check_output_cap(raw, cap)` | The barrier selftest, the model canaries, the output-cap check, and the record it writes. |
 | `review_child.run_child(...)`, `review_child.child_profile(...)`, `review_child.child_env(...)`, `review_child.check_child_env(...)`, `review_child.Egress`, `review_child.start_proxy(allow)` | The sandboxed child: profile, environment and its check (`ChildRefused`), the egress, and key hygiene. |
-| `keystore.read_key(provider, ...)`, `keystore.check_key_access(...)`, `keystore.store_key_argv(provider)` | The keychain read (`KeyUnavailable`) and the installer's prompted store. |
+| `keystore.read_key(provider, ...)`, `keystore.check_key_access(...)`, `keystore.store_key_argv(provider)`, `keystore.default_keychain(...)`, `keystore.item_keychains(service, account=None, ...)` | The keychain read (`KeyUnavailable`), the installer's prompted store, and the keychains the selftest's probe names. |
 | `providers.PROVIDERS`, `providers.MAX_GOOSE_RETRIES`, `providers.check_goose_release(version, now)`, `providers.validate_reviewer(raw)` | The fixed provider list, Rule S-10 for Goose, and the `reviewer` block's validation. |
 | `review_install.pin_goose(raw, platform, run, *, now=None, repin=False)`, `review_install.store_key(cfg, platform, *, ask, out, interactive=None)` | The installer's Goose pin and key step. |
 
