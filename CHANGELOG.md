@@ -13,15 +13,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     successful read records its blockers' current status as a baseline, without firing or filing, and logs one
     notice. Only later changes fire. No tracking issue is filed for the rest of that UTC day, because the day's
     filing count was lost with the state. The marks are saved with the fresh state, so a `health` run that saves
-    first keeps them.
-  - **A 403 is a rate limit only when GitHub says so (F8).** `Retry-After`, `X-RateLimit-Remaining: 0` or a body
-    naming a rate limit (GitHub's secondary limit) on a 403, and every 429, back off the backend as before, on all
-    three backends. A plain 403, such as a repository the token can't read, now fails only that repository for the
-    run; it no longer pauses every repository on the backend for 300 s on every run.
+    first keeps them. A corrupt state, or a missing one beside an existing inbox, is also an error and a
+    notification on the next poll; a new, empty state directory stays quiet.
+  - **A 403 is a rate limit only when GitHub says so (F8).** `Retry-After`, `X-RateLimit-Remaining: 0` or a JSON
+    `message` with GitHub's rate-limit text (the secondary limit) on a 403, and every 429, back off the backend as
+    before, on all three backends. Only `message` is read, never `documentation_url`. A plain 403, such as a
+    repository the token can't read, now fails only that repository for the run; it no longer pauses every
+    repository on the backend for 300 s on every run. The run's error names the repository that started a
+    backoff.
   - **Size caps (F9).** When a delivery would take `inbox.jsonl` past 64 MiB, it is moved to
     `inbox.jsonl.full-STAMP` and a new one started, carrying the entries still pending a tracking issue; the run
-    reports it. Before, every poll failed with an uncaught error and the outbox grew. A state file over 16 MiB is now
-    refused with a clear error and exit 2, instead of being treated as corrupt and emptied.
+    reports it. The new inbox is fsynced before the old one is linked aside and replaced, so a crash loses nothing.
+    Before, every poll failed with an uncaught error and the outbox grew. A pending tracking issue whose inbox entry
+    is missing now moves to `issue_check` with an error instead of being dropped. A state file over 16 MiB is now
+    refused instead of being treated as corrupt and emptied: `poll` exits 2, `health` reports it, and both
+    notify.
 - **Who notices:** an operator whose state was lost no longer gets a duplicate tracking issue for a blocker that
   had already cleared, and sees one baseline notice; a blocker that was already clear on the very first run of a new
   install no longer fires. One unreadable repository no longer silences the others. A full inbox is rotated with a

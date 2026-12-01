@@ -123,8 +123,10 @@ def run_poll(cfg: dict[str, Any], watchlist: list[dict[str, Any]], state_dir: Pa
         return {"skipped": f"the last run was less than {cfg['limits']['min_poll_interval_s']} s ago"}
     summary: dict[str, Any] = {"blockers_cleared": 0, "events": 0, "delivered": [], "issues_filed": [], "errors": [],
                                "notices": [], "baselined": 0}
-    if st.reset_reason:
-        summary["errors"].append(st.reset_reason)
+    # A reset's reason is kept in the state until a poll reports it, so a health run that loaded first can't hide it.
+    reset_reason = st.data.pop("reset_reason", None)
+    if reset_reason:
+        summary["errors"].append(clean_line(reset_reason, 300))
     hold = st.data.get("filing_hold")
     if hold == HOLD_PENDING or (hold and not (isinstance(hold, str) and _DAY_RE.match(hold))):
         st.data["filing_hold"] = now.strftime("%Y-%m-%d")
@@ -159,6 +161,10 @@ def run_poll(cfg: dict[str, Any], watchlist: list[dict[str, Any]], state_dir: Pa
     st.data["outbox"] = []
     st.save()
     summary["delivered"] = [e["id"] for e in delivered]
+    if reset_reason and notifier is not None:
+        err = notifier("collab-watch: state reset", "the state was lost; blockers were re-baselined without firing")
+        if err:
+            summary["errors"].append(err)
     if delivered:
         malformed = outputs.write_inbox_md(state_dir, stamp)
         if malformed:
@@ -203,8 +209,16 @@ def _file_pending(cfg: dict[str, Any], st: State, state_dir: Path, summary: dict
               "pending": len(data["issue_pending"])}
     for eid in list(data["issue_pending"]):
         entry = by_id.get(eid)
-        if eid in data["issues"] or entry is None:
+        if eid in data["issues"]:
             data["issue_pending"].remove(eid)
+            st.save()
+            continue
+        if entry is None:   # never dropped silently: the operator decides whether it still needs an issue
+            data["issue_pending"].remove(eid)
+            if eid not in data["issue_check"]:
+                data["issue_check"].append(eid)
+            summary["errors"].append(f"tracking issue for {eid}: its inbox entry is missing, so it was not filed; "
+                                     "moved to issue_check for an operator check")
             st.save()
             continue
         if data["issue_days"][day] >= cap:

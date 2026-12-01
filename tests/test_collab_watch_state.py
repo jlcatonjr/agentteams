@@ -142,10 +142,11 @@ def test_a_reset_state_is_marked_for_a_baseline_and_a_filing_hold(tmp_path: Path
     if content is not None:
         (d / cws.STATE_FILE).write_text(content)
     st = cws.State(d).load("x")
-    assert st.reset and st.data["rebaseline"] == {"done": {}} and st.data["filing_hold"] == cws.HOLD_PENDING
+    assert st.data["rebaseline"] == {"done": {}} and st.data["filing_hold"] == cws.HOLD_PENDING
+    st.data["rebaseline"]["done"]["a/b"] = "t"
     st.save()
-    again = cws.State(d).load()
-    assert not again.reset and again.data["rebaseline"] == {"done": {}}
+    again = cws.State(d).load()   # a sound state is not reset again: the marks are the saved ones
+    assert again.data["rebaseline"] == {"done": {"a/b": "t"}} and again.reset_reason is None
 
 
 def test_an_oversized_state_is_refused_and_left_in_place(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

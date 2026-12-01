@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import stat
 import subprocess
 import sys
@@ -34,9 +35,8 @@ from agentteams.collab_watch.budget import FetchError
 from agentteams.collab_watch.config import SLUG_RE
 from agentteams.collab_watch.fetch import GhBackend
 from agentteams.collab_watch.sanitize import md_cell, md_untrusted
-from agentteams.collab_watch.state import append_private, write_private
+from agentteams.collab_watch.state import INBOX_JSONL, append_private, write_private
 
-INBOX_JSONL = "inbox.jsonl"
 INBOX_MD = "inbox.md"
 OSASCRIPT = "/usr/bin/osascript"
 NOTIFY_TIMEOUT_S = 15
@@ -115,7 +115,10 @@ def rotate_inbox_if_full(directory: Path, incoming: list[dict[str, Any]], stamp:
 
     The old inbox becomes ``inbox.jsonl.full-STAMP`` (never overwritten), and a new one is started holding only the
     entries whose id is in *keep* (pending tracking issues and the outbox), so filing and idempotent delivery still
-    find them. Nothing is deleted.
+    find them. Nothing is deleted, and a crash at any step loses nothing: the new inbox is written to a temporary
+    file and fsynced first, the old one is then hard-linked to its moved-aside name (so ``inbox.jsonl`` is never
+    absent), and only then is the temporary file renamed over ``inbox.jsonl``. A crash before that rename leaves the
+    old inbox in place, and the next delivery rotates again.
 
     Args:
         directory: The state directory.
@@ -145,9 +148,8 @@ def rotate_inbox_if_full(directory: Path, incoming: list[dict[str, Any]], stamp:
     while os.path.lexists(aside):
         n += 1
         aside = path.with_name(f"{INBOX_JSONL}.full-{stamp or 'unknown'}-{n}")
-    os.replace(path, aside)
-    wanted, carried = set(keep), set()
-    fd = os.open(aside, os.O_RDONLY | os.O_NOFOLLOW)
+    wanted, carried, lines = set(keep), set(), []
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     with os.fdopen(fd, "rb") as old:
         while line := old.readline(_MAX_LINE_BYTES):
             try:
@@ -155,8 +157,22 @@ def rotate_inbox_if_full(directory: Path, incoming: list[dict[str, Any]], stamp:
             except ValueError:
                 entry = None   # a malformed line stays in the moved-aside inbox; nothing is carried for it
             if isinstance(entry, dict) and entry.get("id") in wanted and entry["id"] not in carried:
-                append_private(path, json.dumps(entry, sort_keys=True))
+                lines.append(json.dumps(entry, sort_keys=True) + "\n")
                 carried.add(entry["id"])
+    tmp = path.with_name(f".{INBOX_JSONL}.{secrets.token_hex(8)}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        os.write(fd, "".join(lines).encode("utf-8"))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.link(path, aside, follow_symlinks=False)
+    os.replace(tmp, path)
+    dfd = os.open(Path(directory), os.O_RDONLY)
+    try:
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
     return aside.name
 
 

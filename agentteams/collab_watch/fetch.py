@@ -338,7 +338,7 @@ class Fetcher:
         check_path(slug, path)
         self.budget.take(self.backend.name)
         response = self.backend.get(slug, path)
-        self.budget.observe(self.backend.name, response)
+        self.budget.observe(self.backend.name, response, slug)
         return response
 
 

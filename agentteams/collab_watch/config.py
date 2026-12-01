@@ -34,12 +34,13 @@ REF_TEXT = r"[A-Za-z0-9_][A-Za-z0-9._-]{0,199}"
 REF_RE = re.compile(rf"^{REF_TEXT}\Z")
 #: One ``/``-separated segment of a branch name.
 BRANCH_SEG_TEXT = r"[A-Za-z0-9_][A-Za-z0-9._-]*"
-#: A branch in ``repos[].branches`` only (@security SEC-2026-12-01-collab-watch-config-relax): segments joined by
-#: ``/``, at most 200 characters, never ``..``, ``@{``, a segment ending ``.lock``, an empty segment, or a leading or
-#: trailing ``/``. Its ``/`` is sent as ``%2F`` (``branches/SEG%2FSEG``), so it never adds a path segment.
-BRANCH_TEXT = (rf"(?=[^\n]{{1,200}}\Z)(?![^\n]*\.\.)(?![^\n]*@\{{)(?![^\n]*\.lock(?:/|\Z))"
-               rf"{BRANCH_SEG_TEXT}(?:/{BRANCH_SEG_TEXT})*")
-BRANCH_RE = re.compile(rf"^{BRANCH_TEXT}\Z")
+#: A branch in ``repos[].branches`` only (@security SEC-2026-12-01-collab-watch-config-relax), unanchored: segments
+#: joined by ``/``, so never an empty segment or a leading or trailing ``/``. Its ``/`` is sent as ``%2F``
+#: (``branches/SEG%2FSEG``), so it never adds a path segment.
+BRANCH_TEXT = rf"{BRANCH_SEG_TEXT}(?:/{BRANCH_SEG_TEXT})*"
+#: A whole branch name: :data:`BRANCH_TEXT`, at most 200 characters, never ``..``, ``@{`` or a segment ending
+#: ``.lock``.
+BRANCH_RE = re.compile(rf"^(?=[^\n]{{1,200}}\Z)(?![^\n]*\.\.)(?![^\n]*@\{{)(?![^\n]*\.lock(?:/|\Z)){BRANCH_TEXT}\Z")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}\Z")
 WATCH_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,80}\Z")
 ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}\Z")
@@ -154,7 +155,7 @@ def _argv_refusal(argv: list[str]) -> str | None:
     a scanner finding rated high in any category but ``PII`` (a home-directory path is PII-shaped, not dangerous);
     and a credential finding at any severity. The reason never quotes the argv, which stays out of every log.
     """
-    from agentteams.gitdirs import GitDirError, git_dirs
+    from agentteams.gitdirs import worktree_refusal
     from agentteams.scan import scan_content
 
     real = os.path.realpath(argv[0])
@@ -164,12 +165,9 @@ def _argv_refusal(argv: list[str]) -> str | None:
     for arg in argv:
         if not arg or len(arg) > MAX_ARG_CHARS or any(ord(c) < 0x20 or ord(c) == 0x7f for c in arg):
             return "an argument is empty, too long or holds a control character"
-    try:
-        inside = git_dirs(Path(real).parent)
-    except (GitDirError, OSError):
-        return "can't tell whether argv[0] is inside a git worktree"
-    if inside is not None:
-        return "argv[0] is inside a git worktree; install the wrapper outside every checkout"
+    why = worktree_refusal(Path(real).parent, "argv[0]", detail=False)   # the detail could quote argv's path
+    if why:
+        return f"{why}; install the wrapper outside every checkout"
     refused = [f for f in scan_content("\n".join(argv), "<collab-watch-argv>")
                if f.category == "credential" or (f.severity == "high" and f.category != "PII")]
     if refused:
@@ -320,7 +318,7 @@ def check_config_file(path: Path) -> None:
         ConfigError: It is a symlink or not a regular file, is inside a git worktree (or a ``.git`` pointer on its way
             can't be vetted), isn't owned by the current user, or is group- or world-writable.
     """
-    from agentteams.gitdirs import GitDirError, git_dirs
+    from agentteams.gitdirs import worktree_refusal
 
     path = Path(path).absolute()
     try:
@@ -333,12 +331,9 @@ def check_config_file(path: Path) -> None:
         raise ConfigError(f"{path} is not owned by the current user")
     if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
         raise ConfigError(f"{path} is group- or world-writable")
-    try:
-        inside = git_dirs(path.parent)
-    except (GitDirError, OSError) as exc:
-        raise ConfigError(f"can't tell whether {path} is inside a git worktree ({exc})") from exc
-    if inside is not None:
-        raise ConfigError(f"{path} is inside a git worktree; keep the config outside every checkout")
+    why = worktree_refusal(path.parent, str(path))
+    if why:
+        raise ConfigError(f"{why}; keep the config outside every checkout")
 
 
 def repo_config(cfg: dict[str, Any], slug: str) -> dict[str, Any] | None:

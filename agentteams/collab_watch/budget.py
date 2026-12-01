@@ -4,14 +4,16 @@
 
 :class:`RequestBudget` is shared by every read of one run: a per-run request cap, a per-backend backoff, and the
 anonymous backend's allowance of at most 60 requests an hour. A backoff starts on ``Retry-After``,
-``X-RateLimit-Remaining: 0``, a 429, or a 403 whose body says it is a rate limit. A 403 that is none of those (a
-repository the token can't read) is not a rate limit: it fails only that read's source, never the whole backend. Its state lives in the state file's ``rate`` section, so a backoff and the anonymous hour
-survive between runs. Carved out of :mod:`agentteams.collab_watch.fetch`. Integrity-pinned. Stdlib only.
+``X-RateLimit-Remaining: 0``, a 429, or a 403 whose JSON ``message`` is GitHub's rate-limit text. A 403 that is
+none of those (a repository the token can't read) is not a rate limit: it fails only that read's source, never the
+whole backend. Its state lives in the state file's ``rate`` section, so a backoff and the anonymous hour survive
+between runs. Carved out of :mod:`agentteams.collab_watch.fetch`. Integrity-pinned. Stdlib only.
 """
 
 from __future__ import annotations
 
 import datetime as _dt
+import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -24,9 +26,11 @@ ANONYMOUS_HOURLY_MAX = 60
 #: Backoff after a rate limit that names no wait, and the longest backoff any header can ask for.
 DEFAULT_BACKOFF_S = 300
 MAX_BACKOFF_S = 3600
-#: How much of a non-200 body is searched for GitHub's rate-limit message.
+#: How much of a non-200 body is read for GitHub's rate-limit message (an error body is far smaller).
 LIMIT_MESSAGE_SCAN = 64 << 10
-_LIMIT_MESSAGE_RE = re.compile(r"rate[ -]?limit", re.IGNORECASE)
+#: GitHub's rate-limit messages: the primary limit, the secondary limit, and the older abuse-detection wording.
+_LIMIT_MESSAGE_RE = re.compile(r"API rate limit exceeded|secondary rate limit|abuse detection mechanism",
+                               re.IGNORECASE)
 
 
 class FetchError(Exception):
@@ -45,8 +49,8 @@ class RateLimited(FetchError):
 class Response:
     """One reply. ``body`` is set only for a 200; any other status carries no body.
 
-    ``limit_message`` is True when a non-200 body said it was a rate limit (GitHub's secondary limit can answer
-    403 with that message and no rate-limit header); the body itself is not kept.
+    ``limit_message`` is True when a non-200 body's JSON ``message`` was GitHub's rate-limit text (the secondary
+    limit can answer 403 with that message and no rate-limit header); the body itself is not kept.
     """
 
     status: int
@@ -56,24 +60,30 @@ class Response:
 
 
 def mentions_rate_limit(body: Any) -> bool:
-    """Whether a non-200 reply's body says it is a rate limit.
+    """Whether a non-200 reply's JSON ``message`` is GitHub's rate-limit text.
 
-    Fail-safe: anything that can't be read as text (or a dict's ``message``) is not a rate-limit message.
+    Only the ``message`` field is read: ``documentation_url`` and every other field are ignored, so a plain 403 whose
+    docs link mentions rate limits never backs a backend off. Fail-safe: a body that isn't a JSON object with a
+    string ``message`` (unparseable, oversized, another shape) is not a rate limit.
 
     Args:
-        body: The raw bytes, text, or parsed JSON of the body.
+        body: The raw bytes or text of the body, or its parsed JSON.
 
     Returns:
-        True when the first :data:`LIMIT_MESSAGE_SCAN` bytes or characters mention a rate limit.
+        True when the message names a rate limit.
 
     Raises:
         Nothing.
     """
-    if isinstance(body, dict):
-        body = body.get("message")
-    if isinstance(body, (bytes, bytearray)):
-        body = bytes(body[:LIMIT_MESSAGE_SCAN]).decode("latin-1")
-    return isinstance(body, str) and _LIMIT_MESSAGE_RE.search(body[:LIMIT_MESSAGE_SCAN]) is not None
+    if isinstance(body, (bytes, bytearray, str)):
+        if len(body) > LIMIT_MESSAGE_SCAN:
+            return False
+        try:
+            body = json.loads(body)
+        except ValueError:
+            return False
+    message = body.get("message") if isinstance(body, dict) else None
+    return isinstance(message, str) and _LIMIT_MESSAGE_RE.search(message[:1000]) is not None
 
 
 class RequestBudget:
@@ -131,7 +141,7 @@ class RequestBudget:
             self.rate["anonymous"].append(iso(self.now))
         self.used += 1
 
-    def observe(self, backend: str, response: Response) -> None:
+    def observe(self, backend: str, response: Response, source: str = "") -> None:
         """Back off when a reply asks for it.
 
         ``Retry-After`` or ``X-RateLimit-Remaining: 0`` on any reply starts a backoff. A 429 is always a rate limit.
@@ -141,6 +151,8 @@ class RequestBudget:
         Args:
             backend: The backend's name.
             response: The reply.
+            source: The repository whose read got the reply; the error names it, so a run's errors say which
+                repository started the backoff.
 
         Raises:
             RateLimited: The reply is a 429, or a 403 that is a rate limit.
@@ -162,7 +174,9 @@ class RequestBudget:
             wait = min(max(wait, 60), MAX_BACKOFF_S)
             self.rate["backoff_until"][backend] = iso(self.now + _dt.timedelta(seconds=wait))
         if limited:
-            raise RateLimited(f"{backend}: HTTP {response.status}; backing off {wait} s")
+            raise RateLimited(f"{backend}: HTTP {response.status} rate limit on a read of "
+                              f"{source or 'a repository'}; backing off the backend {wait} s")
+
 
 def _digits(value: str | None) -> bool:
     return isinstance(value, str) and value.strip().isascii() and value.strip().isdigit()

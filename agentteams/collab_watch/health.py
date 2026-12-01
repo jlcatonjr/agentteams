@@ -47,8 +47,9 @@ def find_problems(cfg: dict[str, Any], data: dict[str, Any], now: _dt.datetime) 
             problems.append(f"{slug} failing since {since}")
     unconfirmed = data.get("issue_check")
     if isinstance(unconfirmed, list) and unconfirmed:
-        problems.append(f"{len(unconfirmed)} tracking issue(s) may have been filed without confirmation; "
-                        "check the team repository, then clear issue_check in the state")
+        problems.append(f"{len(unconfirmed)} tracking issue(s) need an operator check (a filing that was never "
+                        "confirmed, or a pending issue whose inbox entry is missing); check the team repository, "
+                        "then clear issue_check in the state")
     return problems
 
 

@@ -552,9 +552,15 @@ def test_an_oversized_state_is_refused_not_emptied(tmp_path: Path, monkeypatch: 
     (sd / STATE_FILE).write_text(big)
     with pytest.raises(cws.StateTooLargeError):
         State(sd).load("stamp")
-    for cmd in ("poll", "health"):
-        assert cli.main([*args, cmd, "--no-notify"], backends={"gh": FakeBackend(), "anonymous": FakeBackend()}) == 2
-        assert "larger than" in capsys.readouterr().err
+    notes: list = []
+    backends = {"gh": FakeBackend(), "anonymous": FakeBackend()}
+    assert cli.main([*args, "poll"], backends=backends, notifier=lambda t, m: notes.append(t)) == 2
+    assert "larger than" in capsys.readouterr().err
+    # health reports it as a problem (no crash) and raises a notification, like poll
+    assert cli.main([*args, "health"], backends=backends, notifier=lambda t, m: notes.append(t)) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("UNHEALTHY") and "larger than" in out
+    assert notes == ["collab-watch: state too large"] * 2
     assert (sd / STATE_FILE).read_text() == big and not list(sd.glob("state.json.corrupt-*"))
 
 
@@ -585,3 +591,97 @@ def test_a_command_backend_argv_never_reaches_logs_state_or_inbox(tmp_path: Path
     assert "helper down" in out.out and marker not in out.out + out.err
     for path in (tmp_path / "state").iterdir():
         assert marker not in path.read_text(errors="replace"), path.name
+
+
+# ---------------------------------------------------------------------------------------------- SEC-2026-12-01 impl
+def test_a_rate_limit_names_the_repository_that_started_the_backoff(tmp_path: Path) -> None:
+    cfg = config()
+    wl = watchlist(cfg, {"id": "a", "repo": TEAM, "kind": "issue_closed", "target": 1},
+                   {"id": "b", "repo": UP, "kind": "issue_closed", "target": 2})
+    gh = FakeBackend(table={"issues/1": Response(429), "issues/2": ok({"state": "closed"})})
+    s = _run(cfg, wl, _primed(tmp_path), gh)
+    assert any(f"rate limit on a read of {TEAM}" in e for e in s["errors"])
+
+
+def test_a_lost_state_beside_an_inbox_is_an_error_and_a_notification(tmp_path: Path) -> None:
+    """F7: state.json missing while inbox.jsonl exists means the state was lost: reported, still baselined."""
+    cfg = config()
+    wl = watchlist(cfg, {"id": "b", "repo": TEAM, "kind": "issue_closed", "target": 1})
+    sd = _primed(tmp_path)
+    gh = FakeBackend(table={"issues/1": ok({"state": "closed"})})
+    notes: list = []
+    assert _run(cfg, wl, sd, gh, notes=notes)["delivered"] == ["blocker:b"]
+    (sd / STATE_FILE).unlink()
+    State(sd).load().save()                     # a health run loads and saves first; the reason must survive it
+    notes.clear()
+    s = _run(cfg, wl, sd, gh, now=LATER, notes=notes)
+    assert any("state was lost" in e for e in s["errors"]) and s["delivered"] == []
+    assert notes == [("collab-watch: state reset", "the state was lost; blockers were re-baselined without firing")]
+    s = _run(cfg, wl, sd, gh, now=LATER + dt.timedelta(minutes=10), notes=notes)
+    assert not s["errors"] and len(notes) == 1  # reported once
+
+
+def test_a_fresh_state_directory_stays_quiet(tmp_path: Path) -> None:
+    cfg = config()
+    wl = watchlist(cfg, {"id": "b", "repo": TEAM, "kind": "issue_closed", "target": 1})
+    notes: list = []
+    s = _run(cfg, wl, _sd(tmp_path), FakeBackend(table={"issues/1": ok({"state": "closed"})}), notes=notes)
+    assert not s["errors"] and notes == [] and s["notices"]
+
+
+@pytest.mark.parametrize("crash_at", ["fsync", "replace"])
+def test_a_crash_mid_rotation_loses_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, crash_at: str) -> None:
+    """F9 (SEC-2026-12-01-collab-watch-f7-f9-impl 3): inbox.jsonl is never absent or partial at any crash point."""
+    import os
+
+    class Crash(BaseException):
+        """The process dies here."""
+
+    monkeypatch.setattr(outputs, "MAX_INBOX_BYTES", 4000)
+    cfg = config(**FILING)
+    wl = watchlist(cfg, {"id": "b", "repo": TEAM, "kind": "issue_closed", "target": 1})
+    sd = _primed(tmp_path)
+    st = State(sd).load()
+    st.data["issue_pending"] = ["old:pending"]
+    st.save()
+    old = json.dumps({"id": "old:pending", "kind": "issue_closed", "repo": TEAM}) + "\n" + "".join(
+        json.dumps({"id": f"old:{n}", "pad": "x" * 80}) + "\n" for n in range(60))
+    (sd / outputs.INBOX_JSONL).write_text(old)
+    real_fsync, real_replace = os.fsync, os.replace
+
+    def fsync(fd):
+        if crash_at == "fsync" and any(p.name.startswith(".inbox.jsonl.") for p in sd.iterdir()):
+            raise Crash()
+        return real_fsync(fd)
+
+    def replace(src, dst):
+        if crash_at == "replace" and Path(dst).name == outputs.INBOX_JSONL:
+            raise Crash()
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(os, "replace", replace)
+    gh = FakeBackend(table={"issues/1": ok({"state": "closed"})})
+    with pytest.raises(Crash):
+        _run(cfg, wl, sd, gh, issue_filer=lambda *a: 1)
+    assert (sd / outputs.INBOX_JSONL).read_text() == old            # never absent, never partial
+    monkeypatch.setattr(os, "fsync", real_fsync)
+    monkeypatch.setattr(os, "replace", real_replace)
+    filed: list = []
+    s = _run(cfg, wl, sd, gh, now=LATER, issue_filer=lambda e, c, n, t: filed.append(e["id"]) or 80 + len(filed))
+    assert s["delivered"] == ["blocker:b"] and filed == ["old:pending", "blocker:b"]
+    assert any(p.read_text() == old for p in sd.glob("inbox.jsonl.full-*"))
+
+
+def test_a_pending_issue_without_an_inbox_entry_goes_to_issue_check(tmp_path: Path) -> None:
+    """Never dropped silently: the operator decides."""
+    cfg = config(**FILING)
+    sd = _primed(tmp_path)
+    st = State(sd).load()
+    st.data["issue_pending"] = ["ghost:1"]
+    st.save()
+    filed: list = []
+    s = _run(cfg, [], sd, FakeBackend(), issue_filer=lambda *a: filed.append(a) or 1)
+    data = State(sd).load().data
+    assert data["issue_check"] == ["ghost:1"] and data["issue_pending"] == [] and filed == []
+    assert any("ghost:1" in e and "issue_check" in e for e in s["errors"])

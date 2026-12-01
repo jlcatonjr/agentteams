@@ -32,10 +32,12 @@ from agentteams.atomicio import (
     read_regular_nofollow,
     write_new_atomic,
 )
-from agentteams.gitdirs import GitDirError, git_dirs
+from agentteams.gitdirs import worktree_refusal
 
 APP_DIR = "agentteams-collab-watch"
 STATE_FILE = "state.json"
+#: The inbox's file name (here so the state can tell a lost state from a fresh directory).
+INBOX_JSONL = "inbox.jsonl"
 MAX_STATE_BYTES = 16 << 20
 #: How many seen event ids are kept (newest first).
 MAX_SEEN = 5000
@@ -94,12 +96,9 @@ def check_state_dir(path: Path) -> Path:
     path = Path(path)
     if not path.is_absolute():
         raise StateDirError("the state directory must be an absolute path")
-    try:
-        inside = git_dirs(path)
-    except (GitDirError, OSError) as exc:
-        raise StateDirError(f"can't tell whether {path} is inside a git worktree ({exc}); refusing it") from exc
-    if inside is not None:
-        raise StateDirError(f"{path} is inside a git worktree; the state directory must live outside every checkout")
+    why = worktree_refusal(path, str(path))
+    if why:
+        raise StateDirError(f"{why}; the state directory must live outside every checkout")
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     st = os.lstat(path)
     if not stat.S_ISDIR(st.st_mode):
@@ -162,13 +161,15 @@ class State:
         self.dir = Path(directory)
         self.data: dict[str, Any] = {}
         self.reset_reason: str | None = None
-        self.reset = False
 
     def load(self, stamp: str = "") -> State:
         """Read the state file; a missing one is empty, a corrupt one is moved aside, an oversized one is refused.
 
-        A missing or corrupt file sets :attr:`reset` and marks the fresh state with ``rebaseline`` and
-        ``filing_hold`` (see the module docstring), so the lost blocker results and filing count can't replay.
+        A missing or corrupt file marks the fresh state with ``rebaseline`` and ``filing_hold`` (see the module
+        docstring), so the lost blocker results and filing count can't replay. A corrupt file, or a missing one in a
+        directory that already holds an inbox (the state was lost, not never written), also sets
+        :attr:`reset_reason` and records it in the state's ``reset_reason``, which the next poll reports as an error
+        and a notification. A truly fresh directory stays quiet.
 
         Args:
             stamp: A timestamp for the moved-aside name.
@@ -186,7 +187,10 @@ class State:
             if not isinstance(data, dict) or not all(isinstance(data.get(k, {}), dict) for k in _SECTIONS):
                 raise ValueError("not a state object")
         except FileNotFoundError:
-            data, self.reset = {}, True
+            data, reset = {}, True
+            if os.path.lexists(self.dir / INBOX_JSONL):
+                self.reset_reason = ("the state file is missing but the inbox exists, so the state was lost; starting "
+                                     "from now: blockers re-baselined without firing, tracking issues held today")
         except FileTooLargeError as exc:
             raise StateTooLargeError(
                 f"{path} is larger than {MAX_STATE_BYTES >> 20} MiB; refusing it rather than starting from empty. "
@@ -194,10 +198,15 @@ class State:
         except (OSError, ValueError):
             aside = path.with_name(f"{STATE_FILE}.corrupt-{stamp or 'unknown'}")
             os.replace(path, aside)
-            data, self.reset_reason = {}, f"the state file was corrupt; moved to {aside.name}; starting from now"
-            self.reset = True
-        if self.reset:
+            data, reset = {}, True
+            self.reset_reason = (f"the state file was corrupt; moved to {aside.name}; starting from now: blockers "
+                                 "re-baselined without firing, tracking issues held today")
+        else:
+            reset = False
+        if reset:
             data.update(rebaseline={"done": {}}, filing_hold=HOLD_PENDING)
+        if self.reset_reason:
+            data["reset_reason"] = self.reset_reason
         for key in _SECTIONS:
             data.setdefault(key, {})
         for key in _LISTS:

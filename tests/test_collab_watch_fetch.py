@@ -518,10 +518,18 @@ def test_a_plain_403_is_not_a_rate_limit() -> None:
     assert fetch.get("octo-org/other", "pulls/2").body == {"merged": True}
 
 
+DOCS = "https://docs.github.com/rest/using-the-rest-api/rate-limits-for-the-rest-api#about-secondary-rate-limits"
+
+
 @pytest.mark.parametrize("body,says", [
-    (SECONDARY.encode(), True), ({"message": "API rate limit exceeded for 1.2.3.4."}, True), (SECONDARY, True),
+    (json.dumps({"message": SECONDARY}).encode(), True), ({"message": "API rate limit exceeded for 1.2.3.4."}, True),
+    (json.dumps({"message": SECONDARY}), True),
+    # Only `message` counts: a rate-limit phrase in documentation_url or bare text is not a rate limit.
+    (json.dumps({"message": "Forbidden", "documentation_url": DOCS}).encode(), False),
+    ({"message": "Must have admin rights", "documentation_url": "secondary rate limit"}, False),
+    (SECONDARY.encode(), False), (SECONDARY, False),
     ({"message": "Resource not accessible by integration"}, False), (b"\xff\xfe", False), (None, False),
-    ({"message": ["rate limit"]}, False), (42, False),
+    ({"message": ["rate limit"]}, False), (42, False), (b" " * (cwb.LIMIT_MESSAGE_SCAN + 1), False),
 ])
 def test_mentions_rate_limit_is_fail_safe(body: object, says: bool) -> None:
     assert cwb.mentions_rate_limit(body) is says
@@ -529,15 +537,18 @@ def test_mentions_rate_limit_is_fail_safe(body: object, says: bool) -> None:
 
 @pytest.mark.parametrize("message,says", [(SECONDARY, True), ("Resource not accessible by integration", False)])
 def test_gh_backend_reads_the_limit_message_of_a_403(tmp_path: Path, message: str, says: bool) -> None:
+    """F8 (SEC-2026-12-01-collab-watch-f7-f9-impl 1): the docs link mentions rate limits on every 403; only the
+    message decides."""
     gh = tmp_path / "gh"
     write_exe(gh, gh_script(tmp_path / "r.json", status_line="HTTP/2.0 403 Forbidden", headers="X-A: b",
-                            body={"message": message}, rc=1))
+                            body={"message": message, "documentation_url": DOCS}, rc=1))
     assert cwf.GhBackend(str(gh)).get(UP, "pulls/1") == Response(403, None, {"x-a": "b"}, says)
 
 
 @pytest.mark.parametrize("message,says", [(SECONDARY, True), ("Must have admin rights to Repository.", False)])
 def test_anonymous_backend_reads_the_limit_message_of_a_403(message: str, says: bool) -> None:
-    err = urllib.error.HTTPError("u", 403, "Forbidden", Message(), io.BytesIO(json.dumps({"message": message}).encode()))
+    body = json.dumps({"message": message, "documentation_url": DOCS}).encode()
+    err = urllib.error.HTTPError("u", 403, "Forbidden", Message(), io.BytesIO(body))
     assert cwf.AnonymousBackend(_Opener(err)).get(UP, "issues/4") == Response(403, None, {}, says)
 
 

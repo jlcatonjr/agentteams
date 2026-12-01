@@ -97,7 +97,8 @@ def collect_blockers(entries: list[dict[str, Any]], state: dict[str, Any], fetch
         fetch: The repository's fetcher.
         now: The run's timestamp.
         baseline: Record each blocker's current status without firing (the state was reset); a blocker found
-            cleared is marked ``baseline`` and never fires.
+            cleared is marked ``"baseline": true`` and never fires. Nothing reads that mark: it tells an operator
+            reading ``state.json`` why a cleared blocker has no inbox entry.
 
     Returns:
         ``(updates, cleared_entries)``: blocker id to its new record, and one inbox entry per blocker that cleared

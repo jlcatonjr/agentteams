@@ -93,9 +93,11 @@ A watchlist entry naming a repository the config doesn't list is refused.
     `"public": true`, allows at most 60 requests an hour, and never follows a redirect.
 - **Rate limits.**
   - Each run has a request cap (`limits.max_requests_per_run`).
-  - `Retry-After`, `X-RateLimit-Remaining: 0`, a 429, or a 403 whose body says it is a rate limit (GitHub's secondary
-    limit) starts a backoff for that backend, on any backend and any status. The backoff is kept in the state, so it
-    lasts across runs.
+  - `Retry-After`, `X-RateLimit-Remaining: 0`, a 429, or a 403 whose JSON `message` is GitHub's rate-limit text (the
+    primary or secondary limit) starts a backoff for that backend, on any backend and any status. Only `message` is
+    read: a `documentation_url` that mentions rate limits never counts, and an unparseable body is no limit. The
+    run's error names the repository whose read started the backoff. The backoff is kept in the state, so it lasts
+    across runs.
   - A 403 that is none of those (a repository the token can't read) is not a rate limit. It fails only that
     repository for the run; the backend's other repositories are still read.
   - A run within `limits.min_poll_interval_s` of the last one does nothing. That interval is at least 300 s.
@@ -106,6 +108,8 @@ A watchlist entry naming a repository the config doesn't list is refused.
   - Blockers follow the same rule. After a missing or corrupt state, each repository's first successful read records
     its blockers' status as a baseline without firing (one notice says so), and only later changes fire. No tracking
     issue is filed for the rest of that UTC day, because the day's count was lost with the state.
+  - A corrupt state, or a missing one beside an existing `inbox.jsonl` (the state was lost), is also an error and a
+    notification on the next poll, even when a `health` run loaded it first. A new, empty state directory is quiet.
 - **Events.**
   - Blockers (`pr_merged`, `pr_closed`, `issue_closed`, `tag_exists`, `checks_green`) fire once, on the change.
   - `checks_green` reads GitHub check runs only, one page of 100. It is green only when every run has completed with
@@ -124,9 +128,14 @@ A watchlist entry naming a repository the config doesn't list is refused.
 - **State.**
   - The state directory is created 0700, with files 0600, and is refused inside a git worktree.
   - Writes are atomic, and a corrupt state file is moved aside.
-  - A state file over 16 MiB is refused with a clear error (exit 2), never treated as corrupt and emptied.
+  - A state file over 16 MiB is refused, never treated as corrupt and emptied: `poll` exits 2, `health` reports it
+    as a problem, and both raise a notification.
   - When a delivery would take `inbox.jsonl` past 64 MiB, it is moved to `inbox.jsonl.full-STAMP` and a new one
-    started, carrying the entries still pending a tracking issue. The run reports it as an error; no entry is lost.
+    started, carrying the entries still pending a tracking issue. The new inbox is written and fsynced first, and the
+    old one is hard-linked aside before the new one is renamed in, so a crash at any point loses nothing. The run
+    reports it as an error.
+  - A pending tracking issue whose inbox entry is missing is never dropped: it moves to `issue_check` with an
+    error.
   - An exclusive lock means a second run exits 0.
   - New entries go into the outbox, and the state is saved, before any side effect. Delivery is idempotent by entry id.
 - **Notification.** One per run, with counts only. On macOS it is `/usr/bin/osascript`, with the text passed as argv,
@@ -144,9 +153,9 @@ A watchlist entry naming a repository the config doesn't list is refused.
   - `poll` refuses to run inside an agent session while filing is on, and so does the filing call itself.
   - While filing is on, every command refuses a config file that is a symlink, inside a git worktree, not owned by the
     current user, or group- or world-writable.
-- **Health.** `health` reports three problems: no successful run within `health.stale_after_s`, a source failing for
-  longer than that, and tracking issues awaiting an operator check. It raises one notice per episode and one on
-  recovery.
+- **Health.** `health` reports four problems: no successful run within `health.stale_after_s`, a source failing for
+  longer than that, tracking issues awaiting an operator check (`issue_check`), and a state file over its size cap. It
+  raises one notice per episode and one on recovery.
 
 **Disclosed limit.** The allowlist and the backend choice are policy, not a barrier. The user who runs the service can
 edit its config, and the operator's `gh` token can usually write. A fine-grained, read-only token for the `gh` login

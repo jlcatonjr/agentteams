@@ -251,7 +251,7 @@ def test_a_filing_with_an_unknown_outcome_needs_an_operator_check(tmp_path: Path
     _poll(tmp_path, config(**FILING), ambiguous, now=T0 + dt.timedelta(minutes=10))
     assert attempts == ["blocker:b1"]
     problems = find_problems(config(**FILING), State(tmp_path / "s").load().data, T0)
-    assert any("without confirmation" in p for p in problems)
+    assert any("operator check" in p for p in problems)
 
 
 def test_a_crash_after_the_post_cannot_exceed_the_cap_or_refile(tmp_path: Path) -> None:
