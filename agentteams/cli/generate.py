@@ -27,7 +27,7 @@ from agentteams.cli.routing_at_risk import (assess_routing_loss, guard_update_ov
 from agentteams.cli.update_notices import report_before_write
 from agentteams.cli.write_policy_warning import warn_unnarrowed_adopted
 from agentteams.frameworks.goose_tool_scoping import grant_merge_notice as goose_grant_merge_notice
-from agentteams.cli import security_gate
+from agentteams.cli import agent_runtime_switch, security_gate
 from agentteams.wasm_config import WASM_SUBSTRATE_CLI_KEY  # P20 --wasm-substrate (transient; validated in finalize)
 from agentteams.cli.artifacts import (
     _emit_codex_mcp_if_enabled,  # noqa: F401  (re-exported: tests reach it via generate.)
@@ -159,7 +159,7 @@ def _run_generate_inner(
     # -----------------------------------------------------------------------
     # Step 2: Validate
     # -----------------------------------------------------------------------
-    errors = ingest.validate(description)
+    errors = agent_runtime_switch.apply_flags(description, args) + ingest.validate(description)  # #508 flags
     if errors:
         print("Validation errors:", file=sys.stderr)
         for err in errors:

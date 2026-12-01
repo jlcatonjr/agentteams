@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from tests import _orchestrator_text as _ot
+
 from pathlib import Path
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "agentteams" / "templates"
-ORCH = (TEMPLATES / "universal" / "orchestrator.template.md").read_text(encoding="utf-8")
+ORCH = _ot.template()
 REF = (TEMPLATES / "universal" / "api-impact.reference.template.md").read_text(encoding="utf-8")
 
 
@@ -13,8 +15,7 @@ def test_sub_protocol_gate_and_routing_row_are_fenced():
     begin, end = ORCH.index("<!-- AGENTTEAMS:BEGIN available_workflows"), ORCH.index("<!-- AGENTTEAMS:END available_workflows")
     assert begin < ORCH.index("### API Impact Review") < end
     assert begin < ORCH.index("6b. **API impact (closeout gate") < end
-    rbegin, rend = ORCH.index("<!-- AGENTTEAMS:BEGIN routing_table_rows"), ORCH.index("<!-- AGENTTEAMS:END routing_table_rows")
-    assert rbegin < ORCH.index("`@orchestrator` → API Impact Review") < rend
+    assert "`@orchestrator` → API Impact Review" in _ot.procedures_fence()
     assert "Workflow 15" not in ORCH  # a named sub-protocol, not a numbered workflow
 
 

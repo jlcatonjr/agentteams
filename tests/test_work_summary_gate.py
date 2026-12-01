@@ -4,6 +4,8 @@ conditional on executed work (read-only sessions skip), reachable for ad-hoc ses
 and git-first (a commit-bearing day is never 'planning-only')."""
 from __future__ import annotations
 
+from tests import _orchestrator_text as _ot
+
 from pathlib import Path
 
 import pytest
@@ -16,7 +18,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def _orch() -> str:
-    return (_EXPECTED / "orchestrator.agent.md").read_text(encoding="utf-8")
+    return _ot.rendered(_EXPECTED)
 
 
 def test_work_summary_capture_is_a_blocking_gate():

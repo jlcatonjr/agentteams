@@ -22,7 +22,9 @@ _TEMPLATES = Path(__file__).resolve().parents[1] / "agentteams" / "templates"
 
 _FENCE_BEGIN = re.compile(r"<!--\s*AGENTTEAMS:BEGIN\s+([A-Za-z0-9_]+)", re.MULTILINE)
 _MANIFEST_BLOCK = re.compile(r"SECTION MANIFEST(.*?)-->", re.DOTALL)
-_MANIFEST_ROW = re.compile(r"^\|\s*([A-Za-z0-9_]+)\s*\|\s*([A-Z-]+)\s*\|", re.MULTILINE)
+#: A designation may carry FENCE-CONVENTIONS.md's ``(partial)`` qualifier ("FENCED (partial)"): the fence covers
+#: part of a section. It is read as its designation.
+_MANIFEST_ROW = re.compile(r"^\|\s*([A-Za-z0-9_]+)\s*\|\s*([A-Z-]+)(?:\s+\(partial\))?\s*\|", re.MULTILINE)
 
 _VALID_DESIGNATIONS = {"FENCED", "USER-EDITABLE"}
 
@@ -93,3 +95,10 @@ def test_section_manifest_designations_are_valid(template: Path):
         f"{template.name}: invalid designations {invalid}; expected one of "
         f"{sorted(_VALID_DESIGNATIONS)}"
     )
+
+
+def test_only_the_partial_qualifier_is_read() -> None:
+    """The ``(partial)`` qualifier is read as its designation; any other text after it is not a row."""
+    text = ("<!--\nSECTION MANIFEST\n| a | FENCED (partial) | x |\n| b | FENCED (maybe) | y |\n"
+            "| c | USER-EDITABLE | z |\n-->\n")
+    assert _manifest_rows(text) == {"a": "FENCED", "c": "USER-EDITABLE"}

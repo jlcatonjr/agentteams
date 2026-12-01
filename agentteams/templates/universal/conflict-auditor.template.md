@@ -143,7 +143,7 @@ it records the audit without asking `@conflict-resolution` for a decision.
 
 ### Agent Documentation Layer
 - `.github/agents/*.agent.md` — Agent team files
-- `.github/agents/references/` — Agent reference data
+- `{TEAM_AGENTS_DIR}/references/` — Agent reference data
 
 ### Source Layer (authoritative — read-only)
 <!-- AGENTTEAMS:BEGIN authority_sources_list v=1 -->

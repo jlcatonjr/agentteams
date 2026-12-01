@@ -333,6 +333,55 @@ def print_gate_inactive_note(manifest: dict[str, Any], project_root: Path) -> bo
     return True
 
 
+def runtime_drift(project_root: Path, manifest: dict[str, Any]) -> list[str]:
+    """Warning lines where the live ``.claude/settings.json`` session keys differ from the brief's ``agent_runtime``.
+
+    Compared: ``model``, ``env.CLAUDE_CODE_SUBAGENT_MODEL`` and ``effortLevel`` against the values the settings
+    example carries (:func:`agentteams.frameworks._claude_model.session_values`). A key the example omits (an
+    orchestrator effort of ``max``) is not compared. Nothing is reported when the live file is absent or unreadable
+    (the gate check reports that). Only a level ``effortLevel`` takes (``CLAUDE_SESSION_EFFORTS``) is echoed from
+    the live file, never a model.
+    Advisory: the caller never changes the exit status for these lines.
+
+    Args:
+        project_root: The project root holding ``.claude/settings.json``.
+        manifest: The team manifest (its ``agent_runtime``).
+
+    Returns:
+        One ``warning: …`` line per differing key; empty when all match.
+
+    Raises:
+        agentteams.agent_runtime.AgentRuntimeError: The manifest's ``agent_runtime`` record is malformed.
+    """
+    from agentteams.agent_runtime import CLAUDE_SESSION_EFFORTS
+    from agentteams.frameworks._claude_egress_check import _read
+    from agentteams.frameworks._claude_model import CLAUDE_SUBAGENT_MODEL_ENV, session_values
+
+    live = _read(project_root / ".claude" / "settings.json")
+    if not isinstance(live, dict):
+        return []
+    expected = session_values(manifest)
+    env = live.get("env") if isinstance(live.get("env"), dict) else {}
+    checks = (("model", live.get("model"), expected["model"], "orchestrator model"),
+              (f"env.{CLAUDE_SUBAGENT_MODEL_ENV}", env.get(CLAUDE_SUBAGENT_MODEL_ENV), expected["subagent_model"],
+               "subagent model"),
+              ("effortLevel", live.get("effortLevel"), expected["effortLevel"], "orchestrator effort"))
+    lines = []
+    for key, have, want, what in checks:
+        if want is None or have == want:
+            continue
+        if have is None:
+            found = f"sets no {key}"
+        # Only a level is echoed, never a live model: a model-shaped string can be anything, a key included.
+        elif key == "effortLevel" and isinstance(have, str) and have in CLAUDE_SESSION_EFFORTS:
+            found = f"{key} is {have!r}"
+        else:
+            found = f"{key} is set to another value"
+        lines.append(f"warning: .claude/settings.json {found}; the brief sets {what} {want!r} "
+                     "(merge it from .claude/settings.hooks.example.json)")
+    return lines
+
+
 __all__ = ["GATE_COMMAND", "GATE_NOT_CHECKED", "GATE_NOT_WIRED", "GATE_SCRIPT", "GATE_TOOLS", "GATE_UNKNOWN",
            "GATE_WIRED", "gate_and_deny_merged", "gate_status", "gate_warnings",
-           "print_gate_inactive_note", "verify_emitted_sandbox_merged"]
+           "print_gate_inactive_note", "runtime_drift", "verify_emitted_sandbox_merged"]

@@ -14,8 +14,8 @@ What it reads:
   bookkeeping (open, closed, cleared ...), from a verdict word leading ``decision``.
 * the team's conflict log, ``<team dir>/references/conflict-log.csv`` — ``@conflict-auditor`` findings
   (claimed catches). Clean audits are logged only sometimes, so this gate has **no reliable denominator**.
-* the gitignored plan-step files under ``<root>/tmp/by-week/<week>/`` — steps that name a gate agent: a
-  *lower bound* on firings.
+* the plan-step files under ``<root>/plans/<week>/`` and the earlier, gitignored ``<root>/tmp/by-week/<week>/``
+  (a plan in both is counted once) — steps that name a gate agent: a *lower bound* on firings.
 * the firing log written by the optional gate firing counter (a Claude Code hook a team may wire; see
   ``agentteams/frameworks/_gate_firing_hook_emit.py``) — one row per agent call. Where it exists, every
   gate agent has a call count **from the day the hook was wired**, and nothing earlier. A call count is
@@ -59,12 +59,13 @@ from pathlib import Path
 from typing import Any
 
 from agentteams.liaison_logs import CONFLICT_LOG_CSV, SECURITY_DECISIONS_CSV
+from agentteams.plan_paths import is_week, misnamed_week_folders, plan_files
 from agentteams.plan_steps import read_steps
 
 #: Log locations inside a team directory (the framework's agents directory).
 SECURITY_LOG = Path("references") / SECURITY_DECISIONS_CSV
 CONFLICT_LOG = Path("references") / CONFLICT_LOG_CSV
-PLAN_GLOB = "tmp/by-week/*/*.steps.csv"  # gitignored plan-step files
+PLAN_GLOB = "*/*.steps.csv"  # plan-step files, under each plan folder of agentteams.plan_paths
 
 #: Gate agents whose plan-step mentions are counted as recorded firings.
 GATE_AGENTS = (
@@ -102,7 +103,6 @@ _FALSE_RE = re.compile(
 )
 _SPACE_RE = re.compile(r"[\s_-]+")
 _MONTH_RE = re.compile(r"^(\d{4}-\d{2})")
-_WEEK_RE = re.compile(r"^\d{4}-W\d{2}$")
 _DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _CONDITIONAL_RE = re.compile(
     r"^(?:CONDITIONAL|(?:PASS(?:ED)?|CLEAR(?:ED)?|APPROVED?|ALLOW(?:ED)?) (?:WITH|\(CONDITIONAL))"
@@ -365,18 +365,19 @@ def plan_ledger(root: Path) -> dict[str, Any]:
     """Count plan steps that name a gate agent, per ISO week.
 
     Args:
-        root: Repository root holding the plan-step files (``tmp/by-week``).
+        root: Repository root holding the plan-step files (``plans`` and ``tmp/by-week``).
 
     Returns:
         Weeks covered, plan and step totals, per-gate step counts (a lower bound on firings), the
-        per-week plan count, and how many files were unreadable or had malformed rows.
+        per-week plan count, how many files were unreadable or had malformed rows, and the folders named like a
+        week but not one (week 00 or above 53, one digit, lower case), whose plans are not counted.
     """
     per_gate: Counter[str] = Counter()
     per_week: Counter[str] = Counter()
     steps = plans = unreadable = malformed = 0
-    for path in sorted(root.glob(PLAN_GLOB)):
+    for path in plan_files(root, PLAN_GLOB):
         week = path.parent.name
-        if not _WEEK_RE.match(week):
+        if not is_week(week):
             continue
         try:
             with warnings.catch_warnings(record=True) as caught:
@@ -398,6 +399,7 @@ def plan_ledger(root: Path) -> dict[str, Any]:
         "steps": steps,
         "unreadable_files": unreadable,
         "files_with_malformed_rows": malformed,
+        "misnamed_week_folders": misnamed_week_folders(root),
         "gate_steps": {gate: per_gate[gate] for gate in GATE_AGENTS},
         "plans_by_week": dict(sorted(per_week.items())),
     }
@@ -503,6 +505,9 @@ def build_ledger(root: Path, team_dir: Path | None = None, security_log: Path | 
             "Do not retire a gate on absence of catches alone: first show it still fires on a seeded defect.",
         ],
     }
+    if plans["misnamed_week_folders"]:
+        coverage["notes"].append("Not counted, named like a week but not one (weeks 01-53, upper-case W): "
+                                 + ", ".join(plans["misnamed_week_folders"]) + ".")
     if firings is not None:
         coverage["notes"] += [
             "Agent calls are counted only from the day the firing hook was wired: set them beside catches "

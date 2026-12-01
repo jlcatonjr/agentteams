@@ -19,8 +19,10 @@ This reference defines the **supported public API surface** (documented modules 
 | [`render`](render.md) | Resolve templates and produce rendered agent file content |
 | [`placeholder_scan`](placeholder-scan.md) | `SETUP-REQUIRED.md` lists every `{MANUAL:}` token in the emitted text; one rule for every scanner |
 | [`emit`](emit.md) | Write rendered agent files to disk safely |
+| [`emit_report`](emit-report.md) | The run's printed reports: the dry-run report and the generation summary (carved from emit) |
 | [`fences`](fences.md) | Section-fencing internals (regexes, MergeResult, fenced merge, shrink detection) — carved from emit |
 | [`fence_baseline`](fence-baseline.md) | Per-fence digests of what agentteams authored, so a fence unedited since generation takes a shrinking template update instead of being preserved |
+| [`project_text_carry`](project-text-carry.md) | Carries a team's hand-written paragraphs out of a template-owned fence (the orchestrator's old workflow section, the hygiene reference's project rules) instead of leaving them only in the `.lost` side file |
 | [`fence_twins`](fence-twins.md) | Drops an unfenced pre-fencing copy of a fenced section only on proof (git-derived lineage corpus or the fenced copy); keeps and flags the rest |
 | [`fence_twin_acks`](fence-twin-acks.md) | Operator ledger that acknowledges a kept twin: it turns that twin's fleet REVIEW into a notice, is bound to the twin's exact text and never drops anything |
 | [`whole_body_migration`](whole-body-migration.md) | Retires a legacy whole-body `content` fence beside the fences the render still has, keeping or flagging non-template text; reports a section present twice |
@@ -108,6 +110,8 @@ This reference defines the **supported public API surface** (documented modules 
 | [`handoff_payloads`](handoff_payloads.md) | Typed handoff payload substrate for plan `.steps.csv` artifacts |
 | [`plan_steps`](plan_steps.md) | Tolerant reader for plan `.steps.csv` artifacts |
 | [`plan_header`](plan-header.md) | A short header for plans and reports (type, date, week, topic, state, outcome), written and checked by the tool |
+| [`plan_paths`](plan-paths.md) | Where plans live: the tracked `plans/` folder, then the earlier plan folder, a plan in both read once |
+| [`plan_scan`](plan-scan.md) | Pre-commit scan of staged `plans/` files; a secret or a home-directory path refuses the commit |
 | [`plan_steps_todo`](plan-steps-todo.md) | TodoWrite projection of plan `.steps.csv` (CSV is canonical; TodoWrite is the projection) |
 | [`liaison_logs`](liaison-logs.md) | Cross-repository coordination logs and artifacts |
 | [`mcp_need`](mcp-need.md) | Agent MCP-need protocol under the orchestrator-only switch: the procedure reference and the need register |
@@ -210,6 +214,7 @@ This reference defines the **supported public API surface** (documented modules 
 | [`learned_blocks`](learned-blocks.md) | Pure-text parse/compose/verify of the learned block in markdown agent files and goose recipes |
 | [`branch_inventory`](branch-inventory.md) | `--branch-inventory`: read-only branch classification (ancestry, Merged-by-PR via the GitHub API, holds) and a leased deletion plan |
 | [`branch_model`](branch-model.md) | Brief `git_workflow`: trunk or integration-branch model; the integration rows and reference; the integration branch the branch tools keep |
+| [`agent_runtime`](agent-runtime.md) | Brief `agent_runtime`: model and reasoning effort per role (orchestrator, subagents, per agent) on every provider; default effort medium |
 | [`github_management`](github-management.md) | Brief `github_management`: the constitution's GitHub management section (gh/git by role; never consent to a gate prompt) |
 | [`release_required_checks`](release-required-checks.md) | `python -m agentteams.release_required_checks`: switch the default branch's required checks when a release renames a CI job (fingerprint-approved `--apply`, backup and `--restore`) |
 | [`agent_refactor_codes`](agent-refactor-codes.md) | Brief `agent_refactor`: the opt-in AR-01..AR-10 violation-code section for `@agent-refactor`, with the AR-05 line budget |

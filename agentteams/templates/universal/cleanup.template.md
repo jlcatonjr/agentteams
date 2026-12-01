@@ -28,7 +28,7 @@ You remove stale files from {PROJECT_NAME}: abandoned intermediate outputs, buil
 | Primary deliverables | `{PRIMARY_OUTPUT_DIR}*` | Core authored output |
 | Reference database | `{REFERENCE_DB_PATH}` | Source of truth for references |
 | Agent files | `.github/agents/*.agent.md` | Team governance |
-| Agent reference data | `.github/agents/references/*` | Agent reference data |
+| Agent reference data | `{TEAM_AGENTS_DIR}/references/*` | Agent reference data |
 | Project instructions | `copilot-instructions.md` | Project conventions |
 | Style references | `{STYLE_REFERENCE_PATH}` | Standards reference |
 | Referenced assets | Any file referenced in a primary deliverable | Content dependency |

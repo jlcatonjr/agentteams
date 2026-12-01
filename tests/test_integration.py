@@ -158,8 +158,11 @@ def test_research_project_pipeline(tmp_path):
     assert "Update Compatibility Source Pack" in content
     assert "--update --merge" in content
     assert "Workflow 0: Request Intake and Problem Framing (Mandatory)" in content
-    assert "Identify the domain of the problem/request" in content
-    assert "Invoke `@adversarial` and `@conflict-auditor` on the findings report" in content
+    # The steps live in the procedures reference the index's read line names.
+    assert "references/orchestrator-workflows.reference.md" in content
+    procedures = (tmp_path / "references" / "orchestrator-workflows.reference.md").read_text(encoding="utf-8")
+    assert "Identify the domain of the problem/request" in procedures
+    assert "Invoke `@adversarial` and `@conflict-auditor` on the findings report" in procedures
 
 
 # ---------------------------------------------------------------------------

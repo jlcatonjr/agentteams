@@ -39,6 +39,7 @@ import unicodedata
 from pathlib import Path
 
 from agentteams.atomicio import read_regular_nofollow, replace_no_follow
+from agentteams.plan_paths import is_week, week_folder
 from agentteams.sandbox_handoff import iso_week
 
 #: Header fields, in the order they are written.
@@ -64,9 +65,6 @@ MAX_BYTES: int = 5_000_000
 _FENCE = "---"
 #: Unicode categories no value may hold: control, format (bidi marks, zero-width), line and paragraph separators.
 _REFUSED_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})
-#: Stricter than the week patterns in ``gate_catch_ledger`` and ``redteam.workflow_trace``: this one is a
-#: check on what an author's file says, so week 00 and week 54 are refused.
-_WEEK_RE = re.compile(r"^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")  # ``date.fromisoformat`` alone also accepts 20261128 and 2026-W48-6
 _PLAIN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _./,()-]*$")
 
@@ -152,7 +150,7 @@ def problems(fields: dict[str, str] | None, path: Path | str) -> list[str]:
     Args:
         fields: A header from :func:`parse`, or ``None`` for a document without one.
         path: The document, used to check ``type`` against the file name and ``week`` against a
-            ``by-week/YYYY-Www`` folder in the path.
+            ``plans/YYYY-Www`` or ``by-week/YYYY-Www`` folder in the path.
 
     Returns:
         One sentence per problem.
@@ -189,11 +187,11 @@ def problems(fields: dict[str, str] | None, path: Path | str) -> list[str]:
         except ValueError:
             found.append(f"date {date!r} is not YYYY-MM-DD")
     week = fields.get("week", "")
-    if "week" in fields and not _WEEK_RE.match(week):
+    if "week" in fields and not is_week(week):
         found.append(f"week {week!r} is not YYYY-Www")
     folder = _folder_week(path)
-    if folder and _WEEK_RE.match(week) and week != folder:
-        found.append(f"week is {week} but the file is under by-week/{folder}")
+    if folder and is_week(week) and week != folder:
+        found.append(f"week is {week} but the file is in the week folder {folder}")
     if "topic" in fields and not fields["topic"]:
         found.append("topic is empty")
     state = fields.get("state", "")
@@ -210,11 +208,7 @@ def _implied_type(path: Path | str) -> str | None:
 
 
 def _folder_week(path: Path | str) -> str | None:
-    parts = Path(path).parts
-    for number, part in enumerate(parts[:-1]):
-        if part == "by-week" and _WEEK_RE.match(parts[number + 1]):
-            return parts[number + 1]
-    return None
+    return week_folder(path)
 
 
 def _require_text(**values: object) -> None:
@@ -228,7 +222,7 @@ def new_header(path: Path | str, *, topic: str, kind: str | None = None, date: d
     """Write a header at the top of a document, creating the file when it does not exist.
 
     ``type`` comes from the file name (``.plan.md``, ``.report.md``) unless *kind* is given;
-    ``week`` from a ``by-week/YYYY-Www`` folder in the path, else from the ISO week of the date.
+    ``week`` from a ``plans/YYYY-Www`` or ``by-week/YYYY-Www`` folder in the path, else from the ISO week of the date.
     The rest of an existing file is kept byte for byte below the header, after one blank line; a
     leading byte-order mark is dropped, since the header must come first. A file that does not exist
     yet, or holds only white space, gets the type's required section headings below the header.

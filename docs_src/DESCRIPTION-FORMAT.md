@@ -301,6 +301,18 @@ integration rows to `@git-operations`, `@pr-manager` and the merge and branch-li
 Vulnerability-fix PRs target it unless `vulnerability_scanning.base_branch` says otherwise. A trunk team renders
 byte-identically to one without the block. See [Branches, releases and contributions](release-and-branching.md).
 
+### `legacy_plan_folder`
+
+Optional opt-out, `false` by default. A team saves the plan rule's plan and steps CSV in the tracked folder
+`plans/YYYY-Www/` and commits them before the session closes; its instruction file carries a fenced
+"Plans are committed" section (`session_work_rule`) that says so. `true` keeps the earlier wording,
+`tmp/by-week/YYYY-Www/` (a folder most repositories gitignore), and leaves that section out of the render. The
+tools that read plans (session scan, gate-catch ledger, work summaries) read `plans/` and `tmp/by-week/` either way.
+
+```json
+"legacy_plan_folder": true
+```
+
 ### `reference_db_path`
 
 **Type:** string (path) or null  

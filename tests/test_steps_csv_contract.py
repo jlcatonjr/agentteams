@@ -8,6 +8,8 @@ G-05-5  parallel_plan scheduled rows that were already `done`.
 
 from __future__ import annotations
 
+from tests import _orchestrator_text as _ot
+
 import json
 from pathlib import Path
 
@@ -144,7 +146,7 @@ def test_runnable_propagates_waiting_transitively():
 
 
 def test_final_check_part_a_runs_the_validator():
-    orch = (Path(__file__).resolve().parents[1] / "agentteams/templates/universal/orchestrator.template.md").read_text()
+    orch = _ot.template()
     part_a = orch[orch.index("#### Part A — Within-Plan Issues"):orch.index("#### Part B")]
     assert "python -m agentteams.plan_steps --check" in part_a
     assert "`in_progress`" in part_a and "`pending` or `blocked`" not in part_a

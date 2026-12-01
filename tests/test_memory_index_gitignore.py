@@ -282,3 +282,13 @@ def test_a_name_that_looks_like_pathspec_magic_is_classified_literally(tmp_path:
     rels = _rels({"memory_index_extra_dirs": ["*.md"]}, root)
     assert (":(top).md" in rels) is (ignore == "unrelated/\n")  # ignored: left out; negative control: indexed
     assert "references/policy.md" in rels
+
+
+def test_tracked_plans_are_indexed_and_an_ignored_plan_folder_is_not(tmp_path: Path):
+    root = _project(tmp_path)
+    plan = root / "plans" / "2026-W48" / "p.plan.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("# p\n\nbody text\n", encoding="utf-8")
+    assert "plans/2026-W48/p.plan.md" in _rels({}, root)
+    (root / ".gitignore").write_text("plans/\n", encoding="utf-8")  # negative control: an ignored plans/ stays out
+    assert "plans/2026-W48/p.plan.md" not in _rels({}, root)

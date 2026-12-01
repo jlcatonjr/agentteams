@@ -45,8 +45,8 @@ _PRUNE_DIRS = {
 # records whose references to past state are expected to "age" and are not actionable
 # staleness. ``tmp/`` is the conventional scratch dir (gitignored in some repos, tracked
 # in others — skip it either way); ``examples/`` holds fixture trees (``expected/``);
-# ``workSummaries/`` are dated point-in-time logs.
-_SKIP_PREFIXES = ("examples/", "workSummaries/", "tmp/")
+# ``workSummaries/`` are dated point-in-time logs, and so are the plans in ``plans/``.
+_SKIP_PREFIXES = ("examples/", "workSummaries/", "tmp/", "plans/")
 
 # Generated/live-data paths whose churn is expected; suppressed from all but Tier-1
 # conflict-marker findings. Seeded from fleet's churn-suppression denylist.

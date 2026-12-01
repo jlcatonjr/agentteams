@@ -6,6 +6,8 @@ Asserts against the committed example snapshots (the canonical generative output
 in sync with the templates by tests/test_integration.py::test_snapshot_comparison)."""
 from __future__ import annotations
 
+from tests import _orchestrator_text as _ot
+
 from pathlib import Path
 
 import pytest
@@ -53,7 +55,7 @@ def test_reference_has_post_merge_deployment_verification_section():
 def test_orchestrator_closeout_gate_is_inside_a_fence():
     """The orchestrator tie-in lives in Workflow 11 (Part B), inside the
     `available_workflows` fence, so it propagates to existing teams on --update --merge."""
-    orch = _read("orchestrator.agent.md")
+    orch = _ot.rendered(_EXPECTED)
     assert "CI/CD deployment verification (closeout gate)" in orch
     # It is conditional (must not be an unconditional network dependency).
     assert "Only when this session pushed or merged" in orch

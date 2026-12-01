@@ -115,6 +115,7 @@ class Meter:
         self.dlp_blocks: Counter[str] = Counter()
         self.dlp_redactions: Counter[str] = Counter()
         self.dlp_response_flags: Counter[str] = Counter()
+        self.efforts: Counter[str] = Counter()   # relayed calls per reasoning effort (the level only, never content)
         self.lock = threading.Lock()
 
     def exhausted_reason(self) -> str:
@@ -233,6 +234,15 @@ class Meter:
             self.dlp_redactions.update(counts)
             self._persist()
 
+    def effort(self, level: str) -> None:
+        """Count a relayed call's reasoning effort (``efforts``): a :data:`~.gateway_dialects.EFFORTS_COUNTED` name
+        or ``other``; a call that sets none is not counted."""
+        if not level:
+            return
+        with self.lock:
+            self.efforts[level if level in d.EFFORTS_COUNTED else "other"] += 1
+            self._persist()
+
     def dlp_response(self, cls: str) -> None:
         """Count an upstream reply in which a DLP block class was seen (``dlp_response_flags``; not altered)."""
         with self.lock:
@@ -261,6 +271,7 @@ class Meter:
                            "dlp_blocks": dlp.from_mapping(self.dlp_blocks),
                            "dlp_redactions": dlp.from_mapping(self.dlp_redactions),
                            "dlp_response_flags": dlp.from_mapping(self.dlp_response_flags),
+                           "efforts": dict(sorted(self.efforts.items())),
                            "updated": datetime.now(UTC).isoformat()}, indent=2)
         tmp = self.out.with_name(f".{self.out.name}.tmp")
         replaced = False
@@ -400,7 +411,8 @@ def make_handler(*, model: str = "", key: str = "", upstream: str = "https://ope
                     meter.refuse(f"{dialect}: {why}")
                     self._deny(402, why, dialect)
                     return
-                try:
+                try:   # counted inside: a failed spend.json write still releases the reservation
+                    meter.effort(checked.effort)
                     self._relay(dialect, checked, headers)
                 finally:
                     if tokens:

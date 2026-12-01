@@ -18,6 +18,7 @@ from agentteams.manifest_format import (
     format_s10_exempt_repos,
     s10_cooldown_placeholders,
 )
+from agentteams.plan_paths import apply_plan_folder
 from agentteams.tool_version_source import tool_version_placeholders
 
 
@@ -92,6 +93,8 @@ def render_all(
             # Rule S-10's cooldown bullet: swapped only when cli/s10_deprecation_gate authorized it (#592).
             template_text = apply_s10_cooldown_deprecation(
                 template_text, manifest.get("s10_cooldown_deprecated_authorized"))
+            # A team whose brief sets legacy_plan_folder keeps tmp/by-week and gets no session_work_rule section.
+            template_text = apply_plan_folder(template_text, placeholder_map.get("PLAN_DIR"))
             content = resolve_placeholders(template_text, placeholder_map)
 
         results.append((output_path, content))

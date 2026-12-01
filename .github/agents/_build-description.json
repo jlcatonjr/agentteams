@@ -291,6 +291,7 @@
     "level": "scan"
   },
   "pr_management": true,
+  "legacy_plan_folder": true,
   "git_workflow": {
     "branch_model": "integration",
     "integration_branch": "dev",

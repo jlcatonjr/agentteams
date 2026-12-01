@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from tests import _orchestrator_text as _ot
+
 import datetime
 from pathlib import Path
 
@@ -93,7 +95,7 @@ def test_check_names_each_problem(plan: Path) -> None:
     found = ph.check(plan)
     for expected in ("unknown field 'owner'", "field 'topic' is missing", "field 'outcome' is missing",
                      "type is 'report' but the file name ends in .plan.md", "date '28/11/2026' is not YYYY-MM-DD",
-                     "week is 2026-W47 but the file is under by-week/2026-W48", "state 'finished' is not one of"):
+                     "week is 2026-W47 but the file is in the week folder 2026-W48", "state 'finished' is not one of"):
         assert any(expected in line for line in found), (expected, found)
 
 
@@ -220,7 +222,8 @@ def test_cli(plan: Path, capsys: pytest.CaptureFixture[str]) -> None:
 
 
 def test_the_orchestrator_template_names_the_command() -> None:
-    template = (Path(ph.__file__).parent / "templates" / "universal" / "orchestrator.template.md").read_text(encoding="utf-8")
+    # The orchestrator's procedures live in its workflows reference; read the template with them spliced in.
+    template = _ot.template()
     assert "python -m agentteams.plan_header --new <that file> --topic '<subject words>'" in template
     assert "--outcome '<one sentence>'" in template
     line = next(ln for ln in template.splitlines() if "agentteams.plan_header" in ln)
@@ -249,7 +252,7 @@ def test_report_sections_accept_their_alternative_names(tmp_path: Path) -> None:
 def test_the_instruction_templates_state_the_sections() -> None:
     root = Path(ph.__file__).parent / "templates"
     for rel in ("copilot-instructions.template.md", "universal/orchestrator.template.md"):
-        text = (root / rel).read_text(encoding="utf-8")
+        text = _ot.template() if rel.startswith("universal/orchestrator") else (root / rel).read_text(encoding="utf-8")
         assert "`## Design`, `## Steps` and `## Acceptance`" in text, rel
 
 
@@ -282,3 +285,14 @@ def test_a_whitespace_only_file_gets_the_skeleton_and_a_headerless_file_only_fai
     other = tmp_path / "y.plan.md"
     other.write_text("# No sections\n", encoding="utf-8")
     assert ph.check(other) == ["no header"]
+
+
+def test_the_tracked_plan_folder_gives_the_week_too(tmp_path: Path) -> None:
+    plan = tmp_path / "plans" / "2026-W48" / "census.plan.md"
+    plan.parent.mkdir(parents=True)
+    assert ph.new_header(plan, topic="x", date=datetime.date(2026, 12, 25))["week"] == "2026-W48"
+    plan.write_text(plan.read_text(encoding="utf-8").replace("week: 2026-W48", "week: 2026-W47"), encoding="utf-8")
+    assert "week is 2026-W47 but the file is in the week folder 2026-W48" in ph.check(plan)
+    other = tmp_path / "plans" / "notes" / "census.plan.md"  # negative control: not a week folder
+    other.parent.mkdir(parents=True)
+    assert ph.new_header(other, topic="x", date=datetime.date(2026, 12, 25))["week"] == "2026-W52"

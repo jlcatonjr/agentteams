@@ -21,7 +21,8 @@ from pathlib import Path
 import pytest
 
 from agentteams.cli.sync_switch import run_sync_cli
-from agentteams.interop_helpers import FENCE_DOWNGRADE_NOTICE, keep_newer_fences, merge_instruction_file
+from agentteams.interop_helpers import (FENCE_DOWNGRADE_NOTICE, keep_newer_fences, merge_instruction_file,
+                                        template_fence_versions)
 from agentteams.multi_sync import run_sync, sync_init
 from agentteams.sync_hub_refresh import refresh_hub_instructions
 from agentteams.sync_pin import update_last_synced_commit
@@ -288,7 +289,8 @@ def test_a_version_above_the_newest_template_is_not_kept() -> None:
     planted = _V3.replace("constitutional_core v=3", "constitutional_core v=999")
     merged, notice = merge_instruction_file(_V3, planted)
     assert merged is not None and "constitutional_core v=3" in merged and "v=999" not in merged
-    assert "above the newest template's v=3" in notice and FENCE_DOWNGRADE_NOTICE not in notice
+    newest = template_fence_versions()["constitutional_core"]   # the shipped templates' ceiling, not a literal
+    assert f"above the newest template's v={newest}" in notice and FENCE_DOWNGRADE_NOTICE not in notice
 
 
 def test_cli_refresh_refuses_to_combine_with_sync(tmp_path: Path, capsys) -> None:
