@@ -668,6 +668,12 @@ Standalone: install (or sentinel-merge) the pre-commit hook that refreshes
 Idempotent, and it preserves any pre-existing hook body outside its sentinel markers. Target
 repo resolved from `--output` / `--project`, defaulting to the current directory.
 
+In an agent session (one of the agent-host variables `update_lock.INVOKER_ENV_MARKERS` names, such as `CLAUDECODE`
+or `GOOSE_SESSION_ID`, is set) the hook does not refresh or stage the two maps, because they are built from the
+working tree and would carry other sessions' uncommitted edits into the commit. It prints one line instead. Set
+`git config agentteams.hookAgentRefresh true` to keep the refresh there. The env-file guard and the API impact check
+run as usual. Hooks installed earlier change only when reinstalled.
+
 ### `--no-git-hooks`
 
 Opt **out** of the default behaviour where a successful generate or update auto-installs that
@@ -1164,8 +1170,8 @@ the dispatched agent's registered prefixes and every remaining argument matches 
 
 ### `--discard-user-regions`
 
-With `--overwrite`: drop the user-editable `## Project-Specific Notes` / `## Project-Specific Rules` regions
-instead of carrying them into the new files. By default `--overwrite` carries each region and prints it,
+With `--overwrite`: drop the user-editable `## Project-Specific Notes` / `## Project-Specific Rules` /
+`## Project Layout` regions instead of carrying them into the new files. By default `--overwrite` carries each region and prints it,
 since carried text is instruction-bearing. See [`user_regions`](api-reference/user-regions.md).
 
 ### `--serve-requests`
@@ -1450,11 +1456,38 @@ Read-only: list every entry in `references/exception-registry.json` under `--out
 
 ### `--sign-decision`
 
-**Operator-only.** Mint an **Ed25519-signed** constraint-relaxing security decision from a JSON spec (`date`, `action_reviewed`, `verdict`, the structured `effect_*` fields, `derives_from`, `key_id`, `author`) and append it to `references/security-decisions.log.csv` under `--output`/`--project` (else CWD), which must be a **team dir** — it must hold `references/agent-privilege.json` or `references/build-log.json` (e.g. `--output .claude/agents`); anything else is refused, because the gate never reads a log outside the team dir (F-2; `--project .` always names the project root and is therefore refused). The new signature is verified against that team's `references/authorized-verify-keys/<key_id>.pub.pem` before the row is appended, so a key provisioned into the wrong dir fails at mint time. When the log has a `text_digest` column (a new log does; `--migrate-decision-log` adds it), the row's `text_digest` is computed from its `conditions` and `evidence` (a spec cannot supply one) and signed, so editing that text later makes the row fail verification; into a log without the column a **constraint-relaxing** row is refused, naming `--migrate-decision-log` (so deleting the column cannot downgrade a relaxing row to an unbound one), and any other row signs as before with a one-line notice that its text is not bound. The operator private key is read from the file named by `AGENTTEAMS_DECISION_ED25519_KEYFILE` — never from an agent environment. When the variable is unset, the key for the spec's `key_id` is taken from `~/.config/agentteams/keys/decision-signing-<key_id>.pem` (the provisioning script's name), and that path is printed before the confirm gate; a set variable always wins. Before writing, it refuses a categorically non-eligible decision (one that would write a governance/trust root, such as the verify-key store) and prints the row's full **derived material effect** for a deliberate second look. This is the *only* minter of Ed25519 relaxing rows. Keep the key in `~/.config/agentteams/keys/` (the provisioning script's default; `--migrate` moves keys from the old `~/.config/agentteams/` location): every emitted sandbox read-denies that directory, so once the key lives there the key **file** is unreadable in-sandbox and running `--sign-decision` there fails closed. For the Claude arm on Linux that was verified on 2026-09-30 (PF1; Claude Code 2.1.251, Ubuntu, with Claude Code's documented bwrap AppArmor profile installed), and it holds only for the file: the environment variables `AGENTTEAMS_DECISION_ED25519_KEYFILE` and `AGENTTEAMS_*_SIGNING_KEY` **are inherited** by Claude-sandboxed commands (only `sandbox/confine-run.sh` scrubs the environment), so never export them into the shell that launches an agent. A keyfile outside `keys/`, symlinked, or wider than mode 600 draws a warning but still signs. A relaxing authorization is *valid-but-insufficient* under HMAC — only this Ed25519 signature, verified against the public key in the team's `references/authorized-verify-keys/<key-id>.pub.pem` (provisioned with the operator helper's `--team-dir`), clears the elevated path in a governed workspace. Since rc.11 the gate also dispatches on the row's signed `sig_scheme` everywhere else: a row declaring `ed25519` — any authorizing verdict, `PASS`, `CONDITIONAL PASS` or `HALT-RETRACTED`, with `enforce_decision_signing` on or off — is verified against that team's public key and never falls back to HMAC, so an operator-signed retraction clears its HALT and no `AGENTTEAMS_DECISION_SIGNING_KEY` is needed in the render environment. A failed Ed25519 check fails closed; `text_digest`, the author roster and the retraction evidence rule still apply, and HMAC rows are unchanged.
+**Operator-only.** Mint an **Ed25519-signed** constraint-relaxing security decision from a JSON spec (`date`, `action_reviewed`, `verdict`, the structured `effect_*` fields, `derives_from`, `key_id`, `author`) and append it to `references/security-decisions.log.csv` under `--output`/`--project` (else CWD), which must be a **team dir** — it must hold `references/agent-privilege.json` or `references/build-log.json` (e.g. `--output .claude/agents`); anything else is refused, because the gate never reads a log outside the team dir (F-2; `--project .` always names the project root and is therefore refused). The new signature is verified against that team's `references/authorized-verify-keys/<key_id>.pub.pem` before the row is appended, so a key provisioned into the wrong dir fails at mint time. When the log has a `text_digest` column (a new log does; `--migrate-decision-log` adds it), the row's `text_digest` is computed from its `conditions` and `evidence` (a spec cannot supply one) and signed, so editing that text later makes the row fail verification; into a log without the column a **constraint-relaxing** row is refused, naming `--migrate-decision-log` (so deleting the column cannot downgrade a relaxing row to an unbound one), and any other row signs as before with a one-line notice that its text is not bound. The operator private key is read from the file named by `AGENTTEAMS_DECISION_ED25519_KEYFILE` — never from an agent environment. When the variable is unset, the key for the spec's `key_id` is taken from `~/.config/agentteams/keys/decision-signing-<key_id>.pem` (the provisioning script's name), and that path is printed before the confirm gate; a set variable always wins. Before writing, it refuses a categorically non-eligible decision (one that would write a governance/trust root, such as the verify-key store) and prints the row's full **derived material effect** for a deliberate second look. It also refuses, before the key is read, an authorizing row (`PASS`, `CONDITIONAL PASS`, `HALT-RETRACTED`) whose author (`author`, or the log's `requesting_agent` or `owner` column, as the log will store it) is not on the team's `references/security-approvers.txt` roster (`security` when that file is absent), because the gate refuses such a row whatever its signature; a `HALT` row is not checked. It refuses, before the key is read, a `PASS` or `CONDITIONAL PASS` on an id, or on a `derives_from` parent the spec names, under an open HALT: the gate would treat that clearance as void once the HALT is retracted (#616), so retract the HALT first. This is the *only* minter of Ed25519 relaxing rows. Keep the key in `~/.config/agentteams/keys/` (the provisioning script's default; `--migrate` moves keys from the old `~/.config/agentteams/` location): every emitted sandbox read-denies that directory, so once the key lives there the key **file** is unreadable in-sandbox and running `--sign-decision` there fails closed. For the Claude arm on Linux that was verified on 2026-09-30 (PF1; Claude Code 2.1.251, Ubuntu, with Claude Code's documented bwrap AppArmor profile installed), and it holds only for the file: the environment variables `AGENTTEAMS_DECISION_ED25519_KEYFILE` and `AGENTTEAMS_*_SIGNING_KEY` **are inherited** by Claude-sandboxed commands (only `sandbox/confine-run.sh` scrubs the environment), so never export them into the shell that launches an agent. A keyfile outside `keys/`, symlinked, or wider than mode 600 draws a warning but still signs. A relaxing authorization is *valid-but-insufficient* under HMAC — only this Ed25519 signature, verified against the public key in the team's `references/authorized-verify-keys/<key-id>.pub.pem` (provisioned with the operator helper's `--team-dir`), clears the elevated path in a governed workspace. Since rc.11 the gate also dispatches on the row's signed `sig_scheme` everywhere else: a row declaring `ed25519` — any authorizing verdict, `PASS`, `CONDITIONAL PASS` or `HALT-RETRACTED`, with `enforce_decision_signing` on or off — is verified against that team's public key and never falls back to HMAC, so an operator-signed retraction clears its HALT and no `AGENTTEAMS_DECISION_SIGNING_KEY` is needed in the render environment. A failed Ed25519 check fails closed; `text_digest`, the author roster and the retraction evidence rule still apply, and HMAC rows are unchanged.
 
 ### `--sign-toolchain-group`
 
 **Operator-only.** Sign a first-party toolchain group file (`.agentteams/toolchain-group.json`: `version` 2, `scope`, `group`, `workspaces`, `purpose`, `sequence`, `key_id`, `derives_from`) in place with the Ed25519 decision key. It uses `--sign-decision`'s path: shape check, display of the group and every workspace, review digest and confirmation (`--confirm-review-sha256` without a terminal), preflight (key file, integrity, install location), then verification against `--output`'s `references/authorized-verify-keys/<key_id>.pub.pem` before it writes. The signature covers every field except itself. Commit the same signed bytes in every listed workspace. The file lifts Rule S-10's cooldown and the per-release pin row for releases of its repositories, in its workspaces; see the constitution's "First-party toolchain group" section.
+
+### `--retire-verify-key` / `--retire-include`
+
+**Operator-only.** `--retire-verify-key OLD --key-id NEW --team-dir DIR [--retire-include FILE ...]` retires the
+Ed25519 verify key `OLD` without revoking what it already signed. It writes
+`DIR/references/authorized-verify-keys/OLD.retired.json`: the sha256 of every signature under `OLD` in the team's
+decisions log and, at the project root, the capability-grants log, `.agentteams/carveouts.json`,
+`.agentteams/toolchain-group.json` and `.agentteams/dev-merge-authorization.json`, plus each `--retire-include` file
+(a decisions log, capability-grants log, carve-out registry, toolchain group or dev-merge authorization, repeatable;
+another kind, or one with no signature under `OLD`, is refused). Each signature is verified under `OLD` against its own
+document first; one that does not verify refuses the run and is named. The record is signed with key `NEW`, which
+must differ from `OLD` by its bytes and must not be retired, and is bound to `<project>:<team dir>` (the build log's
+`project_name` slug and the team dir's path from the project root). `DIR` must be a generated team dir
+(`.claude/agents`, `.github/agents`, ...); a gates-only team dir is refused, as is an agent session. Records `OLD`
+signed for other keys are re-signed with `NEW` in the same run, keeping their snapshots; one that lists digests its
+committed copy does not is refused, and one with no committed copy is shown as such. A team dir in a nested
+repository is refused when an outer repository's store holds the same key. The order is `--sign-decision`'s:
+pre-key refusals, preflight (integrity, key file, install location), display of every kept signature and its document
+and every re-signed record, review digest and confirmation (`--confirm-review-sha256` without a terminal), the key
+read, signing, then verification of each record before anything is written. Afterwards, in every team dir store of
+the project (and under any other file name holding the same key), a signature under `OLD` verifies only when every
+record retiring that key lists its digest, and new signing under `OLD` is refused. A record that does not verify, or
+whose binding is not its store's, refuses every signature under `OLD`; a symbolic link at a generated team dir path
+refuses every Ed25519 verify of the project. The user-level `~/.config/agentteams/verify-keys/` is not covered: remove
+the old key there. `--verify-integrity` reports the records of every store and warns when one is missing on disk or
+its own `.pub.pem` is. Procedure and what
+to check in the review: `references/authorized-verify-keys/README.md` ("Retiring a key").
 
 ### `--verify-toolchain-group`
 
@@ -1790,6 +1823,29 @@ agent named in `mcp_grants`. A missing non-capability key is not reported.
 With `--reconcile-front-matter`, take the template's value for each diverging key.
 **Never implied by the report.** `allowed-tools` is a capability grant, and widening one is a
 privileged change (Constitutional C-3), so it requires saying so explicitly.
+
+A narrowing (a capability list the template shrinks, a `disallowedTools` list it grows) and a
+non-capability key apply on the flag alone. A **widening** needs a `reconcile-apply-widen`
+clearance first: more items in a capability list, a capability key absent on disk, any `model`
+change, and any value either side cannot parse (an `mcpServers` or `hooks` block, a list in a
+different vocabulary). In a governed workspace (`enforce_decision_signing`) the clearance is a
+PASS row signed with the operator's Ed25519 key, never a waiver, with `scope=reconcile-apply-widen`
+and `effect_grants` naming exactly this run's widenings as `frontmatter:<file>#<key>@sha256:<hex>`
+(separated by `;`); it counts against the exception cap. The digest is of the value that will be
+written (a list's sorted items, otherwise its text), so a clearance covers the value the operator
+reviewed and refuses a different one rendered for the key later. The refusal prints each token
+in full. In an ungoverned workspace an ordinary
+`reconcile-apply-widen` PASS row from an approved author clears it (a waiver still does not, and
+a row that lists `effect_grants` must list exactly this run's). An unretracted HALT recorded as
+`reconcile-apply-widen` or `reconcile-apply` blocks it, a clearance older than the retraction of
+either is void, and a clearance is spent once.
+Without one, the narrowings still apply, each widening is printed as `REFUSED <file>: <key>` with
+the row to record, and the run exits 1. A refused list key still loses what the template removes:
+an allow list is set to the items both sides share (the read-only switch drops `Write`/`Edit` at
+once, and only the added `Read` waits), and a `disallowedTools` list gains the template's new
+denials and keeps the ones it drops. When an allow list would be left empty, the whole key is
+refused and left as it is, because an empty tools list can mean every tool (Grok, Goose). With
+`--dry-run` the clearance is checked without being spent.
 A key absent on disk is added at the end of the front matter (printed `ADDED (absent)`), and a
 block value (such as `mcpServers`) is replaced whole; each capability change is printed as
 `[CAPABILITY GRANT CHANGED]`. Some keys are never *added*: `hooks`, `memory`, `agents`, and a

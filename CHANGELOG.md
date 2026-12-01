@@ -6,6 +6,348 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (the signer checks every pinned module it has loaded when it reads the key)
+
+- **Before:** `--sign-decision` loaded 16 integrity-pinned modules before reading the Ed25519 key (among them
+  `signing_switch.py`, which holds the governance check, and `drift.py`) that were not in `SIGNING_CLOSURE`. Drift in
+  one of them only warned, and the key was then read.
+- **Now:** they are in `SIGNING_CLOSURE`, so drift in any of them refuses before the key is read. A subprocess test
+  records which pinned modules are loaded at the key read and fails if one is missing; a negative control removes
+  `signing_switch.py` and checks that the test names it. `drift.py` is also integrity-pinned now, because the
+  `--merge-pr` route loads it.
+- **Who notices:** an operator whose install has drifted in one of those modules: signing refuses where it used to
+  warn. Re-record the manifest from a trusted checkout, or restore the module.
+
+### tests (a flaky race test made deterministic; #611)
+
+- The over-cap frame test's fake guest blocks after its oversized line, so only the session's frame-cap kill can end
+  it; it used to exit by itself and sometimes beat the kill (#611). The exit-code test now also asserts that a guest
+  which ends itself carries no signal. No product change.
+
+### added (a read-only listing of a team directory's open HALTs, judged by the gate's own rules; beta)
+
+- **New beta function:** `agentteams.cli.open_halts.open_halts(team_dir, action=None)` returns `HaltRow` entries
+  (`row`, `halt_id`, `is_open`, `retracted_by`, `blocks`). With `action`, it lists the HALT rows that block that
+  action now, found as the gate finds them: on the action and its `derives_from` ancestors, with the colon family
+  rule and the gate's retraction rules. Without one, it lists every HALT row and whether it is retracted, judged by
+  exact id. It calls the gate's own scan and lineage walk rather than repeating them, refuses a log the gate would
+  refuse, and refuses a `team_dir` that is not a `Path` or an empty or non-string `action`.
+- **Separators, stated:** only `:` makes a family. A HALT on `family` or `family/gate` does not block
+  `family/gate/study:sha256-...`; a HALT on `family/gate/study` does. The API reference page lists the strict, family
+  and token rules.
+- **Who notices:** tools that re-implemented the retraction rules can call this instead. Nothing in the gate changes.
+
+### security (an operator can retire a verify key without revoking what it already signed)
+
+- **Before:** stopping use of an Ed25519 verify key meant either keeping its `.pub.pem`, so anything signed with it
+  later still verified, or removing it, so every relaxing decision, grant, carve-out registry, toolchain group and
+  dev-merge authorization under it failed closed.
+- **Added:** `--retire-verify-key OLD --key-id NEW --team-dir DIR [--retire-include FILE ...]` writes
+  `references/authorized-verify-keys/OLD.retired.json` in the team's store: the sha256 of every signature under `OLD`
+  in the team's decisions log, the project's grants log, carve-out registry, toolchain group and dev-merge
+  authorization, and each `--retire-include` file, each verified under `OLD` against its own document, signed with
+  `NEW`. It runs the same pre-key checks as the other signers (agent-session refusal, integrity, install location,
+  review digest and confirmation) and verifies the record before writing it.
+- **Enforced at every Ed25519 verify site of a team dir:** a signature under a retired key verifies only when its
+  digest is in the record (in every record, when several retire the same key), so new signing under it is refused
+  too. Keys are matched by their bytes, so the same key under a second file name is retired as well, and a record
+  binds the key in every team dir store of the project. Each record is bound to its project and team dir and is
+  refused anywhere else. The record must be signed by a key that differs by its bytes and is not retired; one signed by the retired key, by an
+  absent or retired signer, edited after signing, malformed or a symbolic link refuses every signature under the key.
+  The retirement date is recorded and reported, not compared. Retirement payloads have their own purpose tag, which
+  the decision minter and verifier refuse.
+- **Not covered:** `~/.config/agentteams/verify-keys/` (MCP-direct and vulnscan grants). Retiring a key there means
+  removing its `.pub.pem`; the README says what that ends.
+- **Retiring a record's signer:** the same run re-signs the records the retired key signed with the new key, keeping
+  their snapshots, so what they kept keeps verifying. A record that lists digests its committed copy does not is
+  refused rather than re-signed. A team dir is refused when another store it reads holds the same key but would not
+  read its record (an outer repository's store, or a `parent_team` store), and the refusal names those stores.
+- **Reported:** `--verify-integrity` prints one line per retired key in every team dir store of the project, and warns
+  when a record lists digests its committed copy does not, when a committed record is missing on disk, and when a
+  record's own `.pub.pem` is missing (report-only).
+- **Who notices:** every Ed25519 verify (decisions, grants, carve-outs, toolchain groups, dev-merge authorizations)
+  now also looks for retirement records in every generated team dir of the project. A project with a symbolic link at
+  a generated team dir path (`.github/agents` linked elsewhere, say) has every such verify refused, naming the path,
+  even with no record anywhere; otherwise a store without a record behaves as before. Code outside agentteams that
+  calls `decision_log._load_verify_key` must now pass the `signature=` it verifies.
+
+### docs (one security policy, the root `SECURITY.md`, which is the one GitHub shows)
+
+- **Fixed:** the repository carried two policies. GitHub shows `.github/SECURITY.md` ahead of the root file, so
+  reporters saw a stale copy whose fallback, "a private coordination issue", does not exist on GitHub and would
+  have sent a report to a public issue, which the root policy forbids. That copy is deleted; the root
+  `SECURITY.md` is the only policy and keeps its response targets (acknowledgement within 3 business days, a fix
+  target within 10).
+- The root policy now gives the one fallback for a reporter without the Security tab: a public issue that says
+  only that they have a security report and asks to be contacted, with no details. Contact comes only from a
+  repository maintainer listed in `.github/CODEOWNERS`, and the reporter shares details with no one else who asks
+  on the issue.
+- `.github/CODEOWNERS` protects `/SECURITY.md` in place of the deleted path, and a test keeps exactly one policy
+  file, keeps the private-issue text out, and keeps tracked docs from linking to a policy outside the root.
+- **Who notices:** a reporter reading the repository's Security policy page, which shows the root text once this
+  reaches the default branch.
+
+### security (`--reconcile-apply` widens a capability grant only under a recorded clearance)
+
+- **Fixed:** `--reconcile-front-matter --reconcile-apply` took the template's value for every diverging
+  front-matter key, so one flag could add tools, an `agents:` slug, an `mcpServers` block or a `model` change with
+  no clearance, while the same `agents:` widening through `--adopt-orphans` needs a signed decision.
+- Each divergence is now classified. A narrowing (a capability list the template shrinks, a `disallowedTools` list
+  it grows) and a non-capability key apply as before. A widening (more items, a capability key absent on disk, any
+  `model` change, or a value either side cannot read strictly: a list counts only when every item in it is well
+  formed, so an unquoted item in a flow list or a trailing comma widens) needs a `reconcile-apply-widen` decision. In a governed
+  workspace that is a PASS row signed with the operator's Ed25519 key, never a waiver, with
+  `scope=reconcile-apply-widen`, `effect_grants` naming exactly this run's widenings as `frontmatter:<file>#<key>@sha256:<hex>`
+  (a digest of the value that will be written, so a value changed after signing refuses), and room under the
+  exception cap. In an ungoverned workspace an ordinary PASS row from an approved author clears
+  it. Both paths go through the destructive-action gate, so a HALT recorded as `reconcile-apply-widen` or
+  `reconcile-apply` blocks it, a clearance older than the retraction of either is void, and a clearance is spent
+  once. The gate checks the grants on the row it selects in its one
+  read of the log and spends only a row identical to that one, so a row appended meanwhile is neither checked in
+  its place nor spent.
+- Without a clearance the narrowings still apply, each widening prints `REFUSED <file>: <key>` and the row to
+  record, and the run exits 1 (it always exited 0 before). A refused list key still loses what the template
+  removes: an allow list keeps only the items both sides share, so switching to the read-only set drops
+  `Write`/`Edit` at once and only the added `Read` waits; a `disallowedTools` list gains its new denials at once.
+  If an allow list would be left empty, the whole key is refused, since an empty list can mean every tool. `--dry-run` checks the clearance without spending it.
+- **Who notices:** an operator who uses `--reconcile-apply` to give agents the runner's `mcpServers` block, to
+  restore `Write`/`Edit` after turning `write_policy` off, or to add `Read` when switching a team to the
+  read-only set; and any script that ignored the command's exit code.
+- **Teams that have not yet applied 1.3.3's `devops-bloat` entry:** `agents:` is a capability key, so on Copilot
+  the orchestrator's new `agents:` slug is a widening: `--reconcile-apply` prints `REFUSED` for it and exits 1 until
+  a `reconcile-apply-widen` decision as above (operator-signed with `effect_grants` in a governed workspace, an
+  approved author's PASS otherwise) is recorded; the other keys still apply.
+
+### changed (the pre-commit hook no longer stages working-tree maps into an agent session's commit)
+
+- The hook rebuilt `references/pipeline-graph.*` and `references/architecture-graph.*` from the working tree and
+  staged them, so an agent's one-file commit also carried map changes caused by other sessions' uncommitted edits.
+- When any agent-host variable that `update_lock.INVOKER_ENV_MARKERS` lists (the variables Claude Code, Goose and
+  Codex set in the shells they start) is set to a non-empty value, the hook now skips both map refreshes and prints one line saying how to refresh them. `git config
+  agentteams.hookAgentRefresh true` keeps the old behaviour. The env-file guard, the code-index warm-up and the API
+  impact check, strict mode included, are unchanged.
+- The markers are advisory: a shell that exports one also skips the refresh, which loses a convenience, not a gate.
+- Existing hooks change only when reinstalled (`agentteams --install-git-hooks`, or an `--update` that reinstalls).
+
+### security (a git hook installed into a tracked hooks dir no longer carries this machine's paths)
+
+- The pre-commit and pre-push hooks had the agentteams checkout path and the installing interpreter written into
+  them. With `core.hooksPath` pointing inside the working tree (a tracked `.githooks/`, say), committing the hooks
+  published a home-directory path, and on other machines the hook fell back or ran another checkout.
+- For a hooks dir inside the working tree, the installer now writes both into local git config
+  (`agentteams.hookImportPath`, `agentteams.hookPython`, in `.git/config`) and the hook reads them at run time; it
+  prints a notice saying so. The import path must be an absolute directory outside the working tree, and the
+  interpreter passes the same checks as before (3.11+, not inside the tree).
+- The default `.git/hooks` install is unchanged. A hook committed by an older version keeps its paths until it is
+  reinstalled (`agentteams --install-git-hooks`).
+
+### security (the gate checks the scanner in its own project and in the code it imports, not only the cwd)
+
+- **Fixed:** before trusting `agentteams.scan`, the constitutional gate verified the integrity manifest of the
+  working directory only. A session started in a subdirectory or another worktree checked a different manifest,
+  or none, so a changed `scan.py` in the hook's own project went unnoticed. The gate now verifies the union of
+  the hook's project roots (its install location and `$CLAUDE_PROJECT_DIR`), the working directory, and the tree
+  `agentteams` is imported from, which under an editable install is the code that actually runs.
+- **Unreadable manifest:** a manifest in any of those trees that cannot be decoded or parsed (not UTF-8, invalid or
+  too deeply nested JSON, an I/O error) or that holds a non-string digest now asks
+  (`scanner-unverified`, reason `manifest-unreadable`) in both profiles. Before, it raised out of the gate, and in
+  the cooperative profile an exception lets the write through.
+- **Gate log:** `AGENTTEAMS_GATE_LOG` is refused when it lies inside any of the hook's project roots or the working
+  directory, with the same "path is inside the project" note; before, only the working directory counted.
+- **Newly asks or refuses, nothing newly allowed:** a mismatched scanner in any of those trees asks
+  (`scanner-unverified`), and a gate log inside the project but outside the working directory is not written.
+  Every root checked before is still checked.
+
+### security (the gate asks on git config that runs a program or hands over the push credential)
+
+- **Fixed:** the constitutional gate's `git-alias-config` class now also asks on `credential.*`, `core.hooksPath`,
+  `core.sshCommand`, `core.askPass` and `core.fsmonitor`, and on `agentteams.hookPython` and
+  `agentteams.hookImportPath` (the generated git hook runs that interpreter with that import path), set or unset
+  through `git config`, `git -c` or `git --config-env`. Before, `git config core.hooksPath x` ran with no prompt, and the next commit, push or `git status` (the
+  operator's too) ran whatever it named; `credential.helper` handed the push credential to a program.
+- **Effect on headless sessions:** these commands now ask, which a headless session denies. Setup steps run
+  through agent Bash, such as `git config credential.helper osxkeychain`, `git config core.sshCommand "ssh -i …"` or
+  `git -c core.hooksPath=/dev/null …`, need an operator or must run outside the session. A project policy that
+  denies `git-alias-config` (and the `strict` preset) now denies them too. The class id is unchanged.
+- **How a read is told from a write:** a positive, fail-closed rule instead of a regular-expression lookahead. A
+  `git config` command naming one of these keys is exempt as a read only when the whole Bash command is plain text
+  (ASCII letters and digits, space, tab, a plain newline between commands, `. _ - / : = @ , + %` and `; & |`), and
+  the command parses as `git [global options] config` followed by `get` or `list`, or with `--get…`, `--list` or
+  `-l` before the key, where only options git is known to accept may come first. With no quote, `$`, backtick,
+  backslash, brace, bracket, parenthesis, glob, `~`, `<`, `>`, `#` or `!`, and no other line break, nothing the
+  shell does can change the words git receives. Before, quoting, comments, nested commands, brace expansion, word
+  splitting and `$'…'` quoting could each make a write look like a read. The same rule covers the
+  `publication-channel` keys (`remote.*.url`, `url.*.insteadOf`, and any `include.` or `includeIf.` key).
+- **Section renames:** `git config --rename-section foo core` (or `rename-section`, or an abbreviation such as
+  `--ren`) asks when either name begins with `alias`, `push`, `remote`, `url`, `credential`, `core`, `include` or
+  `agentteams`, in any case. git honours the rename, so `foo.hooksPath` set earlier becomes `core.hooksPath` with no
+  command naming the key. A rename between other sections stays silent.
+- **Section removals:** `git config --remove-section core` (or `remove-section`, or `--rem`) asks for the same
+  section families: removing a section unsets every key in it, so it clears `core.hooksPath` just as
+  `--unset core.hooksPath` does, which already asked. Removing another section stays silent.
+- **Program variables:** `GIT_EDITOR=/path/x git config --edit` ran `/path/x` with no prompt. An assignment of
+  `GIT_EDITOR`, `EDITOR`, `VISUAL`, `GIT_SEQUENCE_EDITOR`, `GIT_PAGER`, `PAGER`, `GIT_SSH`, `GIT_SSH_COMMAND`,
+  `GIT_ASKPASS`, `SSH_ASKPASS`, `GIT_EXTERNAL_DIFF` or `GIT_PROXY_COMMAND` on the same line as a later `git`
+  command now asks (`VAR=x git …`, `env VAR=x git …`, `export VAR=x; git …`). Who notices: a session that sets
+  an editor or pager program inline for git now gets a prompt. Turning paging off stays silent: `GIT_PAGER` or
+  `PAGER` set to the bare word `cat` or to nothing (`GIT_PAGER=cat git log`) is exempt, because sessions do it
+  constantly and a prompt there would be approved unread. For `GIT_PAGER` this starts no program (git documents
+  an empty value or `cat` as "launch no pager"); for `PAGER` it may at most run `cat` from `PATH` as the pager.
+- **Newly silent:** `git config get …` and `git config list` (git 2.46 and later) are reads, for every key, including
+  `alias.`, `push.`, `remote.` and `url.`, which asked before.
+- **Who notices the stricter reads:** a read naming one of these keys now asks when anything in the same Bash
+  command is not plain text: a quoted key (`git config --get 'alias.p'`, so a key with a space always asks), a quote,
+  `$` or `#` anywhere else in the command (`git config --get alias.p && git commit -m "x"`,
+  `git config --get alias.p; echo $?`), a `~` path (`git -C ~/repo config --get alias.p`), a `\`-continued line,
+  CRLF line endings, or a read run through a wrapper (`sudo git config --get alias.p`). So does a read behind an
+  option outside git's known set or an abbreviated one, `--show-origin` without a read flag, and any `git config`
+  naming an `include.` or `includeIf.` key other than `.path`. All of these passed silently before. Plain reads,
+  such as `git config --get remote.origin.url` or `git -C path config --get core.hooksPath`, stay silent.
+- **Not covered:** other keys that run a program (`core.pager`, `core.editor`, `filter.*` and more) are listed in
+  the known limitations.
+
+### docs (a retraction in another team directory does not void this log's older clearances)
+
+- **Documented:** in known-limitations: gates that read HALTs from other team or surface directories block on an
+  open HALT there, but a retraction recorded there does not void this log's older clearances. Record both the
+  HALT and its retraction in the canonical governance log (the HALT first), or re-sign the clearance after the
+  retraction. The design is not decided yet.
+
+### security (a retracted `integration-merge` HALT does not revive an older merge PASS, #616)
+
+- **Fixed:** `agentteams --merge-pr` refuses while a HALT on `integration-merge` or `dev-merge` is open, but its
+  check that a clearance is not older than a retraction looked only at the per-merge id. After a HALT on
+  `integration-merge` was retracted, a PASS recorded before that retraction merged again. The check now covers
+  both HALT ids (one shared list, `dev_merge.HALT_FAMILIES`), so that PASS is void.
+- **Who notices:** an operator who retracts an `integration-merge` HALT and expected an earlier per-merge PASS to
+  still apply: record a fresh PASS after the retraction.
+
+### fixed (a provider failure after an attempt keeps the worst-case USD charge; #573)
+
+- A WASM agent's model call that failed after at least one HTTP attempt kept its worst-case tokens but was charged
+  $0, so under a `max_usd` cap every such failure reopened USD headroom: a run could exceed its cap by up to
+  `max_model_calls` worst-case reservations. The mediator now commits the reservation's USD too when the run is
+  priced. An unpriced run still counts the call as unmetered, and a failure before any attempt is still refunded.
+- **Who sees a difference:** a priced run near its USD cap against a flaky provider stops at `max_usd` sooner.
+- `agentteams/wasm_agent/mediation.py` is integrity-pinned; its digest is re-recorded.
+
+### fixed (`--framework agents-md` no longer overwrites an AGENTS.md that Codex, Grok, Goose or a person owns)
+
+- The agents-md adapter had no ownership guard, so a neutral render replaced a repo-root `AGENTS.md` generated for
+  Codex, Grok or Goose, or written by hand. It now writes the file only when it is absent or was generated by
+  agents-md (`_agents_md_ownership.agents_md_decision`), carrying over any `grok_runtime` or `codex_write_policy`
+  block. Any other file is left byte-identical with a notice, in every mode: `--overwrite` does not bypass it.
+- `AGENTS.md` is never written when it or the `.agents` dir is a symlink, when it is unreadable, or when its fences
+  are malformed. (The `.agents/*.md` files are still written through a symlinked `.agents` dir, as before.)
+- **On upgrade:** a project that relied on agents-md replacing a hand-written or legacy fenced `AGENTS.md` must
+  remove that file first. The `.agents/*.md` detail files are unaffected.
+
+### fixed (`--overwrite` keeps a hand-written `## Project Layout`; #543)
+
+- **Fixed:** an `--overwrite` render replaced the body of the user-editable `## Project Layout` section in
+  `CLAUDE.md`, `.claude/CLAUDE.md`, `AGENTS.md` and `.github/copilot-instructions.md` with the bare banner, and said
+  nothing. It is now carried like the two Project-Specific regions, and printed: `carried user region '## Project
+  Layout' (N lines, sha256 …) across --overwrite`.
+- **Newly refused:** when the new render has no Layout section (no Directory Structure fence) and the file on disk
+  holds text there, the file is not overwritten and an error says so. A Layout section holding only the banner is
+  dropped as before. `--discard-user-regions` now drops this region too.
+- **Not changed:** `--update --merge` already kept the section, since it sits outside every fence.
+
+### security (a retracted HALT revives no earlier permission, #616)
+
+- **Fixed:** the known issue #616 noted under 1.3.0. A PASS recorded while a HALT on the action was open (or
+  before a family HALT) took effect as soon as the HALT was retracted. Now an accepted retraction of a HALT on the
+  action, on its family, or on a `derives_from` ancestor voids every earlier permission for that action: a PASS or
+  CONDITIONAL PASS older than the retraction (the refusal names both rows; the newest matching row still decides),
+  a standing sandbox or S-10 exception whose decision row is older than it (it no longer carries over), and the
+  sandbox "spent off" excuse recorded before it. Each is re-issued after the retraction. Where a gate's HALT checks
+  cover more than the action (a sandbox relaxation's or S-10 exemption's family, so a HALT on a sibling instance
+  counts; every S-10 relaxation id for the cooldown deprecation), a retraction of any of them voids too, and a HALT
+  still open in the same read of the log refuses there as well.
+- **Signing:** `--sign-decision` refuses, before the key is read, a `PASS` or `CONDITIONAL PASS` on an id (or a
+  `derives_from` parent) under an open HALT, reading the row as the log will store it. HALT and HALT-RETRACTED
+  rows are not checked.
+- **Who notices:** teams that retract a HALT and expected an older clearance, a standing exception or the
+  spent-off excuse to resume: record a fresh decision after the retraction.
+- **Not changed:** a waiver issued before the retraction still clears (a waiver's issue time is not signed).
+- This corrects earlier release notes, which said the fix would ship in 1.3.1 and then 1.3.2.
+
+### security (a HALT on a family id blocks every id under it after a colon, #636)
+
+- **Fixed:** a HALT on `server-apply` (or `server-apply:remove-path:<host>`) did not block a PASS on
+  `server-apply:remove-path:<host>:<path>`, so `vulnscan` server-apply path removal and any `check_clearance` gate
+  called with an instance id could be cleared under a family HALT (C-2). The HALT side now also matches an id
+  that is the HALT's id plus `:` and more; a trailing colon on the HALT's id is ignored. Only `:` counts: `branch`
+  does not block `branch-delete`. The clearing side (`action_matches`) is unchanged.
+- **Retraction:** such a HALT is retracted only by a `HALT-RETRACTED` row with its own id.
+- **Who notices:** teams whose decisions log holds an unretracted HALT on a short id that their own gates' ids
+  extend after a colon (a HALT on `deploy` now blocks `deploy:prod`). `--verify-integrity` and
+  `--migrate-decision-log --dry-run` list every unretracted HALT once, with the agentteams gate family it belongs
+  to, consumer-defined ids included (`action_ids.family_halts`).
+
+### security (the tracked-marker check fails closed when git refuses a governed repository)
+
+- **Fixed:** when git refused the repository (`safe.directory` ownership, a broken `.git` file), a team whose
+  `signing-governed.marker` had been deleted read as ungoverned, so a missing signing switch fell back to legacy
+  unsigned behaviour. Now, when a `.git` entry is present and the team holds a `security-approvers.txt` roster or a
+  signed decision row (an unreadable decisions log counts), it counts as governed (fail-closed) and stderr names
+  the repository and the fix.
+- **Unchanged, with a warning:** the same refusal in a team with no roster and no signed row is still decided by
+  the marker file alone, and stderr now says so. No git binary, or no `.git` at all, is unchanged and silent.
+- **Who notices:** a governed team run where git will not open its repository (another uid in a container, a
+  broken `.git` file) whose switch file is missing: every gate now refuses until git can open the repository or
+  the switch is restored. `agentteams/signing_switch.py` is now integrity-pinned.
+
+### security (governance reads refuse a symlinked `references/` directory)
+
+- **Fixed:** the decision gate read `references/agent-privilege.json` and `references/security-decisions.log.csv`
+  through a symlinked `references/` directory (and the log through a symlinked file), so the switch, the HALTs and,
+  when the linked directory held no decisions log, the waivers and roster could come from outside the team. These
+  reads now refuse a symlink anywhere below the team dir, and every gate decision then refuses (fail-closed). The
+  switch reads in `projection_marker` do the same.
+- **New:** `signing_switch.refuse_symlinked_component(path, root)`; `read_switch` takes an optional `root`.
+- **Who notices:** a team whose `references/` was linked by hand. agentteams never creates such a link.
+- **Limit:** the team dir and its ancestors are not checked.
+
+### security (`--sign-decision` refuses an author the gate would refuse)
+
+- **Changed:** `--sign-decision` now refuses, before the key is read, a `PASS`, `CONDITIONAL PASS` or
+  `HALT-RETRACTED` row whose author is not on the team's `references/security-approvers.txt` roster (`security`
+  when that file is absent). The author is read as the log will store it (`author`, or the log's
+  `requesting_agent` or `owner` column). Such a row was signed and then refused by every gate.
+- **Who notices:** decision specs that fill `requesting_agent: orchestrator`, or name no author, now fail at
+  signing with a message naming the fix. `HALT` rows are not checked. The gate itself is unchanged.
+- **Internal:** the roster check, the author lookup and the clearing verdicts live in one pinned module
+  (`cli/decision_authors.py`), and the signer's pre-key refusals in another (`cli/sign_decision_refusals.py`).
+
+### security (a HALT ends a standing sandbox relaxation)
+
+- **Fixed:** in a governed workspace, a continuing sandbox relaxation (an active exception, or the pre-governance
+  `sandbox-os-off` carve-out) was carried over on later renders, and accepted by the `--run-wasm-agent` launch
+  check, even after a HALT on its family or action was recorded. The carry-over now repeats the HALT checks a new
+  relaxation runs and refuses (C-2).
+- **After a retraction:** the exception does not resume (#616 above); a decision recorded after the retraction
+  registers a fresh one.
+- **Who notices:** a governed team that records a HALT on a sandbox relaxation it keeps rendering: the render and
+  the WASM launch check refuse until the HALT is retracted and a fresh decision is signed, or the relaxation is
+  turned off.
+- **Limit:** a refused render does not remove the relaxed host configuration an earlier render wrote (an OS-off
+  render's settings stay in force until a render with the sandbox on); the launch check is what stops WASM use.
+
+### security (every GitHub Action in the workflows is pinned by commit SHA)
+
+- The 51 `uses:` references in `.github/workflows/` named a moving tag such as `actions/checkout@v7`, so the action's
+  owner could change the code CI runs with the job's token. Each now names the full commit SHA of the release the
+  tag pointed at, with the exact tag as a comment: `actions/checkout@3d3c42e5…   # v7.0.1`. What the workflows do is
+  unchanged.
+- Six actions: `checkout` v7.0.1, `setup-python` v7.1.0, `upload-artifact` v7.0.2, `github-script` v9.0.0 (the
+  commit its annotated tag points at), `upload-pages-artifact` v5.0.0 and `deploy-pages` v5.0.1. Each release is
+  more than 14 days old, the action's latest stable release, and had no GitHub advisory on 2026-11-25 (Rule S-10).
+- The pins are recorded under `github_actions` in `references/dependency-pins.json`. A new test refuses a tag or
+  branch ref and checks every workflow ref against that record.
+- **Bumping an action** now takes a reviewed PR: `references/git-procedures.md` section J. Dependabot's weekly
+  action PR now waits 14 days after a release (`cooldown`), and is completed by updating the pins file in the same PR.
+
 ## [1.3.3] - 2026-11-28
 
 ### release notes

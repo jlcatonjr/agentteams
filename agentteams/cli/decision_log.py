@@ -20,9 +20,18 @@ from pathlib import Path
 
 from agentteams.cli.action_ids import action_matches, halt_blocks, halt_display_id, halt_retraction_id, idless_halt_note
 from agentteams.cli.decision_chain import chain_tip, is_chained, verify_chain
+from agentteams.cli.decision_authors import (  # noqa: F401  (re-exported: tests and callers)
+    _DECISION_AUTHORS_FILE,
+    _DEFAULT_DECISION_AUTHORS,
+    CLEARING_VERDICTS,
+    _approved_decision_authors,
+    _decision_author,
+    author_is_approved,
+)
 from agentteams.cli.decision_lineage import (  # noqa: F401  (re-exported: tests and callers)
     _DERIVES_FROM_FIELD,
     _build_lineage_map,
+    _halt_scan_targets,
     _row_action_id,
     _row_lineage,
     _transitive_ancestors,
@@ -208,55 +217,6 @@ _DECISION_SIGNATURE_FIELDS: tuple[str, ...] = (
 #: into both the HMAC and the hash chain. Without this, a keyless writer could add/clear/rewrite a
 #: ``derives_from`` cell without breaking any signature, defeating the whole mechanism.
 # (_DERIVES_FROM_FIELD is defined in decision_lineage and imported above.)
-
-#: Author values that may issue an AUTHORIZING decision, absent a project roster. The security
-#: sentinel is the only agent the constitution empowers to clear an action (Constitutional Rule
-#: 1); the orchestrator routes to it, it does not stand in for it.
-_DEFAULT_DECISION_AUTHORS: frozenset[str] = frozenset({"security", "@security"})
-
-#: Optional project roster, one author per line, `#` comments allowed.
-_DECISION_AUTHORS_FILE = "security-approvers.txt"
-
-
-def _approved_decision_authors(output_dir: Path) -> frozenset[str]:
-    """Return the author values permitted to issue an authorizing decision.
-
-    Args:
-        output_dir: The generated team's output directory.
-
-    Returns:
-        The roster from ``references/security-approvers.txt`` when that file exists,
-        otherwise :data:`_DEFAULT_DECISION_AUTHORS`. A present-but-empty roster returns the
-        default rather than an empty set — an empty file is far more likely to be an accident
-        than a deliberate decision to make every action unclearable.
-    """
-    roster_path = output_dir / "references" / _DECISION_AUTHORS_FILE
-    if not roster_path.exists():
-        return _DEFAULT_DECISION_AUTHORS
-    try:
-        raw = roster_path.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise RuntimeError(f"unable to read security approver roster: {exc}") from exc
-    names = {
-        line.strip().lower()
-        for line in raw.splitlines()
-        if line.strip() and not line.strip().startswith("#")
-    }
-    return frozenset(names) or _DEFAULT_DECISION_AUTHORS
-
-
-def _decision_author(row: dict[str, str]) -> str:
-    """Return a decision row's author across both supported log schemas.
-
-    The legacy six-column schema names it ``requesting_agent``; the current nine-column
-    schema names it ``owner``. Both are checked so author binding works on either.
-    """
-    for field in ("requesting_agent", "owner", "author"):
-        value = (row.get(field) or "").strip()
-        if value:
-            return value.lower().lstrip("@").strip() or value.lower()
-    return ""
-
 
 def _decision_signing_active(fieldnames: list[str]) -> bool:
     """True when decision rows must carry a verified signature.
@@ -472,11 +432,11 @@ def _enforce_decision_signing(output_dir: Path) -> bool:
     Raises:
         RuntimeError: The config file exists but cannot be stat'd, read or parsed.
     """
+    from agentteams.signing_switch import _read_regular_text, is_governed  # the one governance predicate
     config_path = output_dir / "references" / _AGENT_PRIVILEGE_CONFIG
     if lstat_or_none(config_path, "agent-privilege switch") is None:  # unstat-able refuses (3.14, #555)
         # GV1 fail-closed: a governed workspace (signing-governed.marker, or a git-tracked one since deleted: item 17)
         # must enforce signing; with the config absent, RAISE rather than revert to legacy OFF.
-        from agentteams.signing_switch import is_governed  # the one governance predicate
         if is_governed(output_dir):
             raise RuntimeError(
                 f"governed workspace ({output_dir}) but {config_path} is absent — refusing to fall "
@@ -484,8 +444,8 @@ def _enforce_decision_signing(output_dir: Path) -> bool:
             )
         return False
     try:
-        payload = json.loads(config_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        payload = json.loads(_read_regular_text(config_path, root=output_dir))  # never through a symlink, file or directory
+    except (OSError, ValueError) as exc:
         raise RuntimeError(
             f"agent-privilege switch ({config_path}) is present but unreadable: {exc}. "
             "Refusing to silently disable strict enforcement — fix or remove the file."
@@ -583,19 +543,21 @@ _VERIFY_KEY_STORE_REL = "references/authorized-verify-keys"
 _KEY_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
-def _load_verify_key(output_dir: Path, key_id: str) -> str:
+def _load_verify_key(output_dir: Path, key_id: str, *, signature: str) -> str:
     """Return the PEM of the Ed25519 public verify key named by ``key_id`` (fail-closed).
 
     Args:
         output_dir: The team root.
         key_id: The signed ``key_id`` selecting which public key to verify against.
+        signature: The signature about to be verified (checked against a retired key's snapshot).
 
     Returns:
         The PEM text.
 
     Raises:
         RuntimeError: ``key_id`` is malformed, the key file is missing (the relaxing path is then
-            *unavailable* — the availability gate), or it cannot be read / escapes the store.
+            *unavailable* — the availability gate), or it cannot be read / escapes the store, or
+            the key is retired and ``signature`` is not in its signed snapshot (``key_retirement``).
     """
     if not key_id or not _KEY_ID_RE.match(key_id):
         raise RuntimeError(f"relaxing authorization names a missing/invalid key_id ({key_id!r})")
@@ -608,6 +570,9 @@ def _load_verify_key(output_dir: Path, key_id: str) -> str:
             f"no Ed25519 verify key for key_id {key_id!r} at {_VERIFY_KEY_STORE_REL}/"
             f"{key_id}.pub.pem — the relaxing authorization path is unavailable (fail-closed)."
         )
+    from agentteams.cli.key_retirement import assert_signature_permitted
+
+    assert_signature_permitted(output_dir, key_id, signature)
     try:
         return path.read_text(encoding="utf-8")
     except OSError as exc:
@@ -641,17 +606,17 @@ def _assert_ed25519_sufficient(row: dict[str, str], *, output_dir: Path, action:
             f"operator's Ed25519 signature can authorize this."
         )
     from agentteams.cli.grants import payload_claims_grant_purpose
+    from agentteams.cli.key_retirement import payload_claims_retirement_purpose as _retirement
 
-    if payload_claims_grant_purpose(_decision_signature_values(row)):
-        # PR-E domain separation: the same operator key signs grants, whose payloads begin with
-        # the grant purpose tag. A decision whose payload lies in that domain could be a replayed
-        # grant signature — refuse it (--sign-decision refuses to mint one, too).
-        raise RuntimeError(
-            f"decision authorizing action '{action}' has a payload in the capability-"
-            f"grant signing domain (it begins with the grant purpose tag); refused (fail-closed)."
-        )
-    public_pem = _load_verify_key(output_dir, (row.get("key_id") or "").strip())
+    grant = payload_claims_grant_purpose(_decision_signature_values(row))
+    if grant or _retirement(_decision_signature_values(row)):
+        # PR-E domain separation: the same operator key signs grants and key-retirement records, whose payloads
+        # begin with their purpose tags. A decision payload in either domain could be a replayed signature.
+        raise RuntimeError(f"decision authorizing action '{action}' has a payload in the "
+                           f"{'capability-grant' if grant else 'key-retirement'} signing domain (it begins with "
+                           "that purpose tag); refused (fail-closed).")
     signature = (row.get("signature") or "").strip()
+    public_pem = _load_verify_key(output_dir, (row.get("key_id") or "").strip(), signature=signature)
     try:
         ok = verify_by_scheme(
             SIG_SCHEME_ED25519,
@@ -704,8 +669,8 @@ def _assert_authorizing_row_is_authentic(
         )
 
     author = _decision_author(row)
-    approved = _approved_decision_authors(output_dir)
-    if author not in {a.lower().lstrip("@") for a in approved}:
+    approved_ok, approved = author_is_approved(author, output_dir)
+    if not approved_ok:
         raise RuntimeError(
             f"decision authorizing '{action}' was issued by {author or 'an unnamed author'!r}, "
             f"which is not an approved security author ({sorted(approved)}). A requesting "
@@ -806,19 +771,24 @@ def _read_decision_rows(output_dir: Path) -> tuple[list[dict[str, str]], list[st
     HALT the gate cannot read must block, never vanish (C-2).
 
     Raises:
-        RuntimeError: The log is unreadable or headerless, its header matches neither schema,
-            or ``check_log`` reports a problem (wrong width, open quote, swallowed rows).
+        RuntimeError: The log is unreadable, reached through a symlink, or headerless, its header matches neither
+            schema, or ``check_log`` reports a problem (wrong width, open quote, swallowed rows).
     """
     from agentteams.governance_logs import check_log
     from agentteams.governance_logs import fcntl as _fcntl
+    from agentteams.signing_switch import refuse_symlinked_component
 
     log_path = output_dir / "references" / "security-decisions.log.csv"
+    try:  # never through a symlink: not the log itself, nor a directory below the team dir, even when absent there
+        refuse_symlinked_component(log_path, output_dir)
+    except ValueError as exc:
+        raise RuntimeError(f"unable to read security decisions log: {exc}") from exc
     if lstat_or_none(log_path, "security decisions log") is None:
         return None
     # A shared lock for the whole read, so a `governance_logs repair` (exclusive lock, in-place rewrite) is
     # never observed half-written (@security re-review C2). Appenders take the same exclusive lock.
     try:
-        lock_fd = os.open(log_path, os.O_RDONLY)
+        lock_fd = os.open(log_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     except OSError as exc:
         raise RuntimeError(f"unable to read security decisions log: {exc}") from exc
     try:
@@ -861,7 +831,7 @@ def _read_decision_rows_locked(log_path: Path, check_log) -> tuple[list[dict[str
 
 def _open_halt_for(
     rows: list[dict[str, str]], target: str, *, output_dir: Path, signing_active: bool,
-    skipped: list[str] | None = None,
+    skipped: list[str] | None = None, retracted: list[int] | None = None, outcome: dict[int, int | None] | None = None,
 ) -> tuple[int, dict[str, str]] | None:
     """Return the first unretracted HALT that blocks *target* (one with no usable id blocks every target), or None.
 
@@ -869,7 +839,9 @@ def _open_halt_for(
     so the lineage-aware caller can run it for the requested action AND each ancestor without
     duplicating the retraction authentication or evidence requirement. A retraction that fails
     authentication or has no evidence retracts nothing and is skipped, its reason appended to *skipped*:
-    one unsigned historical row in an append-only signed log must not wedge the scan (rc.12 fix).
+    one unsigned historical row in an append-only signed log must not wedge the scan (rc.12 fix). *retracted*, when given, collects the 0-based index of each
+    accepted retraction that cleared a HALT on *target*; *outcome* maps each HALT that blocks *target* to the index
+    of the retraction that cleared it, or None while it is open (``open_halts``).
     """
     # (index, row, retraction id, not matched as family). A HALT blocks every action named in its id, and every
     # action when it has no usable id (halt_blocks); unless matched as family it is retracted only by its exact id.
@@ -898,8 +870,14 @@ def _open_halt_for(
                 if skipped is not None:
                     skipped.append(f"row {index + 1} not accepted: {exc}")
                 continue
-            open_halts = [h for h in open_halts
-                          if not ((whole and not h[3]) or h[2] == reviewed.lower())]
+            kept = [h for h in open_halts if not ((whole and not h[3]) or h[2] == reviewed.lower())]
+            if retracted is not None and len(kept) < len(open_halts):
+                retracted.append(index)
+            if outcome is not None:
+                outcome.update({h[0]: index for h in open_halts if h not in kept})
+            open_halts = kept
+    if outcome is not None:
+        outcome.update({h[0]: None for h in open_halts})
     return (open_halts[0][0], open_halts[0][1]) if open_halts else None
 
 
@@ -941,17 +919,8 @@ def _assert_no_unretracted_halt(output_dir: Path, *, action: str) -> None:
     _assert_decision_chain_intact(rows, fieldnames)
     signing_active = _decision_signing_active(fieldnames)
 
-    targets: list[tuple[str, bool]] = [(action, False)]  # (id, is_ancestor)
-    if _DERIVES_FROM_FIELD in {c.strip() for c in fieldnames}:
-        try:
-            ancestors = _transitive_ancestors(action, _build_lineage_map(rows))
-        except RuntimeError as exc:
-            raise RuntimeError(
-                f"lineage traversal for action '{action}' failed closed: {exc}"
-            ) from exc
-        targets.extend((ancestor, True) for ancestor in sorted(ancestors))
-
-    for target, is_ancestor in targets:
+    for position, target in enumerate(_halt_scan_targets(action, rows, fieldnames)):   # the action, then ancestors
+        is_ancestor = position > 0
         skipped: list[str] = []
         offending = _open_halt_for(
             rows, target, output_dir=output_dir, signing_active=signing_active, skipped=skipped

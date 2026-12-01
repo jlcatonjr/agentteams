@@ -24,7 +24,8 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
 ### Turning `write_policy` off is not a clean rollback
 
 - **What:** removing the switch from the brief and re-rendering (`--update --merge`, then
-  `--reconcile-front-matter --reconcile-apply`) restores tools, Goose extensions and the settings example. It
+  `--reconcile-front-matter --reconcile-apply`, whose widenings need a `reconcile-apply-widen` clearance)
+  restores tools, Goose extensions and the settings example. It
   leaves three things behind:
   - **(R1)** each granted agent's `mcpServers` `agentteams_runner` block, because reconcile never removes a key
     the template no longer declares;
@@ -118,9 +119,10 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
 
 ### Clearances bind by id prefix; prose scope is not enforced
 
-- **What:** a clearance binds to the newest decision row whose id starts with the action id. A clearance named
-  differently never binds. An older, unconsumed single-use row can clear instead of the one you intended, so a
-  stale clearance can be replayed when its scope lives only in prose.
+- **What:** a clearance binds to the newest decision row whose id is the action id, or the action id followed by
+  `-`, `_`, `.` or `:` and more; a clearance named differently never binds. So if your intended clearance's id
+  does not match the action, an older unconsumed single-use row that does match can clear instead, and a stale
+  clearance can be replayed when its scope lives only in prose.
 - **Who:** every signing-governed team that records clearances by hand.
 - **Workaround:** name clearances `<action>-<instance>`, and restrict them with the `scope` column.
 - **Tracking:** CHANGELOG `[1.0.0-rc.10]`, "a HALT blocks every action named in its id", "Documented known
@@ -133,6 +135,85 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
 - **Workaround:** write exactly `verified`, and put the evidence in the `evidence` column.
 - **Tracking:** the same CHANGELOG entry. A `verified:<evidence>` form is not in 1.1; it is planned for a later
   release.
+
+### Governance reads check for symlinks by path, so a directory swapped mid-read is a race
+
+- **What:** the decision gate refuses a symlinked `references/` directory or a symlinked switch or decisions log
+  (`signing_switch.refuse_symlinked_component`): it checks each path component with `lstat`, then opens the file by
+  path, `O_NOFOLLOW` on the last component only. A directory replaced by a link between that check and the open
+  is not caught. The decisions log is also re-read by path for its format check and its rows.
+- **Writes are not affected:** they open `references/` once with `O_DIRECTORY|O_NOFOLLOW` and work relative to that
+  descriptor.
+- **Who:** only a process that can rewrite the team dir while a gate runs; such a process can already edit the
+  files themselves. Reading every governance file through one directory descriptor would close it; it needs the
+  log's format check to read from that descriptor too, so it is not in 1.3.4.
+
+### A retraction recorded in another team directory does not void this log's older clearances
+
+- **What:** some gates also read HALTs from the decisions logs of other team or surface directories in the project:
+  `--merge-pr` (`dev_merge`), the S-10 local-repository exemption and the S-10 cooldown deprecation gates, the
+  S-10 toolchain group (its own HALT and its lineage), and the sha-bound clearance check (`clearance_binding`).
+  An open HALT in any of those logs blocks. A `HALT-RETRACTED` row there does not void a clearance in this log
+  that is older than it (#616), because rows in two logs share no order and their timestamps are written by
+  agents. So once such a HALT is retracted in the other directory, this log's older clearance, or a standing
+  exception bound to it, applies again.
+- **Workaround:** record both the HALT and its retraction in the canonical governance log, the HALT first, or
+  re-sign the clearance after the retraction. A `HALT-RETRACTED` row alone there voids nothing: a retraction only
+  counts when it clears a HALT open in the same log.
+- **Decision:** the design is not decided yet. A test pins the current behaviour, so a change is deliberate.
+
+### Through 1.3.3: a clearance recorded before a HALT's retraction took effect after it (fixed in 1.3.4, #616)
+
+- **What (agentteams ≤ 1.3.3):** after a HALT was retracted, an earlier PASS or CONDITIONAL PASS for the action,
+  recorded while the HALT was open or in some cases before it, could clear the action again without review. A
+  standing exception bound to such a row could resume too.
+- **Now:** an accepted retraction of a HALT on the action, on its family or on a `derives_from` ancestor voids every
+  earlier permission for that action. A PASS or CONDITIONAL PASS older than the retraction is void, and the gate says
+  which rows; the newest matching row still decides, so a void row never falls through to an older one. A standing
+  sandbox or S-10 exception whose decision row is older than the retraction no longer carries over, and the sandbox
+  "spent off" excuse recorded before it no longer applies. `--sign-decision` refuses to sign a clearance on an id,
+  or a `derives_from` parent, under an open HALT.
+- **Who:** teams that retract a HALT and have an older clearance for the same action, or a standing exception bound
+  to one. On 1.3.4, record a fresh decision after the retraction.
+- **Workaround (1.3.3 or earlier):** record no PASS on an id that has an open HALT. After a retraction, and before
+  any gated command runs, treat every earlier clearance for that action as void and record a fresh decision. Check
+  `references/exception-registry.json` for a standing exception bound to such a row and retire it.
+- **Still open:** a waiver issued before the retraction still clears: a waiver's issue time is an unsigned
+  timestamp in another log, so it cannot be ordered against the retraction row reliably.
+- **Tracking:** #616. Earlier release notes said this would be fixed in 1.3.1; no release before 1.3.4 includes it.
+
+### Through 1.3.3: a HALT on a family id did not block its instance ids (fixed in 1.3.4, #636)
+
+- **What (agentteams ≤ 1.3.3):** a HALT blocked an action only when the action's id was the HALT's id, a leading
+  part of it before a `-`, `_`, `.` or `:` separator, or a run of whole tokens inside it. So a HALT on a short id,
+  for example `server-apply` or `server-apply:remove-path:<host>`, did not stop a PASS on a longer id under it,
+  such as `server-apply:remove-path:<host>:<path>`, from clearing that action. The sandbox-relaxation, S-10 and
+  integration-merge gates were the exception: they also check the bare family id.
+- **Now:** a HALT also blocks every id under its own id after a colon; a trailing colon on the HALT's id is
+  ignored. Only `:` counts: a HALT on `branch` does not block `branch-delete`. Such a HALT is retracted only by a
+  `HALT-RETRACTED` row with its own id.
+- **Who:** teams whose decisions log holds an unretracted HALT on a short id that their own gates' ids extend after
+  a colon (for example `deploy` and `deploy:prod`). On 1.3.4, `--verify-integrity` and
+  `--migrate-decision-log --dry-run` list every unretracted HALT this reaches, consumer-defined ids included.
+- **Workaround (1.3.3 or earlier):** record the HALT on the exact id the gate checks, as well as on the short id.
+- **Tracking:** #636.
+
+### Through 1.3.3: a HALT recorded after a sandbox relaxation was registered did not end it (fixed in 1.3.4)
+
+- **What (agentteams ≤ 1.3.3):** in a governed workspace, a standing sandbox relaxation, meaning one with an active
+  entry in the exception registry or the pre-governance `sandbox-os-off` carve-out, carried over to each later
+  render, and was accepted by the `--run-wasm-agent` launch check, without the HALT checks that a new relaxation
+  gets. A HALT recorded on the sandbox action or its family after the relaxation was registered did not stop it.
+- **Now:** the carry-over repeats a new relaxation's HALT checks, on the family and on the exact action, and the
+  render and the launch check refuse while such a HALT is open. The registry entry is not retired. After a
+  retraction the relaxation does not resume (#616 above): a decision recorded after the retraction registers a
+  fresh one.
+- **Limit:** a refused render does not remove the relaxed host configuration an earlier render wrote (an OS-off
+  render's settings stay in force until a render with the sandbox on); the launch check is what stops WASM use.
+- **Who:** teams that hold a standing sandbox relaxation and record a HALT to stop it.
+- **Workaround (1.3.3 or earlier):** a HALT alone does not end a standing relaxation. Turn the sandbox back on in the
+  brief and render again, or retire the relaxation's entry in `references/exception-registry.json`. A
+  pre-governance relaxation has no registry entry, so only the first applies to it.
 
 ### Through 1.3.0: a HALT with no usable id blocked nothing (fixed in 1.3.1)
 
@@ -327,6 +408,44 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
 - **Mitigation:** deny or ask WebFetch and unneeded MCP servers in your settings' permission rules. Confine egress
   (next entry).
 - **Tracking:** remediation log rows 388 and 413. Threat model v3, section 2a.
+
+### The gate asks on some git config that runs a program, not all
+
+- **What:** `git-alias-config` asks on `alias.`, `push.`, `remote.`, `url.`, `credential.` and `core.hooksPath`,
+  `core.sshCommand`, `core.askPass`, `core.fsmonitor`, `agentteams.hookPython`, `agentteams.hookImportPath`, set through `git config`, `git -c` or `git --config-env`.
+  Other git configuration also runs a program and does not ask:
+  - `core.pager`, `core.editor`, `core.gitProxy`, `sequence.editor`, `diff.external`, `diff.*.textconv`,
+    `merge.*.driver`, `filter.*` and `gpg.program`, by any route;
+  - `include.path` through `git -c` (`git config include.path` asks, as `publication-channel`);
+  - `GIT_CONFIG_COUNT` and its key/value variables ask (`publication-channel`), but the reason shown names a
+    publication channel, not code execution;
+  - direct edits of the config file: a Write or Edit of `.git/config`, or a shell copy, `sed -i` or redirect into it,
+    asks; `git config -e` (or `git config edit`), which opens it in an editor, does not, and nor does an edit made
+    by an interpreter (`python3 -c "open('.git/config', 'a')…"`).
+- **Also not covered:** `git push --no-verify`, and these environment variables, none of which the gate looks at:
+  `GIT_EXEC_PATH`, `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_TEMPLATE_DIR`, `HOME`, `XDG_CONFIG_HOME` and
+  `PATH`. Each can point git at configuration or programs the agent controls. The variables that name a program
+  git runs (`GIT_EDITOR`, `EDITOR`, `VISUAL`, `GIT_SEQUENCE_EDITOR`, `GIT_PAGER`, `PAGER`, `GIT_SSH`,
+  `GIT_SSH_COMMAND`, `GIT_ASKPASS`, `SSH_ASKPASS`, `GIT_EXTERNAL_DIFF`, `GIT_PROXY_COMMAND`) ask only when assigned
+  before a `git` command on the same line; one set on an earlier line or in an earlier Bash call, by a sourced file
+  or in the session's inherited environment is not seen.
+- **Who:** all Claude teams with the gate hook installed.
+- **Mitigation:** the gate is a review prompt, not a boundary. Run with the Claude sandbox on, and review
+  `.git/config` changes before a push.
+- **Tracking:** remediation log rows 702 and 730.
+
+### A user-level gate install treats the home directory as the project
+
+- **What:** the gate takes its project root from where it is installed: the directory two levels above the hook
+  (`<project>/.claude/hooks`, `.github/hooks` or `.grok/hooks`), plus `$CLAUDE_PROJECT_DIR`. A copy installed at
+  user level, in `~/.claude/hooks`, therefore makes the home directory a project root. Every check that uses the
+  roots then covers the whole home directory: the scanner's integrity manifest is looked for there, the interpreter
+  pin may not point inside it, and `AGENTTEAMS_GATE_LOG` may not be written inside it.
+- **Who:** anyone who installs the gate in a user-level hooks directory instead of a project.
+- **Mitigation:** install the gate per project, as agentteams renders it. Put the gate log and the pinned interpreter
+  outside the home directory if a user-level copy is used.
+- **Tracking:** the gate does not restrict roots to the known layouts on purpose. Narrowing them would also drop
+  Grok's `.grok/hooks` project from the pin and integrity checks.
 
 ### The project gate policy is advisory where nothing write-protects the gate
 

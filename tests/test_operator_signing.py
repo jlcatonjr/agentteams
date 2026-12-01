@@ -22,6 +22,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -69,7 +70,8 @@ def _team(tmp: Path, *, pub: bytes = _PUB, roster: bool = True) -> Path:
     (team / "references" / "agent-privilege.json").write_text("{}\n", encoding="utf-8")
     (store / f"{_KEY_ID}.pub.pem").write_bytes(pub)
     if roster:
-        (team / "references" / "security-approvers.txt").write_text("alice\n", encoding="utf-8")
+        # alice approves grants; security authors the decision specs (--sign-decision checks the roster, bl48-32)
+        (team / "references" / "security-approvers.txt").write_text("alice\nsecurity\n", encoding="utf-8")
     return team
 
 
@@ -657,3 +659,144 @@ def test_no_default_key_says_why(key_id, why, tmp_path, monkeypatch, capsys):
     err = _norm(capsys.readouterr().err, tmp_path)
     assert err == (f"Error: AGENTTEAMS_DECISION_ED25519_KEYFILE is not set, and {why} — it must name the "
                    "operator private key file (never an agent env). Refusing to sign (fail-closed).\n")
+
+
+# --- bl48-32: --sign-decision refuses an authorizing row whose author the gate would refuse --------------------
+# The key named by the env does not exist, so "cannot read operator private key" in the output would mean the key
+# was read; the refusal must come first. HALT rows are honoured unauthenticated, so their author is not checked.
+
+_AUTHOR_REFUSAL = "which is not an approved security author"
+
+
+def _sign_as(tmp: Path, mp: pytest.MonkeyPatch, capsys, *, roster: str, absent_key: bool, **over: object):
+    argv = _sd(tmp, mp, spec=_decision(**over))
+    (tmp / "team" / "references" / "security-approvers.txt").write_text(roster, encoding="utf-8")
+    return _sign_with(argv, mp, capsys, key=tmp / "absent.key" if absent_key else None)
+
+
+@pytest.mark.parametrize("author", ["orchestrator", None])
+def test_sign_decision_refuses_unrostered_or_missing_author(author, tmp_path, monkeypatch, capsys):
+    rc, out, err = _sign_as(tmp_path, monkeypatch, capsys, roster="security\n", absent_key=True, author=author)
+    assert rc == 1 and out == ""
+    assert _AUTHOR_REFUSAL in err and f"'{author or 'none'}'" in err and "The key was not read." in err
+    assert "cannot read operator private key" not in err   # refused before the key file was opened
+    assert not (tmp_path / "team" / "references" / "security-decisions.log.csv").exists()
+
+
+@pytest.mark.parametrize("author,roster", [("security", "security\n"), ("operator", "operator\n"),
+                                           ("@Security", "security\n")])
+def test_sign_decision_signs_a_rostered_author(author, roster, tmp_path, monkeypatch, capsys):
+    rc, _out, err = _sign_as(tmp_path, monkeypatch, capsys, roster=roster, absent_key=False, author=author)
+    assert rc == 0 and _AUTHOR_REFUSAL not in err
+
+
+def test_sign_decision_does_not_check_a_halt_author(tmp_path, monkeypatch, capsys):
+    rc, _out, err = _sign_as(tmp_path, monkeypatch, capsys, roster="security\n", absent_key=False,
+                             author="orchestrator", verdict="HALT")
+    assert _AUTHOR_REFUSAL not in err and rc == 0, err
+
+
+# --- bl48-01 (#616): --sign-decision refuses a clearance on an id under an open HALT ---------------------------
+
+def _halted_log(tmp: Path, mp: pytest.MonkeyPatch, capsys) -> Path:
+    """Sign a HALT on the spec's action into a new log (through --sign-decision itself)."""
+    assert _sign_with(_sd(tmp, mp, spec=_decision(verdict="HALT")), mp, capsys)[0] == 0
+    return tmp / "team" / "references" / "security-decisions.log.csv"
+
+
+def test_sign_decision_refuses_pass_under_open_halt(tmp_path, monkeypatch, capsys):
+    log = _halted_log(tmp_path, monkeypatch, capsys)
+    before = log.read_bytes()
+    argv = _sd(tmp_path, monkeypatch)
+    rc, out, err = _sign_with(argv, monkeypatch, capsys, key=tmp_path / "absent.key")
+    assert rc == 1 and out == "" and "is under an open HALT" in err and "The key was not read." in err
+    assert "cannot read operator private key" not in err and log.read_bytes() == before
+
+
+def test_sign_decision_signs_retraction_under_open_halt(tmp_path, monkeypatch, capsys):
+    _halted_log(tmp_path, monkeypatch, capsys)
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(verdict="HALT-RETRACTED", evidence="settled"))
+    rc, _out, err = _sign_with(argv, monkeypatch, capsys)
+    assert "is under an open HALT" not in err and rc == 0, err
+
+
+def test_sign_decision_reads_a_nine_column_log_as_stored(tmp_path, monkeypatch, capsys):
+    # The 9-column schema stores the id in `decision` and the verdict in `status`: the HALT check reads those.
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(decision="prune-collectors", status="PASS", owner="security"))
+    cols = ("date,plan_slug,step,decision,status,conditions,conditions_verified,evidence,owner,"
+            "derives_from,effect_grants,text_digest,sig_scheme,key_id,signature")
+    log = tmp_path / "team" / "references" / "security-decisions.log.csv"
+    log.write_text(f"{cols}\n2026-09-29,p,1,prune-collectors,HALT,,,,security,,,,,,\n", encoding="utf-8")
+    rc, out, err = _sign_with(argv, monkeypatch, capsys, key=tmp_path / "absent.key")
+    assert rc == 1 and "'prune-collectors' is under an open HALT" in err and "The key was not read." in err
+
+
+def test_sign_decision_refuses_a_clearance_whose_ancestor_is_halted(tmp_path, monkeypatch, capsys):
+    assert _sign_with(_sd(tmp_path, monkeypatch, spec=_decision(action_reviewed="approved-cleanup", verdict="HALT",
+                                                                 effect_grants=None, derives_from=None)),
+                      monkeypatch, capsys)[0] == 0
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(derives_from="approved-cleanup"))   # rewrites spec.json
+    rc, out, err = _sign_with(argv, monkeypatch, capsys, key=tmp_path / "absent.key")
+    assert rc == 1 and "'approved-cleanup' is under an open HALT" in err and "The key was not read." in err
+
+
+# --- every pinned module --sign-decision has imported when it reads the key is in the signing closure ----------
+
+_KEY_READ_PROBE = r'''
+import json, os, sys
+from pathlib import Path
+root, tmp, drop = Path(sys.argv[1]).resolve(), Path(sys.argv[2]), sys.argv[3]
+sys.path.insert(0, str(root))
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from agentteams import integrity
+from agentteams.cli import operator_signing as signing
+priv = Ed25519PrivateKey.generate()
+team = tmp / "team"
+(team / "references" / "authorized-verify-keys").mkdir(parents=True)
+(team / "references" / "agent-privilege.json").write_text("{}")
+(team / "references" / "security-approvers.txt").write_text("security\n")
+(team / "references" / "authorized-verify-keys" / "op-1.pub.pem").write_bytes(priv.public_key().public_bytes(
+    serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo))
+key = tmp / "op.key"
+key.write_bytes(priv.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                   serialization.NoEncryption()))
+key.chmod(0o600)
+os.environ["AGENTTEAMS_DECISION_ED25519_KEYFILE"] = str(key)
+(tmp / "spec.json").write_text(json.dumps({
+    "date": "2026-11-20", "action_reviewed": "sandbox-os-off:claude", "scope": "sandbox-os-off:claude",
+    "effect_relaxes": "sandbox-os-off:claude", "derives_from": "x", "key_id": "op-1", "author": "security"
+    }))
+closure = signing.SIGNING_CLOSURE - {drop}
+signing.presign_integrity_check = lambda: True
+signing._location_gate = lambda *a, **k: False
+signing._confirm = lambda *a, **k: True
+def at_key_read(_keyfile):
+    loaded = {Path(m.__file__).resolve() for m in list(sys.modules.values()) if getattr(m, "__file__", None)}
+    rels = {str(f.relative_to(root)) for f in loaded if f.is_relative_to(root)}
+    print(json.dumps(sorted((rels & set(integrity.ENFORCEMENT_MODULES)) - closure)))
+    return None
+signing._read_operator_private_key = at_key_read
+signing.sign_decision(team, str(tmp / "spec.json"))
+'''
+
+
+def _pinned_outside_closure_at_key_read(tmp: Path, drop: str = "") -> list[str]:
+    probe = tmp / "probe" / "probe.py"
+    probe.parent.mkdir()
+    probe.write_text(_KEY_READ_PROBE, encoding="utf-8")
+    work = tmp / "work"
+    work.mkdir()
+    proc = subprocess.run([sys.executable, "-I", str(probe), str(REPO), str(work), drop],
+                          capture_output=True, text=True, check=True)
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+def test_every_pinned_module_loaded_before_the_key_read_is_in_the_closure(tmp_path):
+    assert _pinned_outside_closure_at_key_read(tmp_path) == []
+
+
+def test_the_key_read_closure_check_sees_a_missing_module(tmp_path):
+    """NEGATIVE CONTROL: drop the governance predicate's module from the closure and the probe names it."""
+    assert _pinned_outside_closure_at_key_read(tmp_path, "agentteams/signing_switch.py") == [
+        "agentteams/signing_switch.py"]
