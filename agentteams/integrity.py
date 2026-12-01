@@ -163,6 +163,7 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/collab_watch/install.py",
     "agentteams/collab_watch/pins.py",
     "agentteams/collab_watch/terminal.py",   # the operator-only check send and install share
+    "agentteams/collab_watch/wheel_record.py",   # a wheel install's copy is held to its dist-info RECORD
     "agentteams/collab_watch/snapshot.py",
     "agentteams/collab_watch/units.py",
     "agentteams/data/collab_watch/launchd.plist.template",

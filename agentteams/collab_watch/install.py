@@ -4,14 +4,16 @@ The operator runs it once, from their own terminal. It refuses inside an agent s
 (:func:`agentteams.collab_watch.terminal.check_operator_terminal`, shared with ``send``), then, in order:
 
 1. **Pins** (:mod:`agentteams.collab_watch.pins`). gh's path, version and sha256 go into the snapshot's config as
-   ``backends.gh.path``, ``version`` and ``sha256``; ``gh auth status`` is shown with every token line withheld; on
+   ``backends.gh.path``, ``version`` and ``sha256`` (a gh that changed since the config's own pin is refused unless
+   the operator passes ``--repin-gh``); ``gh auth status`` is shown with every token line withheld; on
    Linux notify-send's custody-checked absolute path goes into ``notify.notify_send`` (@security
    SEC-2026-11-30-collab-watch-design, 3 and 11).
 2. **Snapshot.** The state root (0700, refused in a git worktree) and its ``snapshots/`` directory are created if
    missing. The installed ``agentteams`` package (schemas included), the pinned config and the rendered ``send.sh``
    are written into a new venv-backed snapshot there, recorded in a sha256 manifest and sealed read-only
    (:mod:`agentteams.collab_watch.snapshot`). A package in a git checkout must be fully committed, and the bytes
-   copied must be exactly that commit's.
+   copied must be exactly that commit's. A wheel install's bytes must match its dist-info ``RECORD``
+   (:mod:`agentteams.collab_watch.wheel_record`).
 3. **Unit.** The launchd agent or systemd user service and timer is rendered and linted
    (:mod:`agentteams.collab_watch.units`) in a temporary directory under the state root, shown, and written to its
    real place only after the operator types ``INSTALL``. Before that, nothing is written outside the state root.
@@ -48,7 +50,7 @@ from agentteams.collab_watch.config import (
     load_watchlist,
     validate_config,
 )
-from agentteams.collab_watch.pins import Run, find_tool, pin_tools
+from agentteams.collab_watch.pins import PinRefused, Run, find_tool, pin_tools
 from agentteams.collab_watch.proc import build_env, run_bounded, scrub_stderr
 from agentteams.collab_watch.sanitize import clean_line, clean_text
 from agentteams.collab_watch.state import StateDirError, check_state_dir, default_state_dir
@@ -173,8 +175,15 @@ def _show_run(label: str, result: tuple[int, bytes, bytes], out: Callable[[str],
     return rc
 
 
+def _default_source(package_dir: Path, run: Run) -> snap_mod.PackageSource:
+    """A checkout's committed state, else (a wheel install) its dist-info RECORD; either the copy must match."""
+    from agentteams.collab_watch.wheel_record import check_package_record
+
+    return snap_mod.check_package_source(package_dir, git=_git_runner(run)) or check_package_record(package_dir)
+
+
 def _prepare(config_path: Path, watchlist_path: Path | None, interval: int | None, platform: str, run: Run,
-             out: Callable[[str], None]) -> tuple[dict[str, Any], dict[str, Any], int]:
+             out: Callable[[str], None], repin_gh: bool) -> tuple[dict[str, Any], dict[str, Any], int]:
     """Read the config once, check it and the watchlist, pin the tools, and settle the interval."""
     if interval is not None and (isinstance(interval, bool) or interval < units.MIN_INTERVAL_S):
         raise InstallRefused(f"--interval must be at least {units.MIN_INTERVAL_S} seconds")
@@ -185,7 +194,7 @@ def _prepare(config_path: Path, watchlist_path: Path | None, interval: int | Non
     if cfg0["tracking_issue"]["enabled"]:
         check_config_file(config_path)
     load_watchlist(watchlist_path, cfg0)
-    raw, lines = pin_tools(raw0, platform, run)
+    raw, lines = pin_tools(raw0, platform, run, repin_gh=repin_gh)
     cfg = validate_config(raw)
     for line in lines:
         out(line)
@@ -197,7 +206,7 @@ def run_install(config_path: Path, watchlist_path: Path | None, state_dir: Path 
                 isatty: Callable[[], bool] | None = None, ask: Callable[[str], str] = input,
                 out: Callable[[str], None] = print, run: Run = _run_default, package_dir: Path | None = None,
                 source_check: Callable[[Path], snap_mod.PackageSource | None] | None = None,
-                make_venv: Callable[[Path], None] = _make_venv) -> int:
+                make_venv: Callable[[Path], None] = _make_venv, repin_gh: bool = False) -> int:
     """Install the service, in the order the module docstring gives.
 
     Args:
@@ -212,8 +221,10 @@ def run_install(config_path: Path, watchlist_path: Path | None, state_dir: Path 
         out: Shows a line.
         run: Runs an argv with an environment (default :func:`agentteams.collab_watch.proc.run_bounded`).
         package_dir: The package to snapshot (default the imported ``agentteams``).
-        source_check: Vets the package's source (default :func:`snapshot.check_package_source` through git).
+        source_check: Vets the package's source (default :func:`snapshot.check_package_source` through git, else
+            :func:`agentteams.collab_watch.wheel_record.check_package_record`).
         make_venv: Creates the snapshot's venv.
+        repin_gh: ``--repin-gh``: accept a gh whose sha256 differs from the config's pin.
 
     Returns:
         :data:`INSTALLED`, :data:`CHECK_FAILED`, :data:`REFUSED` or :data:`PARTIAL`.
@@ -232,12 +243,13 @@ def run_install(config_path: Path, watchlist_path: Path | None, state_dir: Path 
 
     try:
         check_operator_terminal(lambda: session_from(env), isatty)
-        raw, cfg, interval = _prepare(config_path, watchlist_path, interval, platform, run, out)
+        raw, cfg, interval = _prepare(config_path, watchlist_path, interval, platform, run, out, repin_gh)
         root = check_state_dir(state_dir or default_state_dir(env, platform))
         parent = check_state_dir(root / SNAPSHOTS)
         package_dir = package_dir or Path(agentteams.__file__).resolve().parent
-        source = (source_check or (lambda p: snap_mod.check_package_source(p, git=_git_runner(run))))(package_dir)
-        meta = {"source_commit": source.commit if source else None, "source_dir": str(package_dir),
+        source = (source_check or (lambda p: _default_source(p, run)))(package_dir)
+        meta = {"source_commit": source.commit if source else None, "source": source.where() if source else None,
+                "source_dir": str(package_dir),
                 "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 "interpreter": os.path.realpath(getattr(sys, "_base_executable", sys.executable))}
         snap, digest = build_snapshot(parent, raw, package_dir, meta, make_venv, source)
@@ -251,8 +263,8 @@ def run_install(config_path: Path, watchlist_path: Path | None, state_dir: Path 
             for path, text in zip(staged, texts, strict=True):
                 path.write_text(text, encoding="utf-8")
             notice = units.lint_units(staged, platform, lambda a: run(a, build_env([], {})))
-    except (OperatorRefused, InstallRefused, StateDirError, ConfigError, snap_mod.SnapshotError, units.UnitError,
-            FetchError, OSError, ValueError) as exc:
+    except (OperatorRefused, InstallRefused, PinRefused, StateDirError, ConfigError, snap_mod.SnapshotError,
+            units.UnitError, FetchError, OSError, ValueError) as exc:
         return refuse(exc)
     for path, text in zip(files, texts, strict=True):
         out(f"----- {path} -----\n{text}----- end -----")

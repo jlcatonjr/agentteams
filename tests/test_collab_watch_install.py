@@ -22,6 +22,7 @@ from agentteams.collab_watch import install as cwi
 from agentteams.collab_watch import pins as cwp
 from agentteams.collab_watch import snapshot as cws
 from agentteams.collab_watch import units as cwu
+from agentteams.collab_watch import wheel_record as cwr
 from agentteams.collab_watch.cli import main as cli_main
 from agentteams.collab_watch.budget import FetchError
 from agentteams.collab_watch.config import validate_config
@@ -224,10 +225,22 @@ def test_install_pins_gh_path_version_and_sha256_and_never_prints_a_token(setup:
     assert gh_env["GH_PROMPT_DISABLED"] == "1" and "GH_DEBUG" not in gh_env
 
 
-def test_pin_gh_notes_a_changed_binary(setup: dict) -> None:
-    pinned, lines = cwp.pin_gh({"path": str(setup["gh"]), "sha256": "0" * 64}, setup["run"])
-    assert pinned["sha256"] == cws.file_sha256(setup["gh"])
-    assert any("has changed" in line for line in lines)
+def test_a_changed_gh_is_refused_unless_repin_gh(setup: dict, capsys: pytest.CaptureFixture[str]) -> None:
+    """IM-3a nit: a config pinning another sha256 is never re-pinned silently."""
+    with pytest.raises(cwp.PinRefused, match="--repin-gh"):
+        cwp.pin_gh({"path": str(setup["gh"]), "sha256": "0" * 64}, setup["run"])
+    setup["config"].write_text(json.dumps(raw_config(backends={"gh": {"path": str(setup["gh"]), "sha256": "0" * 64}})))
+    assert _install(setup) == 2
+    assert "--repin-gh" in capsys.readouterr().err and not setup["state"].exists()
+    pinned, lines = cwp.pin_gh({"path": str(setup["gh"]), "sha256": "0" * 64}, setup["run"], repin=True)
+    assert pinned["sha256"] == cws.file_sha256(setup["gh"]) and any("RE-PINNED" in line for line in lines)
+    assert _install(setup, repin_gh=True) == 0
+
+
+def test_an_unchanged_gh_pin_needs_no_repin(setup: dict) -> None:
+    sha = cws.file_sha256(setup["gh"])
+    pinned, _lines = cwp.pin_gh({"path": str(setup["gh"]), "sha256": sha}, setup["run"])
+    assert pinned["sha256"] == sha
 
 
 def test_pin_gh_refuses_a_group_writable_gh(setup: dict) -> None:
@@ -502,7 +515,7 @@ def test_the_copy_refuses_an_edit_hidden_by_skip_worktree(tmp_path: Path) -> Non
     (pkg / "a.py").write_text("A = 666\n")
     hidden = cws.check_package_source(pkg, git=_git_runner)
     assert hidden == source   # git status shows nothing
-    with pytest.raises(cws.SnapshotError, match="not the file committed"):
+    with pytest.raises(cws.SnapshotError, match="not the file recorded in the commit"):
         cws.copy_package(pkg, tmp_path / "copy", hidden)
 
 
@@ -516,6 +529,93 @@ def test_the_copy_refuses_a_committed_file_missing_on_disk(tmp_path: Path) -> No
 
 def test_check_package_source_passes_a_package_outside_any_checkout(tmp_path: Path) -> None:
     assert cws.check_package_source(_package(tmp_path), git=_git_runner) is None
+
+
+# ------------------------------------------------------------------------------------------------ wheel RECORD
+def _wheel_site(tmp_path: Path, record_rows: list[str] | None = None) -> Path:
+    """A fake site-packages holding agentteams and its dist-info, as pip would leave it."""
+    import base64
+    import hashlib
+
+    site = tmp_path / "site"
+    pkg = site / "agentteams"
+    (pkg / "__pycache__").mkdir(parents=True)
+    (pkg / "__init__.py").write_text('"""x"""\n')
+    (pkg / "x.py").write_text("X = 1\n")
+    (pkg / "__pycache__" / "x.cpython-311.pyc").write_bytes(b"\0")
+    info = site / "agentteams-1.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: agentteams\nVersion: 1.0\n")
+
+    def row(rel: str) -> str:
+        data = (site / rel).read_bytes()
+        return f"{rel},sha256={base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b'=').decode()},{len(data)}"
+    rows = record_rows if record_rows is not None else [
+        row("agentteams/__init__.py"), row("agentteams/x.py"), "agentteams/__pycache__/x.cpython-311.pyc,,",
+        "agentteams-1.0.dist-info/RECORD,,"]
+    (info / "RECORD").write_text("\n".join(rows) + "\n")
+    return pkg
+
+
+def test_a_wheel_install_copy_matches_its_record(tmp_path: Path) -> None:
+    """Negative control: the default source for a package outside any checkout is its RECORD, and it matches."""
+    pkg = _wheel_site(tmp_path)
+    source = cwi._default_source(pkg, FakeRun())
+    assert source.kind == "record" and set(source.blobs) == {"__init__.py", "x.py"}
+    assert cws.copy_package(pkg, tmp_path / "copy", source) == 2
+
+
+@pytest.mark.parametrize("case", ["edited", "extra", "missing-on-disk"])
+def test_a_wheel_install_copy_refuses_drift_from_its_record(tmp_path: Path, case: str) -> None:
+    pkg = _wheel_site(tmp_path)
+    source = cwr.check_package_record(pkg)
+    if case == "edited":
+        (pkg / "x.py").write_text("X = 666\n")
+        match = "different hash"
+    elif case == "extra":
+        (pkg / "planted.py").write_text("P = 1\n")
+        match = "not listed"
+    else:
+        (pkg / "x.py").unlink()
+        match = "missing files"
+    with pytest.raises(cws.SnapshotError, match=match):
+        cws.copy_package(pkg, tmp_path / "copy", source)
+
+
+def test_a_wheel_install_without_a_record_is_refused(tmp_path: Path) -> None:
+    pkg = _wheel_site(tmp_path)
+    (pkg.parent / "agentteams-1.0.dist-info" / "RECORD").unlink()
+    with pytest.raises(cws.SnapshotError, match="need exactly one"):
+        cwr.check_package_record(pkg)
+
+
+def test_other_distributions_beside_the_package_do_not_count_as_owners(tmp_path: Path) -> None:
+    """@security cbd52af9 condition 1: a shared site-packages holds other packages (pip, say); only a RECORD that lists
+    agentteams/__init__.py owns the package, and a dist-info with no RECORD is ignored."""
+    pkg = _wheel_site(tmp_path)
+    site = pkg.parent
+    (site / "pip").mkdir()
+    (site / "pip" / "__init__.py").write_text("")
+    other = site / "pip-24.0.dist-info"
+    other.mkdir()
+    (other / "METADATA").write_text("Metadata-Version: 2.1\nName: pip\nVersion: 24.0\n")
+    (other / "RECORD").write_text("pip/__init__.py,sha256=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU,0\n")
+    bare = site / "norecord-1.0.dist-info"
+    bare.mkdir()
+    (bare / "METADATA").write_text("Metadata-Version: 2.1\nName: norecord\nVersion: 1.0\n")
+    source = cwr.check_package_record(pkg)
+    assert set(source.blobs) == {"__init__.py", "x.py"}
+
+
+def test_a_record_entry_without_a_hash_is_refused(tmp_path: Path) -> None:
+    pkg = _wheel_site(tmp_path, ["agentteams/__init__.py,,", "agentteams/x.py,,"])
+    with pytest.raises(cws.SnapshotError, match="no sha256 hash"):
+        cwr.check_package_record(pkg)
+
+
+def test_a_package_no_distribution_owns_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(cws.SnapshotError, match="need exactly one"):
+        cwr.check_package_record(_package(tmp_path))
 
 
 # ------------------------------------------------------------------------------------------------ end to end

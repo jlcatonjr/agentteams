@@ -84,6 +84,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("draft_meta", type=Path, help="the draft's metadata file in drafts_dir")
     i = sub.add_parser("install", help="operator only: snapshot, render and lint the service unit, check it")
     i.add_argument("--interval", type=int, help="seconds between polls (default limits.min_poll_interval_s; >= 300)")
+    i.add_argument("--repin-gh", action="store_true",
+                   help="accept a gh whose sha256 differs from the config's pin (after checking the upgrade)")
     sub.add_parser("uninstall", help="print the commands that stop and remove the service (runs nothing)")
     return ap
 
@@ -154,7 +156,8 @@ def main(argv: list[str] | None = None, *, backends: dict[str, Any] | None = Non
     if args.cmd == "install":   # it reads and checks the config itself, once
         from agentteams.collab_watch.install import run_install
 
-        return run_install(args.config.absolute(), args.watchlist, args.state_dir, interval=args.interval)
+        return run_install(args.config.absolute(), args.watchlist, args.state_dir, interval=args.interval,
+                           repin_gh=args.repin_gh)
     try:
         cfg = load_config(args.config)
         if cfg["tracking_issue"]["enabled"]:
