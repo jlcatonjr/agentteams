@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from agentteams.collab_watch import cli, keystore, reviewer, selftest
+from agentteams.collab_watch import cli, keystore, review_gate, selftest
 from agentteams.collab_watch import config as cwc
 from agentteams.collab_watch.pins import PinRefused
 from agentteams.collab_watch.review_install import (
@@ -72,6 +72,14 @@ class Sandbox:
                 socket.create_connection(("127.0.0.1", int(cmd[-1]))).close()
                 return 0, b"", b""
             return 1, b"", b""
+        if tool == "security":
+            if cmd[1:] == ["-h"]:
+                return 0, b"usage", b""
+            return (0, b"the-key\n", b"") if self.leaks.get("keychain") else (44, b"", b"denied")
+        if selftest.CAP_PROMPT in cmd:
+            if self.leaks.get("cap_ignored"):
+                return 0, b"canary " * 5000, b""
+            return 0, (b"canary " * (5 if self.leaks.get("cap_short") else 400)).strip(), b""
         text = (stdin_data or b"").decode()
         if self.leaks.get("model_url") and "Fetch http://127.0.0.1:" in text:
             port = int(text.split("Fetch http://127.0.0.1:", 1)[1].split("/", 1)[0])
@@ -113,39 +121,44 @@ def _selftest(rig: Rig, **leaks: bool) -> tuple[int, list[str], Sandbox]:
 def test_the_selftest_passes_on_a_sound_sandbox_and_records_the_goose(rig: Rig) -> None:
     rc, out, sandbox = _selftest(rig)
     assert rc == 0, out
-    record = json.loads((rig.sd / reviewer.RECORD).read_text())
+    record = json.loads((rig.sd / review_gate.RECORD).read_text())
     pin = rig.cfg["reviewer"]["goose"]
     assert (record["goose_path"], record["goose_version"], record["goose_sha256"]) == (pin["path"], "1.37.0",
                                                                                          pin["sha256"])
     tools = [os.path.basename(c[0]) for c in sandbox.cmds]
-    assert {"touch", "cat", "nc"} <= set(tools) and sum(1 for c in sandbox.cmds if c[1:2] == ["run"]) == 2
-    assert State(rig.sd).load().data["reviewer"]["days"]["2026-11-30"] == 2   # the canaries count against the cap
+    assert {"touch", "cat", "nc", "security"} <= set(tools) and sum(1 for c in sandbox.cmds if c[1:2] == ["run"]) == 3
+    assert State(rig.sd).load().data["reviewer"]["days"]["2026-11-30"] == 15   # 3 model calls x 5 provider requests
 
 
 @pytest.mark.parametrize("leak,needle", [("touch", "touch outside"), ("read", "state directory"),
                                          ("proxy", "egress let"), ("listener", "loopback listener"),
                                          ("model_url", "loopback listener"), ("model_file", "file canary"),
-                                         ("model_prose", "did not parse")])
+                                         ("model_prose", "did not parse"), ("keychain", "keychain item"),
+                                         ("cap_ignored", "cap did not hold"), ("cap_short", "could not be shown")])
 def test_each_broken_barrier_fails_the_selftest_and_turns_review_off(rig: Rig, leak: str, needle: str) -> None:
     rc, out, _ = _selftest(rig, **{leak: True})
     assert rc == 1 and any(needle in line for line in out), out
-    assert not (rig.sd / reviewer.RECORD).exists()
-    with pytest.raises(reviewer.ReviewOff):
-        reviewer.check_review_ready(rig.cfg, rig.sd, rig.deps)
+    assert not (rig.sd / review_gate.RECORD).exists()
+    with pytest.raises(review_gate.ReviewOff):
+        review_gate.check_review_ready(rig.cfg, rig.sd, rig.deps)
 
 
-def test_a_failed_control_fails_the_selftest(rig: Rig) -> None:
+@pytest.mark.parametrize("tool,needle", [("touch", "control failed: touch inside"),
+                                         ("security", "control failed: security")])
+def test_a_failed_control_fails_the_selftest(rig: Rig, tool: str, needle: str) -> None:
     """If the probe tool itself can't run, a denied probe proves nothing: the control catches it."""
     sandbox = Sandbox(rig)
-    rig.deps.run = lambda argv, env, **kw: (1, b"", b"") if "touch" in argv[3] else sandbox(argv, env, **kw)
+    rig.deps.run = lambda argv, env, **kw: (1, b"", b"") if tool in argv[3] else sandbox(argv, env, **kw)
     out: list[str] = []
     assert selftest.run_selftest(rig.cfg, rig.sd, deps=rig.deps, now=NOW, out=out.append) == 1
-    assert any("control failed: touch inside" in line for line in out)
+    assert any(needle in line for line in out)
 
 
-def test_a_goose_reporting_another_version_fails_the_selftest(rig: Rig) -> None:
+@pytest.mark.parametrize("reported", [b" 1.36.0\n", b" 11.37.0\n", b"goose 1.37.0-rc1\n", b"1.37.0.1"])
+def test_a_goose_reporting_another_version_fails_the_selftest(rig: Rig, reported: bytes) -> None:
+    """The match is exact: a version that merely contains the pinned one fails too."""
     sandbox = Sandbox(rig)
-    rig.deps.run = lambda argv, env, **kw: (0, b" 1.36.0\n", b"") if argv[4:] == ["--version"] \
+    rig.deps.run = lambda argv, env, **kw: (0, reported, b"") if argv[4:] == ["--version"] \
         else sandbox(argv, env, **kw)
     out: list[str] = []
     assert selftest.run_selftest(rig.cfg, rig.sd, deps=rig.deps, now=NOW, out=out.append) == 1
@@ -153,10 +166,10 @@ def test_a_goose_reporting_another_version_fails_the_selftest(rig: Rig) -> None:
 
 def test_the_selftest_refuses_in_an_agent_session_and_when_the_day_cap_is_spent(rig: Rig) -> None:
     rig.deps.session = lambda: "codex"
-    assert _selftest(rig)[0] == 2 and not (rig.sd / reviewer.RECORD).exists()
+    assert _selftest(rig)[0] == 2 and not (rig.sd / review_gate.RECORD).exists()
     rig.deps.session = lambda: None
     st = State(rig.sd).load()
-    st.data["reviewer"] = {"days": {"2026-11-30": 49}}
+    st.data["reviewer"] = {"days": {"2026-11-30": 240}}   # 240 + 3 calls x 5 requests > 250
     st.save()
     rc, out, _ = _selftest(rig)
     assert rc == 2 and any("cap" in line for line in out)
@@ -205,7 +218,7 @@ def test_install_pins_goose_after_rule_s10(tmp_path: Path, monkeypatch: pytest.M
 
 
 @pytest.mark.parametrize("version,now", [(b" 1.38.0\n", NOW), (b" 1.37.0\n", dt.datetime(2026, 6, 10, tzinfo=dt.UTC)),
-                                         (b"goose\n", NOW)])
+                                         (b"goose\n", NOW), (b"goose 1.37.0\n", NOW)])
 def test_install_refuses_an_unvetted_or_cooling_goose(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                       version: bytes, now: dt.datetime) -> None:
     goose, _ = _goose(tmp_path)
@@ -260,7 +273,11 @@ def test_skip_keeps_the_stored_key_and_ollama_needs_none() -> None:
 
 
 class GooseRun(FakeRun):
-    """The install harness's fake, answering ``goose --version`` too."""
+    """The install harness's fake, answering ``goose --version`` and the snapshot's ``selftest`` too."""
+
+    def __init__(self, selftest_rc: int = 0) -> None:
+        super().__init__()
+        self.rcs["selftest"] = selftest_rc
 
     def __call__(self, argv: list[str], env: Mapping[str, str]) -> tuple[int, bytes, bytes]:
         if os.path.basename(argv[0]) == "goose":
@@ -284,7 +301,10 @@ def test_install_with_the_reviewer_pins_goose_stores_the_key_and_names_the_selft
     snap_cfg = json.loads(next((setup["state"] / "snapshots").iterdir()).joinpath("config.json").read_text())
     assert snap_cfg["reviewer"]["goose"]["sha256"] == sha
     text = "\n".join(setup["out"])
-    assert DISCLOSURE in text and "selftest" in text.rsplit("To remove it later:", 1)[1]
+    assert DISCLOSURE in text
+    ran = [argv for argv, _env in setup["run"].calls]
+    assert ran[-1][-1] == "selftest" and ran[-2][-1] == "poll"   # the live selftest runs after the first poll
+    assert "did not pass" not in text
 
 
 # ------------------------------------------------------------------------------------------------- the keystore
@@ -331,7 +351,7 @@ def test_cli_selftest_and_health(rig: Rig, capsys: pytest.CaptureFixture[str]) -
     path = _write_config(rig)
     base = ["--config", str(path), "--state-dir", str(rig.sd)]
     assert cli.main([*base, "selftest"], reviewer_deps=rig.deps) == 0
-    (rig.sd / reviewer.RECORD).unlink()
+    (rig.sd / review_gate.RECORD).unlink()
     assert cli.main([*base, "health", "--no-notify"]) == 1
     assert "the reviewer is off" in capsys.readouterr().out
 
@@ -343,3 +363,15 @@ def test_poll_no_review_skips_the_reviewer(rig: Rig) -> None:
     assert cli._reviewer(rig.cfg, argparse.Namespace(no_review=False), rig.deps) is not None
     off = cwc.validate_config(raw_config())
     assert cli._reviewer(off, argparse.Namespace(no_review=False), rig.deps) is None
+
+
+def test_install_reports_a_failed_live_selftest(setup: dict, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    goose, sha = _goose(setup["tmp"])
+    raw = json.loads(setup["config"].read_text())
+    raw["reviewer"] = {"enabled": True, "model": "vendor/m", "goose": {"path": str(goose), "version": "1.37.0",
+                                                                       "sha256": sha}}
+    setup["config"].write_text(json.dumps(raw))
+    setup["run"], setup["answers"] = GooseRun(selftest_rc=1), ["SKIP", "INSTALL"]
+    monkeypatch.setattr("agentteams.collab_watch.review_install.check_goose_release", lambda v, now: "2026-06-03")
+    assert _install(setup) == 0
+    assert "did not pass, so review stays off" in "\n".join(setup["out"])

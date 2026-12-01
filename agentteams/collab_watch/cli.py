@@ -120,7 +120,7 @@ def _err(msg: str) -> None:
 
 
 def _health(cfg: dict[str, Any], state_dir: Path, notifier: Callable[[str, str], str | None] | None) -> list[str]:
-    from agentteams.collab_watch.reviewer import reviewer_problems
+    from agentteams.collab_watch.review_gate import reviewer_problems
 
     st = State(state_dir).load()
     now = utc_now()

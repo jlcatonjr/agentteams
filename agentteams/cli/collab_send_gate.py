@@ -23,8 +23,9 @@ Two clearances, both in the governance dir's decisions log:
 
 * **Per private repository reviewed by a model** (SEC-2026-11-30-collab-watch-reviewer-design, operator ruling):
   ``collab-review-private:<owner>/<name>``, the same Ed25519 grant shape, checks, registry entry and sunset as a send
-  target, through the one shared :func:`authorize_repo_grant` (no second copy of the grant gate). A HALT on the
-  action or on the ``collab-review-private`` family ends it.
+  target, through :func:`authorize_repo_grant`, which the two collab kinds share. That avoids a second collab copy
+  only: ``s10_exempt_gate``, ``s10_deprecation_gate`` and ``sandbox_relaxation_gate`` keep their own grant gates (the
+  CH-08 duplication follow-up stays open). A HALT on the action or on the ``collab-review-private`` family ends it.
 
 Only the machinery ships; no grant does. Stdlib only.
 """
@@ -76,6 +77,17 @@ class CollabGateError(RuntimeError):
 
 
 def _exact_row(action: str) -> Callable[[dict[str, str]], None]:
+    """A row check for the shared gate: the newest clearance must name exactly *action*.
+
+    Args:
+        action: The clearance id.
+
+    Returns:
+        A callable that raises ``RuntimeError`` (the shared gate's refusal) when the row names anything else.
+
+    Raises:
+        Nothing itself; the returned check raises RuntimeError.
+    """
     def check(row: dict[str, str]) -> None:
         if (row.get("action_reviewed") or row.get("decision") or "").strip().lower() != action:
             raise RuntimeError(f"the newest clearance does not name exactly {action}")
@@ -195,7 +207,7 @@ def target_hint(repo: str) -> str:
     return grant_hint(TARGET_KIND, repo)
 
 
-def _check_new(governance_dir: Path, action: str, kind: str = TARGET_KIND) -> dict[str, str]:
+def _check_new(governance_dir: Path, action: str, kind: str) -> dict[str, str]:
     if security_gate._latest_security_waiver(governance_dir, action=action) is not None:
         raise RuntimeError(f"a waiver cannot authorize '{action}'")
     row = security_gate._latest_security_decision(governance_dir, action=action)

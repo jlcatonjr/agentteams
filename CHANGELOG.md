@@ -408,25 +408,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   counts as public only when it is marked `public` and read through the anonymous backend. Any other repository is
   never reviewed unless `review_private` is set and the operator has signed `collab-review-private:<owner>/<repo>`
   with their Ed25519 key. That grant goes through the same gate as send targets
-  (`collab_send_gate.authorize_repo_grant`, now shared), is registered under the exception cap, and has a 90-day
-  sunset.
+  (`collab_send_gate.authorize_repo_grant`, shared by the two collab kinds only: the S-10 and sandbox-relaxation
+  gates keep their own copies), is registered under the exception cap, and has a 90-day sunset.
 - **The child:** one entry per call, on stdin between nonce markers. Goose runs as `goose run --no-session
   --no-profile -q --max-turns 1` under `sandbox-exec`, built from `_sandbox_profiles.seatbelt_profile`. It can write
   only in a fresh run directory. Reads of the state dir, the keychains, `~/.ssh` and `~/.config/gh` are denied. Its
   network goes to one loopback port only: the stdlib CONNECT proxy, allowing `openrouter.ai:443`, or the Ollama
-  filter. `seatbelt_profile` gains `allow_loopback_port`, which is refused without `deny_network`.
+  filter. The keychain's Mach service (`com.apple.SecurityServer`) can't be looked up. `seatbelt_profile` gains
+  `allow_loopback_port` and `deny_mach_lookups`, both refused without `deny_network`; the WASM bundle's pins for
+  `_sandbox_profiles.py` and the server script change with it.
 - **Key hygiene:** the key is read from the login keychain with a custody-checked `/usr/bin/security`, never inside
   an agent session. The child's environment is built from nothing: `GOOSE_MODE=chat`, keyring and telemetry off, no
   `RUST_*`, debug, `GH_*` or host-override variable. `RLIMIT_CORE` is 0. The key's literal value is removed from
   stderr before `scan_content` reads it, and the run directory is removed after every call.
 - **Refusals:** stdout must be exactly one JSON object with exact keys, enums and strings of at most 200 characters;
   anything else stays `needs_human`. An entry flagged by `scan_content` or the injection patterns is never sent and is
-  marked `suspected_injection`. Every call, a retry included, counts against `max_reviews_per_run` (default 8) and
-  `max_reviews_per_day` (default 50) in the state before it starts. Output tokens are capped at the provider.
-- **New:** `selftest` checks the barriers, not just the model. It runs a `touch` outside the run directory, a read of
-  the state dir, a connection to another host, a connection to a loopback listener, and a canary prompt naming that
-  listener's URL and one asking for a file write. Each has a positive control. Review runs only while the recorded
-  Goose path, version and sha256 (and provider and model) match the config.
+  marked `suspected_injection`. The caps count provider requests: every Goose run, a retry included, costs 1 plus
+  Goose 1.37.0's own maximum internal retries (OpenRouter 3 + 1 credential refresh = 5 in all; Ollama 10 + 1 = 12,
+  from Goose's `providers/retry.rs` and `ollama.rs` at `v1.37.0`), against `max_reviews_per_run` (default 40) and
+  `max_reviews_per_day` (default 250), counted in the state before it starts. Output tokens are capped at the provider
+  (`GOOSE_MAX_TOKENS`).
+- **New:** `selftest` checks the barriers, not just the model. Its barrier probes each have a positive control: a
+  `touch` outside the run directory, a read of the state dir, a connection to another host, a connection to a
+  loopback listener, and `security find-generic-password` for the reviewer's key. Its model canaries have none: a
+  prompt naming the listener's URL, one asking for a file write, and one asking for far more output than the token cap,
+  whose reply must stop within the cap. Goose must report exactly its pinned version. `install` runs it live after
+  the first poll. Review runs only while the recorded Goose path, version and sha256 (and provider and model) match the
+  config.
 - **Installer:** with the reviewer enabled on macOS, `install` pins Goose's path, version and sha256 after Rule S-10's
   check (a vetted release, 1.37.0, past its 14-day cooldown; `--repin-goose` accepts a changed hash). It then shows the
   disclosure and stores the key with `security add-generic-password -w`, so the keychain prompts for it and the

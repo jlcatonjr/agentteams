@@ -326,7 +326,18 @@ jobs:
       - name: Goose Seatbelt mechanism probes (sandbox-exec)
         env:
           RUN_GOOSE_SEATBELT_PROBES: "1"
-        run: pytest -v tests/test_goose_seatbelt_mechanism.py tests/test_os_sandbox_enforcement.py tests/test_confinement.py tests/test_collab_watch_reviewer_seatbelt.py
+        run: pytest -v tests/test_goose_seatbelt_mechanism.py tests/test_os_sandbox_enforcement.py tests/test_confinement.py
+
+      # The collab-watch reviewer child's barriers, keychain deny included (SEC-2026-12-01-collab-watch-reviewer-impl 3).
+      # COLLAB_WATCH_SEATBELT_REQUIRED turns every unmet precondition into a failure, so this step can't pass by
+      # skipping; ~/.ssh is created so the credential read-deny case has a target.
+      - name: collab-watch reviewer child barriers (sandbox-exec; must run, not skip)
+        env:
+          RUN_GOOSE_SEATBELT_PROBES: "1"
+          COLLAB_WATCH_SEATBELT_REQUIRED: "1"
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          pytest -v -rs tests/test_collab_watch_reviewer_seatbelt.py
 
       - name: macOS launcher gate (mac-escape-tests.sh)
         run: |

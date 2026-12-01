@@ -5,7 +5,8 @@ Everything the child gets is decided here (SEC-2026-11-30-collab-watch-reviewer-
 * **Sandbox.** The child runs under ``/usr/bin/sandbox-exec`` with the shipped
   :func:`agentteams._sandbox_profiles.seatbelt_profile` (:func:`child_profile`). It may write only inside its fresh run
   directory (``home``, ``tmp``, ``work``); reads are denied for the state dir, the keychains, ``~/.ssh`` and
-  ``~/.config/gh``; execution is limited to the pinned Goose (plus a probe's own tool in the selftest); and the
+  ``~/.config/gh``; the keychain's Mach service (``com.apple.SecurityServer``) can't be looked up; execution is
+  limited to the pinned Goose (plus a probe's own tool in the selftest); and the
   network is denied except one loopback port.
 * **Egress** (:class:`Egress`). That port is the stdlib CONNECT proxy (``data/vulnscan_tools/egress_proxy.py``) allowing
   only the provider's ``host:443``, or ``ollama_filter`` in front of the local Ollama. Both run in this process, on
@@ -36,13 +37,12 @@ from pathlib import Path
 from typing import Any
 
 from agentteams import _sandbox_profiles as SP
-from agentteams.collab_watch.proc import run_bounded, scrub_stderr
+from agentteams.collab_watch.proc import SAFE_PATH, run_bounded, scrub_stderr
 from agentteams.collab_watch.providers import OLLAMA_UPSTREAM, Provider
 
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 CHILD_TIMEOUT_S = 60
 CHILD_STDOUT_CAP = 256 << 10
-SAFE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 #: The only environment names a child may carry.
 ALLOWED_ENV = frozenset({"PATH", "HOME", "TMPDIR", "LANG", "NO_COLOR", "GOOSE_MODE", "GOOSE_DISABLE_KEYRING",
                          "GOOSE_TELEMETRY_ENABLED", "GOOSE_TELEMETRY_OFF", "OTEL_SDK_DISABLED", "GOOSE_MAX_TOKENS",
@@ -56,6 +56,9 @@ DENIED_PREFIXES = ("GH_", "GITHUB_", "RUST_", "XDG_", "DYLD_", "LD_", "OTEL_EXPO
 FIXED_GOOSE_ENV = {"GOOSE_MODE": "chat", "GOOSE_DISABLE_KEYRING": "1", "GOOSE_TELEMETRY_ENABLED": "false",
                    "GOOSE_TELEMETRY_OFF": "1", "OTEL_SDK_DISABLED": "true"}
 _RUN_SUBDIRS = ("home", "tmp", "work")
+#: Mach services the child may not look up: the keychain's server, which ``(allow default)`` would otherwise reach
+#: whatever the keychain files' read-deny says (SEC-2026-12-01-collab-watch-reviewer-impl, 2).
+DENIED_MACH_SERVICES = ("com.apple.SecurityServer",)
 
 
 class ChildRefused(RuntimeError):
@@ -138,7 +141,7 @@ def make_run_dir(state_dir: Path, home: Path, base: str | None = None) -> Path:
 
 def child_profile(run_dir: Path, goose: str, state_dir: Path, port: int, home: Path,
                   extra_exec: Sequence[str] = ()) -> str:
-    """The Seatbelt profile for one child: writes in the run dir only, reads denied, loopback to one port only.
+    """The Seatbelt profile for one child: writes in the run dir only, reads and the keychain denied, one loopback port.
 
     Args:
         run_dir: The run directory from :func:`make_run_dir`.
@@ -159,7 +162,7 @@ def child_profile(run_dir: Path, goose: str, state_dir: Path, port: int, home: P
                                    exec_literals=[goose, *extra_exec], protected_rel=(), key_dir=str(state_dir),
                                    dev_writes=("/dev/null", "/dev/dtracehelper"),
                                    deny_reads=denied_reads(state_dir, home), deny_network=True,
-                                   allow_loopback_port=port)
+                                   allow_loopback_port=port, deny_mach_lookups=DENIED_MACH_SERVICES)
     except SP.ConfinementError as exc:
         raise ChildRefused(str(exc)) from exc
 

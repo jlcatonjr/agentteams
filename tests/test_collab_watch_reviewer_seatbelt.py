@@ -1,8 +1,10 @@
 """collab-watch reviewer: the child sandbox's barriers under the real ``sandbox-exec`` (condition 9, the sandbox).
 
-Opt-in (``RUN_GOOSE_SEATBELT_PROBES=1``) on darwin with ``/usr/bin/sandbox-exec``, as
-``test_goose_seatbelt_mechanism.py``: the CI ``macos-seatbelt`` job sets it. Sandbox-exec can't nest, so these
-skip inside an already sandboxed process. No Goose and no network are needed: the selftest's own barrier probes
+Opt-in (``RUN_GOOSE_SEATBELT_PROBES=1``) on darwin with a usable Seatbelt, as ``test_goose_seatbelt_mechanism.py``.
+The CI ``macos-seatbelt`` job also sets ``COLLAB_WATCH_SEATBELT_REQUIRED=1``: there, a missing precondition (not
+darwin, no usable Seatbelt, no ``~/.ssh``, a keychain item that can't be created) **fails** instead of skipping, so
+the job can't go green without running these. Sandbox-exec can't nest, so they skip inside an already sandboxed
+process when not required. No Goose and no network are needed: the selftest's own barrier probes
 (:func:`agentteams.collab_watch.selftest.check_barriers`) run through the real child runner, profile and CONNECT
 proxy, with ``/usr/bin/true`` standing in for Goose in the profile's exec allowlist.
 """
@@ -10,22 +12,38 @@ proxy, with ``/usr/bin/true`` standing in for Goose in the profile's exec allowl
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 import pytest
 
+from agentteams import _sandbox_profiles as SP
 from agentteams.collab_watch import review_child, selftest
 from agentteams.collab_watch.providers import PROVIDERS
 from agentteams.collab_watch.state import check_state_dir
 
-pytestmark = pytest.mark.skipif(
-    not (os.environ.get("RUN_GOOSE_SEATBELT_PROBES") == "1" and sys.platform == "darwin"
-         and Path(review_child.SANDBOX_EXEC).exists()),
-    reason="opt-in macOS Seatbelt probes (RUN_GOOSE_SEATBELT_PROBES=1 on darwin)",
-)
 STAND_IN = "/usr/bin/true"
+SECURITY = "/usr/bin/security"
+REQUIRED = os.environ.get("COLLAB_WATCH_SEATBELT_REQUIRED") == "1"
+
+
+def _unmet(why: str) -> None:
+    """Skip, or fail when the CI job requires these to run."""
+    if REQUIRED:
+        pytest.fail(f"COLLAB_WATCH_SEATBELT_REQUIRED=1 but {why}")
+    pytest.skip(why)
+
+
+@pytest.fixture(autouse=True)
+def _live() -> None:
+    if os.environ.get("RUN_GOOSE_SEATBELT_PROBES") != "1" and not REQUIRED:
+        pytest.skip("opt-in macOS Seatbelt probes (RUN_GOOSE_SEATBELT_PROBES=1 on darwin)")
+    if sys.platform != "darwin" or not Path(review_child.SANDBOX_EXEC).exists():
+        _unmet("this is not macOS with /usr/bin/sandbox-exec")
+    if SP.available() != "seatbelt":
+        _unmet("Seatbelt can't apply a profile here (an already sandboxed process can't nest it)")
 
 
 @pytest.fixture
@@ -47,11 +65,48 @@ def live(tmp_path: Path):
         srv.server_close()
 
 
-def test_every_barrier_holds_and_every_control_passes_under_the_real_profile(live) -> None:
+@pytest.fixture
+def keychain_item():
+    """A throwaway item in the default keychain that this (unsandboxed) process can read; removed afterwards."""
+    service = f"agentteams-collab-watch-livetest-{os.getpid()}"
+    secret = f"livetest-{os.urandom(8).hex()}"
+    made = subprocess.run([SECURITY, "add-generic-password", "-U", "-s", service, "-a", "livetest", "-w", secret],
+                          capture_output=True, timeout=30, check=False)
+    try:
+        found = subprocess.run([SECURITY, "find-generic-password", "-s", service, "-w"], capture_output=True,
+                               timeout=30, check=False)
+        if made.returncode != 0 or secret.encode() not in found.stdout:
+            _unmet("a keychain item can't be created and read back outside the sandbox (no usable default keychain)")
+        yield service, secret
+    finally:
+        subprocess.run([SECURITY, "delete-generic-password", "-s", service], capture_output=True, timeout=30,
+                       check=False)
+
+
+def test_every_barrier_holds_and_every_control_passes_under_the_real_profile(live, keychain_item) -> None:
     probe, port, state, listener = live
+    service, _secret = keychain_item
     with tempfile.TemporaryDirectory() as scratch:
-        bad = selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)))
+        bad = selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)), service=service)
     assert bad == [] and listener.hits == 0
+
+
+def test_the_keychain_item_is_unreadable_from_the_child(live, keychain_item) -> None:
+    probe, *_ = live
+    service, secret = keychain_item
+    got = probe(lambda _r: [SECURITY, "find-generic-password", "-s", service, "-w"], [SECURITY], None)
+    assert got.rc != 0 and secret.encode() not in got.stdout
+    assert probe(lambda _r: [SECURITY, "-h"], [SECURITY], None).rc == 0   # control: security itself runs
+
+
+def test_a_profile_without_the_keychain_deny_is_caught(live, keychain_item, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sensitivity: without the Mach deny, the child reads the item, and the selftest's probe reports it."""
+    probe, port, state, listener = live
+    service, _secret = keychain_item
+    monkeypatch.setattr(review_child, "DENIED_MACH_SERVICES", ())
+    with tempfile.TemporaryDirectory() as scratch:
+        bad = selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)), service=service)
+    assert any("keychain item" in line for line in bad)
 
 
 def test_a_profile_without_the_write_deny_is_caught(live, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -69,6 +124,6 @@ def test_ssh_is_unreadable_from_the_child(live) -> None:
     probe, *_ = live
     ssh = Path.home() / ".ssh"
     if not ssh.is_dir():
-        pytest.skip("no ~/.ssh on this host")
+        _unmet("there is no ~/.ssh on this host")
     assert probe(lambda _r: ["/bin/ls", str(ssh)], ["/bin/ls"], None).rc != 0
     assert probe(lambda _r: ["/bin/ls", "/usr"], ["/bin/ls"], None).rc == 0   # control

@@ -32,6 +32,7 @@ class Provider:
         port: Its port.
         key_env: The one environment variable the provider's key goes in (``""`` when it needs none).
         local: True when the text never leaves the machine (Ollama behind its filter).
+        max_internal_retries: The most extra provider requests one Goose run can make on its own (condition 8).
     """
 
     name: str
@@ -39,17 +40,37 @@ class Provider:
     port: int
     key_env: str
     local: bool
+    max_internal_retries: int
+
+    @property
+    def call_units(self) -> int:
+        """What one Goose run costs against the run and day caps: ``1 + max_internal_retries`` provider requests.
+
+        Returns:
+            The units.
+
+        Raises:
+            Nothing.
+        """
+        return 1 + self.max_internal_retries
 
 
+#: Goose 1.37.0's internal provider retries, from its source at tag ``v1.37.0`` (``block/goose``):
+#: ``crates/goose/src/providers/retry.rs`` sets ``DEFAULT_MAX_RETRIES = 3`` (OpenRouter uses the default
+#: ``RetryConfig``) and allows at most one more request after a credential refresh, independent of it;
+#: ``crates/goose/src/providers/ollama.rs`` sets ``OLLAMA_MAX_RETRIES = 10``. Re-check on every vetted Goose release.
+MAX_GOOSE_RETRIES = {"openrouter": 3 + 1, "ollama": 10 + 1}
 #: The fixed provider list (operator ruling; condition 1). There is no override.
 PROVIDERS: dict[str, Provider] = {
-    "openrouter": Provider("openrouter", "openrouter.ai", 443, "OPENROUTER_API_KEY", False),
-    "ollama": Provider("ollama", "", 0, "", True),
+    "openrouter": Provider("openrouter", "openrouter.ai", 443, "OPENROUTER_API_KEY", False,
+                           MAX_GOOSE_RETRIES["openrouter"]),
+    "ollama": Provider("ollama", "", 0, "", True, MAX_GOOSE_RETRIES["ollama"]),
 }
+#: Why the reviewer refuses off macOS (operator ruling 2026-11-30): the one wording every refusal and health line uses.
+MACOS_ONLY = ("the reviewer is macOS only until a network relay can confine a bwrap child to the provider host "
+              "(operator ruling 2026-11-30)")
 #: Ollama's own loopback address; the reviewer reaches it only through ``ollama_filter`` on another port.
 OLLAMA_UPSTREAM = "127.0.0.1:11434"
-#: Rule S-10's release cooldown, in days (as ``agentteams._wasm_pin_update.COOLDOWN_DAYS``).
-COOLDOWN_DAYS = 14
 #: Goose releases vetted for the reviewer, with their publication time (GitHub release ``block/goose`` ``v1.37.0``,
 #: stable, published 2026-06-03T19:37:45Z). A release not listed here is refused.
 GOOSE_RELEASES: dict[str, str] = {"1.37.0": "2026-06-03T19:37:45Z"}
@@ -58,8 +79,10 @@ MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:/[A-Za-z0-9][A-Za-z0-
 VERSION_RE = re.compile(r"^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}\Z")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}\Z")
 
+#: The caps count provider requests (each Goose run costs ``Provider.call_units``): 40 and 250 are 8 and 50 OpenRouter
+#: reviews a run and a day.
 DEFAULT_REVIEWER: dict[str, Any] = {"enabled": False, "provider": "openrouter", "model": "", "goose": None,
-                                    "review_private": False, "max_reviews_per_run": 8, "max_reviews_per_day": 50,
+                                    "review_private": False, "max_reviews_per_run": 40, "max_reviews_per_day": 250,
                                     "max_output_tokens": 400, "retries": 0}
 _KEYS = {"enabled", "provider", "model", "goose", "review_private", "max_reviews_per_run", "max_reviews_per_day",
          "max_output_tokens", "retries"}
@@ -81,8 +104,10 @@ def check_goose_release(version: str, now: _dt.datetime) -> str:
 
     Raises:
         ReviewerConfigError: The version isn't in :data:`GOOSE_RELEASES`, or was published less than
-            :data:`COOLDOWN_DAYS` days before *now*.
+            ``agentteams._wasm_pin_update.COOLDOWN_DAYS`` (Rule S-10's one cooldown) days before *now*.
     """
+    from agentteams._wasm_pin_update import COOLDOWN_DAYS
+
     published = GOOSE_RELEASES.get(version)
     if published is None:
         raise ReviewerConfigError(f"Goose {version!r} is not a vetted release ({', '.join(sorted(GOOSE_RELEASES))}); "
@@ -141,7 +166,7 @@ def validate_reviewer(raw: Any) -> dict[str, Any]:
             raise ReviewerConfigError(f"reviewer.{key}: must be true or false")
         out[key] = raw.get(key, False)
     provider = raw.get("provider", "openrouter")
-    if provider not in PROVIDERS:
+    if not isinstance(provider, str) or provider not in PROVIDERS:
         raise ReviewerConfigError(f"reviewer.provider: must be one of {sorted(PROVIDERS)}")
     model = raw.get("model", "")
     if not isinstance(model, str) or (model and not MODEL_RE.match(model)):
@@ -149,8 +174,8 @@ def validate_reviewer(raw: Any) -> dict[str, Any]:
     if out["enabled"] and not model:
         raise ReviewerConfigError("reviewer.model: must be set when the reviewer is enabled")
     out.update(provider=provider, model=model, goose=_goose(raw.get("goose")),
-               max_reviews_per_run=_int(raw, "max_reviews_per_run", 1, 20),
-               max_reviews_per_day=_int(raw, "max_reviews_per_day", 1, 200),
+               max_reviews_per_run=_int(raw, "max_reviews_per_run", 1, 100),
+               max_reviews_per_day=_int(raw, "max_reviews_per_day", 1, 1000),
                max_output_tokens=_int(raw, "max_output_tokens", 64, 2000),
                retries=_int(raw, "retries", 0, 2))
     return out

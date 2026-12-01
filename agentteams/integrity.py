@@ -177,6 +177,7 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     # what leaves the machine or what the model's verdict can do.
     "agentteams/collab_watch/activity.py",
     "agentteams/collab_watch/reviewer.py",
+    "agentteams/collab_watch/review_gate.py",
     "agentteams/collab_watch/selftest.py",
     "agentteams/collab_watch/keystore.py",
     "agentteams/collab_watch/review_child.py",

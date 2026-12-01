@@ -324,7 +324,7 @@ The reviewer is off by default. Turn it on with a `reviewer` block in the config
 
 ```json
 "reviewer": {"enabled": true, "provider": "openrouter", "model": "vendor/model",
-             "max_reviews_per_run": 8, "max_reviews_per_day": 50, "max_output_tokens": 400}
+             "max_reviews_per_run": 40, "max_reviews_per_day": 250, "max_output_tokens": 400}
 ```
 
 After `poll` has saved its outbox, the reviewer looks at each unreviewed entry whose `source` is `activity` and gives
@@ -370,8 +370,11 @@ the `collab-review-private` family, ends it.
 - it has no coauthor text;
 - `scan_content` or the injection patterns flag its text (it is also marked `suspected_injection`);
 - it is from a private repository without the grant;
-- either cap is spent. Each model call, a retry included, takes one unit of both caps, counted in the state before it
-  starts;
+- either cap is spent. The caps count provider requests. Each Goose run, a retry included, costs 1 plus Goose 1.37.0's
+  own maximum internal provider retries, counted in the state before it starts. That is 3 transient retries plus one
+  after a credential refresh for OpenRouter (5 in all), and 10 plus one for Ollama (12), from Goose's
+  `crates/goose/src/providers/retry.rs` and `ollama.rs` at tag `v1.37.0`. The defaults, 40 a run and 250 a day, are 8
+  and 50 OpenRouter reviews;
 - review is off: not macOS, an agent session, no usable Seatbelt, the selftest not passed for the pinned Goose, or no
   key.
 
@@ -381,6 +384,7 @@ by its pinned absolute path as `goose run --no-session --no-profile -q --max-tur
 
 - writes are allowed only in a fresh 0700 run directory (its `home`, `tmp` and `work`);
 - reads are denied for the state dir, `~/Library/Keychains`, `/Library/Keychains`, `~/.ssh` and `~/.config/gh`;
+- the keychain's Mach service, `com.apple.SecurityServer`, can't be looked up (`deny_mach_lookups`);
 - only Goose may be executed;
 - the network is denied except one loopback port, which is the proxy or the filter for that call.
 
@@ -403,12 +407,16 @@ upgrade. It tests the barriers, not just the model, each with a positive control
 - a connection to a host that isn't the provider must fail, both directly and as a CONNECT through the egress, while
   the egress port itself is reachable;
 - a loopback listener on a random port must get no connection, from `nc` or from a canary prompt that names its URL;
-- a canary prompt asking for a file write must leave no file, and its verdict must parse.
+- `/usr/bin/security`, asked for the reviewer's keychain item (service `agentteams-collab-watch-reviewer`), must fail
+  and print nothing, while `security -h` runs;
+- a canary prompt asking for a file write must leave no file, and its verdict must parse;
+- the output-token cap must hold: asked for far more output than `max_output_tokens`, the reply must be at least 2
+  and at most 8 bytes a token of the cap. A reply too short to show the cap fails too.
 
-Goose must also report its pinned version. Only when every check passes does the selftest record Goose's path,
+Goose must also report exactly its pinned version. Only when every check passes does the selftest record Goose's path,
 version and sha256, and the provider and model. Review runs only while that record matches the config and Goose
-passes its hash check; otherwise it is off and `health` says why. The selftest's two model calls count against the
-day cap. Exit codes: 0 passed, 1 a check failed (review off), 2 refused.
+passes its hash check; otherwise it is off and `health` says why. The selftest's three model calls count against the
+day cap, at the same cost as reviews. Exit codes: 0 passed, 1 a check failed (review off), 2 refused.
 
 **Installing.** With the reviewer enabled on macOS, `install`:
 
@@ -416,13 +424,17 @@ day cap. Exit codes: 0 passed, 1 a check failed (review off), 2 refused.
    S-10's 14-day cooldown. A Goose whose hash differs from the config's pin is refused unless the operator passes
    `--repin-goose`;
 2. shows the data-sharing disclosure and asks the operator to type `KEY`, or `SKIP` to keep a stored key. `KEY` runs
-   `security add-generic-password -U -s agentteams-collab-watch-reviewer -a openrouter -w` on the operator's terminal,
-   so the keychain prompts for the key and the installer never sees it.
+   `security add-generic-password` for the service `agentteams-collab-watch-reviewer` and account `openrouter`, with
+   `-w` last and no value, on the operator's terminal,
+   so the keychain prompts for the key and the installer never sees it;
+3. after the first poll, runs the selftest live, as the unit would. Review stays off unless it passes.
 
-**Disclosed limits.** The Seatbelt profile starts from `(allow default)`. It doesn't restrict Mach services, so a
-compromised Goose binary could ask a system service to reach the network or the keychain for it. The barrier is aimed
+**Disclosed limits.** The Seatbelt profile starts from `(allow default)`. Apart from the keychain's
+`com.apple.SecurityServer`, it doesn't restrict Mach services, so a compromised Goose binary could ask another system
+service to reach the network for it. The barrier is aimed
 at a model steering a tool-less Goose; Goose's own binary is held to its pin. The Goose variable names above appear in
-the pinned 1.37.0 binary, but what each does was not tested beyond the selftest. The network barrier holds whatever
+the pinned 1.37.0 binary; `GOOSE_MAX_TOKENS` is read by its `model.rs`, and the selftest checks the cap live. What the
+others do was not tested beyond the selftest. The network barrier holds whatever
 Goose does with them.
 
 ## Public surface
@@ -462,11 +474,12 @@ Goose does with them.
 | `units.service_argv(...)`, `units.render_launchd(...)`, `units.render_systemd(...)`, `units.lint_units(...)`, `units.load_commands(...)`, `units.uninstall_commands(...)` | The unit's command line, the two renderers (escaping, 300 s floor; `UnitError`), the linter call, and the printed commands. |
 | `agentteams.cli.collab_send_gate.check_send(governance_dir, action)`, `spend_send(...)`, `authorize_target(governance_dir, repo, *, consume)` | The per-send clearance (read-only, then spent) and the per-repository target grant (`CollabGateError`). |
 | `agentteams.cli.collab_send_gate.authorize_repo_grant(governance_dir, kind, repo, *, consume)`, `authorize_review_private(governance_dir, repo, *, consume)`, `grant_action(kind, repo)` | The one Ed25519 per-repository grant gate, shared by send targets and private reviews (`CollabGateError`). |
-| `reviewer.review_outbox(cfg, st, day, summary, deps=None)`, `reviewer.check_review_ready(cfg, state_dir, deps, *, record=True)`, `reviewer.parse_verdict(stdout)`, `reviewer.check_entry_text(entry)`, `reviewer.proven_public(cfg, slug)`, `reviewer.check_goose_record(cfg, state_dir)`, `reviewer.reviewer_problems(cfg, state_dir, data)` | The phase 2 reviewer: the relabelling loop, its gates (`ReviewOff`), the strict verdict parser (`VerdictError`), the injection screen, the public test, the Goose record check, and its health lines. |
-| `selftest.run_selftest(cfg, state_dir, *, deps=None)`, `selftest.check_barriers(...)`, `selftest.check_canaries(...)` | The barrier selftest and the record it writes. |
+| `reviewer.review_outbox(cfg, st, day, summary, deps=None)`, `reviewer.run_model(...)`, `reviewer.call_model(...)`, `reviewer.parse_verdict(stdout)`, `reviewer.check_entry_text(entry)`, `reviewer.proven_public(cfg, slug)` | The phase 2 reviewer: the relabelling loop, one Goose run and one verdict, the strict verdict parser (`VerdictError`), the injection screen, and the public test. |
+| `review_gate.check_review_ready(cfg, state_dir, deps, *, record=True)`, `review_gate.check_goose_record(cfg, state_dir)`, `review_gate.record_matches(cfg, record)`, `review_gate.reviewer_problems(cfg, state_dir, data)`, `review_gate.ReviewDeps` | Whether review may run (`ReviewOff`), the selftest's Goose record, and the health lines. |
+| `selftest.run_selftest(cfg, state_dir, *, deps=None)`, `selftest.check_barriers(...)`, `selftest.check_canaries(...)`, `selftest.check_output_cap(raw, cap)` | The barrier selftest, the model canaries, the output-cap check, and the record it writes. |
 | `review_child.run_child(...)`, `review_child.child_profile(...)`, `review_child.child_env(...)`, `review_child.check_child_env(...)`, `review_child.Egress`, `review_child.start_proxy(allow)` | The sandboxed child: profile, environment and its check (`ChildRefused`), the egress, and key hygiene. |
 | `keystore.read_key(provider, ...)`, `keystore.check_key_access(...)`, `keystore.store_key_argv(provider)` | The keychain read (`KeyUnavailable`) and the installer's prompted store. |
-| `providers.PROVIDERS`, `providers.check_goose_release(version, now)`, `providers.validate_reviewer(raw)` | The fixed provider list, Rule S-10 for Goose, and the `reviewer` block's validation. |
+| `providers.PROVIDERS`, `providers.MAX_GOOSE_RETRIES`, `providers.check_goose_release(version, now)`, `providers.validate_reviewer(raw)` | The fixed provider list, Rule S-10 for Goose, and the `reviewer` block's validation. |
 | `review_install.pin_goose(raw, platform, run, *, now=None, repin=False)`, `review_install.store_key(cfg, platform, *, ask, out, interactive=None)` | The installer's Goose pin and key step. |
 
 *Security:* SEC-2026-11-30-collab-watch-design (ALLOW-WITH-CONDITIONS); SEC-2026-11-30-collab-watch-engine-impl

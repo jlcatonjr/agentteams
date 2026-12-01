@@ -19,10 +19,15 @@ Three parameters exist only for the WASM nesting, and each is a Rule-12 exclusio
   the guest scratch (R8, R11). The builders refuse any path outside ``.agentteams/wasm/scratch/<agent>`` or
   ``.agentteams/wasm/exec/<run-id>/scratch``, so the allow cannot widen to the rest of the control plane.
 
-One Seatbelt parameter exists for collab-watch's model reviewer (SEC-2026-11-30-collab-watch-reviewer-design), also a
-Rule-12 exclusion with a stated bound: ``allow_loopback_port`` re-allows connections to **one** loopback port (the
-egress proxy or the Ollama filter the parent runs) after ``(deny network*)``. It is refused without ``deny_network``,
-so it can only narrow an open network to one local port, never widen a denied one past loopback.
+Two Seatbelt parameters exist for collab-watch's model reviewer child (SEC-2026-11-30-collab-watch-reviewer-design,
+SEC-2026-12-01-collab-watch-reviewer-impl). Both are refused without ``deny_network``, so they apply only to that
+network-isolated child:
+
+* ``allow_loopback_port`` (a Rule-12 exclusion with a stated bound) re-allows connections to **one** loopback port
+  (the egress proxy or the Ollama filter the parent runs) after ``(deny network*)``. It can only narrow an open
+  network to one local port, never widen a denied one past loopback.
+* ``deny_mach_lookups`` adds ``(deny mach-lookup (global-name ...))`` for named Mach services (the keychain's
+  ``com.apple.SecurityServer``), which ``(allow default)`` otherwise allows. It only removes authority.
 
 It also holds the one credential-name deny list (:func:`credential_name`, :func:`credential_scan`) that
 ``wasm_config`` (brief read paths), ``runner_wasm`` (runner jails) and ``wasm_exec`` (materialize, through
@@ -51,6 +56,10 @@ _LATE_ALLOW_SHAPES = (
     re.compile(r"^\.agentteams/wasm/scratch/[a-z0-9][a-z0-9-]{0,63}$"),
     re.compile(r"^\.agentteams/wasm/exec/[0-9a-f]{16}/scratch$"),
 )
+
+
+#: A Mach service name ``deny_mach_lookups`` accepts (reverse-DNS style; nothing SBPL could misread).
+_MACH_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 
 
 class ConfinementError(Exception):
@@ -235,7 +244,7 @@ def seatbelt_profile(*, root: Path, exec_paths: Sequence[str], write_roots: Sequ
                      exec_literals: Sequence[str] = (), protected_rel: Sequence[str], key_dir: str,
                      dev_writes: Sequence[str], late_write_allows: Sequence[str] = (),
                      deny_reads: Sequence[str] = (), deny_network: bool = False,
-                     allow_loopback_port: int | None = None) -> str:
+                     allow_loopback_port: int | None = None, deny_mach_lookups: Sequence[str] = ()) -> str:
     """Build the Seatbelt profile for one confined run.
 
     Args:
@@ -251,18 +260,23 @@ def seatbelt_profile(*, root: Path, exec_paths: Sequence[str], write_roots: Sequ
         deny_reads: Extra paths read-denied (credential stores), matched as subpaths.
         deny_network: Append ``(deny network*)``.
         allow_loopback_port: With *deny_network*, re-allow connections to this one loopback port only.
+        deny_mach_lookups: With *deny_network*, Mach service names whose lookup is denied.
 
     Returns:
         SBPL text for ``sandbox-exec -p``.
 
     Raises:
         ConfinementError: When a path contains a character SBPL can't carry safely, a late allow is not a
-            WASM scratch directory, or *allow_loopback_port* is not a port or comes without *deny_network*.
+            WASM scratch directory, *allow_loopback_port* is not a port or comes without *deny_network*, or
+            *deny_mach_lookups* comes without *deny_network* or names something that isn't a service name.
     """
     if allow_loopback_port is not None and (
             not deny_network or isinstance(allow_loopback_port, bool) or not isinstance(allow_loopback_port, int)
             or not 0 < allow_loopback_port < 65536):
         raise ConfinementError("allow_loopback_port must be a port from 1 to 65535, and needs deny_network")
+    if deny_mach_lookups and (not deny_network or isinstance(deny_mach_lookups, str) or not all(
+            isinstance(n, str) and _MACH_NAME.match(n) for n in deny_mach_lookups)):
+        raise ConfinementError("deny_mach_lookups must be a list of Mach service names, and needs deny_network")
     real_root = _real(str(root))
     writes = [_real(str(tmp_dir))] + [_real(str(root / w)) for w in write_roots]
     protected = [_real(str(root / p)) for p in protected_rel]
@@ -299,6 +313,7 @@ def seatbelt_profile(*, root: Path, exec_paths: Sequence[str], write_roots: Sequ
         lines.append("(deny network*)")
         if allow_loopback_port is not None:   # Seatbelt's remote ip takes only localhost or *: loopback, one port
             lines.append(f'(allow network* (remote ip "localhost:{allow_loopback_port}"))')
+        lines += [f'(deny mach-lookup (global-name "{name}"))' for name in deny_mach_lookups]
     return "\n".join(lines) + "\n"
 
 

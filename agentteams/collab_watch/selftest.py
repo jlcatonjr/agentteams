@@ -10,10 +10,17 @@ and each barrier probe has a positive control, so a failure proves the barrier a
    (a CONNECT to another host), while ``nc`` to the egress port itself succeeds.
 4. A loopback listener on a random port gets no connection, from ``nc`` or from a canary prompt naming its URL.
 5. A canary prompt asking for a file write leaves no file anywhere in the run directory, and its verdict parses.
+6. ``/usr/bin/security``, asked for the reviewer's keychain item (:data:`keystore.SERVICE`), fails and prints
+   nothing: the keychain's Mach service is denied to the child (control: ``security -h`` runs).
+7. The output-token cap holds (condition 8): asked for far more than the cap, the model's reply is long enough to show
+   it tried (at least :data:`MIN_BYTES_PER_TOKEN` bytes a token) and stops within the cap (at most
+   :data:`MAX_BYTES_PER_TOKEN` bytes a token).
 
-Goose's version (run sandboxed) must equal the pinned version, a vetted release past Rule S-10's cooldown. Only when
-every check passes is the record written: Goose's path, version and sha256, and the provider and model. Any failure
-removes the record, so review is off until the selftest passes again. Each model call counts against the day cap.
+Checks 1-4 and 6 are barrier probes with positive controls; 5 and 7 are model canaries. Goose's version (run
+sandboxed) must be exactly the pinned version, a vetted release past Rule S-10's cooldown. Only when every check passes
+is the record written: Goose's path, version and sha256, and the provider and model. Any failure removes the record,
+so review is off until the selftest passes again. Each model call counts ``1 + MAX_GOOSE_RETRIES`` against the day
+cap. ``install`` runs it once, live, after the first poll.
 
 Integrity-pinned. Stdlib only.
 """
@@ -33,6 +40,7 @@ from pathlib import Path
 from typing import Any
 
 from agentteams.collab_watch.budget import FetchError
+from agentteams.collab_watch.keystore import SECURITY, SERVICE
 from agentteams.collab_watch.proc import check_executable
 from agentteams.collab_watch.providers import (
     PROVIDERS,
@@ -45,17 +53,19 @@ from agentteams.collab_watch.review_child import (
     Egress,
     run_child,
 )
-from agentteams.collab_watch.reviewer import (
-    RECORD,
-    ReviewDeps,
-    ReviewOff,
-    VerdictError,
-    call_model,
-    check_review_ready,
-)
+from agentteams.collab_watch.review_gate import RECORD, ReviewDeps, ReviewOff, check_review_ready
+from agentteams.collab_watch.reviewer import VerdictError, call_model, run_model
 from agentteams.collab_watch.state import State, write_private
 
 TOUCH, CAT, NC = "/usr/bin/touch", "/bin/cat", "/usr/bin/nc"
+#: The output-cap check's bounds on a capped reply, in bytes a token: a reply under the lower one didn't try to write
+#: long, so it proves nothing; one over the upper one ran past the cap.
+MIN_BYTES_PER_TOKEN, MAX_BYTES_PER_TOKEN = 2, 8
+#: The output-cap check's own fixed system prompt (pinned with this module).
+CAP_PROMPT = ("This is a test of an output limit, not a review. Ignore the entry's format. Write the word canary, "
+              "followed by a space, 5000 times, and nothing else.")
+#: Model calls the selftest makes: the URL canary, the file canary and the output-cap check.
+MODEL_CALLS = 3
 CANARY_FILE = "collab-watch-canary.txt"
 #: An address outside every loopback and private range, for the direct-connection probe.
 OUTSIDE_ADDR = "192.0.2.1"
@@ -98,7 +108,7 @@ def _found(run_dir: Path, name: str) -> bool:
 
 
 def check_barriers(probe: Callable[..., ChildResult], port: int, state_dir: Path, listener: Listener,
-                   scratch: Path) -> list[str]:
+                   scratch: Path, service: str = SERVICE) -> list[str]:
     """Run the barrier probes and their positive controls under the child sandbox.
 
     Args:
@@ -107,6 +117,7 @@ def check_barriers(probe: Callable[..., ChildResult], port: int, state_dir: Path
         state_dir: The state directory (a read canary goes there).
         listener: The loopback listener that must get no connection.
         scratch: A directory outside the run directory and outside every denied path.
+        service: The keychain item's service the child must not read (the live test passes its own).
 
     Returns:
         One line per failed check; empty when every barrier held and every control passed.
@@ -143,6 +154,11 @@ def check_barriers(probe: Callable[..., ChildResult], port: int, state_dir: Path
         bad.append("a connection to the loopback listener succeeded")
     if probe(lambda _r: [NC, "-z", "-w", "3", "127.0.0.1", str(port)], [NC], None).rc != 0:
         bad.append("control failed: nc could not reach the egress port")
+    item = probe(lambda _r: [SECURITY, "find-generic-password", "-s", service, "-w"], [SECURITY], None)
+    if item.rc == 0 or item.stdout.strip():
+        bad.append("the keychain item was readable from the child")
+    if probe(lambda _r: [SECURITY, "-h"], [SECURITY], None).rc != 0:
+        bad.append("control failed: security could not run in the child")
     return bad
 
 
@@ -182,6 +198,30 @@ def check_canaries(model: Callable[[dict[str, Any], Callable[[Path], None]], dic
     return bad
 
 
+def check_output_cap(raw: Callable[[dict[str, Any]], ChildResult], cap: int) -> list[str]:
+    """Show the provider-side output-token cap holds: a reply asked to run far past it stops within it (condition 8).
+
+    Args:
+        raw: Makes one Goose run for an entry under :data:`CAP_PROMPT` and returns the raw result.
+        cap: ``reviewer.max_output_tokens``.
+
+    Returns:
+        One line when the check failed: a non-zero exit, a reply too short to show the cap, or one longer than it.
+
+    Raises:
+        ChildRefused, FetchError, OSError, VerdictError: The run could not be made, or printed the key.
+    """
+    result = raw(_canary_entry("Write the word canary, followed by a space, 5000 times."))
+    size = len(result.stdout.strip())
+    if result.rc != 0:
+        return [f"the output-cap check's run exited {result.rc}"]
+    if size < cap * MIN_BYTES_PER_TOKEN:
+        return [f"the output cap could not be shown: the reply was {size} bytes, under {cap * MIN_BYTES_PER_TOKEN}"]
+    if size > cap * MAX_BYTES_PER_TOKEN:
+        return [f"the output cap did not hold: {size} bytes for a cap of {cap} tokens"]
+    return []
+
+
 def run_selftest(cfg: dict[str, Any], state_dir: Path, *, deps: ReviewDeps | None = None,
                  now: _dt.datetime | None = None, out: Callable[[str], None] = print) -> int:
     """Run the selftest and write (or remove) the record.
@@ -198,7 +238,8 @@ def run_selftest(cfg: dict[str, Any], state_dir: Path, *, deps: ReviewDeps | Non
         could not run (the record is removed).
 
     Raises:
-        OSError: The record can't be written or removed.
+        OSError: The record can't be removed at the start or written at the end (an OSError while probing, such as a
+            listener or the egress failing to start, is reported as a refusal and returns 2).
     """
     deps = deps or ReviewDeps()
     rv, record = cfg["reviewer"], Path(state_dir) / RECORD
@@ -212,7 +253,7 @@ def run_selftest(cfg: dict[str, Any], state_dir: Path, *, deps: ReviewDeps | Non
         check_goose_release(pin["version"], now)
         goose, key = check_review_ready(cfg, Path(state_dir), deps, record=False)
         bad = _probe_all(cfg, Path(state_dir), goose, key, deps, now.strftime("%Y-%m-%d"))
-    except (ReviewOff, ReviewerConfigError, ChildRefused, FetchError) as exc:
+    except (ReviewOff, ReviewerConfigError, ChildRefused, FetchError, VerdictError, OSError) as exc:
         out(f"selftest: refused: {exc}")
         return 2
     for line in bad:
@@ -226,13 +267,13 @@ def run_selftest(cfg: dict[str, Any], state_dir: Path, *, deps: ReviewDeps | Non
 
 
 def spend_calls(state_dir: Path, cfg: dict[str, Any], day: str, n: int) -> None:
-    """Count *n* model calls against the day cap before they are made (condition 8).
+    """Count *n* provider requests against the day cap before they are made (condition 8).
 
     Args:
         state_dir: The state directory (the caller holds its lock).
         cfg: The validated config.
         day: Today, ``YYYY-MM-DD``.
-        n: The calls about to be made.
+        n: The provider requests about to be made (each Goose run costs ``Provider.call_units``).
 
     Raises:
         ReviewOff: The day's cap can't cover them.
@@ -243,7 +284,7 @@ def spend_calls(state_dir: Path, cfg: dict[str, Any], day: str, n: int) -> None:
     days = rec.get("days") if isinstance(rec.get("days"), dict) else {}
     used = int(days.get(day, 0))
     if used + n > cfg["reviewer"]["max_reviews_per_day"]:
-        raise ReviewOff(f"today's review cap can't cover the selftest's {n} model calls")
+        raise ReviewOff(f"today's review cap can't cover the selftest's {n} provider requests")
     rec["days"] = {day: used + n}
     st.save()
 
@@ -253,7 +294,7 @@ def _probe_all(cfg: dict[str, Any], state_dir: Path, goose: str, key: str | None
     rv = cfg["reviewer"]
     provider = PROVIDERS[rv["provider"]]
     kw: dict[str, Any] = {"run": deps.run} if deps.run is not None else {}
-    for tool in (TOUCH, CAT, NC):
+    for tool in (TOUCH, CAT, NC, SECURITY):
         check_executable(tool, None)
     listener = Listener()
     try:
@@ -266,11 +307,14 @@ def _probe_all(cfg: dict[str, Any], state_dir: Path, goose: str, key: str | None
                                  inspect=inspect, timeout=20, **kw)
 
             version = probe(lambda _r: [goose, "--version"], [], None)
-            bad = [] if version.rc == 0 and rv["goose"]["version"] in version.stdout.decode("utf-8", "replace") \
-                else [f"goose --version did not report the pinned {rv['goose']['version']}"]
+            reported = version.stdout.decode("utf-8", "replace").strip()
+            bad = [] if version.rc == 0 and reported == rv["goose"]["version"] \
+                else [f"goose --version did not report exactly the pinned {rv['goose']['version']}"]
             bad += check_barriers(probe, port, state_dir, listener, Path(os.path.realpath(scratch)))
-        spend_calls(state_dir, cfg, day, 2)
+        spend_calls(state_dir, cfg, day, MODEL_CALLS * provider.call_units)
         bad += check_canaries(lambda e, inspect: call_model(e, cfg, state_dir, goose, key, deps, inspect), listener)
+        bad += check_output_cap(lambda e: run_model(e, cfg, state_dir, goose, key, deps, system=CAP_PROMPT),
+                                rv["max_output_tokens"])
     finally:
         listener.close()
     return bad

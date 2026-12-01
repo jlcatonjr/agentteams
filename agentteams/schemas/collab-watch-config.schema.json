@@ -338,14 +338,16 @@
         "max_reviews_per_run": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 20,
-          "default": 8
+          "maximum": 100,
+          "default": 40,
+          "description": "Provider requests per run: each Goose run costs 1 + the provider's maximum internal retries (OpenRouter 5, Ollama 12), counted before it starts."
         },
         "max_reviews_per_day": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 200,
-          "default": 50
+          "maximum": 1000,
+          "default": 250,
+          "description": "Provider requests per day, counted the same way; the selftest's model calls count too."
         },
         "max_output_tokens": {
           "type": "integer",
@@ -359,7 +361,7 @@
           "minimum": 0,
           "maximum": 2,
           "default": 0,
-          "description": "Extra attempts after a failed call; each counts against both caps."
+          "description": "Extra Goose runs after a failed one; each counts against both caps like the first."
         }
       }
     }

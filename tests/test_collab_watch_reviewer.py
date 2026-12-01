@@ -22,16 +22,12 @@ from agentteams import _sandbox_profiles as SP
 from agentteams.cli import collab_send_gate as gate
 from agentteams.cli import decision_log as dl
 from agentteams.collab_watch import config as cwc
-from agentteams.collab_watch import outputs, review_child, reviewer, selftest
+from agentteams.collab_watch import outputs, review_child, review_gate, reviewer, selftest
 from agentteams.collab_watch import poll as cwp
 from agentteams.collab_watch.budget import FetchError
 from agentteams.collab_watch.providers import PROVIDERS
-from agentteams.collab_watch.reviewer import (
-    ReviewDeps,
-    ReviewOff,
-    VerdictError,
-    parse_verdict,
-)
+from agentteams.collab_watch.review_gate import ReviewDeps, ReviewOff
+from agentteams.collab_watch.reviewer import VerdictError, parse_verdict
 from agentteams.collab_watch.state import State, check_state_dir
 from tests._collab_watch_fakes import (
     COAUTHOR,
@@ -77,14 +73,14 @@ class Rig:
         pin = write_exe(self.goose, "raise SystemExit(0)")
         sandbox_exec = tmp / "bin" / "sandbox-exec"
         write_exe(sandbox_exec, "raise SystemExit(0)")
-        monkeypatch.setattr(reviewer, "SANDBOX_EXEC", str(sandbox_exec))
+        monkeypatch.setattr(review_gate, "SANDBOX_EXEC", str(sandbox_exec))
         monkeypatch.setattr(review_child, "SANDBOX_EXEC", str(sandbox_exec))
         rv = {"enabled": True, "provider": "openrouter", "model": "vendor/model-x",
               "goose": {"path": str(self.goose), "version": "1.37.0", "sha256": pin}} | reviewer_over
         self.raw = raw_config(repos=[{"slug": PUB, "backend": "anonymous", "public": True, "activity": True},
                                      {"slug": UP, "backend": "gh"}], reviewer=rv)
         self.cfg = cwc.validate_config(self.raw)
-        selftest._write(self.sd / reviewer.RECORD, self.cfg)
+        selftest._write(self.sd / review_gate.RECORD, self.cfg)
         self.reply, self.rc, self.calls, self.keys_read = reply, rc, [], []
         self.runs = tmp / "runs"
         self.runs.mkdir()
@@ -137,7 +133,8 @@ def test_the_provider_list_is_fixed_in_code() -> None:
 
 
 @pytest.mark.parametrize("over", [{"base_url": "https://evil.invalid"}, {"host": "evil.invalid"},
-                                  {"provider": "openai"}, {"model": "https://evil.invalid/m"}])
+                                  {"provider": "openai"}, {"model": "https://evil.invalid/m"},
+                                  {"provider": ["openrouter"]}, {"provider": {"a": 1}}])
 def test_a_provider_override_is_refused_by_the_config(over: dict) -> None:
     raw = raw_config(reviewer={"enabled": True, "provider": "openrouter", "model": "vendor/m"} | over)
     with pytest.raises(cwc.ConfigError):
@@ -195,14 +192,19 @@ def test_the_shipped_proxy_refuses_every_other_host() -> None:
 
 
 # ------------------------------------------------------------------------------------- operator ruling: macOS only
-def test_review_refuses_off_macos_and_health_says_why(rig: Rig) -> None:
+def test_review_refuses_off_macos_and_health_says_why(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    from agentteams.collab_watch import keystore
+
     rig.deps.platform = "linux"
     st = rig.review(entry())
     reason = st.data["outbox"][0]["review"]["reason"]
-    assert "macOS only" in reason and "network relay" in reason and rig.calls == []   # the review gate's own refusal
-    problems = reviewer.reviewer_problems(rig.cfg, rig.sd, st.data, platform="linux")
+    assert "macOS only" in reason and "network relay" in reason and rig.calls == []
+    monkeypatch.setattr(keystore, "check_key_access", lambda *a: None)   # the review gate refuses on its own too
+    with pytest.raises(ReviewOff, match="macOS only"):
+        review_gate.check_review_ready(rig.cfg, rig.sd, rig.deps)
+    problems = review_gate.reviewer_problems(rig.cfg, rig.sd, st.data, platform="linux")
     assert len(problems) == 1 and "macOS only" in problems[0] and "bwrap" in problems[0]
-    assert reviewer.reviewer_problems(rig.cfg, rig.sd, {"reviewer": {}}, platform="darwin") == []   # control
+    assert review_gate.reviewer_problems(rig.cfg, rig.sd, {"reviewer": {}}, platform="darwin") == []   # control
 
 
 # ------------------------------------------------------------------------- operator ruling: private repositories
@@ -275,6 +277,14 @@ def test_each_call_carries_exactly_one_entry(rig: Rig) -> None:
         text = call["stdin"].decode()
         assert text.count("BEGIN ENTRY ") == 1 and word in text
         assert not any(w in text for w in {"alpha", "beta", "gamma"} - {word})
+
+
+def test_every_field_is_bounded_so_the_payload_always_fits() -> None:
+    huge = entry(repo="r" * 9000, actor="a" * 9000, kind="k" * 9000, title_untrusted="\u00e9" * 9000,
+                 body_untrusted="\"" * 9000)
+    payload = reviewer.build_input(huge, "n" * 32).decode().split("\n")[1]
+    assert len(payload.encode()) <= reviewer.MAX_ENTRY_BYTES
+    assert len(json.loads(payload)["repo"]) == reviewer.MAX_META_CHARS
 
 
 def test_the_entry_payload_is_bounded_and_keyed_by_a_fresh_nonce() -> None:
@@ -456,33 +466,44 @@ def test_the_run_directory_is_removed_after_every_call(rig: Rig) -> None:
 
 
 # -------------------------------------------------------------------------------------------- condition 8: caps
+def test_each_goose_run_costs_one_plus_its_internal_retries() -> None:
+    """Goose 1.37.0: 3 transient retries plus one after a credential refresh (OpenRouter), 10 plus one (Ollama)."""
+    assert PROVIDERS["openrouter"].call_units == 5 and PROVIDERS["ollama"].call_units == 12
+
+
+def test_a_run_cap_below_one_runs_cost_allows_no_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    r = Rig(tmp_path, monkeypatch, max_reviews_per_run=4)
+    st = r.review(entry(1))
+    assert st.data["outbox"][0]["review"]["reason"].startswith("cap") and r.calls == []
+
+
 def test_the_run_cap_leaves_the_rest_needs_human(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    r = Rig(tmp_path, monkeypatch, max_reviews_per_run=2)
+    r = Rig(tmp_path, monkeypatch, max_reviews_per_run=10)
     st = r.review(entry(1), entry(2), entry(3))
     assert [e["action"] for e in st.data["outbox"]] == ["reply", "reply", "needs_human"]
     assert st.data["outbox"][2]["review"]["reason"].startswith("cap") and len(r.calls) == 2
 
 
 def test_the_day_cap_is_counted_in_state_before_each_call(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    r = Rig(tmp_path, monkeypatch, max_reviews_per_day=3)
+    r = Rig(tmp_path, monkeypatch, max_reviews_per_day=15)
     st = State(r.sd).load()
     st.data["reviewer"] = {"days": {DAY: 1}}
     st.save()
     st = r.review(entry(1), entry(2), entry(3))
-    assert [c["count"] for c in r.calls] == [2, 3]   # saved before each call
-    assert st.data["outbox"][2]["action"] == "needs_human" and st.data["reviewer"]["days"][DAY] == 3
+    assert [c["count"] for c in r.calls] == [6, 11]   # saved before each call, 5 provider requests a run
+    assert st.data["outbox"][2]["action"] == "needs_human" and st.data["reviewer"]["days"][DAY] == 11
 
 
 def test_retries_count_against_the_caps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    r = Rig(tmp_path, monkeypatch, reply=b"nope", retries=2, max_reviews_per_run=4)
+    r = Rig(tmp_path, monkeypatch, reply=b"nope", retries=2, max_reviews_per_run=20)
     st = r.review(entry(1), entry(2))
-    assert len(r.calls) == 4 and st.data["reviewer"]["days"][DAY] == 4
+    assert len(r.calls) == 4 and st.data["reviewer"]["days"][DAY] == 20
     assert [e["review"]["reason"][:4] for e in st.data["outbox"]] == ["no_v", "cap:"]
 
 
 # ------------------------------------------------------------------------- condition 9: the Goose record gates review
 def test_review_is_off_without_a_matching_selftest_record(rig: Rig) -> None:
-    (rig.sd / reviewer.RECORD).unlink()
+    (rig.sd / review_gate.RECORD).unlink()
     e = rig.review(entry()).data["outbox"][0]
     assert "selftest" in e["review"]["reason"] and rig.calls == [] and rig.keys_read == []
 
@@ -490,17 +511,17 @@ def test_review_is_off_without_a_matching_selftest_record(rig: Rig) -> None:
 @pytest.mark.parametrize("field,value", [("goose_sha256", "0" * 64), ("goose_version", "1.36.0"),
                                          ("goose_path", "/opt/other/goose"), ("model", "vendor/other")])
 def test_a_changed_goose_or_model_turns_review_off(rig: Rig, field: str, value: str) -> None:
-    rec = json.loads((rig.sd / reviewer.RECORD).read_text()) | {field: value}
-    (rig.sd / reviewer.RECORD).write_text(json.dumps(rec))
+    rec = json.loads((rig.sd / review_gate.RECORD).read_text()) | {field: value}
+    (rig.sd / review_gate.RECORD).write_text(json.dumps(rec))
     with pytest.raises(ReviewOff, match="selftest"):
-        reviewer.check_review_ready(rig.cfg, rig.sd, rig.deps)
-    assert reviewer.reviewer_problems(rig.cfg, rig.sd, {}, platform="darwin")
+        review_gate.check_review_ready(rig.cfg, rig.sd, rig.deps)
+    assert review_gate.reviewer_problems(rig.cfg, rig.sd, {}, platform="darwin")
 
 
 def test_a_goose_edited_after_the_selftest_is_refused(rig: Rig) -> None:
     rig.goose.write_text(rig.goose.read_text() + "# edited\n")
     with pytest.raises(ReviewOff, match="sha256"):
-        reviewer.check_review_ready(rig.cfg, rig.sd, rig.deps)
+        review_gate.check_review_ready(rig.cfg, rig.sd, rig.deps)
 
 
 def test_no_usable_seatbelt_turns_review_off(rig: Rig) -> None:
@@ -522,14 +543,18 @@ def test_the_child_profile_text(tmp_path: Path) -> None:
     for path in (str(sd), f"{home}/Library/Keychains", "/Library/Keychains", f"{home}/.ssh", f"{home}/.config/gh"):
         assert f'(subpath "{os.path.realpath(path)}")' in reads
     tail = text.rstrip().splitlines()
-    assert tail[-2:] == ["(deny network*)", '(allow network* (remote ip "localhost:40001"))']
+    assert tail[-3:] == ["(deny network*)", '(allow network* (remote ip "localhost:40001"))',
+                         '(deny mach-lookup (global-name "com.apple.SecurityServer"))']
     execs = text.split("(allow process-exec*\n", 1)[1].split("\n)", 1)[0]
     assert execs.strip() == '(literal "/opt/goose/bin/goose")'
 
 
 @pytest.mark.parametrize("kw", [{"deny_network": False, "allow_loopback_port": 40001},
                                 {"deny_network": True, "allow_loopback_port": 0},
-                                {"deny_network": True, "allow_loopback_port": True}])
+                                {"deny_network": True, "allow_loopback_port": True},
+                                {"deny_network": False, "deny_mach_lookups": ["com.apple.SecurityServer"]},
+                                {"deny_network": True, "deny_mach_lookups": ['x") (allow default) ("']},
+                                {"deny_network": True, "deny_mach_lookups": "com.apple.SecurityServer"}])
 def test_the_builder_refuses_a_loopback_allow_it_cannot_bound(tmp_path: Path, kw: dict) -> None:
     with pytest.raises(SP.ConfinementError):
         SP.seatbelt_profile(root=tmp_path, exec_paths=(), write_roots=(), tmp_dir=tmp_path, protected_rel=(),
@@ -539,7 +564,7 @@ def test_the_builder_refuses_a_loopback_allow_it_cannot_bound(tmp_path: Path, kw
 def test_the_builder_without_the_loopback_allow_is_unchanged(tmp_path: Path) -> None:
     text = SP.seatbelt_profile(root=tmp_path, exec_paths=(), write_roots=(), tmp_dir=tmp_path, protected_rel=(),
                                key_dir=str(tmp_path / "k"), dev_writes=(), deny_network=True)
-    assert text.rstrip().endswith("(deny network*)") and "remote ip" not in text
+    assert text.rstrip().endswith("(deny network*)") and "remote ip" not in text and "mach-lookup" not in text
 
 
 def test_a_run_directory_inside_a_denied_path_is_refused(tmp_path: Path) -> None:

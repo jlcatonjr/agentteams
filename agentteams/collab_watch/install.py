@@ -20,7 +20,8 @@ The operator runs it once, from their own terminal. It refuses inside an agent s
 3. **Unit.** The launchd agent or systemd user service and timer is rendered and linted
    (:mod:`agentteams.collab_watch.units`) in a temporary directory under the state root, shown, and written to its
    real place only after the operator types ``INSTALL``. Before that, nothing is written outside the state root.
-4. **Check.** It runs ``validate`` and then a first ``poll`` exactly as the unit will.
+4. **Check.** It runs ``validate`` and then a first ``poll`` exactly as the unit will; with the reviewer enabled on
+   macOS, then the reviewer's ``selftest`` live (review stays off unless it passes).
 5. **Hand-off.** It prints the ``launchctl``/``systemctl`` commands that load the service, and the ones that remove
    it. It runs none of them and deletes nothing.
 
@@ -316,8 +317,19 @@ def run_install(config_path: Path, watchlist_path: Path | None, state_dir: Path 
     out("To remove it later:")
     out("\n".join("  " + c for c in remove))
     if cfg["reviewer"]["enabled"] and platform == "darwin":
-        out("The reviewer stays off until its selftest passes: " + " ".join(argv[:-1] + ["selftest"]))
+        _reviewer_selftest(argv[:-1] + ["selftest"], service_env, run, out)
     return INSTALLED
+
+
+def _reviewer_selftest(argv: list[str], env: Mapping[str, str], run: Run, out: Callable[[str], None]) -> None:
+    """Run the reviewer's selftest live, as the unit would (barriers, canaries, the output-token cap)."""
+    try:
+        rc = _show_run("reviewer selftest", run(argv, env), out)
+    except FetchError as exc:
+        out(f"The reviewer's selftest could not run: {clean_line(exc, 300)}")
+        rc = 2
+    if rc != 0:
+        out("The reviewer's selftest did not pass, so review stays off. Fix what it names, then run: " + " ".join(argv))
 
 
 def run_uninstall(state_dir: Path | None, *, platform: str | None = None, env: Mapping[str, str] | None = None,

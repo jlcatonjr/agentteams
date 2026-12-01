@@ -18,7 +18,9 @@ import sys
 from collections.abc import Callable, Mapping
 
 from agentteams.collab_watch.budget import FetchError
+from agentteams.collab_watch.pins import Run
 from agentteams.collab_watch.proc import build_env, check_executable, run_bounded
+from agentteams.collab_watch.providers import MACOS_ONLY
 
 #: The keychain tool, by absolute path only.
 SECURITY = "/usr/bin/security"
@@ -26,8 +28,6 @@ SECURITY = "/usr/bin/security"
 SERVICE = "agentteams-collab-watch-reviewer"
 MAX_KEY_CHARS = 512
 KEY_TIMEOUT_S = 20
-
-Run = Callable[[list[str], Mapping[str, str]], tuple[int, bytes, bytes]]
 
 
 class KeyUnavailable(RuntimeError):
@@ -52,7 +52,7 @@ def check_key_access(platform: str | None = None, session: Callable[[], str | No
     from agentteams.collab_watch.terminal import session_from
 
     if (sys.platform if platform is None else platform) != "darwin":
-        raise KeyUnavailable("the reviewer is macOS only (operator ruling 2026-11-30)")
+        raise KeyUnavailable(MACOS_ONLY)
     host = session() if session is not None else session_from(os.environ)
     if host:
         raise KeyUnavailable(f"the model key is never read inside an agent session ({host})")

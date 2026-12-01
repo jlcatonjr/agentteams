@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
-import re
 import subprocess
 import tempfile
 from collections.abc import Callable
@@ -27,6 +26,7 @@ from agentteams.collab_watch.keystore import SECURITY, store_key_argv
 from agentteams.collab_watch.pins import PinRefused, Run, find_tool
 from agentteams.collab_watch.proc import build_env, check_executable, file_sha256
 from agentteams.collab_watch.providers import (
+    MACOS_ONLY,
     PROVIDERS,
     ReviewerConfigError,
     check_goose_release,
@@ -34,9 +34,7 @@ from agentteams.collab_watch.providers import (
 
 KEY_CONFIRM, KEY_SKIP = "KEY", "SKIP"
 KEY_TIMEOUT_S = 300
-_VERSION_RE = re.compile(r"\b([0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4})\b")
-OFF_PLATFORM = ("reviewer: macOS only; it stays off on this platform until a network relay can confine a bwrap child "
-                "to the provider host (operator ruling 2026-11-30)")
+OFF_PLATFORM = f"reviewer: {MACOS_ONLY}; it stays off on this platform"
 DISCLOSURE = (
     "Data sharing: the reviewer sends each reviewed coauthor entry's text (title, body excerpt, author login, kind "
     "and repository) to the configured provider. With openrouter that is OpenRouter (openrouter.ai) and the model "
@@ -86,15 +84,13 @@ def pin_goose(raw: dict[str, Any], platform: str, run: Run, *, now: _dt.datetime
                          "the upgrade (Rule S-10), then run install again with --repin-goose")
     with tempfile.TemporaryDirectory() as home:
         rc, out, _err = run([real, "--version"], build_env([], {"HOME": home, "NO_COLOR": "1"}))
-    m = _VERSION_RE.search(out.decode("utf-8", "replace")) if rc == 0 else None
-    if not m:
-        raise PinRefused("goose --version reported no version")
-    try:
-        published = check_goose_release(m.group(1), now or _dt.datetime.now(_dt.UTC))
+    version = out.decode("utf-8", "replace").strip() if rc == 0 else ""   # Goose 1.37.0 prints " 1.37.0"
+    try:   # an exact key in the vetted table: anything but exactly a listed version is refused
+        published = check_goose_release(version, now or _dt.datetime.now(_dt.UTC))
     except ReviewerConfigError as exc:
         raise PinRefused(str(exc)) from exc
-    raw["reviewer"]["goose"] = {"path": path, "version": m.group(1), "sha256": sha}
-    return raw, [f"goose: {path} -> {real}", f"  version {m.group(1)} (published {published}; Rule S-10 clear)",
+    raw["reviewer"]["goose"] = {"path": path, "version": version, "sha256": sha}
+    return raw, [f"goose: {path} -> {real}", f"  version {version} (published {published}; Rule S-10 clear)",
                  f"  sha256 {sha}", "  review stays off until `selftest` passes for this Goose"]
 
 
