@@ -1,7 +1,7 @@
 # `term_governance` **(beta)**
 
-agentteams' own register of governance terms and the two checks it runs over the shipped templates (issue
-#548). The module is **beta**: outside SemVer (see `STABILITY.md`). Standard library only; it writes nothing.
+agentteams' own register of governance terms and the two checks it runs over the shipped templates
+(issue #548). The module is **beta**: outside SemVer (see `STABILITY.md`). Standard library only; it writes nothing.
 
 > *Source: `agentteams/term_governance.py`; register: `agentteams/data/governance-terms.json`*
 
