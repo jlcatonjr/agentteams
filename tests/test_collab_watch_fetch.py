@@ -486,3 +486,112 @@ def test_post_comment_refuses_a_bad_target_before_running_gh(tmp_path: Path, arg
     with pytest.raises(NotSent):
         writes.post_comment(cwf.GhBackend(str(gh), sha256=pin), *args)
     assert not record.exists()
+
+
+# ------------------------------------------------------------------------------------------------------ F8: 403s
+SECONDARY = "You have exceeded a secondary rate limit. Please wait a few minutes before you try again."
+
+
+@pytest.mark.parametrize("reply", [
+    Response(403, None, {"retry-after": "120"}),
+    Response(403, None, {"retry-after": "Wed, 21 Oct 2026 07:28:00 GMT"}),   # present but not seconds
+    Response(403, None, {"x-ratelimit-remaining": "0"}),
+    Response(403, None, {}, True),                                            # secondary limit: body only
+    Response(429, None, {}),
+])
+def test_a_rate_limit_403_or_any_429_backs_off_the_backend(reply: Response) -> None:
+    """F8: a 403 GitHub marks as a rate limit (each header form, or its body), and every 429, back off."""
+    fetch, _, rate = _fetcher(FakeBackend(table={"pulls/1": reply, "pulls/2": ok({})}))
+    with pytest.raises(RateLimited):
+        fetch.get(UP, "pulls/1")
+    assert "gh" in rate["backoff_until"]
+    with pytest.raises(RateLimited, match="backing off"):
+        fetch.get("octo-org/other", "pulls/2")
+
+
+def test_a_plain_403_is_not_a_rate_limit() -> None:
+    """F8: a 403 with no rate-limit header or message (no read access) sets no backoff; other reads go on."""
+    fetch, _, rate = _fetcher(FakeBackend(table={"pulls/1": Response(403, None, {"x-ratelimit-remaining": "4999"}),
+                                                 "pulls/2": ok({"merged": True})}))
+    assert fetch.get(UP, "pulls/1").status == 403
+    assert rate["backoff_until"] == {}
+    assert fetch.get("octo-org/other", "pulls/2").body == {"merged": True}
+
+
+DOCS = "https://docs.github.com/rest/using-the-rest-api/rate-limits-for-the-rest-api#about-secondary-rate-limits"
+
+
+@pytest.mark.parametrize("body,says", [
+    (json.dumps({"message": SECONDARY}).encode(), True), ({"message": "API rate limit exceeded for 1.2.3.4."}, True),
+    (json.dumps({"message": SECONDARY}), True),
+    # Only `message` counts: a rate-limit phrase in documentation_url or bare text is not a rate limit.
+    (json.dumps({"message": "Forbidden", "documentation_url": DOCS}).encode(), False),
+    ({"message": "Must have admin rights", "documentation_url": "secondary rate limit"}, False),
+    (SECONDARY.encode(), False), (SECONDARY, False),
+    ({"message": "Resource not accessible by integration"}, False), (b"\xff\xfe", False), (None, False),
+    ({"message": ["rate limit"]}, False), (42, False), (b" " * (cwb.LIMIT_MESSAGE_SCAN + 1), False),
+])
+def test_mentions_rate_limit_is_fail_safe(body: object, says: bool) -> None:
+    assert cwb.mentions_rate_limit(body) is says
+
+
+@pytest.mark.parametrize("message,says", [(SECONDARY, True), ("Resource not accessible by integration", False)])
+def test_gh_backend_reads_the_limit_message_of_a_403(tmp_path: Path, message: str, says: bool) -> None:
+    """F8 (SEC-2026-12-01-collab-watch-f7-f9-impl 1): the docs link mentions rate limits on every 403; only the
+    message decides."""
+    gh = tmp_path / "gh"
+    write_exe(gh, gh_script(tmp_path / "r.json", status_line="HTTP/2.0 403 Forbidden", headers="X-A: b",
+                            body={"message": message, "documentation_url": DOCS}, rc=1))
+    assert cwf.GhBackend(str(gh)).get(UP, "pulls/1") == Response(403, None, {"x-a": "b"}, says)
+
+
+@pytest.mark.parametrize("message,says", [(SECONDARY, True), ("Must have admin rights to Repository.", False)])
+def test_anonymous_backend_reads_the_limit_message_of_a_403(message: str, says: bool) -> None:
+    body = json.dumps({"message": message, "documentation_url": DOCS}).encode()
+    err = urllib.error.HTTPError("u", 403, "Forbidden", Message(), io.BytesIO(body))
+    assert cwf.AnonymousBackend(_Opener(err)).get(UP, "issues/4") == Response(403, None, {}, says)
+
+
+def _command_403(tmp_path: Path, headers: dict[str, str]) -> cwf.CommandBackend:
+    """A command backend whose helper answers 403 (with *headers*) for UP and 200 for every other repository."""
+    exe, digest = _helper(tmp_path, (
+        "import json, sys\n"
+        f"if sys.argv[-1].startswith('repos/{UP}/'):\n"
+        f"    print(json.dumps({{'status': 403, 'body': {{'message': 'Forbidden'}}, 'headers': {headers!r}}}))\n"
+        "else:\n"
+        "    print(json.dumps({'status': 200, 'body': {'merged': True}, 'headers': {'x-ratelimit-remaining': '41'}}))"))
+    return cwf.CommandBackend([exe], digest)
+
+
+def test_a_command_backend_403_with_remaining_0_backs_off_the_backend(tmp_path: Path) -> None:
+    """F8 (IM adapter contract): headers forwarded on a non-200 reply drive the decision."""
+    budget = RequestBudget({}, T0, max_per_run=10)
+    fetch = cwf.Fetcher(_command_403(tmp_path, {"X-RateLimit-Remaining": "0",
+                                                "x-ratelimit-reset": str(int(T0.timestamp()) + 600)}), budget)
+    with pytest.raises(RateLimited):
+        fetch.get(UP, "pulls/1")
+    assert budget.rate["backoff_until"] == {"command": iso(T0 + __import__("datetime").timedelta(seconds=600))}
+    with pytest.raises(RateLimited, match="backing off"):
+        fetch.get("octo-org/other", "pulls/1")
+
+
+def test_a_command_backend_plain_403_fails_only_that_repository(tmp_path: Path) -> None:
+    budget = RequestBudget({}, T0, max_per_run=10)
+    fetch = cwf.Fetcher(_command_403(tmp_path, {"x-ratelimit-remaining": "17"}), budget)
+    assert fetch.get(UP, "pulls/1").status == 403
+    assert budget.rate["backoff_until"] == {}
+    assert fetch.get("octo-org/other", "pulls/1").body == {"merged": True}
+
+
+# ------------------------------------------------------------------------------------------------------ branches with '/'
+@pytest.mark.parametrize("path", ["branches/dev%2Fmain", "branches/release%2F1.4%2Frc"])
+def test_check_path_accepts_an_encoded_slash_branch(path: str) -> None:
+    cwf.check_path(UP, path)
+
+
+@pytest.mark.parametrize("path", ["branches/a%2E%2E", "branches/a%252Fb", "branches/a/b", "branches/a%2F", "branches/%2Fa",
+                                  "branches/a%2F%2Fb", "branches/a%2f", "branches/a%2F..", "git/ref/tags/a%2Fb",
+                                  "commits/a%2Fb/check-runs?per_page=100", "commits/a/b/check-runs?per_page=100"])
+def test_check_path_refuses_any_other_percent_or_slash(path: str) -> None:
+    with pytest.raises(FetchError):
+        cwf.check_path(UP, path)

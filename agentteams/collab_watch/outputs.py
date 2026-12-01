@@ -1,6 +1,8 @@
 """outputs.py — the inbox, the desktop notification, and the optional tracking issue.
 
-* **Inbox.** ``inbox.jsonl`` (0600), appended idempotently by entry id, and ``inbox.md``, a rendered table. In the
+* **Inbox.** ``inbox.jsonl`` (0600), appended idempotently by entry id, and ``inbox.md``, a rendered table. An inbox
+  that a delivery would take past :data:`MAX_INBOX_BYTES` is moved aside first (:func:`rotate_inbox_if_full`), keeping
+  the entries still needed, so delivery never stalls on the size cap. In the
   table ``|`` is escaped everywhere, and untrusted text goes only through
   :func:`agentteams.collab_watch.sanitize.md_untrusted`, so no link or image renders from it
   (@security SEC-2026-11-30-collab-watch-design, 9).
@@ -17,10 +19,13 @@ Integrity-pinned. Stdlib only.
 from __future__ import annotations
 
 import json
+import os
 import re
+import secrets
+import stat
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any
 
@@ -30,9 +35,8 @@ from agentteams.collab_watch.budget import FetchError
 from agentteams.collab_watch.config import SLUG_RE
 from agentteams.collab_watch.fetch import GhBackend
 from agentteams.collab_watch.sanitize import md_cell, md_untrusted
-from agentteams.collab_watch.state import append_private, write_private
+from agentteams.collab_watch.state import INBOX_JSONL, append_private, write_private
 
-INBOX_JSONL = "inbox.jsonl"
 INBOX_MD = "inbox.md"
 OSASCRIPT = "/usr/bin/osascript"
 NOTIFY_TIMEOUT_S = 15
@@ -41,6 +45,8 @@ ENTRY_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,299}\Z")
 KIND_RE = re.compile(r"^[a-z_]{1,40}\Z")
 #: The largest inbox read.
 MAX_INBOX_BYTES = 64 << 20
+#: The longest inbox line read when carrying entries into a new inbox (an entry is far smaller).
+_MAX_LINE_BYTES = 1 << 20
 
 
 class IssueRefused(RuntimeError):
@@ -101,6 +107,73 @@ def append_inbox(directory: Path, entries: list[dict[str, Any]]) -> list[dict[st
         have.add(entry["id"])
         added.append(entry)
     return added
+
+
+def rotate_inbox_if_full(directory: Path, incoming: list[dict[str, Any]], stamp: str,
+                         keep: Collection[str]) -> str | None:
+    """Move the inbox aside when delivering *incoming* would take it past :data:`MAX_INBOX_BYTES`.
+
+    The old inbox becomes ``inbox.jsonl.full-STAMP`` (never overwritten), and a new one is started holding only the
+    entries whose id is in *keep* (pending tracking issues and the outbox), so filing and idempotent delivery still
+    find them. Nothing is deleted, and a crash at any step loses nothing: the new inbox is written to a temporary
+    file and fsynced first, the old one is then hard-linked to its moved-aside name (so ``inbox.jsonl`` is never
+    absent), and only then is the temporary file renamed over ``inbox.jsonl``. A crash before that rename leaves the
+    old inbox in place, and the next delivery rotates again.
+
+    Args:
+        directory: The state directory.
+        incoming: The entries about to be delivered.
+        stamp: A timestamp for the moved-aside name.
+        keep: Ids of entries carried into the new inbox.
+
+    Returns:
+        The moved-aside file's name, or None when the inbox has room (or is absent, or isn't a regular file, which
+        :func:`read_inbox` then refuses).
+
+    Raises:
+        OSError: The inbox can't be moved or the new one written.
+    """
+    path = Path(directory) / INBOX_JSONL
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return None
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        return None
+    need = sum(len(json.dumps(e, sort_keys=True).encode("utf-8")) + 1 for e in incoming)
+    if st.st_size + need <= MAX_INBOX_BYTES:
+        return None
+    aside = path.with_name(f"{INBOX_JSONL}.full-{stamp or 'unknown'}")
+    n = 0
+    while os.path.lexists(aside):
+        n += 1
+        aside = path.with_name(f"{INBOX_JSONL}.full-{stamp or 'unknown'}-{n}")
+    wanted, carried, lines = set(keep), set(), []
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as old:
+        while line := old.readline(_MAX_LINE_BYTES):
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                entry = None   # a malformed line stays in the moved-aside inbox; nothing is carried for it
+            if isinstance(entry, dict) and entry.get("id") in wanted and entry["id"] not in carried:
+                lines.append(json.dumps(entry, sort_keys=True) + "\n")
+                carried.add(entry["id"])
+    tmp = path.with_name(f".{INBOX_JSONL}.{secrets.token_hex(8)}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        os.write(fd, "".join(lines).encode("utf-8"))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.link(path, aside, follow_symlinks=False)
+    os.replace(tmp, path)
+    dfd = os.open(Path(directory), os.O_RDONLY)
+    try:
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
+    return aside.name
 
 
 def render_inbox(entries: list[dict[str, Any]], generated: str, malformed: int = 0) -> str:

@@ -11,8 +11,8 @@ are ``lstat``-ed and refused when they are links, and every file is read ``O_NOF
 point back at the ``.git`` file that named it (its ``gitdir`` file), so a ``.git`` file cannot borrow another
 checkout's git directory.
 
-Only :mod:`agentteams.update_lock` uses this so far; ``vulnscan/registry.py``, ``vulnscan/subproc_confine.py``
-and ``git_hooks.py`` still carry their own lookups.
+Shared by :mod:`agentteams.update_lock`, ``vulnscan/scan_mirror.py`` and the collab-watch modules;
+``vulnscan/registry.py``, ``vulnscan/subproc_confine.py`` and ``git_hooks.py`` still carry their own lookups.
 """
 
 from __future__ import annotations
@@ -115,3 +115,47 @@ def _common_dir(git_dir: Path) -> Path:
     common = rel if rel.is_absolute() else git_dir / rel
     _real_dir(common, f"the common directory named by {pointer},")
     return common
+
+
+def in_git_checkout(path: Path) -> bool:
+    """Whether *path* is inside a git checkout (main or linked worktree).
+
+    Args:
+        path: The path; it need not exist yet.
+
+    Returns:
+        True inside a checkout, False outside every one.
+
+    Raises:
+        GitDirError: It can't be told: a ``.git`` pointer on the way fails :func:`git_dirs`'s checks or can't be
+            read (the ``OSError`` is wrapped).
+    """
+    try:
+        return git_dirs(path) is not None
+    except OSError as exc:
+        raise GitDirError(f"a .git pointer can't be read ({exc})") from exc
+
+
+def worktree_refusal(path: Path, what: str, *, detail: bool = True) -> str | None:
+    """Why *path* is refused as inside a git worktree (or not provably outside one), or None when it is outside.
+
+    The one check behind every "keep this outside every checkout" rule, so the refusal and its fail-closed handling
+    of an unreadable pointer are written once.
+
+    Args:
+        path: The path to vet.
+        what: How the reason names it.
+        detail: Include the underlying error in the can't-tell reason; False when it could quote a path the caller
+            must keep out of logs.
+
+    Returns:
+        The reason, or None.
+
+    Raises:
+        Nothing.
+    """
+    try:
+        inside = in_git_checkout(path)
+    except GitDirError as exc:
+        return f"can't tell whether {what} is inside a git worktree" + (f" ({exc})" if detail else "")
+    return f"{what} is inside a git worktree" if inside else None

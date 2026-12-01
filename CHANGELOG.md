@@ -6,6 +6,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (collab-watch: a lost state never refiles, a plain 403 pauses one repository, oversized files are handled)
+
+- **What changed:**
+  - **A lost state never replays a blocker (F7).** After a missing or corrupt state file, each repository's first
+    successful read records its blockers' current status as a baseline, without firing or filing, and logs one
+    notice. Only later changes fire. No tracking issue is filed for the rest of that UTC day, because the day's
+    filing count was lost with the state. The marks are saved with the fresh state, so a `health` run that saves
+    first keeps them. A corrupt state, or a missing one beside an existing inbox, is also an error and a
+    notification on the next poll; a new, empty state directory stays quiet.
+  - **A 403 is a rate limit only when GitHub says so (F8).** `Retry-After`, `X-RateLimit-Remaining: 0` or a JSON
+    `message` with GitHub's rate-limit text (the secondary limit) on a 403, and every 429, back off the backend as
+    before, on all three backends. Only `message` is read, never `documentation_url`. A plain 403, such as a
+    repository the token can't read, now fails only that repository for the run; it no longer pauses every
+    repository on the backend for 300 s on every run. The run's error names the repository that started a
+    backoff.
+  - **Size caps (F9).** When a delivery would take `inbox.jsonl` past 64 MiB, it is moved to
+    `inbox.jsonl.full-STAMP` and a new one started, carrying the entries still pending a tracking issue; the run
+    reports it. The new inbox is fsynced before the old one is linked aside and replaced, so a crash loses nothing.
+    Before, every poll failed with an uncaught error and the outbox grew. A pending tracking issue whose inbox entry
+    is missing now moves to `issue_check` with an error instead of being dropped. A state file over 16 MiB is now
+    refused instead of being treated as corrupt and emptied: `poll` exits 2, `health` reports it, and both
+    notify. An inbox write that fails (for example on a filesystem without hard links) is a reported error that
+    keeps the entries for the next run; `health` counts a run as successful only when it had no errors, delivery
+    included.
+- **Who notices:** an operator whose state was lost no longer gets a duplicate tracking issue for a blocker that
+  had already cleared, and sees one baseline notice; a blocker that was already clear on the very first run of a new
+  install no longer fires. One unreadable repository no longer silences the others. A full inbox is rotated with a
+  reported error instead of failing every poll.
+
+### security (collab-watch config: a wrapper in a home directory, and branch names with `/`)
+
+- **What changed (SEC-2026-12-01-collab-watch-config-relax):**
+  - The command backend's argv check ignores the content scanner's PII findings only, so a wrapper under
+    `/Users/<name>/` is accepted. It still refuses any credential finding and any other high finding (injection
+    included), and now also refuses an `argv[0]` whose realpath is inside a git worktree: the sha256 pin covers the
+    wrapper's bytes, not files it sources from a checkout. A refusal names the reason, never the argv.
+  - `repos[].branches` accepts `/`-separated names (`dev/main`). Each segment starts with a letter, digit or
+    underscore; `..`, `@{`, a segment ending `.lock`, an empty segment and a leading or trailing `/` are refused.
+    The `/` is sent as `%2F`, through one new allowlist entry, `branches/SEG(%2FSEG)+`. Tags, check-runs refs and
+    blocker targets still refuse `/`.
+- **Who notices:** an operator whose wrapper lives in a home directory, or who watches a branch such as `dev/main`,
+  can now configure it. A wrapper kept inside a checkout is now refused. A command-backend helper receives the
+  encoded path (`repos/OWNER/NAME/branches/dev%2Fmain`) as its last argument.
+
 ### added (public, read-only security-gate lookups; term-index embedding surfaces) (#638)
 
 - **What changed:** `agentteams.cli.security_gate` gains `latest_security_decision(output_dir, *, action)` and
