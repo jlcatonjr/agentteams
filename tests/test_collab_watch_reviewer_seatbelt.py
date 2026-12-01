@@ -113,7 +113,27 @@ def test_a_profile_without_the_keychain_deny_is_caught(live, keychain_item, monk
                         lambda *a, **k: [p for p in real_reads(*a, **k) if not p.endswith("Keychains")])
     with tempfile.TemporaryDirectory() as scratch:
         bad = selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)), service=service)
-    assert any("keychain item" in line for line in bad)
+    assert any("keychain item" in line for line in bad), _keychain_diagnosis(probe, service)
+
+
+def _keychain_diagnosis(probe, service: str) -> str:
+    """Why the relaxed child still can't read the item: each variant's exit code and stderr, for the CI log."""
+    default = subprocess.run([SECURITY, "default-keychain", "-d", "user"], capture_output=True, text=True, timeout=30,
+                             check=False).stdout.strip().strip('"')
+    lines = [f"default keychain: {default!r}"]
+    find = [SECURITY, "find-generic-password", "-s", service]
+    with tempfile.TemporaryDirectory() as home:   # unsandboxed, with the child's kind of environment: is HOME it?
+        for label, env in (("unsandboxed, fresh HOME", {"PATH": "/usr/bin:/bin", "HOME": home}),
+                           ("unsandboxed, no HOME", {"PATH": "/usr/bin:/bin"})):
+            got = subprocess.run(find, capture_output=True, text=True, timeout=30, check=False, env=env)
+            lines.append(f"{label}: rc={got.returncode} stderr={got.stderr.strip()[:200]!r}")
+    variants = [("child", find), ("child, list-keychains", [SECURITY, "list-keychains", "-d", "user"])]
+    if default:
+        variants.append(("child, explicit keychain", [*find, default]))
+    for label, argv in variants:
+        got = probe(lambda _r, a=argv: a, [SECURITY], None)
+        lines.append(f"{label}: rc={got.rc} stdout={got.stdout[:200]!r} stderr={got.stderr[:200]!r}")
+    return "keychain item still unreadable with both barriers removed:\n  " + "\n  ".join(lines)
 
 
 def test_a_profile_without_the_write_deny_is_caught(live, monkeypatch: pytest.MonkeyPatch) -> None:
