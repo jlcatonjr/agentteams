@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (public, read-only security-gate lookups; term-index embedding surfaces) (#638)
+
+- **What changed:** `agentteams.cli.security_gate` gains `latest_security_decision(output_dir, *, action)` and
+  `latest_security_waiver(output_dir, *, action)`, public read-only wrappers over the private lookups the gate
+  uses; with `check_clearance` they are documented in the new API page `security_gate` and covered by SemVer.
+  `sign_decision_row` and the effect classifier (`derive_effect_class`, `requires_operator_signature`,
+  `RELAXING`) stay internal, as `STABILITY.md` now says. `term_index` imports `_term_text` relatively with an
+  absolute fallback, so the two files can be vendored; `TermIndexConfig` gains `noreg_hint`; new
+  `manifest_is_current(proj, config)`; a symbolic-link `terminology/index/` is one `SYMLINK` defect instead of
+  a `STALE` defect per index file. Python floor for the two term modules: >=3.11, 3.10 best-effort, not tested.
+- **Who notices:** an embedding project can drop its imports of `_latest_security_decision` and
+  `_latest_security_waiver` for the public names. A consumer that matched `STALE` to detect a symlinked
+  index directory must now match `SYMLINK`.
+
 ### added (a governance term register; the C-5 restatement drift fixed) (#548)
 
 - **What changed:** `agentteams/data/governance-terms.json` registers the governance terms: six qualified senses of

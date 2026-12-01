@@ -61,6 +61,7 @@ class TermIndexConfig:
     do_not_edit: str = "GENERATED from terminology/terms.json by agentteams.term_index. Do not edit."
     rebuild_hint: str = "term-build"
     glossary_hint: str = "Where each term occurs: the term-index query."
+    noreg_hint: str = "add terms.json"           # what a NOREG defect tells the reader to do
 ```
 
 Every point that was specific to researchteam is now a parameter. With researchteam's values (its generator
@@ -73,7 +74,11 @@ The byte identity covers the **generated files**. A researchteam caller still su
 - `is_project` (its nested-project rule);
 - `source_validator` (its `.bib` check).
 
-`NOREG` and the `STALE` hints are worded neutrally, not as researchteam words them.
+`NOREG` and the `STALE` hints are worded neutrally, not as researchteam words them; `noreg_hint` rewords the
+`NOREG` one.
+
+**Embedding.** `term_index` imports `_term_text` relatively, with an absolute fallback, so a project can vendor
+the two files as top-level modules. Python: `>=3.11`; 3.10 is best-effort and not tested.
 
 ## Functions
 
@@ -83,6 +88,7 @@ register_text_problems(reg: dict) -> list[tuple[str, str]]
 documents(proj, reg, config=..., is_project=None) -> list[str]
 assess(proj, config=..., reuse=False, is_project=None) -> Assessment         # .files: what a build would write
 check_project(proj, config=..., *, required=False, indexed=True, is_project=None) -> (checked, defects, reviews)
+manifest_is_current(proj, config=...) -> bool                                # usable register, no STALE or SYMLINK
 discover(base, is_project, *, pruned=frozenset(), skip_dir=TermIndexConfig.dir_name, max_depth=12) -> list[Path]
 read_manifest(proj, config=...) -> dict | None
 read_document(path, root=None) -> bytes | None                               # None: a link, not a regular file, or over MAX_DOC_BYTES
@@ -108,6 +114,7 @@ Every file the module reads (the register, each document, the manifest and the i
 | `SRC` | A `source` key failed the `source_validator`. |
 | `SCOPE` | A scope pattern is unsafe, or the scope matches no document. |
 | `STALE` | The committed index does not match the documents. Checked only when `indexed`. |
+| `SYMLINK` | `<dir_name>/index/` is a symbolic link, which is refused (reported instead of one `STALE` per file). Checked only when `indexed`. |
 | `DISC` | A discouraged form appears outside a quotation, with no `allow` entry. |
 | `ORPHAN` | Generated files exist without a register. |
 | `NOREG` | The register is missing and `required` is set. |

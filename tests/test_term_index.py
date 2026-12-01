@@ -646,3 +646,61 @@ def test_an_environment_error_names_no_path(tmp_path: Path, monkeypatch, capsys)
     err = capsys.readouterr().err
     assert "PermissionError" in err and "SECRETDIR" not in err and str(tmp_path) not in err
 
+
+
+# ----------------------------------------------------------------------------- #638: embedding surfaces
+def test_relative_import_without_package(tmp_path: Path) -> None:
+    """The two modules, vendored as top-level files with no agentteams package, still import and work."""
+    import shutil
+    import subprocess
+    import sys
+    vend = tmp_path / "vendored"
+    vend.mkdir()
+    for name in ("term_index.py", "_term_text.py"):
+        shutil.copyfile(Path(ti.__file__).with_name(name), vend / name)
+    code = ("import sys, term_index as t; assert 'agentteams' not in sys.modules; "
+            "print(t.Matcher({'terms': [{'id': 'a', 'label': 'alpha', 'definition': 'd'}]}).occurrences('alpha')[0]['term'])")
+    out = subprocess.run([sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {str(vend)!r}); {code}"],
+                         capture_output=True, text=True, cwd=vend, timeout=60)
+    assert out.returncode == 0 and out.stdout.strip() == "a", out.stderr
+
+
+def test_noreg_hint_parameter(tmp_path: Path) -> None:
+    (tmp_path / "e").mkdir()
+    default = ti.check_project(tmp_path / "e", required=True)[1]
+    assert default == [("NOREG", "the project has no term register (add terms.json)")]
+    custom = ti.check_project(tmp_path / "e", ti.TermIndexConfig(noreg_hint="run: term-init"), required=True)[1]
+    assert custom == [("NOREG", "the project has no term register (run: term-init)")]
+    # Control: a foreign terms.json keeps its own hint whatever noreg_hint says.
+    (tmp_path / "e" / "terminology").mkdir()
+    (tmp_path / "e" / "terminology" / "terms.json").write_text("{}", encoding="utf-8")
+    foreign = ti.check_project(tmp_path / "e", ti.TermIndexConfig(noreg_hint="run: term-init"), required=True)[1]
+    assert "no accepted schema marker" in foreign[0][1]
+
+
+def test_manifest_is_current(tmp_path: Path) -> None:
+    proj = _project(tmp_path, _reg(_term("a", "alpha")), {"a.md": "alpha"})
+    assert ti.manifest_is_current(proj) is False  # never built
+    _build(proj)
+    assert ti.manifest_is_current(proj) is True
+    assert ti.manifest_is_current(proj, ti.TermIndexConfig(generator="other/2")) is True  # REBUILD is advisory
+    (proj / "a.md").write_text("alpha alpha", encoding="utf-8")
+    assert ti.manifest_is_current(proj) is False
+    _build(proj)
+    (proj / "terminology" / "terms.json").write_text("{", encoding="utf-8")  # an unusable register
+    assert ti.manifest_is_current(proj) is False
+
+
+def test_symlinked_index_reports_symlink_not_stale(tmp_path: Path) -> None:
+    proj = _project(tmp_path / "p", _reg(_term("a", "alpha")), {"a.md": "alpha"})
+    _build(proj)
+    real = tmp_path / "elsewhere"
+    (proj / "terminology" / "index").rename(real)
+    (proj / "terminology" / "index").symlink_to(real, target_is_directory=True)
+    defects = ti.check_project(proj)[1]
+    assert [c for c, _ in defects] == ["SYMLINK"] and "index/ is a symbolic link" in defects[0][1]
+    assert ti.manifest_is_current(proj) is False
+    # Control: the same files in a real directory are current.
+    (proj / "terminology" / "index").unlink()
+    real.rename(proj / "terminology" / "index")
+    assert ti.check_project(proj)[1] == []

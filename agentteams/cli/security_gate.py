@@ -146,6 +146,48 @@ def spend_clearance(output_dir: Path, *, action: str,
     _assert_destructive_action_allowed(output_dir, action=action, consume=True, row_check=row_check)
 
 
+def latest_security_decision(output_dir: Path, *, action: str) -> dict[str, str] | None:
+    """The decision row the gate would select for *action*: public and read-only (#638).
+
+    The newest row whose action matches decides; a consumed newest row yields ``None`` (an older one never stands
+    in for it). This is selection only: the row is not authenticated, its verdict and expiry are not judged, and
+    HALTs elsewhere in the log are not consulted. Ask :func:`check_clearance` whether the action would be allowed.
+
+    Args:
+        output_dir: The team dir holding ``references/security-decisions.log.csv``.
+        action: The action id.
+
+    Returns:
+        A copy of the row (``action_reviewed``, ``verdict`` and ``timestamp`` filled in for either log schema),
+        or ``None`` when no row matches or the newest match is consumed.
+
+    Raises:
+        RuntimeError: The log cannot be read, is reached through a symbolic link, or is malformed.
+    """
+    row = _latest_security_decision(output_dir, action=action)
+    return None if row is None else dict(row)
+
+
+def latest_security_waiver(output_dir: Path, *, action: str) -> dict[str, str] | None:
+    """The newest waiver for *action*, validated as the gate validates it: public and read-only (#638).
+
+    Nothing is spent or rewritten. A gates-only team dir consults no waiver and yields ``None``.
+
+    Args:
+        output_dir: The team dir holding ``references/security-waivers.log.csv``.
+        action: The action id.
+
+    Returns:
+        A copy of the waiver row, or ``None`` when there is none for *action*.
+
+    Raises:
+        RuntimeError: The log cannot be read, or the newest matching waiver fails validation (approver roster,
+            expiry, use count, signing key or signature).
+    """
+    row = _latest_security_waiver(output_dir, action=action)
+    return None if row is None else dict(row)
+
+
 def decision_signing_active(output_dir: Path) -> bool:
     """Whether *output_dir*'s decisions log is signed (its header carries a ``signature`` column).
 
