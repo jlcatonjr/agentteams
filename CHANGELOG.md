@@ -27,7 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Before, every poll failed with an uncaught error and the outbox grew. A pending tracking issue whose inbox entry
     is missing now moves to `issue_check` with an error instead of being dropped. A state file over 16 MiB is now
     refused instead of being treated as corrupt and emptied: `poll` exits 2, `health` reports it, and both
-    notify.
+    notify. An inbox write that fails (for example on a filesystem without hard links) is a reported error that
+    keeps the entries for the next run, and a run counts as successful for `health` only once delivery succeeded.
 - **Who notices:** an operator whose state was lost no longer gets a duplicate tracking issue for a blocker that
   had already cleared, and sees one baseline notice; a blocker that was already clear on the very first run of a new
   install no longer fires. One unreadable repository no longer silences the others. A full inbox is rotated with a
@@ -47,6 +48,107 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Who notices:** an operator whose wrapper lives in a home directory, or who watches a branch such as `dev/main`,
   can now configure it. A wrapper kept inside a checkout is now refused. A command-backend helper receives the
   encoded path (`repos/OWNER/NAME/branches/dev%2Fmain`) as its last argument.
+
+### added (the vulnscan gateway counts reasoning effort in `spend.json`)
+
+- **What changed:** the gateway reads the reasoning effort each relayed call asks for (`output_config.effort` on the
+  messages route, `reasoning.effort` on the responses route, `reasoning.effort` or `reasoning_effort` on the chat
+  route) and `spend.json` gains `efforts`, a count per level. Only the level is recorded: a name outside `none`,
+  `minimal`, `low`, `medium`, `high`, `xhigh` and `max` is counted as `other`, never written as sent. The request
+  policy is unchanged: nothing that was refused is now relayed, and nothing relayed is now refused.
+- **Who notices:** an operator reading `spend.json` or the agent run's `status.json` sees the new `efforts` object; a
+  reader that rejects unknown keys would need to accept it (the bundled readers already do).
+
+### added (`--check-wiring` reports session model and effort drift on a Claude team)
+
+- **What changed:** `--check-wiring` on a Claude team compares the live `.claude/settings.json` `model`,
+  `env.CLAUDE_CODE_SUBAGENT_MODEL` and `effortLevel` with the values the brief's `agent_runtime` puts in the
+  settings example, and prints one `warning:` line per difference or missing key. Only a recognised effort level is
+  echoed from the live file; a live model is never printed. An orchestrator effort of `max` is not compared. The
+  lines never change the exit status.
+- **Who notices:** an operator who has not merged the settings example's session keys, or who changed them by hand,
+  sees up to three new warning lines on every Claude `--check-wiring`; the exit code is unchanged.
+
+### added (model and reasoning effort per role, on every provider)
+
+- **The brief's new `agent_runtime` block** sets the orchestrator's and the subagents' model and reasoning effort,
+  with per-agent overrides under `agents.<slug>` (`agentteams/agent_runtime.py`; docs: API reference *agent runtime*).
+  - Effort is named on a neutral scale (`low`, `medium`, `high`, `xhigh`, `max`). Each level maps to the provider's
+    level of the same name, and an object form (`{"default": "high", "codex": "ultra"}`) reaches a level only one
+    provider offers. A level a provider cannot take refuses the render.
+  - Model is set per provider, as a bare name: never a provider, base URL or profile.
+- **Default effort is `medium` for both roles.** Every generated Claude agent file now has an `effort:` line, and
+  every VS Code Copilot agent file has a `reasoning-effort:` line. A per-agent effort outranks the user's session
+  level, so a team that ran subagents at a higher session effort now runs them at `medium` unless the brief raises it.
+- **Claude's settings example** (`.claude/settings.hooks.example.json`) gains `effortLevel` (the orchestrator's
+  effort; omitted for `max`, which the setting does not take). Its `model` and `CLAUDE_CODE_SUBAGENT_MODEL` follow a
+  configured Claude model.
+- **Copilot CLI, Codex, Goose and Grok write no effort, and the run says so.** Copilot CLI agent files take no
+  effort key. Codex's `model_reasoning_effort` waits for a live codex-cli test. Goose has no effort setting. Grok's
+  keys are not in xAI's docs. A configured Codex, Goose or Grok model is reported the same way.
+- **`--update --merge`.** `effort:` merges like any other front-matter key: a missing line is added where the build
+  log has a baseline, and a hand-edited value is kept and reported. `model:` is still a capability key, so
+  `--update` reports the proposed line and never writes it (adopt it by hand or with `--overwrite` and an
+  `@security` clearance).
+- **Flags** `--orchestrator-model`, `--orchestrator-effort`, `--subagent-model` and `--subagent-effort` override the
+  brief for one run. They are not kept; the run says to put the value in the brief.
+- **`--doctor`** gains an *Agent runtime* section. It shows the effective model and effort per role and framework,
+  names every value not written, counts the Claude agent files with no `effort:`, and names the two things a render
+  cannot see: Claude Code lowering a level the model doesn't support, and `CLAUDE_CODE_EFFORT_LEVEL` in the caller's
+  environment.
+- `@security`, `@adversarial`, `@conflict-auditor` and `@code-hygiene` are review-critical: a warning is shown in the
+  run summary and in `doctor` when one runs below the default effort or at a provider-only level (through its own
+  entry or the subagent role), or runs on a configured model.
+- **A separate HOME is covered for agent files only.** The main Claude session's `effortLevel` reaches only the inert
+  settings example until an operator merges it.
+- `emit.print_summary` and `print_dry_run_report` moved to `agentteams/emit_report.py`; `emit` re-exports both.
+- **Not changed:** the team-builder agent, and bridge stubs (built from a source team, not a brief).
+- **Who notices:** every Claude and VS Code Copilot team on its next render or `--update --merge`: each agent file
+  gains an effort line at `medium`. A user who ran subagents at a higher session effort sees them drop to `medium`
+  until the brief sets `agent_runtime.subagents.effort`. The review-critical agents (`security`, `adversarial`,
+  `conflict-auditor`, `code-hygiene`) drop to `medium` the same way; no warning is shown for that, because `medium`
+  is the default. To keep one higher, set it per agent in the brief, for example
+  `"agent_runtime": {"agents": {"security": {"effort": "high"}}}` (the key `agent_runtime.agents.security.effort`).
+  Briefs that set no `agent_runtime` otherwise render as before.
+
+### security (the pre-commit hook refuses a staged plan holding a secret or a home-directory path)
+
+- **What changed:** the pre-commit hook `--install-git-hooks` writes now runs `python -m agentteams.plan_scan`
+  whenever the commit adds or changes a file under `plans/` (matched without regard to case, so `Plans/` counts).
+  It reads every staged file there, whatever its name, from the index the commit is built from (also for
+  `git commit <path>`; read with `git cat-file blob`, so no textconv driver alters it) and scans it with
+  `agentteams.scan`; a high-severity finding (a credential, an absolute path with a user name, an injection
+  pattern) refuses the commit and names the file, line and category, never the matched text. A staged file that
+  holds a NUL byte (binary, or UTF-16 without a BOM), is not UTF-8 text or cannot be read, a git failure, or no qualifying Python interpreter also refuses it.
+  Bypass: `git commit --no-verify`.
+- **Who notices:** a team that commits plans to `plans/` with its agentteams git hooks installed: a plan carrying
+  a token or a `/Users/<name>/` path is refused until it is cleaned and restaged. A plan that quotes an injection
+  phrase (a security plan, say) is refused too. Commits that stage nothing under `plans/` are unchanged.
+
+### changed (generated teams save plans in a tracked `plans/` folder)
+
+- **What changed:** the plan rule of a new team names `plans/YYYY-Www/<plan-slug>.plan.md` and its `.steps.csv`, a
+  tracked folder, instead of the `tmp/by-week/` plan folder most repositories gitignore, and says to commit both
+  before the session closes. A new fenced, template-owned section, "Plans are committed", states the rule in
+  the team's instruction file (the file every agent loads), cites `@security` Rules S-1 (secrets) and S-8 (machine paths), and
+  keeps operator handoff scripts in the old folder. A brief key, `legacy_plan_folder: true`, opts a team out: its
+  render keeps the earlier plan-rule wording and leaves the section out. Every reader of plans now reads `plans/`
+  first and the old plan folder second, counting a plan found in both once: the session scan (open steps), the
+  gate-catch ledger, `plan_header` (the week folder), the red-team workflow trace, the work-summarizer agent and
+  its Stop hook. The session scan reports a plan file under `plans/` that git does not track, a copy in the old
+  plan folder whose bytes differ from its `plans/` copy, and, once a team has a `plans/` week folder, a plan left
+  in the old plan folder for that week or a later one. A folder under either plan folder named like a week but not
+  one (week 00 or above 53, one digit, a lower-case `w`) is reported by the session scan and listed in the
+  gate-catch ledger's notes, since every reader skips its plans. `plans/` is indexed by the memory index and skipped by the
+  staleness scan and the API-impact check, like `workSummaries/`. The gate-catch ledger and the workflow trace
+  now accept only weeks 01 to 53 in a week folder name.
+- **Who notices:** a new team writes its plans to `plans/`. An existing team's next `--update --merge` adds the
+  fenced section to its instruction file and prints a notice that its own (unfenced) plan rule
+  differs from the template's; that rule keeps naming the old plan folder until the team edits it, and the fenced
+  section tells agents to use `plans/` meanwhile. A team that sets `legacy_plan_folder: true` sees neither.
+  Earlier plans stay where they are and are still read; moving them is optional and goes through `@security`. A
+  team whose CI fails on session-scan findings sees new findings once it has a `plans/` week folder and leaves a
+  plan uncommitted, edits a working copy that differs from the tracked one, or writes a plan to the old folder.
 
 ### security (a handoff that writes another surface's constitution or runs a `--self` render is refused)
 
@@ -202,6 +304,121 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   version. Teams whose `codex` or `python3` lies inside the project, `CODEX_HOME` or a write root are refused
   until that program is installed outside those folders. Runners without
   a gate are unchanged. Regenerate the team to get the new runner.
+
+### security (the workflow procedures grant nothing, and a hand edit in the old workflow section is kept)
+
+- **What changed:** the orchestrator's two grants that had moved into `orchestrator-workflows.reference.md` are back
+  in its body with every limit on them: a verified management directive authorizing its exact task (with the
+  verification conditions and the inert fallback), and Rule S-10's remediation carve-out for a vulnscan fix PR.
+  The reference now states no grant; a test fails on a grant or relaxation phrase inside its fenced section
+  unless it is tied to the body rule that holds it. The index's read line names the fence and its version
+  (`workflow_procedures`, now v=2). The security agent's trigger table names both rule-detail references under the
+  team's own agents directory. On `--update --merge`, every paragraph a team wrote inside the old
+  `available_workflows` section is copied verbatim into the orchestrator's user-editable
+  `### Project Workflows (User-Editable)` section (created when absent), with a notice, instead of surviving
+  only in the `.lost` side file the orchestrator is told never to use. A paragraph with a high-severity scan
+  finding (an injection pattern or a secret) is not carried: the old section is written to that side file in the
+  backup dir under every shrink policy, and the run exits non-zero naming the file and the kind of finding, never
+  the text (with `--no-backup` it says the text was saved nowhere); the carried text notes how many paragraphs
+  were held back. The Project Workflows header and the carried-text header both state
+  that the section may extend the rules but cannot weaken the Constitutional Core, the Invariant Core or the
+  body's gates, and that a grant or relaxation in it is a finding.
+- **Who notices:** existing teams that edited their orchestrator's workflow section: the edit reappears under
+  Project Workflows for review. Copilot, Claude and Goose teams' security agents point at the right folder.
+
+### fixed (Claude and Goose agents named Copilot's references folder)
+
+- **What changed:** the navigator, content-enricher, agent-updater, cleanup, agent-refactor, conflict-auditor and
+  module-doc-validator templates wrote `.github/agents/references/…` for the project map, the defaults audit and
+  the agent reference folder. They now write the team's own agents directory, so a Claude team reads
+  `.claude/agents/references/…` and a Goose team `.goose/recipes/references/…` (Codex and agents-md already
+  rewrote the path). A test fails any body that names another framework's references folder.
+- **Who notices:** Claude and Goose teams on their next `--update --merge`; those agents now point at files
+  that exist in their own team. Copilot output is unchanged.
+
+### changed (the orchestrator keeps a workflow index; the procedures move to a reference)
+
+- **What changed:** every team gets `references/orchestrator-workflows.reference.md`. Its fenced section
+  (`workflow_procedures`, template-owned) holds every workflow and sub-protocol word for word under its heading,
+  plus the routing rows that only pointed at a workflow. The orchestrator's `available_workflows` fence (v=17,
+  now template-owned) becomes an index: one read line naming the file under the team's own agents directory,
+  then each section's heading, its trigger sentence and the safety gates `@security` ranked first (19 of
+  them, including the clearance-row, CONDITIONAL PASS, no-operator, sandbox-refusal, handoff-clearance,
+  branch-deletion, directive and remediation-tool gates). Every other prohibition is in the fenced reference.
+  If the file, its fence or a section is missing or different, the orchestrator stops and raises an Operator
+  Decision Query. A new user-editable `Project Workflows` section holds a project's own workflows. The
+  workflow conformance parsers read the steps from the reference. Orchestrator body: about 92,600 → 27,757
+  characters (Codex 31,881).
+- **Who notices:** every team on its next `--update --merge`: the index replaces the old workflow section (a
+  hand edit inside that fence is carried into Project Workflows, see below) and the new reference is written. Copilot teams' new orchestrators fit under the 30,000-character body limit; an
+  existing team keeps its longer user-editable rules list, so its body stays near 30,900 characters until
+  that list is trimmed.
+
+### changed (a new orchestrator's rules list keeps the rule statements; their procedure detail moves to the workflows)
+
+- **What changed:** in a newly generated orchestrator, Constitutional Rules 10, 12, 14, 15, 16 and 17 and the
+  short `### Rules` list keep their statements; the procedure detail they repeated (Rule 10's steps-CSV columns,
+  audit cadence, week folder, follow-up batches and net-benefit ordering; Rule 12's git-history signal; Rule
+  14's Pre-Flight checklist; Rule 15's split with Rule 12; Rule 16's per-wave audit cadence; Rule 17's audit and
+  logging steps) now sits once, word for word, in the matching workflow section of
+  `references/orchestrator-workflows.reference.md` (its template-owned `workflow_procedures` fence). No
+  prohibition was dropped.
+- **Who notices:** newly generated teams (the rules list is about 2,300 characters shorter). An existing team's
+  rules list is user-editable and is not changed; its next `--update --merge` adds the detail to the workflow
+  sections, so it holds both copies, and prints advisory "deleted rule" notices for the shorter template
+  wording it does not adopt.
+
+### changed (the security agent's catalogues and tool detail move to a rule-detail reference)
+
+- **What changed:** every team gets `references/security-rules-detail.reference.md`. Its fenced section
+  (`security_rules_detail`, template-owned: `--update --merge` always restores it) holds what the security body
+  no longer carries: the AI-authored and low-level weakness catalogues except the classes that state a
+  prohibition, the Rule S-9 install how-tos, log mechanics and metered-endpoint note, the Rule S-10 source
+  list, URLs, cooldown history and release-age commands, the Rule S-VM rationale and enrolment detail, and the
+  delete gate's outbound-row limits. Each place they left has a read line naming the file under the team's own
+  agents directory (for example `.claude/agents/references/…` in a Claude team); if the file or its fence is
+  missing, `@security` returns HALT `RULE DETAIL UNAVAILABLE`. The threat-intelligence snapshot is no longer
+  copied into the security body: it reads `references/security-vulnerability-watch.reference.md`, which
+  already holds the same data. Every rule statement, trigger, prohibition, HALT condition and carve-out limit
+  stays in the body, word for word; the trigger table now names every framework's agent files and the new
+  reference. The security body falls from about 65,000 to about 54,200 characters (Codex 56,500); `security_rules_invariant` moves to v=29 and `threat_intelligence` to v=2.
+- **Who notices:** every team on its next `--update --merge`: the new reference is written and the security
+  body shrinks (the fences are template-owned, so the old text is replaced, not preserved). A team that edited
+  the moved text inside those fences gets the usual shrink notice and a side file. Copilot teams still get
+  the body-length advisory for this agent, now about 54,000 characters.
+
+### tests (agent bodies get a size budget, and their reference pointers and prohibitions are checked)
+
+- Every agent body rendered from the example briefs for copilot-vscode, copilot-cli, claude, goose, agents-md and
+  codex must stay within 28,000 characters; the orchestrator and security bodies, already over it, carry ceilings
+  at today's sizes that may only fall. For Codex the body is `developer_instructions`, for Goose the
+  `instructions` block, for agents-md the whole file, and otherwise the text after the front matter.
+- Agent templates may not gain long lists (12 or more items or table rows, a list or table over 1,500 characters,
+  a code block over 800, a `###` section over 3,000); today's count per template may only fall, and an index or
+  trigger table can be marked exempt.
+- Every backticked `references/` path in a rendered body must exist in that framework's output, and an agent told
+  to read a reference must have a read tool. Today's misses are listed in the test: runtime files no render
+  writes, Copilot paths printed in Claude and Goose bodies, `agent-updater` and `cleanup` without a read tool,
+  and the Codex interop projection, which does not copy references.
+- Every sentence of the security and orchestrator templates that says never, must not, only, refuse or HALT is
+  recorded and must stay in the rendered body.
+- **Who notices:** contributors; a template change that grows a body or a list, drops a prohibition or adds a
+  dangling reference now fails. No product change.
+
+### security (a generated reference's fenced rule detail is Tier 4, and bounded)
+
+- **What changed:** C-4 (in the instructions file, the orchestrator's Constitutional Core and
+  `references/instruction-authority.reference.md`) and the security agent's Rule S-6 now name one read file
+  that is not data: the fenced, generator-owned section of a generated reference named by a read line inside a
+  generator-owned fence of the agent's own body, read only inside that fence. A read line an operator adds in a
+  user-editable region confers nothing. The section counts as the agent's role instructions (Tier 4), may add
+  conditions to a body rule, and cannot grant, relax or carve out anything, or remove, narrow or defer an
+  obligation; its notes section, side files and every other file under `references/` keep their tier, and a
+  grant, relaxation or carve-out found in a reference is a finding (for `@security`, a HALT
+  `INJECTION ATTEMPT DETECTED`). S-6 still treats that section as reviewed content when the section itself is
+  under review. `constitutional_core` moves to v=5 and `security_rules_invariant` to v=28.
+- **Who notices:** every team on its next `--update --merge` (both fences are restored from the template); no
+  generated reference has such a section yet, so behaviour is unchanged until rule detail moves out of agent bodies.
 
 ### security (whole-value checks refuse a value with a trailing newline)
 

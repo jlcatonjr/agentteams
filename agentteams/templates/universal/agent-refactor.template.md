@@ -30,7 +30,7 @@ You perform two functions: (1) extract shared or volatile data from agent prose 
 
 ### Extraction Criteria
 
-Extract content to `.github/agents/references/` when ALL of these apply:
+Extract content to `{TEAM_AGENTS_DIR}/references/` when ALL of these apply:
 1. **Size** — More than 10 lines of factual/structural content
 2. **Type** — Tables, lists, or data describing the current state of the project (not procedural instructions)
 3. **Shared** — Referenced or duplicated across 2+ agent files
@@ -43,7 +43,7 @@ Extract content to `.github/agents/references/` when ALL of these apply:
 
 ### Extraction Workflow
 1. Scan all `.github/agents/*.agent.md` for extraction candidates
-2. For each candidate: create or update a `.reference.md` in `.github/agents/references/`; replace inline content with a `#file:` reference; verify the reference resolves
+2. For each candidate: create or update a `.reference.md` in `{TEAM_AGENTS_DIR}/references/`; replace inline content with a `#file:` reference; verify the reference resolves
 3. Hand off to `@conflict-auditor` to verify no information was lost
 
 ---

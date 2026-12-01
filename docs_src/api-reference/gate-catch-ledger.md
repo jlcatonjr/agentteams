@@ -23,7 +23,7 @@ It emits counts only, keyed by fixed labels. No cell of any log is copied into t
 |---|---|---|
 | Security decisions log | `<team dir>/references/security-decisions.log.csv`, or the file given with `--security-log` | `@security` verdicts. The one gate with a usable denominator: HALT and CONDITIONAL are catches, PASS-like verdicts are clean firings. |
 | Conflict log | `<team dir>/references/conflict-log.csv` | `@conflict-auditor` findings (claimed catches). Clean audits are logged only sometimes, so there is no catch rate. |
-| Plan step files | `<root>/tmp/by-week/<week>/*.steps.csv` | Steps naming a gate agent: a lower bound on firings. |
+| Plan step files | `<root>/plans/<week>/*.steps.csv`, then the earlier plan folder `<root>/tmp/by-week/<week>/*.steps.csv` (a plan in both is counted once) | Steps naming a gate agent: a lower bound on firings. |
 | Firing log | `<claude config dir>/logs/agentteams-gate-firings/<project>-<hash>/firings.csv`, or the file given with `--firings-log` | One row per agent call, written by the optional gate firing counter. Calls per gate agent, from the day the hook was wired. |
 
 A source that is absent, unreadable, or holds nothing countable gives `None` for its section and is
@@ -149,6 +149,8 @@ Return the gate agents a plan step's `agent` cell names, tolerating spaces, unde
 > *Source: `agentteams/gate_catch_ledger.py`*
 
 Count plan steps that name a gate agent, per ISO week, under `root`.
+Folders named like a week but not one (week 00 or above 53, one digit, a lower-case `w`) are not
+counted; they are listed in `misnamed_week_folders` and in a coverage note.
 
 ### `resolve_team_dir(root, framework=None, team_dir=None)`
 

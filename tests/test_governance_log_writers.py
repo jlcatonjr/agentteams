@@ -9,6 +9,8 @@ G-09-2  the conflict log was never seeded.
 
 from __future__ import annotations
 
+from tests import _orchestrator_text as _ot
+
 import csv
 import json
 import re
@@ -151,7 +153,7 @@ def test_security_returns_its_row_and_the_orchestrator_appends_it():
     assert "A PASS or CONDITIONAL PASS is in effect only once its row is appended" in sec
     assert "A **HALT binds the moment you return it**" in sec
     assert "A verdict is in effect only once" not in sec
-    orch = (UNIVERSAL / "orchestrator.template.md").read_text(encoding="utf-8")
+    orch = _ot.template()
     block = orch[orch.index("**Rows returned by read-only agents.**"):]
     block = block[:block.index("\n\n")]
     assert "`@security` and `@conflict-auditor` cannot write files" in block
@@ -257,7 +259,7 @@ def test_append_refuses_a_decision_row_without_action_or_verdict(tmp_path, row):
 
 
 def test_pre_execution_check_appends_a_new_pass_rather_than_editing():
-    orch = (UNIVERSAL / "orchestrator.template.md").read_text(encoding="utf-8")
+    orch = _ot.template()
     pre = orch[orch.index("### Pre-Execution Security Check"):]
     pre = pre[:pre.index("---")]
     assert "no row means no clearance (treat as HALT)" in pre

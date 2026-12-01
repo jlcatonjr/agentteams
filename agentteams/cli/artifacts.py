@@ -17,8 +17,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agentteams.atomicio import _atomic_write_text
-from agentteams.backup import _BACKUP_DIR_NAME
 from agentteams.backup import BACKUP_DIR_NAME as _BACKUP_DIR_NAME
+from agentteams.plan_paths import PLAN_DIR
 
 # Re-exported for build_team's namespace (see module docstring) and tests:
 # _require_jsonschema and _SCHEMA_VALIDATOR_CACHE were carved into schema_cache
@@ -978,7 +978,7 @@ def _memory_index_sources(manifest: dict, output_dir: Path, notes: list[str] | N
     directories are excluded by name (``_SCRATCH_DIR_NAMES``) from **every**
     recursive scan, including consumer-declared ``memory_index_extra_dirs``.
 
-    In a repository, gitignored or unclassifiable files are left out (``finish_sources``),
+    Work summaries and tracked ``plans/`` come first. Gitignored or unclassifiable files are left out (``finish_sources``),
     except under ``workSummaries/`` and ``references/plans/`` (local, yet the durable history
     this index serves) and files named in ``memory_index_extra_files``;
     ``memory_index_include_ignored: true`` keeps all.
@@ -996,10 +996,10 @@ def _memory_index_sources(manifest: dict, output_dir: Path, notes: list[str] | N
     """
     project_root = _memory_index_root(manifest, output_dir)
     sources: list[Path] = []
-    # Work summaries (the canonical durable history substrate).
-    ws = project_root / "workSummaries"
-    if ws.exists() and ws.is_dir():
-        sources.extend(_durable(sorted(ws.rglob("*.md"))))
+    for history in ("workSummaries", PLAN_DIR):  # work summaries and tracked plans: the durable history substrate
+        ws = project_root / history
+        if ws.is_dir():
+            sources.extend(_durable(sorted(ws.rglob("*.md"))))
     # Top-level durable docs.
     for name in MEMORY_INDEX_EXTRA_DOC_NAMES:
         p = project_root / name

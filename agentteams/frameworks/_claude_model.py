@@ -1,15 +1,17 @@
 """Default ``model:`` values for generated Claude Code agent files.
 
 Split from ``claude.py`` (CH-07 line ceiling). ``claude.py`` re-exports the constants and calls
-:func:`resolve_claude_model` from ``ClaudeAdapter.render_agent_file``.
+:func:`resolve_claude_model` and :func:`_claude_runtime` from ``ClaudeAdapter.render_agent_file``.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from typing import TypeGuard
+from typing import Any, TypeGuard
 
+from agentteams import agent_runtime as _ar  # stdlib-only module; one-way import
+from agentteams.agent_runtime import CLAUDE_MODEL_RE as _CLAUDE_MODEL_VALUE_RE
 from agentteams.yaml_frontmatter import parse_yaml_front_matter as _parse_yaml_front_matter
 
 #: Default Claude Code ``model:`` for the orchestrator slugs (``write_policy.ORCHESTRATOR_SLUGS``).
@@ -26,17 +28,24 @@ CLAUDE_AGENT_MODEL_DEFAULT = "opus"
 #: so the orchestrator file keeps :data:`CLAUDE_ORCHESTRATOR_MODEL_DEFAULT`.
 CLAUDE_SUBAGENT_MODEL_ENV = "CLAUDE_CODE_SUBAGENT_MODEL"
 
-_SESSION_MODEL_COMMENT = (
-    "",
-    f"`model` and `env.{CLAUDE_SUBAGENT_MODEL_ENV}`: the main session runs {CLAUDE_ORCHESTRATOR_MODEL_DEFAULT} and every "
-    f"subagent whose file names no model runs {CLAUDE_AGENT_MODEL_DEFAULT}, matching the agent files' own `model:` lines.",
-    "settings.local.json, ANTHROPIC_MODEL, --model and /model still override the session model.",
-)
+def _session_comment(orchestrator_model: str, subagent_model: str, level: str | None) -> tuple[str, ...]:
+    """The ``_comment`` lines explaining the session keys."""
+    lines = [
+        "",
+        f"`model` and `env.{CLAUDE_SUBAGENT_MODEL_ENV}`: the main session runs {orchestrator_model} and every "
+        f"subagent whose file names no model runs {subagent_model}, matching the agent files' own `model:` lines.",
+        "settings.local.json, ANTHROPIC_MODEL, --model and /model still override the session model.",
+    ]
+    if level is not None:
+        lines.append(f"`effortLevel`: the main session's reasoning effort ({level}); each agent file's `effort:` sets "
+                     "its own. CLAUDE_CODE_EFFORT_LEVEL, /effort and --effort still override it.")
+    else:
+        lines.append("No `effortLevel`: the orchestrator effort is max, which this setting does not take; start the "
+                     "session with --effort max, or rely on the orchestrator agent file's `effort: max`.")
+    return tuple(lines)
 
-# A value Claude Code accepts as ``model:``: an alias (``opus``, ``inherit``), a model id
-# (``claude-opus-5-5``), optionally with a context suffix (``opus[1m]``). Copilot's display names
-# (``Claude Opus 4.8 (copilot)``) and list form (``["…"]``) do not match.
-_CLAUDE_MODEL_VALUE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(\[1m\])?$")
+# A value Claude Code accepts as ``model:`` (an alias, a model id, optionally ``[1m]``) is
+# ``agent_runtime.CLAUDE_MODEL_RE``, imported above. Copilot's display names and list form do not match.
 
 
 def is_claude_model_value(value: object) -> TypeGuard[str]:
@@ -103,15 +112,68 @@ def resolve_claude_model(content: str, model: str | None, agent_slug: str) -> st
     return default_claude_model(agent_slug)
 
 
-def inject_session_model(example_text: str) -> str:
+def _claude_runtime(content: str, model: str | None, agent_slug: str,
+                    manifest: dict[str, Any]) -> tuple[str | None, str | None]:
+    """Apply the brief's ``agent_runtime`` to one Claude agent: its ``model:`` and ``effort:``.
+
+    A configured model (the agent's override, else its role's) replaces the resolved one. The effort is the
+    configured or default level, except that a source ``effort:`` the brief does not set explicitly is kept.
+
+    Args:
+        content: The agent file content, front matter included.
+        model: The model resolved so far (:func:`resolve_claude_model`).
+        agent_slug: The agent slug.
+        manifest: The team manifest.
+
+    Returns:
+        ``(model, effort)`` to emit; either may be None.
+
+    Raises:
+        agentteams.agent_runtime.AgentRuntimeError: The resolved level is one Claude cannot take.
+    """
+    runtime = _ar.from_manifest(manifest)
+    configured = _ar.model_for(runtime, agent_slug, "claude")
+    if configured is not None:
+        model = configured
+    effort = _ar.effort_for(runtime, agent_slug, "claude")
+    yaml_body, _ = _parse_yaml_front_matter(content)
+    source = _ar.EFFORT_LINE_RE.search(yaml_body or "")
+    if source and not _ar.explicit_effort(runtime, agent_slug, "claude"):
+        effort = source.group(1).strip("\"'")
+    return model, effort
+
+
+def session_values(manifest: dict[str, Any] | None) -> dict[str, str | None]:
+    """The session keys the Claude settings example carries for *manifest*'s ``agent_runtime``.
+
+    Args:
+        manifest: The team manifest (its ``agent_runtime``); None means every default.
+
+    Returns:
+        ``model`` (the orchestrator's Claude model), ``subagent_model`` (``env.CLAUDE_CODE_SUBAGENT_MODEL``) and
+        ``effortLevel`` (the orchestrator's effort; None for ``max``, which the setting does not take).
+
+    Raises:
+        agentteams.agent_runtime.AgentRuntimeError: The manifest's ``agent_runtime`` record is malformed.
+    """
+    runtime = _ar.from_manifest(manifest or {})
+    return {"model": runtime.roles["orchestrator"].model.get("claude", CLAUDE_ORCHESTRATOR_MODEL_DEFAULT),
+            "subagent_model": runtime.roles["subagents"].model.get("claude", CLAUDE_AGENT_MODEL_DEFAULT),
+            "effortLevel": _ar.session_effort(runtime, "claude")}
+
+
+def inject_session_model(example_text: str, manifest: dict[str, Any] | None = None) -> str:
     """Return the Claude settings example with the session-model keys added.
 
-    Adds ``"model": CLAUDE_ORCHESTRATOR_MODEL_DEFAULT`` and ``"env": {CLAUDE_SUBAGENT_MODEL_ENV:
-    CLAUDE_AGENT_MODEL_DEFAULT}``, keeping any value the example already sets, and a ``_comment`` note. The
-    example stays inert until an operator merges it into ``settings.json``.
+    Adds ``"model"`` (the brief's orchestrator Claude model, else :data:`CLAUDE_ORCHESTRATOR_MODEL_DEFAULT`),
+    ``"env": {CLAUDE_SUBAGENT_MODEL_ENV: <the subagents' Claude model, else CLAUDE_AGENT_MODEL_DEFAULT>}`` and
+    ``"effortLevel"`` (the orchestrator's effort, default ``medium``; omitted for ``max``, which the setting does not
+    take: agentteams #508), keeping any value the example already sets, and a ``_comment`` note. The example stays
+    inert until an operator merges it into ``settings.json``.
 
     Args:
         example_text: The ``settings.hooks.example.json`` text (with or without the sandbox block).
+        manifest: The team manifest (its ``agent_runtime``); None means every default.
 
     Returns:
         The example re-serialized (keys sorted, as the sandbox injector writes it) with the keys added.
@@ -129,12 +191,16 @@ def inject_session_model(example_text: str) -> str:
         raise ValueError(f"settings.hooks.example.json is not valid JSON; cannot add the session model: {exc}") from exc
     if not isinstance(data, dict):
         raise ValueError("settings.hooks.example.json did not parse to a JSON object; cannot add the session model")
-    data.setdefault("model", CLAUDE_ORCHESTRATOR_MODEL_DEFAULT)
+    values = session_values(manifest)
+    orchestrator_model, subagent_model, level = values["model"], values["subagent_model"], values["effortLevel"]
+    data.setdefault("model", orchestrator_model)
     env = data.setdefault("env", {})
     if not isinstance(env, dict):
         raise ValueError("settings.hooks.example.json `env` is not an object; cannot add the session model")
-    env.setdefault(CLAUDE_SUBAGENT_MODEL_ENV, CLAUDE_AGENT_MODEL_DEFAULT)
+    env.setdefault(CLAUDE_SUBAGENT_MODEL_ENV, subagent_model)
+    if level is not None:
+        data.setdefault("effortLevel", level)
     comment = data.setdefault("_comment", [])
     if isinstance(comment, list):
-        comment.extend(_SESSION_MODEL_COMMENT)
+        comment.extend(_session_comment(orchestrator_model, subagent_model, level))
     return json.dumps(data, indent=2, sort_keys=True) + "\n"

@@ -326,6 +326,28 @@ def test_plan_ledger_counts_gate_mentions_and_skips_non_week_folders(root: Path)
     assert plans["gate_steps"]["code-hygiene"] == 0
 
 
+def test_misnamed_week_folders_are_listed_not_silently_dropped(root: Path) -> None:
+    for name in ("2031-W00", "2031-W54", "2031-w05"):
+        (root / "plans" / name).mkdir(parents=True)
+        (root / "plans" / name / "x.steps.csv").write_text(STEPS_CSV, encoding="utf-8")
+    result = _build(root)
+    assert result["plans"]["misnamed_week_folders"] == ["plans/2031-W00", "plans/2031-W54", "plans/2031-w05"]
+    assert result["plans"]["plans"] == 2  # not counted; the stray "not-a-week" folder is not listed either
+    assert any("plans/2031-W00, plans/2031-W54, plans/2031-w05" in n for n in result["coverage"]["notes"])
+
+
+def test_plan_ledger_reads_the_tracked_plan_folder_and_counts_a_copy_once(root: Path) -> None:
+    week = root / "plans" / "2031-W06"
+    week.mkdir(parents=True)
+    (week / "three.steps.csv").write_text(STEPS_CSV, encoding="utf-8")
+    copy = root / "plans" / "2031-W05"
+    copy.mkdir()
+    (copy / "one.steps.csv").write_text(STEPS_CSV, encoding="utf-8")  # also in tmp/by-week: counted once
+    plans = _build(root)["plans"]
+    assert plans["plans"] == 3 and plans["steps"] == 12
+    assert plans["weeks_covered"] == ["2031-W05", "2031-W06"]
+
+
 @pytest.mark.parametrize(
     ("cell", "expected"),
     [

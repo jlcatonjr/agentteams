@@ -3,6 +3,8 @@ generated orchestrator (Workflows 1/2/3, never Workflow 4), the repo-liaison age
 a same-repo, no-@security Protocol 5, and the new reference doc exists and is emitted."""
 from __future__ import annotations
 
+from tests import _orchestrator_text as _ot
+
 from pathlib import Path
 
 import pytest
@@ -21,7 +23,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def _orch() -> str:
-    return (_EXPECTED / "orchestrator.agent.md").read_text(encoding="utf-8")
+    return _ot.rendered(_EXPECTED)
 
 
 def _liaison() -> str:

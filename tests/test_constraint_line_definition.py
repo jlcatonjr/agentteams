@@ -191,7 +191,11 @@ def test_the_real_library_still_measures_what_it_measured() -> None:
     # so its 16 rule lines are fenced in the source, not only by emit's whole-file wrap. They are
     # exactly as module-owned as before; its baseline entry is removed. The new user-editable section
     # carries no constraint line. The predicate did not move.
-    assert (len(current), sum(current.values())) == (42, 161), (
+    # 161 -> 160 (2026-11-30, orchestrator rules-list trim): -1 constraint line, orchestrator.template.md.
+    # Rule 12's "a session with commits is never exempt" sentence moved, with the rest of the procedure
+    # detail the rules list repeated, into its workflow section inside the `available_workflows` fence
+    # (Workflow 11). Per-file baseline lowered 11 -> 10. The predicate did not move.
+    assert (len(current), sum(current.values())) == (42, 160), (
         f"library measurement moved to {len(current)} files / {sum(current.values())} lines; "
-        "it was 42 / 161 after item 26 (CH-P namespace). Explain the move, do not re-baseline."
+        "it was 42 / 160 after the orchestrator rules-list trim. Explain the move, do not re-baseline."
     )

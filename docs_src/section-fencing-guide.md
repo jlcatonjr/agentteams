@@ -61,6 +61,24 @@ SECTION MANIFEST
 
 ---
 
+### Why the orchestrator's Constitutional Rules list is unfenced
+
+The orchestrator template's Constitutional Rules list is NOT FENCED, deliberately, and that remains correct: the
+SECTION MANIFEST designates `constitutional_rules` USER-EDITABLE ("Project may extend"), and a
+fence spanning the list would replace it wholesale on `--update --merge`, deleting project-added
+rules. The ⛔ banner and that designation conflict, and the designation wins because its failure
+mode is data loss.
+
+What resolves the conflict: the security-load-bearing content lives in `constitutional_core`,
+which is fenced and therefore restored on every merge, while this operational list stays unfenced
+and extensible. The core states principles the list does not restate, so nothing is duplicated,
+and the fence sits beside the list rather than around it.
+
+The trade this leaves standing, stated plainly: an unfenced list cannot *receive* template
+additions either. A rule added to this template will never reach an already-generated team. That
+is the same defect from the other direction, and fencing the core does not solve it — adopting a
+new operational rule remains a manual edit in each deployed team.
+
 ## The USER-EDITABLE Gap
 
 For sections like `Domain Agent Routing`, the template generates a base set of rows (fenced), but you may need to add project-specific rows below the fence. AgentTeams templates intentionally leave a gap between fenced and user-editable regions:
@@ -97,6 +115,56 @@ A fence may bracket only a subset of a section. For example, a routing table may
 ```
 
 Only the content between the markers is replaced on merge. The header and footer survive.
+
+## Template-Owned Fences
+
+Most fences protect an operator's enrichment: when the new render would drop text from one, the default
+`--shrink-policy=preserve` keeps the on-disk body and prints a shrink notice. A few fences are
+**template-owned** instead: the template always wins, a shrink is applied, and the old body is saved to a
+`.lost.<section>.md.agentteams-bak` side file in the run's backup folder and reported. They are the fences a
+project has no reason to extend and an attacker every reason to pin: the security agent's rules, authority and
+verdict contract, its rule detail (`security_rules_detail`), the Constitutional Core, and the orchestrator's
+workflow index (`available_workflows`) and procedures (`workflow_procedures`).
+
+### The orchestrator's workflow index and procedures
+
+A generated orchestrator keeps a short index in its `available_workflows` fence: one read line, then each
+workflow's heading, its trigger sentence and the safety gates `@security` ranked first. The full procedure of
+every workflow lives in `references/orchestrator-workflows.reference.md`, inside its `workflow_procedures` fence,
+under the same heading. The read line names the file under the team's own agents directory and the fence's
+version; if the file, the fence or a section is missing or different, the orchestrator stops and raises an
+Operator Decision Query. That fenced section counts as the agent's own instructions (Tier 4 under C-4): it may
+add conditions to a body rule and cannot grant, relax or carve out anything. A grant a workflow needs (a
+verified management directive, the security rule's remediation carve-out) stays in the body with its limits.
+
+### Project Workflows
+
+A team's own workflows go in the orchestrator's `### Project Workflows (User-Editable)` section, which sits
+outside every fence just before the index. `--update --merge` never overwrites it. Text the team writes inside
+either workflow fence is not safe there: the next merge replaces the fence.
+
+### What an existing team sees on its first merge
+
+Before the index, the full workflows sat inside `available_workflows`, and a team may have edited them there.
+On the first `--update --merge` after the change:
+
+1. The index replaces the old workflow section and the procedures reference is written.
+2. If the build log proves the old block unedited, nothing else happens (the old body is in the side file).
+3. Otherwise every paragraph of the old block that is not template text of the index or the procedures is
+   copied, verbatim, into `### Project Workflows (User-Editable)` under a "Carried from the replaced workflow
+   section" heading (the section is created when the file has none), and the run prints how many paragraphs it
+   carried. A paragraph is compared line by line against the current templates, so wording from an older
+   template version is carried too: review the carried text, keep what is the project's own and delete the rest.
+   The text is carried into the body, not left only in the side file, because the index tells the orchestrator
+   never to work from a side file. A paragraph with a high-severity scan finding (an injection pattern or a
+   secret) is the exception: it is not carried, the old section is written to the `.lost.available_workflows`
+   side file in the run's backup dir under every shrink policy, and the run exits non-zero naming the file and
+   the kind of finding (never the text). With `--no-backup` the text is saved nowhere and the error says so.
+   Clean paragraphs of the same section are still carried, under a note saying how many were held back.
+   Both headers state the section's limits: it may extend the rules, but cannot weaken the Constitutional Core,
+   the Invariant Core or the body's gates, and a grant or relaxation in it is a finding.
+4. The team's own Constitutional Rules list is user-editable and is not changed; the merge prints advisory
+   "deleted rule" notices for the shorter template wording it does not adopt.
 
 ---
 

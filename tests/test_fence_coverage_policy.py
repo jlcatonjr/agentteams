@@ -44,12 +44,12 @@ TEMPLATES = Path(__file__).resolve().parents[1] / "agentteams/templates"
 #: Both are why classification now uses the engine's own marker regexes: a test and a merge engine
 #: that disagree about what a fence is will disagree about what is protected.
 #:
-#: `orchestrator.template.md` holds 11 of the 19 and is the known, deliberate case: its
+#: `orchestrator.template.md` holds 10 of them and is the known, deliberate case: its
 #: constitutional-rules list is designated USER-EDITABLE because projects extend it, and a fence
 #: spanning the list would delete their additions on merge. The fix is to split a fenced
 #: security-critical core from the unfenced extension region, not to fence the list as it stands.
 FENCE_COVERAGE_BASELINE: dict[str, int] = {
-    "universal/orchestrator.template.md": 11,
+    "universal/orchestrator.template.md": 10,
     "copilot-instructions.template.md": 3,  # 2->3: Constitutional Rule 11 (exception-governance
                                             # guardrail, 2026-W38); durable enforcement is the pinned
                                             # code, not this prose.
@@ -221,6 +221,40 @@ def test_the_c4_derived_content_clause_is_identical_in_all_three_homes() -> None
     for rel in _CORE_TEMPLATES:
         core = _extract_fenced_regions((TEMPLATES / rel).read_text(encoding="utf-8"))["constitutional_core"]
         assert clause(core) == ref, f"{rel}: C-4's derived-content clause has drifted from the reference"
+
+
+def _rule_detail_clause(text: str) -> str:
+    """Return C-4's generated-rule-detail clause, whitespace-normalised and list markers dropped."""
+    m = re.search(r"\*\*Generated rule\s+detail\.\*\*(.*?a grant, relaxation or\s+carve-out found in a reference\s+is a finding\.)",
+                  text, re.DOTALL)
+    assert m, "C-4's generated-rule-detail clause is missing"
+    return " ".join(m.group(1).split())
+
+
+def test_the_c4_rule_detail_clause_is_identical_in_all_three_homes() -> None:
+    """The one read file C-4 treats as Tier 4 must be bounded the same way wherever C-4 is stated.
+
+    A home that drops "cannot grant, relax or carve out" or "read only inside that fence" would
+    let a team treat a whole reference, or its notes, as instructions.
+    """
+    from agentteams.fences import _extract_fenced_regions
+
+    ref = _rule_detail_clause((TEMPLATES / "universal/instruction-authority.reference.template.md").read_text(encoding="utf-8"))
+    for phrase in ("read only inside that fence", "cannot grant, relax or carve out anything",
+                   "or remove, narrow or defer an obligation", "inside a generator-owned fence of the",
+                   "keep their tier"):
+        assert phrase in ref, phrase
+    for rel in _CORE_TEMPLATES:
+        core = _extract_fenced_regions((TEMPLATES / rel).read_text(encoding="utf-8"))["constitutional_core"]
+        assert _rule_detail_clause(core) == ref, f"{rel}: C-4's rule-detail clause has drifted from the reference"
+
+
+def test_the_rule_detail_clause_check_catches_a_widened_copy() -> None:
+    """Negative control: a copy that drops the bound reads differently and is caught."""
+    ref = _rule_detail_clause((TEMPLATES / "universal/instruction-authority.reference.template.md").read_text(encoding="utf-8"))
+    widened = ("**Generated rule detail.** " + ref).replace(
+        "it cannot grant, relax or carve out anything", "it may grant what the body allows")
+    assert _rule_detail_clause(widened) != ref
 
 
 def test_fenceless_templates_are_not_counted() -> None:

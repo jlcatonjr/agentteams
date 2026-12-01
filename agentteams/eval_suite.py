@@ -159,16 +159,20 @@ def build_workflow_suite(manifest: dict[str, Any], template_text: str) -> dict[s
 
     Same envelope and schema as :func:`build_eval_suite`, holding only the ``workflow-sequence`` and
     ``rule-order`` scenarios that :func:`agentteams.redteam.workflow_spec.build_workflow_scenarios` derives from
-    ``orchestrator.template.md``. They are scored against a recorded trace, not a team's files, so they are kept
+    the orchestrator's workflow procedures. They are scored against a recorded trace, not a team's files, so they are kept
     out of :func:`build_eval_suite` and the emitted ``references/eval-suite.json``: the structural adapters would
     score an unknown kind as a failure. Deterministic.
 
     Args:
         manifest: The team manifest; ``agent_slug_list`` resolves *(If `@x` in team)* steps.
-        template_text: The ``orchestrator.template.md`` text the workflows are read from.
+        template_text: The orchestrator text with its procedures spliced in
+            (:func:`agentteams.redteam.workflow_spec.load_template`); the template alone holds only the index.
 
     Returns:
         A dict conforming to ``schemas/eval-suite.schema.json``.
+
+    Raises:
+        ValueError: When the text holds no workflow steps (see ``build_workflow_scenarios``).
     """
     return {
         "artifact_type": "eval-suite",

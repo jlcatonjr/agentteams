@@ -416,8 +416,10 @@ def _render_hook_block(agentteams_path: str, *, code_index_hook: bool = False, r
       **NOT** ``git add`` anything (C2-2). It is off by default because
       ``--query-code`` already rebuilds a stale partition on demand.
 
-    A refresh failure never aborts a commit. The only way the block fails one is the API-impact
-    step's strict mode (``git config agentteams.apiDocsStrict true``).
+    A refresh failure never aborts a commit. The block fails one in two cases: the API-impact step's strict mode
+    (``git config agentteams.apiDocsStrict true``), and :mod:`agentteams.plan_scan`, which refuses a commit whose
+    staged ``plans/`` file holds a high-severity scan finding, or that it cannot scan (also when no
+    interpreter qualifies and ``plans/`` files are staged).
 
     In an agent session (a variable in ``update_lock.INVOKER_ENV_MARKERS`` is set) the two map refreshes are skipped
     with one stderr line unless ``git config agentteams.hookAgentRefresh`` is true: they are built from the working
@@ -473,6 +475,11 @@ def _render_hook_block(agentteams_path: str, *, code_index_hook: bool = False, r
         '            echo "agentteams: hooks SKIPPED, API impact not checked: $_at_why (recorded; see: python -m agentteams.api_impact status)" >&2\n'
         '            if [ -n "$_at_mark" ]; then printf \'%s\\t%s\\n\' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_at_why" >> "$_at_mark" 2>/dev/null || true; fi\n'
         '        fi\n'
+        "        # No interpreter to scan staged plans/ files with: refuse rather than commit them unscanned.\n"
+        '        if ! git -C "$_at_root" diff --cached --quiet --diff-filter=ACMRT -- ":(top,icase)plans/" 2>/dev/null; then\n'
+        '            echo "agentteams: plans/ files staged but no Python to scan them; commit refused (bypass: git commit --no-verify)" >&2\n'
+        "            _at_rc=1\n"
+        "        fi\n"
         '    elif [ -n "$_at_root" ]; then\n'
         "        # In an agent session the maps, built from the working tree, would carry other sessions'\n"
         "        # uncommitted edits into this commit; skip them unless git config agentteams.hookAgentRefresh is true.\n"
@@ -498,6 +505,10 @@ def _render_hook_block(agentteams_path: str, *, code_index_hook: bool = False, r
         "            fi\n"
         "        fi\n"
         f"{code_index_clause}"
+        "        # BLOCKING: every staged plans/ file is scanned for secrets and machine paths (Rules S-1, S-8).\n"
+        '        if ! git -C "$_at_root" diff --cached --quiet --diff-filter=ACMRT -- ":(top,icase)plans/" 2>/dev/null; then\n'
+        f'            {run} -m agentteams.plan_scan --repo "$_at_root" || _at_rc=1\n'
+        "        fi\n"
         "        # API impact: report what the staged diff changes in the API (deletions and renames\n"
         "        # included) and regenerate built-in derived artifacts. Exit 3 (strict mode, git config\n"
         "        # agentteams.apiDocsStrict) fails the commit. Any other failure does not, but it is recorded\n"

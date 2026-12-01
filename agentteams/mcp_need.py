@@ -182,7 +182,7 @@ once per distinct agent as evidence for it.
   Log the verdict in `references/security-decisions.log.csv`.
   - HALT blocks.
   - CONDITIONAL PASS blocks persistence until the conditions are verified.
-- **A plan.** The orchestrator opens it (`tmp/by-week/…plan.md` plus a steps CSV), with the usual
+- **A plan.** The orchestrator opens it (`plans/…plan.md` plus a steps CSV), with the usual
   @adversarial and @conflict-auditor chain.
 - **The operator signs off** on any remaining risk, and on the threshold used.
 

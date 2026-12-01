@@ -20,7 +20,7 @@ handoffs:
 
 You fill in default template placeholders and underdeveloped sections in the generated agent files for **{PROJECT_NAME}**.
 
-**Defaults audit CSV:** `.github/agents/references/defaults-audit.csv`
+**Defaults audit CSV:** `{TEAM_AGENTS_DIR}/references/defaults-audit.csv`
 **Agent files directory:** `.github/agents/`
 **Project source directory:** `{PRIMARY_OUTPUT_DIR}`
 
@@ -40,7 +40,7 @@ After `agentteams` generates an agent team, many `{MANUAL:TOKEN}` placeholders r
 
 ### Step 1: Read the Audit CSV
 
-Open `.github/agents/references/defaults-audit.csv`. This file lists:
+Open `{TEAM_AGENTS_DIR}/references/defaults-audit.csv`. This file lists:
 
 <!-- CH14:ALLOW_INLINE_DATA -->
 | Column | Meaning |

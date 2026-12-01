@@ -1,13 +1,14 @@
 """session_scan.py — deterministic repo at-large issue scan (orchestrator Workflow 11 Part B).
 
-Consolidates the three still-manual issue sources Part B step 1 describes in prose — CHANGELOG.md
-"Known Issues", pending/blocked rows in the gitignored plan-steps tree, git status --short
-anomalies — into one function returning structured findings, instead of three independently
-hand-run greps. The fourth source, {CONFLICT_LOG_PATH}, is intentionally NOT covered here:
-orchestrator.template.md step 2 already routes it through @conflict-resolution's ACCEPT/REJECT/
-REVISE decision, a judgment call this module doesn't attempt to replace.
+Consolidates the still-manual issue sources Part B step 1 describes in prose — CHANGELOG.md
+"Known Issues", open rows in the plan-steps files (tracked ``plans/`` and the earlier ``tmp/by-week/``),
+git status --short anomalies, and plans left off the tracked plan folder — into one function
+returning structured findings, instead of independently hand-run greps. The conflict log,
+{CONFLICT_LOG_PATH}, is intentionally NOT covered here: orchestrator.template.md step 2 already
+routes it through @conflict-resolution's ACCEPT/REJECT/REVISE decision, a judgment call this module
+doesn't attempt to replace.
 
-RSR1 note: every path below under the gitignored plan-steps tree is read via ``glob()``/``status``,
+RSR1 note: every path below under the plan-steps trees is read via ``glob()``/``status``,
 which return empty on a fresh clone rather than raising — no durable code here depends on the
 directory existing.
 
@@ -26,6 +27,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable
 
+from agentteams.plan_paths import (LEGACY_PLAN_DIR, PLAN_DIR, PLAN_SUFFIXES, differing_copies, is_week,
+                                   misnamed_week_folders, plan_files)
 from agentteams.plan_steps import DONE_STATUSES, STATUSES, read_steps
 
 _KNOWN_ISSUES_HEADING_RE = re.compile(r"^#{1,6}\s*.*Known Issues.*$", re.IGNORECASE)
@@ -39,7 +42,7 @@ _OPEN_STATUSES = STATUSES - DONE_STATUSES
 class RepoIssue:
     """One repo at-large issue surfaced by :func:`scan_repo_issues`."""
 
-    source: str  # "changelog" | "steps_csv" | "git_status"
+    source: str  # "changelog" | "steps_csv" | "git_status" | "plan_location"
     path: str
     detail: str
 
@@ -73,18 +76,16 @@ def _scan_changelog_known_issues(repo_root: Path) -> list[RepoIssue]:
 def _scan_pending_blocked_steps(
     repo_root: Path, *, exclude_paths: set[Path] | None = None
 ) -> list[RepoIssue]:
-    """Return open rows from the gitignored plan-steps tree (current + legacy layout).
+    """Return open rows from the plan-steps files: ``plans/``, then ``tmp/by-week/`` and legacy ``tmp/``.
 
     Open is every status but ``done`` (or the legacy ``completed``): ``pending``, ``in_progress``, ``blocked``,
     and any value outside that vocabulary, which is flagged ``not a plan-rule status`` rather than dropped. The
-    name is kept for callers.
+    name is kept for callers. A steps file in ``tmp/by-week/`` with a copy at the same place under ``plans/`` is
+    read once, from ``plans/``.
     """
     exclude = {p.resolve() for p in (exclude_paths or set())}
-    # glob() returns empty on a fresh clone rather than raising, since these paths are gitignored.
-    csv_paths = sorted({
-        *repo_root.glob("tmp/by-week/**/*.steps.csv"),  # gitignored
-        *repo_root.glob("tmp/*.steps.csv"),  # gitignored
-    })
+    # glob() returns empty on a fresh clone rather than raising, since the tmp/ paths are gitignored.
+    csv_paths = [*plan_files(repo_root, "**/*.steps.csv"), *sorted(repo_root.glob("tmp/*.steps.csv"))]
 
     issues: list[RepoIssue] = []
     for csv_path in csv_paths:
@@ -143,6 +144,47 @@ def _scan_git_status(
     return issues
 
 
+def _scan_plan_locations(repo_root: Path, *, runner: GitRunner = _run_git) -> list[RepoIssue]:
+    """Return plans the session left off the tracked plan folder.
+
+    Applies once the repository has a ``plans/`` folder, the sign that its team saves plans there. Reports each
+    plan or steps file under ``plans/`` that git does not track (never added, or gitignored), and each one under
+    ``tmp/by-week/<week>/`` whose ``plans/<week>/`` copy is not tracked, for weeks from the first week folder under
+    ``plans/`` on. Earlier weeks are the history from before the move and are not reported. A ``tmp/by-week/`` file
+    whose ``plans/`` copy has other bytes is reported too: readers take the ``plans/`` copy and would hide the edit.
+    So are folders under either plan folder named like a week but not one, whatever the gate says: readers skip them.
+    """
+    # Reported before the gate below: every reader skips such a folder, so its plans would vanish silently.
+    issues = [RepoIssue(source="plan_location", path=folder,
+                        detail="named like a week but not one (weeks 01-53, upper-case W): its plans are skipped")
+              for folder in misnamed_week_folders(repo_root)]
+    plans = repo_root / PLAN_DIR
+    weeks = sorted(p.name for p in plans.iterdir() if p.is_dir() and is_week(p.name)) if plans.is_dir() else []
+    # No week folder under plans/ yet: the team has not moved, and its tmp/by-week/ plans are not findings.
+    if not weeks:
+        return issues
+    result = runner(["-C", str(repo_root), "ls-files", "-z", "--", PLAN_DIR])
+    if result.returncode != 0:
+        return issues
+    tracked = set(result.stdout.split("\0"))
+    for path in sorted(plans.rglob("*")):
+        rel = path.relative_to(repo_root).as_posix()
+        if path.name.lower().endswith(PLAN_SUFFIXES) and path.is_file() and rel not in tracked:
+            issues.append(RepoIssue(source="plan_location", path=rel, detail="plan not committed: add it to git"))
+    for path in sorted((repo_root / LEGACY_PLAN_DIR).glob("*/*")):
+        week, rel = path.parent.name, path.relative_to(repo_root).as_posix()
+        copy = f"{PLAN_DIR}/{week}/{path.name}"
+        if (path.name.lower().endswith(PLAN_SUFFIXES) and is_week(week) and week >= weeks[0] and path.is_file()
+                and copy not in tracked):
+            issues.append(RepoIssue(source="plan_location", path=rel,
+                                    detail=f"plan not on a tracked path: move it to {copy}"))
+    for tracked_copy, earlier in differing_copies(repo_root):
+        copy = tracked_copy.relative_to(repo_root).as_posix()
+        issues.append(RepoIssue(source="plan_location", path=earlier.relative_to(repo_root).as_posix(),
+                                detail=f"differs from {copy}, which is the copy read; reconcile them"))
+    return issues
+
+
 def scan_repo_issues(
     repo_root: Path,
     *,
@@ -150,11 +192,12 @@ def scan_repo_issues(
     known_output_paths: set[str] | None = None,
     runner: GitRunner = _run_git,
 ) -> list[RepoIssue]:
-    """Return the repo at-large issues from the three still-manual sources, in source order."""
+    """Return the repo at-large issues from the still-manual sources, in source order."""
     return [
         *_scan_changelog_known_issues(repo_root),
         *_scan_pending_blocked_steps(repo_root, exclude_paths=exclude_steps_paths),
         *_scan_git_status(repo_root, known_output_paths=known_output_paths, runner=runner),
+        *_scan_plan_locations(repo_root, runner=runner),
     ]
 
 

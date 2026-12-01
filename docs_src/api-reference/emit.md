@@ -186,7 +186,7 @@ Write rendered files to `output_dir`.
 
 ### `print_summary(result, manifest)`
 
-> *Source: `agentteams/emit.py`*
+> *Source: `agentteams/emit_report.py` (re-exported from `agentteams/emit.py`; see [`emit_report`](emit-report.md))*
 
 Print a human-readable summary of an emit operation to stdout.
 
@@ -202,7 +202,7 @@ Print a human-readable summary of an emit operation to stdout.
 
 `stream` defaults to `sys.stdout`. `--dry-run --json` passes the *real* stdout explicitly, because the CLI has redirected `sys.stdout` to stderr for that run so progress narration cannot corrupt the JSON document — see `agentteams.cli.json_mode`.
 
-> *Source: `agentteams/emit.py`*
+> *Source: `agentteams/emit_report.py` (re-exported from `agentteams/emit.py`; see [`emit_report`](emit-report.md))*
 
 Print the structured dry-run plan recorded on `EmitResult.dry_run_report`.
 

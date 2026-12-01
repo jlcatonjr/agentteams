@@ -53,7 +53,10 @@ def test_rule_s10_names_the_vetting_sources_and_cooldown():
     text = _template_text()
     rule_start = text.index("**Rule S-10: Dependency Vetting Before Install**")
     next_section = text.index("### HALT vs. CONDITIONAL PASS Escalation Criteria")
-    body = text[rule_start:next_section]
+    detail = (_TEMPLATE.parent / "security-rules-detail.reference.template.md").read_text(encoding="utf-8")
+    # The source list and URLs are rule detail, read through the body's read line.
+    body = text[rule_start:next_section] + detail[detail.index("## Rule S-10"):detail.index("## Rule S-VM")]
+    assert "§ Rule S-10 of" in text[rule_start:next_section]
     for marker in (
         "https://security.snyk.io/",
         "https://docs.npmjs.com/auditing-package-dependencies-for-security-vulnerabilities",
@@ -117,8 +120,9 @@ def test_rule_s10_is_cross_referenced_not_restated():
     s9_start = text.index("**Rule S-9: Pathway Safety Verification**")
     s10_start = text.index("**Rule S-10: Dependency Vetting Before Install**")
     assert "Rule S-10" in text[s9_start:s10_start], "S-9 checklist must cross-reference S-10"
-    slop = text.index("**Supply-chain / slopsquatting**")
-    assert "Rule S-10" in text[slop: text.index("\n", slop)], (
+    detail = (_TEMPLATE.parent / "security-rules-detail.reference.template.md").read_text(encoding="utf-8")
+    slop = detail.index("**Supply-chain / slopsquatting**")
+    assert "Rule S-10" in detail[slop: detail.index("\n", slop)], (
         "the slopsquatting bullet must cross-reference S-10"
     )
 
