@@ -129,3 +129,22 @@ def test_main_exit_codes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> 
     (tmp_path / "x.template.md").write_text("Tier 9\n", encoding="utf-8")
     assert tg.main([str(tmp_path)]) == 1
     assert "DEFECT[TIER]" in capsys.readouterr().out
+
+
+def test_a_lone_backtick_does_not_hide_a_later_bare_tier(tmp_path: Path) -> None:
+    """A code span closes on its own line only: one stray backtick must not swallow the prose after it (H2)."""
+    reg = tg.load_register()
+    (tmp_path / "domain").mkdir()
+    doc = tmp_path / "domain" / "x.template.md"
+    doc.write_text("A stray ` backtick here.\n\nMore prose.\n- Tier 2 (medium risk)\n`closing` on another line\n",
+                   encoding="utf-8")
+    found = tg.bare_tier_findings(tmp_path, reg)
+    assert [m.split(":")[1] for _, m in found] == ["4"]
+
+
+def test_what_the_tier_check_lets_through(tmp_path: Path) -> None:
+    """The ceiling, pinned: words, roman numerals, fenced blocks and non-template files pass (H7)."""
+    reg = tg.load_register()
+    (tmp_path / "x.template.md").write_text("Tier one and Tier II.\n```\nTier 3\n```\n", encoding="utf-8")
+    (tmp_path / "notes.md").write_text("Tier 4\n", encoding="utf-8")
+    assert tg.bare_tier_findings(tmp_path, reg) == []

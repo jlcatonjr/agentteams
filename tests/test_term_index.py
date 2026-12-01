@@ -683,7 +683,7 @@ def test_manifest_is_current(tmp_path: Path) -> None:
     assert ti.manifest_is_current(proj) is False  # never built
     _build(proj)
     assert ti.manifest_is_current(proj) is True
-    assert ti.manifest_is_current(proj, ti.TermIndexConfig(generator="other/2")) is True  # REBUILD is advisory
+    assert ti.manifest_is_current(proj, ti.TermIndexConfig(generator="other/2")) is False  # strict on the generator
     (proj / "a.md").write_text("alpha alpha", encoding="utf-8")
     assert ti.manifest_is_current(proj) is False
     _build(proj)
@@ -704,3 +704,16 @@ def test_symlinked_index_reports_symlink_not_stale(tmp_path: Path) -> None:
     (proj / "terminology" / "index").unlink()
     real.rename(proj / "terminology" / "index")
     assert ti.check_project(proj)[1] == []
+
+
+def test_manifest_is_current_is_strict_on_the_generator(tmp_path: Path) -> None:
+    """Another generator's index is not compared byte for byte by the check, so it is never 'current' (S2)."""
+    proj = _project(tmp_path, _reg(_term("a", "alpha")), {"a.md": "alpha"})
+    _build(proj, ti.TermIndexConfig(generator="other/2"))
+    (proj / "terminology" / "index" / "a.md.json").write_text("{\"tampered\": true}\n", encoding="utf-8")
+    assert [c for c, _ in ti.check_project(proj)[2]][:1] == ["REBUILD"]  # the check only advises
+    assert ti.manifest_is_current(proj) is False
+    # Control: the same tampering under the matching generator is caught by the comparison itself.
+    assert ti.manifest_is_current(proj, ti.TermIndexConfig(generator="other/2")) is False
+    _build(proj, ti.TermIndexConfig(generator="other/2"))
+    assert ti.manifest_is_current(proj, ti.TermIndexConfig(generator="other/2")) is True

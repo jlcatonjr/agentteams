@@ -38,14 +38,14 @@ gives `None`.
 
 - **Returns:** a copy of the waiver row, or `None`.
 - **Raises:** `RuntimeError` when the log cannot be read or the newest matching waiver fails validation.
+- **No HALT is consulted.** A returned waiver does not mean the action is allowed: a waiver never overrides a
+  HALT (C-2). A caller that needs a verdict uses `check_clearance`.
 
 ## Internal (not covered by SemVer)
 
-These stay internal and may change in any release: `sign_decision_row` (`agentteams.cli.decision_log`), the
-effect classifier (`agentteams.cli.effect_classifier`: `derive_effect_class`, `requires_operator_signature`,
-`RELAXING`), and every name starting with `_`, including `_latest_security_decision` and
-`_latest_security_waiver`, which the public lookups wrap. Signing internals are not frozen. `spend_clearance`
-and the other gate functions listed in [`cli`](cli.md) keep the status that page gives them.
+The signing and classification internals, and the private lookups these wrap, are listed once, in
+`STABILITY.md` ("The security gate's lookups"). `spend_clearance` and the other gate functions listed in
+[`cli`](cli.md) keep the status that page gives them.
 
 ## See also
 

@@ -171,7 +171,9 @@ def latest_security_decision(output_dir: Path, *, action: str) -> dict[str, str]
 def latest_security_waiver(output_dir: Path, *, action: str) -> dict[str, str] | None:
     """The newest waiver for *action*, validated as the gate validates it: public and read-only (#638).
 
-    Nothing is spent or rewritten. A gates-only team dir consults no waiver and yields ``None``.
+    Nothing is spent or rewritten. A gates-only team dir consults no waiver and yields ``None``. HALTs are not
+    consulted: a returned waiver does not mean the action is allowed, and a waiver never overrides a HALT (C-2).
+    A caller that needs a verdict uses :func:`check_clearance`.
 
     Args:
         output_dir: The team dir holding ``references/security-waivers.log.csv``.

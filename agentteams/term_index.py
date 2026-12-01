@@ -22,8 +22,9 @@ CEILING (do not soften): matching finds forms, not meanings. A clean check estab
 is well formed and the index current. It does not establish that a term is used in its defined sense.
 Nothing here writes a file. Standard library only.
 
-Python: >=3.11; 3.10 best-effort, not tested. This module and :mod:`agentteams._term_text` import each other
-relatively, with an absolute fallback, so an embedding project can vendor the two files as top-level modules.
+Python: >=3.11; 3.10 best-effort, not tested. This module imports :mod:`agentteams._term_text` relatively when
+it is loaded inside a package and absolutely otherwise (``_term_text`` imports nothing back), so an embedding
+project can vendor the two files as top-level modules.
 """
 from __future__ import annotations
 
@@ -37,11 +38,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-try:
+if __package__:
     from ._term_text import (
         WORD, Matcher, form_key, form_keys, glob_match, lead_key, mask, match_words, quoted_spans, term_forms,
     )
-except ImportError:  # vendored as a top-level module next to _term_text.py (#638)
+else:  # vendored as a top-level module next to _term_text.py (#638)
     from _term_text import (  # type: ignore[no-redef]
         WORD, Matcher, form_key, form_keys, glob_match, lead_key, mask, match_words, quoted_spans, term_forms,
     )
@@ -700,10 +701,11 @@ def _usage(proj: Path, a: Assessment, config: TermIndexConfig) -> tuple[list, li
 def manifest_is_current(proj: Path, config: TermIndexConfig = TermIndexConfig()) -> bool:
     """Whether the committed index matches a fresh build of a usable register (#638).
 
-    The register must load with no defect, and the committed manifest and every generated file must show no
-    ``STALE`` or ``SYMLINK`` defect. An index built by another generator version from unchanged inputs counts as
-    current (that is the advisory ``REBUILD``). Discouraged forms and sources are not judged: use
-    :func:`check_project` for the full check.
+    The register must load with no defect, the committed manifest must name this ``config.generator``, and the
+    manifest and every generated file must show no ``STALE`` or ``SYMLINK`` defect. Strict on the generator: an
+    index built by another generator version is not current even from unchanged inputs (the check's advisory
+    ``REBUILD``), because its bytes are not compared then and a rebuild after an upgrade is cheap. Discouraged
+    forms and sources are not judged: use :func:`check_project` for the full check.
 
     Args:
         proj: The project directory.
@@ -716,7 +718,9 @@ def manifest_is_current(proj: Path, config: TermIndexConfig = TermIndexConfig())
         OSError: A document or committed generated file cannot be read.
     """
     a = assess(proj, config)
-    return a.usable and not _freshness(proj, a, config)[0]
+    if not a.usable or (read_manifest(proj, config) or {}).get("generator") != config.generator:
+        return False
+    return not _freshness(proj, a, config)[0]
 
 
 def check_project(proj: Path, config: TermIndexConfig = TermIndexConfig(), *, required: bool = False,

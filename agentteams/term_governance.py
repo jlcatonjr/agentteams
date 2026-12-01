@@ -9,8 +9,9 @@ The two checks:
 * **Register and bare tiers.** Every term in :data:`REQUIRED` needs an entry with a definition. "Tier" has
   several senses; only the authority sense may be written bare ("Tier 2"), and only in the templates the
   register's ``allow`` list names for ``authority-tier``. Everywhere else a tier number carries its qualifier
-  ("source tier 1", "risk tier 2"), the first word of a ``* tier`` label. Text in a code span is a quoted
-  literal and is not read.
+  ("source tier 1", "risk tier 2"), the first word of a ``* tier`` label. What is not prose is not read: the
+  text :func:`agentteams._term_text.mask` blanks (front matter, fenced code, HTML comments, inline code, link
+  targets and URLs).
 * **Restatement identity.** Text between ``<!-- term-restatement: C-n -->`` and ``<!-- /term-restatement -->``
   must be byte-identical to that principle's bullet in the fenced ``constitutional_core`` of
   :data:`CORE_FILES`, and the core files must agree with each other. A plain citation, "(C-5)", is not a
@@ -18,7 +19,10 @@ The two checks:
   rather than a silent opt-out.
 
 CEILING (do not soften): matching finds forms, not senses. An unmarked paraphrase of a principle passes, and a
-qualified label is trusted to be used in its sense. Python: >=3.11; 3.10 best-effort, not tested.
+qualified label is trusted to be used in its sense. The TIER check lets through, by construction: every tier
+number in an allow-listed template (the file is exempt as a whole, not line by line), any qualified form
+("authority tier 2" included), code spans, fenced blocks and the rest of what ``mask`` blanks, a tier written
+in words or roman numerals ("Tier one", "Tier II"), and every file that is not a ``*.template.md``. Python: >=3.11; 3.10 best-effort, not tested.
 Standard library only; nothing here writes a file.
 """
 from __future__ import annotations
@@ -28,7 +32,9 @@ import re
 import sys
 from pathlib import Path
 
+from agentteams._term_text import mask
 from agentteams.term_index import NEUTRAL_SCHEMA, register_text_problems
+from agentteams.unfenced import validate_fences
 
 __all__ = ["CORE_FILES", "MARKED", "REGISTER", "REQUIRED", "TEMPLATES", "bare_tier_findings", "canonical_principle",
            "check_templates", "load_register", "register_findings", "restatement_findings"]
@@ -45,9 +51,6 @@ MARKED = {"universal/instruction-authority.reference.template.md": ("C-5",)}
 
 _TIER = re.compile(r"\btiers?[ -]?(?=\d)", re.IGNORECASE)
 _WORD_BEFORE = re.compile(r"([A-Za-z]+)[ -]$")
-_CODE_SPAN = re.compile(r"(`+)(?:(?!\1).)+?\1", re.DOTALL)
-_CORE = re.compile(r"<!-- AGENTTEAMS:BEGIN constitutional_core v=\d+ -->\n(.*?)<!-- AGENTTEAMS:END constitutional_core -->",
-                   re.DOTALL)
 _OPEN = re.compile(r"<!-- term-restatement: (\S+) -->\n")
 _CLOSE = "<!-- /term-restatement -->"
 
@@ -79,6 +82,9 @@ def register_findings(reg: dict) -> list[tuple[str, str]]:
 
     Returns:
         ``(code, message)`` findings; ``SCHEMA`` (and the term index's other load codes) or ``GOVREG``.
+
+    Raises:
+        Nothing.
     """
     if reg.get("schema") != NEUTRAL_SCHEMA:
         return [("SCHEMA", f"the governance register must use the schema {NEUTRAL_SCHEMA!r}")]
@@ -108,6 +114,10 @@ def bare_tier_findings(root: Path, reg: dict) -> list[tuple[str, str]]:
 
     Returns:
         ``("TIER", message)`` findings.
+
+    Raises:
+        OSError: A template cannot be read.
+        ValueError: A template is not UTF-8 (``UnicodeDecodeError``).
     """
     qualifiers = {t["label"].split()[0].lower() for t in reg.get("terms", [])
                   if isinstance(t, dict) and str(t.get("label", "")).lower().endswith(" tier")}
@@ -117,7 +127,7 @@ def bare_tier_findings(root: Path, reg: dict) -> list[tuple[str, str]]:
         rel = path.relative_to(root).as_posix()
         if rel in bare_ok:
             continue
-        text = _CODE_SPAN.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), path.read_text(encoding="utf-8"))
+        text = mask(path.read_text(encoding="utf-8").replace("\r\n", "\n"))[0]
         for m in _TIER.finditer(text):
             word = _WORD_BEFORE.search(text[max(0, m.start() - 40):m.start()])
             if not (word and word.group(1).lower() in qualifiers):
@@ -135,12 +145,16 @@ def canonical_principle(text: str, pid: str) -> str | None:
 
     Returns:
         The bullet, from ``- **C-n `` to the line before the next bullet or the fence end, with its final line
-        break; ``None`` when the fence or the bullet is absent.
+        break; ``None`` when the fence or the bullet is absent, or the fences do not parse.
+
+    Raises:
+        Nothing.
     """
-    core = _CORE.search(text)
-    if not core:
+    spans = validate_fences(text, orphan_end="ignore")
+    core = None if isinstance(spans, str) else next((s for s in spans if s.sid == "constitutional_core"), None)
+    if core is None:
         return None
-    lines, out = core.group(1).splitlines(keepends=True), []
+    lines, out = text[core.body_start:core.body_end].splitlines(keepends=True), []
     for line in lines:
         if out and (line.startswith("- ") or not line.strip()):
             break
@@ -157,6 +171,10 @@ def restatement_findings(root: Path) -> list[tuple[str, str]]:
 
     Returns:
         ``("RESTATE", message)`` findings.
+
+    Raises:
+        OSError: A template cannot be read.
+        ValueError: A template is not UTF-8 (``UnicodeDecodeError``).
     """
     cores = {rel: (root / rel).read_text(encoding="utf-8") for rel in CORE_FILES if (root / rel).is_file()}
     found = [("RESTATE", f"{rel}: the core file is missing") for rel in CORE_FILES if rel not in cores]
@@ -212,6 +230,10 @@ def main(argv: list[str] | None = None) -> int:
 
     Returns:
         0 when nothing is found, 1 on a finding.
+
+    Raises:
+        OSError: A template or the register cannot be read.
+        ValueError: The register is not a JSON object, or a file is not UTF-8.
     """
     args = sys.argv[1:] if argv is None else argv
     found = check_templates(Path(args[0]) if args else TEMPLATES)

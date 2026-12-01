@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from agentteams.cli.security_gate import (_assert_destructive_action_allowed, _latest_security_decision,
+from agentteams.cli.security_gate import (_assert_destructive_action_allowed, _latest_security_decision, check_clearance,
                                           _latest_security_waiver, latest_security_decision,
                                           latest_security_waiver)
 from tests.test_build_team_security_gates import (_future_iso, _past_iso, _waiver_signature,
@@ -117,3 +117,21 @@ def test_the_security_gate_api_page_matches_the_signatures():
                 expected.append("*")
             expected.append(p.name)
         assert documented == expected, name
+
+
+def test_a_waiver_the_lookup_returns_never_overrides_a_halt(tmp_path, monkeypatch):
+    """latest_security_waiver consults no HALT; check_clearance does, and the HALT wins (C-2; #638 review S1)."""
+    key = "test-waiver-key-0123456789abcdef"
+    monkeypatch.setenv("AGENTTEAMS_WAIVER_SIGNING_KEY", key)
+    waiver = {"timestamp": _past_iso(2), "waiver_id": "waiver-prune-009", "action_reviewed": "prune",
+              "expires_at": _future_iso(2), "max_uses": "1", "uses": "0", "approver": "security",
+              "ticket_id": "SEC-1239", "reason_code": "maintenance", "conditions_verified": "verified", "signature": ""}
+    waiver["signature"] = _waiver_signature(waiver, key)
+    _write_security_waiver_log(tmp_path, [waiver])
+    _log(tmp_path, [("2026-10-07T10:00:00Z", "prune-001", "HALT", "")])
+    assert latest_security_waiver(tmp_path, action="prune") is not None  # the lookup finds a valid waiver
+    allowed, reason = check_clearance(tmp_path, action="prune")
+    assert allowed is False and "HALT" in reason
+    # Control: without the HALT the same waiver clears, so the refusal above is the HALT's.
+    _log(tmp_path, [])
+    assert check_clearance(tmp_path, action="prune") == (True, "")
