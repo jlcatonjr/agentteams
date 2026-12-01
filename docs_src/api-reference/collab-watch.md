@@ -63,9 +63,14 @@ A watchlist entry naming a repository the config doesn't list is refused.
 
 - **Reads are GET only, on an exact allowlist.**
   - Every path must fully match one of `PATH_ALLOW`: `pulls/N`, `issues/N`, `git/ref/tags/REF`,
-    `commits/REF/check-runs`, `branches/REF`, `compare/SHA...SHA`, and the paginated `since=` listings of issues, issue
-    comments and review comments.
-  - A ref holds no `/`, and no path can hold `{`, so gh's `{owner}` expansion never applies.
+    `commits/REF/check-runs`, `branches/REF`, `branches/SEG%2FSEG…`, `compare/SHA...SHA`, and the paginated `since=`
+    listings of issues, issue comments and review comments.
+  - A tag, a check-runs ref and a blocker `target` hold no `/`. A `repos[].branches` name may: its segments are
+    joined by `/`, and each starts with a letter, digit or underscore. It may not hold `..` or `@{`, end a segment with
+    `.lock`, have an empty segment, or start or end with `/`. Each `/` is sent as `%2F` (`branches/dev%2Fmain`), and
+    the allowlist accepts nothing else after a `%`. The branch name itself is only a state key, part of an entry id
+    and a link, never a file path.
+  - No path can hold `{`, so gh's `{owner}` expansion never applies.
 - **Backends.** Each repository uses one:
   - **`gh`** runs by its absolute path, from `/`, with an environment allowlist and `GH_PROMPT_DISABLED=1`, and never
     with `GH_DEBUG`. Its `sha256` pin is checked before every run when set, and is required while the tracking issue
@@ -76,7 +81,12 @@ A watchlist entry naming a repository the config doesn't list is refused.
   - **`command`** is a helper whose absolute executable is sha256-pinned and checked before every run.
     - It runs with no shell, and the validated path is its last argv element.
     - It gets an environment allowlist, a 30 s timeout and a 10 MiB stdout cap.
-    - It succeeds only on exit 0 with stdout `{"status": 200, "body": ...}`.
+    - It succeeds only on exit 0 with stdout `{"status": 200, "body": ...}`. A reply may carry a `headers` object
+      on any status; its rate-limit headers count on a non-200 reply too.
+    - The config refuses an argv the content scanner flags: any credential finding, or a high finding in any
+      category but PII (so a wrapper under a home directory is accepted). It refuses an `argv[0]` whose realpath is
+      inside a git worktree, since the pin covers the wrapper's bytes and not files it sources from a checkout. A
+      refusal names the reason, never the argv.
     - Its full stderr is passed through `agentteams.scan.scan_content`, and only then truncated for the log.
     - The config refuses a shell or interpreter as `argv[0]`, or a symlink to one, and any argv the content scanner
       rates high.
@@ -84,13 +94,23 @@ A watchlist entry naming a repository the config doesn't list is refused.
     `"public": true`, allows at most 60 requests an hour, and never follows a redirect.
 - **Rate limits.**
   - Each run has a request cap (`limits.max_requests_per_run`).
-  - `Retry-After`, `X-RateLimit-Remaining: 0`, a 403 or a 429 starts a backoff for that backend. The backoff is kept
-    in the state, so it lasts across runs.
+  - `Retry-After`, `X-RateLimit-Remaining: 0`, a 429, or a 403 whose JSON `message` is GitHub's rate-limit text (the
+    primary or secondary limit) starts a backoff for that backend, on any backend and any status. Only `message` is
+    read: a `documentation_url` that mentions rate limits never counts, and an unparseable body is no limit. The
+    run's error names the repository whose read started the backoff. The backoff is kept in the state, so it lasts
+    across runs.
+  - A 403 that is none of those (a repository the token can't read) is not a rate limit. It fails only that
+    repository for the run; the backend's other repositories are still read.
   - A run within `limits.min_poll_interval_s` of the last one does nothing. That interval is at least 300 s.
 - **All or nothing per source.**
   - Each repository's heads, cursor and blocker results are applied only when every read for it succeeded.
   - A non-200 reply, malformed JSON or a missed page fails that source for the run.
   - A missing cursor starts at the present, so a lost state file never replays history.
+  - Blockers follow the same rule. After a missing or corrupt state, each repository's first successful read records
+    its blockers' status as a baseline without firing (one notice says so), and only later changes fire. No tracking
+    issue is filed for the rest of that UTC day, because the day's count was lost with the state.
+  - A corrupt state, or a missing one beside an existing `inbox.jsonl` (the state was lost), is also an error and a
+    notification on the next poll, even when a `health` run loaded it first. A new, empty state directory is quiet.
 - **Events.**
   - Blockers (`pr_merged`, `pr_closed`, `issue_closed`, `tag_exists`, `checks_green`) fire once, on the change.
   - `checks_green` reads GitHub check runs only, one page of 100. It is green only when every run has completed with
@@ -109,6 +129,14 @@ A watchlist entry naming a repository the config doesn't list is refused.
 - **State.**
   - The state directory is created 0700, with files 0600, and is refused inside a git worktree.
   - Writes are atomic, and a corrupt state file is moved aside.
+  - A state file over 16 MiB is refused, never treated as corrupt and emptied: `poll` exits 2, `health` reports it
+    as a problem, and both raise a notification.
+  - When a delivery would take `inbox.jsonl` past 64 MiB, it is moved to `inbox.jsonl.full-STAMP` and a new one
+    started, carrying the entries still pending a tracking issue. The new inbox is written and fsynced first, and the
+    old one is hard-linked aside before the new one is renamed in, so a crash at any point loses nothing. The run
+    reports it as an error.
+  - A pending tracking issue whose inbox entry is missing is never dropped: it moves to `issue_check` with an
+    error.
   - An exclusive lock means a second run exits 0.
   - New entries go into the outbox, and the state is saved, before any side effect. Delivery is idempotent by entry id.
 - **Notification.** One per run, with counts only. On macOS it is `/usr/bin/osascript`, with the text passed as argv,
@@ -126,9 +154,9 @@ A watchlist entry naming a repository the config doesn't list is refused.
   - `poll` refuses to run inside an agent session while filing is on, and so does the filing call itself.
   - While filing is on, every command refuses a config file that is a symlink, inside a git worktree, not owned by the
     current user, or group- or world-writable.
-- **Health.** `health` reports three problems: no successful run within `health.stale_after_s`, a source failing for
-  longer than that, and tracking issues awaiting an operator check. It raises one notice per episode and one on
-  recovery.
+- **Health.** `health` reports four problems: no successful run within `health.stale_after_s`, a source failing for
+  longer than that, tracking issues awaiting an operator check (`issue_check`), and a state file over its size cap. It
+  raises one notice per episode and one on recovery.
 
 **Disclosed limit.** The allowlist and the backend choice are policy, not a barrier. The user who runs the service can
 edit its config, and the operator's `gh` token can usually write. A fine-grained, read-only token for the `gh` login
@@ -452,14 +480,14 @@ Goose does with them.
 | `fetch.GhBackend`, `fetch.CommandBackend`, `fetch.AnonymousBackend`, `fetch.make_backends(cfg)` | The three read backends; `GhBackend.run_env()` is gh's whole environment. |
 | `writes.post_issue(gh, repo, title, body)`, `writes.post_comment(gh, repo, kind, number, body)` | The only two GitHub writes; each raises `NotSent` when it fails before sending. |
 | `proc.run_bounded(argv, env, *, timeout=30, stdout_cap=10 MiB, stdin_data=None)`, `proc.scrub_stderr(raw)`, `proc.build_env` | The bounded subprocess runner, the full-stderr scan done before logging, and the environment allowlist. |
-| `budget.RequestBudget(rate, now, *, max_per_run, anonymous_per_hour=60)` | The per-run cap, the backoff and the anonymous allowance. |
+| `budget.RequestBudget(rate, now, *, max_per_run, anonymous_per_hour=60)`, `budget.mentions_rate_limit(body)` | The per-run cap, the backoff (a plain 403 is not a rate limit) and the anonymous allowance; whether a non-200 body names a rate limit. |
 | `budget.FetchError`, `budget.RateLimited`, `budget.NotSent`, `budget.Response` | A failed read, a refused or rate-limited read, a write that failed before sending, and a reply (a body only on 200). |
 | `clock.utc_now`, `clock.iso`, `clock.parse_iso`, `clock.try_parse_iso` | UTC to the second, in GitHub's timestamp format. |
 | `state.default_state_dir(env=None, platform=None)`, `state.check_state_dir(path)` | The default state directory, and the 0700, outside-every-worktree check (`StateDirError`). |
-| `state.State`, `state.Lock` | The state file (atomic, corrupt moved aside) and the run lock. |
-| `blockers.evaluate_blocker(entry, fetch)`, `blockers.collect_blockers(...)` | Deterministic blocker checks, staged. |
+| `state.State`, `state.Lock`, `state.StateTooLargeError` | The state file (atomic; corrupt moved aside and marked for a blocker baseline and a filing hold; oversized refused) and the run lock. |
+| `blockers.evaluate_blocker(entry, fetch)`, `blockers.collect_blockers(..., baseline=False)` | Deterministic blocker checks, staged; a baseline read records without firing. |
 | `activity.collect_activity(rc, cfg, state, fetch, now)`, `activity.is_coauthor(user, cfg)` | Coauthor activity since the cursor, staged. |
-| `outputs.append_inbox`, `outputs.read_inbox`, `outputs.render_inbox`, `outputs.write_inbox_md` | The JSONL inbox (idempotent by id; read without following a symlink, size-capped, malformed lines counted and reported) and its Markdown table. |
+| `outputs.append_inbox`, `outputs.read_inbox`, `outputs.rotate_inbox_if_full`, `outputs.render_inbox`, `outputs.write_inbox_md` | The JSONL inbox (idempotent by id; read without following a symlink, size-capped, malformed lines counted and reported) and its Markdown table. |
 | `outputs.notify_argv`, `outputs.desktop_notify`, `outputs.counts_message` | The counts-only notification. |
 | `outputs.check_issue_target(cfg)`, `outputs.file_tracking_issue(...)`, `outputs.issue_title`, `outputs.issue_body` | The tracking issue's guards (`IssueRefused`) and its fixed template. |
 | `health.find_problems(cfg, data, now)`, `health.health_transition(data, problems, now)` | Health problems, and the notice due on each episode or recovery. |

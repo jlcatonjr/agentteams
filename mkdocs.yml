@@ -217,8 +217,10 @@ nav:
               - render: api-reference/render.md
               - placeholder-scan: api-reference/placeholder-scan.md
               - emit: api-reference/emit.md
+              - emit-report: api-reference/emit-report.md
               - fences: api-reference/fences.md
               - fence-baseline: api-reference/fence-baseline.md
+              - project-text-carry: api-reference/project-text-carry.md
               - fence-twins: api-reference/fence-twins.md
               - fence-twin-acks: api-reference/fence-twin-acks.md
               - whole-body-migration: api-reference/whole-body-migration.md
@@ -286,6 +288,8 @@ nav:
               - handoff_payloads: api-reference/handoff_payloads.md
               - plan_steps: api-reference/plan_steps.md
               - plan-header: api-reference/plan-header.md
+              - plan-paths: api-reference/plan-paths.md
+              - plan-scan: api-reference/plan-scan.md
               - plan-steps-todo: api-reference/plan-steps-todo.md
               - liaison-logs: api-reference/liaison-logs.md
               - mcp_need: api-reference/mcp-need.md
@@ -357,6 +361,8 @@ nav:
               - bridge-sources: api-reference/bridge-sources.md
               - hooks-emit: api-reference/hooks-emit.md
               - term-index: api-reference/term-index.md
+              - term-governance: api-reference/term-governance.md
+              - security-gate: api-reference/security-gate.md
               - instructions-split: api-reference/instructions-split.md
               - schedule-emit: api-reference/schedule-emit.md
               - goose-config: api-reference/goose-config.md
@@ -381,6 +387,7 @@ nav:
               - branch-inventory: api-reference/branch-inventory.md
               - branch-model: api-reference/branch-model.md
               - agent-refactor-codes: api-reference/agent-refactor-codes.md
+              - agent-runtime: api-reference/agent-runtime.md
               - github-management: api-reference/github-management.md
               - release-required-checks: api-reference/release-required-checks.md
               - project-notes: api-reference/project-notes.md

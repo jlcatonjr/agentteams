@@ -27,7 +27,7 @@ grep -l '^state: open' tmp/by-week/*/*.plan.md
 |---|---|---|
 | `type` | The tool | `plan` or `report`, from the file name (`.plan.md`, `.report.md`) |
 | `date` | The tool | The day the header was written, `YYYY-MM-DD` |
-| `week` | The tool | The `by-week/YYYY-Www` folder the file is under, else the ISO week of the date |
+| `week` | The tool | The `plans/YYYY-Www` or `by-week/YYYY-Www` folder the file is under, else the ISO week of the date |
 | `topic` | The author | A line of subject words |
 | `state` | The author | `open`, `closed`, `superseded` or `abandoned`. A new header is `open` |
 | `outcome` | The author | One sentence on how it ended. Required for every state but `open` |

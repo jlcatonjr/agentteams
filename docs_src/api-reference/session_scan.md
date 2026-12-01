@@ -1,12 +1,12 @@
 # `session_scan`
 
 Deterministic repo at-large issue scan for the orchestrator's Workflow 11 Part B ("Repo At-Large
-Issues") closeout gate. Consolidates three of the four issue sources that gate step describes in
-prose — `CHANGELOG.md` "Known Issues", pending/blocked rows in the gitignored plan-steps tree,
-`git status --short` anomalies — into one function returning structured findings, instead of three
-independently hand-run greps.
+Issues") closeout gate. Consolidates the issue sources that gate step describes in prose —
+`CHANGELOG.md` "Known Issues", open rows in the plan-steps files, `git status --short` anomalies,
+and plans left off the tracked `plans/` folder — into one function returning structured findings,
+instead of independently hand-run greps.
 
-The fourth source, `{CONFLICT_LOG_PATH}`, is intentionally **not** covered here:
+The conflict log, `{CONFLICT_LOG_PATH}`, is intentionally **not** covered here:
 `orchestrator.template.md` step 2 already routes it through `@conflict-resolution`'s
 ACCEPT/REJECT/REVISE decision — a judgment call, not a summarize-and-present job — and folding it
 into a generic scanner would regress that.
@@ -28,7 +28,7 @@ One repo at-large issue surfaced by `scan_repo_issues()`.
 
 **Attributes:**
 
-- `source` (`str`) — One of `"changelog"`, `"steps_csv"`, `"git_status"`.
+- `source` (`str`) — One of `"changelog"`, `"steps_csv"`, `"git_status"`, `"plan_location"`.
 - `path` (`str`) — Repo-relative path the issue was found in.
 - `detail` (`str`) — One-line human-readable summary of the issue.
 
@@ -36,8 +36,8 @@ One repo at-large issue surfaced by `scan_repo_issues()`.
 
 > *Source: `agentteams/session_scan.py`*
 
-Return the repo at-large issues from the three still-manual sources, in source order (changelog,
-then steps.csv, then git status).
+Return the repo at-large issues from the still-manual sources, in source order (changelog,
+then steps.csv, then git status, then plan location).
 
 **Args:**
 
@@ -57,11 +57,22 @@ then steps.csv, then git status).
 - **`CHANGELOG.md`** — finds a heading matching `Known Issues` (case-insensitive, any `#` level)
   and collects its bullet lines, skipping any bullet already wrapped in `~~strikethrough~~`
   (already marked resolved at that same site).
-- **Plan-steps tree** — globs `tmp/by-week/**/*.steps.csv` and legacy `tmp/*.steps.csv` (both
-  gitignored — absent on a fresh clone is a valid empty result, not an error), reads each with
+- **Plan-steps files** — globs `plans/**/*.steps.csv`, then the earlier `tmp/by-week/**/*.steps.csv` and
+  legacy `tmp/*.steps.csv` (the `tmp/` plan folders are gitignored — absent on a fresh clone is a valid empty
+  result, not an error); a `tmp/by-week/` file with a copy at the same place under `plans/` is read once, from
+  `plans/`. It reads each with
   `agentteams.plan_steps.read_steps()`, and reports every row whose `status` is not `done` (a value outside the known ones is flagged `not a plan-rule status`).
 - **`git status --short`** — reports untracked files under the gitignored `tmp/` tree, and any
   modified file not in `known_output_paths`. Paths are always repo-relative, never absolute.
+- **Plan location** — only once the repository has a `plans/YYYY-Www/` folder (the sign that its team saves
+  plans there). Reports each `*.plan.md` or `*.steps.csv` under `plans/` that `git ls-files` does not list
+  (never added, or gitignored), and each one under `tmp/by-week/<week>/` whose `plans/<week>/` copy is not
+  tracked, for weeks from the first week folder under `plans/` on; earlier weeks are history and are not
+  reported. A `tmp/by-week/` plan or steps CSV whose `plans/` copy has other bytes is reported as well (the
+  readers take the `plans/` copy, so an edit to the other would be hidden); identical copies are silent. A
+  folder under `plans/` or `tmp/by-week/` named like a week but not one (week 00 or above 53, one digit, a
+  lower-case `w`) is reported whether or not `plans/` has a week folder, since every reader skips it. A git
+  failure reports nothing else from this source.
 
 ## CLI
 

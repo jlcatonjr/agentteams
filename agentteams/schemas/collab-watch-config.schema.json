@@ -94,7 +94,7 @@
                 "minLength": 1,
                 "maxLength": 512
               },
-              "description": "The helper's argv; argv[0] is an absolute executable, never a shell or interpreter. The validated path repos/OWNER/NAME/PATH is appended as the last element. The validator refuses an argv the content scanner rates high."
+              "description": "The helper's argv; argv[0] is an absolute executable, never a shell or interpreter. The validated path repos/OWNER/NAME/PATH is appended as the last element. The validator refuses an argv the content scanner flags as dangerous (a home-directory path is not), and an argv[0] whose real location is inside a git worktree."
             },
             "sha256": {
               "type": "string",
@@ -154,9 +154,10 @@
           "branches": {
             "type": "array",
             "maxItems": 20,
+            "description": "Branches whose heads are compared. A name may hold '/' between segments (sent to GitHub as %2F); each segment starts with a letter, digit or underscore. Refused: '..', '@{', a segment ending '.lock', an empty segment, a leading or trailing '/', and more than 200 characters.",
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]{0,199}$"
+              "pattern": "^(?=[^\\n]{1,200}$)(?![^\\n]*\\.\\.)(?![^\\n]*@\\{)(?![^\\n]*\\.lock(?:/|$))[A-Za-z0-9_][A-Za-z0-9._-]*(?:/[A-Za-z0-9_][A-Za-z0-9._-]*)*$"
             }
           }
         }

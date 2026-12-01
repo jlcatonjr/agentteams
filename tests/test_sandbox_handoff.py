@@ -2,6 +2,8 @@
 the orchestrator's fenced workflows and @git-operations."""
 from __future__ import annotations
 
+from tests import _orchestrator_text as _ot
+
 import json
 import shutil
 import subprocess
@@ -241,7 +243,7 @@ def test_reference_template_is_fenced_and_names_the_contract():
 
 
 def test_orchestrator_sub_protocol_and_augmentations_are_inside_the_workflows_fence():
-    orch = (_TEMPLATES / "orchestrator.template.md").read_text()
+    orch = _ot.template()
     fenced = _between(orch, "<!-- AGENTTEAMS:BEGIN available_workflows", "<!-- AGENTTEAMS:END available_workflows")
     assert "### Sandbox Operator Handoff" in fenced
     assert "**Sandbox augmentations of the numbered workflows.**" in fenced

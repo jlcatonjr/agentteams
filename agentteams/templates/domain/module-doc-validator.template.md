@@ -56,7 +56,7 @@ Review, take the names reported by `python -m agentteams.api_impact status` as t
 
 ### Step 1: Hash Comparison
 
-Read `.github/agents/references/doc-hashes.json` (report MISSING if absent — first run). For each source module in `{PRIMARY_OUTPUT_DIR}`, compute a hash of its public API surface (public function/class names + signatures + docstrings). Compare against stored hashes.
+Read `{TEAM_AGENTS_DIR}/references/doc-hashes.json` (report MISSING if absent — first run). For each source module in `{PRIMARY_OUTPUT_DIR}`, compute a hash of its public API surface (public function/class names + signatures + docstrings). Compare against stored hashes.
 
 ### Step 2: Classify Changes
 

@@ -38,7 +38,9 @@ def test_clause_sets_rc_only_on_exit_3():
     i = next(n for n, ln in enumerate(lines) if "agentteams.api_impact --pre-commit" in ln)
     assert lines[i - 1] == "_at_api=0"
     assert lines[i + 1] == 'if [ "$_at_api" -eq 3 ]; then _at_rc=1; fi'
-    assert sum("_at_rc=1" in ln for ln in lines) == 1
+    setters = [n for n, ln in enumerate(lines) if "_at_rc=1" in ln]
+    assert i + 1 in setters and len(setters) == 3  # the other two are the plan scan's (agentteams.plan_scan)
+    assert "agentteams.plan_scan" in lines[setters[1]] and "no Python to scan them" in lines[setters[0] - 1]
     assert "agentteams.apiDocsStrict" in block  # the comment names the opt-in
 
 

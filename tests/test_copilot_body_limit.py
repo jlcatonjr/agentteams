@@ -81,7 +81,7 @@ def test_check_wiring_end_to_end(tmp_path):
         return run_build(brief_path, tmp_path, "copilot-vscode", out, *extra)
 
     assert run().returncode == 0
-    orch = out / "orchestrator.agent.md"
+    orch = out / "security.agent.md"  # the orchestrator now fits; security is still over
     text = orch.read_text(encoding="utf-8")
     assert len(text) > 30_000 and text.index("## Project-Specific Notes") < 30_000
     proc = run("--check")
@@ -91,4 +91,4 @@ def test_check_wiring_end_to_end(tmp_path):
     moved = text[:start] + text[end:].rstrip("\n") + "\n\n" + text[start:end].rstrip("\n") + "\n- my rule\n"
     orch.write_text(moved, encoding="utf-8")
     proc = run("--check")
-    assert proc.returncode == 1 and "orchestrator.agent.md: its Project-Specific Notes start" in proc.stderr
+    assert proc.returncode == 1 and "security.agent.md: its Project-Specific Notes start" in proc.stderr

@@ -99,3 +99,16 @@ def test_mcp_pages_now_resolve(parity):
     assert "mcp-emit" in result.documented
     assert "mcp_detect" not in result.coverage_gaps
     assert "mcp_emit" not in result.coverage_gaps
+
+
+def test_an_explicitly_mapped_page_is_still_checked(parity, tmp_path):
+    """security-gate.md maps to cli/security_gate.py: documented now, STALE_PAGE if that module goes (bl48-64)."""
+    assert "security-gate" in parity.compute_parity().documented
+    pkg = tmp_path / "agentteams"
+    (pkg / "cli").mkdir(parents=True)
+    docs = tmp_path / "api-reference"
+    docs.mkdir()
+    (docs / "security-gate.md").write_text("# security_gate\n", encoding="utf-8")
+    assert parity.compute_parity(pkg_dir=pkg, docs_dir=docs).stale_pages == ["security-gate"]
+    (pkg / "cli" / "security_gate.py").write_text("", encoding="utf-8")
+    assert parity.compute_parity(pkg_dir=pkg, docs_dir=docs).documented == ["security-gate"]

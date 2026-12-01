@@ -21,6 +21,7 @@ from tests._collab_watch_fakes import (
     FakeBackend,
     config,
     ok,
+    prime_state,
     watchlist,
     write_exe,
 )
@@ -87,7 +88,8 @@ def test_the_notification_carries_counts_only(tmp_path: Path) -> None:
     cfg = config()
     wl = watchlist(cfg, {"id": "b", "repo": TEAM, "kind": "issue_closed", "target": 1, "on_clear": MARKER})
     notes: list = []
-    cwp.run_poll(cfg, wl, check_state_dir(tmp_path / "s"), now=T0, notifier=lambda t, m: notes.append((t, m)),
+    cwp.run_poll(cfg, wl, prime_state(check_state_dir(tmp_path / "s")), now=T0,
+                 notifier=lambda t, m: notes.append((t, m)),
                  backends={"gh": FakeBackend(table={"issues/1": ok({"state": "closed"})}),
                            "anonymous": FakeBackend("anonymous")})
     assert notes == [("collab-watch", "1 new: 1 unblocked, 0 activity")]
@@ -185,10 +187,13 @@ def test_file_tracking_issue_only_through_the_gh_backend() -> None:
 
 
 # ------------------------------------------------------------------------------------------------------ filing in a poll
-def _poll(tmp_path: Path, cfg: dict, filer, now=T0, targets=(1,)):
+def _poll(tmp_path: Path, cfg: dict, filer, now=T0, targets=(1,), prime=True):
     wl = watchlist(cfg, *({"id": f"b{n}", "repo": TEAM, "kind": "issue_closed", "target": n} for n in targets))
     table = {f"issues/{n}": ok({"state": "closed"}) for n in targets}
-    return cwp.run_poll(cfg, wl, check_state_dir(tmp_path / "s"), now=now, issue_filer=filer,
+    sd = check_state_dir(tmp_path / "s")
+    if prime:
+        prime_state(sd)
+    return cwp.run_poll(cfg, wl, sd, now=now, issue_filer=filer,
                         backends={"gh": FakeBackend(table=table), "anonymous": FakeBackend("anonymous")})
 
 
@@ -247,7 +252,7 @@ def test_a_filing_with_an_unknown_outcome_needs_an_operator_check(tmp_path: Path
     _poll(tmp_path, config(**FILING), ambiguous, now=T0 + dt.timedelta(minutes=10))
     assert attempts == ["blocker:b1"]
     problems = find_problems(config(**FILING), State(tmp_path / "s").load().data, T0)
-    assert any("without confirmation" in p for p in problems)
+    assert any("operator check" in p for p in problems)
 
 
 def test_a_crash_after_the_post_cannot_exceed_the_cap_or_refile(tmp_path: Path) -> None:

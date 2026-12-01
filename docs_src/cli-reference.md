@@ -755,6 +755,13 @@ brief's, and each gate's `exec`). For each xcrun launcher in `/usr/bin` it print
 paths the Seatbelt profile will allow (the real tool as a `literal`, git's helpers as a `subpath`). When they can't be resolved it prints a `WARNING` naming the
 launcher: confined calls to it will fail (exit 71). These lines are advisory and don't change the exit status.
 
+On a Claude team it also compares the live `.claude/settings.json` session keys with the brief's `agent_runtime`:
+`model`, `env.CLAUDE_CODE_SUBAGENT_MODEL` and `effortLevel` against the values the settings example carries. Each
+difference is one `warning:` line, for example `warning: .claude/settings.json effortLevel is 'high'; the brief sets
+orchestrator effort 'medium'`. A missing key is reported as not set. Only a recognised effort level is echoed from the
+live file; a live model is never printed. An orchestrator effort of `max` is not compared, because `effortLevel`
+does not take it. These lines are advisory and don't change the exit status.
+
 ### `--os-sandbox {on,off}`
 
 Overrides the brief's `os_sandbox` for this run. `off` suppresses every OS boundary agentteams emits for the
@@ -1565,6 +1572,16 @@ Operator-only, and refused inside an agent session: `--sign-dev-merge-authorizat
 ### `--verify-dev-merge-authorization`
 
 Read-only: verifies this workspace's `.agentteams/dev-merge-authorization.json` against `--output`'s governed team dir and the brief's integration branch. It checks the signature, the workspace binding by team id and git origin, HALTs, lineage and sequence. **Exit code:** `0` when `--merge-pr` would be authorized here, `1` otherwise.
+
+### `--orchestrator-model`, `--orchestrator-effort`, `--subagent-model`, `--subagent-effort`
+
+Override the brief's `agent_runtime` (agentteams #508; [agent runtime](api-reference/agent-runtime.md)) **for one run**.
+`--orchestrator-model [PROVIDER=]MODEL` and `--subagent-model [PROVIDER=]MODEL` set a role's model. `PROVIDER` is
+`claude` (the default), `copilot`, `copilot-vscode`, `copilot-cli`, `codex`, `goose` or `grok`, and the value must be
+a bare model name. `--orchestrator-effort LEVEL` and `--subagent-effort LEVEL` set a role's reasoning effort: `low`,
+`medium` (the default), `high`, `xhigh` or `max`, or `PROVIDER=LEVEL` for a provider's own level. Repeat a flag once
+per provider. A value a provider cannot take refuses the run before anything is written. The values are not kept: the
+run says so, and the brief's `agent_runtime` is how a setting survives `--update`.
 
 ### `--write-integrity-manifest`
 

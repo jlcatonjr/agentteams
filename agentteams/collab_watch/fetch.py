@@ -33,8 +33,14 @@ import urllib.request
 from collections.abc import Callable
 from typing import Any, Protocol
 
-from agentteams.collab_watch.budget import FetchError, RequestBudget, Response
-from agentteams.collab_watch.config import REF_TEXT, SHA256_RE, SLUG_RE
+from agentteams.collab_watch.budget import (
+    LIMIT_MESSAGE_SCAN,
+    FetchError,
+    RequestBudget,
+    Response,
+    mentions_rate_limit,
+)
+from agentteams.collab_watch.config import BRANCH_SEG_TEXT, REF_TEXT, SHA256_RE, SLUG_RE
 from agentteams.collab_watch.proc import (
     STDOUT_CAP,
     TIMEOUT_S,
@@ -51,6 +57,8 @@ _PAGE = r"(&page=([2-9]|10))?"
 PATH_ALLOW: tuple[re.Pattern[str], ...] = tuple(re.compile(rf"^{p}\Z") for p in (
     r"pulls/\d{1,7}", r"issues/\d{1,7}", rf"git/ref/tags/{REF_TEXT}",
     rf"commits/{REF_TEXT}/check-runs\?per_page=100", rf"branches/{REF_TEXT}",
+    # A branch with '/': each '/' sent as %2F, and nothing else after a '%' (SEC-2026-12-01-collab-watch-config-relax).
+    rf"branches/{BRANCH_SEG_TEXT}(?:%2F{BRANCH_SEG_TEXT})+",
     r"compare/[0-9a-f]{40}\.\.\.[0-9a-f]{40}",
     rf"issues\?state=all&since={TS_TEXT}&per_page=100{_PAGE}",
     rf"issues/comments\?since={TS_TEXT}&per_page=100{_PAGE}",
@@ -165,7 +173,7 @@ class GhBackend:
         if status is None:
             raise FetchError(f"gh failed (exit {rc}): {scrub_stderr(err)}")
         if status != 200:
-            return Response(status, None, headers)
+            return Response(status, None, headers, mentions_rate_limit(body))
         if rc != 0:
             raise FetchError(f"gh exited {rc} on a 200 reply")
         return Response(200, parse_json(body, "gh"), headers)
@@ -231,7 +239,9 @@ class CommandBackend:
         raw_headers = reply.get("headers", {})
         headers = ({str(k).lower(): clean_line(v, 100) for k, v in raw_headers.items()}
                    if isinstance(raw_headers, dict) else {})
-        return Response(status, reply["body"] if status == 200 else None, headers)
+        if status != 200:
+            return Response(status, None, headers, mentions_rate_limit(reply["body"]))
+        return Response(200, reply["body"], headers)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -279,14 +289,24 @@ class AnonymousBackend:
                 status = reply.status
         except urllib.error.HTTPError as exc:
             headers = {k.lower(): v for k, v in (exc.headers or {}).items()}
-            return Response(exc.code, None, headers)
+            return Response(exc.code, None, headers, _error_says_rate_limit(exc))
         except (urllib.error.URLError, OSError) as exc:
             raise FetchError(f"network: {type(exc).__name__}") from exc
         if len(data) > STDOUT_CAP:
             raise FetchError(f"the reply is larger than {STDOUT_CAP} bytes")
         if status != 200:
-            return Response(status, None, headers)
+            return Response(status, None, headers, mentions_rate_limit(data))
         return Response(200, parse_json(data, "api.github.com"), headers)
+
+
+def _error_says_rate_limit(exc: urllib.error.HTTPError) -> bool:
+    """Whether an HTTP error's body mentions a rate limit; an unreadable body does not."""
+    if exc.fp is None:
+        return False
+    try:
+        return mentions_rate_limit(exc.read(LIMIT_MESSAGE_SCAN))
+    except (OSError, ValueError):
+        return False
 
 
 class Fetcher:
@@ -318,7 +338,7 @@ class Fetcher:
         check_path(slug, path)
         self.budget.take(self.backend.name)
         response = self.backend.get(slug, path)
-        self.budget.observe(self.backend.name, response)
+        self.budget.observe(self.backend.name, response, slug)
         return response
 
 

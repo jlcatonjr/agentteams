@@ -77,10 +77,11 @@ def test_pointer_surfaces_use_name_not_literal():
 # ---------------------------------------------------------------------------
 
 def test_orchestrator_has_obligation_rule_and_step8():
-    orch = next(c for p, c in _render("software-project").items()
-                if p.endswith("orchestrator.agent.md"))
+    rendered = _render("software-project")
+    orch = next(c for p, c in rendered.items() if p.endswith("orchestrator.agent.md"))
+    procedures = next(c for p, c in rendered.items() if p.endswith("orchestrator-workflows.reference.md"))
     assert "Past-Day Backfill Obligation" in orch          # constitutional rule
-    assert "Past-day backfill (Past-Day Backfill Obligation)" in orch  # closeout step 8
+    assert "Past-day backfill (Past-Day Backfill Obligation)" in procedures  # closeout step 8 (Workflow 11)
     assert "Workflow D — Automatic Backfill Sweep" in orch
 
 

@@ -82,6 +82,9 @@ MESSAGES_KEYS = frozenset({"model", "messages", "system", "max_tokens", "metadat
 #: ``output_config`` fields allowed: effort (Claude Code sends it even with experimental betas off) and a
 #: structured-output format. Both shape the reply only; anything else in it is refused.
 MESSAGES_OUTPUT_CONFIG = frozenset({"effort", "format"})
+#: Reasoning-effort values the meter counts by name (``spend.json`` ``efforts``); any other value counts as
+#: ``other``, so a client-chosen string is never written.
+EFFORTS_COUNTED = frozenset({"none", "minimal", "low", "medium", "high", "xhigh", "max"})
 MESSAGES_TOOL_TYPES = frozenset({"custom"})            # a tool without "type" is a custom tool too
 MESSAGES_TOOL_CHOICE = frozenset({"auto", "any", "tool", "none"})
 MESSAGES_SERVER_TOOLS = ("web_search", "web_fetch", "code_execution")
@@ -153,6 +156,7 @@ class Checked:
     max_output: int = 0          # 0: no reservation
     input_estimate: int = 0
     redactions: Mapping[str, int] = field(default_factory=dict)   # DLP redact-and-flag counts per class
+    effort: str = ""             # the reasoning effort asked for (EFFORTS_COUNTED or "other"; "": none)
 
 
 @dataclass(frozen=True)
@@ -397,7 +401,32 @@ def _check_chat(raw: bytes, models: Collection[str], max_output_tokens: int, res
     max_out = max(_max_output(body, k, max_output_tokens) for k in named) if named else reserve
     redactions = dlp(CHAT, body) if dlp else {}
     return Checked(json.dumps(body).encode("utf-8"), body["model"], max_out, math.ceil(len(raw) / BYTES_PER_TOKEN),
-                   redactions)
+                   redactions, effort_of(CHAT, body))
+
+
+def effort_of(dialect: str, body: Mapping[str, Any]) -> str:
+    """Return the reasoning effort a checked body asks for, as the meter counts it.
+
+    Read from ``output_config.effort`` (messages), ``reasoning.effort`` (responses), or ``reasoning.effort`` else
+    ``reasoning_effort`` (chat).
+
+    Args:
+        dialect: ``chat``, ``messages`` or ``responses``.
+        body: The body as forwarded.
+
+    Returns:
+        The value when it is in :data:`EFFORTS_COUNTED`; ``"other"`` for any other value; ``""`` when none is set.
+
+    Raises:
+        Nothing.
+    """
+    holder = body.get("output_config" if dialect == MESSAGES else "reasoning")
+    value = holder.get("effort") if isinstance(holder, dict) else None
+    if value is None and dialect == CHAT:
+        value = body.get("reasoning_effort")
+    if value is None:
+        return ""
+    return value if isinstance(value, str) and value in EFFORTS_COUNTED else "other"
 
 
 def check_request(dialect: str, raw: bytes, *, models: Collection[str],
@@ -420,7 +449,7 @@ def check_request(dialect: str, raw: bytes, *, models: Collection[str],
             checks it at startup), written into every chat body; None: the client's own is forwarded.
 
     Returns:
-        The body to forward, its model, the reservation inputs and the DLP redaction counts.
+        The body to forward, its model, the reservation inputs, the DLP redaction counts and the effort.
 
     Raises:
         PolicyError: A refusal by policy. ValueError / UnicodeDecodeError: not a JSON object.
@@ -467,7 +496,7 @@ def check_request(dialect: str, raw: bytes, *, models: Collection[str],
         raise PolicyError(f"{where} is refused on the {dialect} route: the upstream would fetch it itself")
     redactions = dlp(dialect, body) if dlp else {}
     return Checked(json.dumps(body).encode("utf-8"), body["model"], max_out, math.ceil(len(raw) / BYTES_PER_TOKEN),
-                   redactions)
+                   redactions, effort_of(dialect, body))
 
 
 def _check_client_metadata(meta: object) -> None:

@@ -78,6 +78,18 @@ class FakeBackend:
         return Response(404)
 
 
+def prime_state(state_dir: Path) -> Path:
+    """Give *state_dir* a valid, empty state file, as an earlier run leaves it.
+
+    A missing state is a reset (F7): its first run records blockers as a baseline and holds filing for the day. A
+    test of what happens when a blocker clears on a later run starts from this instead.
+    """
+    path = Path(state_dir) / "state.json"
+    if not path.exists():
+        path.write_text("{}", encoding="utf-8")
+    return Path(state_dir)
+
+
 def ok(body: Any, **headers: str) -> Response:
     """A 200 reply."""
     return Response(200, body, headers)

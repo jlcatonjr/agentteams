@@ -280,7 +280,7 @@ Workflows are step sequences embedded in the generated Orchestrator agent. Every
 131. **Protocol 2 — Adjacent Updates** — Apply approved updates to neighboring project repos (requires `@security` clearance on each write)
 132. **Protocol 3 — Orchestrator Coordination** — Formal coordination request between independent orchestrators managing different repositories
 133. **`@repo-liaison` in Constitutional Rules** — Any write outside `src/` must be assessed by `@repo-liaison` before `@security` clearance can be granted
-134. **`orchestrator-workflows.reference.md`** — Reference guide documenting the baseline workflow set plus optional extension workflows (for example 10C when configured); kept in sync by `@agent-updater`
+134. **`orchestrator-workflows.reference.md`** — Generated reference whose template-owned `workflow_procedures` fence holds every orchestrator workflow word for word; the orchestrator body keeps an index (heading, trigger, highest-priority gates) and a fail-closed read line naming the fence and its version. A team's own workflows go in the orchestrator's user-editable Project Workflows section
 
 ---
 

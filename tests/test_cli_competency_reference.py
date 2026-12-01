@@ -3,6 +3,8 @@ Workflow 0's capability-gap check, emitted for every framework, and the Goose ca
 file cross-links the generic methodology doc."""
 from __future__ import annotations
 
+from tests import _orchestrator_text as _ot
+
 from pathlib import Path
 
 import pytest
@@ -15,7 +17,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def _orch() -> str:
-    return (_EXPECTED / "orchestrator.agent.md").read_text(encoding="utf-8")
+    return _ot.rendered(_EXPECTED)
 
 
 def _cli_discovery_reference() -> str:
@@ -163,8 +165,8 @@ def test_skill_generation_reference_has_browser_worked_example():
 
 def test_skill_generation_browser_example_states_tiered_approach_not_a_single_tool():
     content = _skill_generation_reference()
-    assert "Tier 1" in content
-    assert "Tier 2" in content
+    assert "Fetch tier 1" in content  # bl48-64: the qualified label of this sense of "tier"
+    assert "Fetch tier 2" in content
 
 
 def test_skill_generation_browser_example_states_pattern_before_python_specific_tool():
@@ -173,7 +175,7 @@ def test_skill_generation_browser_example_states_pattern_before_python_specific_
     pattern first, offer agentteams.research.browser as one concrete instance of it, not the only
     path."""
     content = _skill_generation_reference()
-    tier2 = content[content.index("Tier 2"):content.index("Neither tier reaches it")]
+    tier2 = content[content.index("Fetch tier 2"):content.index("Neither tier reaches it")]
     assert "pattern" in tier2.lower()
     assert "If this project is Python-based" in tier2
     assert "If this project is not Python-based" in tier2

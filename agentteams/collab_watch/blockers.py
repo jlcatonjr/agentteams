@@ -1,7 +1,9 @@
 """blockers.py — deterministic checks of the watchlist's blockers.
 
 ``pr_merged``, ``pr_closed``, ``issue_closed``, ``tag_exists`` and ``checks_green`` are decided from GitHub's reply
-alone; no model is involved. A blocker fires once, on the run that first sees it clear, and is not asked again.
+alone; no model is involved. A blocker fires once, on the run that first sees it clear, and is not asked again. On a
+baseline read (after the state was lost) a blocker's status is recorded without firing, so a blocker that cleared
+before the loss never fires twice.
 Every string an entry carries is built from validated parts (the slug, the number or ref, an enumerated state), never
 from text GitHub returned. Stdlib only.
 """
@@ -83,7 +85,7 @@ def evaluate_blocker(entry: dict[str, Any], fetch: Fetcher) -> BlockerResult:
 
 
 def collect_blockers(entries: list[dict[str, Any]], state: dict[str, Any], fetch: Fetcher,
-                     now: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+                     now: str, *, baseline: bool = False) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Check one repository's blockers, staging the results.
 
     Nothing is written to *state*: the caller applies the returned updates only when every read for the
@@ -94,10 +96,13 @@ def collect_blockers(entries: list[dict[str, Any]], state: dict[str, Any], fetch
         state: The state's ``blockers`` section (read only).
         fetch: The repository's fetcher.
         now: The run's timestamp.
+        baseline: Record each blocker's current status without firing (the state was reset); a blocker found
+            cleared is marked ``"baseline": true`` and never fires. Nothing reads that mark: it tells an operator
+            reading ``state.json`` why a cleared blocker has no inbox entry.
 
     Returns:
         ``(updates, cleared_entries)``: blocker id to its new record, and one inbox entry per blocker that cleared
-        on this run.
+        on this run (none on a baseline read).
 
     Raises:
         FetchError: Any read failed.
@@ -109,8 +114,9 @@ def collect_blockers(entries: list[dict[str, Any]], state: dict[str, Any], fetch
             continue  # fired once already; never asked again
         result = evaluate_blocker(e, fetch)
         updates[e["id"]] = {"cleared": result.cleared, "detail": result.detail, "checked": now,
-                            **({"cleared_at": now} if result.cleared else {})}
-        if result.cleared:
+                            **({"cleared_at": now} if result.cleared else {}),
+                            **({"baseline": True} if result.cleared and baseline else {})}
+        if result.cleared and not baseline:
             cleared.append({"id": f"blocker:{e['id']}", "ts": now, "repo": e["repo"], "kind": f"blocker_{e['kind']}",
                             "source": "blocker", "watch_id": e["id"], "actor": "", "url": result.url,
                             "action": "unblocked", "urgency": e["urgency"], "detail": result.detail,

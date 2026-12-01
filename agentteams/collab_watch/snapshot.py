@@ -31,7 +31,7 @@ from typing import Any, NamedTuple
 
 from agentteams.atomicio import read_regular_nofollow, write_new_atomic
 from agentteams.collab_watch.proc import file_sha256
-from agentteams.gitdirs import GitDirError, git_dirs
+from agentteams.gitdirs import GitDirError, in_git_checkout
 
 MANIFEST = "MANIFEST.json"
 MAX_MANIFEST_BYTES = 4 << 20
@@ -193,10 +193,10 @@ def check_package_source(package_dir: Path, *, git: GitRunner) -> PackageSource 
             fails, or a ``.git`` pointer on the way can't be vetted.
     """
     try:
-        inside = git_dirs(package_dir)
-    except (GitDirError, OSError) as exc:
+        inside = in_git_checkout(package_dir)
+    except GitDirError as exc:
         raise SnapshotError(f"can't tell whether {package_dir} is in a git checkout ({exc})") from exc
-    if inside is None:
+    if not inside:
         return None
     rc, out = git(["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--", "."],
                   package_dir)

@@ -133,3 +133,26 @@ def test_try_parse_iso_returns_none_for_anything_else() -> None:
     assert iso(try_parse_iso("2026-11-30T12:00:00Z")) == "2026-11-30T12:00:00Z"
     for bad in (None, 5, "", "2026-11-30", "2026-11-30T12:00:00Z\n"):
         assert try_parse_iso(bad) is None
+
+
+@pytest.mark.parametrize("content", [None, "{not json"])
+def test_a_reset_state_is_marked_for_a_baseline_and_a_filing_hold(tmp_path: Path, content: str | None) -> None:
+    """F7: a missing or corrupt state carries the marks that stop a replay; a sound one carries none."""
+    d = cws.check_state_dir(tmp_path / "s")
+    if content is not None:
+        (d / cws.STATE_FILE).write_text(content)
+    st = cws.State(d).load("x")
+    assert st.data["rebaseline"] == {"done": {}} and st.data["filing_hold"] == cws.HOLD_PENDING
+    st.data["rebaseline"]["done"]["a/b"] = "t"
+    st.save()
+    again = cws.State(d).load()   # a sound state is not reset again: the marks are the saved ones
+    assert again.data["rebaseline"] == {"done": {"a/b": "t"}} and again.reset_reason is None
+
+
+def test_an_oversized_state_is_refused_and_left_in_place(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cws, "MAX_STATE_BYTES", 10)
+    d = cws.check_state_dir(tmp_path / "s")
+    (d / cws.STATE_FILE).write_text('{"cursors": {"a/b": "2026-11-30T12:00:00Z"}}')
+    with pytest.raises(cws.StateTooLargeError, match="larger than"):
+        cws.State(d).load("x")
+    assert [p.name for p in d.iterdir()] == [cws.STATE_FILE]

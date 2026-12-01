@@ -52,6 +52,7 @@ from agentteams.collab_watch.state import (
     Lock,
     State,
     StateDirError,
+    StateTooLargeError,
     check_state_dir,
     default_state_dir,
 )
@@ -119,10 +120,18 @@ def _err(msg: str) -> None:
     print(f"collab-watch: {msg}", file=sys.stderr)
 
 
+_TOO_LARGE = ("collab-watch: state too large", "the state file is over its size cap; run the health command")
+
+
 def _health(cfg: dict[str, Any], state_dir: Path, notifier: Callable[[str, str], str | None] | None) -> list[str]:
     from agentteams.collab_watch.review_gate import reviewer_problems
 
-    st = State(state_dir).load()
+    try:
+        st = State(state_dir).load()
+    except StateTooLargeError as exc:   # reported as a problem, never a crash; the file is left as it is
+        if notifier is not None:
+            notifier(*_TOO_LARGE)
+        return [str(exc)]
     now = utc_now()
     problems = find_problems(cfg, st.data, now) + reviewer_problems(cfg, state_dir, st.data)
     notice = health_transition(st.data, problems, iso(now))
@@ -242,5 +251,10 @@ def main(argv: list[str] | None = None, *, backends: dict[str, Any] | None = Non
         if "skipped" not in summary:
             _health(cfg, state_dir, notifier)
         return 1 if summary.get("errors") else 0
+    except StateTooLargeError as exc:
+        _err(f"refused: {exc}")
+        if notifier is not None:
+            notifier(*_TOO_LARGE)
+        return 2
     finally:
         lock.release()

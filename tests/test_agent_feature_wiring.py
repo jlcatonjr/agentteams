@@ -8,6 +8,8 @@ would re-open the integration gap the wiring plan closed.
 
 from __future__ import annotations
 
+from tests import _orchestrator_text as _ot
+
 import tempfile
 from pathlib import Path
 
@@ -36,7 +38,7 @@ def _read(d: Path, name: str) -> str:
 # --- orchestrator: Workflow 10D (eval-suite + behavioral-drift wiring) ---
 
 def test_orchestrator_workflow_10d_present(rendered_team):
-    txt = _read(rendered_team, "orchestrator.agent.md")
+    txt = _ot.rendered(rendered_team)  # the steps are in the procedures reference
     assert "Workflow 10D" in txt
     assert "Behavioral Verification" in txt
     assert "references/eval-suite.json" in txt

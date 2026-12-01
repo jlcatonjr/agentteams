@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from agentteams.atomicio import read_regular_nofollow
+from agentteams.gitdirs import worktree_refusal
 
 #: A GitHub login or owner (no ``[bot]`` suffix, since a bot is never a coauthor), and a repository name, unanchored.
 LOGIN_TEXT = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})"
@@ -29,9 +30,18 @@ REPO_TEXT = r"[A-Za-z0-9._-]{1,100}"
 LOGIN_RE = re.compile(rf"^{LOGIN_TEXT}\Z")
 #: ``owner/name``; a name of ``.`` or ``..`` is refused.
 SLUG_RE = re.compile(rf"^{LOGIN_TEXT}/(?!\.{{1,2}}\Z){REPO_TEXT}\Z")
-#: A branch, tag or commit ref. No ``/``: a slash would let a ref add path segments.
+#: A tag or commit ref (and a blocker target). No ``/``: a slash would let a ref add path segments.
 REF_TEXT = r"[A-Za-z0-9_][A-Za-z0-9._-]{0,199}"
 REF_RE = re.compile(rf"^{REF_TEXT}\Z")
+#: One ``/``-separated segment of a branch name.
+BRANCH_SEG_TEXT = r"[A-Za-z0-9_][A-Za-z0-9._-]*"
+#: A branch in ``repos[].branches`` only (@security SEC-2026-12-01-collab-watch-config-relax), unanchored: segments
+#: joined by ``/``, so never an empty segment or a leading or trailing ``/``. Its ``/`` is sent as ``%2F``
+#: (``branches/SEG%2FSEG``), so it never adds a path segment.
+BRANCH_TEXT = rf"{BRANCH_SEG_TEXT}(?:/{BRANCH_SEG_TEXT})*"
+#: A whole branch name: :data:`BRANCH_TEXT`, at most 200 characters, never ``..``, ``@{`` or a segment ending
+#: ``.lock``.
+BRANCH_RE = re.compile(rf"^(?=[^\n]{{1,200}}\Z)(?![^\n]*\.\.)(?![^\n]*@\{{)(?![^\n]*\.lock(?:/|\Z)){BRANCH_TEXT}\Z")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}\Z")
 WATCH_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,80}\Z")
 ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}\Z")
@@ -138,18 +148,30 @@ def _env_names(value: Any, where: str) -> list[str]:
 
 
 def _argv_refusal(argv: list[str]) -> str | None:
-    """Why a command-backend argv is refused (a high-rated argv), or None."""
+    """Why a command-backend argv is refused, or None.
+
+    @security SEC-2026-11-30-collab-watch-design 4 and SEC-2026-12-01-collab-watch-config-relax. Refused: a shell or
+    interpreter as ``argv[0]`` (or its realpath); an empty, overlong or control-character argument; ``argv[0]``'s
+    realpath inside a git worktree (the sha256 pin covers the wrapper's bytes, not files it sources from a checkout);
+    a scanner finding rated high in any category but ``PII`` (a home-directory path is PII-shaped, not dangerous);
+    and a credential finding at any severity. The reason never quotes the argv, which stays out of every log.
+    """
     from agentteams.scan import scan_content
 
-    for exe in (os.path.basename(argv[0]), os.path.basename(os.path.realpath(argv[0]))):
+    real = os.path.realpath(argv[0])
+    for exe in (os.path.basename(argv[0]), os.path.basename(real)):
         if exe in INTERPRETERS or _INTERPRETER_RE.match(exe):
-            return f"{exe} is a shell or interpreter (or a link to one); pin the wrapper itself"
+            return "argv[0] is a shell or interpreter (or a link to one); pin the wrapper itself"
     for arg in argv:
         if not arg or len(arg) > MAX_ARG_CHARS or any(ord(c) < 0x20 or ord(c) == 0x7f for c in arg):
             return "an argument is empty, too long or holds a control character"
-    high = [f for f in scan_content("\n".join(argv), "<collab-watch-argv>") if f.severity == "high"]
-    if high:
-        return f"the content scanner rates the argv high ({high[0].category})"
+    why = worktree_refusal(Path(real).parent, "argv[0]", detail=False)   # the detail could quote argv's path
+    if why:
+        return f"{why}; install the wrapper outside every checkout"
+    refused = [f for f in scan_content("\n".join(argv), "<collab-watch-argv>")
+               if f.category == "credential" or (f.severity == "high" and f.category != "PII")]
+    if refused:
+        return f"the content scanner flags the argv ({refused[0].category})"
     return None
 
 
@@ -191,9 +213,9 @@ def _validate_repo(raw: Any, i: int, backends: dict[str, Any]) -> dict[str, Any]
         raise ConfigError(f"{where}: backend {backend!r} is not configured under \"backends\"")
     branches = r.get("branches", [])
     if not isinstance(branches, list) or len(branches) > 20:
-        raise ConfigError(f"{where}.branches: must be a list of at most 20 refs")
+        raise ConfigError(f"{where}.branches: must be a list of at most 20 branch names")
     for b in branches:
-        _match(REF_RE, b, f"{where}.branches")
+        _match(BRANCH_RE, b, f"{where}.branches")
     return {"slug": slug, "backend": backend, "public": public,
             "enabled": _bool(r.get("enabled", True), f"{where}.enabled"),
             "activity": _bool(r.get("activity", False), f"{where}.activity"), "branches": list(branches)}
@@ -303,7 +325,6 @@ def check_config_file(path: Path) -> None:
         ConfigError: It is a symlink or not a regular file, is inside a git worktree (or a ``.git`` pointer on its way
             can't be vetted), isn't owned by the current user, or is group- or world-writable.
     """
-    from agentteams.gitdirs import GitDirError, git_dirs
 
     path = Path(path).absolute()
     try:
@@ -316,12 +337,9 @@ def check_config_file(path: Path) -> None:
         raise ConfigError(f"{path} is not owned by the current user")
     if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
         raise ConfigError(f"{path} is group- or world-writable")
-    try:
-        inside = git_dirs(path.parent)
-    except (GitDirError, OSError) as exc:
-        raise ConfigError(f"can't tell whether {path} is inside a git worktree ({exc})") from exc
-    if inside is not None:
-        raise ConfigError(f"{path} is inside a git worktree; keep the config outside every checkout")
+    why = worktree_refusal(path.parent, str(path))
+    if why:
+        raise ConfigError(f"{why}; keep the config outside every checkout")
 
 
 def repo_config(cfg: dict[str, Any], slug: str) -> dict[str, Any] | None:

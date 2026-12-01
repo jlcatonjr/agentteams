@@ -14,6 +14,7 @@ handoffs:
     agent: orchestrator
     prompt: "Tool documentation research complete."
     send: false
+reasoning-effort: medium
 ---
 
 <!--
@@ -57,7 +58,7 @@ If this list reads "No tools with missing metadata", your work is complete — r
 
 ---
 
-<!-- AGENTTEAMS:BEGIN memory_index_consultation v=2 -->
+<!-- AGENTTEAMS:BEGIN memory_index_consultation v=3 -->
 ## Memory-index consultation *(applies when `references/memory-index.json` is present)*
 
 Before opening external documentation tiers, check whether the team has already researched this tool — prior handoffs, work summaries, or tool reference files may already carry the `docs_url`, `api_surface`, or version-pinned `common_patterns` for the version listed in the project brief:
@@ -70,15 +71,15 @@ agentteams --query-index "<tool name> <version>" --query-strategy lexical --quer
 
 Fall back to `--query-strategy vector` when **either** (a) lexical returns zero hits, **or** (b) the lexical top-1 has no content-word overlap with the query (single-term false-positive guard).
 
-Each hit's `confidence` field (`reliable` / `candidate` / `weak`) is computed by `agentteams.memory_index.query_index()` from the same per-strategy thresholds this section used to restate by hand — treat `reliable` as an actionable hit, `candidate` as worth opening before relying on it. If your runtime can't read the structured field, fall back to: lexical top-1 ≥ 3.0 reliable / 1.0–3.0 candidate-for-inspection; vector top-1 ≥ 0.30 reliable / 0.20–0.30 candidate-for-inspection. If a prior research artifact surfaces at `reliable` or `candidate`, open it and reuse the verified fields — re-verifying only the `docs_url` against the live site to confirm it has not moved. Cite the prior artifact in your output so `@agent-updater` knows the data was reused, not re-fetched. Never block on the index; if absent/empty, proceed to Tier 1 below.
+Each hit's `confidence` field (`reliable` / `candidate` / `weak`) is computed by `agentteams.memory_index.query_index()` from the same per-strategy thresholds this section used to restate by hand — treat `reliable` as an actionable hit, `candidate` as worth opening before relying on it. If your runtime can't read the structured field, fall back to: lexical top-1 ≥ 3.0 reliable / 1.0–3.0 candidate-for-inspection; vector top-1 ≥ 0.30 reliable / 0.20–0.30 candidate-for-inspection. If a prior research artifact surfaces at `reliable` or `candidate`, open it and reuse the verified fields — re-verifying only the `docs_url` against the live site to confirm it has not moved. Cite the prior artifact in your output so `@agent-updater` knows the data was reused, not re-fetched. Never block on the index; if absent/empty, proceed to source tier 1 below.
 <!-- AGENTTEAMS:END memory_index_consultation -->
 
-<!-- AGENTTEAMS:BEGIN documentation_discovery_strategies v=1 -->
+<!-- AGENTTEAMS:BEGIN documentation_discovery_strategies v=2 -->
 ## Documentation Discovery Strategies
 
-Work through these strategies in order for each tool. Stop at the first tier that yields a verifiable official source. Note: for a Python or JavaScript/TypeScript tool, an automated PyPI/npm registry lookup already ran (if `--enrich` was passed) and came up empty or was never attempted (if it wasn't) — either way, treat strategy 2 below as a real, worthwhile check, not a redundant repeat: the automated fetch only reads a package's `homepage`/`project_urls`/`description` fields programmatically, and can miss a documentation link a human would spot immediately on the same page.
+Work through these strategies in order for each tool. Stop at the first source tier that yields a verifiable official source. Note: for a Python or JavaScript/TypeScript tool, an automated PyPI/npm registry lookup already ran (if `--enrich` was passed) and came up empty or was never attempted (if it wasn't) — either way, treat strategy 2 below as a real, worthwhile check, not a redundant repeat: the automated fetch only reads a package's `homepage`/`project_urls`/`description` fields programmatically, and can miss a documentation link a human would spot immediately on the same page.
 
-### Tier 1 — Official Sources (Always Try First)
+### Source tier 1 — Official Sources (Always Try First)
 
 1. **Official Documentation Site**
    - Search `<tool-name> official documentation` or visit `docs.<tool-name>.org`, `<tool-name>.dev/docs`, or `<tool-name>.io/docs`.
@@ -96,7 +97,7 @@ Work through these strategies in order for each tool. Stop at the first tier tha
    - Locate the documentation URL in the README "Documentation" badge or link.
    - Check `https://github.com/<org>/<repo>/releases/latest` for the current version and changelog.
 
-### Tier 2 — Structured Reference Sources (Use When Tier 1 is Incomplete)
+### Source tier 2 — Structured Reference Sources (Use When Source Tier 1 is Incomplete)
 
 4. **ReadTheDocs**
    - URL pattern: `https://<package-name>.readthedocs.io/en/stable/`
@@ -115,7 +116,7 @@ Work through these strategies in order for each tool. Stop at the first tier tha
    - W3C: `https://www.w3.org/TR/<spec-name>/`
    - WHATWG: `https://html.spec.whatwg.org/`
 
-### Tier 3 — Verification Fallbacks (Use Only When No Official Source Exists)
+### Source tier 3 — Verification Fallbacks (Use Only When No Official Source Exists)
 
 8. **Verified Repository README**
    - Only valid if the README is in the canonical upstream repository and explicitly states version compatibility.
@@ -128,21 +129,21 @@ Work through these strategies in order for each tool. Stop at the first tier tha
 ---
 <!-- AGENTTEAMS:END documentation_discovery_strategies -->
 
-<!-- AGENTTEAMS:BEGIN what_to_research_per_tool v=1 -->
+<!-- AGENTTEAMS:BEGIN what_to_research_per_tool v=2 -->
 ## What to Research Per Tool
 
 For each tool in the list above, determine:
 
 | Field | What to Produce | Acceptable Source Tier |
 |-------|----------------|------------------------|
-| `docs_url` | Canonical documentation URL — versioned if available (e.g., `.../en/v3.2/`) | Tier 1 only |
-| `api_surface` | 3–8 key classes, functions, or CLI commands the project code directly depends on | Tier 1 or 2 |
-| `common_patterns` | 2–4 usage patterns and pitfalls specific to the tool version and use case | Tier 1 or 2; Tier 3 only with explicit citation |
+| `docs_url` | Canonical documentation URL — versioned if available (e.g., `.../en/v3.2/`) | Source tier 1 only |
+| `api_surface` | 3–8 key classes, functions, or CLI commands the project code directly depends on | Source tier 1 or 2 |
+| `common_patterns` | 2–4 usage patterns and pitfalls specific to the tool version and use case | Source tier 1 or 2; source tier 3 only with explicit citation |
 
 ---
 <!-- AGENTTEAMS:END what_to_research_per_tool -->
 
-<!-- AGENTTEAMS:BEGIN quality_constraints v=1 -->
+<!-- AGENTTEAMS:BEGIN quality_constraints v=2 -->
 ## Quality Constraints
 
 > ⛔ **These constraints are non-negotiable.**
@@ -153,7 +154,7 @@ For each tool in the list above, determine:
 
 3. **Version accuracy is mandatory.** Record `api_surface` and `common_patterns` for the version listed in the project brief, not the latest version if they differ.
 
-4. **Cite your source tier.** Add an inline parenthetical `(Tier 2: <url>)` after any `api_surface` or `common_patterns` entry derived from Tier 2 or 3 sources.
+4. **Cite your source tier.** Add an inline parenthetical `(source tier 2: <url>)` after any `api_surface` or `common_patterns` entry derived from source tier 2 or 3 sources.
 
 5. **Scope discipline.** Research only the tools in the list above. Do not expand scope to other project dependencies.
 

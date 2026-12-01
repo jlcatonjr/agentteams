@@ -234,27 +234,28 @@ def test_ordinary_fence_is_still_preserved_on_shrink():
 # enriched fence, preserving the enriched body verbatim (strict superset).
 # ---------------------------------------------------------------------------
 
-# Enriched on-disk `available_workflows`: only through Workflow 11, and Workflow 11
+# An enriched, project-extensible fence (`available_workflows` itself is template-owned now, so a
+# stand-in id is used): only through Workflow 11, and Workflow 11
 # carries a project-specific concrete ref (`reports/`) that the fresh template lacks —
 # so a plain re-render both shrinks (loses the ref) AND fails to add the new workflows.
 _WF_EXISTING = (
     "# Orchestrator\n\n"
-    "<!-- AGENTTEAMS:BEGIN available_workflows v=2 -->\n"
+    "<!-- AGENTTEAMS:BEGIN workflow_notes_demo v=2 -->\n"
     "### Workflow 10: Plan\nDraft the plan.\n\n"
     "### Workflow 11: Final Check\nVerify output in `reports/` before closeout.\n"
-    "<!-- AGENTTEAMS:END available_workflows -->\n\n"
+    "<!-- AGENTTEAMS:END workflow_notes_demo -->\n\n"
     "Outside-fence project notes.\n"
 )
 # Fresh render: generic Workflow 11 (no `reports/`) + three brand-new workflows.
 _WF_NEW = (
     "# Orchestrator\n\n"
-    "<!-- AGENTTEAMS:BEGIN available_workflows v=2 -->\n"
+    "<!-- AGENTTEAMS:BEGIN workflow_notes_demo v=2 -->\n"
     "### Workflow 10: Plan\nDraft the plan.\n\n"
     "### Workflow 11: Final Check\nVerify output before closeout.\n\n"
     "### Workflow 12: Spawn-Authority Query Funnel\nFunnel spawn requests.\n\n"
     "### Workflow 13: Scoped Child Orchestrator\nSpawn a scoped child.\n\n"
     "### Workflow 14: Management Directives\nStatus/identity check-in at every pause.\n"
-    "<!-- AGENTTEAMS:END available_workflows -->\n\n"
+    "<!-- AGENTTEAMS:END workflow_notes_demo -->\n\n"
     "Outside-fence project notes.\n"
 )
 

@@ -92,11 +92,11 @@ Run this agent when any of the following is true.
 
 ## Sampling Policy
 
-Select a tier by trigger severity.
+Select a risk tier by trigger severity.
 
-- Tier 1 (low risk): sample `max(20, 10%)`, cap 100.
-- Tier 2 (medium risk): sample `max(35, 15%)`, cap 150.
-- Tier 3 (high risk): sample `max(50, 20%)`, cap 250.
+- Risk tier 1 (low risk): sample `max(20, 10%)`, cap 100.
+- Risk tier 2 (medium risk): sample `max(35, 15%)`, cap 150.
+- Risk tier 3 (high risk): sample `max(50, 20%)`, cap 250.
 
 Mandatory inclusions for every tier:
 

@@ -1,8 +1,9 @@
 """health.py — is collab-watch still watching?
 
 Two problems are checked against the config's stale window: no successful run within it, and a source that has been
-failing for longer than it. A third needs no window: a tracking issue whose filing began but was never confirmed. A notice is raised once per episode (when the first problem appears) and once on
-recovery, never on every run. Problem text is built from timestamps and validated slugs only. Stdlib only.
+failing for longer than it. A third needs no window: a tracking issue whose filing began but was never confirmed.
+A notice is raised once per episode (when the first problem appears) and once on recovery, never on every run.
+Problem text is built from timestamps and validated slugs only. Stdlib only.
 """
 
 from __future__ import annotations
@@ -47,8 +48,9 @@ def find_problems(cfg: dict[str, Any], data: dict[str, Any], now: _dt.datetime) 
             problems.append(f"{slug} failing since {since}")
     unconfirmed = data.get("issue_check")
     if isinstance(unconfirmed, list) and unconfirmed:
-        problems.append(f"{len(unconfirmed)} tracking issue(s) may have been filed without confirmation; "
-                        "check the team repository, then clear issue_check in the state")
+        problems.append(f"{len(unconfirmed)} tracking issue(s) need an operator check (a filing that was never "
+                        "confirmed, or a pending issue whose inbox entry is missing); check the team repository, "
+                        "then clear issue_check in the state")
     return problems
 
 
