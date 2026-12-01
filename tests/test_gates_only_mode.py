@@ -434,6 +434,19 @@ def _off_by_the_default_branch(tmp_path: Path) -> Path:
 
 
 @needs_git
+def _system_trusts_every_directory() -> bool:
+    """True when git's system config already sets ``safe.directory = *`` (some CI images do)."""
+    import shutil
+    import subprocess
+
+    git = shutil.which("git")
+    if git is None:
+        return False
+    out = subprocess.run([git, "config", "--system", "--get-all", "safe.directory"], capture_output=True, text=True,
+                         check=False)
+    return "*" in out.stdout.split()
+
+
 @pytest.mark.parametrize("failure", ["malformed-home-config", "no-git-on-path", "safe-directory"])
 @pytest.mark.parametrize("scenario", ["deleted-locally", "deletion-on-default-branch"])
 def test_any_git_failure_keeps_the_mode_on(tmp_path: Path, monkeypatch, capsys, failure: str,
@@ -453,6 +466,15 @@ def test_any_git_failure_keeps_the_mode_on(tmp_path: Path, monkeypatch, capsys, 
         (tmp_path / "empty-bin").mkdir()
         monkeypatch.setenv("PATH", str(tmp_path / "empty-bin"))
     else:
+        # A CI runner trusts every directory through its global config (`safe.directory = *`), which would make git
+        # answer and turn this failure into a pass. Give git an empty HOME; a system-wide `*` can't be undone here
+        # (the scrubbed git reads system config), so then the case is skipped, never passed.
+        home = tmp_path / "empty-home"
+        home.mkdir()
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+        if _system_trusts_every_directory():
+            pytest.skip("git's system config sets safe.directory=*, so a different owner can't be simulated")
         monkeypatch.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
     capsys.readouterr()
     assert gates_only_mode(team)
