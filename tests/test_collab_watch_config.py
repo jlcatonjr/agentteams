@@ -317,6 +317,15 @@ def test_command_backend_refuses_a_link_whose_realpath_is_inside_a_git_worktree(
         cwc.validate_config(_with_command([str(link)]))
 
 
+def test_an_argv0_under_a_random_looking_directory_is_refused_fail_closed() -> None:
+    """Known limit: a path segment the scanner rates a high-entropy token (macOS's ``/var/folders/<random>``) is
+    refused like a credential; the operator moves the wrapper. Relaxing this for argv[0] would also admit an untyped
+    key in the path, so it stays closed until @security rules (remediation row collab-argv0-entropy-path)."""
+    with pytest.raises(cwc.ConfigError, match="credential") as info:
+        cwc.validate_config(_with_command(["/private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/gh-read"]))
+    assert "p1t6rgxj5" not in str(info.value)
+
+
 def test_an_argv_refusal_never_quotes_the_argv() -> None:
     """The refusal reaches stderr and the service log, so it names a reason, never the argv."""
     for argv in (["/opt/MARKER-a9/bin/bash"], ["/opt/MARKER-a9/x", "MARKER-a9\x01"],

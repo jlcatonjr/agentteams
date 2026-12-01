@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from agentteams.collab_watch import cli, outputs
+from agentteams.collab_watch import config as cwc
 from agentteams.collab_watch import poll as cwp
 from agentteams.collab_watch.budget import FetchError, Response
 from agentteams.collab_watch.health import find_problems, health_transition
@@ -576,8 +577,15 @@ def test_a_slash_branch_is_fetched_with_an_encoded_slash(tmp_path: Path) -> None
     assert State(sd).load().data["heads"] == {f"{UP}@dev/main": sha("a")}
 
 
-def test_a_command_backend_argv_never_reaches_logs_state_or_inbox(tmp_path: Path, capsys) -> None:
-    """SEC-2026-12-01: argv text (a home path, a flag) appears in no output collab-watch writes or prints."""
+def test_a_command_backend_argv_never_reaches_logs_state_or_inbox(tmp_path: Path, capsys,
+                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    """SEC-2026-12-01: argv text (a home path, a flag) appears in no output collab-watch writes or prints.
+
+    The argv check is stubbed here: on a macOS runner ``tmp_path`` sits under ``/var/folders/<random>/``, which the
+    content scanner rates a high-entropy credential, so the real check refuses it (fail-closed; covered in
+    ``test_collab_watch_config.py``). This test is about where argv text goes once accepted.
+    """
+    monkeypatch.setattr(cwc, "_argv_refusal", lambda _argv: None)
     marker = "ARGVMARK-5e1c"
     home = tmp_path / f"{marker}-home"
     home.mkdir()
