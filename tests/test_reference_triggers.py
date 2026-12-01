@@ -40,8 +40,6 @@ READ_LINE_RE = re.compile(r"`(?:[\w.-]+/)*references/[\w./-]+\.reference\.md`")
 KNOWN_DANGLING: dict[str, str] = {
     # Written at run time by an agent or another command, not by a render.
     "references/delivery-receipt.json": "written by a delivery run",
-    "references/eval-suite.json": "written by the eval-suite command",
-    "references/memory-index.json": "written by the memory-index build",
     "references/model-routing.json": "written when model routing is configured",
     "references/security-waivers.log.csv": "created with the first signed waiver",
     "references/bibliography.bib": "supplied by a research project",
