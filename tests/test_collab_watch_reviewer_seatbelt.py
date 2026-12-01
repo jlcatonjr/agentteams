@@ -100,10 +100,17 @@ def test_the_keychain_item_is_unreadable_from_the_child(live, keychain_item) -> 
 
 
 def test_a_profile_without_the_keychain_deny_is_caught(live, keychain_item, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Sensitivity: without the Mach deny, the child reads the item, and the selftest's probe reports it."""
+    """Sensitivity: without both keychain barriers, the child reads the item, and the selftest's probe reports it.
+
+    Both go: on a CI runner the keychain files' read-deny alone already stops ``security`` (the first live run, with
+    only the Mach deny removed, found the item unreadable), so removing one barrier proves nothing about the probe.
+    """
     probe, port, state, listener = live
     service, _secret = keychain_item
+    real_reads = review_child.denied_reads
     monkeypatch.setattr(review_child, "DENIED_MACH_SERVICES", ())
+    monkeypatch.setattr(review_child, "denied_reads",
+                        lambda *a, **k: [p for p in real_reads(*a, **k) if not p.endswith("Keychains")])
     with tempfile.TemporaryDirectory() as scratch:
         bad = selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)), service=service)
     assert any("keychain item" in line for line in bad)

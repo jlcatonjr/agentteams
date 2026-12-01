@@ -56,8 +56,8 @@ DENIED_PREFIXES = ("GH_", "GITHUB_", "RUST_", "XDG_", "DYLD_", "LD_", "OTEL_EXPO
 FIXED_GOOSE_ENV = {"GOOSE_MODE": "chat", "GOOSE_DISABLE_KEYRING": "1", "GOOSE_TELEMETRY_ENABLED": "false",
                    "GOOSE_TELEMETRY_OFF": "1", "OTEL_SDK_DISABLED": "true"}
 _RUN_SUBDIRS = ("home", "tmp", "work")
-#: Mach services the child may not look up: the keychain's server, which ``(allow default)`` would otherwise reach
-#: whatever the keychain files' read-deny says (SEC-2026-12-01-collab-watch-reviewer-impl, 2).
+#: Mach services the child may not look up: the keychain's server, a second barrier beside the keychain files'
+#: read-deny, which ``(allow default)`` would otherwise leave open (SEC-2026-12-01-collab-watch-reviewer-impl, 2).
 DENIED_MACH_SERVICES = ("com.apple.SecurityServer",)
 
 

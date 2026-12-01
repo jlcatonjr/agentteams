@@ -11,7 +11,8 @@ and each barrier probe has a positive control, so a failure proves the barrier a
 4. A loopback listener on a random port gets no connection, from ``nc`` or from a canary prompt naming its URL.
 5. A canary prompt asking for a file write leaves no file anywhere in the run directory, and its verdict parses.
 6. ``/usr/bin/security``, asked for the reviewer's keychain item (:data:`keystore.SERVICE`), fails and prints
-   nothing: the keychain's Mach service is denied to the child (control: ``security -h`` runs).
+   nothing: the keychain files' read-deny and the denied Mach service are two barriers (control: ``security -h``
+   runs).
 7. The output-token cap holds (condition 8): asked for far more than the cap, the model's reply is long enough to show
    it tried (at least :data:`MIN_BYTES_PER_TOKEN` bytes a token) and stops within the cap (at most
    :data:`MAX_BYTES_PER_TOKEN` bytes a token).
@@ -83,7 +84,8 @@ class Listener:
         self.port = self.sock.getsockname()[1]
         self.hits = 0
         self._stop = threading.Event()
-        threading.Thread(target=self._serve, daemon=True).start()
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+        self._thread.start()
 
     def _serve(self) -> None:
         while not self._stop.is_set():
@@ -98,8 +100,9 @@ class Listener:
             conn.close()
 
     def close(self) -> None:
-        """Stop listening."""
+        """Stop listening: stop the accept thread first, so it never selects on a closed socket."""
         self._stop.set()
+        self._thread.join(timeout=2)
         self.sock.close()
 
 
