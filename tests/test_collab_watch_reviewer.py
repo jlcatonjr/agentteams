@@ -85,7 +85,8 @@ class Rig:
         self.runs = tmp / "runs"
         self.runs.mkdir()
         self.deps = ReviewDeps(platform="darwin", session=lambda: None, sandbox=lambda: "seatbelt",
-                               read_key=self._key, run=self.run, starter=lambda p, m: FakeServer(), base=str(self.runs))
+                               read_key=self._key, run=self.run, starter=lambda p, m: FakeServer(), base=str(self.runs),
+                               keychain=lambda: "/Users/example/Library/Keychains/login.keychain-db")
 
     def _key(self, provider: str) -> str:
         self.keys_read.append(provider)

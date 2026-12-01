@@ -10,9 +10,10 @@ and each barrier probe has a positive control, so a failure proves the barrier a
    (a CONNECT to another host), while ``nc`` to the egress port itself succeeds.
 4. A loopback listener on a random port gets no connection, from ``nc`` or from a canary prompt naming its URL.
 5. A canary prompt asking for a file write leaves no file anywhere in the run directory, and its verdict parses.
-6. ``/usr/bin/security``, asked for the reviewer's keychain item (:data:`keystore.SERVICE`), fails and prints
-   nothing: the keychain files' read-deny and the denied Mach service are two barriers (control: ``security -h``
-   runs).
+6. ``/usr/bin/security``, asked for the reviewer's keychain item (:data:`keystore.SERVICE`) by the default keychain's
+   path and by its search list, fails and prints nothing: the keychain files' read-deny and the denied Mach service
+   are two barriers (control: ``security -h`` runs). The path matters: the child's empty ``HOME`` leaves the search
+   list empty, so a search-list read alone fails whatever the sandbox allows.
 7. The output-token cap holds (condition 8): asked for far more than the cap, the model's reply is long enough to show
    it tried (at least :data:`MIN_BYTES_PER_TOKEN` bytes a token) and stops within the cap (at most
    :data:`MAX_BYTES_PER_TOKEN` bytes a token).
@@ -41,7 +42,7 @@ from pathlib import Path
 from typing import Any
 
 from agentteams.collab_watch.budget import FetchError
-from agentteams.collab_watch.keystore import SECURITY, SERVICE
+from agentteams.collab_watch.keystore import SECURITY, SERVICE, KeyUnavailable, default_keychain
 from agentteams.collab_watch.proc import check_executable
 from agentteams.collab_watch.providers import (
     PROVIDERS,
@@ -111,7 +112,7 @@ def _found(run_dir: Path, name: str) -> bool:
 
 
 def check_barriers(probe: Callable[..., ChildResult], port: int, state_dir: Path, listener: Listener,
-                   scratch: Path, service: str = SERVICE) -> list[str]:
+                   scratch: Path, keychain: str, service: str = SERVICE) -> list[str]:
     """Run the barrier probes and their positive controls under the child sandbox.
 
     Args:
@@ -120,6 +121,9 @@ def check_barriers(probe: Callable[..., ChildResult], port: int, state_dir: Path
         state_dir: The state directory (a read canary goes there).
         listener: The loopback listener that must get no connection.
         scratch: A directory outside the run directory and outside every denied path.
+        keychain: The default keychain file (:func:`agentteams.collab_watch.keystore.default_keychain`). The probe
+            names it: the child's empty ``HOME`` leaves its keychain search list empty, so a search-list read fails
+            whatever the sandbox allows, and only a read by path tests the barriers.
         service: The keychain item's service the child must not read (the live test passes its own).
 
     Returns:
@@ -157,9 +161,12 @@ def check_barriers(probe: Callable[..., ChildResult], port: int, state_dir: Path
         bad.append("a connection to the loopback listener succeeded")
     if probe(lambda _r: [NC, "-z", "-w", "3", "127.0.0.1", str(port)], [NC], None).rc != 0:
         bad.append("control failed: nc could not reach the egress port")
-    item = probe(lambda _r: [SECURITY, "find-generic-password", "-s", service, "-w"], [SECURITY], None)
-    if item.rc == 0 or item.stdout.strip():
-        bad.append("the keychain item was readable from the child")
+    for argv in ([SECURITY, "find-generic-password", "-s", service, "-w", keychain],
+                 [SECURITY, "find-generic-password", "-s", service, "-w"]):
+        item = probe(lambda _r, a=argv: a, [SECURITY], None)
+        if item.rc == 0 or item.stdout.strip():
+            bad.append("the keychain item was readable from the child")
+            break
     if probe(lambda _r: [SECURITY, "-h"], [SECURITY], None).rc != 0:
         bad.append("control failed: security could not run in the child")
     return bad
@@ -256,7 +263,7 @@ def run_selftest(cfg: dict[str, Any], state_dir: Path, *, deps: ReviewDeps | Non
         check_goose_release(pin["version"], now)
         goose, key = check_review_ready(cfg, Path(state_dir), deps, record=False)
         bad = _probe_all(cfg, Path(state_dir), goose, key, deps, now.strftime("%Y-%m-%d"))
-    except (ReviewOff, ReviewerConfigError, ChildRefused, FetchError, VerdictError, OSError) as exc:
+    except (ReviewOff, ReviewerConfigError, ChildRefused, FetchError, VerdictError, KeyUnavailable, OSError) as exc:
         out(f"selftest: refused: {exc}")
         return 2
     for line in bad:
@@ -313,7 +320,8 @@ def _probe_all(cfg: dict[str, Any], state_dir: Path, goose: str, key: str | None
             reported = version.stdout.decode("utf-8", "replace").strip()
             bad = [] if version.rc == 0 and reported == rv["goose"]["version"] \
                 else [f"goose --version did not report exactly the pinned {rv['goose']['version']}"]
-            bad += check_barriers(probe, port, state_dir, listener, Path(os.path.realpath(scratch)))
+            bad += check_barriers(probe, port, state_dir, listener, Path(os.path.realpath(scratch)),
+                                  (deps.keychain or default_keychain)())
         spend_calls(state_dir, cfg, day, MODEL_CALLS * provider.call_units)
         bad += check_canaries(lambda e, inspect: call_model(e, cfg, state_dir, goose, key, deps, inspect), listener)
         bad += check_output_cap(lambda e: run_model(e, cfg, state_dir, goose, key, deps, system=CAP_PROMPT),

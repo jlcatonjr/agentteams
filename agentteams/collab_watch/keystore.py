@@ -4,6 +4,9 @@
   :func:`agentteams.collab_watch.terminal.session_from`), then runs ``/usr/bin/security find-generic-password -w`` by
   absolute path after the custody check every backend run gets (:func:`agentteams.collab_watch.proc.check_executable`).
   The key is returned to the caller, which passes it only in the sandboxed child's environment.
+* :func:`default_keychain` names the user's default keychain file (``security default-keychain -d user``), so the
+  selftest's keychain probe can name it explicitly: the child's empty ``HOME`` leaves its search list empty, and a
+  probe that relies on the search list passes whatever the sandbox allows.
 * :func:`store_key_argv` is the installer's ``security add-generic-password ... -w`` with no value after ``-w``, so
   ``security`` prompts for the key on the terminal itself: the key never appears in argv or a file, and the installer
   never sees it.
@@ -89,6 +92,32 @@ def read_key(provider: str, *, platform: str | None = None, session: Callable[[]
     if not key or len(key) > MAX_KEY_CHARS or any(ord(c) < 0x21 or ord(c) == 0x7F for c in key):
         raise KeyUnavailable("the stored key is empty, too long or holds a space or control character")
     return key
+
+
+def default_keychain(*, run: Run | None = None, security: str = SECURITY) -> str:
+    """The user's default keychain file, for the selftest's explicit-path keychain probe.
+
+    Args:
+        run: Runs an argv with an environment (default :func:`agentteams.collab_watch.proc.run_bounded`).
+        security: The keychain tool's absolute path.
+
+    Returns:
+        The keychain file's absolute path.
+
+    Raises:
+        KeyUnavailable: ``security`` fails its custody check or exits non-zero, or names no absolute
+            ``.keychain``/``.keychain-db`` path free of control characters.
+    """
+    try:
+        exe = check_executable(security, None)
+        rc, out, _err = (run or _default_run)([exe, "default-keychain", "-d", "user"], build_env([], {}))
+    except FetchError as exc:
+        raise KeyUnavailable(f"the default keychain could not be found: {exc}") from exc
+    path = out.decode("utf-8", "replace").strip().strip('"')
+    if rc != 0 or not os.path.isabs(path) or not path.endswith((".keychain", ".keychain-db")) \
+            or any(ord(c) < 0x20 or ord(c) == 0x7F for c in path):
+        raise KeyUnavailable("security did not name a default keychain file")
+    return path
 
 
 def store_key_argv(provider: str, security: str = SECURITY) -> list[str]:

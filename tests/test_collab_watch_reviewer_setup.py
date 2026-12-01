@@ -329,6 +329,26 @@ def test_read_key_refuses_off_macos_a_missing_item_or_a_bad_value(tmp_path: Path
                           run=lambda a, e: (rc, out, b""))
 
 
+def test_default_keychain_names_the_users_keychain_file(tmp_path: Path) -> None:
+    sec = tmp_path / "security"
+    write_exe(sec, "")
+    seen: list = []
+    got = keystore.default_keychain(security=str(sec), run=lambda a, e: seen.append((a, dict(e))) or
+                                    (0, b'    "/Users/x/Library/Keychains/login.keychain-db"\n', b""))
+    assert got == "/Users/x/Library/Keychains/login.keychain-db"
+    assert seen[0][0] == [str(sec), "default-keychain", "-d", "user"]
+
+
+@pytest.mark.parametrize("rc,out", [(1, b'"/Users/x/Library/Keychains/login.keychain-db"'), (0, b""),
+                                    (0, b'"login.keychain-db"'), (0, b'"/Users/x/notes.txt"'),
+                                    (0, b'"/Users/x/a\x01.keychain-db"')])
+def test_default_keychain_refuses_anything_but_an_absolute_keychain_path(tmp_path: Path, rc: int, out: bytes) -> None:
+    sec = tmp_path / "security"
+    write_exe(sec, "")
+    with pytest.raises(keystore.KeyUnavailable):
+        keystore.default_keychain(security=str(sec), run=lambda a, e: (rc, out, b""))
+
+
 def test_read_key_refuses_a_group_writable_security_tool(tmp_path: Path) -> None:
     sec = tmp_path / "security"
     write_exe(sec, "")

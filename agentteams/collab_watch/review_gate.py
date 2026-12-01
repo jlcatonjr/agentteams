@@ -131,6 +131,7 @@ class ReviewDeps:
     starter: Callable[..., Any] | None = None
     authorize_private: Callable[[Path, str], None] | None = None
     base: str | None = None
+    keychain: Callable[[], str] | None = None
 
 
 def check_review_ready(cfg: dict[str, Any], state_dir: Path, deps: ReviewDeps, *,

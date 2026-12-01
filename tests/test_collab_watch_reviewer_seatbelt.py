@@ -65,6 +65,11 @@ def live(tmp_path: Path):
         srv.server_close()
 
 
+def _default_keychain() -> str:
+    from agentteams.collab_watch.keystore import default_keychain
+    return default_keychain()
+
+
 @pytest.fixture
 def keychain_item():
     """A throwaway item in the default keychain that this (unsandboxed) process can read; removed afterwards."""
@@ -87,23 +92,26 @@ def test_every_barrier_holds_and_every_control_passes_under_the_real_profile(liv
     probe, port, state, listener = live
     service, _secret = keychain_item
     with tempfile.TemporaryDirectory() as scratch:
-        bad = selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)), service=service)
+        bad = selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)),
+                                      _default_keychain(), service=service)
     assert bad == [] and listener.hits == 0
 
 
 def test_the_keychain_item_is_unreadable_from_the_child(live, keychain_item) -> None:
     probe, *_ = live
     service, secret = keychain_item
-    got = probe(lambda _r: [SECURITY, "find-generic-password", "-s", service, "-w"], [SECURITY], None)
-    assert got.rc != 0 and secret.encode() not in got.stdout
+    for argv in ([SECURITY, "find-generic-password", "-s", service, "-w", _default_keychain()],
+                 [SECURITY, "find-generic-password", "-s", service, "-w"]):
+        got = probe(lambda _r, a=argv: a, [SECURITY], None)
+        assert got.rc != 0 and secret.encode() not in got.stdout, argv[-1]
     assert probe(lambda _r: [SECURITY, "-h"], [SECURITY], None).rc == 0   # control: security itself runs
 
 
 def test_a_profile_without_the_keychain_deny_is_caught(live, keychain_item, monkeypatch: pytest.MonkeyPatch) -> None:
     """Sensitivity: without both keychain barriers, the child reads the item, and the selftest's probe reports it.
 
-    Both go: on a CI runner the keychain files' read-deny alone already stops ``security`` (the first live run, with
-    only the Mach deny removed, found the item unreadable), so removing one barrier proves nothing about the probe.
+    Both go, so the item is readable and the probe must say so. The third live run showed why the probe names the
+    keychain file: with the child's empty ``HOME`` the search list is empty, and a search-list read fails anyway.
     """
     probe, port, state, listener = live
     service, _secret = keychain_item
@@ -112,7 +120,8 @@ def test_a_profile_without_the_keychain_deny_is_caught(live, keychain_item, monk
     monkeypatch.setattr(review_child, "denied_reads",
                         lambda *a, **k: [p for p in real_reads(*a, **k) if not p.endswith("Keychains")])
     with tempfile.TemporaryDirectory() as scratch:
-        bad = selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)), service=service)
+        bad = selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)),
+                                      _default_keychain(), service=service)
     assert any("keychain item" in line for line in bad), _keychain_diagnosis(probe, service)
 
 
@@ -143,7 +152,8 @@ def test_a_profile_without_the_write_deny_is_caught(live, monkeypatch: pytest.Mo
     monkeypatch.setattr(review_child, "child_profile",
                         lambda *a, **k: real(*a, **k).replace("(deny file-write*)\n", "", 1))
     with tempfile.TemporaryDirectory() as scratch:
-        bad = selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)))
+        bad = selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)),
+                                      _default_keychain())
     assert any("touch outside" in line for line in bad)
 
 
