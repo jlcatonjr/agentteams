@@ -283,6 +283,85 @@
       "type": "string",
       "pattern": "^/",
       "description": "The governed team dir whose references/security-decisions.log.csv must hold a PASS for collab-send:<sha256> before send posts a draft."
+    },
+    "reviewer": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Phase 2, the tool-less model reviewer (off by default; macOS only). It relabels coauthor activity entries with a verdict from a model run in Goose under Seatbelt. The provider is a key into a fixed list in code: no host, port or base URL can be set. Coauthor text goes to the provider; a private repository's text needs review_private and the operator's Ed25519 grant collab-review-private:<owner>/<repo>.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "provider": {
+          "enum": [
+            "openrouter",
+            "ollama"
+          ],
+          "default": "openrouter",
+          "description": "openrouter (openrouter.ai:443 through the egress proxy) or ollama (127.0.0.1:11434 through ollama_filter)."
+        },
+        "model": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,99})?(?::[A-Za-z0-9._-]{1,40})?$",
+          "description": "The model id; required when enabled."
+        },
+        "goose": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "version",
+            "sha256"
+          ],
+          "description": "Goose's absolute path, version and sha256, pinned by the installer (a vetted release past the Rule S-10 cooldown).",
+          "properties": {
+            "path": {
+              "type": "string",
+              "pattern": "^/"
+            },
+            "version": {
+              "type": "string",
+              "pattern": "^[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}$"
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        },
+        "review_private": {
+          "type": "boolean",
+          "default": false,
+          "description": "Review entries from repositories not proven public (public: true read through the anonymous backend). Each such repository also needs the operator's Ed25519 grant collab-review-private:<owner>/<repo> in governance_dir."
+        },
+        "max_reviews_per_run": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 8
+        },
+        "max_reviews_per_day": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 50
+        },
+        "max_output_tokens": {
+          "type": "integer",
+          "minimum": 64,
+          "maximum": 2000,
+          "default": 400,
+          "description": "The output-token cap passed to the provider (GOOSE_MAX_TOKENS)."
+        },
+        "retries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2,
+          "default": 0,
+          "description": "Extra attempts after a failed call; each counts against both caps."
+        }
+      }
     }
   }
 }

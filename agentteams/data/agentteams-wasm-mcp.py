@@ -66,7 +66,7 @@ GRANT_SCHEMA = "agentteams-wasm-mcp-grant/v1"
 #: The bundle's modules, in load order: (module name, installed file, sha256). ``wasm_mcp.BUNDLE_SHA256`` equals
 #: these (a test keeps them in step with the packaged files).
 BUNDLE_MODULES: tuple[tuple[str, str, str], ...] = (
-    ("_sandbox_profiles", "_sandbox_profiles.py", "e576f50fdd82dd9d87c92a644f93cc8dd35ed2fc70e2f2345177749ce5ba7ff6"),
+    ("_sandbox_profiles", "_sandbox_profiles.py", "34be9d06961ade6c719172fd0b6ee358f51d0ea6a458589999b4eb010b5b217d"),
     ("wasm_pins", "wasm_pins.py", "ffda17a642ac6bf606e23f20030aee2b361a8bbccbfee36f8733af646424b9df"),
     ("wasm_exec", "wasm_exec.py", "e5e676d7f9ae7f78aa41bc08fc1f523be7e7610f2732614a6d9fb97e5b77421a"),
     ("wasm_guests", "wasm_guests.py", "af3a2cd745190320ff47a1637ea2eb8287bd1cf17a32dcf8c30bbfc7512f0b90"),

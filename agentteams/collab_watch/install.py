@@ -7,7 +7,10 @@ The operator runs it once, from their own terminal. It refuses inside an agent s
    ``backends.gh.path``, ``version`` and ``sha256`` (a gh that changed since the config's own pin is refused unless
    the operator passes ``--repin-gh``); ``gh auth status`` is shown with every token line withheld; on
    Linux notify-send's custody-checked absolute path goes into ``notify.notify_send`` (@security
-   SEC-2026-11-30-collab-watch-design, 3 and 11).
+   SEC-2026-11-30-collab-watch-design, 3 and 11). With ``reviewer.enabled`` on macOS, Goose's path, version and
+   sha256 go into ``reviewer.goose`` after Rule S-10's check (``--repin-goose`` accepts a changed hash), then the
+   provider disclosure is shown and the model key is stored through the keychain's own prompt
+   (:mod:`agentteams.collab_watch.review_install`; SEC-2026-11-30-collab-watch-reviewer-design).
 2. **Snapshot.** The state root (0700, refused in a git worktree) and its ``snapshots/`` directory are created if
    missing. The installed ``agentteams`` package (schemas included), the pinned config and the rendered ``send.sh``
    are written into a new venv-backed snapshot there, recorded in a sha256 manifest and sealed read-only
@@ -52,6 +55,7 @@ from agentteams.collab_watch.config import (
 )
 from agentteams.collab_watch.pins import PinRefused, Run, find_tool, pin_tools
 from agentteams.collab_watch.proc import build_env, run_bounded, scrub_stderr
+from agentteams.collab_watch.review_install import pin_goose, store_key
 from agentteams.collab_watch.sanitize import clean_line, clean_text
 from agentteams.collab_watch.state import StateDirError, check_state_dir, default_state_dir
 from agentteams.collab_watch.terminal import OperatorRefused, check_operator_terminal, session_from
@@ -183,7 +187,8 @@ def _default_source(package_dir: Path, run: Run) -> snap_mod.PackageSource:
 
 
 def _prepare(config_path: Path, watchlist_path: Path | None, interval: int | None, platform: str, run: Run,
-             out: Callable[[str], None], repin_gh: bool) -> tuple[dict[str, Any], dict[str, Any], int]:
+             out: Callable[[str], None], repin_gh: bool,
+             repin_goose: bool = False) -> tuple[dict[str, Any], dict[str, Any], int]:
     """Read the config once, check it and the watchlist, pin the tools, and settle the interval."""
     if interval is not None and (isinstance(interval, bool) or interval < units.MIN_INTERVAL_S):
         raise InstallRefused(f"--interval must be at least {units.MIN_INTERVAL_S} seconds")
@@ -195,6 +200,8 @@ def _prepare(config_path: Path, watchlist_path: Path | None, interval: int | Non
         check_config_file(config_path)
     load_watchlist(watchlist_path, cfg0)
     raw, lines = pin_tools(raw0, platform, run, repin_gh=repin_gh)
+    raw, goose_lines = pin_goose(raw, platform, run, repin=repin_goose)
+    lines += goose_lines
     cfg = validate_config(raw)
     for line in lines:
         out(line)
@@ -206,7 +213,8 @@ def run_install(config_path: Path, watchlist_path: Path | None, state_dir: Path 
                 isatty: Callable[[], bool] | None = None, ask: Callable[[str], str] = input,
                 out: Callable[[str], None] = print, run: Run = _run_default, package_dir: Path | None = None,
                 source_check: Callable[[Path], snap_mod.PackageSource | None] | None = None,
-                make_venv: Callable[[Path], None] = _make_venv, repin_gh: bool = False) -> int:
+                make_venv: Callable[[Path], None] = _make_venv, repin_gh: bool = False, repin_goose: bool = False,
+                interactive: Callable[[list[str]], int] | None = None) -> int:
     """Install the service, in the order the module docstring gives.
 
     Args:
@@ -225,6 +233,8 @@ def run_install(config_path: Path, watchlist_path: Path | None, state_dir: Path 
             :func:`agentteams.collab_watch.wheel_record.check_package_record`).
         make_venv: Creates the snapshot's venv.
         repin_gh: ``--repin-gh``: accept a gh whose sha256 differs from the config's pin.
+        repin_goose: ``--repin-goose``: accept a Goose whose sha256 differs from the config's pin.
+        interactive: Runs the keychain's store command on the operator's terminal (a test double).
 
     Returns:
         :data:`INSTALLED`, :data:`CHECK_FAILED`, :data:`REFUSED` or :data:`PARTIAL`.
@@ -243,7 +253,9 @@ def run_install(config_path: Path, watchlist_path: Path | None, state_dir: Path 
 
     try:
         check_operator_terminal(lambda: session_from(env), isatty)
-        raw, cfg, interval = _prepare(config_path, watchlist_path, interval, platform, run, out, repin_gh)
+        raw, cfg, interval = _prepare(config_path, watchlist_path, interval, platform, run, out, repin_gh,
+                                      repin_goose)
+        store_key(cfg, platform, ask=ask, out=out, interactive=interactive)
         root = check_state_dir(state_dir or default_state_dir(env, platform))
         parent = check_state_dir(root / SNAPSHOTS)
         package_dir = package_dir or Path(agentteams.__file__).resolve().parent
@@ -303,6 +315,8 @@ def run_install(config_path: Path, watchlist_path: Path | None, state_dir: Path 
     out("\n".join("  " + c for c in units.load_commands(platform, files, os.getuid())))
     out("To remove it later:")
     out("\n".join("  " + c for c in remove))
+    if cfg["reviewer"]["enabled"] and platform == "darwin":
+        out("The reviewer stays off until its selftest passes: " + " ".join(argv[:-1] + ["selftest"]))
     return INSTALLED
 
 

@@ -6,6 +6,9 @@ The order is the guarantee:
    applied to the state only when every read for that source succeeded (all or nothing per source). A failed source
    keeps its old heads and cursor, so the next run retries the whole window.
 2. **Persist.** New entries go into the state's outbox, and the state is saved, **before any side effect**.
+   With the phase 2 reviewer on, it then relabels the persisted outbox's activity entries in place
+   (:func:`agentteams.collab_watch.reviewer.review_outbox`); an ``auto_closed`` entry is still delivered and counted,
+   but never opens a tracking issue.
 3. **Deliver.** The inbox is appended (idempotent by entry id), the outbox cleared and saved, the Markdown inbox
    re-rendered, one counts-only notification shown, and pending tracking issues filed one at a time, each saved as it
    lands. A crash anywhere in step 3 repeats nothing and loses nothing on the next run.
@@ -32,6 +35,7 @@ from agentteams.collab_watch.state import State
 
 Notifier = Callable[[str, str], "str | None"]
 IssueFiler = Callable[[dict[str, Any], dict[str, Any], dict[str, int], int], int]
+Reviewer = Callable[[State, dict[str, Any]], None]
 
 
 def _too_soon(data: dict[str, Any], now: _dt.datetime, interval: int) -> bool:
@@ -78,7 +82,7 @@ def _read_sources(cfg: dict[str, Any], watchlist: list[dict[str, Any]], st: Stat
 
 def run_poll(cfg: dict[str, Any], watchlist: list[dict[str, Any]], state_dir: Path, *,
              backends: Mapping[str, Backend], now: _dt.datetime | None = None, notifier: Notifier | None = None,
-             issue_filer: IssueFiler | None = None) -> dict[str, Any]:
+             issue_filer: IssueFiler | None = None, reviewer: Reviewer | None = None) -> dict[str, Any]:
     """Run one poll. The caller holds the state directory's lock.
 
     Args:
@@ -90,6 +94,7 @@ def run_poll(cfg: dict[str, Any], watchlist: list[dict[str, Any]], state_dir: Pa
         notifier: Shows one notification ``(title, message)`` and returns an error or None; None shows none.
         issue_filer: Files one tracking issue (default :func:`agentteams.collab_watch.outputs.file_tracking_issue`);
             used only when ``tracking_issue.enabled``.
+        reviewer: Relabels the persisted outbox in place (the phase 2 reviewer); None reviews nothing.
 
     Returns:
         A summary: ``skipped`` (a reason) when the run was too soon, else counts, delivered entry ids, issues filed
@@ -122,6 +127,11 @@ def run_poll(cfg: dict[str, Any], watchlist: list[dict[str, Any]], state_dir: Pa
     if not summary["errors"]:
         st.data["last_ok_run"] = stamp
     st.save()
+    if reviewer is not None and st.data["outbox"]:
+        reviewer(st, summary)   # relabels only; the outbox is already saved, so a crash here loses nothing
+        closed = {e["id"] for e in st.data["outbox"] if e.get("action") == "auto_closed"}
+        st.data["issue_pending"] = [i for i in st.data["issue_pending"] if i not in closed]
+        st.save()
 
     # 3. Deliver.
     delivered = outputs.append_inbox(state_dir, st.data["outbox"])

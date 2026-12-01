@@ -572,19 +572,26 @@ def test_every_gate_call_site_is_listed():
                 assert "_assert_destructive_action_allowed" not in text and "check_clearance" not in text
             elif arg in {"action", "halt_id"} and path.name == "collab_send_gate.py":
                 # collab-send:<64 hex> (check_send refuses any other shape before its gate calls) and the per-repository
-                # grant collab-send-target:<owner>/<name> (target_action), whose HALT scan also covers the family.
+                # grants collab-send-target:<owner>/<name> and collab-review-private:<owner>/<name> (grant_action,
+                # refusing any other kind), whose HALT scan also covers the family.
                 from agentteams.cli.collab_send_gate import (
                     _SEND_ACTION_RE,
+                    GRANT_KINDS,
+                    REVIEW_PRIVATE_KIND,
                     SEND_FAMILY,
                     TARGET_KIND,
+                    grant_action,
                     target_action,
                 )
 
-                assert {SEND_FAMILY, TARGET_KIND} <= set(GATE_ACTIONS)
+                assert {SEND_FAMILY, *GRANT_KINDS} <= set(GATE_ACTIONS)
+                assert GRANT_KINDS == (TARGET_KIND, REVIEW_PRIVATE_KIND)
                 assert _SEND_ACTION_RE.pattern == r"^collab-send:[0-9a-f]{64}\Z"
                 assert target_action("O/R") == "collab-send-target:o/r"
-                assert text.count("action = target_action(repo)") == 1
-                assert "for halt_id in (TARGET_KIND, action):" in text
+                assert grant_action(REVIEW_PRIVATE_KIND, "O/R") == "collab-review-private:o/r"
+                assert text.count("action = grant_action(kind, repo)") == 1
+                assert "if kind not in GRANT_KINDS:" in text
+                assert "for halt_id in (kind, action):" in text
                 assert text.index("if not isinstance(action, str) or not _SEND_ACTION_RE.match(action):") < \
                     text.index("check_clearance(governance_dir, action=action")
             elif arg == "lineage_action" and path.name == "toolchain_group.py":

@@ -1,4 +1,4 @@
-"""cli.py — ``python -m agentteams.collab_watch {validate,poll,health,draft,send,install,uninstall}``.
+"""cli.py — ``python -m agentteams.collab_watch {validate,poll,health,draft,send,install,uninstall,selftest}``.
 
 * With tracking issues on, every command first refuses a config file that is a symlink, inside a git worktree, not
   the user's own, or group- or world-writable (SEC-2026-11-30-collab-watch-engine-impl, M6).
@@ -6,6 +6,11 @@
   refused) and reads nothing from GitHub.
 * ``poll`` runs one poll (:func:`agentteams.collab_watch.poll.run_poll`) and then a health check. With tracking
   issues enabled it refuses to run inside an agent session (@security SEC-2026-11-30-collab-watch-design, 2).
+* ``poll`` runs the phase 2 reviewer after the outbox is persisted when ``reviewer.enabled`` is set, unless
+  ``--no-review`` is given (:func:`agentteams.collab_watch.reviewer.review_outbox`; it refuses itself inside an agent
+  session, off macOS, and until the selftest has passed for the pinned Goose).
+* ``selftest`` tests the reviewer's barriers and records the Goose that passed
+  (:func:`agentteams.collab_watch.selftest.run_selftest`); exit 0 passed, 1 failed, 2 refused.
 * ``health`` reports, and raises a notice once per episode and once on recovery.
 * ``draft`` writes a notice draft (:mod:`agentteams.collab_watch.drafts`); it sends nothing.
 * ``install`` is the operator-run service installer (:mod:`agentteams.collab_watch.install`): a sealed snapshot, a
@@ -74,6 +79,9 @@ def build_parser() -> argparse.ArgumentParser:
     for name, text in (("poll", "run one poll, then a health check"), ("health", "report the service's health")):
         p = sub.add_parser(name, help=text)
         p.add_argument("--no-notify", action="store_true", help="show no desktop notification")
+        if name == "poll":
+            p.add_argument("--no-review", action="store_true", help="skip the phase 2 model reviewer this run")
+    sub.add_parser("selftest", help="operator only: test the reviewer's sandbox barriers and record the Goose")
     d = sub.add_parser("draft", help="write a notice draft (sends nothing)")
     d.add_argument("--repo", required=True, help="the target repository, owner/name")
     d.add_argument("--kind", required=True, choices=TARGET_KINDS)
@@ -86,6 +94,8 @@ def build_parser() -> argparse.ArgumentParser:
     i.add_argument("--interval", type=int, help="seconds between polls (default limits.min_poll_interval_s; >= 300)")
     i.add_argument("--repin-gh", action="store_true",
                    help="accept a gh whose sha256 differs from the config's pin (after checking the upgrade)")
+    i.add_argument("--repin-goose", action="store_true",
+                   help="accept a Goose whose sha256 differs from the reviewer's pin (after checking the upgrade)")
     sub.add_parser("uninstall", help="print the commands that stop and remove the service (runs nothing)")
     return ap
 
@@ -110,9 +120,11 @@ def _err(msg: str) -> None:
 
 
 def _health(cfg: dict[str, Any], state_dir: Path, notifier: Callable[[str, str], str | None] | None) -> list[str]:
+    from agentteams.collab_watch.reviewer import reviewer_problems
+
     st = State(state_dir).load()
     now = utc_now()
-    problems = find_problems(cfg, st.data, now)
+    problems = find_problems(cfg, st.data, now) + reviewer_problems(cfg, state_dir, st.data)
     notice = health_transition(st.data, problems, iso(now))
     st.save()
     if notice and notifier is not None:
@@ -120,9 +132,19 @@ def _health(cfg: dict[str, Any], state_dir: Path, notifier: Callable[[str, str],
     return problems
 
 
+def _reviewer(cfg: dict[str, Any], args: argparse.Namespace, deps: Any) -> Callable[..., None] | None:
+    if not cfg["reviewer"]["enabled"] or args.no_review:
+        return None
+    from agentteams.collab_watch.reviewer import review_outbox
+
+    def review(st: State, summary: dict[str, Any]) -> None:
+        review_outbox(cfg, st, utc_now().strftime("%Y-%m-%d"), summary, deps)
+    return review
+
+
 def main(argv: list[str] | None = None, *, backends: dict[str, Any] | None = None,
          notifier: Callable[[str, str], str | None] | None = None,
-         session: Callable[[], str | None] | None = None) -> int:
+         session: Callable[[], str | None] | None = None, reviewer_deps: Any = None) -> int:
     """Run the command line.
 
     Args:
@@ -130,6 +152,7 @@ def main(argv: list[str] | None = None, *, backends: dict[str, Any] | None = Non
         backends: Backend doubles for tests (default built from the config).
         notifier: A notification double for tests (default the desktop notification).
         session: The agent-session detector (default ``agentteams.cli.dev_merge.agent_session``).
+        reviewer_deps: The reviewer's dependencies (:class:`agentteams.collab_watch.reviewer.ReviewDeps`; tests).
 
     Returns:
         The exit code.
@@ -157,7 +180,7 @@ def main(argv: list[str] | None = None, *, backends: dict[str, Any] | None = Non
         from agentteams.collab_watch.install import run_install
 
         return run_install(args.config.absolute(), args.watchlist, args.state_dir, interval=args.interval,
-                           repin_gh=args.repin_gh)
+                           repin_gh=args.repin_gh, repin_goose=args.repin_goose)
     try:
         cfg = load_config(args.config)
         if cfg["tracking_issue"]["enabled"]:
@@ -190,16 +213,21 @@ def main(argv: list[str] | None = None, *, backends: dict[str, Any] | None = Non
     except StateDirError as exc:
         _err(f"refused: {exc}")
         return 2
-    if notifier is None and not args.no_notify:
+    quiet = getattr(args, "no_notify", False)
+    if notifier is None and not quiet:
         def notifier(title: str, message: str) -> str | None:
             return outputs.desktop_notify(title, message, cfg)
-    elif args.no_notify:
+    elif quiet:
         notifier = None
     lock = Lock(state_dir)
     try:
         if not lock.acquire():
             _err("another run holds the lock; exiting")
             return 0
+        if args.cmd == "selftest":
+            from agentteams.collab_watch.selftest import run_selftest
+
+            return run_selftest(cfg, state_dir, deps=reviewer_deps)
         if args.cmd == "health":
             problems = _health(cfg, state_dir, notifier)
             print("healthy" if not problems else "UNHEALTHY: " + "; ".join(problems))
@@ -209,7 +237,7 @@ def main(argv: list[str] | None = None, *, backends: dict[str, Any] | None = Non
         def filer(entry: dict[str, Any], c: dict[str, Any], counts: dict[str, int], today: int) -> int:
             return outputs.file_tracking_issue(entry, c, counts, today, session=detector)
         summary = run_poll(cfg, watchlist, state_dir, backends=backends or make_backends(cfg), notifier=notifier,
-                           issue_filer=filer)
+                           issue_filer=filer, reviewer=_reviewer(cfg, args, reviewer_deps))
         print(json.dumps(summary, indent=1, sort_keys=True))
         if "skipped" not in summary:
             _health(cfg, state_dir, notifier)

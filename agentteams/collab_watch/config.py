@@ -233,11 +233,12 @@ def validate_config(raw: Any) -> dict[str, Any]:
             anonymous backend on a repository not marked public, a refused environment name or command argv, or a
             tracking issue whose repository isn't the config's own ``team_repo`` or whose ``gh`` isn't sha256-pinned,
             or a malformed notice-draft policy (``allowed_targets``, ``allowed_recipients``, ``drafts_dir``,
-            ``governance_dir``).
+            ``governance_dir``), or a malformed ``reviewer`` block
+            (:func:`agentteams.collab_watch.providers.validate_reviewer`).
     """
     c = _keys(raw, "config", {"version", "team_repo", "operator", "repos"},
               {"coauthors", "ignore_authors", "backends", "limits", "notify", "tracking_issue", "health",
-               "allowed_targets", "allowed_recipients", "drafts_dir", "governance_dir"})
+               "allowed_targets", "allowed_recipients", "drafts_dir", "governance_dir", "reviewer"})
     if c["version"] != 1:
         raise ConfigError("config.version: must be 1")
     team_repo = _match(SLUG_RE, c["team_repo"], "team_repo")
@@ -279,9 +280,15 @@ def validate_config(raw: Any) -> dict[str, Any]:
         if backends["gh"]["sha256"] is None:
             raise ConfigError("tracking_issue: filing needs backends.gh.sha256 set; an unpinned gh follows its "
                               "package manager's symlink, so an unvetted upgrade would hold the write path")
+    from agentteams.collab_watch.providers import ReviewerConfigError, validate_reviewer
+
+    try:
+        reviewer = validate_reviewer(c.get("reviewer"))
+    except ReviewerConfigError as exc:
+        raise ConfigError(str(exc)) from exc
     return {"version": 1, "team_repo": team_repo, "operator": operator, **people, "backends": backends,
             "repos": repos, "limits": limits, "health": health, "notify": notify, "tracking_issue": tracking,
-            **_validate_send_policy(c)}
+            **_validate_send_policy(c), "reviewer": reviewer}
 
 
 def check_config_file(path: Path) -> None:

@@ -313,7 +313,7 @@ def test_activating_families_follow_the_gates_cap_calls():
     one_shot_kinds = {getattr(sandbox_effects, name) for name in one_shot}
     expected = {
         "adopt_merge_gate.py": {adopt_merge_gate.ACTION},
-        "collab_send_gate.py": {collab_send_gate.TARGET_KIND},
+        "collab_send_gate.py": set(collab_send_gate.GRANT_KINDS),
         "reconcile_apply_gate.py": {reconcile_apply_gate.ACTION},
         "s10_deprecation_gate.py": {s10_deprecation_gate.DEPRECATION_ACTION},
         "s10_exempt_gate.py": {s10_exempt_gate.S10_EXEMPT_KIND},

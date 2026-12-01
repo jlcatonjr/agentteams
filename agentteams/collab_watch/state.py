@@ -30,7 +30,8 @@ STATE_FILE = "state.json"
 MAX_STATE_BYTES = 16 << 20
 #: How many seen event ids are kept (newest first).
 MAX_SEEN = 5000
-_SECTIONS = ("heads", "cursors", "blockers", "seen", "sources", "issues", "issue_days", "issue_begun", "rate", "health")
+_SECTIONS = ("heads", "cursors", "blockers", "seen", "sources", "issues", "issue_days", "issue_begun", "rate", "health",
+             "reviewer")
 _LISTS = ("outbox", "issue_pending", "issue_check")
 
 
