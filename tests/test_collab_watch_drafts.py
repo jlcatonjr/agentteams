@@ -165,6 +165,42 @@ def test_check_draft_accepts_a_url_reference_to_an_allowed_target(tmp_path: Path
     drafts.check_draft(cfg_for(tmp_path), TARGET, [COAUTHOR], f"see {url}")
 
 
+@pytest.mark.parametrize("body", [
+    "[the issue](/octo-org/example/issues/20)",
+    "[x](//evil.example/path)",
+    "[x](https:/octo-org/example/issues/20)",
+    "[x](https:\\\\evil.example)",
+    "[x](../pull/20)",
+    "[x](20)",
+    "[x]()",
+    "[x]( </octo-org/example/issues/20> )",
+    "[x][r]\n\n[r]: /octo-org/example/issues/20",
+    "text\n   [r]: <../issues/20>",
+    '<a href="/octo-org/example/issues/20">x</a>',
+    "<a href=/x>x</a>",
+    "<A HREF='../pull/20'>x</A>",
+    '<a title="t" href="20">x</a>',
+    "<img src=//evil.example/x.png>",
+    '<img src="https://example.com/a.png" srcset="/b.png 2x">',
+    # Encoded forms are decoded before matching, like the reference checks.
+    "[x](&#x2F;octo-org/example/issues/20)",
+    "[x](%2Focto-org/example/issues/20)",
+])
+def test_check_draft_refuses_a_link_target_that_is_not_absolute(tmp_path: Path, body: str) -> None:
+    """#681: GitHub resolves a relative link target against the comment's page, past the github.com URL check."""
+    with pytest.raises(drafts.DraftError, match="isn't an absolute URL"):
+        drafts.check_draft(cfg_for(tmp_path), TARGET, [COAUTHOR], f"see {body}")
+
+
+@pytest.mark.parametrize("body", [
+    "[docs](https://example.com/guide)", f"[the PR](https://github.com/{UP}/pull/19)", "[below](#details)",
+    "[mail](mailto:someone@example.com)", '<a href="https://example.com/x">x</a>', "[r]: https://example.com/r",
+    "a path like /usr/local/bin in prose", "data = 5 and src = 3, which are not tags",
+])
+def test_check_draft_accepts_absolute_and_fragment_link_targets(tmp_path: Path, body: str) -> None:
+    drafts.check_draft(cfg_for(tmp_path), TARGET, [COAUTHOR], f"see {body}")
+
+
 def test_check_draft_refuses_a_body_the_content_scanner_flags(tmp_path: Path) -> None:
     token = "ghp_" + "a" * 36   # built at runtime: no literal credential in this file
     with pytest.raises(drafts.DraftError, match="content scanner"):

@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (collab-watch drafts: a relative link target is refused; send-target grant expiry is tested)
+
+- **Drafts refuse a link target that isn't absolute (#681).** A Markdown inline link or reference definition, or an
+  HTML URL attribute (`href`, `src` and the like), must target an `http://`, `https://` or `mailto:` URL or a bare
+  `#fragment`. GitHub resolves `/owner/repo/issues/N`, `//host/path`, `https:/path`, `../pull/N` and a bare `N`
+  against the comment's own page, so each could reach an issue the `github.com` URL check never sees. Checked on the
+  body as written and on its decoded forms, at draft time and again at send time. `drafts.py` stays integrity-pinned.
+- **A send-target grant stands until the earlier of its row's signed `expires_at` and 90 days from its signed date.**
+  The gate already did this (`capped_by_expiry`, bl48-59); tests now pin it for send targets, including carry-over past
+  the row's expiry.
+
 ### security (collab-watch: a lost state never refiles, a plain 403 pauses one repository, oversized files are handled)
 
 - **What changed:**
@@ -16,11 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     first keeps them. A corrupt state, or a missing one beside an existing inbox, is also an error and a
     notification on the next poll; a new, empty state directory stays quiet.
   - **A 403 is a rate limit only when GitHub says so (F8).** `Retry-After`, `X-RateLimit-Remaining: 0` or a JSON
-    `message` with GitHub's rate-limit text (the secondary limit) on a 403, and every 429, back off the backend as
-    before, on all three backends. Only `message` is read, never `documentation_url`. A plain 403, such as a
-    repository the token can't read, now fails only that repository for the run; it no longer pauses every
-    repository on the backend for 300 s on every run. The run's error names the repository that started a
-    backoff.
+    `message` with GitHub's rate-limit text (the primary or secondary limit, or the older abuse-detection wording) on
+    a 403, and every 429, back off the backend as before, on all three backends. Only `message` is read, never
+    `documentation_url`. A plain 403, such as a repository the token can't read, now fails only that repository for
+    the run; it no longer pauses every repository on the backend for 300 s on every run. The run's error names the
+    repository that started a backoff.
   - **Size caps (F9).** When a delivery would take `inbox.jsonl` past 64 MiB, it is moved to
     `inbox.jsonl.full-STAMP` and a new one started, carrying the entries still pending a tracking issue; the run
     reports it. The new inbox is fsynced before the old one is linked aside and replaced, so a crash loses nothing.
@@ -605,8 +616,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `gh`, by its absolute path, with `GH_PROMPT_DISABLED=1` and never `GH_DEBUG`;
   - `command`, a sha256-pinned helper with no shell, a 30 s timeout and a 10 MiB stdout cap;
   - `anonymous`, opt-in for a public repository, at most 60 requests an hour.
-- **Rate limits.** Each run has a request cap. `Retry-After`, `X-RateLimit-Remaining: 0`, a 403 or a 429 starts a
-  backoff, and a run within five minutes of the last does nothing.
+- **Rate limits.** Each run has a request cap. `Retry-After`, `X-RateLimit-Remaining: 0`, a rate-limited 403 or a 429
+  starts a backoff, and a run within five minutes of the last does nothing.
 - **State** is applied all or nothing per repository. It lives in a 0700 directory outside every git worktree, and the
   outbox is saved before any side effect.
 - **Untrusted text** is bounded, stripped of control characters, and stored only under `*_untrusted` keys. In the
@@ -736,8 +747,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   installer never sees it. `poll --no-review` skips the reviewer.
 - **Linux:** the reviewer refuses, and `health` says why: until a network relay can confine a bwrap child to the
   provider host.
-- `reviewer.py`, `selftest.py`, `keystore.py`, `review_child.py`, `providers.py`, `review_install.py`, `activity.py`
-  and the config schema are integrity-pinned (SEC-2026-11-30-collab-watch-reviewer-design).
+- `reviewer.py`, `review_gate.py`, `selftest.py`, `keystore.py`, `review_child.py`, `providers.py`, `review_install.py`,
+  `activity.py` and the config schema are integrity-pinned (SEC-2026-11-30-collab-watch-reviewer-design).
 
 ### security (the Ollama filter refuses any multi-segment model name, and caps concurrent requests)
 

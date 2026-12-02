@@ -72,7 +72,7 @@
     "agentteams/collab_watch/cli.py": "081ea0ee5af8eff39b64f19e3d846ba27874d4bf907154c4654ab34346a09eb3",
     "agentteams/collab_watch/clock.py": "7701a4ce99bff0b58f73c24493766cc535136c35c9ca21f90fca3bb2f09d910e",
     "agentteams/collab_watch/config.py": "acb69d5e6b39588ef88a5244593fb7aa3406e069a7e323a2cd8dbca9fc7ede34",
-    "agentteams/collab_watch/drafts.py": "19ef65c123d713e00e80a65575a4d30c4296d68d9b7f6c68fe701108900f8d47",
+    "agentteams/collab_watch/drafts.py": "0113e19cacab8b592c8b1b78e6d342e3eaa45c60d3fe3d6f96786dee27a30451",
     "agentteams/collab_watch/fetch.py": "d1ef6c9be2e24a2238ecd27de64a1b99873046c435750c38e82e29ff09c12541",
     "agentteams/collab_watch/install.py": "6846ad20b0c7eb012f79cf38e72358a629d4628644d73125f91acdc48b4faa41",
     "agentteams/collab_watch/keystore.py": "1471bc107c63aaec9ac61023c9685a455145c8bb73e967b42d88e6a6e3770fd2",
