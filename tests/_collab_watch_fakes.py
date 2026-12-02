@@ -113,3 +113,24 @@ def gh_script(record: Path, status_line: str = "HTTP/2.0 200 OK", headers: str =
         f"sys.stdout.write({status_line!r} + '\\n' + {headers!r} + '\\n\\n' + {reply!r})\n"
         f"sys.exit({rc})"
     )
+
+
+def _shipped_goose() -> tuple[dict[str, str], dict[str, str]]:
+    from agentteams.collab_watch import providers
+
+    return dict(providers.GOOSE_RELEASES), dict(providers.GOOSE_WITHDRAWN)
+
+
+#: The shipped Goose tables (vetted, withdrawn), read at import, before any test stands a vetted release in.
+SHIPPED_GOOSE = _shipped_goose()
+#: The Goose release these tests pin. No release is vetted in the shipped table (1.37.0 was withdrawn under an S-10
+#: HALT), so tests that need a vetted one stand this in with :func:`vet_test_goose`.
+TEST_GOOSE = "1.37.0"
+
+
+def vet_test_goose(monkeypatch: Any) -> None:
+    """Treat :data:`TEST_GOOSE` as vetted and not withdrawn, for tests of the machinery rather than of the table."""
+    from agentteams.collab_watch import providers
+
+    monkeypatch.setattr(providers, "GOOSE_RELEASES", {TEST_GOOSE: "2026-06-03T19:37:45Z"})
+    monkeypatch.setattr(providers, "GOOSE_WITHDRAWN", {})

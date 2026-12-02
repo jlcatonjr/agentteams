@@ -29,6 +29,7 @@ from agentteams.collab_watch.providers import PROVIDERS
 from agentteams.collab_watch.review_gate import ReviewDeps, ReviewOff
 from agentteams.collab_watch.reviewer import VerdictError, parse_verdict
 from agentteams.collab_watch.state import State, check_state_dir
+from tests._collab_watch_fakes import SHIPPED_GOOSE
 from tests._collab_watch_fakes import (
     COAUTHOR,
     PUB,
@@ -41,6 +42,15 @@ from tests._collab_watch_fakes import (
     write_exe,
 )
 from tests._sandbox_gate_helpers import _log, _row, _stub_sig, _team
+
+
+@pytest.fixture(autouse=True)
+def _vetted_goose(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests exercise the reviewer's machinery with a stand-in vetted Goose (the shipped table is empty)."""
+    from tests._collab_watch_fakes import vet_test_goose
+
+    vet_test_goose(monkeypatch)
+
 
 KEY = "sk-or-v1-" + "k" * 40
 DAY = "2026-11-30"
@@ -190,6 +200,43 @@ def test_the_shipped_proxy_refuses_every_other_host() -> None:
         srv.shutdown()
         srv.server_close()
         upstream.close()
+
+
+# ------------------------------------------------------------------------- Rule S-10: Goose 1.37.0 is withdrawn
+def _ship_goose_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agentteams.collab_watch import providers
+
+    monkeypatch.setattr(providers, "GOOSE_RELEASES", dict(SHIPPED_GOOSE[0]))
+    monkeypatch.setattr(providers, "GOOSE_WITHDRAWN", dict(SHIPPED_GOOSE[1]))
+
+
+def test_the_shipped_table_vets_no_goose_and_withdraws_1_37_0(monkeypatch: pytest.MonkeyPatch) -> None:
+    """@security HALT SEC-2026-12-02-collab-watch-goose-s10: 1.37.0 is in range of three high advisories."""
+    from agentteams.collab_watch.providers import ReviewerConfigError, check_goose_release
+
+    assert SHIPPED_GOOSE[0] == {} and "1.37.0" in SHIPPED_GOOSE[1]
+    _ship_goose_tables(monkeypatch)
+    now = dt.datetime(2026, 12, 31, tzinfo=dt.UTC)
+    with pytest.raises(ReviewerConfigError, match=r"withdrawn: known vulnerable: GHSA-r5pp"):
+        check_goose_release("1.37.0", now)
+    with pytest.raises(ReviewerConfigError, match="none is vetted yet"):
+        check_goose_release("1.61.1", now)
+
+
+def test_a_config_pinned_to_a_withdrawn_goose_stops_reviewing(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Goose installed before the withdrawal stops at the next review, in health and in the selftest."""
+    assert rig.review(entry()).data["outbox"][0]["review"]["status"] == "reviewed"   # control: vetted, it reviews
+    _ship_goose_tables(monkeypatch)
+    before = len(rig.calls)
+    st = rig.review(entry(2))
+    assert "withdrawn" in st.data["outbox"][0]["review"]["reason"] and len(rig.calls) == before
+    with pytest.raises(ReviewOff, match="withdrawn"):
+        review_gate.check_pinned_goose(rig.cfg)
+    [problem] = review_gate.reviewer_problems(rig.cfg, rig.sd, {"reviewer": {}}, platform="darwin")
+    assert "withdrawn" in problem and "GHSA-5pvv" in problem
+    out: list[str] = []
+    assert selftest.run_selftest(rig.cfg, rig.sd, deps=rig.deps, out=out.append) == 2
+    assert any("withdrawn" in line for line in out)
 
 
 # ------------------------------------------------------------------------------------- operator ruling: macOS only

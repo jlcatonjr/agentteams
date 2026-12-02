@@ -460,9 +460,13 @@ day cap, at the same cost as reviews. Exit codes: 0 passed, 1 a check failed (re
 
 **Installing.** With the reviewer enabled on macOS, `install`:
 
-1. pins Goose's path, version and sha256 in `reviewer.goose`. The version must be a vetted release (1.37.0) past Rule
-   S-10's 14-day cooldown. A Goose whose hash differs from the config's pin is refused unless the operator passes
-   `--repin-goose`;
+1. pins Goose's path, version and sha256 in `reviewer.goose`. The version must be a vetted release past Rule S-10's
+   14-day cooldown. **No release is vetted at present:** 1.37.0, the release the reviewer was built against, was
+   withdrawn under an `@security` HALT (SEC-2026-12-02-collab-watch-goose-s10) because it is in range of three high
+   advisories (GHSA-r5pp-p5r8-466r, GHSA-5pvv-4hwj-j3mj, GHSA-48cx-gcc2-3hmh, fixed in 1.61.1), so `install` refuses
+   every Goose. A config already pinned to 1.37.0 stops reviewing, and `health` and `selftest` say why. A re-pin
+   (1.61.1 or later) is a code change and a review. A Goose whose hash differs from the config's pin is refused
+   unless the operator passes `--repin-goose`;
 2. shows the data-sharing disclosure and asks the operator to type `KEY`, or `SKIP` to keep a stored key. `KEY` runs
    `security add-generic-password` for the service `agentteams-collab-watch-reviewer` and account `openrouter`, with
    `-w` last and no value, on the operator's terminal,

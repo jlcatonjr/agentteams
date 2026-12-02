@@ -71,9 +71,16 @@ MACOS_ONLY = ("the reviewer is macOS only until a network relay can confine a bw
               "(operator ruling 2026-11-30)")
 #: Ollama's own loopback address; the reviewer reaches it only through ``ollama_filter`` on another port.
 OLLAMA_UPSTREAM = "127.0.0.1:11434"
-#: Goose releases vetted for the reviewer, with their publication time (GitHub release ``block/goose`` ``v1.37.0``,
-#: stable, published 2026-06-03T19:37:45Z). A release not listed here is refused.
-GOOSE_RELEASES: dict[str, str] = {"1.37.0": "2026-06-03T19:37:45Z"}
+#: Goose releases vetted for the reviewer, with their publication time. A release not listed here is refused. It is
+#: empty while no release has cleared Rule S-10: a re-pin (1.61.1 or later) needs its ``run`` flags and environment
+#: names checked against the real binary, the selftest barriers and the seatbelt job re-run, and a review
+#: (@security HALT SEC-2026-12-02-collab-watch-goose-s10).
+GOOSE_RELEASES: dict[str, str] = {}
+#: Releases withdrawn after vetting, with why. A config pinned to one stops reviewing (:func:`withdrawn_reason`).
+GOOSE_WITHDRAWN: dict[str, str] = {
+    "1.37.0": ("known vulnerable: GHSA-r5pp-p5r8-466r, GHSA-5pvv-4hwj-j3mj and GHSA-48cx-gcc2-3hmh (fixed in 1.61.1); "
+               "@security HALT SEC-2026-12-02-collab-watch-goose-s10"),
+}
 #: A model id: OpenRouter's ``vendor/model[:variant]`` or an Ollama ``name[:tag]``. No scheme, host or whitespace.
 MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,99})?(?::[A-Za-z0-9._-]{1,40})?\Z")
 VERSION_RE = re.compile(r"^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}\Z")
@@ -92,6 +99,21 @@ class ReviewerConfigError(ValueError):
     """A ``reviewer`` block collab-watch refuses."""
 
 
+def withdrawn_reason(version: str) -> str | None:
+    """Why a Goose release was withdrawn after vetting, or None.
+
+    Args:
+        version: A Goose version, as pinned in the config.
+
+    Returns:
+        The reason (its advisories and the ruling), or None for a release that wasn't withdrawn.
+
+    Raises:
+        Nothing.
+    """
+    return GOOSE_WITHDRAWN.get(version)
+
+
 def check_goose_release(version: str, now: _dt.datetime) -> str:
     """Apply Rule S-10 to a Goose version: vetted, and out of its release cooldown.
 
@@ -103,14 +125,17 @@ def check_goose_release(version: str, now: _dt.datetime) -> str:
         The release's publication time.
 
     Raises:
-        ReviewerConfigError: The version isn't in :data:`GOOSE_RELEASES`, or was published less than
+        ReviewerConfigError: The version is withdrawn, isn't in :data:`GOOSE_RELEASES`, or was published less than
             ``agentteams._wasm_pin_update.COOLDOWN_DAYS`` (Rule S-10's one cooldown) days before *now*.
     """
     from agentteams._wasm_pin_update import COOLDOWN_DAYS
 
+    if (why := withdrawn_reason(version)) is not None:
+        raise ReviewerConfigError(f"Goose {version} is withdrawn: {why}")
     published = GOOSE_RELEASES.get(version)
     if published is None:
-        raise ReviewerConfigError(f"Goose {version!r} is not a vetted release ({', '.join(sorted(GOOSE_RELEASES))}); "
+        raise ReviewerConfigError(f"Goose {version!r} is not a vetted release "
+                                  f"({', '.join(sorted(GOOSE_RELEASES)) or 'none is vetted yet'}); "
                                   "adding one is a code change and a review")
     when = _dt.datetime.fromisoformat(published)
     if now - when < _dt.timedelta(days=COOLDOWN_DAYS):

@@ -24,7 +24,7 @@ from typing import Any
 from agentteams.atomicio import read_regular_nofollow
 from agentteams.collab_watch.budget import FetchError
 from agentteams.collab_watch.proc import check_executable
-from agentteams.collab_watch.providers import MACOS_ONLY, PROVIDERS
+from agentteams.collab_watch.providers import MACOS_ONLY, PROVIDERS, withdrawn_reason
 from agentteams.collab_watch.review_child import SANDBOX_EXEC
 from agentteams.collab_watch.sanitize import clean_line
 
@@ -87,11 +87,13 @@ def check_pinned_goose(cfg: dict[str, Any]) -> str:
         Goose's resolved path.
 
     Raises:
-        ReviewOff: No pin, or the custody or hash check fails.
+        ReviewOff: No pin, a pinned release since withdrawn, or the custody or hash check fails.
     """
     pin = cfg["reviewer"]["goose"]
     if pin is None:
         raise ReviewOff("Goose is not pinned (run install)")
+    if (why := withdrawn_reason(pin["version"])) is not None:
+        raise ReviewOff(f"Goose {pin['version']} is withdrawn: {why}")
     try:
         return check_executable(pin["path"], pin["sha256"])
     except FetchError as exc:
@@ -191,8 +193,8 @@ def reviewer_problems(cfg: dict[str, Any], state_dir: Path, data: dict[str, Any]
         platform: ``sys.platform`` (default the running one).
 
     Returns:
-        Lines naming why review is off: the platform (macOS only, and why), no Goose pin, no selftest record for the
-        pinned Goose, provider and model, or the reason the last poll recorded.
+        Lines naming why review is off: the platform (macOS only, and why), no Goose pin, a withdrawn Goose release,
+        no selftest record for the pinned Goose, provider and model, or the reason the last poll recorded.
 
     Raises:
         Nothing.
@@ -203,6 +205,8 @@ def reviewer_problems(cfg: dict[str, Any], state_dir: Path, data: dict[str, Any]
         return [f"the reviewer is off: {MACOS_ONLY}"]
     if cfg["reviewer"]["goose"] is None:
         return ["the reviewer is off: Goose is not pinned (run install)"]
+    if (why := withdrawn_reason(cfg["reviewer"]["goose"]["version"])) is not None:
+        return [f"the reviewer is off: Goose {cfg['reviewer']['goose']['version']} is withdrawn: {why}"]
     if not record_matches(cfg, read_record(state_dir)):
         return [("the reviewer is off: the selftest has not passed for the pinned Goose, provider and model "
                  "(run selftest)")]

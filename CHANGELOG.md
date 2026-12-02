@@ -6,7 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### security (collab-watch drafts: a relative link target is refused; send-target grant expiry is tested)
+### security (collab-watch: a relative link target is refused; Goose 1.37.0 withdrawn; grant expiry is tested)
 
 - **Drafts refuse a link target that isn't absolute (#681).** A Markdown inline link or reference definition
   (anywhere, in a quote or a list item too), or an HTML URL attribute (`href`, `src`, every `srcset` candidate and the
@@ -15,6 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `https:/path`, `../pull/N` and a bare `N` against the comment's own page, so each could reach an issue the
   `github.com` URL check never sees. Checked on the body as written and on its decoded forms, at draft time and again
   at send time. `drafts.py` stays integrity-pinned.
+- **Goose 1.37.0 is withdrawn; no Goose release is vetted for the reviewer (@security HALT,
+  SEC-2026-12-02-collab-watch-goose-s10).** Rule S-10's advisory search found 1.37.0 in range of GHSA-r5pp-p5r8-466r
+  (`goose review` runs commands via git `core.fsmonitor`, < 1.44.0), GHSA-5pvv-4hwj-j3mj (forged tool approvals in
+  imported sessions, < 1.61.1) and GHSA-48cx-gcc2-3hmh (Goose Desktop loads `.env` from the working directory,
+  <= 1.61.0). The reviewer's own `goose run --no-session` reaches none of them, but installing the binary puts them
+  on the host. `providers.GOOSE_RELEASES` is now empty and `providers.GOOSE_WITHDRAWN` names 1.37.0, so `install`
+  refuses every Goose, and a config already pinned to 1.37.0 stops reviewing (`check_pinned_goose`, `health`,
+  `selftest`). A re-pin to 1.61.1 or later needs the `run` flags and environment names re-checked against the
+  binary, the selftest barriers and the seatbelt job re-run, and a review.
 - **A send-target grant stands until the earlier of its row's signed `expires_at` and 90 days from its signed date.**
   The gate already did this (`capped_by_expiry`, bl48-59); tests now pin it for send targets, including carry-over past
   the row's expiry.
