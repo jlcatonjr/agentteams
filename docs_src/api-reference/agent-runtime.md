@@ -27,7 +27,7 @@ surfaces, and a surface's own key beats it. A level a provider cannot take is re
 | `claude` | each agent's `effort:` front-matter line, plus `effortLevel` in `.claude/settings.hooks.example.json` (the main session) | `low` `medium` `high` `xhigh` `max` (`effortLevel` takes no `max`) |
 | `copilot-vscode` | each agent's `reasoning-effort:` line | depends on the model; any level is passed through |
 | `copilot-cli` | not written: Copilot CLI agent files take no effort key. Pass `--effort` when you start a session. | — |
-| `codex` | not written yet: `model_reasoning_effort` waits for a live test against codex-cli | (`low`…`max`, `ultra`, once written) |
+| `codex` | each custom agent's `model_reasoning_effort` in `.codex/agents/<slug>.toml`, **only when the brief names a Codex effort** (a `codex` key) **or the neutral level** (a bare level, or an object's `default`) for that agent or its role. An effort set only for other providers (`{"claude": "high"}`) gives Codex nothing, not even the `medium` default: the key is omitted and the agent inherits the session's level | `low` `medium` `high` `xhigh` `max` `ultra`: the [config reference](https://learn.chatgpt.com/docs/config-file/config-reference)'s documented examples, not a closed list; which a model takes depends on the model and client |
 | `goose` | not written: Goose has no effort setting | — |
 | `grok` | not written: Grok's agent keys are not in xAI's documentation | — |
 | `agents-md`, `wasm` | not applicable | — |
@@ -44,11 +44,20 @@ base URL or a profile. Endpoint routing stays in session configuration, so a bri
 elsewhere. With no model set, each adapter keeps its default: for Claude, `claude-fable-5-2` for the orchestrator and
 `opus` for every other agent.
 
-Claude and both Copilot surfaces write a configured model per agent. Both Copilot surfaces write it as a one-item list
-(`model: ["…"]`), the form the template default already uses. They share `.github/agents`, so the surface rendered
-last decides the files; only the VS Code render adds `reasoning-effort:`. Codex, Goose and Grok report a configured model
-instead of writing it: Codex and Grok for the reasons in the effort table, and Goose because a recipe model would
-need a provider from the brief. Goose's model stays in its session configuration (`--goose-model`).
+Claude, both Copilot surfaces and Codex write a configured model per agent. Both Copilot surfaces write it as a one-item
+list (`model: ["…"]`), the form the template default already uses. They share `.github/agents`, so the surface rendered
+last decides the files; only the VS Code render adds `reasoning-effort:`. Goose and Grok report a configured model
+instead of writing it: Grok for the reason in the effort table, and Goose because a recipe model would need a provider
+from the brief. Goose's model stays in its session configuration (`--goose-model`).
+
+**Codex** writes `model` and `model_reasoning_effort` into a custom agent only when the brief names them for Codex
+(for effort, a `codex` key or the neutral level), so with nothing set every agent keeps inheriting the session's
+values. The run summary names every Codex value written and the agents it goes to. No other model key is ever written: `model_provider`,
+`profile` and the approval keys stay out, so endpoint routing stays in session configuration. The keys were shown live
+to take effect on codex-cli 0.160.1 (a loopback fake provider, 2026-12-02: the spawned agent's request carried the
+agent file's model and effort, and without them the session's). Each keyed file names that version in a comment.
+A Codex release that changed these keys is not detected at render; `.codex/confined-run.example.sh` refuses a
+codex-cli outside `CODEX_TESTED_VERSIONS` only when the role gate is on.
 
 **The team-builder** (`team-builder`) is a meta-agent that builds teams, not a team role. It is left as it is,
 with no `effort:` line.
@@ -67,6 +76,10 @@ On `--update --merge`:
 - **`model` is a capability key and is never changed automatically.** `--update` reports the proposed line. To
   adopt it, add it by hand or run `--update --overwrite` with an `@security` clearance (operator ruling,
   2026-11-15).
+- **Codex keeps a custom agent's `model` and `model_reasoning_effort` as they are on disk.** When the brief now gives a
+  different value, or none, `--update --merge` reports it per key and agent; adopt it by hand or with `--overwrite`.
+  A top-level key agentteams never writes (a hand-added `model_provider` or `profile`) is reported on every update
+  and not removed; delete it by hand if it is not intended. An on-disk agent that is not valid TOML is reported too.
 
 `@security`, `@adversarial`, `@conflict-auditor` and `@code-hygiene` are review-critical. A warning is shown when one
 of them runs below the default effort, or at a provider-only level that cannot be ranked (for example VS Code
@@ -85,19 +98,23 @@ back as a setting. The run names each flag value and says to put it in the brief
 ## Checking it
 
 `agentteams --doctor` prints the effective model and effort for each role and each framework present, names every
-value not written, and counts the Claude agent files that set no `effort:`. Two things cannot be checked from files:
+value not written, and counts the Claude agent files that set no `effort:`. For Codex, an unset value shows as
+`(the session's)`. Three things cannot be checked from files:
 
 - Claude Code lowers a level the model does not support to the highest level it does support. For example, `xhigh`
   runs as `high` on Opus 4.6.
 - `CLAUDE_CODE_EFFORT_LEVEL` in the caller's environment outranks every file agentteams writes. `confine-run.sh`
   drops it unless `--env-allow` names it.
+- Codex's levels depend on the model (`codex debug models` lists each model's `supported_reasoning_levels`), so a
+  render cannot see whether the model in use takes the level written.
 
 **A separate HOME (#508 requirement 6) is covered for agent files only.** Per-agent `effort:` and `model:` lines (Claude,
 VS Code Copilot) live in the repository, so they hold under any HOME. The main Claude session's level comes from
 `effortLevel`, which agentteams writes only into the inert `settings.hooks.example.json`. A main session that is not
 started as the orchestrator agent runs at its own level until an operator merges that key into `.claude/settings.json`
 (IM's live-settings script owns that step). Project settings are read from the session's primary working directory.
-Copilot CLI, Codex and Goose get no effort under any HOME.
+Codex's keys are in the repository's `.codex/agents/` too, when the brief sets them. Copilot CLI and Goose get no
+effort under any HOME.
 
 ## API
 
@@ -105,9 +122,11 @@ Copilot CLI, Codex and Goose get no effort under any HOME.
 |---|---|
 | `parse(description)` | Normalise the brief block (an absent block means every default); raises `AgentRuntimeError` |
 | `to_manifest(rt)` / `from_manifest(manifest)` | The manifest record (`manifest["agent_runtime"]`, carried only when the brief has the block); `from_manifest` re-validates every value and refuses a malformed record |
-| `effort_for(rt, slug, framework)` | The level to write, or None where the framework writes none |
+| `effort_for(rt, slug, framework)` | The level to write, or None where the framework writes none (and, for Codex, where the brief names none for it: `names_effort`) |
 | `model_for(rt, slug, framework)` | The configured model, or None (the adapter default) |
 | `explicit_effort(rt, slug, framework)` | Whether the brief set this agent's effort on this framework itself (used at render, not by `--update`) |
 | `session_effort(rt, framework)` | Claude's `effortLevel` (None for `max`) |
 | `report_lines(rt, framework, slugs)` | One line per value not written, and per governance warning |
 | `print_report(manifest, framework)` | Print `report_lines` to stderr (called by the run summary) |
+| `codex_agent_keys(manifest, slug)` | The `model` / `model_reasoning_effort` a Codex custom agent carries (only those the brief sets) |
+| `check_codex_agent_keys(keys, where)` / `check_model(key, model)` | Refuse any other key (`model_provider` included) or a value Codex cannot take |

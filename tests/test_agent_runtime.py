@@ -80,16 +80,18 @@ def test_precedence_is_agent_override_then_role_then_default():
 
 def test_frameworks_without_an_effort_surface_write_none_and_say_so():
     rt = ar.parse({})
-    for fw in ("copilot-cli", "codex", "goose", "grok", "agents-md", "wasm"):
+    for fw in ("copilot-cli", "goose", "grok", "agents-md", "wasm"):
         assert ar.effort_for(rt, "navigator", fw) is None
         assert any("is not written for " + fw in line for line in ar.report_lines(rt, fw))
+    assert ar.effort_for(rt, "navigator", "codex") is None and ar.report_lines(rt, "codex") == []  # session's (bl48-55)
     assert ar.report_lines(rt, "claude") == []
     assert ar.report_lines(rt, "copilot-vscode") == []
 
 
 def test_a_configured_model_a_framework_does_not_write_is_reported():
     rt = ar.parse({"agent_runtime": {"subagents": {"model": {"codex": "gpt-5", "goose": "m", "grok": "g"}}}})
-    for fw in ("codex", "goose", "grok"):
+    assert not ar.report_lines(rt, "codex")  # written since bl48-55
+    for fw in ("goose", "grok"):
         assert ar.model_for(rt, "navigator", fw) is not None
         assert any("model is not written" in line for line in ar.report_lines(rt, fw))
 

@@ -84,7 +84,8 @@ subagents and build-skills twins together.
   `developer_instructions` (the canonical body with one title H1, followed by a fenced
   `codex_translation` block that states the declared tools as a self-imposed limit and
   lists "Hand off to" targets), plus `sandbox_mode = "read-only"` only when every
-  declared tool is `read`/`search`. No `model`, provider or approval keys. Emitted by
+  declared tool is `read`/`search`. `model` / `model_reasoning_effort` only when the
+  brief's `agent_runtime` names them for Codex (bl48-55); no provider or approval keys. Emitted by
   native generation and by `--interop-from <team> --framework codex`; parsed back by
   `CodexAdapter.parse_agent_source` (codex is an interop source too).
 - Instructions: repo-root `AGENTS.md`, written only when absent or already

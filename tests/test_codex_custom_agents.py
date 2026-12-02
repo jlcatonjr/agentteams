@@ -5,8 +5,8 @@ Acceptance criteria covered here:
 * TOML round-trip through ``tomllib`` for bodies containing ``\"\"\"``, ``'''``, backslashes,
   non-ASCII characters, control characters and fenced code;
 * required keys; unique names; an explicit ``sandbox_mode`` for every canonical tool list
-  (``workspace-write`` only with ``edit``), none for bespoke or undeclared tools; no model, provider
-  or approval keys;
+  (``workspace-write`` only with ``edit``), none for bespoke or undeclared tools; no provider or
+  approval keys (``model``/``model_reasoning_effort`` only from the brief: test_codex_agent_runtime_keys.py);
 * no duplicate H1;
 * the no-overwrite guard for ``AGENTS.md`` and ``AGENTS.override.md``;
 * no flat ``.agents/<slug>.md`` specialist files;
@@ -29,10 +29,9 @@ from agentteams.frameworks.codex import (
 from agentteams.frameworks.format_spec import FORMAT_SPECS
 from agentteams.interop import detect_framework, export_to_cai, import_from_cai, run_interop
 
-_ALLOWED_KEYS = {"name", "description", "developer_instructions", "sandbox_mode"}
-_FORBIDDEN_KEYS = {
-    "model", "model_provider", "model_reasoning_effort", "approval_policy",
-    "approval_mode", "profile", "model_providers",
+_ALLOWED_KEYS = {"name", "description", "developer_instructions", "sandbox_mode", "model", "model_reasoning_effort"}
+_FORBIDDEN_KEYS = {  # bl48-55 S-row: `model` and `model_reasoning_effort` left this set, nothing else did
+    "model_provider", "approval_policy", "approval_mode", "profile", "model_providers",
 }
 
 
