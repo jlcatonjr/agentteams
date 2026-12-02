@@ -62,16 +62,25 @@ Every generated `@security` agent carries three install-time defaults
    one is available. Holding a package below its latest stable release needs a
    recorded `@security` clearance that names the reason.
 
-**Vulnerability-scan carve-out.** Neither the cooldown nor the latest-stable rule
-ever blocks remediating a vulnerability the vulnerability scan
-(`python -m agentteams.vulnscan`, Rule S-VM) detected. The fix release may be
-adopted inside the 14-day window and need not be the latest stable release (the
-smallest fixed release on the installed line is fine), with no further exception
-or review. It must still pass the vulnerability review (no known vulnerability,
-no OSV `MAL-*` entry) and the artifact-identity check (Rule S-9), and the carve-out
-covers only the packages the scan flagged (and the dependencies
-their fix pulls in). A vulnerability reported some other way
-gets the carve-out once `python -m agentteams.vulnscan scan <path>` confirms it.
+**Security-vulnerability carve-out.** The 14-day cooldown applies unless an update
+is required to handle a security vulnerability (operator ruling, 2026-12-02). That
+covers a vulnerability the vulnerability scan (`python -m agentteams.vulnscan`,
+Rule S-VM) reports, and a published advisory (CVE/GHSA/OSV) that affects the
+installed or pinned release, including software the scan does not cover, such as a
+CLI binary. The update is *required* inside the window only when no release that
+fixes the advisory has cleared the cooldown: when a fixed release older than
+14 days exists, adopt that one. Otherwise neither the cooldown nor the latest-stable rule blocks the fix: it
+may be adopted inside the 14-day window and need not be the latest stable release
+(the smallest fixed release on the installed line is fine). A vulnerability the
+scan reports needs no further exception or review; the scan finding is its record.
+For a published advisory the scan does not report, the change's `@security`
+clearance or decisions-log row must name the advisory id, its source URL and the
+affected version range that covers the installed or pinned version, so the
+exemption is auditable. A withdrawn or rejected advisory does not qualify. The release must still pass the vulnerability review (no known
+vulnerability, no OSV `MAL-*` entry) and the artifact-identity check (Rule S-9),
+and the carve-out covers only the affected packages (and the dependencies their fix
+pulls in). Anything else in the same change stays under the cooldown and the
+latest-stable rule.
 
 ### Generated Security Reference Files
 
@@ -455,7 +464,7 @@ op-2026-05-10-001,2026-05-10T14:30:00Z,cross-repo-write,CONDITIONAL_PASS,"waiver
 4. **Monitor EPSS trends** — Generated `security.agent.md` shows exploit likelihood; escalate high values
 5. **Document exceptions** — Use `notes` column in `security-decisions.log.csv` to explain policy overrides
 6. **Vet before install** — Search OSV.dev / Snyk DB / NVD / `npm audit` for known vulnerabilities in the exact name@version before any install (Rule S-10)
-7. **Respect the release cooldown and take the latest stable release** — Adopt package releases only after 14 days, and only the latest stable one; a fix for a vulnerability the scan detected is exempt from both (Rule S-10)
+7. **Respect the release cooldown and take the latest stable release** — Adopt package releases only after 14 days, and only the latest stable one; a fix required to handle a security vulnerability (scan-reported, or a published advisory (CVE/GHSA/OSV) affecting the installed release) is exempt from both (Rule S-10)
 
 ---
 

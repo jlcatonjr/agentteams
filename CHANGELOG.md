@@ -105,6 +105,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the filter's instructions. A client that sends another `Host` or an `Origin` gets 403. A client that sends
   a request more slowly than 60 s is disconnected.
 
+### security (Rule S-10: the cooldown yields to any update required to handle a security vulnerability)
+
+- **What changed:** operator ruling, 2026-12-02: "The official rule is that the 14-day cooldown window applies
+  unless an update is required to handle a security vulnerability. Update all relevant documentation accordingly
+  to this standard." `@security`'s Rule S-10 remediation carve-out, renamed *Security-vulnerability remediation
+  carve-out*, now covers a vulnerability the vulnerability scan reports **or** a published advisory
+  (CVE/GHSA/OSV) that affects the installed or pinned release, including software the scan does not cover (a
+  CLI binary, a GitHub Action, a container image). Before, a vulnerability reported some other way qualified
+  only once the scan confirmed it. An update is *required* inside the window only when no release that fixes
+  the advisory has cleared the cooldown; an advisory never justifies a newer release when an older fixed one
+  has. A scan finding is its own record; for a published advisory the scan does not report, the `@security`
+  clearance or decisions-log row names the advisory id, its source URL and the affected version range covering
+  the installed version, and a withdrawn or rejected advisory does not qualify. The bounds stay: only the
+  affected packages (and the dependencies their fix pulls in) move, each to a release that fixes that
+  advisory; that release must still pass the vulnerability search (no known vulnerability, no OSV `MAL-*`
+  entry) and Rule S-9's identity check; everything else in the same change stays under the cooldown and the
+  latest-stable rule. The trigger table, the S-10 "never delayed" line, the S-VM deadline paragraph, the
+  verdict-table row, the vulnerability-watch prevention playbook line, the security hardening guide, the
+  vulnerability remediation guide (L5 `--allow-fresh`), the security guide's rule summary, chapter 25,
+  `references/git-procedures.md` (Action pins), `references/vulnscan-followup-remediation.reference.md` (the
+  cooldown row), and the comments and hints in `scripts/vulnscan-agent-image.sh`, `run-host.sh` and
+  `L3-node-runtime.sh` say the same; no script behaviour changed. The cooldown stays the default; the opt-in
+  deprecation (`s10_cooldown_deprecated`, `cli/s10_deprecation_gate`, `{S10_COOLDOWN_MOOT}`) is unchanged.
+  Fence versions bumped: `security_rules_invariant` v=33 → v=34.
+- **Who notices:** a team that runs `--update --merge` sees the reworded carve-out in `@security` and the
+  vulnerability-watch reference's playbook. An agent may now take a fix release inside the cooldown for a
+  published advisory the scan does not report, when no fixed release has cleared the cooldown and the advisory
+  is recorded. L3's HOLD hint now reads "--allow-fresh if this runtime is vulnerable (scan-reported or recorded
+  advisory)".
+
 ### security (collab-watch: a lost state never refiles, a plain 403 pauses one repository, oversized files are handled)
 
 - **What changed:**

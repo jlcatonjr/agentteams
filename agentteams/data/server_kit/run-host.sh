@@ -18,8 +18,8 @@
 # 3 a step failed (see its log), 4 the post-change audit found compromise indicators.
 # Flags: --apply  --restart-services  --reboot  --all-updates  --node-major N  --allow-fresh
 # --allow-fresh is Rule S-10's remediation carve-out: L3 may take a Node release younger than the 14-day
-# cooldown, for every Node install L3 finds on the host. Use it only when the vulnerability scan reported
-# a Node runtime on this host as vulnerable;
+# cooldown, for every Node install L3 finds on the host. Use it only when a Node runtime on this host is
+# vulnerable (scan-reported, or a recorded published advisory (CVE/GHSA/OSV)) and no fixed release has cleared it;
 # `all --allow-fresh` is refused (exit 2): name each flagged host.
 # apps.conf's flags column tunes L4 only: an entry carrying --apply, --restart-services or --reboot is
 # skipped (exit 3), so a dry run stays a dry run.
@@ -81,8 +81,8 @@ elif [ -n "$EXPECT$RPATH" ] || [ ${#RUNITS[@]} -gt 0 ] || [ ${#MAJORS[@]} -gt 0 
 fi
 
 if [ "$HOST" = "all" ]; then
-  # the carve-out covers only what the scan flagged, host by host
-  ! $FRESH || { echo "--allow-fresh needs a host name, not 'all': use it only for a host whose Node runtime the scan flagged" >&2; exit 2; }
+  # the carve-out covers only a scan-reported or published-advisory (CVE/GHSA/OSV) vulnerability, host by host
+  ! $FRESH || { echo "--allow-fresh needs a host name, not 'all': use it only for a host whose Node runtime has a scan-reported or published-advisory vulnerability" >&2; exit 2; }
   [ -f "$CONF/hosts.conf" ] || { echo "no $CONF/hosts.conf — copy hosts.conf.example and edit it" >&2; exit 2; }
   names=(); bad=""
   while IFS= read -r h; do
