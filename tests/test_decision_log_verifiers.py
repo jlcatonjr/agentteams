@@ -551,10 +551,19 @@ def test_every_gate_call_site_is_listed():
                 assert set(HALT_ACTIONS) - {"s10-cooldown"} <= set(GATE_ACTIONS)
                 assert "s10-cooldown" not in GATE_ACTIONS
             elif arg == "halt_family" and path.name == "dev_merge.py":
-                # The integration-branch merge authorization's two HALT families, both listed.
-                assert "for halt_family in HALT_FAMILIES:" in text
+                # The merge authorizations' HALT families: dev-merge's two by default, managed-merge's three (#602).
+                from agentteams.cli import managed_merge
+
+                assert "for halt_family in families:" in text
+                assert "families: tuple[str, ...] = HALT_FAMILIES) -> str | None:" in text
                 assert "HALT_FAMILIES: tuple[str, ...] = (FAMILY, ACTION_FAMILY)" in text
                 assert {"integration-merge", "dev-merge"} <= set(GATE_ACTIONS)
+                assert set(managed_merge.HALT_FAMILIES) <= set(GATE_ACTIONS)
+                assert "dm.halted(dirs, HALT_FAMILIES)" in (path.parent / "managed_merge.py").read_text("utf-8")
+            elif arg == "merge_action" and path.name == "managed_merge.py":
+                # managed-merge:<owner/name>:pr-<N>-<head>-<base>, built (and validated) by merge_action_id only (#602).
+                assert text.count("merge_action = merge_action_id(repo, number, head_sha, found.group(1))") == 1
+                assert "managed-merge" in GATE_ACTIONS
             elif arg == "merge_action" and path.name == "dev_merge.py":
                 # dev-merge:<owner/name>:pr-<N>-<sha>, built (and validated) by merge_action_id only.
                 assert text.count("merge_action = merge_action_id(repo, number, head_sha)") == 1

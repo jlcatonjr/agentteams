@@ -926,6 +926,12 @@ def test_the_key_read_closure_check_sees_a_missing_module(tmp_path):
         "agentteams/cli/exception_registry.py"]
 
 
+def test_the_key_read_closure_covers_the_managed_merge_purpose_import(tmp_path):
+    """#602: --sign-decision imports managed_merge (its purpose tag, for domain separation) before the key read."""
+    assert _pinned_outside_closure_at_key_read(tmp_path, "agentteams/cli/managed_merge.py") == [
+        "agentteams/cli/managed_merge.py"]
+
+
 def test_sign_decision_refuses_a_malformed_registry_entry_before_the_key_read(tmp_path, monkeypatch, capsys):
     from agentteams.cli import exception_registry as er
 
