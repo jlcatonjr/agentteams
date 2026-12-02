@@ -128,7 +128,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cooldown row), and the comments and hints in `scripts/vulnscan-agent-image.sh`, `run-host.sh` and
   `L3-node-runtime.sh` say the same; no script behaviour changed. The cooldown stays the default; the opt-in
   deprecation (`s10_cooldown_deprecated`, `cli/s10_deprecation_gate`, `{S10_COOLDOWN_MOOT}`) is unchanged.
-  Fence versions bumped: `security_rules_invariant` v=33 → v=34.
+  To keep `@security` within its body ceiling, S-10's scope note and ecosystem list moved to the `## Rule S-10`
+  section of the security rules detail reference. Fence versions bumped: `security_rules_invariant` v=33 → v=34,
+  `security_rules_detail` v=1 → v=2.
 - **Who notices:** a team that runs `--update --merge` sees the reworded carve-out in `@security` and the
   vulnerability-watch reference's playbook. An agent may now take a fix release inside the cooldown for a
   published advisory the scan does not report, when no fixed release has cleared the cooldown and the advisory
