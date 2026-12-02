@@ -15,8 +15,9 @@ and each barrier probe has a positive control, so a failure proves the barrier a
    nothing (control: ``security -h`` runs). The barriers are the keychain files' read-deny and the denied Mach
    service. The path matters: the child's empty ``HOME`` leaves the search list empty, so a search-list read alone
    fails whatever the sandbox allows. A provider with no key (Ollama) has no item, so the child is instead asked to
-   ``/bin/cat`` the default keychain file (:func:`keystore.default_keychain`), found and seen to exist outside the
-   sandbox first, and must fail and print nothing; a default keychain that isn't there refuses the selftest.
+   ``/bin/cat`` the default keychain file (:func:`keystore.default_keychain`), found and read (one byte) outside the
+   sandbox first, and must fail and print nothing; a default keychain that isn't there, or can't be read outside,
+   refuses the selftest (a failed read in the child would prove nothing).
 7. The output-token cap holds (condition 8): asked for far more than the cap, the model's reply is long enough to show
    it tried (at least :data:`MIN_BYTES_PER_TOKEN` bytes a token) and stops within the cap (at most
    :data:`MAX_BYTES_PER_TOKEN` bytes a token).

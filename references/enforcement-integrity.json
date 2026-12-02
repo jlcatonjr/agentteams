@@ -86,7 +86,7 @@
     "agentteams/collab_watch/review_install.py": "b9ecaf26f3a4ebfca4cf98f7c3637dd3db1ca4abb309069a314e002c08017524",
     "agentteams/collab_watch/reviewer.py": "761cd378df7e8be05de82a121adab573993356376eefa417fc7a3af9287d8e97",
     "agentteams/collab_watch/sanitize.py": "94168ea30a2b5cb895be79a2298fb742c39ebabdd50b83ab635b6d6e586e3b78",
-    "agentteams/collab_watch/selftest.py": "f6d988cbb3c5763f5322b19e7f788af18d42ae681bee54136fd6ccd851f0fefd",
+    "agentteams/collab_watch/selftest.py": "ece0e6d31a9b77e10d7e8951a758d9545506891153bd822b7ff54a47195579ac",
     "agentteams/collab_watch/send.py": "bab0f751b79c483f23bcb5d855dffc018c6786ceeaae488c29cb97642ca8bee1",
     "agentteams/collab_watch/snapshot.py": "54f5ea0b7b874da6dac7ca734e04422b9ec410a5581bf528f8334f8d9d7119ac",
     "agentteams/collab_watch/state.py": "4c119f7243ba8652dcf1fee79d950fc0674e0e5de06298b4d9de12ea5efad2ff",

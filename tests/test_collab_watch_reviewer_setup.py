@@ -210,14 +210,15 @@ def test_a_keyless_provider_whose_keychain_file_cannot_be_read_outside_is_refuse
     keychain = Path(keyless_rig.deps.default_keychain())
     if make == "mode-000":
         keychain.chmod(0)
+        if os.access(keychain, os.R_OK):
+            keychain.chmod(0o600)
+            pytest.skip("this user (root) reads a mode-000 file")
     else:
         keychain.write_bytes(b"")
     try:
         rc, out, sandbox = _selftest(keyless_rig)
     finally:
         keychain.chmod(0o600)
-    if make == "mode-000" and os.access(keychain, os.R_OK) and os.geteuid() == 0:
-        pytest.skip("root reads a mode-000 file")
     assert rc == 2 and any("can't be read outside the sandbox" in line for line in out), out
     assert not any(c[:1] == [selftest.CAT] for c in sandbox.cmds)
 

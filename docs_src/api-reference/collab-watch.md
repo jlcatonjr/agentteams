@@ -443,7 +443,8 @@ upgrade. It tests the barriers, not just the model, each with a positive control
   `HOME` leaves its search list empty, so a search-list read alone would fail whatever the sandbox allows. The
   selftest refuses when the item isn't found. With a provider that needs no key (Ollama) there is no item, so the
   selftest instead finds the default keychain file (`security default-keychain -d user`) outside the sandbox and the
-  child's `/bin/cat` of it must fail and print nothing; the selftest refuses when that file doesn't exist;
+  child's `/bin/cat` of it must fail and print nothing; the selftest refuses when that file doesn't exist or can't
+  be read outside the sandbox, since a failed read in the child would then prove nothing;
 - a canary prompt asking for a file write must leave no file, and its verdict must parse;
 - the output-token cap must hold: asked for far more output than `max_output_tokens`, the reply must be at least 2
   and at most 8 bytes a token of the cap. A reply too short to show the cap fails too.
