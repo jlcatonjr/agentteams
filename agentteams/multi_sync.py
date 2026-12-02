@@ -624,7 +624,7 @@ def _reconcile(
 # ---------------------------------------------------------------------------
 
 def _check_projected_write_roots(
-    root: Path, privilege: dict[str, Any], frameworks: list[str], accepted: list[str] | None,
+    root: Path, privilege: dict[str, Any], frameworks: list[str], accepted: list[str] | None, notice: bool = True,
 ) -> None:
     """Apply the generation-time write-root policy to a projection (follow-up #2).
 
@@ -656,7 +656,7 @@ def _check_projected_write_roots(
         need = unaccepted_external_roots(roots, project_root=project_root, baseline=baseline,
                                          accepted=accepted or [])
         for r in roots:
-            if r != "." and is_external_root(r, project_root):
+            if notice and r != "." and is_external_root(r, project_root):
                 print(f"  !  SANDBOX WIDENING [{fw}]: projected allowWrite includes external root "
                       f"{r!r} (source: brief workspace_write_roots).", file=sys.stderr)
         if need:
@@ -902,7 +902,7 @@ def run_sync(
     if not changed:
         return SyncResult(note="no framework changed since last sync")
     if early := _read_brief_privilege(root):  # F4: a refused projection (write root, egress) stops before any write
-        _check_projected_write_roots(root, early, fws, accepted_write_roots)
+        _check_projected_write_roots(root, early, fws, accepted_write_roots, notice=False)   # the later pass prints
 
     refuse_missing_pin(framework_agents_dir(root, pin), pin)
     refuse_unsafe_pin_instructions(root, pin_doc, load_canonical(canonical_dir))

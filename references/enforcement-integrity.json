@@ -140,7 +140,7 @@
     "agentteams/frameworks/_codex_wasm_gate.py": "c44e20e95eb4a203d34017a87a58585c3bbf598cfc7fd20793b8704eca0a6222",
     "agentteams/frameworks/_control_plane_protect.py": "3cd0c2ff1ce419b5d2fdd1684a4d1c8552973262f2ebe5ff8e61f4a809b3cd0a",
     "agentteams/frameworks/_gate_firing_hook_emit.py": "6a9eafbf5d6af78bcb80ce1b0e8fe5c6e26792cbab1015e44a6e5f8c683d72fe",
-    "agentteams/frameworks/_goose_egress.py": "54e668a88c083d771948dd61ca59e8a9adcba14b0eb74320179aa5d177ea9646",
+    "agentteams/frameworks/_goose_egress.py": "e155823a4cdc3f92d9284988cebedba541a4279b036b6d899ef2449ce9e5174a",
     "agentteams/frameworks/_goose_sandbox_emit.py": "0b23b4694126f14990d53e03a83ae795b6720a80190ff7f6cb961d0427f62670",
     "agentteams/frameworks/_grok_sandbox_emit.py": "e1f0305086450f66173eb94263043235c1686986d73dd349c36dacd8dcd4e62d",
     "agentteams/frameworks/_grok_tool_scoping.py": "8e0051d191f96540a12ed763add219402477e313917188b3a18087add77b9412",
