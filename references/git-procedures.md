@@ -718,9 +718,10 @@ that record.
    - the latest stable release: the newest non-prerelease release that has cleared the cooldown. Staying on an older
      major (for example because the newest one breaks a workflow) needs a recorded `@security` clearance naming the
      reason, cited in the PR;
-   - the remediation carve-out applies as S-10 states it: a release that fixes a vulnerability the project's scan
-     reports may be adopted inside the cooldown and need not be the latest stable, and it must still pass the
-     vulnerability search and the identity check in step 1.
+   - the remediation carve-out applies as S-10 states it: a release required to handle a security vulnerability (one
+     the project's scan reports, or a published advisory affecting the pinned release, its id cited in the PR and the
+     `@security` clearance) may be adopted inside the cooldown and need not be the latest stable, and it must still
+     pass the vulnerability search and the identity check in step 1.
 3. In one PR, change the `github_actions` entry (`sha`, `tag`, `commit_date`, `release_date`, `verified_on`,
    `vuln_search`) and every workflow line that uses the action. `@security` re-resolves the SHA itself before it
    clears the PR.

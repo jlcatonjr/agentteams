@@ -104,9 +104,10 @@ _S10_COOLDOWN_PLAYBOOK_LINE = (
     "the latest stable release that has cleared it (no pre-releases, yanked or older releases)."
 )
 _S10_REMEDIATION_PLAYBOOK_LINE = (
-    "- {rules} remediating a vulnerability the vulnerability scan detected: its fix release may be adopted at once, "
-    "and need not be the latest, once it passes the known-vulnerability search (OSV, including MAL-* entries) and its "
-    "identity checks out."
+    "- {rules} an update required to handle a security vulnerability (one the vulnerability scan detected, or a "
+    "published CVE/GHSA/OSV advisory affecting the installed release, its id recorded): its fix release may be adopted "
+    "at once, and need not be the latest, once it passes the known-vulnerability search (OSV, including MAL-* entries) "
+    "and its identity checks out."
 )
 _S10_DEPRECATED_PLAYBOOK_LINE = (
     "- The package-release cooldown is deprecated in this workspace (Rule S-10): adopt only the latest stable release "

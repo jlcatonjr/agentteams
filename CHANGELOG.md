@@ -6,6 +6,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (Rule S-10: the cooldown yields to any update required to handle a security vulnerability)
+
+- **What changed:** operator ruling, 2026-12-02: "The official rule is that the 14-day cooldown window applies
+  unless an update is required to handle a security vulnerability. Update all relevant documentation accordingly
+  to this standard." `@security`'s Rule S-10 remediation carve-out, renamed *Security-vulnerability remediation
+  carve-out*, now covers a vulnerability the vulnerability scan reports **or** a published advisory (a CVE, GHSA
+  or OSV id) that affects the installed or pinned release, including software the scan does not cover (a CLI
+  binary, a GitHub Action). Before, a vulnerability reported some other way qualified only once the scan
+  confirmed it. The bounds stay: only the affected packages (and the dependencies their fix pulls in) move, each
+  to a release that fixes that advisory; that release must still pass the vulnerability search (no known
+  vulnerability, no OSV `MAL-*` entry) and Rule S-9's identity check; everything else in the same change stays
+  under the cooldown and the latest-stable rule. New: the advisory id(s) must be recorded so the exemption is
+  auditable (a scan finding records its own; otherwise the change's `@security` clearance or decisions-log row
+  names them and the affected installed version). The trigger table, the S-10 "never delayed" line, the S-VM
+  deadline paragraph, the verdict-table row, the vulnerability-watch prevention playbook line, the security
+  hardening guide, the security guide's rule summary, chapter 25 and `references/git-procedures.md` (Action pins)
+  say the same. The cooldown stays the default; the opt-in deprecation (`s10_cooldown_deprecated`,
+  `cli/s10_deprecation_gate`, `{S10_COOLDOWN_MOOT}`) is unchanged. Fence versions bumped:
+  `security_rules_invariant` v=33 → v=34.
+- **Who notices:** a team that runs `--update --merge` sees the reworded carve-out in `@security` and the
+  vulnerability-watch reference's playbook. An agent may now take a fix release inside the cooldown for an
+  advisory the scan does not report, provided it records the advisory id.
+
 ### security (collab-watch: a lost state never refiles, a plain 403 pauses one repository, oversized files are handled)
 
 - **What changed:**
