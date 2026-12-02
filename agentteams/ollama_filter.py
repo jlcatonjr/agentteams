@@ -13,6 +13,11 @@ requires every POST body to name the one pinned model, under every key Ollama co
 (:func:`check_body`). It refuses a cloud model, a registry-qualified model name, and an upstream that isn't a
 loopback address. Everything else gets 403. Responses stream through unchanged; bodies are never logged.
 
+A request must name the filter itself in ``Host`` (``127.0.0.1:PORT`` or ``localhost:PORT``) and carry no ``Origin``
+(:func:`check_host_origin`), so a web page can't reach the model by DNS rebinding (finding F6). Each request must
+arrive whole, head and body, within :data:`REQUEST_READ_DEADLINE_S`, so a client dripping bytes can't hold a worker
+slot (finding F5).
+
 Ported from the operator's management-team prototype (2026-11-23) and extended for C7. Stdlib only.
 Integrity-pinned.
 """
@@ -21,10 +26,12 @@ from __future__ import annotations
 
 import argparse
 import http.client
+import io
 import json
 import re
 import sys
 import threading
+import time
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -49,6 +56,13 @@ MAX_WORKERS = 16
 #: slot freed, so idle sockets can't hold every slot. A long pause in Ollama's own output doesn't count: that waits on
 #: the upstream read (600 s). Only a client that stops reading a stream for this long is cut off mid-reply.
 IDLE_TIMEOUT_S = 60.0
+#: Seconds a request may take to arrive whole: the wait for its first byte, the request line, the headers and the body
+#: (finding F5). IDLE_TIMEOUT_S bounds each read, not their sum, so without this a client sending one byte every 59 s
+#: held its slot for ever and MAX_WORKERS such clients locked every agent out. Past it the connection is closed.
+REQUEST_READ_DEADLINE_S = 60.0
+#: Host names a request may carry with the filter's own port (finding F6). It listens on 127.0.0.1 only, so ``[::1]``
+#: is not among them. Any other name, a DNS-rebinding page's included, is refused.
+SELF_HOSTS = frozenset({"127.0.0.1", "localhost"})
 #: The only request headers forwarded to Ollama (M2). Everything else, ``Expect`` and any ``X-*`` included, is dropped.
 FORWARD_HEADERS = frozenset({"content-type", "accept", "user-agent"})
 #: Response headers that describe the filter-to-Ollama hop, not the reply: never copied back.
@@ -173,6 +187,56 @@ def check_remote(upstream: tuple[str, int], model: str) -> None:
         raise FilterConfigError(f"{model!r} runs on a remote host: Ollama would send prompts off this machine")
 
 
+def check_host_origin(hosts: list[str], origins: list[str], port: int) -> str | None:
+    """Why a request's ``Host``/``Origin`` headers are refused, or None (finding F6, DNS rebinding).
+
+    A page on ``evil.example`` that rebinds its name to 127.0.0.1 makes the browser send ``Host: evil.example:PORT``,
+    so a request is served only when it carries exactly one ``Host`` naming the filter itself. Any ``Origin`` is
+    refused too: the filter's clients (Goose, SDKs, curl) never send one, and a browser does on every cross-origin
+    POST. An allowlist of loopback origins would still let any page served from this machine drive the model, so
+    the check fails closed instead.
+
+    Args:
+        hosts: Every ``Host`` header value the request carried.
+        origins: Every ``Origin`` header value the request carried.
+        port: The port the filter listens on.
+
+    Returns:
+        A refusal reason, or None when the request may be served.
+
+    Raises:
+        Nothing.
+    """
+    if origins:
+        return "a request with an Origin header (a browser page) is not served"
+    allowed = {f"{h}:{port}" for h in SELF_HOSTS}
+    if len(hosts) != 1 or hosts[0].strip().casefold() not in allowed:
+        return f"the Host header must be 127.0.0.1:{port} or localhost:{port}"
+    return None
+
+
+class _DeadlineReader(io.RawIOBase):
+    """The connection's read side, with the per-read idle timeout capped by a request deadline (finding F5)."""
+
+    def __init__(self, sock: Any, idle_s: float) -> None:
+        super().__init__()
+        self._sock, self._idle_s = sock, idle_s
+        self.deadline: float | None = None   # time.monotonic() by which the request must have arrived
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buf: Any) -> int:
+        timeout = self._idle_s
+        if self.deadline is not None:
+            left = self.deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError("the request did not arrive within the read deadline")
+            timeout = min(timeout, left)
+        self._sock.settimeout(timeout)
+        return self._sock.recv_into(buf)
+
+
 def make_handler(upstream: tuple[str, int], model: str,
                  log: Callable[[str], None] | None = None) -> type[BaseHTTPRequestHandler]:
     """A request-handler class bound to one upstream and one pinned model.
@@ -189,14 +253,33 @@ def make_handler(upstream: tuple[str, int], model: str,
         Nothing.
     """
     host, port = upstream
+    read_deadline_s = REQUEST_READ_DEADLINE_S
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         timeout = IDLE_TIMEOUT_S   # socketserver applies it to the connection: an idle client is dropped
 
+        def setup(self) -> None:
+            super().setup()
+            self._reader = _DeadlineReader(self.connection, self.timeout)
+            self.rfile = io.BufferedReader(self._reader)
+
+        def handle_one_request(self) -> None:
+            # F5: the wait for the request, its head and its body share one deadline; the reply is not under it.
+            self._reader.deadline = time.monotonic() + read_deadline_s
+            try:
+                super().handle_one_request()
+            finally:
+                self._reader.deadline = None
+
+        def _request_read(self) -> None:
+            self._reader.deadline = None
+            self.connection.settimeout(self.timeout)   # the reply's writes get the idle timeout back
+
         def log_message(self, fmt: str, *args: Any) -> None:  # paths only, never bodies or queries
-            if log is not None:
-                log(f"{self.command} {self.path.split('?')[0]} {fmt % args if args else fmt}")
+            if log is not None:   # a timeout before the request line is parsed has no command or path yet
+                path = (getattr(self, "path", None) or "").split("?")[0]
+                log(f"{getattr(self, 'command', None)} {path} {fmt % args if args else fmt}")
 
         def _refuse(self, code: int, why: str) -> None:
             self.close_connection = True   # M4: nothing pipelined after a refusal is served
@@ -212,6 +295,10 @@ def make_handler(upstream: tuple[str, int], model: str,
 
         def _handle(self) -> None:
             path = self.path.split("?", 1)[0]
+            refused = check_host_origin(self.headers.get_all("Host") or [], self.headers.get_all("Origin") or [],
+                                        self.server.server_address[1])
+            if refused:
+                return self._refuse(403, refused)
             if (self.command, path) not in ALLOWED:
                 return self._refuse(403, f"endpoint {self.command} {path} is not allowed for agents")
             raw_len = self.headers.get("Content-Length") or "0"
@@ -221,6 +308,9 @@ def make_handler(upstream: tuple[str, int], model: str,
             if length > MAX_BODY or any(k.strip().lower() == "transfer-encoding" for k in self.headers.keys()):
                 return self._refuse(413, "request body too large, or sent with a transfer encoding")
             body = self.rfile.read(length) if length else b""
+            if len(body) != length:
+                return self._refuse(400, "request body shorter than its Content-Length")
+            self._request_read()
             if self.command == "POST":
                 refused = check_body(body, model)
                 if refused:

@@ -86,6 +86,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   body, a 403 with another body (not retried), repeated 618 giving up after the bound, a digest mismatch not retried,
   and a plain 200 fetched once.
 
+### security (sync refuses an Ollama egress; the Ollama filter checks Host and Origin and bounds slow requests)
+
+- **What changed:**
+  - **Sync applies the egress refusal (F4).** A pinned `--sync` or `--sync-init` now refuses an `exclusive`
+    goose `goose_egress_proxy` that reaches Ollama unfiltered, through the same `checked_goose_egress` check as
+    `analyze.build_manifest`. Before, the sync re-emitted `.goose/sandbox.sb` with that egress and only warned.
+    Every framework's projected manifest is checked before the first write, so a refused sync leaves the hub,
+    the pin and every framework untouched.
+  - **A whole-request deadline (F5).** `ollama_filter` closes a connection whose request (the wait for it, its
+    request line, headers and body) has not arrived within `REQUEST_READ_DEADLINE_S` (60 s). The 60 s idle
+    timeout bounded each read only, so a client sending one byte every 59 s held a worker slot indefinitely, and
+    16 such clients locked every agent out.
+  - **Host and Origin are checked (F6).** `ollama_filter` serves a request only when it carries exactly one `Host`
+    equal to `127.0.0.1:PORT` or `localhost:PORT` (its own port), and no `Origin` header. A web page that rebinds
+    its name to 127.0.0.1 could otherwise drive the model through the filter.
+- **Who notices:** an operator whose synced brief points an `exclusive` goose egress at Ollama: the sync now stops
+  with the filter's instructions. A client that sends another `Host` or an `Origin` gets 403. A client that sends
+  a request more slowly than 60 s is disconnected.
+
 ### security (collab-watch: a lost state never refiles, a plain 403 pauses one repository, oversized files are handled)
 
 - **What changed:**

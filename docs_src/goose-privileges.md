@@ -351,7 +351,8 @@ use path 1.
   agent can call `/api/pull` with a model named `host/ns/x`, and Ollama then tries to fetch
   from `host` (measured 2026-11-23). That is a channel off the machine, not just to a local
   model. So a render with `privilege_profile: "exclusive"` refuses an egress on Ollama's port,
-  or with no port at all (which re-allows every port). Run the loopback filter outside the
+  or with no port at all (which re-allows every port). A pinned `--sync`/`--sync-init` that projects
+  the boundary refuses the same egress, before writing anything. Run the loopback filter outside the
   session and point the egress at its port:
   `python -m agentteams.ollama_filter --model qwen3:8b --port 11500`, then
   `"goose_egress_proxy": "localhost:11500"` ([ollama_filter](api-reference/ollama-filter.md)).
