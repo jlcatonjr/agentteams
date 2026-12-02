@@ -9,4 +9,4 @@
 | **S-7** | scope limitation |
 | **S-8** | no machine-specific info in any tracked file (**any match = HALT**, stricter than S-1) |
 | **S-9** | pathway-safety verification |
-| **S-10** | dependency vetting (known-vulnerability search, 14-day release cooldown, latest stable release only; fixes required to handle a security vulnerability, scan-reported or a recorded advisory affecting the installed release, exempt from the last two) |
+| **S-10** | dependency vetting (known-vulnerability search, 14-day release cooldown, latest stable release only; fixes required to handle a security vulnerability, scan-reported or a published advisory (CVE/GHSA/OSV) affecting the installed release, exempt from the last two) |

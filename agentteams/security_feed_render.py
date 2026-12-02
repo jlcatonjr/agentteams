@@ -105,10 +105,12 @@ _S10_COOLDOWN_PLAYBOOK_LINE = (
 )
 _S10_REMEDIATION_PLAYBOOK_LINE = (
     "- {rules} an update required to handle a security vulnerability (one the vulnerability scan detected, or a "
-    "published CVE/GHSA/OSV advisory affecting the installed release, its id recorded): its fix release may be adopted "
-    "at once, and need not be the latest, once it passes the known-vulnerability search (OSV, including MAL-* entries) "
-    "and its identity checks out."
+    "published advisory (CVE/GHSA/OSV) affecting the installed release, with its id recorded): its fix "
+    "release{window} may be adopted at once, and need not be the latest, once it passes the known-vulnerability "
+    "search (OSV, including MAL-* entries) and its identity checks out."
 )
+#: The in-force cooldown's limit on the remediation line: a fix inside the window only when none has cleared it.
+_S10_REMEDIATION_WINDOW = " (inside the cooldown only when no release that fixes it has cleared the cooldown)"
 _S10_DEPRECATED_PLAYBOOK_LINE = (
     "- The package-release cooldown is deprecated in this workspace (Rule S-10): adopt only the latest stable release "
     "(no pre-releases, yanked or older releases), as soon as its exact name@version passes the known-vulnerability "
@@ -140,8 +142,10 @@ def _format_prevention_playbook(vulns: list[dict], *, cooldown_deprecated: bool 
         "- Add detections for exploitation attempts and verify telemetry coverage for affected assets.",
         "- Before any package/module install, search reliable sources (OSV.dev, Snyk Vulnerability DB, NVD, GitHub Advisories, `npm audit`/`pip-audit`) for known vulnerabilities in the exact name and version being adopted.",
         _S10_DEPRECATED_PLAYBOOK_LINE if cooldown_deprecated else _S10_COOLDOWN_PLAYBOOK_LINE,
-        _S10_REMEDIATION_PLAYBOOK_LINE.format(rules="The latest-stable rule never blocks" if cooldown_deprecated
-                                              else "Neither the cooldown nor the latest-stable rule ever blocks"),
+        _S10_REMEDIATION_PLAYBOOK_LINE.format(
+            rules="The latest-stable rule never blocks" if cooldown_deprecated
+            else "Neither the cooldown nor the latest-stable rule ever blocks",
+            window="" if cooldown_deprecated else _S10_REMEDIATION_WINDOW),
     ]
     if actions:
         base.append("- Vendor/CISA required actions:")

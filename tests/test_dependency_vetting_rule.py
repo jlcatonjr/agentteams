@@ -7,7 +7,7 @@ deprecated on 2026-10-26 and restored on 2026-10-29 (operator ruling), together 
 rule and a carve-out: neither ever blocks remediating a vulnerability the vulnerability scan detected
 (tmp/by-week/2026-W44/s10-cooldown-latest-stable-carveout.plan.md). The operator ruling of 2026-12-02 widened
 the carve-out to any update required to handle a security vulnerability: one the scan reports, or a published
-advisory affecting the installed release, its id recorded.
+advisory (CVE/GHSA/OSV) affecting the installed release, recorded with its id, source URL and affected range.
 """
 from __future__ import annotations
 
@@ -71,8 +71,9 @@ def test_rule_s10_names_the_vetting_sources_and_cooldown():
 
 def test_rule_s10_never_delays_remediation():
     """Remediating a security vulnerability is never delayed (KEV patch urgency)."""
-    assert "Remediating a security vulnerability (scan-reported, or a recorded advisory affecting the" in _s10_body()
-    assert "is never delayed by this rule" in _s10_body()
+    flat = " ".join(_s10_body().split())
+    assert ("Remediating a security vulnerability (scan-reported, or a published advisory (CVE/GHSA/OSV) affecting "
+            "the installed release) is never delayed by this rule") in flat
 
 
 def test_rule_s10_requires_the_latest_stable_release():
@@ -93,14 +94,42 @@ def test_security_remediation_carve_out_lifts_both_rules_and_only_those():
     assert "never block an update required to handle a security vulnerability" in flat
     assert "unless an update is required to handle a security vulnerability" in flat
     assert "the project's vulnerability scan (`python -m agentteams.vulnscan`, Rule S-VM) reports" in flat
-    assert "a published advisory (a CVE, GHSA or OSV id) that affects the installed or pinned release" in flat
+    assert "a published advisory (CVE/GHSA/OSV) that affects the installed or pinned release" in flat
     assert "may be adopted inside the cooldown window" in flat and "need not be the latest stable release" in flat
-    assert "the advisory id(s) must be recorded so the exemption is auditable" in flat
-    assert "`@security` clearance or decisions-log row" in flat
+    assert "the scan finding is its record" in flat
+    assert "`@security` clearance or decisions-log row must name the advisory id" in flat
     assert "must still pass the vulnerability search" in flat and "Rule S-9" in flat
     assert "covers only the affected packages" in flat
     assert "Anything else installed or updated in the same change stays under both rules" in flat
     assert "(outside the remediation and toolchain-group carve-outs) the cooldown or the latest-stable rule" in body
+
+
+def _carve_out_text() -> str:
+    body = _s10_body()
+    start = body.index("**Security-vulnerability remediation carve-out")
+    return " ".join(body[start: body.index("- ⚠️ **First-party toolchain group", start)].split())
+
+
+def test_carve_out_applies_only_when_no_fixed_release_has_cleared_the_cooldown():
+    """Condition 1 (review of #693): the ruling lifts the cooldown only when the update is *required*, so an
+    advisory never justifies a newer release inside the window when a fixed release has already cleared it."""
+    carve = _carve_out_text()
+    assert ("An update is required inside the window only when no release that fixes the advisory has cleared "
+            "the cooldown") in carve
+    assert "already has a fixed release older than the cooldown, adopt that one" in carve
+    assert "Citing an advisory never justifies a newer release inside the window" in carve
+    assert "need not be the latest stable release" in carve
+
+
+def test_a_published_advisory_must_be_recorded_with_id_source_and_range():
+    """Condition 2 (review of #693): an advisory the scan does not report is recorded with its id, source URL and
+    the affected range covering the installed version; a withdrawn or rejected advisory does not qualify. A
+    scan-reported vulnerability keeps the no-extra-review path."""
+    carve = _carve_out_text()
+    assert ("must name the advisory id, its source URL and the affected version range that covers the installed or "
+            "pinned version") in carve
+    assert "a withdrawn or rejected advisory does not qualify" in carve
+    assert "A vulnerability the scan reports needs no exception, exemption or extra review" in carve
 
 
 def test_local_repository_carve_out_lifts_the_cooldown_only():
@@ -123,7 +152,9 @@ def test_verdict_table_has_a_rule_s10_row():
     assert begin < row_pos < end
     row_line = text[text.rfind("\n", 0, row_pos): text.index("\n", row_pos)]
     assert "CONDITIONAL PASS" in row_line
-    assert "not the latest stable release" in row_line and "remediates a vulnerability the scan detected or a recorded advisory" in row_line
+    assert "not the latest stable release" in row_line
+    assert "remediates a vulnerability the scan detected or a published advisory (CVE/GHSA/OSV)" in row_line
+    assert "its id, source URL and affected range recorded" in row_line
 
 
 def test_rule_s10_is_cross_referenced_not_restated():
@@ -144,7 +175,10 @@ def test_playbook_carries_dependency_vetting_baseline_lines():
     assert "package-release cooldown (default 14 days)" in playbook
     assert "latest stable release" in playbook
     assert "ever blocks an update required to handle a security vulnerability" in playbook
-    assert "published CVE/GHSA/OSV advisory affecting the installed release, its id recorded" in playbook
+    assert "published advisory (CVE/GHSA/OSV) affecting the installed release, with its id recorded" in playbook
+    assert "inside the cooldown only when no release that fixes it has cleared the cooldown" in playbook
+    deprecated = _format_prevention_playbook([], cooldown_deprecated=True)
+    assert "inside the cooldown only when" not in deprecated and "The latest-stable rule never blocks" in deprecated
 
 
 def test_static_source_entries_include_snyk_and_npm_audit():

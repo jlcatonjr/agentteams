@@ -18,8 +18,8 @@
 # 3 a step failed (see its log), 4 the post-change audit found compromise indicators.
 # Flags: --apply  --restart-services  --reboot  --all-updates  --node-major N  --allow-fresh
 # --allow-fresh is Rule S-10's remediation carve-out: L3 may take a Node release younger than the 14-day
-# cooldown, for every Node install L3 finds on the host. Use it only when the vulnerability scan reported
-# a Node runtime on this host as vulnerable;
+# cooldown, for every Node install L3 finds on the host. Use it only when a Node runtime on this host is
+# vulnerable (scan-reported, or a recorded published advisory (CVE/GHSA/OSV)) and no fixed release has cleared it;
 # `all --allow-fresh` is refused (exit 2): name each flagged host.
 # apps.conf's flags column tunes L4 only: an entry carrying --apply, --restart-services or --reboot is
 # skipped (exit 3), so a dry run stays a dry run.

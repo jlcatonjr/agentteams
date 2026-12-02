@@ -12,8 +12,9 @@
 #      (agent_drivers.<CLI>.image), against the digest recorded there too; codex: when cosign is installed,
 #      also verifies the binary's sigstore bundle (identity: openai/codex's rust-release workflow for the tag);
 #      goose, codex and claude: a version other than the pinned one must be 14 days old (Rule S-10; claude's
-#      release date is read from the npm registry) unless --trust-download (not S-10's scan-remediation
-#      carve-out: a younger CLI needs a recorded @security clearance);
+#      release date is read from the npm registry) unless --trust-download (S-10's remediation carve-out
+#      allows a younger CLI only when it fixes a published advisory (CVE/GHSA/OSV) affecting the pinned CLI, recorded
+#      with its id, source URL and affected range; otherwise a younger CLI needs a recorded @security clearance);
 #      copilot: no release checksum exists; the build runs `npm ci --ignore-scripts` from the committed
 #      lockfile (agentteams/data/vulnscan_agent/copilot/) and `npm audit signatures`, and checks the installed
 #      tree's hash against the one agentteams pins (only the pinned version has a lockfile);
@@ -42,8 +43,9 @@ gpg_status_ok() {
 }
 # s10_age_ok CLI VERSION PINNED AGE TRUST: Rule S-10 for an agent CLI. A version other than the pinned one must have
 # been published at least 14 days ago (AGE in days, -1 when unknown, so refused) unless TRUST is true
-# (--trust-download). This is not S-10's scan-remediation carve-out: a younger CLI needs a recorded @security
-# clearance. Prints the refusal on stderr.
+# (--trust-download). S-10's remediation carve-out allows a younger CLI only when it fixes a published advisory
+# (CVE/GHSA/OSV) affecting the pinned CLI, recorded with its id, source URL and affected range; otherwise a younger
+# CLI needs a recorded @security clearance. Either way, --trust-download is the override. Prints the refusal on stderr.
 s10_age_ok() {
   local cli="$1" v="$2" pinned="$3" age="$4" trust="$5"
   [[ "$age" =~ ^-?[0-9]+$ ]] || age=-1

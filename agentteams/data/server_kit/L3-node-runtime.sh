@@ -12,7 +12,8 @@
 #   ... --restart-services                                       # restart node systemd units / pm2 after
 #   ... --cooldown-days N (default 14)   only adopt releases at least N days old (Rule S-10)
 #   ... --allow-fresh                    adopt the newest release even inside the cooldown — only to
-#                                        remediate a vulnerability the vulnerability scan detected
+#                                        remediate a vulnerability (scan-reported or recorded
+#                                        published advisory) when no fixed release has cleared it
 #                                        (Rule S-10's remediation carve-out)
 #   ... --require-gpg                    fail unless the SHASUMS256 GPG signature verifies
 #
@@ -93,11 +94,11 @@ handle_binary(){
   v=$("$bin" -v 2>/dev/null) || return; v=${v#v}; maj=${v%%.*}
   owner=$(pkg_owner "$bin")
   tmaj=${MAJOR:-$maj}
-  target=$(latest_of "$tmaj"); [ -n "$target" ] || { echo "FAIL   no $tmaj.x release older than the ${COOLDOWN}-day cooldown (or nodejs.org unreachable); --allow-fresh to remediate a vulnerability the scan detected"; return; }
+  target=$(latest_of "$tmaj"); [ -n "$target" ] || { echo "FAIL   no $tmaj.x release older than the ${COOLDOWN}-day cooldown (or nodejs.org unreachable); --allow-fresh to remediate a vulnerability (scan-reported or recorded advisory)"; return; }
   if [ "$tmaj" = "$maj" ] && [ "$(vercmp "$v" "$target")" -ge 0 ]; then
     local newest; newest=$(FRESH=true latest_of "$tmaj")   # never a silent hold: name a newer release inside the cooldown
     if ! $FRESH && [ -n "$newest" ] && [ "$(vercmp "$v" "$newest")" -lt 0 ]; then
-      echo "HOLD   $bin v$v: v$newest is inside the ${COOLDOWN}-day cooldown; --allow-fresh if the vulnerability scan flagged this runtime"
+      echo "HOLD   $bin v$v: v$newest is inside the ${COOLDOWN}-day cooldown; --allow-fresh if this runtime is vulnerable (scan-reported or recorded advisory)"
     elif $FRESH; then echo "OK     $bin v$v (newest $maj.x)"
     else echo "OK     $bin v$v (newest $maj.x past the cooldown)"; fi
     return
