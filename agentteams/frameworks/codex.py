@@ -3,8 +3,8 @@ codex.py — Framework adapter for the OpenAI Codex CLI: custom agents as TOML.
 
 Agent files:  .codex/agents/<slug>.toml  (Codex custom agents — one TOML file per agent)
 Instructions: AGENTS.md (repo root), written only when absent or already Codex-generated
-Format:       TOML: ``name``, ``description``, ``developer_instructions`` (+ ``sandbox_mode``,
-              see below). No ``model``, provider or approval keys.
+Format:       TOML: ``name``, ``description``, ``developer_instructions`` (+ ``sandbox_mode``, see below;
+              + ``model``/``model_reasoning_effort`` only when the brief sets them). No provider or approval keys.
 Handoffs:     translated into a "Hand off to" section inside ``developer_instructions``
               (``handoff_delivery_mode() == "native"``; parsed back by ``parse_agent_source``)
 
@@ -60,6 +60,7 @@ from pathlib import Path
 from typing import Any
 
 from agentteams import capability_map as _capability_map
+from agentteams.agent_runtime import check_codex_agent_keys, codex_agent_keys, codex_agent_keys_note
 from agentteams.yaml_frontmatter import parse_yaml_front_matter as _parse_yaml_front_matter
 
 from .agents_md import AgentsMdAdapter, _extract_name_description, _neutralize_instructions
@@ -109,7 +110,7 @@ _TOML_HEADER = (
     "# sandbox_mode (when present) is a declaration, NOT enforced: Codex ignores a spawned\n"
     "# agent's sandbox_mode, so the session's sandbox (or agentteams' launcher, when Codex is\n"
     "# run through .codex/confined-run.example.sh) governs every agent. It is kept for the\n"
-    "# agentteams write-policy audit. No model, provider or approval keys are emitted on purpose.\n"
+    "# agentteams write-policy audit. No provider or approval keys; model/effort only if the brief sets them.\n"
 )
 
 #: Canonical tokens that let an agent change the workspace (directly, or through a command or
@@ -212,6 +213,7 @@ def render_codex_agent_toml(
     description: str,
     developer_instructions: str,
     sandbox_mode: str | None,
+    runtime_keys: dict[str, str] | None = None,
 ) -> str:
     """Render one Codex custom-agent TOML document.
 
@@ -221,12 +223,13 @@ def render_codex_agent_toml(
         developer_instructions: The agent's instructions (Markdown).
         sandbox_mode: ``"read-only"``, ``"workspace-write"`` or ``None`` (omit the key). A
             declaration Codex does not enforce (it ignores a spawned agent's ``sandbox_mode``).
+        runtime_keys: ``model``/``model_reasoning_effort`` from the brief; one left out inherits the session's.
 
     Returns:
         TOML text that parses with ``tomllib``.
 
     Raises:
-        ValueError: If *name* or *developer_instructions* is blank (Codex rejects both).
+        ValueError: If *name* or *developer_instructions* is blank (Codex rejects both), or a runtime key is refused.
     """
     if not name.strip():
         raise ValueError("Codex custom agent name must be non-empty")
@@ -241,6 +244,8 @@ def render_codex_agent_toml(
         if sandbox_mode not in ("read-only", "workspace-write"):
             raise ValueError(f"Codex custom agent {name!r}: unsupported sandbox_mode {sandbox_mode!r}")
         lines.append(f"sandbox_mode = {_toml_basic_string(sandbox_mode)}")
+    lines += [codex_agent_keys_note()] if runtime_keys else []  # bl48-55: model / model_reasoning_effort
+    lines += [f"{k} = {_toml_basic_string(v)}" for k, v in check_codex_agent_keys(runtime_keys or {}, name).items()]
     lines.append(f"developer_instructions = {toml_multiline_string(developer_instructions)}")
     return "\n".join(lines) + "\n"
 
@@ -715,10 +720,8 @@ class CodexAdapter(AgentsMdAdapter):
         block = _translation_block(name, tools, handoffs, role_gate=codex_role_gate_enabled(manifest))
         instructions = body.rstrip() + "\n\n" + block + "\n"
         return render_codex_agent_toml(
-            name=agent_slug,
-            description=description or name,
-            developer_instructions=instructions,
-            sandbox_mode=sandbox_mode_for(tools),
+            name=agent_slug, description=description or name, developer_instructions=instructions,
+            sandbox_mode=sandbox_mode_for(tools), runtime_keys=codex_agent_keys(manifest, agent_slug),
         )
 
     def render_builder_file(self, content: str, manifest: dict[str, Any]) -> str:

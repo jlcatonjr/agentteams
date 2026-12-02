@@ -26,7 +26,8 @@ On ``--update``/``--merge`` the ordinary three-way front-matter merge decides: a
 reported. ``model`` stays a capability key there (report-only; operator ruling 2026-11-15).
 
 Where a provider has no per-agent surface for a value, :func:`report_lines` says so: nothing is dropped silently at
-render. Two things a render cannot see are named in :data:`RUNTIME_CAVEATS`.
+render. A provider in :data:`SESSION_INHERITED` (Codex) gets a value only when the brief sets it; otherwise its agents
+inherit the session's. What a render cannot see is named in :data:`RUNTIME_CAVEATS`.
 
 Stdlib only.
 """
@@ -51,7 +52,10 @@ PROVIDER_EFFORTS: dict[str, tuple[str, ...] | None] = {
     "claude": ("low", "medium", "high", "xhigh", "max"),       # front matter `effort:`
     "copilot-vscode": (),                                       # `reasoning-effort:` (model-dependent)
     "copilot-cli": None,                                        # no per-agent key; the --effort flag only
-    "codex": None,                                              # report-only until a live rehearsal (ruling Q3)
+    # Codex `model_reasoning_effort`: the scale its docs list (the #508 plan's provider table, 2026-11-15); the levels
+    # a model takes vary (`codex debug models`: supported_reasoning_levels). Live probe, codex-cli 0.160.1, 2026-12-02
+    # (bl48-55 phase 4): the agent TOML's value reached the spawned agent's request.
+    "codex": ("low", "medium", "high", "xhigh", "max", "ultra"),
     "goose": None,                                              # no effort setting
     "grok": None,                                               # report-only: keys not in xAI's docs (ruling Q4)
     "agents-md": None,
@@ -59,11 +63,9 @@ PROVIDER_EFFORTS: dict[str, tuple[str, ...] | None] = {
 }
 #: Levels Claude Code's ``effortLevel`` setting takes (no ``max``; Claude Code model-config docs, 2026-11-15).
 CLAUDE_SESSION_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh")
-#: Levels a framework can be given in a per-provider effort object even though it writes none today (Codex's own
-#: scale), so a brief written for a later release still validates.
-_KNOWN_PROVIDER_LEVELS: dict[str, tuple[str, ...]] = {
-    "codex": ("low", "medium", "high", "xhigh", "max", "ultra"),
-}
+#: Frameworks that write a value only when the brief sets it: with none set the key is omitted, so the agent inherits
+#: the session's (an omitted Codex key inherits the parent session's model and effort; live probe 2026-12-02).
+SESSION_INHERITED: frozenset[str] = frozenset({"codex"})
 
 #: A Claude Code ``model:`` value: an alias or model id, optionally with ``[1m]``. The one copy
 #: (``_claude_model.is_claude_model_value`` imports it).
@@ -92,7 +94,7 @@ _MODEL_GRAMMAR: dict[str, re.Pattern[str]] = {
     "token": re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$"),
 }
 #: Frameworks that write a configured model per agent today. Others report it.
-MODEL_WRITTEN: frozenset[str] = frozenset({"claude", "copilot-vscode", "copilot-cli"})
+MODEL_WRITTEN: frozenset[str] = frozenset({"claude", "copilot-vscode", "copilot-cli", "codex"})
 
 #: Review-critical governance agents: lowering their effort below the default, or giving them their own model, is
 #: warned (the #508 plan, A7; @security condition 2026-11-15). Not ``analyze.GOVERNANCE_AGENTS`` (the whole tier).
@@ -104,6 +106,8 @@ RUNTIME_CAVEATS: tuple[str, ...] = (
     "high on Opus 4.6); a render cannot see which model a session picks.",
     "CLAUDE_CODE_EFFORT_LEVEL in the caller's environment outranks every file agentteams writes (confine-run.sh "
     "drops it unless --env-allow names it).",
+    "Codex's levels depend on the model (`codex debug models` lists each model's supported_reasoning_levels); a render "
+    "cannot see whether the session's or the agent's model takes the level written.",
 )
 
 
@@ -187,12 +191,29 @@ def check_effort(framework: str, level: str, *, where: str = "effort") -> None:
         AgentRuntimeError: The framework lists its levels and this is not one of them.
     """
     levels = PROVIDER_EFFORTS.get(framework)
-    if levels is None:
-        levels = _KNOWN_PROVIDER_LEVELS.get(framework)
-        if levels is None:
-            return
     if levels and level not in levels:
         raise AgentRuntimeError(f"{where}: {framework} takes {', '.join(levels)}, not {level!r}")
+
+
+def check_model(key: str, model: object, *, where: str = "model") -> str:
+    """Refuse a model value that is not a bare model name in *key*'s grammar.
+
+    Args:
+        key: A model key from :data:`MODEL_PROVIDERS` (``claude``, ``copilot``, ``codex``...).
+        model: The value.
+        where: Where the value came from, for the message.
+
+    Returns:
+        The value, unchanged.
+
+    Raises:
+        AgentRuntimeError: The value is not a string in the key's grammar (a provider path, URL, quote or newline).
+    """
+    grammar = _MODEL_GRAMMAR["claude" if key == "claude" else "copilot" if key.startswith("copilot") else "token"]
+    if not isinstance(model, str) or not grammar.fullmatch(model):
+        raise AgentRuntimeError(f"{where}.{key} {model!r} is not a {key} model name (a bare name: no "
+                                "provider path, URL, quotes or newline)")
+    return model
 
 
 def _model_map(value: object, where: str) -> dict[str, str]:
@@ -208,10 +229,7 @@ def _model_map(value: object, where: str) -> dict[str, str]:
         if key not in MODEL_PROVIDERS:
             raise AgentRuntimeError(f"{where}.model names unknown provider {key!r} "
                                     f"(one of {', '.join(MODEL_PROVIDERS)})")
-        grammar = _MODEL_GRAMMAR["claude" if key == "claude" else "copilot" if key.startswith("copilot") else "token"]
-        if not isinstance(model, str) or not grammar.fullmatch(model):
-            raise AgentRuntimeError(f"{where}.model.{key} {model!r} is not a {key} model name (a bare name: no "
-                                    "provider path, URL, quotes or newline)")
+        check_model(key, model, where=f"{where}.model")
         for fw in MODEL_PROVIDERS[key]:
             if key == fw or fw not in out:  # a framework-specific key beats the "copilot" family key
                 out[fw] = model
@@ -352,12 +370,14 @@ def effort_for(runtime: AgentRuntime, slug: str, framework: str) -> str | None:
         framework: The framework id.
 
     Returns:
-        The level, or None.
+        The level, or None (also for a :data:`SESSION_INHERITED` framework when the brief sets no effort for *slug*).
 
     Raises:
         AgentRuntimeError: The resolved level is one the framework cannot take.
     """
     if PROVIDER_EFFORTS.get(framework) is None:
+        return None
+    if framework in SESSION_INHERITED and not explicit_effort(runtime, slug, framework):
         return None
     override = runtime.agents.get(slug)
     level = (_pick(override.effort, framework) if override is not None else None) \
@@ -450,8 +470,6 @@ def report_lines(runtime: AgentRuntime, framework: str, slugs: list[str] | None 
     if PROVIDER_EFFORTS.get(framework) is None:
         why = {
             "copilot-cli": "Copilot CLI agent files take no effort key; pass --effort when starting a session",
-            "codex": "not written yet: Codex's model_reasoning_effort waits for a live codex-cli rehearsal "
-                     "(operator ruling 2026-11-15)",
             "goose": "Goose has no effort setting",
             "grok": "not written: Grok's effort key is not in xAI's docs (operator ruling 2026-11-15)",
         }.get(framework, f"{framework} has no effort setting")
@@ -465,7 +483,6 @@ def report_lines(runtime: AgentRuntime, framework: str, slugs: list[str] | None 
     if framework in configured and framework not in MODEL_WRITTEN:
         why = {"goose": "Goose takes its model from session config (--goose-model); a recipe model would need a "
                         "provider from the brief",
-               "codex": "Codex's model key waits for a live codex-cli rehearsal (operator ruling 2026-11-15)",
                "grok": "Grok's model key is not in xAI's docs (operator ruling 2026-11-15)"}.get(framework, "")
         lines.append(f"agent runtime: the configured {framework} model is not written: {why}.")
     if slugs:
@@ -483,6 +500,70 @@ def report_lines(runtime: AgentRuntime, framework: str, slugs: list[str] | None 
                     lines.append(f"agent runtime: WARNING: @{slug} (review-critical governance) runs on a configured "
                                  f"model {model!r}, not the adapter default.")
     return lines
+
+
+#: The keys a Codex custom agent may carry from the brief (bl48-55; the S-row reversing "no model keys" for these two
+#: only). ``model_provider``, ``profile`` and the approval keys stay unwritten: endpoint routing stays in the session.
+CODEX_AGENT_KEYS: tuple[str, ...] = ("model", "model_reasoning_effort")
+
+
+def codex_agent_keys(manifest: dict[str, Any], slug: str) -> dict[str, str]:
+    """Return the :data:`CODEX_AGENT_KEYS` the brief sets for *slug*; a key it does not set is left out (session's).
+
+    Args:
+        manifest: The team manifest (its ``agent_runtime`` record).
+        slug: The agent slug. ``team-builder`` gets none: it is a meta-agent, not a team role.
+
+    Returns:
+        ``{"model": ..., "model_reasoning_effort": ...}``, either or both absent.
+
+    Raises:
+        AgentRuntimeError: The manifest record is malformed or names a level Codex cannot take.
+    """
+    if slug == "team-builder":
+        return {}
+    runtime = from_manifest(manifest)
+    values = (model_for(runtime, slug, "codex"), effort_for(runtime, slug, "codex"))
+    return {k: v for k, v in zip(CODEX_AGENT_KEYS, values) if v is not None}
+
+
+def check_codex_agent_keys(keys: dict[str, str], where: str) -> dict[str, str]:
+    """Refuse any key outside :data:`CODEX_AGENT_KEYS` (``model_provider`` included) and any value Codex cannot take.
+
+    Args:
+        keys: The keys about to be written into a Codex custom agent.
+        where: The agent name, for the message.
+
+    Returns:
+        *keys*, unchanged.
+
+    Raises:
+        AgentRuntimeError: Another key, a model that is not one bare token, or a level not in ``PROVIDER_EFFORTS``.
+    """
+    for key, value in keys.items():
+        if key == "model":
+            check_model("codex", value, where=f"{where}: model")
+        elif key == "model_reasoning_effort":
+            check_effort("codex", value, where=f"{where}: model_reasoning_effort")
+        else:
+            raise AgentRuntimeError(f"{where}: a Codex custom agent takes only {', '.join(CODEX_AGENT_KEYS)} from "
+                                    f"the brief, not {key!r}")
+    return keys
+
+
+def codex_agent_keys_note() -> str:
+    """Return the TOML comment written above the keys: the codex-cli versions they were shown live to take effect on.
+
+    Returns:
+        One comment line naming ``CODEX_TESTED_VERSIONS``.
+
+    Raises:
+        Nothing.
+    """
+    from agentteams.frameworks._codex_role_gate_emit import CODEX_TESTED_VERSIONS
+
+    return (f"# From the brief's agent_runtime; shown live to take effect on codex-cli "
+            f"{', '.join(CODEX_TESTED_VERSIONS)} (2026-12-02).")
 
 
 def print_report(manifest: dict[str, Any], framework: str) -> None:
@@ -505,9 +586,10 @@ def print_report(manifest: dict[str, Any], framework: str) -> None:
 
 
 __all__ = [
-    "AgentRuntime", "AgentRuntimeError", "CLAUDE_MODEL_RE", "CLAUDE_SESSION_EFFORTS", "DEFAULT_EFFORT",
+    "AgentRuntime", "AgentRuntimeError", "CLAUDE_MODEL_RE", "CODEX_AGENT_KEYS", "CLAUDE_SESSION_EFFORTS", "DEFAULT_EFFORT",
     "EFFORT_LINE_RE", "MODEL_PROVIDERS", "MODEL_WRITTEN", "NEUTRAL_EFFORTS", "PROVIDER_EFFORTS",
-    "REVIEW_CRITICAL_SLUGS", "ROLES", "RUNTIME_CAVEATS", "RoleSetting", "check_effort", "effort_for",
+    "REVIEW_CRITICAL_SLUGS", "ROLES", "RUNTIME_CAVEATS", "RoleSetting", "SESSION_INHERITED", "check_effort",
+    "check_codex_agent_keys", "check_model", "codex_agent_keys", "codex_agent_keys_note", "effort_for",
     "explicit_effort", "from_manifest", "model_for", "parse", "print_report", "report_lines", "role_of",
     "session_effort", "to_manifest",
 ]

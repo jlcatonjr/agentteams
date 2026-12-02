@@ -83,6 +83,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   *Governed workspace* section in its instruction file. A template author whose new text writes a bare tier
   number, or edits a marked restatement, fails `tests/test_term_governance.py`.
 
+### added (Codex custom agents carry `model` and `model_reasoning_effort` when the brief sets them) (#518)
+
+- **What changed:** a Codex team's `.codex/agents/<slug>.toml` now gets `model` and `model_reasoning_effort` from the
+  brief's `agent_runtime` (or the `--orchestrator-*` / `--subagent-*` flags), for each agent whose model or effort the
+  brief sets. Where the brief sets neither, both keys are left out and the agent inherits the session's values, as
+  every Codex agent did before. Codex's effort levels are `low`, `medium`, `high`, `xhigh`, `max` and `ultra`; any
+  other level refuses the render, and which levels a given model takes still depends on the model. No other model key
+  is written: `model_provider`, `profile` and the approval keys stay out, and the adapter refuses them. The
+  team-builder gets neither key.
+- **Why:** this reverses the adapter's "no model keys" rule for these two keys only (an `@security` decision). The
+  same codex-cli silently drops a documented `sandbox_mode`, so the keys were shown live first: codex-cli 0.160.1
+  against a loopback fake provider with no real model (`tmp/by-week/2026-W48/handoff/results/codex-agent-keys.probe`,
+  2026-12-02). With the keys in an agent TOML, the spawned agent's request carried that model and
+  `reasoning.effort`; without them it carried the session's. Each keyed file names the version in a comment.
+- **Who notices:** a Codex team whose brief sets `agent_runtime` gets the keys on a new render. On `--update --merge`
+  an existing TOML keeps its own keys, and the run prints one notice per agent and key whose value the brief now
+  sets differently; adopt it by hand or with `--overwrite`. `--doctor` shows an unset Codex value as
+  `(the session's)`. A Codex team with no `agent_runtime` is unchanged.
+
 ### added (the vulnscan gateway counts reasoning effort in `spend.json`)
 
 - **What changed:** the gateway reads the reasoning effort each relayed call asks for (`output_config.effort` on the
@@ -117,9 +136,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Claude's settings example** (`.claude/settings.hooks.example.json`) gains `effortLevel` (the orchestrator's
   effort; omitted for `max`, which the setting does not take). Its `model` and `CLAUDE_CODE_SUBAGENT_MODEL` follow a
   configured Claude model.
-- **Copilot CLI, Codex, Goose and Grok write no effort, and the run says so.** Copilot CLI agent files take no
-  effort key. Codex's `model_reasoning_effort` waits for a live codex-cli test. Goose has no effort setting. Grok's
-  keys are not in xAI's docs. A configured Codex, Goose or Grok model is reported the same way.
+- **Copilot CLI, Goose and Grok write no effort, and the run says so.** Copilot CLI agent files take no
+  effort key. Goose has no effort setting. Grok's keys are not in xAI's docs. A configured Goose or Grok model is
+  reported the same way. (Codex writes both when the brief sets them: see the Codex entry above.)
 - **`--update --merge`.** `effort:` merges like any other front-matter key: a missing line is added where the build
   log has a baseline, and a hand-edited value is kept and reported. `model:` is still a capability key, so
   `--update` reports the proposed line and never writes it (adopt it by hand or with `--overwrite` and an
