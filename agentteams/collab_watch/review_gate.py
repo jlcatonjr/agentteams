@@ -24,7 +24,7 @@ from typing import Any
 from agentteams.atomicio import read_regular_nofollow
 from agentteams.collab_watch.budget import FetchError
 from agentteams.collab_watch.proc import check_executable
-from agentteams.collab_watch.providers import MACOS_ONLY, PROVIDERS, withdrawn_reason
+from agentteams.collab_watch.providers import MACOS_ONLY, PROVIDERS, goose_refusal
 from agentteams.collab_watch.review_child import SANDBOX_EXEC
 from agentteams.collab_watch.sanitize import clean_line
 
@@ -78,7 +78,8 @@ def record_matches(cfg: dict[str, Any], record: dict[str, Any] | None) -> bool:
 
 
 def check_pinned_goose(cfg: dict[str, Any]) -> str:
-    """Refuse an unpinned Goose, or one failing its custody and sha256 check.
+    """Refuse an unpinned Goose, a pinned release that is withdrawn or not vetted, or one failing its custody and
+    sha256 check.
 
     Args:
         cfg: The validated config.
@@ -92,7 +93,7 @@ def check_pinned_goose(cfg: dict[str, Any]) -> str:
     pin = cfg["reviewer"]["goose"]
     if pin is None:
         raise ReviewOff("Goose is not pinned (run install)")
-    if (why := withdrawn_reason(pin["version"])) is not None:
+    if (why := goose_refusal(pin["version"])) is not None:
         raise ReviewOff(f"Goose {pin['version']} may not review: {why}")
     try:
         return check_executable(pin["path"], pin["sha256"])
@@ -205,7 +206,7 @@ def reviewer_problems(cfg: dict[str, Any], state_dir: Path, data: dict[str, Any]
         return [f"the reviewer is off: {MACOS_ONLY}"]
     if cfg["reviewer"]["goose"] is None:
         return ["the reviewer is off: Goose is not pinned (run install)"]
-    if (why := withdrawn_reason(cfg["reviewer"]["goose"]["version"])) is not None:
+    if (why := goose_refusal(cfg["reviewer"]["goose"]["version"])) is not None:
         return [f"the reviewer is off: Goose {cfg['reviewer']['goose']['version']} may not review: {why}"]
     if not record_matches(cfg, read_record(state_dir)):
         return [("the reviewer is off: the selftest has not passed for the pinned Goose, provider and model "
