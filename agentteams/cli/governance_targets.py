@@ -56,6 +56,11 @@ GOVERNANCE_TARGET_STEMS: tuple[str, ...] = (
     "carveout-high-water",         # the carve-out rollback mark references/carveout-high-water.json
     "toolchain-group",             # First-party toolchain group: the operator-signed first-party toolchain group file
     "dev-merge-authorization",     # the operator-signed integration-branch merge authorization (cli/dev_merge)
+    # The operator-signed managed-repository merge authorization (cli/managed_merge): the file at any extension, glob
+    # or case (a camel-cased .AgentTeams folds to agent-teams), and the same name outside .agentteams/. Never the bare
+    # HALT family id, which must stay retractable.
+    "agentteams-managed-merge-authorization", "agent-teams-managed-merge-authorization",
+    "managed-merge-authorization-json",
 )
 
 #: ELEVATED constitution files (IM item 19, G-23-2): the instructions the other surfaces read. A write to one is

@@ -23,7 +23,7 @@ from agentteams.cli.sync_switch import add_sync_arguments
 from agentteams.mcp_servers import SERVERS as _MCP_SERVERS
 from agentteams.cli.agent_doc_sync_switch import add_agent_doc_sync_arguments
 from agentteams.cli.branch_switch import add_branch_arguments
-from agentteams.cli.dev_merge_switch import add_dev_merge_arguments
+from agentteams.cli.merge_authorization_switch import add_merge_authorization_arguments
 from agentteams.cli.key_retirement_verb import add_arguments as add_key_retirement_arguments
 from agentteams.cli.agent_runtime_switch import add_agent_runtime_arguments
 from agentteams.emit import DEFAULT_BACKUP_KEEP_LAST
@@ -1728,7 +1728,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "1 otherwise. It checks signed tags, not release age, so it never clears the cooldown."
         ),
     )
-    add_dev_merge_arguments(parser)
+    add_merge_authorization_arguments(parser)
     add_key_retirement_arguments(parser)
     parser.add_argument(
         "--pin-repos",
