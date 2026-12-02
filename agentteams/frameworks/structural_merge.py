@@ -14,14 +14,19 @@ the front-matter merge, for every merged file. Each step is a no-op for files it
 * Repo-root ``AGENTS.md``: a remaining unfenced Constitutional Rules list beside the fenced
   baseline is reported on every run
   (:func:`agentteams.frameworks._agents_md_rules.duplicate_rules_notice`).
+* Codex custom agents (``*.toml``): a ``model`` / ``model_reasoning_effort`` the brief now sets differently from the
+  file is reported, never written (the file's top-level keys are kept, as a Claude ``model:`` line is; bl48-55), and
+  so is any top-level key agentteams never writes (a hand-added ``model_provider``, say): reported, not removed.
 
 Kept out of ``emit.py`` so that module stays clear of the CH-07 ceiling margin.
 """
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 
+from agentteams.agent_runtime import CODEX_AGENT_KEYS
 from agentteams.frameworks._agents_md_rules import duplicate_rules_notice
 from agentteams.frameworks.goose_recipe_merge import (reconcile_extensions, reconcile_sub_recipes,
                                                       repair_misplaced_sections, repair_stranded_markers)
@@ -55,10 +60,55 @@ def post_merge_structural(rel_path: str, fresh: str, merged: str) -> tuple[str, 
         merged, more = reconcile_sub_recipes(fresh, merged)
         merged, grants = reconcile_extensions(fresh, merged)  # tool grants follow the template (@security)
         return merged, notices + list(more) + list(grants)
+    if rel_path.endswith(".toml") and "/" not in rel_path:  # a Codex custom agent, never ../config.toml
+        return merged, notices + codex_runtime_key_drift(fresh, merged)
     if Path(rel_path).name == "AGENTS.md":
         notice = duplicate_rules_notice(fresh, merged)
         return merged, notices + ([notice] if notice else [])
     return merged, notices
 
 
-__all__ = ["post_merge_structural"]
+#: The top-level keys agentteams writes into a Codex custom agent (``codex.render_codex_agent_toml``).
+_CODEX_AGENT_TOML_KEYS = frozenset({"name", "description", "developer_instructions", "sandbox_mode", *CODEX_AGENT_KEYS})
+
+
+def codex_runtime_key_drift(fresh: str, merged: str) -> list[str]:
+    """Report a Codex agent's runtime-key drift and any top-level key agentteams never writes.
+
+    The fence merge keeps a TOML file's top-level keys, so a brief change to ``model`` / ``model_reasoning_effort``
+    would otherwise reach new teams only, with nothing said: each differing key is reported, not written (adopt it by
+    hand or with ``--overwrite``). A key outside the ones the adapter writes (a hand-added ``model_provider`` or
+    ``profile``, which would route the agent's traffic or settings elsewhere) is reported on every update and never
+    removed (@security C1, bl48-55). Every value is shown with ``repr``.
+
+    Args:
+        fresh: The fresh render.
+        merged: The fence-merged content about to be written.
+
+    Returns:
+        One notice per differing or foreign key; one notice when the merged file does not parse as TOML; none when the
+        fresh render does not parse (nothing to compare against).
+
+    Raises:
+        Nothing: a TOML parse error is turned into a notice or an empty list.
+    """
+    try:
+        new = tomllib.loads(fresh)
+    except tomllib.TOMLDecodeError:
+        return []
+    try:
+        old = tomllib.loads(merged)
+    except tomllib.TOMLDecodeError as exc:
+        return [f"the on-disk Codex agent is not valid TOML ({exc}), so its model, model_reasoning_effort and other "
+                "top-level keys could not be checked"]
+    unset = "none (the session's)"
+    notices = [f"{key}: the brief's agent_runtime gives {new.get(key, unset)!r}, the file has "
+               f"{old.get(key, unset)!r}; --update keeps the file's value (edit it by hand, or re-render with "
+               "--overwrite)" for key in CODEX_AGENT_KEYS if new.get(key) != old.get(key)]
+    notices += [f"{key}: the file sets {old[key]!r}, a key agentteams never writes into a Codex agent; --update "
+                "reports it and does not remove it (review it, and delete it by hand if it is not intended)"
+                for key in sorted(set(old) - _CODEX_AGENT_TOML_KEYS)]
+    return notices
+
+
+__all__ = ["codex_runtime_key_drift", "post_merge_structural"]
