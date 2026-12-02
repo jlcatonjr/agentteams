@@ -383,6 +383,11 @@ nav:
               - canonical: api-reference/canonical.md
               - capability-map: api-reference/capability-map.md
               - agent-doc-sync: api-reference/agent-doc-sync.md
+              - knowledge-refresh: api-reference/knowledge-refresh.md
+              - knowledge-refs: api-reference/knowledge-refs.md
+              - knowledge-hooks: api-reference/knowledge-hooks.md
+              - knowledge-report: api-reference/knowledge-report.md
+              - knowledge-session: api-reference/knowledge-session.md
               - learned-blocks: api-reference/learned-blocks.md
               - branch-inventory: api-reference/branch-inventory.md
               - branch-model: api-reference/branch-model.md

@@ -445,6 +445,16 @@ AGENTTEAMS_META_TASKS: list[dict[str, Any]] = [
         "problemMatcher": [],
         "detail": "AGENTTEAMS",
     },
+    {
+        # The session-close check for Copilot in VS Code: a report only (no --knowledge-apply, no runOn).
+        "label": "agentteams: knowledge refresh",
+        "type": "shell",
+        "command": "agentteams --knowledge-refresh",
+        "group": "none",
+        "presentation": {"reveal": "always", "panel": "shared"},
+        "problemMatcher": [],
+        "detail": "AGENTTEAMS",
+    },
 ]
 
 

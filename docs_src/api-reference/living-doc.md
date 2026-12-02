@@ -33,15 +33,20 @@ fence.
 
 **Returns:** `list[tuple[int, int]]` — `(start, end)` character-offset spans, in document order.
 
-### `find_dated_prose(file_map) -> list[tuple[str, str, str]]`
+### `find_dated_prose(file_map, agent_ext=".agent.md") -> list[tuple[str, str, str]]`
 
-Find dated content in unfenced prose across a set of documents. Scoped to paths
-ending in `.agent.md`; paths containing `references/` or `.reference.` are
-excluded even when they end in `.agent.md`.
+Find dated content in unfenced prose across a set of documents. Scoped to agent
+files: paths ending in `.agent.md`, and files directly in the agents directory
+that end in `agent_ext` (so a Claude, Goose or Codex team is checked when the
+audit passes its extension). `README.md` and the instruction files never count,
+and paths containing `references/` or `.reference.` are excluded. In a recipe or
+TOML agent only the learned-notes block and the Project-Specific regions are
+read; the rest of the file is structure, not prose.
 
 **Args:**
 
-- `file_map` (`dict[str, str]`) — `{path: content}` for the agent files to scan.
+- `file_map` (`dict[str, str]`) — `{path: content}`, paths relative to the agents directory.
+- `agent_ext` (`str`) — the framework's agent-file extension (`.agent.md`, `.md`, `.yaml`, `.toml`).
 
 **Returns:** `list[tuple[str, str, str]]` — `(path, matched_date, containing_line)` per
 finding.

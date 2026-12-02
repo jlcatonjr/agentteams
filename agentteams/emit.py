@@ -152,6 +152,10 @@ class EmitResult:
     # declined) and `errors` (true failures) — these are intentional
     # non-writes that the operator can review.
     shrink_blocked: list[str] = field(default_factory=list)
+    # "file: section" for each fence body the shrink guard kept, and each section the template no
+    # longer has that was left in place: decisions the update report must be able to record.
+    sections_preserved: list[str] = field(default_factory=list)
+    sections_orphaned: list[str] = field(default_factory=list)
     # Each file's front matter in this run's template render: the baseline records what agentteams authored.
     template_front_matter: dict[str, dict[str, str]] = field(default_factory=dict)
     template_fence_digests: dict[str, dict[str, str]] = field(default_factory=dict)  # same, per fence (fence_baseline)
@@ -726,6 +730,8 @@ def emit_all(
                             existing_text != normalized_content
                         )
             else:
+                result.sections_preserved.extend(f"{rel_path}: {s}" for s in merge_result.sections_preserved)
+                result.sections_orphaned.extend(f"{rel_path}: {s}" for s in merge_result.sections_orphaned)
                 migrated = _ensure_project_notes_section(
                     rel_path, merge_result.merged_content
                 )

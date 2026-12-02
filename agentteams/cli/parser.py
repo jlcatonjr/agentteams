@@ -22,6 +22,7 @@ from agentteams.cli.package_switch import add_package_arguments
 from agentteams.cli.sync_switch import add_sync_arguments
 from agentteams.mcp_servers import SERVERS as _MCP_SERVERS
 from agentteams.cli.agent_doc_sync_switch import add_agent_doc_sync_arguments
+from agentteams.cli.knowledge_switch import add_knowledge_arguments
 from agentteams.cli.branch_switch import add_branch_arguments
 from agentteams.cli.merge_authorization_switch import add_merge_authorization_arguments
 from agentteams.cli.key_retirement_verb import add_arguments as add_key_retirement_arguments
@@ -104,8 +105,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "--json",
         action="store_true",
         help="With --dry-run: emit the per-file action plan as a single JSON "
-             "document on stdout. With --mcp-need-report: emit the report as JSON. "
-             "(No-op otherwise.)",
+             "document on stdout. With --mcp-need-report or --knowledge-refresh: emit the report as "
+             "JSON. (No-op otherwise.)",
     )
     overwrite_group = parser.add_mutually_exclusive_group()
     overwrite_group.add_argument(
@@ -1453,7 +1454,8 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=tuple(_MCP_SERVERS),
         default=None,
         help="Run a first-party read-only MCP server over stdio for --project (else CWD): 'recall' (query the "
-             "memory and code indexes; never refreshes them) or 'gitread' (isolated read-only git history). "
+             "memory and code indexes; never refreshes them), 'gitread' (isolated read-only git history) or 'knowledge' "
+             "(the --knowledge-refresh report as a tool; changes nothing). "
              "Launched by an MCP client from the team's catalogue entries, not by hand.",
     )
     parser.add_argument(
@@ -1933,6 +1935,7 @@ def _build_parser() -> argparse.ArgumentParser:
     add_fleet_arguments(parser)
     add_sync_arguments(parser)
     add_agent_doc_sync_arguments(parser)
+    add_knowledge_arguments(parser)
     add_branch_arguments(parser)
     add_goose_arguments(parser)
     add_package_arguments(parser)

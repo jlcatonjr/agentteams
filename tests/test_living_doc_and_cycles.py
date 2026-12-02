@@ -127,3 +127,17 @@ def test_this_package_has_no_load_time_cycles() -> None:
         graph, edges=architecture.module_level_edges(pkg, pkg.name)
     )
     assert cycles == [], f"load-time import cycle(s): {cycles}"
+
+
+def test_claude_goose_and_codex_agent_files_are_checked_when_their_extension_is_given() -> None:
+    """Until 1.4 only ``*.agent.md`` was read, so three of four frameworks were never checked."""
+    dated = "## Project-Specific Notes\n- fixed 2026-08-02\n"
+    assert find_dated_prose({"navigator.md": dated}) == []  # the default stays the Copilot extension
+    assert [(p, d) for p, d, _ in find_dated_prose({"navigator.md": dated}, ".md")] == [("navigator.md", "2026-08-02")]
+    for name in ("README.md", "CLAUDE.md", "references/x.md", "sub/navigator.md"):
+        assert find_dated_prose({name: dated}, ".md") == []
+    recipe = ("version: 2026-01-01\ninstructions: |\n  <!-- AGENTTEAMS-LEARNED:BEGIN -->\n  - seen 2026-08-03\n"
+              "  <!-- AGENTTEAMS-LEARNED:END -->\n")
+    assert [d for _, d, _ in find_dated_prose({"navigator.yaml": recipe}, ".yaml")] == ["2026-08-03"]
+    toml = "created = \"2026-01-01\"\ndeveloper_instructions = '''\n## Project-Specific Notes\n- on 2026-08-04\n'''\n"
+    assert [d for _, d, _ in find_dated_prose({"navigator.toml": toml}, ".toml")] == ["2026-08-04"]

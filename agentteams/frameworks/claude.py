@@ -352,9 +352,9 @@ class ClaudeAdapter(FrameworkAdapter):
 
         # Optional and separate from the gate: its own example file, inert until merged.
         files.extend(work_summary_hook_files(manifest))
-        from agentteams.frameworks._gate_firing_hook_emit import gate_firing_hook_files
+        from agentteams.frameworks._knowledge_hook_emit import optional_hook_files
 
-        files.extend(gate_firing_hook_files(manifest))  # optional too, with its own example
+        files.extend(optional_hook_files(manifest))  # gate firing counter, knowledge-refresh Stop hook: each optional
         hook = _read_template_asset("hooks/constitutional-gate.py")
         example = _read_template_asset("hooks/settings.hooks.example.json")
         if not hook:

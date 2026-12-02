@@ -137,6 +137,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is recorded. L3's HOLD hint now reads "--allow-fresh if this runtime is vulnerable (scan-reported or recorded
   advisory)".
 
+### added (agent knowledge is checked at commit, push, merge and session close)
+
+An investigation of the features meant to keep agent documentation current found that none of them
+ran unless someone chose to run it, and that the checks which existed could not see what agents
+write. This closes the part of that which lives in the module.
+
+- **`--knowledge-refresh`** (new; `agentteams.knowledge_refresh`). Lists, as `file:line` locations,
+  where agent files have gone stale: a cited path a commit deleted or renamed, a cited path that
+  does not exist, a named agent the team lacks, dated notes, notes that differ between framework
+  copies, a render behind its templates, and governance-log rows left open. It prints a finding
+  code, the agent file and a line number. No text from the file is printed, and a cited path only
+  when it is the path git itself reports as deleted or renamed.
+- **Git hooks.** `--install-git-hooks` now also installs a knowledge-refresh block in `pre-commit`
+  and `pre-push`, and two hooks it did not install before, `post-merge` and `post-rewrite`. Commit
+  and push report agent files citing a path they remove. Merge and rebase report the same for the
+  merged range and regenerate the topology graph (refused if any path involved is a symlink). The blocks are advisory, stage nothing, and run
+  in agent sessions too. `git config agentteams.knowledgeStrict true` makes a commit or push fail
+  when a tracked agent file cites a path it removes.
+- **Claude Stop hook** (optional, inert until merged): `.claude/hooks/knowledge-refresh-stop.py`
+  and `.claude/settings.knowledge.example.json`. As a turn ends it asks the agent once to revise
+  its own notes where they cite a missing path, and asks again only when that set changes.
+- **Backticked paths are now read as references.** Agent files cite files in backticks, not as
+  Markdown links, so `--stale-check` had nothing to check in them. It now reports
+  `BROKEN_INLINE_REF` (advisory) for agent files of every framework, tracked by git or not.
+- **The living-document check covers every framework.** It read only `*.agent.md`, so it never ran
+  for a Claude, Goose or Codex team.
+- **`update.report.md` records kept and orphaned sections.** The report read fields the emit result
+  never had, so a fence body kept by the shrink guard, or a section the template dropped and the
+  merge left in place, was never recorded.
+- The `agent-updater` template gains a short Knowledge Refresh procedure, which it follows when the
+  orchestrator hands it a session's closeout.
+- **Session close in every framework.**
+  - *Copilot (CLI and VS Code) and Codex* get a hook kit beside their agents
+    (`references/knowledge-hooks/`): the launcher and an example in the vendor's hook format
+    (`sessionStart`/`sessionEnd` for Copilot, `Stop` for Codex). Nothing is written into a directory the
+    vendor loads automatically; the operator copies the example into place. Both examples follow the
+    vendors' published formats and were not run against a live CLI.
+  - *Any MCP client* (Goose and Grok have no session-close event): `--serve-mcp knowledge` serves a
+    read-only `knowledge_report` tool, so an agent can ask during a session. It is in the MCP catalogue as
+    `agentteams-knowledge`, on by default wherever MCP is enabled for the framework (Codex and Grok
+    hold default servers back until the brief lists them in `mcp_catalog`).
+  - *Any framework*: `--knowledge-session "COMMAND"` runs an agent CLI with the check before and after.
+    It is refused inside an agent session.
+  - A VS Code task, "agentteams: knowledge refresh".
+- The hook launcher finds the project from its own location, runs the package in isolated mode, and
+  refuses an interpreter or an `agentteams` inside the project. What a `Stop` hook last asked about is
+  kept under `$XDG_STATE_HOME/agentteams/knowledge/` (default `~/.local/state`).
+  `--knowledge-hook-digest` prints the shipped launcher's SHA-256, to check an example against.
+
+Not in this change (each is an entry in `references/followups/knowledge-refresh-followups.md`):
+synchronizing Project-Specific Notes between frameworks, a launchd unit for `--sync-agent-docs`,
+memory-index refresh at these moments, a topology graph for teams without `.github/agents`, live
+verification of the Copilot and Codex examples, and pinning the new hook launcher in the integrity
+manifest (an operator action).
+
 ### security (collab-watch: a lost state never refiles, a plain 403 pauses one repository, oversized files are handled)
 
 - **What changed:**

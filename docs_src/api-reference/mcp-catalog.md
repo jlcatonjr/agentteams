@@ -16,6 +16,7 @@ plus catalogue-only keys, which are removed before the entry reaches the manifes
 |---|---|---|---|
 | `agentteams-recall` | First-party: `agentteams --serve-mcp recall` (memory and code index queries) | on where MCP is enabled | wired on Goose and Codex; inert file on Claude |
 | `agentteams-gitread` | First-party: `agentteams --serve-mcp gitread` (isolated read-only git) | on where MCP is enabled | as above |
+| `agentteams-knowledge` | First-party: `agentteams --serve-mcp knowledge` (the knowledge-refresh report as a tool; changes nothing) | on where MCP is enabled | as above |
 | `github-read` | GitHub's `github-mcp-server` v2.0.1, `--read-only --toolsets repos,issues,pull_requests` | opt-in | inert until the operator activates it after @security vetting |
 | `github-write` | The same server limited by an exact `--tools` allowlist: reads plus branch, file, PR and issue writes. No merge, no file or repository deletion, no fork | opt-in | as above; making it live is Rule-15 constraint-relaxing |
 | `fetch` | `mcp-server-fetch==2026.8.18` | opt-in | inert; activate only behind an egress proxy that blocks private and link-local addresses (upstream does not) |

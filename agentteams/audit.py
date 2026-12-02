@@ -234,7 +234,7 @@ def run_post_audit(
                 f"and fix logs in agent docs. Move it to a reference file."
             ),
         )
-        for _p, _d, _l in _living_doc.find_dated_prose(file_map)
+        for _p, _d, _l in _living_doc.find_dated_prose(file_map, agent_ext)
     )
 
     # --- Optional AI audit ---
