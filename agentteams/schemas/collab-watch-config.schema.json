@@ -264,7 +264,7 @@
           }
         }
       },
-      "description": "The issues and pull requests a notice draft may comment on. A draft for any other target, or whose body references another issue, pull request or commit (owner/repo#N, owner/repo@SHA, a bare #N or GH-N, or a github.com/OWNER/REPO/(issues|pull)/N URL), is refused."
+      "description": "The issues and pull requests a notice draft may comment on. A draft for any other target is refused, and so is one whose body references an issue, pull request or commit not listed here (owner/repo#N, owner/repo@SHA, a bare #N or GH-N) or links to any github.com URL that isn't exactly a listed target's issue or pull request page."
     },
     "allowed_recipients": {
       "type": "array",
