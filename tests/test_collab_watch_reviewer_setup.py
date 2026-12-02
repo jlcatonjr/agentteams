@@ -204,6 +204,24 @@ def test_a_keyless_provider_with_no_default_keychain_file_is_refused(keyless_rig
     assert not any(c[:1] == [selftest.CAT] and c[1].endswith("absent.keychain-db") for c in sandbox.cmds)
 
 
+@pytest.mark.parametrize("make", ["mode-000", "empty"])
+def test_a_keyless_provider_whose_keychain_file_cannot_be_read_outside_is_refused(keyless_rig: Rig, make: str) -> None:
+    """@security condition on #690: a file the parent can't read would fail in the child whatever the sandbox does."""
+    keychain = Path(keyless_rig.deps.default_keychain())
+    if make == "mode-000":
+        keychain.chmod(0)
+    else:
+        keychain.write_bytes(b"")
+    try:
+        rc, out, sandbox = _selftest(keyless_rig)
+    finally:
+        keychain.chmod(0o600)
+    if make == "mode-000" and os.access(keychain, os.R_OK) and os.geteuid() == 0:
+        pytest.skip("root reads a mode-000 file")
+    assert rc == 2 and any("can't be read outside the sandbox" in line for line in out), out
+    assert not any(c[:1] == [selftest.CAT] for c in sandbox.cmds)
+
+
 def test_check_barriers_refuses_with_no_keychain_to_probe(rig: Rig, tmp_path: Path) -> None:
     with pytest.raises(keystore.KeyUnavailable, match="does not exist"):
         selftest.check_barriers(lambda *a: pytest.fail("no probe may run"), EGRESS, rig.sd, None, tmp_path, [])

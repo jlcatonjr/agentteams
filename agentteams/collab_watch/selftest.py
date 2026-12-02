@@ -201,12 +201,20 @@ def check_keyless_keychain(path: str | None) -> str:
         *path*.
 
     Raises:
-        KeyUnavailable: *path* is None or is not an existing regular file here: a child read of it would fail
-            whatever the sandbox allows, so the probe would be vacuous.
+        KeyUnavailable: *path* is not a string, not an existing regular file here, or can't be read here (mode, ACL,
+            a dataless file): a child read of it would fail whatever the sandbox allows, so the probe would be vacuous.
     """
-    if path is None or not os.path.isfile(path):
+    if not isinstance(path, str) or not os.path.isfile(path):
         raise KeyUnavailable(f"the default keychain file {path!r} does not exist outside the sandbox, so the keychain "
                              "probe has nothing to find")
+    try:
+        with open(path, "rb") as fh:
+            readable = bool(fh.read(1))
+    except OSError:
+        readable = False
+    if not readable:
+        raise KeyUnavailable(f"the default keychain file {path!r} can't be read outside the sandbox, so a failed read "
+                             "in the child would prove nothing")
     return path
 
 

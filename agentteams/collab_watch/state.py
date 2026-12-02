@@ -196,8 +196,8 @@ class State:
         A missing or corrupt file marks the fresh state with ``rebaseline`` and ``filing_hold`` (see the module
         docstring), so the lost blocker results and filing count can't replay. A corrupt file, or a missing one in a
         directory that holds a trace of an earlier state (:func:`lost_state_trace`: the state was lost, not never
-        written), also sets :attr:`reset_reason` and records it in the state's ``reset_reason``, which the next poll reports as an error
-        and a notification. A truly fresh directory stays quiet.
+        written), also sets :attr:`reset_reason` and records it in the state's ``reset_reason``, which the next poll
+        reports as an error and a notification. A truly fresh directory stays quiet.
 
         Args:
             stamp: A timestamp for the moved-aside name.
@@ -218,7 +218,7 @@ class State:
             data, reset = {}, True
             trace = lost_state_trace(self.dir)
             if trace:
-                self.reset_reason = (f"the state file is missing but {trace} exists, so the state was lost; starting "
+                self.reset_reason = (f"the state file is missing but {trace!r} exists, so the state was lost; starting "
                                      "from now: blockers re-baselined without firing, tracking issues held today")
         except FileTooLargeError as exc:
             raise StateTooLargeError(
