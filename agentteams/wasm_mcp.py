@@ -51,7 +51,7 @@ GOOSE_TIMEOUT = 300
 #: Largest grant timeout a launch may carry (I5); the server enforces the same bound.
 MAX_TIMEOUT_S = 240
 #: sha256 of the shipped server; ``tests/test_wasm_mcp.py`` keeps it current.
-SHA256 = "d40cf637de63a127fa5a0f9261de0e088637d1025dfe68b1e0493f5afe39ae75"
+SHA256 = "945f828409c3d499feeedd03cefb72108024d5f651aa4d4f685bf76926fdd144"
 
 #: The bundle: ``(installed path, packaged source)``; modules first, in the server's load order.
 BUNDLE: tuple[tuple[str, str], ...] = (
@@ -71,7 +71,7 @@ BINARY_FILES: tuple[str, ...] = (f"{BIN_DIR}/wasm_deny_probe.wasm",)
 PINS_INSTALLED = f"{BIN_DIR}/wasm_runtime_pins.json"
 #: sha256 of every bundle file but the pins (the server carries the same constants; a test keeps all three equal).
 BUNDLE_SHA256: Mapping[str, str] = {
-    f"{BIN_DIR}/_sandbox_profiles.py": "e576f50fdd82dd9d87c92a644f93cc8dd35ed2fc70e2f2345177749ce5ba7ff6",
+    f"{BIN_DIR}/_sandbox_profiles.py": "efeab077d7000cadd176e7696479b120017ff01229d3c7ad8fa7cee4030f1afa",
     f"{BIN_DIR}/wasm_pins.py": "ffda17a642ac6bf606e23f20030aee2b361a8bbccbfee36f8733af646424b9df",
     f"{BIN_DIR}/wasm_exec.py": "e5e676d7f9ae7f78aa41bc08fc1f523be7e7610f2732614a6d9fb97e5b77421a",
     f"{BIN_DIR}/wasm_guests.py": "af3a2cd745190320ff47a1637ea2eb8287bd1cf17a32dcf8c30bbfc7512f0b90",

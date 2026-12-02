@@ -3,7 +3,8 @@
 * :func:`check_executable` resolves the executable, refuses one (or a directory above it) that someone other than
   root or the current user owns or that is group- or world-writable, and checks its sha256 pin before every run.
 * :func:`build_env` builds the whole environment from an allowlist.
-* :func:`run_bounded` runs argv with no shell, from ``/``, with a 30 s timeout and a 10 MiB stdout cap.
+* :func:`run_bounded` runs argv with no shell, from ``/`` (or a given directory), with a 30 s timeout and a 10 MiB
+  stdout cap.
 * :func:`scrub_stderr` scans the full stderr with ``agentteams.scan.scan_content`` before truncating it for a log.
 
 @security SEC-2026-11-30-collab-watch-design (3, 4) and SEC-2026-11-30-collab-watch-engine-impl (M2, TOCTOU note).
@@ -170,7 +171,8 @@ def _kill_group(proc: subprocess.Popen) -> None:
 
 
 def run_bounded(argv: list[str], env: Mapping[str, str], *, timeout: float = TIMEOUT_S,
-                stdout_cap: int = STDOUT_CAP, stdin_data: bytes | None = None) -> tuple[int, bytes, bytes]:
+                stdout_cap: int = STDOUT_CAP, stdin_data: bytes | None = None,
+                cwd: str = "/") -> tuple[int, bytes, bytes]:
     """Run argv (never a shell) with a timeout and capped output; the child is killed when either is exceeded.
 
     Args:
@@ -181,6 +183,7 @@ def run_bounded(argv: list[str], env: Mapping[str, str], *, timeout: float = TIM
         stdin_data: Bytes fed to the child's stdin, which is then closed (default: stdin is ``/dev/null``). Written
             through the same select loop as the output is read, so a child that writes before it reads can't
             deadlock it.
+        cwd: The working directory (default ``/``; the reviewer passes its fresh, empty run directory).
 
     Returns:
         ``(returncode, stdout, stderr)``; stderr is capped at :data:`STDERR_CAP` silently.
@@ -191,7 +194,7 @@ def run_bounded(argv: list[str], env: Mapping[str, str], *, timeout: float = TIM
     try:
         proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL if stdin_data is None else subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                env=dict(env), cwd="/", shell=False, close_fds=True, start_new_session=True)
+                                env=dict(env), cwd=cwd, shell=False, close_fds=True, start_new_session=True)
     except OSError as exc:
         raise FetchError(f"the backend did not start: {type(exc).__name__}") from exc
     out, err = bytearray(), bytearray()

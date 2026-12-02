@@ -51,11 +51,12 @@ def test_untrusted_fields_are_stored_only_under_untrusted_keys() -> None:
 def test_inbox_md_escapes_pipes_and_never_renders_links_or_images_from_untrusted_text(hostile: str) -> None:
     """Condition 9."""
     entry = {"id": "x:1", "ts": "t", "repo": UP, "kind": "comment", "action": "needs_human", "urgency": "normal",
-             "url": f"https://github.com/{UP}/issues/1", "title_untrusted": hostile, "on_clear": hostile}
+             "url": f"https://github.com/{UP}/issues/1", "title_untrusted": hostile, "on_clear": hostile,
+             "summary_untrusted": hostile}   # the reviewer's model text (phase 2) is escaped the same way
     md = outputs.render_inbox([entry], "now")
     row = md.splitlines()[-1]
     cells = row.split(" | ")
-    assert len(row.replace("\\|", "").split("|")) == 11  # nine cells: no cell break smuggled in
+    assert len(row.replace("\\|", "").split("|")) == 12  # ten cells: no cell break smuggled in
     for cell in cells[7:]:
         assert "](" not in cell.replace("\\]\\(", "") and "<img" not in cell and "<http" not in cell
         assert "://" not in cell and "www." not in cell.lower() and "@" not in cell

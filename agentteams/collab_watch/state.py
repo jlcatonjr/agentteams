@@ -42,7 +42,7 @@ MAX_STATE_BYTES = 16 << 20
 #: How many seen event ids are kept (newest first).
 MAX_SEEN = 5000
 _SECTIONS = ("heads", "cursors", "blockers", "seen", "sources", "issues", "issue_days", "issue_begun", "rate", "health",
-             "rebaseline")
+             "rebaseline", "reviewer")
 #: ``filing_hold``'s value before a poll replaces it with the day it holds.
 HOLD_PENDING = "pending"
 _LISTS = ("outbox", "issue_pending", "issue_check")

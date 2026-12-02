@@ -169,6 +169,21 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/data/collab_watch/launchd.plist.template",
     "agentteams/data/collab_watch/systemd.service.template",
     "agentteams/data/collab_watch/systemd.timer.template",
+    # Phase 2, the tool-less model reviewer (SEC-2026-11-30-collab-watch-reviewer-design, Pins): the verdict parser,
+    # caps, injection screen and private-repository gate with its fixed system prompt; the barrier selftest and its
+    # Goose record; the keychain read; the child's sandbox profile, environment, egress and key hygiene; the fixed
+    # provider list and vetted Goose releases (Rule S-10); the installer's Goose pin and key step; the config schema;
+    # and activity.py, whose *_untrusted fields are the reviewer's only input. A silent edit to any of them changes
+    # what leaves the machine or what the model's verdict can do.
+    "agentteams/collab_watch/activity.py",
+    "agentteams/collab_watch/reviewer.py",
+    "agentteams/collab_watch/review_gate.py",
+    "agentteams/collab_watch/selftest.py",
+    "agentteams/collab_watch/keystore.py",
+    "agentteams/collab_watch/review_child.py",
+    "agentteams/collab_watch/providers.py",
+    "agentteams/collab_watch/review_install.py",
+    "agentteams/schemas/collab-watch-config.schema.json",
     # The Codex runner emitter (Phase 1a/1b, 2026-10-08): builds .codex/confined-run.example.sh (the launcher
     # flags, CODEX_HOME placement, the in-launcher self-probe) and pins the role gate's hash. A silent edit
     # dropping a --protect, the self-probe or the gate's pin check weakens every emitted Codex boundary.
