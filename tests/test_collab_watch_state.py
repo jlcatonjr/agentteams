@@ -156,3 +156,25 @@ def test_an_oversized_state_is_refused_and_left_in_place(tmp_path: Path, monkeyp
     with pytest.raises(cws.StateTooLargeError, match="larger than"):
         cws.State(d).load("x")
     assert [p.name for p in d.iterdir()] == [cws.STATE_FILE]
+
+
+@pytest.mark.parametrize("trace", ["inbox.jsonl", "inbox.md", "inbox.jsonl.full-20261130T120000Z",
+                                   "state.json.corrupt-20261130T120000Z"])
+def test_a_missing_state_beside_any_trace_of_an_earlier_one_is_a_lost_state(tmp_path: Path, trace: str) -> None:
+    """F7 R2: each file only an earlier state leaves behind marks a missing state as lost, not just inbox.jsonl."""
+    d = cws.check_state_dir(tmp_path / "s")
+    (d / trace).write_text("x")
+    st = cws.State(d).load("x")
+    assert st.reset_reason and "state was lost" in st.reset_reason and trace in st.reset_reason
+    assert st.data["reset_reason"] == st.reset_reason
+    assert st.data["rebaseline"] == {"done": {}} and st.data["filing_hold"] == cws.HOLD_PENDING
+
+
+def test_a_brand_new_state_dir_stays_quiet(tmp_path: Path) -> None:
+    """Control: a fresh directory (only the lock, or files that are no trace) is not a lost state."""
+    d = cws.check_state_dir(tmp_path / "s")
+    cws.Lock(d).release()
+    (d / "inbox.jsonl.partial").write_text("x")   # neither a rotation nor a moved-aside state
+    st = cws.State(d).load("x")
+    assert st.reset_reason is None and "reset_reason" not in st.data
+    assert cws.lost_state_trace(d) is None

@@ -75,8 +75,9 @@ def _barriers(live, service: str | None) -> list[str]:
     """The selftest's barrier probes under the (possibly patched) child profile, for the test's item or none."""
     probe, port, state, listener = live
     with tempfile.TemporaryDirectory() as scratch:
-        if service is None:
-            return selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)), [])
+        if service is None:   # a keyless provider: the default keychain file is probed instead
+            return selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)), [],
+                                           keyless_keychain=_default_keychain())
         return selftest.check_barriers(probe, port, state, listener, Path(os.path.realpath(scratch)),
                                        _keychains(service), service=service)
 
@@ -84,6 +85,15 @@ def _barriers(live, service: str | None) -> list[str]:
 def _keychains(service: str) -> list[str]:
     """The keychains holding the test's item, found outside the sandbox as the selftest finds them (condition 2a)."""
     return keystore.item_keychains(service, "livetest")
+
+
+def _default_keychain() -> str:
+    """The default keychain file, found outside the sandbox as the selftest finds it for a keyless provider."""
+    try:
+        return selftest.check_keyless_keychain(keystore.default_keychain())
+    except keystore.KeyUnavailable as exc:
+        _unmet(f"no default keychain file to probe ({exc})")
+        raise
 
 
 @pytest.fixture
@@ -144,6 +154,23 @@ def test_each_keychain_barrier_holds_alone(live, keychain_item, monkeypatch: pyt
         _drop_keychain_read_deny(monkeypatch)
     bad = _barriers(live, keychain_item[0])
     assert not any("keychain item" in line for line in bad), f"only the {kept} in place: the item was readable"
+
+
+def test_a_keyless_provider_gets_a_live_keychain_probe(live) -> None:
+    """@security Rule 12: with no item (Ollama), the child's read of the default keychain file must fail and print
+    nothing, and every other barrier still holds."""
+    probe, *_ = live
+    keychain = _default_keychain()
+    got = probe(lambda _r: ["/bin/cat", keychain], ["/bin/cat"], None)
+    assert got.rc != 0 and not got.stdout
+    assert _barriers(live, None) == [] and live[3].hits == 0
+
+
+def test_a_keyless_probe_catches_a_profile_without_the_keychain_read_deny(live,
+                                                                          monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sensitivity: without the keychain read-deny, the keyless probe reads the file and the selftest reports it."""
+    _drop_keychain_read_deny(monkeypatch)
+    assert any("the keychain was readable from the child" in line for line in _barriers(live, None))
 
 
 def test_item_keychains_finds_the_test_item_and_refuses_a_missing_one(keychain_item) -> None:
