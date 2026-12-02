@@ -27,7 +27,7 @@ surfaces, and a surface's own key beats it. A level a provider cannot take is re
 | `claude` | each agent's `effort:` front-matter line, plus `effortLevel` in `.claude/settings.hooks.example.json` (the main session) | `low` `medium` `high` `xhigh` `max` (`effortLevel` takes no `max`) |
 | `copilot-vscode` | each agent's `reasoning-effort:` line | depends on the model; any level is passed through |
 | `copilot-cli` | not written: Copilot CLI agent files take no effort key. Pass `--effort` when you start a session. | — |
-| `codex` | each custom agent's `model_reasoning_effort` in `.codex/agents/<slug>.toml`, **only when the brief sets an effort** for that agent or its role (the role's `default`, `medium` unless given, then covers Codex). With none set the key is omitted and the agent inherits the session's level | `low` `medium` `high` `xhigh` `max` `ultra` (which ones a model takes varies: `codex debug models`) |
+| `codex` | each custom agent's `model_reasoning_effort` in `.codex/agents/<slug>.toml`, **only when the brief names a Codex effort** (a `codex` key) **or the neutral level** (a bare level, or an object's `default`) for that agent or its role. An effort set only for other providers (`{"claude": "high"}`) gives Codex nothing, not even the `medium` default: the key is omitted and the agent inherits the session's level | `low` `medium` `high` `xhigh` `max` `ultra`: the [config reference](https://learn.chatgpt.com/docs/config-file/config-reference)'s documented examples, not a closed list; which a model takes depends on the model and client |
 | `goose` | not written: Goose has no effort setting | — |
 | `grok` | not written: Grok's agent keys are not in xAI's documentation | — |
 | `agents-md`, `wasm` | not applicable | — |
@@ -50,8 +50,9 @@ last decides the files; only the VS Code render adds `reasoning-effort:`. Goose 
 instead of writing it: Grok for the reason in the effort table, and Goose because a recipe model would need a provider
 from the brief. Goose's model stays in its session configuration (`--goose-model`).
 
-**Codex** writes `model` and `model_reasoning_effort` into a custom agent only when the brief sets them, so with
-nothing set every agent keeps inheriting the session's values. No other model key is ever written: `model_provider`,
+**Codex** writes `model` and `model_reasoning_effort` into a custom agent only when the brief names them for Codex
+(for effort, a `codex` key or the neutral level), so with nothing set every agent keeps inheriting the session's
+values. The run summary names every Codex value written and the agents it goes to. No other model key is ever written: `model_provider`,
 `profile` and the approval keys stay out, so endpoint routing stays in session configuration. The keys were shown live
 to take effect on codex-cli 0.160.1 (a loopback fake provider, 2026-12-02: the spawned agent's request carried the
 agent file's model and effort, and without them the session's). Each keyed file names that version in a comment.
@@ -77,6 +78,8 @@ On `--update --merge`:
   2026-11-15).
 - **Codex keeps a custom agent's `model` and `model_reasoning_effort` as they are on disk.** When the brief now gives a
   different value, or none, `--update --merge` reports it per key and agent; adopt it by hand or with `--overwrite`.
+  A top-level key agentteams never writes (a hand-added `model_provider` or `profile`) is reported on every update
+  and not removed; delete it by hand if it is not intended. An on-disk agent that is not valid TOML is reported too.
 
 `@security`, `@adversarial`, `@conflict-auditor` and `@code-hygiene` are review-critical. A warning is shown when one
 of them runs below the default effort, or at a provider-only level that cannot be ranked (for example VS Code
@@ -119,7 +122,7 @@ effort under any HOME.
 |---|---|
 | `parse(description)` | Normalise the brief block (an absent block means every default); raises `AgentRuntimeError` |
 | `to_manifest(rt)` / `from_manifest(manifest)` | The manifest record (`manifest["agent_runtime"]`, carried only when the brief has the block); `from_manifest` re-validates every value and refuses a malformed record |
-| `effort_for(rt, slug, framework)` | The level to write, or None where the framework writes none (and, for Codex, where the brief sets none) |
+| `effort_for(rt, slug, framework)` | The level to write, or None where the framework writes none (and, for Codex, where the brief names none for it: `names_effort`) |
 | `model_for(rt, slug, framework)` | The configured model, or None (the adapter default) |
 | `explicit_effort(rt, slug, framework)` | Whether the brief set this agent's effort on this framework itself (used at render, not by `--update`) |
 | `session_effort(rt, framework)` | Claude's `effortLevel` (None for `max`) |

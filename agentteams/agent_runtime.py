@@ -52,9 +52,11 @@ PROVIDER_EFFORTS: dict[str, tuple[str, ...] | None] = {
     "claude": ("low", "medium", "high", "xhigh", "max"),       # front matter `effort:`
     "copilot-vscode": (),                                       # `reasoning-effort:` (model-dependent)
     "copilot-cli": None,                                        # no per-agent key; the --effort flag only
-    # Codex `model_reasoning_effort`: the scale its docs list (the #508 plan's provider table, 2026-11-15); the levels
-    # a model takes vary (`codex debug models`: supported_reasoning_levels). Live probe, codex-cli 0.160.1, 2026-12-02
-    # (bl48-55 phase 4): the agent TOML's value reached the spawned agent's request.
+    # Codex `model_reasoning_effort`: https://learn.chatgpt.com/docs/config-file/config-reference (read 2026-12-02;
+    # developers.openai.com/codex/config-reference redirects there): "Reasoning effort advertised by the selected
+    # model, such as low, medium, high, xhigh, max, or ultra. Available levels depend on the model and client."
+    # These six are the documented examples, not a closed list (operator ruling R-a keeps all six). The live probe
+    # (codex-cli 0.160.1, 2026-12-02) confirmed only low and high.
     "codex": ("low", "medium", "high", "xhigh", "max", "ultra"),
     "goose": None,                                              # no effort setting
     "grok": None,                                               # report-only: keys not in xAI's docs (ruling Q4)
@@ -66,6 +68,13 @@ CLAUDE_SESSION_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh")
 #: Frameworks that write a value only when the brief sets it: with none set the key is omitted, so the agent inherits
 #: the session's (an omitted Codex key inherits the parent session's model and effort; live probe 2026-12-02).
 SESSION_INHERITED: frozenset[str] = frozenset({"codex"})
+#: The keys a Codex custom agent may carry from the brief (bl48-55; the S-row reversing "no model keys" for these two
+#: only). ``model_provider``, ``profile`` and the approval keys stay unwritten: endpoint routing stays in the session.
+CODEX_AGENT_KEYS: tuple[str, ...] = ("model", "model_reasoning_effort")
+#: The date of the live probe that showed :data:`CODEX_AGENT_KEYS` take effect on every version in
+#: ``_codex_role_gate_emit.CODEX_TESTED_VERSIONS`` (handoff ``results/codex-agent-keys.probe``). Re-probe and
+#: update both together.
+CODEX_AGENT_KEYS_PROBED = "2026-12-02"
 
 #: A Claude Code ``model:`` value: an alias or model id, optionally with ``[1m]``. The one copy
 #: (``_claude_model.is_claude_model_value`` imports it).
@@ -123,11 +132,15 @@ class RoleSetting:
         effort: Framework id (or ``"default"``) to effort level.
         model: Framework id to model value.
         effort_explicit: True when the brief set the effort (not the default).
+        default_explicit: True when the brief named the framework-neutral level itself (a bare level, or an object's
+            ``default``), not only provider-specific ones. A :data:`SESSION_INHERITED` framework takes the default
+            only then (operator ruling R-b, 2026-12-02).
     """
 
     effort: dict[str, str] = field(default_factory=dict)
     model: dict[str, str] = field(default_factory=dict)
     effort_explicit: bool = False
+    default_explicit: bool = False
 
 
 @dataclass(frozen=True)
@@ -207,8 +220,11 @@ def check_model(key: str, model: object, *, where: str = "model") -> str:
         The value, unchanged.
 
     Raises:
+        TypeError: *key* is not a string.
         AgentRuntimeError: The value is not a string in the key's grammar (a provider path, URL, quote or newline).
     """
+    if not isinstance(key, str):
+        raise TypeError(f"{where}: the model key must be a string, not {type(key).__name__}")
     grammar = _MODEL_GRAMMAR["claude" if key == "claude" else "copilot" if key.startswith("copilot") else "token"]
     if not isinstance(model, str) or not grammar.fullmatch(model):
         raise AgentRuntimeError(f"{where}.{key} {model!r} is not a {key} model name (a bare name: no "
@@ -242,7 +258,13 @@ def _role(value: object, where: str) -> RoleSetting:
     if not isinstance(value, dict) or set(value) - {"effort", "model"}:
         raise AgentRuntimeError(f"{where} must be an object with only 'effort' and 'model'")
     effort, explicit = _effort_map(value.get("effort"), where)
-    return RoleSetting(effort=effort, model=_model_map(value.get("model"), where), effort_explicit=explicit)
+    return RoleSetting(effort=effort, model=_model_map(value.get("model"), where), effort_explicit=explicit,
+                       default_explicit=_names_default(value.get("effort")))
+
+
+def _names_default(value: object) -> bool:
+    """Whether a brief effort value names the framework-neutral level (a bare level or an object's ``default``)."""
+    return isinstance(value, str) or (isinstance(value, dict) and "default" in value)
 
 
 def parse(description: dict[str, Any]) -> AgentRuntime:
@@ -274,7 +296,8 @@ def parse(description: dict[str, Any]) -> AgentRuntime:
         if not isinstance(value, dict) or set(value) - {"effort", "model"}:
             raise AgentRuntimeError(f"{where} must be an object with only 'effort' and 'model'")
         effort, explicit = _effort_map(value.get("effort"), where, role=False)
-        agents[slug] = RoleSetting(effort=effort, model=_model_map(value.get("model"), where), effort_explicit=explicit)
+        agents[slug] = RoleSetting(effort=effort, model=_model_map(value.get("model"), where), effort_explicit=explicit,
+                                   default_explicit=_names_default(value.get("effort")))
     return AgentRuntime(roles=roles, agents=agents)
 
 
@@ -285,13 +308,15 @@ def to_manifest(runtime: AgentRuntime) -> dict[str, Any]:
         runtime: The parsed block.
 
     Returns:
-        ``{"roles": {...}, "agents": {...}}`` with ``effort``, ``model`` and ``effort_explicit`` per entry.
+        ``{"roles": {...}, "agents": {...}}`` with ``effort``, ``model``, ``effort_explicit`` and
+        ``default_explicit`` per entry.
 
     Raises:
         Nothing.
     """
     def one(s: RoleSetting) -> dict[str, Any]:
-        return {"effort": dict(s.effort), "model": dict(s.model), "effort_explicit": s.effort_explicit}
+        return {"effort": dict(s.effort), "model": dict(s.model), "effort_explicit": s.effort_explicit,
+                "default_explicit": s.default_explicit}
 
     return {"roles": {k: one(v) for k, v in runtime.roles.items()},
             "agents": {k: one(v) for k, v in sorted(runtime.agents.items())}}
@@ -319,7 +344,7 @@ def from_manifest(manifest: dict[str, Any]) -> AgentRuntime:
         raise AgentRuntimeError("manifest agent_runtime is malformed")
 
     def one(d: object, where: str, role: bool) -> RoleSetting:
-        if not isinstance(d, dict) or set(d) - {"effort", "model", "effort_explicit"}:
+        if not isinstance(d, dict) or set(d) - {"effort", "model", "effort_explicit", "default_explicit"}:
             raise AgentRuntimeError(f"manifest {where} is malformed")
         effort, model = d.get("effort") or {}, d.get("model") or {}
         if not isinstance(effort, dict) or not isinstance(model, dict):
@@ -331,7 +356,8 @@ def from_manifest(manifest: dict[str, Any]) -> AgentRuntime:
         for fw, value in model.items():
             key = "claude" if fw == "claude" else "copilot" if fw.startswith("copilot") else fw
             _model_map({key: value}, where)                # raises on a bad provider or model
-        return RoleSetting(effort=dict(effort), model=dict(model), effort_explicit=d.get("effort_explicit") is True)
+        return RoleSetting(effort=dict(effort), model=dict(model), effort_explicit=d.get("effort_explicit") is True,
+                           default_explicit=d.get("default_explicit") is True)  # absent (older record): inherit
 
     roles, agents = rec.get("roles", {}), rec.get("agents", {})
     if not isinstance(roles, dict) or not isinstance(agents, dict):
@@ -370,14 +396,15 @@ def effort_for(runtime: AgentRuntime, slug: str, framework: str) -> str | None:
         framework: The framework id.
 
     Returns:
-        The level, or None (also for a :data:`SESSION_INHERITED` framework when the brief sets no effort for *slug*).
+        The level, or None (also for a :data:`SESSION_INHERITED` framework when the brief names no effort for *slug*
+        on it: :func:`names_effort`).
 
     Raises:
         AgentRuntimeError: The resolved level is one the framework cannot take.
     """
     if PROVIDER_EFFORTS.get(framework) is None:
         return None
-    if framework in SESSION_INHERITED and not explicit_effort(runtime, slug, framework):
+    if framework in SESSION_INHERITED and not names_effort(runtime, slug, framework):
         return None
     override = runtime.agents.get(slug)
     level = (_pick(override.effort, framework) if override is not None else None) \
@@ -385,6 +412,30 @@ def effort_for(runtime: AgentRuntime, slug: str, framework: str) -> str | None:
     if level is not None:
         check_effort(framework, level, where=f"effort for {slug}")
     return level
+
+
+def names_effort(runtime: AgentRuntime, slug: str, framework: str) -> bool:
+    """Whether the brief names an effort for *slug* that reaches *framework*: its own key or the neutral level.
+
+    Stricter than :func:`explicit_effort`: a role effort set only for another provider (``{"claude": "high"}``) does
+    not count, so a :data:`SESSION_INHERITED` framework keeps the session's level (operator ruling R-b, 2026-12-02).
+
+    Args:
+        runtime: The parsed block.
+        slug: The agent slug.
+        framework: The framework id.
+
+    Returns:
+        True when the agent's override or its role names *framework* or the framework-neutral level.
+
+    Raises:
+        Nothing.
+    """
+    override = runtime.agents.get(slug)
+    if override is not None and (framework in override.effort or override.default_explicit):
+        return True
+    role = runtime.roles[role_of(slug)]
+    return framework in role.effort or role.default_explicit
 
 
 def explicit_effort(runtime: AgentRuntime, slug: str, framework: str = "claude") -> bool:
@@ -485,6 +536,13 @@ def report_lines(runtime: AgentRuntime, framework: str, slugs: list[str] | None 
                         "provider from the brief",
                "grok": "Grok's model key is not in xAI's docs (operator ruling 2026-11-15)"}.get(framework, "")
         lines.append(f"agent runtime: the configured {framework} model is not written: {why}.")
+    if framework == "codex" and slugs:  # R1 (@security, bl48-55): name every Codex value written
+        written: dict[str, list[str]] = {}
+        for slug in sorted(slugs):
+            keys = _codex_keys(runtime, slug)
+            if keys:
+                written.setdefault(", ".join(f"{k} {v!r}" for k, v in keys.items()), []).append(slug)
+        lines += [f"agent runtime: codex writes {what} for {', '.join(names)}." for what, names in written.items()]
     if slugs:
         floor = NEUTRAL_EFFORTS.index(DEFAULT_EFFORT)
         for slug in sorted(REVIEW_CRITICAL_SLUGS & set(slugs)):
@@ -502,11 +560,6 @@ def report_lines(runtime: AgentRuntime, framework: str, slugs: list[str] | None 
     return lines
 
 
-#: The keys a Codex custom agent may carry from the brief (bl48-55; the S-row reversing "no model keys" for these two
-#: only). ``model_provider``, ``profile`` and the approval keys stay unwritten: endpoint routing stays in the session.
-CODEX_AGENT_KEYS: tuple[str, ...] = ("model", "model_reasoning_effort")
-
-
 def codex_agent_keys(manifest: dict[str, Any], slug: str) -> dict[str, str]:
     """Return the :data:`CODEX_AGENT_KEYS` the brief sets for *slug*; a key it does not set is left out (session's).
 
@@ -520,9 +573,13 @@ def codex_agent_keys(manifest: dict[str, Any], slug: str) -> dict[str, str]:
     Raises:
         AgentRuntimeError: The manifest record is malformed or names a level Codex cannot take.
     """
+    return _codex_keys(from_manifest(manifest), slug)
+
+
+def _codex_keys(runtime: AgentRuntime, slug: str) -> dict[str, str]:
+    """:func:`codex_agent_keys` from a parsed runtime (shared with :func:`report_lines`)."""
     if slug == "team-builder":
         return {}
-    runtime = from_manifest(manifest)
     values = (model_for(runtime, slug, "codex"), effort_for(runtime, slug, "codex"))
     return {k: v for k, v in zip(CODEX_AGENT_KEYS, values) if v is not None}
 
@@ -538,9 +595,14 @@ def check_codex_agent_keys(keys: dict[str, str], where: str) -> dict[str, str]:
         *keys*, unchanged.
 
     Raises:
+        TypeError: *keys* is not a dict, or a key or value in it is not a string.
         AgentRuntimeError: Another key, a model that is not one bare token, or a level not in ``PROVIDER_EFFORTS``.
     """
+    if not isinstance(keys, dict):
+        raise TypeError(f"{where}: Codex agent keys must be a dict, not {type(keys).__name__}")
     for key, value in keys.items():
+        if not isinstance(key, str) or not isinstance(value, str):
+            raise TypeError(f"{where}: Codex agent key {key!r} and its value must be strings")
         if key == "model":
             check_model("codex", value, where=f"{where}: model")
         elif key == "model_reasoning_effort":
@@ -549,21 +611,6 @@ def check_codex_agent_keys(keys: dict[str, str], where: str) -> dict[str, str]:
             raise AgentRuntimeError(f"{where}: a Codex custom agent takes only {', '.join(CODEX_AGENT_KEYS)} from "
                                     f"the brief, not {key!r}")
     return keys
-
-
-def codex_agent_keys_note() -> str:
-    """Return the TOML comment written above the keys: the codex-cli versions they were shown live to take effect on.
-
-    Returns:
-        One comment line naming ``CODEX_TESTED_VERSIONS``.
-
-    Raises:
-        Nothing.
-    """
-    from agentteams.frameworks._codex_role_gate_emit import CODEX_TESTED_VERSIONS
-
-    return (f"# From the brief's agent_runtime; shown live to take effect on codex-cli "
-            f"{', '.join(CODEX_TESTED_VERSIONS)} (2026-12-02).")
 
 
 def print_report(manifest: dict[str, Any], framework: str) -> None:
@@ -586,10 +633,10 @@ def print_report(manifest: dict[str, Any], framework: str) -> None:
 
 
 __all__ = [
-    "AgentRuntime", "AgentRuntimeError", "CLAUDE_MODEL_RE", "CODEX_AGENT_KEYS", "CLAUDE_SESSION_EFFORTS", "DEFAULT_EFFORT",
-    "EFFORT_LINE_RE", "MODEL_PROVIDERS", "MODEL_WRITTEN", "NEUTRAL_EFFORTS", "PROVIDER_EFFORTS",
-    "REVIEW_CRITICAL_SLUGS", "ROLES", "RUNTIME_CAVEATS", "RoleSetting", "SESSION_INHERITED", "check_effort",
-    "check_codex_agent_keys", "check_model", "codex_agent_keys", "codex_agent_keys_note", "effort_for",
-    "explicit_effort", "from_manifest", "model_for", "parse", "print_report", "report_lines", "role_of",
+    "AgentRuntime", "AgentRuntimeError", "CLAUDE_MODEL_RE", "CLAUDE_SESSION_EFFORTS", "CODEX_AGENT_KEYS",
+    "CODEX_AGENT_KEYS_PROBED", "DEFAULT_EFFORT", "EFFORT_LINE_RE", "MODEL_PROVIDERS", "MODEL_WRITTEN",
+    "NEUTRAL_EFFORTS", "PROVIDER_EFFORTS", "REVIEW_CRITICAL_SLUGS", "ROLES", "RUNTIME_CAVEATS", "RoleSetting",
+    "SESSION_INHERITED", "check_codex_agent_keys", "check_effort", "check_model", "codex_agent_keys", "effort_for",
+    "explicit_effort", "from_manifest", "model_for", "names_effort", "parse", "print_report", "report_lines", "role_of",
     "session_effort", "to_manifest",
 ]

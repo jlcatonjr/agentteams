@@ -60,11 +60,12 @@ from pathlib import Path
 from typing import Any
 
 from agentteams import capability_map as _capability_map
-from agentteams.agent_runtime import check_codex_agent_keys, codex_agent_keys, codex_agent_keys_note
+from agentteams.agent_runtime import CODEX_AGENT_KEYS_PROBED, check_codex_agent_keys, codex_agent_keys
 from agentteams.yaml_frontmatter import parse_yaml_front_matter as _parse_yaml_front_matter
 
 from .agents_md import AgentsMdAdapter, _extract_name_description, _neutralize_instructions
 from ._agents_md_rules import apply_constitutional_rules_baseline
+from ._codex_role_gate_emit import CODEX_TESTED_VERSIONS, codex_hooks_json_is_ours, codex_role_gate_enabled
 from ._agents_md_ownership import (
     ABSENT,
     CODEX as CODEX_OWNED,
@@ -244,7 +245,9 @@ def render_codex_agent_toml(
         if sandbox_mode not in ("read-only", "workspace-write"):
             raise ValueError(f"Codex custom agent {name!r}: unsupported sandbox_mode {sandbox_mode!r}")
         lines.append(f"sandbox_mode = {_toml_basic_string(sandbox_mode)}")
-    lines += [codex_agent_keys_note()] if runtime_keys else []  # bl48-55: model / model_reasoning_effort
+    if runtime_keys:  # bl48-55: model / model_reasoning_effort, and the codex-cli versions they were shown on
+        lines.append(f"# From the brief's agent_runtime; shown live to take effect on codex-cli "
+                     f"{', '.join(CODEX_TESTED_VERSIONS)} ({CODEX_AGENT_KEYS_PROBED}).")
     lines += [f"{k} = {_toml_basic_string(v)}" for k, v in check_codex_agent_keys(runtime_keys or {}, name).items()]
     lines.append(f"developer_instructions = {toml_multiline_string(developer_instructions)}")
     return "\n".join(lines) + "\n"
@@ -715,8 +718,6 @@ class CodexAdapter(AgentsMdAdapter):
         body = _ensure_single_leading_h1(body, name)
         if not manifest.get("interop_source_framework"):  # an interop import stays verbatim
             body = _fence_native_body(body)
-        from agentteams.frameworks._codex_role_gate_emit import codex_role_gate_enabled
-
         block = _translation_block(name, tools, handoffs, role_gate=codex_role_gate_enabled(manifest))
         instructions = body.rstrip() + "\n\n" + block + "\n"
         return render_codex_agent_toml(
@@ -809,8 +810,6 @@ class CodexAdapter(AgentsMdAdapter):
         Returns:
             ``(kept_files, notices)``.
         """
-        from agentteams.frameworks._codex_role_gate_emit import codex_hooks_json_is_ours
-
         kept: list[tuple[str, str]] = []
         notices: list[str] = []
         legacy = output_dir.parent.parent / ".agents"

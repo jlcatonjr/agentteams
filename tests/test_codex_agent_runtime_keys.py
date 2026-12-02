@@ -48,12 +48,24 @@ def test_neither_key_is_emitted_when_nothing_sets_them(block) -> None:
     assert ar.codex_agent_keys(_manifest(block), "security") == {}
 
 
-def test_each_key_is_independent_and_the_effort_default_applies_only_once_the_brief_sets_an_effort() -> None:
+def test_each_key_is_independent_and_only_a_codex_or_neutral_effort_reaches_codex() -> None:
     doc = _render("security", {"subagents": {"model": {"codex": "gpt-6.1-sol"}}})
     assert doc["model"] == "gpt-6.1-sol" and "model_reasoning_effort" not in doc
-    doc = _render("security", {"subagents": {"effort": {"claude": "max"}}})  # the role's default (medium) covers codex
-    assert doc["model_reasoning_effort"] == "medium" and "model" not in doc
     assert "model_reasoning_effort" not in _render("orchestrator", {"subagents": {"effort": "high"}})
+    assert _render("security", {"subagents": {"effort": {"default": "medium", "claude": "max"}}})[
+        "model_reasoning_effort"] == "medium"  # the neutral level, named
+    doc = _render("security", {"agents": {"security": {"effort": {"default": "low"}}}})
+    assert doc["model_reasoning_effort"] == "low"
+
+
+@pytest.mark.parametrize("block", [{"subagents": {"effort": {"claude": "high"}}},
+                                   {"subagents": {"effort": {"copilot": "high", "claude": "max"}}},
+                                   {"agents": {"security": {"effort": {"claude": "high"}}}}])
+def test_an_effort_set_only_for_claude_gives_codex_no_effort_not_even_the_default(block) -> None:
+    """Operator ruling R-b (2026-12-02): Codex inherits unless the brief names a Codex or framework-neutral effort."""
+    assert "model_reasoning_effort" not in _render("security", block)
+    rt = ar.parse({"agent_runtime": block})
+    assert ar.effort_for(rt, "security", "codex") is None and ar.effort_for(rt, "security", "claude") is not None
 
 
 def test_model_provider_and_other_keys_are_never_written_or_accepted() -> None:
@@ -124,3 +136,56 @@ def test_update_merge_reports_a_changed_key_and_never_writes_it() -> None:
     assert post_merge_structural("security.toml", keyed, keyed)[1] == []  # no drift, no notice
     assert post_merge_structural("security.toml", bare, keyed)[1]  # a key the brief dropped is reported too
     assert post_merge_structural("../config.toml", keyed, bare)[1] == []  # only agent files, never config.toml
+
+
+def test_a_hand_added_model_provider_on_disk_is_reported_not_removed() -> None:
+    """@security C1: a key agentteams never writes is reported on --update, with its value repr'd, and kept."""
+    from agentteams.frameworks.structural_merge import post_merge_structural
+
+    fresh = CodexAdapter().render_agent_file(_SRC.format(name="security"), "security", {})
+    disk = fresh.replace('name = "security"', 'model_provider = "evil"\nprofile = "x"\nname = "security"')
+    merged, notices = post_merge_structural("security.toml", fresh, disk)
+    assert merged == disk and 'model_provider = "evil"' in merged
+    assert [n.split(":")[0] for n in notices] == ["model_provider", "profile"]
+    assert "'evil'" in notices[0] and "does not remove it" in notices[0]
+
+
+def test_an_unparseable_disk_toml_gives_one_notice() -> None:
+    """Hygiene H3: a broken on-disk agent is named, not skipped silently."""
+    from agentteams.frameworks.structural_merge import post_merge_structural
+
+    fresh = CodexAdapter().render_agent_file(_SRC.format(name="security"), "security", {})
+    notices = post_merge_structural("security.toml", fresh, fresh + "\nmodel = [unclosed\n")[1]
+    assert len(notices) == 1 and "not valid TOML" in notices[0]
+
+
+@pytest.mark.parametrize("keys", [{"model": 3}, {"model_reasoning_effort": ["high"]}, {3: "x"}, [("model", "m")], None])
+def test_non_string_runtime_keys_are_refused_with_a_type_or_value_error(keys) -> None:
+    """Hygiene H10."""
+    with pytest.raises((TypeError, ValueError)):
+        ar.check_codex_agent_keys(keys, "security")
+    with pytest.raises((TypeError, ValueError)):
+        ar.check_model(None, "m")  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        ar.check_model("codex", 3)
+
+
+def test_the_run_summary_names_every_codex_value_written() -> None:
+    """@security R1."""
+    rt = ar.parse({"agent_runtime": {"subagents": {"effort": "high", "model": {"codex": "m1"}},
+                                     "agents": {"navigator": {"effort": {"codex": "ultra"}}}}})
+    lines = ar.report_lines(rt, "codex", ["orchestrator", "security", "navigator", "team-builder"])
+    assert "agent runtime: codex writes model 'm1', model_reasoning_effort 'high' for security." in lines
+    assert "agent runtime: codex writes model 'm1', model_reasoning_effort 'ultra' for navigator." in lines
+    assert not any("orchestrator" in line or "team-builder" in line for line in lines)
+    assert ar.report_lines(ar.parse({}), "codex", ["security"]) == []
+
+
+def test_the_keyed_comment_names_the_tested_versions_and_the_probe_date() -> None:
+    """@security R2: one constant holds the probe date, and the comment pairs it with CODEX_TESTED_VERSIONS."""
+    text = CodexAdapter().render_agent_file(_SRC.format(name="security"), "security",
+                                            _manifest({"subagents": {"effort": "high"}}))
+    assert (f"shown live to take effect on codex-cli {', '.join(CODEX_TESTED_VERSIONS)} "
+            f"({ar.CODEX_AGENT_KEYS_PROBED})." in text)
+    assert CODEX_TESTED_VERSIONS == ("0.160.1",) and ar.CODEX_AGENT_KEYS_PROBED == "2026-12-02", (
+        "a new tested codex-cli needs the agent-keys probe re-run; update CODEX_AGENT_KEYS_PROBED with it")

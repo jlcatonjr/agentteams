@@ -290,9 +290,10 @@ def _runtime_table(runtime: object, frameworks: list[str]) -> list[str]:
         for role, probe in (("orchestrator", "orchestrator"), ("subagents", "navigator")):
             model = ar.model_for(runtime, probe, fw) if fw in ar.MODEL_WRITTEN else None
             inherited = "(the session's)" if fw in ar.SESSION_INHERITED else "-"
-            if model is None:
-                model = default_claude_model(probe) if fw == "claude" else inherited if fw in ar.SESSION_INHERITED \
-                    else ("(the agent file's own)" if fw in ar.MODEL_WRITTEN else "-")
+            if model is None and fw == "claude":
+                model = default_claude_model(probe)
+            elif model is None:
+                model = "(the agent file's own)" if fw in ar.MODEL_WRITTEN - ar.SESSION_INHERITED else inherited
             try:
                 effort = ar.effort_for(runtime, probe, fw) or inherited
             except ar.AgentRuntimeError as exc:

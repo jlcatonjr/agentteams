@@ -87,9 +87,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **What changed:** a Codex team's `.codex/agents/<slug>.toml` now gets `model` and `model_reasoning_effort` from the
   brief's `agent_runtime` (or the `--orchestrator-*` / `--subagent-*` flags), for each agent whose model or effort the
-  brief sets. Where the brief sets neither, both keys are left out and the agent inherits the session's values, as
-  every Codex agent did before. Codex's effort levels are `low`, `medium`, `high`, `xhigh`, `max` and `ultra`; any
-  other level refuses the render, and which levels a given model takes still depends on the model. No other model key
+  brief sets. An effort reaches Codex only when the brief names one for Codex (a `codex` key) or the neutral level (a
+  bare level, or an object's `default`): an effort set only for another provider, such as `{"claude": "high"}`, gives
+  Codex no effort, not even the `medium` default. Where the brief sets neither, both keys are left out and the agent
+  inherits the session's values, as every Codex agent did before. Codex's effort levels are `low`, `medium`, `high`,
+  `xhigh`, `max` and `ultra`, the examples Codex's config reference documents
+  (https://learn.chatgpt.com/docs/config-file/config-reference, read 2026-12-02), not a closed list; any other level
+  refuses the render, and which levels a given model takes depends on the model and client. No other model key
   is written: `model_provider`, `profile` and the approval keys stay out, and the adapter refuses them. The
   team-builder gets neither key.
 - **Why:** this reverses the adapter's "no model keys" rule for these two keys only (an `@security` decision). The
@@ -97,9 +101,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   against a loopback fake provider with no real model (`tmp/by-week/2026-W48/handoff/results/codex-agent-keys.probe`,
   2026-12-02). With the keys in an agent TOML, the spawned agent's request carried that model and
   `reasoning.effort`; without them it carried the session's. Each keyed file names the version in a comment.
-- **Who notices:** a Codex team whose brief sets `agent_runtime` gets the keys on a new render. On `--update --merge`
-  an existing TOML keeps its own keys, and the run prints one notice per agent and key whose value the brief now
-  sets differently; adopt it by hand or with `--overwrite`. `--doctor` shows an unset Codex value as
+- **Who notices:** a Codex team whose brief sets `agent_runtime` gets the keys on a new render, and the run summary
+  names each Codex model and effort written and the agents it goes to. On `--update --merge` an existing TOML keeps
+  its own keys, and the run prints one notice per agent and key whose value the brief now sets differently; adopt it
+  by hand or with `--overwrite`. A top-level key agentteams never writes into a Codex agent (a hand-added
+  `model_provider` or `profile`, say) is reported on every update, not removed: delete it by hand if it is not
+  intended. An on-disk agent that no longer parses as TOML is named too. `--doctor` shows an unset Codex value as
   `(the session's)`. A Codex team with no `agent_runtime` is unchanged.
 
 ### added (the vulnscan gateway counts reasoning effort in `spend.json`)
