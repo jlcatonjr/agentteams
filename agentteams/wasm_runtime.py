@@ -685,6 +685,7 @@ def download(url: str, size: int, dest: Path) -> str:
         except urllib.error.HTTPError as exc:
             expired = _expired_signed_url(exc)   # retried from ``url`` itself: a fresh signed redirect
             if not expired and exc.code not in RETRYABLE_HTTP_STATUSES:
+                exc.close()
                 raise WasmNetworkError(f"{url}: HTTP {exc.code}") from exc
             last = WasmNetworkError(f"HTTP {exc.code}: expired signed release URL (jwt:expired)") if expired else exc
             delay = _backoff(attempt) if expired else _retry_after(exc, attempt)

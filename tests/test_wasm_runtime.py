@@ -455,7 +455,25 @@ def test_download_retries_a_jwt_expired_body_on_another_4xx(monkeypatch, tmp_pat
     data = b"ok"
     calls, sleeps = _scripted_opener(monkeypatch, [_jwt_expired(403), data])
     wr.download(_URL, len(data), tmp_path / "d")
-    assert len(calls) == 2
+    assert len(calls) == 2 and sleeps == [wr.FETCH_BACKOFF_S]
+
+
+def test_download_does_not_retry_a_403_with_another_body(monkeypatch, tmp_path):
+    """@security on #691: only a ``jwt:expired`` body makes a 4xx other than 618 retryable."""
+    import urllib.error
+    forbidden = urllib.error.HTTPError(_URL, 403, "x", _http_error(403).headers, io.BytesIO(b"Forbidden"))
+    calls, sleeps = _scripted_opener(monkeypatch, [forbidden, b"never"])
+    with pytest.raises(wr.WasmNetworkError, match="HTTP 403"):
+        wr.download(_URL, 5, tmp_path / "d")
+    assert len(calls) == 1 and sleeps == []
+
+
+def test_download_retries_a_618_with_an_empty_body(monkeypatch, tmp_path):
+    """@security on #691: the status alone marks an expired signed URL."""
+    data = b"ok"
+    calls, sleeps = _scripted_opener(monkeypatch, [_http_error(wr.EXPIRED_SIGNED_URL_STATUS), data])
+    wr.download(_URL, len(data), tmp_path / "d")
+    assert calls == [_URL, _URL] and sleeps == [wr.FETCH_BACKOFF_S]
 
 
 def test_download_gives_up_on_repeated_expired_signed_urls(monkeypatch, tmp_path):
