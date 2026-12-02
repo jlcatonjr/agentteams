@@ -29,7 +29,7 @@ from agentteams.collab_watch.review_install import (
     store_key,
 )
 from agentteams.collab_watch.state import State
-from tests._collab_watch_fakes import raw_config, write_exe
+from tests._collab_watch_fakes import raw_config, vet_test_goose, write_exe
 from tests.test_collab_watch_install import (  # noqa: F401  (setup is a fixture)
     FakeRun,
     _install,
@@ -41,8 +41,6 @@ from tests.test_collab_watch_reviewer import GOOD, KEY, Rig
 @pytest.fixture(autouse=True)
 def _vetted_goose(monkeypatch: pytest.MonkeyPatch) -> None:
     """These tests exercise the reviewer's machinery with a stand-in vetted Goose (the shipped table is empty)."""
-    from tests._collab_watch_fakes import vet_test_goose
-
     vet_test_goose(monkeypatch)
 
 

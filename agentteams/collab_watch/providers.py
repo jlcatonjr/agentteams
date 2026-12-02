@@ -7,7 +7,9 @@ Operator rulings (SEC-2026-11-30-collab-watch-reviewer-design, binding):
   provider by key; it can't set a host, a port or a base URL (condition 1). Adding a provider is a code change and a
   review.
 * **Goose releases come from a vetted table in code** (:data:`GOOSE_RELEASES`), each with its publication time, so the
-  installer can apply Rule S-10's release cooldown (:func:`check_goose_release`) offline.
+  installer can apply Rule S-10's release cooldown (:func:`check_goose_release`) offline. A release withdrawn after
+  vetting is listed in :data:`GOOSE_WITHDRAWN` with why. No release is vetted at present: 1.37.0 was withdrawn
+  (@security HALT SEC-2026-12-02-collab-watch-goose-s10), so the reviewer can't be installed until a re-pin.
 * :func:`validate_reviewer` checks the config's ``reviewer`` block (off by default) to the schema
   ``collab-watch-config.schema.json``.
 
@@ -100,18 +102,23 @@ class ReviewerConfigError(ValueError):
 
 
 def withdrawn_reason(version: str) -> str | None:
-    """Why a Goose release was withdrawn after vetting, or None.
+    """Why a pinned Goose may not review: withdrawn after vetting, or not vetted at all; None when vetted.
 
     Args:
         version: A Goose version, as pinned in the config.
 
     Returns:
-        The reason (its advisories and the ruling), or None for a release that wasn't withdrawn.
+        The reason (a withdrawal's advisories and ruling, or that the release isn't vetted), or None for a release in
+        :data:`GOOSE_RELEASES` that wasn't withdrawn.
 
     Raises:
         Nothing.
     """
-    return GOOSE_WITHDRAWN.get(version)
+    if version in GOOSE_WITHDRAWN:
+        return f"withdrawn: {GOOSE_WITHDRAWN[version]}"
+    if version not in GOOSE_RELEASES:
+        return "not a vetted release (dropped from the table, or never in it)"
+    return None
 
 
 def check_goose_release(version: str, now: _dt.datetime) -> str:
@@ -130,8 +137,8 @@ def check_goose_release(version: str, now: _dt.datetime) -> str:
     """
     from agentteams._wasm_pin_update import COOLDOWN_DAYS
 
-    if (why := withdrawn_reason(version)) is not None:
-        raise ReviewerConfigError(f"Goose {version} is withdrawn: {why}")
+    if version in GOOSE_WITHDRAWN:
+        raise ReviewerConfigError(f"Goose {version} is withdrawn: {GOOSE_WITHDRAWN[version]}")
     published = GOOSE_RELEASES.get(version)
     if published is None:
         raise ReviewerConfigError(f"Goose {version!r} is not a vetted release "

@@ -29,7 +29,7 @@ from agentteams.collab_watch.providers import PROVIDERS
 from agentteams.collab_watch.review_gate import ReviewDeps, ReviewOff
 from agentteams.collab_watch.reviewer import VerdictError, parse_verdict
 from agentteams.collab_watch.state import State, check_state_dir
-from tests._collab_watch_fakes import SHIPPED_GOOSE
+from tests._collab_watch_fakes import SHIPPED_GOOSE, vet_test_goose
 from tests._collab_watch_fakes import (
     COAUTHOR,
     PUB,
@@ -47,8 +47,6 @@ from tests._sandbox_gate_helpers import _log, _row, _stub_sig, _team
 @pytest.fixture(autouse=True)
 def _vetted_goose(monkeypatch: pytest.MonkeyPatch) -> None:
     """These tests exercise the reviewer's machinery with a stand-in vetted Goose (the shipped table is empty)."""
-    from tests._collab_watch_fakes import vet_test_goose
-
     vet_test_goose(monkeypatch)
 
 
@@ -237,6 +235,18 @@ def test_a_config_pinned_to_a_withdrawn_goose_stops_reviewing(rig: Rig, monkeypa
     out: list[str] = []
     assert selftest.run_selftest(rig.cfg, rig.sd, deps=rig.deps, out=out.append) == 2
     assert any("withdrawn" in line for line in out)
+
+
+def test_a_pinned_goose_dropped_from_the_table_without_a_withdrawal_stops_reviewing(
+        rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The review path requires a vetted pin, not only one that isn't withdrawn (@security follow-up)."""
+    from agentteams.collab_watch import providers
+
+    monkeypatch.setattr(providers, "GOOSE_RELEASES", {})
+    monkeypatch.setattr(providers, "GOOSE_WITHDRAWN", {})
+    with pytest.raises(ReviewOff, match="not a vetted release"):
+        review_gate.check_pinned_goose(rig.cfg)
+    assert "not a vetted release" in rig.review(entry()).data["outbox"][0]["review"]["reason"] and rig.calls == []
 
 
 # ------------------------------------------------------------------------------------- operator ruling: macOS only
