@@ -622,7 +622,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   than 100 runs never clear. Commit statuses are not read. A backend that times out is killed with its children.
 - **Schemas:** `agentteams/schemas/collab-watch-config.schema.json` and `collab-watch-watchlist.schema.json`. A
   watchlist entry naming a repository the config doesn't list is refused.
-- Integrity-pinned (SEC-2026-11-30-collab-watch-design). The installers and the model reviewer come in later changes.
+- Integrity-pinned (SEC-2026-11-30-collab-watch-design). The send verb, the installer and the model reviewer were
+  added later: see the entries below.
 
 ### added (collab-watch: notice drafts and the operator-only send)
 
@@ -631,7 +632,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   needs a new clearance. Writing a draft sends nothing. It refuses:
   - a target or recipient outside the config's new `allowed_targets` and `allowed_recipients`;
   - an `@mention` of anyone who isn't a recipient;
-  - a reference to another issue or pull request: `owner/repo#N`, or a bare `#N` not glued to a word character;
+  - a reference to an issue, pull request or commit that isn't an allowed target: `owner/repo#N`, `owner/repo@SHA`,
+    or a bare `#N` or `GH-N` not glued to a word character;
   - any `github.com` URL (any subdomain, scheme or case, percent- and HTML-decoded) that isn't exactly an allowed
     target's page;
   - a body the content scanner flags.
@@ -684,8 +686,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the operator passes `--repin-gh`.
 - Exit codes: 0 installed, 1 the snapshot's `validate` or first `poll` was refused, 2 refused before any unit file was
   written, 3 a unit file failed after another was written. `--interval` under 300 is refused.
-- `install.py`, `snapshot.py`, `units.py` and the three unit templates are integrity-pinned
-  (SEC-2026-11-30-collab-watch-design, conditions 3, 7, 8, 10 and 11).
+- `install.py`, `snapshot.py`, `units.py`, `pins.py`, `terminal.py`, `wheel_record.py` and the three unit templates are
+  integrity-pinned (SEC-2026-11-30-collab-watch-design, conditions 3, 7, 8, 10 and 11).
 
 ### added (collab-watch phase 2: the tool-less model reviewer, off by default, macOS only)
 

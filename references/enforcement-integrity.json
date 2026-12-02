@@ -199,7 +199,7 @@
     "agentteams/sandbox_tokens.py": "d7c0646a1981a16c85cb6b602ca4b115ad147692967c1fb62a43766c0cf60f61",
     "agentteams/scan.py": "f1f0811a2923092e4294171f8e1da5dc7f971b72a7e2c39ebb70d8562142cc9b",
     "agentteams/scan_operational.py": "6b6687b3783d0a6336086ba7453ea7026b86a0c0d6b661551cf6297b98460d6c",
-    "agentteams/schemas/collab-watch-config.schema.json": "9ae89c7bff355b04a08f2a10e68a141dbefa0fea133c785549303a396ed3d1a1",
+    "agentteams/schemas/collab-watch-config.schema.json": "98b92a0dc04ba3dc2f19685f92829e8aac05d512a5c6d2e48ad720ecef603ea8",
     "agentteams/schemas/sandbox-state.schema.json": "84f181582b2c95a732c1c7efd7540b6a0f4b4c613a6d621d6a4d1228650d9f1e",
     "agentteams/sealed_result.py": "30c467f3551be3e888d0d2bbd24361f87ee02366704b4ed88fc8ee3f7b16a7cc",
     "agentteams/shrink_allow.py": "675c8a61a7ac24e738e8cc6f91f26999bd29a379b1c785161e849046c7614bdd",

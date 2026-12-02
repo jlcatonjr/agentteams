@@ -1,6 +1,6 @@
 # collab_watch
 
-> *Source: `agentteams/collab_watch/`* (integrity-pinned, stdlib only)
+> *Source: `agentteams/collab_watch/`* (stdlib only; pinned except `__init__`, `__main__`, `blockers`, `health`)
 
 A standing, unattended monitor of a project's GitHub collaboration. It notices blockers clearing and coauthor
 activity, records each in a local inbox, and raises one desktop notification with counts only. When the operator turns
@@ -88,8 +88,7 @@ A watchlist entry naming a repository the config doesn't list is refused.
       inside a git worktree, since the pin covers the wrapper's bytes and not files it sources from a checkout. A
       refusal names the reason, never the argv.
     - Its full stderr is passed through `agentteams.scan.scan_content`, and only then truncated for the log.
-    - The config refuses a shell or interpreter as `argv[0]`, or a symlink to one, and any argv the content scanner
-      rates high.
+    - The config refuses a shell or interpreter as `argv[0]`, or a symlink to one.
   - **`anonymous`** is an unauthenticated GET to `https://api.github.com`. It is opt-in for a repository marked
     `"public": true`, allows at most 60 requests an hour, and never follows a redirect.
 - **Rate limits.**
@@ -304,17 +303,18 @@ terminal. It shares that check with `send` (`terminal.check_operator_terminal`).
    `sha256=` entry, read once and compared before writing. A missing `RECORD`, an entry without a hash, a file
    `RECORD` doesn't list, a mismatch, or a listed file missing on disk is refused. Bytecode is skipped on both sides.
    `RECORD` is written by the installer (pip), so it proves the files weren't changed after install, not that the
-   wheel is genuine. Install from a hash-pinned wheel (`pip install --require-hashes`) for that. A `:` in `gh`'s directory, or a `$` in the systemd unit's `PATH`, is refused.
-3. **Unit.** It renders the unit:
+   wheel is genuine. Install from a hash-pinned wheel (`pip install --require-hashes`) for that.
+3. **Unit.** It renders the unit, refusing a `:` in `gh`'s directory or a `$` in the systemd unit's `PATH`:
    - on macOS, `~/Library/LaunchAgents/agentteams.collab-watch.plist`;
    - elsewhere, `agentteams-collab-watch.service` and `.timer` in `$XDG_CONFIG_HOME/systemd/user`.
 
    The unit runs the snapshot's own interpreter with `-I`, on `--snapshot DIR --snapshot-sha256 HEX --config
    SNAPSHOT/config.json --watchlist LIVE --state-dir STATE poll`. Its `PATH` puts `gh`'s directory before the system
-   directories. The interval defaults to `limits.min_poll_interval_s`; an `--interval` under 300 s is refused. The unit is linted with
-   `/usr/bin/plutil -lint` or `systemd-analyze verify`; a missing linter is skipped with a notice. The installer shows
-   the unit and writes it only after the operator types `INSTALL`. Before that, the installer writes only under the
-   state root: the root and `snapshots/` (created if missing), the snapshot, and a temporary lint directory.
+   directories. The interval defaults to `limits.min_poll_interval_s`; an `--interval` under 300 s is refused. The
+   unit is linted with `/usr/bin/plutil -lint` or `systemd-analyze verify`; a missing linter is skipped with a notice.
+   The installer shows the unit and writes it only after the operator types `INSTALL`. Before that, the installer
+   writes only under the state root: the root and `snapshots/` (created if missing), the snapshot, and a temporary
+   lint directory.
 4. **Check.** It runs `validate`, then a first `poll`, exactly as the unit will.
 5. **Hand-off.** It prints the commands that load the service, and the ones that remove it:
 
