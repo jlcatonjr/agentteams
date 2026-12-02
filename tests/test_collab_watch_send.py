@@ -22,7 +22,7 @@ import pytest
 from agentteams.cli import collab_send_gate as gate
 from agentteams.cli import decision_log as dl
 from agentteams.cli import security_gate
-from agentteams.cli.exception_registry import entries_for
+from agentteams.cli.exception_registry import entries_for, load_registry, write_registry
 from agentteams.collab_watch import cli as cwcli
 from agentteams.collab_watch import config as cwc
 from agentteams.collab_watch import drafts
@@ -439,7 +439,12 @@ def test_a_registered_target_grant_does_not_carry_over_past_its_rows_expiry(outs
     _with_expiry_column(outside).add(grant_row(UP, expires_at=(signed + timedelta(days=10)).isoformat()))
     gate.authorize_target(outside.gov, UP, consume=True, now=signed + timedelta(hours=1))
     gate.authorize_target(outside.gov, UP, consume=False, now=signed + timedelta(days=9))   # carries over
-    with pytest.raises(gate.CollabGateError):
+    # Stretch the unsigned registry entry past the row's expiry: only the re-read of the signed row can refuse now.
+    registry = load_registry(outside.gov)
+    [entry] = registry["exceptions"]
+    entry["expires"] = (signed + timedelta(days=60)).isoformat()
+    write_registry(outside.gov, registry)
+    with pytest.raises(gate.CollabGateError, match=r"did not carry over: it is bound to a decision row that"):
         gate.authorize_target(outside.gov, UP, consume=False, now=signed + timedelta(days=11))
 
 

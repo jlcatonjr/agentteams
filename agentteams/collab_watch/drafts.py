@@ -18,9 +18,10 @@ and the sorted recipients, so editing any of them in the metadata changes the id
 * any ``github.com`` URL (any subdomain, such as ``api.`` or ``gist.``, any scheme or none, any case, any path) that
   isn't exactly an allowed target's ``/OWNER/REPO/(issues|pull)/N`` page, optionally with a trailing ``/`` or a
   ``#fragment`` (IM open item 3);
-* a link target that isn't absolute (#681): a Markdown inline link or reference definition, or an HTML URL attribute
-  (``href``, ``src`` and the like), whose target is anything but an ``http://``, ``https://`` or ``mailto:`` URL or a
-  bare ``#fragment``. GitHub resolves ``/owner/repo/issues/N``, ``//host/path``, ``https:/path``, ``../pull/N`` and a
+* a link target that isn't absolute (#681): a Markdown inline link or reference definition (anywhere, so prose
+  shaped like ``[x]: y`` too), or an HTML URL attribute (``href``, ``src``, each ``srcset`` candidate and the like),
+  whose target is anything but an ``http://``, ``https://`` or ``mailto:`` URL or a bare ``#fragment`` (an empty
+  target is refused). GitHub resolves ``/owner/repo/issues/N``, ``//host/path``, ``https:/path``, ``../pull/N`` and a
   bare ``N`` against the comment's own page, so each could reach an issue the checks above never see;
 * a body ``agentteams.scan.scan_content`` flags, or one holding control characters or bidirectional overrides (the
   text the operator reviews must be the bytes that are posted).
@@ -37,6 +38,7 @@ import json
 import os
 import re
 import urllib.parse
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -74,16 +76,20 @@ GITHUB_URL_RE = re.compile(r"(?i)(?<![a-z0-9-])((?:[a-z0-9-]+\.)*github\.com)(?!
 #: The only github.com path a draft may link to: an allowed target's issue or pull page.
 ALLOWED_URL_PATH_RE = re.compile(rf"(?i)^/({LOGIN_TEXT})/({REPO_TEXT})/(?:issues|pull)/(\d+)/?(?:#[A-Za-z0-9_-]*)?\Z")
 _ALLOWED_URL_HOSTS = frozenset({"github.com", "www.github.com"})
-#: Markdown link targets: an inline link ``](target`` and a reference definition ``[label]: target``, each captured
-#: up to its first space or closing delimiter.
+#: Markdown link targets: an inline link ``](target``, and a reference definition's ``]: target`` wherever it
+#: occurs (in a quote or a list item, after a multi-line or escaped label, or with the target on the next line), each
+#: captured up to its first space or closing delimiter. Prose that happens to match is refused too.
 MD_LINK_TARGET_RES = (
     re.compile(r"\]\(\s*<?([^\s)>]*)"),
-    re.compile(r"(?m)^[ \t]{0,3}\[[^\]\n]+\]:[ \t]*<?([^\s>]*)"),
+    re.compile(r"\]:[ \t]*(?:\n[ \t>]*)?<?([^\s>]*)"),
 )
-#: An HTML start tag, and a URL-valued attribute inside one (prose such as ``data = 5`` is not a tag).
+#: A tag-like run for the fallback scan: from ``<`` to the next ``>`` or the end of the body.
 HTML_TAG_RE = re.compile(r"(?i)<[a-z][^>]*>?")
-URL_ATTR_RE = re.compile(r"(?i)(?<![a-z0-9_-])(?:href|src|srcset|action|formaction|cite|poster|background|longdesc"
-                         r"|data)\s*=\s*[\"']?([^\"'\s>]*)")
+#: URL-valued HTML attributes; ``srcset`` holds a comma-separated list of candidates.
+URL_ATTRS = frozenset({"href", "src", "srcset", "action", "formaction", "cite", "poster", "background", "longdesc",
+                       "data", "xlink:href"})
+URL_ATTR_RE = re.compile(r"(?i)(?<![a-z0-9_:-])(href|src|srcset|action|formaction|cite|poster|background|longdesc"
+                         r"|data|xlink:href)\s*=\s*(?:\"([^\"]*)\"?|'([^']*)'?|([^\s>]*))")
 #: The only link targets a draft may use: an absolute web or mail URL, or a fragment of the comment's own page.
 ABSOLUTE_TARGET_RE = re.compile(r"(?i)^(?:https?://(?![/\\])|mailto:|#)")
 _TRAILING_PUNCT = ".,;:!?*_~"
@@ -216,9 +222,35 @@ def _check_references(body: str, own_repo: str, allowed: dict[tuple[str, int], A
             raise DraftError(f"the body references {m.group(0)!r} in {own_repo}, which is not an allowed target")
 
 
+class _UrlAttrs(HTMLParser):
+    """Collect URL attribute values the way a browser's tokenizer reads them (a ``>`` inside quotes stays inside)."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.values: list[tuple[str, str]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.values += [(name, value or "") for name, value in attrs if name in URL_ATTRS]
+
+    handle_startendtag = handle_starttag
+
+
+def _attr_targets(name: str, value: str) -> list[str]:
+    if name.lower() == "srcset":   # each candidate is "URL [descriptor]"
+        return [c.split()[0] if c.split() else "" for c in value.split(",")]
+    return [value.strip()]
+
+
 def _check_link_targets(body: str) -> None:
     targets = [m.group(1) for pattern in MD_LINK_TARGET_RES for m in pattern.finditer(body)]
-    targets += [m.group(1) for tag in HTML_TAG_RE.finditer(body) for m in URL_ATTR_RE.finditer(tag.group(0))]
+    parser = _UrlAttrs()
+    parser.feed(body)
+    parser.close()
+    attrs = list(parser.values)
+    for tag in HTML_TAG_RE.finditer(body):   # a second, regex reading: an unclosed tag, or one the parser skips
+        for m in URL_ATTR_RE.finditer(tag.group(0)):
+            attrs.append((m.group(1), next(g for g in m.groups()[1:] if g is not None)))
+    targets += [t for name, value in attrs for t in _attr_targets(name, value)]
     for target in targets:
         if not ABSOLUTE_TARGET_RE.match(target):
             raise DraftError(f"the body links to {clean_line(target, 200)!r}, which isn't an absolute URL: GitHub "

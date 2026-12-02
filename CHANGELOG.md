@@ -8,11 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### security (collab-watch drafts: a relative link target is refused; send-target grant expiry is tested)
 
-- **Drafts refuse a link target that isn't absolute (#681).** A Markdown inline link or reference definition, or an
-  HTML URL attribute (`href`, `src` and the like), must target an `http://`, `https://` or `mailto:` URL or a bare
-  `#fragment`. GitHub resolves `/owner/repo/issues/N`, `//host/path`, `https:/path`, `../pull/N` and a bare `N`
-  against the comment's own page, so each could reach an issue the `github.com` URL check never sees. Checked on the
-  body as written and on its decoded forms, at draft time and again at send time. `drafts.py` stays integrity-pinned.
+- **Drafts refuse a link target that isn't absolute (#681).** A Markdown inline link or reference definition
+  (anywhere, in a quote or a list item too), or an HTML URL attribute (`href`, `src`, every `srcset` candidate and the
+  like, parsed with `html.parser` so a `>` inside a quoted value doesn't hide the rest), must target an `http://`,
+  `https://` or `mailto:` URL or a bare `#fragment`. GitHub resolves `/owner/repo/issues/N`, `//host/path`,
+  `https:/path`, `../pull/N` and a bare `N` against the comment's own page, so each could reach an issue the
+  `github.com` URL check never sees. Checked on the body as written and on its decoded forms, at draft time and again
+  at send time. `drafts.py` stays integrity-pinned.
 - **A send-target grant stands until the earlier of its row's signed `expires_at` and 90 days from its signed date.**
   The gate already did this (`capped_by_expiry`, bl48-59); tests now pin it for send targets, including carry-over past
   the row's expiry.

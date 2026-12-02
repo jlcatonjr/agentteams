@@ -207,8 +207,10 @@ It sends nothing. It refuses:
 - any `github.com` URL that isn't exactly an allowed target's `/OWNER/REPO/(issues|pull)/N` page, optionally with a
   trailing `/` or a `#fragment`. That covers any subdomain (`api.`, `gist.`), any scheme or none and any case. It also
   covers another page of an allowed target, such as `/pull/19/files` or `?diff=split`;
-- a link target that isn't absolute: in a Markdown inline link or reference definition, or an HTML URL attribute
-  (`href`, `src` and the like), anything but an `http://`, `https://` or `mailto:` URL or a bare `#fragment`. GitHub
+- a link target that isn't absolute: in a Markdown inline link or a reference definition (anywhere, in a quote or a
+  list item too, so prose shaped like `[x]: y` is refused as well), or an HTML URL attribute (`href`, `src`, every
+  `srcset` candidate and the like, read as a browser reads the tag), anything but an `http://`, `https://` or
+  `mailto:` URL or a bare `#fragment`. An empty target is refused. GitHub
   resolves `/owner/repo/issues/N`, `//host/path`, `https:/path`, `../pull/N` and a bare `N` against the comment's own
   page, so each could reach an issue the checks above never see;
 - a body that `agentteams.scan.scan_content` flags, or one holding control characters or bidirectional overrides.
@@ -266,8 +268,8 @@ config, so it can't exempt anything. A grant is a decision row with:
 signature. A valid HMAC signature is not sufficient. The first send spends the row and registers it in the exception
 registry, under the aggregate cap. Its sunset is 90 days from its signed date, or the row's signed `expires_at` when
 that is earlier. Later sends to that repository carry over through the registry entry, which re-verifies its row each
-time, `expires_at` included: one grant per repository, not per send. A HALT
-on the grant's id or on the `collab-send-target` family ends it. Only this machinery ships; no grant does.
+time, `expires_at` included: one grant per repository, not per send. A HALT on the grant's id or on the
+`collab-send-target` family ends it. Only this machinery ships; no grant does.
 
 ## Installing the service
 
