@@ -82,7 +82,7 @@ SIGNING_CLOSURE: frozenset[str] = frozenset({
     "agentteams/__init__.py", "agentteams/cli/__init__.py", "agentteams/frameworks/__init__.py",
     "agentteams/cli/exception_registry.py", "agentteams/carveout_checks.py", "agentteams/carveouts.py",
     "agentteams/cli/sandbox_effects.py", "agentteams/cli/clearance_binding.py", "agentteams/cli/dev_merge.py",
-    "agentteams/cli/managed_merge.py",
+    "agentteams/cli/managed_merge.py", "agentteams/cli/signed_authorization.py",
     "agentteams/cli/frozen_surfaces.py", "agentteams/cli/toolchain_group.py", "agentteams/drift.py",
     "agentteams/frameworks/_control_plane_protect.py", "agentteams/frameworks/_prompt_root_protect.py",
     "agentteams/frameworks/_signing_key_paths.py", "agentteams/governance_logs.py", "agentteams/manifest_format.py",

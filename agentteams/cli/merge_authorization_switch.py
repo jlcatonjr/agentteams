@@ -1,7 +1,7 @@
-"""managed_merge_switch.py — the managed-repository merge authorization's CLI flags (#602; kept out of parser.py).
+"""merge_authorization_switch.py — both merge authorizations' CLI flags (#602; kept out of parser.py).
 
-:func:`add_merge_authorization_arguments` registers both merge authorizations' flags in one call, so parser.py does
-not grow.
+:func:`add_merge_authorization_arguments` registers the dev-merge flags (``dev_merge_switch``) and the managed-merge
+flags in one call, so parser.py does not grow.
 
 Stdlib only.
 """
@@ -45,7 +45,8 @@ def add_managed_merge_arguments(parser: argparse.ArgumentParser) -> None:
         type=int,
         default=None,
         metavar="N",
-        help="With --verify-managed-merge: the pull-request number (an integer; never interpolated into a shell).",
+        help=("With --verify-managed-merge, and only with it: the pull-request number (an integer; never interpolated "
+              "into a shell)."),
     )
     parser.add_argument(
         "--sign-managed-merge-authorization",

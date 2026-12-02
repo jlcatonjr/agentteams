@@ -1601,10 +1601,14 @@ exit `2`, unless every condition holds:
   may instead be an ancestor of the tip whose only later change is the team's decisions log, since committing the
   PASS moves that branch.
 
+Revoke the authorization with a HALT on `managed-merge-authorization`, or by removing the verify key. Removing the
+file alone does not revoke it: the verifier reads the `managed_merge_sequence` high-water mark but never writes it, so
+an older signed copy committed again would verify. The grant's minimum `sequence` is the rollback bound.
+
 Single use means the pull request closes when merged and the PASS expires. A retry on the same head and base within
 the PASS's lifetime verifies again. Phase 2 ships the workflow that runs this verb. `--output` names the team dir;
-`--team-id` as for `--verify-toolchain-group`. **Exit code:** `0` every condition holds; `2` not authorized; `1` an
-error.
+`--team-id` as for `--verify-toolchain-group`. `--pr` without `--verify-managed-merge`, or the reverse, is refused.
+**Exit code:** `0` every condition holds; `2` not authorized; `1` an error, including a missing Ed25519 backend.
 
 ### `--sign-managed-merge-authorization`
 

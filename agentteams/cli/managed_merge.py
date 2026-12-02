@@ -17,13 +17,20 @@ on a checkout of the default branch. It exits 0 only when every condition holds:
   ``release/*`` or ``chore/release-*`` head or a change to a signed release file;
 * the managed team's ``@security`` recorded a signed PASS ``managed-merge:<owner/name>:pr-<N>-<head>-<base>`` that
   names the live base, carries ``team:<managed id>`` in its signed ``scope`` and a signed ``expires_at`` at most
-  :data:`MAX_PASS_LIFETIME` after its signed date (:func:`pass_row_problem`).
+  :data:`MAX_PASS_LIFETIME` after its signed date (:func:`check_pass_row`).
 
 Nothing is spent: "single use" is the pull request's closure plus the expiry, so a retry within the PASS's lifetime
 on the same head and base is allowed (W47 ruling 2). The workflow merges with ``--match-head-commit``.
 
-The file is a governance target (stem ``managed-merge-authorization``) with no sunset and no cap slot (operator
-ruling 2026-11-21, Rule 11(d): the third named exemption). Revocation: remove the file or the key, or record a HALT.
+The file is a governance target (stems ``agentteams-managed-merge-authorization`` and
+``managed-merge-authorization-json``; the bare HALT family id ``managed-merge-authorization`` is deliberately not one,
+so a HALT on it can be retracted) with no sunset and no cap slot (operator ruling 2026-11-21, Rule 11(d): the third
+named exemption).
+
+**Revocation is by a HALT on :data:`FAMILY` or by removing the verify key.** Removing the file is not enough on its
+own: the rollback guard's :data:`HIGH_WATER_KEY` is read here but never written (the verifier is read-only and runs on
+a fresh CI checkout), so an older signed copy committed again would verify. The grant's minimum ``sequence``, which
+IM's wrapper enforces, is the management side's rollback bound (W47 condition 1).
 No repository is named here or in any template (ship the machinery, never a specific exception).
 
 Stdlib only (``cryptography`` is the lazily imported ``signing`` extra).
@@ -43,6 +50,7 @@ from pathlib import Path
 from typing import Callable
 
 from agentteams.cli import dev_merge as dm
+from agentteams.cli import signed_authorization as sa
 from agentteams.cli import toolchain_group as tg
 from agentteams.manifest_format import _REPO_ID_RE
 
@@ -58,7 +66,7 @@ FAMILY = "managed-merge-authorization"
 ACTION_FAMILY = "managed-merge"
 #: Every id whose HALT ends the authorization: its own two families and the integration-merge family (W47 cond. 1).
 HALT_FAMILIES: tuple[str, ...] = (FAMILY, ACTION_FAMILY, dm.FAMILY)
-#: The exception-registry key holding the highest sequence seen (rollback guard; advisory in CI, W47 cond. 1).
+#: The exception-registry key the rollback guard reads (never written here: advisory in CI, W47 cond. 1).
 HIGH_WATER_KEY = "managed_merge_sequence"
 #: The file format version.
 FORMAT_VERSION = 1
@@ -78,7 +86,7 @@ _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 _LOG_REL = "references/security-decisions.log.csv"
 
 
-class ManagedMergeError(dm.DevMergeError):
+class ManagedMergeError(sa.SignedAuthorizationError):
     """The managed-merge authorization file is malformed or does not verify (``env``: the environment's fault)."""
 
 
@@ -210,21 +218,7 @@ def validate(doc: object, *, signed: bool = True) -> dict:
     _names(doc["post_merge_workflows"], "post_merge_workflows", empty=True, item=_workflow_ok)
     if len({w["path"] for w in doc["post_merge_workflows"]}) != len(doc["post_merge_workflows"]):
         raise ManagedMergeError("post_merge_workflows lists a path twice")
-    parents = tg._lineage(doc) if isinstance(doc["derives_from"], str) else []
-    if not parents or not all(tg._ACTION_ID_RE.fullmatch(p) for p in parents):
-        raise ManagedMergeError("derives_from must name one or more recorded decision action ids (';'-separated)")
-    from agentteams.cli.governance_targets import target_is_governance_root
-
-    if any(target_is_governance_root(p) for p in parents):
-        raise ManagedMergeError("derives_from names a trust-root id; the authorization cannot derive from a decision "
-                                "about a trust root")
-    seq = doc["sequence"]
-    if not isinstance(seq, int) or isinstance(seq, bool) or seq < 1:
-        raise ManagedMergeError("sequence must be a positive integer")
-    if not isinstance(doc["key_id"], str) or not tg._KEY_ID_RE.fullmatch(doc["key_id"]):
-        raise ManagedMergeError("key_id must be a bare key-file stem")
-    if signed and not (isinstance(doc.get("signature"), str) and re.fullmatch(r"[0-9a-f]{128}", doc["signature"])):
-        raise ManagedMergeError("the file is not signed (no 128-hex Ed25519 signature)")
+    sa.validate_common(doc, signed=signed, error=ManagedMergeError)
     return doc
 
 
@@ -241,16 +235,7 @@ def read_document(project_root: Path, *, signed: bool = True) -> dict | None:
     Raises:
         ManagedMergeError: Unreadable, a symlink, not JSON, or malformed.
     """
-    path = project_root / AUTH_FILE_REL
-    if not path.exists() and not path.is_symlink():
-        return None
-    if path.is_symlink() or not path.is_file():
-        raise ManagedMergeError(f"{AUTH_FILE_REL} is not a regular file")
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ManagedMergeError(f"{AUTH_FILE_REL} cannot be read: {exc}") from exc
-    return validate(doc, signed=signed)
+    return sa.read_document(project_root, AUTH_FILE_REL, lambda d: validate(d, signed=signed), ManagedMergeError)
 
 
 def verify_signature(doc: dict, governance_dir: Path) -> None:
@@ -263,19 +248,7 @@ def verify_signature(doc: dict, governance_dir: Path) -> None:
     Raises:
         ManagedMergeError: No Ed25519 backend (``env=True``; W47 cond. 3), no such key, or a bad signature.
     """
-    from agentteams.cli import decision_log as dl
-    from agentteams.cli import signed_ledger as sl
-
-    if not tg.backend_available():
-        raise ManagedMergeError("the Ed25519 backend (the 'signing' extra, cryptography) is not installed here, so "
-                                "the signed authorization cannot be verified", env=True)
-    try:
-        public_pem = dl._load_verify_key(governance_dir, doc["key_id"], signature=doc["signature"])
-        ok = sl.ed25519_verify(public_pem, signed_values(doc), doc["signature"])
-    except RuntimeError as exc:
-        raise ManagedMergeError(str(exc)) from exc
-    if not ok:
-        raise ManagedMergeError(f"the signature does not verify against key {doc['key_id']!r}")
+    sa.verify_signature(doc, governance_dir, signed_values, ManagedMergeError)
 
 
 def _signing_off(governance_dir: Path) -> str | None:
@@ -319,7 +292,7 @@ def load_authorization(project_root: Path, governance_dir: Path, *, team_id: str
     except ManagedMergeError as exc:
         return ManagedAuth(present=True, problem=str(exc), env=exc.env)
     dirs = (governance_dir, *halt_dirs)
-    stopped = dm._halted(dirs, HALT_FAMILIES) or tg.lineage_problem(doc, governance_dir, dirs)
+    stopped = dm.halted(dirs, HALT_FAMILIES) or tg.lineage_problem(doc, governance_dir, dirs)
     if stopped:
         return ManagedAuth(present=True, problem=stopped)
     mine = [w["repo"] for w in doc["workspaces"] if w["team"] == f"team:{team_id}"]
@@ -331,10 +304,7 @@ def load_authorization(project_root: Path, governance_dir: Path, *, team_id: str
         return ManagedAuth(present=True, problem=(f"this checkout's origin ({here or 'no GitHub origin'}) is not the "
                                                   f"signed repository for team:{team_id} ({mine[0][5:].lower()})"))
     try:
-        from agentteams.cli.exception_registry import load_registry
-
-        seen = load_registry(governance_dir).get(HIGH_WATER_KEY, 0)
-        seen = seen if isinstance(seen, int) and not isinstance(seen, bool) else 0
+        seen = sa.high_water(governance_dir, HIGH_WATER_KEY)
     except (OSError, ValueError, RuntimeError) as exc:
         return ManagedAuth(present=True, problem=f"the exception registry cannot be read ({exc})")
     if doc["sequence"] < seen:
@@ -367,7 +337,7 @@ def merge_action_id(repo: str, number: int, head_sha: str, base_sha: str) -> str
     return f"{ACTION_FAMILY}:{dm.merge_action_id(repo, number, head_sha).split(':', 1)[1]}-{base_sha.lower()}"
 
 
-def pass_row_problem(row: dict[str, str], *, action: str, team: str, now: datetime | None = None) -> str | None:
+def check_pass_row(row: dict[str, str], *, action: str, team: str, now: datetime | None = None) -> str | None:
     """Why the selected decision row is not the managed team's PASS for *action*, or None.
 
     The gate has already authenticated the row (author roster, signature, lineage) and judged its expiry; this adds
@@ -412,7 +382,7 @@ def pass_row_problem(row: dict[str, str], *, action: str, team: str, now: dateti
 # The run's own facts (workflow environment, checkout) and the default-branch refusals.
 # ---------------------------------------------------------------------------
 
-def actions_problem(env: Mapping[str, str], *, repo: str, default_branch: str, dispatch: str) -> str | None:
+def check_actions_env(env: Mapping[str, str], *, repo: str, default_branch: str, dispatch: str) -> str | None:
     """Why this process is not the managed repository's dispatched merge workflow, or None (W47 cond. 7).
 
     Args:
@@ -455,13 +425,13 @@ def checkout_head(project_root: Path) -> str | None:
 
 
 def _tip(gh: dm.GhRunner, repo: str, branch: str) -> str:
-    sha = str((dm._gh_object(gh, ["api", f"repos/{repo}/branches/{branch}"]).get("commit") or {}).get("sha") or "")
+    sha = str((dm.gh_object(gh, ["api", f"repos/{repo}/branches/{branch}"]).get("commit") or {}).get("sha") or "")
     if not _SHA_RE.fullmatch(sha.lower()):
-        raise dm._GhError(f"the tip of {branch!r} could not be read")
+        raise dm.GhError(f"the tip of {branch!r} could not be read")
     return sha.lower()
 
 
-def _release_problem(gh: dm.GhRunner, repo: str, pull: dict, files: list[str], release_files: list[str]) -> str | None:
+def _check_release(gh: dm.GhRunner, repo: str, pull: dict, files: list[str], release_files: list[str]) -> str | None:
     """The release-only default-branch refusals (W47 cond. 6): release head branch, release file, tagged head."""
     head_ref = str((pull.get("head") or {}).get("ref") or "")
     if head_ref.casefold().startswith(RELEASE_HEAD_PREFIXES):
@@ -472,14 +442,14 @@ def _release_problem(gh: dm.GhRunner, repo: str, pull: dict, files: list[str], r
         return f"it changes signed release file(s): {', '.join(touched[:5])}"
     proc = gh(["api", "--paginate", f"repos/{repo}/tags?per_page=100", "--jq", ".[].commit.sha"])
     if proc.returncode != 0:
-        raise dm._GhError(f"the repository's tags could not be read: {(proc.stderr or '').strip()[:300]}")
+        raise dm.GhError(f"the repository's tags could not be read: {(proc.stderr or '').strip()[:300]}")
     head = str((pull.get("head") or {}).get("sha") or "").lower()
     if head in {line.strip().lower() for line in (proc.stdout or "").splitlines()}:
         return "its head commit is tagged"
     return None
 
 
-def _base_problem(gh: dm.GhRunner, repo: str, pass_base: str, tip: str, *, default: bool, log_rel: str) -> str | None:
+def _check_base(gh: dm.GhRunner, repo: str, pass_base: str, tip: str, *, default: bool, log_rel: str) -> str | None:
     """Whether the PASS's base still stands: the live tip, or (default branch only) a tip ahead of it by log rows.
 
     A PASS committed to the default branch moves that branch, so for a merge into it the PASS's base may be an
@@ -489,7 +459,7 @@ def _base_problem(gh: dm.GhRunner, repo: str, pass_base: str, tip: str, *, defau
         return None
     if not default:
         return f"the base branch moved since the PASS (PASS base {pass_base[:12]}, tip {tip[:12]})"
-    cmp = dm._gh_object(gh, ["api", f"repos/{repo}/compare/{pass_base}...{tip}"])
+    cmp = dm.gh_object(gh, ["api", f"repos/{repo}/compare/{pass_base}...{tip}"])
     files = cmp.get("files") if isinstance(cmp.get("files"), list) else None
     if cmp.get("status") != "ahead" or cmp.get("behind_by") != 0 or files is None or len(files) >= 300:
         return "the base branch moved since the PASS other than by the decisions log"
@@ -535,16 +505,19 @@ def verify_merge(project_root: Path, governance_dir: Path, *, team_id: str, numb
     auth = load_authorization(project_root, governance_dir, team_id=team_id, halt_dirs=halt_dirs, origin=origin)
     if not auth.present:
         return refuse(f"there is no {AUTH_FILE_REL} here")
+    if auth.problem and auth.env:   # the environment, not the file: an error, as for a gh failure
+        print(f"Error: {auth.problem}", file=sys.stderr)
+        return 1
     if auth.problem:
         return refuse(f"the managed-merge authorization does not apply ({auth.problem})")
     repo = auth.repo
     try:
-        default_branch, pull, view, required, files, runs = dm._gather(gh, repo, number)
+        default_branch, pull, view, required, files, runs = dm.gather(gh, repo, number)
         default_tip = _tip(gh, repo, default_branch)
-    except (dm._GhError, OSError, subprocess.SubprocessError) as exc:
+    except (dm.GhError, OSError, subprocess.SubprocessError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
-    why = actions_problem(env, repo=repo, default_branch=default_branch, dispatch=auth.dispatch)
+    why = check_actions_env(env, repo=repo, default_branch=default_branch, dispatch=auth.dispatch)
     if why:
         return refuse(why)
     if head_of(project_root) != default_tip:
@@ -563,7 +536,7 @@ def verify_merge(project_root: Path, governance_dir: Path, *, team_id: str, numb
     try:
         log_rel = f"{governance_dir.resolve().relative_to(project_root.resolve()).as_posix()}/{_LOG_REL}"
         if not problem and to_default:
-            problem = _release_problem(gh, repo, pull, files, auth.release_files)
+            problem = _check_release(gh, repo, pull, files, auth.release_files)
         if problem:
             return refuse(f"pull request #{number} does not qualify: {problem}")
         prefix = f"{ACTION_FAMILY}:{repo}:pr-{number}-{head_sha}"
@@ -573,8 +546,8 @@ def verify_merge(project_root: Path, governance_dir: Path, *, team_id: str, numb
         if not found:
             return refuse(f"no @security PASS names {prefix}-<base sha>")
         base_tip = default_tip if to_default else _tip(gh, repo, base)
-        moved = _base_problem(gh, repo, found.group(1), base_tip, default=to_default, log_rel=log_rel)
-    except (dm._GhError, OSError, subprocess.SubprocessError, RuntimeError, ValueError) as exc:
+        moved = _check_base(gh, repo, found.group(1), base_tip, default=to_default, log_rel=log_rel)
+    except (dm.GhError, OSError, subprocess.SubprocessError, RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     if moved:
@@ -582,7 +555,7 @@ def verify_merge(project_root: Path, governance_dir: Path, *, team_id: str, numb
     merge_action = merge_action_id(repo, number, head_sha, found.group(1))
 
     def row_check(selected: dict[str, str]) -> None:
-        reason = pass_row_problem(selected, action=merge_action, team=auth.team)
+        reason = check_pass_row(selected, action=merge_action, team=auth.team)
         if reason:
             raise RuntimeError(reason)
 
@@ -621,7 +594,7 @@ def _describe(doc: dict) -> list[str]:
 
 
 def sign_file(path: Path, team_dir: Path, *, confirm_sha256: str | None = None, allow_checkout: bool = False) -> int:
-    """Operator-only: sign an unsigned managed-merge authorization in place (:func:`dev_merge.sign_document`).
+    """Operator-only: sign an unsigned managed-merge authorization in place (``signed_authorization.sign_document``).
 
     Args:
         path: The authorization file (``signature`` absent or replaced).
@@ -632,7 +605,7 @@ def sign_file(path: Path, team_dir: Path, *, confirm_sha256: str | None = None, 
     Returns:
         0 when signed and written, 1 otherwise (fail-closed).
     """
-    return dm.sign_document(path, team_dir, kind="managed-merge-authorization",
+    return sa.sign_document(path, team_dir, kind="managed-merge-authorization",
                             check=lambda d: validate(d, signed=False), values=signed_values, verify=verify_signature,
                             describe=_describe, fields=_FIELDS, rel=AUTH_FILE_REL, confirm_sha256=confirm_sha256,
                             allow_checkout=allow_checkout)
@@ -666,6 +639,6 @@ def verify_command(project_root: Path, governance_dir: Path, team_id: str, halt_
 __all__ = [
     "ACTION_FAMILY", "AUTH_FILE_REL", "CLOCK_SKEW", "FAMILY", "FORMAT_VERSION", "HALT_FAMILIES", "HIGH_WATER_KEY",
     "MAX_PASS_LIFETIME", "ManagedAuth", "ManagedMergeError", "PURPOSE", "RELEASE_HEAD_PREFIXES", "SCOPE",
-    "actions_problem", "checkout_head", "load_authorization", "merge_action_id", "pass_row_problem", "read_document",
+    "check_actions_env", "checkout_head", "load_authorization", "merge_action_id", "check_pass_row", "read_document",
     "sign_file", "signed_values", "validate", "verify_command", "verify_merge", "verify_signature",
 ]

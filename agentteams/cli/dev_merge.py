@@ -9,7 +9,8 @@ green, merge commit only, ``@security`` clearance).
 
 The constitution's "Integration-branch merge authorization" section makes the file a bounded constraint-relaxing
 authorization, built like the first-party toolchain group (:mod:`agentteams.cli.toolchain_group`, whose verification
-helpers it shares):
+helpers it shares; the file reading, field checks and signing path are
+:mod:`agentteams.cli.signed_authorization`'s):
 
 * **Operator-signed:** Ed25519 over :func:`signed_values`, verified against the governance team's
   ``references/authorized-verify-keys/<key_id>.pub.pem``. The signing verb refuses inside an agent session.
@@ -34,7 +35,6 @@ Stdlib only (``cryptography`` is the lazily imported ``signing`` extra).
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 import sys
@@ -42,7 +42,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from agentteams.cli import signed_authorization as sa
 from agentteams.cli import toolchain_group as tg
+from agentteams.cli.signed_authorization import agent_session
 from agentteams.manifest_format import _REPO_ID_RE
 
 #: Where the signed file lives, relative to the project root.
@@ -87,12 +89,8 @@ SENSITIVE_FILES: frozenset[str] = frozenset({
 FORBIDDEN_MERGE_FLAGS = ("--admin", "--auto", "--squash", "--rebase", "--delete-branch")
 
 
-class DevMergeError(RuntimeError):
+class DevMergeError(sa.SignedAuthorizationError):
     """The authorization file is malformed or does not verify (``env`` is True when the cause is the environment)."""
-
-    def __init__(self, message: str, *, env: bool = False) -> None:
-        super().__init__(message)
-        self.env = env
 
 
 @dataclass
@@ -182,19 +180,7 @@ def validate(doc: object, *, signed: bool = True) -> dict:
             and len(set(checks)) == len(checks)):
         raise DevMergeError(f"required_checks must list 1-{MAX_REQUIRED_CHECKS} distinct check names (the full CI "
                             "the integration branch needs, e.g. the default branch's required set)")
-    parents = tg._lineage(doc) if isinstance(doc.get("derives_from"), str) else []
-    if not parents or not all(tg._ACTION_ID_RE.fullmatch(p) for p in parents):
-        raise DevMergeError("derives_from must name one or more recorded decision action ids (';'-separated)")
-    from agentteams.cli.governance_targets import target_is_governance_root
-
-    if any(target_is_governance_root(p) for p in parents):
-        raise DevMergeError("derives_from names a trust-root id; the authorization cannot derive from a decision "
-                            "about a trust root")
-    seq = doc.get("sequence")
-    if not isinstance(seq, int) or isinstance(seq, bool) or seq < 1:
-        raise DevMergeError("sequence must be a positive integer")
-    if not isinstance(doc.get("key_id"), str) or not tg._KEY_ID_RE.fullmatch(doc["key_id"]):
-        raise DevMergeError("key_id must be a bare key-file stem")
+    sa.validate_common(doc, signed=signed, error=DevMergeError)
     ws = doc.get("workspaces")
     if not isinstance(ws, list) or not ws:
         raise DevMergeError("workspaces must be a non-empty list")
@@ -207,8 +193,6 @@ def validate(doc: object, *, signed: bool = True) -> dict:
         if w["team"] in teams:
             raise DevMergeError(f"{w['team']} is listed twice (one repository per team)")
         teams.add(w["team"])
-    if signed and not (isinstance(doc.get("signature"), str) and re.fullmatch(r"[0-9a-f]{128}", doc["signature"])):
-        raise DevMergeError("the file is not signed (no 128-hex Ed25519 signature)")
     return doc
 
 
@@ -225,16 +209,7 @@ def read_document(project_root: Path, *, signed: bool = True) -> dict | None:
     Raises:
         DevMergeError: Unreadable, a symlink, not JSON, or malformed.
     """
-    path = project_root / AUTH_FILE_REL
-    if not path.exists() and not path.is_symlink():
-        return None
-    if path.is_symlink() or not path.is_file():
-        raise DevMergeError(f"{AUTH_FILE_REL} is not a regular file")
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise DevMergeError(f"{AUTH_FILE_REL} cannot be read: {exc}") from exc
-    return validate(doc, signed=signed)
+    return sa.read_document(project_root, AUTH_FILE_REL, lambda d: validate(d, signed=signed), DevMergeError)
 
 
 def verify_signature(doc: dict, governance_dir: Path) -> None:
@@ -247,23 +222,21 @@ def verify_signature(doc: dict, governance_dir: Path) -> None:
     Raises:
         DevMergeError: No backend (``env=True``), no such key (revoked or never provisioned), or a bad signature.
     """
-    from agentteams.cli import decision_log as dl
-    from agentteams.cli import signed_ledger as sl
-
-    if not tg.backend_available():
-        raise DevMergeError("the Ed25519 backend (the 'signing' extra, cryptography) is not installed here, so the "
-                            "signed authorization cannot be verified", env=True)
-    try:
-        public_pem = dl._load_verify_key(governance_dir, doc["key_id"], signature=doc["signature"])
-        ok = sl.ed25519_verify(public_pem, signed_values(doc), doc["signature"])
-    except RuntimeError as exc:
-        raise DevMergeError(str(exc)) from exc
-    if not ok:
-        raise DevMergeError(f"the signature does not verify against key {doc['key_id']!r}")
+    sa.verify_signature(doc, governance_dir, signed_values, DevMergeError)
 
 
-def _halted(halt_dirs: tuple[Path, ...], families: tuple[str, ...] = HALT_FAMILIES) -> str | None:
-    """Why a HALT on one of *families* (default :data:`HALT_FAMILIES`) in any of *halt_dirs* ends it, or None."""
+def halted(halt_dirs: tuple[Path, ...], families: tuple[str, ...] = HALT_FAMILIES) -> str | None:
+    """Why a HALT on one of *families* in any of *halt_dirs* ends a merge authorization, or None (C-2).
+
+    Shared with :mod:`agentteams.cli.managed_merge`, which passes its own three families.
+
+    Args:
+        halt_dirs: Every team dir whose HALTs bind.
+        families: The HALT families (default :data:`HALT_FAMILIES`).
+
+    Returns:
+        A one-line reason (an unreadable log fails closed), or None.
+    """
     from agentteams.cli import security_gate
 
     for d in dict.fromkeys(halt_dirs):
@@ -275,13 +248,6 @@ def _halted(halt_dirs: tuple[Path, ...], families: tuple[str, ...] = HALT_FAMILI
             except (OSError, UnicodeDecodeError, ValueError) as exc:  # an unreadable log fails closed, never fatally
                 return f"the decisions log in {d} cannot be read ({exc})"
     return None
-
-
-def _high_water(governance_dir: Path) -> int:
-    from agentteams.cli.exception_registry import load_registry
-
-    value = load_registry(governance_dir).get(HIGH_WATER_KEY, 0)
-    return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
 def load_authorization(project_root: Path, governance_dir: Path, *, team_id: str, halt_dirs: tuple[Path, ...] = (),
@@ -313,7 +279,7 @@ def load_authorization(project_root: Path, governance_dir: Path, *, team_id: str
     except DevMergeError as exc:
         return AuthResult(present=True, problem=str(exc), env=exc.env)
     dirs = (governance_dir, *halt_dirs)
-    stopped = _halted(dirs) or tg.lineage_problem(doc, governance_dir, dirs)
+    stopped = halted(dirs) or tg.lineage_problem(doc, governance_dir, dirs)
     if stopped:
         return AuthResult(present=True, problem=stopped)
     mine = [w["repo"][5:].lower() for w in doc["workspaces"] if w["team"] == f"team:{team_id}"]
@@ -325,7 +291,7 @@ def load_authorization(project_root: Path, governance_dir: Path, *, team_id: str
         return AuthResult(present=True, problem=(f"this checkout's origin ({here or 'no GitHub origin'}) is not the "
                                                  f"signed repository for team:{team_id} ({mine[0]})"))
     try:
-        seen = _high_water(governance_dir)
+        seen = sa.high_water(governance_dir, HIGH_WATER_KEY)
         if doc["sequence"] < seen:
             return AuthResult(present=True, problem=(f"sequence {doc['sequence']} is older than sequence {seen} "
                                                      "already recorded (rollback refused)"))
@@ -417,7 +383,9 @@ def pr_problem(*, repo: str, branch: str, default_branch: str, pull: dict, view:
         return "it comes from a fork or another repository"
     if str(base.get("ref") or "") != branch:
         return f"its base branch is {base.get('ref')!r}, not the signed integration branch {branch!r}"
-    if not (allow_default and branch == default_branch) and (branch == default_branch or branch_refusal(branch)):
+    if allow_default and branch == default_branch:
+        pass   # a managed merge into a release-only default branch: managed_merge applies that case's own refusals
+    elif branch == default_branch or branch_refusal(branch):
         return f"{branch!r} is the default branch or a release line"
     if pull.get("state") != "open" or pull.get("merged"):
         return "it is not open"
@@ -477,24 +445,36 @@ def run_gh(argv: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["gh", *argv], capture_output=True, text=True, timeout=120, check=False)
 
 
-class _GhError(RuntimeError):
-    pass
+class GhError(RuntimeError):
+    """A ``gh`` call failed or returned an unexpected shape."""
 
 
 def _gh_json(gh: GhRunner, argv: list[str]) -> object:
     proc = gh(argv)
     if proc.returncode != 0:
-        raise _GhError(f"`gh {' '.join(argv[:3])} …` failed: {(proc.stderr or proc.stdout).strip()[:300]}")
+        raise GhError(f"`gh {' '.join(argv[:3])} …` failed: {(proc.stderr or proc.stdout).strip()[:300]}")
     try:
         return json.loads(proc.stdout or "null")
     except json.JSONDecodeError as exc:
-        raise _GhError(f"`gh {' '.join(argv[:3])} …` returned no JSON") from exc
+        raise GhError(f"`gh {' '.join(argv[:3])} …` returned no JSON") from exc
 
 
-def _gh_object(gh: GhRunner, argv: list[str]) -> dict:
+def gh_object(gh: GhRunner, argv: list[str]) -> dict:
+    """Run ``gh`` and return its JSON object.
+
+    Args:
+        gh: The ``gh`` runner.
+        argv: The ``gh`` arguments.
+
+    Returns:
+        The parsed object.
+
+    Raises:
+        GhError: A non-zero exit, no JSON, or JSON that is not an object.
+    """
     data = _gh_json(gh, argv)
     if not isinstance(data, dict):
-        raise _GhError(f"`gh {' '.join(argv[:3])} …` returned no JSON object")
+        raise GhError(f"`gh {' '.join(argv[:3])} …` returned no JSON object")
     return data
 
 
@@ -503,13 +483,13 @@ def _required_checks(gh: GhRunner, repo: str, number: int) -> list[dict]:
     if proc.returncode != 0 and "no required checks" in (proc.stderr or "").lower():
         return []
     if proc.returncode not in (0, 8):  # 8: some checks pending; the bucket says so
-        raise _GhError(f"`gh pr checks --required` failed: {(proc.stderr or proc.stdout).strip()[:300]}")
+        raise GhError(f"`gh pr checks --required` failed: {(proc.stderr or proc.stdout).strip()[:300]}")
     try:
         data = json.loads(proc.stdout or "[]")
     except json.JSONDecodeError as exc:
-        raise _GhError("`gh pr checks --required` returned no JSON") from exc
+        raise GhError("`gh pr checks --required` returned no JSON") from exc
     if not isinstance(data, list) or not all(isinstance(d, dict) for d in data):
-        raise _GhError("`gh pr checks --required` returned an unexpected shape")
+        raise GhError("`gh pr checks --required` returned an unexpected shape")
     return data
 
 
@@ -518,36 +498,49 @@ def _files(gh: GhRunner, repo: str, number: int, changed_files: object) -> list[
     proc = gh(["api", "--paginate", f"repos/{repo}/pulls/{number}/files",
                "--jq", ".[] | .filename, (.previous_filename // empty)"])
     if proc.returncode != 0:
-        raise _GhError(f"the pull request's file list could not be read: {(proc.stderr or '').strip()[:300]}")
+        raise GhError(f"the pull request's file list could not be read: {(proc.stderr or '').strip()[:300]}")
     lines = [line for line in (proc.stdout or "").splitlines() if line.strip()]
     count_ok = isinstance(changed_files, int) and not isinstance(changed_files, bool)
     if not count_ok or changed_files > MAX_PR_FILES:
-        raise _GhError(f"the pull request changes {changed_files!r} files; at most {MAX_PR_FILES} can be checked")
+        raise GhError(f"the pull request changes {changed_files!r} files; at most {MAX_PR_FILES} can be checked")
     names = {line.strip() for line in lines}
     if len(names) < changed_files:   # renames add a second name, never fewer than one per file
-        raise _GhError(f"the file list has {len(names)} paths for {changed_files} changed files (incomplete)")
+        raise GhError(f"the file list has {len(names)} paths for {changed_files} changed files (incomplete)")
     return sorted(names)
 
 
 def _head_runs(gh: GhRunner, repo: str, head_sha: str) -> list[dict]:
     """Every workflow run for *head_sha* (refuses more than :data:`MAX_HEAD_RUNS`: an unread run could fail)."""
-    data = _gh_object(gh, ["api", f"repos/{repo}/actions/runs?head_sha={head_sha}&per_page={MAX_HEAD_RUNS}"])
+    data = gh_object(gh, ["api", f"repos/{repo}/actions/runs?head_sha={head_sha}&per_page={MAX_HEAD_RUNS}"])
     runs = data.get("workflow_runs")
     total = data.get("total_count")
     if not isinstance(runs, list) or not all(isinstance(r, dict) for r in runs) or not isinstance(total, int):
-        raise _GhError("the head's workflow runs could not be read")
+        raise GhError("the head's workflow runs could not be read")
     if total > len(runs) or total > MAX_HEAD_RUNS:
-        raise _GhError(f"the head has {total} workflow runs; at most {MAX_HEAD_RUNS} can be checked")
+        raise GhError(f"the head has {total} workflow runs; at most {MAX_HEAD_RUNS} can be checked")
     return runs
 
 
-def _gather(gh: GhRunner, repo: str, number: int) -> tuple[str, dict, dict, list[dict], list[str], list[dict]]:
-    default_branch = str(_gh_object(gh, ["api", f"repos/{repo}"]).get("default_branch") or "")
-    pull = _gh_object(gh, ["api", f"repos/{repo}/pulls/{number}"])
-    view = _gh_object(gh, ["pr", "view", str(number), "-R", repo, "--json",
+def gather(gh: GhRunner, repo: str, number: int) -> tuple[str, dict, dict, list[dict], list[str], list[dict]]:
+    """Read everything :func:`pr_problem` judges about pull request *number* (shared with ``managed_merge``).
+
+    Args:
+        gh: The ``gh`` runner.
+        repo: ``owner/name``.
+        number: The pull-request number.
+
+    Returns:
+        ``(default_branch, pull, view, required, files, runs)``, as :func:`pr_problem` takes them.
+
+    Raises:
+        GhError: Any read failed, or a list was incomplete or over its cap.
+    """
+    default_branch = str(gh_object(gh, ["api", f"repos/{repo}"]).get("default_branch") or "")
+    pull = gh_object(gh, ["api", f"repos/{repo}/pulls/{number}"])
+    view = gh_object(gh, ["pr", "view", str(number), "-R", repo, "--json",
                            "reviewDecision,mergeStateStatus,statusCheckRollup"])
     if not default_branch:
-        raise _GhError("the repository's default branch could not be read")
+        raise GhError("the repository's default branch could not be read")
     files = _files(gh, repo, number, pull.get("changed_files"))
     head_sha = str((pull.get("head") or {}).get("sha") or "").lower()
     runs = _head_runs(gh, repo, head_sha) if _SHA_RE.fullmatch(head_sha) else []
@@ -666,8 +659,8 @@ def merge_pr(project_root: Path, governance_dir: Path, *, team_id: str, number: 
         return refuse(f"the brief's integration branch ({integration_branch!r}) is not the signed one ({auth.branch!r})")
     repo, branch = auth.repo, auth.branch
     try:
-        default_branch, pull, view, required, files, runs = _gather(gh, repo, number)
-    except (_GhError, OSError, subprocess.SubprocessError) as exc:
+        default_branch, pull, view, required, files, runs = gather(gh, repo, number)
+    except (GhError, OSError, subprocess.SubprocessError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     problem = pr_problem(repo=repo, branch=branch, default_branch=default_branch, pull=pull, view=view,
@@ -699,8 +692,8 @@ def merge_pr(project_root: Path, governance_dir: Path, *, team_id: str, number: 
         return refuse(f"the @security PASS for {merge_action} could not be spent ({exc})")
     try:
         # Re-read everything at merge time (head, base, checks, files): a change since the first read refuses.
-        _default, again, again_view, again_required, again_files, again_runs = _gather(gh, repo, number)
-    except (_GhError, OSError, subprocess.SubprocessError) as exc:
+        _default, again, again_view, again_required, again_files, again_runs = gather(gh, repo, number)
+    except (GhError, OSError, subprocess.SubprocessError) as exc:
         print(f"Error: {exc} (the PASS is spent; record a new one to retry).", file=sys.stderr)
         return 1
     if str((again.get("head") or {}).get("sha") or "").lower() != head_sha:
@@ -731,11 +724,11 @@ def merge_pr(project_root: Path, governance_dir: Path, *, team_id: str, number: 
 
 def _verify_merged(gh: GhRunner, repo: str, number: int, branch: str, head_sha: str) -> int:
     try:
-        after = _gh_object(gh, ["api", f"repos/{repo}/pulls/{number}"])
+        after = gh_object(gh, ["api", f"repos/{repo}/pulls/{number}"])
         merge_sha = str(after.get("merge_commit_sha") or "")
-        commit = _gh_object(gh, ["api", f"repos/{repo}/commits/{merge_sha}"]) if merge_sha else {}
-        tip = _gh_object(gh, ["api", f"repos/{repo}/branches/{branch}"])
-    except (_GhError, OSError, subprocess.SubprocessError) as exc:
+        commit = gh_object(gh, ["api", f"repos/{repo}/commits/{merge_sha}"]) if merge_sha else {}
+        tip = gh_object(gh, ["api", f"repos/{repo}/branches/{branch}"])
+    except (GhError, OSError, subprocess.SubprocessError) as exc:
         print(f"ALARM: #{number} was merged, but the result cannot be checked ({exc}). Tell the operator.",
               file=sys.stderr)
         return 1
@@ -755,89 +748,6 @@ def _verify_merged(gh: GhRunner, repo: str, number: int, branch: str, head_sha: 
 # Operator signing (--sign-dev-merge-authorization) and the read-only verify verb.
 # ---------------------------------------------------------------------------
 
-def agent_session() -> str | None:
-    """Name the agent host this shell belongs to, from ``update_lock.INVOKER_ENV_MARKERS``.
-
-    Advisory: an environment can be forged (``env -u CLAUDECODE``); the real control on signing is the operator key
-    and the signing preflight.
-
-    Returns:
-        The host (``claude-code``, ``goose``, ``codex``), or None for a terminal.
-    """
-    from agentteams.update_lock import INVOKER_ENV_MARKERS
-
-    return next((who for var, who in INVOKER_ENV_MARKERS if os.environ.get(var)), None)
-
-
-def sign_document(path: Path, team_dir: Path, *, kind: str, check: Callable[[object], dict],
-                  values: Callable[[dict], list[str]], verify: Callable[[dict, Path], None],
-                  describe: Callable[[dict], list[str]],
-                  fields: tuple[str, ...], rel: str, confirm_sha256: str | None = None,
-                  allow_checkout: bool = False) -> int:
-    """Operator-only: sign an unsigned merge-authorization file in place with the Ed25519 decision key.
-
-    The one signing path for the dev-merge and managed-merge authorizations. Refuses inside an agent session, then
-    shares ``--sign-toolchain-group``'s path: shape check, display, review digest and confirmation, preflight (key
-    file, integrity, install location), sign, verify, write.
-
-    Args:
-        path: The authorization file (``signature`` absent or replaced).
-        team_dir: A governed team dir whose ``references/authorized-verify-keys`` holds the key.
-        kind: The review-digest kind (the file's governance stem).
-        check: Validates the unsigned document (``validate(doc, signed=False)``); raises ``DevMergeError``.
-        values: The document's signed values.
-        verify: Verifies the signed document against *team_dir*; raises ``DevMergeError``.
-        describe: The document to the lines shown before the digest (what signing authorizes, then each field).
-        fields: The file's fields, in the order they are written.
-        rel: Where the file is committed, relative to each workspace's root.
-        confirm_sha256: ``--confirm-review-sha256`` (no terminal); None prompts on a terminal.
-        allow_checkout: ``--allow-checkout-signing``.
-
-    Returns:
-        0 when signed and written, 1 otherwise (fail-closed).
-    """
-    from agentteams.cli import operator_signing as ops
-    from agentteams.cli import signed_ledger as sl
-
-    host = agent_session()
-    if host:
-        print(f"Error: refusing to sign inside an agent session ({host}); run this from your own terminal.",
-              file=sys.stderr)
-        return 1
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(doc, dict):
-            doc.pop("signature", None)
-        check(doc)
-    except (OSError, json.JSONDecodeError, DevMergeError) as exc:
-        print(f"Error: cannot sign {path}: {exc}", file=sys.stderr)
-        return 1
-    spoof = ops._spoofing_problem(doc)
-    if spoof:
-        print(f"Error: refusing to sign: {spoof}. The key was not read.", file=sys.stderr)
-        return 1
-    preflight = ops._signing_preflight(ops._project_roots(team_dir), allow_checkout, doc["key_id"])
-    if preflight is None:
-        return 1
-    keyfile, _overridden = preflight
-    print("\n".join(describe(doc)))
-    print(f"  values      : {json.dumps(values(doc), ensure_ascii=True)}")
-    if not ops._confirm(ops.review_digest(kind, doc, team_dir, doc["key_id"]), confirm_sha256):
-        return 1
-    private_pem = ops._read_operator_private_key(keyfile)
-    if private_pem is None:
-        return 1
-    try:
-        doc["signature"] = sl.ed25519_sign(private_pem, values(doc))
-        verify(doc, team_dir)
-    except (RuntimeError, DevMergeError) as exc:
-        print(f"Error: {exc}. Nothing written.", file=sys.stderr)
-        return 1
-    path.write_text(json.dumps({k: doc[k] for k in fields}, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
-    print(f"\nSigned {path}. Commit it at {rel} in each listed workspace.")
-    return 0
-
-
 def _describe(doc: dict) -> list[str]:
     return ["About to sign the integration-branch merge authorization (the constitution's Integration-branch merge "
             "authorization section: agents may merge a qualifying pull request into this branch without the merge "
@@ -849,7 +759,7 @@ def _describe(doc: dict) -> list[str]:
 
 
 def sign_file(path: Path, team_dir: Path, *, confirm_sha256: str | None = None, allow_checkout: bool = False) -> int:
-    """Operator-only: sign an unsigned integration-branch merge authorization in place (:func:`sign_document`).
+    """Operator-only: sign an unsigned integration-branch merge authorization in place (``sa.sign_document``).
 
     Args:
         path: The authorization file (``signature`` absent or replaced).
@@ -860,9 +770,9 @@ def sign_file(path: Path, team_dir: Path, *, confirm_sha256: str | None = None, 
     Returns:
         0 when signed and written, 1 otherwise (fail-closed).
     """
-    return sign_document(path, team_dir, kind="dev-merge-authorization", check=lambda d: validate(d, signed=False),
-                         values=signed_values, verify=verify_signature, describe=_describe, fields=_FIELDS,
-                         rel=AUTH_FILE_REL, confirm_sha256=confirm_sha256, allow_checkout=allow_checkout)
+    return sa.sign_document(path, team_dir, kind="dev-merge-authorization", check=lambda d: validate(d, signed=False),
+                            values=signed_values, verify=verify_signature, describe=_describe, fields=_FIELDS,
+                            rel=AUTH_FILE_REL, confirm_sha256=confirm_sha256, allow_checkout=allow_checkout)
 
 
 def verify_command(project_root: Path, governance_dir: Path, team_id: str, halt_dirs: tuple[Path, ...] = (),
@@ -898,8 +808,7 @@ def verify_command(project_root: Path, governance_dir: Path, team_id: str, halt_
 __all__ = [
     "ACTION_FAMILY", "AUTH_FILE_REL", "AuthResult", "DevMergeError", "FAMILY", "FORBIDDEN_MERGE_FLAGS",
     "FORMAT_VERSION", "GhRunner", "HALT_FAMILIES", "HIGH_WATER_KEY", "MAX_HEAD_RUNS", "MAX_PR_FILES", "MAX_REQUIRED_CHECKS", "PURPOSE", "SCOPE", "SENSITIVE_FILES",
-    "SENSITIVE_PREFIXES", "agent_session", "branch_refusal",
-    "load_authorization", "merge_action_id", "merge_pr", "pr_problem", "read_document", "run_gh", "sign_document",
-    "sign_file",
+    "SENSITIVE_PREFIXES", "GhError", "agent_session", "branch_refusal", "gather", "gh_object", "halted",
+    "load_authorization", "merge_action_id", "merge_pr", "pr_problem", "read_document", "run_gh", "sign_file",
     "signed_values", "validate", "verify_command", "verify_signature",
 ]

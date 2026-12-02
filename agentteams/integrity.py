@@ -447,7 +447,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/cli/dev_merge_release.py",       # --merge-pr's release-mechanics, pin and enforcement-code refusals (1.3.2)
     "agentteams/cli/managed_merge.py",           # #602: the signed managed-repository merge authorization and verifier
     "agentteams/cli/managed_merge_commands.py",  # #602: resolves the governance dir for the managed-merge verbs
-    "agentteams/cli/managed_merge_switch.py",    # #602: the managed-merge flags (an edit could reroute --pr)
+    "agentteams/cli/merge_authorization_switch.py",  # #602: both merge authorizations' flags (an edit could reroute --pr)
+    "agentteams/cli/signed_authorization.py",    # #602: the merge authorizations' shared file checks, verify and signer
     "agentteams/manifest_format.py",             # _REPO_ID_RE: the workspace binding --merge-pr checks (1.3.2: import tree)
     "agentteams/update_lock.py",                 # imported by --merge-pr's toolchain group (1.3.2: import tree)
     "agentteams/cli/commands_output.py",         # --merge-pr's output helpers (1.3.2: import tree)

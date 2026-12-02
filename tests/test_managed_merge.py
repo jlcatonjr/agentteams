@@ -210,7 +210,7 @@ def test_the_file_is_a_trust_root_and_its_payload_is_domain_separated(tmp_path) 
     assert target_is_governance_root(mm.AUTH_FILE_REL)
     assert not target_is_governance_root(mm.FAMILY)          # its HALT stays retractable
     assert not target_is_governance_root(mm.merge_action_id(_REPO, 3, _HEAD, _BASE))
-    assert "managed-merge-authorization-json" in _ANCHOR_STEMS
+    assert {"agentteams-managed-merge-authorization", "managed-merge-authorization-json"} <= set(_ANCHOR_STEMS)
     assert {mm.FAMILY, mm.ACTION_FAMILY} <= set(GATE_ACTIONS)
     root, team, private = _project(tmp_path)
     assert mm.signed_values(_doc(private))[0] == mm.PURPOSE not in (dm.PURPOSE, "agentteams-toolchain-group-v1")
@@ -254,18 +254,28 @@ def test_the_operator_signs_the_file_in_place(tmp_path, monkeypatch) -> None:
     assert _load(root, team).problem is None
 
 
-def test_the_file_verb_reports_whether_it_verifies(tmp_path, monkeypatch) -> None:
+def test_the_file_verb_exits_1_without_a_file_that_verifies_here(tmp_path, monkeypatch) -> None:
     root, team, private = _project(tmp_path)
     assert mm.verify_command(root, team, _TEAM) == 1
     _write(root, _doc(private))
     monkeypatch.setattr(mm.tg, "workspace_repo", lambda _root: _REPO)
-    assert mm.verify_command(root, team, _TEAM) == 0
     assert mm.verify_command(root, team, _MGMT) == 1
+
+
+def test_the_file_verb_exits_0_for_the_signed_workspace(tmp_path, monkeypatch) -> None:
+    """NEGATIVE CONTROL for verify_command."""
+    root, team, private = _project(tmp_path)
+    _write(root, _doc(private))
+    monkeypatch.setattr(mm.tg, "workspace_repo", lambda _root: _REPO)
+    assert mm.verify_command(root, team, _TEAM) == 0
 
 
 # --- the per-merge PASS -------------------------------------------------------------------------------------------
 
 _ACTION = mm.merge_action_id(_REPO, 7, _HEAD, _BASE)
+_GOOD_ROW = {"action_reviewed": _ACTION, "verdict": "PASS", "requesting_agent": "security",
+             "scope": f"{_ACTION};team:{_TEAM}", "timestamp": _iso(-timedelta(hours=1)),
+             "expires_at": _iso(timedelta(hours=1))}
 
 
 @pytest.mark.parametrize("row, why", [
@@ -279,12 +289,13 @@ _ACTION = mm.merge_action_id(_REPO, 7, _HEAD, _BASE)
     ({"timestamp": _iso(-timedelta(hours=1)), "expires_at": _iso(timedelta(hours=24))}, "within"),
     ({"timestamp": _iso(-timedelta(hours=1)), "expires_at": _iso(-timedelta(hours=2))}, "within"),
 ])
-def test_pass_row_conditions(row, why) -> None:
-    base = {"action_reviewed": _ACTION, "verdict": "PASS", "requesting_agent": "security",
-            "scope": f"{_ACTION};team:{_TEAM}", "timestamp": _iso(-timedelta(hours=1)),
-            "expires_at": _iso(timedelta(hours=1))}
-    assert mm.pass_row_problem(base, action=_ACTION, team=_TEAM) is None
-    assert why in mm.pass_row_problem({**base, **row}, action=_ACTION, team=_TEAM)
+def test_pass_row_refusals(row, why) -> None:
+    assert why in mm.check_pass_row({**_GOOD_ROW, **row}, action=_ACTION, team=_TEAM)
+
+
+def test_a_good_pass_row_passes() -> None:
+    """NEGATIVE CONTROL for check_pass_row."""
+    assert mm.check_pass_row(dict(_GOOD_ROW), action=_ACTION, team=_TEAM) is None
 
 
 # --- the verifier, end to end with a fake gh ----------------------------------------------------------------------
@@ -498,6 +509,173 @@ def test_the_new_modules_are_integrity_pinned() -> None:
     from agentteams.cli import operator_signing as ops
     from agentteams.integrity import ENFORCEMENT_MODULES
 
-    for name in ("managed_merge", "managed_merge_commands", "managed_merge_switch"):
+    for name in ("managed_merge", "managed_merge_commands", "merge_authorization_switch", "signed_authorization"):
         assert f"agentteams/cli/{name}.py" in ENFORCEMENT_MODULES
-    assert "agentteams/cli/managed_merge.py" in ops.SIGNING_CLOSURE   # imported by --sign-decision before the key
+    for name in ("managed_merge", "signed_authorization"):   # imported by --sign-decision before the key read
+        assert f"agentteams/cli/{name}.py" in ops.SIGNING_CLOSURE
+
+
+# --- review fixes: governance spellings (S1) ------------------------------------------------------------------------
+
+@pytest.mark.parametrize("target", [".agentteams/managed-merge-authorization*", ".agentteams/managed-merge-authorization",
+                                    ".agentteams/managed-merge-authorization.json",
+                                    ".AgentTeams/Managed-Merge-Authorization*", ".agentteams/MANAGED_MERGE_AUTHORIZATION",
+                                    "elsewhere/managed-merge-authorization.json"])
+def test_every_spelling_of_the_file_is_a_governance_root(target) -> None:
+    from agentteams.carveouts import _ANCHOR_STEMS
+    from agentteams.cli.governance_targets import GOVERNANCE_TARGET_STEMS, canon_path, target_is_governance_root
+
+    assert target_is_governance_root(target)
+    assert set(_ANCHOR_STEMS) >= {s for s in GOVERNANCE_TARGET_STEMS if "managed-merge" in s}
+    assert any(stem in canon_path(target) for stem in _ANCHOR_STEMS)
+
+
+@pytest.mark.parametrize("halt_id", [mm.FAMILY, f"{mm.FAMILY}:x"])
+def test_a_halt_family_id_is_not_a_root_and_its_halt_can_be_retracted(tmp_path, halt_id) -> None:
+    from agentteams.cli.governance_targets import target_is_governance_root
+
+    assert not target_is_governance_root(halt_id)
+    root, team, private = _project(tmp_path)
+    _write(root, _doc(private))
+    _log(team, _row(halt_id, verdict="HALT", stamp="2026-11-14"))
+    assert "HALT" in _load(root, team).problem
+    _log(team, _retraction(halt_id, stamp="2026-11-15"))
+    assert _load(root, team).problem is None
+
+
+# --- review fixes: the base check (S2) ------------------------------------------------------------------------------
+
+def _cmp(**over) -> dict:
+    return {"status": "ahead", "behind_by": 0, "files": [{"filename": _LOG_REL}], **over}
+
+
+@pytest.mark.parametrize("compare", [
+    _cmp(files=[{"filename": _LOG_REL, "previous_filename": "src/x.py"}]),      # a rename into the log
+    _cmp(files=[{"filename": "src/x.py", "previous_filename": _LOG_REL}]),      # a rename out of the log
+    _cmp(behind_by=1),
+    _cmp(status="diverged"),
+    _cmp(files=[{"filename": _LOG_REL}] * 300),
+    {"status": "ahead", "behind_by": 0},                                         # no files key
+    _cmp(files=[]),
+    _cmp(files="nope"),
+])
+def test_check_base_refuses_anything_but_a_log_only_advance(compare) -> None:
+    gh = _FakeGh(compare=compare)
+    assert mm._check_base(gh, _REPO, _BASE, _TIP, default=True, log_rel=_LOG_REL)
+
+
+def test_check_base_refuses_any_move_of_a_non_default_base() -> None:
+    gh = _FakeGh(compare=_cmp())
+    assert mm._check_base(gh, _REPO, _BASE, _TIP, default=False, log_rel=_LOG_REL)
+
+
+def test_check_base_accepts_the_tip_or_a_log_only_advance() -> None:
+    """NEGATIVE CONTROL for _check_base."""
+    assert mm._check_base(_FakeGh(), _REPO, _TIP, _TIP, default=False, log_rel=_LOG_REL) is None
+    assert mm._check_base(_FakeGh(compare=_cmp()), _REPO, _BASE, _TIP, default=True, log_rel=_LOG_REL) is None
+
+
+def test_check_release_passes_an_ordinary_head() -> None:
+    """NEGATIVE CONTROL for _check_release."""
+    assert mm._check_release(_FakeGh(tags=["9" * 40]), _REPO, _to_main(), ["src/a.py"], ["CHANGELOG.md"]) is None
+
+
+def test_check_actions_env_accepts_the_signed_dispatch() -> None:
+    """NEGATIVE CONTROL for check_actions_env."""
+    assert mm.check_actions_env(_ENV, repo=_REPO, default_branch="main", dispatch=_DISPATCH) is None
+
+
+# --- review fixes: the other refusals (M4, L1, L4) ------------------------------------------------------------------
+
+def test_a_retracted_halt_voids_an_older_pass(tmp_path, capsys) -> None:
+    root, team = _ready(tmp_path)
+    _pass(team)
+    _log(team, _row(mm.FAMILY, verdict="HALT", stamp="2026-11-14"), _retraction(mm.FAMILY, stamp="2026-11-15"))
+    assert _verify(root, team, _FakeGh()) == 2
+    assert "#616" in capsys.readouterr().err
+    _pass(team)   # negative control: a PASS recorded after the retraction verifies
+    assert _verify(root, team, _FakeGh()) == 0
+
+
+class _Failing(_FakeGh):
+    def __init__(self, fail: str, **kw):
+        super().__init__(**kw)
+        self.fail = fail
+
+    def __call__(self, argv):
+        if any(self.fail in a for a in argv):
+            self.calls.append(argv)
+            return subprocess.CompletedProcess(argv, 1, "", "HTTP 502")
+        return super().__call__(argv)
+
+
+@pytest.mark.parametrize("fail, doc_kw, pull", [
+    ("/branches/main", {}, None),
+    ("/branches/dev", {}, None),
+    ("/tags", {"branches": (_BRANCH, "main"), "release_only": True}, _to_main()),
+    ("/compare/", {"branches": (_BRANCH, "main"), "release_only": True}, _to_main()),
+])
+def test_a_gh_failure_is_an_error_not_a_pass(tmp_path, fail, doc_kw, pull) -> None:
+    root, team = _ready(tmp_path, **doc_kw)
+    _pass(team, base=_BASE)
+    assert _verify(root, team, _Failing(fail, pull=pull, compare=_cmp())) == 1
+
+
+@pytest.mark.parametrize("number", [0, -1, True])
+def test_a_bad_pull_request_number_is_an_error(tmp_path, number) -> None:
+    root, team = _ready(tmp_path)
+    assert mm.verify_merge(root, team, team_id=_TEAM, number=number, origin=_REPO, gh=_FakeGh(), env=_ENV,
+                           head_of=lambda _r: _TIP) == 1
+
+
+@pytest.mark.parametrize("ns", [{"verify_managed_merge": True, "pr": None}, {"verify_managed_merge": False, "pr": 7}])
+def test_pr_and_the_verify_verb_go_together(ns, capsys) -> None:
+    import argparse
+
+    from agentteams.cli.managed_merge_commands import run_managed_merge
+
+    assert run_managed_merge(argparse.Namespace(**ns)) == 1
+    assert "go together" in capsys.readouterr().err
+
+
+def test_pr_alone_is_refused_by_the_cli(capsys) -> None:
+    from agentteams.cli.app import main
+
+    assert main(["--pr", "7"]) == 1
+    assert "go together" in capsys.readouterr().err
+
+
+def test_a_missing_ed25519_backend_is_an_error(tmp_path, monkeypatch) -> None:
+    root, team = _ready(tmp_path)
+    _pass(team)
+    monkeypatch.setattr(mm.tg, "backend_available", lambda: False)
+    assert _load(root, team).env is True
+    assert _verify(root, team, _FakeGh()) == 1
+
+
+@pytest.mark.parametrize("over, why", [
+    ({"actors": {"team": f"team:{_MGMT}", "tier1": "bad login!", "dispatch": _DISPATCH}}, "actors"),
+    ({"workspaces": [{"repo": f"repo:{_REPO}", "team": f"team:{_TEAM}"},
+                     {"repo": f"repo:{_REPO.upper()}", "team": "team:other"}]}, "listed once"),
+    ({"post_merge_workflows": [{"path": ".github/workflows/ci.yml", "sha256": "d" * 64},
+                               {"path": ".github/workflows/ci.yml", "sha256": "e" * 64}]}, "twice"),
+    ({"sequence": 0}, "sequence"),
+    ({"sequence": True}, "sequence"),
+    ({"key_id": "../op"}, "key_id"),
+    ({"version": 2}, "version"),
+    ({"scope": "integration-pr-merge"}, "version"),
+    ({"purpose": dm.PURPOSE}, "version"),
+    ({"release_only": ["repo:acme/other"], "release_files": ["VERSION"]}, "release_only"),
+])
+def test_each_validate_refusal(tmp_path, over, why) -> None:
+    root, team, private = _project(tmp_path)
+    with pytest.raises(mm.ManagedMergeError, match=why):
+        mm.validate({**_doc(private), **over})
+
+
+def test_the_errors_share_a_neutral_base_not_dev_merges() -> None:
+    from agentteams.cli.signed_authorization import SignedAuthorizationError
+
+    assert issubclass(mm.ManagedMergeError, SignedAuthorizationError)
+    assert issubclass(dm.DevMergeError, SignedAuthorizationError)
+    assert not issubclass(mm.ManagedMergeError, dm.DevMergeError)

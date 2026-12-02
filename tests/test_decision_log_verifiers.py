@@ -559,7 +559,7 @@ def test_every_gate_call_site_is_listed():
                 assert "HALT_FAMILIES: tuple[str, ...] = (FAMILY, ACTION_FAMILY)" in text
                 assert {"integration-merge", "dev-merge"} <= set(GATE_ACTIONS)
                 assert set(managed_merge.HALT_FAMILIES) <= set(GATE_ACTIONS)
-                assert "dm._halted(dirs, HALT_FAMILIES)" in (path.parent / "managed_merge.py").read_text("utf-8")
+                assert "dm.halted(dirs, HALT_FAMILIES)" in (path.parent / "managed_merge.py").read_text("utf-8")
             elif arg == "merge_action" and path.name == "managed_merge.py":
                 # managed-merge:<owner/name>:pr-<N>-<head>-<base>, built (and validated) by merge_action_id only (#602).
                 assert text.count("merge_action = merge_action_id(repo, number, head_sha, found.group(1))") == 1

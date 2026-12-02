@@ -23,9 +23,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   A merge into the default branch is allowed only in a signed release-only repository, and never for a tagged or
   release head or a change to a release file. New verbs: `--sign-managed-merge-authorization FILE` (operator-only)
-  and `--verify-managed-merge-authorization`. The file is a governance target (stem
-  `managed-merge-authorization-json`). `managed-merge-authorization` and `managed-merge` join `GATE_ACTIONS`, and
-  `--sign-decision` refuses a payload in the file's signing domain. The three new modules are integrity-pinned.
+  and `--verify-managed-merge-authorization`. The file is a governance target at any extension, glob or case
+  (stems `agentteams-managed-merge-authorization`, `agent-teams-managed-merge-authorization` and
+  `managed-merge-authorization-json`). The bare HALT family id `managed-merge-authorization` is not a governance
+  target, so a HALT on it can be retracted. `managed-merge-authorization` and `managed-merge` join `GATE_ACTIONS`,
+  and `--sign-decision` refuses a payload in the file's signing domain. The parts both merge authorizations share
+  (reading the file, the common field checks, signature verification and the signing path) moved from `dev_merge` to
+  the new `agentteams/cli/signed_authorization.py`. The four new modules are integrity-pinned.
+- **Revocation:** record a HALT on `managed-merge-authorization`, or remove the verify key. Removing the file alone
+  does not revoke it. The verifier reads the `managed_merge_sequence` high-water mark but never writes it, because it
+  runs read-only on a fresh CI checkout, so an older signed copy committed again would verify. The grant's minimum
+  `sequence`, which the management side enforces, is the rollback bound.
 - **Why:** management-repository merges in managed repositories had no verifiable authority (operator rulings
   2026-11-21; `@security` CONDITIONAL PASS on the design).
 - **Impact:** inert until an operator signs a file in a managed repository. Nothing merges yet: phase 2 ships the

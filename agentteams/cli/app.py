@@ -332,7 +332,7 @@ def _main_dispatch(
 
         return run_dev_merge(args)
     if (getattr(args, "sign_managed_merge_authorization", None) or getattr(args, "verify_managed_merge", False)
-            or getattr(args, "verify_managed_merge_authorization", False)):
+            or getattr(args, "verify_managed_merge_authorization", False) or getattr(args, "pr", None) is not None):
         from agentteams.cli.managed_merge_commands import run_managed_merge
 
         return run_managed_merge(args)

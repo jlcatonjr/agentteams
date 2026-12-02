@@ -29,14 +29,14 @@ def run_managed_merge(args: argparse.Namespace) -> int:
         ``--verify-managed-merge``: 0 every condition holds, 2 not authorized, 1 an error. The file verb: 0 or 1. The
         sign verb: 0 signed, 1 otherwise.
     """
+    merge = bool(getattr(args, "verify_managed_merge", False))
+    if (getattr(args, "pr", None) is not None) != merge:
+        print("Error: --pr and --verify-managed-merge go together (--verify-managed-merge --pr N).", file=sys.stderr)
+        return 1
     if getattr(args, "sign_managed_merge_authorization", None):
         return mm.sign_file(Path(args.sign_managed_merge_authorization), _resolve_output_dir(args),
                             confirm_sha256=getattr(args, "confirm_review_sha256", None),
                             allow_checkout=bool(getattr(args, "allow_checkout_signing", False)))
-    merge = bool(getattr(args, "verify_managed_merge", False))
-    if merge and getattr(args, "pr", None) is None:
-        print("Error: --verify-managed-merge needs --pr N.", file=sys.stderr)
-        return 1
     resolved = _resolve(args, "no managed-merge authorization applies here; a managed team's PASS cannot be "
                         "authenticated without decision signing.")
     if resolved is None:
