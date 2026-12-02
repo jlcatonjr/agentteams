@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (wasm runtime download retries an expired signed release URL)
+
+- **What changed:** `wasm_runtime.download` now treats GitHub's release-CDN answer to an expired signed redirect
+  (HTTP 618, or a 4xx whose body starts with `jwt:expired`) as transient. It re-requests the original release URL,
+  which mints a fresh redirect, within the existing `FETCH_RETRIES` budget (3 attempts) and exponential backoff;
+  after that it raises `WasmNetworkError` naming the expired URL. Other 4xx still fail at once.
+- **Unchanged:** the pinned size and sha256 checks. A size refusal or a digest mismatch is never retried.
+- **Why:** `tests/test_wasm_runtime_live.py::test_live_install_javascript_then_resolve` failed four times in CI
+  (macOS seatbelt and Linux wasm-live jobs) on a `618 jwt:expired` while fetching quickjs-ng v0.17.0.
+- **Tests:** `tests/test_wasm_runtime.py` covers a 618 then 200, a 403 `jwt:expired` body, repeated 618 giving up
+  after the bound, a digest mismatch not retried, and a plain 200 fetched once.
+
 ### security (collab-watch: a lost state never refiles, a plain 403 pauses one repository, oversized files are handled)
 
 - **What changed:**

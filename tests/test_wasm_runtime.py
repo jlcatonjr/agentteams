@@ -429,6 +429,55 @@ def test_download_never_retries_a_size_refusal(monkeypatch, tmp_path):
     assert len(calls) == 1 and sleeps == []
 
 
+def _jwt_expired(code=618):
+    """GitHub's release CDN refusing an expired signed redirect URL."""
+    import urllib.error
+    return urllib.error.HTTPError("https://release-assets.githubusercontent.com/x?jwt=e", code, "x", {},
+                                  io.BytesIO(b"jwt:expired"))
+
+
+def test_download_control_a_normal_200_is_fetched_once(monkeypatch, tmp_path):
+    data = b"payload"
+    calls, sleeps = _scripted_opener(monkeypatch, [data])
+    assert wr.download(_URL, len(data), tmp_path / "d") == hashlib.sha256(data).hexdigest()
+    assert calls == [_URL] and sleeps == []
+
+
+def test_download_retries_an_expired_signed_url_from_the_original_url(monkeypatch, tmp_path):
+    data = b"payload"
+    calls, sleeps = _scripted_opener(monkeypatch, [_jwt_expired(), data])
+    assert wr.download(_URL, len(data), tmp_path / "d") == hashlib.sha256(data).hexdigest()
+    assert (tmp_path / "d").read_bytes() == data
+    assert calls == [_URL, _URL] and sleeps == [wr.FETCH_BACKOFF_S]   # re-requests the release URL, not the CDN
+
+
+def test_download_retries_a_jwt_expired_body_on_another_4xx(monkeypatch, tmp_path):
+    data = b"ok"
+    calls, sleeps = _scripted_opener(monkeypatch, [_jwt_expired(403), data])
+    wr.download(_URL, len(data), tmp_path / "d")
+    assert len(calls) == 2
+
+
+def test_download_gives_up_on_repeated_expired_signed_urls(monkeypatch, tmp_path):
+    n = wr.FETCH_RETRIES + 1
+    calls, sleeps = _scripted_opener(monkeypatch, [_jwt_expired() for _ in range(n)] + [b"never"])
+    with pytest.raises(wr.WasmNetworkError, match=f"failed after {n} attempts: HTTP 618: expired signed release URL"):
+        wr.download(_URL, 5, tmp_path / "d")
+    assert len(calls) == n
+    assert sleeps == [min(wr.FETCH_BACKOFF_S * 2 ** i, wr.FETCH_BACKOFF_MAX_S) for i in range(n - 1)]
+
+
+def test_install_never_retries_a_digest_mismatch_after_an_expired_url(env, monkeypatch):
+    pe = next(iter(env.doc["components"]["javascript"]["platforms"].values()))
+    good = env.by_url[pe["url"]].read_bytes()
+    bad = bytes([good[0] ^ 1]) + good[1:]
+    calls, sleeps = _scripted_opener(monkeypatch, [_jwt_expired(), bad, good, good])
+    with pytest.raises(wr.WasmRuntimeError, match="does not match its pin") as ei:
+        wr.install(env.project, ["javascript"])
+    assert not isinstance(ei.value, wr.WasmNetworkError)
+    assert len(calls) == 2 and sleeps == [wr.FETCH_BACKOFF_S]
+
+
 @pytest.fixture
 def loopback(tmp_path):
     """A loopback http.server serving tmp_path/www (no external network)."""
