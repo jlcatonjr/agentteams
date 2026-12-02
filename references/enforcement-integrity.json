@@ -335,7 +335,7 @@
     "agentteams/wasm_mcp.py": "bc0a81301a90b4d9d09b553ace519d9c011ccec9bd2e437a40dac50981cbe4fd",
     "agentteams/wasm_pins.py": "ffda17a642ac6bf606e23f20030aee2b361a8bbccbfee36f8733af646424b9df",
     "agentteams/wasm_policy.py": "9c38b8c804824f11acc873d817712aa02b707a3faab70499d84b494eaa5a4d73",
-    "agentteams/wasm_runtime.py": "4377a3f9febf193f45768838a15c6bcd1817af70f460c54810bb582f1fa0bbbe",
+    "agentteams/wasm_runtime.py": "acd2421105c908e8d15030da7b8fccc7bb16e320b7deef5f7f4852750e78c93f",
     "agentteams/wasm_session.py": "cb5fac017c410be4349ab316c761de214c0f8debbba87713c23102e296a1fd2d",
     "agentteams/whole_body_migration.py": "c835f39ca646a36a9cfcb9d17b19b105f552b09dce2efcd59fcf305969163311",
     "agentteams/write_policy.py": "45630c29b61c104c88e5d6471bba5508dc119cb69db72f2a6aa31b527c0bcdab"
