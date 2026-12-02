@@ -259,15 +259,15 @@ known-vulnerable, malicious, too new to trust, or not the latest stable release.
   package or runtime, or a published advisory (CVE/GHSA/OSV) that affects the installed or
   pinned release, including software the scan does not cover (a CLI binary, say). An update is
   required inside the window only when no release that fixes the advisory has cleared the
-  cooldown: when the installed line, or the nearest fixed release, already has a fixed release
-  older than the cooldown, adopt that one. Citing an advisory never justifies a newer release
-  inside the window. Otherwise the release that fixes it may be adopted inside the cooldown
-  window, and it need not be the latest stable release (the smallest fixed release on the
-  installed line, or a backport, is fine). A vulnerability the scan reports needs no exception,
-  exemption or extra review: the scan finding is its record. For a published advisory the scan
-  does not report, the change's `@security` clearance or decisions-log row must name the advisory
-  id, its source URL and the affected version range that covers the installed or pinned version,
-  so the exemption is auditable; a withdrawn or rejected advisory does not qualify.
+  cooldown: when a fixed release older than the cooldown exists, adopt that one. Citing an
+  advisory never justifies a newer release inside the window. Otherwise the release that fixes it
+  may be adopted inside the cooldown window, and it need not be the latest stable release (the
+  smallest fixed release on the installed line, or a backport, is fine). A vulnerability the scan
+  reports needs no exception, exemption or extra review: the scan finding is its record. For a
+  published advisory the scan does not report, the change's `@security` clearance or
+  decisions-log row must name the advisory id, its source URL and the affected version range that
+  covers the installed or pinned version, so the exemption is auditable; a withdrawn or rejected
+  advisory does not qualify.
   The carve-out is bounded: it covers only the affected packages (and the dependencies their fix
   pulls in), moving each to a release that fixes that advisory; that release must still pass the
   vulnerability search above (no known vulnerability, no OSV `MAL-*` entry) and Rule S-9's

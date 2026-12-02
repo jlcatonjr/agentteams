@@ -116,7 +116,7 @@ def test_carve_out_applies_only_when_no_fixed_release_has_cleared_the_cooldown()
     carve = _carve_out_text()
     assert ("An update is required inside the window only when no release that fixes the advisory has cleared "
             "the cooldown") in carve
-    assert "already has a fixed release older than the cooldown, adopt that one" in carve
+    assert "when a fixed release older than the cooldown exists, adopt that one" in carve
     assert "Citing an advisory never justifies a newer release inside the window" in carve
     assert "need not be the latest stable release" in carve
 

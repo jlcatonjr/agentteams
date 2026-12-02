@@ -68,9 +68,8 @@ covers a vulnerability the vulnerability scan (`python -m agentteams.vulnscan`,
 Rule S-VM) reports, and a published advisory (CVE/GHSA/OSV) that affects the
 installed or pinned release, including software the scan does not cover, such as a
 CLI binary. The update is *required* inside the window only when no release that
-fixes the advisory has cleared the cooldown: when the installed line, or the
-nearest fixed release, already has a fixed release older than 14 days, adopt that
-one. Otherwise neither the cooldown nor the latest-stable rule blocks the fix: it
+fixes the advisory has cleared the cooldown: when a fixed release older than
+14 days exists, adopt that one. Otherwise neither the cooldown nor the latest-stable rule blocks the fix: it
 may be adopted inside the 14-day window and need not be the latest stable release
 (the smallest fixed release on the installed line is fine). A vulnerability the
 scan reports needs no further exception or review; the scan finding is its record.

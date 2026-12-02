@@ -81,8 +81,8 @@ elif [ -n "$EXPECT$RPATH" ] || [ ${#RUNITS[@]} -gt 0 ] || [ ${#MAJORS[@]} -gt 0 
 fi
 
 if [ "$HOST" = "all" ]; then
-  # the carve-out covers only what the scan flagged, host by host
-  ! $FRESH || { echo "--allow-fresh needs a host name, not 'all': use it only for a host whose Node runtime the scan flagged" >&2; exit 2; }
+  # the carve-out covers only a scan-reported or published-advisory (CVE/GHSA/OSV) vulnerability, host by host
+  ! $FRESH || { echo "--allow-fresh needs a host name, not 'all': use it only for a host whose Node runtime has a scan-reported or published-advisory vulnerability" >&2; exit 2; }
   [ -f "$CONF/hosts.conf" ] || { echo "no $CONF/hosts.conf — copy hosts.conf.example and edit it" >&2; exit 2; }
   names=(); bad=""
   while IFS= read -r h; do
