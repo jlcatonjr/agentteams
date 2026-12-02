@@ -98,8 +98,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   team-builder gets neither key.
 - **Why:** this reverses the adapter's "no model keys" rule for these two keys only (an `@security` decision). The
   same codex-cli silently drops a documented `sandbox_mode`, so the keys were shown live first: codex-cli 0.160.1
-  against a loopback fake provider with no real model (`tmp/by-week/2026-W48/handoff/results/codex-agent-keys.probe`,
-  2026-12-02). With the keys in an agent TOML, the spawned agent's request carried that model and
+  against a loopback fake provider with no real model, on 2026-12-02 (recorded as `CODEX_AGENT_KEYS_PROBED` in
+  `agentteams/agent_runtime.py`). With the keys in an agent TOML, the spawned agent's request carried that model and
   `reasoning.effort`; without them it carried the session's. Each keyed file names the version in a comment.
 - **Who notices:** a Codex team whose brief sets `agent_runtime` gets the keys on a new render, and the run summary
   names each Codex model and effort written and the agents it goes to. On `--update --merge` an existing TOML keeps
