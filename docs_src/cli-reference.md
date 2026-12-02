@@ -1300,9 +1300,9 @@ ledger was truncated, or it was rewritten without the key.
 
 ### `--serve-mcp`
 
-`--serve-mcp {recall,gitread}` runs one of agentteams' first-party, read-only MCP servers over stdio for
+`--serve-mcp {recall,gitread,knowledge}` runs one of agentteams' first-party, read-only MCP servers over stdio for
 `--project` (else the current directory). An MCP client launches it from the team's catalogue entry
-(`agentteams-recall`, `agentteams-gitread`); you do not run it by hand.
+(`agentteams-recall`, `agentteams-gitread`, `agentteams-knowledge`); you do not run it by hand.
 - **`recall`:** `query_index` and `query_code` over the existing memory and code indexes. It never refreshes a
   stale index, nor does the CLI's `--query-index`; results carry the index's build time.
 - **`gitread`:** `git_log`, `git_show`, `git_diff`, `git_blame`, `git_status` in an isolated git. Repository
@@ -1310,7 +1310,11 @@ ledger was truncated, or it was rewritten without the key.
   `filter.*` is refused). There is no network (no lazy fetch) and no lock. Refs and paths are validated; time and
   output are bounded.
 
-Both hold no key, write nothing and open no network connection. See `references/non-orchestrator-mcp.reference.md`
+- **`knowledge`:** `knowledge_report`, the [`--knowledge-refresh`](#-knowledge-refresh) report as a tool, for the
+  `session-end` (default) or `manual` event. It lets an agent in any framework ask where its notes have gone
+  stale while the session is live. It never regenerates the topology graph.
+
+All three hold no key, write nothing and open no network connection. See `references/non-orchestrator-mcp.reference.md`
 (the catalogue).
 
 ### `--mcp-need-report`
@@ -2091,6 +2095,117 @@ What this does and does not change:
   `--apply --include-claude` review. They are never written unattended.
 - **Nothing is relaxed.** No sandbox `denyWrite` entry is dropped. agentteams never uses
   `sandbox.excludedCommands`; see the SECURITY.md advisory.
+
+### `--knowledge-refresh`
+
+Check the agent files of `--project <dir>` (default: the current directory) for knowledge that has
+gone stale, and print where. It reads the agent files on disk and git only; no brief is needed, and
+`--description`, `--self`, `--update`, `--fleet`, `--sync-agent-docs` and `--serve-mcp` are refused with it.
+
+Each finding is a fixed code at an agent file and line. Because the output is read by agents, no
+text from an agent file is printed, and a cited path is printed in one case only: the path git
+itself reports as deleted or renamed (`CITES_CHANGED_PATH`).
+
+| Code | Meaning |
+|---|---|
+| `CITES_CHANGED_PATH` | The file cites a path that this commit, push or merge deletes or renames (from git's own diff). |
+| `BROKEN_REF` | A cited path, backticked or a Markdown link, does not exist. Judged only when the path's first segment exists in the project; `.agentteams-stale-ignore` silences a path or a file. |
+| `UNKNOWN_AGENT` | The body names an agentteams agent this team does not have. |
+| `DATED_PROSE` | Dated lines in the learned block or project-written text (a count per file). |
+| `COPIES_DIVERGE` | One agent's learned block or Project-Specific Notes differ between framework copies. |
+| `RENDER_BEHIND` | A framework's render is behind the current templates. |
+| `AGED_OPEN_ROWS` | Governance-log rows open for more than 30 days (a count per log). |
+
+Findings in the learned block or under Project-Specific Notes are listed first: they are the ones an
+agent can fix by revising its own notes. Findings in template text are given as one count per code,
+since they clear on the next `--update --merge` or are a template defect.
+
+**When it runs by itself.** `--install-git-hooks` (and every `--update`, unless `--no-git-hooks`)
+installs it in four git hooks:
+
+| Moment | Hook | What is checked |
+|---|---|---|
+| commit | `pre-commit` | `CITES_CHANGED_PATH` over the staged deletions and renames |
+| push | `pre-push` | `CITES_CHANGED_PATH` over the commits being pushed |
+| merge, pull | `post-merge` | `CITES_CHANGED_PATH` over the merged range; the topology graph is regenerated |
+| `pull --rebase` | `post-rewrite` | as merge |
+
+A squash merge moves no commit, so it is seen at the commit that follows. A merge made on the
+hosting service is seen at the next local pull. The hooks stage nothing and are advisory. With
+`git config agentteams.knowledgeStrict true`, a commit or push is refused (exit 3) when a
+git-tracked agent file cites a path it removes; bypass once with `--no-verify`.
+
+**At the close of a work session.** What is available depends on the framework:
+
+| Framework | What it gets | Reaches the agent while it works? |
+|---|---|---|
+| Claude | `.claude/hooks/knowledge-refresh-stop.py` and `.claude/settings.knowledge.example.json` (a `Stop` hook) | yes |
+| Copilot (CLI and VS Code) | `references/knowledge-hooks/` beside the agents: the launcher and `copilot-hooks.example.json` (`sessionStart`, `sessionEnd`) | unverified |
+| Codex | `references/knowledge-hooks/`: the launcher and `codex-hooks.example.json` (a `Stop` hook) | unverified |
+| Goose, Grok, any MCP client | the `knowledge_report` tool of [`--serve-mcp knowledge`](#-serve-mcp), where the team's MCP catalogue is wired (Codex and Grok need it listed in `mcp_catalog`; `write_policy: orchestrator-only` emits none) | yes, when the agent calls it |
+| any | [`--knowledge-session`](#-knowledge-session), and `@agent-updater`'s Knowledge Refresh procedure at closeout | the wrapper's closing report goes to the operator |
+
+Every hook is inert until the operator switches it on: merge the Claude example into
+`.claude/settings.json`; copy the Copilot example to `.github/hooks/agentteams-knowledge.json`; add the
+Codex example's entry to `CODEX_HOME/hooks.json` (never to the project's `.codex/hooks.json`, which the
+role gate owns). The Copilot and Codex examples follow the vendors' published hook formats and were not run
+against a live CLI; each example says what is unverified. Goose and Grok have no session-close event.
+
+A `Stop` hook regenerates the topology graph (for a project that has a `.github/agents` team) and, when an
+agent's learned block or Project-Specific Notes cite a missing path, asks the agent once to revise them. It
+asks again only when the set of such places changes; what it last asked about is remembered outside the
+repository, under `$XDG_STATE_HOME/agentteams/knowledge/` (default `~/.local/state`;
+`AGENTTEAMS_KNOWLEDGE_STATE_DIR` overrides the directory). A `sessionEnd` hook regenerates the graph and
+prints the report; a `sessionStart` hook prints the report. `AGENTTEAMS_KNOWLEDGE_HOOK=off` disables all of
+them.
+
+The launcher runs outside the sandbox, so it is strict about what it runs. It finds the project from its own
+location, refuses to run through a symlink or from a working directory outside the project, runs the package
+in isolated mode, and refuses an interpreter inside the project or an `agentteams` installed from inside the
+project. The command in each example carries the launcher's SHA-256 and runs it only on a match. The example
+and the launcher sit where agents can write, so check that digest against
+[`--knowledge-hook-digest`](#-knowledge-hook-digest) before switching a hook on.
+
+Exit code: 0; 3 for a strict-mode refusal; 1 when `--project` is not a directory. With `--json`, the
+report is printed as JSON (at most 500 findings, with the total). Printed to a terminal the list is
+long; printed anywhere else it is capped at 50 lines.
+
+### `--knowledge-session`
+
+`--knowledge-session "COMMAND"` runs an agent CLI with a knowledge check on each side. It is the
+session-close substitute for a framework with no hook: start the agent through it.
+
+1. Print the `--knowledge-refresh` report for `--project` (default: the current directory).
+2. Run `COMMAND` attached to the terminal. It is split the way a shell would split it, but no shell runs it.
+3. Run the session-end check with the topology-graph update, and print that report.
+
+The exit code is `COMMAND`'s (127 when it cannot be started, 128 plus the signal number when a signal
+kills it, 1 when `--project` is not a directory). The closing report reaches the operator, not
+the agent, because the session is over; use the `knowledge_report` tool or a hook to reach the agent.
+
+It is refused (exit 2) inside an agent session or when standard input is not a terminal, so an agent cannot
+use it to launch a command. A headless run calls `--knowledge-refresh --knowledge-event session-end` instead.
+
+### `--knowledge-hook-digest`
+
+Print the SHA-256 of the knowledge-refresh hook launcher as shipped in this installation, and exit. Run it
+in your own terminal and compare it with the digest inside a hook example's command before you switch the
+hook on, and again whenever that command reports that the script does not match. The digest in an example
+was computed from a file in the project, which agents can write; this one comes from the installed package.
+
+### `--knowledge-event`
+
+With `--knowledge-refresh`: the moment to check for, one of `commit`, `push`, `merge`,
+`session-end` and `manual` (default). `commit`, `push` and `merge` report only
+`CITES_CHANGED_PATH`; `session-end` and `manual` run every check, reading uncommitted deletions
+and renames as the changed paths. `push` needs the ref list git gives its hook, so from the command
+line it reports nothing.
+
+### `--knowledge-apply`
+
+With `--knowledge-refresh`: also regenerate the team topology graph
+(`references/pipeline-graph.md` in the agents directory) from the agent files on disk. It is written
+only when it differs and is never staged. Agent prose is never edited by this command.
 
 ### `--sync-agent-docs`
 

@@ -191,6 +191,9 @@ class FrameworkAdapter(ABC):
         The launcher is NOT auto-applied on either OS; ``privilege_profile_advisory`` surfaces the
         manual-wire / enforcement-unverified state so it is never silent.
 
+        For ``copilot-vscode``, ``copilot-cli`` and ``codex`` it also emits the inert knowledge-refresh
+        session-hook kit under ``references/knowledge-hooks/`` (see ``_knowledge_hook_emit``).
+
         Frameworks that need framework-specific sidecar files not derived from a template (e.g.
         Goose's ``.goosehints`` integrator, Claude's constitutional hook) override this and MUST
         call ``super().extra_output_files(manifest)`` so the neutral launcher is preserved. Paths
@@ -224,6 +227,11 @@ class FrameworkAdapter(ABC):
         from agentteams.frameworks import _wasm_wiring
 
         files.extend(_wasm_wiring.output_files(manifest, fid))
+        # The knowledge-refresh session-hook kit (launcher + inert example) for Copilot and Codex, under
+        # references/knowledge-hooks/; empty for every other framework (Claude emits its own pair).
+        from agentteams.frameworks._knowledge_hook_emit import session_hook_files
+
+        files.extend(session_hook_files(fid, manifest))
         return files
 
     def vscode_tasks_rel_path(self) -> str | None:

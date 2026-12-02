@@ -1024,6 +1024,20 @@ class TestMetaTasksNeverApply:
         _validate_option_combinations(parser, args)
         assert args.dry_run and not getattr(args, "yes", False)
 
+    def test_knowledge_refresh_task_is_appended_report_only(self):
+        from agentteams.cli.parser import _build_parser
+        from agentteams.cli.parser_validate import _validate_option_combinations
+
+        last = AGENTTEAMS_META_TASKS[-1]
+        assert last["label"] == "agentteams: knowledge refresh"
+        assert last["command"] == "agentteams --knowledge-refresh"
+        assert set(last) == set(AGENTTEAMS_META_TASKS[0]) and "runOn" not in json.dumps(last)
+        assert "${" not in last["command"] and "--knowledge-apply" not in last["command"]
+        parser = _build_parser()
+        args = parser.parse_args(last["command"].split()[1:])
+        _validate_option_combinations(parser, args)
+        assert args.knowledge_refresh and not args.knowledge_apply
+
     def test_old_fleet_label_is_replaced_on_merge_json(self, tmp_path):
         existing = tmp_path / "tasks.json"
         existing.write_text(json.dumps({"version": "2.0.0", "tasks": [_OLD_FLEET_TASK]}), encoding="utf-8")

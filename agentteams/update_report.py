@@ -65,9 +65,11 @@ def has_attributable_events(result: Any, *, routing_loss_accepted: dict | None =
     for name in (
         "skipped_legacy",
         "sections_preserved",
+        "sections_orphaned",
         "shrink_notices",
         "lost_fence_bodies",
         "retrofitted",
+        "fence_injected",
     ):
         if _get(result, name):
             return True
@@ -93,7 +95,8 @@ def build_report(result: Any, *, backup_path: str | None = None,
     preserved = _get(result, "sections_preserved")
     notices = _get(result, "shrink_notices")
     lost = _get(result, "lost_fence_bodies")
-    retrofitted = _get(result, "retrofitted")
+    retrofitted = _get(result, "retrofitted") or _get(result, "fence_injected")
+    orphaned = _get(result, "sections_orphaned")
 
     lines: list[str] = [
         "# update — report",
@@ -130,6 +133,19 @@ def build_report(result: Any, *, backup_path: str | None = None,
         lines.append("")
         for sid in preserved:
             lines.append(f"- PASS: preserved `{sid}`")
+        lines.append("")
+
+    if orphaned:
+        lines.append("## Orphaned sections left in place")
+        lines.append("")
+        lines.append(
+            "The template no longer has these sections. An update never deletes a "
+            "section, so each is still in its file and will stay until someone "
+            "removes it."
+        )
+        lines.append("")
+        for sid in orphaned:
+            lines.append(f"- REVIEW: orphaned `{sid}`")
         lines.append("")
 
     if notices:

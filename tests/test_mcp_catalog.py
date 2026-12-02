@@ -32,7 +32,7 @@ def _manifest(**kw):
 
 def test_catalogue_ids():
     assert set(mcp_catalog.load_catalog()) == {
-        "agentteams-recall", "agentteams-gitread", "github-read", "github-write", "fetch"}
+        "agentteams-recall", "agentteams-gitread", "agentteams-knowledge", "github-read", "github-write", "fetch"}
 
 
 @pytest.mark.parametrize("sid", sorted(mcp_catalog.load_catalog()))
@@ -107,8 +107,9 @@ def test_defaults_on_when_mcp_is_enabled_and_scoped_to_the_roster():
     m = _manifest(host_features=["claude:mcp"])
     mcp_catalog.expand(m, "claude")
     by_id = {s["server_id"]: s for s in m["mcp_servers"]}
-    assert set(by_id) == {"agentteams-recall", "agentteams-gitread"}
+    assert set(by_id) == {"agentteams-recall", "agentteams-gitread", "agentteams-knowledge"}
     assert by_id["agentteams-recall"]["scope"] == ["orchestrator", "navigator"]
+    assert by_id["agentteams-knowledge"]["scope"] == ["orchestrator"]
     assert "pr-notifier" not in by_id["agentteams-gitread"]["scope"]
     for s in by_id.values():
         assert not set(s) & set(mcp_catalog.CATALOG_KEYS)
@@ -117,7 +118,7 @@ def test_defaults_on_when_mcp_is_enabled_and_scoped_to_the_roster():
 def test_opt_in_and_exclude():
     m = _manifest(host_features=["goose:mcp"], mcp_catalog=["github-write"], mcp_catalog_exclude=["agentteams-recall"])
     mcp_catalog.expand(m, "goose")
-    assert [s["server_id"] for s in m["mcp_servers"]] == ["agentteams-gitread", "github-write"]
+    assert [s["server_id"] for s in m["mcp_servers"]] == ["agentteams-gitread", "agentteams-knowledge", "github-write"]
 
 
 def test_opt_in_without_an_mcp_token_still_emits_the_opt_in_only():

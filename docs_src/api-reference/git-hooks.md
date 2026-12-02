@@ -38,6 +38,11 @@ directory outside the working tree; the interpreter passes the same checks as ev
 
 When none qualifies, every step is skipped: the hook prints `agentteams: hooks SKIPPED, API impact not checked: <reason>` and appends `<UTC time>\t<reason>` to `agentteams-api-impact-skipped` in the git directory. An API impact step that fails (any exit other than 0 or 3) is appended there too. `python -m agentteams.api_impact status` prints those lines and exits 1 until a hook run whose API impact step completes (exit 0, or 3 in strict mode) removes the marker. The commit itself still succeeds; a skip is recorded, not blocking.
 
+**Knowledge-refresh blocks.** The same install adds a `knowledge-refresh` block to `pre-commit` and `pre-push`, placed
+before the blocks above (which end in `exit`), and installs `post-merge` and `post-rewrite` hooks. They list the agent
+files that cite a path the commit, push or merge deletes or renames, stage nothing, run in agent sessions too, and are
+advisory unless `git config agentteams.knowledgeStrict` is true ([knowledge-refresh](knowledge-refresh.md)).
+
 **Pre-push block.** The same install adds an `api-review-pre-push` block to the `pre-push` hook. It is inert until
 `git config agentteams.apiReviewPrePush` is `warn` or `block` ([pre-push](api-impact.md#pre-push-opt-in)).
 

@@ -768,3 +768,25 @@ def test_stale_detector_skips_plan_dir():
     assert sd._skip_rel("plans/2026-W48/x.plan.md") and sd._skip_rel("workSummaries/d.md")
     assert not sd._skip_rel("docs/plans/x.md") and not sd._skip_rel("plans.md")  # negative controls
     assert not sd._skip_rel("plans/2026-W48/x.plan.md", conflict_only=True)  # conflict markers are still found
+
+
+def test_backticked_paths_in_agent_files_are_checked_even_when_git_does_not_track_them(tmp_path: Path):
+    """Agent files cite paths in backticks, and a team's directory is often gitignored: the detector
+    read Markdown links in tracked files only, so it had nothing to check (2026-12-02 investigation)."""
+    import subprocess
+
+    agents = tmp_path / ".claude" / "agents"
+    agents.mkdir(parents=True)
+    (tmp_path / "refs").mkdir()
+    (tmp_path / "refs" / "here.md").write_text("x\n", encoding="utf-8")
+    (tmp_path / ".gitignore").write_text(".claude/\n", encoding="utf-8")
+    (agents / "nav.md").write_text(
+        "---\nname: Nav\n---\n## Project-Specific Notes\n- see `refs/gone.md`\n- and `refs/here.md`\n- `elsewhere/x.md`\n",
+        encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True, capture_output=True)
+    report = sd.scan_staleness(tmp_path, include_git=False)
+    inline = [f for f in report.findings if f.code == "BROKEN_INLINE_REF"]
+    assert [(f.tier, f.file, f.line) for f in inline] == [(2, ".claude/agents/nav.md", 5)]
+    assert "refs/gone.md" not in inline[0].detail and not inline[0].ref_target
+    assert sd.exit_code(report) == 0  # advisory: never a blocking finding

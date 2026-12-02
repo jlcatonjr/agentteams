@@ -213,6 +213,11 @@ This reference defines the **supported public API surface** (documented modules 
 | [`canonical`](canonical.md) | Durable exploded on-disk canonical agent format — the hub `multi_sync` reconciles through |
 | [`capability_map`](capability-map.md) | Canonical tool-scope vocabulary and framework ↔ canonical capability mapping, shared by `interop` and this family |
 | [`agent_doc_sync`](agent-doc-sync.md) | `--sync-agent-docs`: propagates each agent's `AGENTTEAMS-LEARNED` block across its `.github`/`.claude`/`.goose` copies (three-way baseline outside the project, content gates, no file creation) |
+| [`knowledge_refresh`](knowledge-refresh.md) | `--knowledge-refresh`: lists where agent files went stale, at commit, push, merge and session close |
+| [`knowledge_refs`](knowledge-refs.md) | The paths an agent file cites (backticked or Markdown links) and who owns each line: template, learned block, Project-Specific Notes, other unfenced prose |
+| [`knowledge_hooks`](knowledge-hooks.md) | The knowledge-refresh blocks for `pre-commit`, `pre-push`, `post-merge` and `post-rewrite` |
+| [`knowledge_report`](knowledge-report.md) | The text and JSON forms of a knowledge-refresh report, and what a `Stop` hook asks |
+| [`knowledge_session`](knowledge-session.md) | `--knowledge-session`: an agent CLI with the knowledge check before and after |
 | [`learned_blocks`](learned-blocks.md) | Pure-text parse/compose/verify of the learned block in markdown agent files and goose recipes |
 | [`branch_inventory`](branch-inventory.md) | `--branch-inventory`: read-only branch classification (ancestry, Merged-by-PR via the GitHub API, holds) and a leased deletion plan |
 | [`branch_model`](branch-model.md) | Brief `git_workflow`: trunk or integration-branch model; the integration rows and reference; the integration branch the branch tools keep |
