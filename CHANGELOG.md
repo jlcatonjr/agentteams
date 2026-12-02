@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (collab-watch: a keyless reviewer gets a live keychain probe; more signs of a lost state)
+
+- **What changed:**
+  - **A keyless provider's selftest still probes the keychain.** With Ollama there is no keychain item, so the
+    selftest gave no live evidence for the keychain barriers. It now finds the default keychain file outside the
+    sandbox and requires the child's `/bin/cat` of it to fail and print nothing; a missing file refuses the
+    selftest. Keyed providers are probed as before.
+  - **A lost state is recognised by more than the inbox (F7 R2).** A missing `state.json` beside `inbox.jsonl`,
+    `inbox.md`, a rotated `inbox.jsonl.full-*` or a moved-aside `state.json.corrupt-*` is reported as a lost
+    state, so losing the inbox too no longer re-baselines blockers silently. A new, empty state dir stays quiet.
+- **Who notices:** a keyless (Ollama) reviewer's selftest now needs a default keychain file to pass.
+
 ### security (collab-watch: a lost state never refiles, a plain 403 pauses one repository, oversized files are handled)
 
 - **What changed:**

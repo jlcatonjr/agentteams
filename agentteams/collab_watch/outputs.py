@@ -38,9 +38,8 @@ from agentteams.collab_watch.budget import FetchError
 from agentteams.collab_watch.config import SLUG_RE
 from agentteams.collab_watch.fetch import GhBackend
 from agentteams.collab_watch.sanitize import md_cell, md_untrusted
-from agentteams.collab_watch.state import INBOX_JSONL, append_private, write_private
+from agentteams.collab_watch.state import INBOX_JSONL, INBOX_MD, append_private, write_private
 
-INBOX_MD = "inbox.md"
 OSASCRIPT = "/usr/bin/osascript"
 NOTIFY_TIMEOUT_S = 15
 #: An entry id: built by collab-watch from a slug, a kind, and digits, hex, refs or a watchlist id.

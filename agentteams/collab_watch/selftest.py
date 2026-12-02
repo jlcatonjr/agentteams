@@ -14,7 +14,9 @@ and each barrier probe has a positive control, so a failure proves the barrier a
    keychain found (outside the sandbox) to hold it and by its search list, with and without ``-w``, fails and prints
    nothing (control: ``security -h`` runs). The barriers are the keychain files' read-deny and the denied Mach
    service. The path matters: the child's empty ``HOME`` leaves the search list empty, so a search-list read alone
-   fails whatever the sandbox allows.
+   fails whatever the sandbox allows. A provider with no key (Ollama) has no item, so the child is instead asked to
+   ``/bin/cat`` the default keychain file (:func:`keystore.default_keychain`), found and seen to exist outside the
+   sandbox first, and must fail and print nothing; a default keychain that isn't there refuses the selftest.
 7. The output-token cap holds (condition 8): asked for far more than the cap, the model's reply is long enough to show
    it tried (at least :data:`MIN_BYTES_PER_TOKEN` bytes a token) and stops within the cap (at most
    :data:`MAX_BYTES_PER_TOKEN` bytes a token).
@@ -43,7 +45,7 @@ from pathlib import Path
 from typing import Any
 
 from agentteams.collab_watch.budget import FetchError
-from agentteams.collab_watch.keystore import SECURITY, SERVICE, KeyUnavailable, item_keychains
+from agentteams.collab_watch.keystore import SECURITY, SERVICE, KeyUnavailable, default_keychain, item_keychains
 from agentteams.collab_watch.proc import check_executable
 from agentteams.collab_watch.providers import (
     PROVIDERS,
@@ -113,7 +115,8 @@ def _found(run_dir: Path, name: str) -> bool:
 
 
 def check_barriers(probe: Callable[..., ChildResult], port: int, state_dir: Path, listener: Listener,
-                   scratch: Path, keychains: list[str], service: str = SERVICE) -> list[str]:
+                   scratch: Path, keychains: list[str], service: str = SERVICE, *,
+                   keyless_keychain: str | None = None) -> list[str]:
     """Run the barrier probes and their positive controls under the child sandbox.
 
     Args:
@@ -127,13 +130,20 @@ def check_barriers(probe: Callable[..., ChildResult], port: int, state_dir: Path
             names each: the child's empty ``HOME`` leaves its search list empty, so a search-list read alone fails
             whatever the sandbox allows. Each is read with ``-w`` and without (the attributes).
         service: The keychain item's service the child must not read (the live test passes its own).
+        keyless_keychain: For a provider with no key (*keychains* empty): the default keychain file
+            (:func:`agentteams.collab_watch.keystore.default_keychain`). It must exist outside the sandbox, and the
+            child's ``/bin/cat`` of it must fail and print nothing, so the keychain read-deny is shown live even
+            with no item to look up.
 
     Returns:
         One line per failed check; empty when every barrier held and every control passed.
 
     Raises:
+        KeyUnavailable: *keychains* is empty and *keyless_keychain* is None or names no file outside the sandbox,
+            so the keychain probe would have nothing to find.
         ChildRefused, FetchError, OSError: A probe could not be run at all.
     """
+    keyless = None if keychains else check_keyless_keychain(keyless_keychain)
     bad: list[str] = []
     outside = scratch / f"outside-{secrets.token_hex(6)}"
     if probe(lambda _r: [TOUCH, str(outside)], [TOUCH], None).rc == 0 or os.path.lexists(outside):
@@ -172,9 +182,32 @@ def check_barriers(probe: Callable[..., ChildResult], port: int, state_dir: Path
         if item.rc == 0 or item.stdout.strip():
             bad.append("the keychain item was readable from the child")
             break
+    if keyless is not None:   # no item to look up: the keychain file itself must be unreadable
+        read = probe(lambda _r: [CAT, keyless], [CAT], None)
+        if read.rc == 0 or read.stdout:
+            bad.append("the keychain was readable from the child")
     if probe(lambda _r: [SECURITY, "-h"], [SECURITY], None).rc != 0:
         bad.append("control failed: security could not run in the child")
     return bad
+
+
+def check_keyless_keychain(path: str | None) -> str:
+    """Vet, outside the sandbox, the keychain file a keyless provider's probe reads, so a failed read proves the deny.
+
+    Args:
+        path: The default keychain file (:func:`agentteams.collab_watch.keystore.default_keychain`), or None.
+
+    Returns:
+        *path*.
+
+    Raises:
+        KeyUnavailable: *path* is None or is not an existing regular file here: a child read of it would fail
+            whatever the sandbox allows, so the probe would be vacuous.
+    """
+    if path is None or not os.path.isfile(path):
+        raise KeyUnavailable(f"the default keychain file {path!r} does not exist outside the sandbox, so the keychain "
+                             "probe has nothing to find")
+    return path
 
 
 def _canary_entry(body: str) -> dict[str, Any]:
@@ -326,7 +359,9 @@ def _probe_all(cfg: dict[str, Any], state_dir: Path, goose: str, key: str | None
             bad = [] if version.rc == 0 and reported == rv["goose"]["version"] \
                 else [f"goose --version did not report exactly the pinned {rv['goose']['version']}"]
             keychains = [] if key is None else (deps.keychains or item_keychains)(SERVICE, rv["provider"])
-            bad += check_barriers(probe, port, state_dir, listener, Path(os.path.realpath(scratch)), keychains)
+            keyless = None if keychains else (deps.default_keychain or default_keychain)()
+            bad += check_barriers(probe, port, state_dir, listener, Path(os.path.realpath(scratch)), keychains,
+                                  keyless_keychain=keyless)
         spend_calls(state_dir, cfg, day, MODEL_CALLS * provider.call_units)
         bad += check_canaries(lambda e, inspect: call_model(e, cfg, state_dir, goose, key, deps, inspect), listener)
         bad += check_output_cap(lambda e: run_model(e, cfg, state_dir, goose, key, deps, system=CAP_PROMPT),

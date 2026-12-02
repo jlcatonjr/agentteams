@@ -36,8 +36,9 @@ from agentteams.gitdirs import worktree_refusal
 
 APP_DIR = "agentteams-collab-watch"
 STATE_FILE = "state.json"
-#: The inbox's file name (here so the state can tell a lost state from a fresh directory).
+#: The inbox's file names (here so the state can tell a lost state from a fresh directory).
 INBOX_JSONL = "inbox.jsonl"
+INBOX_MD = "inbox.md"
 MAX_STATE_BYTES = 16 << 20
 #: How many seen event ids are kept (newest first).
 MAX_SEEN = 5000
@@ -144,6 +145,33 @@ def append_private(path: Path, line: str) -> None:
         os.close(fd)
 
 
+def lost_state_trace(directory: Path) -> str | None:
+    """Name a file in the state directory that only an earlier state leaves behind (F7, R2).
+
+    Any of ``inbox.jsonl``, ``inbox.md``, a rotated ``inbox.jsonl.full-*`` or a moved-aside ``state.json.corrupt-*``
+    shows a state existed, so a missing ``state.json`` beside one was lost, not never written. Each is checked, not
+    just the inbox, so losing the inbox too, or losing the state before any delivery after a rotation or a corrupt
+    file, is still reported rather than re-baselining silently.
+
+    Args:
+        directory: The state directory.
+
+    Returns:
+        The first such file's name, or None for a directory with none (a fresh one).
+
+    Raises:
+        OSError: The directory can't be listed.
+    """
+    directory = Path(directory)
+    for name in (INBOX_JSONL, INBOX_MD):
+        if os.path.lexists(directory / name):
+            return name
+    for name in sorted(os.listdir(directory)):
+        if name.startswith((f"{INBOX_JSONL}.full-", f"{STATE_FILE}.corrupt-")):
+            return name
+    return None
+
+
 class State:
     """The state file: heads, cursors, blocker results, seen ids, source health, outbox and rate state."""
 
@@ -167,8 +195,8 @@ class State:
 
         A missing or corrupt file marks the fresh state with ``rebaseline`` and ``filing_hold`` (see the module
         docstring), so the lost blocker results and filing count can't replay. A corrupt file, or a missing one in a
-        directory that already holds an inbox (the state was lost, not never written), also sets
-        :attr:`reset_reason` and records it in the state's ``reset_reason``, which the next poll reports as an error
+        directory that holds a trace of an earlier state (:func:`lost_state_trace`: the state was lost, not never
+        written), also sets :attr:`reset_reason` and records it in the state's ``reset_reason``, which the next poll reports as an error
         and a notification. A truly fresh directory stays quiet.
 
         Args:
@@ -188,8 +216,9 @@ class State:
                 raise ValueError("not a state object")
         except FileNotFoundError:
             data, reset = {}, True
-            if os.path.lexists(self.dir / INBOX_JSONL):
-                self.reset_reason = ("the state file is missing but the inbox exists, so the state was lost; starting "
+            trace = lost_state_trace(self.dir)
+            if trace:
+                self.reset_reason = (f"the state file is missing but {trace} exists, so the state was lost; starting "
                                      "from now: blockers re-baselined without firing, tracking issues held today")
         except FileTooLargeError as exc:
             raise StateTooLargeError(
