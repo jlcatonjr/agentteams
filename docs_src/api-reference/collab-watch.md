@@ -1,6 +1,6 @@
 # collab_watch
 
-> *Source: `agentteams/collab_watch/`* (integrity-pinned, stdlib only)
+> *Source: `agentteams/collab_watch/`* (stdlib only; integrity-pinned except `__init__`, `__main__`, `blockers` and `health`)
 
 A standing, unattended monitor of a project's GitHub collaboration. It notices blockers clearing and coauthor
 activity, records each in a local inbox, and raises one desktop notification with counts only. When the operator turns
@@ -304,8 +304,8 @@ terminal. It shares that check with `send` (`terminal.check_operator_terminal`).
    `sha256=` entry, read once and compared before writing. A missing `RECORD`, an entry without a hash, a file
    `RECORD` doesn't list, a mismatch, or a listed file missing on disk is refused. Bytecode is skipped on both sides.
    `RECORD` is written by the installer (pip), so it proves the files weren't changed after install, not that the
-   wheel is genuine. Install from a hash-pinned wheel (`pip install --require-hashes`) for that. A `:` in `gh`'s directory, or a `$` in the systemd unit's `PATH`, is refused.
-3. **Unit.** It renders the unit:
+   wheel is genuine. Install from a hash-pinned wheel (`pip install --require-hashes`) for that.
+3. **Unit.** It renders the unit, refusing a `:` in `gh`'s directory or a `$` in the systemd unit's `PATH`:
    - on macOS, `~/Library/LaunchAgents/agentteams.collab-watch.plist`;
    - elsewhere, `agentteams-collab-watch.service` and `.timer` in `$XDG_CONFIG_HOME/systemd/user`.
 

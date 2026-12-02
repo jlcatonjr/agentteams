@@ -209,7 +209,7 @@
         "enabled": {
           "type": "boolean",
           "default": false,
-          "description": "Off by default. When on, repo must equal team_repo and the gh backend must be configured."
+          "description": "Off by default. When on, repo must equal team_repo and the gh backend must be configured with backends.gh.sha256 set."
         },
         "repo": {
           "type": "string",
@@ -264,7 +264,7 @@
           }
         }
       },
-      "description": "The issues and pull requests a notice draft may comment on. A draft for any other target, or whose body references another issue or pull request (owner/repo#N, #N, or a github.com/OWNER/REPO/(issues|pull)/N URL), is refused."
+      "description": "The issues and pull requests a notice draft may comment on. A draft for any other target, or whose body references another issue, pull request or commit (owner/repo#N, owner/repo@SHA, a bare #N or GH-N, or a github.com/OWNER/REPO/(issues|pull)/N URL), is refused."
     },
     "allowed_recipients": {
       "type": "array",

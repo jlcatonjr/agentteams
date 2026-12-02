@@ -622,7 +622,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   than 100 runs never clear. Commit statuses are not read. A backend that times out is killed with its children.
 - **Schemas:** `agentteams/schemas/collab-watch-config.schema.json` and `collab-watch-watchlist.schema.json`. A
   watchlist entry naming a repository the config doesn't list is refused.
-- Integrity-pinned (SEC-2026-11-30-collab-watch-design). The installers and the model reviewer come in later changes.
+- Integrity-pinned (SEC-2026-11-30-collab-watch-design). The send verb, the installer and the model reviewer are the
+  entries below.
 
 ### added (collab-watch: notice drafts and the operator-only send)
 
@@ -684,7 +685,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the operator passes `--repin-gh`.
 - Exit codes: 0 installed, 1 the snapshot's `validate` or first `poll` was refused, 2 refused before any unit file was
   written, 3 a unit file failed after another was written. `--interval` under 300 is refused.
-- `install.py`, `snapshot.py`, `units.py` and the three unit templates are integrity-pinned
+- `install.py`, `snapshot.py`, `units.py`, `pins.py`, `terminal.py`, `wheel_record.py` and the three unit templates are
+  integrity-pinned
   (SEC-2026-11-30-collab-watch-design, conditions 3, 7, 8, 10 and 11).
 
 ### added (collab-watch phase 2: the tool-less model reviewer, off by default, macOS only)
