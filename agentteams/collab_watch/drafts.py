@@ -83,11 +83,13 @@ MD_LINK_TARGET_RES = (
     re.compile(r"\]\(\s*<?([^\s)>]*)"),
     re.compile(r"\]:[ \t]*(?:\n[ \t>]*)?<?([^\s>]*)"),
 )
-#: A tag-like run for the fallback scan: from ``<`` to the next ``>`` or the end of the body.
-HTML_TAG_RE = re.compile(r"(?i)<[a-z][^>]*>?")
+#: A tag-like run for the fallback scan: from ``<`` to the next ``>`` outside quotes, or the end of the body. It reads
+#: every tag wherever it sits (in a comment, ``<xmp>`` or ``<style>`` too), so it doesn't depend on the parser.
+HTML_TAG_RE = re.compile(r"""(?i)<[a-z](?:[^>"']|"[^"]*"?|'[^']*'?)*>?""")
 #: URL-valued HTML attributes; ``srcset`` holds a comma-separated list of candidates.
 URL_ATTRS = frozenset({"href", "src", "srcset", "action", "formaction", "cite", "poster", "background", "longdesc",
                        "data", "xlink:href"})
+#: A URL-valued attribute in a tag-like run (quoted, single-quoted, unclosed or bare value): the fallback reading.
 URL_ATTR_RE = re.compile(r"(?i)(?<![a-z0-9_:-])(href|src|srcset|action|formaction|cite|poster|background|longdesc"
                          r"|data|xlink:href)\s*=\s*(?:\"([^\"]*)\"?|'([^']*)'?|([^\s>]*))")
 #: The only link targets a draft may use: an absolute web or mail URL, or a fragment of the comment's own page.
@@ -244,10 +246,15 @@ def _attr_targets(name: str, value: str) -> list[str]:
 def _check_link_targets(body: str) -> None:
     targets = [m.group(1) for pattern in MD_LINK_TARGET_RES for m in pattern.finditer(body)]
     parser = _UrlAttrs()
-    parser.feed(body)
-    parser.close()
+    try:
+        parser.feed(body)
+        parser.close()
+    except (AssertionError, ValueError) as exc:   # html.parser on markup it can't read (its internal asserts)
+        raise DraftError(f"the body's HTML can't be read ({type(exc).__name__}); simplify it") from exc
     attrs = list(parser.values)
-    for tag in HTML_TAG_RE.finditer(body):   # a second, regex reading: an unclosed tag, or one the parser skips
+    # A second, regex reading: an unclosed tag, or one the parser skips (inside a comment it reads differently from
+    # HTML5, or inside <script>, <style>, <xmp> or <noembed>).
+    for tag in HTML_TAG_RE.finditer(body):
         for m in URL_ATTR_RE.finditer(tag.group(0)):
             attrs.append((m.group(1), next(g for g in m.groups()[1:] if g is not None)))
     targets += [t for name, value in attrs for t in _attr_targets(name, value)]

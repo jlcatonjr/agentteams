@@ -191,6 +191,11 @@ def test_check_draft_accepts_a_url_reference_to_an_allowed_target(tmp_path: Path
     "[r]:\n  /octo-org/example/issues/20",
     '<img srcset="https://example.com/a.png 1x, /b.png 2x">',
     '<a href="/octo-org/example/issues/20"',
+    # Neither reading depends on html.parser's comment or raw-text handling (second review of #689).
+    '<!-- x --!><a title=">" href="/octo-org/example/issues/20">x</a>',
+    '<!--><a title=">" href="/octo-org/example/issues/20">x</a>',
+    '<xmp><a title=">" href="/octo-org/example/issues/20">x</a></xmp>',
+    '<style><a title="a>" href="/x"></style>',
     '<img src="https://example.com/a.png" srcset="/b.png 2x">',
     # Encoded forms are decoded before matching, like the reference checks.
     "[x](&#x2F;octo-org/example/issues/20)",
