@@ -122,10 +122,10 @@ def test_carve_out_applies_only_when_no_fixed_release_has_cleared_the_cooldown()
 
 def test_a_published_advisory_must_be_recorded_with_id_source_and_range():
     """Condition 2 (review of #693): an advisory the scan does not report is recorded with its id, source URL and
-    the affected range covering the installed version; a withdrawn or rejected advisory does not qualify. A
+    the affected range covering the installed or pinned version; a withdrawn or rejected advisory does not qualify. A
     scan-reported vulnerability keeps the no-extra-review path."""
     carve = _carve_out_text()
-    assert "must name its id, source URL and the affected range covering the installed version" in carve
+    assert "must name its id, source URL and the affected range covering the installed or pinned version" in carve
     assert "a withdrawn or rejected advisory does not qualify" in carve
     assert "A scan finding is its own record" in carve
 
