@@ -6,6 +6,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (managed-repository merge authorization, phase 1: the verifier) (#602)
+
+- **What changed:** a managed repository can carry an operator-signed
+  `.agentteams/managed-merge-authorization.json` (`agentteams/cli/managed_merge.py`). It names the management team
+  and its two GitHub identities (Tier 1 and dispatch), the managed workspaces, each one's base branches, the
+  release-only repositories and their release files, the required checks and the post-merge CI workflows by sha256.
+  `agentteams --verify-managed-merge --pr N` exits 0 only when all of these hold:
+  - the file verifies, the team dir is governed, and its decisions log is signed;
+  - no HALT stands on `managed-merge-authorization`, `managed-merge:` or `integration-merge`;
+  - the run is a `workflow_dispatch` of the default branch started by the signed dispatch identity, on a checkout
+    of the branch's live tip;
+  - the pull request qualifies as for `--merge-pr` against a signed base branch;
+  - the managed team's `@security` recorded a signed PASS
+    `managed-merge:<owner/name>:pr-<N>-<head>-<base>`, scoped to `team:<id>` and expiring within 24 hours.
+
+  A merge into the default branch is allowed only in a signed release-only repository, and never for a tagged or
+  release head or a change to a release file. New verbs: `--sign-managed-merge-authorization FILE` (operator-only)
+  and `--verify-managed-merge-authorization`. The file is a governance target (stem
+  `managed-merge-authorization-json`). `managed-merge-authorization` and `managed-merge` join `GATE_ACTIONS`, and
+  `--sign-decision` refuses a payload in the file's signing domain. The three new modules are integrity-pinned.
+- **Why:** management-repository merges in managed repositories had no verifiable authority (operator rulings
+  2026-11-21; `@security` CONDITIONAL PASS on the design).
+- **Impact:** inert until an operator signs a file in a managed repository. Nothing merges yet: phase 2 ships the
+  workflow that runs the verifier, along with the constitution section.
+
 ### security (collab-watch: a lost state never refiles, a plain 403 pauses one repository, oversized files are handled)
 
 - **What changed:**

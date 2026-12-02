@@ -262,11 +262,12 @@ def verify_signature(doc: dict, governance_dir: Path) -> None:
         raise DevMergeError(f"the signature does not verify against key {doc['key_id']!r}")
 
 
-def _halted(halt_dirs: tuple[Path, ...]) -> str | None:
+def _halted(halt_dirs: tuple[Path, ...], families: tuple[str, ...] = HALT_FAMILIES) -> str | None:
+    """Why a HALT on one of *families* (default :data:`HALT_FAMILIES`) in any of *halt_dirs* ends it, or None."""
     from agentteams.cli import security_gate
 
     for d in dict.fromkeys(halt_dirs):
-        for halt_family in HALT_FAMILIES:
+        for halt_family in families:
             try:
                 security_gate._assert_no_unretracted_halt(d, action=halt_family)
             except RuntimeError as exc:
@@ -387,7 +388,7 @@ def _check_name(item: dict) -> str:
 
 
 def pr_problem(*, repo: str, branch: str, default_branch: str, pull: dict, view: dict, required: list[dict],
-               files: list[str], signed_checks: list[str], runs: list[dict]) -> str | None:
+               files: list[str], signed_checks: list[str], runs: list[dict], allow_default: bool = False) -> str | None:
     """Why pull request *pull* may not be merged without the prompt, or None when every condition holds.
 
     Args:
@@ -400,6 +401,8 @@ def pr_problem(*, repo: str, branch: str, default_branch: str, pull: dict, view:
         files: Every path the pull request changes (renames: both names).
         signed_checks: The authorization's signed ``required_checks``: each must be reported for the head and passed.
         runs: Every GitHub Actions workflow run for the head commit (``actions/runs?head_sha=``).
+        allow_default: True only for a managed merge into a release-only repository's default branch
+            (:mod:`agentteams.cli.managed_merge`, which applies that case's own refusals); ``--merge-pr`` never sets it.
 
     Returns:
         A one-line reason, or None.
@@ -414,7 +417,7 @@ def pr_problem(*, repo: str, branch: str, default_branch: str, pull: dict, view:
         return "it comes from a fork or another repository"
     if str(base.get("ref") or "") != branch:
         return f"its base branch is {base.get('ref')!r}, not the signed integration branch {branch!r}"
-    if branch == default_branch or branch_refusal(branch):
+    if not (allow_default and branch == default_branch) and (branch == default_branch or branch_refusal(branch)):
         return f"{branch!r} is the default branch or a release line"
     if pull.get("state") != "open" or pull.get("merged"):
         return "it is not open"
@@ -766,15 +769,27 @@ def agent_session() -> str | None:
     return next((who for var, who in INVOKER_ENV_MARKERS if os.environ.get(var)), None)
 
 
-def sign_file(path: Path, team_dir: Path, *, confirm_sha256: str | None = None, allow_checkout: bool = False) -> int:
-    """Operator-only: sign an unsigned authorization file in place with the Ed25519 decision key.
+def sign_document(path: Path, team_dir: Path, *, kind: str, check: Callable[[object], dict],
+                  values: Callable[[dict], list[str]], verify: Callable[[dict, Path], None],
+                  describe: Callable[[dict], list[str]],
+                  fields: tuple[str, ...], rel: str, confirm_sha256: str | None = None,
+                  allow_checkout: bool = False) -> int:
+    """Operator-only: sign an unsigned merge-authorization file in place with the Ed25519 decision key.
 
-    Refuses inside an agent session, then shares ``--sign-toolchain-group``'s path: shape check, display, review
-    digest and confirmation, preflight (key file, integrity, install location), sign, verify, write.
+    The one signing path for the dev-merge and managed-merge authorizations. Refuses inside an agent session, then
+    shares ``--sign-toolchain-group``'s path: shape check, display, review digest and confirmation, preflight (key
+    file, integrity, install location), sign, verify, write.
 
     Args:
         path: The authorization file (``signature`` absent or replaced).
         team_dir: A governed team dir whose ``references/authorized-verify-keys`` holds the key.
+        kind: The review-digest kind (the file's governance stem).
+        check: Validates the unsigned document (``validate(doc, signed=False)``); raises ``DevMergeError``.
+        values: The document's signed values.
+        verify: Verifies the signed document against *team_dir*; raises ``DevMergeError``.
+        describe: The document to the lines shown before the digest (what signing authorizes, then each field).
+        fields: The file's fields, in the order they are written.
+        rel: Where the file is committed, relative to each workspace's root.
         confirm_sha256: ``--confirm-review-sha256`` (no terminal); None prompts on a terminal.
         allow_checkout: ``--allow-checkout-signing``.
 
@@ -793,7 +808,7 @@ def sign_file(path: Path, team_dir: Path, *, confirm_sha256: str | None = None, 
         doc = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(doc, dict):
             doc.pop("signature", None)
-        validate(doc, signed=False)
+        check(doc)
     except (OSError, json.JSONDecodeError, DevMergeError) as exc:
         print(f"Error: cannot sign {path}: {exc}", file=sys.stderr)
         return 1
@@ -805,31 +820,49 @@ def sign_file(path: Path, team_dir: Path, *, confirm_sha256: str | None = None, 
     if preflight is None:
         return 1
     keyfile, _overridden = preflight
-    print("About to sign the integration-branch merge authorization (the constitution's Integration-branch merge "
-          "authorization section: agents may merge a qualifying pull request into this branch without the merge "
-          "prompt, in these workspaces, until a HALT or key revocation):")
-    print(f"  branch      : {doc['branch']}")
-    print(f"  checks      : {', '.join(doc['required_checks'])}")
-    for w in doc["workspaces"]:
-        print(f"  workspace   : {w['repo']}  {w['team']}")
-    print(f"  sequence    : {doc['sequence']}")
-    print(f"  derives_from: {doc['derives_from']}")
-    print(f"  key_id      : {doc['key_id']}")
-    print(f"  values      : {json.dumps(signed_values(doc), ensure_ascii=True)}")
-    if not ops._confirm(ops.review_digest("dev-merge-authorization", doc, team_dir, doc["key_id"]), confirm_sha256):
+    print("\n".join(describe(doc)))
+    print(f"  values      : {json.dumps(values(doc), ensure_ascii=True)}")
+    if not ops._confirm(ops.review_digest(kind, doc, team_dir, doc["key_id"]), confirm_sha256):
         return 1
     private_pem = ops._read_operator_private_key(keyfile)
     if private_pem is None:
         return 1
     try:
-        doc["signature"] = sl.ed25519_sign(private_pem, signed_values(doc))
-        verify_signature(doc, team_dir)
+        doc["signature"] = sl.ed25519_sign(private_pem, values(doc))
+        verify(doc, team_dir)
     except (RuntimeError, DevMergeError) as exc:
         print(f"Error: {exc}. Nothing written.", file=sys.stderr)
         return 1
-    path.write_text(json.dumps({k: doc[k] for k in _FIELDS}, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
-    print(f"\nSigned {path}. Commit it at {AUTH_FILE_REL} in each listed workspace.")
+    path.write_text(json.dumps({k: doc[k] for k in fields}, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
+    print(f"\nSigned {path}. Commit it at {rel} in each listed workspace.")
     return 0
+
+
+def _describe(doc: dict) -> list[str]:
+    return ["About to sign the integration-branch merge authorization (the constitution's Integration-branch merge "
+            "authorization section: agents may merge a qualifying pull request into this branch without the merge "
+            "prompt, in these workspaces, until a HALT or key revocation):",
+            f"  branch      : {doc['branch']}", f"  checks      : {', '.join(doc['required_checks'])}",
+            *(f"  workspace   : {w['repo']}  {w['team']}" for w in doc["workspaces"]),
+            f"  sequence    : {doc['sequence']}", f"  derives_from: {doc['derives_from']}",
+            f"  key_id      : {doc['key_id']}"]
+
+
+def sign_file(path: Path, team_dir: Path, *, confirm_sha256: str | None = None, allow_checkout: bool = False) -> int:
+    """Operator-only: sign an unsigned integration-branch merge authorization in place (:func:`sign_document`).
+
+    Args:
+        path: The authorization file (``signature`` absent or replaced).
+        team_dir: A governed team dir whose ``references/authorized-verify-keys`` holds the key.
+        confirm_sha256: ``--confirm-review-sha256`` (no terminal); None prompts on a terminal.
+        allow_checkout: ``--allow-checkout-signing``.
+
+    Returns:
+        0 when signed and written, 1 otherwise (fail-closed).
+    """
+    return sign_document(path, team_dir, kind="dev-merge-authorization", check=lambda d: validate(d, signed=False),
+                         values=signed_values, verify=verify_signature, describe=_describe, fields=_FIELDS,
+                         rel=AUTH_FILE_REL, confirm_sha256=confirm_sha256, allow_checkout=allow_checkout)
 
 
 def verify_command(project_root: Path, governance_dir: Path, team_id: str, halt_dirs: tuple[Path, ...] = (),
@@ -866,6 +899,7 @@ __all__ = [
     "ACTION_FAMILY", "AUTH_FILE_REL", "AuthResult", "DevMergeError", "FAMILY", "FORBIDDEN_MERGE_FLAGS",
     "FORMAT_VERSION", "GhRunner", "HALT_FAMILIES", "HIGH_WATER_KEY", "MAX_HEAD_RUNS", "MAX_PR_FILES", "MAX_REQUIRED_CHECKS", "PURPOSE", "SCOPE", "SENSITIVE_FILES",
     "SENSITIVE_PREFIXES", "agent_session", "branch_refusal",
-    "load_authorization", "merge_action_id", "merge_pr", "pr_problem", "read_document", "run_gh", "sign_file",
+    "load_authorization", "merge_action_id", "merge_pr", "pr_problem", "read_document", "run_gh", "sign_document",
+    "sign_file",
     "signed_values", "validate", "verify_command", "verify_signature",
 ]

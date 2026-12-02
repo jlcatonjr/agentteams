@@ -331,6 +331,11 @@ def _main_dispatch(
         from agentteams.cli.dev_merge_commands import run_dev_merge
 
         return run_dev_merge(args)
+    if (getattr(args, "sign_managed_merge_authorization", None) or getattr(args, "verify_managed_merge", False)
+            or getattr(args, "verify_managed_merge_authorization", False)):
+        from agentteams.cli.managed_merge_commands import run_managed_merge
+
+        return run_managed_merge(args)
     if (getattr(args, "sign_toolchain_group", None) or getattr(args, "verify_toolchain_group", False)
             or getattr(args, "verify_toolchain_pin", None)):
         from agentteams.cli.toolchain_group_commands import run_toolchain_group

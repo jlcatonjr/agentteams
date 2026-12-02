@@ -1573,6 +1573,57 @@ Operator-only, and refused inside an agent session: `--sign-dev-merge-authorizat
 
 Read-only: verifies this workspace's `.agentteams/dev-merge-authorization.json` against `--output`'s governed team dir and the brief's integration branch. It checks the signature, the workspace binding by team id and git origin, HALTs, lineage and sequence. **Exit code:** `0` when `--merge-pr` would be authorized here, `1` otherwise.
 
+### `--verify-managed-merge`, `--pr`
+
+`--verify-managed-merge --pr N` is the verifier a managed repository's merge workflow runs before it merges pull
+request `N` for the management team (#602). It reads the operator-signed managed-merge authorization
+(`.agentteams/managed-merge-authorization.json`) and the managed team's decisions log from a checkout of the default
+branch, spends nothing and merges nothing. The workflow merges with `gh pr merge N --merge --match-head-commit <sha>`
+only on exit `0`; the last line of standard output is `head_sha=<sha>`. `--pr` takes an integer only. It refuses, with
+exit `2`, unless every condition holds:
+
+- the file verifies: Ed25519 signature, the Ed25519 backend installed, lineage, no HALT on
+  `managed-merge-authorization`, any `managed-merge:` action or `integration-merge` in any team dir's log, the
+  workspace binding by team id and git origin, and no sequence older than the one recorded;
+- the team dir is governed and its decisions log is signed. Where decision signing is off the file does not load;
+- the run is a GitHub Actions `workflow_dispatch` of the default branch in the signed repository, and both
+  `GITHUB_ACTOR` and `GITHUB_TRIGGERING_ACTOR` are the signed dispatch identity. The checkout is the default
+  branch's live tip;
+- the pull request qualifies as for `--merge-pr` (open, not a draft, not from a fork, `CLEAN`, every check and head
+  workflow run passed, the signed `required_checks` reported, no agent, workflow or governance path), and its base is
+  one of the signed `branches` for the repository;
+- a merge into the default branch needs the repository in the signed `release_only` list. Even then it refuses a
+  tagged head, a `release/*` or `chore/release-*` head branch, and a change to a signed `release_files` path;
+- the managed team's `@security` recorded a signed `PASS` with the id
+  `managed-merge:<owner/name>:pr-<N>-<head sha>-<base sha>`, a signed `scope` of exactly that id and
+  `team:<managed team id>`, and a signed `expires_at` no more than 24 hours after its signed date. The date must
+  carry a UTC offset. The base in the id must be the base branch's live tip. For a merge into the default branch, it
+  may instead be an ancestor of the tip whose only later change is the team's decisions log, since committing the
+  PASS moves that branch.
+
+Single use means the pull request closes when merged and the PASS expires. A retry on the same head and base within
+the PASS's lifetime verifies again. Phase 2 ships the workflow that runs this verb. `--output` names the team dir;
+`--team-id` as for `--verify-toolchain-group`. **Exit code:** `0` every condition holds; `2` not authorized; `1` an
+error.
+
+### `--sign-managed-merge-authorization`
+
+Operator-only, and refused inside an agent session: `--sign-managed-merge-authorization FILE` signs the
+managed-repository merge authorization in place with the Ed25519 decision key. The file's fields are `version`,
+`scope` (`managed-pr-merge`), `purpose`, `actors` (`team`: the management team; `tier1` and `dispatch`: two distinct
+GitHub identities), `workspaces` (`repo:<owner/name>` and `team:<id>` pairs; the management team may not be one),
+`branches` (each workspace's base branches), `release_only`, `release_files`, `required_checks`,
+`post_merge_workflows` (each a `.github/workflows/` path and its sha256), `sequence`, `key_id` and `derives_from`.
+The signature covers the purpose tag followed by one canonical JSON of every other field. Signing takes the same
+preflight, review digest and confirmation as `--sign-decision`, and `--sign-decision` refuses a decision whose payload
+begins with this file's purpose tag. **Exit code:** `0` signed, `1` otherwise.
+
+### `--verify-managed-merge-authorization`
+
+Read-only: verifies this workspace's `.agentteams/managed-merge-authorization.json` against `--output`'s governed team
+dir: the signature, decision signing on, HALTs, lineage, the workspace binding by team id and git origin, and the
+sequence. **Exit code:** `0` when it verifies here, `1` otherwise.
+
 ### `--orchestrator-model`, `--orchestrator-effort`, `--subagent-model`, `--subagent-effort`
 
 Override the brief's `agent_runtime` (agentteams #508; [agent runtime](api-reference/agent-runtime.md)) **for one run**.
