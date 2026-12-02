@@ -29,13 +29,20 @@ from agentteams.collab_watch.review_install import (
     store_key,
 )
 from agentteams.collab_watch.state import State
-from tests._collab_watch_fakes import raw_config, write_exe
+from tests._collab_watch_fakes import raw_config, vet_test_goose, write_exe
 from tests.test_collab_watch_install import (  # noqa: F401  (setup is a fixture)
     FakeRun,
     _install,
     setup,
 )
 from tests.test_collab_watch_reviewer import GOOD, KEY, Rig
+
+
+@pytest.fixture(autouse=True)
+def _vetted_goose(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests exercise the reviewer's machinery with a stand-in vetted Goose (the shipped table is empty)."""
+    vet_test_goose(monkeypatch)
+
 
 NOW = dt.datetime(2026, 11, 30, 12, tzinfo=dt.UTC)
 EGRESS = 40001

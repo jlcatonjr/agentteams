@@ -207,6 +207,12 @@ It sends nothing. It refuses:
 - any `github.com` URL that isn't exactly an allowed target's `/OWNER/REPO/(issues|pull)/N` page, optionally with a
   trailing `/` or a `#fragment`. That covers any subdomain (`api.`, `gist.`), any scheme or none and any case. It also
   covers another page of an allowed target, such as `/pull/19/files` or `?diff=split`;
+- a link target that isn't absolute: in a Markdown inline link or a reference definition (anywhere, in a quote or a
+  list item too, so prose shaped like `[x]: y` is refused as well), or an HTML URL attribute (`href`, `src`, every
+  `srcset` candidate and the like, read as a browser reads the tag), anything but an `http://`, `https://` or
+  `mailto:` URL or a bare `#fragment`. An empty target is refused. GitHub
+  resolves `/owner/repo/issues/N`, `//host/path`, `https:/path`, `../pull/N` and a bare `N` against the comment's own
+  page, so each could reach an issue the checks above never see;
 - a body that `agentteams.scan.scan_content` flags, or one holding control characters or bidirectional overrides.
 
 The mention and reference checks run on the body as written. They run again after HTML character references
@@ -260,9 +266,10 @@ config, so it can't exempt anything. A grant is a decision row with:
 
 `governance_dir` must be governed (`enforce_decision_signing`), so the row must carry the operator's **Ed25519**
 signature. A valid HMAC signature is not sufficient. The first send spends the row and registers it in the exception
-registry, under the aggregate cap, with a 90-day sunset from its signed date. Later sends to that repository carry
-over through the registry entry, which re-verifies its row each time: one grant per repository, not per send. A HALT
-on the grant's id or on the `collab-send-target` family ends it. Only this machinery ships; no grant does.
+registry, under the aggregate cap. Its sunset is 90 days from its signed date, or the row's signed `expires_at` when
+that is earlier. Later sends to that repository carry over through the registry entry, which re-verifies its row each
+time, `expires_at` included: one grant per repository, not per send. A HALT on the grant's id or on the
+`collab-send-target` family ends it. Only this machinery ships; no grant does.
 
 ## Installing the service
 
@@ -453,9 +460,13 @@ day cap, at the same cost as reviews. Exit codes: 0 passed, 1 a check failed (re
 
 **Installing.** With the reviewer enabled on macOS, `install`:
 
-1. pins Goose's path, version and sha256 in `reviewer.goose`. The version must be a vetted release (1.37.0) past Rule
-   S-10's 14-day cooldown. A Goose whose hash differs from the config's pin is refused unless the operator passes
-   `--repin-goose`;
+1. pins Goose's path, version and sha256 in `reviewer.goose`. The version must be a vetted release past Rule S-10's
+   14-day cooldown. **No release is vetted at present:** 1.37.0, the release the reviewer was built against, was
+   withdrawn under an `@security` HALT (SEC-2026-12-02-collab-watch-goose-s10) because it is in range of three high
+   advisories (GHSA-r5pp-p5r8-466r, GHSA-5pvv-4hwj-j3mj, GHSA-48cx-gcc2-3hmh, fixed in 1.61.1), so `install` refuses
+   every Goose. A config already pinned to 1.37.0 stops reviewing, and `health` and `selftest` say why. A re-pin
+   (1.61.1 or later) is a code change and a review. A Goose whose hash differs from the config's pin is refused
+   unless the operator passes `--repin-goose`;
 2. shows the data-sharing disclosure and asks the operator to type `KEY`, or `SKIP` to keep a stored key. `KEY` runs
    `security add-generic-password` for the service `agentteams-collab-watch-reviewer` and account `openrouter`, with
    `-w` last and no value, on the operator's terminal,
@@ -517,5 +528,6 @@ Goose does with them.
 
 *Security:* SEC-2026-11-30-collab-watch-design (ALLOW-WITH-CONDITIONS); SEC-2026-11-30-collab-watch-engine-impl
 (CONDITIONAL PASS, M1-M6); SEC-2026-11-30-collab-watch-reviewer-design (ALLOW-WITH-CONDITIONS, the phase 2
-reviewer). Designs: `references/plans/2026-11-30-collab-watch-design.plan.md` and
-`references/plans/2026-11-30-collab-watch-reviewer-design.plan.md`.
+reviewer); SEC-2026-12-01-collab-watch-config-relax (ALLOW-WITH-CONDITIONS, the argv PII scan and branch names);
+SEC-2026-12-01-collab-watch-f7-f9-impl (CONDITIONAL PASS); SEC-2026-12-01-collab-watch-reviewer-impl (CONDITIONAL
+PASS) and SEC-2026-12-01-collab-watch-reviewer-keychain-verify (PASS).
