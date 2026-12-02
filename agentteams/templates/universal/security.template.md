@@ -237,8 +237,8 @@ vets the pathway; this rule vets the release.{S10_COOLDOWN_MOOT}
   `@security` before install
 - ✅ **Package-release cooldown — default 14 days, configurable per project, all
   ecosystems:** if a release is less than 14 days old, wait before installing it. This
-  governs every update and installation through any package manager or installer. Upgrading an already-installed package through
-  its distribution's own curated security channel (apt/dnf/apk with a DSA/USN/RHSA-backed
+  governs every update and installation through any package manager or installer. Upgrading an
+  already-installed package through its distribution's own curated security channel (apt/dnf/apk with a DSA/USN/RHSA-backed
   update) is remediation, not adoption — the cooldown and the latest-stable rule do not
   apply there (third-party repositories, PPAs, and vendor-added apt/dnf sources are not
   that channel)
@@ -257,8 +257,8 @@ vets the pathway; this rule vets the release.{S10_COOLDOWN_MOOT}
   to justify a newer release inside the window. The fix need not be the latest stable release
   (the smallest fixed release on the line, or a backport, is fine). A scan finding is its own
   record. For any other advisory, the `@security` clearance or decisions-log row must name its
-  id, source URL and the affected range covering the installed version; a withdrawn or rejected
-  advisory does not qualify. The carve-out covers only the affected packages (and the
+  id, source URL and the affected range covering the installed or pinned version; a withdrawn or
+  rejected advisory does not qualify. The carve-out covers only the affected packages (and the
   dependencies their fix pulls in), and the fix must still pass the vulnerability search (no
   known vulnerability, no OSV `MAL-*` entry) and Rule S-9's identity check. Everything else in
   the change stays under both rules{S10_COOLDOWN_MOOT}
