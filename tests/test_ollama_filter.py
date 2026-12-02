@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import http.client
 import json
+import select
 import socket
 import threading
 import time
@@ -131,6 +132,10 @@ def chain() -> Any:
     upstream.shutdown()
 
 
+def _host(port: int) -> bytes:
+    return f"127.0.0.1:{port}".encode()
+
+
 def _call(port: int, method: str, path: str, body: bytes | None = None) -> tuple[int, bytes]:
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     try:
@@ -199,7 +204,8 @@ def test_a_padded_transfer_encoding_header_never_reaches_ollama(chain: Any) -> N
     header (dropped by the allowlist), Ollama never sees it, and the body is framed by Content-Length."""
     port, *_ = chain
     ok = _b({"model": PIN, "messages": []})
-    raw = (b"POST /api/chat HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: "
+    raw = (b"POST /api/chat HTTP/1.1\r\nHost: " + _host(port)
+           + b"\r\nContent-Type: application/json\r\nContent-Length: "
            + str(len(ok)).encode() + b"\r\nTransfer-Encoding : chunked\r\n\r\n" + ok)
     with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
         sock.sendall(raw)
@@ -215,8 +221,9 @@ def test_nothing_pipelined_after_a_refusal_is_served(chain: Any) -> None:
     """M4: a refusal closes the connection, so a second request on it never reaches Ollama."""
     port, *_ = chain
     ok = _b({"model": PIN, "messages": []})
-    raw = (b"POST /api/pull HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n{}"
-           b"POST /api/chat HTTP/1.1\r\nHost: x\r\nContent-Length: " + str(len(ok)).encode() + b"\r\n\r\n" + ok)
+    raw = (b"POST /api/pull HTTP/1.1\r\nHost: " + _host(port) + b"\r\nContent-Length: 2\r\n\r\n{}"
+           b"POST /api/chat HTTP/1.1\r\nHost: " + _host(port) + b"\r\nContent-Length: " + str(len(ok)).encode()
+           + b"\r\n\r\n" + ok)
     with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
         sock.sendall(raw)
         data = b""
@@ -327,3 +334,111 @@ def _eventually_200(port: int, deadline_s: float = 10.0) -> bool:
 def test_a_worker_count_out_of_range_is_refused(workers: Any) -> None:
     with pytest.raises(F.FilterConfigError, match="workers"):
         F.start(model=PIN, workers=workers)
+
+
+# --- F5: a request must arrive whole within the read deadline ------------------------------------------------------
+
+def _drip_held_open(port: int, head: bytes, drip: bytes, seconds: float) -> bool:
+    """Send *head*, then *drip* one byte every 0.1 s (well inside the idle timeout); True if the server kept the
+    connection open for *seconds*."""
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
+        sock.sendall(head)
+        end = time.monotonic() + seconds
+        for byte in drip:
+            if time.monotonic() > end:
+                return True
+            time.sleep(0.1)
+            try:
+                sock.sendall(bytes([byte]))
+                if select.select([sock], [], [], 0)[0] and sock.recv(4096) == b"":   # the server closed it
+                    return False
+            except OSError:
+                return False
+    return True
+
+
+@pytest.fixture()
+def tight(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """One worker, a 1 s idle timeout and a 1.5 s request deadline."""
+    monkeypatch.setattr(F, "IDLE_TIMEOUT_S", 1.0)
+    monkeypatch.setattr(F, "REQUEST_READ_DEADLINE_S", 1.5)
+    _FakeOllama.seen, _FakeOllama.show = [], {"details": {}}
+    upstream = _upstream()
+    srv = F.start(model=PIN, upstream=f"127.0.0.1:{upstream.server_address[1]}", workers=1)
+    yield srv.server_address[1]
+    srv.shutdown()
+    upstream.shutdown()
+
+
+def test_a_slow_drip_request_is_closed_at_the_deadline_and_frees_its_slot(tight: int) -> None:
+    """F5: every byte arrives inside the idle timeout, yet the request is cut off once the deadline passes."""
+    head = b"POST /api/chat HTTP/1.1\r\nHost: " + _host(tight) + b"\r\n"
+    assert not _drip_held_open(tight, head, b"X-Pad: " + b"a" * 1000, seconds=5.0)
+    assert _eventually_200(tight, deadline_s=3.0)
+
+
+def test_a_slow_drip_body_is_closed_at_the_deadline(tight: int) -> None:
+    """F5: the deadline covers the body too, so the drip can't move past the headers."""
+    head = b"POST /api/chat HTTP/1.1\r\nHost: " + _host(tight) + b"\r\nContent-Length: 1000\r\n\r\n"
+    assert not _drip_held_open(tight, head, b" " * 1000, seconds=5.0)
+    assert _FakeOllama.seen == []
+
+
+def test_a_request_inside_the_deadline_is_served_after_a_pause(tight: int) -> None:
+    """Control: a head sent in two parts, paused under both limits, is forwarded."""
+    ok = _b({"model": PIN, "messages": []})
+    with socket.create_connection(("127.0.0.1", tight), timeout=10) as sock:
+        sock.sendall(b"POST /api/chat HTTP/1.1\r\nHost: " + _host(tight) + b"\r\n")
+        time.sleep(0.5)
+        sock.sendall(b"Content-Length: " + str(len(ok)).encode() + b"\r\n\r\n" + ok)
+        assert sock.recv(4096).startswith(b"HTTP/1.1 200 ")
+    assert _FakeOllama.seen == [("POST", "/api/chat")]
+
+
+# --- F6: DNS rebinding — the Host must be the filter itself, and no Origin is served -------------------------------
+
+def _raw(port: int, headers: bytes) -> bytes:
+    ok = _b({"model": PIN, "messages": []})
+    req = (b"POST /api/chat HTTP/1.1\r\n" + headers + b"Content-Type: application/json\r\nContent-Length: "
+           + str(len(ok)).encode() + b"\r\n\r\n" + ok)
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
+        sock.sendall(req)
+        sock.shutdown(socket.SHUT_WR)   # the request is complete: the reply (keep-alive or not) ends at EOF
+        data = b""
+        while chunk := sock.recv(4096):
+            data += chunk
+        return data
+
+
+@pytest.mark.parametrize("host", [b"evil.example", b"evil.example:{port}", b"127.0.0.1.nip.io:{port}", b"127.0.0.1",
+                                  b"localhost", b"127.0.0.1:1", b"[::1]:{port}", b"0.0.0.0:{port}", None, b"two"])
+def test_a_request_not_addressed_to_the_filter_is_refused(chain: Any, host: bytes | None) -> None:
+    port, *_ = chain
+    if host == b"two":
+        headers = b"Host: " + _host(port) + b"\r\nHost: evil.example\r\n"
+    else:
+        headers = b"" if host is None else b"Host: " + host.replace(b"{port}", str(port).encode()) + b"\r\n"
+    reply = _raw(port, headers)
+    assert reply.startswith(b"HTTP/1.1 403 ") and b"Host header" in reply and _FakeOllama.seen == []
+
+
+@pytest.mark.parametrize("origin", [b"http://evil.example", b"http://127.0.0.1:{port}", b"null"])
+def test_a_request_with_an_origin_is_refused(chain: Any, origin: bytes) -> None:
+    port, *_ = chain
+    reply = _raw(port, b"Host: " + _host(port) + b"\r\nOrigin: " + origin.replace(b"{port}", str(port).encode())
+                 + b"\r\n")
+    assert reply.startswith(b"HTTP/1.1 403 ") and b"Origin" in reply and _FakeOllama.seen == []
+
+
+@pytest.mark.parametrize("host", [b"127.0.0.1:{port}", b"localhost:{port}", b"LocalHost:{port}"])
+def test_a_request_addressed_to_the_filter_is_served(chain: Any, host: bytes) -> None:
+    port, *_ = chain
+    reply = _raw(port, b"Host: " + host.replace(b"{port}", str(port).encode()) + b"\r\n")
+    assert reply.startswith(b"HTTP/1.1 200 ") and _FakeOllama.seen == [("POST", "/api/chat")]
+
+
+@pytest.mark.parametrize(("hosts", "origins", "ok"), [(["localhost:80"], [], True), (["127.0.0.1:80"], [], True),
+                                                     (["localhost:81"], [], False), ([], [], False),
+                                                     (["localhost:80"], ["http://localhost:80"], False)])
+def test_check_host_origin(hosts: list[str], origins: list[str], ok: bool) -> None:
+    assert (F.check_host_origin(hosts, origins, 80) is None) is ok

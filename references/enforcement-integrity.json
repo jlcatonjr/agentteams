@@ -181,7 +181,7 @@
     "agentteams/model_providers/_stub.py": "a855495bac591ac4458ba7477268f902affd7876a5b4ee23887c773182cd35aa",
     "agentteams/model_providers/_transport.py": "1545009d64a4f501a30d1a22b32c9ab5a8872480093d0e1dae17132908026b61",
     "agentteams/model_providers/_validate.py": "9123e17ab90a44eefd8323686bea4ed66a88e65dcc777535196afd71dc937ade",
-    "agentteams/ollama_filter.py": "af424afc86799b850fdcd586aa843e8d83cdff6370dcb1c9811222b091366d75",
+    "agentteams/ollama_filter.py": "d6e380bad02dee61892fe0c2234ba9303d164872ba3788427592a6209db1c9b0",
     "agentteams/prompt_roots.py": "fdfc8d2df617ae0f452a35030369401f2f3c4e54663bb5b900f9d46f8d283db8",
     "agentteams/proposal_policy.py": "1432a649589b0cd348a901622503aad5e487d7568ec5ad1fe786124e613cbdff",
     "agentteams/proposal_run.py": "fd14eea0d3b8e298c9704d40eea0a01e297abeec7598a43fe103d4da1fb3f529",

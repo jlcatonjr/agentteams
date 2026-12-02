@@ -286,10 +286,16 @@ def _write_store_sentinel(root: Path, framework: str, *, dry_run: bool) -> list[
 
 
 def _projected_privilege_manifest(root: Path, framework: str, privilege: dict[str, Any]) -> dict[str, Any]:
-    """Build the privilege-bearing manifest a projection renders the boundary from (P00: carries ``os_sandbox``)."""
+    """Build the privilege-bearing manifest a projection renders the boundary from (P00: carries ``os_sandbox``).
+
+    Raises:
+        ValueError: An exclusive goose egress reaching Ollama unfiltered (``checked_goose_egress``, as build_manifest).
+    """
+    from agentteams.frameworks._goose_egress import checked_goose_egress
     from agentteams.host_features import merge_profile_features
 
     profile = privilege.get("privilege_profile")
+    checked_goose_egress(privilege.get("goose_egress_proxy"), framework, profile)  # F4: sync refuses it too
     manifest: dict[str, Any] = {
         "project_name": "SyncedTeam",
         "privilege_profile": profile,
@@ -632,7 +638,8 @@ def _check_projected_write_roots(
     """
     from agentteams.sandbox_state import effective_sandbox_state
 
-    if not any(effective_sandbox_state(_projected_privilege_manifest(root, fw, privilege)).os for fw in frameworks):
+    # A list, not a short-circuiting any(): every framework's manifest refusal (F4 goose egress) fires before a write.
+    if not any([effective_sandbox_state(_projected_privilege_manifest(root, fw, privilege)).os for fw in frameworks]):
         return  # P00: no projected boundary consumes the roots
     from agentteams.cli.write_root_policy import live_claude_allow_write
     from agentteams.frameworks._write_roots import (
@@ -894,6 +901,8 @@ def run_sync(
     changed = _detect_changed_frameworks(root, fws, anchor)
     if not changed:
         return SyncResult(note="no framework changed since last sync")
+    if early := _read_brief_privilege(root):  # F4: a refused projection (write root, egress) stops before any write
+        _check_projected_write_roots(root, early, fws, accepted_write_roots)
 
     refuse_missing_pin(framework_agents_dir(root, pin), pin)
     refuse_unsafe_pin_instructions(root, pin_doc, load_canonical(canonical_dir))
