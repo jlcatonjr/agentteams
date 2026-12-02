@@ -22,6 +22,7 @@ facts against the current `origin/dev` (these files were written on 2026-11-15 a
 | [handoff-trustroot-fp.md](handoff-trustroot-fp.md) | The handoff writer refuses trust-root words in commit messages | open | `agentteams/sandbox_handoff.py`, `tests/test_sandbox_handoff.py`, `CHANGELOG.md` |
 | [dev-merge-template.md](dev-merge-template.md) | A built-in handoff for a local merge into `dev` that survives `dev` moving | open | `agentteams/sandbox_handoff.py`, its tests, `docs_src/api-reference/sandbox-handoff.md`, possibly the universal template, `references/git-procedures.md` §G |
 | [append-row-release.md](append-row-release.md) | After the release: confirm the `append_row` fix on `main`, clear empty log records, sweep the branch | waiting on the next release | governance logs (local), `agentteams/governance_logs.py`, possibly `agentteams/governance_log_repair.py` |
+| [knowledge-refresh-followups.md](knowledge-refresh-followups.md) | Eight items the knowledge-refresh change left open (notes sync, launchd unit, memory index, template citations, orphan removal, graph for other frameworks, pinning, live hook verification) | open | `agentteams/agent_doc_sync.py`, `agentteams/memory_index.py`, `agentteams/graph.py`, `agentteams/templates/universal/`, `scripts/install-agent-doc-sync.sh` |
 
 ## Order
 

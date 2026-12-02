@@ -684,3 +684,24 @@ def test_marker_list_matches_update_lock():
     block = gh._render_hook_block("/x")
     for name, invoker in INVOKER_ENV_MARKERS:
         assert f'"${{{name}:-}}"' in block and f"_at_agent={invoker}" in block, name
+
+
+def test_write_if_changed_keeps_the_file_mode_and_leaves_no_temp_file(tmp_path: Path, monkeypatch) -> None:
+    """The write goes through an exclusively created temp file and a rename (a planted name is never followed),
+    keeps an existing file's mode, and cleans up when the write fails."""
+    target = tmp_path / "references" / "pipeline-graph.md"
+    assert gh._write_if_changed(target, "one\n", dry_run=False) == (True, True)
+    target.chmod(0o600)
+    assert gh._write_if_changed(target, "two\n", dry_run=False) == (True, True)
+    assert target.read_text(encoding="utf-8") == "two\n" and (target.stat().st_mode & 0o777) == 0o600
+    assert gh._write_if_changed(target, "two\n", dry_run=False) == (False, False)
+    assert sorted(p.name for p in target.parent.iterdir()) == ["pipeline-graph.md"]
+
+    def boom(self, mode):  # the step after the content is written
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "chmod", boom)
+    with pytest.raises(OSError):
+        gh._write_if_changed(target, "three\n", dry_run=False)
+    assert target.read_text(encoding="utf-8") == "two\n"
+    assert sorted(p.name for p in target.parent.iterdir()) == ["pipeline-graph.md"]

@@ -172,7 +172,8 @@ Teams under the switch ship `references/mcp-need.reference.md`, the agent MCP-ne
 
 Since 2026-10-07 agentteams ships a catalogue (`agentteams/templates/mcp/`, API page `mcp_catalog`):
 - **On by default wherever an MCP host-feature token is set:** `agentteams-recall` (memory and code index
-  queries; never refreshes) and `agentteams-gitread` (read-only git in an isolated `git`). Both are first-party
+  queries; never refreshes), `agentteams-gitread` (read-only git in an isolated `git`) and
+  `agentteams-knowledge` (the knowledge-refresh report as a tool; changes nothing). All are first-party
   and read-only, so Goose and Codex wire them; Claude gets them in the inert file. Codex withholds them unless
   the brief lists them in `mcp_catalog`, because Codex ignores `scope`.
 - **Opt-in templates, emitted inert:** `github-read`, `github-write` (an exact tool allowlist, with no merge and
@@ -188,7 +189,7 @@ Since 2026-10-07 agentteams ships a catalogue (`agentteams/templates/mcp/`, API 
   - fill `pin.digest` with the release's sha256 or the image digest; never activate a GitHub server without it;
   - activate `fetch` only with `--proxy-url` pointing at a proxy that refuses private, loopback and link-local
     addresses;
-  - `agentteams-recall` and `agentteams-gitread` run `agentteams` from PATH in the directory the client launches
+  - `agentteams-recall`, `agentteams-gitread` and `agentteams-knowledge` run `agentteams` from PATH in the directory the client launches
     them in; gitread refuses unless that is the work-tree root, and refuses a `.git`, `commondir` or object alternates that
     reach a repository outside the project.
 - **`gh pr merge` is routed to the operator** by the constitutional gate where hooks run. `pr-notifier` has no

@@ -42,10 +42,13 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
 from agentteams import emit, graph as _graph
+from agentteams.knowledge_hooks import BEGIN as _KN_BEGIN, END as _KN_END
+from agentteams.knowledge_hooks import install_event_hooks as _kn_install, render_block as _kn_block
 
 # Paths within a project of the generated maps.
 GRAPH_REL_PATH = "references/pipeline-graph.md"          # agent topology (md)
@@ -70,7 +73,8 @@ _ENV_GUARD_END = "# <<< AGENTTEAMS:env-file-guard <<<"
 # The pre-push API review check (#447 b) lives in the pre-push hook, off unless agentteams.apiReviewPrePush is set.
 _PRE_PUSH_BEGIN = "# >>> AGENTTEAMS:api-review-pre-push >>>"
 _PRE_PUSH_END = "# <<< AGENTTEAMS:api-review-pre-push <<<"
-_BLOCK_SENTINELS = ((_ENV_GUARD_BEGIN, _ENV_GUARD_END), (_HOOK_BEGIN, _HOOK_END), (_PRE_PUSH_BEGIN, _PRE_PUSH_END))
+_BLOCK_SENTINELS = ((_ENV_GUARD_BEGIN, _ENV_GUARD_END), (_KN_BEGIN, _KN_END), (_HOOK_BEGIN, _HOOK_END),
+                    (_PRE_PUSH_BEGIN, _PRE_PUSH_END))
 
 # Recovers the project name the pipeline last wrote, so the refresh preserves it
 # rather than re-inferring (which could differ and cause churn).
@@ -330,7 +334,17 @@ def _write_if_changed(path: Path, content: str, *, dry_run: bool) -> tuple[bool,
     changed = old != content
     if changed and not dry_run:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
+        # Replaced whole, so a killed hook leaves no half file. mkstemp creates the temp file exclusively:
+        # a name planted there beforehand (a symlink, say) is never opened or followed.
+        mode = path.stat().st_mode & 0o777 if path.is_file() else 0o644  # keep an existing file's mode
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".agentteams-tmp")
+        try:
+            with open(fd, "w", encoding="utf-8") as fh:
+                fh.write(content)
+            Path(tmp).chmod(mode)
+            Path(tmp).replace(path)
+        finally:
+            Path(tmp).unlink(missing_ok=True)  # a failed write leaves nothing behind; after replace it is gone
         return True, True
     return changed, False
 
@@ -711,15 +725,18 @@ def install_pre_commit_hook(
         hp.record_in_git_config(repo_root, checkout, recorded)
         checkout, recorded = "", ""
         notice = f"hooks dir {target_dir} is inside the working tree: machine paths kept in .git/config"
-    block = _render_env_guard_block() + _render_hook_block(
+    # The knowledge-refresh blocks (agentteams.knowledge_hooks) go before the blocks that end in `exit`.
+    kn = {"recorded_python": recorded, "from_git_config": in_tree}
+    block = _render_env_guard_block() + _kn_block("pre-commit", checkout, **kn) + _render_hook_block(
         checkout, code_index_hook=code_index_hook, recorded_python=recorded, from_git_config=in_tree)
     existing = hook_path.read_text(encoding="utf-8") if hook_path.is_file() else None
     merged = _merge_hook_content(existing, block)
 
     push_path = target_dir / "pre-push"
     push_existing = push_path.read_text(encoding="utf-8") if push_path.is_file() else None
-    push_merged = _merge_hook_content(push_existing, _render_pre_push_block(
+    push_merged = _merge_hook_content(push_existing, _kn_block("pre-push", checkout, **kn) + _render_pre_push_block(
         checkout, recorded_python=recorded, from_git_config=in_tree))
+    _kn_install(target_dir, checkout, **kn)  # post-merge and post-rewrite
     if push_existing != push_merged:
         target_dir.mkdir(parents=True, exist_ok=True)
         push_path.write_text(push_merged, encoding="utf-8")

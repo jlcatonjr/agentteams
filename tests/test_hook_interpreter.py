@@ -315,8 +315,15 @@ def test_default_hooks_dir_install_is_unchanged(tmp_path: Path, monkeypatch):
     repo = _repo(tmp_path, env)
     monkeypatch.setattr(_hook_python, "recorded_interpreter", lambda root: _FAKE_PY)
     res = git_hooks.install_pre_commit_hook(repo, agentteams_path=_FAKE_CHECKOUT)
-    expected = "#!/bin/sh\n" + git_hooks._render_env_guard_block() + git_hooks._render_hook_block(
-        _FAKE_CHECKOUT, recorded_python=_FAKE_PY)
+    from agentteams import knowledge_hooks
+
+    expected = ("#!/bin/sh\n" + git_hooks._render_env_guard_block()
+                + knowledge_hooks.render_block("pre-commit", _FAKE_CHECKOUT, recorded_python=_FAKE_PY)
+                + git_hooks._render_hook_block(_FAKE_CHECKOUT, recorded_python=_FAKE_PY))
+    knowledge = knowledge_hooks.render_block("pre-commit", _FAKE_CHECKOUT, recorded_python=_FAKE_PY)
+    assert _FAKE_PY in knowledge and _FAKE_CHECKOUT in knowledge  # the knowledge block bakes the same paths
+    for event_hook in knowledge_hooks.EVENT_HOOKS:
+        assert _FAKE_PY in (res.hook_path.parent / event_hook).read_text(encoding="utf-8")
     assert res.hook_path.read_text(encoding="utf-8") == expected and res.notice == ""
     assert _run(repo, env, "config", "--local", "--get", "agentteams.hookImportPath").returncode != 0
 
