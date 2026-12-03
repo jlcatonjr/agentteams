@@ -390,6 +390,116 @@ Exit code 1 if issues found; use `--auto-correct` to attempt repairs (requires `
 
 ---
 
+## Post-Quantum Readiness
+
+> **Status.** This is operator guidance only. agentteams' own signatures are still Ed25519 in this release. Moving
+> them to ML-DSA is a separate design, `references/pqc-crypto-agility-design.md` in the repository (see also *What agentteams signs* below), and a report-only crypto-posture check is
+> planned for a later release. Curve and algorithm deny-lists are **pending the primary NSA advisory**: this page
+> fixes none, and cites CNSA 2.0 from CNSA 2.0 itself.
+
+A large quantum computer would break the public-key algorithms in use today (RSA, elliptic-curve Diffie-Hellman,
+ECDSA, EdDSA). Two risks follow, and they need different fixes:
+
+- **Harvest now, decrypt later.** Traffic recorded today can be decrypted once such a machine exists. Hybrid key
+  exchange fixes this, and it can be turned on now for SSH and TLS.
+- **Forged signatures.** Asymmetric signatures, including agentteams' signed decisions, grants and release tags, could
+  be forged later. Post-quantum signatures (ML-DSA) and a planned key rollover fix this.
+
+### SSH: prefer hybrid key exchange
+
+First check which hybrid algorithms your client knows. **List only names this prints.** An older client can
+reject a name it does not know, and then every `ssh` connection fails. `mlkem768x25519-sha256` needs OpenSSH 9.9 or
+later.
+
+```bash
+ssh -Q kex | grep -E 'mlkem|sntrup'                 # what this client supports
+```
+
+Then put them first in the client's `~/.ssh/config`. The `^` prefix places them ahead of the built-in default list
+instead of replacing it. With a client that knows all three:
+
+```
+Host *
+    KexAlgorithms ^mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com
+```
+
+Check the result:
+
+```bash
+ssh -G example-host | grep -i '^kexalgorithms'      # the effective list for one host
+ssh -v example-host true 2>&1 | grep 'kex: algorithm'   # what was negotiated
+```
+
+A server negotiates a hybrid algorithm only if its own `KexAlgorithms` allows one. A server whose list leaves out
+`mlkem…` and `sntrup…` falls back to classical `curve25519-sha256`. On a server you run, add the same algorithms to
+`sshd_config`'s `KexAlgorithms`. Some platform SSH clients ship a configuration that prefers classical curves, so
+check the effective list (`ssh -G`) rather than the documentation.
+
+### TLS: hybrid key exchange (X25519MLKEM768)
+
+- **Servers you run:** the TLS library must support ML-KEM; an older OpenSSL offers X25519 only. With a library that
+  supports it, offer the hybrid group first. For nginx, for example: `ssl_ecdh_curve X25519MLKEM768:X25519;`.
+- **Managed load balancers and CDNs:** choose the provider's post-quantum TLS policy where one exists. Report a
+  classical-only policy as a finding.
+- **Checking an endpoint:**
+
+  ```bash
+  openssl s_client -connect example.com:443 -groups X25519MLKEM768 </dev/null 2>&1 | grep -iE 'group|Negotiated|Temp Key'
+  ```
+
+  This needs OpenSSL 3.5 or later **on your machine**. An "unknown group" error comes from your client, not the
+  endpoint. With a capable client, a refused handshake or a classical group means the endpoint offers no hybrid key
+  exchange.
+
+Hybrid key exchange does not fix a weak TLS minimum version or unencrypted connections that are still allowed. Fix
+those first: they are classical weaknesses today, not post-quantum ones.
+
+### What agentteams signs, and what is unaffected
+
+| Mechanism | Algorithm | Quantum exposure |
+|---|---|---|
+| Operator decisions, grants, authorizations and other asymmetric signatures | Ed25519 | **Exposed.** A future attacker could forge them. Planned: ML-DSA-87 (CNSA 2.0), a hybrid Ed25519+ML-DSA-87 phase, and a key rollover that keeps existing signatures valid through the retirement snapshot. |
+| Waivers, management directives, decision-row HMACs | HMAC-SHA-256, keys of at least 32 bytes (`MIN_HMAC_KEY_BYTES`) | Not affected in practice. Symmetric keys of this size keep an adequate margin. |
+| Hash chains and digests | SHA-256 | Not affected in practice. |
+| Release tags | SSH-signed `git tag` | Exposed like any signature. Moves when OpenSSH and git support a post-quantum signature key. |
+| Encryption | none: agentteams encrypts nothing itself | Not applicable. For your own AES use, 256-bit keys keep an adequate margin. |
+
+The `[signing]` extra's `cryptography` release already provides ML-DSA, so moving the signatures needs no new
+dependency.
+
+"Not affected in practice" means adequate against known quantum attacks. It does not mean CNSA 2.0 conformance: CNSA
+2.0 specifies SHA-384 or stronger and ML-KEM-1024, while the hybrid SSH and TLS options above use ML-KEM-768.
+
+Until the design ships, keep the Ed25519 private keys offline and in the operator's custody, never where an agent
+session can read them.
+
+### Key rotation (outline)
+
+This applies once the design ships; ML-DSA keys cannot be added or used in this release. The design review
+(`references/pqc-crypto-agility-design.md`) is authoritative. The outline:
+
+1. Generate the new key offline and record its fingerprint.
+2. Add its verify key by committing its `.pub.pem` and re-pinning integrity. This is the existing governance edit, not
+   a signed authorization.
+3. Accept both keys for a stated window.
+4. Make sure every document that must stay valid is covered. `--retire-verify-key` snapshots the signatures in the
+   decisions log, the capability-grants log, the carve-out registry, the toolchain group and the dev-merge
+   authorization automatically; add others with `--retire-include`, or re-sign them under the new key. HALT rows need
+   nothing: a HALT binds whether or not it is signed. Before signing the snapshot, review every signature it adds.
+5. Retire the old key with `--retire-verify-key`, signing the retirement record **with the new key**.
+
+After retirement, the old key verifies only the signatures in its snapshot. Keys in the user-level
+`~/.config/agentteams/verify-keys/` are not covered by retirement (see `--retire-verify-key` in the CLI reference):
+remove the old key there.
+
+### Vendor-owned roots
+
+Keys and roots of trust held by a vendor are tracked, not fixed here. Examples are identity-provider token signing
+(for example RS256), cloud key-management key specs and TLS policies, source-host account and signing keys, CI OIDC
+tokens, and firmware or secure-boot roots. Record each vendor's stated post-quantum readiness and revisit it.
+
+---
+
 ## Governance Integration
 
 ### Constitutional Rules
