@@ -58,11 +58,11 @@ several directories for HALTs, so a HALT in any of them blocks.
 | `--merge-pr`, `--verify-dev-merge-authorization`, `--verify-managed-merge` | the governance directory, the team directory and every other agents directory in the project | the governance directory |
 | `--verify-toolchain-group`, `--verify-toolchain-pin` | the governance directory, the team directory and every other agents directory in the project | the governance directory (lineage rows) |
 | `--check-clearance` | `--output` (else the current directory), every generated team directory under each git root above it, and the `parent_team` named in its `references/agent-privilege.json` | `--output`, else the current directory |
-| `--sync-carveouts`, `--verify-carveouts` | the decision directory the carve-out registry names (one of the default agents directories) | the same directory |
+| `--sync-carveouts`, `--verify-carveouts` | the decision directory the carve-out registry names (one of the carve-out team directories, `carveouts.TEAM_DIRS`) | the same directory |
 | `--sign-decision` (its pre-signing HALT check) | `--output`, else `--project`, else the current directory | — |
 | `--wasm-pin-update … --remediation` | `--project`, else the current directory: **the project root, not a team directory** | the same directory |
 | collab-watch send and review | the absolute `governance_dir` in the collab-watch config | the same directory |
-| vulnscan remediation, publish and server-apply | the `governance_dir` signed into the grant | the same directory (server-apply); HALT only otherwise |
+| vulnscan remediation, publish and server-apply | the `governance_dir` signed into the grant (`vulnscan halts` only: else the config's `governance_dir`) | the same directory (server-apply); HALT only otherwise |
 
 **The governance directory** is what `s10_exempt_gate.governance_team_dir` returns for a team directory. It is
 the project's `.github/agents` when that directory exists, is not reached through a symbolic link, stays inside
