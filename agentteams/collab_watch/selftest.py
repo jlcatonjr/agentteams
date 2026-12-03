@@ -23,7 +23,8 @@ and each barrier probe has a positive control, so a failure proves the barrier a
    :data:`MAX_BYTES_PER_TOKEN` bytes a token).
 
 Checks 1-4 and 6 are barrier probes with positive controls; 5 and 7 are model canaries. Goose's version (run
-sandboxed) must be exactly the pinned version, a vetted release past Rule S-10's cooldown. Only when every check passes
+sandboxed) must be exactly the pinned version, a vetted release past Rule S-10's cooldown or admitted inside it by its
+security-fix carve-out. Only when every check passes
 is the record written: Goose's path, version and sha256, and the provider and model. Any failure removes the record,
 so review is off until the selftest passes again. Each model call counts ``1 + MAX_GOOSE_RETRIES`` against the day
 cap. ``install`` runs it once, live, after the first poll.

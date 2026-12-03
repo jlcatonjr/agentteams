@@ -96,24 +96,26 @@ class SecurityFix:
 
     Attributes:
         replaces: The withdrawn release whose advisories this release fixes.
-        advisories: ``(id, source URL, affected range)`` for each published advisory whose range covers *replaces*
-            and whose earliest fixed release is this one, so no fixed release has cleared the cooldown.
+        advisories: ``(id, source URL, affected range, patched version)`` for each published advisory whose range
+            covers *replaces* and whose earliest fixed release is this one, so no fixed release has cleared the
+            cooldown (a test holds the patched version equal to the record's release).
         ruling: The operator ruling and the ``@security`` decision that admitted it.
     """
 
     replaces: str
-    advisories: tuple[tuple[str, str, str], ...]
+    advisories: tuple[tuple[str, str, str, str], ...]
     ruling: str
 
 
 _GHSA_URL = "https://github.com/aaif-goose/goose/security/advisories/"
 #: Releases admitted inside Rule S-10's cooldown because they fix a withdrawn release's advisories. The carve-out lifts
 #: only the cooldown: the release must still be in :data:`GOOSE_RELEASES` and not withdrawn. Once the cooldown has run,
-#: the record changes nothing.
+#: the record changes nothing and is removed. Advisory data from ``gh api repos/aaif-goose/goose/security-advisories``
+#: on 2026-12-02 (``block/goose`` redirects there: the same repository id).
 GOOSE_SECURITY_FIXES: dict[str, SecurityFix] = {
     "1.61.1": SecurityFix("1.37.0", (
-        ("GHSA-5pvv-4hwj-j3mj", _GHSA_URL + "GHSA-5pvv-4hwj-j3mj", "< 1.61.1"),
-        ("GHSA-48cx-gcc2-3hmh", _GHSA_URL + "GHSA-48cx-gcc2-3hmh", ">= 1.0.0, <= 1.61.0"),
+        ("GHSA-5pvv-4hwj-j3mj", _GHSA_URL + "GHSA-5pvv-4hwj-j3mj", "< 1.61.1", "1.61.1"),
+        ("GHSA-48cx-gcc2-3hmh", _GHSA_URL + "GHSA-48cx-gcc2-3hmh", ">= 1.0.0, <= 1.61.0", "1.61.1"),
     ), "OP-2026-12-02-s10-cooldown-security-fix; SEC-2026-12-02-goose-1.61.1-repin"),
 }
 #: A model id: OpenRouter's ``vendor/model[:variant]`` or an Ollama ``name[:tag]``. No scheme, host or whitespace.

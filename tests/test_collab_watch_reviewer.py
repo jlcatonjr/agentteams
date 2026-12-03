@@ -266,7 +266,8 @@ def test_each_security_fix_record_names_advisories_covering_the_withdrawn_releas
     for version, fix in providers.GOOSE_SECURITY_FIXES.items():
         assert version in providers.GOOSE_RELEASES and version not in providers.GOOSE_WITHDRAWN
         assert fix.replaces in providers.GOOSE_WITHDRAWN and fix.advisories and "OP-2026-12-02" in fix.ruling
-        for ghsa, url, affected in fix.advisories:
+        for ghsa, url, affected, patched in fix.advisories:
+            assert patched == version, "cite an advisory only for its earliest fixed release"
             assert url == f"https://github.com/aaif-goose/goose/security/advisories/{ghsa}"
             assert ghsa in providers.GOOSE_WITHDRAWN[fix.replaces]
             assert _in_range(fix.replaces, affected) and not _in_range(version, affected)
@@ -531,6 +532,19 @@ def test_check_child_env_refuses_each_breach(tmp_path: Path, change: dict) -> No
         review_child.check_child_env(env, tmp_path, PROVIDERS["openrouter"], KEY)
 
 
+@pytest.mark.parametrize("name", ["GOOSE_MOIM_MESSAGE_FILE", "GOOSE_MOIM_MESSAGE_TEXT", "GOOSE_TLS_CERT_PATH",
+                                  "GOOSE_TLS_KEY_PATH", "GOOSE_CLIENT_CERT_PATH", "GOOSE_CLIENT_KEY_PATH",
+                                  "GOOSE_RECIPE_GITHUB_REPO", "GOOSE_RECIPE_PATH", "GOOSE_ALLOWLIST", "OLLAMA_API_KEY",
+                                  "OLLAMA_CLOUD_API_KEY", "OTEL_TRACES_SAMPLER", "OTEL_TRACES_SAMPLER_ARG"])
+def test_goose_1_61_1_names_are_denied_even_if_allowed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                         name: str) -> None:
+    """SEC-2026-12-02-goose-1.61.1-repin (4): a second barrier behind the allowlist, so widening it can't admit them."""
+    monkeypatch.setattr(review_child, "ALLOWED_ENV", review_child.ALLOWED_ENV | {name})
+    env = review_child.child_env(tmp_path, PROVIDERS["openrouter"], KEY, 40001, 400) | {name: "x"}
+    with pytest.raises(review_child.ChildRefused, match=name):
+        review_child.check_child_env(env, tmp_path, PROVIDERS["openrouter"], KEY)
+
+
 def test_check_child_env_accepts_the_built_environment(tmp_path: Path) -> None:
     env = review_child.child_env(tmp_path, PROVIDERS["openrouter"], KEY, 40001, 400)
     review_child.check_child_env(env, tmp_path, PROVIDERS["openrouter"], KEY)
@@ -577,7 +591,8 @@ def test_the_run_directory_is_removed_after_every_call(rig: Rig) -> None:
 
 # -------------------------------------------------------------------------------------------- condition 8: caps
 def test_each_goose_run_costs_one_plus_its_internal_retries() -> None:
-    """Goose 1.37.0: 3 transient retries plus one after a credential refresh (OpenRouter), 10 plus one (Ollama)."""
+    """Goose 1.61.1 (as 1.37.0): 3 transient retries plus one after a credential refresh (OpenRouter), 10 plus one
+    (Ollama)."""
     assert PROVIDERS["openrouter"].call_units == 5 and PROVIDERS["ollama"].call_units == 12
 
 

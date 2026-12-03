@@ -471,7 +471,7 @@ day cap, at the same cost as reviews. Exit codes: 0 passed, 1 a check failed (re
    GHSA-48cx-gcc2-3hmh, fixed in 1.61.1). A config still pinned to 1.37.0 stops reviewing, and `health` and
    `selftest` say why. Until its cooldown ends on 2026-12-10, 1.61.1 is admitted under Rule S-10's security-fix
    carve-out (operator ruling OP-2026-12-02-s10-cooldown-security-fix): no release fixing those two advisories had
-   cleared the cooldown, and `GOOSE_SECURITY_FIXES` records each advisory's id, source URL and affected range. The
+   cleared the cooldown, and `GOOSE_SECURITY_FIXES` records each advisory's id, source URL, affected range and patched version. The
    carve-out lifts only the cooldown, and the install output says which basis applied. Vetting another release is a
    code change and a review. A Goose whose hash differs from the config's pin is refused unless the operator passes
    `--repin-goose`;
@@ -531,7 +531,7 @@ Goose does with them.
 | `selftest.run_selftest(cfg, state_dir, *, deps=None)`, `selftest.check_barriers(...)`, `selftest.check_keyless_keychain(path)`, `selftest.check_canaries(...)`, `selftest.check_output_cap(raw, cap)` | The barrier selftest, the model canaries, the output-cap check, and the record it writes. |
 | `review_child.run_child(...)`, `review_child.child_profile(...)`, `review_child.child_env(...)`, `review_child.check_child_env(...)`, `review_child.Egress`, `review_child.start_proxy(allow)` | The sandboxed child: profile, environment and its check (`ChildRefused`), the egress, and key hygiene. |
 | `keystore.read_key(provider, ...)`, `keystore.check_key_access(...)`, `keystore.store_key_argv(provider)`, `keystore.default_keychain(...)`, `keystore.item_keychains(service, account=None, ...)` | The keychain read (`KeyUnavailable`), the installer's prompted store, and the keychains the selftest's probe names. |
-| `providers.PROVIDERS`, `providers.MAX_GOOSE_RETRIES`, `providers.check_goose_release(version, now)`, `providers.validate_reviewer(raw)` | The fixed provider list, Rule S-10 for Goose, and the `reviewer` block's validation. |
+| `providers.PROVIDERS`, `providers.MAX_GOOSE_RETRIES`, `providers.check_goose_release(version, now)`, `providers.GOOSE_SECURITY_FIXES`, `providers.SecurityFix`, `providers.validate_reviewer(raw)` | The fixed provider list, Rule S-10 for Goose (`check_goose_release` returns the publication time and the basis it was admitted on: past the cooldown, or the security-fix carve-out a `SecurityFix` record allows), and the `reviewer` block's validation. |
 | `review_install.pin_goose(raw, platform, run, *, now=None, repin=False)`, `review_install.store_key(cfg, platform, *, ask, out, interactive=None)` | The installer's Goose pin and key step. |
 
 *Security:* SEC-2026-11-30-collab-watch-design (ALLOW-WITH-CONDITIONS); SEC-2026-11-30-collab-watch-engine-impl
