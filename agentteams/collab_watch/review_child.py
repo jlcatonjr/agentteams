@@ -19,7 +19,7 @@ Everything the child gets is decided here (SEC-2026-11-30-collab-watch-reviewer-
   value is removed from stderr before ``scan_content`` reads it (:func:`redact`); and the run directory is removed
   with :func:`agentteams._sandbox_profiles.remove_tree` after every call.
 
-Goose names checked against the pinned 1.37.0 binary: the ``run`` flags from ``goose run --help``; the variables as
+Goose names checked against the pinned 1.61.1 binary: the ``run`` flags from ``goose run --help``; the variables as
 strings in the binary (their effect is not otherwise verified here; the network barrier holds either way).
 Integrity-pinned. Stdlib only.
 """
@@ -50,8 +50,13 @@ ALLOWED_ENV = frozenset({"PATH", "HOME", "TMPDIR", "LANG", "NO_COLOR", "GOOSE_MO
 #: Names refused outright (debug output can print a key; a host override would bypass the fixed provider list).
 DENIED_ENV = frozenset({"RUST_LOG", "RUST_BACKTRACE", "RUST_LIB_BACKTRACE", "GOOSE_DEBUG", "GOOSE_CODEX_DEBUG",
                         "GOOSE_CURSOR_AGENT_DEBUG", "OPENROUTER_HOST", "GOOSE_PATH_ROOT", "GOOSE_ADDITIONAL_CONFIG_FILES",
-                        "OTEL_EXPORTER_OTLP_ENDPOINT", "GITHUB_TOKEN", "GH_TOKEN"})
-DENIED_PREFIXES = ("GH_", "GITHUB_", "RUST_", "XDG_", "DYLD_", "LD_", "OTEL_EXPORTER")
+                        "OTEL_EXPORTER_OTLP_ENDPOINT", "GITHUB_TOKEN", "GH_TOKEN", "GOOSE_ALLOWLIST",
+                        "OLLAMA_API_KEY", "OLLAMA_CLOUD_API_KEY"})
+#: Prefixes refused outright. Beside the debug and host families, Goose 1.61.1's names that inject context
+#: (``GOOSE_MOIM_``), load TLS or client certificates, fetch recipes, or export traces
+#: (SEC-2026-12-02-goose-1.61.1-repin).
+DENIED_PREFIXES = ("GH_", "GITHUB_", "RUST_", "XDG_", "DYLD_", "LD_", "OTEL_EXPORTER", "OTEL_TRACES_", "GOOSE_MOIM_",
+                   "GOOSE_TLS_", "GOOSE_CLIENT_", "GOOSE_RECIPE_")
 #: Goose's settings that every child gets (names as strings in the pinned binary).
 FIXED_GOOSE_ENV = {"GOOSE_MODE": "chat", "GOOSE_DISABLE_KEYRING": "1", "GOOSE_TELEMETRY_ENABLED": "false",
                    "GOOSE_TELEMETRY_OFF": "1", "OTEL_SDK_DISABLED": "true"}

@@ -178,7 +178,7 @@ def proven_public(cfg: dict[str, Any], slug: str) -> bool:
 
 
 def child_argv(goose: str, provider: str, model: str, system: str = SYSTEM_PROMPT) -> list[str]:
-    """Goose's command line for one review (flags as ``goose run --help`` lists them in the pinned 1.37.0).
+    """Goose's command line for one review (flags as ``goose run --help`` lists them in the pinned 1.61.1).
 
     Args:
         goose: The pinned Goose's resolved path.
