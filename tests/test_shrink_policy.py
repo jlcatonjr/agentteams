@@ -426,3 +426,48 @@ def test_a_real_run_that_halted_exits_non_zero(tmp_path, capsys):
     clean = emit.emit_all([("demo.agent.md", NEW_RENDER)], output_dir=tmp_path, merge=True, yes=True,
                           shrink_policy="warn")
     assert _finalize_exit_code(clean, _args()) == 0
+
+
+def test_dry_run_halt_preview_says_the_real_run_refuses_without_a_sidecar(tmp_path):
+    """The preview must match the real run: refused, no sidecar, exit 1 (not 'preserved in a sidecar')."""
+    _setup(tmp_path)
+    result = emit.emit_all([("demo.agent.md", NEW_RENDER)], output_dir=tmp_path, merge=True, yes=True,
+                           dry_run=True, shrink_policy="halt")
+    lines = [n for n in result.notices if "demo.agent.md" in n and "real run" in n]
+    assert lines and all("refuse this file's write" in n and "no .lost sidecar" in n for n in lines)
+    assert not any("preserved in a .lost" in n for n in lines)
+
+
+def test_daily_maintenance_runs_steps_2_to_4_after_a_halt_and_exits_non_zero(tmp_path):
+    """SEC-2026-12-03-halt-shrink-exit: a step-1 halt never skips the scan, the tests or the drift check."""
+    import os
+    import shutil
+    import stat
+    import subprocess
+
+    repo = Path(__file__).resolve().parents[1]
+    root = tmp_path / "agentteams"
+    (root / "scripts").mkdir(parents=True)
+    (root / "agentteams").mkdir()
+    (root / "build_team.py").write_text("", encoding="utf-8")
+    shutil.copy(repo / "scripts" / "run_daily_security_maintenance.sh", root / "scripts")
+    bin_dir, log = tmp_path / "bin", tmp_path / "calls.log"
+    bin_dir.mkdir()
+    fake = (f"#!/bin/bash\necho \"$(basename \"$0\") $*\" >> {log}\n"
+            "if [ \"$1\" = - ]; then cat >/dev/null; echo offline:fresh:0; exit 0; fi\n"
+            "case \" $* \" in *\" --update \"*) exit \"${UPDATE_RC:-0}\";; esac\nexit 0\n")
+    for name in ("python", "pytest"):
+        (bin_dir / name).write_text(fake, encoding="utf-8")
+        (bin_dir / name).chmod(stat.S_IRWXU)
+
+    def run(update_rc: int) -> int:
+        log.write_text("", encoding="utf-8")
+        env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path), "UPDATE_RC": str(update_rc)}
+        return subprocess.run(["bash", str(root / "scripts" / "run_daily_security_maintenance.sh")], env=env,
+                              capture_output=True, text=True, timeout=60, check=False).returncode
+
+    assert run(1) == 1
+    calls = log.read_text(encoding="utf-8")
+    assert "--scan-security" in calls and "pytest" in calls and "--check" in calls
+    assert run(0) == 0   # control: no halt, clean exit
+    assert os.path.exists(log)

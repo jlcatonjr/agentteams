@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A halted file gets no `.lost` sidecar.** Nothing is replaced, so no sidecar is written and each notice says
   `not written: --shrink-policy=halt refused this file`, instead of a `recovery:` path implying the body was
   replaced. A template-owned fence's notice now says the old body goes to the sidecar *if replaced*.
+- **A `--dry-run` preview under `halt` says the same thing:** the real run will refuse the file, write no sidecar,
+  and exit 1.
+- **The daily security maintenance keeps going after a halt.** `scripts/run_daily_security_maintenance.sh` records
+  a failed step 1 (the self-team update), still runs the security scan, the security tests and the drift check, then
+  exits with step 1's code (@security SEC-2026-12-03-halt-shrink-exit), so a recurring shrink never silently skips
+  the scan.
 
 ### security (collab-watch: the reviewer is re-pinned to Goose 1.61.1 under Rule S-10's security-fix carve-out)
 
