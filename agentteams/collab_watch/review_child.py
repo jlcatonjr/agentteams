@@ -19,7 +19,7 @@ Everything the child gets is decided here (SEC-2026-11-30-collab-watch-reviewer-
   value is removed from stderr before ``scan_content`` reads it (:func:`redact`); and the run directory is removed
   with :func:`agentteams._sandbox_profiles.remove_tree` after every call.
 
-Goose names checked against the pinned 1.37.0 binary: the ``run`` flags from ``goose run --help``; the variables as
+Goose names checked against the pinned 1.61.1 binary: the ``run`` flags from ``goose run --help``; the variables as
 strings in the binary (their effect is not otherwise verified here; the network barrier holds either way).
 Integrity-pinned. Stdlib only.
 """

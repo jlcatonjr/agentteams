@@ -288,6 +288,24 @@ def test_install_pins_goose_after_rule_s10(tmp_path: Path, monkeypatch: pytest.M
     cwc.validate_config(raw)
 
 
+def test_install_pins_the_shipped_1_61_1_under_the_security_fix_carve_out(tmp_path: Path,
+                                                                         monkeypatch: pytest.MonkeyPatch) -> None:
+    """The shipped table, inside 1.61.1's cooldown: pinned, and the install line names the carve-out's advisories."""
+    from agentteams.collab_watch import providers
+    from tests._collab_watch_fakes import SHIPPED_GOOSE
+
+    monkeypatch.setattr(providers, "GOOSE_RELEASES", dict(SHIPPED_GOOSE[0]))
+    monkeypatch.setattr(providers, "GOOSE_WITHDRAWN", dict(SHIPPED_GOOSE[1]))
+    goose, sha = _goose(tmp_path)
+    monkeypatch.setattr("agentteams.collab_watch.review_install.find_tool", lambda name: str(goose))
+    raw, lines = pin_goose(_raw(goose), "darwin", _version_run(b" 1.61.1\n")[0],
+                           now=dt.datetime(2026, 12, 3, tzinfo=dt.UTC))
+    assert raw["reviewer"]["goose"] == {"path": str(goose), "version": "1.61.1", "sha256": sha}
+    assert any("security-fix carve-out" in line and "GHSA-5pvv-4hwj-j3mj" in line for line in lines)
+    with pytest.raises(PinRefused, match="withdrawn"):   # the vulnerable release, at any time
+        pin_goose(_raw(goose), "darwin", _version_run()[0], now=dt.datetime(2027, 1, 1, tzinfo=dt.UTC))
+
+
 @pytest.mark.parametrize("version,now", [(b" 1.38.0\n", NOW), (b" 1.37.0\n", dt.datetime(2026, 6, 10, tzinfo=dt.UTC)),
                                          (b"goose\n", NOW), (b"goose 1.37.0\n", NOW)])
 def test_install_refuses_an_unvetted_or_cooling_goose(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,

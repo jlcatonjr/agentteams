@@ -200,7 +200,7 @@ def test_the_shipped_proxy_refuses_every_other_host() -> None:
         upstream.close()
 
 
-# ------------------------------------------------------------------------- Rule S-10: Goose 1.37.0 is withdrawn
+# ------------------------------------------------------ Rule S-10: 1.37.0 withdrawn, 1.61.1 vetted (security fix)
 def _ship_goose_tables(monkeypatch: pytest.MonkeyPatch) -> None:
     from agentteams.collab_watch import providers
 
@@ -208,17 +208,69 @@ def _ship_goose_tables(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(providers, "GOOSE_WITHDRAWN", dict(SHIPPED_GOOSE[1]))
 
 
-def test_the_shipped_table_vets_no_goose_and_withdraws_1_37_0(monkeypatch: pytest.MonkeyPatch) -> None:
-    """@security HALT SEC-2026-12-02-collab-watch-goose-s10: 1.37.0 is in range of three high advisories."""
+def test_the_shipped_table_vets_1_61_1_and_withdraws_1_37_0(monkeypatch: pytest.MonkeyPatch) -> None:
+    """@security HALT SEC-2026-12-02-collab-watch-goose-s10, then the re-pin SEC-2026-12-02-goose-1.61.1-repin."""
     from agentteams.collab_watch.providers import ReviewerConfigError, check_goose_release
 
-    assert SHIPPED_GOOSE[0] == {} and "1.37.0" in SHIPPED_GOOSE[1]
+    assert set(SHIPPED_GOOSE[0]) == {"1.61.1"} and "1.37.0" in SHIPPED_GOOSE[1]
     _ship_goose_tables(monkeypatch)
     now = dt.datetime(2026, 12, 31, tzinfo=dt.UTC)
     with pytest.raises(ReviewerConfigError, match=r"withdrawn: known vulnerable: GHSA-r5pp"):
         check_goose_release("1.37.0", now)
-    with pytest.raises(ReviewerConfigError, match="none is vetted yet"):
-        check_goose_release("1.61.1", now)
+    with pytest.raises(ReviewerConfigError, match=r"not a vetted release \(1\.61\.1\)"):
+        check_goose_release("1.61.0", now)
+    assert check_goose_release("1.61.1", now) == "published 2026-11-26T00:09:20+00:00; Rule S-10 clear"
+
+
+def test_the_security_fix_carve_out_lifts_only_the_cooldown(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Operator ruling OP-2026-12-02-s10-cooldown-security-fix: inside the window only with a named-advisory record."""
+    from agentteams.collab_watch import providers
+    from agentteams.collab_watch.providers import ReviewerConfigError, check_goose_release
+
+    _ship_goose_tables(monkeypatch)
+    record = providers.GOOSE_SECURITY_FIXES["1.61.1"]
+    inside = dt.datetime(2026, 12, 2, tzinfo=dt.UTC)
+    basis = check_goose_release("1.61.1", inside)
+    assert "until 2026-12-10" in basis and "security-fix carve-out" in basis
+    assert "GHSA-5pvv-4hwj-j3mj" in basis and "GHSA-48cx-gcc2-3hmh" in basis and "withdrawn 1.37.0" in basis
+    # Sensitivity: the same release with no record is held to the cooldown, and the boundary is exact.
+    monkeypatch.setattr(providers, "GOOSE_SECURITY_FIXES", {})
+    with pytest.raises(ReviewerConfigError, match="inside the 14-day Rule S-10 cooldown"):
+        check_goose_release("1.61.1", inside)
+    ends = dt.datetime(2026, 12, 10, 0, 9, 20, tzinfo=dt.UTC)
+    with pytest.raises(ReviewerConfigError, match="cooldown"):
+        check_goose_release("1.61.1", ends - dt.timedelta(seconds=1))
+    assert check_goose_release("1.61.1", ends).endswith("Rule S-10 clear")
+    # A record never admits a release that is withdrawn or not vetted.
+    monkeypatch.setattr(providers, "GOOSE_SECURITY_FIXES", dict.fromkeys(("1.37.0", "1.62.0"), record))
+    with pytest.raises(ReviewerConfigError, match="withdrawn"):
+        check_goose_release("1.37.0", inside)
+    with pytest.raises(ReviewerConfigError, match="not a vetted release"):
+        check_goose_release("1.62.0", inside)
+
+
+def _in_range(version: str, spec: str) -> bool:
+    def key(v: str) -> tuple[int, ...]:
+        return tuple(int(x) for x in v.split("."))
+    ops = {"<": lambda a, b: a < b, "<=": lambda a, b: a <= b, ">=": lambda a, b: a >= b, ">": lambda a, b: a > b}
+    return all(ops[op](key(version), key(bound)) for op, bound in (part.split() for part in spec.split(",")))
+
+
+def test_each_security_fix_record_names_advisories_covering_the_withdrawn_release(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rule S-10's record: each advisory's id, source URL, and an affected range covering the replaced release."""
+    from agentteams.collab_watch import providers
+
+    _ship_goose_tables(monkeypatch)
+    assert providers.GOOSE_SECURITY_FIXES, "the shipped table admits 1.61.1 under the carve-out"
+    for version, fix in providers.GOOSE_SECURITY_FIXES.items():
+        assert version in providers.GOOSE_RELEASES and version not in providers.GOOSE_WITHDRAWN
+        assert fix.replaces in providers.GOOSE_WITHDRAWN and fix.advisories and "OP-2026-12-02" in fix.ruling
+        for ghsa, url, affected in fix.advisories:
+            assert url == f"https://github.com/aaif-goose/goose/security/advisories/{ghsa}"
+            assert ghsa in providers.GOOSE_WITHDRAWN[fix.replaces]
+            assert _in_range(fix.replaces, affected) and not _in_range(version, affected)
+    assert _in_range("1.37.0", ">= 1.0.0, <= 1.61.0") and not _in_range("0.9.9", ">= 1.0.0")   # the checker itself
 
 
 def test_a_config_pinned_to_a_withdrawn_goose_stops_reviewing(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:

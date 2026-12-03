@@ -406,10 +406,11 @@ the `collab-review-private` family, ends it.
 - it has no coauthor text;
 - `scan_content` or the injection patterns flag its text (it is also marked `suspected_injection`);
 - it is from a private repository without the grant;
-- either cap is spent. The caps count provider requests. Each Goose run, a retry included, costs 1 plus Goose 1.37.0's
+- either cap is spent. The caps count provider requests. Each Goose run, a retry included, costs 1 plus Goose 1.61.1's
   own maximum internal provider retries, counted in the state before it starts. That is 3 transient retries plus one
   after a credential refresh for OpenRouter (5 in all), and 10 plus one for Ollama (12), from Goose's
-  `crates/goose/src/providers/retry.rs` and `ollama.rs` at tag `v1.37.0`. The defaults, 40 a run and 250 a day, are 8
+  `crates/oi-kit-provider-types/src/retry.rs` and `crates/oi-kit-providers/src/ollama.rs` at tag `v1.61.1`
+  (unchanged since 1.37.0). The defaults, 40 a run and 250 a day, are 8
   and 50 OpenRouter reviews;
 - review is off: not macOS, an agent session, no usable Seatbelt, the selftest not passed for the pinned Goose, or no
   key.
@@ -464,12 +465,16 @@ day cap, at the same cost as reviews. Exit codes: 0 passed, 1 a check failed (re
 **Installing.** With the reviewer enabled on macOS, `install`:
 
 1. pins Goose's path, version and sha256 in `reviewer.goose`. The version must be a vetted release past Rule S-10's
-   14-day cooldown. **No release is vetted at present:** 1.37.0, the release the reviewer was built against, was
-   withdrawn under an `@security` HALT (SEC-2026-12-02-collab-watch-goose-s10) because it is in range of three high
-   advisories (GHSA-r5pp-p5r8-466r, GHSA-5pvv-4hwj-j3mj, GHSA-48cx-gcc2-3hmh, fixed in 1.61.1), so `install` refuses
-   every Goose. A config already pinned to 1.37.0 stops reviewing, and `health` and `selftest` say why. A re-pin
-   (1.61.1 or later) is a code change and a review. A Goose whose hash differs from the config's pin is refused
-   unless the operator passes `--repin-goose`;
+   14-day cooldown. **The one vetted release is 1.61.1** (SEC-2026-12-02-goose-1.61.1-repin). 1.37.0, the release
+   the reviewer was built against, was withdrawn under an `@security` HALT (SEC-2026-12-02-collab-watch-goose-s10)
+   because it is in range of three high advisories (GHSA-r5pp-p5r8-466r, fixed in 1.44.0; GHSA-5pvv-4hwj-j3mj and
+   GHSA-48cx-gcc2-3hmh, fixed in 1.61.1). A config still pinned to 1.37.0 stops reviewing, and `health` and
+   `selftest` say why. Until its cooldown ends on 2026-12-10, 1.61.1 is admitted under Rule S-10's security-fix
+   carve-out (operator ruling OP-2026-12-02-s10-cooldown-security-fix): no release fixing those two advisories had
+   cleared the cooldown, and `GOOSE_SECURITY_FIXES` records each advisory's id, source URL and affected range. The
+   carve-out lifts only the cooldown, and the install output says which basis applied. Vetting another release is a
+   code change and a review. A Goose whose hash differs from the config's pin is refused unless the operator passes
+   `--repin-goose`;
 2. shows the data-sharing disclosure and asks the operator to type `KEY`, or `SKIP` to keep a stored key. `KEY` runs
    `security add-generic-password` for the service `agentteams-collab-watch-reviewer` and account `openrouter`, with
    `-w` last and no value, on the operator's terminal,
@@ -480,8 +485,8 @@ day cap, at the same cost as reviews. Exit codes: 0 passed, 1 a check failed (re
 `com.apple.SecurityServer`, it doesn't restrict Mach services, so a compromised Goose binary could ask another system
 service to reach the network for it. The barrier is aimed
 at a model steering a tool-less Goose; Goose's own binary is held to its pin. The Goose variable names above appear in
-the pinned 1.37.0 binary; `GOOSE_MAX_TOKENS` is read by its `model.rs`, and the selftest checks the cap live. What the
-others do was not tested beyond the selftest. The network barrier holds whatever
+the pinned 1.61.1 binary or its source; `GOOSE_MAX_TOKENS` is read by its `config/base.rs`, and the selftest checks
+the cap live. What the others do was not tested beyond the selftest. The network barrier holds whatever
 Goose does with them.
 
 ## Public surface

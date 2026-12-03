@@ -4,8 +4,9 @@ SEC-2026-11-30-collab-watch-reviewer-design. Run by ``install`` only when ``revi
 
 * :func:`pin_goose` runs Goose's custody check, hashes it, reads ``goose --version`` (with an empty ``HOME``, so no
   config or extension loads) and applies Rule S-10 (:func:`agentteams.collab_watch.providers.check_goose_release`): a
-  vetted release past its cooldown. Path, version and sha256 go into the snapshot's ``reviewer.goose``. A Goose whose
-  hash differs from the config's pin is refused unless the operator passes ``--repin-goose``.
+  vetted release past its cooldown, or inside it under the security-fix carve-out. Path, version and sha256 go into
+  the snapshot's ``reviewer.goose``. A Goose whose hash differs from the config's pin is refused unless the operator
+  passes ``--repin-goose``.
 * :func:`store_key` shows the provider data-sharing disclosure, asks the operator to confirm the key is a separate,
   credit-limited one, and runs ``security add-generic-password ... -w`` on the operator's own terminal, so the
   keychain prompts for the key: the installer never sees it, and it is never in argv or a file.
@@ -63,8 +64,9 @@ def pin_goose(raw: dict[str, Any], platform: str, run: Run, *, now: _dt.datetime
         The pinned raw config, and the lines to show.
 
     Raises:
-        PinRefused: Goose isn't found, its version can't be read, it isn't a vetted release past Rule S-10's cooldown,
-            or it changed since the config's pin and *repin* is false.
+        PinRefused: Goose isn't found, its version can't be read, it isn't a vetted release past Rule S-10's cooldown
+            (or admitted inside it by the security-fix carve-out), or it changed since the config's pin and *repin*
+            is false.
         FetchError: Goose fails its custody check.
         OSError: Goose can't be read to hash it.
     """
@@ -84,13 +86,13 @@ def pin_goose(raw: dict[str, Any], platform: str, run: Run, *, now: _dt.datetime
                          "the upgrade (Rule S-10), then run install again with --repin-goose")
     with tempfile.TemporaryDirectory() as home:
         rc, out, _err = run([real, "--version"], build_env([], {"HOME": home, "NO_COLOR": "1"}))
-    version = out.decode("utf-8", "replace").strip() if rc == 0 else ""   # Goose 1.37.0 prints " 1.37.0"
+    version = out.decode("utf-8", "replace").strip() if rc == 0 else ""   # Goose 1.61.1 prints " 1.61.1"
     try:   # an exact key in the vetted table: anything but exactly a listed version is refused
-        published = check_goose_release(version, now or _dt.datetime.now(_dt.UTC))
+        basis = check_goose_release(version, now or _dt.datetime.now(_dt.UTC))
     except ReviewerConfigError as exc:
         raise PinRefused(str(exc)) from exc
     raw["reviewer"]["goose"] = {"path": path, "version": version, "sha256": sha}
-    return raw, [f"goose: {path} -> {real}", f"  version {version} (published {published}; Rule S-10 clear)",
+    return raw, [f"goose: {path} -> {real}", f"  version {version} ({basis})",
                  f"  sha256 {sha}", "  review stays off until `selftest` passes for this Goose"]
 
 

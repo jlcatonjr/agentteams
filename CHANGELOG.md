@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (collab-watch: the reviewer is re-pinned to Goose 1.61.1 under Rule S-10's security-fix carve-out)
+
+- **Goose 1.61.1 is the reviewer's one vetted release (SEC-2026-12-02-goose-1.61.1-repin).** It fixes
+  GHSA-5pvv-4hwj-j3mj and GHSA-48cx-gcc2-3hmh, the advisories that withdrew 1.37.0. Its archive digests, `run` flags
+  and environment names were checked against the real aarch64 macOS binary. The retry counts behind the cost caps
+  are unchanged (3 + 1 for OpenRouter, 10 + 1 for Ollama), now in `crates/oi-kit-provider-types/src/retry.rs` and
+  `crates/oi-kit-providers/src/ollama.rs`. 1.37.0 stays withdrawn.
+- **Rule S-10's security-fix carve-out in code (operator ruling OP-2026-12-02-s10-cooldown-security-fix).**
+  `check_goose_release` admits a vetted release inside the 14-day cooldown only when `GOOSE_SECURITY_FIXES` holds its
+  record: each advisory's id, source URL, and an affected range covering the withdrawn release it replaces. The
+  carve-out lifts only the cooldown, never vetting or a withdrawal. 1.61.1, published 2026-11-26, is admitted this way
+  until 2026-12-10. `install` now says which basis applied (`Rule S-10 clear`, or the carve-out and its advisories).
+
 ### security (managed-repository merge authorization, phase 1: the verifier) (#602)
 
 - **What changed:** a managed repository can carry an operator-signed

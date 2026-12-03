@@ -123,8 +123,9 @@ def _shipped_goose() -> tuple[dict[str, str], dict[str, str]]:
 
 #: The shipped Goose tables (vetted, withdrawn), read at import, before any test stands a vetted release in.
 SHIPPED_GOOSE = _shipped_goose()
-#: The Goose release these tests pin. No release is vetted in the shipped table (1.37.0 was withdrawn under an S-10
-#: HALT), so tests that need a vetted one stand this in with :func:`vet_test_goose`.
+#: The Goose release these tests pin, stood in as vetted with :func:`vet_test_goose` so the machinery tests keep a
+#: fixed publication time. The shipped table vets 1.61.1 and withdraws this one (S-10 HALT); tests of the table itself
+#: use :data:`SHIPPED_GOOSE`.
 TEST_GOOSE = "1.37.0"
 
 
