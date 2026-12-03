@@ -84,7 +84,7 @@
     "agentteams/collab_watch/pins.py": "738866af968c7a0e8c974576f3aeb6e32660a2ead43dcc06304a0bf72ef24d4d",
     "agentteams/collab_watch/poll.py": "c06cb46a64a81cd91998d86eb36f2019d7804629a4b0fa1f7136b413ab89afad",
     "agentteams/collab_watch/proc.py": "9d1506f5e758cb7b5763b9b0b28410dc3f053ee5488faab7077422d09c35fbe5",
-    "agentteams/collab_watch/providers.py": "33357e98d16f9e2bda470ef884217ab1b57f8fbaf8100800b4a6eda9aebdfc03",
+    "agentteams/collab_watch/providers.py": "50f0ad7fa946974fc2fda2a929fe729be97da9c7829b79412fdea7c6c1d28bd9",
     "agentteams/collab_watch/review_child.py": "bf4fb7b6311118881b372cea8f14b905b1e961284fefef4e8589b432d92797b3",
     "agentteams/collab_watch/review_gate.py": "6c946076e5fd297c0dc1ab4fac24f95331a13ec43121c56f7fa16de6fea1ec17",
     "agentteams/collab_watch/review_install.py": "10140f06fc6d3977a1f600369c08366e69b9371946c9bd013800858e81642571",

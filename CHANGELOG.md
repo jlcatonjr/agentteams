@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   version, which must be the admitted release itself. The
   carve-out lifts only the cooldown, never vetting or a withdrawal. 1.61.1, published 2026-11-26, is admitted this way
   until 2026-12-10. `install` now says which basis applied (`Rule S-10 clear`, or the carve-out and its advisories).
+- **Close-out audit fixes.** 1.37.0's withdrawal reason now says GHSA-r5pp-p5r8-466r was fixed in 1.44.0 (the
+  other two only in 1.61.1), matching the API page, whose Security line now cites the 2026-12-02 collab-watch
+  decisions.
 
 ### security (managed-repository merge authorization, phase 1: the verifier) (#602)
 

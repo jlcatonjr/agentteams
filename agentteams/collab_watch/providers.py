@@ -85,8 +85,8 @@ GOOSE_RELEASES: dict[str, str] = {
 }
 #: Releases withdrawn after vetting, with why. A config pinned to one stops reviewing (:func:`goose_refusal`).
 GOOSE_WITHDRAWN: dict[str, str] = {
-    "1.37.0": ("known vulnerable: GHSA-r5pp-p5r8-466r, GHSA-5pvv-4hwj-j3mj and GHSA-48cx-gcc2-3hmh (fixed in 1.61.1); "
-               "@security HALT SEC-2026-12-02-collab-watch-goose-s10"),
+    "1.37.0": ("known vulnerable: GHSA-r5pp-p5r8-466r, GHSA-5pvv-4hwj-j3mj and GHSA-48cx-gcc2-3hmh "
+               "(all fixed by 1.61.1; r5pp since 1.44.0); @security HALT SEC-2026-12-02-collab-watch-goose-s10"),
 }
 
 

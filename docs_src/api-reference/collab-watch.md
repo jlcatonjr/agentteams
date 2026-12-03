@@ -538,4 +538,7 @@ Goose does with them.
 (CONDITIONAL PASS, M1-M6); SEC-2026-11-30-collab-watch-reviewer-design (ALLOW-WITH-CONDITIONS, the phase 2
 reviewer); SEC-2026-12-01-collab-watch-config-relax (ALLOW-WITH-CONDITIONS, the argv PII scan and branch names);
 SEC-2026-12-01-collab-watch-f7-f9-impl (CONDITIONAL PASS); SEC-2026-12-01-collab-watch-reviewer-impl (CONDITIONAL
-PASS) and SEC-2026-12-01-collab-watch-reviewer-keychain-verify (PASS).
+PASS) and SEC-2026-12-01-collab-watch-reviewer-keychain-verify (PASS); SEC-2026-12-02-collab-watch-followups (the
+link-target check and grant expiry); SEC-2026-12-02-collab-watch-keyless-lost-state (the keyless keychain probe and
+lost-state signs); SEC-2026-12-02-collab-watch-goose-s10 (HALT: Goose 1.37.0 withdrawn); and
+SEC-2026-12-02-goose-1.61.1-repin (CONDITIONAL PASS: the 1.61.1 re-pin under Rule S-10's security-fix carve-out).
