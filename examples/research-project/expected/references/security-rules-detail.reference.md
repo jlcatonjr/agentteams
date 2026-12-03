@@ -8,7 +8,7 @@ SECTION MANIFEST — security-rules-detail.reference.template.md
 | project_security_detail_notes | USER-EDITABLE | Project notes; carry no rule authority                    |
 -->
 
-<!-- AGENTTEAMS:BEGIN security_rules_detail v=1 -->
+<!-- AGENTTEAMS:BEGIN security_rules_detail v=2 -->
 `@security` reads a section of this file when a *Detail:* read line in its own body names it, before ruling
 on that topic. Every rule statement, trigger, prohibition, HALT condition and carve-out limit stays in the
 body; this file holds catalogues, tool commands and rationale. Under C-4 this fenced section is Tier 4:
@@ -44,6 +44,10 @@ source trust and blast radius is a judgment call, so this stays procedural like 
 
 ## Rule S-10
 
+- Scope: Rule S-9 governs the *pathway* (source trust and artifact identity); Rule S-10 governs the *artifact*:
+  whether the specific release being adopted is known-vulnerable, malicious, too new to trust, or not the latest
+  stable release. "Any ecosystem" and "any package manager or installer" include npm, PyPI, crates.io, Homebrew,
+  RubyGems, Go modules and container base images.
 - Vulnerability sources for the pre-install search: OSV.dev, the Snyk Vulnerability Database
   (https://security.snyk.io/), NVD, GitHub Advisories, and the ecosystem's own audit tool (`npm audit` —
   see https://docs.npmjs.com/auditing-package-dependencies-for-security-vulnerabilities — `pip-audit`,

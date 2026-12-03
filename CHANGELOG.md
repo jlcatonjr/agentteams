@@ -39,6 +39,104 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Impact:** inert until an operator signs a file in a managed repository. Nothing merges yet: phase 2 ships the
   workflow that runs the verifier, along with the constitution section.
 
+### security (collab-watch: a relative link target is refused; Goose 1.37.0 withdrawn; grant expiry is tested)
+
+- **Drafts refuse a link target that isn't absolute (#681).** A Markdown inline link or reference definition
+  (anywhere, in a quote or a list item too), or an HTML URL attribute (`href`, `src`, every `srcset` candidate and the
+  like, parsed with `html.parser` so a `>` inside a quoted value doesn't hide the rest), must target an `http://`,
+  `https://` or `mailto:` URL or a bare `#fragment`. GitHub resolves `/owner/repo/issues/N`, `//host/path`,
+  `https:/path`, `../pull/N` and a bare `N` against the comment's own page, so each could reach an issue the
+  `github.com` URL check never sees. Checked on the body as written and on its decoded forms, at draft time and again
+  at send time. `drafts.py` stays integrity-pinned.
+- **Goose 1.37.0 is withdrawn; no Goose release is vetted for the reviewer (@security HALT,
+  SEC-2026-12-02-collab-watch-goose-s10).** Rule S-10's advisory search found 1.37.0 in range of GHSA-r5pp-p5r8-466r
+  (`goose review` runs commands via git `core.fsmonitor`, < 1.44.0), GHSA-5pvv-4hwj-j3mj (forged tool approvals in
+  imported sessions, < 1.61.1) and GHSA-48cx-gcc2-3hmh (Goose Desktop loads `.env` from the working directory,
+  <= 1.61.0). The reviewer's own `goose run --no-session` reaches none of them, but installing the binary puts them
+  on the host. `providers.GOOSE_RELEASES` is now empty and `providers.GOOSE_WITHDRAWN` names 1.37.0, so `install`
+  refuses every Goose, and a config already pinned to 1.37.0 stops reviewing (`check_pinned_goose`, `health`,
+  `selftest`). A re-pin to 1.61.1 or later needs the `run` flags and environment names re-checked against the
+  binary, the selftest barriers and the seatbelt job re-run, and a review.
+- **A send-target grant stands until the earlier of its row's signed `expires_at` and 90 days from its signed date.**
+  The gate already did this (`capped_by_expiry`, bl48-59); tests now pin it for send targets, including carry-over past
+  the row's expiry.
+
+### security (collab-watch: a keyless reviewer gets a live keychain probe; more signs of a lost state)
+
+- **What changed:**
+  - **A keyless provider's selftest still probes the keychain.** With Ollama there is no keychain item, so the
+    selftest gave no live evidence for the keychain barriers. It now finds the default keychain file outside the
+    sandbox, checks it can be read there, and requires the child's `/bin/cat` of it to fail and print nothing; a
+    missing or unreadable file refuses the selftest. Keyed providers are probed as before.
+  - **A lost state is recognised by more than the inbox (F7 R2).** A missing `state.json` beside `inbox.jsonl`,
+    `inbox.md`, a rotated `inbox.jsonl.full-*` or a moved-aside `state.json.corrupt-*` is reported as a lost
+    state, so losing the inbox too no longer re-baselines blockers silently. A new, empty state dir stays quiet.
+- **Who notices:** a keyless (Ollama) reviewer's selftest now needs a default keychain file to pass.
+
+### fixed (wasm runtime download retries an expired signed release URL)
+
+- **What changed:** `wasm_runtime.download` now treats GitHub's release-CDN answer to an expired signed redirect
+  (HTTP 618, or a 4xx whose body starts with `jwt:expired`) as transient. It re-requests the original release URL,
+  which mints a fresh redirect, within the existing `FETCH_RETRIES` budget (3 attempts) and exponential backoff; after
+  that it raises `WasmNetworkError` naming the release URL and the `jwt:expired` refusal. Other 4xx still fail at once.
+- **Unchanged:** the pinned size and sha256 checks. A size refusal or a digest mismatch is never retried.
+- **Why:** `tests/test_wasm_runtime_live.py::test_live_install_javascript_then_resolve` failed four times in CI
+  (macOS seatbelt and Linux wasm-live jobs) on a `618 jwt:expired` while fetching quickjs-ng v0.17.0.
+- **Tests:** `tests/test_wasm_runtime.py` covers a 618 then 200, a 618 with an empty body, a 403 `jwt:expired`
+  body, a 403 with another body (not retried), repeated 618 giving up after the bound, a digest mismatch not retried,
+  and a plain 200 fetched once.
+
+### security (sync refuses an Ollama egress; the Ollama filter checks Host and Origin and bounds slow requests)
+
+- **What changed:**
+  - **Sync applies the egress refusal (F4).** A pinned `--sync` or `--sync-init` now refuses an `exclusive`
+    goose `goose_egress_proxy` that reaches Ollama unfiltered, through the same `checked_goose_egress` check as
+    `analyze.build_manifest`. Before, the sync re-emitted `.goose/sandbox.sb` with that egress and only warned.
+    Every framework's projected manifest is checked before the first write, so a refused sync leaves the hub,
+    the pin and every framework untouched.
+  - **A whole-request deadline (F5).** `ollama_filter` closes a connection whose request (the wait for it, its
+    request line, headers and body) has not arrived within `REQUEST_READ_DEADLINE_S` (60 s). The 60 s idle
+    timeout bounded each read only, so a client sending one byte every 59 s held a worker slot indefinitely, and
+    16 such clients locked every agent out.
+  - **Host and Origin are checked (F6).** `ollama_filter` serves a request only when it carries exactly one `Host`
+    equal to `127.0.0.1:PORT` or `localhost:PORT` (its own port), and no `Origin` header. A web page that rebinds
+    its name to 127.0.0.1 could otherwise drive the model through the filter.
+- **Who notices:** an operator whose synced brief points an `exclusive` goose egress at Ollama: the sync now stops
+  with the filter's instructions. A client that sends another `Host` or an `Origin` gets 403. A client that sends
+  a request more slowly than 60 s is disconnected.
+
+### security (Rule S-10: the cooldown yields to any update required to handle a security vulnerability)
+
+- **What changed:** operator ruling, 2026-12-02: "The official rule is that the 14-day cooldown window applies
+  unless an update is required to handle a security vulnerability. Update all relevant documentation accordingly
+  to this standard." `@security`'s Rule S-10 remediation carve-out, renamed *Security-vulnerability remediation
+  carve-out*, now covers a vulnerability the vulnerability scan reports **or** a published advisory
+  (CVE/GHSA/OSV) that affects the installed or pinned release, including software the scan does not cover (a
+  CLI binary, a GitHub Action, a container image). Before, a vulnerability reported some other way qualified
+  only once the scan confirmed it. An update is *required* inside the window only when no release that fixes
+  the advisory has cleared the cooldown; an advisory never justifies a newer release when an older fixed one
+  has. A scan finding is its own record; for a published advisory the scan does not report, the `@security`
+  clearance or decisions-log row names the advisory id, its source URL and the affected version range covering
+  the installed version, and a withdrawn or rejected advisory does not qualify. The bounds stay: only the
+  affected packages (and the dependencies their fix pulls in) move, each to a release that fixes that
+  advisory; that release must still pass the vulnerability search (no known vulnerability, no OSV `MAL-*`
+  entry) and Rule S-9's identity check; everything else in the same change stays under the cooldown and the
+  latest-stable rule. The trigger table, the S-10 "never delayed" line, the S-VM deadline paragraph, the
+  verdict-table row, the vulnerability-watch prevention playbook line, the security hardening guide, the
+  vulnerability remediation guide (L5 `--allow-fresh`), the security guide's rule summary, chapter 25,
+  `references/git-procedures.md` (Action pins), `references/vulnscan-followup-remediation.reference.md` (the
+  cooldown row), and the comments and hints in `scripts/vulnscan-agent-image.sh`, `run-host.sh` and
+  `L3-node-runtime.sh` say the same; no script behaviour changed. The cooldown stays the default; the opt-in
+  deprecation (`s10_cooldown_deprecated`, `cli/s10_deprecation_gate`, `{S10_COOLDOWN_MOOT}`) is unchanged.
+  To keep `@security` within its body ceiling, S-10's scope note and ecosystem list moved to the `## Rule S-10`
+  section of the security rules detail reference. Fence versions bumped: `security_rules_invariant` v=33 → v=34,
+  `security_rules_detail` v=1 → v=2.
+- **Who notices:** a team that runs `--update --merge` sees the reworded carve-out in `@security` and the
+  vulnerability-watch reference's playbook. An agent may now take a fix release inside the cooldown for a
+  published advisory the scan does not report, when no fixed release has cleared the cooldown and the advisory
+  is recorded. L3's HOLD hint now reads "--allow-fresh if this runtime is vulnerable (scan-reported or recorded
+  advisory)".
+
 ### added (agent knowledge is checked at commit, push, merge and session close)
 
 An investigation of the features meant to keep agent documentation current found that none of them
@@ -104,11 +202,11 @@ manifest (an operator action).
     first keeps them. A corrupt state, or a missing one beside an existing inbox, is also an error and a
     notification on the next poll; a new, empty state directory stays quiet.
   - **A 403 is a rate limit only when GitHub says so (F8).** `Retry-After`, `X-RateLimit-Remaining: 0` or a JSON
-    `message` with GitHub's rate-limit text (the secondary limit) on a 403, and every 429, back off the backend as
-    before, on all three backends. Only `message` is read, never `documentation_url`. A plain 403, such as a
-    repository the token can't read, now fails only that repository for the run; it no longer pauses every
-    repository on the backend for 300 s on every run. The run's error names the repository that started a
-    backoff.
+    `message` with GitHub's rate-limit text (the primary or secondary limit, or the older abuse-detection wording) on
+    a 403, and every 429, back off the backend as before, on all three backends. Only `message` is read, never
+    `documentation_url`. A plain 403, such as a repository the token can't read, now fails only that repository for
+    the run; it no longer pauses every repository on the backend for 300 s on every run. The run's error names the
+    repository that started a backoff.
   - **Size caps (F9).** When a delivery would take `inbox.jsonl` past 64 MiB, it is moved to
     `inbox.jsonl.full-STAMP` and a new one started, carrying the entries still pending a tracking issue; the run
     reports it. The new inbox is fsynced before the old one is linked aside and replaced, so a crash loses nothing.
@@ -719,8 +817,8 @@ manifest (an operator action).
   - `gh`, by its absolute path, with `GH_PROMPT_DISABLED=1` and never `GH_DEBUG`;
   - `command`, a sha256-pinned helper with no shell, a 30 s timeout and a 10 MiB stdout cap;
   - `anonymous`, opt-in for a public repository, at most 60 requests an hour.
-- **Rate limits.** Each run has a request cap. `Retry-After`, `X-RateLimit-Remaining: 0`, a 403 or a 429 starts a
-  backoff, and a run within five minutes of the last does nothing.
+- **Rate limits.** Each run has a request cap. `Retry-After`, `X-RateLimit-Remaining: 0`, a rate-limited 403 or a 429
+  starts a backoff, and a run within five minutes of the last does nothing.
 - **State** is applied all or nothing per repository. It lives in a 0700 directory outside every git worktree, and the
   outbox is saved before any side effect.
 - **Untrusted text** is bounded, stripped of control characters, and stored only under `*_untrusted` keys. In the
@@ -850,8 +948,8 @@ manifest (an operator action).
   installer never sees it. `poll --no-review` skips the reviewer.
 - **Linux:** the reviewer refuses, and `health` says why: until a network relay can confine a bwrap child to the
   provider host.
-- `reviewer.py`, `selftest.py`, `keystore.py`, `review_child.py`, `providers.py`, `review_install.py`, `activity.py`
-  and the config schema are integrity-pinned (SEC-2026-11-30-collab-watch-reviewer-design).
+- `reviewer.py`, `review_gate.py`, `selftest.py`, `keystore.py`, `review_child.py`, `providers.py`, `review_install.py`,
+  `activity.py` and the config schema are integrity-pinned (SEC-2026-11-30-collab-watch-reviewer-design).
 
 ### security (the Ollama filter refuses any multi-segment model name, and caps concurrent requests)
 

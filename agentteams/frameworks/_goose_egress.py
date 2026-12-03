@@ -88,7 +88,8 @@ def ollama_egress_refusal(endpoint: object) -> str | None:
 def checked_goose_egress(endpoint: object, framework: str, privilege_profile: object) -> object:
     """Return *endpoint* unchanged, after refusing an exclusive Goose egress that reaches Ollama unfiltered.
 
-    Called by ``analyze.build_manifest``, where the brief's ``goose_egress_proxy`` is read.
+    Called by ``analyze.build_manifest``, where the brief's ``goose_egress_proxy`` is read, and by ``multi_sync``'s
+    projected manifest (F4), so ``sync`` refuses what generation refuses.
 
     Args:
         endpoint: The brief's ``goose_egress_proxy`` value.

@@ -6,8 +6,10 @@
 #   ./remote.sh <host> L5-containers.sh            # list containers, check for newer images
 #   ./remote.sh <host> L5-containers.sh --apply    # pull + recreate Compose-managed containers
 #   ... --cooldown-days N (default 14)  refuse to recreate on an image built less than N days ago (Rule S-10)
-#   ... --allow-fresh                   recreate anyway. vulnscan does not scan images, so Rule S-10's remediation
-#                                       carve-out never covers this: it needs a recorded @security clearance
+#   ... --allow-fresh                   recreate anyway: Rule S-10's remediation carve-out covers it when a published
+#                                       advisory (CVE/GHSA/OSV) affects the running image and no fixed image has
+#                                       cleared the cooldown (vulnscan does not scan images); otherwise it needs a
+#                                       recorded @security clearance
 #
 # Compose projects (com.docker.compose.* labels) are recreated with
 # `docker compose pull && up -d`. Standalone `docker run` containers are never

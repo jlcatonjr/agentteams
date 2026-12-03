@@ -86,6 +86,11 @@ holding one bridge fence, say) stays a pointer: only its own fences are refreshe
 template sections not added (#461). When a fence-merge adds sections to any other file, the notice names them. A
 dry `--sync` keeps the hub in memory between frameworks, so it reports what a real pass would.
 
+The projected privilege manifest gets the same Goose egress refusal as `analyze.build_manifest`
+(`checked_goose_egress`): an `exclusive` brief whose `goose_egress_proxy` reaches Ollama's port, or has no port, is
+refused for the goose projection. `sync_init` and `run_sync` check every framework's projected manifest before their
+first write, so the refusal leaves the hub, the pin and every framework untouched.
+
 ## Public functions
 
 ### `sync_init`

@@ -101,6 +101,10 @@ RETRYABLE_HTTP_STATUSES: frozenset[int] = frozenset({408, 429, 500, 502, 503, 50
 #: Every delay is capped at ``FETCH_BACKOFF_MAX_S``.
 FETCH_BACKOFF_S = 2.0
 FETCH_BACKOFF_MAX_S = 30.0
+#: GitHub's release CDN answers this (body ``jwt:expired``) when the signed redirect URL it minted has expired.
+#: Retried within :data:`FETCH_RETRIES` by re-requesting the original release URL, which mints a fresh redirect.
+EXPIRED_SIGNED_URL_STATUS = 618
+_EXPIRED_SIGNED_URL_BODY = b"jwt:expired"
 
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _RUNTIME_GUEST = re.compile(r"^/lib(/[A-Za-z0-9._-]+)*$")
@@ -660,8 +664,8 @@ def download(url: str, size: int, dest: Path) -> str:
 
     Raises:
         WasmRuntimeError: URL off the allowlist, redirect off the allowlist, or size mismatch.
-        WasmNetworkError: Every attempt failed at the network layer or with a retryable HTTP status
-            (:data:`RETRYABLE_HTTP_STATUSES`), or the server answered with any other HTTP error (not retried).
+        WasmNetworkError: Every attempt failed at the network layer, with a :data:`RETRYABLE_HTTP_STATUSES` status
+            or an expired signed URL (:func:`_expired_signed_url`), or any other HTTP error (not retried).
     """
     import http.client
     import urllib.error
@@ -679,10 +683,12 @@ def download(url: str, size: int, dest: Path) -> str:
                 check_download_url(resp.geturl())
                 return _stream_to(resp, size, dest)
         except urllib.error.HTTPError as exc:
-            if exc.code not in RETRYABLE_HTTP_STATUSES:
+            expired = _expired_signed_url(exc)   # retried from ``url`` itself: a fresh signed redirect
+            if not expired and exc.code not in RETRYABLE_HTTP_STATUSES:
+                exc.close()
                 raise WasmNetworkError(f"{url}: HTTP {exc.code}") from exc
-            last = exc
-            delay = _retry_after(exc, attempt)
+            last = WasmNetworkError(f"HTTP {exc.code}: expired signed release URL (jwt:expired)") if expired else exc
+            delay = _backoff(attempt) if expired else _retry_after(exc, attempt)
             exc.close()
         except (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError) as exc:
             last = exc
@@ -690,6 +696,21 @@ def download(url: str, size: int, dest: Path) -> str:
         if attempt < FETCH_RETRIES:
             time.sleep(delay)
     raise WasmNetworkError(f"{url}: failed after {FETCH_RETRIES + 1} attempts: {last}")
+
+
+def _expired_signed_url(exc: Any) -> bool:
+    """True for :data:`EXPIRED_SIGNED_URL_STATUS`, or a 4xx whose body (first 64 bytes) starts ``jwt:expired``."""
+    code = getattr(exc, "code", None)
+    if code == EXPIRED_SIGNED_URL_STATUS:
+        return True
+    if not isinstance(code, int) or not 400 <= code < 500:
+        return False
+    import http.client
+    try:
+        body = exc.read(64) or b""
+    except (OSError, http.client.HTTPException):
+        return False
+    return bytes(body).lstrip().startswith(_EXPIRED_SIGNED_URL_BODY)
 
 
 def _backoff(attempt: int) -> float:

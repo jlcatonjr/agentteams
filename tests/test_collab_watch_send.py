@@ -14,7 +14,7 @@ import os
 import pty
 import re
 import subprocess
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -22,13 +22,14 @@ import pytest
 from agentteams.cli import collab_send_gate as gate
 from agentteams.cli import decision_log as dl
 from agentteams.cli import security_gate
+from agentteams.cli.exception_registry import entries_for, load_registry, write_registry
 from agentteams.collab_watch import cli as cwcli
 from agentteams.collab_watch import config as cwc
 from agentteams.collab_watch import drafts
 from agentteams.collab_watch import send as cws
 from agentteams.update_lock import INVOKER_ENV_MARKERS
 from tests._collab_watch_fakes import COAUTHOR, TEAM, UP, raw_config, write_exe
-from tests._sandbox_gate_helpers import _log, _retraction, _row, _stub_sig, _team
+from tests._sandbox_gate_helpers import _COLUMNS, _baseline_row, _log, _retraction, _row, _stub_sig, _team
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "agentteams" / "data" / "collab_watch" / "send.sh.template"
 OWN = {"repo": TEAM, "kind": "issue", "number": 7}          # the team's own repository: it needs a grant too
@@ -408,6 +409,43 @@ def test_setting_team_repo_to_the_target_does_not_skip_the_grant(outside: Rig) -
     assert outside.cfg["team_repo"] == UP
     outside.add(pass_row(outside.action))
     _refused_untouched(outside, outside.log_bytes(), cws.REFUSED)
+
+
+def _with_expiry_column(rig: Rig) -> Rig:
+    """Start the rig's decisions log with an ``expires_at`` column, so a row's signed expiry is kept when it's added."""
+    path = rig.gov / "references" / "security-decisions.log.csv"
+    assert not path.exists()
+    with path.open("w", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=[*_COLUMNS, "expires_at"], extrasaction="ignore")
+        writer.writeheader()
+        writer.writerow({c: "" for c in _COLUMNS} | _baseline_row())
+    return rig
+
+
+@pytest.mark.parametrize("days, expect", [(10, 10), (None, gate.TARGET_TTL_DAYS), (400, gate.TARGET_TTL_DAYS)])
+def test_a_target_grant_is_registered_until_the_earlier_of_its_expiry_and_the_sunset(outside: Rig, days, expect) -> None:
+    """IM-3a follow-up: a grant stands until min(the row's signed ``expires_at``, its signed date + 90 days)."""
+    signed = datetime.fromisoformat(TODAY).replace(tzinfo=UTC)
+    over = {} if days is None else {"expires_at": (signed + timedelta(days=days)).isoformat()}
+    _with_expiry_column(outside).add(grant_row(UP, **over))
+    gate.authorize_target(outside.gov, UP, consume=True, now=signed + timedelta(hours=1))
+    [entry] = entries_for(outside.gov, gate.target_action(UP))
+    assert datetime.fromisoformat(entry["expires"]) == signed + timedelta(days=expect)
+
+
+def test_a_registered_target_grant_does_not_carry_over_past_its_rows_expiry(outside: Rig) -> None:
+    """The registry's ``expires`` is unsigned, so carry-over re-reads the bound row's own ``expires_at``."""
+    signed = datetime.fromisoformat(TODAY).replace(tzinfo=UTC)
+    _with_expiry_column(outside).add(grant_row(UP, expires_at=(signed + timedelta(days=10)).isoformat()))
+    gate.authorize_target(outside.gov, UP, consume=True, now=signed + timedelta(hours=1))
+    gate.authorize_target(outside.gov, UP, consume=False, now=signed + timedelta(days=9))   # carries over
+    # Stretch the unsigned registry entry past the row's expiry: only the re-read of the signed row can refuse now.
+    registry = load_registry(outside.gov)
+    [entry] = registry["exceptions"]
+    entry["expires"] = (signed + timedelta(days=60)).isoformat()
+    write_registry(outside.gov, registry)
+    with pytest.raises(gate.CollabGateError, match=r"did not carry over: it is bound to a decision row that"):
+        gate.authorize_target(outside.gov, UP, consume=False, now=signed + timedelta(days=11))
 
 
 def test_a_target_grant_needs_a_governed_governance_dir(tmp_path: Path, stub_ed25519) -> None:

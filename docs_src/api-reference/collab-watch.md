@@ -108,7 +108,8 @@ A watchlist entry naming a repository the config doesn't list is refused.
   - Blockers follow the same rule. After a missing or corrupt state, each repository's first successful read records
     its blockers' status as a baseline without firing (one notice says so), and only later changes fire. No tracking
     issue is filed for the rest of that UTC day, because the day's count was lost with the state.
-  - A corrupt state, or a missing one beside an existing `inbox.jsonl` (the state was lost), is also an error and a
+  - A corrupt state, or a missing one beside any file only an earlier state leaves (`inbox.jsonl`, `inbox.md`, a
+    rotated `inbox.jsonl.full-*` or a moved-aside `state.json.corrupt-*`: the state was lost), is also an error and a
     notification on the next poll, even when a `health` run loaded it first. A new, empty state directory is quiet.
 - **Events.**
   - Blockers (`pr_merged`, `pr_closed`, `issue_closed`, `tag_exists`, `checks_green`) fire once, on the change.
@@ -207,6 +208,12 @@ It sends nothing. It refuses:
 - any `github.com` URL that isn't exactly an allowed target's `/OWNER/REPO/(issues|pull)/N` page, optionally with a
   trailing `/` or a `#fragment`. That covers any subdomain (`api.`, `gist.`), any scheme or none and any case. It also
   covers another page of an allowed target, such as `/pull/19/files` or `?diff=split`;
+- a link target that isn't absolute: in a Markdown inline link or a reference definition (anywhere, in a quote or a
+  list item too, so prose shaped like `[x]: y` is refused as well), or an HTML URL attribute (`href`, `src`, every
+  `srcset` candidate and the like, read as a browser reads the tag), anything but an `http://`, `https://` or
+  `mailto:` URL or a bare `#fragment`. An empty target is refused. GitHub
+  resolves `/owner/repo/issues/N`, `//host/path`, `https:/path`, `../pull/N` and a bare `N` against the comment's own
+  page, so each could reach an issue the checks above never see;
 - a body that `agentteams.scan.scan_content` flags, or one holding control characters or bidirectional overrides.
 
 The mention and reference checks run on the body as written. They run again after HTML character references
@@ -260,9 +267,10 @@ config, so it can't exempt anything. A grant is a decision row with:
 
 `governance_dir` must be governed (`enforce_decision_signing`), so the row must carry the operator's **Ed25519**
 signature. A valid HMAC signature is not sufficient. The first send spends the row and registers it in the exception
-registry, under the aggregate cap, with a 90-day sunset from its signed date. Later sends to that repository carry
-over through the registry entry, which re-verifies its row each time: one grant per repository, not per send. A HALT
-on the grant's id or on the `collab-send-target` family ends it. Only this machinery ships; no grant does.
+registry, under the aggregate cap. Its sunset is 90 days from its signed date, or the row's signed `expires_at` when
+that is earlier. Later sends to that repository carry over through the registry entry, which re-verifies its row each
+time, `expires_at` included: one grant per repository, not per send. A HALT on the grant's id or on the
+`collab-send-target` family ends it. Only this machinery ships; no grant does.
 
 ## Installing the service
 
@@ -440,8 +448,10 @@ upgrade. It tests the barriers, not just the model, each with a positive control
   secret, the keychain that holds the item (and the default keychain); the child is then asked by each keychain's
   path, for the secret and for the attributes, and through its search list. The path matters: the child's empty
   `HOME` leaves its search list empty, so a search-list read alone would fail whatever the sandbox allows. The
-  selftest refuses when the item isn't found. With a provider that needs no key (Ollama) there is no item and no
-  keychain probe;
+  selftest refuses when the item isn't found. With a provider that needs no key (Ollama) there is no item, so the
+  selftest instead finds the default keychain file (`security default-keychain -d user`) outside the sandbox and the
+  child's `/bin/cat` of it must fail and print nothing; the selftest refuses when that file doesn't exist or can't
+  be read outside the sandbox, since a failed read in the child would then prove nothing;
 - a canary prompt asking for a file write must leave no file, and its verdict must parse;
 - the output-token cap must hold: asked for far more output than `max_output_tokens`, the reply must be at least 2
   and at most 8 bytes a token of the cap. A reply too short to show the cap fails too.
@@ -453,9 +463,13 @@ day cap, at the same cost as reviews. Exit codes: 0 passed, 1 a check failed (re
 
 **Installing.** With the reviewer enabled on macOS, `install`:
 
-1. pins Goose's path, version and sha256 in `reviewer.goose`. The version must be a vetted release (1.37.0) past Rule
-   S-10's 14-day cooldown. A Goose whose hash differs from the config's pin is refused unless the operator passes
-   `--repin-goose`;
+1. pins Goose's path, version and sha256 in `reviewer.goose`. The version must be a vetted release past Rule S-10's
+   14-day cooldown. **No release is vetted at present:** 1.37.0, the release the reviewer was built against, was
+   withdrawn under an `@security` HALT (SEC-2026-12-02-collab-watch-goose-s10) because it is in range of three high
+   advisories (GHSA-r5pp-p5r8-466r, GHSA-5pvv-4hwj-j3mj, GHSA-48cx-gcc2-3hmh, fixed in 1.61.1), so `install` refuses
+   every Goose. A config already pinned to 1.37.0 stops reviewing, and `health` and `selftest` say why. A re-pin
+   (1.61.1 or later) is a code change and a review. A Goose whose hash differs from the config's pin is refused
+   unless the operator passes `--repin-goose`;
 2. shows the data-sharing disclosure and asks the operator to type `KEY`, or `SKIP` to keep a stored key. `KEY` runs
    `security add-generic-password` for the service `agentteams-collab-watch-reviewer` and account `openrouter`, with
    `-w` last and no value, on the operator's terminal,
@@ -489,7 +503,7 @@ Goose does with them.
 | `budget.FetchError`, `budget.RateLimited`, `budget.NotSent`, `budget.Response` | A failed read, a refused or rate-limited read, a write that failed before sending, and a reply (a body only on 200). |
 | `clock.utc_now`, `clock.iso`, `clock.parse_iso`, `clock.try_parse_iso` | UTC to the second, in GitHub's timestamp format. |
 | `state.default_state_dir(env=None, platform=None)`, `state.check_state_dir(path)` | The default state directory, and the 0700, outside-every-worktree check (`StateDirError`). |
-| `state.State`, `state.Lock`, `state.StateTooLargeError` | The state file (atomic; corrupt moved aside and marked for a blocker baseline and a filing hold; oversized refused) and the run lock. |
+| `state.State`, `state.Lock`, `state.StateTooLargeError`, `state.lost_state_trace(directory)` | The state file (atomic; corrupt moved aside and marked for a blocker baseline and a filing hold; oversized refused), the run lock, and the file that shows a missing state was lost. |
 | `blockers.evaluate_blocker(entry, fetch)`, `blockers.collect_blockers(..., baseline=False)` | Deterministic blocker checks, staged; a baseline read records without firing. |
 | `activity.collect_activity(rc, cfg, state, fetch, now)`, `activity.is_coauthor(user, cfg)` | Coauthor activity since the cursor, staged. |
 | `outputs.append_inbox`, `outputs.read_inbox`, `outputs.rotate_inbox_if_full`, `outputs.render_inbox`, `outputs.write_inbox_md` | The JSONL inbox (idempotent by id; read without following a symlink, size-capped, malformed lines counted and reported) and its Markdown table. |
@@ -509,7 +523,7 @@ Goose does with them.
 | `agentteams.cli.collab_send_gate.authorize_repo_grant(governance_dir, kind, repo, *, consume)`, `authorize_review_private(governance_dir, repo, *, consume)`, `grant_action(kind, repo)` | The one Ed25519 per-repository grant gate, shared by send targets and private reviews (`CollabGateError`). |
 | `reviewer.review_outbox(cfg, st, day, summary, deps=None)`, `reviewer.run_model(...)`, `reviewer.call_model(...)`, `reviewer.parse_verdict(stdout)`, `reviewer.check_entry_text(entry)`, `reviewer.proven_public(cfg, slug)` | The phase 2 reviewer: the relabelling loop, one Goose run and one verdict, the strict verdict parser (`VerdictError`), the injection screen, and the public test. |
 | `review_gate.check_review_ready(cfg, state_dir, deps, *, record=True)`, `review_gate.check_goose_record(cfg, state_dir)`, `review_gate.record_matches(cfg, record)`, `review_gate.reviewer_problems(cfg, state_dir, data)`, `review_gate.ReviewDeps` | Whether review may run (`ReviewOff`), the selftest's Goose record, and the health lines. |
-| `selftest.run_selftest(cfg, state_dir, *, deps=None)`, `selftest.check_barriers(...)`, `selftest.check_canaries(...)`, `selftest.check_output_cap(raw, cap)` | The barrier selftest, the model canaries, the output-cap check, and the record it writes. |
+| `selftest.run_selftest(cfg, state_dir, *, deps=None)`, `selftest.check_barriers(...)`, `selftest.check_keyless_keychain(path)`, `selftest.check_canaries(...)`, `selftest.check_output_cap(raw, cap)` | The barrier selftest, the model canaries, the output-cap check, and the record it writes. |
 | `review_child.run_child(...)`, `review_child.child_profile(...)`, `review_child.child_env(...)`, `review_child.check_child_env(...)`, `review_child.Egress`, `review_child.start_proxy(allow)` | The sandboxed child: profile, environment and its check (`ChildRefused`), the egress, and key hygiene. |
 | `keystore.read_key(provider, ...)`, `keystore.check_key_access(...)`, `keystore.store_key_argv(provider)`, `keystore.default_keychain(...)`, `keystore.item_keychains(service, account=None, ...)` | The keychain read (`KeyUnavailable`), the installer's prompted store, and the keychains the selftest's probe names. |
 | `providers.PROVIDERS`, `providers.MAX_GOOSE_RETRIES`, `providers.check_goose_release(version, now)`, `providers.validate_reviewer(raw)` | The fixed provider list, Rule S-10 for Goose, and the `reviewer` block's validation. |
@@ -517,5 +531,6 @@ Goose does with them.
 
 *Security:* SEC-2026-11-30-collab-watch-design (ALLOW-WITH-CONDITIONS); SEC-2026-11-30-collab-watch-engine-impl
 (CONDITIONAL PASS, M1-M6); SEC-2026-11-30-collab-watch-reviewer-design (ALLOW-WITH-CONDITIONS, the phase 2
-reviewer). Designs: `references/plans/2026-11-30-collab-watch-design.plan.md` and
-`references/plans/2026-11-30-collab-watch-reviewer-design.plan.md`.
+reviewer); SEC-2026-12-01-collab-watch-config-relax (ALLOW-WITH-CONDITIONS, the argv PII scan and branch names);
+SEC-2026-12-01-collab-watch-f7-f9-impl (CONDITIONAL PASS); SEC-2026-12-01-collab-watch-reviewer-impl (CONDITIONAL
+PASS) and SEC-2026-12-01-collab-watch-reviewer-keychain-verify (PASS).

@@ -29,13 +29,20 @@ from agentteams.collab_watch.review_install import (
     store_key,
 )
 from agentteams.collab_watch.state import State
-from tests._collab_watch_fakes import raw_config, write_exe
+from tests._collab_watch_fakes import raw_config, vet_test_goose, write_exe
 from tests.test_collab_watch_install import (  # noqa: F401  (setup is a fixture)
     FakeRun,
     _install,
     setup,
 )
 from tests.test_collab_watch_reviewer import GOOD, KEY, Rig
+
+
+@pytest.fixture(autouse=True)
+def _vetted_goose(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests exercise the reviewer's machinery with a stand-in vetted Goose (the shipped table is empty)."""
+    vet_test_goose(monkeypatch)
+
 
 NOW = dt.datetime(2026, 11, 30, 12, tzinfo=dt.UTC)
 EGRESS = 40001
@@ -60,6 +67,8 @@ class Sandbox:
                 return 0, b"", b""
             return 1, b"", b"touch: Operation not permitted"
         if tool == "cat":
+            if cmd[1].endswith(".keychain-db") and not self.leaks.get("keychain_file"):
+                return 1, b"", b"cat: Operation not permitted"
             if str(self.rig.sd) in cmd[1] and not self.leaks.get("read"):
                 return 1, b"", b"cat: Operation not permitted"
             return 0, Path(cmd[1]).read_bytes(), b""
@@ -162,6 +171,68 @@ def test_a_goose_reporting_another_version_fails_the_selftest(rig: Rig, reported
         else sandbox(argv, env, **kw)
     out: list[str] = []
     assert selftest.run_selftest(rig.cfg, rig.sd, deps=rig.deps, now=NOW, out=out.append) == 1
+
+
+@pytest.fixture
+def keyless_rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
+    """A rig whose provider (Ollama) has no key, with a stand-in default keychain file outside the state dir."""
+    r = Rig(tmp_path, monkeypatch, provider="ollama", model="qwen3:8b")
+    monkeypatch.setattr(selftest, "check_executable", lambda path, sha: path)
+    r.deps.starter = lambda p, m: _Server()
+    keychain = tmp_path / "Keychains" / "login.keychain-db"
+    keychain.parent.mkdir()
+    keychain.write_bytes(b"kych-secret")
+    r.deps.keychains = lambda _s, _a: pytest.fail("a keyless provider has no item to look up")
+    r.deps.default_keychain = lambda: str(keychain)
+    return r
+
+
+def test_a_keyless_provider_probes_the_default_keychain_file(keyless_rig: Rig) -> None:
+    """@security Rule 12: no item to look up must not mean no live keychain evidence."""
+    rc, out, sandbox = _selftest(keyless_rig)
+    assert rc == 0, out
+    keychain = keyless_rig.deps.default_keychain()
+    assert [selftest.CAT, keychain] in sandbox.cmds and keyless_rig.keys_read == []
+    assert not any(c[:2] == [selftest.SECURITY, "find-generic-password"] for c in sandbox.cmds)
+
+
+def test_a_keyless_provider_whose_keychain_file_is_readable_fails_the_selftest(keyless_rig: Rig) -> None:
+    rc, out, _ = _selftest(keyless_rig, keychain_file=True)
+    assert rc == 1 and any("the keychain was readable from the child" in line for line in out), out
+    assert not (keyless_rig.sd / review_gate.RECORD).exists()
+
+
+def test_a_keyless_provider_with_no_default_keychain_file_is_refused(keyless_rig: Rig, tmp_path: Path) -> None:
+    """A probe of a file that isn't there would fail whatever the sandbox allows: refused, never passed."""
+    keyless_rig.deps.default_keychain = lambda: str(tmp_path / "absent.keychain-db")
+    rc, out, sandbox = _selftest(keyless_rig)
+    assert rc == 2 and any("refused" in line and "does not exist" in line for line in out), out
+    assert not (keyless_rig.sd / review_gate.RECORD).exists()
+    assert not any(c[:1] == [selftest.CAT] and c[1].endswith("absent.keychain-db") for c in sandbox.cmds)
+
+
+@pytest.mark.parametrize("make", ["mode-000", "empty"])
+def test_a_keyless_provider_whose_keychain_file_cannot_be_read_outside_is_refused(keyless_rig: Rig, make: str) -> None:
+    """@security condition on #690: a file the parent can't read would fail in the child whatever the sandbox does."""
+    keychain = Path(keyless_rig.deps.default_keychain())
+    if make == "mode-000":
+        keychain.chmod(0)
+        if os.access(keychain, os.R_OK):
+            keychain.chmod(0o600)
+            pytest.skip("this user (root) reads a mode-000 file")
+    else:
+        keychain.write_bytes(b"")
+    try:
+        rc, out, sandbox = _selftest(keyless_rig)
+    finally:
+        keychain.chmod(0o600)
+    assert rc == 2 and any("can't be read outside the sandbox" in line for line in out), out
+    assert not any(c[:1] == [selftest.CAT] for c in sandbox.cmds)
+
+
+def test_check_barriers_refuses_with_no_keychain_to_probe(rig: Rig, tmp_path: Path) -> None:
+    with pytest.raises(keystore.KeyUnavailable, match="does not exist"):
+        selftest.check_barriers(lambda *a: pytest.fail("no probe may run"), EGRESS, rig.sd, None, tmp_path, [])
 
 
 def test_the_selftest_refuses_in_an_agent_session_and_when_the_day_cap_is_spent(rig: Rig) -> None:
