@@ -1107,7 +1107,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "existing heading (e.g. a new bold block inside a kept section) is not "
             "spliced and falls back to preserve; 'warn' writes the smaller "
             "body and saves a .lost.<sid>.md.agentteams-bak recovery sidecar; 'halt' refuses the "
-            "whole-file write and lists the blocked file; 'allow' writes silently. "
+            "whole-file write, lists the blocked file, writes no sidecar, and exits 1 on a real run; "
+            "'allow' writes silently. "
             "Plan: references/plans/T2-D5-shrink-policy-2026-05-25.plan.md"
         ),
     )

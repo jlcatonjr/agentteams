@@ -693,11 +693,12 @@ def emit_all(
             # Plan 3: surface shrink Notices from this merge (real-run path).
             # T2.D5: shrink_policy controls whether to surface and whether
             # to write the smaller content.
+            _halting = [n for n in merge_result.shrink_notices
+                        if _shrink_notice_sid(n) not in merge_result.shrink_overridden] if shrink_policy == "halt" else []
             result.notices.extend(
-                _shrink_notice_lines(rel_path, merge_result, shrink_policy, backup_path)
+                _shrink_notice_lines(rel_path, merge_result, shrink_policy, backup_path, halted=bool(_halting))
             )
-            if shrink_policy == "halt" and (_halting := [
-                    n for n in merge_result.shrink_notices if _shrink_notice_sid(n) not in merge_result.shrink_overridden]):
+            if _halting:
                 # Skip the write; record the path for review. (A --shrink-allow-released section never halts.)
                 result.shrink_blocked.append(str(target))
                 print(

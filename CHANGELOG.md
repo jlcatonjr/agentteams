@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (`--shrink-policy=halt` no longer exits 0 or writes a misleading sidecar when it keeps a file)
+
+- **A real run that halted exits 1.** `--update --merge --shrink-policy=halt` refused to write a file whose fence
+  would shrink, but the run still exited 0, so the file silently kept its old body. That is how this workspace's
+  security agent kept a superseded S-10 section after a self re-render (remediation
+  halt-shrink-kept-fence-silently). The exit message names each blocked file and the recovery (re-run once with
+  `--shrink-policy=warn` or `allow`), as `scripts/run_daily_security_maintenance.sh` already documented. A
+  `--dry-run` only previews and still exits 0.
+- **A halted file gets no `.lost` sidecar.** Nothing is replaced, so no sidecar is written and each notice says
+  `not written: --shrink-policy=halt refused this file`, instead of a `recovery:` path implying the body was
+  replaced. A template-owned fence's notice now says the old body goes to the sidecar *if replaced*.
+
 ### security (collab-watch: the reviewer is re-pinned to Goose 1.61.1 under Rule S-10's security-fix carve-out)
 
 - **Goose 1.61.1 is the reviewer's one vetted release (SEC-2026-12-02-goose-1.61.1-repin).** It fixes

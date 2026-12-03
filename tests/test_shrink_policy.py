@@ -377,3 +377,52 @@ def test_additive_does_not_duplicate_on_post_colon_title_drift():
     assert n == 0
     assert merged.count("Workflow 14") == 1
     assert "reports/local.md" in merged  # enrichment intact
+
+
+# ---------------------------------------------- remediation halt-shrink-kept-fence-silently (2026-12-03)
+def test_halt_writes_no_sidecar_and_says_the_file_was_kept(tmp_path):
+    """A halted file loses nothing, so it gets no .lost sidecar and no "recovery" line, and says it was kept."""
+    target = _setup(tmp_path)
+    before = target.read_bytes()
+    backup = tmp_path / "bak"
+    backup.mkdir()
+    result = emit.emit_all([("demo.agent.md", NEW_RENDER)], output_dir=tmp_path, merge=True, yes=True,
+                           shrink_policy="halt", backup_path=backup)
+    assert target.read_bytes() == before
+    assert not list(backup.rglob("*.lost.*")), "nothing was replaced, so nothing may claim to be recovered"
+    lines = [n for n in result.notices if n.startswith("demo.agent.md:")]
+    assert lines and all("not written: --shrink-policy=halt refused this file" in n for n in lines)
+    assert not any("recovery:" in n for n in lines)
+
+
+def test_warn_still_writes_its_sidecar(tmp_path):
+    """Control: under warn the body is replaced, so the sidecar and its recovery line are kept."""
+    _setup(tmp_path)
+    backup = tmp_path / "bak"
+    backup.mkdir()
+    result = emit.emit_all([("demo.agent.md", NEW_RENDER)], output_dir=tmp_path, merge=True, yes=True,
+                           shrink_policy="warn", backup_path=backup)
+    assert list(backup.rglob("*.lost.demo.*"))
+    assert any("recovery:" in n for n in result.notices) and not any("not written" in n for n in result.notices)
+
+
+def _args(**kw):
+    import argparse
+
+    return argparse.Namespace(**{"dry_run": False, "fail_on_legacy_skip": False, **kw})
+
+
+def test_a_real_run_that_halted_exits_non_zero(tmp_path, capsys):
+    """A halted file kept its old body; exit 0 let that pass unnoticed. A dry run only previews, so it stays 0."""
+    from agentteams.cli.exit_codes import _finalize_exit_code
+
+    target = _setup(tmp_path)
+    result = emit.emit_all([("demo.agent.md", NEW_RENDER)], output_dir=tmp_path, merge=True, yes=True,
+                           shrink_policy="halt")
+    assert result.success and result.shrink_blocked
+    assert _finalize_exit_code(result, _args()) == 1
+    assert "refused to write 1 file(s)" in capsys.readouterr().err and str(target) in result.shrink_blocked
+    assert _finalize_exit_code(result, _args(dry_run=True)) == 0
+    clean = emit.emit_all([("demo.agent.md", NEW_RENDER)], output_dir=tmp_path, merge=True, yes=True,
+                          shrink_policy="warn")
+    assert _finalize_exit_code(clean, _args()) == 0
