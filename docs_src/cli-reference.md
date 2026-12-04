@@ -1514,8 +1514,11 @@ read, signing, then verification of each record before anything is written. Afte
 the project (and under any other file name holding the same key), a signature under `OLD` verifies only when every
 record retiring that key lists its digest, and new signing under `OLD` is refused. A record that does not verify, or
 whose binding is not its store's, refuses every signature under `OLD`; a symbolic link at a generated team dir path
-refuses every Ed25519 verify of the project. The user-level `~/.config/agentteams/verify-keys/` is not covered: remove
-the old key there. `--verify-integrity` reports the records of every store and warns when one is missing on disk or
+refuses every Ed25519 verify of the project. The user-level `~/.config/agentteams/verify-keys/` is covered too: when it holds
+`OLD.pub.pem` (and `NEW.pub.pem`), the verified record and every record re-signed in the run are copied there as
+`<id>.retired.json`, and its single loader (`agentteams.user_verify_keys`) applies them; keep `OLD.pub.pem` there, since a
+record without its key file refuses every verify from that store. Re-running the command for a key already retired copies
+its records without signing anything (the upgrade step for keys retired before this was added). `--verify-integrity` reports the records of every store and warns when one is missing on disk or
 its own `.pub.pem` is. Procedure and what
 to check in the review: `references/authorized-verify-keys/README.md` ("Retiring a key").
 

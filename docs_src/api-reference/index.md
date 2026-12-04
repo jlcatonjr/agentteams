@@ -167,6 +167,7 @@ This reference defines the **supported public API surface** (documented modules 
 | [`wasm_policy`](wasm-policy.md) | Render-time WASM sandbox text for generated agents: `run_wasm` usage, grants, native-exec status, `@security` and routing rows (WASM P14) |
 | [`proposal_policy`](proposal-policy.md) | Orchestrator-only-writes pilot: the registered policy (brief validation and lint), re-exported by `proposals` |
 | [`mcp_direct_grants`](mcp-direct-grants.md) | Operator-signed direct-write grants: the only way an agent's MCP writes skip the orchestrator's approval (R5) |
+| [`user_verify_keys`](user-verify-keys.md) | The one loader of user-store verify keys: custody, and key retirement by key bytes |
 | [`interop_write_policy`](interop-write-policy.md) | `--interop-from --description`: an import carries the brief's `write_policy` and `mcp_grants`, so adopted bespoke agents get the runner (M6) |
 | [`interop_grant_check`](interop-grant-check.md) | `--interop-from` per-agent checks: a projection never widens a source grant, refuses a narrow grant on a surface that can't enforce it (unless `--interop-allow-cooperative`), and refuses an oversized Copilot body |
 | [`runner_mcp`](runner-mcp.md) | The `agentteams_runner` MCP server: how granted agents write and execute through the runner (R4) |

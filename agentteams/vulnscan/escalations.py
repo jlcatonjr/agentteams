@@ -57,7 +57,7 @@ ROW_ESCALATION = "escalation"
 ROW_RESOLVED = "resolved"
 
 _ID_RE = re.compile(r"^ve-[0-9a-f]{16}$")
-_KEY_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_KEY_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")  # shape only: user_verify_keys.KEY_ID_RE governs key loads
 _ANSI_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\-_])")
 _FUTURE_SKEW = timedelta(minutes=5)
 
@@ -374,11 +374,11 @@ def sign_resolution(record: dict[str, Any], *, confirm_sha256: str | None = None
                                confirm_sha256=confirm_sha256, allow_checkout=allow_checkout)
 
 
-def _verify_key(key_id: str) -> str:
+def _verify_key(key_id: str, signature: str) -> str:
     from agentteams.vulnscan import grant
 
     try:
-        return grant.verify_key(key_id)
+        return grant.verify_key(key_id, signature)
     except grant.GrantError as exc:
         raise EscalationError(str(exc)) from exc
 
@@ -408,7 +408,7 @@ def verify_resolution(record: dict[str, Any], *, now: datetime | None = None) ->
     if issued.tzinfo is None or issued > (now or datetime.now(UTC)) + _FUTURE_SKEW:
         raise EscalationError("issued must be a timezone-aware time that is not in the future")
     try:
-        ok = ed25519_verify(_verify_key(str(record["key_id"])), resolution_signed_values(record),
+        ok = ed25519_verify(_verify_key(str(record["key_id"]), str(record["signature"])), resolution_signed_values(record),
                             str(record["signature"]))
     except RuntimeError as exc:
         raise EscalationError(f"cannot verify: {exc}") from exc

@@ -63,6 +63,14 @@ def keys(tmp_path) -> dict[str, str]:
 
 
 @pytest.fixture(autouse=True)
+def _no_user_store(tmp_path, monkeypatch):
+    """Point the user verify-key store (which the verb also writes) into ``tmp_path``: never the operator's."""
+    from agentteams import mcp_direct_grants
+
+    monkeypatch.setattr(mcp_direct_grants, "VERIFY_KEYS_DIR", str(tmp_path / "user-verify-keys"))
+
+
+@pytest.fixture(autouse=True)
 def _signing_env(monkeypatch):
     """Let the signers run here: no agent-session marker, integrity and install location pre-approved."""
     monkeypatch.setattr(dev_merge, "agent_session", lambda: None)
