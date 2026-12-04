@@ -537,9 +537,9 @@ def _detect_fence_shrink(sid: str, existing_block: str, new_block: str) -> str |
         # #622: the template owns this body, so a lost token is either one the template retired or
         # one appended on disk. Naming it would copy it into update.report.md, a durable file in
         # the team directory, even when the template retired it precisely so that it stops being
-        # published. The count keeps the signal; the old body is in the .lost sidecar.
+        # published. The count keeps the signal; a replaced body goes to the .lost sidecar.
         reasons.append(f"lost concrete refs: {len(lost)} (not listed for a template-owned fence; "
-                       f"the old body is in the .lost.{sid}.md.agentteams-bak sidecar)")
+                       f"if replaced, the old body goes to the .lost.{sid}.md.agentteams-bak sidecar)")
     elif lost:
         sample = sorted(lost)[:3]
         more = f" (+{len(lost) - 3} more)" if len(lost) > 3 else ""
@@ -1389,6 +1389,8 @@ def _shrink_notice_lines(
     merge_result: MergeResult,
     shrink_policy: str,
     backup_path: Path | None,
+    *,
+    halted: bool = False,
 ) -> list[str]:
     """Render a merge's shrink notices for the run output, writing ``.lost`` sidecars as needed.
 
@@ -1403,10 +1405,15 @@ def _shrink_notice_lines(
         merge_result: The file's :class:`MergeResult`.
         shrink_policy: The run's ``--shrink-policy``.
         backup_path: The run's backup dir, or ``None`` (``--no-backup``).
+        halted: ``--shrink-policy=halt`` refuses this file's write, so nothing is replaced: no sidecar is
+            written, and each line says the file was kept.
 
     Returns:
         One notice line per shrink notice; empty under ``allow``.
     """
+    if halted:
+        return [f"{rel_path}: {n} — not written: --shrink-policy=halt refused this file, which keeps its current "
+                "body (nothing replaced, no sidecar)" for n in merge_result.shrink_notices]
     # A structural migration is reported and its old body saved even under ``allow``: what it replaces
     # is a whole fence's worth of text, not one shrinking section the operator chose to let go.
     if not merge_result.shrink_notices or (shrink_policy == "allow" and not merge_result.migrated):

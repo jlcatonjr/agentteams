@@ -437,6 +437,9 @@ def emit_all(
                         suffix = f" ({why}: the real run will replace it and keep the prior body in a .lost.<sid>.md.agentteams-bak sidecar in the backup dir)"
                     elif shrink_policy == "preserve":
                         suffix = " (existing enriched body will be retained; template update suppressed for this fence — use --shrink-policy=allow to force)"
+                    elif shrink_policy == "halt" and _shrink_notice_sid(notice) not in mr.shrink_overridden:
+                        suffix = (" (the real run will refuse this file's write: the file keeps its current body, "
+                                  "no .lost sidecar is written, and the run exits 1)")
                     elif shrink_policy == "additive":
                         # Additive notices are self-describing (either "spliced in N
                         # sub-section(s)" or a fall-back-to-preserve message); no generic
@@ -693,11 +696,12 @@ def emit_all(
             # Plan 3: surface shrink Notices from this merge (real-run path).
             # T2.D5: shrink_policy controls whether to surface and whether
             # to write the smaller content.
+            _halting = [n for n in merge_result.shrink_notices
+                        if _shrink_notice_sid(n) not in merge_result.shrink_overridden] if shrink_policy == "halt" else []
             result.notices.extend(
-                _shrink_notice_lines(rel_path, merge_result, shrink_policy, backup_path)
+                _shrink_notice_lines(rel_path, merge_result, shrink_policy, backup_path, halted=bool(_halting))
             )
-            if shrink_policy == "halt" and (_halting := [
-                    n for n in merge_result.shrink_notices if _shrink_notice_sid(n) not in merge_result.shrink_overridden]):
+            if _halting:
                 # Skip the write; record the path for review. (A --shrink-allow-released section never halts.)
                 result.shrink_blocked.append(str(target))
                 print(
