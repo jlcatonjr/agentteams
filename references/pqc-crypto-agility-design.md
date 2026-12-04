@@ -77,19 +77,55 @@ A verifier takes the algorithm from the verify key's own PEM type (Ed25519 or ML
 - Encoding is the two hex strings joined by `.`: 9,383 characters for the hybrid. Q3 covers base64 to roughly halve
   the size.
 
-### D4. Replace "sufficient = ed25519" with a policy predicate
-- `_assert_ed25519_sufficient` and the seven literal checks become `asymmetric_sufficient(scheme, policy)`.
-- `policy` is a governance setting with three values:
-  - `ed25519-ok` (default; today's behaviour);
-  - `hybrid-required` (new authorizing rows must be hybrid or ML-DSA);
-  - `mldsa-required`.
-- **Where it lives.** One integrity-pinned governance file, added to the Rule 15(c) trust-root list. It is never read
-  from a CLI flag, an environment variable, the brief, a prompt or any signed record.
-- **Lowering it** is a committed operator edit with an integrity re-pin. Because the file is a trust root, no
-  authorization, signed or not, can lower it.
-- **Raising it** needs no signature. An unauthorized raise costs availability, not privilege.
-- **"New rows" are not defined by date**, which an attacker can forge by backdating. Once the policy is raised, an
-  Ed25519-only signature verifies only if a retirement snapshot lists it.
+### D4. Post-quantum by default, classical only by recorded opt-out
+`_assert_ed25519_sufficient` and the seven literal checks become `asymmetric_sufficient(scheme, policy, scope)`.
+
+**Default ON.** Every post-quantum or hybrid feature is optional but on by default:
+- signing produces `ed25519+ml-dsa-87` once the team has an enrolled ML-DSA key;
+- once the dual-signature window (D6) closes, a new authorizing signature must be hybrid or ML-DSA.
+
+**Opt-out to classical is explicit, scoped and recorded.** A team may keep Ed25519 for a stated scope (a repository,
+or one use such as a kind of record) when the protected data's useful life makes classical signing acceptable. For
+example, an authorization that expires before a quantum forgery is plausible.
+- **Shape.** Each opt-out is an entry naming its scope, its reason (required, at least a sentence) and an expiry.
+  There is no global "classical" switch and no silent default.
+- **Limits.** The expiry is required and capped (for example 12 months ahead). The scope must be a concrete
+  repository or record kind: no wildcard, no "all", no empty value. An unknown scope refuses.
+- **Classification.** Opting out relaxes a constraint, so it is handled as constraint-relaxing under Rule 15:
+  - it is derived from its effect;
+  - it is bounded by the aggregate cap, with an expiry;
+  - it can never apply to a trust root, such as the signing keys themselves, the integrity manifest or the policy
+    file.
+- **Visibility.** The posture check reports every active opt-out with its scope, reason and expiry, and the
+  integrity report lists it.
+
+**Where it lives.** The policy and its opt-outs live in one integrity-pinned governance file, added to the Rule 15(c)
+trust-root list.
+- It is never read from a CLI flag, an environment variable, the brief, a prompt or any signed record.
+- An opt-out is a committed operator edit with an integrity re-pin, so no authorization, signed or not, can create
+  one.
+- Removing an opt-out, or tightening further (`mldsa-required`), needs no signature. An unauthorized tightening
+  costs availability, not privilege.
+
+**Dual-signature window.** During the window, verification accepts Ed25519, ML-DSA and hybrid signatures, whatever
+the policy says for new signing. That keeps a team that has not yet enrolled an ML-DSA key working after an upgrade.
+- The window has an end date that the operator sets in the policy file. The end date is **mandatory** and capped (for
+  example 12 months ahead). If it is missing or does not parse, the window is treated as **closed**, and the report
+  says so.
+- After it closes, an Ed25519-only signature outside an opt-out's scope verifies only if a retirement snapshot lists
+  it.
+- "New" is never judged by a row's date, which an attacker can backdate.
+
+**Extending is relaxing.** Each of these relaxes a constraint, the same as a new opt-out:
+- moving the window's end later;
+- extending an opt-out's expiry;
+- widening an opt-out's scope.
+
+Each one is re-derived under Rule 15, counts against the aggregate cap, and is reported by the posture check.
+
+**The retirement snapshot is a trust root too.** After the window closes, the snapshot decides which Ed25519
+signatures still verify. The design therefore requires retirement records to be integrity-pinned and on the Rule 15(c)
+trust-root list, so they cannot become a side door.
 
 ### D5. Width checks follow the scheme
 Each of the four `{128}` regexes is replaced by `signed_ledger.signature_shape(scheme)`. Check where else size limits
@@ -149,9 +185,9 @@ registry, and retirement (Q4).
 |---|---|---|
 | P1 | Scheme registry, key-bound algorithm, route the ~15 direct callers, scheme-aware width checks; **one enforcement point for retirement and D1 across both stores (Q4)** | None: Ed25519 only, every test unchanged |
 | P2 | Add `ml-dsa-87` and hybrid sign and verify, and keygen documentation; tests with real ML-DSA-87 keys | New keys accepted; Ed25519 still sufficient |
-| P3 | `asymmetric_sufficient` policy and its governance setting; tighten-only without the operator's signature | Opt-in tightening |
+| P3 | `asymmetric_sufficient` policy file: default ON, the dual-signature window, scoped and recorded opt-outs under Rule 15 | Default ON after the window; classical only by recorded opt-out |
 | P4 | Operator runbook: add, overlap, cover every live document in the snapshot (or re-sign it), retire with an ML-DSA-signed record | Operator steps; agentteams unchanged |
-| P5 | Posture check reports any team still at `ed25519-ok` (with the later posture-check release) | Report only |
+| P5 | Posture check reports every classical opt-out (scope, reason, expiry), the window's end date and any recent change to it or to an opt-out, and any team past its window without an ML-DSA key (with the later posture-check release) | Report only |
 
 ## 5. Tests required
 - Each scheme: sign and verify, a tampered payload, a wrong key, and **a scheme/key mismatch refused** (D1).
@@ -160,7 +196,10 @@ registry, and retirement (Q4).
 - A decision-log row and a grant row with an ML-DSA signature pass `governance_logs.check_log` and the hash chain.
 - Retirement: with OLD retired by an ML-DSA-signed record, an OLD signature in the snapshot verifies, and a fresh one
   not in it refuses.
-- Policy: raising needs no signature; lowering refuses without the operator's asymmetric signature.
+- Policy: with no opt-out, an Ed25519-only signature is accepted inside the window and refused after it. An opt-out
+  applies only to its own scope, and refuses after its expiry. No signed record or flag can create an opt-out.
+- Window: a missing, unparsable or over-cap end date is treated as closed. An over-cap opt-out expiry, or a wildcard,
+  empty or unknown scope, refuses.
 
 ## 6. Open questions for review
 - **Q1 (@security):** Checked on dev (`key_retirement.assert_signature_permitted`, :401-435). A retired key

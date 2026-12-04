@@ -466,6 +466,8 @@ those first: they are classical weaknesses today, not post-quantum ones.
 
 The `[signing]` extra's `cryptography` release already provides ML-DSA, so moving the signatures needs no new
 dependency.
+The planned design makes post-quantum signing the default. A team can keep classical Ed25519 only through an
+explicit opt-out: scoped to a repository or one use, recorded with its reason and an expiry, and reported.
 
 "Not affected in practice" means adequate against known quantum attacks. It does not mean CNSA 2.0 conformance: CNSA
 2.0 specifies SHA-384 or stronger and ML-KEM-1024, while the hybrid SSH and TLS options above use ML-KEM-768.
