@@ -55,6 +55,9 @@ def test_upstream_matches_ignores_epoch_revision_and_dfsg_suffix() -> None:
 # escalations._verify_key and grant.verify_key (operator verify-key loader with owner checks)
 # ---------------------------------------------------------------------------
 
+_SIG = "00" * 64   # any signature: a key no record retires is returned whatever it is
+
+
 @pytest.fixture
 def op_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """An isolated operator home with verify key ``op`` (0600 in a 0700 dir)."""
@@ -71,20 +74,20 @@ def test_grant_verify_key_refuses_a_writable_or_missing_key(op_home: dict[str, A
 
     os.chmod(op_home["vk"] / "op.pub.pem", 0o666)
     with pytest.raises(grant.GrantError, match="writable"):
-        grant.verify_key("op")
+        grant.verify_key("op", _SIG)
     with pytest.raises(grant.GrantError, match="no operator verify key"):
-        grant.verify_key("absent")
+        grant.verify_key("absent", _SIG)
     with pytest.raises(grant.GrantError, match="no operator verify key"):
-        grant.verify_key("../op")
+        grant.verify_key("../op", _SIG)
 
 
 def test_grant_verify_key_returns_the_owned_key(op_home: dict[str, Any]) -> None:
     """Negative control: a 0600 key you own is returned, and a merely readable (0644) one too."""
     from agentteams.vulnscan import grant
 
-    assert "BEGIN PUBLIC KEY" in grant.verify_key("op")
+    assert "BEGIN PUBLIC KEY" in grant.verify_key("op", _SIG)
     os.chmod(op_home["vk"] / "op.pub.pem", 0o644)
-    assert "BEGIN PUBLIC KEY" in grant.verify_key("op")
+    assert "BEGIN PUBLIC KEY" in grant.verify_key("op", _SIG)
 
 
 def test_escalations_verify_key_refuses_a_writable_key(op_home: dict[str, Any]) -> None:
@@ -93,16 +96,16 @@ def test_escalations_verify_key_refuses_a_writable_key(op_home: dict[str, Any]) 
 
     os.chmod(op_home["vk"] / "op.pub.pem", 0o666)
     with pytest.raises(escalations.EscalationError, match="writable"):
-        escalations._verify_key("op")
+        escalations._verify_key("op", _SIG)
     with pytest.raises(escalations.EscalationError):
-        escalations._verify_key("absent")
+        escalations._verify_key("absent", _SIG)
 
 
 def test_escalations_verify_key_returns_a_safe_key(op_home: dict[str, Any]) -> None:
     """Negative control: the escalation wrapper returns the same PEM as ``grant.verify_key`` for a safe key."""
     from agentteams.vulnscan import escalations, grant
 
-    assert escalations._verify_key("op") == grant.verify_key("op")
+    assert escalations._verify_key("op", _SIG) == grant.verify_key("op", _SIG)
 
 
 # ---------------------------------------------------------------------------
