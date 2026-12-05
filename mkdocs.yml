@@ -341,6 +341,7 @@ nav:
               - sandbox_projection: api-reference/sandbox-projection.md
               - proposal_policy: api-reference/proposal-policy.md
               - mcp_direct_grants: api-reference/mcp-direct-grants.md
+              - user_verify_keys: api-reference/user-verify-keys.md
               - interop_write_policy: api-reference/interop-write-policy.md
               - interop_grant_check: api-reference/interop-grant-check.md
               - runner_mcp: api-reference/runner-mcp.md

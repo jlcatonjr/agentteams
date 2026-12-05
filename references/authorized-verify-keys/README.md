@@ -90,7 +90,7 @@ There are three ways to stop using a key. All three are git-visible acts.
 - **Retire.** Keep the `.pub.pem` and add a signed retirement record, `<key-id>.retired.json`, beside it.
   In the team dir stores of the project, signatures the old key made before the retirement keep
   verifying; any other signature under it is refused, and so is new signing with it. Use this to rotate a
-  key you still have history under. It does not cover the user-level store (below).
+  key you still have history under. It covers the user-level store too; see "The user-level store" below.
 
 ### The retirement record
 
@@ -142,14 +142,14 @@ report-only: whoever holds the signing key can re-sign a wider snapshot, and **d
 un-retires the key**. Removing or widening a record is a governance event: only the operator does it,
 deliberately, and a warning you did not cause means someone else did.
 
-**The user-level store is not covered.** MCP-direct grants and vulnscan grants, publish grants,
-escalation resolutions and known-vulnerability acceptances verify against
-`~/.config/agentteams/verify-keys/<key-id>.pub.pem`, signed with the same operator key, and that store has
-no retirement records. Retiring a key there means removing its `.pub.pem` (step 7 below). Outstanding
-documents of those kinds under the old key then stop verifying: MCP-direct grants last at most 30 days
-(7 by default), vulnscan and publish grants at most 30 days, known-vulnerability acceptances at most 90
-days, and an escalation resolution not yet applied can no longer be applied. Re-issue the ones you still
-need under the new key.
+**The user-level store.** MCP-direct grants and vulnscan grants, publish grants, escalation resolutions and
+known-vulnerability acceptances verify against `~/.config/agentteams/verify-keys/<key-id>.pub.pem`, loaded only
+through `agentteams/user_verify_keys.py`. When that store holds `<old>.pub.pem` with the same key bytes, and
+`<new>.pub.pem`, the verb copies the record there unchanged as `<old>.retired.json`, verified under the user-store
+`<new>`; afterwards those documents under the old key verify only when their signature is in the snapshot. A key
+the project's team stores retire with no user-store record refuses every such document (fail-closed). For a key
+retired before this existed, re-run step 3: for a key already retired it copies the existing record and signs
+nothing. Removing the old `.pub.pem` from the user store instead ends every outstanding document under it.
 
 ### Retiring a key (operator, on your own machine)
 
@@ -211,8 +211,8 @@ retire, `<new>` the key that signs the record, and `<team>` the team dir, such a
    the record retires the key bytes in that file, so deleting it un-retires every other name for the key.
    One record covers every team dir store of this project; repeat in every other repository whose stores
    hold the old key.
-7. Remove `<old>.pub.pem` from `~/.config/agentteams/verify-keys/` if it is there (see "The user-level
-   store is not covered" above), then move the old private key out of `~/.config/agentteams/keys/`.
+7. Check the verb's last line: it copied the record into `~/.config/agentteams/verify-keys/` or says why not
+   (see "The user-level store" above). Then move the old private key out of `~/.config/agentteams/keys/`.
 
 If you later retire `<new>` as well, run step 3 for `<new>` with the next key: the records `<new>` signed
 are re-signed in that run (they appear as `re-signs` lines), so what they kept keeps verifying.
