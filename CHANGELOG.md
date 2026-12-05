@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (`goose-run-resilient.py` fail-closed tool-call replay circuit-breaker)
+
+- **Fail-closed HALT on repeated identical `toolRequest` replay.** `scripts/goose-run-resilient.py` (and its
+  packaged mirror `agentteams/data/goose-run-resilient.py`) now canonicalizes `toolRequest` signatures across
+  `input.messages` history and response `data.content`, and **HALTs** (exit code `3`, never auto-continuing
+  with `"Continue"`) once consecutive identical calls reach `--replay-threshold` (default `3`, minimum `2`).
+- **CLI-only observability boundary and route-proxy H1–H3 guidance.** Documented that the wrapper observes
+  `goose run` CLI invocations only (not `goose acp`, Goose Desktop, or the VS Code extension), and added
+  H1–H3 discriminating-test and routing guidance to `scripts/goose-openrouter-route-proxy.py` (and its
+  packaged mirror).
+
 ### fixed (`--shrink-policy=halt` no longer exits 0 or writes a misleading sidecar when it keeps a file)
 
 - **A real run that halted exits 1.** `--update --merge --shrink-policy=halt` refused to write a file whose fence
