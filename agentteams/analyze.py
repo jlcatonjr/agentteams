@@ -515,6 +515,16 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
         security_osv_packages_summary=(
             "- Package-level vulnerability data will be generated during team initialization/update."
         ),
+        **(lambda cp: {
+            "coordination_dir": str(cp.get("coordination_dir") or "references/cross-orchestrator-requests"),
+            "coordination_queue_mode": str(cp.get("queue_mode") or "bilateral"),
+            "coordination_poll_seconds": str(
+                cp.get("poll_interval_seconds") if cp.get("poll_interval_seconds") is not None else "15"
+            ),
+            "coordination_max_polls": str(
+                cp.get("max_poll_iterations") if cp.get("max_poll_iterations") is not None else "20"
+            ),
+        })(description.get("coordination_protocol") or {}),
     )
 
     # Post-production placeholder requirements are only relevant when the
