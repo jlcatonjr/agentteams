@@ -174,7 +174,7 @@
     "agentteams/integrity.py": "a01bea829b3d77e31ebfccb68dc21d52522722ea4ab30d8703cc6a755768c9d3",
     "agentteams/launcher_lineage.py": "7d6489b640fd9e2196e4afa1bc286e196db736bec9f7bea5d73b4c487313ac60",
     "agentteams/learned_blocks.py": "6e951de2980b753646d4bcd9f06b3f72df1a9cfdd5b1fdc6a2878d9b9802cf30",
-    "agentteams/manifest_format.py": "5e3d0c73754706b703fbf39f10e2a2a5c85c2f3018fea0644d0f2ffdaa5d9c20",
+    "agentteams/manifest_format.py": "fddca69988d618861d16a2f3c8d2085546bcb2fa590967b1cdf7cee8ed28fcb3",
     "agentteams/mcp_direct_grants.py": "e567644687f1e90971d9fdd88d41740125a9c6b571890bf9193207544180073a",
     "agentteams/model_providers/__init__.py": "fa0ea9c39527000e674ab9871a6dfa25fc6f909f419d9f4beb7b85352f78304f",
     "agentteams/model_providers/_anthropic.py": "13952a3800fc2287d2c6f5118d0a308ef12cf7088389f20d1274c368997ee857",

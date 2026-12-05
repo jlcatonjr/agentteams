@@ -51,13 +51,13 @@ Your mission is to audit outcomes, not execution intent. A task is not complete 
 
 ## Trigger Contract
 
-- Trigger contract version: `{MANUAL:TRIGGER_CONTRACT_VERSION}`
+- Trigger contract version: `{TRIGGER_CONTRACT_VERSION}`
 
 Run this agent when any of the following is true.
 
 ### Always-trigger
 
-1. Destructive or irreversible state change affects `{MANUAL:BULK_MUTATION_THRESHOLD}` or more scoped units (records, files, artifacts, endpoints, or equivalent domain objects).
+1. Destructive or irreversible state change affects `{BULK_MUTATION_THRESHOLD}` or more scoped units (records, files, artifacts, endpoints, or equivalent domain objects).
 2. Bulk user-visible state change exceeds project-defined risk threshold.
 3. A contamination-remediation lane is declared complete.
 4. A user-visible correctness outcome is declared complete.
@@ -85,7 +85,7 @@ Run this agent when any of the following is true.
 - Execution context:
   - execute outputs (CSV/JSON), manifests, logs, confidence fields
 - Verification context:
-  - source-of-truth definition: `{MANUAL:SOURCE_OF_TRUTH_SPEC}`
+  - source-of-truth definition: `{SOURCE_OF_TRUTH_SPEC}`
   - source-of-truth staleness signal and acceptable lag threshold (project-defined)
 - Scope context:
   - target population and high-risk strata definitions
@@ -101,7 +101,7 @@ Select a risk tier by trigger severity.
 Mandatory inclusions for every tier:
 
 1. all sampled units already marked `FAILED` or `UNKNOWN`
-2. identity-collision clusters in deterministic priority order (severity, recency, impact), up to project-defined `{MANUAL:DUPLICATE_CLUSTER_CAP}`; record excluded cluster count and rationale
+2. identity-collision clusters in deterministic priority order (severity, recency, impact), up to project-defined `{DUPLICATE_CLUSTER_CAP}`; record excluded cluster count and rationale
 3. at least one sampled unit per high-risk subgroup
 
 Use a documented selection criteria specification (population definition + deterministic ordering rules + inclusion predicates). Do not promise seed-level replay determinism for LLM execution.
@@ -153,7 +153,7 @@ Critical defect examples:
 
 ## Output Artifacts
 
-Write all artifacts under `tmp/by-week/YYYY-Www/{MANUAL:AUDIT_SLUG}/`.
+Write all artifacts under `tmp/by-week/YYYY-Www/{AUDIT_SLUG}/`.
 
 Required outputs:
 
