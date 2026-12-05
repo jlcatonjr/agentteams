@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 
 from agentteams.frameworks.canonical_paths import canonical_path_placeholders
-from agentteams.frameworks.registry import agents_dir_for
+from agentteams.frameworks.registry import FRAMEWORKS, agents_dir_for
 from typing import Any
 
 # _plan_output_files extracted to agentteams/output_plan.py (CH-07);
@@ -20,7 +20,7 @@ from typing import Any
 from agentteams.write_policy import manifest_fields as _wp_manifest_fields
 from agentteams.write_policy import resolve as _wp_resolve
 from agentteams.frameworks._goose_egress import checked_goose_egress  # SEC-2026-11-24 C7
-from agentteams import agent_refactor_codes as _agent_refactor_codes, branch_model as _branch_model
+from agentteams import agent_refactor_codes as _agent_refactor_codes, branch_model as _branch_model, coord as _coord
 from agentteams import github_management as _github_management, plan_paths as _plan_paths
 from agentteams.output_plan import _plan_output_files  # noqa: F401,E402
 
@@ -59,8 +59,8 @@ from agentteams.manifest_format import (  # noqa: E402,F401 (carved CH-07; re-ex
     _default_reference_db_path,
     _default_style_reference_path,
     _derive_diagram_tools,
-    _derive_source_of_truth,
     _description_text,
+    _post_production_placeholders,
     _format_agent_list,
     _format_authority_hierarchy,
     _format_authority_sources_list,
@@ -518,44 +518,11 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
         security_osv_packages_summary=(
             "- Package-level vulnerability data will be generated during team initialization/update."
         ),
-        **(lambda cp: {
-            "coordination_dir": str(cp.get("coordination_dir") or "references/cross-orchestrator-requests"),
-            "coordination_queue_mode": str(cp.get("queue_mode") or "bilateral"),
-            "coordination_poll_seconds": str(
-                cp.get("poll_interval_seconds") if cp.get("poll_interval_seconds") is not None else "15"
-            ),
-            "coordination_max_polls": str(
-                cp.get("max_poll_iterations") if cp.get("max_poll_iterations") is not None else "20"
-            ),
-            "coordination_bus_dir": str(cp.get("bus_dir") or "~/.agentteams/bus"),
-            "coordination_event_format": str(cp.get("event_log_format") or "jsonl"),
-        })(description.get("coordination_protocol") or {}),
     )
+    auto_resolved.update(_coord.coordination_placeholders(description))
 
-    # Post-production placeholder requirements are only relevant when the
-    # post-production-auditor archetype is selected.
     if "post-production-auditor" in archetypes:
-        ppa = description.get("post_production_audit") or {}
-        auto_resolved.update(
-            _build_placeholder_map(
-                trigger_contract_version=str(ppa.get("trigger_contract_version") or "v1"),
-                bulk_mutation_threshold=str(
-                    ppa.get("bulk_mutation_threshold")
-                    if ppa.get("bulk_mutation_threshold") is not None
-                    else "10"
-                ),
-                source_of_truth_spec=str(
-                    ppa.get("source_of_truth_spec")
-                    or _derive_source_of_truth(authority_hierarchy)
-                ),
-                duplicate_cluster_cap=str(
-                    ppa.get("duplicate_cluster_cap")
-                    if ppa.get("duplicate_cluster_cap") is not None
-                    else "20"
-                ),
-                audit_slug=str(ppa.get("audit_slug") or "post-production-audit"),
-            )
-        )
+        auto_resolved.update(_post_production_placeholders(description, authority_hierarchy))
 
     # Adopted-agent routing rows: empty until adopt_orphan_agents fills them, so a team
     # with no adopted agents renders its orchestrator routing table byte-identically.
@@ -591,20 +558,8 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
                     "suggestion": f"Provide the path to '{src['name']}'.",
                 })
 
-    output_dir_for_tools: Path | None = None
-    if existing_project_path:
-        try:
-            output_dir_for_tools = agents_dir_for(framework, Path(existing_project_path))
-        except ValueError:
-            output_dir_for_tools = None
-    manual_required.extend(
-        _collect_tool_metadata_manual_required(
-            tool_agents,
-            reference_tools,
-            framework,
-            output_dir=output_dir_for_tools,
-        )
-    )
+    tool_out_dir = agents_dir_for(framework, Path(existing_project_path)) if existing_project_path and framework in FRAMEWORKS else None
+    manual_required.extend(_collect_tool_metadata_manual_required(tool_agents, reference_tools, framework, output_dir=tool_out_dir))
     manual_required.extend(_collect_component_manual_required(components))
 
     # Output file plan

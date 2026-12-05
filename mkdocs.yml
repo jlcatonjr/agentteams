@@ -292,6 +292,7 @@ nav:
               - plan-scan: api-reference/plan-scan.md
               - plan-steps-todo: api-reference/plan-steps-todo.md
               - liaison-logs: api-reference/liaison-logs.md
+              - coord: api-reference/coord.md
               - mcp_need: api-reference/mcp-need.md
               - mcp_catalog: api-reference/mcp-catalog.md
               - governance_logs: api-reference/governance-logs.md

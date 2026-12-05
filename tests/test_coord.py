@@ -292,5 +292,5 @@ def test_cli_main_roundtrip(tmp_path: Path, capsys: pytest.CaptureFixture[str]) 
         "--from", "team-a",
         "--to", "team-b",
         "--subject", "Fail",
-        "--body", "/Users/secret/path",
+        "--body", "/Users/alice/path",
     ]) == 1

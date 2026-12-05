@@ -59,6 +59,23 @@ TERMINAL_STATUSES: frozenset[str] = frozenset({
 #: Default neutral local bus root outside individual repository git trees.
 DEFAULT_BUS_DIR: Path = Path.home() / ".agentteams" / "bus"
 
+
+def coordination_placeholders(description: dict[str, Any]) -> dict[str, str]:
+    """Return auto-resolved ``COORDINATION_*`` template placeholders from *description*."""
+    cp = description.get("coordination_protocol") or {}
+    return {
+        "COORDINATION_DIR": str(cp.get("coordination_dir") or "references/cross-orchestrator-requests"),
+        "COORDINATION_QUEUE_MODE": str(cp.get("queue_mode") or "bilateral"),
+        "COORDINATION_POLL_SECONDS": str(
+            cp.get("poll_interval_seconds") if cp.get("poll_interval_seconds") is not None else "15"
+        ),
+        "COORDINATION_MAX_POLLS": str(
+            cp.get("max_poll_iterations") if cp.get("max_poll_iterations") is not None else "20"
+        ),
+        "COORDINATION_BUS_DIR": str(cp.get("bus_dir") or "~/.agentteams/bus"),
+        "COORDINATION_EVENT_FORMAT": str(cp.get("event_log_format") or "jsonl"),
+    }
+
 #: CSV columns for ``adjacent-repos-coordination-log.csv``.
 COORD_LOG_COLUMNS: tuple[str, ...] = (
     "date",
@@ -611,11 +628,13 @@ def claim_message(bus_dir: Path, *, team: str) -> dict[str, Any] | None:
     """Atomically claim the oldest message in ``<bus_dir>/<team>/new/`` into ``cur/``."""
     clean_team = _validate_slug(team, "team")
     dirs = _ensure_maildir(bus_dir / clean_team)
+    raced = 0
     for candidate in sorted(dirs["new"].glob("*.json")):
         cur_path = dirs["cur"] / candidate.name
         try:
             os.replace(candidate, cur_path)
         except FileNotFoundError:
+            raced += 1  # another consumer claimed this item first
             continue
         payload = json.loads(cur_path.read_text(encoding="utf-8"))
         payload["claimed_path"] = str(cur_path)

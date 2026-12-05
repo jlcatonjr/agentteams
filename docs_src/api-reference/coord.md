@@ -1,0 +1,85 @@
+# `coord` — AgentTeamsModule
+
+Structured file-backed cross-agent and cross-repository coordination CLI, append-only event log, atomic Maildir bus, and zero-token reactive watcher.
+
+> *Source: `agentteams/coord.py`*
+
+---
+
+**Why it exists.** Heterogeneous agent harnesses (Antigravity, Claude Code, Codex, Copilot, Goose, Grok, WASM) running in separate sessions or repositories lack shared native IPC. Editing Markdown prose in place causes merge conflicts and requires repeated LLM polling turns. `coord` pairs YAML front matter with append-only `.events.jsonl` event logs, separates `active/` from `archive/<week>/`, provides a neutral `Maildir` bus under `~/.agentteams/bus/`, enforces fail-closed OPSEC `~/` path rules, and offers a zero-token Python watcher (`wait`).
+
+## Command line
+
+```bash
+python -m agentteams.coord open --dir DIR --slug SLUG --from SENDER --to TARGET --title TITLE [--branch BRANCH] [--log-csv CSV]
+python -m agentteams.coord reply PATH --from SENDER --summary TEXT [--status STATUS] [--commit SHA] [--auto-archive] [--log-csv CSV]
+python -m agentteams.coord inbox [--dir DIR] [--team TEAM] [--bus-dir BUS] [--include-terminal]
+python -m agentteams.coord status PATH
+python -m agentteams.coord archive PATH [--dir DIR]
+python -m agentteams.coord wait [--path PATH | --dir DIR --team TEAM] [--since-seq N] [--timeout SEC]
+python -m agentteams.coord enqueue --bus-dir BUS --from SENDER --to TARGET --subject SUBJ --body TEXT
+python -m agentteams.coord claim --bus-dir BUS --team TEAM
+python -m agentteams.coord ack --bus-dir BUS --team TEAM --id MSG_ID [--receipt-dir DIR] [--outcome STATUS]
+```
+
+## Public API
+
+### `coordination_placeholders(description)`
+
+Return auto-resolved `COORDINATION_*` template placeholders (`COORDINATION_DIR`, `COORDINATION_QUEUE_MODE`, `COORDINATION_POLL_SECONDS`, `COORDINATION_MAX_POLLS`, `COORDINATION_BUS_DIR`, `COORDINATION_EVENT_FORMAT`) from a normalized project description.
+
+### `validate_opsec_text(*texts)`
+
+Return OPSEC violation descriptions if any text embeds an absolute local home-directory prefix (`/Users/...`, `/home/...`, `C:\Users\...`). Write commands reject any non-empty violation list fail-closed.
+
+### `parse_handoff(path)`
+
+Parse YAML front matter from a structured handoff file, falling back cleanly to legacy bilateral Markdown metadata headers (`- **From:**`, `- **To:**`, `- **Status:**`).
+
+### `open_handoff(coord_dir, *, slug, sender, recipient, title, target_branch="", context="", plan="", acceptance="", date=None, log_csv=None)`
+
+Create `<coord_dir>/active/<week>-<slug>.md` with YAML front matter, C-4 Notice, and an initial `seq=1` entry in `<week>-<slug>.events.jsonl`, optionally appending to `adjacent-repos-coordination-log.csv`.
+
+### `reply_handoff(handoff_path, *, sender, summary, status=None, branch="", commit="", artifacts=None, auto_archive=False, log_csv=None)`
+
+Append an immutable event row to `.events.jsonl`, atomically update `status` and `updated_at` in YAML front matter via `replace_no_follow`, optionally sync `adjacent-repos-coordination-log.csv`, and archive on terminal status when `auto_archive=True`.
+
+### `read_events(handoff_path)`
+
+Return all parsed JSONL event dicts for `handoff_path` in sequence order.
+
+### `handoff_status(handoff_path)`
+
+Return current metadata, `terminal` boolean, `last_seq`, `latest_event`, and `sha256` digest for `handoff_path`.
+
+### `list_inbox(coord_dir=None, *, team=None, include_terminal=False, bus_dir=None)`
+
+Return active handoffs from `<coord_dir>/active/` and flat `<coord_dir>/` (plus Maildir `new/` messages from `bus_dir`), filtered by `team` and excluding terminal statuses by default.
+
+### `archive_handoff(handoff_path, coord_dir=None)`
+
+Move a terminal handoff (`blocked`, `resolved-pending-merge`, or `closed`) and its sibling `.events.jsonl` into `<coord_dir>/archive/<week>/`.
+
+### `sync_coordination_log(log_csv, *, adjacent_repo, direction, outcome, handoff_id, date=None)`
+
+Append a normalized coordination row to `adjacent-repos-coordination-log.csv` after OPSEC validation.
+
+### `enqueue_message(bus_dir, *, recipient, sender, subject, body, handoff_id="", status="open")`
+
+Write and fsync a JSON envelope in `<bus_dir>/<recipient>/tmp/` and atomically publish it to `new/` via `os.replace()`.
+
+### `claim_message(bus_dir, *, team)`
+
+Atomically claim the oldest envelope from `<bus_dir>/<team>/new/` into `cur/` via `os.replace()`.
+
+### `ack_message(bus_dir, *, team, msg_id, receipt_dir=None, outcome="closed")`
+
+Move a claimed message from `cur/` to `done/` and optionally emit a durable Markdown receipt under `<receipt_dir>/archive/<week>/`.
+
+### `wait_for_change(*, handoff_path=None, coord_dir=None, bus_dir=None, team=None, since_seq=None, since_sha256=None, timeout_seconds=120.0, poll_interval=0.25)`
+
+Block locally in Python (0 LLM tokens while idle) until `handoff_path` advances past `since_seq` / `since_sha256` / enters a terminal status, or an inbox/bus item arrives. Returns `{"changed": False, "timeout": True}` on timeout.
+
+### `main(argv=None)`
+
+CLI entrypoint returning exit code `0` on success, `1` on validation/OPSEC/file error, or `2` on `wait` timeout.

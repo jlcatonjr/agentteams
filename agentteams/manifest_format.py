@@ -271,6 +271,23 @@ def _derive_source_of_truth(hierarchy: list[dict[str, Any]]) -> str:
     return "; ".join(parts) if parts else "Project authority hierarchy"
 
 
+def _post_production_placeholders(
+    description: dict[str, Any],
+    authority_hierarchy: list[dict[str, Any]],
+) -> dict[str, str]:
+    """Return auto-resolved placeholders for the ``post-production-auditor`` archetype."""
+    ppa = description.get("post_production_audit") or {}
+    bmt = ppa.get("bulk_mutation_threshold")
+    dcc = ppa.get("duplicate_cluster_cap")
+    return _build_placeholder_map(
+        trigger_contract_version=str(ppa.get("trigger_contract_version") or "v1"),
+        bulk_mutation_threshold=str(bmt if bmt is not None else "10"),
+        source_of_truth_spec=str(ppa.get("source_of_truth_spec") or _derive_source_of_truth(authority_hierarchy)),
+        duplicate_cluster_cap=str(dcc if dcc is not None else "20"),
+        audit_slug=str(ppa.get("audit_slug") or "post-production-audit"),
+    )
+
+
 def _format_agent_list(slugs: list[str]) -> str:
     if not slugs:
         return "[]"

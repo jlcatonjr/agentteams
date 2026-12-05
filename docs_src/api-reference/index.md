@@ -114,6 +114,7 @@ This reference defines the **supported public API surface** (documented modules 
 | [`plan_scan`](plan-scan.md) | Pre-commit scan of staged `plans/` files; a secret or a home-directory path refuses the commit |
 | [`plan_steps_todo`](plan-steps-todo.md) | TodoWrite projection of plan `.steps.csv` (CSV is canonical; TodoWrite is the projection) |
 | [`liaison_logs`](liaison-logs.md) | Cross-repository coordination logs and artifacts |
+| [`coord`](coord.md) | Structured file-backed cross-agent & cross-repo handoffs, Maildir bus, and zero-token reactive watcher |
 | [`mcp_need`](mcp-need.md) | Agent MCP-need protocol under the orchestrator-only switch: the procedure reference and the need register |
 | [`mcp_catalog`](mcp-catalog.md) | The catalogue of foundational MCP servers (`agentteams/templates/mcp/`) and its expansion into `mcp_servers` |
 | [`governance_logs`](governance-logs.md) | Well-formedness check (`--verify-integrity`) and the validated, append-only `append_row` for the governance CSV logs |
