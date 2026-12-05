@@ -40,3 +40,18 @@ and at most 64 KiB.
 `--retire-verify-key OLD --key-id NEW` copies the record it signed into the user store when that store holds
 `OLD.pub.pem` with the same bytes (NEW must be there too). **Migration:** re-running it for a key already retired
 in the team store copies the existing verified record without signing or reading a key.
+
+## Functions
+
+| Function | Purpose |
+|---|---|
+| `load_verify_key(key_id, signature, *, project_root=None, extra_roots=()) -> str` | The PEM of user-store key `key_id` for verifying `signature`, after custody and retirement. Every user-store verifier calls this. |
+| `store_dir() -> Path` | The user verify-key store, expanded (`mcp_direct_grants.VERIFY_KEYS_DIR`, read at call time). |
+| `dir_problem(directory) -> str \| None` | Why the store directory may not be trusted (its own final component, via `lstat`), or `None`. |
+| `project_context(project_root) -> Path \| None` | The project whose team stores' retirement records apply: `project_root`, else the git root above the current directory. |
+| `context_team_dirs(project_root, extra_roots=()) -> list[Path]` | Every team dir whose retirement records bind keys for this project (`key_retirement.scan_dirs` of each root). |
+| `verify_user_record(directory, doc, retired, team_dirs) -> None` | Verify a validated user-store record under a user-store key that is neither the retired key nor itself retired. Raises `RuntimeError`. |
+| `verified_user_record(directory, rid, retired, team_dirs) -> dict` | Read `<rid>.retired.json` under custody, validate it and verify it. |
+| `user_store_copy(record, retired_key) -> tuple[Path, str] \| None` | Where and what `--retire-verify-key` writes to carry a verified team-store record into the user store, or `None` when the store does not hold the key. |
+| `install_public_key(key_id, public) -> Path` | Install an operator public key in the user store, or confirm that the same bytes are already there (used by `--sign-mcp-direct-grant`). |
+
