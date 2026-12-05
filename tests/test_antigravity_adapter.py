@@ -69,6 +69,10 @@ def test_registry_and_adapter_contract(tmp_path: Path) -> None:
     assert adapter.skills_dir(adapter.get_agents_dir(tmp_path)) == tmp_path / ".agents" / "skills"
     # Shared skill path matches CodexAdapter exactly
     assert adapter.tool_doc_rel_path("recall") == codex.tool_doc_rel_path("recall") == ".agents/skills/recall/SKILL.md"
+    assert adapter.skill_output_rel_path("tool-doctl") == "../skills/tool-doctl/SKILL.md"
+    assert (
+        adapter.get_agents_dir(tmp_path) / adapter.skill_output_rel_path("tool-doctl")
+    ).resolve() == (tmp_path / ".agents" / "skills" / "tool-doctl" / "SKILL.md").resolve()
     assert adapter.supports_handoffs() is False
     assert adapter.handoff_delivery_mode() == "manifest"
     assert adapter.required_front_matter_keys() == ("name", "description", "tools")

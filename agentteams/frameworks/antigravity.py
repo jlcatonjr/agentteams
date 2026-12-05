@@ -218,6 +218,10 @@ class AntigravityAdapter(FrameworkAdapter):
         """Return project-root-relative skill path matching ``CodexAdapter``."""
         return f".agents/skills/{slug}/SKILL.md"
 
+    def skill_output_rel_path(self, slug: str) -> str:
+        """Return agents-dir-relative skill path resolving to ``<root>/.agents/skills/<slug>/SKILL.md``."""
+        return f"../skills/{slug}/SKILL.md"
+
     def supports_handoffs(self) -> bool:
         """Return ``False`` (Antigravity uses ``manifest`` handoff delivery)."""
         return False
