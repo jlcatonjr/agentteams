@@ -37,7 +37,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from agentteams import _coord_dispatch
+from agentteams import _coord_bus, _coord_dispatch
 from agentteams.atomicio import replace_no_follow
 from agentteams.sandbox_handoff import iso_week
 
@@ -104,8 +104,8 @@ def _today_str() -> str:
 
 def _validate_slug(value: str, label: str = "slug") -> str:
     cleaned = value.strip()
-    if not cleaned or not _SLUG_RE.fullmatch(cleaned):
-        raise ValueError(f"Invalid {label} {value!r}: must match ^[a-z0-9][a-z0-9._-]{{0,120}}$")
+    if not cleaned or ".." in cleaned or not _SLUG_RE.fullmatch(cleaned):
+        raise ValueError(f"Invalid {label} {value!r}: must match ^[a-z0-9][a-z0-9._-]{{0,120}}$ without '..'")
     return cleaned
 
 
@@ -266,8 +266,21 @@ def _append_event(ev_path: Path, event: dict[str, Any]) -> None:
     fd = os.open(str(ev_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
     try:
         os.write(fd, line.encode("utf-8"))
+        os.fsync(fd)
     finally:
         os.close(fd)
+    _coord_bus._fsync_dir(ev_path.parent)
+
+
+def _last_csv_outcome(log_csv: Path, handoff_id: str) -> str | None:
+    if not log_csv.is_file():
+        return None
+    last: str | None = None
+    with log_csv.open("r", encoding="utf-8", newline="") as fh:
+        for row in csv.DictReader(fh):
+            if (row.get("handoff_id") or "").strip() == handoff_id:
+                last = (row.get("outcome") or "").strip()
+    return last
 
 
 def sync_coordination_log(
@@ -278,9 +291,12 @@ def sync_coordination_log(
     outcome: str,
     handoff_id: str,
     date: str | None = None,
+    dedupe: bool = False,
 ) -> Path:
     """Append a normalized row to ``adjacent-repos-coordination-log.csv``."""
     _assert_opsec(adjacent_repo, outcome, handoff_id)
+    if dedupe and _last_csv_outcome(log_csv, handoff_id) == outcome:
+        return log_csv
     log_csv.parent.mkdir(parents=True, exist_ok=True)
     write_header = not log_csv.exists() or log_csv.stat().st_size == 0
     row = {
@@ -295,6 +311,9 @@ def sync_coordination_log(
         if write_header:
             writer.writeheader()
         writer.writerow(row)
+        fh.flush()
+        os.fsync(fh.fileno())
+    _coord_bus._fsync_dir(log_csv.parent)
     return log_csv
 
 
@@ -425,8 +444,8 @@ def reply_handoff(
         event["commit"] = commit.strip()
     if artifacts:
         event["artifacts"] = list(artifacts)
-    # Atomically update YAML front matter BEFORE appending to .events.jsonl so concurrent watchers
-    # never observe a new event seq before the front-matter status catches up.
+    # WAL-first: append and fsync .events.jsonl first, then project YAML front matter and CSV log.
+    _append_event(ev_path, event)
     if parsed["format"] == "yaml":
         meta = dict(parsed["meta"])
         meta["status"] = new_status
@@ -434,7 +453,7 @@ def reply_handoff(
         if not meta.get("events_file"):
             meta["events_file"] = ev_path.name
         replace_no_follow(handoff_path, _dump_front_matter(meta, _FRONT_MATTER_ORDER) + "\n" + parsed["body"].lstrip("\n"))
-    _append_event(ev_path, event)
+        _coord_bus._fsync_dir(handoff_path.parent)
 
     if log_csv is not None:
         sync_coordination_log(
@@ -443,6 +462,7 @@ def reply_handoff(
             direction="inbound" if clean_sender == parsed.get("to") else "outbound",
             outcome=new_status,
             handoff_id=parsed["id"],
+            dedupe=True,
         )
 
     final_path = handoff_path
@@ -507,13 +527,21 @@ def archive_handoff(handoff_path: Path, coord_dir: Path | None = None) -> Path:
     dest_dir = base_dir / "archive" / week_str
     dest_dir.mkdir(parents=True, exist_ok=True)
 
+    src_dir = handoff_path.parent
     dest_md = dest_dir / handoff_path.name
     shutil.move(str(handoff_path), str(dest_md))
 
     ev_path = _events_path_for(handoff_path, parsed)
     if ev_path.is_file():
         shutil.move(str(ev_path), str(dest_dir / ev_path.name))
+    _coord_bus._fsync_dir(src_dir)
+    _coord_bus._fsync_dir(dest_dir)
     return dest_md
+
+
+def repair_handoff(coord_dir: Path, *, log_csv: Path | None = None) -> dict[str, Any]:
+    """Reconcile stale ``.md`` front matter from ``.events.jsonl`` WAL and reunite split archives."""
+    return _coord_dispatch.repair_handoff(coord_dir, log_csv=log_csv)
 
 
 def list_inbox(
@@ -561,7 +589,7 @@ def list_inbox(
         new_dir = bus_dir / team / "new"
         if new_dir.is_dir():
             for msg_path in sorted(new_dir.glob("*.json")):
-                payload = json.loads(msg_path.read_text(encoding="utf-8"))
+                payload = _coord_bus._read_bus_json(msg_path)
                 items.append({
                     "source": "bus",
                     "id": payload.get("id", msg_path.stem),
@@ -576,17 +604,6 @@ def list_inbox(
     return items
 
 
-# ---------------------------------------------------------------------------
-# Maildir-style atomic queue (neutral local bus)
-# ---------------------------------------------------------------------------
-
-def _ensure_maildir(team_dir: Path) -> dict[str, Path]:
-    dirs = {sub: team_dir / sub for sub in ("tmp", "new", "cur", "done")}
-    for d in dirs.values():
-        d.mkdir(parents=True, exist_ok=True)
-    return dirs
-
-
 def enqueue_message(
     bus_dir: Path,
     *,
@@ -597,56 +614,36 @@ def enqueue_message(
     handoff_id: str = "",
     status: str = "open",
     directive_id: str = "",
+    idempotency_key: str = "",
 ) -> Path:
-    """Atomically deliver a JSON envelope via ``tmp/`` -> ``new/`` POSIX ``rename()``."""
-    clean_recipient = _validate_slug(recipient, "recipient")
-    clean_sender = _validate_slug(sender, "sender")
-    clean_status = _validate_status(status)
-    _assert_opsec(subject, body, handoff_id, directive_id)
-
-    dirs = _ensure_maildir(bus_dir / clean_recipient)
-    stamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    msg_id = f"{stamp}-{uuid.uuid4().hex[:8]}"
-    envelope = {
-        "id": msg_id,
-        "ts": _utc_now_iso(),
-        "from": clean_sender,
-        "to": clean_recipient,
-        "subject": subject.strip(),
-        "body": body.strip(),
-        "handoff_id": handoff_id.strip(),
-        "status": clean_status,
-        **({"directive_id": directive_id.strip()} if directive_id.strip() else {}),
-    }
-    tmp_path = dirs["tmp"] / f"{msg_id}.json"
-    new_path = dirs["new"] / f"{msg_id}.json"
-    raw = (json.dumps(envelope, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-    fd = os.open(str(tmp_path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
-    try:
-        os.write(fd, raw)
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-    os.replace(tmp_path, new_path)
-    return new_path
+    """Atomically deliver a ``0o600`` JSON envelope via ``tmp/`` -> ``new/`` with fsync and dedup."""
+    return _coord_bus.enqueue_message(
+        bus_dir,
+        recipient=recipient,
+        sender=sender,
+        subject=subject,
+        body=body,
+        handoff_id=handoff_id,
+        status=status,
+        directive_id=directive_id,
+        idempotency_key=idempotency_key,
+    )
 
 
-def claim_message(bus_dir: Path, *, team: str) -> dict[str, Any] | None:
-    """Atomically claim the oldest message in ``<bus_dir>/<team>/new/`` into ``cur/``."""
-    clean_team = _validate_slug(team, "team")
-    dirs = _ensure_maildir(bus_dir / clean_team)
-    raced = 0
-    for candidate in sorted(dirs["new"].glob("*.json")):
-        cur_path = dirs["cur"] / candidate.name
-        try:
-            os.replace(candidate, cur_path)
-        except FileNotFoundError:
-            raced += 1  # another consumer claimed this item first
-            continue
-        payload = json.loads(cur_path.read_text(encoding="utf-8"))
-        payload["claimed_path"] = str(cur_path)
-        return payload
-    return None
+def claim_message(bus_dir: Path, *, team: str, lease_seconds: int = 300) -> dict[str, Any] | None:
+    """Atomically claim the oldest ``new/`` envelope into ``cur/`` with lease metadata."""
+    return _coord_bus.claim_message(bus_dir, team=team, lease_seconds=lease_seconds)
+
+
+def reclaim_expired(
+    bus_dir: Path,
+    *,
+    team: str,
+    max_attempts: int = 3,
+    now: _dt.datetime | None = None,
+) -> dict[str, Any]:
+    """Reclaim expired ``cur/`` leases back to ``new/``, or move to ``dlq/`` after *max_attempts*."""
+    return _coord_bus.reclaim_expired(bus_dir, team=team, max_attempts=max_attempts, now=now)
 
 
 def ack_message(
@@ -658,48 +655,8 @@ def ack_message(
     outcome: str = "closed",
 ) -> dict[str, Any]:
     """Move a claimed message from ``cur/`` to ``done/`` and optionally write a durable receipt."""
-    clean_team = _validate_slug(team, "team")
-    clean_outcome = _validate_status(outcome)
-    _assert_opsec(msg_id)
+    return _coord_bus.ack_message(bus_dir, team=team, msg_id=msg_id, receipt_dir=receipt_dir, outcome=outcome)
 
-    dirs = _ensure_maildir(bus_dir / clean_team)
-    cur_path = dirs["cur"] / f"{msg_id}.json"
-    if not cur_path.is_file():
-        raise FileNotFoundError(f"Claimed message not found in cur/: {cur_path}")
-    done_path = dirs["done"] / f"{msg_id}.json"
-    os.replace(cur_path, done_path)
-
-    payload = json.loads(done_path.read_text(encoding="utf-8"))
-    receipt_path: Path | None = None
-    if receipt_dir is not None:
-        week_str = iso_week()
-        out_dir = receipt_dir / "archive" / week_str
-        out_dir.mkdir(parents=True, exist_ok=True)
-        receipt_path = out_dir / f"{msg_id}-receipt.md"
-        receipt_text = (
-            f"# Coordination Receipt: {payload.get('subject', msg_id)}\n\n"
-            f"- **Message ID:** `{msg_id}`\n"
-            f"- **From:** `{payload.get('from', '')}`\n"
-            f"- **To:** `{payload.get('to', clean_team)}`\n"
-            f"- **Outcome:** `{clean_outcome}`\n"
-            f"- **Acked at:** `{_utc_now_iso()}`\n\n"
-            "## Summary\n\n"
-            f"{payload.get('body', '')}\n"
-        )
-        _assert_opsec(receipt_text)
-        replace_no_follow(receipt_path, receipt_text)
-
-    return {
-        "id": msg_id,
-        "status": clean_outcome,
-        "done_path": str(done_path),
-        "receipt_path": str(receipt_path) if receipt_path is not None else None,
-    }
-
-
-# ---------------------------------------------------------------------------
-# Zero-token reactive file-change watcher
-# ---------------------------------------------------------------------------
 
 def wait_for_change(
     *,
@@ -712,35 +669,17 @@ def wait_for_change(
     timeout_seconds: float = 120.0,
     poll_interval: float = 0.25,
 ) -> dict[str, Any]:
-    """Block in Python (0 LLM tokens) until a handoff updates or an inbox item arrives."""
-    if handoff_path is None and coord_dir is None and bus_dir is None:
-        raise ValueError("Provide handoff_path, coord_dir, or bus_dir to wait_for_change().")
-
-    deadline = time.monotonic() + max(0.0, timeout_seconds)
-    baseline_ids: set[str] | None = None
-
-    while True:
-        if handoff_path is not None and handoff_path.is_file():
-            state = handoff_status(handoff_path)
-            if state["terminal"]:
-                return {"changed": True, **state}
-            if since_seq is not None and state["last_seq"] > since_seq:
-                return {"changed": True, **state}
-            if since_sha256 is not None and state["sha256"] != since_sha256:
-                return {"changed": True, **state}
-        elif coord_dir is not None or bus_dir is not None:
-            current = list_inbox(coord_dir, team=team, include_terminal=False, bus_dir=bus_dir)
-            current_ids = {f"{item['source']}:{item['id']}:{item['last_seq'] if 'last_seq' in item else item['status']}" for item in current}
-            if baseline_ids is None:
-                if current:
-                    return {"changed": True, "items": current}
-                baseline_ids = current_ids
-            elif current_ids != baseline_ids and current:
-                return {"changed": True, "items": current}
-
-        if time.monotonic() >= deadline:
-            return {"changed": False, "timeout": True}
-        time.sleep(min(poll_interval, max(0.01, deadline - time.monotonic())))
+    """Block in Python (0 LLM tokens) using ``st_mtime_ns`` fast-path until an update arrives."""
+    return _coord_dispatch.wait_for_change(
+        handoff_path=handoff_path,
+        coord_dir=coord_dir,
+        bus_dir=bus_dir,
+        team=team,
+        since_seq=since_seq,
+        since_sha256=since_sha256,
+        timeout_seconds=timeout_seconds,
+        poll_interval=poll_interval,
+    )
 
 
 def verify_handoff_authority(source: Path | dict[str, Any], workspace_root: Path, *, key: str | None = None) -> dict[str, Any]:
@@ -826,10 +765,21 @@ def _build_parser() -> argparse.ArgumentParser:
     p_enq.add_argument("--handoff-id", default="", help="Optional linked handoff ID")
     p_enq.add_argument("--status", default="open", choices=STATUSES)
     p_enq.add_argument("--directive-id", default="", help="Optional signed management directive ID")
+    p_enq.add_argument("--idempotency-key", default="", help="Optional deduplication key")
 
     p_claim = sub.add_parser("claim", help="Atomically claim the next queued message for a team")
     p_claim.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Bus root directory")
     p_claim.add_argument("--team", required=True, help="Consumer team_id")
+    p_claim.add_argument("--lease-seconds", type=int, default=300, help="Lease TTL in seconds")
+
+    p_rec = sub.add_parser("reclaim", help="Reclaim expired cur/ leases to new/ or dlq/")
+    p_rec.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Bus root directory")
+    p_rec.add_argument("--team", required=True, help="Consumer team_id")
+    p_rec.add_argument("--max-attempts", type=int, default=3, help="Dead-letter after this many attempts")
+
+    p_rep = sub.add_parser("repair", help="Reconcile stale .md projections and split archives from WAL")
+    p_rep.add_argument("--dir", required=True, type=Path, help="Coordination root directory")
+    p_rep.add_argument("--log-csv", type=Path, default=None, help="Optional adjacent-repos-coordination-log.csv")
 
     p_ack = sub.add_parser("ack", help="Acknowledge a claimed message and optionally emit a durable receipt")
     p_ack.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Bus root directory")
@@ -926,10 +876,15 @@ def main(argv: list[str] | None = None) -> int:
                 handoff_id=args.handoff_id,
                 status=args.status,
                 directive_id=args.directive_id,
+                idempotency_key=args.idempotency_key,
             )
             res = {"enqueued_path": str(new_path)}
         elif args.command == "claim":
-            res = claim_message(args.bus_dir, team=args.team)
+            res = claim_message(args.bus_dir, team=args.team, lease_seconds=args.lease_seconds)
+        elif args.command == "reclaim":
+            res = reclaim_expired(args.bus_dir, team=args.team, max_attempts=args.max_attempts)
+        elif args.command == "repair":
+            res = repair_handoff(args.dir, log_csv=args.log_csv)
         elif args.command == "ack":
             res = ack_message(
                 args.bus_dir,

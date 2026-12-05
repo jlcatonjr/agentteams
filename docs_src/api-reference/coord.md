@@ -23,6 +23,8 @@ python -m agentteams.coord ack --bus-dir BUS --team TEAM --id MSG_ID [--receipt-
 python -m agentteams.coord verify-authority PATH --workspace ROOT
 python -m agentteams.coord hook-check --team TEAM [--dir DIR] [--bus-dir BUS] [--workspace ROOT] [--json]
 python -m agentteams.coord dispatch --team TEAM --workspace ROOT [--bus-dir BUS] [--runner-cmd CMD ...] [--execute]
+python -m agentteams.coord reclaim --bus-dir BUS --team TEAM [--max-attempts 3]
+python -m agentteams.coord repair --dir DIR [--log-csv CSV]
 ```
 
 ## Public API
@@ -61,19 +63,27 @@ Return active handoffs from `<coord_dir>/active/` and flat `<coord_dir>/` (plus 
 
 ### `archive_handoff(handoff_path, coord_dir=None)`
 
-Move a terminal handoff (`blocked`, `resolved-pending-merge`, or `closed`) and its sibling `.events.jsonl` into `<coord_dir>/archive/<week>/`.
+Move a terminal handoff (`blocked`, `resolved-pending-merge`, or `closed`) and its sibling `.events.jsonl` into `<coord_dir>/archive/<week>/` with directory fsync.
 
-### `sync_coordination_log(log_csv, *, adjacent_repo, direction, outcome, handoff_id, date=None)`
+### `repair_handoff(coord_dir, *, log_csv=None)`
 
-Append a normalized coordination row to `adjacent-repos-coordination-log.csv` after OPSEC validation.
+Reconcile stale `.md` front-matter projections against the latest `.events.jsonl` WAL entry and reunite split archive pairs after a partial crash.
 
-### `enqueue_message(bus_dir, *, recipient, sender, subject, body, handoff_id="", status="open", directive_id="")`
+### `sync_coordination_log(log_csv, *, adjacent_repo, direction, outcome, handoff_id, date=None, dedupe=False)`
 
-Write and fsync a JSON envelope in `<bus_dir>/<recipient>/tmp/` and atomically publish it to `new/` via `os.replace()`.
+Append a normalized coordination row to `adjacent-repos-coordination-log.csv` after OPSEC validation (skipping consecutive duplicate outcomes when `dedupe=True`).
 
-### `claim_message(bus_dir, *, team)`
+### `enqueue_message(bus_dir, *, recipient, sender, subject, body, handoff_id="", status="open", directive_id="", idempotency_key="")`
 
-Atomically claim the oldest envelope from `<bus_dir>/<team>/new/` into `cur/` via `os.replace()`.
+Write and fsync a `0o600` JSON envelope in `<bus_dir>/<recipient>/tmp/`, deduplicating on `idempotency_key`, and atomically publish it to `new/` via `os.replace()` + directory fsync.
+
+### `claim_message(bus_dir, *, team, lease_seconds=300)`
+
+Atomically claim the oldest envelope from `<bus_dir>/<team>/new/` into `cur/` via `os.replace()` and record `claimed_at`, `lease_seconds`, and `attempt` lease metadata.
+
+### `reclaim_expired(bus_dir, *, team, max_attempts=3, now=None)`
+
+Return expired `cur/` leases to `new/` for retry, or move them to `dlq/` once `attempt >= max_attempts`.
 
 ### `ack_message(bus_dir, *, team, msg_id, receipt_dir=None, outcome="closed")`
 

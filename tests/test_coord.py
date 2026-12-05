@@ -397,3 +397,161 @@ def test_verify_handoff_authority_and_dispatch_fail_closed_and_verified(
     assert captured["dir"] == "dir-2026-w49-001"
     assert captured["msg"] == executed["message_id"]
 
+
+def test_p0_dispatch_quarantines_unverified_without_stranding_in_cur(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    (ws / "references").mkdir(parents=True)
+    bus_dir = tmp_path / "bus"
+
+    unverified = coord.enqueue_message(
+        bus_dir,
+        recipient="team-b",
+        sender="team-a",
+        subject="Unverified",
+        body="Untrusted message",
+    )
+    res = coord.dispatch_next(bus_dir, team="team-b", workspace_root=ws, dry_run=False)
+    assert res["dispatched"] is False
+    assert res["reason"] == "unverified-directive"
+    assert not unverified.exists()
+    assert list((bus_dir / "team-b" / "cur").glob("*.json")) == []
+    assert Path(res["quarantined_path"]).parent == bus_dir / "team-b" / "quarantine"
+    assert Path(res["quarantined_path"]).is_file()
+
+
+def test_p0_path_traversal_dotdot_permissions_and_symlink_rejection(tmp_path: Path) -> None:
+    bus_dir = tmp_path / "bus"
+
+    with pytest.raises(ValueError, match="\\.\\."):
+        coord.open_handoff(
+            tmp_path / "coord",
+            slug="a..b",
+            sender="team-a",
+            recipient="team-b",
+            title="Bad slug",
+        )
+
+    for bad_id in ("../escape", "sub/file", "a\\b", ".."):
+        with pytest.raises(ValueError, match="Invalid msg_id"):
+            coord.ack_message(bus_dir, team="team-b", msg_id=bad_id)
+
+    msg_path = coord.enqueue_message(
+        bus_dir,
+        recipient="team-b",
+        sender="team-a",
+        subject="Perms",
+        body="Verify 0700/0600 modes",
+    )
+    assert (bus_dir / "team-b").stat().st_mode & 0o777 == 0o700
+    assert (bus_dir / "team-b" / "new").stat().st_mode & 0o777 == 0o700
+    assert msg_path.stat().st_mode & 0o777 == 0o600
+
+    # Symlink placed in new/ must be rejected via O_NOFOLLOW
+    sym_target = tmp_path / "outside.json"
+    sym_target.write_text('{"id": "sym"}', encoding="utf-8")
+    (bus_dir / "team-b" / "new" / "20261205T000000Z-symlink.json").symlink_to(sym_target)
+    with pytest.raises(OSError):
+        coord.list_inbox(None, team="team-b", bus_dir=bus_dir)
+
+
+def test_p1_leases_reclaim_dlq_and_idempotency(tmp_path: Path) -> None:
+    import datetime as dt
+
+    bus_dir = tmp_path / "bus"
+    first = coord.enqueue_message(
+        bus_dir,
+        recipient="team-b",
+        sender="team-a",
+        subject="Idempotent",
+        body="First delivery",
+        idempotency_key="req-123",
+    )
+    second = coord.enqueue_message(
+        bus_dir,
+        recipient="team-b",
+        sender="team-a",
+        subject="Idempotent dup",
+        body="Duplicate delivery",
+        idempotency_key="req-123",
+    )
+    assert first == second
+    assert len(list((bus_dir / "team-b" / "new").glob("*.json"))) == 1
+
+    # Claim -> attempt 1; expire lease -> reclaim returns to new/
+    c1 = coord.claim_message(bus_dir, team="team-b", lease_seconds=10)
+    assert c1 is not None
+    assert c1["attempt"] == 1
+    assert c1["lease_seconds"] == 10
+    future = dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=30)
+    rec1 = coord.reclaim_expired(bus_dir, team="team-b", max_attempts=2, now=future)
+    assert rec1 == {"reclaimed": [c1["id"]], "dead_lettered": []}
+
+    # Second claim -> attempt 2 (>= max_attempts=2); expire lease -> dead-lettered to dlq/
+    c2 = coord.claim_message(bus_dir, team="team-b", lease_seconds=10)
+    assert c2 is not None
+    assert c2["attempt"] == 2
+    rec2 = coord.reclaim_expired(bus_dir, team="team-b", max_attempts=2, now=future)
+    assert rec2 == {"reclaimed": [], "dead_lettered": [c1["id"]]}
+    assert (bus_dir / "team-b" / "dlq" / f"{c1['id']}.json").is_file()
+
+
+def test_p2_wait_for_change_mtime_fast_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    coord_dir = tmp_path / "coord"
+    (coord_dir / "active").mkdir(parents=True)
+    calls = 0
+    orig_list = coord.list_inbox
+
+    def counting_list(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return orig_list(*args, **kwargs)
+
+    monkeypatch.setattr(coord, "list_inbox", counting_list)
+    res = coord.wait_for_change(coord_dir=coord_dir, team="team-b", timeout_seconds=0.2, poll_interval=0.04)
+    assert res == {"changed": False, "timeout": True}
+    # Directory mtime did not change across ~5 poll ticks, so list_inbox ran exactly once.
+    assert calls == 1
+
+
+def test_p2_repair_handoff_reconciles_wal_and_split_archive(tmp_path: Path) -> None:
+    import shutil
+
+    coord_dir = tmp_path / "coord"
+    log_csv = tmp_path / "adjacent-repos-coordination-log.csv"
+    opened = coord.open_handoff(
+        coord_dir,
+        slug="repair-case",
+        sender="team-a",
+        recipient="team-b",
+        title="Repair test",
+        date="2026-12-05",
+        log_csv=log_csv,
+    )
+    handoff_path = Path(opened["path"])
+    ev_path = Path(opened["events_path"])
+
+    # Duplicate consecutive CSV outcome is skipped
+    coord.reply_handoff(handoff_path, sender="team-b", summary="Work 1", status="in-progress", log_csv=log_csv)
+    coord.reply_handoff(handoff_path, sender="team-b", summary="Work 2", status="in-progress", log_csv=log_csv)
+    with log_csv.open(encoding="utf-8", newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    assert [r["outcome"] for r in rows] == ["awaiting", "in-progress"]
+
+    # Simulate partial crash: WAL updated to closed, but .md still says in-progress and archive moved only .md
+    coord.reply_handoff(handoff_path, sender="team-b", summary="Finish", status="closed")
+    md_text = handoff_path.read_text(encoding="utf-8").replace("status: closed", "status: in-progress")
+    handoff_path.write_text(md_text, encoding="utf-8")
+    week_dir = coord_dir / "archive" / "2026-W49"
+    week_dir.mkdir(parents=True)
+    moved_md = week_dir / handoff_path.name
+    shutil.move(str(handoff_path), str(moved_md))
+    assert ev_path.is_file()  # orphaned in active/
+
+    repaired = coord.repair_handoff(coord_dir, log_csv=log_csv)
+    assert repaired["reunited_archives"] == ["2026-W49-repair-case"]
+    assert repaired["repaired_front_matter"] == ["2026-W49-repair-case"]
+    assert not ev_path.exists()
+    assert (week_dir / ev_path.name).is_file()
+    assert coord.parse_handoff(moved_md)["status"] == "closed"
+
+

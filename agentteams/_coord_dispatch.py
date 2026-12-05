@@ -5,9 +5,13 @@ from __future__ import annotations
 import csv
 import json
 import os
+import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
+
+from agentteams.atomicio import replace_no_follow
 
 
 def _extract_directive_id(source: Path | dict[str, Any]) -> tuple[str, dict[str, Any]]:
@@ -92,10 +96,12 @@ def hook_check(
 
     items = coord.list_inbox(coord_dir, team=team, include_terminal=False, bus_dir=bus_dir)
     if workspace_root is not None:
+        from agentteams import _coord_bus
+
         for item in items:
             src: Path | dict[str, Any]
             if item["source"] == "bus":
-                src = json.loads(Path(item["path"]).read_text(encoding="utf-8"))
+                src = _coord_bus._read_bus_json(Path(item["path"]))
             else:
                 src = Path(item["path"])
             item["authority"] = verify_handoff_authority(src, workspace_root)
@@ -123,8 +129,8 @@ def dispatch_next(
     require_directive: bool = True,
     key: str | None = None,
 ) -> dict[str, Any]:
-    """Peek or claim the next Maildir ``new/`` message and optionally invoke *runner_cmd* (fail-closed)."""
-    from agentteams import coord
+    """Verify authority BEFORE claiming the oldest ``new/`` message; quarantine unverified envelopes."""
+    from agentteams import _coord_bus, coord
 
     clean_team = coord._validate_slug(team, "team")
     new_dir = bus_dir / clean_team / "new"
@@ -135,23 +141,28 @@ def dispatch_next(
     if not candidates:
         return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
 
-    if dry_run:
-        envelope = json.loads(candidates[0].read_text(encoding="utf-8"))
-    else:
-        claimed = coord.claim_message(bus_dir, team=clean_team)
-        if claimed is None:
-            return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
-        envelope = claimed
-
-    msg_id = str(envelope.get("id") or candidates[0].stem)
+    head_path = candidates[0]
+    envelope = _coord_bus._read_bus_json(head_path)
+    msg_id = str(envelope.get("id") or head_path.stem)
     auth = verify_handoff_authority(envelope, workspace_root, key=key)
+
     if require_directive and not auth["authorized"]:
+        if dry_run:
+            return {
+                "dispatched": False,
+                "reason": "unverified-directive",
+                "message_id": msg_id,
+                "authority": auth,
+                "dry_run": True,
+            }
+        q_path = _coord_bus.quarantine_message(bus_dir, team=clean_team, msg_path=head_path)
         return {
             "dispatched": False,
             "reason": "unverified-directive",
             "message_id": msg_id,
             "authority": auth,
-            "dry_run": dry_run,
+            "quarantined_path": str(q_path),
+            "dry_run": False,
         }
 
     if dry_run or not runner_cmd:
@@ -163,9 +174,14 @@ def dispatch_next(
             "authority": auth,
         }
 
+    claimed = coord.claim_message(bus_dir, team=clean_team)
+    if claimed is None:
+        return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
+    envelope = claimed
+
     env = dict(os.environ)
     env.update({
-        "AGENTTEAMS_COORD_MSG_ID": msg_id,
+        "AGENTTEAMS_COORD_MSG_ID": str(envelope.get("id") or msg_id),
         "AGENTTEAMS_COORD_HANDOFF_ID": str(envelope.get("handoff_id") or ""),
         "AGENTTEAMS_COORD_DIRECTIVE_ID": str(envelope.get("directive_id") or ""),
         "AGENTTEAMS_COORD_SENDER": str(envelope.get("from") or ""),
@@ -174,7 +190,146 @@ def dispatch_next(
     return {
         "dispatched": True,
         "returncode": proc.returncode,
-        "message_id": msg_id,
+        "message_id": str(envelope.get("id") or msg_id),
         "authority": auth,
         "dry_run": False,
     }
+
+
+def repair_handoff(coord_dir: Path, *, log_csv: Path | None = None) -> dict[str, Any]:
+    """Reconcile stale ``.md`` front matter from ``.events.jsonl`` WAL and reunite split archives."""
+    from agentteams import _coord_bus, coord
+
+    repaired_front_matter: list[str] = []
+    reunited_archives: list[str] = []
+    synced_logs: list[str] = []
+    active_dir = coord_dir / "active"
+    archive_root = coord_dir / "archive"
+
+    if archive_root.is_dir() and active_dir.is_dir():
+        for week_dir in sorted(p for p in archive_root.iterdir() if p.is_dir()):
+            for md_path in sorted(week_dir.glob("*.md")):
+                orphan_ev = active_dir / f"{md_path.stem}.events.jsonl"
+                if orphan_ev.is_file():
+                    shutil.move(str(orphan_ev), str(week_dir / orphan_ev.name))
+                    _coord_bus._fsync_dir(active_dir)
+                    _coord_bus._fsync_dir(week_dir)
+                    reunited_archives.append(md_path.stem)
+            for ev_path in sorted(week_dir.glob("*.events.jsonl")):
+                stem = ev_path.name[: -len(".events.jsonl")]
+                orphan_md = active_dir / f"{stem}.md"
+                if orphan_md.is_file():
+                    shutil.move(str(orphan_md), str(week_dir / orphan_md.name))
+                    _coord_bus._fsync_dir(active_dir)
+                    _coord_bus._fsync_dir(week_dir)
+                    reunited_archives.append(stem)
+
+    scan_dirs: list[Path] = []
+    if active_dir.is_dir():
+        scan_dirs.append(active_dir)
+    if archive_root.is_dir():
+        scan_dirs.extend(sorted(p for p in archive_root.iterdir() if p.is_dir()))
+    for directory in scan_dirs:
+        for md_path in sorted(directory.glob("*.md")):
+            parsed = coord.parse_handoff(md_path)
+            events = coord.read_events(md_path)
+            if parsed["format"] != "yaml" or not events:
+                continue
+            latest = events[-1]
+            wal_status = str(latest.get("status") or parsed["status"])
+            wal_ts = str(latest.get("ts") or parsed["updated_at"])
+            if parsed["status"] != wal_status or parsed["updated_at"] != wal_ts:
+                meta = dict(parsed["meta"])
+                meta["status"] = wal_status
+                meta["updated_at"] = wal_ts
+                replace_no_follow(md_path, coord._dump_front_matter(meta, coord._FRONT_MATTER_ORDER) + "\n" + parsed["body"].lstrip("\n"))
+                _coord_bus._fsync_dir(directory)
+                repaired_front_matter.append(parsed["id"])
+                if log_csv is not None:
+                    coord.sync_coordination_log(
+                        log_csv,
+                        adjacent_repo=parsed.get("to") or parsed.get("from") or "unknown",
+                        direction="outbound",
+                        outcome=wal_status,
+                        handoff_id=parsed["id"],
+                        dedupe=True,
+                    )
+                    synced_logs.append(parsed["id"])
+
+    return {
+        "repaired_front_matter": repaired_front_matter,
+        "reunited_archives": sorted(set(reunited_archives)),
+        "synced_logs": synced_logs,
+    }
+
+
+def _inbox_dir_snapshot(coord_dir: Path | None, bus_dir: Path | None, team: str | None) -> tuple[tuple[str, int, int], ...]:
+    snap: list[tuple[str, int, int]] = []
+    targets: list[Path] = []
+    if coord_dir is not None:
+        targets.extend([coord_dir / "active", coord_dir])
+    if bus_dir is not None and team is not None:
+        targets.append(bus_dir / team / "new")
+    for d in targets:
+        try:
+            st = d.stat()
+            snap.append((str(d), st.st_mtime_ns, sum(1 for _ in d.iterdir())))
+        except OSError:
+            snap.append((str(d), -1, -1))
+    return tuple(snap)
+
+
+def wait_for_change(
+    *,
+    handoff_path: Path | None = None,
+    coord_dir: Path | None = None,
+    bus_dir: Path | None = None,
+    team: str | None = None,
+    since_seq: int | None = None,
+    since_sha256: str | None = None,
+    timeout_seconds: float = 120.0,
+    poll_interval: float = 0.25,
+) -> dict[str, Any]:
+    """Block in Python (0 LLM tokens) using ``st_mtime_ns`` fast-path until an update arrives."""
+    from agentteams import coord
+
+    if handoff_path is None and coord_dir is None and bus_dir is None:
+        raise ValueError("Provide handoff_path, coord_dir, or bus_dir to wait_for_change().")
+
+    deadline = time.monotonic() + max(0.0, timeout_seconds)
+    baseline_ids: set[str] | None = None
+    last_snap: tuple[tuple[str, int, int], ...] | None = None
+    last_file_mtime: tuple[int, int] | None = None
+
+    while True:
+        if handoff_path is not None and handoff_path.is_file():
+            ev_path = coord._events_path_for(handoff_path)
+            cur_mtime = (
+                handoff_path.stat().st_mtime_ns,
+                ev_path.stat().st_mtime_ns if ev_path.is_file() else -1,
+            )
+            if cur_mtime != last_file_mtime:
+                last_file_mtime = cur_mtime
+                state = coord.handoff_status(handoff_path)
+                if state["terminal"]:
+                    return {"changed": True, **state}
+                if since_seq is not None and state["last_seq"] > since_seq:
+                    return {"changed": True, **state}
+                if since_sha256 is not None and state["sha256"] != since_sha256:
+                    return {"changed": True, **state}
+        elif coord_dir is not None or bus_dir is not None:
+            cur_snap = _inbox_dir_snapshot(coord_dir, bus_dir, team)
+            if cur_snap != last_snap:
+                last_snap = cur_snap
+                current = coord.list_inbox(coord_dir, team=team, include_terminal=False, bus_dir=bus_dir)
+                current_ids = {f"{item['source']}:{item['id']}:{item['last_seq'] if 'last_seq' in item else item['status']}" for item in current}
+                if baseline_ids is None:
+                    if current:
+                        return {"changed": True, "items": current}
+                    baseline_ids = current_ids
+                elif current_ids != baseline_ids and current:
+                    return {"changed": True, "items": current}
+
+        if time.monotonic() >= deadline:
+            return {"changed": False, "timeout": True}
+        time.sleep(min(poll_interval, max(0.01, deadline - time.monotonic())))
