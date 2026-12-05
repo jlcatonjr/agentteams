@@ -294,3 +294,106 @@ def test_cli_main_roundtrip(tmp_path: Path, capsys: pytest.CaptureFixture[str]) 
         "--subject", "Fail",
         "--body", "/Users/alice/path",
     ]) == 1
+
+
+def test_hook_check_silent_when_empty_and_c4_notice_when_populated(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    coord_dir = tmp_path / "coord"
+    bus_dir = tmp_path / "bus"
+
+    # Empty inbox produces 0 stdout bytes (0 LLM tokens)
+    assert coord.main(["hook-check", "--team", "team-b", "--dir", str(coord_dir), "--bus-dir", str(bus_dir)]) == 0
+    assert capsys.readouterr().out == ""
+
+    # Enqueue a Maildir message and confirm concise C-4 notice
+    coord.enqueue_message(
+        bus_dir,
+        recipient="team-b",
+        sender="team-a",
+        subject="Check status",
+        body="Inspect ~/githubrepositories/agentteams",
+    )
+    assert coord.main(["hook-check", "--team", "team-b", "--dir", str(coord_dir), "--bus-dir", str(bus_dir)]) == 0
+    out = capsys.readouterr().out
+    assert "1 pending item(s) for team-b" in out
+    assert "Tier-6 inert data" in out
+
+
+def test_verify_handoff_authority_and_dispatch_fail_closed_and_verified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agentteams.cli import management_directives as md
+
+    ws = tmp_path / "managed_ws"
+    (ws / "references").mkdir(parents=True)
+    (ws / "references" / "authorized-managers.txt").write_text("manager-team\n", encoding="utf-8")
+    bus_dir = tmp_path / "bus"
+    monkeypatch.setenv("AGENTTEAMS_MANAGEMENT_SIGNING_KEY", "test-secret-key-for-coord-unit-test")
+
+    # 1. Unverified message (no directive_id) -> Tier-6 inert and dispatch refuses (exit 3)
+    unverified_path = coord.enqueue_message(
+        bus_dir,
+        recipient="managed-team",
+        sender="manager-team",
+        subject="Unverified msg",
+        body="Plain peer message",
+    )
+    auth_none = coord.verify_handoff_authority(json.loads(unverified_path.read_text(encoding="utf-8")), ws)
+    assert auth_none["authority_tier"] == "tier-6-inert"
+    assert auth_none["authorized"] is False
+
+    marker = tmp_path / "ran.txt"
+    cmd = ["python3", "-c", f"from pathlib import Path; Path({str(marker)!r}).write_text('ran')"]
+    refused = coord.dispatch_next(bus_dir, team="managed-team", workspace_root=ws, runner_cmd=cmd, dry_run=False)
+    assert refused["dispatched"] is False
+    assert refused["reason"] == "unverified-directive"
+    assert not marker.exists()
+
+    # 2. Issue a real signed directive and attach directive_id to a new Maildir envelope
+    md.issue_directive(
+        ws,
+        manager_team="manager-team",
+        managed_team="managed-team",
+        task_scope="audit-coord-verify",
+        expires_at="2099-12-31T23:59:59Z",
+        max_uses=3,
+        approver="operator@example.com",
+        directive_id="dir-2026-w49-001",
+        timestamp="2026-12-05T12:00:00Z",
+    )
+    verified_path = coord.enqueue_message(
+        bus_dir,
+        recipient="managed-team",
+        sender="manager-team",
+        subject="Signed task",
+        body="Run audit",
+        directive_id="dir-2026-w49-001",
+    )
+    auth_ok = coord.verify_handoff_authority(json.loads(verified_path.read_text(encoding="utf-8")), ws)
+    assert auth_ok["authority_tier"] == "management-directive"
+    assert auth_ok["authorized"] is True
+
+    # Dry-run peeks without claiming or executing
+    peek = coord.dispatch_next(bus_dir, team="managed-team", workspace_root=ws, runner_cmd=cmd, dry_run=True)
+    assert peek["dispatched"] is False
+    assert peek["dry_run"] is True
+    assert peek["authority"]["authorized"] is True
+    assert verified_path.is_file()
+
+    # Execute runs runner_cmd with safe env and zero shell=True
+    env_out = tmp_path / "env.json"
+    cmd_env = [
+        "python3", "-c",
+        (
+            "import json, os; from pathlib import Path; "
+            f"Path({str(env_out)!r}).write_text(json.dumps({{'msg': os.environ['AGENTTEAMS_COORD_MSG_ID'], 'dir': os.environ['AGENTTEAMS_COORD_DIRECTIVE_ID']}}))"
+        ),
+    ]
+    executed = coord.dispatch_next(bus_dir, team="managed-team", workspace_root=ws, runner_cmd=cmd_env, dry_run=False)
+    assert executed["dispatched"] is True
+    assert executed["returncode"] == 0
+    captured = json.loads(env_out.read_text(encoding="utf-8"))
+    assert captured["dir"] == "dir-2026-w49-001"
+    assert captured["msg"] == executed["message_id"]
+

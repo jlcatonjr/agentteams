@@ -37,6 +37,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from agentteams import _coord_dispatch
 from agentteams.atomicio import replace_no_follow
 from agentteams.sandbox_handoff import iso_week
 
@@ -177,6 +178,7 @@ _FRONT_MATTER_ORDER: tuple[str, ...] = (
     "status",
     "updated_at",
     "events_file",
+    "directive_id",
 )
 
 
@@ -201,6 +203,7 @@ def parse_handoff(path: Path) -> dict[str, Any]:
             "status": meta.get("status", "open"),
             "updated_at": meta.get("updated_at", ""),
             "events_file": meta.get("events_file", ""),
+            "directive_id": meta.get("directive_id", ""),
             "format": "yaml",
             "path": str(path),
             "body": body,
@@ -308,12 +311,13 @@ def open_handoff(
     acceptance: str = "",
     date: str | None = None,
     log_csv: Path | None = None,
+    directive_id: str = "",
 ) -> dict[str, Any]:
     """Create a structured handoff under ``<coord_dir>/active/`` with its ``.events.jsonl`` log."""
     clean_slug = _validate_slug(slug, "slug")
     clean_sender = _validate_slug(sender, "sender")
     clean_recipient = _validate_slug(recipient, "recipient")
-    _assert_opsec(title, target_branch, context, plan, acceptance)
+    _assert_opsec(title, target_branch, context, plan, acceptance, directive_id)
 
     date_str = date or _today_str()
     dt = _dt.date.fromisoformat(date_str)
@@ -337,6 +341,7 @@ def open_handoff(
         "status": "open",
         "updated_at": now_iso,
         "events_file": events_name,
+        **({"directive_id": directive_id.strip()} if directive_id.strip() else {}),
     }
     body = (
         f"# Cross-Orchestrator Request: {title}\n\n"
@@ -420,17 +425,16 @@ def reply_handoff(
         event["commit"] = commit.strip()
     if artifacts:
         event["artifacts"] = list(artifacts)
-    _append_event(ev_path, event)
-
-    # Atomically update status/updated_at in YAML front matter (leave legacy Markdown untouched except status if yaml).
+    # Atomically update YAML front matter BEFORE appending to .events.jsonl so concurrent watchers
+    # never observe a new event seq before the front-matter status catches up.
     if parsed["format"] == "yaml":
         meta = dict(parsed["meta"])
         meta["status"] = new_status
         meta["updated_at"] = now_iso
         if not meta.get("events_file"):
             meta["events_file"] = ev_path.name
-        body = parsed["body"].lstrip("\n")
-        replace_no_follow(handoff_path, _dump_front_matter(meta, _FRONT_MATTER_ORDER) + "\n" + body)
+        replace_no_follow(handoff_path, _dump_front_matter(meta, _FRONT_MATTER_ORDER) + "\n" + parsed["body"].lstrip("\n"))
+    _append_event(ev_path, event)
 
     if log_csv is not None:
         sync_coordination_log(
@@ -463,6 +467,7 @@ def handoff_status(handoff_path: Path) -> dict[str, Any]:
     events = read_events(handoff_path)
     last_seq = events[-1]["seq"] if events else 0
     latest_event = events[-1] if events else None
+    eff_status = str(latest_event.get("status") or parsed["status"]) if (latest_event and parsed["format"] == "yaml") else parsed["status"]
     raw_bytes = handoff_path.read_bytes()
     ev_path = _events_path_for(handoff_path, parsed)
     if ev_path.is_file():
@@ -474,8 +479,8 @@ def handoff_status(handoff_path: Path) -> dict[str, Any]:
         "to": parsed["to"],
         "date": parsed["date"],
         "target_branch": parsed["target_branch"],
-        "status": parsed["status"],
-        "terminal": parsed["status"] in TERMINAL_STATUSES,
+        "status": eff_status,
+        "terminal": eff_status in TERMINAL_STATUSES,
         "last_seq": last_seq,
         "latest_event": latest_event,
         "sha256": digest,
@@ -591,12 +596,13 @@ def enqueue_message(
     body: str,
     handoff_id: str = "",
     status: str = "open",
+    directive_id: str = "",
 ) -> Path:
     """Atomically deliver a JSON envelope via ``tmp/`` -> ``new/`` POSIX ``rename()``."""
     clean_recipient = _validate_slug(recipient, "recipient")
     clean_sender = _validate_slug(sender, "sender")
     clean_status = _validate_status(status)
-    _assert_opsec(subject, body, handoff_id)
+    _assert_opsec(subject, body, handoff_id, directive_id)
 
     dirs = _ensure_maildir(bus_dir / clean_recipient)
     stamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -610,6 +616,7 @@ def enqueue_message(
         "body": body.strip(),
         "handoff_id": handoff_id.strip(),
         "status": clean_status,
+        **({"directive_id": directive_id.strip()} if directive_id.strip() else {}),
     }
     tmp_path = dirs["tmp"] / f"{msg_id}.json"
     new_path = dirs["new"] / f"{msg_id}.json"
@@ -736,6 +743,21 @@ def wait_for_change(
         time.sleep(min(poll_interval, max(0.01, deadline - time.monotonic())))
 
 
+def verify_handoff_authority(source: Path | dict[str, Any], workspace_root: Path, *, key: str | None = None) -> dict[str, Any]:
+    """Verify whether a handoff/envelope carries a valid signed management directive (fail-closed)."""
+    return _coord_dispatch.verify_handoff_authority(source, workspace_root, key=key)
+
+
+def hook_check(coord_dir: Path | None, *, team: str, bus_dir: Path | None = None, workspace_root: Path | None = None) -> dict[str, Any]:
+    """Read-only, fail-open turn-boundary inbox check for SessionStart / UserPromptSubmit hooks."""
+    return _coord_dispatch.hook_check(coord_dir, team=team, bus_dir=bus_dir, workspace_root=workspace_root)
+
+
+def dispatch_next(bus_dir: Path, *, team: str, workspace_root: Path, runner_cmd: list[str] | None = None, dry_run: bool = True, require_directive: bool = True, key: str | None = None) -> dict[str, Any]:
+    """Peek or claim the next Maildir ``new/`` message and optionally invoke *runner_cmd* (fail-closed)."""
+    return _coord_dispatch.dispatch_next(bus_dir, team=team, workspace_root=workspace_root, runner_cmd=runner_cmd, dry_run=dry_run, require_directive=require_directive, key=key)
+
+
 # ---------------------------------------------------------------------------
 # CLI entrypoint
 # ---------------------------------------------------------------------------
@@ -759,6 +781,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_open.add_argument("--acceptance", default="", help="Acceptance criteria text")
     p_open.add_argument("--date", default=None, help="Override YYYY-MM-DD date")
     p_open.add_argument("--log-csv", type=Path, default=None, help="Optional adjacent-repos-coordination-log.csv")
+    p_open.add_argument("--directive-id", default="", help="Optional signed management directive ID")
 
     p_reply = sub.add_parser("reply", help="Append an event to a handoff and update status")
     p_reply.add_argument("path", type=Path, help="Path to handoff Markdown file")
@@ -802,6 +825,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_enq.add_argument("--body", required=True, help="Message body")
     p_enq.add_argument("--handoff-id", default="", help="Optional linked handoff ID")
     p_enq.add_argument("--status", default="open", choices=STATUSES)
+    p_enq.add_argument("--directive-id", default="", help="Optional signed management directive ID")
 
     p_claim = sub.add_parser("claim", help="Atomically claim the next queued message for a team")
     p_claim.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Bus root directory")
@@ -813,6 +837,25 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ack.add_argument("--id", dest="msg_id", required=True, help="Message ID")
     p_ack.add_argument("--receipt-dir", type=Path, default=None, help="Coordination dir for durable receipt")
     p_ack.add_argument("--outcome", default="closed", choices=STATUSES)
+
+    p_va = sub.add_parser("verify-authority", help="Verify whether a handoff carries a signed management directive")
+    p_va.add_argument("path", type=Path, help="Path to handoff Markdown or Maildir JSON file")
+    p_va.add_argument("--workspace", required=True, type=Path, help="Managed workspace root")
+
+    p_hc = sub.add_parser("hook-check", help="Passive turn-boundary inbox check (0 output when empty)")
+    p_hc.add_argument("--team", required=True, help="Recipient team_id")
+    p_hc.add_argument("--dir", type=Path, default=None, help="Coordination root directory")
+    p_hc.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Maildir bus directory")
+    p_hc.add_argument("--workspace", type=Path, default=None, help="Optional workspace root for directive verification")
+    p_hc.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
+
+    p_disp = sub.add_parser("dispatch", help="Opt-in Maildir dispatcher for sleeping repos (fail-closed)")
+    p_disp.add_argument("--team", required=True, help="Recipient team_id")
+    p_disp.add_argument("--workspace", required=True, type=Path, help="Target workspace root")
+    p_disp.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Maildir bus directory")
+    p_disp.add_argument("--runner-cmd", nargs="+", default=None, help="Runner command + args (no shell)")
+    p_disp.add_argument("--execute", action="store_true", help="Claim and execute (default is dry-run)")
+    p_disp.add_argument("--allow-unverified", action="store_true", help="Allow dispatch without signed directive")
 
     return parser
 
@@ -834,6 +877,7 @@ def main(argv: list[str] | None = None) -> int:
                 acceptance=args.acceptance,
                 date=args.date,
                 log_csv=args.log_csv,
+                directive_id=args.directive_id,
             )
         elif args.command == "reply":
             res = reply_handoff(
@@ -881,6 +925,7 @@ def main(argv: list[str] | None = None) -> int:
                 body=args.body,
                 handoff_id=args.handoff_id,
                 status=args.status,
+                directive_id=args.directive_id,
             )
             res = {"enqueued_path": str(new_path)}
         elif args.command == "claim":
@@ -893,6 +938,27 @@ def main(argv: list[str] | None = None) -> int:
                 receipt_dir=args.receipt_dir,
                 outcome=args.outcome,
             )
+        elif args.command == "verify-authority":
+            src: Path | dict[str, Any] = json.loads(args.path.read_text(encoding="utf-8")) if args.path.suffix == ".json" else args.path
+            res = verify_handoff_authority(src, args.workspace)
+        elif args.command == "hook-check":
+            res = hook_check(args.dir, team=args.team, bus_dir=args.bus_dir, workspace_root=args.workspace)
+            if args.as_json:
+                print(json.dumps(res, indent=2, ensure_ascii=False))
+            elif res["notice"]:
+                print(res["notice"])
+            return 0
+        elif args.command == "dispatch":
+            res = dispatch_next(
+                args.bus_dir,
+                team=args.team,
+                workspace_root=args.workspace,
+                runner_cmd=args.runner_cmd,
+                dry_run=not args.execute,
+                require_directive=not args.allow_unverified,
+            )
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+            return 3 if res.get("reason") == "unverified-directive" else 0
         else:
             raise ValueError(f"Unknown command: {args.command}")
     except (ValueError, FileNotFoundError, FileExistsError) as exc:

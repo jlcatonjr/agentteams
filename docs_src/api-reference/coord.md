@@ -20,6 +20,9 @@ python -m agentteams.coord wait [--path PATH | --dir DIR --team TEAM] [--since-s
 python -m agentteams.coord enqueue --bus-dir BUS --from SENDER --to TARGET --subject SUBJ --body TEXT
 python -m agentteams.coord claim --bus-dir BUS --team TEAM
 python -m agentteams.coord ack --bus-dir BUS --team TEAM --id MSG_ID [--receipt-dir DIR] [--outcome STATUS]
+python -m agentteams.coord verify-authority PATH --workspace ROOT
+python -m agentteams.coord hook-check --team TEAM [--dir DIR] [--bus-dir BUS] [--workspace ROOT] [--json]
+python -m agentteams.coord dispatch --team TEAM --workspace ROOT [--bus-dir BUS] [--runner-cmd CMD ...] [--execute]
 ```
 
 ## Public API
@@ -36,7 +39,7 @@ Return OPSEC violation descriptions if any text embeds an absolute local home-di
 
 Parse YAML front matter from a structured handoff file, falling back cleanly to legacy bilateral Markdown metadata headers (`- **From:**`, `- **To:**`, `- **Status:**`).
 
-### `open_handoff(coord_dir, *, slug, sender, recipient, title, target_branch="", context="", plan="", acceptance="", date=None, log_csv=None)`
+### `open_handoff(coord_dir, *, slug, sender, recipient, title, target_branch="", context="", plan="", acceptance="", date=None, log_csv=None, directive_id="")`
 
 Create `<coord_dir>/active/<week>-<slug>.md` with YAML front matter, C-4 Notice, and an initial `seq=1` entry in `<week>-<slug>.events.jsonl`, optionally appending to `adjacent-repos-coordination-log.csv`.
 
@@ -64,7 +67,7 @@ Move a terminal handoff (`blocked`, `resolved-pending-merge`, or `closed`) and i
 
 Append a normalized coordination row to `adjacent-repos-coordination-log.csv` after OPSEC validation.
 
-### `enqueue_message(bus_dir, *, recipient, sender, subject, body, handoff_id="", status="open")`
+### `enqueue_message(bus_dir, *, recipient, sender, subject, body, handoff_id="", status="open", directive_id="")`
 
 Write and fsync a JSON envelope in `<bus_dir>/<recipient>/tmp/` and atomically publish it to `new/` via `os.replace()`.
 
@@ -80,6 +83,18 @@ Move a claimed message from `cur/` to `done/` and optionally emit a durable Mark
 
 Block locally in Python (0 LLM tokens while idle) until `handoff_path` advances past `since_seq` / `since_sha256` / enters a terminal status, or an inbox/bus item arrives. Returns `{"changed": False, "timeout": True}` on timeout.
 
+### `verify_handoff_authority(source, workspace_root, *, key=None)`
+
+Verify whether a handoff file or Maildir envelope carries a valid signed management directive (`directive_id`) against `references/management-directives.log.csv` and `references/authorized-managers.txt` (fail-closed to `tier-6-inert`).
+
+### `hook_check(coord_dir, *, team, bus_dir=None, workspace_root=None)`
+
+Read-only, fail-open turn-boundary inbox check for `SessionStart` / `UserPromptSubmit` hooks; emits an empty notice (`""`) when the inbox is empty.
+
+### `dispatch_next(bus_dir, *, team, workspace_root, runner_cmd=None, dry_run=True, require_directive=True, key=None)`
+
+Peek (when `dry_run=True`) or claim the oldest Maildir `new/` message and optionally invoke `runner_cmd` without `shell=True`; refuses unverified messages fail-closed when `require_directive=True`.
+
 ### `main(argv=None)`
 
-CLI entrypoint returning exit code `0` on success, `1` on validation/OPSEC/file error, or `2` on `wait` timeout.
+CLI entrypoint returning exit code `0` on success, `1` on validation/OPSEC/file error, `2` on `wait` timeout, or `3` when `dispatch` refuses an unverified message.

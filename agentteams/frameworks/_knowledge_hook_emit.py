@@ -82,9 +82,10 @@ def optional_hook_files(manifest: dict[str, Any]) -> list[tuple[str, str]]:
     Raises:
         Nothing.
     """
+    from agentteams.frameworks._coord_hook_emit import coord_hook_files
     from agentteams.frameworks._gate_firing_hook_emit import gate_firing_hook_files
 
-    return list(gate_firing_hook_files(manifest)) + knowledge_hook_files(manifest)
+    return list(gate_firing_hook_files(manifest)) + knowledge_hook_files(manifest) + coord_hook_files(manifest)
 
 
 #: The Copilot/Codex kit, relative to the agents directory (inert: an operator copies the example).

@@ -161,7 +161,7 @@ def test_agents_md_co_ownership(tmp_path: Path) -> None:
 
 def test_inert_hooks_and_mcp_extra_output_files() -> None:
     adapter = AntigravityAdapter()
-    extras = dict(adapter.extra_output_files({}))
+    extras = dict(adapter.extra_output_files({"team_id": "demo-team"}))
     assert "../hooks.agentteams.example.json" in extras
     assert "../mcp_config.agentteams.json" in extras
     assert "../hooks.json" not in extras
@@ -170,6 +170,9 @@ def test_inert_hooks_and_mcp_extra_output_files() -> None:
     hooks = json.loads(extras["../hooks.agentteams.example.json"])
     assert hooks["agentteams-security-gate"]["enabled"] is False
     assert hooks["agentteams-hygiene-audit"]["enabled"] is False
+    assert hooks["agentteams-coord-inbox"]["enabled"] is False
+    assert "hook-check --team demo-team" in hooks["agentteams-coord-inbox"]["SessionStart"][0]["hooks"][0]["command"]
+    assert "hook-check --team demo-team" in hooks["agentteams-coord-inbox"]["UserPromptSubmit"][0]["hooks"][0]["command"]
 
     mcp = json.loads(extras["../mcp_config.agentteams.json"])
     assert mcp["mcpServers"] == {}

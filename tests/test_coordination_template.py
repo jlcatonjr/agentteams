@@ -99,3 +99,21 @@ def test_coordination_templates_pass_security_scan(tmp_path: Path):
 
     report = scan.scan_directory(tmp_path)
     assert report.high_count == 0, f"Unexpected HIGH security findings: {[f.describe() for f in report.findings]}"
+
+
+def test_claude_coord_inbox_hook_example_emitted_inert(tmp_path: Path):
+    import json
+
+    adapter = FRAMEWORKS["claude"]()
+    extras = dict(adapter.extra_output_files({"team_id": "demo-claude", "agent_slug_list": ["orchestrator"]}))
+    assert "../settings.coord-inbox.example.json" in extras
+    assert "../settings.json" not in extras
+    payload = json.loads(extras["../settings.coord-inbox.example.json"])
+    assert "SessionStart" in payload["hooks"]
+    assert "UserPromptSubmit" in payload["hooks"]
+    assert "hook-check --team demo-claude" in payload["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+
+    target = tmp_path / ".claude" / "settings.coord-inbox.example.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(extras["../settings.coord-inbox.example.json"], encoding="utf-8")
+    assert scan.scan_directory(tmp_path).high_count == 0
