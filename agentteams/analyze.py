@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 from agentteams.frameworks.canonical_paths import canonical_path_placeholders
+from agentteams.frameworks.registry import agents_dir_for
 from typing import Any
 
 # _plan_output_files extracted to agentteams/output_plan.py (CH-07);
@@ -58,6 +59,7 @@ from agentteams.manifest_format import (  # noqa: E402,F401 (carved CH-07; re-ex
     _default_reference_db_path,
     _default_style_reference_path,
     _derive_diagram_tools,
+    _derive_source_of_truth,
     _description_text,
     _format_agent_list,
     _format_authority_hierarchy,
@@ -455,8 +457,9 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
         deliverable_type=deliverable_type,
         output_format=output_format,
         conversion_pipeline=conversion_pipeline or "{MANUAL:CONVERSION_PIPELINE}",
-        pip_package_name=pip_package_name or "{MANUAL:PIP_PACKAGE_NAME}",
-        doc_site_config_file=doc_site_config_file or "{MANUAL:DOC_SITE_CONFIG_FILE}",
+        pip_package_name=pip_package_name or ("{MANUAL:PIP_PACKAGE_NAME}" if "module-doc-author" in archetypes else ""),
+        doc_site_config_file=doc_site_config_file or ("{MANUAL:DOC_SITE_CONFIG_FILE}" if "module-doc-author" in archetypes else ""),
+        project_redteam_notes=description.get("redteam_notes") or "<!-- Add project-specific redteam probes and notes here. -->",
         authority_hierarchy=_format_authority_hierarchy(authority_hierarchy),
         authority_sources_list=_format_authority_sources_list(authority_hierarchy),
         reference_key_convention=description.get("reference_key_convention", "AuthorYear"),
@@ -520,13 +523,25 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
     # Post-production placeholder requirements are only relevant when the
     # post-production-auditor archetype is selected.
     if "post-production-auditor" in archetypes:
+        ppa = description.get("post_production_audit") or {}
         auto_resolved.update(
             _build_placeholder_map(
-                trigger_contract_version="{MANUAL:TRIGGER_CONTRACT_VERSION}",
-                bulk_mutation_threshold="{MANUAL:BULK_MUTATION_THRESHOLD}",
-                source_of_truth_spec="{MANUAL:SOURCE_OF_TRUTH_SPEC}",
-                duplicate_cluster_cap="{MANUAL:DUPLICATE_CLUSTER_CAP}",
-                audit_slug="{MANUAL:AUDIT_SLUG}",
+                trigger_contract_version=str(ppa.get("trigger_contract_version") or "v1"),
+                bulk_mutation_threshold=str(
+                    ppa.get("bulk_mutation_threshold")
+                    if ppa.get("bulk_mutation_threshold") is not None
+                    else "10"
+                ),
+                source_of_truth_spec=str(
+                    ppa.get("source_of_truth_spec")
+                    or _derive_source_of_truth(authority_hierarchy)
+                ),
+                duplicate_cluster_cap=str(
+                    ppa.get("duplicate_cluster_cap")
+                    if ppa.get("duplicate_cluster_cap") is not None
+                    else "20"
+                ),
+                audit_slug=str(ppa.get("audit_slug") or "post-production-audit"),
             )
         )
 
@@ -564,7 +579,20 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
                     "suggestion": f"Provide the path to '{src['name']}'.",
                 })
 
-    manual_required.extend(_collect_tool_metadata_manual_required(tool_agents, reference_tools, framework))
+    output_dir_for_tools: Path | None = None
+    if existing_project_path:
+        try:
+            output_dir_for_tools = agents_dir_for(framework, Path(existing_project_path))
+        except ValueError:
+            output_dir_for_tools = None
+    manual_required.extend(
+        _collect_tool_metadata_manual_required(
+            tool_agents,
+            reference_tools,
+            framework,
+            output_dir=output_dir_for_tools,
+        )
+    )
     manual_required.extend(_collect_component_manual_required(components))
 
     # Output file plan

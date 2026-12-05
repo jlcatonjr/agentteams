@@ -836,6 +836,37 @@
         "map_path": {"type": "string", "description": "File name, inside each unit folder, of the unit's methodology map (e.g. interpretation.md)."}
       },
       "description": "Layer-2 key (researchteam): where the methodology-coverage check finds its units and their maps. Read by researchteam's coverage check; agentteams validates only its shape."
+    },
+    "post_production_audit": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional configuration for the post-production-auditor archetype (defaults are applied when omitted).",
+      "properties": {
+        "trigger_contract_version": {
+          "type": "string",
+          "description": "Semantic version or tag for the post-production trigger contract (default: 'v1')."
+        },
+        "bulk_mutation_threshold": {
+          "type": ["integer", "string"],
+          "description": "Minimum affected unit count that unconditionally triggers a post-production audit (default: '10')."
+        },
+        "source_of_truth_spec": {
+          "type": "string",
+          "description": "Source-of-truth specification for verification (defaults to a summary derived from authority_sources)."
+        },
+        "duplicate_cluster_cap": {
+          "type": ["integer", "string"],
+          "description": "Maximum number of identity-collision clusters included per sample set (default: '20')."
+        },
+        "audit_slug": {
+          "type": "string",
+          "description": "Slug under tmp/by-week/YYYY-Www/ for post-production audit outputs (default: 'post-production-audit')."
+        }
+      }
+    },
+    "redteam_notes": {
+      "type": "string",
+      "description": "Optional project-specific redteam probes and notes rendered into references/redteam-methodology.reference.md."
     }
   },
   "additionalProperties": false
