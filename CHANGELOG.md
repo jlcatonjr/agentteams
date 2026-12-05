@@ -6,6 +6,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (Antigravity provider, placeholder remediation, and `agentteams.coord` cross-agent coordination)
+
+- **Google Antigravity framework adapter (`--framework antigravity`, `agentteams/frameworks/antigravity.py`).**
+  Generates Antigravity team agent prompts under `.agents/agents/`, emits tool skills under project-root
+  `.agents/skills/<slug>/SKILL.md` (`AntigravityAdapter.skill_output_rel_path`), and writes the inert coordination
+  inbox hook template `.agents/hooks.agentteams.example.json`.
+- **Template placeholder remediation (`post_production_audit`, `redteam_notes`, `coordination_protocol`).** Eliminated
+  unresolved brace placeholders during dry-run/real renders when `coordination_protocol` or audit blocks are configured
+  or omitted, and updated `agentteams/templates/PLACEHOLDER-CONVENTIONS.md`.
+- **Cross-repo coordination runtime (`agentteams.coord`, `agentteams/_coord_bus.py`, `agentteams/_coord_dispatch.py`,
+  `docs_src/api-reference/coord.md`).** Adds structured YAML front matter + append-only `.events.jsonl` handoffs
+  (`open`, `reply`, `status`, `inbox`, `archive`, `repair`), fail-closed `~/` OPSEC path validation, an atomic
+  `0o700`/`0o600` Maildir bus (`enqueue`, `claim`, `ack`, `reclaim`, `quarantine`, `dlq/`) with directory and WAL
+  `fsync`, claim leases and `idempotency_key` deduplication, an `st_mtime_ns` fast-path `coord wait`, zero-token
+  turn-boundary `coord hook-check`, C-4/C-5 `verify-authority` (delegating `directive_id` checks to
+  `management_directives.validate_directive()`), and opt-in `coord dispatch` (`--dry-run` default, verify-before-claim
+  and `shell=False`). Extended schema `coordination_protocol` with optional `bus_dir`, `event_log_format`, and
+  `archive_on_terminal`.
+- **Provider-agnostic inert coordination inbox hook kits (`agentteams/frameworks/_coord_hook_emit.py`).** Emits
+  fail-open `python -m agentteams.coord hook-check` templates for Antigravity (`.agents/hooks.agentteams.example.json`),
+  Claude Code (`.claude/settings.coord-inbox.example.json`), GitHub Copilot (`copilot-vscode`, `copilot-cli` ->
+  `references/coord-hooks/copilot-hooks.example.json`), and Codex (`codex` ->
+  `references/coord-hooks/codex-hooks.example.json`).
+
 ### fixed (`goose-run-resilient.py` fail-closed tool-call replay circuit-breaker)
 
 - **Fail-closed HALT on repeated identical `toolRequest` replay.** `scripts/goose-run-resilient.py` (and its
