@@ -117,3 +117,37 @@ def test_claude_coord_inbox_hook_example_emitted_inert(tmp_path: Path):
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(extras["../settings.coord-inbox.example.json"], encoding="utf-8")
     assert scan.scan_directory(tmp_path).high_count == 0
+
+
+@pytest.mark.parametrize("fw", ["copilot-vscode", "copilot-cli"])
+def test_copilot_coord_inbox_hook_kit_emitted_inert(tmp_path: Path, fw: str):
+    import json
+
+    adapter = FRAMEWORKS[fw]()
+    extras = dict(adapter.extra_output_files({"team_id": "demo-copilot"}))
+    rel = "references/coord-hooks/copilot-hooks.example.json"
+    assert rel in extras
+    payload = json.loads(extras[rel])
+    assert payload["version"] == 1
+    assert "hook-check --team demo-copilot" in payload["hooks"]["sessionStart"][0]["bash"]
+
+    target = tmp_path / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(extras[rel], encoding="utf-8")
+    assert scan.scan_directory(tmp_path).high_count == 0
+
+
+def test_codex_coord_inbox_hook_kit_emitted_inert(tmp_path: Path):
+    import json
+
+    adapter = FRAMEWORKS["codex"]()
+    extras = dict(adapter.extra_output_files({"team_id": "demo-codex"}))
+    rel = "references/coord-hooks/codex-hooks.example.json"
+    assert rel in extras
+    payload = json.loads(extras[rel])
+    assert "hook-check --team demo-codex" in payload["hooks"]["Stop"][0]["hooks"][0]["command"]
+
+    target = tmp_path / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(extras[rel], encoding="utf-8")
+    assert scan.scan_directory(tmp_path).high_count == 0
