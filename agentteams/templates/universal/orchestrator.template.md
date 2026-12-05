@@ -375,6 +375,8 @@ Each section's procedure is in `{TEAM_AGENTS_DIR}/references/orchestrator-workfl
 
 **Trigger:** "Update adjacent repo" / "Notify neighboring project" / "Cross-repo impact" / Any workflow step that writes outside this project's output directory
 
+- File-backed handoffs across sessions, harnesses, or repositories follow `references/cross-agent-coordination.reference.md` and `references/handoff-request.template.md`.
+
 ### Workflow 10: Plan Documentation and Review
 
 **Trigger:** "Show plan status" / "Review plan progress" / "Update plan steps"

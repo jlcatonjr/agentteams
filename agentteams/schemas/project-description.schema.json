@@ -867,6 +867,32 @@
     "redteam_notes": {
       "type": "string",
       "description": "Optional project-specific redteam probes and notes rendered into references/redteam-methodology.reference.md."
+    },
+    "coordination_protocol": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional configuration for the standard file-backed cross-agent and cross-repository coordination reference (defaults apply when omitted).",
+      "properties": {
+        "coordination_dir": {
+          "type": "string",
+          "description": "Default directory for cross-orchestrator handoff files (default: 'references/cross-orchestrator-requests')."
+        },
+        "queue_mode": {
+          "type": "string",
+          "enum": ["bilateral", "maildir"],
+          "description": "Default handoff queue mode: 'bilateral' Markdown files or 'maildir' atomic tmp/new/cur queue (default: 'bilateral')."
+        },
+        "poll_interval_seconds": {
+          "type": "integer",
+          "minimum": 5,
+          "description": "Default chained one-shot timer cadence in seconds for bounded listeners (default: 15)."
+        },
+        "max_poll_iterations": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum bounded listener iterations before stopping on an idle handoff (default: 20)."
+        }
+      }
     }
   },
   "additionalProperties": false
