@@ -83,6 +83,8 @@ def test_frozen_surfaces_does_not_freeze_shared_skills() -> None:
 def test_render_agent_file_orchestrator_and_auditor() -> None:
     adapter = AntigravityAdapter()
     orch = adapter.render_agent_file(SAMPLE_ORCHESTRATOR, "orchestrator", {})
+    assert "name: orchestrator" in orch
+    assert 'description: "' in orch
     assert "mainAgent: true" in orch
     assert "subagent: true" not in orch
     assert "  - read_file" in orch

@@ -159,13 +159,21 @@ def _build_front_matter(
     tools: list[str],
     agent_slug: str,
 ) -> str:
-    """Build validated Antigravity YAML front matter for a custom agent."""
+    """Build validated Antigravity YAML front matter for a custom agent.
+
+    Antigravity requires both ``name`` and ``description`` in YAML front matter
+    (agents missing ``description`` are silently ignored by ``agy``), and
+    ``agy --agent <slug>`` resolves agents by ``name``.
+    """
     validated = validate_antigravity_tools(tools)
-    lines = ["---", f"name: {name}"]
-    if description:
-        escaped = description.replace("\\", "\\\\").replace('"', '\\"')
-        lines.append(f'description: "{escaped}"')
-    lines.append("tools:")
+    effective_desc = description.strip() if description and description.strip() else f"{name} ({agent_slug})"
+    escaped = effective_desc.replace("\\", "\\\\").replace('"', '\\"')
+    lines = [
+        "---",
+        f"name: {agent_slug}",
+        f'description: "{escaped}"',
+        "tools:",
+    ]
     for tool in validated:
         lines.append(f"  - {tool}")
     if agent_slug == "orchestrator":
