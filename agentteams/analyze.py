@@ -527,6 +527,8 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
             "coordination_max_polls": str(
                 cp.get("max_poll_iterations") if cp.get("max_poll_iterations") is not None else "20"
             ),
+            "coordination_bus_dir": str(cp.get("bus_dir") or "~/.agentteams/bus"),
+            "coordination_event_format": str(cp.get("event_log_format") or "jsonl"),
         })(description.get("coordination_protocol") or {}),
     )
 

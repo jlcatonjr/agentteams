@@ -32,11 +32,17 @@ def test_coordination_templates_emit_cleanly_across_all_frameworks(framework: st
     assert "{MANUAL:" not in coord_text
     assert "{MANUAL:" not in handoff_text
     assert "references/cross-orchestrator-requests" in coord_text
+    assert "~/.agentteams/bus" in coord_text
+    assert "agentteams.coord" in coord_text
+    assert ".events.jsonl" in coord_text
+    assert "active/" in coord_text
+    assert "archive/" in coord_text
     assert "bilateral" in coord_text
     assert "15s" in coord_text
     assert "| `20` |" in coord_text
     assert "resolved-pending-merge" in coord_text
     assert "C-4 Notice" in handoff_text
+    assert "events_file:" in handoff_text
 
     # No unresolved {MANUAL:*} tokens scanned from either coordination file
     scanned_paths = {item["agent_file"] for item in placeholder_scan.scan_manual_tokens(files.items())}
@@ -58,9 +64,12 @@ def test_coordination_protocol_custom_overrides_render_and_validate():
         "selected_archetypes": ["technical-validator"],
         "coordination_protocol": {
             "coordination_dir": "coord/queue",
+            "bus_dir": "~/custom-bus",
             "queue_mode": "maildir",
+            "event_log_format": "markdown",
             "poll_interval_seconds": 30,
             "max_poll_iterations": 12,
+            "archive_on_terminal": False,
         },
     }
     assert ingest.validate(desc) == []
@@ -68,7 +77,9 @@ def test_coordination_protocol_custom_overrides_render_and_validate():
     files = dict(_build_final_rendered(manifest, FRAMEWORKS["antigravity"](), "CustomCoord"))
     coord_text = files["references/cross-agent-coordination.reference.md"]
     assert "coord/queue" in coord_text
+    assert "~/custom-bus" in coord_text
     assert "`maildir`" in coord_text
+    assert "`markdown`" in coord_text
     assert "`30s`" in coord_text
     assert "| `12` |" in coord_text
 

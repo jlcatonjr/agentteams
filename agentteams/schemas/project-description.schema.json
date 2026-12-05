@@ -891,6 +891,19 @@
           "type": "integer",
           "minimum": 1,
           "description": "Maximum bounded listener iterations before stopping on an idle handoff (default: 20)."
+        },
+        "bus_dir": {
+          "type": "string",
+          "description": "Default neutral Maildir coordination bus directory outside repo trees (default: '~/.agentteams/bus')."
+        },
+        "event_log_format": {
+          "type": "string",
+          "enum": ["jsonl", "markdown"],
+          "description": "Event log representation for bilateral handoffs: append-only '.events.jsonl' (default) or legacy Markdown log."
+        },
+        "archive_on_terminal": {
+          "type": "boolean",
+          "description": "Whether terminal handoffs move automatically from active/ into archive/YYYY-Www/ (default: true)."
         }
       }
     }
