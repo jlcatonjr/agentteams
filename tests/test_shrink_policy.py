@@ -377,3 +377,97 @@ def test_additive_does_not_duplicate_on_post_colon_title_drift():
     assert n == 0
     assert merged.count("Workflow 14") == 1
     assert "reports/local.md" in merged  # enrichment intact
+
+
+# ---------------------------------------------- remediation halt-shrink-kept-fence-silently (2026-12-03)
+def test_halt_writes_no_sidecar_and_says_the_file_was_kept(tmp_path):
+    """A halted file loses nothing, so it gets no .lost sidecar and no "recovery" line, and says it was kept."""
+    target = _setup(tmp_path)
+    before = target.read_bytes()
+    backup = tmp_path / "bak"
+    backup.mkdir()
+    result = emit.emit_all([("demo.agent.md", NEW_RENDER)], output_dir=tmp_path, merge=True, yes=True,
+                           shrink_policy="halt", backup_path=backup)
+    assert target.read_bytes() == before
+    assert not list(backup.rglob("*.lost.*")), "nothing was replaced, so nothing may claim to be recovered"
+    lines = [n for n in result.notices if n.startswith("demo.agent.md:")]
+    assert lines and all("not written: --shrink-policy=halt refused this file" in n for n in lines)
+    assert not any("recovery:" in n for n in lines)
+
+
+def test_warn_still_writes_its_sidecar(tmp_path):
+    """Control: under warn the body is replaced, so the sidecar and its recovery line are kept."""
+    _setup(tmp_path)
+    backup = tmp_path / "bak"
+    backup.mkdir()
+    result = emit.emit_all([("demo.agent.md", NEW_RENDER)], output_dir=tmp_path, merge=True, yes=True,
+                           shrink_policy="warn", backup_path=backup)
+    assert list(backup.rglob("*.lost.demo.*"))
+    assert any("recovery:" in n for n in result.notices) and not any("not written" in n for n in result.notices)
+
+
+def _args(**kw):
+    import argparse
+
+    return argparse.Namespace(**{"dry_run": False, "fail_on_legacy_skip": False, **kw})
+
+
+def test_a_real_run_that_halted_exits_non_zero(tmp_path, capsys):
+    """A halted file kept its old body; exit 0 let that pass unnoticed. A dry run only previews, so it stays 0."""
+    from agentteams.cli.exit_codes import _finalize_exit_code
+
+    target = _setup(tmp_path)
+    result = emit.emit_all([("demo.agent.md", NEW_RENDER)], output_dir=tmp_path, merge=True, yes=True,
+                           shrink_policy="halt")
+    assert result.success and result.shrink_blocked
+    assert _finalize_exit_code(result, _args()) == 1
+    assert "refused to write 1 file(s)" in capsys.readouterr().err and str(target) in result.shrink_blocked
+    assert _finalize_exit_code(result, _args(dry_run=True)) == 0
+    clean = emit.emit_all([("demo.agent.md", NEW_RENDER)], output_dir=tmp_path, merge=True, yes=True,
+                          shrink_policy="warn")
+    assert _finalize_exit_code(clean, _args()) == 0
+
+
+def test_dry_run_halt_preview_says_the_real_run_refuses_without_a_sidecar(tmp_path):
+    """The preview must match the real run: refused, no sidecar, exit 1 (not 'preserved in a sidecar')."""
+    _setup(tmp_path)
+    result = emit.emit_all([("demo.agent.md", NEW_RENDER)], output_dir=tmp_path, merge=True, yes=True,
+                           dry_run=True, shrink_policy="halt")
+    lines = [n for n in result.notices if "demo.agent.md" in n and "real run" in n]
+    assert lines and all("refuse this file's write" in n and "no .lost sidecar" in n for n in lines)
+    assert not any("preserved in a .lost" in n for n in lines)
+
+
+def test_daily_maintenance_runs_steps_2_to_4_after_a_halt_and_exits_non_zero(tmp_path):
+    """SEC-2026-12-03-halt-shrink-exit: a step-1 halt never skips the scan, the tests or the drift check."""
+    import os
+    import shutil
+    import stat
+    import subprocess
+
+    repo = Path(__file__).resolve().parents[1]
+    root = tmp_path / "agentteams"
+    (root / "scripts").mkdir(parents=True)
+    (root / "agentteams").mkdir()
+    (root / "build_team.py").write_text("", encoding="utf-8")
+    shutil.copy(repo / "scripts" / "run_daily_security_maintenance.sh", root / "scripts")
+    bin_dir, log = tmp_path / "bin", tmp_path / "calls.log"
+    bin_dir.mkdir()
+    fake = (f"#!/bin/bash\necho \"$(basename \"$0\") $*\" >> {log}\n"
+            "if [ \"$1\" = - ]; then cat >/dev/null; echo offline:fresh:0; exit 0; fi\n"
+            "case \" $* \" in *\" --update \"*) exit \"${UPDATE_RC:-0}\";; esac\nexit 0\n")
+    for name in ("python", "pytest"):
+        (bin_dir / name).write_text(fake, encoding="utf-8")
+        (bin_dir / name).chmod(stat.S_IRWXU)
+
+    def run(update_rc: int) -> int:
+        log.write_text("", encoding="utf-8")
+        env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path), "UPDATE_RC": str(update_rc)}
+        return subprocess.run(["bash", str(root / "scripts" / "run_daily_security_maintenance.sh")], env=env,
+                              capture_output=True, text=True, timeout=60, check=False).returncode
+
+    assert run(1) == 1
+    calls = log.read_text(encoding="utf-8")
+    assert "--scan-security" in calls and "pytest" in calls and "--check" in calls
+    assert run(0) == 0   # control: no halt, clean exit
+    assert os.path.exists(log)

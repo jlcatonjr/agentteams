@@ -26,7 +26,7 @@ agentteams [--description PATH] [--project PATH] [--framework NAME]
            [--scan-security] [--check-budget] [--self] [--allow-external-self-output]
            [--post-audit] [--auto-correct] [--enrich]
            [--strict-manual-placeholders] [--no-strict-manual-placeholders]
-           [--no-backup] [--shrink-allow FILE:FENCE@DIGEST] [--shrink-policy {preserve,warn,halt,allow}]
+           [--no-backup] [--shrink-allow FILE:FENCE@DIGEST] [--shrink-policy {preserve,additive,warn,halt,allow}]
            [--list-backups] [--restore-backup TIMESTAMP]
            [--add-fence-markers PATH] [--in-place]
            [--prune-backups [KEEP]] [--keep-within-days DAYS] [--backup-mirror DIR]
@@ -951,8 +951,10 @@ the on-disk fence body relative to the freshly rendered content.
   the backup directory path so the operator can recover lost
   content.
 - `halt`: log the notice, refuse the write, and list the blocked
-  file in `EmitResult.shrink_blocked` and on stderr. Returns the
-  emit step with the file untouched. Used by the self-team daily
+  file in `EmitResult.shrink_blocked` and on stderr. The file is
+  left untouched and no `.lost` sidecar is written (nothing was
+  replaced); each notice says `not written`. A real run with any
+  blocked file exits 1; a `--dry-run` only previews and exits 0. Used by the self-team daily
   script (`scripts/run_daily_security_maintenance.sh`) to enforce
   strict fence preservation. Recovery: re-run once with
   `--shrink-policy=allow` (or `warn`), commit the resulting state,

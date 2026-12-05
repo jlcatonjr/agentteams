@@ -30,6 +30,23 @@ run_critical() {
   fi
 }
 
+# A step-1 shrink halt (exit 1: a file kept its old body) must not skip the security scan, tests and drift check:
+# record it, run steps 2-4, and exit non-zero at the end (SEC-2026-12-03-halt-shrink-exit).
+DEFERRED_RC=0
+run_deferred() {
+  local label="$1"
+  shift
+  echo
+  echo "==> ${label}"
+  if "$@"; then
+    echo "[OK] ${label}"
+  else
+    local rc=$?
+    echo "[CRITICAL] ${label} failed (exit ${rc}); running the remaining security steps, then exiting ${rc}." >&2
+    DEFERRED_RC=$rc
+  fi
+}
+
 echo "[INFO] Daily agentteams security maintenance started at $(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 
 autoflags=(--self --yes --security-offline --security-no-nvd)
@@ -88,12 +105,12 @@ fi
 #
 # T3.2: --shrink-policy=halt makes the self-team strict about fence content.
 # A destructive shrink (CVEs dropped, paths lost) blocks the write and exits
-# critical. Recovery if you hit a legitimate shrink: run ONCE with
+# critical, after steps 2-4 still run (run_deferred). Recovery if you hit a legitimate shrink: run ONCE with
 # `--shrink-policy=allow` (or warn), commit the resulting state, then this
 # script returns to halt enforcement on the next run. Consumer repos are
 # unaffected — they get the default warn behaviour.
 # Plan: references/plans/T3-2-self-team-halt-policy-2026-05-25.plan.md
-run_critical \
+run_deferred \
   "Self-team non-destructive update (--update --merge --shrink-policy=halt)" \
   python build_team.py "${update_flags[@]}" --update --merge --shrink-policy=halt
 
@@ -116,6 +133,12 @@ run_critical \
 run_critical \
   "Self-team drift check" \
   python build_team.py "${autoflags[@]}" --check
+
+if [[ "$DEFERRED_RC" -ne 0 ]]; then
+  echo "[CRITICAL] Self-team update failed earlier (exit ${DEFERRED_RC}); steps 2-4 ran. A shrink halt keeps the file's" \
+    "old body: review the notices, then re-run once with --shrink-policy=warn or allow." >&2
+  exit "$DEFERRED_RC"
+fi
 
 echo
 echo "[INFO] Daily agentteams security maintenance completed successfully."

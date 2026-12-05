@@ -27,6 +27,36 @@ without its snapshot. The CLI reference documented that gap and asked the operat
   the existing verified records into the user store. Keep `OLD.pub.pem` there: a record whose key file is missing
   refuses every verify from that store.
 
+
+### fixed (`goose-run-resilient.py` fail-closed tool-call replay circuit-breaker)
+
+- **Fail-closed HALT on repeated identical `toolRequest` replay.** `scripts/goose-run-resilient.py` (and its
+  packaged mirror `agentteams/data/goose-run-resilient.py`) now canonicalizes `toolRequest` signatures across
+  `input.messages` history and response `data.content`, and **HALTs** (exit code `3`, never auto-continuing
+  with `"Continue"`) once consecutive identical calls reach `--replay-threshold` (default `3`, minimum `2`).
+- **CLI-only observability boundary and route-proxy H1–H3 guidance.** Documented that the wrapper observes
+  `goose run` CLI invocations only (not `goose acp`, Goose Desktop, or the VS Code extension), and added
+  H1–H3 discriminating-test and routing guidance to `scripts/goose-openrouter-route-proxy.py` (and its
+  packaged mirror).
+
+### fixed (`--shrink-policy=halt` no longer exits 0 or writes a misleading sidecar when it keeps a file)
+
+- **A real run that halted exits 1.** `--update --merge --shrink-policy=halt` refused to write a file whose fence
+  would shrink, but the run still exited 0, so the file silently kept its old body. That is how this workspace's
+  security agent kept a superseded S-10 section after a self re-render (remediation
+  halt-shrink-kept-fence-silently). The exit message names each blocked file and the recovery (re-run once with
+  `--shrink-policy=warn` or `allow`), as `scripts/run_daily_security_maintenance.sh` already documented. A
+  `--dry-run` only previews and still exits 0.
+- **A halted file gets no `.lost` sidecar.** Nothing is replaced, so no sidecar is written and each notice says
+  `not written: --shrink-policy=halt refused this file`, instead of a `recovery:` path implying the body was
+  replaced. A template-owned fence's notice now says the old body goes to the sidecar *if replaced*.
+- **A `--dry-run` preview under `halt` says the same thing:** the real run will refuse the file, write no sidecar,
+  and exit 1.
+- **The daily security maintenance keeps going after a halt.** `scripts/run_daily_security_maintenance.sh` records
+  a failed step 1 (the self-team update), still runs the security scan, the security tests and the drift check, then
+  exits with step 1's code (@security SEC-2026-12-03-halt-shrink-exit), so a recurring shrink never silently skips
+  the scan.
+
 ### security (collab-watch: the reviewer is re-pinned to Goose 1.61.1 under Rule S-10's security-fix carve-out)
 
 - **Goose 1.61.1 is the reviewer's one vetted release (SEC-2026-12-02-goose-1.61.1-repin).** It fixes
