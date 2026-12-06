@@ -162,6 +162,7 @@ _F_STRING_FENCES = {
     ("frameworks/grok.py", "GROK_FENCE_ID", "grok_runtime", 2),
     ("frameworks/_agents_md_rules.py", "SECTION_ID", "constitutional_rules_baseline", 1),
     ("frameworks/_agents_md_ownership.py", "sid", "codex_write_policy", 1),  # sid = CODEX_WRITE_POLICY_FENCE_ID
+    ("frameworks/antigravity.py", "ANTIGRAVITY_FENCE_ID", "antigravity_runtime", 1),
 }
 
 
@@ -184,6 +185,7 @@ def test_the_listed_f_string_fence_ids_are_what_the_code_emits() -> None:
     assert _agents_md_ownership.GROK_FENCE_ID == "grok_runtime"
     assert _agents_md_rules.SECTION_ID == "constitutional_rules_baseline"
     assert _agents_md_ownership.CODEX_WRITE_POLICY_FENCE_ID == "codex_write_policy"
+    assert _agents_md_ownership.ANTIGRAVITY_FENCE_ID == "antigravity_runtime"
 
 
 def test_a_fence_less_hub_refreshes_from_a_fenced_pin(tmp_path: Path) -> None:

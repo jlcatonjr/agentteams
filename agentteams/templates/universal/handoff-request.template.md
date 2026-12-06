@@ -9,6 +9,13 @@ updated_at: YYYY-MM-DDTHH:MM:SSZ
 events_file: YYYY-Www-<slug>.events.jsonl
 ---
 
+<!--
+SECTION MANIFEST — handoff-request.template.md
+| section_id               | designation | notes                                                                 |
+|--------------------------|-------------|-----------------------------------------------------------------------|
+| handoff_request_template | FENCED      | Structured cross-orchestrator handoff template and C-4/OPSEC protocol |
+-->
+
 <!-- AGENTTEAMS:BEGIN handoff_request_template v=1 -->
 # Cross-Orchestrator Request: <Short Descriptive Title>
 
