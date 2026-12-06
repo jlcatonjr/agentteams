@@ -50,7 +50,6 @@ You locate, verify, and structure **official documentation URLs, API surfaces, a
 
 The following tools are missing one or more of `docs_url`, `api_surface`, or `common_patterns`:
 
-- **Pandoc** (reference doc `references/ref-pandoc-reference.md`) — missing: docs URL, API surface, usage patterns
 - **BibTeX** (reference file `references/ref-bibtex-reference.md`) — missing: docs URL, API surface, usage patterns
 
 If this list reads "No tools with missing metadata", your work is complete — return to `@orchestrator`.

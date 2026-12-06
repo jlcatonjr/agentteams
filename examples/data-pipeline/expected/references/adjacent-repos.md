@@ -29,8 +29,8 @@ Maintained by `@repo-liaison`. Every cross-repository update must be recorded he
 
 | Field                | Value |
 |----------------------|-------|
-| **Local path**       | `{MANUAL:ADJACENT_REPO_PATH}` (use `~/` notation, not an absolute home path) |
-| **Agent infra path** | `{MANUAL:ADJACENT_REPO_AGENTS_PATH}` |
+| **Local path**       | `~/githubrepositories/<repo>` (use `~/` notation, not an absolute home path) |
+| **Agent infra path** | `.github/agents/` |
 | **Relationship**     | Brief description of why this project interacts with it |
 | **Registered**       | YYYY-MM-DD |
 | **Orchestrator**     | `yes` / `no` — does this repo have its own orchestrator.agent.md? |

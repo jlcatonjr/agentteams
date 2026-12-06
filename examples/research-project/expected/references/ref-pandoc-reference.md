@@ -20,7 +20,7 @@ SECTION MANIFEST
 
 ## Official Documentation
 
-Consult the official Pandoc documentation at: {MANUAL:TOOL_DOCS_URL}
+Consult the official Pandoc documentation at: https://pandoc.org/MANUAL.html
 
 Verify CLI flags, configuration options, and rule/plugin behavior against this documentation.
 
@@ -29,14 +29,14 @@ Verify CLI flags, configuration options, and rule/plugin behavior against this d
 <!-- AGENTTEAMS:END key_api_surface -->
 
 <!-- AGENTTEAMS:BEGIN tool_api_surface v=1 -->
-{MANUAL:TOOL_API_SURFACE}
+pandoc INPUT -f FORMAT -t FORMAT -o OUTPUT, --standalone, --toc, --citeproc, --bibliography, --template, --lua-filter
 <!-- AGENTTEAMS:END tool_api_surface -->
 
 <!-- Document the primary CLI commands, configuration file format, rule/plugin system, and output formats for Pandoc. -->
 
 ## Common Patterns & Pitfalls
 
-{MANUAL:TOOL_COMMON_PATTERNS}
+Pin explicit `--from` and `--to` formats (e.g. `gfm` or `markdown`); use `--citeproc --bibliography=...` for citations; run inside clean build dirs to avoid stray asset paths.
 
 <!-- Document common configurations, integration patterns, and known issues for Pandoc . -->
 

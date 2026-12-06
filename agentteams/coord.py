@@ -616,7 +616,7 @@ def enqueue_message(
     directive_id: str = "",
     idempotency_key: str = "",
 ) -> Path:
-    """Atomically deliver a ``0o600`` JSON envelope via ``tmp/`` -> ``new/`` with fsync and dedup."""
+    """Atomically deliver a ``0o600`` JSON envelope via the Maildir staging dir -> ``new/`` with fsync and dedup."""
     return _coord_bus.enqueue_message(
         bus_dir,
         recipient=recipient,

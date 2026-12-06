@@ -49,12 +49,8 @@ def test_coordination_templates_emit_cleanly_across_all_frameworks(framework: st
     assert coord_path not in scanned_paths
     assert handoff_path not in scanned_paths
 
-    # Rendered orchestrator references the new coordination doc
-    orch_key = next(
-        p for p in files
-        if Path(p).name.startswith("orchestrator") and "references/" not in p
-    )
-    assert "cross-agent-coordination.reference.md" in files[orch_key]
+    # Rendered orchestrator-workflows reference links the new coordination doc
+    assert "cross-agent-coordination.reference.md" in files["references/orchestrator-workflows.reference.md"]
 
 
 def test_coordination_protocol_custom_overrides_render_and_validate():

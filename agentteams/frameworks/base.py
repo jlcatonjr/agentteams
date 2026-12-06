@@ -232,6 +232,9 @@ class FrameworkAdapter(ABC):
         from agentteams.frameworks._knowledge_hook_emit import session_hook_files
 
         files.extend(session_hook_files(fid, manifest))
+        from agentteams.frameworks._coord_hook_emit import coord_session_hook_files
+
+        files.extend(coord_session_hook_files(fid, manifest))
         return files
 
     def vscode_tasks_rel_path(self) -> str | None:

@@ -447,6 +447,8 @@ carry an appended handoff:
 
 **Trigger:** "Update adjacent repo" / "Notify neighboring project" / "Cross-repo impact" / Any workflow step that writes outside this project's output directory
 
+- File-backed handoffs across sessions, harnesses, or repositories follow `references/cross-agent-coordination.reference.md` and `references/handoff-request.template.md`.
+
 1. Invoke `@repo-liaison` → Protocol 1 (Assess Cross-Repository Impact); receive Impact Report
 2. Review Impact Report — decide which updates are approved
 3. If approved updates exist → invoke `@repo-liaison` → Protocol 2 (Update Adjacent Repo Docs); requires `@security` clearance on each write

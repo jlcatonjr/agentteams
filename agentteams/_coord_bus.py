@@ -103,7 +103,7 @@ def enqueue_message(
     directive_id: str = "",
     idempotency_key: str = "",
 ) -> Path:
-    """Atomically deliver a ``0o600`` JSON envelope via ``tmp/`` -> ``new/`` with fsync and dedup."""
+    """Atomically deliver a ``0o600`` JSON envelope via the Maildir staging dir -> ``new/`` with fsync and dedup."""
     from agentteams import coord
 
     clean_recipient = coord._validate_slug(recipient, "recipient")

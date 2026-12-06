@@ -101,33 +101,32 @@ SESSION_KITS: dict[str, tuple[str, str]] = {
 
 
 def session_hook_files(framework_id: str, manifest: dict[str, Any]) -> list[tuple[str, str]]:
-    """Return the knowledge-refresh session-hook kit for a Copilot or Codex team, plus coord hook kits.
+    """Return the knowledge-refresh session-hook kit for a Copilot or Codex team.
 
     The kit is the launcher and one example for the vendor, both under :data:`KIT_DIR_REL` beside
     the agents. Nothing is emitted where the vendor loads hooks; the example says where to copy it.
 
     Args:
         framework_id: The adapter's framework id.
-        manifest: The team manifest.
+        manifest: The team manifest (unused today).
 
     Returns:
-        ``(relative_path, content)`` tuples, relative to the agents directory.
+        ``(relative_path, content)`` tuples, relative to the agents directory. Empty for every other
+        framework, or when either shipped asset is missing.
     """
-    from agentteams.frameworks._coord_hook_emit import coord_session_hook_files
-
-    out = list(coord_session_hook_files(framework_id, manifest))
+    del manifest
     kit = SESSION_KITS.get(framework_id)
     if kit is None:
-        return out
+        return []
     from agentteams.frameworks.claude import _read_template_asset  # lazy: claude.py imports base.py
 
     asset, example_rel = kit
     launcher = _read_template_asset("hooks/knowledge-refresh-stop.py")
     example = _read_template_asset(asset)
     if not launcher or not example or DIGEST_PLACEHOLDER not in example:
-        return out
+        return []
     example = example.replace(DIGEST_PLACEHOLDER, hashlib.sha256(launcher.encode("utf-8")).hexdigest())
-    return [(SESSION_LAUNCHER_REL, launcher), (example_rel, example), *out]
+    return [(SESSION_LAUNCHER_REL, launcher), (example_rel, example)]
 
 
 __all__ = [
