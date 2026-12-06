@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-06
+
 ### added (Antigravity provider, placeholder remediation, and `agentteams.coord` cross-agent coordination)
 
 - **Google Antigravity framework adapter (`--framework antigravity`, `agentteams/frameworks/antigravity.py`).**
