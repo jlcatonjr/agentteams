@@ -88,26 +88,20 @@ These cannot be inferred from the project description and require human completi
 - `{MANUAL:TOOL_DOCS_URL}` — Documentation URL when none of the resolution tiers above found one
 - `{MANUAL:TOOL_API_SURFACE}` — Key API surface when none of the resolution tiers above found one
 - `{MANUAL:TOOL_COMMON_PATTERNS}` — Common patterns when none of the resolution tiers above found one
-- `{MANUAL:ADJACENT_REPO_PATH}` / `{MANUAL:ADJACENT_REPO_AGENTS_PATH}` — Local path, and agent-infrastructure path, of an adjacent repository (`adjacent-repos.reference.template.md`)
-- `{MANUAL:PROJECT_REDTEAM_NOTES}` — Project-specific red-team notes (`redteam-methodology.reference.template.md`)
 
 **How the checklist is built (IM item 13b).** `SETUP-REQUIRED.md` lists the brief-derived items from `analyze` *and* every `{MANUAL:X}` left in the emitted text (`agentteams/placeholder_scan.py`), so a token written literally in a template is listed too. A token the operator has filled in leaves the list on the next `--update`. Inline code is not a hiding place: `` `{MANUAL:X}` `` in a table is still a placeholder. The names left off the list are the instructional ones in `placeholder_scan.INSTRUCTIONAL_TOKENS` (`TOKEN`, `UPPER_SNAKE_CASE`, `PLACEHOLDER_NAME`), which this guide and the content-enricher use to *explain* placeholders. When a template writes a new `{MANUAL:X}` name, list it here, or add it to `INSTRUCTIONAL_TOKENS` if it only explains; `tests/test_placeholder_completeness.py` fails until one of the two is done.
 
-### Post-Production-Auditor Specific Placeholders
+### Post-Production-Auditor, Red-Team, & Coordination Placeholders (Auto-Resolved with Brief Defaults)
 
-The `domain/post-production-auditor.template.md` archetype requires five additional manual placeholders:
+The following placeholders auto-resolve from optional `brief.json` sections (`post_production_audit`, `redteam_notes`, `coordination_protocol`) with safe defaults when omitted:
 
-Note: placeholder keys below are legacy-compatible names retained for backward compatibility. Their semantic meaning is domain-agnostic.
-
-- `{MANUAL:TRIGGER_CONTRACT_VERSION}` — Semantic version number (e.g., "1.0", "2.1") to track when trigger rules change. Used to version the Trigger Contract section and alert users when audit criteria have been updated. Increment when adding/removing trigger conditions or changing severity tiers.
-
-- `{MANUAL:BULK_MUTATION_THRESHOLD}` — Integer scope threshold (e.g., "100", "5000") that unconditionally triggers a post-production audit. Any irreversible or high-impact state change affecting this many or more scoped units (records/files/artifacts/endpoints) automatically invokes the auditor; smaller changes may skip audit if they do not match risk-trigger conditions.
-
-- `{MANUAL:SOURCE_OF_TRUTH_SPEC}` — Verification specification (SQL statement, API endpoint list, repository path, or reference document path) that defines expected final state after a claimed completion event. Used to verify actual state against expected state. Include identity definitions and domain predicates.
-
-- `{MANUAL:DUPLICATE_CLUSTER_CAP}` — Maximum number of identity-collision cluster units to include in the mandatory sample set (e.g., "50", "100"). Clusters larger than this cap are sampled up to the cap and remainder is tracked as "excluded" in audit output.
-
-- `{MANUAL:AUDIT_SLUG}` — Lowercase identifier slug for the current audit run (e.g., "collector-2026-05-10", "mutation-cleanup-phase-2"). Used to namespace audit artifacts in `tmp/by-week/YYYY-Www/{AUDIT_SLUG}/`. Must be unique per run and should include a date or sequence identifier.
+- `{TRIGGER_CONTRACT_VERSION}` — Trigger contract version (default: `v1`).
+- `{BULK_MUTATION_THRESHOLD}` — Integer scope threshold triggering audit (default: `10`).
+- `{SOURCE_OF_TRUTH_SPEC}` — Source-of-truth specification (defaults to a summary derived from `authority_sources`).
+- `{DUPLICATE_CLUSTER_CAP}` — Identity-collision cluster sample cap (default: `20`).
+- `{AUDIT_SLUG}` — Artifact directory slug under `tmp/by-week/YYYY-Www/` (default: `post-production-audit`).
+- `{PROJECT_REDTEAM_NOTES}` — Project-specific red-team notes (`redteam_notes`, defaulting to an HTML comment).
+- `{COORDINATION_DIR}`, `{COORDINATION_BUS_DIR}`, `{COORDINATION_QUEUE_MODE}`, `{COORDINATION_EVENT_FORMAT}`, `{COORDINATION_POLL_SECONDS}`, `{COORDINATION_MAX_POLLS}` — Cross-agent coordination settings (`coordination_protocol`).
 
 ## Section Fencing
 

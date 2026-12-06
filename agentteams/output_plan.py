@@ -210,6 +210,20 @@ def _plan_output_files(
         "component_slug": None,
     })
 
+    # Cross-agent & cross-repository coordination reference + handoff template (always)
+    files.append({
+        "path": "references/cross-agent-coordination.reference.md",
+        "template": f"{agents_dir}cross-agent-coordination.reference.template.md",
+        "type": "reference",
+        "component_slug": None,
+    })
+    files.append({
+        "path": "references/handoff-request.template.md",
+        "template": f"{agents_dir}handoff-request.template.md",
+        "type": "reference",
+        "component_slug": None,
+    })
+
     # Git operations merge workflow reference (always)
     files.append({
         "path": "references/github-workflows-merge.reference.md",

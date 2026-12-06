@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 from agentteams.frameworks.canonical_paths import canonical_path_placeholders
+from agentteams.frameworks.registry import FRAMEWORKS, agents_dir_for
 from typing import Any
 
 # _plan_output_files extracted to agentteams/output_plan.py (CH-07);
@@ -19,7 +20,7 @@ from typing import Any
 from agentteams.write_policy import manifest_fields as _wp_manifest_fields
 from agentteams.write_policy import resolve as _wp_resolve
 from agentteams.frameworks._goose_egress import checked_goose_egress  # SEC-2026-11-24 C7
-from agentteams import agent_refactor_codes as _agent_refactor_codes, branch_model as _branch_model
+from agentteams import agent_refactor_codes as _agent_refactor_codes, branch_model as _branch_model, coord as _coord
 from agentteams import github_management as _github_management, plan_paths as _plan_paths
 from agentteams.output_plan import _plan_output_files  # noqa: F401,E402
 
@@ -59,6 +60,7 @@ from agentteams.manifest_format import (  # noqa: E402,F401 (carved CH-07; re-ex
     _default_style_reference_path,
     _derive_diagram_tools,
     _description_text,
+    _post_production_placeholders,
     _format_agent_list,
     _format_authority_hierarchy,
     _format_authority_sources_list,
@@ -455,8 +457,9 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
         deliverable_type=deliverable_type,
         output_format=output_format,
         conversion_pipeline=conversion_pipeline or "{MANUAL:CONVERSION_PIPELINE}",
-        pip_package_name=pip_package_name or "{MANUAL:PIP_PACKAGE_NAME}",
-        doc_site_config_file=doc_site_config_file or "{MANUAL:DOC_SITE_CONFIG_FILE}",
+        pip_package_name=pip_package_name or ("{MANUAL:PIP_PACKAGE_NAME}" if "module-doc-author" in archetypes else ""),
+        doc_site_config_file=doc_site_config_file or ("{MANUAL:DOC_SITE_CONFIG_FILE}" if "module-doc-author" in archetypes else ""),
+        project_redteam_notes=description.get("redteam_notes") or "<!-- Add project-specific redteam probes and notes here. -->",
         authority_hierarchy=_format_authority_hierarchy(authority_hierarchy),
         authority_sources_list=_format_authority_sources_list(authority_hierarchy),
         reference_key_convention=description.get("reference_key_convention", "AuthorYear"),
@@ -516,19 +519,10 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
             "- Package-level vulnerability data will be generated during team initialization/update."
         ),
     )
+    auto_resolved.update(_coord.coordination_placeholders(description))
 
-    # Post-production placeholder requirements are only relevant when the
-    # post-production-auditor archetype is selected.
     if "post-production-auditor" in archetypes:
-        auto_resolved.update(
-            _build_placeholder_map(
-                trigger_contract_version="{MANUAL:TRIGGER_CONTRACT_VERSION}",
-                bulk_mutation_threshold="{MANUAL:BULK_MUTATION_THRESHOLD}",
-                source_of_truth_spec="{MANUAL:SOURCE_OF_TRUTH_SPEC}",
-                duplicate_cluster_cap="{MANUAL:DUPLICATE_CLUSTER_CAP}",
-                audit_slug="{MANUAL:AUDIT_SLUG}",
-            )
-        )
+        auto_resolved.update(_post_production_placeholders(description, authority_hierarchy))
 
     # Adopted-agent routing rows: empty until adopt_orphan_agents fills them, so a team
     # with no adopted agents renders its orchestrator routing table byte-identically.
@@ -564,7 +558,8 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
                     "suggestion": f"Provide the path to '{src['name']}'.",
                 })
 
-    manual_required.extend(_collect_tool_metadata_manual_required(tool_agents, reference_tools, framework))
+    tool_out_dir = agents_dir_for(framework, Path(existing_project_path)) if existing_project_path and framework in FRAMEWORKS else None
+    manual_required.extend(_collect_tool_metadata_manual_required(tool_agents, reference_tools, framework, output_dir=tool_out_dir))
     manual_required.extend(_collect_component_manual_required(components))
 
     # Output file plan

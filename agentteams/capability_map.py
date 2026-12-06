@@ -432,3 +432,168 @@ def grok_exact_toolset(content: str) -> bool:
     inject, inherit = (k.lower() for k in GROK_EXACT_TOOLSET_KEYS)
     return seen.get(inject) == ["false"] and seen.get(inherit) == ["none"]
 
+
+# ---------------------------------------------------------------------------
+# Google Antigravity tool vocabulary (verified against antigravity.google/docs/hooks
+# and /docs/subagents for agy 1.5.25). Misspelled tool names in a custom agent's
+# tools: list can cause the subagent to hang, so emission validates fail-closed
+# against ANTIGRAVITY_KNOWN_TOOLS.
+# ---------------------------------------------------------------------------
+
+ANTIGRAVITY_KNOWN_TOOLS: frozenset[str] = frozenset({
+    "read_file",
+    "write_file",
+    "edit_file",
+    "run_command",
+    "search_web",
+    "call_mcp_tool",
+    "list_resources",
+    "invoke_subagent",
+    "define_subagent",
+    "manage_subagents",
+    "enable_mcp_tools",
+    "enable_write_tools",
+    "enable_subagent_tools",
+})
+
+#: Strictly read-only Antigravity tools. Explicitly excludes edit_file, write_file,
+#: run_command, invoke_subagent, define_subagent, manage_subagents, browser,
+#: call_mcp_tool, and enable_* meta-tools.
+ANTIGRAVITY_READ_ONLY_TOOLS: frozenset[str] = frozenset({
+    "read_file",
+    "list_resources",
+})
+
+_CANONICAL_TO_ANTIGRAVITY: dict[str, tuple[str, ...]] = {
+    "read": ("read_file",),
+    "edit": ("edit_file", "write_file"),
+    "search": ("read_file",),
+    "execute": ("run_command",),
+    "agent": ("invoke_subagent",),
+    "todo": (),
+    "retrieval": (),
+}
+
+_ANTIGRAVITY_TO_CANONICAL: dict[str, str] = {
+    "read_file": "read",
+    "list_resources": "read",
+    "edit_file": "edit",
+    "write_file": "edit",
+    "run_command": "execute",
+    "invoke_subagent": "agent",
+    "define_subagent": "agent",
+    "manage_subagents": "agent",
+}
+
+
+def validate_antigravity_tools(tools: Iterable[str]) -> list[str]:
+    """Validate Antigravity tool names fail-closed against :data:`ANTIGRAVITY_KNOWN_TOOLS`.
+
+    Antigravity documentation warns that an unmapped or misspelled tool name in a
+    custom agent's ``tools:`` list can cause the subagent process to hang.
+
+    Args:
+        tools: Tool names to validate.
+
+    Returns:
+        Deduplicated, order-preserving list of validated tool names.
+
+    Raises:
+        ValueError: If any tool name is not in :data:`ANTIGRAVITY_KNOWN_TOOLS`.
+    """
+    seen: dict[str, None] = {}
+    unknown: list[str] = []
+    for raw in tools:
+        name = str(raw).strip()
+        if not name:
+            continue
+        if name not in ANTIGRAVITY_KNOWN_TOOLS:
+            unknown.append(name)
+        else:
+            seen.setdefault(name, None)
+    if unknown:
+        raise ValueError(
+            f"Unknown Antigravity tool name(s) {unknown!r}; refusing to emit "
+            f"(misspelled tool names hang Antigravity subagents). "
+            f"Allowed: {sorted(ANTIGRAVITY_KNOWN_TOOLS)}"
+        )
+    return list(seen)
+
+
+def canonical_to_antigravity_tools(tokens: Iterable[str]) -> list[str]:
+    """Forward map canonical tool scopes to validated Antigravity tool names.
+
+    Args:
+        tokens: Canonical tool scopes (``read``, ``edit``, ``search``, ``execute``, ``agent``, ``todo``, ``retrieval``).
+
+    Returns:
+        Deduplicated, order-preserving list of Antigravity tool names (defaults to ``["read_file"]`` if empty).
+
+    Raises:
+        ValueError: If a mapped tool is not in :data:`ANTIGRAVITY_KNOWN_TOOLS`.
+    """
+    seen: dict[str, None] = {}
+    for token in tokens:
+        for tool in _CANONICAL_TO_ANTIGRAVITY.get(str(token).strip().lower(), ()):
+            seen.setdefault(tool, None)
+    if not seen:
+        seen["read_file"] = None
+    return validate_antigravity_tools(seen.keys())
+
+
+def antigravity_tools_to_canonical(tools: Iterable[str]) -> list[str]:
+    """Reverse map Antigravity tool names to canonical tool scopes.
+
+    Args:
+        tools: Antigravity tool names from a custom agent's ``tools:`` front matter.
+
+    Returns:
+        Canonical-order token list (possibly empty).
+    """
+    mapped: set[str] = set()
+    for raw in tools:
+        token = _ANTIGRAVITY_TO_CANONICAL.get(str(raw).strip())
+        if token is not None:
+            mapped.add(token)
+    return [t for t in CANONICAL_TOOL_SCOPES if t in mapped]
+
+
+def canonical_tools_for_antigravity(content: str) -> list[str] | None:
+    """Extract canonical tool scopes from an Antigravity custom agent Markdown file.
+
+    Args:
+        content: Raw Antigravity agent file text (YAML front matter + Markdown body).
+
+    Returns:
+        Canonical-order token list, or ``None`` if no ``tools:`` front matter is present.
+    """
+    yaml_text, _ = parse_yaml_front_matter(content)
+    if yaml_text is None:
+        return None
+    tools: list[str] = []
+    in_tools_list = False
+    for line in yaml_text.splitlines():
+        stripped = line.strip()
+        if in_tools_list:
+            if stripped.startswith("- "):
+                tools.append(stripped[2:].strip().strip("'\""))
+                continue
+            elif stripped and not stripped.startswith("#"):
+                in_tools_list = False
+        if stripped.startswith("tools:"):
+            rest = stripped[len("tools:"):].strip()
+            if not rest:
+                in_tools_list = True
+            elif rest.startswith("[") and rest.endswith("]"):
+                for item in rest[1:-1].split(","):
+                    cleaned = item.strip().strip("'\"")
+                    if cleaned:
+                        tools.append(cleaned)
+            else:
+                for item in rest.split(","):
+                    cleaned = item.strip().strip("'\"")
+                    if cleaned:
+                        tools.append(cleaned)
+    return antigravity_tools_to_canonical(tools) if tools else None
+
+

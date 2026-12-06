@@ -26,6 +26,7 @@ _VALID_NAMESPACES = frozenset(
         "goose",
         "codex",
         "grok",
+        "antigravity",
         "bridge:copilot-vscode-to-claude",
         "bridge:copilot-vscode-to-copilot-cli",
         "bridge:copilot-cli-to-claude",
@@ -81,6 +82,7 @@ _KNOWN_FEATURES: dict[str, frozenset[str]] = {
     # [permission] deny block, the operator-run .grok/confined-run.example.sh and the advisory hook gate (shim). A project can define a
     # profile but never activate one, so the token records the REQUEST; every Grok control is DECLARED.
     "grok": frozenset({"mcp", "sandbox"}),
+    "antigravity": frozenset({"mcp", "sandbox", "hooks"}),
     # C-4 (2026-08-26): `sandbox` removed from the bridge namespaces. The bridge writes only
     # subagent stubs into a foreign repo and never emits a `sandbox` settings block (bridge.py
     # wires subagents/hooks/schedule/cache-split/… but not sandbox), so accepting a
@@ -173,7 +175,7 @@ _PROFILE_FEATURE_TOKENS: dict[str, tuple[str, ...]] = {
 
 
 #: Frameworks whose confinement request is their own ``<framework>:sandbox`` token (all others: ``claude:sandbox``).
-_OWN_SANDBOX_TOKEN = frozenset({"goose", "codex", "grok"})
+_OWN_SANDBOX_TOKEN = frozenset({"goose", "codex", "grok", "antigravity"})
 
 
 def _sandbox_token_for(framework: str | None) -> str:

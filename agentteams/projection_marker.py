@@ -61,7 +61,7 @@ INTEROP_ORIGIN = "interop"
 
 #: Registry frameworks whose projection gets a marker. agents-md and canonical have no team-marker
 #: convention; claude is excluded (see the module docstring).
-MARKER_FRAMEWORKS: frozenset[str] = frozenset({"codex", "copilot-vscode", "copilot-cli", "goose", "grok"})
+MARKER_FRAMEWORKS: frozenset[str] = frozenset({"codex", "copilot-vscode", "copilot-cli", "goose", "grok", "antigravity"})
 
 
 @dataclass

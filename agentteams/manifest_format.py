@@ -256,6 +256,38 @@ def _format_authority_sources_list(hierarchy: list[dict[str, Any]]) -> str:
     return "\n".join(f"- `{src['path']}` — {src.get('scope', 'general')}" for src in hierarchy)
 
 
+def _derive_source_of_truth(hierarchy: list[dict[str, Any]]) -> str:
+    """Derive a concise source-of-truth summary from authority_hierarchy."""
+    parts: list[str] = []
+    for src in hierarchy[:5]:
+        name = str(src.get("name") or "").strip()
+        path = str(src.get("path") or "").strip()
+        if path and _MANUAL_TOKEN_FULLMATCH_RE.search(path):
+            path = ""
+        if name and path:
+            parts.append(f"{name} ({path})")
+        elif name or path:
+            parts.append(name or path)
+    return "; ".join(parts) if parts else "Project authority hierarchy"
+
+
+def _post_production_placeholders(
+    description: dict[str, Any],
+    authority_hierarchy: list[dict[str, Any]],
+) -> dict[str, str]:
+    """Return auto-resolved placeholders for the ``post-production-auditor`` archetype."""
+    ppa = description.get("post_production_audit") or {}
+    bmt = ppa.get("bulk_mutation_threshold")
+    dcc = ppa.get("duplicate_cluster_cap")
+    return _build_placeholder_map(
+        trigger_contract_version=str(ppa.get("trigger_contract_version") or "v1"),
+        bulk_mutation_threshold=str(bmt if bmt is not None else "10"),
+        source_of_truth_spec=str(ppa.get("source_of_truth_spec") or _derive_source_of_truth(authority_hierarchy)),
+        duplicate_cluster_cap=str(dcc if dcc is not None else "20"),
+        audit_slug=str(ppa.get("audit_slug") or "post-production-audit"),
+    )
+
+
 def _format_agent_list(slugs: list[str]) -> str:
     if not slugs:
         return "[]"
@@ -379,10 +411,25 @@ def _collect_manual_required(placeholder_map: dict[str, str]) -> list[dict[str, 
     return manual
 
 
+def _read_existing_tool_doc(output_dir: Path | None, rel_path: str) -> str | None:
+    """Return the existing on-disk content for *rel_path* under *output_dir*, or None if absent/unreadable."""
+    if output_dir is None:
+        return None
+    try:
+        target = (output_dir / rel_path).resolve()
+        if target.is_file():
+            return target.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return None
+
+
 def _collect_tool_metadata_manual_required(
     tool_agents: list[dict[str, Any]],
     reference_tools: list[dict[str, Any]],
     framework: str = "copilot-vscode",
+    *,
+    output_dir: Path | None = None,
 ) -> list[dict[str, str]]:
     """Return setup items for tool metadata fields still missing after enrichment."""
     manual: list[dict[str, str]] = []
@@ -418,8 +465,22 @@ def _collect_tool_metadata_manual_required(
                     )
                     doc_label = "reference document"
 
+            existing_text = _read_existing_tool_doc(output_dir, rel_path)
+            if existing_text is None and not reference and output_dir is not None and adapter is not None and adapter.has_skill_concept():
+                # Antigravity/Codex adapters also resolve skills via project-root-relative tool_doc_rel_path.
+                # Check skills_dir(<agents_dir>)/<slug>/SKILL.md as well so already-populated shared skills
+                # (e.g. .agents/skills/<slug>/SKILL.md) are detected accurately.
+                try:
+                    skill_file = adapter.skills_dir(output_dir) / spec["slug"] / "SKILL.md"
+                    if skill_file.is_file():
+                        existing_text = skill_file.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    existing_text = None
+
             for field_name, placeholder, description in field_specs:
                 if spec.get(field_name):
+                    continue
+                if existing_text is not None and f"{{MANUAL:{placeholder}}}" not in existing_text:
                     continue
                 dedupe_key = (rel_path, placeholder)
                 if dedupe_key in seen:

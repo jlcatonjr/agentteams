@@ -1,0 +1,278 @@
+"""_coord_bus.py — Hardened POSIX Maildir bus, durability fsyncs, leases, DLQ, and idempotency."""
+
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import os
+import re
+import uuid
+from pathlib import Path
+from typing import Any
+
+from agentteams.atomicio import read_regular_nofollow, replace_no_follow
+from agentteams.sandbox_handoff import iso_week
+
+_MSG_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
+_MAX_ENVELOPE_BYTES = 1_048_576
+_MAILDIR_SUBDIRS: tuple[str, ...] = ("tmp", "new", "cur", "done", "dlq", "quarantine")
+
+
+def _fsync_dir(directory: Path) -> bool:
+    """Flush directory entry mutations to disk; return True when fsync succeeded."""
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    try:
+        fd = os.open(str(directory), flags)
+    except OSError:
+        return False
+    try:
+        os.fsync(fd)
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def _validate_msg_id(msg_id: str) -> str:
+    """Validate *msg_id* against path traversal and unsafe characters."""
+    cleaned = msg_id.strip()
+    if not cleaned or "/" in cleaned or "\\" in cleaned or ".." in cleaned or not _MSG_ID_RE.fullmatch(cleaned):
+        raise ValueError(f"Invalid msg_id {msg_id!r}: path traversal and '..' are forbidden.")
+    return cleaned
+
+
+def _read_bus_json(path: Path) -> dict[str, Any]:
+    """Read a Maildir JSON envelope safely with ``O_NOFOLLOW`` regular-file enforcement."""
+    raw = read_regular_nofollow(path, max_bytes=_MAX_ENVELOPE_BYTES)
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError(f"Expected JSON object in {path}")
+    return data
+
+
+def _write_private_json_atomic(tmp_dir: Path, dest_path: Path, payload: dict[str, Any]) -> None:
+    """Write *payload* to a ``0o600`` temp file, fsync, atomically replace *dest_path*, and fsync its dir."""
+    raw = (json.dumps(payload, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    tmp_name = f".{dest_path.name}.{uuid.uuid4().hex[:8]}.tmp"
+    tmp_path = tmp_dir / tmp_name
+    fd = os.open(str(tmp_path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        os.write(fd, raw)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(tmp_path, dest_path)
+    _fsync_dir(dest_path.parent)
+
+
+def _ensure_maildir(team_dir: Path) -> dict[str, Path]:
+    """Ensure restricted ``0o700`` Maildir subdirectories exist for a team."""
+    team_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(team_dir, 0o700)
+    dirs: dict[str, Path] = {}
+    for sub in _MAILDIR_SUBDIRS:
+        subdir = team_dir / sub
+        subdir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(subdir, 0o700)
+        dirs[sub] = subdir
+    return dirs
+
+
+def _find_by_idempotency_key(dirs: dict[str, Path], key: str) -> Path | None:
+    for bucket in ("new", "cur", "done"):
+        for candidate in sorted(dirs[bucket].glob("*.json")):
+            try:
+                env = _read_bus_json(candidate)
+            except (OSError, ValueError):
+                return None
+            if env.get("idempotency_key") == key:
+                return candidate
+    return None
+
+
+def enqueue_message(
+    bus_dir: Path,
+    *,
+    recipient: str,
+    sender: str,
+    subject: str,
+    body: str,
+    handoff_id: str = "",
+    status: str = "open",
+    directive_id: str = "",
+    idempotency_key: str = "",
+) -> Path:
+    """Atomically deliver a ``0o600`` JSON envelope via the Maildir staging dir -> ``new/`` with fsync and dedup."""
+    from agentteams import coord
+
+    clean_recipient = coord._validate_slug(recipient, "recipient")
+    clean_sender = coord._validate_slug(sender, "sender")
+    clean_status = coord._validate_status(status)
+    clean_key = idempotency_key.strip()
+    coord._assert_opsec(subject, body, handoff_id, directive_id, clean_key)
+
+    dirs = _ensure_maildir(bus_dir / clean_recipient)
+    if clean_key:
+        existing = _find_by_idempotency_key(dirs, clean_key)
+        if existing is not None:
+            return existing
+
+    stamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    msg_id = f"{stamp}-{uuid.uuid4().hex[:8]}"
+    envelope: dict[str, Any] = {
+        "id": msg_id,
+        "ts": coord._utc_now_iso(),
+        "from": clean_sender,
+        "to": clean_recipient,
+        "subject": subject.strip(),
+        "body": body.strip(),
+        "handoff_id": handoff_id.strip(),
+        "status": clean_status,
+        "attempt": 0,
+        **({"directive_id": directive_id.strip()} if directive_id.strip() else {}),
+        **({"idempotency_key": clean_key} if clean_key else {}),
+    }
+    new_path = dirs["new"] / f"{msg_id}.json"
+    _write_private_json_atomic(dirs["tmp"], new_path, envelope)
+    return new_path
+
+
+def claim_message(bus_dir: Path, *, team: str, lease_seconds: int = 300) -> dict[str, Any] | None:
+    """Atomically claim the oldest ``new/`` envelope into ``cur/`` with lease metadata."""
+    from agentteams import coord
+
+    if lease_seconds <= 0:
+        raise ValueError("lease_seconds must be positive")
+    clean_team = coord._validate_slug(team, "team")
+    dirs = _ensure_maildir(bus_dir / clean_team)
+    raced = 0
+    for candidate in sorted(dirs["new"].glob("*.json")):
+        cur_path = dirs["cur"] / candidate.name
+        try:
+            os.replace(candidate, cur_path)
+        except FileNotFoundError:
+            raced += 1  # another consumer claimed this item first
+            continue
+        _fsync_dir(dirs["new"])
+        _fsync_dir(dirs["cur"])
+        payload = _read_bus_json(cur_path)
+        payload["claimed_at"] = coord._utc_now_iso()
+        payload["lease_seconds"] = int(lease_seconds)
+        payload["attempt"] = int(payload.get("attempt") or 0) + 1
+        _write_private_json_atomic(dirs["tmp"], cur_path, payload)
+        payload["claimed_path"] = str(cur_path)
+        return payload
+    return None
+
+
+def reclaim_expired(
+    bus_dir: Path,
+    *,
+    team: str,
+    max_attempts: int = 3,
+    now: _dt.datetime | None = None,
+) -> dict[str, Any]:
+    """Reclaim expired ``cur/`` leases back to ``new/``, or move to ``dlq/`` after *max_attempts*."""
+    from agentteams import coord
+
+    clean_team = coord._validate_slug(team, "team")
+    dirs = _ensure_maildir(bus_dir / clean_team)
+    ref_now = now if now is not None else _dt.datetime.now(_dt.timezone.utc)
+    reclaimed: list[str] = []
+    dead_lettered: list[str] = []
+
+    for cur_path in sorted(dirs["cur"].glob("*.json")):
+        payload = _read_bus_json(cur_path)
+        claimed_raw = str(payload.get("claimed_at") or "").strip()
+        if not claimed_raw:
+            continue
+        claimed_dt = _dt.datetime.fromisoformat(claimed_raw.replace("Z", "+00:00"))
+        lease_sec = int(payload.get("lease_seconds") or 300)
+        if claimed_dt + _dt.timedelta(seconds=lease_sec) > ref_now:
+            continue
+
+        msg_id = str(payload.get("id") or cur_path.stem)
+        attempt = int(payload.get("attempt") or 1)
+        if attempt >= max_attempts:
+            dest = dirs["dlq"] / cur_path.name
+            os.replace(cur_path, dest)
+            _fsync_dir(dirs["cur"])
+            _fsync_dir(dirs["dlq"])
+            dead_lettered.append(msg_id)
+        else:
+            dest = dirs["new"] / cur_path.name
+            os.replace(cur_path, dest)
+            _fsync_dir(dirs["cur"])
+            _fsync_dir(dirs["new"])
+            reclaimed.append(msg_id)
+
+    return {"reclaimed": reclaimed, "dead_lettered": dead_lettered}
+
+
+def quarantine_message(bus_dir: Path, *, team: str, msg_path: Path) -> Path:
+    """Move an unverified or invalid message out of ``new/`` into ``quarantine/``."""
+    from agentteams import coord
+
+    clean_team = coord._validate_slug(team, "team")
+    dirs = _ensure_maildir(bus_dir / clean_team)
+    src_dir = msg_path.parent
+    dest = dirs["quarantine"] / msg_path.name
+    os.replace(msg_path, dest)
+    _fsync_dir(src_dir)
+    _fsync_dir(dirs["quarantine"])
+    return dest
+
+
+def ack_message(
+    bus_dir: Path,
+    *,
+    team: str,
+    msg_id: str,
+    receipt_dir: Path | None = None,
+    outcome: str = "closed",
+) -> dict[str, Any]:
+    """Move a claimed message from ``cur/`` to ``done/`` and optionally write a durable receipt."""
+    from agentteams import coord
+
+    clean_team = coord._validate_slug(team, "team")
+    clean_id = _validate_msg_id(msg_id)
+    clean_outcome = coord._validate_status(outcome)
+    coord._assert_opsec(clean_id)
+
+    dirs = _ensure_maildir(bus_dir / clean_team)
+    cur_path = dirs["cur"] / f"{clean_id}.json"
+    if not cur_path.is_file():
+        raise FileNotFoundError(f"Claimed message not found in cur/: {cur_path}")
+    done_path = dirs["done"] / f"{clean_id}.json"
+    os.replace(cur_path, done_path)
+    _fsync_dir(dirs["cur"])
+    _fsync_dir(dirs["done"])
+
+    payload = _read_bus_json(done_path)
+    receipt_path: Path | None = None
+    if receipt_dir is not None:
+        week_str = iso_week()
+        out_dir = receipt_dir / "archive" / week_str
+        out_dir.mkdir(parents=True, exist_ok=True)
+        receipt_path = out_dir / f"{clean_id}-receipt.md"
+        receipt_text = (
+            f"# Coordination Receipt: {payload.get('subject', clean_id)}\n\n"
+            f"- **Message ID:** `{clean_id}`\n"
+            f"- **From:** `{payload.get('from', '')}`\n"
+            f"- **To:** `{payload.get('to', clean_team)}`\n"
+            f"- **Outcome:** `{clean_outcome}`\n"
+            f"- **Acked at:** `{coord._utc_now_iso()}`\n\n"
+            "## Summary\n\n"
+            f"{payload.get('body', '')}\n"
+        )
+        coord._assert_opsec(receipt_text)
+        replace_no_follow(receipt_path, receipt_text)
+        _fsync_dir(out_dir)
+
+    return {
+        "id": clean_id,
+        "status": clean_outcome,
+        "done_path": str(done_path),
+        "receipt_path": str(receipt_path) if receipt_path is not None else None,
+    }

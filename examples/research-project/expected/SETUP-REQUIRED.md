@@ -1,62 +1,12 @@
 <!-- AGENTTEAMS:BEGIN content v=1 -->
 # SETUP-REQUIRED.md
 
-The following **11 placeholder(s)** could not be automatically resolved
+The following **3 placeholder(s)** could not be automatically resolved
 for project **ResearchPaperProject** and require manual attention.
 
 ---
 
-## 1. `{PIP_PACKAGE_NAME}`
-
-**Found in:** `multiple`
-**Context:** The placeholder {PIP_PACKAGE_NAME} could not be auto-resolved.
-
-**Action required:** Search for `{MANUAL:PIP_PACKAGE_NAME}` across all generated
-agent files and replace with the correct value.
-
----
-
-## 2. `{DOC_SITE_CONFIG_FILE}`
-
-**Found in:** `multiple`
-**Context:** The placeholder {DOC_SITE_CONFIG_FILE} could not be auto-resolved.
-
-**Action required:** Search for `{MANUAL:DOC_SITE_CONFIG_FILE}` across all generated
-agent files and replace with the correct value.
-
----
-
-## 3. `{TOOL_DOCS_URL}`
-
-**Found in:** `references/ref-pandoc-reference.md`
-**Context:** The reference document for 'Pandoc' is missing a official documentation URL. Add it to the tools[] entry in the project brief or extend the built-in tool metadata catalog.
-
-**Action required:** Search for `{MANUAL:TOOL_DOCS_URL}` across all generated
-agent files and replace with the correct value.
-
----
-
-## 4. `{TOOL_API_SURFACE}`
-
-**Found in:** `references/ref-pandoc-reference.md`
-**Context:** The reference document for 'Pandoc' is missing a project-relevant API surface summary. Add it to the tools[] entry in the project brief or extend the built-in tool metadata catalog.
-
-**Action required:** Search for `{MANUAL:TOOL_API_SURFACE}` across all generated
-agent files and replace with the correct value.
-
----
-
-## 5. `{TOOL_COMMON_PATTERNS}`
-
-**Found in:** `references/ref-pandoc-reference.md`
-**Context:** The reference document for 'Pandoc' is missing a tool-specific usage patterns and pitfalls. Add it to the tools[] entry in the project brief or extend the built-in tool metadata catalog.
-
-**Action required:** Search for `{MANUAL:TOOL_COMMON_PATTERNS}` across all generated
-agent files and replace with the correct value.
-
----
-
-## 6. `{TOOL_DOCS_URL}`
+## 1. `{TOOL_DOCS_URL}`
 
 **Found in:** `references/ref-bibtex-reference.md`
 **Context:** The reference file for 'BibTeX' is missing a official documentation URL. Add it to the tools[] entry in the project brief or extend the built-in tool metadata catalog.
@@ -66,7 +16,7 @@ agent files and replace with the correct value.
 
 ---
 
-## 7. `{TOOL_API_SURFACE}`
+## 2. `{TOOL_API_SURFACE}`
 
 **Found in:** `references/ref-bibtex-reference.md`
 **Context:** The reference file for 'BibTeX' is missing a project-relevant API surface summary. Add it to the tools[] entry in the project brief or extend the built-in tool metadata catalog.
@@ -76,42 +26,12 @@ agent files and replace with the correct value.
 
 ---
 
-## 8. `{TOOL_COMMON_PATTERNS}`
+## 3. `{TOOL_COMMON_PATTERNS}`
 
 **Found in:** `references/ref-bibtex-reference.md`
 **Context:** The reference file for 'BibTeX' is missing a tool-specific usage patterns and pitfalls. Add it to the tools[] entry in the project brief or extend the built-in tool metadata catalog.
 
 **Action required:** Search for `{MANUAL:TOOL_COMMON_PATTERNS}` across all generated
-agent files and replace with the correct value.
-
----
-
-## 9. `{ADJACENT_REPO_AGENTS_PATH}`
-
-**Found in:** `references/adjacent-repos.md`
-**Context:** Written in the template (line 33): | **Agent infra path** | `{MANUAL:ADJACENT_REPO_AGENTS_PATH}` |
-
-**Action required:** Search for `{MANUAL:ADJACENT_REPO_AGENTS_PATH}` across all generated
-agent files and replace with the correct value.
-
----
-
-## 10. `{ADJACENT_REPO_PATH}`
-
-**Found in:** `references/adjacent-repos.md`
-**Context:** Written in the template (line 32): | **Local path**       | `{MANUAL:ADJACENT_REPO_PATH}` (use `~/` notation, not an absolute home path) |
-
-**Action required:** Search for `{MANUAL:ADJACENT_REPO_PATH}` across all generated
-agent files and replace with the correct value.
-
----
-
-## 11. `{PROJECT_REDTEAM_NOTES}`
-
-**Found in:** `references/redteam-methodology.reference.md`
-**Context:** Written in the template (line 237): {MANUAL:PROJECT_REDTEAM_NOTES}
-
-**Action required:** Search for `{MANUAL:PROJECT_REDTEAM_NOTES}` across all generated
 agent files and replace with the correct value.
 
 ---

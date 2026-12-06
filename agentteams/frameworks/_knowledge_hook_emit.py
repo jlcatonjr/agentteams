@@ -82,9 +82,10 @@ def optional_hook_files(manifest: dict[str, Any]) -> list[tuple[str, str]]:
     Raises:
         Nothing.
     """
+    from agentteams.frameworks._coord_hook_emit import coord_hook_files
     from agentteams.frameworks._gate_firing_hook_emit import gate_firing_hook_files
 
-    return list(gate_firing_hook_files(manifest)) + knowledge_hook_files(manifest)
+    return list(gate_firing_hook_files(manifest)) + knowledge_hook_files(manifest) + coord_hook_files(manifest)
 
 
 #: The Copilot/Codex kit, relative to the agents directory (inert: an operator copies the example).
@@ -107,15 +108,11 @@ def session_hook_files(framework_id: str, manifest: dict[str, Any]) -> list[tupl
 
     Args:
         framework_id: The adapter's framework id.
-        manifest: The team manifest (unused today; every team of a listed framework gets the kit).
+        manifest: The team manifest (unused today).
 
     Returns:
-        ``(relative_path, content)`` tuples, relative to the agents directory: two for
-        ``copilot-vscode``, ``copilot-cli`` and ``codex``, none for any other framework (Claude has
-        :func:`knowledge_hook_files`). Empty when a shipped asset is missing.
-
-    Raises:
-        Nothing.
+        ``(relative_path, content)`` tuples, relative to the agents directory. Empty for every other
+        framework, or when either shipped asset is missing.
     """
     del manifest
     kit = SESSION_KITS.get(framework_id)
