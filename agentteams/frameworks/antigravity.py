@@ -29,6 +29,7 @@ from agentteams.capability_map import (
     canonical_to_antigravity_tools,
     canonical_tools_for_antigravity,
     canonical_tools_for_copilot_vscode,
+    capabilities_from_tokens,
     validate_antigravity_tools,
 )
 from agentteams.frameworks._agents_md_ownership import (
@@ -340,22 +341,27 @@ class AntigravityAdapter(FrameworkAdapter):
             (_MCP_EXAMPLE_REL, _inert_mcp_example()),
         ]
 
-    def parse_agent_source(self, content: str, path: Path) -> dict[str, Any]:
+    def parse_agent_source(self, content: str, path: Path | None = None) -> dict[str, Any]:
         """Parse an Antigravity custom agent Markdown file into a CAI-compatible dict.
 
         Args:
             content: Raw Antigravity agent file text.
-            path: Source file path.
+            path: Optional source file path (when omitted, ``slug`` falls back to
+                the front-matter ``name`` so 1-arg ``interop.export_to_cai`` calls
+                work identically to other adapters).
 
         Returns:
-            Dict with ``slug``, ``name``, ``description``, ``body``, and ``tool_scopes``.
+            Dict with ``slug``, ``name``, ``description``, ``body``, ``tool_scopes``,
+            ``capabilities``, and ``handoffs``.
 
         Raises:
             Nothing.
         """
-        yaml_text, body = _parse_yaml_front_matter(content)
-        slug = path.stem
-        name, description = _extract_name_description(yaml_text or "", slug, {})
+        _, body = _parse_yaml_front_matter(content)
+        slug = path.stem if path is not None else ""
+        name, description = _extract_name_description(content, slug, {})
+        if not slug:
+            slug = name
         tokens = canonical_tools_for_antigravity(content) or []
         return {
             "slug": slug,
@@ -363,4 +369,6 @@ class AntigravityAdapter(FrameworkAdapter):
             "description": description,
             "body": body.strip(),
             "tool_scopes": tokens,
+            "capabilities": capabilities_from_tokens(tokens, "antigravity"),
+            "handoffs": self.extract_handoffs(content),
         }
