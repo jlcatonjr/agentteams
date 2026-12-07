@@ -11,16 +11,17 @@ import sys
 import re
 from pathlib import Path
 
-from agentteams.frameworks.registry import conflict_log_path_for
+from agentteams.frameworks.canonical_paths import canonical_path_placeholders
+from agentteams.frameworks.registry import FRAMEWORKS, agents_dir_for
 from typing import Any
 
 # _plan_output_files extracted to agentteams/output_plan.py (CH-07);
 # re-exported so analyze._plan_output_files resolves unchanged.
 from agentteams.write_policy import manifest_fields as _wp_manifest_fields
 from agentteams.write_policy import resolve as _wp_resolve
-from agentteams import agent_refactor_codes as _agent_refactor_codes
-from agentteams import branch_model as _branch_model
-from agentteams import github_management as _github_management
+from agentteams.frameworks._goose_egress import checked_goose_egress  # SEC-2026-11-24 C7
+from agentteams import agent_refactor_codes as _agent_refactor_codes, branch_model as _branch_model, coord as _coord
+from agentteams import github_management as _github_management, plan_paths as _plan_paths
 from agentteams.output_plan import _plan_output_files  # noqa: F401,E402
 
 from agentteams import tool_metadata_catalog
@@ -59,6 +60,7 @@ from agentteams.manifest_format import (  # noqa: E402,F401 (carved CH-07; re-ex
     _default_style_reference_path,
     _derive_diagram_tools,
     _description_text,
+    _post_production_placeholders,
     _format_agent_list,
     _format_authority_hierarchy,
     _format_authority_sources_list,
@@ -293,7 +295,7 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
     # Sanctioned loopback egress proxy for an EXCLUSIVE goose team (network-isolated). Wired
     # here so it is reachable (audit 2026-W39, C1): the goose Seatbelt emitter re-allows this
     # ONE loopback endpoint. Seatbelt accepts only localhost/* as the host.
-    goose_egress_proxy = description.get("goose_egress_proxy")
+    goose_egress_proxy = checked_goose_egress(description.get("goose_egress_proxy"), framework, privilege_profile)
     coordination_write_roots = description.get("coordination_write_roots")
     goose_tool_scoping = description.get("goose_tool_scoping")
     # Orchestrator-only-writes pilot (opt-in): only the non-default value reaches the manifest, so a team
@@ -455,15 +457,16 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
         deliverable_type=deliverable_type,
         output_format=output_format,
         conversion_pipeline=conversion_pipeline or "{MANUAL:CONVERSION_PIPELINE}",
-        pip_package_name=pip_package_name or "{MANUAL:PIP_PACKAGE_NAME}",
-        doc_site_config_file=doc_site_config_file or "{MANUAL:DOC_SITE_CONFIG_FILE}",
+        pip_package_name=pip_package_name or ("{MANUAL:PIP_PACKAGE_NAME}" if "module-doc-author" in archetypes else ""),
+        doc_site_config_file=doc_site_config_file or ("{MANUAL:DOC_SITE_CONFIG_FILE}" if "module-doc-author" in archetypes else ""),
+        project_redteam_notes=description.get("redteam_notes") or "<!-- Add project-specific redteam probes and notes here. -->",
         authority_hierarchy=_format_authority_hierarchy(authority_hierarchy),
         authority_sources_list=_format_authority_sources_list(authority_hierarchy),
         reference_key_convention=description.get("reference_key_convention", "AuthorYear"),
         agent_slug_list=_format_agent_list(all_slugs),
         domain_agent_slugs=_format_agent_list(domain_agent_slugs),
         workstream_expert_slugs=_format_agent_list(workstream_expert_slugs),
-        conflict_log_path=conflict_log_path_for(framework),
+        **canonical_path_placeholders(framework),  # TEAM_INSTRUCTIONS_FILE, TEAM_AGENTS_DIR, CONFLICT_LOG_PATH, ...
         workstream_source_map=_format_workstream_source_map(components),
         style_rules_summary=_format_style_rules(description.get("style_rules", [])),
         domain_agent_list=_format_domain_agent_list(ALWAYS_INCLUDED_DOMAIN_AGENTS + list(archetypes)),
@@ -516,19 +519,10 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
             "- Package-level vulnerability data will be generated during team initialization/update."
         ),
     )
+    auto_resolved.update(_coord.coordination_placeholders(description))
 
-    # Post-production placeholder requirements are only relevant when the
-    # post-production-auditor archetype is selected.
     if "post-production-auditor" in archetypes:
-        auto_resolved.update(
-            _build_placeholder_map(
-                trigger_contract_version="{MANUAL:TRIGGER_CONTRACT_VERSION}",
-                bulk_mutation_threshold="{MANUAL:BULK_MUTATION_THRESHOLD}",
-                source_of_truth_spec="{MANUAL:SOURCE_OF_TRUTH_SPEC}",
-                duplicate_cluster_cap="{MANUAL:DUPLICATE_CLUSTER_CAP}",
-                audit_slug="{MANUAL:AUDIT_SLUG}",
-            )
-        )
+        auto_resolved.update(_post_production_placeholders(description, authority_hierarchy))
 
     # Adopted-agent routing rows: empty until adopt_orphan_agents fills them, so a team
     # with no adopted agents renders its orchestrator routing table byte-identically.
@@ -538,7 +532,8 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
     auto_resolved.update(_branch_model.default_placeholders())  # filled by branch_model at render time
     # #453 opt-in: "" unless the brief sets agent_refactor.violation_codes, so the default render is byte-identical.
     auto_resolved[_agent_refactor_codes.PLACEHOLDER] = _agent_refactor_codes.section(description)
-    auto_resolved.update(_github_management.placeholders(description, archetypes))  # names only rostered PR roles
+    auto_resolved.update(_github_management.placeholders(description, archetypes)  # names only rostered PR roles
+                         | _plan_paths.placeholders(description))  # plans/ unless legacy_plan_folder opts out
 
     # Manual-required placeholders (unfilled MANUAL tokens)
     manual_required = _collect_manual_required(auto_resolved)
@@ -563,7 +558,8 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
                     "suggestion": f"Provide the path to '{src['name']}'.",
                 })
 
-    manual_required.extend(_collect_tool_metadata_manual_required(tool_agents, reference_tools, framework))
+    tool_out_dir = agents_dir_for(framework, Path(existing_project_path)) if existing_project_path and framework in FRAMEWORKS else None
+    manual_required.extend(_collect_tool_metadata_manual_required(tool_agents, reference_tools, framework, output_dir=tool_out_dir))
     manual_required.extend(_collect_component_manual_required(components))
 
     # Output file plan
@@ -603,8 +599,8 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
         # P3-3 opt-in: emit only when true (keeps the default block byte-identical); resolves
         # denyRead `~/` paths to abspaths in the emitter so enforcement does not depend on `~`.
         **({"resolve_deny_read_abspath": True} if description.get("resolve_deny_read_abspath") else {}),
-        # Follow-up #8 phase 2 opt-in: emit only when true (flag off keeps the manifest and every
-        # emitted sandbox byte-identical). Only a JSON true counts.
+        **({"memory_index_include_ignored": True} if description.get("memory_index_include_ignored") is True else {}),
+        # Follow-up #8 phase 2 opt-in, only a JSON true: off keeps the manifest and every emitted sandbox byte-identical.
         **({"protect_prompt_roots": True} if description.get("protect_prompt_roots") is True else {}),
         # Opt-in override for the framework-watch ≤24h standard-conformance-check section. Emitted
         # only when the brief sets an explicit bool; otherwise absent, and cli/generate.py defaults
@@ -653,10 +649,9 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
         # Rule S-10 cooldown deprecation request (agentteams#592): strictly the boolean True, anything else is False.
         # Only cli/s10_deprecation_gate turns it into s10_cooldown_deprecated_authorized, which the render reads.
         "s10_cooldown_deprecated": description.get("s10_cooldown_deprecated") is True,
+        "memory_index_query_log": description.get("memory_index_query_log") is True,  # R7, opt-in, local only
     }
-    # MCP-suitability detection (report §5). Advisory only — populated solely
-    # when the description declares mcp_hints, so manifests for projects without
-    # MCP integrations are unchanged. Never auto-provisions a server.
+    # MCP-suitability detection (report §5): advisory, populated only when the brief declares mcp_hints; never provisions.
     mcp_candidates = detect_mcp_candidates(
         description, write_policy=write_policy == "orchestrator-only", roster=all_slugs,
         components=[c["slug"] for c in components])
@@ -666,14 +661,15 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
         manifest["git_workflow"] = git_workflow
     if "wasm_sandbox" in description:  # P01: carried only when the brief has the block (else byte-identical)
         manifest["wasm_sandbox"] = _wasm_sandbox_record(description, all_slugs)
+    if "agent_runtime" in description:  # model and effort per role; carried only when present
+        from agentteams import agent_runtime as _agent_runtime
+        manifest["agent_runtime"] = _agent_runtime.to_manifest(_agent_runtime.parse(description))
     if "wasm_runtime" in description:  # P08 (--framework wasm runtime.json): carried only when present
         from agentteams.wasm_agent.team import normalize_wasm_runtime
         manifest["wasm_runtime"] = normalize_wasm_runtime(description["wasm_runtime"])
-    # Specified-server automation (report §5.4/§6): copy operator-DECLARED server
-    # definitions through to the manifest verbatim. Populated solely when the
-    # description declares mcp_servers, so manifests without specified servers are
-    # unchanged. Each entry is validated against mcp-server.schema.json at emission
-    # (mcp_emit._inert_problems); inert here — nothing is provisioned.
+    # Specified-server automation (report §5.4/§6): copy operator-DECLARED server definitions through to the
+    # manifest verbatim, only when the description declares mcp_servers (else unchanged). Each entry is validated
+    # against mcp-server.schema.json at emission (mcp_emit._inert_problems); inert here — nothing is provisioned.
     declared_servers = description.get("mcp_servers")
     if isinstance(declared_servers, list) and declared_servers:
         # D.3 bug fix: mcp-server.schema.json requires mcp_server_schema_version

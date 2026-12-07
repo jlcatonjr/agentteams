@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from agentteams.sandbox_state import SCRATCH_REL
+from agentteams.slugs import is_agent_slug
 
 #: The rendered team's directory and files (project-relative, POSIX).
 TEAM_DIR_REL = ".agentteams-wasm"
@@ -69,7 +70,6 @@ PROVIDER_NAMES = ("anthropic", "openai", "openrouter", "xai", "ollama", "lmstudi
                   "stub")
 #: The brief's ``wasm_runtime`` keys (``project-description.schema.json``).
 BRIEF_RUNTIME_KEYS = ("provider", "base_url", "models", "budget", "prices_file", "delegation")
-_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 _LIST_RE = re.compile(r"^\[((?:[a-z0-9_-]+(?:, [a-z0-9_-]+)*)?)\]$")
 _REL_RE = re.compile(r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$")
 _SCRATCH_PREFIX = f"{SCRATCH_REL}/"
@@ -160,7 +160,7 @@ def parse_agent_file(slug: str, text: str, *, where: str = "") -> AgentFile:
         values[key] = line[len(key) + 2:]
     lists = {}
     for key in ("tools", "delegates"):
-        m = _LIST_RE.match(values[key])
+        m = _LIST_RE.fullmatch(values[key])
         if m is None:
             raise TeamError(f"{where}: {key} must be a flow list of plain names")
         lists[key] = tuple(x for x in m.group(1).split(", ") if x)
@@ -191,7 +191,7 @@ def dumps(obj: Any) -> str:
 # --- the brief's wasm_runtime block (analyze) and runtime.json -----------------------------------------------------
 
 def _rel_path(value: object, where: str) -> str:
-    if not isinstance(value, str) or not _REL_RE.match(value) or any(p in (".", "..") for p in value.split("/")):
+    if not isinstance(value, str) or not _REL_RE.fullmatch(value) or any(p in (".", "..") for p in value.split("/")):
         raise ValueError(f"{where} must be a plain project-relative path (no '..', not absolute)")
     return value
 
@@ -523,7 +523,7 @@ def _prices_rel(runtime_bytes: bytes) -> str | None:
     except ValueError as exc:
         raise TeamError(f"{RUNTIME_REL}: not JSON") from exc
     rel = runtime.get("prices_file") if isinstance(runtime, dict) else None
-    if rel is not None and (not isinstance(rel, str) or not _REL_RE.match(rel)
+    if rel is not None and (not isinstance(rel, str) or not _REL_RE.fullmatch(rel)
                             or any(p in (".", "..") for p in rel.split("/"))):
         raise TeamError(f"{RUNTIME_REL}: prices_file must be a plain project-relative path")
     return rel
@@ -551,7 +551,7 @@ def write_lock(project_root: str | Path) -> Path:
     root = os.path.realpath(str(project_root))
     rels = agent_files_on_disk(root)
     slugs = [Path(r).stem for r in rels]
-    bad = [s for s in slugs if not _SLUG_RE.fullmatch(s)]
+    bad = [s for s in slugs if not is_agent_slug(s, max_len=64)]
     if bad:
         raise TeamError(f"{AGENTS_REL}: agent file names must be slugs: {bad}")
     data = {rel: read_locked(root, rel, _cap(rel)) for rel in [*rels, *TEAM_FILES_REL]}

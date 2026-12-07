@@ -3,7 +3,7 @@
 Orders the development and remediation items of a plan or metaplan by **expected net
 benefit**, subject to their dependencies. It is the executable form of
 `references/net-benefit-prioritization.reference.md`, which every team receives, and of
-the prioritization clause in the plan rule (Rule 9 in the instructions file, Rule 10 in the
+the prioritization clause in the plan rule ("Every request must generate a plan", in the instructions file and in the
 orchestrator).
 
 > *Source: `agentteams/plan_priority.py`*

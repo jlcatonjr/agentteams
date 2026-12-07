@@ -217,8 +217,10 @@ nav:
               - render: api-reference/render.md
               - placeholder-scan: api-reference/placeholder-scan.md
               - emit: api-reference/emit.md
+              - emit-report: api-reference/emit-report.md
               - fences: api-reference/fences.md
               - fence-baseline: api-reference/fence-baseline.md
+              - project-text-carry: api-reference/project-text-carry.md
               - fence-twins: api-reference/fence-twins.md
               - fence-twin-acks: api-reference/fence-twin-acks.md
               - whole-body-migration: api-reference/whole-body-migration.md
@@ -260,6 +262,7 @@ nav:
               - enrich: api-reference/enrich.md
               - memory-index: api-reference/memory-index.md
               - memory-index-incremental: api-reference/memory-index-incremental.md
+              - memory-index-query-log: api-reference/memory-index-query-log.md
               - memory-index-store: api-reference/memory-index-store.md
               - memory-index-surfaces: api-reference/memory-index-surfaces.md
               - rules-projection: api-reference/rules-projection.md
@@ -284,8 +287,12 @@ nav:
               - man: api-reference/man.md
               - handoff_payloads: api-reference/handoff_payloads.md
               - plan_steps: api-reference/plan_steps.md
+              - plan-header: api-reference/plan-header.md
+              - plan-paths: api-reference/plan-paths.md
+              - plan-scan: api-reference/plan-scan.md
               - plan-steps-todo: api-reference/plan-steps-todo.md
               - liaison-logs: api-reference/liaison-logs.md
+              - coord: api-reference/coord.md
               - mcp_need: api-reference/mcp-need.md
               - mcp_catalog: api-reference/mcp-catalog.md
               - governance_logs: api-reference/governance-logs.md
@@ -299,15 +306,22 @@ nav:
               - prompt-roots: api-reference/prompt-roots.md
               - parallel-plan: api-reference/parallel-plan.md
               - plan-priority: api-reference/plan-priority.md
+              - ref-branch: api-reference/ref-branch.md
+              - script-census: api-reference/script-census.md
+              - script-census-rules: api-reference/script-census-rules.md
+              - script-census-check: api-reference/script-census-check.md
+              - doc-overlap: api-reference/doc-overlap.md
               - sandbox_handoff: api-reference/sandbox-handoff.md
               - feature-inventory: api-reference/feature-inventory.md
               - front-matter-reconcile: api-reference/front-matter-reconcile.md
+              - front-matter-widening: api-reference/front-matter-widening.md
               - front-matter-baseline: api-reference/front-matter-baseline.md
               - template-pins: api-reference/template-pins.md
           - Host features & bridge emission:
               - host-features: api-reference/host-features.md
               - sandbox-state: api-reference/sandbox-state.md
               - sandbox-tokens: api-reference/sandbox-tokens.md
+              - slugs: api-reference/slugs.md
               - workspace-privilege-scoping: api-reference/workspace-privilege-scoping.md
               - rank-conformance: api-reference/rank-conformance.md
               - baseline: api-reference/baseline.md
@@ -336,6 +350,8 @@ nav:
               - proposal_runner: api-reference/proposal-runner.md
               - runner_wasm: api-reference/runner-wasm.md
               - sealed_result: api-reference/sealed-result.md
+              - ollama_filter: api-reference/ollama-filter.md
+              - collab_watch: api-reference/collab-watch.md
               - git_exec: api-reference/git-exec.md
               - source_provenance: api-reference/source-provenance.md
               - user_regions: api-reference/user-regions.md
@@ -346,6 +362,8 @@ nav:
               - bridge-sources: api-reference/bridge-sources.md
               - hooks-emit: api-reference/hooks-emit.md
               - term-index: api-reference/term-index.md
+              - term-governance: api-reference/term-governance.md
+              - security-gate: api-reference/security-gate.md
               - instructions-split: api-reference/instructions-split.md
               - schedule-emit: api-reference/schedule-emit.md
               - goose-config: api-reference/goose-config.md
@@ -366,10 +384,16 @@ nav:
               - canonical: api-reference/canonical.md
               - capability-map: api-reference/capability-map.md
               - agent-doc-sync: api-reference/agent-doc-sync.md
+              - knowledge-refresh: api-reference/knowledge-refresh.md
+              - knowledge-refs: api-reference/knowledge-refs.md
+              - knowledge-hooks: api-reference/knowledge-hooks.md
+              - knowledge-report: api-reference/knowledge-report.md
+              - knowledge-session: api-reference/knowledge-session.md
               - learned-blocks: api-reference/learned-blocks.md
               - branch-inventory: api-reference/branch-inventory.md
               - branch-model: api-reference/branch-model.md
               - agent-refactor-codes: api-reference/agent-refactor-codes.md
+              - agent-runtime: api-reference/agent-runtime.md
               - github-management: api-reference/github-management.md
               - release-required-checks: api-reference/release-required-checks.md
               - project-notes: api-reference/project-notes.md

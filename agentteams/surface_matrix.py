@@ -34,9 +34,15 @@ SURFACES: dict[str, tuple[str, str]] = {
     "goose": (".goose/recipes", ".yaml"),
     "codex": (".codex/agents", ".toml"),
     "grok": (".grok/agents", ".md"),
+    "antigravity": (".agents/agents", ".md"),
 }
 #: Where each surface keeps skills (``<dir>/<name>/SKILL.md``).
-SKILL_DIRS: dict[str, str] = {"claude": ".claude/skills", "codex": ".agents/skills", "copilot": ".github/skills"}
+SKILL_DIRS: dict[str, str] = {
+    "claude": ".claude/skills",
+    "codex": ".agents/skills",
+    "copilot": ".github/skills",
+    "antigravity": ".agents/skills",
+}
 NEVER_A_GRANT = ("Another provider's agent file is a role description, never a grant. A session that takes up an "
                  "agent missing on its own provider keeps its own provider's tools and gains none from this file; "
                  "where the agent is labelled read-only below, the session acts read-only. The labels are a "
@@ -46,6 +52,7 @@ NEVER_A_GRANT = ("Another provider's agent file is a role description, never a g
 READ_ONLY_TOOLS = frozenset({
     "read", "grep", "glob", "ls", "webfetch", "websearch", "notebookread", "search", "fetch", "codebase",
     "usages", "problems", "findtestfiles", "githubrepo", "readnotebookcelloutput", "testfailure",
+    "read_file", "list_resources",
 })
 _NAME_RE = re.compile(r"^[\w./:*()@-]{1,80}$")
 _BLOCK_RE = re.compile(r"^[ \t]*<!-- (?:PROJECT-RULES-POINTER|PROJECTED-RULES):BEGIN .*?^[ \t]*<!-- "
@@ -85,7 +92,7 @@ class Matrix:
 
 def _clean(names: list[str]) -> list[str]:
     """Names copied into a file every provider reads: only name-shaped ones, the rest marked (C-4)."""
-    return [n if _NAME_RE.match(n) else "(invalid entry)" for n in names]
+    return [n if _NAME_RE.fullmatch(n) else "(invalid entry)" for n in names]
 
 
 def _front_matter_tools(text: str) -> list[str] | None:
@@ -96,7 +103,7 @@ def _front_matter_tools(text: str) -> list[str] | None:
         return None
     lines = m.group(1).splitlines()
     for n, line in enumerate(lines):
-        key = re.match(r"^(?:tools|allowed-tools):[ \t]*(.*)$", line)
+        key = re.fullmatch(r"^(?:tools|allowed-tools):[ \t]*(.*)$", line)
         if key is None:
             continue
         value = key.group(1).strip()
@@ -107,7 +114,7 @@ def _front_matter_tools(text: str) -> list[str] | None:
         else:
             names = []
             for item in lines[n + 1:]:
-                bullet = re.match(r"^[ \t]*-[ \t]+(.+)$", item)
+                bullet = re.fullmatch(r"^[ \t]*-[ \t]+(.+)$", item)
                 if bullet is None:
                     break
                 names.append(bullet.group(1).strip().strip("'\""))
@@ -130,7 +137,7 @@ def _toml_tools(text: str) -> list[str] | None:
     except tomllib.TOMLDecodeError:
         return None
     mode = data.get("sandbox_mode")
-    return [f"sandbox_mode={mode}"] if isinstance(mode, str) and _NAME_RE.match(mode) else None
+    return [f"sandbox_mode={mode}"] if isinstance(mode, str) and _NAME_RE.fullmatch(mode) else None
 
 
 def _notes(text: str) -> str:
@@ -186,7 +193,7 @@ def build_matrix(root: Path) -> Matrix:
     for surface, (rel, suffix) in SURFACES.items():
         folder = root / rel
         files = sorted(p for p in folder.glob(f"*{suffix}") if p.is_file()) if folder.is_dir() else []
-        if surface in ("claude", "grok"):
+        if surface in ("claude", "grok", "antigravity"):
             files = [p for p in files if not p.name.endswith(".agent.md")]
         if not files:
             continue
@@ -201,6 +208,10 @@ def build_matrix(root: Path) -> Matrix:
                 continue  # a Markdown agent carries front matter; SETUP-REQUIRED.md and READMEs don't
             tools = (_recipe_tools(text) if suffix == ".yaml" else _toml_tools(text) if suffix == ".toml"
                      else _front_matter_tools(text))
+            if surface == "antigravity" and tools is not None and re.search(
+                r"^mcpServers:\s*(?!\[\s*\]\s*$|\{\s*\}\s*$|\s*$)", text, re.MULTILINE
+            ):
+                tools = [*tools, "mcpServers"]
             matrix.agents.setdefault(_slug(path, suffix), {})[surface] = AgentEntry(tools, _notes(text))
     for surface, rel in SKILL_DIRS.items():
         folder = root / rel

@@ -44,7 +44,8 @@ from typing import Any, Callable
 from agentteams import confinement as _confinement
 from agentteams import proposals as P
 from agentteams import sealed_result as _seal
-from agentteams.atomicio import FileTooLargeError, read_regular_nofollow, write_new_atomic
+from agentteams.runner_mcp import STATUS_GITIGNORE
+from agentteams.atomicio import FileTooLargeError, read_regular_nofollow, replace_no_follow, write_new_atomic
 
 QUEUE_DIR_REL = ".agentteams-queue"
 REQUESTS_REL = ".agentteams-queue/requests"
@@ -353,6 +354,8 @@ class Runner:
             (self.root / rel).mkdir(mode=0o700, parents=True, exist_ok=True)
         for rel in (STATUS_REL, SEALED_RESULTS_REL):  # session-readable, never session-writable
             (self.root / rel).mkdir(mode=0o755, parents=True, exist_ok=True)
+        if not os.path.lexists(self.root / STATUS_REL / ".gitignore"):  # a team rendered before the file shipped
+            replace_no_follow(self.root / STATUS_REL / ".gitignore", STATUS_GITIGNORE)  # via a no-follow dir handle
         self._stop_heartbeat = threading.Event()
         self._progress = time.monotonic()
         #: The last heartbeat write failure (None when the last beat succeeded), for the serve loop to report.
@@ -543,7 +546,7 @@ class Runner:
                 raise RunnerError("unreadable request (not a regular JSON file)") from exc
             if channel == "orchestrator":  # first, so every later refusal is sealed too
                 key_hex = request.pop("reply_key", None) if isinstance(request, dict) else None
-                if not (isinstance(key_hex, str) and _KEY_RE.match(key_hex)):
+                if not (isinstance(key_hex, str) and _KEY_RE.fullmatch(key_hex)):
                     # Never answer in the clear where the session can read it: a client without a reply key is
                     # older than the sealed channel (downgrade refused, 2026-10-11).
                     raise RunnerError("this client is older than the runner's sealed orchestrator channel; use an "
@@ -571,7 +574,7 @@ class Runner:
         now = time.time()
         acks_fd = self._open_session_dir(ACKS_REL)
         try:
-            acks = {e.name for e in os.scandir(acks_fd) if _ID_RE.match(e.name)}
+            acks = {e.name for e in os.scandir(acks_fd) if _ID_RE.fullmatch(e.name)}
             for path in (self.root / RESULTS_REL).glob("*.json"):
                 if path.stem in acks or now - path.stat().st_mtime > RESULT_TTL_SECONDS:
                     path.unlink(missing_ok=True)
@@ -619,7 +622,7 @@ class Runner:
                         if entry.name[: -len(READY_SUFFIX)] + ".json" not in names:  # a marker without its request
                             os.unlink(entry.name, dir_fd=requests_fd)
                         continue
-                    if not (entry.name.endswith(".json") and _ID_RE.match(entry.name[: -len(".json")])):
+                    if not (entry.name.endswith(".json") and _ID_RE.fullmatch(entry.name[: -len(".json")])):
                         continue  # temp files, stray names: ignored, never opened
                     if not entry.is_file(follow_symlinks=False):
                         os.unlink(entry.name, dir_fd=requests_fd)
@@ -744,7 +747,7 @@ def poll_result(root: Path, request_id: str) -> dict[str, Any] | None:
     Raises:
         RunnerError: On a bad id, or a runner that stopped answering while the request is still pending.
     """
-    if not _ID_RE.match(request_id):
+    if not _ID_RE.fullmatch(request_id):
         raise RunnerError("bad request id")
     sealed_path = root / SEALED_RESULTS_REL / f"{request_id}.sealed"
     key = _REPLY_KEYS.get(request_id)
@@ -799,7 +802,7 @@ def wait_result(root: Path, request_id: str, *, timeout: float = 120.0) -> dict[
     Raises:
         RunnerError: On a bad id, a timeout, or a runner that stopped answering.
     """
-    if not _ID_RE.match(request_id):
+    if not _ID_RE.fullmatch(request_id):
         raise RunnerError("bad request id")
     deadline = time.time() + timeout
     while time.time() < deadline:

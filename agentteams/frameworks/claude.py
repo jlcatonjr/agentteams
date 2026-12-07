@@ -71,6 +71,7 @@ from ._write_roots import project_root_of
 from ._claude_model import (  # noqa: F401  (constants re-exported for importers of claude)
     CLAUDE_AGENT_MODEL_DEFAULT,
     CLAUDE_ORCHESTRATOR_MODEL_DEFAULT,
+    _claude_runtime,
     inject_session_model,
     resolve_claude_model as _resolve_claude_model,
 )
@@ -185,12 +186,12 @@ class ClaudeAdapter(FrameworkAdapter):
             mcp_block = (mcp_block or "mcpServers:\n") + wasm_mcp.claude_entry(wasm_args, wasm_mcp.interpreter())
         # A.5: Extract optional Claude-specific keys before stripping front matter.
         model, disallowed_tools, permission_mode = _extract_claude_optional_keys(content)
-        model = _resolve_claude_model(content, model, agent_slug)
+        model, effort = _claude_runtime(content, _resolve_claude_model(content, model, agent_slug), agent_slug, manifest)
         content = self._strip_yaml_front_matter(content)
         content = self._strip_handoffs_section(content)
         content = _inject_claude_front_matter(
             content, name, description, allowed_tools,
-            model=model,
+            model=model, effort=effort,
             disallowed_tools=disallowed_tools,
             permission_mode=permission_mode,
             mcp_block=mcp_block,
@@ -335,6 +336,7 @@ class ClaudeAdapter(FrameworkAdapter):
         A team that has ``work-summarizer`` also gets the optional work-summary Stop hook
         (``hooks/work-summary-stop.py``) with its OWN example, ``settings.worksummary.example.json``,
         so that wiring the gate never switches it on. See ``_work_summary_hook_emit``.
+        A team with ``devops-bloat`` gets the optional gate firing counter likewise (``_gate_firing_hook_emit``).
 
         Args:
             manifest: The team manifest. ``host_features`` gates the sandbox block;
@@ -350,6 +352,9 @@ class ClaudeAdapter(FrameworkAdapter):
 
         # Optional and separate from the gate: its own example file, inert until merged.
         files.extend(work_summary_hook_files(manifest))
+        from agentteams.frameworks._knowledge_hook_emit import optional_hook_files
+
+        files.extend(optional_hook_files(manifest))  # gate firing counter, knowledge-refresh Stop hook: each optional
         hook = _read_template_asset("hooks/constitutional-gate.py")
         example = _read_template_asset("hooks/settings.hooks.example.json")
         if not hook:
@@ -382,7 +387,7 @@ class ClaudeAdapter(FrameworkAdapter):
                 # FrameworkAdapter.extra_output_files (super() above), so a deny never ships
                 # without it. The old "sentinel only with the deny" rule is superseded
                 # (2026-09-30): the sentinel reads like an empty store.
-            files.append(("../settings.hooks.example.json", inject_session_model(example)))
+            files.append(("../settings.hooks.example.json", inject_session_model(example, manifest)))
         return files
 
     def get_agents_dir(self, project_path: Path) -> Path:
@@ -928,6 +933,7 @@ def _inject_claude_front_matter(
     allowed_tools: str = _CLAUDE_DEFAULT_ALLOWED_TOOLS,
     *,
     model: str | None = None,
+    effort: str | None = None,
     disallowed_tools: str | None = None,
     permission_mode: str | None = None,
     mcp_block: str | None = None,
@@ -939,7 +945,7 @@ def _inject_claude_front_matter(
     subagent schema, so every grant emitted under it was inert and every agent inherited
     the full tool pool. See :meth:`ClaudeAdapter.required_front_matter_keys`.
 
-    A.5: ``model``, ``disallowedTools``, and ``permissionMode`` are optional
+    A.5: ``model``, ``effort``, ``disallowedTools`` and ``permissionMode`` are optional
     Claude Code front-matter keys recognized per Claude's subagent schema but
     previously dropped on round trip. When provided, they are emitted after
     ``tools`` so the output carries the full Claude front-matter contract.
@@ -949,12 +955,10 @@ def _inject_claude_front_matter(
         lines.append(f'description: "{description}"')
     lines.append(f"{CLAUDE_CAPABILITY_KEY}: {allowed_tools}")
     # A.5: emit optional Claude-specific front-matter keys when provided.
-    if model:
-        lines.append(f"model: {model}")
-    if disallowed_tools:
-        lines.append(f"disallowedTools: {disallowed_tools}")
-    if permission_mode:
-        lines.append(f"permissionMode: {permission_mode}")
+    for key, value in (("model", model), ("effort", effort), ("disallowedTools", disallowed_tools),
+                       ("permissionMode", permission_mode)):
+        if value:
+            lines.append(f"{key}: {value}")
     if mcp_block:  # R6: the canonical agentteams_runner block, last, exactly as runner_mcp renders it
         lines.append(mcp_block.rstrip("\n"))
     lines.append("---")

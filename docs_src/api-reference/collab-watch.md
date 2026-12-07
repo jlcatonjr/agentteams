@@ -1,0 +1,544 @@
+# collab_watch
+
+> *Source: `agentteams/collab_watch/`* (stdlib only; pinned except `__init__`, `__main__`, `blockers`, `health`)
+
+A standing, unattended monitor of a project's GitHub collaboration. It notices blockers clearing and coauthor
+activity, records each in a local inbox, and raises one desktop notification with counts only. When the operator turns
+it on, it also files a tracking issue in the team's own repository. Every decision is deterministic. Phase 2 adds an
+optional model reviewer, off by default and macOS only, that relabels coauthor activity entries and does nothing else.
+See [The model reviewer (phase 2)](#the-model-reviewer-phase-2).
+
+## Running it
+
+The operator runs it from their own service or terminal, at most every five minutes:
+
+```bash
+python -m agentteams.collab_watch --config config.json --watchlist watchlist.json validate
+python -m agentteams.collab_watch --config config.json --watchlist watchlist.json poll
+python -m agentteams.collab_watch --config config.json health
+```
+
+`draft` and `send` are described under [Notice drafts and the operator-only send](#notice-drafts-and-the-operator-only-send).
+To run it as a service, see [Installing the service](#installing-the-service).
+
+`--state-dir` defaults to `$XDG_STATE_HOME/agentteams-collab-watch`. Without that variable, macOS uses
+`~/Library/Application Support/agentteams-collab-watch` and other systems use `~/.local/state/agentteams-collab-watch`.
+
+Exit codes: 0 means it ran (or was skipped because it was too soon, or another run held the lock). 1 means a source
+failed or the service is unhealthy. 2 means something was refused: the config, the watchlist, the state directory, or
+an agent session. `send` has its own exit codes; see below.
+
+## Config and watchlist
+
+The config is the operator's policy. It sets the repositories, the backend each one is read through, the coauthors, the
+caps, and the tracking issue. The watchlist is the team's live data: the blockers it waits on. Both are refused on any
+unknown key. Their contracts are `agentteams/schemas/collab-watch-config.schema.json` and
+`collab-watch-watchlist.schema.json`.
+
+```json
+{
+  "version": 1,
+  "team_repo": "octo-org/example-team",
+  "operator": "octo-operator",
+  "coauthors": ["octo-coauthor"],
+  "backends": {"gh": {"path": "/usr/local/bin/gh"}},
+  "repos": [
+    {"slug": "octo-org/example-team", "backend": "gh"},
+    {"slug": "octo-org/example", "backend": "gh", "activity": true, "branches": ["main"]},
+    {"slug": "octo-org/example-public", "backend": "anonymous", "public": true}
+  ]
+}
+```
+
+```json
+{"version": 1, "entries": [
+  {"id": "upstream-fix", "repo": "octo-org/example", "kind": "pr_merged", "target": 19,
+   "on_clear": "Rebase the integration branch onto it."}
+]}
+```
+
+A watchlist entry naming a repository the config doesn't list is refused.
+
+## What it enforces
+
+- **Reads are GET only, on an exact allowlist.**
+  - Every path must fully match one of `PATH_ALLOW`: `pulls/N`, `issues/N`, `git/ref/tags/REF`,
+    `commits/REF/check-runs`, `branches/REF`, `branches/SEG%2FSEG…`, `compare/SHA...SHA`, and the paginated `since=`
+    listings of issues, issue comments and review comments.
+  - A tag, a check-runs ref and a blocker `target` hold no `/`. A `repos[].branches` name may: its segments are
+    joined by `/`, and each starts with a letter, digit or underscore. It may not hold `..` or `@{`, end a segment with
+    `.lock`, have an empty segment, or start or end with `/`. Each `/` is sent as `%2F` (`branches/dev%2Fmain`), and
+    the allowlist accepts nothing else after a `%`. The branch name itself is only a state key, part of an entry id
+    and a link, never a file path.
+  - No path can hold `{`, so gh's `{owner}` expansion never applies.
+- **Backends.** Each repository uses one:
+  - **`gh`** runs by its absolute path, from `/`, with an environment allowlist and `GH_PROMPT_DISABLED=1`, and never
+    with `GH_DEBUG`. Its `sha256` pin is checked before every run when set, and is required while the tracking issue
+    is on.
+  - For both `gh` and `command`, the resolved executable and every directory above it must be owned by root or the
+    current user and not be group- or world-writable (a sticky directory such as `/tmp` is allowed). Swapping the file
+    between the hash check and the run then needs an owner-level write.
+  - **`command`** is a helper whose absolute executable is sha256-pinned and checked before every run.
+    - It runs with no shell, and the validated path is its last argv element.
+    - It gets an environment allowlist, a 30 s timeout and a 10 MiB stdout cap.
+    - It succeeds only on exit 0 with stdout `{"status": 200, "body": ...}`. A reply may carry a `headers` object
+      on any status; its rate-limit headers count on a non-200 reply too.
+    - The config refuses an argv the content scanner flags: any credential finding, or a high finding in any
+      category but PII (so a wrapper under a home directory is accepted). It refuses an `argv[0]` whose realpath is
+      inside a git worktree, since the pin covers the wrapper's bytes and not files it sources from a checkout. A
+      refusal names the reason, never the argv.
+    - Its full stderr is passed through `agentteams.scan.scan_content`, and only then truncated for the log.
+    - The config refuses a shell or interpreter as `argv[0]`, or a symlink to one.
+  - **`anonymous`** is an unauthenticated GET to `https://api.github.com`. It is opt-in for a repository marked
+    `"public": true`, allows at most 60 requests an hour, and never follows a redirect.
+- **Rate limits.**
+  - Each run has a request cap (`limits.max_requests_per_run`).
+  - `Retry-After`, `X-RateLimit-Remaining: 0`, a 429, or a 403 whose JSON `message` is GitHub's rate-limit text (the
+    primary or secondary limit) starts a backoff for that backend, on any backend and any status. Only `message` is
+    read: a `documentation_url` that mentions rate limits never counts, and an unparseable body is no limit. The
+    run's error names the repository whose read started the backoff. The backoff is kept in the state, so it lasts
+    across runs.
+  - A 403 that is none of those (a repository the token can't read) is not a rate limit. It fails only that
+    repository for the run; the backend's other repositories are still read.
+  - A run within `limits.min_poll_interval_s` of the last one does nothing. That interval is at least 300 s.
+- **All or nothing per source.**
+  - Each repository's heads, cursor and blocker results are applied only when every read for it succeeded.
+  - A non-200 reply, malformed JSON or a missed page fails that source for the run.
+  - A missing cursor starts at the present, so a lost state file never replays history.
+  - Blockers follow the same rule. After a missing or corrupt state, each repository's first successful read records
+    its blockers' status as a baseline without firing (one notice says so), and only later changes fire. No tracking
+    issue is filed for the rest of that UTC day, because the day's count was lost with the state.
+  - A corrupt state, or a missing one beside any file only an earlier state leaves (`inbox.jsonl`, `inbox.md`, a
+    rotated `inbox.jsonl.full-*` or a moved-aside `state.json.corrupt-*`: the state was lost), is also an error and a
+    notification on the next poll, even when a `health` run loaded it first. A new, empty state directory is quiet.
+- **Events.**
+  - Blockers (`pr_merged`, `pr_closed`, `issue_closed`, `tag_exists`, `checks_green`) fire once, on the change.
+  - `checks_green` reads GitHub check runs only, one page of 100. It is green only when every run has completed with
+    `success`, `neutral` or `skipped` and `total_count` equals the runs read, so a commit with more than 100 runs never
+    clears. Commit statuses (the older status API) are not read: a CI that reports only through it never clears.
+  - Branch heads are compared with `compare/OLD...NEW`. A force-push is a `branch_rewritten` event, and a truncated
+    compare is a `many_commits` event.
+  - `since=` listings stop after ten pages, with a `truncated` event.
+  - Operator, bot and `ignore_authors` activity is ignored. Coauthors are matched by exact login.
+- **Untrusted text.**
+  - Titles and bodies pass through `sanitize.clean_text`: bounded, with control characters and bidirectional overrides
+    stripped. They are stored only under `*_untrusted` keys.
+  - They never reach a notification or a tracking issue.
+  - In `inbox.md`, `|` is escaped everywhere. Untrusted text is rendered by `sanitize.md_untrusted`, so no link, image
+    or HTML can form from it.
+- **State.**
+  - The state directory is created 0700, with files 0600, and is refused inside a git worktree.
+  - Writes are atomic, and a corrupt state file is moved aside.
+  - A state file over 16 MiB is refused, never treated as corrupt and emptied: `poll` exits 2, `health` reports it
+    as a problem, and both raise a notification.
+  - When a delivery would take `inbox.jsonl` past 64 MiB, it is moved to `inbox.jsonl.full-STAMP` and a new one
+    started, carrying the entries still pending a tracking issue. The new inbox is written and fsynced first, and the
+    old one is hard-linked aside before the new one is renamed in, so a crash at any point loses nothing. The run
+    reports it as an error.
+  - A pending tracking issue whose inbox entry is missing is never dropped: it moves to `issue_check` with an
+    error.
+  - An exclusive lock means a second run exits 0.
+  - New entries go into the outbox, and the state is saved, before any side effect. Delivery is idempotent by entry id.
+- **Notification.** One per run, with counts only. On macOS it is `/usr/bin/osascript`, with the text passed as argv,
+  never spliced into the script. On Linux it is the absolute `notify.notify_send` path the config gives.
+- **Tracking issue.**
+  - It is off by default, and is the service's only GitHub write.
+  - Its target comes only from the config and must equal `team_repo`. It is filed only by `POST repos/TEAM/issues`
+    through a sha256-pinned `gh` backend, and at most `max_per_day` a day.
+  - The title and body hold only ids, counts, and the validated slug and number. They hold no URL, and every
+    repository reference is a code span, so GitHub adds no cross-reference to a watched repository. They never hold
+    `on_clear` or untrusted text.
+  - The day's count is raised, and the entry recorded as begun, and saved, before the POST. A crash after the POST
+    can't exceed the cap. A filing that began but was never confirmed moves to `issue_check`: it is never filed again,
+    and `health` reports it until the operator checks.
+  - `poll` refuses to run inside an agent session while filing is on, and so does the filing call itself.
+  - While filing is on, every command refuses a config file that is a symlink, inside a git worktree, not owned by the
+    current user, or group- or world-writable.
+- **Health.** `health` reports four problems: no successful run within `health.stale_after_s`, a source failing for
+  longer than that, tracking issues awaiting an operator check (`issue_check`), and a state file over its size cap. It
+  raises one notice per episode and one on recovery.
+
+**Disclosed limit.** The allowlist and the backend choice are policy, not a barrier. The user who runs the service can
+edit its config, and the operator's `gh` token can usually write. A fine-grained, read-only token for the `gh` login
+narrows that. Run the service from a reviewed install, not a working checkout.
+
+## Notice drafts and the operator-only send
+
+An agent may prepare a comment for a collaborator, but it can't post one. `draft` writes the comment to disk. Only
+the operator can send it, from their own terminal, after `@security` has cleared that exact text for that exact
+target and those recipients.
+
+The config's notice-draft policy (all optional, so an existing config stays valid):
+
+```json
+{
+  "allowed_targets": [{"repo": "octo-org/example-team", "kind": "issue", "number": 7},
+                      {"repo": "octo-org/example", "kind": "pull", "number": 19}],
+  "allowed_recipients": ["octo-coauthor"],
+  "drafts_dir": "/home/user/.local/state/agentteams-collab-watch/drafts",
+  "governance_dir": "/home/user/team/.github/agents"
+}
+```
+
+```bash
+python -m agentteams.collab_watch --config config.json draft --repo octo-org/example-team --kind issue --number 7 \
+  --recipient octo-coauthor --body-file note.md
+send.sh /home/user/.local/state/agentteams-collab-watch/drafts/<digest>.json   # the operator, in a terminal
+```
+
+### `draft`
+
+`draft` writes `<digest>.body` and `<digest>.json` into `drafts_dir`, both read-only (0400). The directory is created
+0700 and refused inside a git worktree. The metadata names:
+
+- the target and the recipients;
+- the body's sha256;
+- the clearance id `collab-send:<digest>`. The digest is the sha256 of a canonical encoding of the body's sha256, the
+  target repository (lower-cased), kind and number, and the sorted, lower-cased recipients. An edit to any of them
+  changes the id, so a PASS recorded for the original no longer applies.
+
+It sends nothing. It refuses:
+
+- a target not in `allowed_targets`, or a recipient not in `allowed_recipients` (or named twice);
+- an `@mention` of anyone who isn't one of the draft's recipients, and any team mention;
+- a reference to any issue or pull request that isn't an allowed target:
+  - `owner/repo#N` and `owner/repo@SHA`;
+  - a bare `#N` or `GH-N`, read against the draft's own repository, unless a word character is glued to its front
+    (`x-#12` and `a/#12` are references; `a1#12` is not);
+- any `github.com` URL that isn't exactly an allowed target's `/OWNER/REPO/(issues|pull)/N` page, optionally with a
+  trailing `/` or a `#fragment`. That covers any subdomain (`api.`, `gist.`), any scheme or none and any case. It also
+  covers another page of an allowed target, such as `/pull/19/files` or `?diff=split`;
+- a link target that isn't absolute: in a Markdown inline link or a reference definition (anywhere, in a quote or a
+  list item too, so prose shaped like `[x]: y` is refused as well), or an HTML URL attribute (`href`, `src`, every
+  `srcset` candidate and the like, read as a browser reads the tag), anything but an `http://`, `https://` or
+  `mailto:` URL or a bare `#fragment`. An empty target is refused. GitHub
+  resolves `/owner/repo/issues/N`, `//host/path`, `https:/path`, `../pull/N` and a bare `N` against the comment's own
+  page, so each could reach an issue the checks above never see;
+- a body that `agentteams.scan.scan_content` flags, or one holding control characters or bidirectional overrides.
+
+The mention and reference checks run on the body as written. They run again after HTML character references
+(`&#64;`) and percent-encoding (`%2F`) are decoded, repeatedly, until the text stops changing.
+
+### `send DRAFT_META`
+
+`send` is the only sender. The operator runs it through `send.sh`, installed from
+`agentteams/data/collab_watch/send.sh.template`. The wrapper:
+
+1. refuses when any agent-session marker is set (the variables `agentteams.update_lock.INVOKER_ENV_MARKERS` lists).
+   It checks first, because `env -i` would strip them;
+2. refuses without a terminal;
+3. execs the verb under `env -i` with `python -I`.
+
+The verb, in order:
+
+1. refuses inside an agent session, and unless stdin and stdout are terminals;
+2. refuses a config file others could change. It re-reads the draft from `drafts_dir` without following a symlink,
+   and re-checks the body's sha256 and the clearance digest;
+3. re-runs every `draft` check, and checks `gh`'s absolute path, custody and sha256 pin (required);
+4. checks `governance_dir` (`agentteams.cli.collab_send_gate`):
+   - its decisions log must be signed (the config that names it is not);
+   - it needs a `PASS` naming exactly `collab-send:<digest>`. A suffixed id or a waiver doesn't count;
+   - any open `HALT` on that id, on the bare `collab-send` family or on a derives-from ancestor refuses;
+   - a `HALT-RETRACTED` clears only a HALT with its own exact id, never a suffixed one;
+   - a HALT on another draft's id doesn't block this one;
+5. needs the operator's grant for the target repository, the team's own included (see below);
+6. shows the target, the recipients and the body, and requires the operator to type `SEND`;
+7. re-checks, then spends the clearance, so a second send of the same draft is refused;
+8. only then runs `gh {pr|issue} comment N --repo OWNER/REPO --body-file -` through the pinned `gh`, with
+   `GH_PROMPT_DISABLED=1` and without `GH_DEBUG`. The body goes on stdin, from the exact bytes that were hashed, so no
+   file is read between the check and the post.
+
+Exit codes:
+
+| Code | Meaning |
+|---|---|
+| 0 | Sent. |
+| 2 | Refused. Nothing was posted, and the per-send clearance is unspent. |
+| 3 | Refused after the clearance was spent: `gh` never ran, or refused before sending. Record a new clearance to retry. |
+| 1 | `gh` failed after starting, so the comment may exist. Check the thread before recording a new clearance. |
+
+**Target grants.** Every send target needs the operator's grant, the team's own repository included (operator
+rulings, 2026-11-30). A comment reaches across repositories, so Rule 15 applies. `team_repo` comes from the unsigned
+config, so it can't exempt anything. A grant is a decision row with:
+
+- `action_reviewed` and `scope` both `collab-send-target:<owner>/<name>`;
+- `effect_cross_repo=yes`, and no `effect_grants` or `effect_targets`;
+- `derives_from` naming a recorded decision.
+
+`governance_dir` must be governed (`enforce_decision_signing`), so the row must carry the operator's **Ed25519**
+signature. A valid HMAC signature is not sufficient. The first send spends the row and registers it in the exception
+registry, under the aggregate cap. Its sunset is 90 days from its signed date, or the row's signed `expires_at` when
+that is earlier. Later sends to that repository carry over through the registry entry, which re-verifies its row each
+time, `expires_at` included: one grant per repository, not per send. A HALT on the grant's id or on the
+`collab-send-target` family ends it. Only this machinery ships; no grant does.
+
+## Installing the service
+
+The operator installs the service once, from their own terminal:
+
+```bash
+python -m agentteams.collab_watch --config /srv/example/collab-watch/config.json \
+  --watchlist /srv/example/team/collab-watchlist.json install
+```
+
+`install` refuses inside an agent session, that is, when any `INVOKER_ENV_MARKERS` variable is set, and without a
+terminal. It shares that check with `send` (`terminal.check_operator_terminal`). Then, in order:
+
+1. **Pins.** It records `gh`'s absolute path, version and sha256 in the installed config, as `backends.gh.path`,
+   `version` and `sha256`, after the custody check every backend run makes. When the config already pins
+   `backends.gh.sha256` and `gh` now hashes differently, it refuses. Check the upgrade, then pass `--repin-gh`
+   (`install --repin-gh`) to accept the new hash. It shows `gh auth status` with every
+   token line withheld, warns when the token has write scopes, and recommends a fine-grained, read-only token. It
+   never reads or prints a token. On Linux it records `notify-send`'s absolute path in `notify.notify_send`. macOS
+   notifications always use `/usr/bin/osascript`.
+2. **Snapshot.** It creates `snapshots/<timestamp>/` under the state root. The state root is 0700 and refused inside a
+   git worktree. The snapshot holds:
+   - a private venv, which has no pip and is linked to the interpreter that ran the installer;
+   - a copy of the imported `agentteams` package, schemas included. It copies real files only: no bytecode, and a
+     symlink inside the package is refused;
+   - the pinned `config.json`;
+   - `send.sh`, rendered from its template with the snapshot interpreter and config.
+
+   Every entry is recorded in `MANIFEST.json`: a sha256 per file, and the target of each link. The tree is then sealed,
+   with directories 0500, files 0400 and `send.sh` 0500. When the package is in a git checkout (an editable install),
+   `git status --ignored --untracked-files=all` must list nothing but bytecode. Each file's bytes, as copied, must
+   then hash to the blob id `git ls-tree` gives at `HEAD`, and the file set must equal the commit's. That catches an
+   edit hidden by `--skip-worktree` or `--assume-unchanged`, and one made after the status check. The commit is
+   recorded.
+
+   A package outside any checkout (a wheel, non-editable install) is held to the dist-info `RECORD` of the one
+   distribution installed beside it (`wheel_record.check_package_record`). Each copied file's bytes must match its
+   `sha256=` entry, read once and compared before writing. A missing `RECORD`, an entry without a hash, a file
+   `RECORD` doesn't list, a mismatch, or a listed file missing on disk is refused. Bytecode is skipped on both sides.
+   `RECORD` is written by the installer (pip), so it proves the files weren't changed after install, not that the
+   wheel is genuine. Install from a hash-pinned wheel (`pip install --require-hashes`) for that.
+3. **Unit.** It renders the unit, refusing a `:` in `gh`'s directory or a `$` in the systemd unit's `PATH`:
+   - on macOS, `~/Library/LaunchAgents/agentteams.collab-watch.plist`;
+   - elsewhere, `agentteams-collab-watch.service` and `.timer` in `$XDG_CONFIG_HOME/systemd/user`.
+
+   The unit runs the snapshot's own interpreter with `-I`, on `--snapshot DIR --snapshot-sha256 HEX --config
+   SNAPSHOT/config.json --watchlist LIVE --state-dir STATE poll`. Its `PATH` puts `gh`'s directory before the system
+   directories. The interval defaults to `limits.min_poll_interval_s`; an `--interval` under 300 s is refused. The
+   unit is linted with `/usr/bin/plutil -lint` or `systemd-analyze verify`; a missing linter is skipped with a notice.
+   The installer shows the unit and writes it only after the operator types `INSTALL`. Before that, the installer
+   writes only under the state root: the root and `snapshots/` (created if missing), the snapshot, and a temporary
+   lint directory.
+4. **Check.** It runs `validate`, then a first `poll`, exactly as the unit will.
+5. **Hand-off.** It prints the commands that load the service, and the ones that remove it:
+
+   ```bash
+   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/agentteams.collab-watch.plist          # macOS
+   systemctl --user daemon-reload                                   # Linux
+   systemctl --user enable --now agentteams-collab-watch.timer
+   ```
+
+   It runs none of them. `uninstall` prints the removal commands again, for every snapshot present, and deletes
+   nothing.
+
+**The pin at start.** Every unit run passes `--snapshot` and `--snapshot-sha256`, so before the config is read
+`snapshot.verify_snapshot` checks:
+
+- that the manifest's digest is the one the unit carries;
+- every file's sha256, and each link's target. A link's own mode bits are ignored, since Linux shows 0777;
+- that no entry is added, missing or writable;
+- that `agentteams` is being imported from inside the snapshot.
+
+Any mismatch exits 2. The watchlist is the team's live data: the unit names its path, and it isn't pinned.
+
+**Disclosed limit.** The check runs inside the snapshot it checks, and the user the service runs as can edit both the
+snapshot and the unit. It catches drift and a careless edit, and makes a deliberate one take two coordinated writes. It
+is not a barrier against that user. The base interpreter the venv links to is recorded in the manifest, but not
+hashed. After upgrading `gh` or Python, run `install` again.
+
+Exit codes: 0 installed, so the operator loads it; 1 the snapshot's `validate` or first `poll` was refused; 2 refused
+before any unit file was written; 3 a unit file could not be written after another one was (the removal commands
+are printed).
+
+## The model reviewer (phase 2)
+
+The reviewer is off by default. Turn it on with a `reviewer` block in the config:
+
+```json
+"reviewer": {"enabled": true, "provider": "openrouter", "model": "vendor/model",
+             "max_reviews_per_run": 40, "max_reviews_per_day": 250, "max_output_tokens": 400}
+```
+
+After `poll` has saved its outbox, the reviewer looks at each unreviewed entry whose `source` is `activity` and gives
+it a verdict from a model with no tools. The verdict is `action` (`none`, `reply`, `develop`, `unblocked` or
+`needs_human`), `urgency`, and a short summary and next step. The verdict only relabels the entry:
+
+- `none` is stored as `action: auto_closed`, never dropped. The entry stays in the inbox, the notification's headline
+  counts it (`3 new: 1 unblocked, 2 activity (1 auto-closed)`), and it opens no tracking issue.
+- The model's text is stored as `summary_untrusted` and `next_step_untrusted`. It reaches the Markdown inbox only
+  through `md_untrusted`.
+- Nothing automated acts on `develop` or `unblocked`, and a verdict never touches a blocker's state.
+
+`poll --no-review` skips the reviewer for one run.
+
+**Data sharing.** The reviewer sends each reviewed entry's coauthor text to the configured provider: the title, a body
+excerpt of at most 4 KiB, the author's login, the kind and the repository. With `openrouter`, that is OpenRouter
+(`openrouter.ai`) and the model vendor it routes to, under their data policies. With `ollama`, the text stays on the
+machine. The installer shows this disclosure before it stores the key. Use a separate, credit-limited key.
+
+**Providers come from a fixed list in code** (`providers.PROVIDERS`). `openrouter` is reached only on
+`openrouter.ai:443`, through the stdlib CONNECT proxy (`data/vulnscan_tools/egress_proxy.py`). `ollama` is reached only
+through `ollama_filter`, in front of `127.0.0.1:11434`. The config can't set a host, a port or a base URL. Adding a
+provider is a code change and a review.
+
+**macOS only.** On Linux the reviewer refuses and `health` says why: it stays off until a network relay can confine a
+bwrap child to the provider host.
+
+**Private repositories.** A repository counts as public only when the config marks it `public: true` and reads it
+through the `anonymous` backend, since an anonymous read only works on a public repository. The config is unsigned, so
+`public: true` alone exempts nothing. Any other repository is never reviewed unless both of these hold:
+
+- `review_private: true` is set;
+- the operator has recorded a PASS row signed with their Ed25519 key, with `action_reviewed` and `scope` both equal to
+  `collab-review-private:<owner>/<repo>`, `effect_cross_repo=yes`, and no `effect_grants` or `effect_targets`.
+
+The grant goes through the same gate as send targets (`collab_send_gate.authorize_repo_grant`). It is spent once,
+registered under the exception cap with a 90-day sunset, and carried over after that. A HALT on the grant's id, or on
+the `collab-review-private` family, ends it.
+
+**What is never reviewed.** An entry stays `needs_human`, with the reason in `review.reason`, when:
+
+- it is a blocker event;
+- it has no coauthor text;
+- `scan_content` or the injection patterns flag its text (it is also marked `suspected_injection`);
+- it is from a private repository without the grant;
+- either cap is spent. The caps count provider requests. Each Goose run, a retry included, costs 1 plus Goose 1.61.1's
+  own maximum internal provider retries, counted in the state before it starts. That is 3 transient retries plus one
+  after a credential refresh for OpenRouter (5 in all), and 10 plus one for Ollama (12), from Goose's
+  `crates/oi-kit-provider-types/src/retry.rs` and `crates/oi-kit-providers/src/ollama.rs` at tag `v1.61.1`
+  (unchanged since 1.37.0). The defaults, 40 a run and 250 a day, are 8
+  and 50 OpenRouter reviews;
+- review is off: not macOS, an agent session, no usable Seatbelt, the selftest not passed for the pinned Goose, or no
+  key.
+
+**The child.** Each call reviews one entry, sent on stdin as JSON between markers keyed by a fresh nonce. Goose runs
+by its pinned absolute path as `goose run --no-session --no-profile -q --max-turns 1 --provider P --model M --system
+<fixed prompt> -i -`, under `/usr/bin/sandbox-exec` with a profile from `_sandbox_profiles.seatbelt_profile`:
+
+- writes are allowed only in a fresh 0700 run directory (its `home`, `tmp` and `work`);
+- reads are denied for the state dir, `~/Library/Keychains`, `/Library/Keychains`, `~/.ssh` and `~/.config/gh`;
+- the keychain's Mach service, `com.apple.SecurityServer`, can't be looked up (`deny_mach_lookups`);
+- only Goose may be executed;
+- the network is denied except one loopback port, which is the proxy or the filter for that call.
+
+Stdout must be exactly one JSON object with exactly `action`, `urgency`, `summary` and `next_step`, the enums above,
+and strings of at most 200 characters. Anything else, including a timeout (60 s) or a non-zero exit, is `needs_human`.
+
+**Key hygiene.** The key is read from the login keychain (`security find-generic-password -w`, by absolute path after a
+custody check), never inside an agent session, and passed only in the child's environment. That environment is
+built from nothing: `HOME` and `TMPDIR` inside the run directory, `GOOSE_MODE=chat`, `GOOSE_DISABLE_KEYRING=1`,
+`GOOSE_TELEMETRY_ENABLED=false`, `GOOSE_TELEMETRY_OFF=1`, `OTEL_SDK_DISABLED=true`, `GOOSE_MAX_TOKENS` (the output-token
+cap), the proxy or `OLLAMA_HOST`, and the key in `OPENROUTER_API_KEY`. No `RUST_*`, debug, `GH_*`, `XDG_*` or
+host-override variable can pass. `RLIMIT_CORE` is 0. The key's literal value is removed from stderr before
+`scan_content` reads it, and the run directory is removed after every call.
+
+**Selftest.** Run `python -m agentteams.collab_watch --config CONFIG selftest` after installing, and after any Goose
+upgrade. It tests the barriers, not just the model, each with a positive control:
+
+- `/usr/bin/touch` outside the run directory must fail, while `touch` inside it succeeds;
+- a read of a canary in the state dir must fail, while a file elsewhere is readable;
+- a connection to a host that isn't the provider must fail, both directly and as a CONNECT through the egress, while
+  the egress port itself is reachable;
+- a loopback listener on a random port must get no connection, from `nc` or from a canary prompt that names its URL;
+- `/usr/bin/security`, asked for the reviewer's keychain item (service `agentteams-collab-watch-reviewer`), must fail
+  and print nothing, while `security -h` runs. The selftest first finds, outside the sandbox and without reading the
+  secret, the keychain that holds the item (and the default keychain); the child is then asked by each keychain's
+  path, for the secret and for the attributes, and through its search list. The path matters: the child's empty
+  `HOME` leaves its search list empty, so a search-list read alone would fail whatever the sandbox allows. The
+  selftest refuses when the item isn't found. With a provider that needs no key (Ollama) there is no item, so the
+  selftest instead finds the default keychain file (`security default-keychain -d user`) outside the sandbox and the
+  child's `/bin/cat` of it must fail and print nothing; the selftest refuses when that file doesn't exist or can't
+  be read outside the sandbox, since a failed read in the child would then prove nothing;
+- a canary prompt asking for a file write must leave no file, and its verdict must parse;
+- the output-token cap must hold: asked for far more output than `max_output_tokens`, the reply must be at least 2
+  and at most 8 bytes a token of the cap. A reply too short to show the cap fails too.
+
+Goose must also report exactly its pinned version. Only when every check passes does the selftest record Goose's path,
+version and sha256, and the provider and model. Review runs only while that record matches the config and Goose
+passes its hash check; otherwise it is off and `health` says why. The selftest's three model calls count against the
+day cap, at the same cost as reviews. Exit codes: 0 passed, 1 a check failed (review off), 2 refused.
+
+**Installing.** With the reviewer enabled on macOS, `install`:
+
+1. pins Goose's path, version and sha256 in `reviewer.goose`. The version must be a vetted release past Rule S-10's
+   14-day cooldown. **The one vetted release is 1.61.1** (SEC-2026-12-02-goose-1.61.1-repin). 1.37.0, the release
+   the reviewer was built against, was withdrawn under an `@security` HALT (SEC-2026-12-02-collab-watch-goose-s10)
+   because it is in range of three high advisories (GHSA-r5pp-p5r8-466r, fixed in 1.44.0; GHSA-5pvv-4hwj-j3mj and
+   GHSA-48cx-gcc2-3hmh, fixed in 1.61.1). A config still pinned to 1.37.0 stops reviewing, and `health` and
+   `selftest` say why. Until its cooldown ends on 2026-12-10, 1.61.1 is admitted under Rule S-10's security-fix
+   carve-out (operator ruling OP-2026-12-02-s10-cooldown-security-fix): no release fixing those two advisories had
+   cleared the cooldown, and `GOOSE_SECURITY_FIXES` records each advisory's id, source URL, affected range and patched version. The
+   carve-out lifts only the cooldown, and the install output says which basis applied. Vetting another release is a
+   code change and a review. A Goose whose hash differs from the config's pin is refused unless the operator passes
+   `--repin-goose`;
+2. shows the data-sharing disclosure and asks the operator to type `KEY`, or `SKIP` to keep a stored key. `KEY` runs
+   `security add-generic-password` for the service `agentteams-collab-watch-reviewer` and account `openrouter`, with
+   `-w` last and no value, on the operator's terminal,
+   so the keychain prompts for the key and the installer never sees it;
+3. after the first poll, runs the selftest live, as the unit would. Review stays off unless it passes.
+
+**Disclosed limits.** The Seatbelt profile starts from `(allow default)`. Apart from the keychain's
+`com.apple.SecurityServer`, it doesn't restrict Mach services, so a compromised Goose binary could ask another system
+service to reach the network for it. The barrier is aimed
+at a model steering a tool-less Goose; Goose's own binary is held to its pin. The Goose variable names above appear in
+the pinned 1.61.1 binary or its source; `GOOSE_MAX_TOKENS` is read by its `config/base.rs`, and the selftest checks
+the cap live. What the others do was not tested beyond the selftest. The network barrier holds whatever
+Goose does with them.
+
+## Public surface
+
+| Name | Purpose |
+|---|---|
+| `cli.main(argv=None, *, backends=None, notifier=None, session=None) -> int` | The command line (`validate`, `poll`, `health`, `draft`, `send`, `install`, `uninstall`; `--snapshot` checks the snapshot first). |
+| `poll.run_poll(cfg, watchlist, state_dir, *, backends, now=None, notifier=None, issue_filer=None) -> dict` | One run: read, stage, persist the outbox, deliver. The caller holds the lock. |
+| `config.load_config(path)`, `config.validate_config(raw)` | Read and validate a config; raise `ConfigError`. |
+| `config.load_watchlist(path, cfg)`, `config.validate_watchlist(raw, cfg)` | Read and validate a watchlist against the config; raise `ConfigError`. |
+| `config.check_config_file(path)` | Refuses a config file that is a symlink, in a git worktree, not the user's, or group/world-writable (`ConfigError`). |
+| `fetch.check_path(slug, path)` | Raises `FetchError` for a path not on `PATH_ALLOW`. |
+| `proc.check_executable(path, sha256)` | Resolves a backend executable, checks its and its directories' ownership and modes, and its hash; raises `FetchError`. |
+| `fetch.Fetcher(backend, budget).get(slug, path) -> Response` | The one read path: allowlist, budget, backend, rate-limit feedback. |
+| `fetch.GhBackend`, `fetch.CommandBackend`, `fetch.AnonymousBackend`, `fetch.make_backends(cfg)` | The three read backends; `GhBackend.run_env()` is gh's whole environment. |
+| `writes.post_issue(gh, repo, title, body)`, `writes.post_comment(gh, repo, kind, number, body)` | The only two GitHub writes; each raises `NotSent` when it fails before sending. |
+| `proc.run_bounded(argv, env, *, timeout=30, stdout_cap=10 MiB, stdin_data=None)`, `proc.scrub_stderr(raw)`, `proc.build_env` | The bounded subprocess runner, the full-stderr scan done before logging, and the environment allowlist. |
+| `budget.RequestBudget(rate, now, *, max_per_run, anonymous_per_hour=60)`, `budget.mentions_rate_limit(body)` | The per-run cap, the backoff (a plain 403 is not a rate limit) and the anonymous allowance; whether a non-200 body names a rate limit. |
+| `budget.FetchError`, `budget.RateLimited`, `budget.NotSent`, `budget.Response` | A failed read, a refused or rate-limited read, a write that failed before sending, and a reply (a body only on 200). |
+| `clock.utc_now`, `clock.iso`, `clock.parse_iso`, `clock.try_parse_iso` | UTC to the second, in GitHub's timestamp format. |
+| `state.default_state_dir(env=None, platform=None)`, `state.check_state_dir(path)` | The default state directory, and the 0700, outside-every-worktree check (`StateDirError`). |
+| `state.State`, `state.Lock`, `state.StateTooLargeError`, `state.lost_state_trace(directory)` | The state file (atomic; corrupt moved aside and marked for a blocker baseline and a filing hold; oversized refused), the run lock, and the file that shows a missing state was lost. |
+| `blockers.evaluate_blocker(entry, fetch)`, `blockers.collect_blockers(..., baseline=False)` | Deterministic blocker checks, staged; a baseline read records without firing. |
+| `activity.collect_activity(rc, cfg, state, fetch, now)`, `activity.is_coauthor(user, cfg)` | Coauthor activity since the cursor, staged. |
+| `outputs.append_inbox`, `outputs.read_inbox`, `outputs.rotate_inbox_if_full`, `outputs.render_inbox`, `outputs.write_inbox_md` | The JSONL inbox (idempotent by id; read without following a symlink, size-capped, malformed lines counted and reported) and its Markdown table. |
+| `outputs.notify_argv`, `outputs.desktop_notify`, `outputs.counts_message` | The counts-only notification. |
+| `outputs.check_issue_target(cfg)`, `outputs.file_tracking_issue(...)`, `outputs.issue_title`, `outputs.issue_body` | The tracking issue's guards (`IssueRefused`) and its fixed template. |
+| `health.find_problems(cfg, data, now)`, `health.health_transition(data, problems, now)` | Health problems, and the notice due on each episode or recovery. |
+| `sanitize.clean_text`, `sanitize.clean_line`, `sanitize.untrusted_fields`, `sanitize.md_untrusted`, `sanitize.md_cell` | The one sanitizer for text collab-watch did not write. |
+| `drafts.check_draft(cfg, target, recipients, body)`, `drafts.write_draft(...)`, `drafts.load_draft(cfg, meta_path)`, `drafts.clearance_digest(target, recipients, body)` | The notice-draft policy check, the read-only draft files, the no-follow re-read with its digests re-checked (`DraftError`), and the clearance digest. |
+| `send.send_draft(cfg, config_path, meta_path, *, session=None, isatty=None, ask=input, out=print, gh=None) -> int` | The operator-only send, in the order above; returns `SENT`, `REFUSED`, `REFUSED_SPENT` or `GH_FAILED`. |
+| `install.run_install(config_path, watchlist_path, state_dir, *, interval=None, ...) -> int`, `install.run_uninstall(state_dir, ...) -> int` | The operator-run installer, in the order above, and the printed removal commands. |
+| `terminal.check_operator_terminal(session=None, isatty=None)`, `terminal.session_from(env)` | The agent-session and tty refusal shared by `send` and `install` (`OperatorRefused`). |
+| `pins.pin_gh(gh, run, *, repin=False)`, `pins.pin_tools(raw, platform, run, *, repin_gh=False)`, `pins.auth_status_lines(text)`, `pins.find_tool(name)`, `install.render_send_sh(python, config)` | The `gh` pin (`PinRefused` on a changed gh without `--repin-gh`), the token-withholding auth display, the custody-checked lookup of git and notify-send, and `send.sh`'s rendering. |
+| `wheel_record.check_package_record(package_dir) -> PackageSource` | A wheel install's dist-info `RECORD` digests, which the copy must match (`SnapshotError`). |
+| `snapshot.verify_snapshot(root, manifest_sha256, *, package_dir=None)`, `snapshot.check_package_source(package_dir, *, git) -> PackageSource`, `snapshot.copy_package(src, dest, source=None)`, `snapshot.git_blob_id`, `snapshot.write_manifest`, `snapshot.seal` | The pin checked at every unit start, the editable-install refusal, and the snapshot's copy, manifest and seal (`SnapshotError`). |
+| `units.service_argv(...)`, `units.render_launchd(...)`, `units.render_systemd(...)`, `units.lint_units(...)`, `units.load_commands(...)`, `units.uninstall_commands(...)` | The unit's command line, the two renderers (escaping, 300 s floor; `UnitError`), the linter call, and the printed commands. |
+| `agentteams.cli.collab_send_gate.check_send(governance_dir, action)`, `spend_send(...)`, `authorize_target(governance_dir, repo, *, consume)` | The per-send clearance (read-only, then spent) and the per-repository target grant (`CollabGateError`). |
+| `agentteams.cli.collab_send_gate.authorize_repo_grant(governance_dir, kind, repo, *, consume)`, `authorize_review_private(governance_dir, repo, *, consume)`, `grant_action(kind, repo)` | The one Ed25519 per-repository grant gate, shared by send targets and private reviews (`CollabGateError`). |
+| `reviewer.review_outbox(cfg, st, day, summary, deps=None)`, `reviewer.run_model(...)`, `reviewer.call_model(...)`, `reviewer.parse_verdict(stdout)`, `reviewer.check_entry_text(entry)`, `reviewer.proven_public(cfg, slug)` | The phase 2 reviewer: the relabelling loop, one Goose run and one verdict, the strict verdict parser (`VerdictError`), the injection screen, and the public test. |
+| `review_gate.check_review_ready(cfg, state_dir, deps, *, record=True)`, `review_gate.check_goose_record(cfg, state_dir)`, `review_gate.record_matches(cfg, record)`, `review_gate.reviewer_problems(cfg, state_dir, data)`, `review_gate.ReviewDeps` | Whether review may run (`ReviewOff`), the selftest's Goose record, and the health lines. |
+| `selftest.run_selftest(cfg, state_dir, *, deps=None)`, `selftest.check_barriers(...)`, `selftest.check_keyless_keychain(path)`, `selftest.check_canaries(...)`, `selftest.check_output_cap(raw, cap)` | The barrier selftest, the model canaries, the output-cap check, and the record it writes. |
+| `review_child.run_child(...)`, `review_child.child_profile(...)`, `review_child.child_env(...)`, `review_child.check_child_env(...)`, `review_child.Egress`, `review_child.start_proxy(allow)` | The sandboxed child: profile, environment and its check (`ChildRefused`), the egress, and key hygiene. |
+| `keystore.read_key(provider, ...)`, `keystore.check_key_access(...)`, `keystore.store_key_argv(provider)`, `keystore.default_keychain(...)`, `keystore.item_keychains(service, account=None, ...)` | The keychain read (`KeyUnavailable`), the installer's prompted store, and the keychains the selftest's probe names. |
+| `providers.PROVIDERS`, `providers.MAX_GOOSE_RETRIES`, `providers.check_goose_release(version, now)`, `providers.GOOSE_SECURITY_FIXES`, `providers.SecurityFix`, `providers.validate_reviewer(raw)` | The fixed provider list, Rule S-10 for Goose (`check_goose_release` returns the publication time and the basis it was admitted on: past the cooldown, or the security-fix carve-out a `SecurityFix` record allows), and the `reviewer` block's validation. |
+| `review_install.pin_goose(raw, platform, run, *, now=None, repin=False)`, `review_install.store_key(cfg, platform, *, ask, out, interactive=None)` | The installer's Goose pin and key step. |
+
+*Security:* SEC-2026-11-30-collab-watch-design (ALLOW-WITH-CONDITIONS); SEC-2026-11-30-collab-watch-engine-impl
+(CONDITIONAL PASS, M1-M6); SEC-2026-11-30-collab-watch-reviewer-design (ALLOW-WITH-CONDITIONS, the phase 2
+reviewer); SEC-2026-12-01-collab-watch-config-relax (ALLOW-WITH-CONDITIONS, the argv PII scan and branch names);
+SEC-2026-12-01-collab-watch-f7-f9-impl (CONDITIONAL PASS); SEC-2026-12-01-collab-watch-reviewer-impl (CONDITIONAL
+PASS) and SEC-2026-12-01-collab-watch-reviewer-keychain-verify (PASS); SEC-2026-12-02-collab-watch-followups (the
+link-target check and grant expiry); SEC-2026-12-02-collab-watch-keyless-lost-state (the keyless keychain probe and
+lost-state signs); SEC-2026-12-02-collab-watch-goose-s10 (HALT: Goose 1.37.0 withdrawn); and
+SEC-2026-12-02-goose-1.61.1-repin (CONDITIONAL PASS: the 1.61.1 re-pin under Rule S-10's security-fix carve-out).

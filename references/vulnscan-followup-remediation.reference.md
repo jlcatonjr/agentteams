@@ -77,7 +77,7 @@ refusals) from the files, not from the agent's citations (Rule 14).
 | Infrastructure down / host unscanned | Docker down, kit missing, network deny | Restore, then `vulnscan daily --catch-up` | Operator |
 | Server-only fix | Host package, runtime or path | Where the installed vulnscan has it: `act server-apply HOST:LEVEL` under a v2 server grant (operator-run; `remove-path` also needs its own C-5 row per path). Otherwise the server kit by hand | C-5 row + Rule 15 grant |
 | No fix release | Upstream has none | A signed known-finding entry with expiry (`known propose` → operator `known sign`; critical needs KEV evidence) | Rule 15, operator decision |
-| S-10 release cooldown | The fix release is younger than 14 days | Wait; offer the step again on or after the date | S-10 |
+| S-10 release cooldown | A release younger than 14 days | A fix for a scan-flagged vulnerability, or for a published advisory (CVE/GHSA/OSV) affecting the installed release, is adopted inside the window when no fixed release has cleared it (the remediation carve-out). Wait, and offer the step again on or after the date, only for a change that remediates nothing | S-10 |
 | No CI, so PRs never auto-merge | The repository has no checks | Owner adds CI, or the operator merges by hand | Operator decision |
 | Reporting error | The report contradicts the ledger, or a rename or quarantine reads as a fix | Code fix; a rename or quarantine is never counted as remediation | Rule 14 |
 

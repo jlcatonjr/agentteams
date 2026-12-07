@@ -1,3 +1,4 @@
+from tests import _orchestrator_text as _ot
 import pytest
 from pathlib import Path
 
@@ -18,7 +19,7 @@ def _assert_in_order(text: str, parts: list[str]) -> None:
 
 
 def test_orchestrator_template_routes_post_update_chain() -> None:
-    text = Path("agentteams/templates/universal/orchestrator.template.md").read_text(encoding="utf-8")
+    text = _ot.template()
 
     assert "After any investigation or fix: delegate to `@agent-updater`, then `@adversarial`, then `@conflict-auditor` before closing" in text
     _assert_in_order(

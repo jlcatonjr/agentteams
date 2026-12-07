@@ -338,9 +338,9 @@ def build_resolution(esc_id: str, evidence: str, key_id: str, *,
             is not serious (use :func:`resolve_other`).
         ValueError: The ledger fails verification.
     """
-    if not _ID_RE.match(str(esc_id)):
+    if not _ID_RE.fullmatch(str(esc_id)):
         raise EscalationError(f"malformed escalation id {esc_id!r}")
-    if not _KEY_ID_RE.match(str(key_id)):
+    if not _KEY_ID_RE.fullmatch(str(key_id)):
         raise EscalationError(f"malformed key_id {key_id!r}")
     text = sanitize_evidence(evidence).strip()
     if not text:
@@ -397,7 +397,7 @@ def verify_resolution(record: dict[str, Any], *, now: datetime | None = None) ->
 
     if not isinstance(record, dict) or set(record) != {*RESOLUTION_FIELDS, "signature"}:
         raise EscalationError("unexpected or missing fields in the resolution")
-    if not _ID_RE.match(str(record["esc_id"])) or not _KEY_ID_RE.match(str(record["key_id"])):
+    if not _ID_RE.fullmatch(str(record["esc_id"])) or not _KEY_ID_RE.fullmatch(str(record["key_id"])):
         raise EscalationError("malformed esc_id or key_id")
     if not isinstance(record["evidence"], str) or not record["evidence"].strip():
         raise EscalationError("a resolution needs non-empty evidence")

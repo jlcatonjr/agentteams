@@ -5,7 +5,7 @@
 Read this guide if you:
 
 - Have just generated an agent team with AgentTeams and want to know how to use it effectively day-to-day
-- Want to understand how plan documentation (`tmp/by-week/`) integrates with your team's orchestrator
+- Want to understand how plan documentation (`plans/`) integrates with your team's orchestrator
 - Need to understand when to invoke `@adversarial` vs `@conflict-auditor` vs other governance agents
 - Want to use work summary reporting to track session output across days and weeks
 
@@ -33,7 +33,7 @@ A session begins when you invoke the orchestrator (or a domain agent directly) w
 3. After each step, audits remaining steps with governance agents
 4. Closes the session with a conflict audit and Final Check
 
-You do not need to manage this flow manually — the orchestrator handles it. What you should know is when and why the plan artifacts end up in `tmp/by-week/`.
+You do not need to manage this flow manually — the orchestrator handles it. What you should know is when and why the plan artifacts end up in `plans/`.
 
 ---
 
@@ -43,10 +43,22 @@ You do not need to manage this flow manually — the orchestrator handles it. Wh
 
 For every task involving two or more implementation steps, the orchestrator creates:
 
-- `tmp/by-week/YYYY-Www/<plan-slug>.plan.md` — summary: goal, agent sequence, success criteria, rollback notes
-- `tmp/by-week/YYYY-Www/<plan-slug>.steps.csv` — step-by-step record
+- `plans/YYYY-Www/<plan-slug>.plan.md` — summary: goal, agent sequence, success criteria, rollback notes
+- `plans/YYYY-Www/<plan-slug>.steps.csv` — step-by-step record
 
-The ISO week folder (`YYYY-Www`) is created automatically if it does not exist.
+The ISO week folder (`YYYY-Www`) is created automatically if it does not exist. `plans/` is a tracked folder:
+both files are committed before the session closes, after secrets (`@security` Rule S-1) and machine paths and
+other machine-specific details (Rule S-8) are removed. Do not add `plans/` to `.gitignore`. With agentteams' git
+hooks installed, the pre-commit hook scans the staged `plans/` files and refuses a commit with a high-severity
+finding. A brief that sets `legacy_plan_folder: true` keeps the earlier `tmp/by-week/` wording instead.
+
+Teams generated before this rule saved plans in `tmp/by-week/YYYY-Www/`, which most repositories ignore. Those
+plans are still read. After `agentteams --update --merge`, the team's instruction file carries a
+fenced "Plans are committed" section that sends new plans to `plans/`; the team's own numbered plan rule is
+not rewritten (the merge prints a notice that it differs from the template), so edit it to name `plans/` when you
+are ready. Once `plans/` has a week folder, the Final Check's session scan reports a plan left untracked or written
+to `tmp/by-week/` for that week or a later one. Moving older plans is optional; clear the move with `@security`
+first, like any bulk move.
 
 ### Steps CSV Format
 
@@ -69,7 +81,7 @@ After each step completes, the orchestrator updates `status` to `done` and runs 
 If you add the optional `depends_on` column and fill `inputs`/`outputs` with concrete repo-relative paths, the orchestrator can identify steps whose domains are **independent** and dispatch them together as a **wave** instead of strictly one at a time (Workflow 0A — Parallelization Analysis). Compute the schedule yourself with:
 
 ```
-python -m agentteams.parallel_plan tmp/by-week/YYYY-Www/<plan-slug>.steps.csv
+python -m agentteams.parallel_plan plans/YYYY-Www/<plan-slug>.steps.csv
 ```
 
 Independence is conservative and fail-safe: steps share a wave only when their read/write footprints are disjoint and neither touches shared mutable state (git, databases, locks, the network, migrations). Destructive, cross-repository, and `--bridge-refresh` steps always run alone. Actual concurrency happens only where the host runtime supports concurrent subagents (e.g. Claude's `agent` tool); elsewhere the independent set is surfaced as an "any-order" recommendation. The per-step `@conflict-auditor` cadence is preserved (run per member at wave join). Full contract: `references/parallelization.reference.md`.
@@ -87,8 +99,8 @@ Add `severity`, `breadth`, `cost` and `confidence` columns, with a rationale col
 closeout rows `kind=closing`. Then run:
 
 ```bash
-python -m agentteams.plan_priority tmp/by-week/YYYY-Www/<plan-slug>.steps.csv
-python -m agentteams.parallel_plan tmp/by-week/YYYY-Www/<plan-slug>.steps.csv --priority
+python -m agentteams.plan_priority plans/YYYY-Www/<plan-slug>.steps.csv
+python -m agentteams.parallel_plan plans/YYYY-Www/<plan-slug>.steps.csv --priority
 ```
 
 - **Safety floor.** An item rated severity 5 is never pushed below the `next` band, however costly
@@ -102,7 +114,7 @@ Full rubric: `references/net-benefit-prioritization.reference.md`.
 
 ### Complex Requests: Item Plans and a Metaplan
 
-When a request bundles two or more separable items (several features, defects, or audit findings), the orchestrator runs Workflow 0C. It writes one development or remediation plan per item, then a metaplan, `tmp/by-week/YYYY-Www/<meta-slug>.plan.md` + `.steps.csv`, with one row per item plan, and schedules them with `agentteams.parallel_plan`. `@adversarial` and `@conflict-auditor` audit the metaplan and every item plan, and the plans are revised on their findings before any implementation starts. Implementation then runs in rounds: independent items advance together, and a destructive, cross-repository, shared-state or operator step runs alone.
+When a request bundles two or more separable items (several features, defects, or audit findings), the orchestrator runs Workflow 0C. It writes one development or remediation plan per item, then a metaplan, `plans/YYYY-Www/<meta-slug>.plan.md` + `.steps.csv`, with one row per item plan, and schedules them with `agentteams.parallel_plan`. `@adversarial` and `@conflict-auditor` audit the metaplan and every item plan, and the plans are revised on their findings before any implementation starts. Implementation then runs in rounds: independent items advance together, and a destructive, cross-repository, shared-state or operator step runs alone.
 
 ### Keeping the API Current After Each Change
 
@@ -135,7 +147,7 @@ When all rows reach `done`, the orchestrator invokes `@work-summarizer` to appen
 > "Summarize today's work" or "Daily summary for 2026-05-11"
 
 The orchestrator invokes `@work-summarizer`, which reads:
-- `tmp/by-week/` plan artifacts for the current week
+- `plans/` plan artifacts for the current week, then earlier ones in `tmp/by-week/`
 - Legacy undated plans in `tmp/` (fallback)
 - Git history and diffs for the day
 
@@ -161,7 +173,7 @@ Once wired, each time a session stops the launcher checks whether today's daily 
 
 - **a day with commits** is current when the summary has a `## Plans Implemented` section and already covers the
   latest commit (it names the commit's short hash, or the hook's last successful run was for that commit);
-- **a planning-only day** is current when a summary exists and no plan file under `tmp/by-week/` has changed since
+- **a planning-only day** is current when a summary exists and no plan file under `plans/` or `tmp/by-week/` has changed since
   the last successful run.
 
 Only when the summary is out of date does it run `@work-summarizer`, in the background, as an ordinary Claude Code
@@ -195,7 +207,8 @@ settings; it cannot cap them. Two things deal with that:
   `workSummaries/`, or allow a tool it does not know. It writes the first offending rule to `hook.log`.
 
 **The wiring command checks the script before running it.** The `Stop` block carries the SHA-256 of the launcher as
-emitted. On every Stop it re-hashes `.claude/hooks/work-summary-stop.py` and runs it only on a match; otherwise it
+emitted. On every Stop it reads `.claude/hooks/work-summary-stop.py` once, hashes those bytes and runs those same bytes
+only on a match; otherwise it
 shows an error and launches nothing. After `--update --merge` changes the launcher, review it and merge the block
 again.
 
@@ -222,6 +235,31 @@ If you already run a user-level Stop hook that launches a summarizer for the sam
 it before wiring this one. Otherwise both launch.
 
 ---
+
+## Counting How Often Each Gate Runs (optional, Claude Code)
+
+A Claude team that has `@devops-bloat` also receives an optional hook that counts agent calls, so a process
+review can say how often each audit or review agent ran. It is off until you merge
+`.claude/settings.gatefirings.example.json` into your `.claude/settings.json`. It records the time, the agent's
+slug and a short hash of the session id, in a file outside the repository, and nothing else. See
+[`gate_catch_ledger`](api-reference/gate-catch-ledger.md#the-gate-firing-counter).
+
+## Reviewing One-Off Scripts
+
+Sessions leave scripts behind: a query written for one question, a driver copied and adjusted each week. Ask
+`@code-hygiene` or `@orchestrator` for a script review when the same logic keeps being written again.
+
+The team follows `references/script-consolidation.reference.md`. It lists the phases, the brief each reviewer
+works to, and two audits of the result. Two things in it are worth knowing as the operator:
+
+- **Every coverage verdict names the branch it was read from.** A checkout can lag the default branch, so a tool
+  reported as missing may already exist. The team runs `python -m agentteams.ref_branch <repository>` and puts
+  its line beside each verdict. If the last fetch is old, fetch and ask again.
+- **Where a promoted tool should live is yours to decide.** The reference ends with a `Placement Decision Rule`
+  section that `--update` never overwrites. Record there which kind of tool goes to which repository and how
+  it reaches the places that run it.
+
+The review gathers evidence and proposes a plan. It does not decide whether a script breaks a rule.
 
 ## When to Invoke Governance Agents Directly
 

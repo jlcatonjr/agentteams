@@ -19,10 +19,12 @@ rows under the operator's constraints (2026-11-11) and @security's conditions (H
   ``repair LOG --apply DIGEST``) writes only when the recomputed digest equals the approved one, and by default
   only after the operator retypes the digest's first 8 characters on an interactive terminal. That prompt is a
   speed-bump against an unattended apply, not a security boundary (an agent can allocate a pseudo-terminal).
-  What makes any repair harmless is the column rules above: the decision cells (``decision``/``action_reviewed``, ``status``/``verdict``, ``scope``) stay byte-identical, and ``conditions_verified`` keeps its original text as a prefix (a re-join only appends ``,<fragment>`` to it), so its leading ``verified``/``pending`` token never changes.
+  What makes any repair harmless is the column rules above: the decision cells (``decision``/``action_reviewed``, ``status``/``verdict``, ``scope``, ``expires_at``) stay byte-identical, and ``conditions_verified`` keeps its original text as a prefix (a re-join only appends ``,<fragment>`` to it), so its leading ``verified``/``pending`` token never changes.
 * **Everything else stays byte-identical, and no concurrent append is lost.**
   - The file is locked and read once, and the plan is computed from exactly those bytes.
-  - A backup ``LOG.bak-<UTC timestamp>`` is written atomically (exclusive create, fsync).
+  - A backup ``LOG.bak-<UTC timestamp>`` is written atomically (exclusive create, fsync) to
+    ``.agentteams-backups/governance-log-repair/`` beside the log, a backup root whose ``*`` ``.gitignore`` keeps it
+    out of every commit (the logs are private). A symlinked backup directory refuses the repair.
   - The log is rewritten in place through the locked descriptor (truncate, write, fsync). An ``append_row``
     waiting on the lock therefore appends to the repaired file, never to a replaced one.
   - The result is re-checked with :func:`agentteams.governance_logs.check_log`, and on failure the original
@@ -46,6 +48,7 @@ from pathlib import Path
 
 import sys
 
+from agentteams.backup import BACKUP_DIR_NAME, ensure_backup_root_ignored
 from agentteams.governance_logs import LOG_NAMES, check_log, fcntl
 
 #: Columns whose cells are prose, so a fragment of one may be re-joined into it. Never a verdict, action, date,
@@ -55,7 +58,9 @@ FREE_TEXT_COLUMNS: frozenset[str] = frozenset({
     "proposed_touch_points", "resolved_evidence", "rationale_s", "rationale_b", "rationale_c", "rationale_p",
 })
 #: Columns whose value decides a gate outcome; a repair must leave their position and content alone.
-DECISION_COLUMNS: frozenset[str] = frozenset({"decision", "action_reviewed", "status", "verdict", "scope"})
+DECISION_COLUMNS: frozenset[str] = frozenset({
+    "decision", "action_reviewed", "status", "verdict", "scope", "expires_at",
+})
 #: Columns a gate reads by exact value: a re-join may land in one but must never move it.
 POSITIONED_COLUMNS: frozenset[str] = frozenset({"conditions_verified"})
 #: A log with any of these is signed or chained; a repair would void or break it.
@@ -295,8 +300,14 @@ def _write_in_place(fd: int, data: bytes) -> None:
 
 
 def _write_backup(path: Path, raw: bytes) -> Path:
+    root = path.parent / BACKUP_DIR_NAME
+    for directory in (root, root / "governance-log-repair"):
+        if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+            raise ValueError(f"backup directory {directory} is a symlink or not a directory; nothing written")
+        directory.mkdir(mode=0o700, exist_ok=True)
+    ensure_backup_root_ignored(root)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    backup = path.with_name(f"{path.name}.bak-{stamp}")
+    backup = root / "governance-log-repair" / f"{path.name}.bak-{stamp}"
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
     bfd = os.open(backup, flags, 0o600)
     try:

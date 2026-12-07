@@ -68,6 +68,7 @@ Build a BM25 search index over durable text sources.
 - `artifact_type`: `"memory-index"`
 - `memory_index_schema_version`: Current schema version
 - `index_format_version`: Serving-format identifier for the artifact structure
+  (`json-bm25-postings-v4`: a document's file-name words and title words are counted as terms; see below)
 - `index_build_id`: Build fingerprint for this specific index emission
 - `index_write_owner`: Writer ownership marker (`agentteams.build_team`)
 - `vector_runtime_mode`: Runtime strategy implementation (`sparse-tfidf-cosine`)
@@ -145,7 +146,7 @@ The reason the index is stale, or `None` when it is current (baseAgent P5–P6, 
 
 **Returns:** `str | None` — a short reason such as `"workSummaries/x.md changed or is gone"` or `"it was built from 103 source file(s); there are 110 now"`.
 
-**Safety:** Invalid/missing timestamps are treated as stale (conservative), and so is an `index_format_version` other than the current `INDEX_FORMAT_VERSION` (`json-bm25-postings-v3`): an index written in the v2 format is rebuilt once. Missing/unreadable files for hashed documents are also treated as stale, except that documents marked `"origin": "text"` are skipped: they were built from in-memory text (`build_memory_index_from_texts`) and have no file to compare.
+**Safety:** Invalid/missing timestamps are treated as stale (conservative), and so is an `index_format_version` other than the current `INDEX_FORMAT_VERSION` (`json-bm25-postings-v4`): an index written in an older format is rebuilt once. Missing/unreadable files for hashed documents are also treated as stale, except that documents marked `"origin": "text"` are skipped: they were built from in-memory text (`build_memory_index_from_texts`) and have no file to compare.
 
 ---
 
@@ -173,6 +174,12 @@ Return the top-*k* documents for *query* using the specified retrieval strategy.
 - `confidence`: `"reliable"` / `"candidate"` / `"weak"`, computed from `score` against per-strategy thresholds (lexical: `≥3.0` reliable, `1.0–3.0` candidate; vector: `≥0.30` reliable, `0.20–0.30` candidate). Replaces threshold prose several templates used to restate by hand — see `agentteams/templates/universal/conflict-resolution.template.md`'s `memory_index_consultation` fence for the canonical wording consumers cite.
 - `snippet`: Best single passage (backward-compat; always present)
 - `snippets`: List of up to 3 best-matching passages (new in v1.2; dynamic passage scoring; present even for v1.1 indexes)
+
+**File-name and title words are terms.** Each word of a document's file name and of its title is counted once
+more than the body alone would count it, and a hyphenated or underscored name is also split into its words
+(`doc-overlap-mechanism.plan.md` yields `doc-overlap-mechanism`, `doc`, `overlap`, `mechanism` and `plan`). A
+query made of a file's name words therefore finds that file. In a query, a hyphenated word is split only when the
+index does not know it whole. An index in an older format is treated as stale and rebuilt. A document's `length` includes these added terms.
 
 **Behavior:**
 
@@ -373,6 +380,7 @@ Domain boundary note:
 - **Stale detection** (via `is_index_stale()` / `index_staleness()`) — the query CLI reports a stale index and never rebuilds it; `--refresh-index` rebuilds
 - **Fallback protocol** — `@navigator` consults this index first, then opens referenced files for detail, then falls back to filesystem search
 - **Consumer-declared source dirs:** `brief.json` may add a `memory_index_extra_dirs` list — project-relative directories (recursive `*.md` scan) or glob patterns (literal expansion). Absolute paths are rejected; traversal is rejected via `Path.resolve` + `relative_to`; symlink escapes are rejected via a post-glob `os.path.realpath` check. Resolved paths are threaded through `analyze.build_manifest` and `build_team._memory_index_sources` and merged with the default source set. A plain path that names a file is skipped (and reported at build time).
+- **Gitignored files:** In a git repository the build leaves out every file git ignores or cannot classify, so a committed index carries no snippet of it. Kept although ignored: files under `workSummaries/` and `references/plans/`, and the exact files in `memory_index_extra_files`. Folder and glob entries in `memory_index_extra_dirs` go through the filter like the defaults; the build says how many files each entry lost, so you can name the ones to keep. A symlink is kept only when its path and its target both pass (a target outside the project is left out). Files beyond a symlinked folder or inside a nested repository or submodule are left out. When git is missing, times out or refuses the repository, every file that needed its answer is left out. The control is the repository's own `.gitignore`: global excludes and `.git/info/exclude` also count, but only on the machine that has them. `memory_index_include_ignored: true` (brief key) keeps every file (the behaviour before the filter). Outside git nothing changes. See [`memory_index_surfaces.drop_gitignored`](memory-index-surfaces.md).
 - **Named files:** `memory_index_extra_files` lists single project-relative `.md` files. Use it to index checked documents (for example deliverables under `Projects/`) one by one, where a folder or open glob would also index, and commit snippets of, every later file there. Every build and `--refresh-index` reports a file entry under `memory_index_extra_dirs`, an entry that matches nothing, each folder or glob entry (it sweeps in later files), and Markdown under `Projects/` or `docs/` that the index leaves out.
 
 ---

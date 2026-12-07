@@ -315,7 +315,8 @@ def test_check_wiring_cli_exits_nonzero_on_a_bad_pin(env: dict) -> None:
     proc = subprocess.run([sys.executable, str(REPO / "build_team.py"), "--description", str(brief),
                            "--framework", "claude", "--output", str(out), "--check-wiring"],
                           capture_output=True, text=True, timeout=120, cwd=str(REPO),
-                          env={**env["environ"], "PATH": env["environ"]["PATH"]})
+                          env={**env["environ"], "PATH": env["environ"]["PATH"],  # never the real user settings
+                               "HOME": str(env["tmp"] / "home"), "USERPROFILE": str(env["tmp"] / "home")})
     assert proc.returncode == 1, proc.stdout[-2000:] + proc.stderr[-2000:]
     assert "gate interpreter pin" in proc.stdout and "existing executable" in proc.stdout
 

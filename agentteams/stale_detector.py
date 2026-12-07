@@ -45,8 +45,8 @@ _PRUNE_DIRS = {
 # records whose references to past state are expected to "age" and are not actionable
 # staleness. ``tmp/`` is the conventional scratch dir (gitignored in some repos, tracked
 # in others — skip it either way); ``examples/`` holds fixture trees (``expected/``);
-# ``workSummaries/`` are dated point-in-time logs.
-_SKIP_PREFIXES = ("examples/", "workSummaries/", "tmp/")
+# ``workSummaries/`` are dated point-in-time logs, and so are the plans in ``plans/``.
+_SKIP_PREFIXES = ("examples/", "workSummaries/", "tmp/", "plans/")
 
 # Generated/live-data paths whose churn is expected; suppressed from all but Tier-1
 # conflict-marker findings. Seeded from fleet's churn-suppression denylist.
@@ -269,6 +269,35 @@ def extract_references(text: str) -> list[Reference]:
                 continue
             refs.append(Reference(raw=tok, path=path, anchor=anchor, line=i, kind="md_link"))
     return refs
+
+
+def detect_inline_refs(root: Path) -> list[StalenessFinding]:
+    """Flag backticked paths in agent files that resolve to no file (Tier-2, advisory).
+
+    Agent files cite files in backticks, not as Markdown links, so :func:`detect_broken_refs` had
+    nothing to read in them. This covers every framework's agents directory under *root* whether or
+    not git tracks it (a team's directory is often gitignored). A path is judged only when its
+    first segment exists in the project, so a path into another repository is left alone.
+
+    Args:
+        root: The scan root (a project root; an agents directory itself holds none to find).
+
+    Returns:
+        One ``BROKEN_INLINE_REF`` finding per line, never naming the cited path.
+
+    Raises:
+        Nothing.
+    """
+    from agentteams import knowledge_refresh
+
+    found = knowledge_refresh.broken_refs(root, kinds=("inline",))
+    return [StalenessFinding(
+        tier=2, code="BROKEN_INLINE_REF", file=f.file, line=f.line,
+        signal="broken backticked path",
+        detail=f"a backticked path on this line resolves to no file ({f.region or 'agent'} text)",
+        suggested_action=("revise the note" if f.fixable else "re-render with --update --merge, or fix the template"),
+        auto_remediable=False,
+    ) for f in found]
 
 
 def _resolve_ref(ref: Reference, doc_path: Path, root: Path) -> Path | None:
@@ -745,6 +774,7 @@ def scan_staleness(
 
     provenance = detect_provenance(root, allowed_rel)
     report.findings.extend(provenance)
+    report.findings.extend(detect_inline_refs(root))
 
     # Pinned-sync health: a framework set with a physical-dir collision is silently
     # unsyncable (projection has stopped) until surfaced here.

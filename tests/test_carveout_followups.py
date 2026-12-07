@@ -18,6 +18,8 @@ from agentteams.carveouts import CarveoutError
 from agentteams.cli import exception_registry as er
 
 TODAY = dt.date(2026, 11, 12)
+#: An expiry for tests that run the CLI, which reads the real clock (a fixed date there lapses: 2026-12-01 did).
+FAR = "2099-12-31"
 NOW = dt.datetime(2026, 11, 12, 12, tzinfo=dt.timezone.utc)
 
 
@@ -105,7 +107,7 @@ def test_the_audit_reports_an_unreadable_carve_out_registry(tmp_path):
 def test_the_cli_audit_fails_on_a_carve_out_breach(tmp_path, capsys):
     import build_team
 
-    team = _project(tmp_path, [_entry("a"), _entry("b")]) / ".claude" / "agents"
+    team = _project(tmp_path, [_entry("a", expires=FAR), _entry("b", expires=FAR)]) / ".claude" / "agents"
     er.write_registry(team, {"version": 1, "cap": {}, "exceptions": []})
     assert build_team.main(["--audit-exceptions", "--output", str(team)]) == 1
     assert "active carve-outs (2)" in capsys.readouterr().err
@@ -143,7 +145,7 @@ def test_the_cli_audit_reports_carve_outs_without_a_registry(tmp_path, capsys):
     """Two active carve-outs breach the default cap of 1 even before any exception registry exists."""
     import build_team
 
-    team = _project(tmp_path, [_entry("a"), _entry("b")]) / ".claude" / "agents"
+    team = _project(tmp_path, [_entry("a", expires=FAR), _entry("b", expires=FAR)]) / ".claude" / "agents"
     assert build_team.main(["--audit-exceptions", "--output", str(team)]) == 1
     assert "active carve-outs (2)" in capsys.readouterr().err
 

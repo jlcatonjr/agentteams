@@ -43,7 +43,12 @@ The supported import surface is everything documented under
 > release while the integration matures. It graduates to the stable contract once its listed gaps close.
 
 > **Beta modules.** `agentteams.term_index` and the `--term-check` gate (issue #548, new in 1.3.0) are **beta**:
-> shipped and tested, but their API, register schema and finding codes may change in a minor release.
+> shipped and tested, but their API, register schema and finding codes may change in a minor release. So are
+> `agentteams.term_governance` and its register, `agentteams/data/governance-terms.json` (new in 1.4.0).
+
+> **Beta: `agentteams.cli.open_halts.open_halts`** and its `HaltRow` result, a read-only listing of a team directory's
+> HALT rows judged by the gate's own HALT scan. It is shipped and tested, but its signature, the `HaltRow` fields and
+> the rules it applies may change in a minor release. It is not part of the frozen `agentteams.cli` surface.
 
 > **Beta: `agentteams.gate_catch_ledger`**, a read-only, counts-only report of how often each process gate fired and
 > caught something, and the `devops-bloat` agent template that reads it. Shipped and tested, but the functions, the
@@ -53,6 +58,14 @@ The supported import surface is everything documented under
 > `python -I -m agentteams.wasm_session` entry point. It is shipped and tested, but its flags, status records
 > (schema `agentteams-wasm-session/1`) and exit codes may change in a minor release. Any such change bumps the schema
 > major and gets a CHANGELOG `breaking` entry. It joins the supported surface after one real consumer certification.
+
+> **The security gate's lookups (#638).** `check_clearance`, `latest_security_decision` and
+> `latest_security_waiver` in `agentteams.cli.security_gate` are public and read-only (see
+> [`security-gate.md`](docs_src/api-reference/security-gate.md)). The signing and classification internals stay
+> **internal**, though other pages name them: `agentteams.cli.decision_log.sign_decision_row` and
+> `agentteams.cli.effect_classifier` (`derive_effect_class`, `requires_operator_signature`, `RELAXING`). So do
+> `_latest_security_decision` and `_latest_security_waiver`; an embedding project uses the public wrappers.
+> The two term modules (`term_index`, `_term_text`) need Python >=3.11; 3.10 is best-effort, not tested.
 
 Symbols not documented in `docs_src/api-reference/` are **internal** and may
 change without notice — including modules whose name starts with `_`,

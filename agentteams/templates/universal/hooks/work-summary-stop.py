@@ -116,11 +116,16 @@ _HARMLESS_INHERITED = frozenset({
     "Bash", "WebFetch", "WebSearch", "NotebookEdit",
 })
 _EDIT_TOOLS = frozenset({"Edit", "Write", "MultiEdit"})
-#: sha256 of this file as this process loaded it; the detached worker refuses to run a file that no longer matches.
-_SELF_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-#: The detached worker's entry: verify the file against the digest, then run it (mirrors the wired settings command).
-_REEXEC = ("import hashlib,runpy,sys;p,h=sys.argv[1:3];sys.argv=[p,*sys.argv[3:]];"
-           "hashlib.sha256(open(p,'rb').read()).hexdigest()==h or sys.exit(1);runpy.run_path(p,run_name='__main__')")
+#: sha256 of the bytes this process is running: the digest its verifying entry checked and handed over, or, when the
+#: file was loaded another way (a test, a scheduler), the digest of the file as read now. The detached worker refuses
+#: to run a file that no longer matches.
+_SELF_SHA256 = globals().get("__agentteams_sha256__") or hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+#: The detached worker's entry (mirrors the wired settings command): read the file once, check those bytes against
+#: the digest, then run those same bytes. Hashing one read and running another would let a file swapped in between
+#: run unchecked (@security, 2026-11-28).
+_REEXEC = ("import hashlib,sys;p,h=sys.argv[1:3];b=open(p,'rb').read();sys.argv=[p,*sys.argv[3:]];"
+           "hashlib.sha256(b).hexdigest()==h or sys.exit(1);"
+           "exec(compile(b,p,'exec'),{'__name__':'__main__','__file__':p,'__agentteams_sha256__':h})")
 #: The only rule shape judged at all: a tool name, optionally one ``(spec)`` with no nested parentheses, and nothing
 #: after it. Anything else (``Edit(workSummaries/**) Write``, ``Edit(x)(y)``) is refused rather than parsed, because
 #: Claude Code may read the trailing text as a further rule (SEC review of 1.2.0 cut item 4).
@@ -244,7 +249,7 @@ def _stat(path: Path) -> os.stat_result | None:
 
 
 def plan_digest(root: Path, midnight: float) -> tuple[str, int]:
-    """Fingerprint the plan artifacts changed today.
+    """Fingerprint the plan artifacts under ``plans/`` and ``tmp/by-week/`` changed today.
 
     Args:
         root: The project root.
@@ -254,10 +259,9 @@ def plan_digest(root: Path, midnight: float) -> tuple[str, int]:
         ``(digest, file count)``; the digest is ``""`` when no plan file changed today. It covers
         each file's path, size and modification time, so any further edit changes it.
     """
-    base = root / "tmp" / "by-week"
     rows: list[str] = []
-    if base.is_dir():
-        for path in sorted(base.rglob("*")):
+    for base in (root / "plans", root / "tmp" / "by-week"):  # the tracked plan folder, then the earlier one
+        for path in sorted(base.rglob("*")) if base.is_dir() else ():
             if not path.name.endswith(_PLAN_SUFFIXES):
                 continue
             st = _stat(path)
@@ -484,7 +488,7 @@ def build_prompt(root: Path, decision: dict, today: str, audit_ran: bool, extra:
     )
     if decision["kind"] == "commits":
         body = (
-            shell + "Also read this repository's tmp/by-week/ plan artifacts for intent. "
+            shell + "Also read this repository's plans/ and tmp/by-week/ plan artifacts for intent. "
             + contract + audit +
             " Then run Workflow D (Automatic Backfill Sweep) for THIS repository, within the "
             "limits your team's work-summary-backfill reference defines. The executed-work gate is "
@@ -494,8 +498,8 @@ def build_prompt(root: Path, decision: dict, today: str, audit_ran: bool, extra:
         body = (
             shell + "When this hook looked, git showed no commits since midnight; check the "
             "evidence file's first section, and if it lists commits, treat this as a "
-            "commit-bearing day. Otherwise use the *.plan.md and *.steps.csv files under "
-            "tmp/by-week/ modified since midnight as primary evidence of planning, investigation "
+            "commit-bearing day. Otherwise use the *.plan.md and *.steps.csv files under plans/ "
+            "and tmp/by-week/ modified since midnight as primary evidence of planning, investigation "
             "and research work. Do NOT run Workflow D. " + contract + audit
         )
     return head + body + extra

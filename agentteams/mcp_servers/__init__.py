@@ -14,6 +14,7 @@ from pathlib import Path
 SERVERS: dict[str, str] = {
     "recall": "agentteams.mcp_servers.recall",
     "gitread": "agentteams.mcp_servers.gitread",
+    "knowledge": "agentteams.mcp_servers.knowledge",
 }
 
 

@@ -48,7 +48,7 @@ from pathlib import Path
 from agentteams.fences import _extract_fenced_regions
 from agentteams.frameworks.codex import _INSTRUCTIONS_OPEN, _TRANSLATION_FENCE_ID
 from agentteams.frameworks.goose_recipe_validate import _validate_recipe_yaml
-from agentteams.unfenced import _FENCE_BEGIN_RE, _FENCE_END_RE
+from agentteams.unfenced import FENCE_BEGIN_RE, FENCE_END_RE
 
 #: The opening marker line (without indent or newline).
 BEGIN_MARKER = "<!-- AGENTTEAMS-LEARNED:BEGIN -->"
@@ -154,9 +154,9 @@ def _fence_spans(lines: list[str]) -> list[tuple[int, int]]:
     spans: list[tuple[int, int]] = []
     open_at: int | None = None
     for idx, line in enumerate(lines):
-        if open_at is None and _FENCE_BEGIN_RE.search(line):
+        if open_at is None and FENCE_BEGIN_RE.search(line):
             open_at = idx
-        elif open_at is not None and _FENCE_END_RE.search(line):
+        elif open_at is not None and FENCE_END_RE.search(line):
             spans.append((open_at, idx))
             open_at = None
     if open_at is not None:
@@ -230,7 +230,7 @@ def parse_markdown(text: str) -> ParsedDoc:
 def _instructions_scalar(lines: list[str]) -> tuple[int, int, str]:
     """Return ``(first content line, end line exclusive, indent)`` of ``instructions: |``."""
     heads = [i for i, line in enumerate(lines) if line.startswith("instructions:")]
-    if len(heads) != 1 or not _INSTRUCTIONS_LINE_RE.match(lines[heads[0]].rstrip("\n")):
+    if len(heads) != 1 or not _INSTRUCTIONS_LINE_RE.fullmatch(lines[heads[0]].rstrip("\n")):
         raise LearnedBlockError("expected exactly one plain `instructions: |` block scalar")
     first = heads[0] + 1
     end = len(lines)

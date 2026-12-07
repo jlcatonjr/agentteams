@@ -338,6 +338,7 @@ def test_effect_class_is_derived_and_a_self_declared_field_is_refused(env: dict[
     "~/.config/agentteams-secrets", "references/enforcement-integrity.json", "CLAUDE.md",
     "~/.config/agentteams/vulnscan-grants", "state/ledger.jsonl", "references/vulnscan-known-index.csv",
     "references/security-decisions.log.csv", "site-packages/agentteams/vulnscan",
+    ".goosehints", "AGENTS.override.md", "CLAUDE.local.md", ".github/instructions/a.instructions.md", "AGENTS.md",
 ])
 def test_trust_root_targets_are_refused_even_signed(env: dict[str, Any], target: str) -> None:
     with pytest.raises(known.KnownError, match="trust root"):

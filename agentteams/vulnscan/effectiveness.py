@@ -25,7 +25,8 @@ a tree renamed on disk. The second is found without being told (:func:`detect_mo
 while a same-named tree carrying the same finding at the same version appeared (``/root/anaconda3`` →
 ``/root/anaconda3.disabled-20261101``) is a move, and a finding that is still there is reported as "moved (not
 remediated)". A package found again anywhere else (another tree, another lockfile) is "present elsewhere", and is
-never counted as remediated either. ``path_aliases`` names such a rename explicitly. The daily section adds these
+never counted as remediated either. ``path_aliases`` names such a rename explicitly. A finding that is absent
+because the later run's feed for it failed (:func:`feed_failures`) is "not assessed". The daily section adds these
 per-finding counts (counts only, like the rest); the ``effectiveness`` command (:mod:`.verify`) writes the
 per-finding rows, machine-local.
 """
@@ -43,7 +44,7 @@ from pathlib import Path
 from typing import Any
 
 from agentteams.vulnscan import ledger, merge_digest, ops, paths, retry_guard
-from agentteams.vulnscan.report import Finding, Report
+from agentteams.vulnscan.report import OS_RELEASE, Finding, Report
 
 STALE_DAYS = 3
 MERGED_WINDOW_DAYS = 7
@@ -130,7 +131,7 @@ def pr_stats(urls: list[str], *, now: datetime | None = None, view: Any = None) 
             st.unknown += 1
             continue
         state = str(data.get("state", "")).upper()
-        m = ops.PR_URL.match(url)
+        m = ops.PR_URL.fullmatch(url)
         ready = merge_digest.green(f"{m[1]}/{m[2]}/{m[3]}", int(m[4]), data) if m else None
         if ready:
             st.green.append(ready)
@@ -160,6 +161,98 @@ def staged_without_pr() -> int:
     return len(list(staged.glob("*.json"))) if staged.is_dir() else 0
 
 
+#: ``"OSV query for <target>[ (allowlisted non-npm sources)]: <error>"`` (engine.analyze, engine.analyze_sources):
+#: the package query of a target failed.
+_OSV_QUERY_FAILED = re.compile(r"^OSV query for (?P<target>.+?)(?: \(allowlisted non-npm sources\))?: ")
+#: ``"<target>: <product> <version> at <path>: release data unavailable: <error>"`` and ``"<target>: OS <id>
+#: <version>: release data unavailable: <error>"`` (engine): the support state of one product could not be read.
+_RELEASE_DATA_FAILED = re.compile(r"^(?P<target>[^:]+): (?P<what>\S+) .*release data unavailable")
+#: ``"<target>: requires_python of the fix release unread for N package(s) at <path>: …"``
+#: (engine.held_by_interpreter): whether an end-of-life Python holds a fix back could not be read.
+_REQUIRES_PYTHON_UNREAD = re.compile(r"^(?P<target>[^:]+): requires_python of the fix release unread ")
+#: ``"<manifest>:<line>: <product> <version>: release data unavailable: <error>"`` (images): one image reference.
+_IMAGE_DATA_FAILED = re.compile(r"^(?P<location>.+?:\d+): .*release data unavailable")
+
+
+@dataclass(frozen=True)
+class FeedFailures:
+    """What a run's own feed errors name as unanswered, by the kind of finding the failed feed would have produced.
+
+    A finding that is absent because its feed failed is unknown, not fixed. ``packages`` holds the targets (a
+    scanned root, a host, this machine) whose OSV package query failed: every package finding on such a target
+    is lost, also when only the query for allowlisted non-npm sources failed (deliberately broad: the error does
+    not say which packages it covered). ``releases`` holds ``(target, name)`` for each failed release-data lookup,
+    where ``name`` is the runtime (``python``, ``node``) or :data:`~agentteams.vulnscan.report.OS_RELEASE`.
+    ``images`` holds the ``<manifest>:<line>`` locations of image references whose lookup failed.
+    """
+
+    packages: frozenset[str] = frozenset()
+    releases: frozenset[tuple[str, str]] = frozenset()
+    images: frozenset[str] = frozenset()
+
+    def lost(self, f: Finding, target: str | None = None) -> bool:
+        """Return whether ``f`` is of a kind, and at a place, whose feed failed in the run these errors are from.
+
+        Args:
+            f: A finding of that run or of the run it is compared with.
+            target: Its target under the names the errors use (default ``f.target``).
+
+        Returns:
+            True when the run could not have reported ``f`` even if it is still there.
+        """
+        t = f.target if target is None else target
+        if f.kind == "package":
+            return bool(assessed({t}, set(self.packages)))
+        if f.kind == "runtime":
+            return (t, f.name) in self.releases
+        if f.kind == "host":
+            return f.name == OS_RELEASE and (t, OS_RELEASE) in self.releases
+        if f.kind == "image":
+            return bool(self.images.intersection(f.locations))
+        return False
+
+
+def _root_names(root: str) -> set[str]:
+    """Return the names a scanned root goes by: itself and, under the home directory, its ``~/...`` spelling."""
+    home = str(Path.home())
+    return {root, "~" + root[len(home):]} if root.startswith(home + "/") else {root}
+
+
+def feed_failures(rep: Report, aliases: dict[str, str] | None = None) -> FeedFailures:
+    """Return what ``rep``'s feed errors name as not assessed, per kind of finding.
+
+    Only errors that say a feed gave no answer are read: a failed OSV package query, a failed release-data lookup
+    and an unread ``requires_python``. A verdict that is unknown for a lasting reason (a release line
+    endoflife.date does not list) is not one of them, so it never hides a finding. A root is named the way
+    :func:`scanned_targets` names it (a scan mirror's ``<repo>.worktrees/<name>`` under its checkout, and ``~/...``
+    too under the home directory). The wording parsed here is the engine's; the effectiveness tests run the
+    engine with a failing feed, so a reworded error fails a test instead of bringing the miscount back.
+
+    Args:
+        rep: A run's report.
+        aliases: Later target name -> baseline target name, applied to the names found.
+
+    Returns:
+        The failed targets, products and image locations.
+    """
+    aliases = aliases or {}
+    packages: set[str] = set()
+    releases: set[tuple[str, str]] = set()
+    images: set[str] = set()
+    for e in rep.feed_errors:
+        if m := _OSV_QUERY_FAILED.match(e):
+            packages |= {aliases.get(n, n) for n in _root_names(_MIRROR_TARGET.sub("", m["target"].strip()))}
+        elif m := _RELEASE_DATA_FAILED.match(e):
+            name = m["target"].strip()
+            releases.add((aliases.get(name, name), OS_RELEASE if m["what"] == "OS" else m["what"]))
+        elif m := _REQUIRES_PYTHON_UNREAD.match(e):
+            name = m["target"].strip()
+            releases.add((aliases.get(name, name), "python"))
+        elif m := _IMAGE_DATA_FAILED.match(e):
+            images.add(m["location"])
+    return FeedFailures(frozenset(packages), frozenset(releases), frozenset(images))
+
+
 def section(total: Report, previous: Report | None, *, stats: PrStats | None = None,
             scanned: set[str] | None = None) -> tuple[str, PrStats]:
     """Return the summary's **Remediation effectiveness** section (counts only) and the PR counts behind it.
@@ -170,7 +263,8 @@ def section(total: Report, previous: Report | None, *, stats: PrStats | None = N
         stats: Pre-computed PR counts (tests); default: looked up from the ledger's PR URLs.
         scanned: The targets this run has a scan record for (:func:`scanned_targets`). When given with a previous
             run, the section adds the previous run's findings per outcome (:func:`compare`); None leaves them out
-            (an unscanned target must never read as remediated).
+            (an unscanned target must never read as remediated). Whatever is passed, a finding of a kind and target
+            whose feed failed in this run (:func:`feed_failures`) is carried, never counted as fixed.
 
     Returns:
         (markdown, PR counts).
@@ -189,13 +283,19 @@ def section(total: Report, previous: Report | None, *, stats: PrStats | None = N
     covered = (assessed({f.target for f in [*total.findings, *(previous.findings if previous else [])]}, scanned)
                if scanned is not None else None)
 
+    # A failed feed is not a scan either: a target with a scan record whose OSV query (or release-data lookup)
+    # failed has no findings of that kind this run, and that absence proves nothing.
+    failed = feed_failures(total)
+
     def counted(f: Finding) -> bool:
-        return f.kind != "range" and (covered is None or f.target in covered)
+        return f.kind != "range" and (covered is None or f.target in covered) and not failed.lost(f)
 
     now_keys = {f.key() for f in total.findings if counted(f)}
     before = {f.key() for f in previous.findings if counted(f)} if previous else set()
     carried = (sum(1 for f in previous.findings if f.kind != "range" and f.target not in covered)
                if previous and covered is not None else 0)
+    feed_carried = (sum(1 for f in previous.findings if f.kind != "range" and failed.lost(f)
+                        and (covered is None or f.target in covered)) if previous else 0)
     ranges = sum(1 for f in total.findings if f.kind == "range")
     fixed = len(before - now_keys) if previous else 0
     new = len(now_keys - before) if previous else len(now_keys)
@@ -223,6 +323,10 @@ def section(total: Report, previous: Report | None, *, stats: PrStats | None = N
     if carried:
         lines.insert(lines.index(next(x for x in lines if x.startswith("| Findings already fixed upstream"))),
                      f"| Previous findings on targets this run did not scan (carried, not counted above) | {carried} |")
+    if feed_carried:
+        lines.insert(lines.index(next(x for x in lines if x.startswith("| Findings already fixed upstream"))),
+                     "| Previous findings whose feed failed in this run (carried, not counted above) | "
+                     f"{feed_carried} |")
     if stats.unknown:
         lines.append(f"| PR lookups that failed (state unknown) | {stats.unknown} |")
     if previous is not None and scanned is not None:
@@ -428,7 +532,8 @@ def compare(baseline: Report, later: Report, *, scanned: set[str] | None = None,
     :data:`OPEN`, :data:`MOVED` (still there, but only under a tree :func:`detect_moves` found renamed),
     :data:`ELSEWHERE` (nothing at its place, but the later run has its key at a place no baseline finding of that
     key had: ``/root/anaconda3`` → ``/opt/anaconda3``, or a package moved to another lockfile; never remediated)
-    and :data:`NOT_ASSESSED` (its target is not in ``scanned``).
+    and :data:`NOT_ASSESSED` (its target is not in ``scanned``, or the later run's own feed errors say the feed for
+    its kind and target failed: :func:`feed_failures`. Absent because the feed gave no answer is not remediated).
 
     Args:
         baseline: The earlier run.
@@ -475,10 +580,14 @@ def compare(baseline: Report, later: Report, *, scanned: set[str] | None = None,
                 else min(peers, key=lambda p: _vkey(p[0].version) or ()))
         paired[id(pick[0])].append((g, pick[1]))
     out = Comparison(moves=moves)
+    failed = feed_failures(later, aliases)
     for f in base:
         ids = set(f.ids)
         if scanned is not None and _target(f, aliases) not in scanned:
             out.outcomes.append(FindingOutcome(f, NOT_ASSESSED, "target has no scan record in the later run"))
+            continue
+        if failed.lost(f, _target(f, aliases)):
+            out.outcomes.append(FindingOutcome(f, NOT_ASSESSED, "the later run's feed for this target failed"))
             continue
         cands = paired.get(id(f), [])
         still = [(g, m) for g, m in cands if _at_or_below(g.version, f.version) and (not ids or ids & set(g.ids))]
@@ -530,7 +639,6 @@ def scanned_targets(run_dir: Path, *, since: float | None = None) -> set[str]:
     from agentteams.vulnscan import engine   # lazy: engine is heavy and only its target name is needed
 
     out = {engine.LOCAL_TARGET}
-    home = str(Path.home())
 
     def fresh(p: Path) -> bool:
         try:
@@ -550,9 +658,7 @@ def scanned_targets(run_dir: Path, *, since: float | None = None) -> set[str]:
         except (ValueError, KeyError, TypeError):
             root = ""
         if root:
-            out.add(root)
-        if root.startswith(home + "/"):   # a repo_roots entry written as ~/... labels its findings that way
-            out.add("~" + root[len(home):])
+            out |= _root_names(root)   # a repo_roots entry written as ~/... labels its findings that way
     out |= {p.stem.removeprefix("server-") for p in filter(fresh, run_dir.glob("server-*.log"))
             if _AUDIT_DONE.search(text(p))}
     return out
@@ -648,10 +754,11 @@ def fill_baseline(previous: Report, previous_dir: Path, targets: Iterable[str], 
 
 def _covered(run_dir: Path, rep: Report, targets: Iterable[str]) -> set[str]:
     """Return the ``targets`` a run covered: a scan record (:func:`scanned_targets`), and not named by the run's own
-    feed errors (``"<target>: audit did not complete …"``), so a record an earlier run of that day left behind cannot
-    stand in for a scan the summary itself says failed."""
+    feed errors (``"<target>: audit did not complete …"``, or a failed OSV query for it: :func:`feed_failures`), so a
+    record an earlier run of that day left behind cannot stand in for a scan the summary itself says failed."""
     failed = {e.split(":", 1)[0].strip() for e in rep.feed_errors if ":" in e}
-    return assessed(targets, scanned_targets(run_dir)) - failed
+    covered = assessed(targets, scanned_targets(run_dir)) - failed
+    return covered - assessed(covered, set(feed_failures(rep).packages))   # "OSV query for <target>: …"
 
 
 def outcome_rows(cmp: Comparison) -> list[dict[str, Any]]:

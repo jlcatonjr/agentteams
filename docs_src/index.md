@@ -39,7 +39,7 @@ The rules are a short constitution that nothing an agent reads can override.
 ## See it
 
 ```bash
-pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.0.1"
+pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.4.0"
 agentteams --description brief.json --project /path/to/project --framework claude
 ```
 

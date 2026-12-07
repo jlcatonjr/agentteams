@@ -22,8 +22,11 @@ from agentteams.cli.package_switch import add_package_arguments
 from agentteams.cli.sync_switch import add_sync_arguments
 from agentteams.mcp_servers import SERVERS as _MCP_SERVERS
 from agentteams.cli.agent_doc_sync_switch import add_agent_doc_sync_arguments
+from agentteams.cli.knowledge_switch import add_knowledge_arguments
 from agentteams.cli.branch_switch import add_branch_arguments
-from agentteams.cli.dev_merge_switch import add_dev_merge_arguments
+from agentteams.cli.merge_authorization_switch import add_merge_authorization_arguments
+from agentteams.cli.key_retirement_verb import add_arguments as add_key_retirement_arguments
+from agentteams.cli.agent_runtime_switch import add_agent_runtime_arguments
 from agentteams.emit import DEFAULT_BACKUP_KEEP_LAST
 from agentteams.frameworks.registry import FRAMEWORKS, FRAMEWORK_IDS, agents_dir_for
 
@@ -102,8 +105,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "--json",
         action="store_true",
         help="With --dry-run: emit the per-file action plan as a single JSON "
-             "document on stdout. With --mcp-need-report: emit the report as JSON. "
-             "(No-op otherwise.)",
+             "document on stdout. With --mcp-need-report or --knowledge-refresh: emit the report as "
+             "JSON. (No-op otherwise.)",
     )
     overwrite_group = parser.add_mutually_exclusive_group()
     overwrite_group.add_argument(
@@ -120,7 +123,7 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="discard_user_regions",
         default=False,
         help="With --overwrite: drop the user-editable '## Project-Specific Notes' / '## Project-Specific "
-             "Rules' regions instead of carrying them into the new files (the default carries them and "
+             "Rules' / '## Project Layout' regions instead of carrying them into the new files (the default carries them and "
              "prints each one, since carried text is instruction-bearing).",
     )
     overwrite_group.add_argument(
@@ -189,9 +192,9 @@ def _build_parser() -> argparse.ArgumentParser:
              "orchestrator is re-rendered (overwrite clearance). With --update (merge) "
              "every agent gets a routing row and the orchestrator's agents: list is "
              "extended append-only, gated as `adopt-orphans-merge`: governed workspaces "
-             "only, and a signed decision whose scope is adopt-orphans-merge and whose "
-             "effect_grants list exactly agents:<slug> for the slugs a --dry-run --json "
-             "reports.",
+             "only, and a signed decision whose scope is adopt-orphans-merge, whose effect_grants "
+             "list exactly agents:<slug> for the slugs a --dry-run --json reports, and whose "
+             "derives_from names the recorded decision it descends from.",
     )
     parser.add_argument(
         "--adopt-only",
@@ -929,8 +932,8 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="reconcile_apply",
         help=(
             "With --reconcile-front-matter, take the template's value for each diverging key. "
-            "Never implied by the report: `allowed-tools` is a capability grant and widening "
-            "one is a privileged change, so it requires saying so explicitly."
+            "Never implied by the report. A value that widens a capability grant needs a 'reconcile-apply-widen' "
+            "decision naming it, else it is refused (exit 1) while the other keys still apply."
         ),
     )
     # -----------------------------------------------------------------------
@@ -1104,7 +1107,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "existing heading (e.g. a new bold block inside a kept section) is not "
             "spliced and falls back to preserve; 'warn' writes the smaller "
             "body and saves a .lost.<sid>.md.agentteams-bak recovery sidecar; 'halt' refuses the "
-            "whole-file write and lists the blocked file; 'allow' writes silently. "
+            "whole-file write, lists the blocked file, writes no sidecar, and exits 1 on a real run; "
+            "'allow' writes silently. "
             "Plan: references/plans/T2-D5-shrink-policy-2026-05-25.plan.md"
         ),
     )
@@ -1396,7 +1400,7 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="Operator-only (R5): remove AGENT's direct-write grant. Restart the runner.")
     parser.add_argument("--key-id", metavar="ID", dest="key_id", default=None,
                         help="With --sign-mcp-direct-grant: the operator key's id (its public half is installed under "
-                             "~/.config/agentteams/verify-keys/).")
+                             "~/.config/agentteams/verify-keys/). With --retire-verify-key: the key that signs the record.")
     parser.add_argument("--grant-days", metavar="N", dest="grant_days", type=int, default=None,
                         help="With --sign-mcp-direct-grant: days until the grant expires (1-30; default 7).")
     parser.add_argument("--max-writes", metavar="N", dest="max_writes", type=int, default=None,
@@ -1451,7 +1455,8 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=tuple(_MCP_SERVERS),
         default=None,
         help="Run a first-party read-only MCP server over stdio for --project (else CWD): 'recall' (query the "
-             "memory and code indexes; never refreshes them) or 'gitread' (isolated read-only git history). "
+             "memory and code indexes; never refreshes them), 'gitread' (isolated read-only git history) or 'knowledge' "
+             "(the --knowledge-refresh report as a tool; changes nothing). "
              "Launched by an MCP client from the team's catalogue entries, not by hand.",
     )
     parser.add_argument(
@@ -1726,7 +1731,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "1 otherwise. It checks signed tags, not release age, so it never clears the cooldown."
         ),
     )
-    add_dev_merge_arguments(parser)
+    add_merge_authorization_arguments(parser)
+    add_key_retirement_arguments(parser)
     parser.add_argument(
         "--pin-repos",
         dest="pin_repos",
@@ -1734,6 +1740,7 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="OWNER/REPO[,...]",
         help="With --verify-toolchain-pin: more repositories whose pins must be checked; each must be pinned in LOCKFILE.",
     )
+    add_agent_runtime_arguments(parser)
     parser.add_argument(
         "--allowed-signers",
         dest="allowed_signers",
@@ -1929,6 +1936,7 @@ def _build_parser() -> argparse.ArgumentParser:
     add_fleet_arguments(parser)
     add_sync_arguments(parser)
     add_agent_doc_sync_arguments(parser)
+    add_knowledge_arguments(parser)
     add_branch_arguments(parser)
     add_goose_arguments(parser)
     add_package_arguments(parser)

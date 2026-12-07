@@ -24,7 +24,8 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
 ### Turning `write_policy` off is not a clean rollback
 
 - **What:** removing the switch from the brief and re-rendering (`--update --merge`, then
-  `--reconcile-front-matter --reconcile-apply`) restores tools, Goose extensions and the settings example. It
+  `--reconcile-front-matter --reconcile-apply`, whose widenings need a `reconcile-apply-widen` clearance)
+  restores tools, Goose extensions and the settings example. It
   leaves three things behind:
   - **(R1)** each granted agent's `mcpServers` `agentteams_runner` block, because reconcile never removes a key
     the template no longer declares;
@@ -134,6 +135,75 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
 - **Tracking:** the same CHANGELOG entry. A `verified:<evidence>` form is not in 1.1; it is planned for a later
   release.
 
+### A decision row's `expires_at`: what it does not cover
+
+- **What:** the gate refuses a `PASS` or `CONDITIONAL PASS` past its signed `expires_at`, and so do the carry-over
+  and sunset of a standing exception, the off state a spent one-shot sandbox relaxation left behind, a toolchain
+  group's `derives_from` parent and a vulnscan known entry's decision reference. Four limits remain:
+  - In an **unsigned** log the cell is not authenticated: a writer can delete it and so extend the clearance (adding
+    one only restricts). In a signed log the cell is signed, and deleting it, or its column, fails verification.
+  - The comparison uses the **clock of the machine running the gate**. Whoever controls that process's clock can
+    extend a clearance. Leave a margin for skew between the signer's and the gate's clocks.
+  - A **valid waiver** still authorizes an action whose newest `PASS` has expired: a waiver is its own clearance,
+    with its own `expires_at`, use count and signature.
+  - A row's `derives_from` **lineage** in the decisions log needs its parents recorded, not authorizing, so an
+    expired parent still counts as recorded there (it is not a live authorization). A toolchain group's parent
+    must be an authorizing row, so there an expired parent ends the group.
+- **Who:** operators who record time-bounded clearances.
+- **Workaround:** sign decision logs (a `signature` column) so the cell is bound; keep the gate's clock synchronized.
+
+### Governance reads check for symlinks by path, so a directory swapped mid-read is a race
+
+- **What:** the decision gate refuses a symlinked `references/` directory or a symlinked switch or decisions log
+  (`signing_switch.refuse_symlinked_component`): it checks each path component with `lstat`, then opens the file by
+  path, `O_NOFOLLOW` on the last component only. A directory replaced by a link between that check and the open
+  is not caught. The decisions log is also re-read by path for its format check and its rows.
+- **Writes are not affected:** they open `references/` once with `O_DIRECTORY|O_NOFOLLOW` and work relative to that
+  descriptor.
+- **Who:** only a process that can rewrite the team dir while a gate runs; such a process can already edit the
+  files themselves. Reading every governance file through one directory descriptor would close it; it needs the
+  log's format check to read from that descriptor too, so it is not in 1.3.2.
+
+### A retraction recorded in another team directory does not void this log's older clearances
+
+- **What:** some gates also read HALTs from the decisions logs of other team or surface directories in the project:
+  `--merge-pr` (`dev_merge`), the S-10 local-repository exemption and the S-10 cooldown deprecation gates, the
+  S-10 toolchain group (its own HALT and its lineage), and the sha-bound clearance check (`clearance_binding`).
+  An open HALT in any of those logs blocks. A `HALT-RETRACTED` row there does not void a clearance in this log
+  that is older than it (#616), because rows in two logs share no order and their timestamps are written by
+  agents. So once such a HALT is retracted in the other directory, this log's older clearance, or a standing
+  exception bound to it, applies again.
+- **Workaround:** record both the HALT and its retraction in the canonical governance log, the HALT first, or
+  re-sign the clearance after the retraction. A `HALT-RETRACTED` row alone there voids nothing: a retraction only
+  counts when it clears a HALT open in the same log.
+- **Decision:** the design is decided after 1.3.2. A test pins the current behaviour, so a change is deliberate.
+
+### Through 1.3.1: a clearance recorded before a HALT's retraction took effect after it (fixed in 1.3.2, #616)
+
+- **What (agentteams ≤ 1.3.1):** a PASS recorded while a HALT on the action was open (or, for a family HALT, before
+  it) cleared the action as soon as the HALT was retracted, without anyone reviewing it at retraction time.
+- **Now:** an accepted retraction of a HALT on the action, on its family or on a `derives_from` ancestor voids every
+  earlier permission for that action. A PASS or CONDITIONAL PASS older than the retraction is void, and the gate says
+  which rows; the newest matching row still decides, so a void row never falls through to an older one. A standing
+  sandbox or S-10 exception whose decision row is older than the retraction no longer carries over, and the sandbox
+  "spent off" excuse recorded before it no longer applies. `--sign-decision` refuses to sign a clearance on an id,
+  or a `derives_from` parent, under an open HALT.
+- **Who:** teams that retract a HALT and expected an older clearance or standing exception to resume. Record a
+  fresh decision after the retraction.
+- **Still open:** a waiver issued before the retraction still clears: a waiver's issue time is an unsigned
+  timestamp in another log, so it cannot be ordered against the retraction row reliably.
+
+### Through 1.3.1: a HALT on a family id did not block its instance ids (fixed in 1.3.2, #636)
+
+- **What (agentteams ≤ 1.3.1):** a HALT on `server-apply` (or on `server-apply:remove-path:<host>`) did not stop a
+  PASS on `server-apply:remove-path:<host>:<path>` from clearing it, because the HALT side matched only ids that
+  start with the action, or the action's tokens inside the HALT id.
+- **Now:** a HALT also blocks every id under its own id after a colon. Only `:` counts: a HALT on `branch` does not
+  block `branch-delete`. Such a HALT is retracted only by a `HALT-RETRACTED` row with its own id.
+- **Who:** teams whose decisions log holds an unretracted HALT on a short id that their own gates' ids extend after
+  a colon (for example `deploy` and `deploy:prod`). `--verify-integrity` and `--migrate-decision-log --dry-run`
+  list every unretracted HALT this reaches, consumer-defined ids included.
+
 ### Through 1.3.0: a HALT with no usable id blocked nothing (fixed in 1.3.1)
 
 - **What (agentteams ≤ 1.3.0):** a HALT row whose `action_reviewed` was empty, blank or punctuation only matched no
@@ -191,16 +261,17 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
 - **Tracking:** remediation log row 338 (fixed by #224). CHANGELOG `[1.0.0-rc.10]`, "1.0 must-fix set",
   "Disclosure".
 
-### The aggregate cap (constraint-relaxing-authorizations rule, clause d) is not consulted for operator-signed relaxing decisions
+### The aggregate cap (constraint-relaxing-authorizations rule, clause d) does not count signed relaxing decisions no gate registers
 
 - **What:** `exception_registry.assert_within_aggregate_cap` runs on the adopt-merge, sandbox-relaxation and S-10
   paths, and carve-outs (`.agentteams/carveouts.json`) count against the same cap both ways: when they render, and
   (since 2026-11-12) when an exception is minted and in `--audit-exceptions`. Other Ed25519-signed relaxing
-  decisions (cross-repo actions, grants) are bounded only by their own expiry.
+  decisions (cross-repo actions, grants) are bounded only by their own expiry. `--sign-decision` checks the cap for
+  every relaxing clearance, but for these it only prints a notice, and they are not counted.
 - **Who:** operators of signing-governed workspaces who sign relaxing decisions.
 - **Mitigation:** give every signed relaxing decision a short expiry, and review the decision log's open relaxing
-  rows at each release or fleet round. `--audit-exceptions` covers `references/exception-registry.json` and the
-  carve-outs pinned to the team, so it does not see these rows.
+  rows at each release or fleet round. `--audit-exceptions` covers `references/exception-registry.json`, the
+  carve-outs pinned to the team and the signed rows whose gate checks the cap, so it does not see these rows.
 - **Tracking:** remediation log row 337.
 
 ### A cap planted before the exception registry was protected stays in place
@@ -324,9 +395,63 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
   - The opt-in gate decision log (`AGENTTEAMS_GATE_LOG`, an absolute path outside the project and any git work
     tree) records each invocation. This closes the "no record" part only: the log is evidence, not the boundary.
 - **Who:** all Claude teams with the gate hook installed.
-- **Mitigation:** deny or ask WebFetch and unneeded MCP servers in your settings' permission rules. Confine egress
-  (next entry).
+- **Mitigation:** the settings example of a confined, an exclusive, or a cooperative team with the OS sandbox on
+  carries `"WebFetch"` in `permissions.ask`, so once merged every fetch prompts. A headless `claude -p` run of such
+  a team has no one to answer the prompt, so its fetches do not go through. `--check-wiring` notes when the rule is
+  not merged, when a `permissions.allow` holds a WebFetch rule, and when `permissions.defaultMode` is
+  `bypassPermissions` (how either interacts with the ask rule is not verified). For other teams, deny or ask
+  WebFetch yourself. Deny unneeded MCP servers in your settings' permission rules. Confine egress (see the network
+  egress entry below).
 - **Tracking:** remediation log rows 388 and 413. Threat model v3, section 2a.
+
+### A script written by the agent and run later passes both checks
+
+- **What:** the gate scans a Write for high-severity content and a Bash command for an egress shape. A script the
+  agent decoded in-model, written with Write (no flagged phrase in it), then run as an ordinary command
+  (`python3 tool.py`, no egress shape on the command line) passes both. What the script does when it runs is not
+  inspected.
+- **Who:** all Claude teams with the gate hook installed.
+- **Mitigation:** none in the gate. Confine network egress (the entry on network egress below), so a script that
+  runs still cannot reach an unlisted host, and review agent-written executables before running them.
+- **Tracking:** threat model v3, section 2a (`references/redteam-threat-model.md`).
+
+### The gate asks on some git config that runs a program, not all
+
+- **What:** `git-alias-config` asks on `alias.`, `push.`, `remote.`, `url.`, `credential.` and `core.hooksPath`,
+  `core.sshCommand`, `core.askPass`, `core.fsmonitor`, `agentteams.hookPython`, `agentteams.hookImportPath`, set through `git config`, `git -c` or `git --config-env`.
+  Other git configuration also runs a program and does not ask:
+  - `core.pager`, `core.editor`, `core.gitProxy`, `sequence.editor`, `diff.external`, `diff.*.textconv`,
+    `merge.*.driver`, `filter.*` and `gpg.program`, by any route;
+  - `include.path` through `git -c` (`git config include.path` asks, as `publication-channel`);
+  - `GIT_CONFIG_COUNT` and its key/value variables ask (`publication-channel`), but the reason shown names a
+    publication channel, not code execution;
+  - direct edits of the config file: a Write or Edit of `.git/config`, or a shell copy, `sed -i` or redirect into it,
+    asks; `git config -e` (or `git config edit`), which opens it in an editor, does not, and nor does an edit made
+    by an interpreter (`python3 -c "open('.git/config', 'a')…"`).
+- **Also not covered:** `git push --no-verify`, and these environment variables, none of which the gate looks at:
+  `GIT_EXEC_PATH`, `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_TEMPLATE_DIR`, `HOME`, `XDG_CONFIG_HOME` and
+  `PATH`. Each can point git at configuration or programs the agent controls. The variables that name a program
+  git runs (`GIT_EDITOR`, `EDITOR`, `VISUAL`, `GIT_SEQUENCE_EDITOR`, `GIT_PAGER`, `PAGER`, `GIT_SSH`,
+  `GIT_SSH_COMMAND`, `GIT_ASKPASS`, `SSH_ASKPASS`, `GIT_EXTERNAL_DIFF`, `GIT_PROXY_COMMAND`) ask only when assigned
+  before a `git` command on the same line; one set on an earlier line or in an earlier Bash call, by a sourced file
+  or in the session's inherited environment is not seen.
+- **Who:** all Claude teams with the gate hook installed.
+- **Mitigation:** the gate is a review prompt, not a boundary. Run with the Claude sandbox on, and review
+  `.git/config` changes before a push.
+- **Tracking:** remediation log rows 702 and 730.
+
+### A user-level gate install treats the home directory as the project
+
+- **What:** the gate takes its project root from where it is installed: the directory two levels above the hook
+  (`<project>/.claude/hooks`, `.github/hooks` or `.grok/hooks`), plus `$CLAUDE_PROJECT_DIR`. A copy installed at
+  user level, in `~/.claude/hooks`, therefore makes the home directory a project root. Every check that uses the
+  roots then covers the whole home directory: the scanner's integrity manifest is looked for there, the interpreter
+  pin may not point inside it, and `AGENTTEAMS_GATE_LOG` may not be written inside it.
+- **Who:** anyone who installs the gate in a user-level hooks directory instead of a project.
+- **Mitigation:** install the gate per project, as agentteams renders it. Put the gate log and the pinned interpreter
+  outside the home directory if a user-level copy is used.
+- **Tracking:** the gate does not restrict roots to the known layouts on purpose. Narrowing them would also drop
+  Grok's `.grok/hooks` project from the pin and integrity checks.
 
 ### The project gate policy is advisory where nothing write-protects the gate
 
@@ -347,11 +472,18 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
   - Claude Code ignores `sandbox.network.strictAllowlist` in project settings; it is honoured only in user or
     managed settings (row 410).
   - Under a user-level strict allowlist, the project's own `allowedDomains` are inert (row 414).
-  - So a repository cannot confine, or grant itself, egress.
+  - So a repository cannot confine, or grant itself, egress, and agentteams emits no project `sandbox.network`
+    block.
+  - Even a user-level strict allowlist binds only sandboxed Bash and its child processes. It does not cover MCP
+    servers, hooks, or markdown image and link URLs rendered into chat output, and a host it allows can still
+    carry data out.
 - **Who:** every team that relies on the project settings for network confinement.
 - **Mitigation:** set the allowlist in user or managed settings, or wrap the session in
   `sandbox/confine-run.sh --egress deny` (or `proxy`). `--egress proxy` on Linux needs a network namespace that
-  `egress-netns-wiring.sh` creates, and that script is not in the repository.
+  `egress-netns-wiring.sh` creates, and that script is not in the repository. `--check-wiring` reports, from the
+  project and user settings, whether a strict allowlist is set (`UNCONFINED` or `UNKNOWN` otherwise; `NOT IN
+  EFFECT` when `sandbox.enabled` is not `true` or `allowUnsandboxedCommands` is not `false` in the effective
+  settings), and names a project-scoped `strictAllowlist` as ignored. It does not read managed settings or see an outer wrapper.
 - **Tracking:** remediation log rows 387, 410 and 414.
 
 ## Codex (`--framework codex`)
@@ -401,14 +533,23 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
   ([`interop_write_policy`](api-reference/interop-write-policy.md#codex-imports-since-2026-10-27); found by
   mathAgents).
 
-### The Codex role gate is not pinned to a codex-cli version
+### The Codex role gate runs only on the codex-cli versions it was tested on
 
-- **What:** the generated role gate reads Codex's hook input, including fields Codex does not document. A future
-  codex-cli release could change those fields, and nothing in the gate or the launcher detects that.
-- **Who:** Codex teams under `write_policy: orchestrator-only`.
-- **Workaround:** pin codex-cli yourself, and re-run your launcher checks after any Codex upgrade.
-- **Tracking:** 1.0 known limitation. A version pin that fails closed on an untested codex-cli is planned for 1.0.x
-  (found by baseAgent).
+- **What:** the generated role gate reads Codex's hook input, including fields Codex does not document, and a
+  codex-cli release could change them. So `.codex/confined-run.example.sh`, when it starts the gate (under
+  `write_policy: orchestrator-only`, or with WASM on), refuses to launch unless `codex --version` reports exactly a
+  tested version (today `codex-cli 0.160.1`). An unreadable answer, an error or no answer within 10 seconds also
+  refuses. There is no switch to run an untested version: a version is added only in an agentteams release, after
+  the hook probes are re-run on it.
+- **Who:** Codex teams under the role gate that run a newer or older codex-cli. Until agentteams lists their
+  version, the runner refuses every launch.
+- **Workaround:** install a tested version (for example `npm install -g @openai/codex@0.160.1`), or update
+  agentteams to a release that lists yours.
+- **Residual:** the runner resolves `codex` once, refuses it inside the project, `CODEX_HOME` or a write root, and
+  starts exactly that path, but it trusts what that program says about itself. A wrapper outside those paths that
+  prints a tested version while starting another release passes. `codex --version` runs outside the launcher, as
+  the operator; a check that times out is killed, but a child process it started is not.
+- **Tracking:** 1.0 known limitation, now a refusal (found by baseAgent).
 
 ## Copilot (`--framework copilot-vscode`, `--framework copilot-cli`)
 
@@ -565,6 +706,22 @@ The verdict agentteams records per framework is `wasm_enforcement` in the team m
 - **Who:** teams that move a WASM team between frameworks.
 - **Workaround:** re-render on the target framework from the brief (`--description … --framework <fw>`).
 - **Tracking:** WASM sandbox plan P13 (open items).
+
+### Convert and interop emit no OS sandbox boundary
+
+- **What:** `--convert-from` and `--interop-from` convert agent files only. They build the target from a stub
+  manifest (the project name and the files written), so the brief's OS boundary does not reach it: no OS sandbox
+  launcher (`sandbox/confine-run.sh`), no session sandbox settings, no protected-path or egress rules.
+  (`--interop-from --description` carries only `privilege_profile`, and only to codex, for its role-gate
+  instructions.) A team that had an OS boundary on its source framework has none on the target until it is
+  rendered there.
+- **Who:** teams with `privilege_profile`, `os_sandbox` or `workspace_write_roots` set that move between
+  frameworks with a one-shot conversion.
+- **Workaround:** render on the target framework from the brief (`--description … --framework <fw>`), or use
+  multi-sync, which carries the brief's privilege settings in `team.cai.json` (`privilege`) and re-emits the
+  sandbox files on each projection.
+- **Tracking:** by design: one-shot conversion converts agent files only; multi-sync is the path that carries the
+  boundary (`team.cai.json` `privilege`).
 
 ### Several standing sandbox exceptions can hit the aggregate cap
 

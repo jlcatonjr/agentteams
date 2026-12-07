@@ -73,6 +73,23 @@ CAVEATS
   but it does mean a stale list turns into hard errors, not degraded routing.
 * Secrets: the ``Authorization`` header is relayed verbatim and never logged.
 
+TOOL-CALL SERIALIZATION REPLAY (2026-12-04)
+-------------------------------------------
+A structured variant of the dead-turn defect occurs when every intended tool call
+serializes as a repeated identical ``toolRequest`` (for example ``load_skill("recall")``
+replayed 16+ times). Before changing routing, separate the three root causes with a
+fresh-session discriminating test (one deliberate ``load_skill`` call followed by a
+trivial ``shell`` call such as ``pwd``):
+
+* **H1 (Harness call-replay):** ``pwd`` replays ``load_skill`` -> upstream Goose bug;
+  routing cannot fix it (use ``scripts/goose-run-resilient.py``'s fail-closed replay
+  HALT on ``goose run`` CLI sessions; note that ``goose acp``, Goose Desktop, and the
+  VS Code extension are outside CLI-wrapper observability).
+* **H2/H3 (Model or provider serialization mangling):** ``pwd`` executes cleanly in a
+  fresh session -> isolate the offending backend by narrowing ``--only`` to backends
+  verified clean for the active model, or switching models if all backends exhibit the
+  replay.
+
 IMAGE INTERCEPTION (2026-08-13)
 -------------------------------
 Standing operator policy: **raw image content never leaves this machine.** Every

@@ -238,7 +238,7 @@ def _parse_capability_list(raw: str, *, key: str | None = None) -> frozenset[str
     if key is not None and key in _SCALAR_CAPABILITY_KEYS:
         return None
 
-    match = _FM_LIST_RE.match(text)
+    match = _FM_LIST_RE.fullmatch(text)
     if match:
         items = _FM_LIST_ITEM_RE.findall(match.group(1))
         return frozenset(items) if items else None
@@ -247,7 +247,7 @@ def _parse_capability_list(raw: str, *, key: str | None = None) -> frozenset[str
         return None  # a malformed list shape, not a scalar list — do not guess
 
     parts = [p.strip() for p in text.split(",")]
-    if not all(parts) or not all(_FM_SCALAR_LIST_ITEM_RE.match(p) for p in parts):
+    if not all(parts) or not all(_FM_SCALAR_LIST_ITEM_RE.fullmatch(p) for p in parts):
         return None
     if len(parts) == 1 and key is None:
         return None  # ambiguous without a key — see Args
@@ -419,7 +419,7 @@ def _merge_front_matter(
                     f"front matter: {key!r} on disk GRANTS MORE than the template — extra: "
                     f"{extra}. Not applied: {why}. Review it, then set `{key}: {template_value}` to "
                     f"revoke. (`agentteams --reconcile-front-matter` lists every front-matter divergence in "
-                    f"the team; `--reconcile-apply` applies ALL of them, in both directions.)"
+                    f"the team; `--reconcile-apply` applies them, a widening only under a recorded clearance.)"
                 )
                 continue
 

@@ -699,8 +699,9 @@ author name. It applies to both authorization paths (PASS and HALT-RETRACTED).
   — no team breaks by surprise. A present-but-unreadable switch fails **closed** (it will
   not silently disable itself).
 - **Migration edge:** turning it on also stops any **existing** unsigned authorizations in
-  that workspace's decisions log from clearing until signing is activated (add a `signature`
-  column, or set `AGENTTEAMS_DECISION_SIGNING_KEY`).
+  that workspace's decisions log from clearing until the log can carry signed rows (migrate
+  it with `agentteams --migrate-decision-log --output <team dir> --yes`, then sign them with
+  `--sign-decision`), or set `AGENTTEAMS_DECISION_SIGNING_KEY`.
 
 > **Known residual (honest ceiling).** `references/agent-privilege.json` sits inside the
 > agent write root, so an agent with Write could disable the control by setting it `false`
@@ -759,6 +760,74 @@ out drops that team's HALTs, so keep governing teams in a generated team locatio
 **`AGENTTEAMS_DECISION_SIGNING_KEY` applies to the whole process.** If it is exported in a shell, every decisions log
 that process touches becomes signing-active, including the main team's. Set it only for the sign-off command itself,
 or rely on the gates log's `signature` column alone.
+
+### Gates-only mode
+
+A gates-only dir as described above still accepts what any team dir accepts: an HMAC-signed PASS, an unsigned PASS
+while signing is inactive, and waivers. Anyone holding the shared HMAC secret can therefore mint a sign-off there.
+Opt in to the stricter mode by committing an empty file `references/clearance-gates-only.marker` in that team dir.
+
+> **Before adding the marker, make sure the repository has an `origin` remote whose default branch resolves
+> (`git rev-parse refs/remotes/origin/HEAD`).** Where it does not (no remote, a remote not named `origin`, no
+> `origin/HEAD`), the mode stays on once the marker was ever committed and cannot be turned off there: it is
+> permanent unless an `origin` remote is added later and the deletion reaches its default branch.
+
+While the mode is on, the security gate (`check_clearance`, `--check-clearance`, every destructive-action gate that
+reads that dir):
+
+- refuses an authorizing row (`PASS`, `CONDITIONAL PASS`, `HALT-RETRACTED`) whose signed `sig_scheme` is not
+  `ed25519`: HMAC-signed rows and unsigned rows alike. A refused retraction retracts nothing, so its HALT stays open;
+- reads no waiver at all: not for an action, not even with a valid signed row beside it (the row clears and the
+  waiver is not spent), and not the `security-intel-freshness` waiver, so a render with stale security intelligence
+  is refused. Each gate check prints `only operator Ed25519-signed rows clear; waivers are not read`, and
+  `--verify-waivers` marks every row `not consulted (gates-only team dir)` (its validity and exit code unchanged);
+- still honours a `HALT` unsigned, and still verifies an Ed25519 row against `references/authorized-verify-keys/`
+  as everywhere else: a row signed by a key that is not there, by another key under a rostered `key_id`, or by a
+  retired key outside its snapshot, is refused.
+
+**Turning it on** narrows, so anyone may do it, and any entry at the marker path counts: a file, a symbolic link
+(even a dangling one), a directory, an untracked or git-ignored file. A marker path that cannot be stat'd keeps the
+mode on.
+
+**Turning it off** relaxes, so it follows the `signing-governed.marker` ratchet: delete the marker, commit, and get
+the deletion onto the upstream default branch (a reviewed pull request). Until then the mode stays on while git
+still has the marker in the index, in `HEAD`, in the branch's upstream or in `origin/HEAD`, asked of every repository
+enclosing the team dir (a repository planted inside the project does not hide the outer one). Three rules are
+stricter than for the signing-governed marker:
+
+- where `origin/HEAD` does not resolve and any commit touches the marker path, the mode stays on (see the note
+  above). After `git remote set-head origin -d`, or in a clone made without it, run
+  `git remote set-head origin --auto` once the deletion is merged;
+- **a git failure turns the mode on.** Wherever a `.git` encloses the team dir, any git error, timeout or missing
+  `git` reads as on, whatever the dir holds, and prints `gates-only marker: git failed ... (fail-closed)`. So **a
+  team that never added the marker can have its HMAC-signed and unsigned clearances and its waivers refused while
+  git is failing** there (a malformed git config, `safe.directory` refusing the repository, `git` not on `PATH`).
+  Fix git and the gate decides as before. This includes a stray, empty or unreadable `.git` in the team dir or any
+  folder above it: git cannot read it, so the gate prints `gates-only marker: git failed for <team dir> (<git's
+  message>); treating it as gates-only (fail-closed)` and refuses that team's HMAC-signed and unsigned rows and its
+  waivers even though it never added the marker. Remove the stray `.git` (or make it readable) and the gate decides
+  as before;
+- git runs with a scrubbed environment (no inherited `GIT_DIR`, `GIT_CONFIG_*`, ...), without replace objects and
+  without grafts (`GIT_GRAFT_FILE` points at an empty file, so neither the variable nor `.git/info/grafts` can cut
+  the marker's history).
+
+A team dir with no enclosing `.git` at all has no ratchet: the mode follows the marker file there, on while it
+exists and off once it is deleted.
+
+**Outside the mode.** These keep working in a gates-only team dir and are not decision-row clearances:
+
+- management directives: they cannot clear a destructive action, lift a HALT or change governance;
+- a vulnscan known entry whose `decision_ref` names an unsigned row: the entry's own Ed25519 signature is the
+  authority;
+- the sandbox relaxation gate's `pre-governance` carry-over, which clears a `sandbox-os-off` switch that predates
+  governance with no row;
+- the gate hook's own log, which records decisions for audit only.
+
+**Limits.** An agent that can write `.git` can point `origin/HEAD` at a commit without the marker, or plant a
+`.git/shallow` file listing the deletion commit, which cuts the marker's history the way a graft would; this is the
+same class of residual as the signing-governed marker. The mode decides which rows may clear, not which keys verify:
+protect `authorized-verify-keys/` as before. A shallow clone made after the deletion reached the default branch
+reads as off, which is correct.
 
 ## Limits (be honest about these)
 

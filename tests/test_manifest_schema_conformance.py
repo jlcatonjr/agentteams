@@ -160,6 +160,8 @@ def test_declared_but_unemitted_fields_are_conditional_not_dead(schema):
         "wasm_wiring",
         # P08: the normalised wasm_runtime block (--framework wasm runtime.json), carried only when the brief has it.
         "wasm_runtime",
+        # #508: the normalised agent_runtime block, carried only when the brief has it.
+        "agent_runtime",
         # P13: the per-provider native-exec verdict, recorded after the emit and only while WASM is on.
         "wasm_enforcement",
         # R6: carried only under the switch and only when the brief grants agentteams_runner.
@@ -176,6 +178,8 @@ def test_declared_but_unemitted_fields_are_conditional_not_dead(schema):
         "resolve_deny_read_abspath",
         # Follow-up #8 phase 2 opt-in: emitted only when the description sets it true.
         "protect_prompt_roots",
+        # Memory-index opt-in: emitted only when the brief keeps gitignored files (a JSON true).
+        "memory_index_include_ignored",
         # CC-2 opt-out: set by the CLI layer (generate.py) from --allow-fallback-fail-open
         # after build_manifest returns; emitted only when true.
         "fallback_fail_open",

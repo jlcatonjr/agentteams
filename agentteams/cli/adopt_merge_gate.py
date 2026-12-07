@@ -34,11 +34,11 @@ from agentteams.atomicio import _atomic_write_text as atomic_write_text
 from agentteams.cli import security_gate
 from agentteams.cli.decision_log import _enforce_decision_signing
 from agentteams.cli.exception_registry import ExceptionRegistryError, assert_within_aggregate_cap
+from agentteams.slugs import AGENT_SLUG_RE as _SLUG_RE
 
 #: The gate action id. Distinct from ``overwrite`` so neither clearance satisfies the other.
 ACTION = "adopt-orphans-merge"
 
-_SLUG_RE = re.compile(r"[a-z0-9][a-z0-9-]*")  # used with fullmatch: "$" would accept a trailing newline (#473)
 _FRONT_MATTER_RE = re.compile(r"\A---[ \t]*\n(.*?\n)---[ \t]*\n", re.S)
 _AGENTS_BLOCK_RE = re.compile(r"^agents:[ \t]*\n((?:[ \t]+-[ \t]*\S[^\n]*\n)+)", re.M)
 _AGENTS_ITEM_RE = re.compile(r"^([ \t]+)-[ \t]*['\"]?([^'\"\s]+)['\"]?[ \t]*$", re.M)

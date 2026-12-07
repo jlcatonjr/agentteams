@@ -654,7 +654,7 @@ class PipeChildHost:
             raise DelegationError(str(reply.get("code", "refused")), str(reply.get("error", "child-open refused")))
         run_id = reply.get("run_id")
         try:
-            if not isinstance(run_id, str) or not P.RUN_ID_RE.match(run_id) or type(reply.get("depth")) is not int:
+            if not isinstance(run_id, str) or not P.RUN_ID_RE.fullmatch(run_id) or type(reply.get("depth")) is not int:
                 raise ValueError("bad child-open reply")
             spec = spec_from_dict(reply.get("spec"))
             dropped = tuple(str(d)[:200] for d in reply.get("dropped", []))[:64]
@@ -918,7 +918,7 @@ def verify_tree(project_root: str | Path, root_run_id: str) -> TreeReport:
         for rec in recs:
             if rec.get("kind") == "delegate-start":
                 child = rec.get("child_run_id")
-                if not isinstance(child, str) or not P.RUN_ID_RE.match(child) or child in expected:
+                if not isinstance(child, str) or not P.RUN_ID_RE.fullmatch(child) or child in expected:
                     errors.append(f"{rid}: delegate-start names a bad or repeated child")
                     continue
                 starts[child] = rec
@@ -947,7 +947,7 @@ def verify_tree(project_root: str | Path, root_run_id: str) -> TreeReport:
         errors.append(f"cannot list the runs dir for orphans ({exc.strerror or exc})")
         names = []
     for name in names:
-        if name in tree or not P.RUN_ID_RE.match(name):
+        if name in tree or not P.RUN_ID_RE.fullmatch(name):
             continue
         try:
             recs = _read_records(base / name / TRANSCRIPT_NAME)[:1]

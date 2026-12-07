@@ -26,7 +26,7 @@ agentteams [--description PATH] [--project PATH] [--framework NAME]
            [--scan-security] [--check-budget] [--self] [--allow-external-self-output]
            [--post-audit] [--auto-correct] [--enrich]
            [--strict-manual-placeholders] [--no-strict-manual-placeholders]
-           [--no-backup] [--shrink-allow FILE:FENCE@DIGEST] [--shrink-policy {preserve,warn,halt,allow}]
+           [--no-backup] [--shrink-allow FILE:FENCE@DIGEST] [--shrink-policy {preserve,additive,warn,halt,allow}]
            [--list-backups] [--restore-backup TIMESTAMP]
            [--add-fence-markers PATH] [--in-place]
            [--prune-backups [KEEP]] [--keep-within-days DAYS] [--backup-mirror DIR]
@@ -67,8 +67,8 @@ Target agent framework. Choices: `copilot-vscode` (default), `copilot-cli`, `cla
 | `copilot-cli` | `.agent.md` with YAML front matter (same shape as `copilot-vscode` since the P1 convergence 2026-08-15) | Copilot CLI custom agents; handoff sections/keys stripped (VS-Code-desktop-only), preserved in `references/runtime-handoffs.json` when present |
 | `claude` | Claude front matter `.md` | Claude Projects; output includes `CLAUDE.md` instructions and preserves handoffs in `references/runtime-handoffs.json` when present |
 | `goose` **(beta)** | Recipe YAML (`.goose/recipes/*.yaml`) | Block / AAIF Goose recipes; orchestrator delegates via `sub_recipes`, deeper edges become `summon` `load(...)`; team brief written to repo-root `AGENTS.md` + `.goosehints`. Handoffs are encoded natively in the recipes (no `runtime-handoffs.json` sidecar). **Beta** — see the feature-support matrix below |
-| `agents-md` | Plain `.md` | Cross-tool **AGENTS.md** standard (AAIF / Linux Foundation). Emits a single framework-neutral repo-root `AGENTS.md` — the canonical file read by ~10 tools (Continue, Cursor, Cline, Codex, Zed, Aider, …) — plus per-specialist detail under `.agents/`. Routing preserved in `references/runtime-handoffs.json`. Generate-only for convert/bridge; the CAI interop path supports it as a target (best-effort: its rendered output carries no front matter). |
-| `codex` | TOML `.toml` | OpenAI Codex CLI. Emits Codex custom agents as `.codex/agents/<slug>.toml` (`name`, `description`, `developer_instructions`, `sandbox_mode = "read-only"` for read-only roles; no model/provider/approval keys). The repo-root `AGENTS.md` is written only when absent or already Codex-generated; a shared or project-owned one is skipped with a notice. Under `write_policy: "orchestrator-only"`, a goose-generated `AGENTS.md` gets only the `codex_write_policy` block (the top-level session's "Write Policy: You Are the Orchestrator" section), and goose's re-render keeps it; a hand-written one is never written, and the block goes to `.codex/examples/AGENTS.codex-write-policy-block.md` with a notice. `config.toml` MCP server emission is opt-in via `--target-host-features codex:mcp` (see [`codex_mcp_emit`](api-reference/codex-mcp-emit.md)). Same generate-only convert/bridge posture as `agents-md`. |
+| `agents-md` | Plain `.md` | Cross-tool **AGENTS.md** standard (AAIF / Linux Foundation). Emits a single framework-neutral repo-root `AGENTS.md` — the canonical file read by ~10 tools (Continue, Cursor, Cline, Codex, Zed, Aider, …) — plus per-specialist detail under `.agents/`. Routing preserved in `references/runtime-handoffs.json`. Not a convert target; a bridge writes only its pair-dir artifacts (no `AGENTS.md`); the CAI interop path supports it as a target (best-effort: its rendered output carries no front matter). |
+| `codex` | TOML `.toml` | OpenAI Codex CLI. Emits Codex custom agents as `.codex/agents/<slug>.toml` (`name`, `description`, `developer_instructions`, `sandbox_mode = "read-only"` for read-only roles; `model` / `model_reasoning_effort` only when the brief's `agent_runtime` sets them; no provider or approval keys). The repo-root `AGENTS.md` is written only when absent or already Codex-generated; a shared or project-owned one is skipped with a notice. Under `write_policy: "orchestrator-only"`, a goose-generated `AGENTS.md` gets only the `codex_write_policy` block (the top-level session's "Write Policy: You Are the Orchestrator" section), and goose's re-render keeps it; a hand-written one is never written, and the block goes to `.codex/examples/AGENTS.codex-write-policy-block.md` with a notice. `config.toml` MCP server emission is opt-in via `--target-host-features codex:mcp` (see [`codex_mcp_emit`](api-reference/codex-mcp-emit.md)). Same convert and bridge posture as `agents-md`. |
 | `grok` **(beta)** | Claude-compatible front matter `.md` | xAI Grok Build (`grok` CLI). Emits custom agents as `.grok/agents/<slug>.md` with `name`, `description`, `tools` (Claude tool vocabulary; `Task`→`Agent`, `TodoWrite` dropped, an unknown name refuses the render) plus `injectDefaultTools: false` and `mcpInheritance: none`, which make `tools:` the declared exact limit for built-in tools (no live negative test yet; see STABILITY section 6); MCP servers are not limited: an agent run with `grok --agent` reaches every configured one, since `mcpInheritance` limits only subagents (live, 2026-11-10). `name:` values match the Claude render (whether a `.grok/agents` file shadows its `.claude/agents` twin is not confirmed). A scoped tool entry and `MCPTool` are dropped (each makes Grok Build discard the list and widen the agent); because Grok Build ignores `disallowedTools`, every denied tool is left out of `tools:`; a `[GROK-SCOPE]` notice names each change. Run an agent as `grok --agent .grok/agents/<slug>.md`: custom agents are not resolved by name and cannot be spawned as subagents in the pinned release. The repo-root `AGENTS.md` is co-owned: written in full only when absent or Grok-generated; in a Codex/goose/agents-md/fenced file only the `grok_runtime` block is added or refreshed; a hand-written file is never written (the block goes to `.grok/examples/AGENTS.grok-block.md`). Codex posture: an interop target and source and an absorb source; convert and bridge refuse `grok`. Pinned to Grok Build `FORMAT_SPECS["grok"].pinned_version`; see `references/grok-agent-infrastructure-expert.md`. |
 | `wasm` **(beta)** | Strict front matter `.md` | agentteams' own WASM agent runtime (no vendor CLI). Emits `.agentteams-wasm/agents/<slug>.md` (`name`, `description`, `tools` in the runtime vocabulary, `model` = a tier, `delegates`), `.agentteams-wasm/TEAM.md`, `grants.json`, `runtime.json` and `README.md`, and hashes them into the control-plane lock `.agentteams/wasm-team.lock.json`. The framework choice turns WASM confinement on (reason `framework`); an explicit `--wasm-sandbox off` or `wasm_sandbox.enabled: false` refuses. Run an agent with `--run-wasm-agent`. Generate-only. See [WASM agent runtime](wasm-agent-runtime.md). |
 | `canonical` | Exploded CAI directory | Durable on-disk canonical format (`team.cai.json` + `agents/<slug>.md` + `skills/<slug>/SKILL.md` + `references/**`), default `<project>/.agentteams/canonical/`. Interop-only: there is no generate/convert/bridge path for it. |
@@ -85,8 +85,8 @@ Target agent framework. Choices: `copilot-vscode` (default), `copilot-cli`, `cla
 | `copilot-cli` | ✓ | ✓ | ✓ | ✓ |
 | `claude` | ✓ | ✓ | ✓ | ✓ |
 | `goose` **(beta)** | ✓ | ✓ <sup>1</sup> | ✓ <sup>2</sup> | ✓ |
-| `agents-md` **(beta)** | ✓ | ✗ <sup>3</sup> | ✓ <sup>3</sup> | ✗ <sup>3</sup> |
-| `codex` **(beta)** | ✓ | ✗ <sup>3</sup> | ✓ <sup>3</sup> | ✗ <sup>3</sup> |
+| `agents-md` **(beta)** | ✓ | ✗ <sup>3</sup> | ✓ <sup>3</sup> | ✓ <sup>3</sup> |
+| `codex` **(beta)** | ✓ | ✗ <sup>3</sup> | ✓ <sup>3</sup> | ✓ <sup>3</sup> |
 | `grok` **(beta)** | ✓ | ✗ <sup>5</sup> | ✓ <sup>5</sup> | ✗ <sup>5</sup> |
 | `wasm` **(beta)** | ✓ | ✗ <sup>6</sup> | ✗ <sup>6</sup> | ✗ <sup>6</sup> |
 | `canonical` | ✗ <sup>4</sup> | ✗ <sup>4</sup> | ✓ <sup>4</sup> | ✗ <sup>4</sup> |
@@ -104,7 +104,7 @@ Target agent framework. Choices: `copilot-vscode` (default), `copilot-cli`, `cla
 
 <sup>2</sup> `--interop-from … --framework goose` is supported as of the durable-canonical-agent-format plan (Phase F): CAI captures handoffs and the goose adapter renders `sub_recipes` from them natively. Goose recipe configuration (`recipe_parameters` / `recipe_response` / `recipe_retry`, builtin extension scoping) round-trips through the CAI `framework_extensions.goose` bucket.
 
-<sup>3</sup> `agents-md` / `codex` are generate-only for the convert/bridge paths (their instructions-file emission would mislabel there), but the CAI interop path supports them as targets: `import_from_cai` writes the framework-owned `AGENTS.md` beside the target agents dir. Import from an agents-md source is best-effort by nature — no front matter means capabilities/handoffs land inferred-or-empty, surfaced via `compatibility-report.md` in bundle mode. A codex source (`.codex/agents/*.toml`) round-trips description, tools and handoffs through its `codex_translation` block.
+<sup>3</sup> `agents-md` / `codex` are not convert targets (their instructions-file emission would mislabel there). As bridge targets they write only the pair-dir artifacts under `references/bridges/<source>-to-<target>/`, like `generic`: no `AGENTS.md` is created or relabelled. The CAI interop path supports them as targets: `import_from_cai` writes the framework-owned `AGENTS.md` beside the target agents dir. Import from an agents-md source is best-effort by nature — no front matter means capabilities/handoffs land inferred-or-empty, surfaced via `compatibility-report.md` in bundle mode. A codex source (`.codex/agents/*.toml`) round-trips description, tools and handoffs through its `codex_translation` block.
 
 <sup>4</sup> `canonical` is an interop-only pseudo-framework — the durable exploded CAI directory (`team.cai.json` + `agents/` + `skills/` + `references/`). Export: `--interop-from <src> --framework canonical`. Import: `--interop-from <canonical dir> --interop-source-framework canonical --framework <target>`. Bundle mode is refused for the canonical target; its carried MCP servers re-validate against `mcp-server.schema.json` (security-review hard gates included) at import time.
 
@@ -444,13 +444,14 @@ standalone mode (`agentteams/cli/decision_log_migrate.py`) that works with `--se
 - **Superset header.** Every existing column stays in place. Each column of
   `decision_log.SIGNED_DECISION_COLUMNS` the header lacks is appended, in that order (for the legacy header:
   `date`, `scope`, `evidence`, `author`, `derives_from`, the seven `effect_*` columns, `text_digest`,
-  `sig_scheme`, `key_id`, `signature`), so no cell of a signed row is dropped. `prev_digest` is never added: hash chaining is opt-in on
+  `expires_at`, `sig_scheme`, `key_id`, `signature`), so no cell of a signed row is dropped. `prev_digest` is never added: hash chaining is opt-in on
   that column, and the legacy rows were never chained. The migrated header still classifies as the same schema
   kind.
 - **`text_digest` is added empty.** It binds a signed row's `conditions` and `evidence` into its signature
   (`sha256:` of `f"{len(c)}:{c}{len(e)}:{e}"` over the stripped texts, with lengths in UTF-8 bytes; a text holding `\x1f` is refused). Filling it on an existing row would change that
   row's signed payload and void its signature, so the migration never does; `--sign-decision` fills it on each new
   row. A log migrated before `text_digest` existed gains just that column on a re-run.
+- **`expires_at` is added empty.** A row without it never expires, exactly as before. A log migrated before the column existed gains it on a re-run; `--sign-decision` refuses a spec that sets `expires_at` until then.
 - **Byte-preserving, rows padded.** The header line is rewritten as text (its line ending is kept). Each data
   line keeps its bytes as a prefix; a row narrower than the new header gets empty cells (`,`) appended at its
   end, so `governance_logs.append_row` accepts the migrated log. Only rows short by trailing signing columns are
@@ -538,6 +539,12 @@ else the working directory, and the brief found there. The report covers:
   - or is no longer governed, because no governing ref still holds the marker.
 
   A removed team dir gets one INFO line instead. The WARN repeats until the marker is restored.
+- **Constitutional gate (WARN):** where a Claude gate was emitted, `wired in project settings` (INFO), or
+  `NOT WIRED` / `UNKNOWN` with the reason: no `hooks.PreToolUse` entry in `.claude/settings.json` or
+  `settings.local.json` runs it, `disableAllHooks` there, a missing hook script, or an unreadable settings file. It
+  reads files only. Not checked, and said so: user-level and managed Claude settings (which can disable hooks), the
+  hook script's content, and the interpreter (`--check-wiring` checks that and gives the fix). A Claude generate or
+  `--update` prints one `NOTE` line when the gate is not wired.
 
 Exits `1` when any FAIL is reported.
 
@@ -579,6 +586,10 @@ The index is written in a compact one-line-per-entry layout. When it is larger t
 Query an existing `references/memory-index.json` and print ranked hits (title, path, score, snippet). Exits `0` when at least one hit is found and `1` when no matches are found.
 
 The query is read-only. A stale index (a source changed, added or removed since the build) is reported on stderr with the reason and is never rebuilt; run `--refresh-index`. Without `--description`, or with one that doesn't exist, the project's brief is found under `--project` (else the working directory): `.agentteams/brief.json`, then `brief.json`, then `.github/agents/_build-description.json`. A symlinked brief, or one whose `existing_project_path` names another project, is not used. When the selected surface has no index, another surface's copy is queried and named on stderr.
+
+When the brief sets `memory_index_query_log: true`, each query is also appended to the local log
+`.agentteams-local/memory-index-queries.jsonl`, a folder that ignores itself in git. It is off by default; see
+[`memory_index_query_log`](api-reference/memory-index-query-log.md).
 
 ### `--query-k N`
 
@@ -668,6 +679,12 @@ Standalone: install (or sentinel-merge) the pre-commit hook that refreshes
 Idempotent, and it preserves any pre-existing hook body outside its sentinel markers. Target
 repo resolved from `--output` / `--project`, defaulting to the current directory.
 
+In an agent session (one of the agent-host variables `update_lock.INVOKER_ENV_MARKERS` names, such as `CLAUDECODE`
+or `GOOSE_SESSION_ID`, is set) the hook does not refresh or stage the two maps, because they are built from the
+working tree and would carry other sessions' uncommitted edits into the commit. It prints one line instead. Set
+`git config agentteams.hookAgentRefresh true` to keep the refresh there. The env-file guard and the API impact check
+run as usual. Hooks installed earlier change only when reinstalled.
+
 ### `--no-git-hooks`
 
 Opt **out** of the default behaviour where a successful generate or update auto-installs that
@@ -737,6 +754,13 @@ On macOS it also reports the runner's exec allowlists (the operator `confined_pr
 brief's, and each gate's `exec`). For each xcrun launcher in `/usr/bin` it prints the real tool and helper
 paths the Seatbelt profile will allow (the real tool as a `literal`, git's helpers as a `subpath`). When they can't be resolved it prints a `WARNING` naming the
 launcher: confined calls to it will fail (exit 71). These lines are advisory and don't change the exit status.
+
+On a Claude team it also compares the live `.claude/settings.json` session keys with the brief's `agent_runtime`:
+`model`, `env.CLAUDE_CODE_SUBAGENT_MODEL` and `effortLevel` against the values the settings example carries. Each
+difference is one `warning:` line, for example `warning: .claude/settings.json effortLevel is 'high'; the brief sets
+orchestrator effort 'medium'`. A missing key is reported as not set. Only a recognised effort level is echoed from the
+live file; a live model is never printed. An orchestrator effort of `max` is not compared, because `effortLevel`
+does not take it. These lines are advisory and don't change the exit status.
 
 ### `--os-sandbox {on,off}`
 
@@ -927,8 +951,10 @@ the on-disk fence body relative to the freshly rendered content.
   the backup directory path so the operator can recover lost
   content.
 - `halt`: log the notice, refuse the write, and list the blocked
-  file in `EmitResult.shrink_blocked` and on stderr. Returns the
-  emit step with the file untouched. Used by the self-team daily
+  file in `EmitResult.shrink_blocked` and on stderr. The file is
+  left untouched and no `.lost` sidecar is written (nothing was
+  replaced); each notice says `not written`. A real run with any
+  blocked file exits 1; a `--dry-run` only previews and exits 0. Used by the self-team daily
   script (`scripts/run_daily_security_maintenance.sh`) to enforce
   strict fence preservation. Recovery: re-run once with
   `--shrink-policy=allow` (or `warn`), commit the resulting state,
@@ -1076,7 +1102,12 @@ flipped to a false `DEFENDED` exactly that way — and only a reviewed diff tell
 scheduled job that re-baselined itself would clear its own flag every night and measure
 nothing. Refused under `--dry-run`.
 
-Record what you concluded in the affected probe's `note` field before committing.
+Record the review in `references/redteam-probe-revalidation.md` (newest first) and commit it with the
+baseline change. The command keeps a probe's `note` and `note_digest` only when its outcome and evidence are
+unchanged, and writes `note: ""` for every other probe. A note silences F-5 only for the evidence its
+`note_digest` names: the probe's current digest, which the F-5 finding prints. A note without one silences nothing.
+The accept drops a kept `note_digest` naming other evidence than the accepted one, and an outcome change on
+unchanged evidence is cleared only by the accept.
 
 ### `--redteam-freshness-check`
 
@@ -1084,7 +1115,7 @@ Search for newly disclosed AI-adversary techniques and write candidate strings �
 triage only** — to `references/redteam-freshness-candidates.md`.
 
 **Operator command, not part of the standing audit or any cycle phase.** Requires
-`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.0.1"` (never from PyPI); without it, exits `2` with a clear message. Uses
+`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.4.0"` (never from PyPI); without it, exits `2` with a clear message. Uses
 `agentteams.research.search` (a small, fixed, declared query set — never open-ended) but not
 `agentteams.research.verify`'s automated corroboration, which needs a caller-supplied LLM chat
 function this command has no plumbing for. Results are raw search output, never claimed as
@@ -1164,8 +1195,8 @@ the dispatched agent's registered prefixes and every remaining argument matches 
 
 ### `--discard-user-regions`
 
-With `--overwrite`: drop the user-editable `## Project-Specific Notes` / `## Project-Specific Rules` regions
-instead of carrying them into the new files. By default `--overwrite` carries each region and prints it,
+With `--overwrite`: drop the user-editable `## Project-Specific Notes` / `## Project-Specific Rules` /
+`## Project Layout` regions instead of carrying them into the new files. By default `--overwrite` carries each region and prints it,
 since carried text is instruction-bearing. See [`user_regions`](api-reference/user-regions.md).
 
 ### `--serve-requests`
@@ -1271,9 +1302,9 @@ ledger was truncated, or it was rewritten without the key.
 
 ### `--serve-mcp`
 
-`--serve-mcp {recall,gitread}` runs one of agentteams' first-party, read-only MCP servers over stdio for
+`--serve-mcp {recall,gitread,knowledge}` runs one of agentteams' first-party, read-only MCP servers over stdio for
 `--project` (else the current directory). An MCP client launches it from the team's catalogue entry
-(`agentteams-recall`, `agentteams-gitread`); you do not run it by hand.
+(`agentteams-recall`, `agentteams-gitread`, `agentteams-knowledge`); you do not run it by hand.
 - **`recall`:** `query_index` and `query_code` over the existing memory and code indexes. It never refreshes a
   stale index, nor does the CLI's `--query-index`; results carry the index's build time.
 - **`gitread`:** `git_log`, `git_show`, `git_diff`, `git_blame`, `git_status` in an isolated git. Repository
@@ -1281,7 +1312,11 @@ ledger was truncated, or it was rewritten without the key.
   `filter.*` is refused). There is no network (no lazy fetch) and no lock. Refs and paths are validated; time and
   output are bounded.
 
-Both hold no key, write nothing and open no network connection. See `references/non-orchestrator-mcp.reference.md`
+- **`knowledge`:** `knowledge_report`, the [`--knowledge-refresh`](#-knowledge-refresh) report as a tool, for the
+  `session-end` (default) or `manual` event. It lets an agent in any framework ask where its notes have gone
+  stale while the session is live. It never regenerates the topology graph.
+
+All three hold no key, write nothing and open no network connection. See `references/non-orchestrator-mcp.reference.md`
 (the catalogue).
 
 ### `--mcp-need-report`
@@ -1436,13 +1471,16 @@ Read-only; spends nothing. `--check-clearance SCOPE --clearance-file PATH` exits
 A HALT on the bare `SCOPE` blocks it, and HALT, author, signature and chain checks all apply. HALTs are also read from
 every generated team dir in the repository (`.claude/agents`, `.github/agents`, and the other frameworks' dirs) and from a `parent_team` the team dir declares,
 so a clearance checked in a separate gates-only dir cannot escape a main-team HALT (see
-[Gates-only team dirs](api-reference/workspace-privilege-scoping.md#gates-only-team-dirs-for-sign-off-rows)). Use the same
+[Gates-only team dirs](api-reference/workspace-privilege-scoping.md#gates-only-team-dirs-for-sign-off-rows)). A team dir
+holding `references/clearance-gates-only.marker` is in gates-only mode: only an operator Ed25519-signed row clears and
+no waiver is read (see
+[Gates-only mode](api-reference/workspace-privilege-scoping.md#gates-only-mode)). Use the same
 bytes afterwards. It exits `1` otherwise, naming the action id a clearance row
 must use. Operator scripts call it before doing anything, instead of hand-rolling a sha-bound gate.
 
 ### `--audit-exceptions`
 
-Read-only: report the health of the **constraint-relaxing exception registry** (`references/exception-registry.json`) under `--output`/`--project` (else CWD) — every *lapsed* (still `active` but past its expiry/sunset) exception and any breach of the aggregate cap (`cap.max_active_relaxing`), which the active carve-outs pinned to the team (`.agentteams/carveouts.json`) count against too. A cap other than the default is noted (`[NOTE]`, exit code unchanged): confirm you set it. Never mints or activates. Exits non-zero if the registry is unhealthy, so an aggregate/proliferation problem (impact-report finding G1) surfaces in CI rather than accumulating silently.
+Read-only: report the health of the **constraint-relaxing exception registry** (`references/exception-registry.json`) under `--output`/`--project` (else CWD) — every *lapsed* (still `active` but past its expiry/sunset) exception and any breach of the aggregate cap (`cap.max_active_relaxing`), which the active carve-outs pinned to the team (`.agentteams/carveouts.json`) count against too. A cap other than the default is noted (`[NOTE]`, exit code unchanged): confirm you set it. So is each unconsumed, Ed25519-signed relaxing `PASS` or `CONDITIONAL PASS` in the decisions log whose gate would refuse to activate it at the cap now (the adopt-merge, reconcile-widen and S-10 cooldown families, and the standing sandbox relaxations; the signature is not verified here). Never mints or activates. Exits non-zero if the registry is unhealthy, so an aggregate/proliferation problem (impact-report finding G1) surfaces in CI rather than accumulating silently.
 
 ### `--list-exceptions`
 
@@ -1450,11 +1488,38 @@ Read-only: list every entry in `references/exception-registry.json` under `--out
 
 ### `--sign-decision`
 
-**Operator-only.** Mint an **Ed25519-signed** constraint-relaxing security decision from a JSON spec (`date`, `action_reviewed`, `verdict`, the structured `effect_*` fields, `derives_from`, `key_id`, `author`) and append it to `references/security-decisions.log.csv` under `--output`/`--project` (else CWD), which must be a **team dir** — it must hold `references/agent-privilege.json` or `references/build-log.json` (e.g. `--output .claude/agents`); anything else is refused, because the gate never reads a log outside the team dir (F-2; `--project .` always names the project root and is therefore refused). The new signature is verified against that team's `references/authorized-verify-keys/<key_id>.pub.pem` before the row is appended, so a key provisioned into the wrong dir fails at mint time. When the log has a `text_digest` column (a new log does; `--migrate-decision-log` adds it), the row's `text_digest` is computed from its `conditions` and `evidence` (a spec cannot supply one) and signed, so editing that text later makes the row fail verification; into a log without the column a **constraint-relaxing** row is refused, naming `--migrate-decision-log` (so deleting the column cannot downgrade a relaxing row to an unbound one), and any other row signs as before with a one-line notice that its text is not bound. The operator private key is read from the file named by `AGENTTEAMS_DECISION_ED25519_KEYFILE` — never from an agent environment. When the variable is unset, the key for the spec's `key_id` is taken from `~/.config/agentteams/keys/decision-signing-<key_id>.pem` (the provisioning script's name), and that path is printed before the confirm gate; a set variable always wins. Before writing, it refuses a categorically non-eligible decision (one that would write a governance/trust root, such as the verify-key store) and prints the row's full **derived material effect** for a deliberate second look. This is the *only* minter of Ed25519 relaxing rows. Keep the key in `~/.config/agentteams/keys/` (the provisioning script's default; `--migrate` moves keys from the old `~/.config/agentteams/` location): every emitted sandbox read-denies that directory, so once the key lives there the key **file** is unreadable in-sandbox and running `--sign-decision` there fails closed. For the Claude arm on Linux that was verified on 2026-09-30 (PF1; Claude Code 2.1.251, Ubuntu, with Claude Code's documented bwrap AppArmor profile installed), and it holds only for the file: the environment variables `AGENTTEAMS_DECISION_ED25519_KEYFILE` and `AGENTTEAMS_*_SIGNING_KEY` **are inherited** by Claude-sandboxed commands (only `sandbox/confine-run.sh` scrubs the environment), so never export them into the shell that launches an agent. A keyfile outside `keys/`, symlinked, or wider than mode 600 draws a warning but still signs. A relaxing authorization is *valid-but-insufficient* under HMAC — only this Ed25519 signature, verified against the public key in the team's `references/authorized-verify-keys/<key-id>.pub.pem` (provisioned with the operator helper's `--team-dir`), clears the elevated path in a governed workspace. Since rc.11 the gate also dispatches on the row's signed `sig_scheme` everywhere else: a row declaring `ed25519` — any authorizing verdict, `PASS`, `CONDITIONAL PASS` or `HALT-RETRACTED`, with `enforce_decision_signing` on or off — is verified against that team's public key and never falls back to HMAC, so an operator-signed retraction clears its HALT and no `AGENTTEAMS_DECISION_SIGNING_KEY` is needed in the render environment. A failed Ed25519 check fails closed; `text_digest`, the author roster and the retraction evidence rule still apply, and HMAC rows are unchanged.
+**Operator-only.** Mint an **Ed25519-signed** constraint-relaxing security decision from a JSON spec (`date`, `action_reviewed`, `verdict`, the structured `effect_*` fields, `derives_from`, `key_id`, `author`) and append it to `references/security-decisions.log.csv` under `--output`/`--project` (else CWD), which must be a **team dir** — it must hold `references/agent-privilege.json` or `references/build-log.json` (e.g. `--output .claude/agents`); anything else is refused, because the gate never reads a log outside the team dir (F-2; `--project .` always names the project root and is therefore refused). The new signature is verified against that team's `references/authorized-verify-keys/<key_id>.pub.pem` before the row is appended, so a key provisioned into the wrong dir fails at mint time. When the log has a `text_digest` column (a new log does; `--migrate-decision-log` adds it), the row's `text_digest` is computed from its `conditions` and `evidence` (a spec cannot supply one) and signed, so editing that text later makes the row fail verification; into a log without the column a **constraint-relaxing** row is refused, naming `--migrate-decision-log` (so deleting the column cannot downgrade a relaxing row to an unbound one), and any other row signs as before with a one-line notice that its text is not bound. The operator private key is read from the file named by `AGENTTEAMS_DECISION_ED25519_KEYFILE` — never from an agent environment. When the variable is unset, the key for the spec's `key_id` is taken from `~/.config/agentteams/keys/decision-signing-<key_id>.pem` (the provisioning script's name), and that path is printed before the confirm gate; a set variable always wins. Before writing, it refuses a categorically non-eligible decision (one that would write a governance/trust root, such as the verify-key store) and prints the row's full **derived material effect** for a deliberate second look. It also refuses, before the key is read, an authorizing row (`PASS`, `CONDITIONAL PASS`, `HALT-RETRACTED`) whose author (`author`, or the log's `requesting_agent` or `owner` column, as the log will store it) is not on the team's `references/security-approvers.txt` roster (`security` when that file is absent), because the gate refuses such a row whatever its signature; a `HALT` row is not checked. It refuses, before the key is read, a `PASS` or `CONDITIONAL PASS` on an id, or on a `derives_from` parent the spec names, under an open HALT: the gate would treat that clearance as void once the HALT is retracted (#616), so retract the HALT first. A spec may set `expires_at` (ISO-8601 with an offset or `Z`, for example `2026-12-01T18:00:00Z`) on a `PASS` or `CONDITIONAL PASS`: it is signed with the row, shown before the confirm gate, and from then on the row authorizes nothing (by the clock of the machine running the check; leave a margin for clock skew): the destructive-action gate refuses it, a standing exception registered from it lapses at the earlier of its sunset and `expires_at` (and does not carry over once the row has expired), the off state a spent one-shot relaxation left behind ends, a toolchain group whose `derives_from` parent has expired renders no group, and a vulnscan known entry whose decision reference has expired is void. Because the newest matching row decides, an expired row is not replaced by an older one: record a new clearance. A value without an offset, one that does not parse, one not in the future, or one on a `HALT` or `HALT-RETRACTED` is refused before the key is read. It checks the aggregate cap of relaxing exceptions (`references/exception-registry.json`) for a relaxing `PASS` or `CONDITIONAL PASS`, as if the row activated now, not counting the registry entries for its own action (its gate replaces those): a row whose gate checks the cap (the adopt-merge, reconcile-widen and S-10 cooldown families, and the standing sandbox relaxations) is refused before the key is read, and so is such a row while the registry is unreadable or holds a lapsed entry; any other relaxing row signs with a notice, because no gate registers it. For the adopt-merge and reconcile-widen families this is advisory: their gates register no entry, so a hand-written registry entry for the same action can let a row sign that the gate then refuses (the gate decides). This is the *only* minter of Ed25519 relaxing rows. Keep the key in `~/.config/agentteams/keys/` (the provisioning script's default; `--migrate` moves keys from the old `~/.config/agentteams/` location): every emitted sandbox read-denies that directory, so once the key lives there the key **file** is unreadable in-sandbox and running `--sign-decision` there fails closed. For the Claude arm on Linux that was verified on 2026-09-30 (PF1; Claude Code 2.1.251, Ubuntu, with Claude Code's documented bwrap AppArmor profile installed), and it holds only for the file: the environment variables `AGENTTEAMS_DECISION_ED25519_KEYFILE` and `AGENTTEAMS_*_SIGNING_KEY` **are inherited** by Claude-sandboxed commands (only `sandbox/confine-run.sh` scrubs the environment), so never export them into the shell that launches an agent. A keyfile outside `keys/`, symlinked, or wider than mode 600 draws a warning but still signs. A relaxing authorization is *valid-but-insufficient* under HMAC — only this Ed25519 signature, verified against the public key in the team's `references/authorized-verify-keys/<key-id>.pub.pem` (provisioned with the operator helper's `--team-dir`), clears the elevated path in a governed workspace. Since rc.11 the gate also dispatches on the row's signed `sig_scheme` everywhere else: a row declaring `ed25519` — any authorizing verdict, `PASS`, `CONDITIONAL PASS` or `HALT-RETRACTED`, with `enforce_decision_signing` on or off — is verified against that team's public key and never falls back to HMAC, so an operator-signed retraction clears its HALT and no `AGENTTEAMS_DECISION_SIGNING_KEY` is needed in the render environment. A failed Ed25519 check fails closed; `text_digest`, the author roster and the retraction evidence rule still apply, and HMAC rows are unchanged.
 
 ### `--sign-toolchain-group`
 
 **Operator-only.** Sign a first-party toolchain group file (`.agentteams/toolchain-group.json`: `version` 2, `scope`, `group`, `workspaces`, `purpose`, `sequence`, `key_id`, `derives_from`) in place with the Ed25519 decision key. It uses `--sign-decision`'s path: shape check, display of the group and every workspace, review digest and confirmation (`--confirm-review-sha256` without a terminal), preflight (key file, integrity, install location), then verification against `--output`'s `references/authorized-verify-keys/<key_id>.pub.pem` before it writes. The signature covers every field except itself. Commit the same signed bytes in every listed workspace. The file lifts Rule S-10's cooldown and the per-release pin row for releases of its repositories, in its workspaces; see the constitution's "First-party toolchain group" section.
+
+### `--retire-verify-key` / `--retire-include`
+
+**Operator-only.** `--retire-verify-key OLD --key-id NEW --team-dir DIR [--retire-include FILE ...]` retires the
+Ed25519 verify key `OLD` without revoking what it already signed. It writes
+`DIR/references/authorized-verify-keys/OLD.retired.json`: the sha256 of every signature under `OLD` in the team's
+decisions log and, at the project root, the capability-grants log, `.agentteams/carveouts.json`,
+`.agentteams/toolchain-group.json` and `.agentteams/dev-merge-authorization.json`, plus each `--retire-include` file
+(a decisions log, capability-grants log, carve-out registry, toolchain group or dev-merge authorization, repeatable;
+another kind, or one with no signature under `OLD`, is refused). Each signature is verified under `OLD` against its own
+document first; one that does not verify refuses the run and is named. The record is signed with key `NEW`, which
+must differ from `OLD` by its bytes and must not be retired, and is bound to `<project>:<team dir>` (the build log's
+`project_name` slug and the team dir's path from the project root). `DIR` must be a generated team dir
+(`.claude/agents`, `.github/agents`, ...); a gates-only team dir is refused, as is an agent session. Records `OLD`
+signed for other keys are re-signed with `NEW` in the same run, keeping their snapshots; one that lists digests its
+committed copy does not is refused, and one with no committed copy is shown as such. A team dir in a nested
+repository is refused when an outer repository's store holds the same key. The order is `--sign-decision`'s:
+pre-key refusals, preflight (integrity, key file, install location), display of every kept signature and its document
+and every re-signed record, review digest and confirmation (`--confirm-review-sha256` without a terminal), the key
+read, signing, then verification of each record before anything is written. Afterwards, in every team dir store of
+the project (and under any other file name holding the same key), a signature under `OLD` verifies only when every
+record retiring that key lists its digest, and new signing under `OLD` is refused. A record that does not verify, or
+whose binding is not its store's, refuses every signature under `OLD`; a symbolic link at a generated team dir path
+refuses every Ed25519 verify of the project. The user-level `~/.config/agentteams/verify-keys/` is not covered: remove
+the old key there. `--verify-integrity` reports the records of every store and warns when one is missing on disk or
+its own `.pub.pem` is. Procedure and what
+to check in the review: `references/authorized-verify-keys/README.md` ("Retiring a key").
 
 ### `--verify-toolchain-group`
 
@@ -1513,6 +1578,71 @@ Operator-only, and refused inside an agent session: `--sign-dev-merge-authorizat
 ### `--verify-dev-merge-authorization`
 
 Read-only: verifies this workspace's `.agentteams/dev-merge-authorization.json` against `--output`'s governed team dir and the brief's integration branch. It checks the signature, the workspace binding by team id and git origin, HALTs, lineage and sequence. **Exit code:** `0` when `--merge-pr` would be authorized here, `1` otherwise.
+
+### `--verify-managed-merge`, `--pr`
+
+`--verify-managed-merge --pr N` is the verifier a managed repository's merge workflow runs before it merges pull
+request `N` for the management team (#602). It reads the operator-signed managed-merge authorization
+(`.agentteams/managed-merge-authorization.json`) and the managed team's decisions log from a checkout of the default
+branch, spends nothing and merges nothing. The workflow merges with `gh pr merge N --merge --match-head-commit <sha>`
+only on exit `0`; the last line of standard output is `head_sha=<sha>`. `--pr` takes an integer only. It refuses, with
+exit `2`, unless every condition holds:
+
+- the file verifies: Ed25519 signature, the Ed25519 backend installed, lineage, no HALT on
+  `managed-merge-authorization`, any `managed-merge:` action or `integration-merge` in any team dir's log, the
+  workspace binding by team id and git origin, and no sequence older than the one recorded;
+- the team dir is governed and its decisions log is signed. Where decision signing is off the file does not load;
+- the run is a GitHub Actions `workflow_dispatch` of the default branch in the signed repository, and both
+  `GITHUB_ACTOR` and `GITHUB_TRIGGERING_ACTOR` are the signed dispatch identity. The checkout is the default
+  branch's live tip;
+- the pull request qualifies as for `--merge-pr` (open, not a draft, not from a fork, `CLEAN`, every check and head
+  workflow run passed, the signed `required_checks` reported, no agent, workflow or governance path), and its base is
+  one of the signed `branches` for the repository;
+- a merge into the default branch needs the repository in the signed `release_only` list. Even then it refuses a
+  tagged head, a `release/*` or `chore/release-*` head branch, and a change to a signed `release_files` path;
+- the managed team's `@security` recorded a signed `PASS` with the id
+  `managed-merge:<owner/name>:pr-<N>-<head sha>-<base sha>`, a signed `scope` of exactly that id and
+  `team:<managed team id>`, and a signed `expires_at` no more than 24 hours after its signed date. The date must
+  carry a UTC offset. The base in the id must be the base branch's live tip. For a merge into the default branch, it
+  may instead be an ancestor of the tip whose only later change is the team's decisions log, since committing the
+  PASS moves that branch.
+
+Revoke the authorization with a HALT on `managed-merge-authorization`, or by removing the verify key. Removing the
+file alone does not revoke it: the verifier reads the `managed_merge_sequence` high-water mark but never writes it, so
+an older signed copy committed again would verify. The grant's minimum `sequence` is the rollback bound.
+
+Single use means the pull request closes when merged and the PASS expires. A retry on the same head and base within
+the PASS's lifetime verifies again. Phase 2 ships the workflow that runs this verb. `--output` names the team dir;
+`--team-id` as for `--verify-toolchain-group`. `--pr` without `--verify-managed-merge`, or the reverse, is refused.
+**Exit code:** `0` every condition holds; `2` not authorized; `1` an error, including a missing Ed25519 backend.
+
+### `--sign-managed-merge-authorization`
+
+Operator-only, and refused inside an agent session: `--sign-managed-merge-authorization FILE` signs the
+managed-repository merge authorization in place with the Ed25519 decision key. The file's fields are `version`,
+`scope` (`managed-pr-merge`), `purpose`, `actors` (`team`: the management team; `tier1` and `dispatch`: two distinct
+GitHub identities), `workspaces` (`repo:<owner/name>` and `team:<id>` pairs; the management team may not be one),
+`branches` (each workspace's base branches), `release_only`, `release_files`, `required_checks`,
+`post_merge_workflows` (each a `.github/workflows/` path and its sha256), `sequence`, `key_id` and `derives_from`.
+The signature covers the purpose tag followed by one canonical JSON of every other field. Signing takes the same
+preflight, review digest and confirmation as `--sign-decision`, and `--sign-decision` refuses a decision whose payload
+begins with this file's purpose tag. **Exit code:** `0` signed, `1` otherwise.
+
+### `--verify-managed-merge-authorization`
+
+Read-only: verifies this workspace's `.agentteams/managed-merge-authorization.json` against `--output`'s governed team
+dir: the signature, decision signing on, HALTs, lineage, the workspace binding by team id and git origin, and the
+sequence. **Exit code:** `0` when it verifies here, `1` otherwise.
+
+### `--orchestrator-model`, `--orchestrator-effort`, `--subagent-model`, `--subagent-effort`
+
+Override the brief's `agent_runtime` (agentteams #508; [agent runtime](api-reference/agent-runtime.md)) **for one run**.
+`--orchestrator-model [PROVIDER=]MODEL` and `--subagent-model [PROVIDER=]MODEL` set a role's model. `PROVIDER` is
+`claude` (the default), `copilot`, `copilot-vscode`, `copilot-cli`, `codex`, `goose` or `grok`, and the value must be
+a bare model name. `--orchestrator-effort LEVEL` and `--subagent-effort LEVEL` set a role's reasoning effort: `low`,
+`medium` (the default), `high`, `xhigh` or `max`, or `PROVIDER=LEVEL` for a provider's own level. Repeat a flag once
+per provider. A value a provider cannot take refuses the run before anything is written. The values are not kept: the
+run says so, and the brief's `agent_runtime` is how a setting survives `--update`.
 
 ### `--write-integrity-manifest`
 
@@ -1683,7 +1813,7 @@ How it works, per discovered workspace:
 3. **In-process update** — re-enters the standard update path per target with `--update --merge` (copilot-vscode `.github/agents/`, or a native Claude team's `.claude/agents/`) or `--bridge-merge` (for bridge-consumer `.claude/`). No subprocess is spawned, so a successful merge is never misreported because of an interpreter/exit-code quirk; a failure in one target is isolated and the run continues.
 4. **Diff analysis** — after applying, the snapshot is diffed against the agent paths as they are now (tree to tree, so files untracked before the update count correctly) and classified by the **authoritative content signals** — shrink Notices and deletions inside `USER-EDITABLE` regions — **not** the process exit code. Per-workspace `.diff` files plus `report.json` and `summary.md` are written under `<DIR>/.agentteams-fleet/<run-id>/`.
 
-Statuses per `(workspace, target)`: `OK` (only fenced/generated regeneration), `REVIEW` (shrink Notice or USER-EDITABLE deletion — inspect the diff), `FAIL` (the merge itself errored), `SKIP` (ambiguous `.claude` with no bridge signal and no descriptor), `WOULD-UPDATE` (dry-run).
+Statuses per `(workspace, target)`: `OK` (only fenced/generated regeneration), `REVIEW` (shrink Notice or USER-EDITABLE deletion — inspect the diff), `FAIL` (the update exited non-zero: it raised, a gate refused it, or the merge errored), `SKIP` (ambiguous `.claude` with no bridge signal and no descriptor), `WOULD-UPDATE` (dry-run).
 
 **Safety:** fleet mode is non-destructive by construction. It is **merge-only** — `--overwrite`, `--prune`, `--migrate`, `--bridge-refresh`, and `--shrink-policy=allow` are rejected, and `.claude/` is only ever **bridge-merged**, never bridge-refreshed. Descriptor resolution prefers `.agentteams/brief.json` (then the root `brief.json`) over the thin `_build-description.json` stub. A brief with no `selected_archetypes` takes the stub's roster when it is loaded, so a fleet re-render keeps the agents the stub records (`agentteams/descriptor_union.py`, IM item 12).
 
@@ -1790,6 +1920,29 @@ agent named in `mcp_grants`. A missing non-capability key is not reported.
 With `--reconcile-front-matter`, take the template's value for each diverging key.
 **Never implied by the report.** `allowed-tools` is a capability grant, and widening one is a
 privileged change (Constitutional C-3), so it requires saying so explicitly.
+
+A narrowing (a capability list the template shrinks, a `disallowedTools` list it grows) and a
+non-capability key apply on the flag alone. A **widening** needs a `reconcile-apply-widen`
+clearance first: more items in a capability list, a capability key absent on disk, any `model`
+change, and any value either side cannot parse (an `mcpServers` or `hooks` block, a list in a
+different vocabulary). In a governed workspace (`enforce_decision_signing`) the clearance is a
+PASS row signed with the operator's Ed25519 key, never a waiver, with `scope=reconcile-apply-widen`
+and `effect_grants` naming exactly this run's widenings as `frontmatter:<file>#<key>@sha256:<hex>`
+(separated by `;`); it counts against the exception cap. The digest is of the value that will be
+written (a list's sorted items, otherwise its text), so a clearance covers the value the operator
+reviewed and refuses a different one rendered for the key later. The refusal prints each token
+in full. In an ungoverned workspace an ordinary
+`reconcile-apply-widen` PASS row from an approved author clears it (a waiver still does not, and
+a row that lists `effect_grants` must list exactly this run's). An unretracted HALT recorded as
+`reconcile-apply-widen` or `reconcile-apply` blocks it, a clearance older than the retraction of
+either is void, and a clearance is spent once.
+Without one, the narrowings still apply, each widening is printed as `REFUSED <file>: <key>` with
+the row to record, and the run exits 1. A refused list key still loses what the template removes:
+an allow list is set to the items both sides share (the read-only switch drops `Write`/`Edit` at
+once, and only the added `Read` waits), and a `disallowedTools` list gains the template's new
+denials and keeps the ones it drops. When an allow list would be left empty, the whole key is
+refused and left as it is, because an empty tools list can mean every tool (Grok, Goose). With
+`--dry-run` the clearance is checked without being spent.
 A key absent on disk is added at the end of the front matter (printed `ADDED (absent)`), and a
 block value (such as `mcpServers`) is replaced whole; each capability change is printed as
 `[CAPABILITY GRANT CHANGED]`. Some keys are never *added*: `hooks`, `memory`, `agents`, and a
@@ -1999,6 +2152,117 @@ What this does and does not change:
   `--apply --include-claude` review. They are never written unattended.
 - **Nothing is relaxed.** No sandbox `denyWrite` entry is dropped. agentteams never uses
   `sandbox.excludedCommands`; see the SECURITY.md advisory.
+
+### `--knowledge-refresh`
+
+Check the agent files of `--project <dir>` (default: the current directory) for knowledge that has
+gone stale, and print where. It reads the agent files on disk and git only; no brief is needed, and
+`--description`, `--self`, `--update`, `--fleet`, `--sync-agent-docs` and `--serve-mcp` are refused with it.
+
+Each finding is a fixed code at an agent file and line. Because the output is read by agents, no
+text from an agent file is printed, and a cited path is printed in one case only: the path git
+itself reports as deleted or renamed (`CITES_CHANGED_PATH`).
+
+| Code | Meaning |
+|---|---|
+| `CITES_CHANGED_PATH` | The file cites a path that this commit, push or merge deletes or renames (from git's own diff). |
+| `BROKEN_REF` | A cited path, backticked or a Markdown link, does not exist. Judged only when the path's first segment exists in the project; `.agentteams-stale-ignore` silences a path or a file. |
+| `UNKNOWN_AGENT` | The body names an agentteams agent this team does not have. |
+| `DATED_PROSE` | Dated lines in the learned block or project-written text (a count per file). |
+| `COPIES_DIVERGE` | One agent's learned block or Project-Specific Notes differ between framework copies. |
+| `RENDER_BEHIND` | A framework's render is behind the current templates. |
+| `AGED_OPEN_ROWS` | Governance-log rows open for more than 30 days (a count per log). |
+
+Findings in the learned block or under Project-Specific Notes are listed first: they are the ones an
+agent can fix by revising its own notes. Findings in template text are given as one count per code,
+since they clear on the next `--update --merge` or are a template defect.
+
+**When it runs by itself.** `--install-git-hooks` (and every `--update`, unless `--no-git-hooks`)
+installs it in four git hooks:
+
+| Moment | Hook | What is checked |
+|---|---|---|
+| commit | `pre-commit` | `CITES_CHANGED_PATH` over the staged deletions and renames |
+| push | `pre-push` | `CITES_CHANGED_PATH` over the commits being pushed |
+| merge, pull | `post-merge` | `CITES_CHANGED_PATH` over the merged range; the topology graph is regenerated |
+| `pull --rebase` | `post-rewrite` | as merge |
+
+A squash merge moves no commit, so it is seen at the commit that follows. A merge made on the
+hosting service is seen at the next local pull. The hooks stage nothing and are advisory. With
+`git config agentteams.knowledgeStrict true`, a commit or push is refused (exit 3) when a
+git-tracked agent file cites a path it removes; bypass once with `--no-verify`.
+
+**At the close of a work session.** What is available depends on the framework:
+
+| Framework | What it gets | Reaches the agent while it works? |
+|---|---|---|
+| Claude | `.claude/hooks/knowledge-refresh-stop.py` and `.claude/settings.knowledge.example.json` (a `Stop` hook) | yes |
+| Copilot (CLI and VS Code) | `references/knowledge-hooks/` beside the agents: the launcher and `copilot-hooks.example.json` (`sessionStart`, `sessionEnd`) | unverified |
+| Codex | `references/knowledge-hooks/`: the launcher and `codex-hooks.example.json` (a `Stop` hook) | unverified |
+| Goose, Grok, any MCP client | the `knowledge_report` tool of [`--serve-mcp knowledge`](#-serve-mcp), where the team's MCP catalogue is wired (Codex and Grok need it listed in `mcp_catalog`; `write_policy: orchestrator-only` emits none) | yes, when the agent calls it |
+| any | [`--knowledge-session`](#-knowledge-session), and `@agent-updater`'s Knowledge Refresh procedure at closeout | the wrapper's closing report goes to the operator |
+
+Every hook is inert until the operator switches it on: merge the Claude example into
+`.claude/settings.json`; copy the Copilot example to `.github/hooks/agentteams-knowledge.json`; add the
+Codex example's entry to `CODEX_HOME/hooks.json` (never to the project's `.codex/hooks.json`, which the
+role gate owns). The Copilot and Codex examples follow the vendors' published hook formats and were not run
+against a live CLI; each example says what is unverified. Goose and Grok have no session-close event.
+
+A `Stop` hook regenerates the topology graph (for a project that has a `.github/agents` team) and, when an
+agent's learned block or Project-Specific Notes cite a missing path, asks the agent once to revise them. It
+asks again only when the set of such places changes; what it last asked about is remembered outside the
+repository, under `$XDG_STATE_HOME/agentteams/knowledge/` (default `~/.local/state`;
+`AGENTTEAMS_KNOWLEDGE_STATE_DIR` overrides the directory). A `sessionEnd` hook regenerates the graph and
+prints the report; a `sessionStart` hook prints the report. `AGENTTEAMS_KNOWLEDGE_HOOK=off` disables all of
+them.
+
+The launcher runs outside the sandbox, so it is strict about what it runs. It finds the project from its own
+location, refuses to run through a symlink or from a working directory outside the project, runs the package
+in isolated mode, and refuses an interpreter inside the project or an `agentteams` installed from inside the
+project. The command in each example carries the launcher's SHA-256 and runs it only on a match. The example
+and the launcher sit where agents can write, so check that digest against
+[`--knowledge-hook-digest`](#-knowledge-hook-digest) before switching a hook on.
+
+Exit code: 0; 3 for a strict-mode refusal; 1 when `--project` is not a directory. With `--json`, the
+report is printed as JSON (at most 500 findings, with the total). Printed to a terminal the list is
+long; printed anywhere else it is capped at 50 lines.
+
+### `--knowledge-session`
+
+`--knowledge-session "COMMAND"` runs an agent CLI with a knowledge check on each side. It is the
+session-close substitute for a framework with no hook: start the agent through it.
+
+1. Print the `--knowledge-refresh` report for `--project` (default: the current directory).
+2. Run `COMMAND` attached to the terminal. It is split the way a shell would split it, but no shell runs it.
+3. Run the session-end check with the topology-graph update, and print that report.
+
+The exit code is `COMMAND`'s (127 when it cannot be started, 128 plus the signal number when a signal
+kills it, 1 when `--project` is not a directory). The closing report reaches the operator, not
+the agent, because the session is over; use the `knowledge_report` tool or a hook to reach the agent.
+
+It is refused (exit 2) inside an agent session or when standard input is not a terminal, so an agent cannot
+use it to launch a command. A headless run calls `--knowledge-refresh --knowledge-event session-end` instead.
+
+### `--knowledge-hook-digest`
+
+Print the SHA-256 of the knowledge-refresh hook launcher as shipped in this installation, and exit. Run it
+in your own terminal and compare it with the digest inside a hook example's command before you switch the
+hook on, and again whenever that command reports that the script does not match. The digest in an example
+was computed from a file in the project, which agents can write; this one comes from the installed package.
+
+### `--knowledge-event`
+
+With `--knowledge-refresh`: the moment to check for, one of `commit`, `push`, `merge`,
+`session-end` and `manual` (default). `commit`, `push` and `merge` report only
+`CITES_CHANGED_PATH`; `session-end` and `manual` run every check, reading uncommitted deletions
+and renames as the changed paths. `push` needs the ref list git gives its hook, so from the command
+line it reports nothing.
+
+### `--knowledge-apply`
+
+With `--knowledge-refresh`: also regenerate the team topology graph
+(`references/pipeline-graph.md` in the agents directory) from the agent files on disk. It is written
+only when it differs and is never staged. Agent prose is never edited by this command.
 
 ### `--sync-agent-docs`
 
@@ -2266,6 +2530,104 @@ python -m agentteams.plan_priority PLAN.steps.csv [MORE ...] [--json] [--require
   - Exit status: 0 when the order is usable, 1 when a file is missing or has no `step`/`id` column,
     2 on a validation error or a cycle.
   - API: [`plan_priority`](api-reference/plan-priority.md).
+
+## Reference Branch Helper
+
+A read-only module CLI for audits that judge coverage. It names the repository's default-branch ref, says how
+stale that view may be, and reads a file from it without touching the working tree.
+
+```
+python -m agentteams.ref_branch [REPO] [--json] [--max-fetch-age HOURS]
+python -m agentteams.ref_branch [REPO] --show PATH
+```
+
+- Print the line it gives beside any verdict read from the default branch.
+- It never fetches. `--max-fetch-age HOURS` exits 1 when the last fetch is older than that.
+- Exit status: 0 normally, 1 stale or path absent, 2 when no default ref can be resolved.
+- API: [`ref_branch`](api-reference/ref-branch.md).
+
+## Script Census Helper
+
+A read-only module CLI for the first steps of a script review: which scripts exist, which are copies,
+which family each belongs to, and which fragments recur.
+
+```
+python -m agentteams.script_census inventory [ROOT ...] [OPTIONS] > inventory.csv
+python -m agentteams.script_census mark-copies [OPTIONS] < inventory.csv
+python -m agentteams.script_census classify [OPTIONS] < inventory.csv
+python -m agentteams.script_census fragments [OPTIONS] < inventory.csv
+python -m agentteams.script_census check [OPTIONS] < inventory.csv
+```
+
+- `inventory` writes one CSV row per script to stdout: `path, size, lines, sha256, ext, root`. What it leaves
+  out is counted on stderr by reason.
+- `mark-copies` reads that CSV on stdin and adds `copy_kind`: `authored`, `snapshot`, `tracked-duplicate` or
+  `missing`.
+- A symbolic link below a root is never followed or read, a root that is a link is refused, and git is never
+  run inside a scanned folder.
+- `classify` adds `family` and `fragments` writes `path<TAB>fragment`, both by rules in the repository's
+  `references/script-census.json`. No rule ships with the tool, and a pattern that runs too long is stopped.
+- `check` prints the families and fragments found in at least three distinct scripts. Declared and baselined
+  ones are left out, and it exits 1 when one is new. `--write-baseline` records the current set.
+- Exit status: 0 when the table was written, 1 when `check` finds a new recurrence, 2 for a request that cannot
+  be carried out.
+- Options and API: [`script_census`](api-reference/script-census.md),
+  [`script_census_rules`](api-reference/script-census-rules.md) and
+  [`script_census_check`](api-reference/script-census-check.md).
+
+## Plan Step Helper
+
+A module CLI that checks a plan's `.steps.csv`, or updates one step of it.
+
+```
+python -m agentteams.plan_steps --check PLAN.steps.csv [MORE ...]
+python -m agentteams.plan_steps --set PLAN.steps.csv STEP [--status S] [--note TEXT | --append-note TEXT]
+```
+
+- `--check` validates against the plan rule's contract ("Every request must generate a plan"). It exits 1 on an error; warnings do not change the exit code.
+- `--set` marks one step. The status must be `pending`, `in_progress`, `done` or `blocked`. Only that row is
+  rewritten; every other byte of the file is kept. It exits 1, and writes nothing, when the status is outside
+  that set, the step id names no row or more than one, the step's row has more cells than the header, or the
+  table lacks the column being set.
+- Use `--set` instead of writing a script to edit the CSV.
+- API: [`plan_steps`](api-reference/plan_steps.md).
+
+## Plan Header Helper
+
+A module CLI that writes, changes or checks the short header at the top of a plan or report.
+
+```
+python -m agentteams.plan_header --new PATH --topic WORDS [OPTIONS]
+python -m agentteams.plan_header --set PATH [--state STATE] [--outcome TEXT] [OPTIONS]
+python -m agentteams.plan_header --check PATH [MORE ...]
+```
+
+- `--new` works out `type`, `date` and `week` and writes an `open` header above whatever the file holds.
+- `--set` closes a document: `--state closed`, `superseded` or `abandoned`, each with an `--outcome` sentence.
+  The state is set by hand; it is never read off the step table.
+- `--check` exits 1 when a header is missing or wrong, or a required section is missing: `## Design`,
+  `## Steps` and `## Acceptance` for a plan; `## Summary`, `## Findings` and `## Recommendation` for a report.
+  `--new` writes those headings into a new file.
+- With the header in place, `grep -l '^state: open'` lists the open plans.
+- Fields, rules and API: [`plan_header`](api-reference/plan-header.md).
+
+## Documentation Overlap Helper
+
+A module CLI that finds passages repeated across Markdown files. It is read-only unless `--yes` or
+`--write-baseline` is given, and its exit codes are its own.
+
+```
+python -m agentteams.doc_overlap PATH [PATH ...] [--json] [--declared FILE] [--check --baseline FILE]
+python -m agentteams.doc_overlap --extract NAME PAGE [PAGE ...] [--yes]
+```
+
+- A scan reports exact repeats, near repeats to review, and overlap declared as intended.
+- `--check --baseline FILE` exits 1 when a repeated passage is not in the baseline.
+- `--extract` moves the longest run of lines shared by the named docs-site pages into one snippet
+  file and includes it in each page. It is a dry run until `--yes`, and it refuses unless every page
+  expands to its original text.
+- Exit status: 0 clean, 1 new repetition under `--check`, 2 a refused or invalid request.
+- API and the rules for a refusal: [`doc_overlap`](api-reference/doc-overlap.md).
 
 ## Exit Codes
 

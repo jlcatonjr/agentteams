@@ -12,9 +12,12 @@ and serves the orchestrator's queued requests.
 
 Live probes on macOS (2026-10-06) found two things:
 
-- **Environment keys leak.** A sandboxed child reads a same-user parent's exec-time environment through
-  `KERN_PROCARGS2`, and no Seatbelt rule stops it. So a key in an environment variable can't be protected,
-  while a key in a file whose directory the sandbox denies can.
+- **Environment keys leak.** On macOS, any same-user process that isn't an Apple platform binary exposes its
+  exec-time argv and environment through `KERN_PROCARGS2` to every same-user reader, sandboxed or not. This
+  isn't limited to a parent's environment, and no Seatbelt rule stops it: neither a `process-info*` deny nor a
+  blanket `sysctl-read` deny does (re-measured on Darwin 25.5, 2026-11-23). Platform binaries such as `/bin/zsh`
+  are hidden. So a key in an environment variable can't be protected, while a key in a file whose directory the
+  sandbox denies can.
 - **Sandboxes don't nest.** `sandbox-exec` can't apply a profile from inside an already-sandboxed process,
   so an orchestrator inside its session sandbox can't confine the commands it runs.
 
@@ -27,7 +30,7 @@ So the key holder and the confinement point run outside every agent session.
 | `.agentteams-queue/requests/<id>.json`, then `<id>.ready` | the orchestrator's CLI | `id` is 32 hex characters. Anything else, or a non-regular file, is ignored or dropped. The **orchestrator channel**. Each file is written with one exclusive create: inside a Claude session the queue is read-denied, which still allows creating a file there but not renaming one in (measured 2026-10-11). The runner serves a request once its `.ready` marker exists (or, with no marker, after `STALE_REQUEST_SECONDS`, when an old client is refused). Each request carries a fresh `reply_key`, which the runner removes before handling it. |
 | `.agentteams-queue/mcp-requests/<id>.json` | the `agentteams_runner` MCP server | The **MCP channel** (R2). The runner reads a request's channel from the directory it arrived in, never from a field. This channel may queue only `stage-proposal` and `run-request`. Each request names its server instance's agent (`via_agent`), which must equal the agent its nonce was issued to. Its commands are capped at `MCP_COMMAND_TIMEOUT`. An agent listed in the policy's `mcp_agents` is refused on the orchestrator channel. |
 | `.agentteams/queue-claimed/<id>.json` | the runner (atomic rename) | A claimed request can't be served twice. |
-| `.agentteams-status/heartbeat`, `.agentteams-status/results/<id>.sealed` | the runner | The **status tree**: the session may read it but never write it (`Edit(/.agentteams-status/**)` and sandbox `denyWrite`). Claude Code applies the session's `Read(/.agentteams/**)` deny to sandboxed commands too, so the orchestrator's CLI can't read `.agentteams/`: it reads liveness and results here instead (biographies pilot, 2026-10-11). Each orchestrator result is **sealed** with its request's `reply_key` ([`sealed_result`](#sealed-results)), so other agents reading the tree learn nothing. At most `SEALED_RESULT_CAP` (500) are kept; each expires after 300 s. `.agentteams-status/.gitignore` is generated with the team, so the tree exists before any sandbox names it and its contents stay untracked. |
+| `.agentteams-status/heartbeat`, `.agentteams-status/results/<id>.sealed` | the runner | The **status tree**: the session may read it but never write it (`Edit(/.agentteams-status/**)` and sandbox `denyWrite`). Claude Code applies the session's `Read(/.agentteams/**)` deny to sandboxed commands too, so the orchestrator's CLI can't read `.agentteams/`: it reads liveness and results here instead (biographies pilot, 2026-10-11). Each orchestrator result is **sealed** with its request's `reply_key` ([`sealed_result`](#sealed-results)), so other agents reading the tree learn nothing. At most `SEALED_RESULT_CAP` (500) are kept; each expires after 300 s. `.agentteams-status/.gitignore` is generated with the team, so the tree exists before any sandbox names it and its contents stay untracked; the runner writes it at start when it is missing (a team rendered before it shipped) and never replaces an existing one. |
 | `.agentteams/queue-results/<id>.json` | the runner | The MCP channel's results (its server runs unsandboxed), and the refusal for an orchestrator request with no `reply_key`. Sessions under the switch can't write `.agentteams/`, so a result can't be forged. |
 | `.agentteams-queue/acks/<id>` | the CLI | Once acknowledged, the runner deletes the result, and an unacknowledged one after 300s. A raw dispatch nonce doesn't linger. |
 | `.agentteams/runner.lock`, `.agentteams/runner.heartbeat` | the runner | One runner per project. The legacy heartbeat is still written for the pinned MCP server; the CLI reads `.agentteams-status/heartbeat` and refuses fast when it isn't fresh. |
@@ -89,11 +92,19 @@ The runner refuses to start when:
   queue might be masked rather than refused, so `--check-wiring` refuses Linux until it is measured.
 - **Queue contents.** Under the emitted Claude settings, no agent in the session can read `.agentteams-queue/`
   (including the orchestrator). Without those settings, requests (and their reply keys) are readable.
+- **Codex: sealed results are not confidential.** The Codex launcher (`.codex/confined-run.example.sh`) protects
+  `.agentteams` and `.agentteams-status` but not `.agentteams-queue/`, because the orchestrator's CLI writes requests
+  there from inside the session. So any agent in a Codex session can read each request's `reply_key` and open the
+  sealed result. Integrity still holds: the status channel is read-only, so no agent can forge a result. A fix is
+  open (@security, 2026-11-23).
 - **Acks aren't bound to their requester.** Another agent can acknowledge a result early, which deletes it.
   That is a denial of service, not a forgery.
 - **POSIX only.** The runner needs `fcntl` and `O_NOFOLLOW`.
-- **Claude and goose only.** The switch is refused on frameworks whose session sandbox doesn't deny the key
-  directory (copilot, codex, agents-md).
+- **Claude, and Codex through its launcher.** Codex is allowed only when launched through
+  `.codex/confined-run.example.sh`. The switch is refused on Goose, because Goose 1.37 delegates inherit the
+  orchestrator's extensions (finding G1); `AGENTTEAMS_ALLOW_UNENFORCED_GOOSE_SWITCH=1` lifts that for one process, and
+  the policy is then not enforced. It is also refused on frameworks whose session sandbox doesn't deny the key
+  directory (copilot, agents-md).
 
 ## Sealed results
 

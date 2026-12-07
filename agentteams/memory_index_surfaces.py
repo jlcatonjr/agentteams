@@ -9,7 +9,8 @@ built from 77, 103 and 103 of 110 sources. This module:
 * finds the brief when a retrieval command names none (:func:`resolve_brief`), or, for a read-only query, names
   one that does not exist, so the recall skill's bare command and the agents' fenced
   ``--description .agentteams/brief.json`` both work;
-* reports what the default index sources leave out (:func:`coverage_notices`).
+* reports what the default index sources leave out (:func:`coverage_notices`);
+* finishes the source list: named files, gitignored files left out, the operator's excludes (:func:`finish_sources`).
 
 Kept out of :mod:`agentteams.cli.artifacts`, which is over the CH-07 ceiling.
 
@@ -21,11 +22,18 @@ from __future__ import annotations
 import json
 import os
 import stat
+import subprocess
 from pathlib import Path
 
 _INDEX_REL = Path("references") / "memory-index.json"
 #: Folders that commonly hold deliverables and operator docs outside the default index sources.
 _DELIVERABLE_DIRS: tuple[str, ...] = ("Projects", "docs")
+#: Gitignored roots the index still reads: local, but the durable history the index exists to serve.
+_KEPT_IGNORED_ROOTS: tuple[str, ...] = ("workSummaries/", "references/plans/")
+#: Seconds allowed for the one ``git check-ignore`` call of a build.
+_GIT_TIMEOUT_S = 10
+#: git's own message for a folder outside any repository (read under ``LC_ALL=C``).
+_NOT_A_REPO = "not a git repository (or any of the parent directories)"
 
 
 def brief_candidate(project_root: Path) -> Path | None:
@@ -294,4 +302,165 @@ def extra_files(manifest: dict, project_root: Path) -> list[Path]:
     return out
 
 
-__all__ = ["brief_problem", "brief_unusable_reason", "coverage_notices", "extra_files", "index_surfaces", "resolve_brief", "surface_dirs", "surface_framework"]
+def _git_ignored(project_root: Path, rels: list[str]) -> tuple[set[str], str | None, bool]:
+    """Which of *rels* (project-relative posix paths) git ignores, in one ``git check-ignore --stdin -z`` call.
+
+    Read-only and hardened (:func:`agentteams.git_exec.run_git`: no fsmonitor, no hooks), in
+    :func:`agentteams.git_exec.scrubbed_env`, with a bounded timeout. Tracked files are never reported.
+
+    Args:
+        project_root: The project root (git runs there).
+        rels: The paths to test.
+
+    Returns:
+        ``(ignored, problem, not_a_repo)``: *problem* says why git gave no answer (missing, timed out, a non-0/1
+        exit), else None; *not_a_repo* is True only when git answers that the folder is outside any repository.
+
+    Raises:
+        Nothing.
+    """
+    from agentteams.git_exec import run_git, scrubbed_env
+
+    # Each path goes as "./<rel>": a name starting with ":" would otherwise be read as pathspec magic (":(top)…"
+    # matches nothing, so the file reads as not ignored). GIT_LITERAL_PATHSPECS=1 is no fix: check-ignore then
+    # refuses every path ("pathspec magic not supported by this command: 'literal'").
+    try:
+        proc = run_git(project_root, "check-ignore", "--stdin", "-z", hardened=True, env=scrubbed_env(),
+                       timeout=_GIT_TIMEOUT_S, text=False, input=b"".join(b"./" + os.fsencode(r) + b"\0" for r in rels))
+    except (OSError, subprocess.SubprocessError) as exc:  # git missing or not executable; a hung git (timeout)
+        return set(), f"could not run git ({type(exc).__name__})", False
+    if proc.returncode in (0, 1):
+        return {os.fsdecode(r).removeprefix("./") for r in proc.stdout.split(b"\0") if r}, None, False
+    stderr = proc.stderr.decode("utf-8", "replace").strip()
+    if _NOT_A_REPO in stderr:
+        return set(), None, True
+    return set(), f"git check-ignore failed: {stderr.splitlines()[0] if stderr else f'exit {proc.returncode}'}", False
+
+
+def _in_repository(project_root: Path) -> bool:
+    """True when the project root or a folder above it holds a ``.git`` entry (how git itself finds a repository)."""
+    real = Path(os.path.realpath(project_root))
+    return any(os.path.lexists(folder / ".git") for folder in (real, *real.parents))
+
+
+def _beyond_link_or_nested(root: Path, rel: str) -> bool:
+    """True when *rel* lies beyond a symlinked folder or inside a nested repository or submodule under *root*."""
+    folder = root
+    for part in rel.split("/")[:-1]:
+        folder = folder / part
+        if folder.is_symlink() or os.path.lexists(folder / ".git"):
+            return True
+    return False
+
+
+def _counted(notices: list[str], count: int, before: str, after: str) -> None:
+    """Append ``before + count + after`` to *notices* when *count* is not zero."""
+    if count:
+        notices.append(f"{before}{count}{after}")
+
+
+def drop_gitignored(manifest: dict, project_root: Path, sources: list[Path],
+                    named: set[Path]) -> tuple[list[Path], list[str]]:
+    """Leave gitignored files out of the memory-index sources, so a committed index carries no snippet of them.
+
+    Applies only inside a git repository; ``memory_index_include_ignored: true`` keeps every file. A file is kept when
+    its path *and* its real path (a symlink's target; one outside the project is left out) are each exempt or not
+    ignored. Exempt: paths under ``workSummaries/`` and ``references/plans/``, and the exact files in *named*
+    (``memory_index_extra_files``). Git cannot classify a path beyond a symlinked folder or inside a nested
+    repository or submodule, so such a path is left out before git runs. When git gives no answer (missing, timed
+    out, refused the repository) every file that needed its answer is left out: inside a repository the index never
+    holds an unclassified file. Only git's own "not a git repository" answer keeps the sources unchanged.
+
+    Args:
+        manifest: The team manifest.
+        project_root: The project root.
+        sources: The collected sources.
+        named: The exact files the manifest names, exempt by path.
+
+    Returns:
+        ``(kept, notices)``: the kept sources in their order, and the build-report notices.
+
+    Raises:
+        Nothing.
+    """
+    if manifest.get("memory_index_include_ignored") is True or not _in_repository(project_root):
+        return sources, []
+    real_root = Path(os.path.realpath(project_root))
+    exempt = {p.relative_to(project_root).as_posix() for p in named if p.is_relative_to(project_root)}
+    need: dict[Path, list[str] | None] = {}  # rels git must clear; None: left out already
+    outside = unclassifiable = 0
+    for path in dict.fromkeys(sources):
+        target = Path(os.path.realpath(path))
+        if not path.is_relative_to(project_root) or not target.is_relative_to(real_root):
+            need[path], outside = None, outside + 1
+            continue
+        checks: list[str] | None = []
+        for root, rel in ((project_root, path.relative_to(project_root).as_posix()),
+                          (real_root, target.relative_to(real_root).as_posix())):
+            if rel in exempt or rel.startswith(_KEPT_IGNORED_ROOTS) or rel in checks:
+                continue
+            if _beyond_link_or_nested(root, rel):
+                checks, unclassifiable = None, unclassifiable + 1
+                break
+            checks.append(rel)
+        need[path] = checks
+    notices: list[str] = []
+    _counted(notices, outside, "left out ", " file(s) whose real path is outside the project")
+    _counted(notices, unclassifiable, "left out ", " file(s) beyond a symlinked folder or inside a nested repository "
+             "or submodule (git cannot classify them); name checked ones in memory_index_extra_files")
+    rels = sorted({r for checks in need.values() if checks for r in checks})
+    ignored: set[str] = set()
+    if rels:
+        ignored, problem, not_a_repo = _git_ignored(project_root, rels)
+        if not_a_repo:
+            return sources, []
+        if problem:
+            ignored = set(rels)
+            _counted(notices, sum(1 for c in need.values() if c), f"git gave no answer ({problem}), so ",
+                     " file(s) it had to classify were left out")
+        else:
+            _counted(notices, sum(1 for c in need.values() if c and ignored.intersection(c)),
+                     "skipped ", " gitignored file(s); set memory_index_include_ignored: true to keep them, or "
+                     "name them in memory_index_extra_files")
+    return [p for p in sources if need[p] is not None and not ignored.intersection(need[p])], notices
+
+
+def finish_sources(manifest: dict, project_root: Path, sources: list[Path], extras: dict[str, list[Path]],
+                   notices: list[str] | None = None) -> list[Path]:
+    """Finish the memory-index source list: add the named files, drop gitignored files, apply the operator's excludes.
+
+    Files reached through ``memory_index_extra_dirs`` pass through :func:`drop_gitignored` like the defaults; each
+    entry that loses files gets a notice saying how many, so the operator can name the ones to keep.
+
+    Args:
+        manifest: The team manifest.
+        project_root: The project root.
+        sources: The sources collected from the default roots.
+        extras: The sources collected through each ``memory_index_extra_dirs`` entry, by entry.
+        notices: When given, the build-report notices are appended to it.
+
+    Returns:
+        The final sources.
+
+    Raises:
+        Nothing.
+    """
+    from agentteams.memory_index import apply_memory_index_exclude
+
+    files = extra_files(manifest, project_root)
+    flat = [p for group in extras.values() for p in group]
+    sources = sources + flat + [f for f in files if f not in sources and f not in flat]
+    kept, found = drop_gitignored(manifest, project_root, sources, set(files))
+    gone = set(sources) - set(kept)
+    for raw, group in extras.items():
+        _counted(found, len(gone.intersection(group)), f"memory_index_extra_dirs entry '{raw}' left out ",
+                 " file(s) git ignores or cannot classify; name the ones to keep in memory_index_extra_files")
+    if notices is not None:
+        notices.extend(found)
+    exclude = manifest.get("memory_index_exclude")
+    if isinstance(exclude, list) and exclude:
+        kept = apply_memory_index_exclude(kept, project_root, exclude)
+    return kept
+
+
+__all__ = ["brief_problem", "brief_unusable_reason", "coverage_notices", "drop_gitignored", "extra_files", "finish_sources", "index_surfaces", "resolve_brief", "surface_dirs", "surface_framework"]

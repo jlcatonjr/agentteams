@@ -85,7 +85,7 @@ test and the gate-retention test.
 
 ## Inputs
 
-- The rule set: the team's instructions file, the agent files and the `references/` folder beside them,
+- The rule set: `{TEAM_INSTRUCTIONS_FILE}`, the agent files and `references/` under `{TEAM_AGENTS_DIR}`,
   and the repository's CI workflows and hooks.
 - A catch-ledger report produced with `python -m agentteams.gate_catch_ledger` (counts only).
 - Optionally: a proposed new rule; commit or CI timings supplied by the caller.

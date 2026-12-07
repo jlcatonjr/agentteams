@@ -23,8 +23,10 @@ def _validate_option_combinations(parser: argparse.ArgumentParser, args: argpars
     """Validate explicit incompatible option pairs and mode-specific constraints."""
     from agentteams.cli.agent_doc_sync_switch import validate_agent_doc_sync_args
     from agentteams.cli.branch_switch import validate_branch_args
+    from agentteams.cli.knowledge_switch import validate_knowledge_args
 
     validate_agent_doc_sync_args(parser, args)
+    validate_knowledge_args(parser, args)
     validate_branch_args(parser, args)
     # --shrink-allow / AGENTTEAMS_SHRINK_ALLOW: an entry the run cannot apply is skipped with a warning when the
     # run resolves them (shrink_allow.resolve), never a usage error that fails the whole run.
@@ -218,7 +220,7 @@ def _validate_option_combinations(parser: argparse.ArgumentParser, args: argpars
     # agents-md AGENTS.md rendering, so it shares this guard.
     # grok (Phase 3, Codex posture): interop target/source and absorb source are supported; convert and bridge stay
     # refused for the same reason (its instructions live in the shared repo-root AGENTS.md).
-    if getattr(args, "framework", None) in ("agents-md", "codex", "grok"):
+    if getattr(args, "framework", None) in ("agents-md", "codex", "grok", "antigravity"):
         for attr, flag in (
             ("convert_from", "--convert-from"),
             ("bridge_from", "--bridge-from"),

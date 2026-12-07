@@ -136,7 +136,7 @@ def test_scan_repo_issues_combines_all_three_sources(tmp_path):
     (tmp_path / "CHANGELOG.md").write_text(
         "### Known Issues / Bugs\n\n- **KNOWN ISSUE: X** — needs a fix.\n\n### Added\n\n- Y\n"
     )
-    d = tmp_path / "tmp" / "by-week" / "2026-W99"
+    d = tmp_path / "tmp" / "by-week" / "2026-W50"  # a real week: W99 would add a misnamed-folder finding
     d.mkdir(parents=True)
     (d / "x.steps.csv").write_text(
         "step,agent,action,inputs,outputs,status,notes\n"
@@ -159,3 +159,117 @@ def test_main_prints_json_and_returns_0(tmp_path, capsys, monkeypatch):
     out = json.loads(capsys.readouterr().out)
     assert isinstance(out, list)
     assert out and out[0]["source"] == "changelog"
+
+
+# ------------------------------ tracked plan folder ------------------------------
+
+_STEPS = "step,agent,action,inputs,outputs,status,notes\n1,security,review it,a,b,pending,\n"
+
+
+def _write(root: Path, rel: str, text: str = _STEPS) -> Path:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _ls_files(*tracked: str):
+    def runner(argv):
+        assert argv[2:] == ["ls-files", "-z", "--", "plans"], argv
+        return _cp(stdout="".join(f"{p}\0" for p in tracked))
+    return runner
+
+
+def test_session_scan_reads_plan_dir_steps(tmp_path):
+    _write(tmp_path, "plans/2026-W48/x.steps.csv")
+    issues = ss._scan_pending_blocked_steps(tmp_path)
+    assert [(i.path, i.source) for i in issues] == [("plans/2026-W48/x.steps.csv", "steps_csv")]
+
+
+def test_a_working_copy_in_tmp_is_read_once_from_the_plan_dir(tmp_path):
+    _write(tmp_path, "plans/2026-W48/x.steps.csv")
+    _write(tmp_path, "tmp/by-week/2026-W48/x.steps.csv")
+    _write(tmp_path, "tmp/by-week/2026-W48/y.steps.csv")  # negative control: no tracked copy, still read
+    assert [i.path for i in ss._scan_pending_blocked_steps(tmp_path)] == [
+        "plans/2026-W48/x.steps.csv", "tmp/by-week/2026-W48/y.steps.csv"]
+
+
+def test_session_scan_flags_untracked_plan_in_tmp(tmp_path):
+    _write(tmp_path, "plans/2026-W47/old.plan.md", "# old\n")
+    _write(tmp_path, "tmp/by-week/2026-W48/x.plan.md", "# x\n")
+    issues = ss._scan_plan_locations(tmp_path, runner=_ls_files("plans/2026-W47/old.plan.md"))
+    assert [(i.source, i.path, i.detail) for i in issues] == [
+        ("plan_location", "tmp/by-week/2026-W48/x.plan.md",
+         "plan not on a tracked path: move it to plans/2026-W48/x.plan.md")]
+
+
+def test_a_plan_also_committed_under_the_plan_dir_is_not_reported(tmp_path):
+    _write(tmp_path, "plans/2026-W48/x.plan.md", "# x\n")
+    _write(tmp_path, "tmp/by-week/2026-W48/x.plan.md", "# x\n")
+    assert ss._scan_plan_locations(tmp_path, runner=_ls_files("plans/2026-W48/x.plan.md")) == []
+
+
+def test_an_untracked_or_ignored_plan_under_the_plan_dir_is_reported(tmp_path):
+    _write(tmp_path, "plans/2026-W48/x.plan.md", "# x\n")
+    _write(tmp_path, "plans/2026-W48/x.steps.csv")
+    _write(tmp_path, "plans/2026-W48/notes.txt", "not a plan\n")
+    issues = ss._scan_plan_locations(tmp_path, runner=_ls_files("plans/2026-W48/x.plan.md"))
+    assert [(i.path, i.detail) for i in issues] == [("plans/2026-W48/x.steps.csv", "plan not committed: add it to git")]
+
+
+def test_weeks_before_the_move_and_teams_that_have_not_moved_are_not_reported(tmp_path):
+    _write(tmp_path, "tmp/by-week/2026-W40/old.plan.md", "# old\n")
+    _write(tmp_path, "tmp/by-week/notes/old.plan.md", "# not a week folder\n")
+    calls = []
+    def runner(argv):
+        calls.append(argv)
+        return _cp()
+    assert ss._scan_plan_locations(tmp_path, runner=runner) == [] and calls == []  # no plans/ folder: no check
+    _write(tmp_path, "plans/2026-W48/new.plan.md", "# new\n")
+    issues = ss._scan_plan_locations(tmp_path, runner=_ls_files("plans/2026-W48/new.plan.md"))
+    assert issues == []
+    _write(tmp_path, "tmp/by-week/2026-W49/late.plan.md", "# late\n")  # negative control: after the move
+    issues = ss._scan_plan_locations(tmp_path, runner=_ls_files("plans/2026-W48/new.plan.md"))
+    assert [i.path for i in issues] == ["tmp/by-week/2026-W49/late.plan.md"]
+
+
+def test_plan_locations_against_a_real_git_index(tmp_path):
+    if subprocess.run(["git", "init", "-q", str(tmp_path)], check=False).returncode != 0:
+        pytest.skip("git unavailable")
+    _write(tmp_path, "plans/2026-W48/x.plan.md", "# x\n")
+    _write(tmp_path, "plans/2026-W48/y.plan.md", "# y\n")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "plans/2026-W48/x.plan.md"], check=True)
+    assert [i.path for i in ss._scan_plan_locations(tmp_path)] == ["plans/2026-W48/y.plan.md"]
+
+
+def test_git_failure_reports_no_plan_locations(tmp_path):
+    _write(tmp_path, "plans/2026-W48/x.plan.md", "# x\n")
+    assert ss._scan_plan_locations(tmp_path, runner=lambda argv: _cp(rc=128)) == []
+
+
+def test_a_working_copy_that_differs_from_the_tracked_plan_is_reported(tmp_path):
+    _write(tmp_path, "plans/2026-W48/x.plan.md", "# x\n")
+    _write(tmp_path, "tmp/by-week/2026-W48/x.plan.md", "# x, edited after the commit\n")
+    _write(tmp_path, "plans/2026-W48/y.plan.md", "# y\n")
+    _write(tmp_path, "tmp/by-week/2026-W48/y.plan.md", "# y\n")  # negative control: identical, silent
+    issues = ss._scan_plan_locations(tmp_path, runner=_ls_files("plans/2026-W48/x.plan.md", "plans/2026-W48/y.plan.md"))
+    assert [(i.path, i.detail) for i in issues] == [
+        ("tmp/by-week/2026-W48/x.plan.md", "differs from plans/2026-W48/x.plan.md, which is the copy read; reconcile them")]
+
+
+def test_misnamed_week_folders_are_reported_even_before_the_move(tmp_path):
+    for rel in ("plans/2026-W00/a.plan.md", "plans/2026-w48/b.plan.md", "tmp/by-week/2026-W54/c.plan.md",
+                "tmp/by-week/2026-W5/d.plan.md", "tmp/by-week/2026-W48/e.plan.md", "tmp/by-week/infra-audit/f.md"):
+        _write(tmp_path, rel, "# x\n")
+    issues = ss._scan_plan_locations(tmp_path, runner=_ls_files())  # no valid plans/ week folder: the gate is closed
+    assert [i.path for i in issues] == ["plans/2026-W00", "plans/2026-w48", "tmp/by-week/2026-W5",
+                                        "tmp/by-week/2026-W54"]  # negative controls: W48 and infra-audit
+    assert all("named like a week but not one" in i.detail for i in issues)
+
+
+def test_plan_suffixes_are_matched_without_regard_to_case(tmp_path):
+    _write(tmp_path, "plans/2026-W48/x.PLAN.MD", "# x\n")
+    _write(tmp_path, "tmp/by-week/2026-W48/y.Steps.CSV")
+    _write(tmp_path, "tmp/by-week/2026-W48/z.txt", "not a plan\n")  # negative control
+    issues = ss._scan_plan_locations(tmp_path, runner=_ls_files())
+    assert [i.path for i in issues] == ["plans/2026-W48/x.PLAN.MD", "tmp/by-week/2026-W48/y.Steps.CSV"]

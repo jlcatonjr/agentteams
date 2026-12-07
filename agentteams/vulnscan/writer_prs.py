@@ -98,11 +98,11 @@ def parse_diff(text: str) -> dict[tuple[str, str], list[str]]:
     out: dict[tuple[str, str], list[str]] = {}
     path, entry = "", ""
     for line in text.splitlines():
-        if m := _FILE.match(line):
+        if m := _FILE.fullmatch(line):
             path, entry = m[1], ""
             continue
         base = path.rsplit("/", 1)[-1]
-        if REQ_NAME.match(base):
+        if REQ_NAME.fullmatch(base):
             pin = REQ_PIN.match(line[1:]) if line.startswith("+") and not line.startswith("+++") else None
             if pin and _VERSION.fullmatch(pin[3]):
                 out.setdefault((path, open_prs.normalize(pin[1])), []).append(pin[3])

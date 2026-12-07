@@ -79,9 +79,11 @@ LENGTH_ALLOWLIST: frozenset[str] = frozenset({
     # WASM P13 (wave 6) added the three-line report_wasm_enforcement call in _emit_host_mcp_artifacts_if_enabled
     # (the verdict lives in the integrity-pinned wasm_enforcement.py): 1287. commands.py is 1155 after P13's
     # two-line printing of --convert-from's [WASM-ENFORCEMENT] notices (logic in wasm_enforcement.projection_notice).
+    # R7 (2026-11-28) added the two-line opt-in query-log call in _run_query_index and three docstring lines
+    # (logic in memory_index_query_log.py): 1354.
     "agentteams/cli/artifacts.py",
     "agentteams/cli/commands.py",
-    # fences.py (1130; 1442 after the 2026-10-10 fence-twins hook): itself a CH-07 carve of emit.py (the fence/merge extraction the
+    # fences.py (1130; 1444 after the 2026-10-10 fence-twins hook; 1449 after the 2026-12-03 halt-sidecar fix): itself a CH-07 carve of emit.py (the fence/merge extraction the
     # build_team/app comment above records), tipped over the 1000 ceiling by the
     # `--shrink-policy=additive` splice engine (`_split_headed_segments`, `_additive_merge_block`
     # and helpers). Kept in fences.py deliberately: the splice is cohesive fence-merge logic, and
@@ -91,6 +93,14 @@ LENGTH_ALLOWLIST: frozenset[str] = frozenset({
     # split the whole shrink/merge subsystem (detect + preserve + additive) into one new
     # enforcement-registered module; deferred as a larger blast-radius refactor.
     "agentteams/fences.py",
+    # The constitutional-gate hook template (allowlisted 2026-11-25): tipped over the ceiling by the linear
+    # `git config` read tokenizer that replaced three lookahead read guards (a quoted value or a global
+    # option's value could pose as `config list` and exempt a write). Kept whole by operator ruling:
+    # the hook is installed write-protected and is the enforcement point, so it must not import its decision
+    # logic from the writable package tree. No carve is safe either: any module the hook imports runs in the
+    # gate's process and can end it with an exit other than 0/2, which the harness treats as an allow, so
+    # moving code out would let an imported module end the gate open.
+    "agentteams/templates/universal/hooks/constitutional-gate.py",
 })
 BROAD_EXCEPT_BASELINE = 19      # 18→19: the Codex role gate (agentteams/data/codex-role-gate.py,
                                 # Phase 1b). Same CH-24-exempt boundary pattern as the

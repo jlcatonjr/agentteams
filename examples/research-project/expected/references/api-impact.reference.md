@@ -141,7 +141,7 @@ python -m agentteams.api_impact record --note "<what the review covered and chan
    templates, tests and user documentation that describe the changed area: `@conflict-auditor`
    (contradictions), `@adversarial` (assumptions the change broke), `@code-hygiene` (structure and sprawl)
    and `@technical-validator` (examples and references against the code). Re-verify each finding's
-   evidence before acting on it (Rule 14).
+   evidence before acting on it (an auditor's evidence is a claim to re-check, not ground truth).
 4. **Revise** through the owning agents (`@agent-updater` for agent documentation), then re-audit what
    changed.
 5. **Record.** Commit the revisions first. Then run `record` with a note naming what was reviewed, updated

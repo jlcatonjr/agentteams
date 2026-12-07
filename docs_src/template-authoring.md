@@ -95,7 +95,7 @@ For `domain/post-production-auditor.template.md`, use this registration profile:
 2. Add `post-production-auditor` to `x-agentteams-known-archetypes` in `agentteams/schemas/project-description.schema.json` (pinned to the templates by test)
 3. Register the template in `agentteams/templates/template-chapter-audit.csv` using a unique `TA-` ID, and fill the three provenance columns (see below). **Enforced** by `tests/test_template_ledger_reconciliation.py`: a new template with no row fails the suite. 28 pre-existing templates are recorded as a baseline there rather than back-registered — writing rows for templates nobody audited would fabricate the dispositions the ledger exists to record
 4. Do not place optional post-production routing rows inside `AGENTTEAMS:BEGIN routing_table_rows`; add them in the user-editable gap below the fence
-5. Do not place optional post-production workflows inside `AGENTTEAMS:BEGIN available_workflows`; add them in the user-editable gap before that fence
+5. Do not place optional post-production workflows inside `AGENTTEAMS:BEGIN available_workflows` (the template-owned workflow index) or `workflow_procedures` (the template-owned procedures in `orchestrator-workflows.reference.md`); a team adds its own under the orchestrator's user-editable `### Project Workflows (User-Editable)` section, and a template adds a workflow to both fences: its full procedure to the reference and its heading, trigger and gates to the index
 6. Use `{MANUAL:...}` placeholders for post-production profile values (trigger version, bulk threshold, source-of-truth spec, duplicate cap, and audit slug) unless you also add auto-resolution mappings in `agentteams/analyze.py`
 7. Document explicit manual override via `selected_archetypes` for teams that need guaranteed inclusion regardless of auto-selection cues
 
@@ -162,6 +162,14 @@ Each entry is a project-relative string. Bare directories are recursively scanne
 A folder or glob entry indexes, and the committed index carries snippets of, every Markdown file added there later.
 Where a later note may hold restricted content, name checked documents one by one instead. Each build and
 `--refresh-index` prints what the index leaves out under `Projects/` and `docs/`.
+
+**Gitignored files (`memory_index_include_ignored`).** In a git repository the build leaves out every file git ignores or cannot classify, so a committed index carries no snippet of it. Kept although ignored: files under `workSummaries/` and `references/plans/`, and the exact files in `memory_index_extra_files`. Folder and glob entries in `memory_index_extra_dirs` go through the filter like the defaults; the build says how many files each entry lost, so you can name the ones to keep. A symlink is kept only when its path and its target both pass (a target outside the project is left out). Files beyond a symlinked folder or inside a nested repository or submodule are left out. When git is missing, times out or refuses the repository, every file that needed its answer is left out. The control is the repository's own `.gitignore`: global excludes and `.git/info/exclude` also count, but only on the machine that has them. `memory_index_include_ignored: true` keeps every file (the behaviour before the filter). Outside git nothing changes.
+
+```json
+{
+  "memory_index_include_ignored": true
+}
+```
 
 **When to add entries.** Add a directory if it (a) contains durable, history-bearing markdown that current-state grep tooling regularly searches, and (b) is not already covered by a default source. Do *not* add code or test directories — the index is a *history layer*, not a structural index (see Invariant Rule 1 in `agentteams/templates/universal/navigator.template.md`).
 

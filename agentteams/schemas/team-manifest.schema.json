@@ -52,6 +52,7 @@
         "agents-md",
         "codex",
         "grok",
+        "antigravity",
         "wasm"
       ]
     },
@@ -151,12 +152,20 @@
       "type": "boolean",
       "description": "The brief's s10_cooldown_deprecated, strictly true or false (agentteams#592). A request only: cli/s10_deprecation_gate decides whether the render shows Rule S-10's cooldown as deprecated."
     },
+    "memory_index_query_log": {
+      "type": "boolean",
+      "description": "The brief's memory_index_query_log, strictly true or false. True makes --query-index append each query to the self-ignoring local log .agentteams-local/memory-index-queries.jsonl."
+    },
     "memory_index_exclude": {
       "type": "array",
       "description": "Project-relative paths/globs to exclude from the memory index, even when the built-in defaults or memory_index_extra_dirs would otherwise include them. Empty when none were declared.",
       "items": {
         "type": "string"
       }
+    },
+    "memory_index_include_ignored": {
+      "type": "boolean",
+      "description": "Present (true) only when the brief keeps gitignored files in the memory index; absent, they are left out except under workSummaries/, references/plans/ and the exact memory_index_extra_files."
     },
     "advisories": {
       "type": "array",
@@ -972,6 +981,10 @@
           ]
         }
       }
+    },
+    "agent_runtime": {
+      "type": "object",
+      "description": "agentteams #508: the brief's agent_runtime block normalised by agent_runtime.to_manifest (roles and per-agent overrides; effort per framework with a default, model per framework). Carried only when the brief has the block; without it every adapter uses the defaults (agent_runtime.from_manifest)."
     },
     "wasm_runtime": {
       "type": "object",

@@ -162,6 +162,20 @@ def _plan_output_files(
         "type": "reference",
         "component_slug": None,
     })
+    # Orchestrator workflow procedures (always — the full steps the orchestrator's Available Workflows index names).
+    files.append({
+        "path": "references/orchestrator-workflows.reference.md",
+        "template": f"{agents_dir}orchestrator-workflows.reference.template.md",
+        "type": "reference",
+        "component_slug": None,
+    })
+    # Security rule detail (always — catalogues, tool commands and rationale the security body's read lines name).
+    files.append({
+        "path": "references/security-rules-detail.reference.md",
+        "template": f"{agents_dir}security-rules-detail.reference.template.md",
+        "type": "reference",
+        "component_slug": None,
+    })
     # Infrastructure-security layer model (always — the deployed-system companion to the
     # per-OS hardening baselines and the agentic security.agent.md; scope-gated in-doc to
     # projects that build/deploy/operate a program, server, or service).
@@ -193,6 +207,20 @@ def _plan_output_files(
         "path": "references/adjacent-repos.md",
         "template": f"{agents_dir}adjacent-repos.reference.template.md",
         "type": "artifact",
+        "component_slug": None,
+    })
+
+    # Cross-agent & cross-repository coordination reference + handoff template (always)
+    files.append({
+        "path": "references/cross-agent-coordination.reference.md",
+        "template": f"{agents_dir}cross-agent-coordination.reference.template.md",
+        "type": "reference",
+        "component_slug": None,
+    })
+    files.append({
+        "path": "references/handoff-request.template.md",
+        "template": f"{agents_dir}handoff-request.template.md",
+        "type": "reference",
         "component_slug": None,
     })
 
@@ -254,6 +282,16 @@ def _plan_output_files(
     files.append({
         "path": "references/net-benefit-prioritization.reference.md",
         "template": f"{agents_dir}net-benefit-prioritization.reference.template.md",
+        "type": "reference",
+        "component_slug": None,
+    })
+
+    # Script consolidation (always — the evidence-gathering procedure behind @code-hygiene's CH-08 / CH-27
+    # judgment: phases, the reviewer brief, the two audit prompts, the "Reference branch" line every coverage
+    # verdict carries (agentteams.ref_branch), and a USER-EDITABLE placement decision rule).
+    files.append({
+        "path": "references/script-consolidation.reference.md",
+        "template": f"{agents_dir}script-consolidation.reference.template.md",
         "type": "reference",
         "component_slug": None,
     })

@@ -14,12 +14,16 @@ span and to its position in a recognised form, never to the line and never to a 
 alone, so every other token on the same line (a minified lockfile is a single line) is still
 scanned. Split out of ``scan.py`` to keep that module under the CH-07 line ceiling; it is an
 integrity-pinned enforcement module in its own right because it narrows a credential detector.
+
+It also holds the later exemptions of the same kind: labelled git object ids, SSH key fingerprints, and the body
+of a PEM ``PUBLIC KEY`` block that decodes as a public key (:func:`public_key_body_spans`).
 """
 
 from __future__ import annotations
 
+import base64
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 #: Lockfiles whose ``integrity`` values are SRI hashes written by the package manager and
 #: checked by it on install. Matched on the basename; the basename alone exempts nothing.
@@ -129,7 +133,7 @@ def sri_body_spans(line: str, filepath: str) -> list[tuple[int, int]]:
         return []
     values: list[tuple[int, str]] = []
     if name == "yarn.lock":
-        match = _YARN_INTEGRITY_RE.match(line)
+        match = _YARN_INTEGRITY_RE.fullmatch(line)
         if match is not None:
             group = "quoted" if match.group("quoted") is not None else "bare"
             values.append((match.start(group), match.group(group)))
@@ -241,3 +245,110 @@ def is_labelled_public_identifier(line: str, start: int, end: int) -> bool:
         True to suppress the finding for this token; False to report it.
     """
     return is_labelled_git_hash(line, start, end) or is_ssh_key_fingerprint(line, start, end)
+
+
+# --- PEM public keys --------------------------------------------------------------------------
+
+_PEM_PUBLIC_BEGIN_RE = re.compile(r"(?P<pre>[+\- ]?[ \t]*)-----BEGIN PUBLIC KEY-----[ \t]*")
+_PEM_PUBLIC_END = "-----END PUBLIC KEY-----"
+_PEM_BODY_LINE_RE = re.compile(r"[A-Za-z0-9+/]{1,76}=?")
+#: An Ed448 key is 92 base64 characters: two lines at the usual 64 per line.
+_PEM_MAX_BODY_LINES = 4
+
+
+def _fixed_key_pattern(spki_prefix_hex: str, key_bytes: int) -> str:
+    """Regex for the base64 of one fixed-layout SubjectPublicKeyInfo: its 12-byte DER prefix, then the key."""
+    prefix = base64.b64encode(bytes.fromhex(spki_prefix_hex)).decode()  # 12 bytes -> 16 characters, no padding
+    free, rest = divmod((key_bytes * 8), 6)
+    return re.escape(prefix) + "[A-Za-z0-9+/]{%d}" % (free + (1 if rest else 0)) + ("=" if rest else "")
+
+
+#: The whole base64 body of a public key whose DER has one possible layout: every byte except the key itself is
+#: fixed. Ed25519 and X25519 (32-byte key, 60 characters), Ed448 (57 bytes, 92) and X448 (56 bytes, 92). RSA and EC
+#: keys are left out on purpose: their modulus and curve fields are variable-length and would carry kilobytes of
+#: arbitrary text past the detector (@security review, 2026-11-29).
+_PUBLIC_KEY_BODY_RE = re.compile("|".join((
+    _fixed_key_pattern("302a300506032b6570032100", 32),  # Ed25519
+    _fixed_key_pattern("302a300506032b656e032100", 32),  # X25519
+    _fixed_key_pattern("3043300506032b6571033a00", 57),  # Ed448
+    _fixed_key_pattern("3042300506032b656f033900", 56),  # X448
+)))
+
+
+def public_key_body_spans(lines: Sequence[str]) -> dict[int, tuple[int, int]]:
+    """Find the body lines of PEM ``PUBLIC KEY`` blocks that hold an Ed25519, X25519, Ed448 or X448 public key.
+
+    A verify key committed as ``<key-id>.pub.pem`` is public, but its base64 body clears the entropy bar and was
+    reported as a high-severity secret, so every checked key-add stopped (reported from a consumer rollout,
+    2026-11-29).
+
+    A block counts only when all of this holds: a ``-----BEGIN PUBLIC KEY-----`` line, one to four base64 body
+    lines and the matching ``END`` line, each alone on its line; every line of the block carries the same prefix
+    (nothing, or one diff ``+``, ``-`` or space, then optional indentation); and the joined body is exactly the
+    base64 of one of those four key types, whose encoding is fixed apart from the key bytes. The headers alone
+    exempt nothing: an RSA or EC key, a certificate, a private key under public headers, any other base64 and an
+    unterminated block are all still reported. ``PRIVATE KEY`` blocks are never read here.
+
+    Accepted residue (Rule 12): text placed where the key bytes go is not reported. That is 43 base64-alphabet
+    characters after the fixed 16-character prefix (Ed25519, X25519), 76 (Ed448) or 75 (X448): enough for a short
+    secret written as is, or for a raw 32-byte private seed encoded in the key's place.
+
+    Args:
+        lines: The file's lines, without line endings.
+
+    Returns:
+        ``{1-based line number: (start, end)}`` for each body line, the offsets of the base64 run in that line.
+    """
+    spans: dict[int, tuple[int, int]] = {}
+    for index, line in enumerate(lines):
+        begin = _PEM_PUBLIC_BEGIN_RE.fullmatch(line)
+        if begin is None:
+            continue
+        pre = begin.group("pre")
+        block: dict[int, tuple[int, int]] = {}
+        for number, body in enumerate(lines[index + 1:index + 2 + _PEM_MAX_BODY_LINES], start=index + 2):
+            if not body.startswith(pre):
+                break
+            text = body[len(pre):].rstrip(" \t")
+            if text == _PEM_PUBLIC_END:
+                if _PUBLIC_KEY_BODY_RE.fullmatch("".join(lines[n - 1][a:b] for n, (a, b) in block.items())):
+                    spans.update(block)
+                break
+            if _PEM_BODY_LINE_RE.fullmatch(text) is None:
+                break
+            block[number] = (len(pre), len(pre) + len(text))
+    return spans
+
+def is_public_key_body(line: str, start: int, end: int, span: tuple[int, int] | None) -> bool:
+    """True when the token ``line[start:end]`` is exactly a verified public-key body line.
+
+    Args:
+        line: The line being scanned.
+        start: Start offset of the candidate token in ``line``.
+        end: End offset of the candidate token in ``line``.
+        span: This line's entry from :func:`public_key_body_spans`, or None.
+
+    Returns:
+        True to suppress the finding for this token; False to report it. The token may also take in the single
+        diff ``+`` before the body, which the entropy detector reads as a base64 character.
+    """
+    return span is not None and end == span[1] and start <= span[0] and line[start:span[0]] in ("", "+")
+
+
+def is_public_identifier(line: str, start: int, end: int, public_key_span: tuple[int, int] | None = None) -> bool:
+    """True when ``line[start:end]`` is a labelled public identifier or a verified public-key body line.
+
+    The scanner's one call for the span-bound public-value exemptions that need no filename:
+    :func:`is_labelled_public_identifier` and :func:`is_public_key_body`. Applied only on a line with no secret
+    keyword.
+
+    Args:
+        line: The line being scanned.
+        start: Start offset of the candidate token in ``line``.
+        end: End offset of the candidate token in ``line``.
+        public_key_span: This line's entry from :func:`public_key_body_spans`, or None.
+
+    Returns:
+        True to suppress the finding for this token; False to report it.
+    """
+    return is_labelled_public_identifier(line, start, end) or is_public_key_body(line, start, end, public_key_span)

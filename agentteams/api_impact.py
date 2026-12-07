@@ -55,10 +55,11 @@ from agentteams._api_surface import cli_label, cli_term, surface
 
 #: Review ledger, relative to the directory that holds the project's ``references/``.
 LEDGER_SUBDIR = "api-impact-reviews"
+AGENT_DIRS: tuple[str, ...] = (".github/agents", ".claude/agents", "agents")  # order their references/ is tried in
 
 #: Path prefixes whose added/removed/renamed files are not structural API changes.
 STRUCTURAL_EXCLUDES: tuple[str, ...] = (
-    "docs/", "docs_src/", "tests/", "test/", "tmp/", "workSummaries/", "references/plans/",
+    "docs/", "docs_src/", "tests/", "test/", "tmp/", "workSummaries/", "references/plans/", "plans/",
 )
 
 #: Most files a checklist entry lists before it reports only the total.
@@ -298,19 +299,20 @@ def ledger_dir(repo: Path) -> Path:
     root = Path(repo).resolve()
     if (root / "references").is_dir():
         return root / "references" / LEDGER_SUBDIR
-    for agents in (".github/agents", ".claude/agents", "agents"):
+    for agents in AGENT_DIRS:
         if (root / agents / "references").is_dir():
             return root / agents / "references" / LEDGER_SUBDIR
     return root / "references" / LEDGER_SUBDIR
 
 
 def _default_branch(repo: Path) -> str:
-    for ref in ("origin/HEAD", "origin/main", "origin/master"):
-        name = _git(repo, "rev-parse", "--abbrev-ref", "-q", ref, check=False).decode().strip()
-        if name and name != "origin/HEAD":
-            return name
-    return next((b for b in ("main", "master")
-                 if _git(repo, "rev-parse", "--verify", "-q", f"refs/heads/{b}", check=False)), "")
+    """The default-branch ref from :mod:`agentteams.ref_branch` (the shared resolver), or ``""`` when there is none."""
+    from agentteams import ref_branch
+
+    try:
+        return ref_branch.default_ref(repo)
+    except ref_branch.RefBranchError:
+        return ""
 
 
 def resolve_base(repo: Path) -> str | None:

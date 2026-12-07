@@ -138,7 +138,7 @@ def digest_of(branch: str) -> str:
     Returns:
         The digest, or "" for any other name.
     """
-    hit = _BRANCH.match(branch.strip())
+    hit = _BRANCH.fullmatch(branch.strip())
     return hit[1] if hit else ""
 
 
@@ -210,7 +210,7 @@ def read_verdicts(directory: Path) -> tuple[list[Verdict], list[str]]:
     try:
         for n, row in enumerate(csv.DictReader(io.StringIO(data.decode("utf-8", errors="replace"))), start=2):
             hid, word, branch = (str(row.get(k) or "").strip() for k in ("handoff_id", "verdict", "branch"))
-            if word not in VERDICTS or not _HANDOFF_ID.match(hid) or not digest_of(branch):
+            if word not in VERDICTS or not _HANDOFF_ID.fullmatch(hid) or not digest_of(branch):
                 problems.append(f"{f}:{n}: not a verdict row (handoff_id, one of {', '.join(VERDICTS)}, a vulnscan "
                                 "branch); skipped")
                 continue
@@ -330,7 +330,7 @@ def pending_packets(repo: Path) -> list[str]:
     for d in handoff_dirs(repo):
         rows, _problems = read_verdicts(d)
         answered |= {r.handoff_id for r in rows}
-        packets += [p.stem for p in sorted(d.glob("*.md")) if _PACKET_ID.match(p.stem) and not p.is_symlink()]
+        packets += [p.stem for p in sorted(d.glob("*.md")) if _PACKET_ID.fullmatch(p.stem) and not p.is_symlink()]
     return sorted({p for p in packets if p not in answered})
 
 
@@ -552,7 +552,7 @@ def verify_directive(team_dir: Path, handoff_id: str, directive_id: str = "") ->
     """
     from agentteams.cli import management_directives as mgmt
 
-    if not _HANDOFF_ID.match(handoff_id or ""):
+    if not _HANDOFF_ID.fullmatch(handoff_id or ""):
         raise ValueError(f"not a handoff id: {handoff_id!r}")
     verdict = mgmt.verify_handoff_directive(
         team_dir, task_scope=DIRECTIVE_SCOPE_PREFIX + handoff_id, directive_id=directive_id,

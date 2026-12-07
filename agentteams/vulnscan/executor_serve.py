@@ -109,7 +109,7 @@ def _read_request(path: Path) -> dict[str, Any]:
         raise ex.ExecError("request does not match the schema")
     if len(data) > ex.MAX_REQUEST_BYTES and req.get("op") != "report":
         raise ex.ExecError("request too large")
-    if not ex.REQUEST_ID.match(str(req["id"])) or path.name != f"{req['id']}.json":
+    if not ex.REQUEST_ID.fullmatch(str(req["id"])) or path.name != f"{req['id']}.json":
         raise ex.ExecError("bad request id")
     if not all(isinstance(req.get(k, ""), str) for k in ex.REQUEST_KEYS - {"payload"}):
         raise ex.ExecError("request fields must be strings")

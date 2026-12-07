@@ -36,14 +36,14 @@ frameworks: a task needs content from a page that only appears after JavaScript 
 client-rendered app, a page behind a "loading..." skeleton, content injected by a framework like
 React/Vue after the initial HTML). A plain HTTP fetch — this team's own static text-fetch tool, or
 a bare `curl`/`wget` from a shell extension — returns the pre-render shell, not the real content.
-That is a genuine capability gap, not a reason to give up: work it in tiers, cheapest first, and
+That is a genuine capability gap, not a reason to give up: work it in fetch tiers, cheapest first, and
 verify each tier before assuming it or the next one is needed.
 
-1. **Tier 1 — static fetch/search, if this project already has it.** Check for an existing
+1. **Fetch tier 1 — static fetch/search, if this project already has it.** Check for an existing
    text-search-and-fetch capability the same way `references/cli-tool-discovery.reference.md`
    teaches for any CLI tool — don't assume presence or absence. If it works for this page, stop
    here; it's the cheapest tier and most pages don't need more.
-2. **Tier 2 — real browser rendering, only once Tier 1 is confirmed insufficient.** The durable-
+2. **Fetch tier 2 — real browser rendering, only once fetch tier 1 is confirmed insufficient.** The durable-
    infrastructure answer here is **the pattern**, not one specific tool: a small, dependency-gated,
    project-owned CLI wrapper around a browser-automation library (e.g. Playwright), invoked via
    shell, that (a) renders the page with JavaScript enabled, (b) extracts text from the rendered
@@ -105,7 +105,7 @@ content a future agent will **execute**, not a sentence describing a past event.
 ## Output and ownership — reuse this project's own plan mechanism
 
 Part 2 is itself multi-step work. It does not get a free-floating suggestion; it follows this
-team's own mandatory-plan rule exactly like any other multi-step request:
+team's own plan rule exactly like any other multi-step request:
 
 - A summary at `tmp/by-week/YYYY-Www/<plan-slug>.plan.md` and a step CSV at
   `tmp/by-week/YYYY-Www/<plan-slug>.steps.csv`, before the first infrastructure-building step

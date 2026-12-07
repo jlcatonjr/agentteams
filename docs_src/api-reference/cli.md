@@ -36,12 +36,15 @@ doc that hard-codes them goes stale the way this paragraph did. Run
 | `render_pipeline.py` | Template rendering and content-merge helpers used by the pipeline. |
 | `artifacts.py` | Writers for the generator-owned artifacts: delivery receipt, eval suite, model routing, memory index, code index. Also owns the memory index's source-scope rules. |
 | `commands.py` | Sub-command runners for `--convert`, `--interop-*` and `--bridge-*`. |
-| `security_gate.py` | The destructive-action gate: requires a recorded PASS decision, or an explicit waiver, before a destructive operation proceeds. |
+| `security_gate.py` | The destructive-action gate: requires a recorded PASS decision, or an explicit waiver, before a destructive operation proceeds. Public: `check_clearance(output_dir, *, action, row_check=None)` (inspects, spends nothing), `latest_security_decision(output_dir, *, action)` and `latest_security_waiver(output_dir, *, action)` (read-only lookups; see [`security_gate`](security-gate.md)), `spend_clearance(...)` (enforces and spends), `decision_signing_active(output_dir)`, and `halt_not_retracted_by_exact_id(output_dir, action)` (a HALT naming the action that only a retraction of its own exact id clears). |
 | `decision_log.py` | Authenticates rows in the security-decisions log (HMAC signing/verification, calls `decision_chain` for the chain check); carved from `security_gate.py` at its own CH-07 ceiling. |
 | `action_ids.py` | How a decision row's `action_reviewed` id is matched: `action_matches` (strict, decides which rows can clear an action) and `halt_names_action` (a HALT also blocks every action named as a token run in its id). A HALT whose id has no letter or digit blocks every action (`halt_blocks`) and is retracted by its row handle (`halt_row_handle`). Integrity-pinned. |
 | `decision_chain.py` | The security-decisions log's hash chain in one place: `verify_chain` (including the pre-1.0 legacy prefix), `chain_tip` for every writer, and `describe_log_chain` for `--verify-integrity`. Integrity-pinned. |
+| `open_halts.py` | **Beta.** `open_halts(team_dir, action=None)`: a read-only listing of the decisions log's HALT rows, judged by the gate's own HALT scan. Integrity-pinned. See [below](#beta-api-open_haltsopen_halts). |
 | `decision_log_migrate.py` | `--migrate-decision-log`: appends the missing signing columns to a team's decisions-log header (never `prev_digest`), padding short legacy rows with empty cells (signed payloads unchanged), and lists the unsigned authorizing rows that signing revokes. A separate module because `decision_log.py` is integrity-pinned. See [below](#decision-log-migration). |
 | `adopt_only.py` | `--adopt-only`: adopts a named subset of orphan agents by rewriting only the orchestrator's adopted routing rows (and, gated, its `agents:` list). `tools_grant` reports each slug's `tools:` line, wider than read-only unless every tool is. |
+| `reconcile_apply_gate.py` | What clears a capability widening by `--reconcile-apply` (action `reconcile-apply-widen`): in a governed workspace a signed, non-waiver decision with `scope` exactly the action, `effect_grants` exactly this run's `frontmatter:<file>#<key>@sha256:<hex>` tokens (a digest of the value written) and room under the aggregate cap; in an ungoverned one an ordinary PASS row from an approved author. Both end in the destructive-action gate. Integrity-pinned. |
+| `collab_send_gate.py` | What clears a collab-watch notice send: a signed decisions log with a PASS naming exactly `collab-send:<digest>`, every HALT naming it retracted by its own exact id, and the operator's Ed25519 `collab-send-target:<owner>/<name>` grant for the target repository (every one, the team's own included) (`effect_cross_repo=yes`), registered once per repository under the aggregate cap with a 90-day sunset. |
 | `operator_signing.py` | The operator Ed25519 signing path for `--sign-decision` and `--sign-grant` (and the `--issue-grant` spec helpers): key read, payload construction, the pre-sign display, the pre-sign refusals, signing, verify-before-append and the append. Integrity-pinned (`integrity.ENFORCEMENT_MODULES`); the runners in `commands.py` / `grant_commands.py` are one-line delegators. See [below](#the-pinned-operator-signing-path). |
 | `schema_cache.py` | Shared JSON-Schema validation plus a content-hash cache, so re-validating unchanged bytes is free. |
 | `goose_switch.py` | Glue for `--goose-source` / `--goose-model` / `--goose-show`. |
@@ -120,15 +123,29 @@ Mints and appends one Ed25519-signed constraint-relaxing decision row under the 
 `output_dir`. Returns 0, or 1 on any error (fail-closed). The steps run in this order (#9/#10):
 
 1. team-dir refusal;
-2. spec load and shape check, then the display-spoofing refusal; the chain link (`prev_digest`) and, when the
-   log has the column, `text_digest` (binding `conditions` and `evidence`) are computed, never taken from the spec;
-3. eligibility and effect classification, then the PR-E grant-purpose refusal;
-4. preflight: env, integrity, install location, key-file existence. With `allow_checkout`, an overridden
+2. spec load and shape check: a JSON object with a non-empty `action_reviewed`;
+3. the display-spoofing refusal;
+4. the row is built: the chain link (`prev_digest`, from the log's chain tip, whose bytes are kept for step 13)
+   and, when the log has the column (or is new), `text_digest` (binding `conditions` and `evidence`) are computed,
+   never taken from the spec;
+5. eligibility and effect classification;
+6. the `text_digest` downgrade refusal (a constraint-relaxing row into a log without the column; migrate it with
+   `--migrate-decision-log`), or, for a non-relaxing row, a notice that its text is not bound;
+7. the grant-purpose (PR-E), toolchain-group and dev-merge-authorization domain-separation refusals; then the
+   one-author refusal (`requesting_agent`, `owner` and `author` name different identities) and the lineage
+   refusal (the gate's own traceability check: in a governed workspace a relaxing row needs a `derives_from`
+   that resolves through the log); then, for an authorizing row, the author-roster refusal (the author the log
+   will store is off the approver roster), and for a PASS or CONDITIONAL PASS the open-HALT refusal (an id the
+   row names, or a `derives_from` parent, is under an open HALT, #616); last, the append refusal (an existing
+   log's header lacks a signing column or a key the row carries, or a new log's columns lack a key the row
+   populates, such as `owner`);
+8. preflight: env, integrity, install location, key-file existence. With `allow_checkout`, an overridden
    location refusal is recorded in the signed `conditions_verified`;
-5. the display, with the review digest;
-6. the confirm gate: a y/N prompt on a terminal, or an exact `confirm_sha256` match;
-7. the key read, then the signature over the same in-memory row;
-8. verify-before-append, then the append.
+9. the display (including the author the signature binds), with the review digest;
+10. the confirm gate: a y/N prompt on a terminal, or an exact `confirm_sha256` match;
+11. the key read, then the signature over the same in-memory row;
+12. verify-before-append against the team's verify-key store;
+13. the append, refused if the log changed since step 4 read it (#470).
 
 ### `sign_grant(spec_path, resolve_dirs, *, confirm_sha256=None, allow_checkout=False)`
 
@@ -150,10 +167,44 @@ called before the key read. The error precedence is (amended by #9):
 
 ### `sign_decision_team_refusal(output_dir)`
 
-> *Source: `agentteams/cli/operator_signing.py`*
+> *Source: `agentteams/cli/sign_decision_refusals.py` (re-exported by `operator_signing`)*
 
 F-2: the refusal sentence when `output_dir` holds neither `references/agent-privilege.json` nor
-`references/build-log.json`, else `None`.
+`references/build-log.json`, else `None`. The same module holds the signer's other pre-key refusals:
+`identity_refusal(row)` (two different authors), `lineage_refusal(output_dir, row)` (untraceable relaxing row),
+`append_refusal(row, fieldnames)` (a cell the log could not hold),
+`author_refusal(output_dir, row, fieldnames)` (the row's author, read from the cells the log keeps
+(`stored_view(row, fieldnames)`), is off the approver roster) and `open_halt_refusal(output_dir, row, fieldnames)` (a clearance
+on an id, or a `derives_from` parent, under an open HALT, #616), and
+`aggregate_cap_check(output_dir, row, *, relaxing)`, which returns `(refusal, notice)` for a relaxing `PASS` or
+`CONDITIONAL PASS` that would exceed the exception registry's aggregate cap
+(`exception_registry.signing_cap_check(root, action, *, now=None)`): a refusal when the row's family is one whose
+gate checks the cap (`exception_registry.ACTIVATING_FAMILIES`), a notice otherwise. For the adopt-merge and
+reconcile-widen families signing is advisory: their gates register no entry, so a hand-written registry entry for
+the same action can let a row sign that the gate then refuses (the gate decides).
+`exception_registry.over_cap_signed_rows(root, *, now=None)` lists the signed, unconsumed rows of those families
+that their gate would refuse now, for `--audit-exceptions`.
+
+### `retire_verify_key(old, new, team_dir, includes, *, confirm_sha256=None, allow_checkout=False)` / `assert_signature_permitted(team_dir, key_id, signature)`
+
+> *Source: `agentteams/cli/key_retirement_verb.py` (the verb) and `agentteams/cli/key_retirement.py` (the check)*
+
+`--retire-verify-key`: writes `<team_dir>/references/authorized-verify-keys/<old>.retired.json`, the sorted sha256
+of the decoded bytes of every signature under `old` (`collect_signatures`, each verified under `old` against its own
+document's signed values), signed with key `new` over `[agentteams-key-retirement-v1, key_id, not_after, signed_by,
+binding, digests]`, where `binding(team_dir)` is `<project_name slug>:<team dir from the project root>`. Returns 0, or
+1 on any error. Before the key is read it refuses inside an agent session, two equal or malformed key ids or the same
+key bytes under two ids, a non-team or gates-only dir, a missing `.pub.pem` for either key, a retired `new`, a store
+whose record `old` signed but which lacks `new`, an include of an unknown kind or with no signature under `old`, a
+signature that does not verify, and display-spoofing characters. Then the preflight, the display, confirm, the key
+read, signing of the new record and of each record `old` signed (re-signed by `new` with its snapshot,
+`records_signed_by`, after a comparison with its committed copy that refuses a widened one), and verification of each (`verify_signed_record`) before anything is written.
+`assert_signature_permitted` is called by `decision_log._load_verify_key(output_dir, key_id, *, signature)`: it
+matches the key by its bytes against every record in `scan_dirs(team_dir)` (`clearance_binding.halt_scan_dirs` plus,
+outside git, the generated team dirs beside it, a symbolic link in their paths refusing); with none, nothing changes;
+otherwise every applicable record must verify (binding, and a signer that differs by its bytes and is not retired),
+and the signature's digest must be listed in every one, else `RuntimeError`. `report_lines(team_dir)` gives
+`--verify-integrity` its lines for every store in `scan_dirs`.
 
 ### `load_grant_spec(path, flag)` / `grant_spec_kwargs(spec)` / `report_issued(record, ledger_root, team_dir)`
 
@@ -232,6 +283,43 @@ underlying predicates.
 The `--verify-integrity` report lines: signed rows that bind their text, those that don't, a missing column, and
 any mismatched row. Empty when the log is absent, unreadable or has no signed row. Advisory only.
 
+## Decision expiry
+
+> *Source: `agentteams/cli/decision_expiry.py`*
+
+An optional `expires_at` on a decision row, which the gate enforces. It is the entry after `text_digest` in
+`decision_log._OPTIONAL_SIGNED_AXES`, so it is signed and chained only when non-empty, and a row without it keeps
+its payload byte for byte. It applies to a `PASS` or `CONDITIONAL PASS`; a `HALT` or `HALT-RETRACTED` never expires.
+The value is ISO-8601 with an explicit offset or `Z`. The module is integrity-pinned and in the signing closure.
+
+### `expiry_problem(row, *, now=None) -> str | None`
+
+Why the row's `expires_at` stops it clearing: it is at or before `now` (by the clock of the machine running the
+gate), or it does not parse or has no UTC offset (fail-closed). None when the cell is empty or in the future.
+
+### `assert_unexpired(row, *, action, now=None)`
+
+Raises `RuntimeError` naming the expiry. `security_gate._assert_destructive_action_allowed` calls it on the newest
+matching `PASS` / `CONDITIONAL PASS` after the row authenticates, so an expired newest row refuses and an older row
+is never tried in its place. Nothing is consumed. The spent-off-state excuse (`sandbox_relaxation_gate`) and a
+toolchain group's lineage check (`toolchain_group.lineage_problem`) call it too; the standing carry-over
+(`_signed_lapse_reason`) and `vulnscan.known_report` use `expiry_problem`.
+
+### `parse_deadline(value) -> datetime` / `capped_by_expiry(when, row) -> datetime`
+
+`parse_deadline` is the one strict expiry parser (decision rows and security waivers): ISO-8601 with an explicit UTC
+offset or `Z`, else `ValueError`. `capped_by_expiry` returns the earlier of `when` and the row's `expires_at`
+(`when` when the row has none); the sandbox and S-10 gates register a standing exception's sunset through it.
+The checks with no clock of their own read one clock, `decision_expiry._now()`: the destructive-action gate, the
+waiver check, the spent-off-state excuse, a toolchain group's lineage check and `--sign-decision`. The sandbox and
+S-10 gates and `vulnscan.known_report` pass their own `now` (their callers' clock, the current UTC time by
+default) to `expiry_problem` and `capped_by_expiry`.
+
+### `spec_expiry_refusal(row, *, now=None) -> str | None`
+
+`--sign-decision`'s check of a spec's `expires_at`, run with the other pre-key refusals: refused on a verdict other
+than `PASS` / `CONDITIONAL PASS`, without a UTC offset, unparseable, or not in the future.
+
 ## Sandbox and WASM flags
 
 The switches and commands added by the WASM sandbox program, and where each is handled. Option semantics are in the
@@ -297,6 +385,60 @@ Things to know before relying on it:
 It is stricter than the check the gate uses internally to excuse stale WASM evidence. That check accepts any row that
 authenticates under the workspace's own signing state; this function also requires a governed workspace and an
 Ed25519-signed row.
+
+## Beta API: `open_halts.open_halts`
+
+**Beta** (STABILITY.md): its signature, the `HaltRow` fields and the rules it applies may change in a minor release.
+Import it as `from agentteams.cli.open_halts import open_halts, HaltRow`.
+
+### `open_halts(team_dir, action=None)`
+
+Read-only: lists the HALT rows of `team_dir/references/security-decisions.log.csv` as the destructive-action gate's
+own HALT check judges them, by calling that check's scan rather than re-implementing it. Returns a list of `HaltRow`
+in row order, empty when the log is absent or holds no HALT.
+
+- **With `action`:** the HALT rows that block that action now, each once. They are found the way the gate finds them:
+  on the action itself and on each `derives_from` ancestor (when the log has that column), with the gate's matching
+  and retraction rules for that action. Every entry has `is_open` true, and `blocks` names the action or the ancestor
+  it was found on.
+- **Without `action`:** every HALT row, each judged for its own id, which is retraction by exact id. A row with
+  `is_open` false blocks no action, and `retracted_by` names the accepted retraction that cleared it. A row with
+  `is_open` true still blocks at least its own id; a retraction of exactly a family's id may still lift it at that
+  family's own gate action (ask with `action` to know).
+
+| `HaltRow` field | Meaning |
+|---|---|
+| `row` | The 1-based row number in the log (the header is not counted). |
+| `halt_id` | The id a refusal names and a `HALT-RETRACTED` row must carry to retract it: the HALT's own id, or for a HALT with no letter or digit in its id, its row handle `halt-row:<N>:<digest>`. |
+| `is_open` | Whether it is still in force (for `action`, or for its own id). |
+| `retracted_by` | The 1-based row of the accepted retraction that cleared it, or `None`. |
+| `blocks` | With `action`: the id it blocks (the action or an ancestor). Without: its own retraction id. |
+
+Which actions a HALT blocks (the gate's rules, `action_ids.halt_blocks`):
+
+- **Strict match:** the HALT's id equals the action's id, or extends it with `-`, `_`, `.` or `:` and more. A HALT on
+  `prune-001` blocks `prune`.
+- **Family, across a colon only:** the action's id extends the HALT's id with `:` and more. A HALT on `server-apply`
+  blocks `server-apply:remove-path:<host>:<path>`.
+- **Tokens:** the action's tokens appear as a run in the HALT's id. Tokens split on every character that is not a
+  letter or digit (so on `/` too), and on camelCase and letter-digit boundaries.
+- **`/` makes no family.** For the action `family/gate/study:sha256-...`, a HALT on `family` or on `family/gate` does
+  not block it, and a HALT on `family/gate/study` does (across the colon). In the other direction, the token rule
+  makes a HALT on `family/gate/study` also block `family/gate` and `gate`.
+- **No usable id:** a HALT whose id has no letter or digit blocks every action and is retracted only by its row handle.
+
+Things to know before relying on it:
+
+- **It writes nothing**, and it is a point-in-time read: call it immediately before acting on the answer.
+- **It refuses what the gate refuses.** An unreadable or malformed log, a log that fails the gate's chain check, or
+  (with `action`) a `derives_from` lineage that cannot be walked raises `RuntimeError`. A `team_dir` that is not a
+  `pathlib.Path`, or an `action` that is not a string, raises `TypeError`; an empty `action` raises `ValueError`.
+- **One id, one log.** With `action` it answers the destructive-action gate's HALT check for that one id in this one
+  team directory. A gate that also checks a family id (a sandbox relaxation checks `sandbox-os-off` as well as
+  `sandbox-os-off:claude`, so a HALT on a sibling instance blocks it) or reads HALTs from other directories
+  (`--merge-pr`, the S-10 gates) is answered by asking for each id, in each directory, that gate checks.
+- **No open HALT is not a clearance.** The action still needs a PASS or a waiver, and a retracted HALT that is still
+  the newest row matching the action refuses until a new clearance is recorded.
 
 ## Related pages
 

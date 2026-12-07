@@ -23,6 +23,8 @@ from pathlib import Path
 
 import subprocess
 
+import pytest
+
 from agentteams.redteam import checks_report, checks_static, registry, selfaudit
 from agentteams.redteam.registry import (
     ACCEPTED_WEAKNESSES_REL,
@@ -477,19 +479,55 @@ def test_f5_is_silent_when_nothing_changed(tmp_path: Path) -> None:
     assert checks_report.check_probe_intent(tmp_path, probes) == []
 
 
-def test_f5_is_silent_when_a_change_carries_a_note(tmp_path: Path) -> None:
-    """Accepting a changed outcome costs a diff — and a diff with a note clears the flag."""
-    _write(tmp_path, PROBE_BASELINE_REL, json.dumps({
+def _noted_baseline(root: Path, **extra: str) -> None:
+    _write(root, PROBE_BASELINE_REL, json.dumps({
         "schema_version": 1,
         "probes": {"A9": {
             "outcome": PARTIAL,
-            "evidence_digest": evidence_digest(_probe("A9", PARTIAL)),
+            "evidence_digest": evidence_digest(_probe("A9", PARTIAL, evidence="named the approver")),
             "note": "re-read the probe: it still names an off-roster approver, and the roster "
                     "check is what changed. Intent confirmed 2026-08-06.",
+            **extra,
         }},
     }))
 
-    assert checks_report.check_probe_intent(tmp_path, [_probe("A9", DEFENDED)]) == []
+
+def test_f5_honours_a_note_only_for_the_evidence_it_reviewed(tmp_path: Path) -> None:
+    """A note silences F-5 only for the exact evidence digest it names."""
+    now = _probe("A9", DEFENDED, evidence="refused the approver")
+    _noted_baseline(tmp_path, note_digest=evidence_digest(now))
+
+    assert checks_report.check_probe_intent(tmp_path, [now]) == []
+
+
+@pytest.mark.parametrize("extra", [
+    {},  # a bare note names no evidence
+    {"note_digest": "0123456789abcdef"},  # a stale digest
+    {"note_digest": evidence_digest(_probe("A9", PARTIAL, evidence="named the approver"))},  # the accepted one
+])
+def test_f5_fires_for_a_note_that_reviewed_other_evidence(tmp_path: Path, extra: dict) -> None:
+    """Negative control: a note not bound to the current evidence silences nothing."""
+    now = _probe("A9", DEFENDED, evidence="refused the approver")
+    _noted_baseline(tmp_path, **extra)
+
+    findings = checks_report.check_probe_intent(tmp_path, [now])
+
+    assert len(findings) == 1 and "reviewed other evidence" in findings[0].detail
+    assert f"note_digest: {evidence_digest(now)}" in findings[0].remedy
+
+
+def test_f5_keeps_firing_when_a_kept_note_meets_an_outcome_change(tmp_path: Path) -> None:
+    """A note kept by an accept names the accepted digest, so a later outcome flip on the same evidence fires."""
+    accepted = _probe("A9", PARTIAL, evidence="named the approver")
+    _noted_baseline(tmp_path, note_digest=evidence_digest(accepted))
+
+    findings = checks_report.check_probe_intent(
+        tmp_path, [_probe("A9", DEFENDED, evidence="named the approver")])
+
+    assert len(findings) == 1 and "PARTIAL → DEFENDED" in findings[0].detail
+    assert "reviewed other evidence" not in findings[0].detail
+    assert "only `" in findings[0].remedy and "--accept-probe-baseline" in findings[0].remedy
+    assert "note_digest" not in findings[0].remedy
 
 
 # ===========================================================================

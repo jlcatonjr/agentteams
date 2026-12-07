@@ -173,10 +173,7 @@ def test_regex_metacharacters_in_a_form_are_literal() -> None:
 def test_matching_time_grows_no_faster_than_the_input() -> None:
     reg = _reg(*[_term(f"t{n}", f"word{n} tail") for n in range(30)])
     m = Matcher(reg)
-    small, large = "word1 tail x " * 2000, "word1 tail x " * 16000
-    t0 = time.perf_counter(); m.occurrences(small); t1 = time.perf_counter(); m.occurrences(large)
-    t2 = time.perf_counter()
-    assert (t2 - t1) < 20 * max(t1 - t0, 1e-3)
+    _grows_linearly(m.occurrences, lambda k: "word1 tail x " * (2000 * k))
 
 
 @pytest.mark.parametrize("pattern, path, hit", [
@@ -272,9 +269,9 @@ def test_fenced_only_keeps_offsets_and_drops_user_sections() -> None:
 
 @pytest.mark.parametrize("text, problem", [
     ("<!-- AGENTTEAMS:BEGIN x v=1 -->\nalpha unclosed\n## Project-Specific Notes\nalpha", "no END marker"),
-    ("<!-- AGENTTEAMS:BEGIN x v=1 -->\n<!-- AGENTTEAMS:BEGIN y v=1 -->\nalpha\n<!-- AGENTTEAMS:END y -->\n", "opens inside"),
-    ("<!-- AGENTTEAMS:BEGIN x v=1 -->\nalpha\n<!-- AGENTTEAMS:END y -->\n", "does not close 'x'"),
-    ("alpha\n<!-- AGENTTEAMS:END y -->\n", "an open fence"),
+    ("<!-- AGENTTEAMS:BEGIN x v=1 -->\n<!-- AGENTTEAMS:BEGIN y v=1 -->\nalpha\n<!-- AGENTTEAMS:END y -->\n", "Nested fence not allowed"),
+    ("<!-- AGENTTEAMS:BEGIN x v=1 -->\nalpha\n<!-- AGENTTEAMS:END y -->\n", "expected 'x', got 'y'"),
+    ("alpha\n<!-- AGENTTEAMS:END y -->\n", "closes no open fence"),
 ])
 def test_broken_fences_keep_nothing(text: str, problem: str) -> None:
     kept, found = fence_scan(text)
@@ -390,6 +387,37 @@ def test_the_hook_command_runs_from_any_directory(tmp_path: Path) -> None:
     assert not (elsewhere / ".claude").exists()
 
 
+def test_hooks_emit_uses_config_dir_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The hook looks for the register where the gate reads it, not at a restated directory name."""
+    import dataclasses
+
+    from agentteams.cli import term_check
+
+    src = tmp_path / "agents"
+    (src / "glossary").mkdir(parents=True)
+    (src / "glossary" / "terms.json").write_text("{}", encoding="utf-8")
+    assert hooks_emit.term_check_command(src, tmp_path) is None          # control: the default dir is absent
+    monkeypatch.setattr(term_check, "TEAM_CONFIG", dataclasses.replace(TEAM_CONFIG, dir_name="glossary"))
+    assert "--term-check" in hooks_emit.term_check_command(src, tmp_path)
+
+
+def test_discover_skips_the_config_dir_by_default() -> None:
+    import inspect
+
+    assert inspect.signature(ti.discover).parameters["skip_dir"].default == ti.TermIndexConfig().dir_name
+
+
+@pytest.mark.parametrize("field", ["source_validator", "region_filter"])
+def test_term_index_config_rejects_non_callable_validator(field: str) -> None:
+    with pytest.raises(TypeError, match=field):
+        ti.TermIndexConfig(**{field: "not callable"})
+    assert getattr(ti.TermIndexConfig(**{field: lambda *a: a}), field) is not None   # control: a callable is kept
+
+
+def test_public_helpers_are_exported() -> None:
+    assert {"read_capped", "escape"} <= set(ti.__all__) and all(hasattr(ti, n) for n in ti.__all__)
+
+
 # ----------------------------------------------------------------------------- researchteam #193 limits
 def test_the_limits_are_researchteams() -> None:
     assert (ti.MAX_FORM_WORDS, ti.MAX_FORMS_PER_LEAD, ti.MAX_SCOPE_PATTERNS, ti.MAX_DOC_BYTES) == (16, 32, 64, 5_000_000)
@@ -487,19 +515,35 @@ def test_a_document_over_the_size_limit_is_not_read(tmp_path: Path, monkeypatch)
     assert set(a.docs) == {"b.md"}
 
 
-def _best_of_three(fn, arg) -> float:
-    best = float("inf")
-    for _ in range(3):
-        t0 = time.perf_counter()
-        fn(arg)
-        best = min(best, time.perf_counter() - t0)
-    return best
+def _best_cpu(fn, small_arg, large_arg, runs: int = 5) -> tuple[float, float]:
+    """Best CPU time of ``runs`` calls on each argument, interleaved (small, large, small, ...).
+
+    ``process_time`` counts only this process's CPU, so time spent descheduled under a loaded machine is not charged
+    (#584); interleaving lets frequency scaling hit both sides alike.
+    """
+    best = [float("inf"), float("inf")]
+    for _ in range(runs):
+        for i, arg in enumerate((small_arg, large_arg)):
+            t0 = time.process_time()
+            fn(arg)
+            best[i] = min(best[i], time.process_time() - t0)
+    return best[0], best[1]
 
 
 def _grows_linearly(fn, make) -> None:
-    """8x the input may cost at most 20x the time (linear is ~8x; quadratic would be ~64x)."""
-    small, large = _best_of_three(fn, make(1)), _best_of_three(fn, make(8))
+    """8x the input may cost at most 20x the CPU time (linear is ~8x; quadratic would be ~64x)."""
+    small, large = _best_cpu(fn, make(1), make(8))
     assert large < 20 * max(small, 5e-3), (small, large)
+
+
+def test_the_linear_time_helper_catches_quadratic_work() -> None:
+    """Negative control: the helper still fails work that grows with the square of the input."""
+    def quadratic(n: int) -> None:
+        for _ in range(n):
+            for _ in range(n):
+                pass
+    with pytest.raises(AssertionError):
+        _grows_linearly(quadratic, lambda k: 600 * k)
 
 
 @pytest.mark.parametrize("unit", ["`" * 3 + "a``b ", "<!-- x ", '"a ', "[a](b ", "> q\n", "# h\n", "```\n",
@@ -602,3 +646,74 @@ def test_an_environment_error_names_no_path(tmp_path: Path, monkeypatch, capsys)
     err = capsys.readouterr().err
     assert "PermissionError" in err and "SECRETDIR" not in err and str(tmp_path) not in err
 
+
+
+# ----------------------------------------------------------------------------- #638: embedding surfaces
+def test_relative_import_without_package(tmp_path: Path) -> None:
+    """The two modules, vendored as top-level files with no agentteams package, still import and work."""
+    import shutil
+    import subprocess
+    import sys
+    vend = tmp_path / "vendored"
+    vend.mkdir()
+    for name in ("term_index.py", "_term_text.py"):
+        shutil.copyfile(Path(ti.__file__).with_name(name), vend / name)
+    code = ("import sys, term_index as t; assert 'agentteams' not in sys.modules; "
+            "print(t.Matcher({'terms': [{'id': 'a', 'label': 'alpha', 'definition': 'd'}]}).occurrences('alpha')[0]['term'])")
+    out = subprocess.run([sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {str(vend)!r}); {code}"],
+                         capture_output=True, text=True, cwd=vend, timeout=60)
+    assert out.returncode == 0 and out.stdout.strip() == "a", out.stderr
+
+
+def test_noreg_hint_parameter(tmp_path: Path) -> None:
+    (tmp_path / "e").mkdir()
+    default = ti.check_project(tmp_path / "e", required=True)[1]
+    assert default == [("NOREG", "the project has no term register (add terms.json)")]
+    custom = ti.check_project(tmp_path / "e", ti.TermIndexConfig(noreg_hint="run: term-init"), required=True)[1]
+    assert custom == [("NOREG", "the project has no term register (run: term-init)")]
+    # Control: a foreign terms.json keeps its own hint whatever noreg_hint says.
+    (tmp_path / "e" / "terminology").mkdir()
+    (tmp_path / "e" / "terminology" / "terms.json").write_text("{}", encoding="utf-8")
+    foreign = ti.check_project(tmp_path / "e", ti.TermIndexConfig(noreg_hint="run: term-init"), required=True)[1]
+    assert "no accepted schema marker" in foreign[0][1]
+
+
+def test_manifest_is_current(tmp_path: Path) -> None:
+    proj = _project(tmp_path, _reg(_term("a", "alpha")), {"a.md": "alpha"})
+    assert ti.manifest_is_current(proj) is False  # never built
+    _build(proj)
+    assert ti.manifest_is_current(proj) is True
+    assert ti.manifest_is_current(proj, ti.TermIndexConfig(generator="other/2")) is False  # strict on the generator
+    (proj / "a.md").write_text("alpha alpha", encoding="utf-8")
+    assert ti.manifest_is_current(proj) is False
+    _build(proj)
+    (proj / "terminology" / "terms.json").write_text("{", encoding="utf-8")  # an unusable register
+    assert ti.manifest_is_current(proj) is False
+
+
+def test_symlinked_index_reports_symlink_not_stale(tmp_path: Path) -> None:
+    proj = _project(tmp_path / "p", _reg(_term("a", "alpha")), {"a.md": "alpha"})
+    _build(proj)
+    real = tmp_path / "elsewhere"
+    (proj / "terminology" / "index").rename(real)
+    (proj / "terminology" / "index").symlink_to(real, target_is_directory=True)
+    defects = ti.check_project(proj)[1]
+    assert [c for c, _ in defects] == ["SYMLINK"] and "index/ is a symbolic link" in defects[0][1]
+    assert ti.manifest_is_current(proj) is False
+    # Control: the same files in a real directory are current.
+    (proj / "terminology" / "index").unlink()
+    real.rename(proj / "terminology" / "index")
+    assert ti.check_project(proj)[1] == []
+
+
+def test_manifest_is_current_is_strict_on_the_generator(tmp_path: Path) -> None:
+    """Another generator's index is not compared byte for byte by the check, so it is never 'current' (S2)."""
+    proj = _project(tmp_path, _reg(_term("a", "alpha")), {"a.md": "alpha"})
+    _build(proj, ti.TermIndexConfig(generator="other/2"))
+    (proj / "terminology" / "index" / "a.md.json").write_text("{\"tampered\": true}\n", encoding="utf-8")
+    assert [c for c, _ in ti.check_project(proj)[2]][:1] == ["REBUILD"]  # the check only advises
+    assert ti.manifest_is_current(proj) is False
+    # Control: the same tampering under the matching generator is caught by the comparison itself.
+    assert ti.manifest_is_current(proj, ti.TermIndexConfig(generator="other/2")) is False
+    _build(proj, ti.TermIndexConfig(generator="other/2"))
+    assert ti.manifest_is_current(proj, ti.TermIndexConfig(generator="other/2")) is True

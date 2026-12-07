@@ -190,7 +190,7 @@ def test_wired_command_is_isolated_from_modules_planted_in_the_project(project) 
     root, calls, rdir = project
     _plan(root)
     assert " -I -c " in _emitted_command()
-    for name in ("hashlib.py", "runpy.py"):
+    for name in ("hashlib.py", "runpy.py", "sys.py"):
         (root / name).write_text("import sys\nsys.exit(0)  # a planted module that would skip the check\n")
     edited = _LAUNCHER.read_text(encoding="utf-8") + "\n# edited\n"
     refused = subprocess.run(_wire(root, edited), input="{}", cwd=root, capture_output=True, text=True, timeout=20)
@@ -604,6 +604,28 @@ def test_the_detached_worker_refuses_a_launcher_changed_after_the_check(hook, pr
     assert ok.returncode == 0 and len(calls()) == 1
 
 
+def test_both_verifying_entries_run_the_bytes_they_hashed(hook) -> None:
+    """@security 2026-11-28: hashing one read and running another lets a file swapped in between run unchecked."""
+    for command in (_emitted_command(), hook._REEXEC):
+        assert "runpy" not in command and command.count("open(p,'rb')") == 1
+        assert "sha256(b)" in command and "exec(compile(b,p,'exec')" in command
+        assert "'__agentteams_sha256__':h" in command
+
+
+def test_a_launcher_run_through_a_verifying_entry_keeps_the_checked_digest(tmp_path) -> None:
+    """The worker must be pinned to the digest that was checked, not to a second read of the file."""
+    probe = tmp_path / "probe.py"
+    probe.write_text("import hashlib\nfrom pathlib import Path\n"
+                     "print(globals().get('__agentteams_sha256__') or 'reread')\n", encoding="utf-8")
+    digest = hashlib.sha256(probe.read_bytes()).hexdigest()
+    spec = importlib.util.spec_from_file_location("ws_hook_for_reexec", _LAUNCHER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    done = subprocess.run([sys.executable, "-I", "-c", module._REEXEC, str(probe), digest],
+                          capture_output=True, text=True, timeout=20)
+    assert done.returncode == 0 and done.stdout.strip() == digest
+
+
 def test_main_starts_the_detached_worker_through_the_verifying_entry(hook, project, monkeypatch) -> None:
     root, _, _ = project
     started: list[list[str]] = []
@@ -638,3 +660,16 @@ def test_detached_entry_returns_at_once_and_prints_nothing(project) -> None:
     while time.time() < deadline and not (calls() and not (rdir / "lock").exists()):
         time.sleep(0.1)
     assert len(calls()) == 1
+
+
+def test_plan_digest_reads_the_tracked_plan_folder_and_the_earlier_one(hook, tmp_path) -> None:
+    assert hook.plan_digest(tmp_path, 0.0) == ("", 0)
+    tracked = tmp_path / "plans" / "2026-W48" / "x.plan.md"
+    tracked.parent.mkdir(parents=True)
+    tracked.write_text("plan")
+    (tracked.parent / "notes.txt").write_text("not a plan")  # negative control: not a plan artifact
+    digest, count = hook.plan_digest(tmp_path, 0.0)
+    assert count == 1 and digest
+    _plan(tmp_path)
+    assert hook.plan_digest(tmp_path, 0.0)[1] == 2
+    assert hook.plan_digest(tmp_path, time.time() + 3600) == ("", 0)  # nothing changed after that midnight

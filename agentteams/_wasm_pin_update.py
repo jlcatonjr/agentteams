@@ -113,7 +113,7 @@ def _remediation_decision(decision_dir: Path | None, component: str, remediation
     from agentteams.cli import security_gate
 
     for gid in remediation:
-        if not _GHSA.match(gid):
+        if not _GHSA.fullmatch(gid):
             raise WasmRuntimeError(f"malformed advisory id {gid!r}")
     hint = (f"--remediation needs a recorded @security decision: a PASS row in references/security-decisions.log.csv "
             f"with action_reviewed={WASM_PIN_REMEDIATION}:{component} naming {', '.join(remediation)} in its conditions "
@@ -191,7 +191,7 @@ def _s10_check(release: Mapping[str, Any], releases: Sequence[Mapping[str, Any]]
                            if (_vtuple(str(r.get("tag_name", ""))) or ()) <= target)
         bodies += "\n" + str(release.get("body") or "")
         for gid in remediation:
-            if not _GHSA.match(gid):
+            if not _GHSA.fullmatch(gid):
                 raise WasmRuntimeError(f"malformed advisory id {gid!r}")
             if gid not in bodies:
                 raise WasmRuntimeError(f"{gid} is not named in the release notes up to {version}")
@@ -282,7 +282,7 @@ def pin_update(component: str, version: str, *, remediation: Sequence[str] = (),
     import tempfile
 
     check_component(component)
-    if not SAFE_SEGMENT.match(version) or not is_pinned_version(version):
+    if not SAFE_SEGMENT.fullmatch(version) or not is_pinned_version(version):
         raise WasmRuntimeError(f"unsafe version {version!r}")
     if remediation:   # before any network access
         _remediation_decision(decision_dir, component, list(remediation))

@@ -56,10 +56,12 @@ class TermIndexConfig:
     skip_heading: re.Pattern | None = None          # sections that are not prose (researchteam: reference lists)
     source_validator: Callable[[Path, dict], list] | None = None   # -> [(code, message), ...]
     region_filter: Callable[[str], str] | None = None              # text actually scanned; must keep length
+    # either callable field set to a non-callable raises TypeError at construction
     default_include: tuple[str, ...] = ("**/*.md",)
     do_not_edit: str = "GENERATED from terminology/terms.json by agentteams.term_index. Do not edit."
     rebuild_hint: str = "term-build"
     glossary_hint: str = "Where each term occurs: the term-index query."
+    noreg_hint: str = "add terms.json"           # what a NOREG defect tells the reader to do
 ```
 
 Every point that was specific to researchteam is now a parameter. With researchteam's values (its generator
@@ -72,7 +74,11 @@ The byte identity covers the **generated files**. A researchteam caller still su
 - `is_project` (its nested-project rule);
 - `source_validator` (its `.bib` check).
 
-`NOREG` and the `STALE` hints are worded neutrally, not as researchteam words them.
+`NOREG` and the `STALE` hints are worded neutrally, not as researchteam words them; `noreg_hint` rewords the
+`NOREG` one.
+
+**Embedding.** `term_index` imports `_term_text` relatively, with an absolute fallback, so a project can vendor
+the two files as top-level modules. Python: `>=3.11`; 3.10 is best-effort and not tested.
 
 ## Functions
 
@@ -82,10 +88,12 @@ register_text_problems(reg: dict) -> list[tuple[str, str]]
 documents(proj, reg, config=..., is_project=None) -> list[str]
 assess(proj, config=..., reuse=False, is_project=None) -> Assessment         # .files: what a build would write
 check_project(proj, config=..., *, required=False, indexed=True, is_project=None) -> (checked, defects, reviews)
-discover(base, is_project, *, pruned=frozenset(), skip_dir="terminology", max_depth=12) -> list[Path]
+manifest_is_current(proj, config=...) -> bool                                # usable register, no STALE or SYMLINK
+discover(base, is_project, *, pruned=frozenset(), skip_dir=TermIndexConfig.dir_name, max_depth=12) -> list[Path]
 read_manifest(proj, config=...) -> dict | None
 read_document(path, root=None) -> bytes | None                               # None: a link, not a regular file, or over MAX_DOC_BYTES
 read_capped(root, rel, cap) -> bytes | None                                  # no link anywhere below root; reads at most cap + 1 bytes
+escape(value) -> str                                                         # register text as inert, single-line Markdown
 stray_index_files(proj, files, config=...) -> set[str]
 disc_violations(reg, rel, occs) -> list[dict]
 glob_match(pattern, path) -> bool
@@ -106,6 +114,7 @@ Every file the module reads (the register, each document, the manifest and the i
 | `SRC` | A `source` key failed the `source_validator`. |
 | `SCOPE` | A scope pattern is unsafe, or the scope matches no document. |
 | `STALE` | The committed index does not match the documents. Checked only when `indexed`. |
+| `SYMLINK` | `<dir_name>/index/` is a symbolic link, which is refused (reported instead of one `STALE` per file). Checked only when `indexed`. |
 | `DISC` | A discouraged form appears outside a quotation, with no `allow` entry. |
 | `ORPHAN` | Generated files exist without a register. |
 | `NOREG` | The register is missing and `required` is set. |
@@ -126,8 +135,10 @@ Every file the module reads (the register, each document, the manifest and the i
 user-editable section, such as Project-Specific Rules or Notes.
 
 - **Opt-in.** A team opts in by adding `<agents dir>/terminology/terms.json`.
-- **Well-formed fences only.** Fence markers are read with the fence engine's grammar. A file whose fences are
-  unclosed, nested or mismatched, or has an `END` without a `BEGIN`, is not scanned at all. It is a blocking
+- **Well-formed fences only.** Fences are parsed by `unfenced.validate_fences`, the merge engine's parser. A file
+  whose fences are unclosed, nested or mismatched, repeat a section id, have an `END` without a `BEGIN`, or put a
+  `BEGIN` and an `END` marker on one line, is not scanned at all (the last two are stricter than the merge
+  engine, which ignores the orphan `END` and reads such a line as one marker). It is a blocking
   `FENCE` defect when the file also holds a complete fence (a generated file whose fences broke), and an
   advisory `FENCE` review otherwise (a hand-written file quoting a lone marker). A broken marker never widens
   the scan into user text.
@@ -147,6 +158,11 @@ runs `agentteams --term-check "$CLAUDE_PROJECT_DIR"/<agents dir> --term-check-ad
 to `$CLAUDE_PROJECT_DIR/.claude/hook-notices/term-check.log`. Without `$CLAUDE_PROJECT_DIR`, it uses `.`. It is
 advisory: it never blocks a tool call. It exits `0` even when `agentteams` is missing or too old, and the shell's
 error goes into the log. The log grows on every Write or Edit and is not rotated.
+
+## The governance register
+
+agentteams checks its own templates against a governance term register: see
+[`term_governance`](term-governance.md).
 
 ## See also
 

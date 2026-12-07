@@ -190,7 +190,7 @@ def remove(note_id: str) -> bool:
         ValueError: The id is malformed.
         OSError: The note exists but could not be removed.
     """
-    if not isinstance(note_id, str) or not _ID_RE.match(note_id):
+    if not isinstance(note_id, str) or not _ID_RE.fullmatch(note_id):
         raise ValueError(f"not a note id: {note_id!r}")
     path = notes_dir() / f"{note_id}.json"
     try:
@@ -215,7 +215,7 @@ def _load(path: Path) -> dict[str, Any]:
     missing = [k for k in FIELDS if k not in note]
     if missing:
         raise ValueError(f"missing fields {missing}")
-    if note["id"] != path.stem or not _ID_RE.match(str(note["id"])):
+    if note["id"] != path.stem or not _ID_RE.fullmatch(str(note["id"])):
         raise ValueError("id does not match the file name")
     if _check_text(note["text"]) != note["text"]:
         raise ValueError("text is not normalised")
@@ -337,8 +337,8 @@ def _gh_api(endpoint: str) -> Any:
 
 
 def _parse_pr(pr: str) -> tuple[str, int]:
-    m = _PR_URL_RE.match(pr.strip()) or _PR_SHORT_RE.match(pr.strip())
-    if not m or not _REPO_RE.match(m.group(1)):
+    m = _PR_URL_RE.fullmatch(pr.strip()) or _PR_SHORT_RE.fullmatch(pr.strip())
+    if not m or not _REPO_RE.fullmatch(m.group(1)):
         raise ValueError(f"not a pull request reference: {pr!r}")
     return m.group(1), int(m.group(2))
 
@@ -430,13 +430,13 @@ def from_gh(comment_id: int | str, *, repo: str | None = None, target: str | Non
         subprocess.TimeoutExpired: ``gh api`` timed out.
     """
     ref = str(comment_id).strip()
-    m = _COMMENT_URL_RE.match(ref)
-    if m and _REPO_RE.match(m.group(1)):
+    m = _COMMENT_URL_RE.fullmatch(ref)
+    if m and _REPO_RE.fullmatch(m.group(1)):
         repo, cid = m.group(1), m.group(2)
     else:
         if not ref.isdigit() or len(ref) > 20:
             raise ValueError(f"not a comment id or comment URL: {comment_id!r}")
-        if not repo or not _REPO_RE.match(repo):
+        if not repo or not _REPO_RE.fullmatch(repo):
             raise ValueError("repo must be '<owner>/<repo>' when comment_id is numeric")
         cid = ref
     data = _gh_api(f"repos/{repo}/issues/comments/{cid}")

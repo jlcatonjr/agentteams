@@ -16,6 +16,7 @@ These are filled automatically by the rendering engine from the project descript
 - `{AGENT_SLUG_LIST}` — Multi-line YAML list of all agent slugs
 - `{S10_TOOLCHAIN_GROUP}` — Rule S-10's first-party toolchain group as inline code, comma-separated: the repositories `cli/s10_exempt_gate` authorized (the operator-signed `.agentteams/toolchain-group.json`, the constitution's "First-party toolchain group", plus any legacy signed per-repository row; the brief's `s10_cooldown_exempt_repos` only in an ungoverned workspace); when none are authorized, a phrase saying the cooldown applies to every release. Only plain repository identifiers are rendered (`manifest_format.format_s10_exempt_repos`)
 - `{S10_COOLDOWN_MOOT}` — `""` by default. When `cli/s10_deprecation_gate` authorized `s10_cooldown_deprecated` (agentteams#592), a fixed note from `manifest_format.s10_cooldown_placeholders` that the cooldown clause it ends is moot while the deprecation holds. It ends each remaining cooldown clause: S-9's install line, the latest-stable rule, the remediation and toolchain-group carve-outs, the review-table rows, the supply-chain bullet, Rule S-VM, the instructions file's toolchain-group section and the orchestrator's vulnscan PR step. The cooldown bullet itself stays literal in `security.template.md`; `manifest_format.apply_s10_cooldown_deprecation` swaps it for fixed deprecated wording at render time, on the same authorization.
+- `{PLAN_DIR}`, `{PLAN_COMMIT_CLAUSE}`, `{PLAN_EARLIER_READ}` — The plan rule's folder and wording, from `plan_paths.placeholders`: `plans`, a clause to commit both files, and a clause to read earlier plans from `tmp/by-week/`; with the brief's `legacy_plan_folder: true`, `tmp/by-week`, `""` and the earlier wording, and `render` also leaves the `session_work_rule` section out of the instruction file (the only template that carries it). The orchestrator uses `{PLAN_DIR}` in its plan rule and the other two in that rule's procedure detail in `orchestrator-workflows.reference.template.md`.
 - `{ADOPTED_AGENT_ROUTING_ROWS}` — Orchestrator routing-table rows for `--adopt-orphans` agents, one `\n`-prefixed row each, sorted by slug; `""` when nothing is adopted. Sits at the end of the last fixed row (not on its own line) so a team without adopted agents renders byte-identically
 - `{WASM_ROUTING_ROWS}` — Orchestrator routing-table rows for the WASM sandbox (run code through the requesting agent's `run_wasm`; grant changes to `@security`), `\n`-prefixed; `""` unless WASM is on. Sits right after `{ADOPTED_AGENT_ROUTING_ROWS}` at the end of the last fixed row. Set by `agentteams/wasm_policy.populate_placeholders` once the switch is resolved (default `""` in `analyze`)
 - `{WASM_SECURITY_TRIGGER_ROWS}` — `@security` *Mandatory Review Triggers* rows for the WASM sandbox (grant widening, `native_exec`/`native_exec_keep`, WASM off, `sandbox: wasm` to `os`, the server bundle, laundering), `\n`-prefixed; `""` unless WASM is on. Sits at the end of the table's last fixed row, so a WASM-off team renders byte-identically. Set as `{WASM_ROUTING_ROWS}` is
@@ -30,6 +31,7 @@ These are filled automatically by the rendering engine from the project descript
 - `{DIAGRAM_TOOLS}` — Diagram tool(s) detected from the project description (e.g., "Mermaid or Graphviz/DOT")
 - `{DIAGRAM_EXTENSION}` — Default file extension for diagram source files (e.g., "mmd")
 - `{COMPONENT_SLUG}` — Generic `<component-slug>` pattern used in file naming conventions
+- `{TEAM_INSTRUCTIONS_FILE}`, `{TEAM_AGENTS_DIR}`, `{AGENT_FILE_SUFFIX}` — the team's instructions file and agents directory (project-relative) and its agent file suffix, for the framework being rendered: `.github/copilot-instructions.md`, `.github/agents`, `.agent.md` on Copilot; `.claude/CLAUDE.md`, `.claude/agents`, `.md` on Claude; `AGENTS.md`, `.codex/agents`, `.toml` on Codex. Use them wherever prose names a team file, so a non-Copilot team is not sent to Copilot paths. Read from the adapter by `agentteams/frameworks/canonical_paths.canonical_path_placeholders`, which `analyze` also uses for `{CONFLICT_LOG_PATH}`
 - `{TOOL_DOCS_URL}` — Official documentation URL for the tool
 - `{TOOL_VERSION_RESOLUTION}` — Empty unless the tool entry declares `version_source`; then a
   "Version resolution" block telling the agent to read the version from the target project's pin
@@ -86,26 +88,20 @@ These cannot be inferred from the project description and require human completi
 - `{MANUAL:TOOL_DOCS_URL}` — Documentation URL when none of the resolution tiers above found one
 - `{MANUAL:TOOL_API_SURFACE}` — Key API surface when none of the resolution tiers above found one
 - `{MANUAL:TOOL_COMMON_PATTERNS}` — Common patterns when none of the resolution tiers above found one
-- `{MANUAL:ADJACENT_REPO_PATH}` / `{MANUAL:ADJACENT_REPO_AGENTS_PATH}` — Local path, and agent-infrastructure path, of an adjacent repository (`adjacent-repos.reference.template.md`)
-- `{MANUAL:PROJECT_REDTEAM_NOTES}` — Project-specific red-team notes (`redteam-methodology.reference.template.md`)
 
 **How the checklist is built (IM item 13b).** `SETUP-REQUIRED.md` lists the brief-derived items from `analyze` *and* every `{MANUAL:X}` left in the emitted text (`agentteams/placeholder_scan.py`), so a token written literally in a template is listed too. A token the operator has filled in leaves the list on the next `--update`. Inline code is not a hiding place: `` `{MANUAL:X}` `` in a table is still a placeholder. The names left off the list are the instructional ones in `placeholder_scan.INSTRUCTIONAL_TOKENS` (`TOKEN`, `UPPER_SNAKE_CASE`, `PLACEHOLDER_NAME`), which this guide and the content-enricher use to *explain* placeholders. When a template writes a new `{MANUAL:X}` name, list it here, or add it to `INSTRUCTIONAL_TOKENS` if it only explains; `tests/test_placeholder_completeness.py` fails until one of the two is done.
 
-### Post-Production-Auditor Specific Placeholders
+### Post-Production-Auditor, Red-Team, & Coordination Placeholders (Auto-Resolved with Brief Defaults)
 
-The `domain/post-production-auditor.template.md` archetype requires five additional manual placeholders:
+The following placeholders auto-resolve from optional `brief.json` sections (`post_production_audit`, `redteam_notes`, `coordination_protocol`) with safe defaults when omitted:
 
-Note: placeholder keys below are legacy-compatible names retained for backward compatibility. Their semantic meaning is domain-agnostic.
-
-- `{MANUAL:TRIGGER_CONTRACT_VERSION}` — Semantic version number (e.g., "1.0", "2.1") to track when trigger rules change. Used to version the Trigger Contract section and alert users when audit criteria have been updated. Increment when adding/removing trigger conditions or changing severity tiers.
-
-- `{MANUAL:BULK_MUTATION_THRESHOLD}` — Integer scope threshold (e.g., "100", "5000") that unconditionally triggers a post-production audit. Any irreversible or high-impact state change affecting this many or more scoped units (records/files/artifacts/endpoints) automatically invokes the auditor; smaller changes may skip audit if they do not match risk-trigger conditions.
-
-- `{MANUAL:SOURCE_OF_TRUTH_SPEC}` — Verification specification (SQL statement, API endpoint list, repository path, or reference document path) that defines expected final state after a claimed completion event. Used to verify actual state against expected state. Include identity definitions and domain predicates.
-
-- `{MANUAL:DUPLICATE_CLUSTER_CAP}` — Maximum number of identity-collision cluster units to include in the mandatory sample set (e.g., "50", "100"). Clusters larger than this cap are sampled up to the cap and remainder is tracked as "excluded" in audit output.
-
-- `{MANUAL:AUDIT_SLUG}` — Lowercase identifier slug for the current audit run (e.g., "collector-2026-05-10", "mutation-cleanup-phase-2"). Used to namespace audit artifacts in `tmp/by-week/YYYY-Www/{AUDIT_SLUG}/`. Must be unique per run and should include a date or sequence identifier.
+- `{TRIGGER_CONTRACT_VERSION}` — Trigger contract version (default: `v1`).
+- `{BULK_MUTATION_THRESHOLD}` — Integer scope threshold triggering audit (default: `10`).
+- `{SOURCE_OF_TRUTH_SPEC}` — Source-of-truth specification (defaults to a summary derived from `authority_sources`).
+- `{DUPLICATE_CLUSTER_CAP}` — Identity-collision cluster sample cap (default: `20`).
+- `{AUDIT_SLUG}` — Artifact directory slug under `tmp/by-week/YYYY-Www/` (default: `post-production-audit`).
+- `{PROJECT_REDTEAM_NOTES}` — Project-specific red-team notes (`redteam_notes`, defaulting to an HTML comment).
+- `{COORDINATION_DIR}`, `{COORDINATION_BUS_DIR}`, `{COORDINATION_QUEUE_MODE}`, `{COORDINATION_EVENT_FORMAT}`, `{COORDINATION_POLL_SECONDS}`, `{COORDINATION_MAX_POLLS}` — Cross-agent coordination settings (`coordination_protocol`).
 
 ## Section Fencing
 

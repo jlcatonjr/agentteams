@@ -6,6 +6,2019 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-06
+
+### added (Antigravity provider, placeholder remediation, and `agentteams.coord` cross-agent coordination)
+
+- **Google Antigravity framework adapter (`--framework antigravity`, `agentteams/frameworks/antigravity.py`).**
+  Generates Antigravity team agent prompts under `.agents/agents/`, emits tool skills under project-root
+  `.agents/skills/<slug>/SKILL.md` (`AntigravityAdapter.skill_output_rel_path`), and writes the inert coordination
+  inbox hook template `.agents/hooks.agentteams.example.json`.
+- **Template placeholder remediation (`post_production_audit`, `redteam_notes`, `coordination_protocol`).** Eliminated
+  unresolved brace placeholders during dry-run/real renders when `coordination_protocol` or audit blocks are configured
+  or omitted, and updated `agentteams/templates/PLACEHOLDER-CONVENTIONS.md`.
+- **Cross-repo coordination runtime (`agentteams.coord`, `agentteams/_coord_bus.py`, `agentteams/_coord_dispatch.py`,
+  `docs_src/api-reference/coord.md`).** Adds structured YAML front matter + append-only `.events.jsonl` handoffs
+  (`open`, `reply`, `status`, `inbox`, `archive`, `repair`), fail-closed `~/` OPSEC path validation, an atomic
+  `0o700`/`0o600` Maildir bus (`enqueue`, `claim`, `ack`, `reclaim`, `quarantine`, `dlq/`) with directory and WAL
+  `fsync`, claim leases and `idempotency_key` deduplication, an `st_mtime_ns` fast-path `coord wait`, zero-token
+  turn-boundary `coord hook-check`, C-4/C-5 `verify-authority` (delegating `directive_id` checks to
+  `management_directives.validate_directive()`), and opt-in `coord dispatch` (`--dry-run` default, verify-before-claim
+  and `shell=False`). Extended schema `coordination_protocol` with optional `bus_dir`, `event_log_format`, and
+  `archive_on_terminal`.
+- **Provider-agnostic inert coordination inbox hook kits (`agentteams/frameworks/_coord_hook_emit.py`).** Emits
+  fail-open `python -m agentteams.coord hook-check` templates for Antigravity (`.agents/hooks.agentteams.example.json`),
+  Claude Code (`.claude/settings.coord-inbox.example.json`), GitHub Copilot (`copilot-vscode`, `copilot-cli` ->
+  `references/coord-hooks/copilot-hooks.example.json`), and Codex (`codex` ->
+  `references/coord-hooks/codex-hooks.example.json`).
+
+### fixed (`goose-run-resilient.py` fail-closed tool-call replay circuit-breaker)
+
+- **Fail-closed HALT on repeated identical `toolRequest` replay.** `scripts/goose-run-resilient.py` (and its
+  packaged mirror `agentteams/data/goose-run-resilient.py`) now canonicalizes `toolRequest` signatures across
+  `input.messages` history and response `data.content`, and **HALTs** (exit code `3`, never auto-continuing
+  with `"Continue"`) once consecutive identical calls reach `--replay-threshold` (default `3`, minimum `2`).
+- **CLI-only observability boundary and route-proxy H1–H3 guidance.** Documented that the wrapper observes
+  `goose run` CLI invocations only (not `goose acp`, Goose Desktop, or the VS Code extension), and added
+  H1–H3 discriminating-test and routing guidance to `scripts/goose-openrouter-route-proxy.py` (and its
+  packaged mirror).
+
+### fixed (`--shrink-policy=halt` no longer exits 0 or writes a misleading sidecar when it keeps a file)
+
+- **A real run that halted exits 1.** `--update --merge --shrink-policy=halt` refused to write a file whose fence
+  would shrink, but the run still exited 0, so the file silently kept its old body. That is how this workspace's
+  security agent kept a superseded S-10 section after a self re-render (remediation
+  halt-shrink-kept-fence-silently). The exit message names each blocked file and the recovery (re-run once with
+  `--shrink-policy=warn` or `allow`), as `scripts/run_daily_security_maintenance.sh` already documented. A
+  `--dry-run` only previews and still exits 0.
+- **A halted file gets no `.lost` sidecar.** Nothing is replaced, so no sidecar is written and each notice says
+  `not written: --shrink-policy=halt refused this file`, instead of a `recovery:` path implying the body was
+  replaced. A template-owned fence's notice now says the old body goes to the sidecar *if replaced*.
+- **A `--dry-run` preview under `halt` says the same thing:** the real run will refuse the file, write no sidecar,
+  and exit 1.
+- **The daily security maintenance keeps going after a halt.** `scripts/run_daily_security_maintenance.sh` records
+  a failed step 1 (the self-team update), still runs the security scan, the security tests and the drift check, then
+  exits with step 1's code (@security SEC-2026-12-03-halt-shrink-exit), so a recurring shrink never silently skips
+  the scan.
+
+### security (collab-watch: the reviewer is re-pinned to Goose 1.61.1 under Rule S-10's security-fix carve-out)
+
+- **Goose 1.61.1 is the reviewer's one vetted release (SEC-2026-12-02-goose-1.61.1-repin).** It fixes
+  all three advisories that withdrew 1.37.0. Two of them, GHSA-5pvv-4hwj-j3mj and GHSA-48cx-gcc2-3hmh, have no
+  earlier fixed release; GHSA-r5pp-p5r8-466r was fixed in 1.44.0. Its archive digests, `run` flags
+  and environment names were checked against the real aarch64 macOS binary. The retry counts behind the cost caps
+  are unchanged (3 + 1 for OpenRouter, 10 + 1 for Ollama), now in `crates/oi-kit-provider-types/src/retry.rs` and
+  `crates/oi-kit-providers/src/ollama.rs`. 1.37.0 stays withdrawn. This supersedes the "no Goose release is
+  vetted" entry below. The child environment also refuses Goose 1.61.1's new context-injection, certificate,
+  recipe and trace names (`GOOSE_MOIM_*`, `GOOSE_TLS_*`, `GOOSE_CLIENT_*`, `GOOSE_RECIPE_*`, `OTEL_TRACES_*`,
+  `GOOSE_ALLOWLIST`, `OLLAMA_API_KEY`, `OLLAMA_CLOUD_API_KEY`), a second barrier behind its allowlist.
+- **Rule S-10's security-fix carve-out in code (operator ruling OP-2026-12-02-s10-cooldown-security-fix).**
+  `check_goose_release` admits a vetted release inside the 14-day cooldown only when `GOOSE_SECURITY_FIXES` holds its
+  record: each advisory's id, source URL, affected range covering the withdrawn release it replaces, and patched
+  version, which must be the admitted release itself. The
+  carve-out lifts only the cooldown, never vetting or a withdrawal. 1.61.1, published 2026-11-26, is admitted this way
+  until 2026-12-10. `install` now says which basis applied (`Rule S-10 clear`, or the carve-out and its advisories).
+- **Close-out audit fixes.** 1.37.0's withdrawal reason now says GHSA-r5pp-p5r8-466r was fixed in 1.44.0 (the
+  other two only in 1.61.1), matching the API page, whose Security line now cites the 2026-12-02 collab-watch
+  decisions.
+
+### security (managed-repository merge authorization, phase 1: the verifier) (#602)
+
+- **What changed:** a managed repository can carry an operator-signed
+  `.agentteams/managed-merge-authorization.json` (`agentteams/cli/managed_merge.py`). It names the management team
+  and its two GitHub identities (Tier 1 and dispatch), the managed workspaces, each one's base branches, the
+  release-only repositories and their release files, the required checks and the post-merge CI workflows by sha256.
+  `agentteams --verify-managed-merge --pr N` exits 0 only when all of these hold:
+  - the file verifies, the team dir is governed, and its decisions log is signed;
+  - no HALT stands on `managed-merge-authorization`, `managed-merge:` or `integration-merge`;
+  - the run is a `workflow_dispatch` of the default branch started by the signed dispatch identity, on a checkout
+    of the branch's live tip;
+  - the pull request qualifies as for `--merge-pr` against a signed base branch;
+  - the managed team's `@security` recorded a signed PASS
+    `managed-merge:<owner/name>:pr-<N>-<head>-<base>`, scoped to `team:<id>` and expiring within 24 hours.
+
+  A merge into the default branch is allowed only in a signed release-only repository, and never for a tagged or
+  release head or a change to a release file. New verbs: `--sign-managed-merge-authorization FILE` (operator-only)
+  and `--verify-managed-merge-authorization`. The file is a governance target at any extension, glob or case
+  (stems `agentteams-managed-merge-authorization`, `agent-teams-managed-merge-authorization` and
+  `managed-merge-authorization-json`). The bare HALT family id `managed-merge-authorization` is not a governance
+  target, so a HALT on it can be retracted. `managed-merge-authorization` and `managed-merge` join `GATE_ACTIONS`,
+  and `--sign-decision` refuses a payload in the file's signing domain. The parts both merge authorizations share
+  (reading the file, the common field checks, signature verification and the signing path) moved from `dev_merge` to
+  the new `agentteams/cli/signed_authorization.py`. The four new modules are integrity-pinned.
+- **Revocation:** record a HALT on `managed-merge-authorization`, or remove the verify key. Removing the file alone
+  does not revoke it. The verifier reads the `managed_merge_sequence` high-water mark but never writes it, because it
+  runs read-only on a fresh CI checkout, so an older signed copy committed again would verify. The grant's minimum
+  `sequence`, which the management side enforces, is the rollback bound.
+- **Why:** management-repository merges in managed repositories had no verifiable authority (operator rulings
+  2026-11-21; `@security` CONDITIONAL PASS on the design).
+- **Impact:** inert until an operator signs a file in a managed repository. Nothing merges yet: phase 2 ships the
+  workflow that runs the verifier, along with the constitution section.
+
+### security (collab-watch: a relative link target is refused; Goose 1.37.0 withdrawn; grant expiry is tested)
+
+- **Drafts refuse a link target that isn't absolute (#681).** A Markdown inline link or reference definition
+  (anywhere, in a quote or a list item too), or an HTML URL attribute (`href`, `src`, every `srcset` candidate and the
+  like, parsed with `html.parser` so a `>` inside a quoted value doesn't hide the rest), must target an `http://`,
+  `https://` or `mailto:` URL or a bare `#fragment`. GitHub resolves `/owner/repo/issues/N`, `//host/path`,
+  `https:/path`, `../pull/N` and a bare `N` against the comment's own page, so each could reach an issue the
+  `github.com` URL check never sees. Checked on the body as written and on its decoded forms, at draft time and again
+  at send time. `drafts.py` stays integrity-pinned.
+- **Goose 1.37.0 is withdrawn; no Goose release is vetted for the reviewer (@security HALT,
+  SEC-2026-12-02-collab-watch-goose-s10).** Rule S-10's advisory search found 1.37.0 in range of GHSA-r5pp-p5r8-466r
+  (`goose review` runs commands via git `core.fsmonitor`, < 1.44.0), GHSA-5pvv-4hwj-j3mj (forged tool approvals in
+  imported sessions, < 1.61.1) and GHSA-48cx-gcc2-3hmh (Goose Desktop loads `.env` from the working directory,
+  <= 1.61.0). The reviewer's own `goose run --no-session` reaches none of them, but installing the binary puts them
+  on the host. `providers.GOOSE_RELEASES` is now empty and `providers.GOOSE_WITHDRAWN` names 1.37.0, so `install`
+  refuses every Goose, and a config already pinned to 1.37.0 stops reviewing (`check_pinned_goose`, `health`,
+  `selftest`). A re-pin to 1.61.1 or later needs the `run` flags and environment names re-checked against the
+  binary, the selftest barriers and the seatbelt job re-run, and a review.
+- **A send-target grant stands until the earlier of its row's signed `expires_at` and 90 days from its signed date.**
+  The gate already did this (`capped_by_expiry`, bl48-59); tests now pin it for send targets, including carry-over past
+  the row's expiry.
+
+### security (collab-watch: a keyless reviewer gets a live keychain probe; more signs of a lost state)
+
+- **What changed:**
+  - **A keyless provider's selftest still probes the keychain.** With Ollama there is no keychain item, so the
+    selftest gave no live evidence for the keychain barriers. It now finds the default keychain file outside the
+    sandbox, checks it can be read there, and requires the child's `/bin/cat` of it to fail and print nothing; a
+    missing or unreadable file refuses the selftest. Keyed providers are probed as before.
+  - **A lost state is recognised by more than the inbox (F7 R2).** A missing `state.json` beside `inbox.jsonl`,
+    `inbox.md`, a rotated `inbox.jsonl.full-*` or a moved-aside `state.json.corrupt-*` is reported as a lost
+    state, so losing the inbox too no longer re-baselines blockers silently. A new, empty state dir stays quiet.
+- **Who notices:** a keyless (Ollama) reviewer's selftest now needs a default keychain file to pass.
+
+### fixed (wasm runtime download retries an expired signed release URL)
+
+- **What changed:** `wasm_runtime.download` now treats GitHub's release-CDN answer to an expired signed redirect
+  (HTTP 618, or a 4xx whose body starts with `jwt:expired`) as transient. It re-requests the original release URL,
+  which mints a fresh redirect, within the existing `FETCH_RETRIES` budget (3 attempts) and exponential backoff; after
+  that it raises `WasmNetworkError` naming the release URL and the `jwt:expired` refusal. Other 4xx still fail at once.
+- **Unchanged:** the pinned size and sha256 checks. A size refusal or a digest mismatch is never retried.
+- **Why:** `tests/test_wasm_runtime_live.py::test_live_install_javascript_then_resolve` failed four times in CI
+  (macOS seatbelt and Linux wasm-live jobs) on a `618 jwt:expired` while fetching quickjs-ng v0.17.0.
+- **Tests:** `tests/test_wasm_runtime.py` covers a 618 then 200, a 618 with an empty body, a 403 `jwt:expired`
+  body, a 403 with another body (not retried), repeated 618 giving up after the bound, a digest mismatch not retried,
+  and a plain 200 fetched once.
+
+### security (sync refuses an Ollama egress; the Ollama filter checks Host and Origin and bounds slow requests)
+
+- **What changed:**
+  - **Sync applies the egress refusal (F4).** A pinned `--sync` or `--sync-init` now refuses an `exclusive`
+    goose `goose_egress_proxy` that reaches Ollama unfiltered, through the same `checked_goose_egress` check as
+    `analyze.build_manifest`. Before, the sync re-emitted `.goose/sandbox.sb` with that egress and only warned.
+    Every framework's projected manifest is checked before the first write, so a refused sync leaves the hub,
+    the pin and every framework untouched.
+  - **A whole-request deadline (F5).** `ollama_filter` closes a connection whose request (the wait for it, its
+    request line, headers and body) has not arrived within `REQUEST_READ_DEADLINE_S` (60 s). The 60 s idle
+    timeout bounded each read only, so a client sending one byte every 59 s held a worker slot indefinitely, and
+    16 such clients locked every agent out.
+  - **Host and Origin are checked (F6).** `ollama_filter` serves a request only when it carries exactly one `Host`
+    equal to `127.0.0.1:PORT` or `localhost:PORT` (its own port), and no `Origin` header. A web page that rebinds
+    its name to 127.0.0.1 could otherwise drive the model through the filter.
+- **Who notices:** an operator whose synced brief points an `exclusive` goose egress at Ollama: the sync now stops
+  with the filter's instructions. A client that sends another `Host` or an `Origin` gets 403. A client that sends
+  a request more slowly than 60 s is disconnected.
+
+### security (Rule S-10: the cooldown yields to any update required to handle a security vulnerability)
+
+- **What changed:** operator ruling, 2026-12-02: "The official rule is that the 14-day cooldown window applies
+  unless an update is required to handle a security vulnerability. Update all relevant documentation accordingly
+  to this standard." `@security`'s Rule S-10 remediation carve-out, renamed *Security-vulnerability remediation
+  carve-out*, now covers a vulnerability the vulnerability scan reports **or** a published advisory
+  (CVE/GHSA/OSV) that affects the installed or pinned release, including software the scan does not cover (a
+  CLI binary, a GitHub Action, a container image). Before, a vulnerability reported some other way qualified
+  only once the scan confirmed it. An update is *required* inside the window only when no release that fixes
+  the advisory has cleared the cooldown; an advisory never justifies a newer release when an older fixed one
+  has. A scan finding is its own record; for a published advisory the scan does not report, the `@security`
+  clearance or decisions-log row names the advisory id, its source URL and the affected version range covering
+  the installed version, and a withdrawn or rejected advisory does not qualify. The bounds stay: only the
+  affected packages (and the dependencies their fix pulls in) move, each to a release that fixes that
+  advisory; that release must still pass the vulnerability search (no known vulnerability, no OSV `MAL-*`
+  entry) and Rule S-9's identity check; everything else in the same change stays under the cooldown and the
+  latest-stable rule. The trigger table, the S-10 "never delayed" line, the S-VM deadline paragraph, the
+  verdict-table row, the vulnerability-watch prevention playbook line, the security hardening guide, the
+  vulnerability remediation guide (L5 `--allow-fresh`), the security guide's rule summary, chapter 25,
+  `references/git-procedures.md` (Action pins), `references/vulnscan-followup-remediation.reference.md` (the
+  cooldown row), and the comments and hints in `scripts/vulnscan-agent-image.sh`, `run-host.sh` and
+  `L3-node-runtime.sh` say the same; no script behaviour changed. The cooldown stays the default; the opt-in
+  deprecation (`s10_cooldown_deprecated`, `cli/s10_deprecation_gate`, `{S10_COOLDOWN_MOOT}`) is unchanged.
+  To keep `@security` within its body ceiling, S-10's scope note and ecosystem list moved to the `## Rule S-10`
+  section of the security rules detail reference. Fence versions bumped: `security_rules_invariant` v=33 → v=34,
+  `security_rules_detail` v=1 → v=2.
+- **Who notices:** a team that runs `--update --merge` sees the reworded carve-out in `@security` and the
+  vulnerability-watch reference's playbook. An agent may now take a fix release inside the cooldown for a
+  published advisory the scan does not report, when no fixed release has cleared the cooldown and the advisory
+  is recorded. L3's HOLD hint now reads "--allow-fresh if this runtime is vulnerable (scan-reported or recorded
+  advisory)".
+
+### added (agent knowledge is checked at commit, push, merge and session close)
+
+An investigation of the features meant to keep agent documentation current found that none of them
+ran unless someone chose to run it, and that the checks which existed could not see what agents
+write. This closes the part of that which lives in the module.
+
+- **`--knowledge-refresh`** (new; `agentteams.knowledge_refresh`). Lists, as `file:line` locations,
+  where agent files have gone stale: a cited path a commit deleted or renamed, a cited path that
+  does not exist, a named agent the team lacks, dated notes, notes that differ between framework
+  copies, a render behind its templates, and governance-log rows left open. It prints a finding
+  code, the agent file and a line number. No text from the file is printed, and a cited path only
+  when it is the path git itself reports as deleted or renamed.
+- **Git hooks.** `--install-git-hooks` now also installs a knowledge-refresh block in `pre-commit`
+  and `pre-push`, and two hooks it did not install before, `post-merge` and `post-rewrite`. Commit
+  and push report agent files citing a path they remove. Merge and rebase report the same for the
+  merged range and regenerate the topology graph (refused if any path involved is a symlink). The blocks are advisory, stage nothing, and run
+  in agent sessions too. `git config agentteams.knowledgeStrict true` makes a commit or push fail
+  when a tracked agent file cites a path it removes.
+- **Claude Stop hook** (optional, inert until merged): `.claude/hooks/knowledge-refresh-stop.py`
+  and `.claude/settings.knowledge.example.json`. As a turn ends it asks the agent once to revise
+  its own notes where they cite a missing path, and asks again only when that set changes.
+- **Backticked paths are now read as references.** Agent files cite files in backticks, not as
+  Markdown links, so `--stale-check` had nothing to check in them. It now reports
+  `BROKEN_INLINE_REF` (advisory) for agent files of every framework, tracked by git or not.
+- **The living-document check covers every framework.** It read only `*.agent.md`, so it never ran
+  for a Claude, Goose or Codex team.
+- **`update.report.md` records kept and orphaned sections.** The report read fields the emit result
+  never had, so a fence body kept by the shrink guard, or a section the template dropped and the
+  merge left in place, was never recorded.
+- The `agent-updater` template gains a short Knowledge Refresh procedure, which it follows when the
+  orchestrator hands it a session's closeout.
+- **Session close in every framework.**
+  - *Copilot (CLI and VS Code) and Codex* get a hook kit beside their agents
+    (`references/knowledge-hooks/`): the launcher and an example in the vendor's hook format
+    (`sessionStart`/`sessionEnd` for Copilot, `Stop` for Codex). Nothing is written into a directory the
+    vendor loads automatically; the operator copies the example into place. Both examples follow the
+    vendors' published formats and were not run against a live CLI.
+  - *Any MCP client* (Goose and Grok have no session-close event): `--serve-mcp knowledge` serves a
+    read-only `knowledge_report` tool, so an agent can ask during a session. It is in the MCP catalogue as
+    `agentteams-knowledge`, on by default wherever MCP is enabled for the framework (Codex and Grok
+    hold default servers back until the brief lists them in `mcp_catalog`).
+  - *Any framework*: `--knowledge-session "COMMAND"` runs an agent CLI with the check before and after.
+    It is refused inside an agent session.
+  - A VS Code task, "agentteams: knowledge refresh".
+- The hook launcher finds the project from its own location, runs the package in isolated mode, and
+  refuses an interpreter or an `agentteams` inside the project. What a `Stop` hook last asked about is
+  kept under `$XDG_STATE_HOME/agentteams/knowledge/` (default `~/.local/state`).
+  `--knowledge-hook-digest` prints the shipped launcher's SHA-256, to check an example against.
+
+Not in this change (each is an entry in `references/followups/knowledge-refresh-followups.md`):
+synchronizing Project-Specific Notes between frameworks, a launchd unit for `--sync-agent-docs`,
+memory-index refresh at these moments, a topology graph for teams without `.github/agents`, live
+verification of the Copilot and Codex examples, and pinning the new hook launcher in the integrity
+manifest (an operator action).
+
+### security (collab-watch: a lost state never refiles, a plain 403 pauses one repository, oversized files are handled)
+
+- **What changed:**
+  - **A lost state never replays a blocker (F7).** After a missing or corrupt state file, each repository's first
+    successful read records its blockers' current status as a baseline, without firing or filing, and logs one
+    notice. Only later changes fire. No tracking issue is filed for the rest of that UTC day, because the day's
+    filing count was lost with the state. The marks are saved with the fresh state, so a `health` run that saves
+    first keeps them. A corrupt state, or a missing one beside an existing inbox, is also an error and a
+    notification on the next poll; a new, empty state directory stays quiet.
+  - **A 403 is a rate limit only when GitHub says so (F8).** `Retry-After`, `X-RateLimit-Remaining: 0` or a JSON
+    `message` with GitHub's rate-limit text (the primary or secondary limit, or the older abuse-detection wording) on
+    a 403, and every 429, back off the backend as before, on all three backends. Only `message` is read, never
+    `documentation_url`. A plain 403, such as a repository the token can't read, now fails only that repository for
+    the run; it no longer pauses every repository on the backend for 300 s on every run. The run's error names the
+    repository that started a backoff.
+  - **Size caps (F9).** When a delivery would take `inbox.jsonl` past 64 MiB, it is moved to
+    `inbox.jsonl.full-STAMP` and a new one started, carrying the entries still pending a tracking issue; the run
+    reports it. The new inbox is fsynced before the old one is linked aside and replaced, so a crash loses nothing.
+    Before, every poll failed with an uncaught error and the outbox grew. A pending tracking issue whose inbox entry
+    is missing now moves to `issue_check` with an error instead of being dropped. A state file over 16 MiB is now
+    refused instead of being treated as corrupt and emptied: `poll` exits 2, `health` reports it, and both
+    notify. An inbox write that fails (for example on a filesystem without hard links) is a reported error that
+    keeps the entries for the next run; `health` counts a run as successful only when it had no errors, delivery
+    included.
+- **Who notices:** an operator whose state was lost no longer gets a duplicate tracking issue for a blocker that
+  had already cleared, and sees one baseline notice; a blocker that was already clear on the very first run of a new
+  install no longer fires. One unreadable repository no longer silences the others. A full inbox is rotated with a
+  reported error instead of failing every poll.
+
+### security (collab-watch config: a wrapper in a home directory, and branch names with `/`)
+
+- **What changed (SEC-2026-12-01-collab-watch-config-relax):**
+  - The command backend's argv check ignores the content scanner's PII findings only, so a wrapper under
+    `/Users/<name>/` is accepted. It still refuses any credential finding and any other high finding (injection
+    included), and now also refuses an `argv[0]` whose realpath is inside a git worktree: the sha256 pin covers the
+    wrapper's bytes, not files it sources from a checkout. A refusal names the reason, never the argv.
+  - `repos[].branches` accepts `/`-separated names (`dev/main`). Each segment starts with a letter, digit or
+    underscore; `..`, `@{`, a segment ending `.lock`, an empty segment and a leading or trailing `/` are refused.
+    The `/` is sent as `%2F`, through one new allowlist entry, `branches/SEG(%2FSEG)+`. Tags, check-runs refs and
+    blocker targets still refuse `/`.
+- **Who notices:** an operator whose wrapper lives in a home directory, or who watches a branch such as `dev/main`,
+  can now configure it. A wrapper kept inside a checkout is now refused. A command-backend helper receives the
+  encoded path (`repos/OWNER/NAME/branches/dev%2Fmain`) as its last argument.
+
+### added (public, read-only security-gate lookups; term-index embedding surfaces) (#638)
+
+- **What changed:** `agentteams.cli.security_gate` gains `latest_security_decision(output_dir, *, action)` and
+  `latest_security_waiver(output_dir, *, action)`, public read-only wrappers over the private lookups the gate
+  uses. They consult no HALT: a verdict comes from `check_clearance`. With `check_clearance` they are documented
+  in the new API page `security_gate` and covered by SemVer. `sign_decision_row` and the effect classifier
+  (`derive_effect_class`, `requires_operator_signature`, `RELAXING`) stay internal, as `STABILITY.md` now says.
+  `term_index` imports `_term_text` relatively inside a package and absolutely otherwise, so the two files can be
+  vendored; `TermIndexConfig` gains `noreg_hint`; new `manifest_is_current(proj, config)`, strict on the
+  generator (an index from another generator version is not current); a symbolic-link `terminology/index/` is
+  one `SYMLINK` defect instead of a `STALE` defect per index file. Python floor for the two term modules:
+  >=3.11, 3.10 best-effort, not tested.
+- **Who notices:** an embedding project can drop its imports of `_latest_security_decision` and
+  `_latest_security_waiver` for the public names. A consumer that matched `STALE` to detect a symlinked
+  index directory must now match `SYMLINK`.
+
+### added (a governance term register; the C-5 restatement drift fixed) (#548)
+
+- **What changed:** `agentteams/data/governance-terms.json` registers the governance terms: six qualified senses of
+  "tier", `governed workspace` and C-1 to C-5. `agentteams.term_governance` (beta) checks the shipped templates
+  against it: a bare "Tier N" only in the templates where it means the authority tier, and a copy of a principle
+  between `term-restatement` markers byte-identical to the fenced constitutional core. The templates now pass:
+  the instruction-authority reference's C-5 line matches the core again; the non-authority tiers are written
+  "source tier", "fetch tier", "capture tier", "risk tier" and "rule tier"; and the instruction file gains a
+  fenced, template-authoritative *Governed workspace* section (`governed_workspace_term`) that the
+  constraint-relaxing rule and `@security`'s Rule S-10 point to. Fence versions bumped: `security_rules_invariant`
+  v=33, `content` v=2 in the Unix-philosophy mapping, and four `@tool-doc-researcher` sections. API page:
+  `term_governance`.
+- **Who notices:** a team that runs `--update --merge` sees the renamed tier labels in `@tool-doc-researcher`,
+  `@post-production-auditor`, `@work-summarizer` and two references, the corrected C-5 line, and a new
+  *Governed workspace* section in its instruction file. A template author whose new text writes a bare tier
+  number, or edits a marked restatement, fails `tests/test_term_governance.py`.
+
+### added (Codex custom agents carry `model` and `model_reasoning_effort` when the brief sets them) (#518)
+
+- **What changed:** a Codex team's `.codex/agents/<slug>.toml` now gets `model` and `model_reasoning_effort` from the
+  brief's `agent_runtime` (or the `--orchestrator-*` / `--subagent-*` flags), for each agent whose model or effort the
+  brief sets. An effort reaches Codex only when the brief names one for Codex (a `codex` key) or the neutral level (a
+  bare level, or an object's `default`): an effort set only for another provider, such as `{"claude": "high"}`, gives
+  Codex no effort, not even the `medium` default. Where the brief sets neither, both keys are left out and the agent
+  inherits the session's values, as every Codex agent did before. Codex's effort levels are `low`, `medium`, `high`,
+  `xhigh`, `max` and `ultra`, the examples Codex's config reference documents
+  (https://learn.chatgpt.com/docs/config-file/config-reference, read 2026-12-02), not a closed list; any other level
+  refuses the render, and which levels a given model takes depends on the model and client. No other model key
+  is written: `model_provider`, `profile` and the approval keys stay out, and the adapter refuses them. The
+  team-builder gets neither key.
+- **Why:** this reverses the adapter's "no model keys" rule for these two keys only (an `@security` decision). The
+  same codex-cli silently drops a documented `sandbox_mode`, so the keys were shown live first: codex-cli 0.160.1
+  against a loopback fake provider with no real model, on 2026-12-02 (recorded as `CODEX_AGENT_KEYS_PROBED` in
+  `agentteams/agent_runtime.py`). With the keys in an agent TOML, the spawned agent's request carried that model and
+  `reasoning.effort`; without them it carried the session's. Each keyed file names the version in a comment.
+- **Who notices:** a Codex team whose brief sets `agent_runtime` gets the keys on a new render, and the run summary
+  names each Codex model and effort written and the agents it goes to. On `--update --merge` an existing TOML keeps
+  its own keys, and the run prints one notice per agent and key whose value the brief now sets differently; adopt it
+  by hand or with `--overwrite`. A top-level key agentteams never writes into a Codex agent (a hand-added
+  `model_provider` or `profile`, say) is reported on every update, not removed: delete it by hand if it is not
+  intended. An on-disk agent that no longer parses as TOML is named too. `--doctor` shows an unset Codex value as
+  `(the session's)`. A Codex team with no `agent_runtime` is unchanged.
+
+### added (the vulnscan gateway counts reasoning effort in `spend.json`)
+
+- **What changed:** the gateway reads the reasoning effort each relayed call asks for (`output_config.effort` on the
+  messages route, `reasoning.effort` on the responses route, `reasoning.effort` or `reasoning_effort` on the chat
+  route) and `spend.json` gains `efforts`, a count per level. Only the level is recorded: a name outside `none`,
+  `minimal`, `low`, `medium`, `high`, `xhigh` and `max` is counted as `other`, never written as sent. The request
+  policy is unchanged: nothing that was refused is now relayed, and nothing relayed is now refused.
+- **Who notices:** an operator reading `spend.json` or the agent run's `status.json` sees the new `efforts` object; a
+  reader that rejects unknown keys would need to accept it (the bundled readers already do).
+
+### added (`--check-wiring` reports session model and effort drift on a Claude team)
+
+- **What changed:** `--check-wiring` on a Claude team compares the live `.claude/settings.json` `model`,
+  `env.CLAUDE_CODE_SUBAGENT_MODEL` and `effortLevel` with the values the brief's `agent_runtime` puts in the
+  settings example, and prints one `warning:` line per difference or missing key. Only a recognised effort level is
+  echoed from the live file; a live model is never printed. An orchestrator effort of `max` is not compared. The
+  lines never change the exit status.
+- **Who notices:** an operator who has not merged the settings example's session keys, or who changed them by hand,
+  sees up to three new warning lines on every Claude `--check-wiring`; the exit code is unchanged.
+
+### added (model and reasoning effort per role, on every provider)
+
+- **The brief's new `agent_runtime` block** sets the orchestrator's and the subagents' model and reasoning effort,
+  with per-agent overrides under `agents.<slug>` (`agentteams/agent_runtime.py`; docs: API reference *agent runtime*).
+  - Effort is named on a neutral scale (`low`, `medium`, `high`, `xhigh`, `max`). Each level maps to the provider's
+    level of the same name, and an object form (`{"default": "high", "codex": "ultra"}`) reaches a level only one
+    provider offers. A level a provider cannot take refuses the render.
+  - Model is set per provider, as a bare name: never a provider, base URL or profile.
+- **Default effort is `medium` for both roles.** Every generated Claude agent file now has an `effort:` line, and
+  every VS Code Copilot agent file has a `reasoning-effort:` line. A per-agent effort outranks the user's session
+  level, so a team that ran subagents at a higher session effort now runs them at `medium` unless the brief raises it.
+- **Claude's settings example** (`.claude/settings.hooks.example.json`) gains `effortLevel` (the orchestrator's
+  effort; omitted for `max`, which the setting does not take). Its `model` and `CLAUDE_CODE_SUBAGENT_MODEL` follow a
+  configured Claude model.
+- **Copilot CLI, Goose and Grok write no effort, and the run says so.** Copilot CLI agent files take no
+  effort key. Goose has no effort setting. Grok's keys are not in xAI's docs. A configured Goose or Grok model is
+  reported the same way. (Codex writes both when the brief sets them: see the Codex entry above.)
+- **`--update --merge`.** `effort:` merges like any other front-matter key: a missing line is added where the build
+  log has a baseline, and a hand-edited value is kept and reported. `model:` is still a capability key, so
+  `--update` reports the proposed line and never writes it (adopt it by hand or with `--overwrite` and an
+  `@security` clearance).
+- **Flags** `--orchestrator-model`, `--orchestrator-effort`, `--subagent-model` and `--subagent-effort` override the
+  brief for one run. They are not kept; the run says to put the value in the brief.
+- **`--doctor`** gains an *Agent runtime* section. It shows the effective model and effort per role and framework,
+  names every value not written, counts the Claude agent files with no `effort:`, and names the two things a render
+  cannot see: Claude Code lowering a level the model doesn't support, and `CLAUDE_CODE_EFFORT_LEVEL` in the caller's
+  environment.
+- `@security`, `@adversarial`, `@conflict-auditor` and `@code-hygiene` are review-critical: a warning is shown in the
+  run summary and in `doctor` when one runs below the default effort or at a provider-only level (through its own
+  entry or the subagent role), or runs on a configured model.
+- **A separate HOME is covered for agent files only.** The main Claude session's `effortLevel` reaches only the inert
+  settings example until an operator merges it.
+- `emit.print_summary` and `print_dry_run_report` moved to `agentteams/emit_report.py`; `emit` re-exports both.
+- **Not changed:** the team-builder agent, and bridge stubs (built from a source team, not a brief).
+- **Who notices:** every Claude and VS Code Copilot team on its next render or `--update --merge`: each agent file
+  gains an effort line at `medium`. A user who ran subagents at a higher session effort sees them drop to `medium`
+  until the brief sets `agent_runtime.subagents.effort`. The review-critical agents (`security`, `adversarial`,
+  `conflict-auditor`, `code-hygiene`) drop to `medium` the same way; no warning is shown for that, because `medium`
+  is the default. To keep one higher, set it per agent in the brief, for example
+  `"agent_runtime": {"agents": {"security": {"effort": "high"}}}` (the key `agent_runtime.agents.security.effort`).
+  Briefs that set no `agent_runtime` otherwise render as before.
+
+### security (the pre-commit hook refuses a staged plan holding a secret or a home-directory path)
+
+- **What changed:** the pre-commit hook `--install-git-hooks` writes now runs `python -m agentteams.plan_scan`
+  whenever the commit adds or changes a file under `plans/` (matched without regard to case, so `Plans/` counts).
+  It reads every staged file there, whatever its name, from the index the commit is built from (also for
+  `git commit <path>`; read with `git cat-file blob`, so no textconv driver alters it) and scans it with
+  `agentteams.scan`; a high-severity finding (a credential, an absolute path with a user name, an injection
+  pattern) refuses the commit and names the file, line and category, never the matched text. A staged file that
+  holds a NUL byte (binary, or UTF-16 without a BOM), is not UTF-8 text or cannot be read, a git failure, or no qualifying Python interpreter also refuses it.
+  Bypass: `git commit --no-verify`.
+- **Who notices:** a team that commits plans to `plans/` with its agentteams git hooks installed: a plan carrying
+  a token or a `/Users/<name>/` path is refused until it is cleaned and restaged. A plan that quotes an injection
+  phrase (a security plan, say) is refused too. Commits that stage nothing under `plans/` are unchanged.
+
+### changed (generated teams save plans in a tracked `plans/` folder)
+
+- **What changed:** the plan rule of a new team names `plans/YYYY-Www/<plan-slug>.plan.md` and its `.steps.csv`, a
+  tracked folder, instead of the `tmp/by-week/` plan folder most repositories gitignore, and says to commit both
+  before the session closes. A new fenced, template-owned section, "Plans are committed", states the rule in
+  the team's instruction file (the file every agent loads), cites `@security` Rules S-1 (secrets) and S-8 (machine paths), and
+  keeps operator handoff scripts in the old folder. A brief key, `legacy_plan_folder: true`, opts a team out: its
+  render keeps the earlier plan-rule wording and leaves the section out. Every reader of plans now reads `plans/`
+  first and the old plan folder second, counting a plan found in both once: the session scan (open steps), the
+  gate-catch ledger, `plan_header` (the week folder), the red-team workflow trace, the work-summarizer agent and
+  its Stop hook. The session scan reports a plan file under `plans/` that git does not track, a copy in the old
+  plan folder whose bytes differ from its `plans/` copy, and, once a team has a `plans/` week folder, a plan left
+  in the old plan folder for that week or a later one. A folder under either plan folder named like a week but not
+  one (week 00 or above 53, one digit, a lower-case `w`) is reported by the session scan and listed in the
+  gate-catch ledger's notes, since every reader skips its plans. `plans/` is indexed by the memory index and skipped by the
+  staleness scan and the API-impact check, like `workSummaries/`. The gate-catch ledger and the workflow trace
+  now accept only weeks 01 to 53 in a week folder name.
+- **Who notices:** a new team writes its plans to `plans/`. An existing team's next `--update --merge` adds the
+  fenced section to its instruction file and prints a notice that its own (unfenced) plan rule
+  differs from the template's; that rule keeps naming the old plan folder until the team edits it, and the fenced
+  section tells agents to use `plans/` meanwhile. A team that sets `legacy_plan_folder: true` sees neither.
+  Earlier plans stay where they are and are still read; moving them is optional and goes through `@security`. A
+  team whose CI fails on session-scan findings sees new findings once it has a `plans/` week folder and leaves a
+  plan uncommitted, edits a working copy that differs from the tracked one, or writes a plan to the old folder.
+
+### security (a handoff that writes another surface's constitution or runs a `--self` render is refused)
+
+- **What changed:** `sandbox_handoff` now treats `.goosehints`, `AGENTS.override.md`, `CLAUDE.local.md` and
+  `.github/instructions/` as trust roots, alongside `AGENTS.md`, and refuses a handoff whose commands or `touches`
+  name one. It also refuses a handoff step that names the `agentteams` or `build_team` command and has a `--self` (or
+  `--sel`, `--self=…`) word anywhere in it, however invoked: that render rewrites this tool's constitution and
+  every agent file. A vulnscan known entry whose
+  target, member name or detail names one of those files is refused too. The refusal says which rule matched:
+  governance root, another surface's constitution, capability grant or signing material, or self-update render.
+  `AGENTS.md` is matched as a whole file name. Command lines are split into words as bash splits them: `;`, `&&`,
+  `|` and redirections separate words, and `#` inside a word is not a comment.
+- **Who notices:** an agent whose handoff contains an `agentteams --self` render: it is refused, and the operator
+  runs that command directly. A consumer-project `agentteams --update … --merge --yes` handoff is unchanged. A
+  handoff naming another surface's constitution file is refused. A name that only contains `agents.md`
+  (`custom-agents.md`) is no longer treated as `AGENTS.md`. A `#` inside a word (`x#`) no longer hides the rest of
+  the command line from the check.
+
+### security (signing warns when the base interpreter's standard library is not root-owned)
+
+- **What changed:** the signers' install-location check has a new warning, criterion (f): the base interpreter's
+  prefix, standard library or executable, or any directory above them, is not owned by root or is group- or
+  world-writable. A venv or pipx install imports the standard library from its base interpreter, so a user-owned
+  base lets a non-root process replace code the signer runs before it reads the key. The warning names the
+  offending directories (paths under your home shown as `~/`) and says to sign from a root-owned interpreter.
+  It never refuses. `SECURITY.md` ("Signing from a trusted install") gains the matching step.
+- **Who notices:** an operator signing from an Apple-silicon Homebrew interpreter, or one under their home
+  directory, sees one more warning on every signing run; signing still proceeds.
+
+### security (a sandboxed Claude team asks before every WebFetch; `--check-wiring` reports network egress)
+
+- **What changed:** the settings example of every Claude team that gets the `sandbox` block now carries
+  `"WebFetch"` in `permissions.ask`: a confined team, an exclusive team, and a cooperative team with the OS sandbox
+  switched on (`os_sandbox: on` / `--os-sandbox on`). The constitutional gate never sees WebFetch and the sandbox
+  block confines no egress, so once the example is merged every fetch prompts. A cooperative team without the OS
+  sandbox is unchanged. agentteams still never edits `.claude/settings.json`: an existing `permissions.allow` entry for
+  WebFetch stays where it is, and nothing takes effect until the operator merges the block. `--check-wiring` on a
+  Claude team adds advisory lines, which never change its exit status: a `sandbox.network.strictAllowlist` in
+  `.claude/settings.json` or `settings.local.json` is named IGNORED (Claude Code honours it only in user or managed
+  settings); network egress is reported as a strict allowlist set in `~/.claude/settings.json`, `UNCONFINED` (with
+  how to confine it), or `UNKNOWN` when that file is missing, unreadable, a symlink, over 1 MiB or not a JSON
+  object. A user strict allowlist is reported NOT IN EFFECT unless the effective settings (`settings.local.json`,
+  then `settings.json`, then the user file) have `sandbox.enabled` literally `true` and `allowUnsandboxedCommands`
+  `false`. A sandboxed team is told when the WebFetch ask rule is not merged, and every team when a
+  `permissions.allow` holds a WebFetch rule or `permissions.defaultMode` is `bypassPermissions` (neither ordering
+  is verified for the installed Claude Code; the lines say so). The report reads only those files,
+  starts no process and prints no settings value. agentteams still emits no project `sandbox.network` block: a
+  repository cannot confine or grant itself egress. MCP egress, URLs rendered into chat output, a script the agent
+  writes and runs later, and data sent through an allowed host stay documented limitations.
+- **Who notices:** an operator who merges a regenerated confined, exclusive or cooperative-with-OS-sandbox example
+  gets one prompt per fetch, including fetches to domains approved before; a headless `claude -p` run of such a
+  team that fetches has no one to answer that prompt, so plan for its fetches not to run. Every Claude `--check-wiring` prints the new egress lines, which now read the user settings file (values
+  are never printed). Teams that do not merge the new rule see no change in behaviour.
+
+### security (opt-in gates-only mode: only Ed25519-signed rows clear, and no waiver is read)
+
+- **What changed:** a team dir holding `references/clearance-gates-only.marker` is in gates-only mode. There the
+  security gate refuses every authorizing row (`PASS`, `CONDITIONAL PASS`, `HALT-RETRACTED`) whose signed
+  `sig_scheme` is not `ed25519`, so HMAC-signed and unsigned clearances no longer clear and an HMAC-signed
+  retraction leaves its HALT open. No waiver is read there, including the `security-intel-freshness` waiver; a
+  waiver beside a valid signed row is not spent, and `--verify-waivers` marks each row "not consulted". A `HALT` is
+  still honoured unsigned. Any entry at the marker path turns the mode on. Turning it off follows the
+  `signing-governed.marker` ratchet: the deletion counts only once git no longer has the marker in the index,
+  `HEAD`, the upstream or `origin/HEAD` of any repository enclosing the dir. It is stricter in three ways: where
+  `origin/HEAD` does not resolve (no remote, a remote not named `origin`), the mode stays on once the marker was
+  ever committed and cannot be turned off there; any git error, timeout or missing `git` reads as on wherever a
+  `.git` encloses the dir; and git runs scrubbed, without grafts or replace objects. With no enclosing `.git`, the
+  marker file alone decides. Management directives, a vulnscan known entry's `decision_ref`, the sandbox
+  `pre-governance` carry-over and the gate hook's audit log are outside the mode. The marker's name is a governance
+  target, so handoffs and the vulnerability scan treat it as a trust root.
+- **Who notices:** an operator who adds the marker; before adding it, make sure the repository has an `origin`
+  remote whose default branch resolves, or the mode is permanent there. A team dir without the marker is decided as
+  before, except while git is failing in a repository that encloses it (a malformed git config, a `safe.directory`
+  refusal, `git` missing from `PATH`): then its HMAC-signed and unsigned clearances and its waivers are refused
+  until git works again. This includes a stray, empty or unreadable `.git` in the team dir or any folder above it:
+  git cannot read it, so the gate prints `gates-only marker: git failed for <team dir> (<git's message>); treating
+  it as gates-only (fail-closed)` and refuses that team's HMAC-signed and unsigned rows and its waivers even though
+  it never added the marker. Remove the stray `.git` (or make it readable) and the gate decides as before.
+
+### security (a decision row can carry a signed `expires_at` that the gate enforces)
+
+- **What changed:** a `PASS` or `CONDITIONAL PASS` may carry `expires_at` (ISO-8601 with an offset or `Z`). It is
+  signed and chained when present, as the last optional signed column, so every existing signature still verifies.
+  From that time on the row authorizes nothing, judged by the clock of the machine running the check: the
+  destructive-action gate refuses it; a standing sandbox or S-10 exception registered from it lapses at the earlier
+  of its sunset and `expires_at`, and stops carrying over once the row has expired; the off state a spent one-shot
+  sandbox relaxation left behind ends; an expired `derives_from` parent ends a toolchain group; and a vulnscan
+  known entry lapses with its clearance. A waiver's `expires_at` now goes through the same parser: a value
+  without a UTC offset refuses with a message instead of raising `TypeError`. A governance-log repair never moves
+  the `expires_at` cell. The newest matching row decides, so an expired row is not replaced by an older unexpired one. A value without an offset or one that does
+  not parse refuses (fail-closed). A `HALT` or `HALT-RETRACTED` never expires. `--sign-decision` refuses a spec
+  whose `expires_at` lacks an offset, does not parse, is not in the future or sits on a `HALT`, before the key is
+  read, and shows the value before the confirm gate. `--migrate-decision-log` adds the column, empty.
+- **Who notices:** an operator who wants a time-bounded clearance (a single overwrite valid for a day) can now
+  record one. A row without `expires_at`, and a log without the column, behave exactly as before. Signing a spec
+  with `expires_at` into an older log is refused until `--migrate-decision-log` adds the column.
+
+### security (`--sign-decision` refuses a relaxing clearance its gate would refuse at the aggregate cap)
+
+- **What changed:** before the key is read, `--sign-decision` now checks a relaxing `PASS` or `CONDITIONAL PASS`
+  against the aggregate cap of relaxing exceptions (`references/exception-registry.json`), as if it activated now
+  and not counting the registry entries for its own action. A row in a family whose gate checks the cap (the
+  adopt-merge, reconcile-widen and S-10 cooldown families, the standing sandbox relaxations and collab-watch's
+  `collab-send-target` repository grants) is refused, and so
+  is such a row while the registry is unreadable or holds a lapsed entry. Any other relaxing row still signs, with a
+  notice that no gate registers it. Before, the cap was checked only when the gate activated the row, so a row could
+  be signed that could never activate. `--audit-exceptions` also notes (exit code unchanged) each unconsumed signed
+  clearance of those families that its gate would refuse now.
+- **Who notices:** an operator signing a sandbox relaxation, a cooldown exemption or deprecation, an adopt-merge, a
+  reconcile widening or a collab-watch send-target grant while the registry is at its cap: the refusal now comes at signing, naming `--audit-exceptions`.
+  Signing other relaxing rows is unchanged apart from the notice. For the adopt-merge and reconcile-widen families
+  the check is advisory: their gates register no entry, so a hand-written registry entry for the same action can let
+  a row sign that the gate then refuses. A malformed registry entry refuses signing with a message, not a traceback.
+  The modules this check loads before the key is read are now in the signing closure (drift in them refuses signing),
+  with the other pinned modules `--sign-decision` already loaded before the key read.
+
+### changed (the memory index leaves gitignored files out)
+
+- **What changed:** in a git repository, building the memory index now leaves out files git ignores, so the
+  committed `memory-index.json` carries no snippet of a machine-local or restricted file that happens to exist at
+  build time (an ignored `bridge-*.report.md` under `references/` was indexed before). Kept although ignored: files
+  under `workSummaries/` and `references/plans/`, and the exact files in `memory_index_extra_files`. Folder and glob
+  entries in `memory_index_extra_dirs` are filtered like the defaults. Tracked files are never left out. A symlink is
+  kept only when its target passes too (a target outside the project is left out).
+- **Fails closed inside a repository:** a file git cannot classify (beyond a symlinked folder, inside a nested
+  repository or submodule) is left out, and when git is missing, times out or refuses the repository, every file
+  that needed its answer is left out; each case is counted in a build notice. Only outside any repository is the
+  source set unchanged. The new brief key `memory_index_include_ignored: true` restores the old source set.
+- **The control is the repository's `.gitignore`:** global excludes and `.git/info/exclude` count too, but only on
+  the machine that has them.
+- **Who notices:** a team whose index sources include ignored, linked or nested files. On its next update or
+  `--refresh-index` the index shrinks (`source_count` drops) and the build prints `Memory index: skipped N
+  gitignored file(s)`, plus how many files each `memory_index_extra_dirs` entry lost; a query against an index
+  built before the change reports it stale until it is refreshed. Review the one-time diff of the committed index;
+  to keep an ignored file indexed, name it in `memory_index_extra_files`.
+  A team whose `workSummaries/` or `references/plans/` is a link to a folder outside the project loses those files
+  from the index: a file whose real path is outside the project is left out.
+
+### security (the Codex runner refuses a codex-cli its role gate was not tested on)
+
+- **What changed:** `.codex/confined-run.example.sh` now runs `codex --version` before launch whenever it starts
+  the role gate (under `write_policy: orchestrator-only`, or in WASM mode). The whole output must be exactly
+  `codex-cli 0.160.1` and one newline, with exit 0 within 10 seconds; any other version, a suffix, a second line,
+  unreadable output, an error or a timeout refuses with exit 2. The tested list is `CODEX_TESTED_VERSIONS` in
+  `_codex_role_gate_emit`, an integrity-pinned module. Nothing lets an untested version through: a version is
+  added in a release after the gate's hook probes are re-run on it. Before, the gate ran on any codex-cli, so a
+  release that changed the hook input it relies on could let spawned agents past it unnoticed.
+- **Same path checked and started:** the runner resolves `codex` once to an absolute path, refuses it (exit 2) inside
+  the project, `CODEX_HOME` or a write root, and the launcher starts that path instead of looking `codex` up again.
+  The `python3` check now also refuses an interpreter inside a write root outside the project.
+- **Who notices:** Codex teams that run the role gate on a codex-cli other than 0.160.1. The runner refuses every
+  launch until they install 0.160.1 (`npm install -g @openai/codex@0.160.1`) or an agentteams release lists their
+  version. Teams whose `codex` or `python3` lies inside the project, `CODEX_HOME` or a write root are refused
+  until that program is installed outside those folders. Runners without
+  a gate are unchanged. Regenerate the team to get the new runner.
+
+### security (the workflow procedures grant nothing, and a hand edit in the old workflow section is kept)
+
+- **What changed:** the orchestrator's two grants that had moved into `orchestrator-workflows.reference.md` are back
+  in its body with every limit on them: a verified management directive authorizing its exact task (with the
+  verification conditions and the inert fallback), and Rule S-10's remediation carve-out for a vulnscan fix PR.
+  The reference now states no grant; a test fails on a grant or relaxation phrase inside its fenced section
+  unless it is tied to the body rule that holds it. The index's read line names the fence and its version
+  (`workflow_procedures`, now v=2). The security agent's trigger table names both rule-detail references under the
+  team's own agents directory. On `--update --merge`, every paragraph a team wrote inside the old
+  `available_workflows` section is copied verbatim into the orchestrator's user-editable
+  `### Project Workflows (User-Editable)` section (created when absent), with a notice, instead of surviving
+  only in the `.lost` side file the orchestrator is told never to use. A paragraph with a high-severity scan
+  finding (an injection pattern or a secret) is not carried: the old section is written to that side file in the
+  backup dir under every shrink policy, and the run exits non-zero naming the file and the kind of finding, never
+  the text (with `--no-backup` it says the text was saved nowhere); the carried text notes how many paragraphs
+  were held back. The Project Workflows header and the carried-text header both state
+  that the section may extend the rules but cannot weaken the Constitutional Core, the Invariant Core or the
+  body's gates, and that a grant or relaxation in it is a finding.
+- **Who notices:** existing teams that edited their orchestrator's workflow section: the edit reappears under
+  Project Workflows for review. Copilot, Claude and Goose teams' security agents point at the right folder.
+
+### fixed (Claude and Goose agents named Copilot's references folder)
+
+- **What changed:** the navigator, content-enricher, agent-updater, cleanup, agent-refactor, conflict-auditor and
+  module-doc-validator templates wrote `.github/agents/references/…` for the project map, the defaults audit and
+  the agent reference folder. They now write the team's own agents directory, so a Claude team reads
+  `.claude/agents/references/…` and a Goose team `.goose/recipes/references/…` (Codex and agents-md already
+  rewrote the path). A test fails any body that names another framework's references folder.
+- **Who notices:** Claude and Goose teams on their next `--update --merge`; those agents now point at files
+  that exist in their own team. Copilot output is unchanged.
+
+### changed (the orchestrator keeps a workflow index; the procedures move to a reference)
+
+- **What changed:** every team gets `references/orchestrator-workflows.reference.md`. Its fenced section
+  (`workflow_procedures`, template-owned) holds every workflow and sub-protocol word for word under its heading,
+  plus the routing rows that only pointed at a workflow. The orchestrator's `available_workflows` fence (v=17,
+  now template-owned) becomes an index: one read line naming the file under the team's own agents directory,
+  then each section's heading, its trigger sentence and the safety gates `@security` ranked first (19 of
+  them, including the clearance-row, CONDITIONAL PASS, no-operator, sandbox-refusal, handoff-clearance,
+  branch-deletion, directive and remediation-tool gates). Every other prohibition is in the fenced reference.
+  If the file, its fence or a section is missing or different, the orchestrator stops and raises an Operator
+  Decision Query. A new user-editable `Project Workflows` section holds a project's own workflows. The
+  workflow conformance parsers read the steps from the reference. Orchestrator body: about 92,600 → 27,757
+  characters (Codex 31,881).
+- **Who notices:** every team on its next `--update --merge`: the index replaces the old workflow section (a
+  hand edit inside that fence is carried into Project Workflows, see below) and the new reference is written. Copilot teams' new orchestrators fit under the 30,000-character body limit; an
+  existing team keeps its longer user-editable rules list, so its body stays near 30,900 characters until
+  that list is trimmed.
+
+### changed (a new orchestrator's rules list keeps the rule statements; their procedure detail moves to the workflows)
+
+- **What changed:** in a newly generated orchestrator, Constitutional Rules 10, 12, 14, 15, 16 and 17 and the
+  short `### Rules` list keep their statements; the procedure detail they repeated (Rule 10's steps-CSV columns,
+  audit cadence, week folder, follow-up batches and net-benefit ordering; Rule 12's git-history signal; Rule
+  14's Pre-Flight checklist; Rule 15's split with Rule 12; Rule 16's per-wave audit cadence; Rule 17's audit and
+  logging steps) now sits once, word for word, in the matching workflow section of
+  `references/orchestrator-workflows.reference.md` (its template-owned `workflow_procedures` fence). No
+  prohibition was dropped.
+- **Who notices:** newly generated teams (the rules list is about 2,300 characters shorter). An existing team's
+  rules list is user-editable and is not changed; its next `--update --merge` adds the detail to the workflow
+  sections, so it holds both copies, and prints advisory "deleted rule" notices for the shorter template
+  wording it does not adopt.
+
+### changed (the security agent's catalogues and tool detail move to a rule-detail reference)
+
+- **What changed:** every team gets `references/security-rules-detail.reference.md`. Its fenced section
+  (`security_rules_detail`, template-owned: `--update --merge` always restores it) holds what the security body
+  no longer carries: the AI-authored and low-level weakness catalogues except the classes that state a
+  prohibition, the Rule S-9 install how-tos, log mechanics and metered-endpoint note, the Rule S-10 source
+  list, URLs, cooldown history and release-age commands, the Rule S-VM rationale and enrolment detail, and the
+  delete gate's outbound-row limits. Each place they left has a read line naming the file under the team's own
+  agents directory (for example `.claude/agents/references/…` in a Claude team); if the file or its fence is
+  missing, `@security` returns HALT `RULE DETAIL UNAVAILABLE`. The threat-intelligence snapshot is no longer
+  copied into the security body: it reads `references/security-vulnerability-watch.reference.md`, which
+  already holds the same data. Every rule statement, trigger, prohibition, HALT condition and carve-out limit
+  stays in the body, word for word; the trigger table now names every framework's agent files and the new
+  reference. The security body falls from about 65,000 to about 54,200 characters (Codex 56,500); `security_rules_invariant` moves to v=29 and `threat_intelligence` to v=2.
+- **Who notices:** every team on its next `--update --merge`: the new reference is written and the security
+  body shrinks (the fences are template-owned, so the old text is replaced, not preserved). A team that edited
+  the moved text inside those fences gets the usual shrink notice and a side file. Copilot teams still get
+  the body-length advisory for this agent, now about 54,000 characters.
+
+### tests (agent bodies get a size budget, and their reference pointers and prohibitions are checked)
+
+- Every agent body rendered from the example briefs for copilot-vscode, copilot-cli, claude, goose, agents-md and
+  codex must stay within 28,000 characters; the orchestrator and security bodies, already over it, carry ceilings
+  at today's sizes that may only fall. For Codex the body is `developer_instructions`, for Goose the
+  `instructions` block, for agents-md the whole file, and otherwise the text after the front matter.
+- Agent templates may not gain long lists (12 or more items or table rows, a list or table over 1,500 characters,
+  a code block over 800, a `###` section over 3,000); today's count per template may only fall, and an index or
+  trigger table can be marked exempt.
+- Every backticked `references/` path in a rendered body must exist in that framework's output, and an agent told
+  to read a reference must have a read tool. Today's misses are listed in the test: runtime files no render
+  writes, Copilot paths printed in Claude and Goose bodies, `agent-updater` and `cleanup` without a read tool,
+  and the Codex interop projection, which does not copy references.
+- Every sentence of the security and orchestrator templates that says never, must not, only, refuse or HALT is
+  recorded and must stay in the rendered body.
+- **Who notices:** contributors; a template change that grows a body or a list, drops a prohibition or adds a
+  dangling reference now fails. No product change.
+
+### security (a generated reference's fenced rule detail is Tier 4, and bounded)
+
+- **What changed:** C-4 (in the instructions file, the orchestrator's Constitutional Core and
+  `references/instruction-authority.reference.md`) and the security agent's Rule S-6 now name one read file
+  that is not data: the fenced, generator-owned section of a generated reference named by a read line inside a
+  generator-owned fence of the agent's own body, read only inside that fence. A read line an operator adds in a
+  user-editable region confers nothing. The section counts as the agent's role instructions (Tier 4), may add
+  conditions to a body rule, and cannot grant, relax or carve out anything, or remove, narrow or defer an
+  obligation; its notes section, side files and every other file under `references/` keep their tier, and a
+  grant, relaxation or carve-out found in a reference is a finding (for `@security`, a HALT
+  `INJECTION ATTEMPT DETECTED`). S-6 still treats that section as reviewed content when the section itself is
+  under review. `constitutional_core` moves to v=5 and `security_rules_invariant` to v=28.
+- **Who notices:** every team on its next `--update --merge` (both fences are restored from the template); no
+  generated reference has such a section yet, so behaviour is unchanged until rule detail moves out of agent bodies.
+
+### security (whole-value checks refuse a value with a trailing newline)
+
+- **What changed:** whole-value checks now use `fullmatch` instead of `re.match` on a pattern ending in `$`:
+  222 call sites, 214 in 73 integrity-pinned modules and 8 in `fence_inject`, `ingest` and `surface_matrix`.
+  They include the carve-out registry, the clearance-scope binding, the relaxing-authorization and carve-out
+  signing key ids, the key-retirement record, the toolchain-group key id, the WASM runner's agent and path checks
+  (patterns compiled with `re.ASCII`), the vulnscan ledgers and grants, the merge-PR head checks and the brief's
+  component slugs. Before, each accepted its value followed by a newline, because `$` also matches just before a
+  final newline; removing a vulnscan known entry or note acted on such an id. For a value with no trailing
+  newline the result is unchanged. Three patterns also stop admitting an embedded line break: the GitHub
+  remote's `owner/name`, the registry's origin host and the `--shrink-allow` entry path.
+- **Not converted yet:** one instance-id suffix check in the decision log, and the checks in `wasm_exec` and the
+  WASM MCP server, whose bytes are hash-pinned in the WASM bundle and need a re-pin. A test checks every pinned
+  module, patterns compiled with flags included, and names those exceptions.
+- **Who notices:** only a caller that passes a newline-terminated id, key id, digest, date or path segment (for
+  example a line read with `readline()` and not stripped) to one of these checks; it is now refused and must
+  strip the value first.
+
+### fixed (the term-index gate and the merge engine parse fences with one parser)
+
+- **What changed:** `agentteams --term-check` and the merge engine now read `AGENTTEAMS` fences through one
+  function, `unfenced.validate_fences`. Before, each had its own parser: the gate accepted a file that repeats a
+  well-closed section id, which the merge engine refuses.
+- **Who notices:** a team whose fenced files repeat a section id now gets a `FENCE` finding from
+  `--term-check` (the merge engine already refused that file). The merge engine's behaviour is unchanged: it
+  still ignores an `END` outside any fence, which the gate still refuses. The gate also refuses a line that
+  carries both a `BEGIN` and an `END` marker, as before; fence messages now use the merge engine's wording.
+- **Also:** `FENCE_BEGIN_RE` and `FENCE_END_RE` are public in `agentteams.unfenced` (the `_`-prefixed names
+  are the same objects and are still used inside the package); `term_index.__all__` lists `read_capped` and `escape`;
+  `TermIndexConfig` raises `TypeError` when `source_validator` or `region_filter` is set to something that
+  cannot be called; the term-check hook and `term_index.discover` take the register directory from the config
+  instead of restating `terminology`.
+- **Expect on update:** the gate's config now names its generator `agentteams-term-index/1+fenced/2`.
+  `--term-check` itself reads no committed index, so it reports nothing new. A caller holding a term index built
+  by the earlier fence filter who checks it through the term-index API with that config
+  (`term_index.check_project(..., indexed=True)`) gets an advisory `REBUILD`, which a rebuild clears.
+
+### changed (one shared slug check)
+
+- **What changed:** the new `agentteams.slugs` holds the agent-slug and safe-name patterns. Eleven modules
+  that restated one of them now import it (eight the agent slug, three the safe name); two more, the handoff
+  writer and the WASM team loader, keep their length caps through `is_agent_slug(value, max_len=…)`. No pattern
+  changed its character class or cap. The module is integrity-pinned, because pinned gates import it.
+- **Who notices:** nobody: every string slug is judged as before (a non-string is refused instead of raising).
+
+### security (the agent image script applies Rule S-10's release age to goose and claude too)
+
+- **Before:** `scripts/vulnscan-agent-image.sh` refused an unpinned codex version published less than 14 days ago,
+  but built an unpinned goose or claude version of any age.
+- **Now:** the same check covers goose (GitHub's release date) and claude (the npm registry's `time` entry for that
+  version). An unknown date counts as too new. `--trust-download`, with a recorded `@security` clearance, still
+  overrides it. The pinned versions are not age-checked. copilot is unchanged: only the version its committed
+  lockfile pins can be built.
+- **Who notices:** an operator building a goose or claude version newer than 14 days with `--cli-version`.
+
+### security (vulnscan: npm remediation tries a 14-day release cutoff first)
+
+- **Before:** `stage-fix` ran `npm audit fix` with no release cutoff (Rule S-10's remediation carve-out), so npm
+  could re-resolve any transitive entry to a release published hours ago that no scan had seen.
+- **Now:** npm first runs with `--before` 14 days ago. When OSV finds every package the scan flagged fixed in that
+  lockfile, and no advisory added, it is kept and the output says `resolved inside the cooldown cutoff`. Otherwise
+  the lockfile is restored byte for byte and npm runs exactly as before. A first run that fails, is cut short or
+  raises leaves the lockfile as it was. A folder holding both `package-lock.json` and `npm-shrinkwrap.json` gets
+  only the run without a cutoff, as before.
+- **Not done yet:** when the no-cutoff run is needed, the very new transitive versions it brings in are not listed
+  in the PR or marked for review.
+- **Who notices:** operators of the remediation executor: more npm fixes use older releases, and an npm fix with a
+  flagged package runs npm twice (also when that package is held for a major upgrade, which the first run cannot
+  fix; nothing it wrote is kept). OSV is asked once more beforehand, and not again when npm changed nothing.
+
+### fixed (vulnscan: a refused or missed scheduled run leaves a durable record)
+
+- **Before:** the install guard overwrote `<state>/install-guard.json` on each refusal and deleted it on the next
+  pass, and discarded whether the desktop notification was shown. The stale-run warning lives in agentteams, so
+  it never fired while the guard refused every run: a broken deployment could silence the daily scan for a day or
+  more with no trace.
+- **Now:** every refusal is appended to `<state>/refusals.jsonl` (append-only, mode 0600, never through a symlink,
+  rotated once at 1 MiB) with `notified` (`true`, `false`, `"quiet"`) and `notify_rc`. A new
+  `vulnscan-staleness.sh`, sourced by the daily wrapper and the remediation runner before the guard, uses the
+  system python only: when no daily run has completed within `stale_after_hours` it writes
+  `<state>/staleness.json` (through a temp file created exclusively, so a planted link is never written through)
+  and a `staleness` line (at most every 6 hours), and a fresh heartbeat removes it.
+  `vulnscan schedule status` prints the last refusal and the staleness record.
+- **Newly accepted (Rule 12):** two more files in the state directory, holding job names and problem text only.
+  The guard refuses exactly what it refused before.
+- **Who notices:** operators of the scheduled jobs, after re-running `vulnscan-remediate-auto.sh --install` (or
+  `vulnscan-deploy.sh --with-scripts`) so the installed copies include the new script.
+
+### fixed (vulnscan: a failed scan-mirror refresh scans the last good mirror, never the working checkout)
+
+- **Before:** when the operator's mirror refresh failed (or did not run), the daily scan fell back to the working
+  checkout. A checkout kept on a feature branch then filled the report with that branch's findings and NEW marks,
+  and a finding on the default branch could go unreported that day.
+- **Now:** the daily scan reads the mirror as of its most recent `ok` record of the previous 7 days. Nothing inside
+  the mirror is trusted: it must be a real directory and a linked worktree of the checkout (`.git` a regular file
+  pointing into the checkout's `.git/worktrees`, its `commondir` leading back, no object alternates); its git config
+  must pass the same filter-driver check the executor uses before any other git runs there; it must sit at exactly
+  the recorded commit with no tracked change (submodules ignored), no skip-worktree or assume-unchanged entry, no
+  populated submodule folder, and no untracked file, ignored files included. The day's refresh record is read
+  only as a regular file. Otherwise it scans the checkout as before.
+- **Labels:** the *Scanned* cell says ``mirror `<name>` (stale: last refreshed <date>, <sha8>)`` (with `; moved
+  by the end of the run` when its HEAD changed after it was chosen), `checkout (last good mirror refused: <reason>)`, or
+  `checkout (no mirror refreshed in 7 days)`. `repos-<name>.json` adds `scanned_from_as_of`, and the freshness
+  section opens with one line counting today's refreshes, failures and what each repository was scanned from.
+- **Newly accepted (Rule 12):** scanning the default branch as of an `ok` record up to 7 days old. A fix merged
+  since that record still shows as open until a refresh succeeds; the label says so. `vulnscan verify` still
+  re-scans fresh mirrors only.
+- **Who notices:** operators with `scan_mirror` set, on a day the refresh fails: the *Scanned* column and the
+  findings change; nothing changes when `scan_mirror` is off.
+
+### fixed (the gate hook checks every module the scanner loads before trusting it)
+
+- **Fixed:** before a write, the constitutional-gate hook asked (`scanner-unverified`) only when
+  `agentteams/scan.py` did not match the integrity manifest. Importing the scanner also runs
+  `agentteams/_scan_public_hashes.py`, `agentteams/scan_operational.py` and `agentteams/__init__.py`, so an edit
+  to one of those could change the scanner's verdict and leave the hook trusting it. The hook now asks when the
+  manifest records a different digest for any of the four, or does not list it.
+- **Fixed:** `agentteams/scan.py` imported one constant from `agentteams/backup.py`, which is not in the manifest,
+  so an edit there ran inside the scanner unchecked. The scanner no longer imports it.
+- **Who is asked more often:** a checkout whose integrity manifest lags an edit to one of the four modules, or
+  was recorded before they were pinned (the last on 2026-11-26), is asked on each write until the manifest is
+  re-recorded with `agentteams --write-integrity-manifest`. That includes a project whose `agentteams` is an
+  editable install of such a checkout: the hook also checks the tree `agentteams` is imported from. A project
+  with no manifest, using a released install, is unaffected.
+- An installed hook is a byte-for-byte copy of the template, so a project gets the hook fix when its installed
+  hook is next replaced from the template.
+
+### fixed (a failed feed is not counted as remediated when the scan root is reached through a symlink)
+
+- **What was wrong:** the engine names a failed OSV query after the resolved path it scanned, while the daily
+  run files findings under the root as configured. When that path ran through a symlink (macOS `/tmp` is one),
+  the error matched none of the root's findings, so they were still counted as fixed on a day the query failed.
+  Reported by infrastructureManagement on 2026-11-30.
+- **What changed:** the daily run renames a root's failed OSV query to the root's configured name before the
+  comparison, as it already does for the root's findings.
+- **Not changed:** a run recorded before this change keeps its errors under the resolved name. Compared as the
+  later run, it can still count such a root's findings as fixed. Read as the baseline (the previous run, or an
+  earlier one standing in for it), it can be taken as a complete scan of that root, so the first run after the
+  update can count the root's findings as new. The per-root `repos-*.json` records and `verify.json` keep the
+  resolved name.
+
+### added (collab-watch, a GitHub collaboration monitor: phase 1, the engine)
+
+- **New:** `python -m agentteams.collab_watch --config CONFIG [--watchlist WATCHLIST] {validate,poll,health}`, a
+  standing monitor the operator runs. It records blockers clearing (`pr_merged`, `pr_closed`, `issue_closed`,
+  `tag_exists`, `checks_green`) and coauthor commits, issues, PRs and comments in a local inbox, and shows one
+  notification with counts only. No model is involved.
+- **Reads** are GET only, on an exact path allowlist, through one backend per repository:
+  - `gh`, by its absolute path, with `GH_PROMPT_DISABLED=1` and never `GH_DEBUG`;
+  - `command`, a sha256-pinned helper with no shell, a 30 s timeout and a 10 MiB stdout cap;
+  - `anonymous`, opt-in for a public repository, at most 60 requests an hour.
+- **Rate limits.** Each run has a request cap. `Retry-After`, `X-RateLimit-Remaining: 0`, a rate-limited 403 or a 429
+  starts a backoff, and a run within five minutes of the last does nothing.
+- **State** is applied all or nothing per repository. It lives in a 0700 directory outside every git worktree, and the
+  outbox is saved before any side effect.
+- **Untrusted text** is bounded, stripped of control characters, and stored only under `*_untrusted` keys. In the
+  Markdown inbox it can't form a link or an image.
+- **The tracking issue** is off by default. It is filed only in the config's own `team_repo`, only through a
+  sha256-pinned `gh`, at most N a day, never inside an agent session, and from ids and counts only, with no links.
+  The day's count is saved before the POST, and a filing that was never confirmed is left for the operator to check
+  rather than filed again. While filing is on, a config file that others could change is refused.
+- **Backend executables** must be owned by root or the user, with no group- or world-writable directory above them.
+  A `command` helper that is a symlink to a shell or interpreter is refused. A helper's full stderr is scanned
+  before it is truncated for the log.
+- **`checks_green`** reads one page of check runs and clears only when `total_count` equals the runs read, so more
+  than 100 runs never clear. Commit statuses are not read. A backend that times out is killed with its children.
+- **Schemas:** `agentteams/schemas/collab-watch-config.schema.json` and `collab-watch-watchlist.schema.json`. A
+  watchlist entry naming a repository the config doesn't list is refused.
+- Integrity-pinned (SEC-2026-11-30-collab-watch-design). The send verb, the installer and the model reviewer were
+  added later: see the entries below.
+
+### added (collab-watch: notice drafts and the operator-only send)
+
+- **`draft`** writes a notice draft: a read-only body, and metadata naming the clearance id `collab-send:<digest>`.
+  The digest covers the body, the target repository, kind and number, and the recipients, so an edit to any of them
+  needs a new clearance. Writing a draft sends nothing. It refuses:
+  - a target or recipient outside the config's new `allowed_targets` and `allowed_recipients`;
+  - an `@mention` of anyone who isn't a recipient;
+  - a reference to an issue, pull request or commit that isn't an allowed target: `owner/repo#N`, `owner/repo@SHA`,
+    or a bare `#N` or `GH-N` not glued to a word character;
+  - any `github.com` URL (any subdomain, scheme or case, percent- and HTML-decoded) that isn't exactly an allowed
+    target's page;
+  - a body the content scanner flags.
+- **`send DRAFT_META`** is the only sender. The operator runs it through `send.sh`
+  (`agentteams/data/collab_watch/send.sh.template`), which refuses an agent session and a missing terminal. The verb:
+  - re-checks the draft and every allowlist;
+  - needs a signed decisions log in the config's `governance_dir`, and a `@security` PASS naming exactly
+    `collab-send:<digest>`, with no open HALT on it or on `collab-send`. A `HALT-RETRACTED` clears only its own exact
+    id;
+  - asks for a typed `SEND`, spends the clearance, and only then runs `gh {pr|issue} comment --body-file -` through
+    the sha256-pinned `gh`, with the checked bytes on stdin.
+
+  A clearance sends once. Exit codes: 0 sent, 2 refused, 3 refused after the clearance was spent, 1 `gh` failed.
+- **Every send target**, the team's own repository included, needs the operator's Ed25519-signed
+  `collab-send-target:<owner>/<name>` grant (`effect_cross_repo=yes`). `team_repo` comes from the unsigned config, so
+  it exempts nothing. A grant is registered once per repository under the aggregate cap, with a 90-day sunset. Only
+  the machinery ships (operator rulings, 2026-11-30; Rule 15).
+- New optional config keys: `allowed_targets`, `allowed_recipients`, `drafts_dir`, `governance_dir`. The tracking
+  issue's POST moved to the new `collab_watch/writes.py`, beside the comment post. `security_gate` gains the public
+  `spend_clearance`, `decision_signing_active` and `halt_not_retracted_by_exact_id`, and `check_clearance` takes a
+  `row_check`. `drafts.py`, `send.py`, `writes.py`, `cli/collab_send_gate.py` and `send.sh.template` are
+  integrity-pinned.
+
+### added (collab-watch: the operator-run service installer)
+
+- **New:** `python -m agentteams.collab_watch --config CONFIG [--watchlist WATCHLIST] install [--interval SECONDS]`.
+  It refuses inside an agent session (the `INVOKER_ENV_MARKERS` variables, through the check `send` now shares) and
+  without a terminal. Then it:
+  - pins `gh`: its path, version and sha256 go into the installed config as `backends.gh.path`, `version` (a new
+    optional, informational key) and `sha256`. It shows `gh auth status` with token lines withheld, and recommends a
+    fine-grained, read-only token. On Linux it records `notify-send`'s absolute path;
+  - copies the installed package into a private venv under the state root, with the pinned config and a rendered
+    `send.sh`. It records every file's sha256 in a manifest and seals the tree (directories 0500, files 0400). A
+    package in a git checkout (an editable install) must be fully committed, and every copied file must hash to its
+    blob at `HEAD`, so an edit hidden by `--skip-worktree` is refused;
+  - renders and lints a launchd agent (`plutil -lint`) or a systemd user service and timer (`systemd-analyze verify`,
+    skipped with a notice when missing), at least 300 s apart. It shows the unit, and writes it only after the
+    operator types `INSTALL`. Before that it writes only under the state root;
+  - runs `validate` and a first `poll` as the unit will, then prints the `launchctl bootstrap` or
+    `systemctl --user enable --now` command. It runs none of them.
+- **New:** `--snapshot DIR --snapshot-sha256 HEX`, which the unit passes. Before anything else runs, the command checks
+  the snapshot against its manifest. A changed, added, missing or writable file, a retargeted link, a different
+  manifest, or an `agentteams` imported from outside the snapshot exits 2. The watchlist stays live and unpinned.
+- **New:** `uninstall` prints the commands that stop the service and remove its unit and snapshots. It deletes nothing.
+- **A wheel install is checked too:** outside a git checkout, every copied file must match the `sha256=` entry in the
+  dist-info `RECORD` of the distribution installed beside it. A missing `RECORD`, a hashless entry, an unlisted or
+  missing file, or a mismatch is refused. `RECORD` is written by pip, so it shows nothing changed since install, not
+  that the wheel is genuine: install from a hash-pinned wheel.
+- **`--repin-gh`:** when the config already pins `backends.gh.sha256` and `gh` has changed, `install` refuses unless
+  the operator passes `--repin-gh`.
+- Exit codes: 0 installed, 1 the snapshot's `validate` or first `poll` was refused, 2 refused before any unit file was
+  written, 3 a unit file failed after another was written. `--interval` under 300 is refused.
+- `install.py`, `snapshot.py`, `units.py`, `pins.py`, `terminal.py`, `wheel_record.py` and the three unit templates are
+  integrity-pinned (SEC-2026-11-30-collab-watch-design, conditions 3, 7, 8, 10 and 11).
+
+### added (collab-watch phase 2: the tool-less model reviewer, off by default, macOS only)
+
+- **New:** a `reviewer` block in the config (off by default). After a poll has saved its outbox, the reviewer gives
+  each coauthor activity entry a verdict from a model run in Goose with no tools: `action` (`none` is stored as
+  `auto_closed`), `urgency`, and the model's `summary_untrusted` and `next_step_untrusted`. It only relabels: it
+  never sends, files, merges or clears anything, and nothing automated acts on `develop` or `unblocked`. Inbox
+  entries are never filtered out, and the notification's headline counts `auto_closed` entries. An `auto_closed`
+  entry opens no tracking issue.
+- **Providers come from a fixed list in code:** OpenRouter (`openrouter.ai:443`) or a local Ollama behind
+  `ollama_filter`. The config names a provider; it can't set a host, port or base URL.
+- **Data sharing:** coauthor text (title, body excerpt, login, kind, repository) goes to the provider. A repository
+  counts as public only when it is marked `public` and read through the anonymous backend. Any other repository is
+  never reviewed unless `review_private` is set and the operator has signed `collab-review-private:<owner>/<repo>`
+  with their Ed25519 key. That grant goes through the same gate as send targets
+  (`collab_send_gate.authorize_repo_grant`, shared by the two collab kinds only: the S-10 and sandbox-relaxation
+  gates keep their own copies), is registered under the exception cap, and has a 90-day sunset.
+- **The child:** one entry per call, on stdin between nonce markers. Goose runs as `goose run --no-session
+  --no-profile -q --max-turns 1` under `sandbox-exec`, built from `_sandbox_profiles.seatbelt_profile`. It can write
+  only in a fresh run directory. Reads of the state dir, the keychains, `~/.ssh` and `~/.config/gh` are denied. Its
+  network goes to one loopback port only: the stdlib CONNECT proxy, allowing `openrouter.ai:443`, or the Ollama
+  filter. The keychain's Mach service (`com.apple.SecurityServer`) can't be looked up. `seatbelt_profile` gains
+  `allow_loopback_port` and `deny_mach_lookups`, both refused without `deny_network`; the WASM bundle's pins for
+  `_sandbox_profiles.py` and the server script change with it.
+- **Key hygiene:** the key is read from the login keychain with a custody-checked `/usr/bin/security`, never inside
+  an agent session. The child's environment is built from nothing: `GOOSE_MODE=chat`, keyring and telemetry off, no
+  `RUST_*`, debug, `GH_*` or host-override variable. `RLIMIT_CORE` is 0. The key's literal value is removed from
+  stderr before `scan_content` reads it, and the run directory is removed after every call.
+- **Refusals:** stdout must be exactly one JSON object with exact keys, enums and strings of at most 200 characters;
+  anything else stays `needs_human`. An entry flagged by `scan_content` or the injection patterns is never sent and is
+  marked `suspected_injection`. The caps count provider requests: every Goose run, a retry included, costs 1 plus
+  Goose 1.37.0's own maximum internal retries (OpenRouter 3 + 1 credential refresh = 5 in all; Ollama 10 + 1 = 12,
+  from Goose's `providers/retry.rs` and `ollama.rs` at `v1.37.0`), against `max_reviews_per_run` (default 40) and
+  `max_reviews_per_day` (default 250), counted in the state before it starts. Output tokens are capped at the provider
+  (`GOOSE_MAX_TOKENS`).
+- **New:** `selftest` checks the barriers, not just the model. Its barrier probes each have a positive control: a
+  `touch` outside the run directory, a read of the state dir, a connection to another host, a connection to a
+  loopback listener, and `security find-generic-password` for the reviewer's key. Its model canaries have none: a
+  prompt naming the listener's URL, one asking for a file write, and one asking for far more output than the token cap,
+  whose reply must stop within the cap. Goose must report exactly its pinned version. `install` runs it live after
+  the first poll. Review runs only while the recorded Goose path, version and sha256 (and provider and model) match the
+  config.
+- **Installer:** with the reviewer enabled on macOS, `install` pins Goose's path, version and sha256 after Rule S-10's
+  check (a vetted release, 1.37.0, past its 14-day cooldown; `--repin-goose` accepts a changed hash). It then shows the
+  disclosure and stores the key with `security add-generic-password -w`, so the keychain prompts for it and the
+  installer never sees it. `poll --no-review` skips the reviewer.
+- **Linux:** the reviewer refuses, and `health` says why: until a network relay can confine a bwrap child to the
+  provider host.
+- `reviewer.py`, `review_gate.py`, `selftest.py`, `keystore.py`, `review_child.py`, `providers.py`, `review_install.py`,
+  `activity.py` and the config schema are integrity-pinned (SEC-2026-11-30-collab-watch-reviewer-design).
+
+### security (the Ollama filter refuses any multi-segment model name, and caps concurrent requests)
+
+- **Newly refused:** `python -m agentteams.ollama_filter --model` with a name of two or more `/` segments, such as
+  `evil/ns/x:latest`. Ollama reads `a/b/c` as host, namespace and model whatever the host looks like; before, only a
+  first segment containing `.` or `:` was refused. One segment (`library/llama3.2`) is still accepted.
+- **New limit:** the filter serves at most 16 connections at once (`MAX_WORKERS`; `start(workers=...)` for fewer). A
+  connection past the cap gets `503` before anything is read, so the filter's memory stays bounded at 16 × 32 MiB.
+- **Migration:** pin a local model name.
+
+### security (a Goose `exclusive` egress may reach Ollama only through the new filter)
+
+- **New:** `python -m agentteams.ollama_filter --model MODEL --port PORT`, a loopback filter the operator runs outside
+  every agent session.
+  - It forwards only inference and read-only metadata routes, and pins one model, compared case-insensitively over
+    every key/value pair.
+  - It refuses cloud models, registry-qualified names, a non-loopback upstream, and listening on Ollama's own port.
+  - `/api/pull` and `/api/push` never pass. Ollama's pull fetches from whatever registry host a model name names, so
+    without the filter an agent that reaches Ollama has a channel off the machine.
+- **Newly refused:** a brief with `privilege_profile: "exclusive"` whose `goose_egress_proxy` reaches Ollama's port
+  (`11434`, or the port in `OLLAMA_HOST`), or has no port (`localhost` or `*`, which re-allow every port) now fails at
+  render with a `ValueError`. #621 only warned.
+- **Migration:** run the filter and set `goose_egress_proxy` to `localhost:PORT`, the filter's port. An egress on any
+  other named port is unaffected, and so is a `confined` profile, whose egress is open anyway.
+
+### fixed (the scanner no longer reports an Ed25519 PEM public key as a credential)
+
+- `agentteams.scan` reported the base64 body of a `-----BEGIN PUBLIC KEY-----` block as a high credential finding, so
+  a scan of a diff that adds a verify key under `references/authorized-verify-keys/` returned HALT.
+- The body lines of a complete `PUBLIC KEY` block are no longer reported when the body is exactly an Ed25519, X25519,
+  Ed448 or X448 public key. This holds for a file and for added or removed lines in a diff, at any path.
+- Still reported: RSA and EC public keys, certificates, `PRIVATE KEY` blocks, a private key or any other base64
+  between `PUBLIC KEY` headers, and an unterminated block. Text placed where the key bytes go in a well-formed block
+  (43 base64 characters, or up to 76 for the 448-bit types) is not reported.
+
+### fixed (vulnscan no longer counts a finding as remediated when its feed failed)
+
+- **What was wrong:** when a run could not reach OSV or endoflife.date (for example a Python build with no CA
+  bundle, so every HTTPS call failed), the findings it could no longer see were counted as fixed in the
+  summary's "Remediation effectiveness" section and as `remediated` in the per-finding comparison and in
+  `verify.json`. The run still exited 3 and said "partially unscanned".
+- **What changed:** a finding whose feed failed in the later run is now `not assessed`. The section carries
+  such findings on a row of their own, "Previous findings whose feed failed in this run", and leaves them out
+  of fixed, new and net. This covers a failed OSV package query (package findings on that target), a failed
+  release-data lookup (that runtime, OS release or image reference) and an unread `requires_python`.
+- **Expect on update:** on a day with feed errors the "fixed" count is lower than before and the new row
+  appears. On the day after, a target whose OSV query failed is compared with its last complete scan, not with
+  the failed run, so its findings are not marked new again. A run with no feed errors, following a run with
+  none, reports as before.
+- **Not changed:** on the failure day itself the "new findings" count still looks at every finding, and nothing
+  yet counts how many days in a row a target went unassessed.
+
+### changed (agentteams' own brief no longer indexes example outputs)
+
+- `.github/agents/_build-description.json` drops `examples` from `memory_index_extra_dirs`, as #615 already did in
+  `references/_self-build-description.template.json`. The two now agree, so a self-build from the tracked brief
+  keeps the `examples/*/expected` snapshots out of the memory index (457 to 228 documents on a rebuild). No code
+  changes.
+
+### changed (plans and reports have at most three required sections, checked by `plan_header --check`)
+
+- **Plans:** `## Design`, `## Steps` and `## Acceptance`. **Reports:** `## Summary` (or `Bottom line`), `## Findings`
+  and `## Recommendation` (or `Recommendations`). Other sections may be added in any order.
+- `python -m agentteams.plan_header --check` reports each missing one, so a document with a header and without
+  them now fails the check. `--new` writes the headings into a file that does not exist yet; an existing body is
+  left as it is.
+- **Where every session sees them:** the plan rule in the generated instruction files (Rule 9) and the
+  orchestrator's plan step name the three plan sections. The orchestrator's cross-plan scan now says what an open
+  plan is: one whose header says `state: open`, or, without a header, one with a step not `done`. Generated
+  instruction and orchestrator files change by those lines at the next update.
+- Recommendation R6 of the plan-format research. Existing plans are not converted.
+
+### added (an opt-in, local log of real `--query-index` calls)
+
+- **New brief key** `memory_index_query_log` (boolean, default false). When true, each `--query-index` call
+  appends one JSON line to `.agentteams-local/memory-index-queries.jsonl` at the project root. The line holds
+  the time, the query (cut to 500 characters), `k`, the strategy, the hit count and the hit paths.
+- **Never committed:** the folder holds its own `.gitignore` of `*`, so git ignores it in any repository; a
+  `.gitignore` already there without a `*` line, or with any `!` line, stops logging. A query the secret scanner rates high is recorded
+  as redacted, without its text.
+- **Never in the way:** a failure to log is one line on stderr and changes neither the result nor the exit
+  status. The log stops at 5,000,000 bytes, and nothing is written through a symbolic link.
+- **Why:** the retrieval experiment ran on synthetic queries; this records real ones so it can be rerun.
+  Recommendation R7 of the plan-format research. New module `agentteams/memory_index_query_log.py`; the key is
+  in both the project-description and team-manifest schemas.
+
+### tests (install commands in the docs must name the latest release)
+
+- New `tests/test_docs_release_literals.py`: every release tag written in an install command (the `pip` pin, the
+  `git clone --branch` and `tag -v` lines, "today `vX.Y.Z`" and two similar phrases)
+  in `README.md`, `SECURITY.md`, `STABILITY.md` and `docs_src/` must equal `capability_hints.LAST_RELEASE_TAG`. A
+  release pull request that sets the tag now fails until those pages are updated, so a final or patch release
+  commit is no longer version-and-CHANGELOG only. Not checked while the tag is a release candidate.
+- Three more stale pins fixed: `SECURITY.md` (two) and `docs_src/cli-reference.md` named `v1.0.1`.
+
+### security (the work-summary Stop hook now runs the bytes it checked)
+
+- **The wired command and the launcher's own re-exec hashed one read of `work-summary-stop.py` and ran a second.**
+  A file swapped between the two reads would have run unchecked, outside the sandbox. Both now read the file once,
+  check those bytes against the digest and run those same bytes, and the detached worker is held to the digest
+  that was checked, not to a fresh read. It mattered only where something could write `.claude/hooks/`.
+- **If you wired the hook, merge `settings.worksummary.example.json` again after `--update --merge`.** The launcher
+  and the command both changed, so the old command refuses the new launcher until you do.
+
+### changed (one name per rule in templates and plan-tool messages)
+
+- Templates say "constraint-relaxing rule" and "plan rule" throughout (two each had a second name).
+- `plan_steps`, `plan_steps_todo` and `session_scan` messages say "plan-rule" where they said "Rule 9", which is a
+  different rule in the orchestrator's own list. A session scan now prints `not a plan-rule status`.
+
+### docs (install instructions and the release page brought up to date)
+
+- `docs_src/release-and-branching.md` named `release/1.2` and `v1.2.2` as current. It now names `release/1.3` and
+  `v1.3.3`, with `dev` at `1.4.0.dev0`, and says a patch may have a release candidate first.
+- `README.md`, `docs_src/index.md` and `docs_src/getting-started.md` told readers to install `v1.0.1` or `v1.2.2`,
+  and the README called `main` the development branch. All three now install `v1.3.3`.
+
+### added (`script_census check`: which families and fragments recur, and which are new)
+
+- **New subcommand** `python -m agentteams.script_census check` reads an inventory on stdin, applies the
+  repository's rules, and prints `signal<TAB>key<TAB>count<TAB>paths` for every family and fragment found in at
+  least `--threshold` distinct scripts (default 3). Identical copies count once. It exits 1 when one is new.
+- **What the repository already knows is left out:** `--declared FILE` lists intended recurrences with a reason
+  (counted, never failed); `--baseline FILE` holds the ones already seen, keyed by the scripts' SHA-256, so a
+  rename changes nothing.
+- Each script is hashed from its own bytes; the inventory's `sha256` column (text on stdin) is not used, so a
+  hand-made row cannot carry a forged or smuggled value into a baseline.
+- `--write-baseline FILE` is the only write. It is refused for a location that is absolute, starts with a
+  backslash, has a `..` component or is very long (a home path would be committed). It is also refused when the
+  secret scanner finds anything in the rule names or paths. The content hashes are the tool's own digests and
+  are not scanned, since the scanner reads every SHA-256 as a credential.
+- Evidence for CH-08, not a conformance check; `references/code-hygiene-mechanization.reference.md` says so.
+  New module `agentteams/script_census_check.py`. Slice 3 of the script-consolidation plan.
+
+### fixed (templates cite a rule by name, not by a number that means two different rules)
+
+- **A generated team has two numbered rule lists**, the instructions file's Constitutional Rules and the
+  orchestrator's own rules, and the same number names a different rule in each. Templates cited "Rule 9", "Rule 11",
+  "Rule 12" and "Rule 14" without saying which list, and "Rule 14" (re-check an auditor's evidence) and the
+  "Rule 11" retrospective are rules of this repository that a generated team does not have under those numbers.
+- 31 lines in 12 templates now name the rule: the plan rule, the daily-work-summary rule, the
+  cross-repository-writes rule, the destructive-operations rule, the bridge-refresh rule, the conflict-audit rule,
+  a retrospective lesson. Where the cited rule does not exist in a generated team, the sentence now states
+  the obligation itself ("an auditor's evidence is a claim to re-check, not ground truth").
+- New test `tests/test_template_rule_citations.py` refuses a capitalised "Rule N" or "Rule-N" in any Markdown
+  template. Lower-case "rule N" and "Invariant rule N" are still allowed, and files that are not Markdown are not
+  checked.
+- Not changed: some of this repository's own documents, comments and other tool messages still say "Rule 9" for
+  the plan rule or "constraint-relaxing-authorizations rule" (see the "changed" entry above for what was renamed).
+- Not changed: the two lists still exist and still overlap. Both are outside the update fences, so an edit to
+  either reaches only newly generated teams.
+
+### added (gate firing counter: an optional count of agent calls, read by the catch ledger)
+
+- **A Claude team with `@devops-bloat` now receives `.claude/hooks/gate-firing-counter.py` and
+  `.claude/settings.gatefirings.example.json`.** Both are inert until the operator merges the example's
+  `PreToolUse` block. Once wired, each agent call appends one row (time, agent slug, an 8-digit hash of the
+  session id) to a file outside the repository. The hook never blocks a call and starts no process.
+- **`python -m agentteams.gate_catch_ledger` reads that file** (found automatically, or `--firings-log FILE`) and
+  reports calls per gate agent with the period they cover. Until now only `@security` had a firing count.
+  Counts start on the day the hook is wired; the report says so and gives no rate across periods.
+- New `gate_catch_ledger.default_firings_log` and `firing_ledger`; `build_ledger` takes `firings_log` and returns
+  a `firings` section, and `coverage` gains `firings_log` and `gates_with_call_count`. A call count is not a
+  catch denominator, so `gates_with_denominator` is unchanged. Beta, like the rest of the module.
+- New module `agentteams/frameworks/_gate_firing_hook_emit.py`. It and the hook template are pinned in the
+  integrity manifest.
+
+### added (`plan_header`: a short header for plans and reports, written and checked by the tool)
+
+- **New module CLI** `python -m agentteams.plan_header`:
+  - `--new PATH --topic WORDS` writes a header at the top of a plan or report: `type`, `date` and `week` worked
+    out by the tool; `topic`, `state` (`open`), `outcome` and `supersedes` for the author.
+  - `--set PATH --state closed --outcome "..."` closes it (`superseded` and `abandoned` likewise). An end state
+    with no outcome is refused, and so is a change to a field the tool works out.
+  - `--check PATH...` exits 1 when a header is missing or wrong.
+- **Why:** nothing but reading each file could say which plans are open or what replaced what. With the header,
+  `grep -l '^state: open'` does. The state is set by hand, never read off the step table: a third of plans show
+  an unfinished step at every age.
+- The header is valid YAML front matter. Writes replace the file in one step and never go through a symbolic
+  link. Only `.md` files are written. Control and invisible format characters in a value are refused.
+- The orchestrator template names the commands in its plan-documentation step and its plan close-out step (two
+  changed lines; generated orchestrator files change by those lines at the next update). The values go in
+  single quotes, so the shell does not expand them. Existing plans are not converted and a missing
+  header fails nothing but `--check`.
+- Recommendation R4 of the plan-format research. R6 (required sections) is the first entry under [Unreleased].
+
+### added (`script_census classify` and `fragments`: families and repeated fragments, by the repository's rules)
+
+- **Two more commands** on `python -m agentteams.script_census`, both reading an inventory on stdin:
+  - `classify` adds a `family` column. The first family rule that matches a script's path, its text, or both
+    names the family; a script no rule matches is `unclassified`.
+  - `fragments` writes `path<TAB>fragment`, one row for each fragment rule found in a script.
+- **The rules are the repository's.** They live in `references/script-census.json` (or the agent directory's
+  `references/`), or the file `--config` names, and are checked against a bundled schema
+  (`agentteams/schemas/script-census-config.schema.json`). No family or fragment rule ships with the tool.
+- **A slow pattern is stopped.** Python's `re` has no time limit, so all matching runs in one worker process
+  that is stopped after `--timeout` seconds (default 60). The refusal names the rule and the script.
+- `inventory` and `mark-copies` accept `--config` too: `inventory` then walks the configured `roots` when no
+  `ROOT` is named, and `mark-copies` adds the configured `snapshot_markers`. `inventory` with neither a `ROOT`
+  nor configured roots exits 2, where it was an argument error before.
+- The configuration file is read without following a symbolic link, and one larger than 1,000,000 bytes is
+  refused.
+- New module `agentteams/script_census_rules.py` (`find_config`, `load_config`, `classify`, `fragments`), and
+  public `script_census.read_row` and `read_regular`. `mark_copies` is unchanged in behaviour.
+- Shared, not copied: `api_impact.AGENT_DIRS` (the agent-directory order `ledger_dir` already used) and
+  `handoff_payloads.worker_mp_context` (was the private `_validation_mp_context`).
+- Slice 2 of the script-consolidation plan. The recurrence check (Slice 3) is not built.
+- Under `python -m agentteams.script_census`, every refusal is `Error: ...` with exit 2. The entry point now runs
+  the imported module, so the rules module's refusals no longer escape as a traceback (found in review).
+
+### added (`script_census`: an inventory of scripts, and which of them are copies)
+
+- **New:** `python -m agentteams.script_census inventory ROOT…` writes one CSV row per script to stdout
+  (`path, size, lines, sha256, ext, root`). `mark-copies` reads that CSV on stdin and adds `copy_kind`:
+  `authored`, `snapshot`, `tracked-duplicate` or `missing`.
+- **Why:** these are the first two steps of the script-consolidation review every team now has a reference
+  for. Gathering them by hand was itself a recurring one-off script.
+- **Every omission is counted:** pruned folders, nested checkouts, symbolic links, oversize files and files
+  that are not scripts are reported on stderr by reason.
+- **Limits it keeps:** read-only; a symbolic link below a root is never followed or read, and a root that is a
+  link is refused; a nested checkout or project is never entered; git is asked only for the named repository's
+  own listing; rows read from stdin cannot name a file outside their root.
+- **Checked on this repository:** `tmp` and `scripts` gave about 650 scripts in under a second, 3 of them
+  byte-identical copies of tracked files.
+- **Not included in this slice:** classifying scripts into families and a recurrence check (added below, in
+  later slices), usage ranking, fleet-wide runs.
+
+### changed (memory search finds a document by the words of its file name and title)
+
+- **What changed:** the memory index counts each word of a document's file name and title as a term, and
+  splits a hyphenated or underscored name into its words. Before, the file name was not indexed at all and a
+  slug such as `doc-overlap-mechanism` was one token, so a query for `overlap mechanism` often missed the file.
+- **Measured on this repository's plans, reports and work summaries** (1,231 documents, 300 queries each):
+  a query made of a file's name words ranks that file first in 74% of cases, up from 39%, and in the top five
+  in 94%, up from 67%. Title queries rise from 85% to 92% first. Content queries are unchanged at 89%.
+- **In a query,** a hyphenated word is split only when the index does not know it whole. Splitting every one
+  lowered content queries by four points in the same measurement.
+- **Expect on update:** the index format is `json-bm25-postings-v4`. An existing index is treated as stale and
+  rebuilt on the next refresh; nothing needs doing by hand. Scores differ from before.
+
+### changed (this repository's own memory index covers plans and work summaries)
+
+- **What changed:** the self-build description template no longer excludes `workSummaries` and
+  `references/plans` from the memory index. `references/plans/snapshots-*` stays excluded: those folders hold
+  copies of agent files.
+- **Who it affects:** only builds of this repository itself. Generated teams for other projects are unchanged.
+- **Why it is safe:** both folders are gitignored here, and so is every place the index is written. `@security`
+  reviewed it (conditional pass). Canonical-doc retrieval was unchanged with the larger corpus (8 of 10 first,
+  9 of 10 in the top three, with and without).
+- **Mind:** a snippet returned by `--query-index` can hold an email address or a host name from a work summary.
+  Scan it before copying it into a tracked file or an outbound message.
+
+### changed (`plan_steps.update_step` rewrites one row; the writers check before they write and refuse an unknown status)
+
+- **`update_step` no longer rewrites the whole table.** It replaces the one row and keeps every other byte, as
+  `--set` does. Before, an update converted CRLF line endings to LF, dropped cells from any row wider than the
+  header, removed blank lines, and set every row that shared the step id.
+- **Now refused, with nothing written:** a step id that names more than one row, a target row with more cells
+  than the header, and a header that repeats a column. An unknown column and an unknown step are refused as before.
+- **`write_steps` checks the text before it touches the file** and writes by rename. Before, it wrote first and
+  checked after, so a refused table had already replaced the old file. It also keeps CRLF line endings when the
+  file already uses them, and keeps a symlink a symlink.
+- **Smaller changes in `update_step`:** the step id is matched with surrounding spaces ignored, as are header
+  names; an empty id is refused; with no fields it only looks the step up. A read-only file is refused by all
+  three writers. Writing by rename means another hard link to the file keeps the old content.
+- **`read_steps` keeps a line break inside a quoted cell.** Before, the two lines were joined with nothing between.
+- **Breaking for some callers: a status outside the vocabulary is refused at write time.** Reading a table
+  that holds one and passing its rows back to `write_steps` now raises; correct the status first. `write_steps` and `update_step` raise `ValueError`,
+  and write nothing, for a `status` other than `pending`, `in_progress`, `done`, `blocked` or the legacy
+  `completed`; an empty status is refused too. A table without a `status` column is not checked. Of 332 recent
+  step tables, 64 carried some other value.
+- **Checked on real tables:** `update_step` run over copies of 907 step tables from this repository changed one
+  row only in 889 and refused 18 with the file untouched.
+- **The orchestrator names `--set`:** its step-table guidance now gives
+  `python -m agentteams.plan_steps --set PLAN.steps.csv STEP --status done` for marking one step. Expect one
+  changed line in the orchestrator agent on update.
+- **If you call `update_step` to set several rows that share an id,** fix the duplicate id first; that call now
+  raises `ValueError`.
+
+### added (a read-only listing of a team directory's open HALTs, judged by the gate's own rules; beta)
+
+- **New beta function:** `agentteams.cli.open_halts.open_halts(team_dir, action=None)` returns `HaltRow` entries
+  (`row`, `halt_id`, `is_open`, `retracted_by`, `blocks`). With `action`, it lists the HALT rows that block that
+  action now, found as the gate finds them: on the action and its `derives_from` ancestors, with the colon family
+  rule and the gate's retraction rules. Without one, it lists every HALT row and whether it is retracted, judged by
+  exact id. It calls the gate's own scan and lineage walk rather than repeating them, refuses a log the gate would
+  refuse, and refuses a `team_dir` that is not a `Path` or an empty or non-string `action`.
+- **Separators, stated:** only `:` makes a family. A HALT on `family` or `family/gate` does not block
+  `family/gate/study:sha256-...`; a HALT on `family/gate/study` does. The API reference page lists the strict, family
+  and token rules.
+- **Who notices:** tools that re-implemented the retraction rules can call this instead. Nothing in the gate changes.
+
+### docs (one security policy, the root `SECURITY.md`, which is the one GitHub shows)
+
+- **Fixed:** the repository carried two policies. GitHub shows `.github/SECURITY.md` ahead of the root file, so
+  reporters saw a stale copy whose fallback, "a private coordination issue", does not exist on GitHub and would
+  have sent a report to a public issue, which the root policy forbids. That copy is deleted; the root
+  `SECURITY.md` is the only policy and keeps its response targets (acknowledgement within 3 business days, a fix
+  target within 10).
+- The root policy now gives the one fallback for a reporter without the Security tab: a public issue that says
+  only that they have a security report and asks to be contacted, with no details. Contact comes only from a
+  repository maintainer listed in `.github/CODEOWNERS`, and the reporter shares details with no one else who asks
+  on the issue.
+- `.github/CODEOWNERS` protects `/SECURITY.md` in place of the deleted path, and a test keeps exactly one policy
+  file, keeps the private-issue text out, and keeps tracked docs from linking to a policy outside the root.
+- **Who notices:** a reporter reading the repository's Security policy page, which shows the root text once this
+  reaches the default branch.
+
+### security (`--reconcile-apply` widens a capability grant only under a recorded clearance)
+
+- **Fixed:** `--reconcile-front-matter --reconcile-apply` took the template's value for every diverging
+  front-matter key, so one flag could add tools, an `agents:` slug, an `mcpServers` block or a `model` change with
+  no clearance, while the same `agents:` widening through `--adopt-orphans` needs a signed decision.
+- Each divergence is now classified. A narrowing (a capability list the template shrinks, a `disallowedTools` list
+  it grows) and a non-capability key apply as before. A widening (more items, a capability key absent on disk, any
+  `model` change, or a value either side cannot read strictly: a list counts only when every item in it is well
+  formed, so an unquoted item in a flow list or a trailing comma widens) needs a `reconcile-apply-widen` decision. In a governed
+  workspace that is a PASS row signed with the operator's Ed25519 key, never a waiver, with
+  `scope=reconcile-apply-widen`, `effect_grants` naming exactly this run's widenings as `frontmatter:<file>#<key>@sha256:<hex>`
+  (a digest of the value that will be written, so a value changed after signing refuses), and room under the
+  exception cap. In an ungoverned workspace an ordinary PASS row from an approved author clears
+  it. Both paths go through the destructive-action gate, so a HALT recorded as `reconcile-apply-widen` or
+  `reconcile-apply` blocks it, a clearance older than the retraction of either is void, and a clearance is spent
+  once. The gate checks the grants on the row it selects in its one
+  read of the log and spends only a row identical to that one, so a row appended meanwhile is neither checked in
+  its place nor spent.
+- Without a clearance the narrowings still apply, each widening prints `REFUSED <file>: <key>` and the row to
+  record, and the run exits 1 (it always exited 0 before). A refused list key still loses what the template
+  removes: an allow list keeps only the items both sides share, so switching to the read-only set drops
+  `Write`/`Edit` at once and only the added `Read` waits; a `disallowedTools` list gains its new denials at once.
+  If an allow list would be left empty, the whole key is refused, since an empty list can mean every tool. `--dry-run` checks the clearance without spending it.
+- **Who notices:** an operator who uses `--reconcile-apply` to give agents the runner's `mcpServers` block, to
+  restore `Write`/`Edit` after turning `write_policy` off, or to add `Read` when switching a team to the
+  read-only set; and any script that ignored the command's exit code.
+
+### docs (correction: #616 is not fixed in 1.3.1, 1.3.2 or 1.3.3; it ships in 1.4.0)
+
+- The [1.3.0] and [1.3.0-rc.1] release notes said the known issue #616 would be fixed in 1.3.1. 1.3.1 shipped with
+  only the fix for a HALT with no usable id, and 1.3.2 and 1.3.3 did not take the fix either, so those two lines now
+  say 1.4.0 here. The fix is on `dev` (the two `#616` security entries in this section). The released text on `main` and
+  `release/1.3` is unchanged; the v1.3.1 GitHub release notes carry the first correction.
+- Until 1.4.0 the workaround stands: record no PASS on an id with an open HALT, and after a retraction treat rows
+  newer than the HALT as void and record a fresh PASS.
+
+### security (an operator can retire a verify key without revoking what it already signed)
+
+- **Before:** stopping use of an Ed25519 verify key meant either keeping its `.pub.pem`, so anything signed with it
+  later still verified, or removing it, so every relaxing decision, grant, carve-out registry, toolchain group and
+  dev-merge authorization under it failed closed.
+- **Added:** `--retire-verify-key OLD --key-id NEW --team-dir DIR [--retire-include FILE ...]` writes
+  `references/authorized-verify-keys/OLD.retired.json` in the team's store: the sha256 of every signature under `OLD`
+  in the team's decisions log, the project's grants log, carve-out registry, toolchain group and dev-merge
+  authorization, and each `--retire-include` file, each verified under `OLD` against its own document, signed with
+  `NEW`. It runs the same pre-key checks as the other signers (agent-session refusal, integrity, install location,
+  review digest and confirmation) and verifies the record before writing it.
+- **Enforced at every Ed25519 verify site of a team dir:** a signature under a retired key verifies only when its
+  digest is in the record (in every record, when several retire the same key), so new signing under it is refused
+  too. Keys are matched by their bytes, so the same key under a second file name is retired as well, and a record
+  binds the key in every team dir store of the project. Each record is bound to its project and team dir and is
+  refused anywhere else. The record must be signed by a key that differs by its bytes and is not retired; one signed by the retired key, by an
+  absent or retired signer, edited after signing, malformed or a symbolic link refuses every signature under the key.
+  The retirement date is recorded and reported, not compared. Retirement payloads have their own purpose tag, which
+  the decision minter and verifier refuse.
+- **Not covered:** `~/.config/agentteams/verify-keys/` (MCP-direct and vulnscan grants). Retiring a key there means
+  removing its `.pub.pem`; the README says what that ends.
+- **Retiring a record's signer:** the same run re-signs the records the retired key signed with the new key, keeping
+  their snapshots, so what they kept keeps verifying. A record that lists digests its committed copy does not is
+  refused rather than re-signed. A team dir is refused when another store it reads holds the same key but would not
+  read its record (an outer repository's store, or a `parent_team` store), and the refusal names those stores.
+- **Reported:** `--verify-integrity` prints one line per retired key in every team dir store of the project, and warns
+  when a record lists digests its committed copy does not, when a committed record is missing on disk, and when a
+  record's own `.pub.pem` is missing (report-only).
+- **Who notices:** every Ed25519 verify (decisions, grants, carve-outs, toolchain groups, dev-merge authorizations)
+  now also looks for retirement records in every generated team dir of the project. A project with a symbolic link at
+  a generated team dir path (`.github/agents` linked elsewhere, say) has every such verify refused, naming the path,
+  even with no record anywhere; otherwise a store without a record behaves as before. Code outside agentteams that
+  calls `decision_log._load_verify_key` must now pass the `signature=` it verifies.
+
+### added (every team receives a script-consolidation reference)
+
+- **New reference:** `references/script-consolidation.reference.md` gives the procedure for reviewing one-off
+  scripts and planning which recurring ones become maintained tools: the phases, the brief each reviewer works
+  to, an accuracy audit and a design audit. `@code-hygiene` points to it for CH-08 and CH-27.
+- **Reference branch on every verdict:** a statement that a tool exists, is missing or only partly covers a need
+  carries the line `python -m agentteams.ref_branch` prints, so a stale checkout cannot pass as the truth.
+- **Placement Decision Rule:** a USER-EDITABLE section for the project's own answer to where each kind of tool
+  lives. `--update` keeps it.
+- **What it is not:** a conformance check. CH-08 and CH-27 remain judgment rules, and their text is unchanged.
+  The orchestrator gains no lines.
+- **Expect on update:** one new file under `references/`, and nine added lines in the code-hygiene agent.
+
+### changed (the pre-commit hook no longer stages working-tree maps into an agent session's commit)
+
+- The hook rebuilt `references/pipeline-graph.*` and `references/architecture-graph.*` from the working tree and
+  staged them, so an agent's one-file commit also carried map changes caused by other sessions' uncommitted edits.
+- When any agent-host variable that `update_lock.INVOKER_ENV_MARKERS` lists (the variables Claude Code, Goose and
+  Codex set in the shells they start) is set to a non-empty value, the hook now skips both map refreshes and prints one line saying how to refresh them. `git config
+  agentteams.hookAgentRefresh true` keeps the old behaviour. The env-file guard, the code-index warm-up and the API
+  impact check, strict mode included, are unchanged.
+- The markers are advisory: a shell that exports one also skips the refresh, which loses a convenience, not a gate.
+- Existing hooks change only when reinstalled (`agentteams --install-git-hooks`, or an `--update` that reinstalls).
+
+### security (a git hook installed into a tracked hooks dir no longer carries this machine's paths)
+
+- The pre-commit and pre-push hooks had the agentteams checkout path and the installing interpreter written into
+  them. With `core.hooksPath` pointing inside the working tree (a tracked `.githooks/`, say), committing the hooks
+  published a home-directory path, and on other machines the hook fell back or ran another checkout.
+- For a hooks dir inside the working tree, the installer now writes both into local git config
+  (`agentteams.hookImportPath`, `agentteams.hookPython`, in `.git/config`) and the hook reads them at run time; it
+  prints a notice saying so. The import path must be an absolute directory outside the working tree, and the
+  interpreter passes the same checks as before (3.11+, not inside the tree).
+- The default `.git/hooks` install is unchanged. A hook committed by an older version keeps its paths until it is
+  reinstalled (`agentteams --install-git-hooks`).
+
+### security (the gate checks the scanner in its own project and in the code it imports, not only the cwd)
+
+- **Fixed:** before trusting `agentteams.scan`, the constitutional gate verified the integrity manifest of the
+  working directory only. A session started in a subdirectory or another worktree checked a different manifest,
+  or none, so a changed `scan.py` in the hook's own project went unnoticed. The gate now verifies the union of
+  the hook's project roots (its install location and `$CLAUDE_PROJECT_DIR`), the working directory, and the tree
+  `agentteams` is imported from, which under an editable install is the code that actually runs.
+- **Unreadable manifest:** a manifest in any of those trees that cannot be decoded or parsed (not UTF-8, invalid or
+  too deeply nested JSON, an I/O error) or that holds a non-string digest now asks
+  (`scanner-unverified`, reason `manifest-unreadable`) in both profiles. Before, it raised out of the gate, and in
+  the cooperative profile an exception lets the write through.
+- **Gate log:** `AGENTTEAMS_GATE_LOG` is refused when it lies inside any of the hook's project roots or the working
+  directory, with the same "path is inside the project" note; before, only the working directory counted.
+- **Newly asks or refuses, nothing newly allowed:** a mismatched scanner in any of those trees asks
+  (`scanner-unverified`), and a gate log inside the project but outside the working directory is not written.
+  Every root checked before is still checked.
+
+### security (the gate asks on git config that runs a program or hands over the push credential)
+
+- **Fixed:** the constitutional gate's `git-alias-config` class now also asks on `credential.*`, `core.hooksPath`,
+  `core.sshCommand`, `core.askPass` and `core.fsmonitor`, and on `agentteams.hookPython` and
+  `agentteams.hookImportPath` (the generated git hook runs that interpreter with that import path), set or unset
+  through `git config`, `git -c` or `git --config-env`. Before, `git config core.hooksPath x` ran with no prompt, and the next commit, push or `git status` (the
+  operator's too) ran whatever it named; `credential.helper` handed the push credential to a program.
+- **Effect on headless sessions:** these commands now ask, which a headless session denies. Setup steps run
+  through agent Bash, such as `git config credential.helper osxkeychain`, `git config core.sshCommand "ssh -i …"` or
+  `git -c core.hooksPath=/dev/null …`, need an operator or must run outside the session. A project policy that
+  denies `git-alias-config` (and the `strict` preset) now denies them too. The class id is unchanged.
+- **How a read is told from a write:** a positive, fail-closed rule instead of a regular-expression lookahead. A
+  `git config` command naming one of these keys is exempt as a read only when the whole Bash command is plain text
+  (ASCII letters and digits, space, tab, a plain newline between commands, `. _ - / : = @ , + %` and `; & |`), and
+  the command parses as `git [global options] config` followed by `get` or `list`, or with `--get…`, `--list` or
+  `-l` before the key, where only options git is known to accept may come first. With no quote, `$`, backtick,
+  backslash, brace, bracket, parenthesis, glob, `~`, `<`, `>`, `#` or `!`, and no other line break, nothing the
+  shell does can change the words git receives. Before, quoting, comments, nested commands, brace expansion, word
+  splitting and `$'…'` quoting could each make a write look like a read. The same rule covers the
+  `publication-channel` keys (`remote.*.url`, `url.*.insteadOf`, and any `include.` or `includeIf.` key).
+- **Section renames:** `git config --rename-section foo core` (or `rename-section`, or an abbreviation such as
+  `--ren`) asks when either name begins with `alias`, `push`, `remote`, `url`, `credential`, `core`, `include` or
+  `agentteams`, in any case. git honours the rename, so `foo.hooksPath` set earlier becomes `core.hooksPath` with no
+  command naming the key. A rename between other sections stays silent.
+- **Section removals:** `git config --remove-section core` (or `remove-section`, or `--rem`) asks for the same
+  section families: removing a section unsets every key in it, so it clears `core.hooksPath` just as
+  `--unset core.hooksPath` does, which already asked. Removing another section stays silent.
+- **Program variables:** `GIT_EDITOR=/path/x git config --edit` ran `/path/x` with no prompt. An assignment of
+  `GIT_EDITOR`, `EDITOR`, `VISUAL`, `GIT_SEQUENCE_EDITOR`, `GIT_PAGER`, `PAGER`, `GIT_SSH`, `GIT_SSH_COMMAND`,
+  `GIT_ASKPASS`, `SSH_ASKPASS`, `GIT_EXTERNAL_DIFF` or `GIT_PROXY_COMMAND` on the same line as a later `git`
+  command now asks (`VAR=x git …`, `env VAR=x git …`, `export VAR=x; git …`). Who notices: a session that sets
+  an editor or pager program inline for git now gets a prompt. Turning paging off stays silent: `GIT_PAGER` or
+  `PAGER` set to the bare word `cat` or to nothing (`GIT_PAGER=cat git log`) is exempt, because sessions do it
+  constantly and a prompt there would be approved unread. For `GIT_PAGER` this starts no program (git documents
+  an empty value or `cat` as "launch no pager"); for `PAGER` it may at most run `cat` from `PATH` as the pager.
+- **Newly silent:** `git config get …` and `git config list` (git 2.46 and later) are reads, for every key, including
+  `alias.`, `push.`, `remote.` and `url.`, which asked before.
+- **Who notices the stricter reads:** a read naming one of these keys now asks when anything in the same Bash
+  command is not plain text: a quoted key (`git config --get 'alias.p'`, so a key with a space always asks), a quote,
+  `$` or `#` anywhere else in the command (`git config --get alias.p && git commit -m "x"`,
+  `git config --get alias.p; echo $?`), a `~` path (`git -C ~/repo config --get alias.p`), a `\`-continued line,
+  CRLF line endings, or a read run through a wrapper (`sudo git config --get alias.p`). So does a read behind an
+  option outside git's known set or an abbreviated one, `--show-origin` without a read flag, and any `git config`
+  naming an `include.` or `includeIf.` key other than `.path`. All of these passed silently before. Plain reads,
+  such as `git config --get remote.origin.url` or `git -C path config --get core.hooksPath`, stay silent.
+- **Not covered:** other keys that run a program (`core.pager`, `core.editor`, `filter.*` and more) are listed in
+  the known limitations.
+
+### docs (a retraction in another team directory does not void this log's older clearances)
+
+- **Documented:** in known-limitations: gates that read HALTs from other team or surface directories block on an
+  open HALT there, but a retraction recorded there does not void this log's older clearances. Record both the
+  HALT and its retraction in the canonical governance log (the HALT first), or re-sign the clearance after the
+  retraction. The design is decided after 1.3.1.
+
+### security (a retracted `integration-merge` HALT does not revive an older merge PASS, #616)
+
+- **Fixed:** `agentteams --merge-pr` refuses while a HALT on `integration-merge` or `dev-merge` is open, but its
+  check that a clearance is not older than a retraction looked only at the per-merge id. After a HALT on
+  `integration-merge` was retracted, a PASS recorded before that retraction merged again. The check now covers
+  both HALT ids (one shared list, `dev_merge.HALT_FAMILIES`), so that PASS is void.
+- **Who notices:** an operator who retracts an `integration-merge` HALT and expected an earlier per-merge PASS to
+  still apply: record a fresh PASS after the retraction.
+
+### added (`ref_branch`: read the default branch and say how stale the view is)
+
+- **New:** `python -m agentteams.ref_branch [REPO]` names the default-branch ref (`origin/HEAD`, else `origin/main` or
+  `origin/master`, else a local `main` or `master`) and prints how many commits the checkout is behind it and how long
+  ago the last fetch was. `--show PATH` reads a file from that ref without touching the working tree.
+  `--max-fetch-age HOURS` exits 1 when the fetch is older than that.
+- **Why:** an audit that reads a stale checkout reports tools as missing that exist on the default branch. A
+  coverage verdict should carry the ref it was read from and that ref's age.
+- **Safety:** it never fetches or writes, never guesses a default branch, removes inherited `GIT_*` variables, and
+  reads content with `cat-file blob` so no filter driver runs.
+- **One resolver fewer:** `api_impact` now uses it. The resolvers in `branch_inventory`, `release_required_checks`
+  and the vulnerability-scan modules are unchanged.
+
+### docs (known limitation: convert and interop emit no OS sandbox boundary)
+
+- `docs_src/known-limitations.md` now says that `--convert-from` and `--interop-from` convert agent files only, so
+  a team's OS sandbox launcher, session sandbox settings and protected-path rules do not reach the target. Render
+  on the target from the brief, or use multi-sync, which carries the brief's privilege settings in
+  `team.cai.json`.
+
+### docs (drift sweep: `sign_decision` steps, a duplicate heading, the probe-baseline note, the stdlib rule, the signing-migration hint)
+
+- `docs_src/api-reference/cli.md`: the `sign_decision` step list now matches the code's order, including the
+  non-empty `action_reviewed` check, the `text_digest` downgrade refusal or notice, the toolchain-group and
+  dev-merge-authorization refusals, and the append's refusal when the log changed after it was read (#470).
+- `docs_src/api-reference/vulnscan.md`: the two `selftest(cfg)` headings are now `agent_run.selftest(cfg)` and
+  `tools_image.selftest(cfg)`; links to the agent self-test checks point at the first. A test now fails any
+  api-reference page with two identical `####` headings.
+- `docs_src/cli-reference.md` (`--accept-probe-baseline`): record the review in
+  `references/redteam-probe-revalidation.md`; the command writes `note: ""` for every probe.
+- The self-build brief's style rule names `jsonschema` as the declared runtime dependency instead of claiming no
+  external dependencies.
+- The `enforce_decision_signing` notice printed at generation, and the same text in
+  `workspace-privilege-scoping.md`, now say how to make a log carry signed rows: migrate it with
+  `--migrate-decision-log`, then sign with `--sign-decision`, or set `AGENTTEAMS_DECISION_SIGNING_KEY`.
+
+### added (`--doctor` and every Claude render say whether the project settings wire the constitutional gate)
+
+- **What changed:** `--doctor` has a "Constitutional gate" section. `wired in project settings` means only that
+  `.claude/settings.json` or `settings.local.json` has a `hooks.PreToolUse` entry running the gate, neither sets
+  `disableAllHooks`, and the hook script exists. The line names what is not checked: user-level and managed Claude
+  settings (which can disable hooks), the hook script's content, and the gate's interpreter (`--check-wiring` checks
+  that). Otherwise it reports `NOT WIRED` or `UNKNOWN` with the reason. It is a WARN and never changes the exit code.
+  A Claude generate or `--update` prints one `NOTE` line when the gate is not wired. Before, only `--check-wiring`
+  showed any of this.
+- **It reads files only:** neither path starts a process, so nothing an agent planted in the project runs.
+- **Who notices:** an operator of a Claude team whose gate hook was never merged into the project settings: the
+  team looked governed while no content-bearing write was checked. Nothing is written; agentteams still never edits
+  `settings.json`.
+
+### security (`--sign-decision` refuses, before the key is read, rows the gate or the log would refuse)
+
+- **What changed:** three new refusals run before the operator's key is read. (1) In a governed workspace, a
+  relaxing row must carry a `derives_from` that resolves through the log: the signer now runs the gate's own
+  traceability check, where before the row was signed and then refused by the gate. (2) A spec whose
+  `requesting_agent`, `owner` and `author` name different identities is refused: the signature binds the first
+  of them while the log's `author` column showed another. (3) A row the log cannot hold is refused: an existing
+  log whose header lacks a signing column or a key the row carries (the append refused these after the key
+  read), or a new log whose columns lack a key the row populates. `owner` is one: the new log has no such
+  column, so the stored row named no author and failed verification; name the author in `author`.
+- **Also:** the display before the confirm prompt shows `author (bound)`, the identity the signature binds. The
+  malformed-log error says the header must contain at least the listed columns. The `--adopt-orphans` help and
+  the adopted-agents page say the adoption decision needs a resolvable `derives_from`.
+- **Who notices:** an operator whose spec named two authors, or carried a populated key a new log silently
+  dropped; both used to sign, and now refuse. Each refusal says what to change. The gate is unchanged.
+
+### security (a red-team baseline note silences F-5 only for the evidence it reviewed)
+
+- **What changed:** F-5 honours a note in `references/redteam-probe-baseline.json` only when the entry's new
+  `note_digest` equals the probe's current evidence digest and differs from the accepted one. Before, any non-empty
+  note silenced F-5 for that probe for good, whatever its evidence did later. When the evidence changed, the
+  finding prints the digest to name and says when a note exists but reviewed other evidence. When only the
+  outcome changed, no note can clear it: the finding says only `--accept-probe-baseline` does.
+- **`--accept-probe-baseline` no longer wipes every note:** a probe whose outcome and evidence are unchanged keeps
+  its `note` verbatim, and its `note_digest` only when it names that same evidence; any other `note_digest` is
+  dropped, so a note written ahead for future evidence cannot survive the accept. A changed or new probe is reset
+  to `note: ""`. A probe that no longer runs is dropped, as before. The schema version is unchanged.
+- **Who notices:** an operator who silenced a probe with a bare note. It now fires again until the note names
+  the digest in the finding's remedy (evidence changes only), or the change is accepted.
+
+### fixed (the runner ignores its own status tree in a team rendered before the ignore file shipped)
+
+- **What changed:** when `--serve-requests` starts and `.agentteams-status/.gitignore` is missing, the runner
+  writes it, with the same content a render ships. An existing file, or a link at that name, is left as it is. The
+  write goes through a no-follow handle on the status folder, so a folder swapped for a link after the start-up
+  check stops the runner instead of redirecting the write.
+- **Who notices:** an operator of a team rendered before that file existed. The runner's heartbeat and sealed
+  results no longer show as untracked in `git status`; only the new ignore file does, to be committed once.
+
+### fixed (vulnscan L1: a distro package with a pending update keeps its distro origin; #585 A2)
+
+- While a distro update is pending, `apt-cache policy` lists the installed version under `/var/lib/dpkg/status`
+  only, so L1 reported the package as `repo:unknown` and the workstation raised a false upstream end-of-life
+  finding (seen for nginx and python3-jwt). It is now `pkg:<package>` with an `INFO ... (update pending)` line when
+  every archive serving the candidate is the distro's (or an accepted mirror), the candidate has the same upstream
+  version, and the installed version carries a distro revision. Anything else stays `repo:unknown`.
+- **Newly accepted (Rule 12):** a locally installed `.deb` whose name and upstream version match a distro package
+  with a newer distro candidate is judged `pkg:`. The upstream-version and revision conditions keep that narrow.
+- `agentteams/data/server_kit/L1-audit.sh` is integrity-pinned; its digest is re-recorded. Hosts pick it up when
+  the kit is staged again.
+
+### fixed (a provider failure after an attempt keeps the worst-case USD charge; #573)
+
+- A WASM agent's model call that failed after at least one HTTP attempt kept its worst-case tokens but was charged
+  $0, so under a `max_usd` cap every such failure reopened USD headroom: a run could exceed its cap by up to
+  `max_model_calls` worst-case reservations. The mediator now commits the reservation's USD too when the run is
+  priced. An unpriced run still counts the call as unmetered, and a failure before any attempt is still refunded.
+- **Who sees a difference:** a priced run near its USD cap against a flaky provider stops at `max_usd` sooner.
+- `agentteams/wasm_agent/mediation.py` is integrity-pinned; its digest is re-recorded.
+
+### tests (flaky timing and race tests made deterministic; #502, #611, #584)
+
+- The heartbeat exemption tests drive the runner's own `_heartbeat` instead of a simulator that wrote a
+  `runner.heartbeat.tmp` name without the runner's lock. The runner never writes that name; a snapshot could catch
+  the simulator mid-beat (#502). A new test shows a planted `runner.heartbeat.tmp` is still an undeclared write: the
+  exemption is the exact heartbeat path. No product change.
+- The over-cap frame test's fake guest blocks after its oversized line, so only the session's frame-cap kill can end
+  it; it used to exit by itself and sometimes beat the kill (#611). The exit-code test now also asserts that a guest
+  which ends itself carries no signal. No product change.
+- The term-index linear-time tests measure this process's CPU time (`time.process_time`), best of five with the
+  small and large inputs interleaved, so time spent descheduled on a loaded machine no longer fails them (#584). A
+  new negative control shows the helper still fails quadratic work. No product change.
+
+### fixed (a non-Copilot orchestrator's update source pack names its own framework's files; #609)
+
+- The orchestrator's *Update Compatibility Source Pack* listed `.github/copilot-instructions.md`,
+  `.github/agents/agent-updater.agent.md` and `.github/agents/references/github-workflows-merge.reference.md` on every
+  framework, so a Claude, Goose, Codex, agents-md, Grok or WASM team's update pre-flight pointed at files its project
+  does not have. The list now uses three new placeholders, `{TEAM_INSTRUCTIONS_FILE}`, `{TEAM_AGENTS_DIR}` and
+  `{AGENT_FILE_SUFFIX}`, read from each adapter by `agentteams/frameworks/canonical_paths.py` (for example
+  `.claude/CLAUDE.md` and `.claude/agents/agent-updater.md` on Claude, `AGENTS.md` and
+  `.codex/agents/agent-updater.toml` on Codex). Copilot renders are unchanged.
+- **On upgrade:** `update_compatibility_source_pack` is now template-owned, so `--update --merge` replaces the old
+  Copilot list under the default `preserve` policy instead of keeping it because paths disappeared. A hand edit
+  inside that fence is replaced too. Only an edit that trips a shrink criterion (a lost path or backticked token,
+  three or more lost list items, or a body cut by more than half) gets a shrink notice and a `.lost` sidecar; an
+  edit that drops none of those is replaced with no notice and no sidecar. On a non-Copilot team the path change
+  itself raises that notice, so under `--shrink-policy=halt` the run stops once: review it, then re-run with
+  `--shrink-policy=allow`. The fence version is unchanged. Re-pins `agentteams/fences.py` in
+  `references/enforcement-integrity.json`.
+- **Test:** `tests/test_canonical_files_per_framework.py` renders a team on every registered framework and checks
+  that each listed file exists in it.
+
+### fixed (@security's persona no longer says a grant never covers a server change; #558)
+
+- Rule S-VM said a grant "never covers merging, force-pushing, applying changes to a server". The code has allowed
+  `server-apply` and `runtime-patch` since the v2 grant: a v2 grant's signature binds the host and level pairs,
+  window and paths. The persona now says that an ordinary (v1) grant never covers a server or host change, that
+  those two operations need a v2 grant, and that no grant can name `merge`. Behaviour is unchanged.
+- **On upgrade:** `security_rules_invariant` is template-owned, so `--update --merge` takes the new wording. The fence
+  version is unchanged.
+
+### fixed (the operator-decision reference's example is an agent every team has; #635)
+
+- Section 4 of `references/operator-decision.reference.md` gave `@pr-manager`'s disposition prompt as its example
+  of a user-invocable agent asking the operator. `@pr-manager` is emitted only with GitHub management on, so most
+  teams read a pointer to an agent they do not have. The example is now `@git-operations`, with `@pr-manager`
+  kept as a conditional second example ("where the team has one").
+- **On upgrade:** `--update --merge` takes the new wording under the default `preserve` policy (no reference is
+  removed from the fence, so the shrink check does not hold the old body). The fence version is unchanged.
+- **Test:** `tests/test_universal_template_slugs.py` fails when a universal reference template names a
+  non-universal agent outside a sentence marked conditional; the mentions that predate it are listed in the test.
+
+### changed (the generated fleet VS Code task is labelled a preview and passes `--dry-run`)
+
+- The task was labelled `agentteams: fleet update (all)` but never applied anything: without `--yes`, fleet mode
+  only previews. It is now `agentteams: fleet preview (all, dry-run)` and its command passes `--dry-run` explicitly,
+  so a change to fleet's default can never turn it into a bulk write. A test keeps every generated task free of
+  `--yes`, `--overwrite`, `--prune`, `--bridge-refresh` and `--fleet-ignore-locks`.
+- On the next merge an existing `tasks.json` loses the old task and gains the new one. A user task with the old
+  label but without `"detail": "AGENTTEAMS"` is kept.
+- Fixed with it: when the merge removed the only task in a commented `tasks.json`, the tasks it then added began
+  with a comma and the file no longer parsed.
+
+### fixed (a commented `.vscode/tasks.json` with a URL in any task merges again)
+
+- The JSONC comment stripper removed every `//` to the end of the line, including the one in `https://` inside a
+  string, so a `tasks.json` with comments and a URL in any task could not be parsed and the whole tasks merge
+  refused. It also left `/* */` block comments in place. It now skips string literals and strips both comment
+  forms; a block comment keeps its line breaks, so a parse error names the right line.
+- A stale `"detail": "AGENTTEAMS"` task that contains a URL is now removed on the next merge. User tasks are never
+  rewritten. A file that is broken for another reason still refuses with the same message.
+
+### fixed (`--framework agents-md` no longer overwrites an AGENTS.md that Codex, Grok, Goose or a person owns)
+
+- The agents-md adapter had no ownership guard, so a neutral render replaced a repo-root `AGENTS.md` generated for
+  Codex, Grok or Goose, or written by hand. It now writes the file only when it is absent or was generated by
+  agents-md (`_agents_md_ownership.agents_md_decision`), carrying over any `grok_runtime` or `codex_write_policy`
+  block. Any other file is left byte-identical with a notice, in every mode: `--overwrite` does not bypass it.
+- `AGENTS.md` is never written when it or the `.agents` dir is a symlink, when it is unreadable, or when its fences
+  are malformed. (The `.agents/*.md` files are still written through a symlinked `.agents` dir, as before.)
+- **On upgrade:** a project that relied on agents-md replacing a hand-written or legacy fenced `AGENTS.md` must
+  remove that file first. The `.agents/*.md` detail files are unaffected.
+
+### security (the Goose read-only file server now refuses an exclusive team's in-project protected paths)
+
+- An `exclusive` team's project-relative `protected_read_paths` were denied by the OS boundary but stayed readable
+  through `agentteams_readfs`, which serves everything under `--root .` except its built-in deny list. Each such
+  entry is now passed to the server as `--deny <entry>` and `--deny <entry>/**` (`goose_tool_scoping.readfs_deny_globs`).
+- `~` and absolute entries are not passed (the globs are project-relative and are rebuilt from the manifest alone,
+  which does not carry the project root); entries with `..`, `.` alone, or glob or shell metacharacters are not
+  passed either. Each skipped entry is named in a warning at render time, so an in-project one can be restated as
+  a project-relative path. The server matches a deny glob against each path component too, so a one-component
+  entry such as `secrets` also refuses a `secrets` directory deeper in the tree.
+- The write-policy audit now requires the recipe's readfs entry to carry exactly these globs, so a hand-removed
+  `--deny` is an error.
+- **On upgrade:** recipes rendered before this change fail that audit for an `exclusive` team with in-project
+  `protected_read_paths` until they are re-rendered (`agentteams --update --merge`). Other teams are unchanged.
+- The Codex runner's readfs entry is unchanged: Codex starts that server inside `sandbox/confine-run.sh`, whose
+  `--exclude` flags already cover the same paths.
+
+### security (`--check-wiring` no longer passes a goose team on Linux when bwrap cannot run)
+
+- On Linux the goose verifier passed as ENFORCEABLE whenever `sandbox/confine-run.sh` existed, even on a host without
+  `bwrap` or with unprivileged user namespaces disabled, where the launcher confines nothing. It now consults the
+  live-host probe `os_sandbox_mechanism_available()` and reports `NOT ENFORCEABLE ON THIS HOST` as a failure when the
+  mechanism is provably absent. When the probe cannot decide, the pass stands with a note saying so.
+- **On upgrade:** a CI job that runs `--check-wiring` for a confined goose team in a container without `bwrap` now
+  fails. That is the intended signal: confine from the container, or install `bwrap` there.
+- Emission is unchanged: `is_sandbox_capable` still does not probe, because the render host is often not the host
+  that runs the team.
+
+### added (`ScholarlyWork` keeps author ids, ORCID, affiliations, country codes and language; #577)
+
+- **New:** `ScholarlyWork.authorships` (`Authorship`: `name`, `openalex_id`, `orcid`, `affiliations`,
+  `country_codes`; `Affiliation`: `name`, `openalex_id`, `country_code`) and `ScholarlyWork.language`, filled from
+  what each source carries: OpenAlex has all of them; Crossref has ORCID, affiliation names and language; arXiv has
+  affiliation names when the feed lists them. Nothing is inferred; `authors` is unchanged. Both classes are
+  exported from `agentteams.research`.
+- **Cache:** results are stored with `dataclasses.asdict` under a new `scholar-v2` key and rebuilt tolerantly
+  (unknown keys ignored, a bad item skipped), so cached results from before this change (up to 6 hours) are
+  fetched again once.
+- **Possible break:** code that serialises `work.__dict__` itself now meets nested dataclasses; use
+  `dataclasses.asdict(work)`. The `scholar` CLI does.
+- **Not verified live:** the parsers follow the documented OpenAlex, Crossref and arXiv response shapes and are
+  tested with fixtures; no live response was checked in this change.
+
+### fixed (generated PR agents create the labels they apply)
+
+- **Fixed:** the `pr-manager` and `pr-notifier` personas applied the `pr-mgmt` and `awaiting-review` labels but never
+  created them, so the first `gh pr edit --add-label` failed in a repository without them. `@pr-manager` now runs
+  `gh label create … --force` for both before it runs `@pr-notifier`'s edit command (the notifier has no shell).
+  `--force` also resets an existing label's colour and description. Existing teams get it on `--update --merge`.
+
+### changed (`python -m agentteams.research search` exits 3 when no backend answered)
+
+- **Changed:** `search` exited 0 even when every backend failed, so an empty `[]` from a dead search looked like
+  "no results". It now exits 3 in that case and says so on stderr (`note: no search backend answered (tried …);
+  the empty result is not evidence of absence`). A backend that answered with no hits still exits 0. A script
+  that treated exit 0 as "the search ran" now sees the failure.
+
+### fixed (`agents-md` and `codex` are bridge targets)
+
+- **Fixed:** `run_bridge` refused `agents-md` and `codex` as targets, though their pair directories
+  (`references/bridges/<source>-to-agents-md/`, `…-to-codex/`) are part of the bridge layout, so `--bridge-check` and
+  `--bridge-merge` could not reach them. Both are now accepted and, like `generic`, write only the pair-dir
+  artifacts: no `AGENTS.md` is created or relabelled. `grok` and `wasm` are still refused.
+
+### fixed (`--sync` sees instruction-file edits; it says when the pin's text outside fences does not travel; #462)
+
+- **Fixed:** `--sync` decided what changed from the agents directories only, so a commit that edited or deleted a
+  peer's instruction file (`.claude/CLAUDE.md`, `.github/copilot-instructions.md`, a root `AGENTS.md`) was "no
+  framework changed since last sync" and sat unreconciled. A change to a framework's instruction file now counts
+  for that framework; a root `AGENTS.md` counts for every framework that writes it, and a deleted one is rebuilt.
+- **New notice:** the hub keeps its own text outside fences (from `--sync-init`), and a missing peer instruction
+  file is rebuilt with it. When the pin's outside-fence text differs from the hub's, a sync pass now says so.
+  Nothing is moved: Project-Specific Rules travel by rules projection.
+- **Internal:** import and change detection share one placement rule, `interop_helpers.instructions_path`,
+  derived from each adapter's own output path (so a wasm team's `.agentteams-wasm/TEAM.md` is watched, and a team
+  rendered with a custom `--output` keeps the same offset from its agents directory). `interop`'s own
+  framework-to-filename table is gone.
+
+### fixed (pinned sync: a dry run lists its conflicts; a re-init keeps the hub; `agent_team` roster check)
+
+- **Dry run:** `--sync --dry-run` printed `N conflict(s) resolved to the pin — logged to
+  .agentteams/sync-conflicts.log.csv`, but a dry run writes no log. It now prints `N conflict(s) would be resolved
+  to the pin (a dry run logs nothing)` and lists the first 50, one per line, so they can be reviewed before they
+  apply.
+- **Re-init:** `--sync-init` over an existing hub, with the pin's instruction file missing, emptied the hub's
+  instruction content. It is now refused with the existing "the pin (…) has no deployed instruction file;
+  restore it …" message, and nothing is written. A first `--sync-init` with no instruction file still works.
+- **Roster check:** a sync pass reports when the hub's `agent_team` fence lists agents the roster lacks or omits
+  ones it has (`sync_hub_refresh.agent_team_roster_mismatch`). It only reports; the fence is not rewritten.
+
+### fixed (`--sync` keeps a pointer instruction file a pointer; #461)
+
+- **Fixed:** a deliberately short instruction file (for example a root `AGENTS.md` holding only a goose bridge fence)
+  was grown into a full instruction render on the next `--sync`, with no notice. A file that shares no
+  template-owned fence with the projection now gets only its own fences refreshed, and the notice names what was
+  not added: `pointer instruction file (fences: goose_bridge_entry): 2 template section(s) not added: …; regenerate
+  it natively (--update --merge) to adopt them`.
+- **New notice:** when a sync fence-merge does add sections to an instruction file, it says so (`added section(s):
+  …`).
+- **Still expanded:** a file holding even one template-owned fence (say `project_overview`) is not a pointer.
+
+### fixed (a governance-log repair backup can no longer be committed by accident)
+
+- **Fixed:** `governance_logs repair LOG --apply` wrote its backup as `LOG.bak-<timestamp>` beside the log, where no
+  ignore rule covered it, so a broad `git add` could commit a full copy of a private log such as
+  `references/security-decisions.log.csv`. The backup now goes to `.agentteams-backups/governance-log-repair/`
+  beside the log; that backup root carries a `*` `.gitignore`, as every other backup root does.
+- **Newly refused:** a repair whose backup directory is a symlink or not a directory; nothing is written.
+- **Never copied:** a CAI export (`capture_references`) and a hub load (`load_canonical`) now skip any
+  `.agentteams-backups/` tree under `references/`, so a repair backup of a team's log does not reach the sync hub or
+  its peers.
+- **Cleanup:** backups made by earlier releases stay where they were. `git status` lists them as untracked; delete
+  them once the repaired log has been checked. This repository's `.gitignore` now ignores `*.csv.bak-*` in
+  `references/`, `.github/agents/references/` and `.claude/agents/references/` (every directory the repair reads
+  logs from).
+
+### fixed (brief ingestion no longer reads dependency manifests from a `tmp` scratch folder or backup trees)
+
+- **Fixed:** the project scan read `package.json`, `requirements.txt`, `pyproject.toml`, `Cargo.toml` and `go.mod`
+  from any directory within two levels, including a `tmp` scratch folder, `.agentteams-backups/` and `.agentteams-fleet/`. A stale
+  or planted copy there added its dependencies to the brief's tools, and so to every rendered agent. Those
+  directories, `.pytest_cache` and `.mypy_cache` are now skipped. Language detection and retrieval inference skip
+  them too (they skipped nothing before, not even `node_modules`).
+- **New:** a stderr line names each manifest that added tools: `[ingest] tools from svc/requirements.txt: 3`.
+- **Changed for some projects:** real source kept under a directory literally named `tmp` no longer contributes
+  tools; declare them in the brief.
+
+### fixed (fleet: an update that raised or was refused by a gate is FAIL, not OK)
+
+- **Fixed:** a fleet target whose update exited non-zero was reported `OK (+0/-0)` unless its output had a line
+  starting `Error` or a traceback. An exception caught by the fleet runner (`[fleet] exception: …`) and a gate
+  refusal (`[SEC-GATE/INTEL-FRESHNESS] blocked: …`, `[UPDATE-LOCK] refused: …`, `[OUTPUT-TARGET] refused: …`,
+  `[SEC-GATE/DESTRUCTIVE:overwrite] blocked: …`, `Validation errors:`) matched neither, so a failed security
+  precondition looked like a current team. A dry run had the mirror defect: a gate refusal showed `WOULD-UPDATE`.
+- **Now:** any non-zero exit is `FAIL` on the apply path, the dry-run path and in a non-git workspace (which showed
+  `REVIEW`), and the run exits 1. The row's detail shows the exception or gate line instead of "non-zero exit"; a
+  failed non-git row no longer points at a `.agentteams-backups` recovery snapshot.
+
+### fixed (`--overwrite` keeps a hand-written `## Project Layout`; #543)
+
+- **Fixed:** an `--overwrite` render replaced the body of the user-editable `## Project Layout` section in
+  `CLAUDE.md`, `.claude/CLAUDE.md`, `AGENTS.md` and `.github/copilot-instructions.md` with the bare banner, and said
+  nothing. It is now carried like the two Project-Specific regions, and printed: `carried user region '## Project
+  Layout' (N lines, sha256 …) across --overwrite`.
+- **Newly refused:** when the new render has no Layout section (no Directory Structure fence) and the file on disk
+  holds text there, the file is not overwritten and an error says so. A Layout section holding only the banner is
+  dropped as before. `--discard-user-regions` now drops this region too.
+- **Not changed:** `--update --merge` already kept the section, since it sits outside every fence.
+
+### security (a retracted HALT revives no earlier permission, #616)
+
+- **Fixed:** the known issue #616 noted under 1.3.0. A PASS recorded while a HALT on the action was open (or
+  before a family HALT) took effect as soon as the HALT was retracted. Now an accepted retraction of a HALT on the
+  action, on its family, or on a `derives_from` ancestor voids every earlier permission for that action: a PASS or
+  CONDITIONAL PASS older than the retraction (the refusal names both rows; the newest matching row still decides),
+  a standing sandbox or S-10 exception whose decision row is older than it (it no longer carries over), and the
+  sandbox "spent off" excuse recorded before it. Each is re-issued after the retraction. Where a gate's HALT checks
+  cover more than the action (a sandbox relaxation's or S-10 exemption's family, so a HALT on a sibling instance
+  counts; every S-10 relaxation id for the cooldown deprecation), a retraction of any of them voids too, and a HALT
+  still open in the same read of the log refuses there as well.
+- **Signing:** `--sign-decision` refuses, before the key is read, a `PASS` or `CONDITIONAL PASS` on an id (or a
+  `derives_from` parent) under an open HALT, reading the row as the log will store it. HALT and HALT-RETRACTED
+  rows are not checked.
+- **Who notices:** teams that retract a HALT and expected an older clearance, a standing exception or the
+  spent-off excuse to resume: record a fresh decision after the retraction.
+- **Not changed:** a waiver issued before the retraction still clears (a waiver's issue time is not signed).
+
+### security (a HALT on a family id blocks every id under it after a colon, #636)
+
+- **Fixed:** a HALT on `server-apply` (or `server-apply:remove-path:<host>`) did not block a PASS on
+  `server-apply:remove-path:<host>:<path>`, so `vulnscan` server-apply path removal and any `check_clearance` gate
+  called with an instance id could be cleared under a family HALT (C-2). The HALT side now also matches an id
+  that is the HALT's id plus `:` and more; a trailing colon on the HALT's id is ignored. Only `:` counts: `branch`
+  does not block `branch-delete`. The clearing side (`action_matches`) is unchanged.
+- **Retraction:** such a HALT is retracted only by a `HALT-RETRACTED` row with its own id.
+- **Who notices:** teams whose decisions log holds an unretracted HALT on a short id that their own gates' ids
+  extend after a colon (a HALT on `deploy` now blocks `deploy:prod`). `--verify-integrity` and
+  `--migrate-decision-log --dry-run` list every unretracted HALT once, with the agentteams gate family it belongs
+  to, consumer-defined ids included (`action_ids.family_halts`).
+
+### security (the tracked-marker check fails closed when git refuses a governed repository)
+
+- **Fixed:** when git refused the repository (`safe.directory` ownership, a broken `.git` file), a team whose
+  `signing-governed.marker` had been deleted read as ungoverned, so a missing signing switch fell back to legacy
+  unsigned behaviour. Now, when a `.git` entry is present and the team holds a `security-approvers.txt` roster or a
+  signed decision row (an unreadable decisions log counts), it counts as governed (fail-closed) and stderr names
+  the repository and the fix.
+- **Unchanged, with a warning:** the same refusal in a team with no roster and no signed row is still decided by
+  the marker file alone, and stderr now says so. No git binary, or no `.git` at all, is unchanged and silent.
+- **Who notices:** a governed team run where git will not open its repository (another uid in a container, a
+  broken `.git` file) whose switch file is missing: every gate now refuses until git can open the repository or
+  the switch is restored. `agentteams/signing_switch.py` is now integrity-pinned.
+
+### security (governance reads refuse a symlinked `references/` directory)
+
+- **Fixed:** the decision gate read `references/agent-privilege.json` and `references/security-decisions.log.csv`
+  through a symlinked `references/` directory (and the log through a symlinked file), so the switch, the HALTs and,
+  when the linked directory held no decisions log, the waivers and roster could come from outside the team. These
+  reads now refuse a symlink anywhere below the team dir, and every gate decision then refuses (fail-closed). The
+  switch reads in `projection_marker` do the same.
+- **New:** `signing_switch.refuse_symlinked_component(path, root)`; `read_switch` takes an optional `root`.
+- **Who notices:** a team whose `references/` was linked by hand. agentteams never creates such a link.
+- **Limit:** the team dir and its ancestors are not checked.
+
+### security (`--sign-decision` refuses an author the gate would refuse)
+
+- **Changed:** `--sign-decision` now refuses, before the key is read, a `PASS`, `CONDITIONAL PASS` or
+  `HALT-RETRACTED` row whose author is not on the team's `references/security-approvers.txt` roster (`security`
+  when that file is absent). The author is read as the log will store it (`author`, or the log's
+  `requesting_agent` or `owner` column). Such a row was signed and then refused by every gate.
+- **Who notices:** decision specs that fill `requesting_agent: orchestrator`, or name no author, now fail at
+  signing with a message naming the fix. `HALT` rows are not checked. The gate itself is unchanged.
+- **Internal:** the roster check, the author lookup and the clearing verdicts live in one pinned module
+  (`cli/decision_authors.py`), and the signer's pre-key refusals in another (`cli/sign_decision_refusals.py`).
+
+### security (a HALT ends a standing sandbox relaxation)
+
+- **Fixed:** in a governed workspace, a continuing sandbox relaxation (an active exception, or the pre-governance
+  `sandbox-os-off` carve-out) was carried over on later renders, and accepted by the `--run-wasm-agent` launch
+  check, even after a HALT on its family or action was recorded. The carry-over now repeats the HALT checks a new
+  relaxation runs and refuses (C-2).
+- **After a retraction:** the exception does not resume (#616 above); a decision recorded after the retraction
+  registers a fresh one.
+- **Who notices:** a governed team that records a HALT on a sandbox relaxation it keeps rendering: the render and
+  the WASM launch check refuse until the HALT is retracted and a fresh decision is signed, or the relaxation is
+  turned off.
+- **Limit:** a refused render does not remove the relaxed host configuration an earlier render wrote (an OS-off
+  render's settings stay in force until a render with the sandbox on); the launch check is what stops WASM use.
+
+### added (`plan_steps --set` marks a plan step with one command)
+
+- **New:** `python -m agentteams.plan_steps --set PLAN.steps.csv STEP [--status S] [--note TEXT | --append-note TEXT]`
+  updates one step by rewriting that row only. Every other byte of the file is kept: line endings, blank lines,
+  and other rows that are themselves malformed. `set_step()` is the same thing as a function.
+- **Why:** the CLI offered only `--check`, so sessions wrote their own scripts to edit a steps CSV. Tables ended up
+  with statuses outside the vocabulary and, in places, shifted columns.
+- **Refused, with nothing written:** a status other than `pending`, `in_progress`, `done` or `blocked` (the legacy
+  `completed` is still read, but not written); a step id that names no row or more than one; a step row with
+  more cells than the header; a table that lacks the column being set.
+- **Checked on real tables:** run over copies of 812 step tables from this repository, 794 changed in the one row
+  only and 18 were refused with the file untouched. At that point the whole-table writer (`update_step`), on
+  the same tables, converted CRLF line endings and dropped cells from rows wider than the header; the `fixed`
+  entry on `update_step` changes that.
+- **Symlinks:** a steps file reached through a symlink stays a symlink; the file it points to is updated.
+- **Tracing:** the workflow tracer counts a `--set` on a steps CSV as a write to it.
+- **Not changed:** the agent templates do not mention the command yet.
+
+### added (a helper that finds repeated passages in Markdown docs and moves them to one snippet)
+
+- **New:** `python -m agentteams.doc_overlap PATH…` reports passages of 20 words or more that repeat across Markdown
+  files: exact repeats, near repeats to review, and overlap declared as intended. Rendered example output and backups
+  are not scanned.
+- **Reduce:** `--extract NAME PAGE…` moves the longest run of lines shared by the named docs-site pages into
+  `docs_src/assets/snippets/NAME.md` and includes it in each page. It is a dry run until `--yes`, takes whole
+  passages only, and refuses unless every page expands to its original text.
+- **Hold:** `--check --baseline FILE` exits 1 when a repeated passage is not in the baseline. A test runs it over
+  `docs_src` with `references/doc-overlap-baseline.json` and `references/doc-overlap-declared.json`.
+- **First use:** 19 tables and source lists that the security guide's editions shared are now snippets. 20 pages
+  changed and each expands to its previous text; repeated words in the guide fell from 1,588 to 507.
+- **Limits:** it finds copied text, not reworded text, and it does not change templates or what an agent loads.
+  The strict site build passes and the guide's rendered pages are unchanged.
+
+### changed (dev is 1.4.0.dev0 after the 1.3 cut; a dev build's install hint points at v1.3.0)
+
+- `pyproject.toml` on `dev` is `1.4.0.dev0`, so builds from `dev` cannot be mistaken for 1.3.x. `release/1.3` carries
+  the 1.3 line: it was cut from `dev` at `62d745ed`, and v1.3.0-rc.1 was signed on it on 2026-11-23.
+- `capability_hints.LAST_RELEASE_TAG`, the tag a dev or local build's install hint pins, moves from `v1.2.2` to the
+  newest published tag: `v1.3.0-rc.1` at the cut, then `v1.3.0` when the release was merged forward into `dev`.
+
+### security (every GitHub Action in the workflows is pinned by commit SHA)
+
+- The 51 `uses:` references in `.github/workflows/` named a moving tag such as `actions/checkout@v7`, so the action's
+  owner could change the code CI runs with the job's token. Each now names the full commit SHA of the release the
+  tag pointed at, with the exact tag as a comment: `actions/checkout@3d3c42e5…   # v7.0.1`. What the workflows do is
+  unchanged.
+- Six actions: `checkout` v7.0.1, `setup-python` v7.1.0, `upload-artifact` v7.0.2, `github-script` v9.0.0 (the
+  commit its annotated tag points at), `upload-pages-artifact` v5.0.0 and `deploy-pages` v5.0.1. Each release is
+  more than 14 days old, the action's latest stable release, and had no GitHub advisory on 2026-11-25 (Rule S-10).
+- The pins are recorded under `github_actions` in `references/dependency-pins.json`. A new test refuses a tag or
+  branch ref and checks every workflow ref against that record.
+- **Bumping an action** now takes a reviewed PR: `references/git-procedures.md` section J. Dependabot's weekly
+  action PR now waits 14 days after a release (`cooldown`), and is completed by updating the pins file in the same PR.
+
+### security (two warnings: Codex sealed results, and a Goose exclusive egress that reaches Ollama)
+
+- **Codex:** with `write_policy: "orchestrator-only"`, a Codex render now warns that sealed results are not
+  confidential there. The Codex launcher leaves `.agentteams-queue/` readable, because the in-session CLI writes
+  requests to it, so any agent in the session can read each request's `reply_key`. Integrity still holds. The fix is
+  1.4 scope. Nothing is refused, so no migration is needed.
+- **Goose `exclusive`:** the macOS render now warns when `goose_egress_proxy` can reach Ollama. That covers Ollama's
+  port (`11434`, or the port in `OLLAMA_HOST`) and an egress with no port, which re-allows every loopback port.
+  Ollama's `/api/pull` connects to any registry host, so the profile is then not network-isolated. Point the egress at
+  a loopback filter that allows only the inference routes. Nothing is refused yet; the filter, and refusing an
+  unfiltered Ollama egress, are 1.4 scope.
+- A new test fails any Seatbelt regex in the package that uses a bounded count such as `{32}`. In a `#"..."` regex,
+  Seatbelt silently matches nothing for one, so a deny rule fails open. No rule shipped today uses one.
+
+### fixed (the `--sign-decision` prompt names the class it derived)
+
+- The confirmation prompt's first line read "About to sign a constraint-relaxing security decision:" for every row,
+  including one whose derived class, printed four lines below, was `non-relaxing`. It now reads "non-relaxing" for
+  such a row. An indeterminate row still reads "constraint-relaxing", because every gate treats it as relaxing.
+- Nothing about what is signed, refused or confirmed changes.
+
 ## [1.3.3] - 2026-11-28
 
 ### release notes
@@ -163,8 +2176,8 @@ rc.2, so the candidates were checked by CI and review only. The full changes are
   `--shrink-policy=allow`. Where a merge prints a stale cross-surface notice (F10), re-render that surface with
   `--update --overwrite` or delete the quoted lines.
 - **Supported from 1.3.0:** the WASM sandbox core is under SemVer (STABILITY.md §7, #568).
-- **Known issue (#616), to be fixed in 1.3.1.** A PASS recorded for an action while a HALT on it is open takes effect
-  when that HALT is retracted. Until 1.3.1, record no PASS on an id with an open HALT, and after a retraction treat
+- **Known issue (#616), to be fixed in 1.4.0.** A PASS recorded for an action while a HALT on it is open takes effect
+  when that HALT is retracted. Until 1.4.0, record no PASS on an id with an open HALT, and after a retraction treat
   rows newer than the HALT as void and record a fresh PASS.
 
 Install it from its signed tag, and verify the tag before installing.
@@ -233,8 +2246,8 @@ stays at v1.2.2 until 1.3.0 is released. The entries below it are everything tha
   `--update --overwrite`, or delete the quoted lines by hand.
 - **Supported from 1.3.0:** the WASM sandbox core is under SemVer (STABILITY.md §7, #568). **Beta:**
   `agentteams.term_index` and `--term-check` (#548), and the WASM streaming session mode (#567).
-- **Known issue (#616), to be fixed in 1.3.1.** A PASS recorded for an action while a HALT on it is open takes effect
-  when that HALT is retracted. Until 1.3.1, record no PASS on an id with an open HALT, and after a retraction treat
+- **Known issue (#616), to be fixed in 1.4.0.** A PASS recorded for an action while a HALT on it is open takes effect
+  when that HALT is retracted. Until 1.4.0, record no PASS on an id with an open HALT, and after a retraction treat
   rows newer than the HALT as void and record a fresh PASS.
 
 Release-candidate soak: v1.3.0 follows once infrastructureManagement reports that every consumer repository rendered

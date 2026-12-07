@@ -83,7 +83,7 @@ external repos; S-3 reference integrity; S-4 destructive-op safeguards; S-5
 content-injection guard (C-1 precedence / C-3 capability-lift claims → HALT); S-6
 reviewed-content isolation; S-7 scope limitation; S-8 no machine-specific info in
 any tracked file (**any match = HALT**, stricter than S-1); S-9 pathway-safety;
-S-10 dependency vetting (known-vulnerability search, 14-day release cooldown, latest stable release only; a fix for a scan-detected vulnerability is exempt from the cooldown and the latest-stable rule).
+S-10 dependency vetting (known-vulnerability search, 14-day release cooldown, latest stable release only; a fix required to handle a security vulnerability, one the scan reports or a published advisory (CVE/GHSA/OSV) affecting the installed release, is exempt from the cooldown and the latest-stable rule).
 
 **S-1 and S-8 have a deterministic scanner backstop** (`agentteams.scan`, S15);
 the rest are procedural judgment. Every verdict — **including PASS** — appends a
@@ -132,17 +132,8 @@ hook** (S19). Collapsing them is a fact error.
 code-enforced and fail-closed; what they cannot cover is the key-holder threat
 and the runtime tool calls that live on the hook's surface.
 
-**Source.** `agentteams/cli/security_gate.py:120-169,430-477`;
-`agentteams/cli/signed_ledger.py:9-92`;
-`agentteams/front_matter_merge.py:368-408`;
-`agentteams/audit_agent_contract.py:202-243`.
+--8<-- "docs_src/assets/snippets/security-guide-part-ii-source-agentteams-cli-security-gate-py.md"
 
 ---
 
-**Sources for Part II.** `.claude/CLAUDE.md`;
-`agentteams/templates/universal/orchestrator.template.md`;
-`agentteams/templates/universal/instruction-authority.reference.template.md`;
-`agentteams/audit_agent_contract.py`;
-`agentteams/templates/universal/security.template.md`; `agentteams/scan.py`;
-`agentteams/cli/security_gate.py`; `agentteams/cli/signed_ledger.py`;
-`agentteams/front_matter_merge.py`.
+--8<-- "docs_src/assets/snippets/security-guide-part-ii-sources.md"

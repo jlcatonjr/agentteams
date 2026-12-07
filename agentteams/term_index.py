@@ -11,7 +11,7 @@ optional ``variants``, ``discouraged`` forms, ``source``, ``notes`` and ``plural
 validates it, finds every occurrence of every form in the in-scope documents, and renders the generated
 files (a manifest, one occurrence index per document, a glossary) in memory. :func:`check_project`
 compares that with what is committed and returns blocking defects and advisory reviews, coded as in
-researchteam's protocol: ``SCHEMA AMBIG SRC SCOPE STALE DISC ORPHAN NOREG`` block; ``REBUILD NOSRC
+researchteam's protocol: ``SCHEMA AMBIG SRC SCOPE STALE SYMLINK DISC ORPHAN NOREG`` block; ``REBUILD NOSRC
 UNUSED QUOTED`` advise.
 
 Two register schemas are read: the neutral ``agentteams-term-register`` and, unchanged,
@@ -21,6 +21,10 @@ current.
 CEILING (do not soften): matching finds forms, not meanings. A clean check establishes that the register
 is well formed and the index current. It does not establish that a term is used in its defined sense.
 Nothing here writes a file. Standard library only.
+
+Python: >=3.11; 3.10 best-effort, not tested. This module imports :mod:`agentteams._term_text` relatively when
+it is loaded inside a package and absolutely otherwise (``_term_text`` imports nothing back), so an embedding
+project can vendor the two files as top-level modules.
 """
 from __future__ import annotations
 
@@ -34,15 +38,21 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from agentteams._term_text import (
-    WORD, Matcher, form_key, form_keys, glob_match, lead_key, mask, match_words, quoted_spans, term_forms,
-)
+if __package__:
+    from ._term_text import (
+        WORD, Matcher, form_key, form_keys, glob_match, lead_key, mask, match_words, quoted_spans, term_forms,
+    )
+else:  # vendored as a top-level module next to _term_text.py (#638)
+    from _term_text import (  # type: ignore[no-redef]
+        WORD, Matcher, form_key, form_keys, glob_match, lead_key, mask, match_words, quoted_spans, term_forms,
+    )
 
 __all__ = [
     "BAD", "FOREIGN", "MISSING", "NEUTRAL_SCHEMA", "OK", "RESEARCHTEAM_SCHEMA", "SCHEMA_VERSION",
     "Assessment", "Matcher", "SourceValidator", "TermIndexConfig", "assess", "check_project", "discover",
-    "disc_violations", "documents", "form_key", "glob_match", "load_register", "mask", "quoted_spans",
-    "read_document", "read_manifest", "register_text_problems", "shown", "stray_index_files",
+    "disc_violations", "documents", "escape", "form_key", "glob_match", "load_register", "manifest_is_current",
+    "mask", "quoted_spans",
+    "read_capped", "read_document", "read_manifest", "register_text_problems", "shown", "stray_index_files",
 ]
 
 NEUTRAL_SCHEMA = "agentteams-term-register"
@@ -157,6 +167,7 @@ class TermIndexConfig:
         do_not_edit: The banner written into each generated file.
         rebuild_hint: The command a message tells the reader to run to rebuild.
         glossary_hint: The glossary's second banner line (where to query occurrences).
+        noreg_hint: What a ``NOREG`` defect tells the reader to do when no ``terms.json`` exists.
     """
 
     generator: str = "agentteams-term-index/1"
@@ -169,6 +180,18 @@ class TermIndexConfig:
     do_not_edit: str = "GENERATED from terminology/terms.json by agentteams.term_index. Do not edit."
     rebuild_hint: str = "term-build"
     glossary_hint: str = "Where each term occurs: the term-index query."
+    noreg_hint: str = "add terms.json"
+
+    def __post_init__(self) -> None:
+        """Refuse a callable field that is set to something that cannot be called.
+
+        Raises:
+            TypeError: ``source_validator`` or ``region_filter`` is neither ``None`` nor callable.
+        """
+        for name in ("source_validator", "region_filter"):
+            value = getattr(self, name)
+            if value is not None and not callable(value):
+                raise TypeError(f"TermIndexConfig.{name} must be None or callable, not {type(value).__name__}")
 
 
 @dataclass
@@ -202,7 +225,7 @@ def shown(path: str) -> str:
 
 
 def discover(base: Path, is_project: Callable[[Path], bool], *, pruned: frozenset[str] = frozenset(),
-             skip_dir: str = "terminology", max_depth: int = 12) -> list[Path]:
+             skip_dir: str = TermIndexConfig.dir_name, max_depth: int = 12) -> list[Path]:
     """Every project directory under ``base``, nested ones included, down to ``max_depth`` levels.
 
     Args:
@@ -616,6 +639,8 @@ def stray_index_files(proj: Path, files: dict[str, bytes], config: TermIndexConf
 # ----------------------------------------------------------------------------- the check
 def _freshness(proj: Path, a: Assessment, config: TermIndexConfig) -> tuple[list, list]:
     hint, d = f"(run: {config.rebuild_hint})", config.dir_name
+    if (proj / d / "index").is_symlink():  # every index file would read as missing: name the cause instead
+        return [("SYMLINK", f"{d}/index/ is a symbolic link (refused; replace it with a directory {hint})")], []
     old = read_manifest(proj, config)
     if old is None:
         return [("STALE", f"no usable index manifest {hint}")], []
@@ -673,6 +698,31 @@ def _usage(proj: Path, a: Assessment, config: TermIndexConfig) -> tuple[list, li
     return defects, reviews
 
 
+def manifest_is_current(proj: Path, config: TermIndexConfig = TermIndexConfig()) -> bool:
+    """Whether the committed index matches a fresh build of a usable register (#638).
+
+    The register must load with no defect, the committed manifest must name this ``config.generator``, and the
+    manifest and every generated file must show no ``STALE`` or ``SYMLINK`` defect. Strict on the generator: an
+    index built by another generator version is not current even from unchanged inputs (the check's advisory
+    ``REBUILD``), because its bytes are not compared then and a rebuild after an upgrade is cheap. Discouraged
+    forms and sources are not judged: use :func:`check_project` for the full check.
+
+    Args:
+        proj: The project directory.
+        config: The configuration.
+
+    Returns:
+        True when the index is current.
+
+    Raises:
+        OSError: A document or committed generated file cannot be read.
+    """
+    a = assess(proj, config)
+    if not a.usable or (read_manifest(proj, config) or {}).get("generator") != config.generator:
+        return False
+    return not _freshness(proj, a, config)[0]
+
+
 def check_project(proj: Path, config: TermIndexConfig = TermIndexConfig(), *, required: bool = False,
                   indexed: bool = True, is_project: Callable[[Path], bool] | None = None) -> tuple[bool, list, list]:
     """Check one project's register and, when ``indexed``, that its committed index is current.
@@ -697,7 +747,7 @@ def check_project(proj: Path, config: TermIndexConfig = TermIndexConfig(), *, re
         if (tdir / "term-index.json").exists() or (tdir / "index").exists():
             return False, [("ORPHAN", "generated index files exist but there is no term register")], []
         if required:
-            hint = "its terms.json has no accepted schema marker" if a.status == FOREIGN else "add terms.json"
+            hint = "its terms.json has no accepted schema marker" if a.status == FOREIGN else config.noreg_hint
             return False, [("NOREG", f"the project has no term register ({hint})")], []
         return False, [], []
     if a.status == BAD:

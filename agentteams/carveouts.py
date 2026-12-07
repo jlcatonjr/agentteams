@@ -94,7 +94,9 @@ _ANCHOR_STEMS: tuple[str, ...] = (
     "verify-key", "signing-key", "enforcement-integrity", "security-decision", "security-approver", "agent-privilege",
     "signing-governed", "claude-md", "copilot-instructions", "agents-md", "goosehints", "instruction-authority",
     "waiver", "carveout", "carve-out", "exception-registry", "authorized-manager", "management-directive",
-    "management-authority", "toolchain-group", "dev-merge-authorization")
+    "management-authority", "toolchain-group", "dev-merge-authorization",
+    "agentteams-managed-merge-authorization", "agent-teams-managed-merge-authorization",
+    "managed-merge-authorization-json")
 _ENTRY_KEYS = frozenset({
     "id", "status", "workspaces", "relaxes", "effect", "effect_class", "conditions", "text", "added", "expires",
     "closes_when", "plan", "ledger", "lineage", "clearance", "author", "note"})
@@ -289,7 +291,7 @@ def _fold(value: str) -> str:
 
 
 def _date(value: object) -> _dt.date | None:
-    if not isinstance(value, str) or not _DATE_RE.match(value):
+    if not isinstance(value, str) or not _DATE_RE.fullmatch(value):
         return None
     try:
         return _dt.date.fromisoformat(value)
@@ -377,7 +379,7 @@ def validate_entry(entry: object, *, today: _dt.date) -> list[Problem]:
     def bad(code: str, detail: str) -> None:
         out.append(Problem(eid, code, detail))
 
-    if not _ID_RE.match(eid):
+    if not _ID_RE.fullmatch(eid):
         bad("bad-id", "id must be 3-64 characters of a-z, 0-9, '.' and '-', starting with a letter or digit")
     unknown = sorted(set(entry) - _ENTRY_KEYS)
     if unknown:
@@ -391,7 +393,7 @@ def validate_entry(entry: object, *, today: _dt.date) -> list[Problem]:
         bad("no-workspaces", "workspaces must be a non-empty list of 'repo:<owner>/<name>' or 'team:<slug>' ids")
     else:
         for ws in workspaces:
-            if not _WORKSPACE_RE.match(ws):
+            if not _WORKSPACE_RE.fullmatch(ws):
                 bad("bad-workspace", f"'{ws}' is not 'repo:<owner>/<name>' or 'team:<slug>' (exact ids only)")
         if len({_norm_workspace(w) for w in workspaces}) != len(workspaces):
             bad("duplicate-workspace", "a workspace is listed twice")
@@ -400,7 +402,7 @@ def validate_entry(entry: object, *, today: _dt.date) -> list[Problem]:
     if not relaxes:
         bad("no-relaxes", "relaxes must name the clauses lifted, e.g. 'rule-15(b): operator signature required'")
     for clause in relaxes or []:
-        if not _CLAUSE_RE.match(clause):
+        if not _CLAUSE_RE.fullmatch(clause):
             bad("bad-clause", f"'{clause}' is not 'rule-<n>(<letter>): <what it says>' (a whole rule is never lifted)")
         if _MECHANISM_RE.search(_fold(clause)):
             bad("unrelaxable", f"'{clause}' names the carve-out mechanism or Rule 15's own bounds (lineage, cap, "
@@ -480,7 +482,7 @@ def validate_entry(entry: object, *, today: _dt.date) -> list[Problem]:
     clearance = entry.get("clearance")
     if clearance is not None:
         if (not isinstance(clearance, dict) or set(clearance) != {"scope", "file"}
-                or not isinstance(clearance.get("scope"), str) or not _SCOPE_RE.match(clearance["scope"])
+                or not isinstance(clearance.get("scope"), str) or not _SCOPE_RE.fullmatch(clearance["scope"])
                 or not _rel_path_ok(clearance.get("file"))):
             bad("bad-clearance", "clearance must be {'scope': <action id>, 'file': <relative path>}")
 
@@ -606,10 +608,10 @@ def signer(root: Path, registry: dict) -> str:
     team = registry.get("decision_log")
     path = decision_dir(root, registry) / "references" / "authorized-verify-keys" / f"{key_id}.pub.pem"
     try:
-        fingerprint = hashlib.sha256(path.read_bytes()).hexdigest()[:16] if _KEY_ID_RE.match(key_id) else "?"
+        fingerprint = hashlib.sha256(path.read_bytes()).hexdigest()[:16] if _KEY_ID_RE.fullmatch(key_id) else "?"
     except OSError:
         fingerprint = "unreadable"
-    shown_key = key_id if _KEY_ID_RE.match(key_id) else "(invalid key id)"
+    shown_key = key_id if _KEY_ID_RE.fullmatch(key_id) else "(invalid key id)"
     shown_team = team if team in TEAM_DIRS else "(invalid decision_log)"  # never echo unvalidated registry text
     return f"signed with key {shown_key} in {shown_team} (public key sha256 {fingerprint}); make sure it is yours"
 
@@ -632,10 +634,10 @@ def signature_problem(root: Path, registry: dict) -> Problem | None:
         return Problem("registry", "unsigned", "the registry carries no operator Ed25519 signature; the operator runs "
                                                "agentteams --sign-carveouts --key-id <id>")
     key_id = sig.get("key_id")
-    if not isinstance(key_id, str) or not _KEY_ID_RE.match(key_id):
+    if not isinstance(key_id, str) or not _KEY_ID_RE.fullmatch(key_id):
         return Problem("registry", "bad-signature", "signature.key_id is missing or malformed")
     try:
-        public = _load_verify_key(decision_dir(root, registry), key_id)
+        public = _load_verify_key(decision_dir(root, registry), key_id, signature=sig["value"])
         ok = ed25519_verify(public, signed_fields(registry, key_id), sig["value"])
     except RuntimeError as exc:
         return Problem("registry", "bad-signature", f"the signature can't be verified: {exc}")

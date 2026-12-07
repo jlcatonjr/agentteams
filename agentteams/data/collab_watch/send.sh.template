@@ -1,0 +1,31 @@
+#!/bin/sh
+# collab-watch send: the operator's wrapper around the pinned send verb. Its only checks are the two its clean
+# environment would otherwise hide or the verb can't see: an agent session (env -i strips the markers before the
+# verb's own check could read them) and a terminal. Every other check (sha256, allowlists, content scan, @security
+# clearance, target grant, typed SEND, spend before gh) is in `python -m agentteams.collab_watch send`
+# (agentteams/collab_watch/send.py, integrity-pinned).
+#
+# The installer replaces @@PYTHON@@ with the pinned install's absolute interpreter and @@CONFIG@@ with the absolute
+# path of the operator's config. Usage: send.sh DRAFT_META   (a draft's metadata file in the config's drafts_dir)
+# @security SEC-2026-11-30-collab-watch-design, condition 5; SEC-2026-11-30-collab-watch-send-impl, 1.
+# Integrity-pinned.
+set -eu
+# The variable names agentteams.update_lock.INVOKER_ENV_MARKERS lists (a test keeps the two equal).
+AGENT_MARKERS="CLAUDECODE CLAUDE_CODE_ENTRYPOINT GOOSE_SESSION_ID GOOSE_TERMINAL CODEX_SANDBOX CODEX_SANDBOX_NETWORK_DISABLED"
+for marker in $AGENT_MARKERS; do
+  eval "value=\${$marker:-}"
+  if [ -n "$value" ]; then
+    echo "collab-watch send: refused: this is an agent session ($marker is set); run it from your own terminal" >&2
+    exit 2
+  fi
+done
+if [ ! -t 0 ] || [ ! -t 1 ]; then
+  echo "collab-watch send: refused: run this from your own terminal (stdin and stdout must be a tty)" >&2
+  exit 2
+fi
+if [ "$#" -ne 1 ]; then
+  echo "usage: send.sh DRAFT_META" >&2
+  exit 2
+fi
+exec /usr/bin/env -i HOME="${HOME:?}" LANG=C.UTF-8 PATH=/usr/bin:/bin \
+  "@@PYTHON@@" -I -m agentteams.collab_watch --config "@@CONFIG@@" send "$1"

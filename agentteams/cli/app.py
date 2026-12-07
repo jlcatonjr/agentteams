@@ -149,6 +149,11 @@ def _main_dispatch(
     if getattr(args, "sync_agent_docs", False):
         from agentteams.cli.agent_doc_sync_switch import run_agent_doc_sync_cli
         return run_agent_doc_sync_cli(args)
+    if (getattr(args, "knowledge_refresh", False) or getattr(args, "knowledge_session", None) is not None
+            or getattr(args, "knowledge_hook_digest", False)):
+        # standalone too: agent files and git only, no brief (--knowledge-session branches inside)
+        from agentteams.cli.knowledge_switch import run_knowledge_refresh_cli
+        return run_knowledge_refresh_cli(args)
 
     # --wasm-install / --wasm-status / --wasm-pin-update (P03, D4): explicit operator commands, dispatched
     # before anything renders, so a render can never download or install the WASM runtime.
@@ -331,11 +336,20 @@ def _main_dispatch(
         from agentteams.cli.dev_merge_commands import run_dev_merge
 
         return run_dev_merge(args)
+    if (getattr(args, "sign_managed_merge_authorization", None) or getattr(args, "verify_managed_merge", False)
+            or getattr(args, "verify_managed_merge_authorization", False) or getattr(args, "pr", None) is not None):
+        from agentteams.cli.managed_merge_commands import run_managed_merge
+
+        return run_managed_merge(args)
     if (getattr(args, "sign_toolchain_group", None) or getattr(args, "verify_toolchain_group", False)
             or getattr(args, "verify_toolchain_pin", None)):
         from agentteams.cli.toolchain_group_commands import run_toolchain_group
 
         return run_toolchain_group(args)
+    if getattr(args, "retire_verify_key", None):
+        from agentteams.cli.key_retirement_verb import run_retire_verify_key
+
+        return run_retire_verify_key(args)
 
     # -----------------------------------------------------------------------
     # --verify-integrity / --verify-backup: standalone read-only integrity

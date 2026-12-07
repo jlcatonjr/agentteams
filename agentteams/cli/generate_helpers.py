@@ -451,9 +451,9 @@ def _apply_sibling_team_denies(manifest: dict, project_root: Path, output_dir: P
     """Compute the present sibling team dirs onto the manifest (transient) and print the advisories.
 
     Where generation sets the transient ``SIBLING_DENY_DIRS_KEY`` (pinned-sync projection sets it in
-    ``multi_sync._projected_privilege_manifest``): any input-supplied value is discarded first, and
-    the computed tuple is what the Claude block's ``denyWrite`` and the goose Seatbelt ``.github``
-    ancestor literals read. Runs on every generate/update/heal/``--check``.
+    ``multi_sync._projected_privilege_manifest``): any input-supplied value is discarded first, and the computed tuple
+    is what the Claude block's ``denyWrite`` and the goose Seatbelt ``.github`` ancestor literals read. Runs on every
+    generate/update/heal/``--check``.
 
     Args:
         manifest: The team manifest (mutated: the transient key).
@@ -495,12 +495,12 @@ def _apply_sibling_team_denies(manifest: dict, project_root: Path, output_dir: P
     _warn_sibling_teams_under_claude_sandbox(manifest, project_root, output_dir, present)
     _advise_protect_prompt_roots(manifest, project_root, present)
     _advise_codex_projection_outside_session(manifest, project_root, present)
-    from agentteams.team_dir_advisories import print_team_dir_advisories
-
-    print_team_dir_advisories(project_root)  # #11: planted markers, Codex config keys (detection)
+    from agentteams.frameworks._claude_wiring_check import print_gate_inactive_note
     from agentteams.prompt_roots import print_prompt_root_warnings
-
+    from agentteams.team_dir_advisories import print_team_dir_advisories
+    print_team_dir_advisories(project_root)  # #11: planted markers, Codex config keys (detection)
     print_prompt_root_warnings(project_root)  # #8: prompt-root changes since last build (detection)
+    print_gate_inactive_note(manifest, project_root)  # the gate runs only once merged into settings.json
     return present
 
 
@@ -532,12 +532,12 @@ def _emit_agent_privilege_config(manifest: dict, output_dir: Path) -> None:
     _warn_sandbox_deny_path_mismatch(manifest, output_dir)
     if manifest.get("enforce_decision_signing"):
         print(
-            "  ⚖  Strict agent-privilege enforcement (enforce_decision_signing) is ON for "
-            "this team — an unsigned authorizing security-decision row will be refused "
-            "(fail-closed). NOTE: this also applies to any EXISTING unsigned PASS / "
-            "HALT-RETRACTED rows already in this workspace's decisions log — they will stop "
-            "clearing until signing is activated (add a `signature` column or set "
-            "AGENTTEAMS_DECISION_SIGNING_KEY). To turn enforcement off, set "
+            "  ⚖  Strict agent-privilege enforcement (enforce_decision_signing) is ON for this team — an "
+            "unsigned authorizing security-decision row will be refused (fail-closed). NOTE: this also applies "
+            "to any EXISTING unsigned PASS / HALT-RETRACTED rows already in this workspace's decisions log — "
+            "they will stop clearing until the log can carry signed rows (migrate it with `agentteams "
+            "--migrate-decision-log --output <team dir> --yes`, then sign them with `--sign-decision`), or "
+            "set AGENTTEAMS_DECISION_SIGNING_KEY. To turn enforcement off, set "
             f"\"enforce_decision_signing\": false in the brief and re-run --update. "
             f"Switch: {AGENT_PRIVILEGE_REL_PATH}"
         )

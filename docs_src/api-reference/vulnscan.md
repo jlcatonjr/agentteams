@@ -183,6 +183,7 @@ field is passed to `ssh`, so an option such as `-oProxyCommand=…` runs a local
 | Ledger | `<state>/ledger.jsonl` | append-only, MAC-chained |
 | Server fix plans | `<state>/server-plans/<YYYY-MM-DD>/server-fixplan-<host>.md` | outside the run directory the agent container mounts ([server_fixplan](#agentteamsvulnscanserver_fixplan)) |
 | Heartbeat | `<state>/heartbeat.json` | read by the stale-run warning; written atomically. Also records `agentteams_version` and `remediation_blocked` (the number of [readiness](#agentteamsvulnscanremediation_status) blockers) |
+| Refused and missed runs | `<state>/refusals.jsonl`, `refusals.1.jsonl`; `<state>/staleness.json` | written by the scheduled jobs' shell scripts with the system python, before any agentteams import, so they exist while every run is refused. `refusals.jsonl` is append-only (mode 0600, never through a symlink, rotated once at 1 MiB): one line per install-guard refusal (`at`, `job`, `problem`, `fix`, `notified` = `true`, `false` or `"quiet"`, `notify_rc`) and, at most every 6 hours, a `staleness` line. `staleness.json` exists while no daily run has completed within `stale_after_hours` (`stale_since`, `last_run`, `hours`, `threshold`, `checked_at`); `schedule status` prints both |
 | Daily run lock | `<state>/daily.lock` | held for a whole daily run; a second run exits 3 |
 | Run directory | `<state>/<YYYY-MM-DD>/` | `summary.md`, `summary.json` (a same-day re-run first copies them to `summary.<HHMMSS>.{json,md}`, the time the earlier one was written; only `summary.json` is read back), `infra-retry.count` (catch-up retries), `fixplan-*.md`, `agent/` (earlier agent runs of the day under `agent/runs/<run id>/`), `agent-report/`, `gateway/` |
 | Request spool | `<state>/spool/requests/`, `results/`, `processed/` | the only path the agents write besides their sessions |
@@ -256,7 +257,7 @@ Every `agent.*` key is checked at load too (`agent_run.validate_agent`), not onl
 | `stale_after_hours` | `26` | Age after which commands (`daily` and `schedule status` included) warn that no daily run completed, and after which `daily --catch-up` runs the missed scan |
 | `governance_dir` | `""` | Used only by `halts`, to find a decision log when no grant names one. The executor uses the directory **signed into the grant** |
 | `handoff_required` | `false` | `true` puts every repository under handoff delivery: `open-pr` waits for the repository orchestrator's `approve-staged` verdict ([handoff](#agentteamsvulnscanhandoff)). A project's brief can ask for it alone with `vulnerability_scanning.delivery: handoff` |
-| `scan_mirror` | `""` | A worktree name. When set, the daily scan reads `<repo>.worktrees/<name>` (a detached worktree an operator job moves to `origin/HEAD`) instead of the checkout, but only when `<state>/scan-mirrors/<YYYY-MM-DD>.json` records it `ok` today; findings, fix plans and the freshness row stay named after the checkout ([Scan mirrors](#scan-mirrors)) |
+| `scan_mirror` | `""` | A worktree name. When set, the daily scan reads `<repo>.worktrees/<name>` (a detached worktree an operator job moves to `origin/HEAD`) instead of the checkout when `<state>/scan-mirrors/<YYYY-MM-DD>.json` records it `ok` today, or, after a failed refresh, the last good mirror of the previous 7 days (labelled stale); findings, fix plans and the freshness row stay named after the checkout ([Scan mirrors](#scan-mirrors)) |
 | `agent` | see below | Agent mode |
 | `confine` | `{}` | The tools container for git, npm and the server kit in executor ops and `apply-worktree` staging ([Subprocess confinement](#subprocess-confinement-tools-container)); `{}` takes the defaults below |
 | `catch_up` | `{"max_retries_per_day": 2}` | `daily --catch-up` also re-runs today's run when it exited 3 because of Docker (an `infra.*` code in `summary.json["infra_codes"]` or `remediation.docker`) and Docker is ready now, at most `max_retries_per_day` times per date (0–10; counted in the run directory's `infra-retry.count`) ([`catch_up_due`](#dailycatch_up_duecfg-dailycatch_upcfg)) |
@@ -525,8 +526,8 @@ needs no config).
 | `act server-apply HOST:LEVEL [--confirm-plan-sha256 D]` / `act runtime-patch FORMULA [--confirm-plan-sha256 D]` | The host-changing ops, operator-run only ([`host_change`](#agentteamsvulnscanhost_change)): `act` shows the dry-run plan and its sha256, then asks `y` on a terminal (stdin and stdout; without one it refuses, even with `--confirm-plan-sha256`, which only requires the preview to have that digest) before the executor runs exactly that plan. The terminal requirement is not an identity check. `server-apply` targets are `HOST:l2-security`, `HOST:l4-pins`, `HOST:py-venv` or `HOST:remove-path:/exact/path` ([`server_apply`](#agentteamsvulnscanserver_apply)); `runtime-patch` takes one signed Homebrew formula ([`runtime_patch`](#agentteamsvulnscanruntime_patch)) |
 | `serve-requests` | Serve the spooled requests once. Refuses while a run holds the run lock; has no run, so it refuses `report` requests |
 | `review [--since DATE] [--gh-replies]` / `review --ack [--note N]` | After-action review, with an overdue notice when actions have gone unacknowledged for more than 3 days ([`overdue`](#overduedays-rows)); `--ack` records that you reviewed it |
-| `agent-image build --cli-version V --cli-sha256 S [--framework F] [--python-image IMG] [--source DIR]` | Build the agent image for one framework (default `agent.framework`; `goose`, `claude`, `copilot` or `codex` in this release) from an agentteams source checkout. `--goose-version` / `--goose-sha256` are aliases of `--cli-version` / `--cli-sha256`. `scripts/vulnscan-agent-image.sh` (`FRAMEWORK=`, default `goose`) fetches the pinned release and checks its digest (goose and codex: against GitHub's release metadata, codex also its sigstore bundle when `cosign` is installed; claude: from the GPG-verified release manifest) and the digest the driver records, and runs this. copilot has no release checksum: `--cli-sha256` is the driver's installed-tree hash, which the build checks after `npm ci --ignore-scripts` from the committed lockfile and `npm audit signatures` |
-| `agent-selftest` | Prove the container's isolation for the current image ([checks](#selftestcfg)) |
+| `agent-image build --cli-version V --cli-sha256 S [--framework F] [--python-image IMG] [--source DIR]` | Build the agent image for one framework (default `agent.framework`; `goose`, `claude`, `copilot` or `codex` in this release) from an agentteams source checkout. `--goose-version` / `--goose-sha256` are aliases of `--cli-version` / `--cli-sha256`. `scripts/vulnscan-agent-image.sh` (`FRAMEWORK=`, default `goose`) fetches the pinned release and checks its digest (goose and codex: against GitHub's release metadata, codex also its sigstore bundle when `cosign` is installed; claude: from the GPG-verified release manifest) and the digest the driver records, and runs this. For goose, codex and claude, a version other than the pinned one must have been published at least 14 days ago (Rule S-10; GitHub's release date, or for claude the npm registry's `time` entry for that version; an unknown date counts as too new) unless `--trust-download` is given with a recorded `@security` clearance. copilot has no release checksum: `--cli-sha256` is the driver's installed-tree hash, which the build checks after `npm ci --ignore-scripts` from the committed lockfile and `npm audit signatures` |
+| `agent-selftest` | Prove the container's isolation for the current image ([checks](#agent_runselftestcfg)) |
 | `agent-run` | One agent run on the latest scan |
 | `tools-image build [--python-image IMG] [--node-version V --node-sha256-amd64 S --node-sha256-arm64 S]` | Build the tools image ([Subprocess confinement](#subprocess-confinement-tools-container)): git, OpenSSH, netcat, Node.js + npm (pinned in `tools_image.NODE_*`), the egress proxy and the probe. `scripts/vulnscan-tools-image.sh` checks the Node.js pin against the release's GPG-signed `SHASUMS256.txt`, resolves the python base image to a digest and runs this, then `tools-selftest` |
 | `tools-selftest` | Prove the tools container's isolation for the current image and flags; confined operations refuse until it has passed. Exit 0 pass, 1 fail |
@@ -600,11 +601,22 @@ A checkout kept on a feature branch is scanned as it is, which can be far behind
 `scan_mirror` set, the daily run scans the repository's default branch instead, from a detached worktree at
 `<repo>.worktrees/<scan_mirror>`. vulnscan never fetches: an operator job creates the worktree, fetches and moves it
 to `origin/HEAD` before the scan, and writes `<state>/scan-mirrors/<YYYY-MM-DD>.json` (`{"<checkout>": "ok <sha>"}`
-or `"failed <reason>"`). The scan uses a mirror only when that record says `ok` for today and the directory is real
-(not a symlink); otherwise it scans the checkout as before. Everything stays named after the checkout, so handoff
+or `"failed <reason>"`). The scan uses the mirror when that record says `ok` for today and the directory is real
+(not a symlink). When today's record does not say `ok` (a failed fetch, no record), it uses the **last good** mirror:
+the most recent `ok` record of the previous 7 days, and only while nothing about the mirror has changed since
+(`scan_mirror.mirror_problem`: a linked worktree of the checkout, its git config checked before any other git runs
+there, at exactly that commit, with no tracked change, no hidden index entry and no untracked file). The row is
+then labelled ``mirror `<name>` (stale: last refreshed <date>, <sha8>)``: a fix merged since then still shows until
+a refresh succeeds. Otherwise it scans the checkout, labelled `checkout (last good mirror refused: <reason>)` or,
+with no `ok` record, `checkout (no mirror refreshed in 7 days)`. The checks run before the scans; a last good
+mirror whose HEAD changed by the end of the run gets `; moved by the end of the run` in its label (`; HEAD unreadable
+by the end of the run` when git could not read it; a change of its files at the same HEAD during the scan is not
+detected). The freshness section opens with one line, `Scan mirrors: N
+refreshed today, M failed (scanned from last good: K; from checkout: J)`, when `scan_mirror` is set. Everything stays named after the checkout, so handoff
 verdicts, retry holds and the executor are unchanged, and the operator's `exclude` paths and opted-out checkouts hold
 in the mirror too. The freshness table's *Scanned* column says which one was read, and the run's per-root
-`repos-<name>.json` keeps `target` = the checkout and adds `scanned_from` = the mirror path when one was used.
+`repos-<name>.json` keeps `target` = the checkout and adds `scanned_from` = the mirror path and
+`scanned_from_as_of` = the date of its `ok` record when one was used. `verify` re-scans fresh mirrors only.
 
 Two consequences of reading the default branch: a project brief's opt-outs are read from the mirror's copy of the
 brief, so an opt-out you have not committed and pushed does not apply; and `fix_mode: apply-worktree` still stages
@@ -1403,7 +1415,12 @@ or world write bit. An entry with no `Signed-By`, several keys, an inline key or
 upstream, and each accepted mirror is reported as an `INFO apt mirror ...` line. Any other origin is
 `repo:<host>:<package>`, and an unreadable one
 (including an installed version only `/var/lib/dpkg/status` knows, such as a local `.deb`) is
-`repo:unknown:<package>`. On apt hosts the origin is the `***` block of `apt-cache policy`; on dnf hosts it is
+`repo:unknown:<package>`. One exception on apt hosts: while a distro update is pending, the installed version is
+known only to `/var/lib/dpkg/status` and the archive serves the candidate. That package is `pkg:` (with an
+`INFO <package>: installed version superseded in the archive (update pending)` line) when every archive serving the
+candidate counts as above, the candidate has the same upstream version (the part before the last `-`, epoch
+included), and the installed version carries a distribution revision (it has a `-`); otherwise it stays
+`repo:unknown`. On apt hosts the origin is the `***` block of `apt-cache policy`; on dnf hosts it is
 `dnf -C repoquery --installed --qf '%{from_repo}'` (or `yumdb`), resolved to a host through
 `/etc/yum.repos.d`. Only `pkg:` is left to distro updates; `repo:` is judged upstream.
 
@@ -1617,6 +1634,49 @@ Whether a `scan_mirror` value is usable: `""` (off) or one path component (no `/
 
 The mirror to scan for the checkout `root` on `day`, or `None` to scan the checkout: `<root>.worktrees/<scan_mirror>`
 when the key names a worktree (no `/`), the directory is real, and the day's record says `ok` for `root`.
+Fresh mirrors only: `verify` re-scans with it.
+
+#### `scan_mirror.last_good(cfg, root, day)`
+
+`(choice, reason)`: the mirror as of its most recent `ok` record of the `LAST_GOOD_DAYS` (7) days before `day`, as
+a `MirrorChoice`, and `""`; `(None, "")` with `scan_mirror` off, no real directory or no `ok` record; `(None,
+reason)` when the record exists but `mirror_problem` refuses the mirror, or `day` is not a date. Only the most recent
+`ok` record counts.
+
+#### `scan_mirror.mirror_problem(root, mirror, sha)`
+
+Why `mirror` may not be scanned as `root`'s last good mirror at `sha`, or `""`. In order: `sha` is a full commit id;
+the mirror is a linked worktree of `root` (`.git` a regular file, read by `gitdirs.git_dirs`: no link followed,
+pointer files size-capped and regular only, the worktree's `gitdir` back-pointer naming this `.git`; its git
+directory under `<root>/.git/worktrees/`, its common directory `<root>/.git`, and the checkout's objects have no
+`alternates`), checked without running git; `fix.git_config_problem` passes before any other git runs there; git reads it as its own worktree at
+exactly `sha`; no index entry is skip-worktree or assume-unchanged; every submodule (gitlink) folder is empty or
+absent, and none is a link; `git status --ignore-submodules=all` shows no tracked change; and no untracked file exists, ignored files included (the scanner reads every manifest on disk).
+
+#### `scan_mirror.choose_all(cfg, roots, day)`
+
+A `Choices(mirrors, refused, moved, tally)`: for each checkout a fresh `MirrorChoice(path, fresh, sha, as_of)`,
+else `last_good`, else `None` (the checkout); the reasons a last good mirror was refused; and, with `scan_mirror`
+set, the summary's `tally` line (`""` otherwise).
+
+#### `scan_mirror.recheck(choices, root)`
+
+At the end of the run: records in `choices.moved[root]` `moved by the end of the run` when its last good mirror's
+HEAD is no longer the chosen commit, or `HEAD unreadable by the end of the run` when git could not read it.
+
+#### `scan_mirror.tally(choices, record)`
+
+The line `Scan mirrors: N refreshed today, M failed (scanned from last good: K; from checkout: J)`.
+
+#### `scan_mirror.label(cfg, choices, root)`
+
+The freshness row's *Scanned* cell: ``mirror `<name>` ``, with ` (stale: last refreshed <date>, <sha8>)` for a last
+good mirror (and `; moved by the end of the run` or `; HEAD unreadable by the end of the run`); with `scan_mirror` set, `checkout (last good mirror refused: <reason>)`
+or `checkout (no mirror refreshed in 7 days)`; else `checkout`.
+
+#### `scan_mirror.record_fields(choice)`
+
+What `repos-<name>.json` adds: `scanned_from` and `scanned_from_as_of`, or nothing for the checkout.
 
 #### `scan_mirror.also_under(skips, root, mirror)`
 
@@ -1857,8 +1917,11 @@ these files, and `executor_guard.refuse_plan_only` refuses a `stage-fix` where t
 `(rows, note)` for one `package-lock.json` / `npm-shrinkwrap.json`, from OSV; npm is not run. One
 `PinChange` per vulnerable package version, with `new` the smallest version the advisories call fixed.
 `stage-fix` runs `npm audit fix` on the lockfile as a whole, and npm picks the versions, so `new` is a
-floor, not a promise (the plan shows it as `≥`). npm runs without `--before` (`executor.REMEDIATION_COOLDOWN_DAYS` is 0):
-the fix releases, and the dependencies they pull in, fall under Rule S-10's remediation carve-out. Actions follow `plan_requirements`, with npm's limits:
+floor, not a promise (the plan shows it as `≥`). `executor.REMEDIATION_COOLDOWN_DAYS` is 0, so `stage-fix` first tries
+npm with a 14-day `--before` cutoff and keeps that lockfile when it fixes every flagged package
+(`npm_ops.audit_fix`); otherwise npm runs without
+`--before`: the fix releases, and the dependencies they pull in, fall under Rule S-10's remediation carve-out. Very
+new transitive versions that run brings in are not yet listed or marked. Actions follow `plan_requirements`, with npm's limits:
 `malicious`; `no-clean-release` (no advisory names a fix); `major-held` when the fix leaves the
 installed version's caret range (`1.x` → `2.x`, `0.3.x` → `0.4.x`), because npm without `--force` never takes it
 (with `allow_major`, `fix_path` takes a direct one through `npm_majors` instead); `workspace-held` when the lockfile's root package or
@@ -1896,6 +1959,24 @@ that row is `moves-with`, its note naming the parent. Which names are direct is 
 `npm_major.in_workspaces(lockfile)`, or why `package.json` is a symlink, unreadable or not an object), the rule
 `executor_guard.stage_major_packages` shares. Raises `FeedError` or `OSError`. `npm_fix` takes `install=False`;
 with it, it runs `npm install --no-audit --package-lock-only --ignore-scripts` with the audit fix's isolation.
+
+#### `npm_ops.audit_fix(lockfile, run, counts, cooldown_days, apply, private=())`
+
+The audit fix `fix_path` runs on an npm lockfile (`run=npm_fix`, `counts=advisory_counts`). With a positive
+`cooldown_days`, or without `apply`, it is the one `npm_fix` call `fix_path` always made. With `cooldown_days` 0 and
+`apply` (the remediation carve-out) and at least one flagged package, npm first runs with `--before` =
+`npm_ops.REMEDIATION_CUTOFF_DAYS` (14) days ago. That lockfile is kept, and the output starts `resolved inside the
+cooldown cutoff (14 days): every flagged package fixed`, only when npm printed no error, changed the lockfile (an
+unchanged one is not kept and OSV is not asked again) and OSV finds no advisory left on a flagged package and none
+added. A flagged package only a major upgrade fixes (held) means the first run cannot be kept: one extra
+lockfile-only npm run, no file changed (an npm error, or `npm_fix`'s own `timed out`, `not installed` or `not run` note, is
+the reason when there is one). Otherwise, and on any exception after the first run starts, the lockfile is restored
+byte for byte (`atomicio.write_new_atomic`, permission bits kept), the first run's output is kept indented after a
+`cooldown cutoff (14 days) not kept (<why>); ran without a cutoff` line, and npm runs again exactly as it did
+before this step existed. The first run is skipped when OSV cannot be read beforehand, or when the folder holds
+both `npm_ops.NPM_LOCKFILES` (`npm-shrinkwrap.json` is the one npm reads) or a symlinked one. Raises what `run` or
+`counts` raise. Very new transitive versions
+the no-cutoff run brings in are not listed or marked yet.
 
 #### `npm_ops.npm_moves(lockfile, *, run, counts, base_lock=None, cooldown_days=0, private=())`
 
@@ -2002,7 +2083,13 @@ Remove the daily job (on macOS, both agents). Returns a `Plan`.
 
 Text: the mechanism, whether the job is installed (on macOS also the catch-up job), the config and state
 paths, and the heartbeat. The CLI prints the staleness warning before it. Given the config (the CLI passes it),
-a schedule drift is added as a `WARNING:` line.
+a schedule drift is added as a `WARNING:` line. It ends with `refusal_lines()`.
+
+#### `schedule.refusal_lines(state=None)`
+
+The last record in `<state>/refusals.jsonl` (`last refusal: <at> <job>: <problem> (notified: …)`) and, while
+`<state>/staleness.json` exists, a `WARNING: no daily run completed since …` line. Text from those files is reduced
+to printable characters; an unreadable file is reported as unreadable, never raised.
 
 #### `schedule.installed_time()` / `schedule.drift(cfg)`
 
@@ -2253,7 +2340,9 @@ counted as `refused`. Runs and debriefs keep TCP on the internal container netwo
 **`spend.json`** adds `reserved_usd` and `reserved_tokens` (0 between calls), `drained` (replies read
 on after a client hang-up), `drain_cut` (drains cut short by the timeout), `refusal_reasons`, and
 the DLP counts `dlp_blocks`, `dlp_redactions` and `dlp_response_flags` (each `{class: count}`; class
-names only). The agent run copies `spend.json` into `status.json`, and `vulnscan review` lists DLP
+names only), and `efforts`: relayed calls per reasoning effort asked for (`{level: count}`; a name from
+`gateway_dialects.EFFORTS_COUNTED`, any other value counted as `other`, a call that sets none not counted). The
+agent run copies `spend.json` into `status.json`, and `vulnscan review` lists DLP
 blocks and reply flags of the latest run under **Anomalies**, with the redaction counts beside them.
 
 #### `gateway_dlp` and `gateway_peer`
@@ -2272,7 +2361,9 @@ allowed_uid, on_deny)`.
 
 The per-dialect policy and parsers behind the gateway: `ROUTES`, the allowlists above,
 `check_request(dialect, raw, *, models, max_output_tokens, chat_reserve_tokens, dlp, responses_reserve_tokens, chat_reasoning)` (raises `PolicyError`
-for a refusal; `dlp` is the DLP hook, and `Checked.redactions` its counts),
+for a refusal; `dlp` is the DLP hook, and `Checked.redactions` its counts; `Checked.effort` is
+`effort_of(dialect, body)`: `output_config.effort` (messages), `reasoning.effort` (responses), `reasoning.effort` else
+`reasoning_effort` (chat), as a counted name, `other` or `""`),
 `upstream_headers(dialect, client, up, anthropic_betas)`, `usage_for(dialect, payload)`
 (returns `(Usage, found)`), `load_prices(path)`, `parse_prices(text)` (the same checks on text the caller
 already read; the WASM launcher passes its lock-verified bytes), `priced(prices, model, usage)` and
@@ -2860,7 +2951,7 @@ without submitting a report of its own is `agent-error`, not `completed`.
 
 Fold the active notes into the task and ledger which ones went in.
 
-#### `selftest(cfg)`
+#### `agent_run.selftest(cfg)`
 
 Run the isolation self-test container (with the gateway it needs) and record the result against
 the framework, the image id and `flags_sha256`: a hash of the container and gateway flags, the
@@ -3290,7 +3381,7 @@ The selected agent definition (`agent.recipe`, else the driver's), and the copy 
 
 ### `agentteams.vulnscan.selftest_probe`
 
-The in-container probe the [self-test](#selftestcfg) runs with the agent's exact flags. It prints one
+The in-container probe the [self-test](#agent_runselftestcfg) runs with the agent's exact flags. It prints one
 line, `SELFTEST {json}`, with one boolean per check; its text is part of `flags_sha256`.
 
 `PROBE_TEMPLATE`: the probe's Python source, with `%(gateway)s`, `%(port)d`, `%(key_env)s`,
@@ -3409,7 +3500,7 @@ Build the tools image from `agentteams/data/vulnscan_tools` (`build_argv`). Node
 (24.21.0, released 2026-09-07) with `NODE_SHA256` per architecture from its GPG-signed
 `SHASUMS256.txt` (signer in `NODE_RELEASE_SIGNERS`); another version needs both checksums.
 
-#### `selftest(cfg)`
+#### `tools_image.selftest(cfg)`
 
 Runs the image's probe with a confined operation's exact flags, with `--network none` and through an
 egress proxy allowing only `registry.npmjs.org:443`. Checks (prefixed `none:` / `proxy:`):
@@ -3519,7 +3610,21 @@ previous run's findings remediated, partly remediated, open, moved (not remediat
 remediated) and not assessed. Without it
 those rows are left out, so an unscanned target never reads as remediated. With `scanned`, fixed, new and net
 also count only targets this run covered, on both sides; the previous run's findings on any other target are
-carried on a row of their own ("Previous findings on targets this run did not scan").
+carried on a row of their own ("Previous findings on targets this run did not scan"). A previous finding of a
+kind and place whose feed failed in this run (`feed_failures`) is carried the same way, on the row "Previous
+findings whose feed failed in this run", and is never counted as fixed.
+
+#### `feed_failures(rep, aliases=None)` / `FeedFailures`
+
+What a run's own feed errors name as unanswered, per kind of finding: `packages` (targets whose OSV package
+query failed), `releases` (`(target, name)` for a failed release-data lookup of a runtime or the OS release, or
+an unread `requires_python`) and `images` (`<manifest>:<line>` of an image reference whose lookup failed).
+`FeedFailures.lost(finding, target=None)` says whether that run could have reported the finding at all. A
+verdict that is unknown for a lasting reason (a release line endoflife.date does not list) is not a failure
+here. The error wording read is the engine's, held together by a test that runs the engine with a failing feed.
+The engine names a failed OSV query after the path it scanned, resolved (a scan mirror, or the checkout through
+any symlink); the daily run renames that error in its summary to the root's label, as it names the root's
+findings, so the two match. The per-root `repos-*.json` records and `verify.json` keep the resolved name.
 
 #### `fill_baseline(previous, previous_dir, targets, *, lookback=7)`
 
@@ -3539,7 +3644,8 @@ therefore never match each other. Statuses (`OUTCOMES`): `remediated`; `partly r
 or now at a higher version that is still vulnerable); `open`; `moved (not remediated)` (still there, but only
 under a tree `detect_moves` found renamed); `present elsewhere (not remediated)` (nothing at its place, but the
 later run has its key at a place no baseline finding of that key had, e.g. `/root/anaconda3` → `/opt/anaconda3` or
-another lockfile); `not assessed` (the target is not in `scanned`). Requirement-range
+another lockfile); `not assessed` (the target is not in `scanned`, or the later run's feed for the finding
+failed: `feed_failures`). Requirement-range
 findings are left out (no installed version). `aliases` maps a later target name to the baseline's (a renamed
 host, e.g. `{"jlc-prod": "vk-prod"}`); `path_aliases` maps a renamed location prefix the same way and reads as
 `open`. Returns a `Comparison` (`outcomes`, `new`: the later findings paired with no baseline finding, a new key or a known one at a new place, `moves`, `counts()`).

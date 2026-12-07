@@ -34,6 +34,7 @@ from agentteams.unfenced import (  # noqa: F401
     _unfenced_regions,
     is_trackable_constraint_line,
     unfenced_lines,
+    validate_fences,
 )
 
 
@@ -298,10 +299,8 @@ _BRIEF_DERIVED_FENCES: frozenset[str] = frozenset([
 #: rotation is expected", which is a different claim; conflating them would obscure both.
 #: A fence belongs here only when the project has no legitimate reason to extend its body.
 _TEMPLATE_AUTHORITATIVE_FENCES: frozenset[str] = frozenset([
-    "invariant_core",
-    "security_authority",
-    "security_rules_invariant",
-    "security_verdict_contract",
+    "invariant_core", "security_authority", "security_rules_invariant", "security_verdict_contract",
+    "available_workflows", "workflow_procedures",  # orchestrator index + procedures: read as Tier 4 (C-4).
     # Follow-up #16 (@security APPROVED 2026-09-30): the C-1..C-5 principles and the AGENTS.md
     # Constitutional Rules baseline. Projects extend the rules outside these fences (the
     # unfenced rules/extensions sections), so a shrink-preserve must not pin a tampered copy.
@@ -309,9 +308,10 @@ _TEMPLATE_AUTHORITATIVE_FENCES: frozenset[str] = frozenset([
     "constitutional_rules_baseline",
     # The first-party toolchain group (v1.1.2): shipped governance text with no project extension.
     "toolchain_group_rule",
-    # GitHub management by role and the integration-branch merge authorization (v1.2.0): shipped text, no extension.
-    "github_management_rule",
-    "dev_merge_rule",
+    # GitHub management, dev-merge authorization (v1.2.0), session-work rule, governed-workspace term: no extension.
+    "github_management_rule", "dev_merge_rule", "session_work_rule", "governed_workspace_term",
+    "security_rules_detail",  # security's rule detail reference: read as Tier 4 (C-4), never pinned from disk.
+    "update_compatibility_source_pack",  # #609: per-framework file list; preserve must not pin the Copilot paths.
     # Follow-up #25 (`codex-translation-shrink-guard`): machine-generated tool limit + hand-off
     # list in each .codex/agents/*.toml. A shorter render is a removed hand-off/tool, never lost
     # enrichment, so the template body always wins (no --shrink-policy=allow needed).
@@ -537,9 +537,9 @@ def _detect_fence_shrink(sid: str, existing_block: str, new_block: str) -> str |
         # #622: the template owns this body, so a lost token is either one the template retired or
         # one appended on disk. Naming it would copy it into update.report.md, a durable file in
         # the team directory, even when the template retired it precisely so that it stops being
-        # published. The count keeps the signal; the old body is in the .lost sidecar.
+        # published. The count keeps the signal; a replaced body goes to the .lost sidecar.
         reasons.append(f"lost concrete refs: {len(lost)} (not listed for a template-owned fence; "
-                       f"the old body is in the .lost.{sid}.md.agentteams-bak sidecar)")
+                       f"if replaced, the old body goes to the .lost.{sid}.md.agentteams-bak sidecar)")
     elif lost:
         sample = sorted(lost)[:3]
         more = f" (+{len(lost) - 3} more)" if len(lost) > 3 else ""
@@ -701,42 +701,11 @@ def _extract_fenced_regions(content: str) -> dict[str, str] | str:
     Returns a dict mapping ``section_id`` to the full fenced block (including
     the BEGIN and END markers) on success, or an error message string on failure.
 
-    Failure conditions: unclosed BEGIN, duplicate section_id, mismatched END.
+    Failure conditions are :func:`agentteams.unfenced.validate_fences`'s: unclosed BEGIN,
+    duplicate section_id, mismatched END, nested BEGIN. An END outside any fence is ignored.
     """
-    regions: dict[str, str] = {}
-    lines = content.splitlines(keepends=True)
-    i = 0
-    while i < len(lines):
-        begin_match = _FENCE_BEGIN_RE.search(lines[i])
-        if begin_match:
-            sid = begin_match.group("sid")
-            if sid in regions:
-                return f"Duplicate section_id '{sid}'"
-            block_lines = [lines[i]]
-            i += 1
-            closed = False
-            while i < len(lines):
-                end_match = _FENCE_END_RE.search(lines[i])
-                if end_match:
-                    end_sid = end_match.group("sid")
-                    if end_sid != sid:
-                        return f"Mismatched END: expected '{sid}', got '{end_sid}'"
-                    block_lines.append(lines[i])
-                    closed = True
-                    i += 1
-                    break
-                # Check for nested BEGIN (not allowed)
-                if _FENCE_BEGIN_RE.search(lines[i]):
-                    nested_sid = _FENCE_BEGIN_RE.search(lines[i]).group("sid")
-                    return f"Nested fence not allowed: '{nested_sid}' inside '{sid}'"
-                block_lines.append(lines[i])
-                i += 1
-            if not closed:
-                return f"Unclosed fence: '{sid}' has no END marker"
-            regions[sid] = "".join(block_lines)
-        else:
-            i += 1
-    return regions
+    spans = validate_fences(content, orphan_end="ignore")
+    return spans if isinstance(spans, str) else {s.sid: content[s.start:s.end] for s in spans}
 
 
 def _kept_fenced_sections(rel_path: str, fresh_content: str, existing_text: str) -> bool:
@@ -1420,6 +1389,8 @@ def _shrink_notice_lines(
     merge_result: MergeResult,
     shrink_policy: str,
     backup_path: Path | None,
+    *,
+    halted: bool = False,
 ) -> list[str]:
     """Render a merge's shrink notices for the run output, writing ``.lost`` sidecars as needed.
 
@@ -1434,10 +1405,15 @@ def _shrink_notice_lines(
         merge_result: The file's :class:`MergeResult`.
         shrink_policy: The run's ``--shrink-policy``.
         backup_path: The run's backup dir, or ``None`` (``--no-backup``).
+        halted: ``--shrink-policy=halt`` refuses this file's write, so nothing is replaced: no sidecar is
+            written, and each line says the file was kept.
 
     Returns:
         One notice line per shrink notice; empty under ``allow``.
     """
+    if halted:
+        return [f"{rel_path}: {n} — not written: --shrink-policy=halt refused this file, which keeps its current "
+                "body (nothing replaced, no sidecar)" for n in merge_result.shrink_notices]
     # A structural migration is reported and its old body saved even under ``allow``: what it replaces
     # is a whole fence's worth of text, not one shrinking section the operator chose to let go.
     if not merge_result.shrink_notices or (shrink_policy == "allow" and not merge_result.migrated):

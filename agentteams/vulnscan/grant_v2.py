@@ -122,7 +122,7 @@ def trust_root_problem(path: str) -> str:
     Returns:
         A short reason, or "".
     """
-    if not _PATH_RE.match(path) or "\n" in path:
+    if not _PATH_RE.fullmatch(path) or "\n" in path:
         return "must be an absolute path of letters, digits and ._@+-/ only"
     if path.startswith("//") or posixpath.normpath(path) != path or str(PurePosixPath(path)) != path:
         return "must be normalised (no //, ., .. or trailing /)"
@@ -166,7 +166,7 @@ def pair(value: str, *, what: str) -> tuple[str, str]:
         ValueError: Malformed entry.
     """
     host, sep, rest = str(value).partition(":")
-    if not sep or not _HOST_RE.match(host) or host == "all" or not rest:
+    if not sep or not _HOST_RE.fullmatch(host) or host == "all" or not rest:
         raise ValueError(f"{what} entries are host:value with an exact hosts.conf name, got {value!r}")
     return host, rest
 
@@ -181,7 +181,7 @@ def in_window(window: str, now: datetime) -> bool:
     Returns:
         True inside the window; False for an empty or malformed window.
     """
-    m = _WINDOW_RE.match(window or "")
+    m = _WINDOW_RE.fullmatch(window or "")
     if not m:
         return False
     start, end = time(int(m[1]), int(m[2])), time(int(m[3]), int(m[4]))
@@ -198,7 +198,7 @@ def refused_formula(name: str) -> str:
     Returns:
         A short reason, or "".
     """
-    if not _FORMULA_RE.match(name):
+    if not _FORMULA_RE.fullmatch(name):
         return "is not a Homebrew formula name"
     base = name.split("@", 1)[0]
     if base in REFUSED_FORMULAE or base.startswith("python"):
@@ -254,9 +254,9 @@ def check_shape(record: dict[str, Any], *, ops: set[str], hosts: list[str], max_
                 raise ValueError(f"runtime {f!r} {why}")
     elif record["runtimes"]:
         raise ValueError("runtimes are set but the grant does not name runtime-patch")
-    if ops & V2_OPS and not _ID_RE.match(record["ancestor"]):
+    if ops & V2_OPS and not _ID_RE.fullmatch(record["ancestor"]):
         raise ValueError("a grant naming server-apply or runtime-patch names the grant it re-issues (ancestor)")
-    if record["ancestor"] and not _ID_RE.match(record["ancestor"]):
+    if record["ancestor"] and not _ID_RE.fullmatch(record["ancestor"]):
         raise ValueError("malformed ancestor grant id")
 
 
@@ -281,21 +281,21 @@ def _check_server_fields(record: dict[str, Any], hosts: set[str]) -> None:
         raise ValueError("a signed remove-path level names the exact paths it may quarantine (remove_paths)")
     for entry in record["restart_units"]:
         host, unit = pair(entry, what="restart_units")
-        if "l2-security" not in levels.get(host, set()) or not _UNIT_RE.match(unit):
+        if "l2-security" not in levels.get(host, set()) or not _UNIT_RE.fullmatch(unit):
             raise ValueError(f"restart_units entry {entry!r}: needs l2-security on {host} and a <name>.service unit")
     for entry in record["major_allowed"]:
         host, unit = pair(entry, what="major_allowed")
-        if not levels.get(host, set()) & APPS_CONF_LEVELS or not _UNIT_RE.match(unit):
+        if not levels.get(host, set()) & APPS_CONF_LEVELS or not _UNIT_RE.fullmatch(unit):
             raise ValueError(f"major_allowed entry {entry!r}: needs l4-pins or py-venv on {host} and a .service unit")
     reads_apps = any(lv & APPS_CONF_LEVELS for lv in levels.values())
-    if reads_apps and not HEX64.match(record["apps_conf_sha256"]):
+    if reads_apps and not HEX64.fullmatch(record["apps_conf_sha256"]):
         raise ValueError("l4-pins and py-venv need the signed apps.conf sha256 (64 lower-case hex)")
     if not reads_apps and record["apps_conf_sha256"]:
         raise ValueError("apps_conf_sha256 is set but no signed level reads apps.conf")
     restarts = any(lv & RESTARTING_LEVELS for lv in levels.values())
-    if restarts and not _WINDOW_RE.match(record["restart_window"]):
+    if restarts and not _WINDOW_RE.fullmatch(record["restart_window"]):
         raise ValueError("a level that may restart a service needs a signed restart_window HH:MM-HH:MM (UTC)")
-    if record["restart_window"] and not _WINDOW_RE.match(record["restart_window"]):
+    if record["restart_window"] and not _WINDOW_RE.fullmatch(record["restart_window"]):
         raise ValueError("restart_window must be HH:MM-HH:MM (UTC)")
 
 

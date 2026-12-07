@@ -61,7 +61,7 @@ CSV_COLUMNS: tuple[str, ...] = (
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 _GITHUB_REMOTE_RE = re.compile(
     r"^(?:git@github\.com:|ssh://git@github\.com/|https://(?:[^@/]+@)?github\.com/)"
-    r"(?P<repo>[^/]+/[^/]+?)(?:\.git)?/?$"
+    r"(?P<repo>[^/\s]+/[^/\s]+?)(?:\.git)?/?$"
 )
 _WORKFLOW_BRANCH_RE = re.compile(r"""\bbranch\s*[:=]\s*['"]?([A-Za-z0-9_./${}()\-]+)""")
 _WORKFLOW_REF_RE = re.compile(r"""\bref\s*:\s*['"]?([A-Za-z0-9_./\-]+)['"]?\s*$""", re.M)
@@ -198,7 +198,7 @@ def github_repo_of(remote_url: str) -> str | None:
     Returns:
         ``owner/name``, or None for a non-GitHub remote.
     """
-    m = _GITHUB_REMOTE_RE.match(remote_url.strip())
+    m = _GITHUB_REMOTE_RE.fullmatch(remote_url.strip())
     return m.group("repo") if m else None
 
 
@@ -510,7 +510,7 @@ def _merged_pr(api: GitHubAPI, repo: Path, cfg: InventoryConfig, default_ref: st
                 or head_obj.get("sha") != rec.tip):
             continue
         merge_sha = pr.get("merge_commit_sha") or ""
-        if _SHA_RE.match(merge_sha) and git_ok(repo, "merge-base", "--is-ancestor",
+        if _SHA_RE.fullmatch(merge_sha) and git_ok(repo, "merge-base", "--is-ancestor",
                                                 merge_sha, default_ref):
             return "ok", int(pr["number"])
     return "ok", None

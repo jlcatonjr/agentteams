@@ -31,7 +31,7 @@ from agentteams.atomicio import (  # noqa: F401 — re-exported for callers/test
     _target_mode,
 )
 from agentteams.user_regions import merge_carry as _merge_carry, overwrite_carry as _overwrite_carry
-from agentteams.hygiene_rules import HYGIENE_REF_NAME, migrate_project_rules
+from agentteams.project_text_carry import carry_project_text
 
 from agentteams.fences import (  # noqa: E402,F401  (carved for CH-07; re-exported)
     _merge_front_matter,
@@ -62,7 +62,6 @@ from agentteams.project_notes import _ensure_project_notes_section, _is_agent_do
 from agentteams.frameworks.structural_merge import post_merge_structural
 from agentteams.frameworks.codex import write_checked
 from agentteams.learned_blocks import carry_learned_block
-from agentteams.placeholder_scan import open_count
 from agentteams._emit_build_state import _unmodified_since_build  # noqa: F401  (tests use emit.*)
 from agentteams.fence_baseline import block_digests as _fence_digests, for_run as _fence_baseline_for_run
 from agentteams.fence_twins import persist_dropped as _persist_twins
@@ -153,6 +152,10 @@ class EmitResult:
     # declined) and `errors` (true failures) — these are intentional
     # non-writes that the operator can review.
     shrink_blocked: list[str] = field(default_factory=list)
+    # "file: section" for each fence body the shrink guard kept, and each section the template no
+    # longer has that was left in place: decisions the update report must be able to record.
+    sections_preserved: list[str] = field(default_factory=list)
+    sections_orphaned: list[str] = field(default_factory=list)
     # Each file's front matter in this run's template render: the baseline records what agentteams authored.
     template_front_matter: dict[str, dict[str, str]] = field(default_factory=dict)
     template_fence_digests: dict[str, dict[str, str]] = field(default_factory=dict)  # same, per fence (fence_baseline)
@@ -434,6 +437,9 @@ def emit_all(
                         suffix = f" ({why}: the real run will replace it and keep the prior body in a .lost.<sid>.md.agentteams-bak sidecar in the backup dir)"
                     elif shrink_policy == "preserve":
                         suffix = " (existing enriched body will be retained; template update suppressed for this fence — use --shrink-policy=allow to force)"
+                    elif shrink_policy == "halt" and _shrink_notice_sid(notice) not in mr.shrink_overridden:
+                        suffix = (" (the real run will refuse this file's write: the file keeps its current body, "
+                                  "no .lost sidecar is written, and the run exits 1)")
                     elif shrink_policy == "additive":
                         # Additive notices are self-describing (either "spliced in N
                         # sub-section(s)" or a fall-back-to-preserve message); no generic
@@ -628,12 +634,11 @@ def emit_all(
                 twin_source=(twin_sources or {}).get(rel_path), twin_drop=twin_drop is not False and backup_path is not None,
                 fence_baseline=_fence_bl.get(rel_path))
             _sa.track(_allow_used, _pinned, rel_path, existing_text, merge_result)
-            if rel_path.endswith(HYGIENE_REF_NAME):  # IM item 26: project rules leave the managed fence, never dropped
-                merge_result.merged_content, _moved = migrate_project_rules(existing_text, merge_result.merged_content)
-                result.notices += [f"{rel_path}: {n}" for n in _moved]
-            # Front-matter drift: the template's front matter moved on while this file kept its
-            # own. Merge cannot fix it — front matter lies outside every fence and is preserved
-            # deliberately — so the remediation is to say so. Without this, a template `tools:`
+            _moved, _bad = carry_project_text(rel_path, existing_text, merge_result, _fence_bl.get(rel_path), backup_path)
+            result.notices += [f"{rel_path}: {n}" for n in _moved]
+            result.errors += [f"{rel_path}: {e}" for e in _bad]
+            # Front-matter drift: the template's front matter moved on while this file kept its own; merge
+            # cannot fix it (front matter is outside every fence), so say so. Without this, a template `tools:`
             # change reaches new teams only, and no run output mentions it (verified 2026-07-30
             # against two downstream repos).
             # Three-way front-matter merge. Front matter cannot be fenced (YAML must be the
@@ -691,11 +696,12 @@ def emit_all(
             # Plan 3: surface shrink Notices from this merge (real-run path).
             # T2.D5: shrink_policy controls whether to surface and whether
             # to write the smaller content.
+            _halting = [n for n in merge_result.shrink_notices
+                        if _shrink_notice_sid(n) not in merge_result.shrink_overridden] if shrink_policy == "halt" else []
             result.notices.extend(
-                _shrink_notice_lines(rel_path, merge_result, shrink_policy, backup_path)
+                _shrink_notice_lines(rel_path, merge_result, shrink_policy, backup_path, halted=bool(_halting))
             )
-            if shrink_policy == "halt" and (_halting := [
-                    n for n in merge_result.shrink_notices if _shrink_notice_sid(n) not in merge_result.shrink_overridden]):
+            if _halting:
                 # Skip the write; record the path for review. (A --shrink-allow-released section never halts.)
                 result.shrink_blocked.append(str(target))
                 print(
@@ -728,6 +734,8 @@ def emit_all(
                             existing_text != normalized_content
                         )
             else:
+                result.sections_preserved.extend(f"{rel_path}: {s}" for s in merge_result.sections_preserved)
+                result.sections_orphaned.extend(f"{rel_path}: {s}" for s in merge_result.sections_orphaned)
                 migrated = _ensure_project_notes_section(
                     rel_path, merge_result.merged_content
                 )
@@ -782,170 +790,8 @@ def emit_all(
 # Summary report
 # ---------------------------------------------------------------------------
 
-def print_dry_run_report(
-    result: EmitResult,
-    manifest: dict[str, Any],
-    *,
-    fmt: str = "text",
-    stream: Any = None,
-) -> None:
-    """Print the structured dry-run plan (Plan 1).
-
-    ``fmt='text'`` prints a per-file action table + aggregated counts +
-    notices; ``fmt='json'`` prints a single JSON document to stdout suitable
-    for ``jq`` piping. No-op (with a one-line note) if ``result.dry_run_report``
-    is None.
-
-    Args:
-        result: The emit result carrying ``dry_run_report``.
-        manifest: The team manifest (supplies project name and framework).
-        fmt: ``"text"`` or ``"json"``.
-        stream: Where to write. Defaults to ``sys.stdout``. JSON mode passes the *real* stdout
-            explicitly, because the caller has redirected ``sys.stdout`` to stderr so that
-            progress narration cannot corrupt the JSON document — see
-            :func:`agentteams.cli.generate.run_generate`.
-    """
-    out = stream if stream is not None else sys.stdout
-    import json as _json
-    report = result.dry_run_report
-    if report is None:
-        return
-    project = manifest.get("project_name", "")
-    framework = manifest.get("framework", "")
-
-    if fmt == "json":
-        payload = {
-            "project_name": project,
-            "framework": framework,
-            "entries": [
-                {
-                    "path": e.path,
-                    "action": e.action,
-                    "delta_bytes": e.delta_bytes,
-                    "fence_actions": e.fence_actions,
-                }
-                for e in report.entries
-            ],
-            "notices": list(report.notices),
-            "counts": _dry_run_counts(report),
-        }
-        payload.update({k: getattr(report, k) for k in ("adopt_orphans_merge", "at_risk_routed_agents", "routing_loss") if getattr(report, k)})
-        print(_json.dumps(payload, indent=2), file=out)
-        return
-
-    counts = _dry_run_counts(report)
-    print(f"\n[DRY RUN PLAN] {project!r} ({framework}) — no files written", file=out)
-    for entry in report.entries:
-        delta = f" ({entry.delta_bytes:+d} bytes)" if entry.delta_bytes else ""
-        print(f"  {entry.action:24s} {entry.path}{delta}", file=out)
-        for fa in entry.fence_actions:
-            print(f"      └─ fence:{fa['fence_id']:30s} {fa['action']}", file=out)
-    print("\n  Plan counts:", file=out)
-    for action, n in sorted(counts.items()):
-        print(f"    {action:24s} {n}", file=out)
-    if report.notices:
-        print(f"\n  Notices ({len(report.notices)}):", file=out)
-        for note in report.notices:
-            print(f"    Notice: {note}", file=out)
-
-
-def _dry_run_counts(report: DryRunReport) -> dict[str, int]:
-    counts: dict[str, int] = {}
-    for e in report.entries:
-        counts[e.action] = counts.get(e.action, 0) + 1
-    return counts
-
-
-def print_summary(result: EmitResult, manifest: dict[str, Any]) -> None:
-    """Print a human-readable summary of the emit operation."""
-    project = manifest.get("project_name", "")
-    framework = manifest.get("framework", "")
-
-    if result.dry_run:
-        print(f"\n[DRY RUN] Would generate {len(result.written)} file(s) for {project!r} ({framework})")
-    else:
-        print(f"\nAgent team generated for {project!r} ({framework})")
-        print(f"  Written:  {len(result.written)} file(s)")
-        if result.fence_injected:
-            print(
-                f"  Fence-retrofitted: {len(result.fence_injected)} legacy file(s) "
-                f"(AGENTTEAMS content fence added so template regions merge; "
-                f"originals backed up)"
-            )
-        if result.merged:
-            print(f"  Merged:   {len(result.merged)} file(s) (template regions updated, user content preserved)")
-        if result.unchanged:
-            print(f"  Unchanged:{len(result.unchanged):>4} file(s) already matched rendered fenced content")
-        if result.skipped:
-            print(f"  Skipped:  {len(result.skipped)} (use --overwrite to replace, or --merge for fenced files)")
-        if result.errors:
-            print(f"  Errors:   {len(result.errors)}", file=sys.stderr)
-
-    # Legacy-skip visibility: when --merge skipped one or more files because
-    # they lacked fence markers, the template updates targeting those files
-    # were NOT applied. Surface this explicitly with the retrofit options,
-    # because the per-file inline warnings get lost in long outputs.
-    if result.skipped_legacy:
-        n = len(result.skipped_legacy)
-        pending = sum(1 for d in result.skipped_legacy_drift if d)
-        suffix = f" ({pending} with template change pending)" if pending else ""
-        print(
-            f"\n  ⚠  Legacy files skipped — template updates NOT applied: {n}{suffix}",
-            file=sys.stderr,
-        )
-        for path, drift in zip(result.skipped_legacy, result.skipped_legacy_drift):
-            marker = "  (template change pending)" if drift else ""
-            print(f"       {path}{marker}", file=sys.stderr)
-        print(
-            "     Retrofit options (one-step --migrate is recommended):\n"
-            "       agentteams ... --migrate             # tag 'pre-fencing-snapshot' then fence all files; reversible via --revert-migration\n"
-            "       agentteams --add-fence-markers <path> [--in-place]   # non-destructive, one file at a time\n"
-            "       agentteams ... --overwrite           # replace unconditionally (loses local edits)",
-            file=sys.stderr,
-        )
-
-    # Plan 3: aggregated shrink Notices, printed once to stderr after the
-    # summary. Real-run channel; dry-run notices are folded into the dry-run
-    # report instead (so the JSON payload carries them).
-    if result.notices and not result.dry_run:
-        from agentteams.front_matter_merge import print_merge_notices
-
-        print_merge_notices(result.notices)
-
-    manual_count = open_count(manifest)  # the brief's placeholders plus the scanned ones (IM item 13b)
-    if manual_count > 0:
-        print(f"\n  ⚠  {manual_count} placeholder(s) require manual completion.")
-        print("     Review SETUP-REQUIRED.md in the output directory.")
-
-    warnings = manifest.get("_cross_ref_warnings", [])
-    if warnings:
-        print(f"\n  ⚠  {len(warnings)} cross-reference warning(s):")
-        for w in warnings[:5]:
-            print(f"     {w}")
-        if len(warnings) > 5:
-            print(f"     ... and {len(warnings) - 5} more (see above)")
-
-    if result.errors:
-        print("\nErrors:", file=sys.stderr)
-        for err in result.errors:
-            print(f"  {err}", file=sys.stderr)
-
-    if not result.dry_run and result.success:
-        print("\nNext steps:")
-        step = 1
-        if manual_count > 0:
-            print("  1. Review SETUP-REQUIRED.md and fill in manual placeholders")
-            step += 1
-        print(f"  {step}. Open VS Code in the project directory")
-        print(f"  {step + 1}. Invoke @orchestrator to begin production")
-        if framework == "copilot-vscode":
-            print(f"  {step + 2}. Or invoke @team-builder to regenerate or expand the team")
-            final_step = step + 3
-        else:
-            final_step = step + 2
-        print(f"  {final_step}. Re-run with --post-audit to verify team consistency,")
-        print("     add --auto-correct to let standalone `copilot` repair findings,")
-        print("     or invoke @conflict-auditor and @adversarial in VS Code")
+# The run's printed reports live in emit_report (CH-07 carve); re-exported for existing callers.
+from agentteams.emit_report import _dry_run_counts, print_dry_run_report, print_summary  # noqa: E402,F401
 
 
 # ---------------------------------------------------------------------------

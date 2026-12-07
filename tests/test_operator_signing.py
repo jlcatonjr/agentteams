@@ -22,6 +22,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -69,7 +70,8 @@ def _team(tmp: Path, *, pub: bytes = _PUB, roster: bool = True) -> Path:
     (team / "references" / "agent-privilege.json").write_text("{}\n", encoding="utf-8")
     (store / f"{_KEY_ID}.pub.pem").write_bytes(pub)
     if roster:
-        (team / "references" / "security-approvers.txt").write_text("alice\n", encoding="utf-8")
+        # alice approves grants; security authors the decision specs (--sign-decision checks the roster, bl48-32)
+        (team / "references" / "security-approvers.txt").write_text("alice\nsecurity\n", encoding="utf-8")
     return team
 
 
@@ -267,6 +269,7 @@ _DISPLAY = (
     "About to sign a constraint-relaxing security decision:\n"
     "  action_reviewed : grant-cross-repo-write\n"
     "  verdict         : PASS\n"
+    "  author (bound)  : security\n"
     "  derived class   : relaxing\n"
     "  needs operator  : True\n"
     "  grants          : ['write:cross-repo']\n"
@@ -316,11 +319,11 @@ EXPECTED: dict[str, tuple[int, str, str]] = {  # regenerated for #9/#10 (2026-09
         "Error: this decision is categorically NON-ELIGIBLE: it authorizes a write to governance/trust root 'references/authorized-verify-keys/x.pub.pem'.\n"),
     'decision-not-a-team-dir': (1, '',
         "Error: <TMP>/proj is not an agentteams team dir (no references/agent-privilege.json or references/build-log.json). The gate reads the decisions log and the verify-key store relative to the team dir; pass --output <project>/.claude/agents (or the team's agents dir). Refusing to sign (fail-closed).\n"),
-    'decision-success': (0, 'About to sign a constraint-relaxing security decision:\n  action_reviewed : grant-cross-repo-write\n  verdict         : PASS\n  derived class   : relaxing\n  needs operator  : True\n  grants          : [\'write:cross-repo\']\n  write targets   : []\n  relaxes         : []\n  destructive/xrepo/bulk: False/False/False\n  derives_from    : approved-cleanup\n  key_id          : op-1\n  team dir        : <TMP>/team\n  signature values: ["2026-09-30", "grant-cross-repo-write", "PASS", "", "security", "", "derives_from=approved-cleanup", "sig_scheme=ed25519", "key_id=op-1", "effect_grants=write:cross-repo", "text_digest=sha256:<DIGEST>"]\n\nSigned decision appended to <TMP>/team/references/security-decisions.log.csv\n',
+    'decision-success': (0, 'About to sign a constraint-relaxing security decision:\n  action_reviewed : grant-cross-repo-write\n  verdict         : PASS\n  author (bound)  : security\n  derived class   : relaxing\n  needs operator  : True\n  grants          : [\'write:cross-repo\']\n  write targets   : []\n  relaxes         : []\n  destructive/xrepo/bulk: False/False/False\n  derives_from    : approved-cleanup\n  key_id          : op-1\n  team dir        : <TMP>/team\n  signature values: ["2026-09-30", "grant-cross-repo-write", "PASS", "", "security", "", "derives_from=approved-cleanup", "sig_scheme=ed25519", "key_id=op-1", "effect_grants=write:cross-repo", "text_digest=sha256:<DIGEST>"]\n\nSigned decision appended to <TMP>/team/references/security-decisions.log.csv\n',
         'Warning: signing with the agentteams package at <TMP>/src/agentteams, which is inside a git work tree or under the current directory: code an agent may be able to edit.\nWarning: the integrity check catches in-place edits to the signing code, not unpinned code running in this same process (the CLI dispatch chain, .pth files); the confirm gate binds the payload, not the code showing it. To rule that out, sign from a verified install outside every agent write root (clone a signed release tag, verify it, pipx install from the clone: SECURITY.md "Signing from a trusted install") and run --verify-integrity first.\nWarning: <TMP>/op.key is outside ~/.config/agentteams/keys: no emitted sandbox read-denies it, so a sandboxed agent may be able to read it.\n'),
     'decision-unreadable-key': (1, '',
         'Warning: signing with the agentteams package at <TMP>/src/agentteams, which is inside a git work tree or under the current directory: code an agent may be able to edit.\nWarning: the integrity check catches in-place edits to the signing code, not unpinned code running in this same process (the CLI dispatch chain, .pth files); the confirm gate binds the payload, not the code showing it. To rule that out, sign from a verified install outside every agent write root (clone a signed release tag, verify it, pipx install from the clone: SECURITY.md "Signing from a trusted install") and run --verify-integrity first.\nError: cannot read operator private key file: \'<TMP>/absent.key\' does not exist or is not a file. Refusing to sign (fail-closed).\n'),
-    'decision-verify-mismatch': (1, 'About to sign a constraint-relaxing security decision:\n  action_reviewed : grant-cross-repo-write\n  verdict         : PASS\n  derived class   : relaxing\n  needs operator  : True\n  grants          : [\'write:cross-repo\']\n  write targets   : []\n  relaxes         : []\n  destructive/xrepo/bulk: False/False/False\n  derives_from    : approved-cleanup\n  key_id          : op-1\n  team dir        : <TMP>/team\n  signature values: ["2026-09-30", "grant-cross-repo-write", "PASS", "", "security", "", "derives_from=approved-cleanup", "sig_scheme=ed25519", "key_id=op-1", "effect_grants=write:cross-repo", "text_digest=sha256:<DIGEST>"]\n',
+    'decision-verify-mismatch': (1, 'About to sign a constraint-relaxing security decision:\n  action_reviewed : grant-cross-repo-write\n  verdict         : PASS\n  author (bound)  : security\n  derived class   : relaxing\n  needs operator  : True\n  grants          : [\'write:cross-repo\']\n  write targets   : []\n  relaxes         : []\n  destructive/xrepo/bulk: False/False/False\n  derives_from    : approved-cleanup\n  key_id          : op-1\n  team dir        : <TMP>/team\n  signature values: ["2026-09-30", "grant-cross-repo-write", "PASS", "", "security", "", "derives_from=approved-cleanup", "sig_scheme=ed25519", "key_id=op-1", "effect_grants=write:cross-repo", "text_digest=sha256:<DIGEST>"]\n',
         'Warning: signing with the agentteams package at <TMP>/src/agentteams, which is inside a git work tree or under the current directory: code an agent may be able to edit.\nWarning: the integrity check catches in-place edits to the signing code, not unpinned code running in this same process (the CLI dispatch chain, .pth files); the confirm gate binds the payload, not the code showing it. To rule that out, sign from a verified install outside every agent write root (clone a signed release tag, verify it, pipx install from the clone: SECURITY.md "Signing from a trusted install") and run --verify-integrity first.\nWarning: <TMP>/op.key is outside ~/.config/agentteams/keys: no emitted sandbox read-denies it, so a sandboxed agent may be able to read it.\nError: the signature does not verify against references/authorized-verify-keys/op-1.pub.pem in <TMP>/team (a private/public key mismatch, or the public key was provisioned into another team dir). Nothing appended.\n'),
     'grant-bad-framework': (1, '',
         'Warning: signing with the agentteams package at <TMP>/src/agentteams, which is inside a git work tree or under the current directory: code an agent may be able to edit.\nWarning: the integrity check catches in-place edits to the signing code, not unpinned code running in this same process (the CLI dispatch chain, .pth files); the confirm gate binds the payload, not the code showing it. To rule that out, sign from a verified install outside every agent write root (clone a signed release tag, verify it, pipx install from the clone: SECURITY.md "Signing from a trusted install") and run --verify-integrity first.\nWarning: <TMP>/op.key is outside ~/.config/agentteams/keys: no emitted sandbox read-denies it, so a sandboxed agent may be able to read it.\nError: --framework \'canonical\' has no team directory for grants\n'),
@@ -472,6 +475,21 @@ def test_tag_drift_warns_when_head_is_clean(tmp_path, monkeypatch, capsys, _pin_
     assert rc == 0, err
     assert "differs from git HEAD" not in err
     assert "(agentteams/cli/decision_log.py)" in err
+
+
+@pytest.mark.parametrize(("over", "klass", "heading"), [
+    ({"action_reviewed": "grant-cross-repo-write"}, "relaxing", "constraint-relaxing"),          # needs the operator
+    ({"action_reviewed": "prune", "effect_grants": None, "derives_from": None}, "relaxing", "constraint-relaxing"),
+    ({"action_reviewed": "record-closure", "effect_grants": None, "derives_from": None}, "non-relaxing", "non-relaxing"),
+])
+def test_the_prompt_heading_names_the_class_the_gate_applies(over, klass, heading, tmp_path, monkeypatch, capsys):
+    """The heading said "constraint-relaxing" for every row, a non-relaxing one included (found signing a closing row)."""
+    monkeypatch.setattr(operator_signing, "_key_dir", lambda: tmp_path / "operator-home" / ".config" / "agentteams" / "keys")
+    capsys.readouterr()
+    _invoke(_sd(tmp_path, monkeypatch, spec=_decision(**over)))
+    out = capsys.readouterr().out
+    assert f"  derived class   : {klass}\n" in out
+    assert out.startswith(f"About to sign a {heading} security decision:\n")
 
 
 def test_pip_layout_without_git_or_manifest_changes_no_output(tmp_path, monkeypatch, capsys):
@@ -657,3 +675,268 @@ def test_no_default_key_says_why(key_id, why, tmp_path, monkeypatch, capsys):
     err = _norm(capsys.readouterr().err, tmp_path)
     assert err == (f"Error: AGENTTEAMS_DECISION_ED25519_KEYFILE is not set, and {why} — it must name the "
                    "operator private key file (never an agent env). Refusing to sign (fail-closed).\n")
+
+
+# --- bl48-32: --sign-decision refuses an authorizing row whose author the gate would refuse --------------------
+# The key named by the env does not exist, so "cannot read operator private key" in the output would mean the key
+# was read; the refusal must come first. HALT rows are honoured unauthenticated, so their author is not checked.
+
+_AUTHOR_REFUSAL = "which is not an approved security author"
+
+
+def _sign_as(tmp: Path, mp: pytest.MonkeyPatch, capsys, *, roster: str, absent_key: bool, **over: object):
+    argv = _sd(tmp, mp, spec=_decision(**over))
+    (tmp / "team" / "references" / "security-approvers.txt").write_text(roster, encoding="utf-8")
+    return _sign_with(argv, mp, capsys, key=tmp / "absent.key" if absent_key else None)
+
+
+@pytest.mark.parametrize("author", ["orchestrator", None])
+def test_sign_decision_refuses_unrostered_or_missing_author(author, tmp_path, monkeypatch, capsys):
+    rc, out, err = _sign_as(tmp_path, monkeypatch, capsys, roster="security\n", absent_key=True, author=author)
+    assert rc == 1 and out == ""
+    assert _AUTHOR_REFUSAL in err and f"'{author or 'none'}'" in err and "The key was not read." in err
+    assert "cannot read operator private key" not in err   # refused before the key file was opened
+    assert not (tmp_path / "team" / "references" / "security-decisions.log.csv").exists()
+
+
+@pytest.mark.parametrize("author,roster", [("security", "security\n"), ("operator", "operator\n"),
+                                           ("@Security", "security\n")])
+def test_sign_decision_signs_a_rostered_author(author, roster, tmp_path, monkeypatch, capsys):
+    rc, _out, err = _sign_as(tmp_path, monkeypatch, capsys, roster=roster, absent_key=False, author=author)
+    assert rc == 0 and _AUTHOR_REFUSAL not in err
+
+
+def test_sign_decision_does_not_check_a_halt_author(tmp_path, monkeypatch, capsys):
+    rc, _out, err = _sign_as(tmp_path, monkeypatch, capsys, roster="security\n", absent_key=False,
+                             author="orchestrator", verdict="HALT")
+    assert _AUTHOR_REFUSAL not in err and rc == 0, err
+
+
+# --- bl48-01 (#616): --sign-decision refuses a clearance on an id under an open HALT ---------------------------
+
+def _halted_log(tmp: Path, mp: pytest.MonkeyPatch, capsys) -> Path:
+    """Sign a HALT on the spec's action into a new log (through --sign-decision itself)."""
+    assert _sign_with(_sd(tmp, mp, spec=_decision(verdict="HALT")), mp, capsys)[0] == 0
+    return tmp / "team" / "references" / "security-decisions.log.csv"
+
+
+def test_sign_decision_refuses_pass_under_open_halt(tmp_path, monkeypatch, capsys):
+    log = _halted_log(tmp_path, monkeypatch, capsys)
+    before = log.read_bytes()
+    argv = _sd(tmp_path, monkeypatch)
+    rc, out, err = _sign_with(argv, monkeypatch, capsys, key=tmp_path / "absent.key")
+    assert rc == 1 and out == "" and "is under an open HALT" in err and "The key was not read." in err
+    assert "cannot read operator private key" not in err and log.read_bytes() == before
+
+
+def test_sign_decision_signs_retraction_under_open_halt(tmp_path, monkeypatch, capsys):
+    _halted_log(tmp_path, monkeypatch, capsys)
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(verdict="HALT-RETRACTED", evidence="settled"))
+    rc, _out, err = _sign_with(argv, monkeypatch, capsys)
+    assert "is under an open HALT" not in err and rc == 0, err
+
+
+def test_sign_decision_reads_a_nine_column_log_as_stored(tmp_path, monkeypatch, capsys):
+    # The 9-column schema stores the id in `decision` and the verdict in `status`: the HALT check reads those.
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(decision="prune-collectors", status="PASS", owner="security"))
+    cols = ("date,plan_slug,step,decision,status,conditions,conditions_verified,evidence,owner,"
+            "derives_from,effect_grants,text_digest,sig_scheme,key_id,signature")
+    log = tmp_path / "team" / "references" / "security-decisions.log.csv"
+    log.write_text(f"{cols}\n2026-09-29,p,1,prune-collectors,HALT,,,,security,,,,,,\n", encoding="utf-8")
+    rc, out, err = _sign_with(argv, monkeypatch, capsys, key=tmp_path / "absent.key")
+    assert rc == 1 and "'prune-collectors' is under an open HALT" in err and "The key was not read." in err
+
+
+def test_sign_decision_refuses_a_clearance_whose_ancestor_is_halted(tmp_path, monkeypatch, capsys):
+    assert _sign_with(_sd(tmp_path, monkeypatch, spec=_decision(action_reviewed="approved-cleanup", verdict="HALT",
+                                                                 effect_grants=None, derives_from=None)),
+                      monkeypatch, capsys)[0] == 0
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(derives_from="approved-cleanup"))   # rewrites spec.json
+    rc, out, err = _sign_with(argv, monkeypatch, capsys, key=tmp_path / "absent.key")
+    assert rc == 1 and "'approved-cleanup' is under an open HALT" in err and "The key was not read." in err
+
+
+# --- --sign-decision checks the aggregate cap of relaxing exceptions before the key is read --------------------
+# The registry is at its cap with one active entry. A row whose gate checks the cap (a standing sandbox relaxation)
+# is refused before the key file (absent here) is opened; any other relaxing row signs with a notice.
+
+def _at_cap(team: Path, cap: int = 1) -> Path:
+    from agentteams.cli import exception_registry as er
+
+    er.write_registry(team, {"version": 1, "cap": {"max_active_relaxing": cap}, "exceptions": [
+        {"id": "other@1", "action": "s10-cooldown-exempt:o/r", "status": "active", "relaxing": True,
+         "expires": _FAR}]})
+    return team / er.EXCEPTION_REGISTRY_REL
+
+
+_SANDBOX = {"action_reviewed": "sandbox-os-off:claude", "scope": "sandbox-os-off:claude", "effect_grants": None,
+            "effect_relaxes": "sandbox-os-off:claude"}
+
+
+def test_sign_decision_refuses_over_cap_activating_row(tmp_path, monkeypatch, capsys):
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(**_SANDBOX))
+    registry = _at_cap(tmp_path / "team")
+    before = registry.read_bytes()
+    rc, out, err = _sign_with(argv, monkeypatch, capsys, key=tmp_path / "absent.key")
+    assert rc == 1 and out == "", err
+    assert "its gate would refuse to activate it" in err and "over the cap of 1" in err
+    assert "--audit-exceptions" in err and "The key was not read." in err
+    assert "cannot read operator private key" not in err   # refused before the key file was opened
+    assert registry.read_bytes() == before
+    assert not (tmp_path / "team" / "references" / "security-decisions.log.csv").exists()
+
+
+def test_sign_decision_signs_activating_row_within_cap(tmp_path, monkeypatch, capsys):
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(**_SANDBOX))
+    _at_cap(tmp_path / "team", cap=2)   # negative control: the same row signs once the cap allows it
+    rc, _out, err = _sign_with(argv, monkeypatch, capsys)
+    assert rc == 0 and "aggregate cap" not in err and "over the cap" not in err, err
+
+
+def test_sign_decision_does_not_count_the_entry_its_gate_replaces(tmp_path, monkeypatch, capsys):
+    from agentteams.cli import exception_registry as er
+
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(**_SANDBOX))
+    er.write_registry(tmp_path / "team", {"version": 1, "exceptions": [   # lapsed entry for this very action
+        {"id": "old@1", "action": "sandbox-os-off:claude", "status": "active", "relaxing": True,
+         "expires": "2000-01-01T00:00:00Z"}]})
+    rc, _out, err = _sign_with(argv, monkeypatch, capsys)
+    assert rc == 0 and "over the cap" not in err and "active-but-expired" not in err, err
+
+
+def test_sign_decision_refuses_activating_row_on_malformed_registry(tmp_path, monkeypatch, capsys):
+    from agentteams.cli import exception_registry as er
+
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(**_SANDBOX))
+    (tmp_path / "team" / er.EXCEPTION_REGISTRY_REL).write_text("{not json", encoding="utf-8")
+    rc, _out, err = _sign_with(argv, monkeypatch, capsys, key=tmp_path / "absent.key")
+    assert rc == 1 and "exception registry is unreadable" in err and "--audit-exceptions" in err
+    assert "cannot read operator private key" not in err
+
+
+def test_sign_decision_notices_over_cap_non_activating_row(tmp_path, monkeypatch, capsys):
+    argv = _sd(tmp_path, monkeypatch)   # the default spec: a cross-repo write grant no gate registers
+    _at_cap(tmp_path / "team")
+    rc, _out, err = _sign_with(argv, monkeypatch, capsys)
+    assert rc == 0, err
+    assert "Notice: " in err and "over the cap of 1" in err and "not registered by a gate" in err
+
+
+@pytest.mark.parametrize("over", [{"verdict": "HALT"}, {"action_reviewed": "record-closure", "scope": None,
+                                                       "effect_relaxes": None, "derives_from": None}])
+def test_sign_decision_cap_skips_halts_and_non_relaxing_rows(over, tmp_path, monkeypatch, capsys):
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(**{**_SANDBOX, **over}))
+    _at_cap(tmp_path / "team")
+    rc, _out, err = _sign_with(argv, monkeypatch, capsys)
+    assert rc == 0 and "over the cap" not in err, err
+
+
+# --- --sign-decision and a spec's expires_at --------------------------------------------------------------------
+
+def test_sign_decision_rejects_past_or_naive_expiry(tmp_path, monkeypatch, capsys):
+    for value in ("2000-01-01T00:00:00Z", "2099-01-01T00:00:00"):
+        argv = _sd(tmp_path, monkeypatch, spec=_decision(expires_at=value))
+        rc, out, err = _sign_with(argv, monkeypatch, capsys, key=tmp_path / "absent.key")
+        assert rc == 1 and out == "" and "expires_at" in err and "The key was not read." in err, err
+        assert "cannot read operator private key" not in err
+        shutil.rmtree(tmp_path / "team")
+
+
+def test_sign_decision_signs_and_shows_a_future_expiry(tmp_path, monkeypatch, capsys):
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(expires_at=_FAR))
+    rc, out, err = _sign_with(argv, monkeypatch, capsys)
+    assert rc == 0, err
+    assert f"  expires_at      : {_FAR}" in out and f'"expires_at={_FAR}"' in out
+    import csv
+
+    with (tmp_path / "team" / "references" / "security-decisions.log.csv").open(encoding="utf-8") as fh:
+        assert next(csv.DictReader(fh))["expires_at"] == _FAR
+
+
+def test_sign_decision_refuses_expiry_into_a_log_without_the_column(tmp_path, monkeypatch, capsys):
+    from agentteams.cli.decision_log import SIGNED_DECISION_COLUMNS
+
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(expires_at=_FAR))
+    cols = ["timestamp", "requesting_agent", *(c for c in SIGNED_DECISION_COLUMNS if c != "expires_at")]
+    (tmp_path / "team" / "references" / "security-decisions.log.csv").write_text(",".join(cols) + "\n",
+                                                                                 encoding="utf-8")
+    rc, _out, err = _sign_with(argv, monkeypatch, capsys, key=tmp_path / "absent.key")
+    assert rc == 1 and "['expires_at']" in err and "--migrate-decision-log" in err, err
+
+
+# --- every pinned module --sign-decision has imported when it reads the key is in the signing closure ----------
+
+_KEY_READ_PROBE = r'''
+import json, os, sys
+from pathlib import Path
+root, tmp, drop = Path(sys.argv[1]).resolve(), Path(sys.argv[2]), sys.argv[3]
+sys.path.insert(0, str(root))
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from agentteams import integrity
+from agentteams.cli import operator_signing as signing
+priv = Ed25519PrivateKey.generate()
+team = tmp / "team"
+(team / "references" / "authorized-verify-keys").mkdir(parents=True)
+(team / "references" / "agent-privilege.json").write_text("{}")
+(team / "references" / "security-approvers.txt").write_text("security\n")
+(team / "references" / "authorized-verify-keys" / "op-1.pub.pem").write_bytes(priv.public_key().public_bytes(
+    serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo))
+key = tmp / "op.key"
+key.write_bytes(priv.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                   serialization.NoEncryption()))
+key.chmod(0o600)
+os.environ["AGENTTEAMS_DECISION_ED25519_KEYFILE"] = str(key)
+(tmp / "spec.json").write_text(json.dumps({
+    "date": "2026-11-20", "action_reviewed": "sandbox-os-off:claude", "scope": "sandbox-os-off:claude",
+    "effect_relaxes": "sandbox-os-off:claude", "derives_from": "x", "key_id": "op-1", "author": "security",
+    "expires_at": "2099-01-01T00:00:00Z"}))
+closure = signing.SIGNING_CLOSURE - {drop}
+signing.presign_integrity_check = lambda: True
+signing._location_gate = lambda *a, **k: False
+signing._confirm = lambda *a, **k: True
+def at_key_read(_keyfile):
+    loaded = {Path(m.__file__).resolve() for m in list(sys.modules.values()) if getattr(m, "__file__", None)}
+    rels = {str(f.relative_to(root)) for f in loaded if f.is_relative_to(root)}
+    print(json.dumps(sorted((rels & set(integrity.ENFORCEMENT_MODULES)) - closure)))
+    return None
+signing._read_operator_private_key = at_key_read
+signing.sign_decision(team, str(tmp / "spec.json"))
+'''
+
+
+def _pinned_outside_closure_at_key_read(tmp: Path, drop: str = "") -> list[str]:
+    probe = tmp / "probe" / "probe.py"
+    probe.parent.mkdir()
+    probe.write_text(_KEY_READ_PROBE, encoding="utf-8")
+    work = tmp / "work"
+    work.mkdir()
+    proc = subprocess.run([sys.executable, "-I", str(probe), str(REPO), str(work), drop],
+                          capture_output=True, text=True, check=True)
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+def test_every_pinned_module_loaded_before_the_key_read_is_in_the_closure(tmp_path):
+    assert _pinned_outside_closure_at_key_read(tmp_path) == []
+
+
+def test_the_key_read_closure_check_sees_a_missing_module(tmp_path):
+    """NEGATIVE CONTROL: drop the cap check's module from the closure and the probe names it."""
+    assert _pinned_outside_closure_at_key_read(tmp_path, "agentteams/cli/exception_registry.py") == [
+        "agentteams/cli/exception_registry.py"]
+
+
+def test_the_key_read_closure_covers_the_managed_merge_purpose_import(tmp_path):
+    """#602: --sign-decision imports managed_merge (its purpose tag, for domain separation) before the key read."""
+    assert _pinned_outside_closure_at_key_read(tmp_path, "agentteams/cli/managed_merge.py") == [
+        "agentteams/cli/managed_merge.py"]
+
+
+def test_sign_decision_refuses_a_malformed_registry_entry_before_the_key_read(tmp_path, monkeypatch, capsys):
+    from agentteams.cli import exception_registry as er
+
+    argv = _sd(tmp_path, monkeypatch, spec=_decision(**_SANDBOX))
+    er.write_registry(tmp_path / "team", {"version": 1, "exceptions": [{"id": "x", "status": 7}]})
+    rc, out, err = _sign_with(argv, monkeypatch, capsys, key=tmp_path / "absent.key")
+    assert rc == 1 and out == "" and "exception registry is malformed" in err and "The key was not read." in err
+    assert "cannot read operator private key" not in err and "Traceback" not in err

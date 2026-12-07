@@ -24,15 +24,22 @@ def _finalize_exit_code(result: emit.EmitResult, args: argparse.Namespace) -> in
     A successful emit returns 0 by default. When ``--fail-on-legacy-skip`` is set and any files
     were skipped for missing fence markers, the run is promoted to non-zero so CI can enforce
     template propagation — a silent skip is how a template change fails to reach a deployed team.
+    A real run in which ``--shrink-policy=halt`` refused any file's write also exits 1: the files keep
+    their old bodies, and a zero exit let that pass unnoticed (remediation halt-shrink-kept-fence-silently).
 
     Args:
         result: The emit result for the run.
         args: Parsed CLI namespace.
 
     Returns:
-        0 on success, 1 on failure or a gated legacy skip.
+        0 on success, 1 on failure, a gated legacy skip, or a halted shrink.
     """
     if not result.success:
+        return 1
+    if not getattr(args, "dry_run", False) and getattr(result, "shrink_blocked", None):
+        print(f"\nExit 1: --shrink-policy=halt refused to write {len(result.shrink_blocked)} file(s), which keep "
+              "their current bodies: " + ", ".join(result.shrink_blocked) + ". Review the shrink notices, then "
+              "re-run once with --shrink-policy=warn or allow.", file=sys.stderr)
         return 1
     if getattr(args, "fail_on_legacy_skip", False) and result.skipped_legacy:
         print(

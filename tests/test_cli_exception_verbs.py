@@ -78,6 +78,10 @@ def test_sign_decision_mints_and_appends(tmp_path, monkeypatch):
     keyfile = _keypair(tmp_path)
     monkeypatch.setenv("AGENTTEAMS_DECISION_ED25519_KEYFILE", str(keyfile))
     spec = tmp_path / "spec.json"
+    # The workspace is governed, so the relaxing row's derives_from must name a recorded decision: sign it first.
+    spec.write_text(json.dumps({"date": "2026-09-13", "action_reviewed": "approved-cleanup", "verdict": "PASS",
+                                "key_id": "op-2026", "author": "security"}))
+    assert build_team.main(["--sign-decision", str(spec), "--output", str(tmp_path)]) == 0
     spec.write_text(json.dumps({
         "date": "2026-09-14", "action_reviewed": "grant-cross-repo-write", "verdict": "PASS",
         "effect_grants": "write:cross-repo", "derives_from": "approved-cleanup",

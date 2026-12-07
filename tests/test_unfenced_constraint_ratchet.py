@@ -82,7 +82,7 @@ _BASELINE: dict[str, int] = {
     "universal/github-workflows-merge.reference.template.md": 2,
     "universal/instruction-authority.reference.template.md": 14,
     "universal/navigator.template.md": 1,
-    "universal/orchestrator.template.md": 11,
+    "universal/orchestrator.template.md": 10,
     "universal/parallelization.reference.template.md": 3,
     "universal/retrospective-remediation.reference.template.md": 2,
     "universal/skill-generation.reference.template.md": 3,

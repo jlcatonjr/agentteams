@@ -15,10 +15,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
 from agentteams._utils import _slugify
+from agentteams.backup import BACKUP_DIR_NAME
 from agentteams._ingest_authority import has_list_or_table as _has_list_or_table
 from agentteams._ingest_authority import parse_authority_sources as _parse_authority_sources
 from agentteams.tool_version_source import version_source_errors
@@ -233,9 +236,9 @@ def _first_paragraph(text: str) -> str:
         next_stripped = lines[i + 1].strip() if i + 1 < n else ""
         is_boundary = (
             stripped.startswith(("#", ">", "|"))
-            or _SETEXT_OR_HR_RE.match(stripped)
+            or _SETEXT_OR_HR_RE.fullmatch(stripped)
             or _LIST_MARKER_RE.match(stripped)
-            or (not para and bool(_SETEXT_OR_HR_RE.match(next_stripped)))  # setext heading text
+            or (not para and bool(_SETEXT_OR_HR_RE.fullmatch(next_stripped)))  # setext heading text
         )
         if is_boundary:
             if para:
@@ -334,10 +337,14 @@ def _supplement_from_directory(desc: dict[str, Any], project_path: Path) -> dict
 
     # Supplement tools with dependency manifest contents
     existing_names = {t.get("name", "").lower() for t in desc.get("tools", [])}
-    for dep in parse_dependency_manifests(project_path):
+    added_from: Counter[str] = Counter()
+    for dep, source in _manifest_tools(project_path):
         if dep["name"].lower() not in existing_names:
             desc.setdefault("tools", []).append(dep)
             existing_names.add(dep["name"].lower())
+            added_from[source] += 1
+    for source, count in added_from.items():  # provenance: which manifest put tools into the brief
+        print(f"[ingest] tools from {source}: {count}", file=sys.stderr)
 
     # Detect primary_output_dir from common patterns if not set
     if "primary_output_dir" not in desc:
@@ -515,7 +522,12 @@ def parse_dependency_manifests(project_path: Path, *, max_depth: int = 2) -> lis
     Returns:
         List of tool dicts with name, version (if available), and category.
     """
-    tools: list[dict[str, Any]] = []
+    return [dep for dep, _source in _manifest_tools(project_path, max_depth=max_depth)]
+
+
+def _manifest_tools(project_path: Path, *, max_depth: int = 2) -> list[tuple[dict[str, Any], str]]:
+    """:func:`parse_dependency_manifests`, each tool paired with its manifest's project-relative path."""
+    tools: list[tuple[dict[str, Any], str]] = []
     seen: set[str] = set()
 
     parsers: list[tuple[str, Any]] = [
@@ -534,7 +546,7 @@ def parse_dependency_manifests(project_path: Path, *, max_depth: int = 2) -> lis
                     name_lower = dep["name"].lower()
                     if name_lower not in seen:
                         seen.add(name_lower)
-                        tools.append(dep)
+                        tools.append((dep, manifest_path.relative_to(project_path).as_posix()))
             except (OSError, ValueError, KeyError):
                 continue  # CH-24: skip unreadable / malformed / missing-key manifests
 
@@ -670,6 +682,7 @@ def _walk_depth(path: Path, max_depth: int = 3) -> list[Path]:
     results: list[Path] = []
     for root, dirs, files in os.walk(path):
         depth = len(Path(root).relative_to(path).parts)
+        dirs[:] = [d for d in dirs if d not in _PRUNE_DIRS]
         if depth >= max_depth:
             dirs.clear()
         for fname in files:
@@ -677,7 +690,11 @@ def _walk_depth(path: Path, max_depth: int = 3) -> list[Path]:
     return results
 
 
-_PRUNE_DIRS = {"node_modules", ".git", "__pycache__", ".venv", "venv", ".tox", "dist", "build", "vendor"}
+#: Installed packages, build output, and scratch / backup / report trees whose stale manifest copies would add tools.
+_PRUNE_DIRS = {"node_modules", ".git", "__pycache__", ".venv", "venv", ".tox", "dist", "build", "vendor",
+               "tmp", BACKUP_DIR_NAME, ".agentteams-fleet", ".pytest_cache", ".mypy_cache"}
+#: Public name for the set above, for modules that extend it instead of restating it (CH-05).
+PRUNE_DIRS: frozenset[str] = frozenset(_PRUNE_DIRS)
 
 
 def _find_manifests(project_path: Path, filename: str, max_depth: int) -> list[Path]:
@@ -690,7 +707,8 @@ def _find_manifests(project_path: Path, filename: str, max_depth: int) -> list[P
     (e.g. ``packages/foo/package.json``).
 
     Well-known non-source directories (``node_modules``, ``.venv``, ``vendor``,
-    etc.) are pruned before descent to prevent installed-package pollution.
+    ``tmp``, ``.agentteams-backups``, etc.) are pruned before descent to prevent
+    installed-package and stale-copy pollution.
     """
     results: list[Path] = []
     for root, dirs, files in os.walk(project_path):
@@ -825,7 +843,7 @@ def validate(description: dict[str, Any]) -> list[str]:
         errors.append("project_goal is required and must not be empty")
 
     for component in description.get("components", []):
-        if not re.match(r"^[a-z0-9\-]+$", component.get("slug", "")):
+        if not re.fullmatch(r"^[a-z0-9\-]+$", component.get("slug", "")):
             errors.append(
                 f"Component slug must be lowercase alphanumeric with hyphens: {component.get('slug')!r}"
             )
@@ -834,6 +852,13 @@ def validate(description: dict[str, Any]) -> list[str]:
     for tool in description.get("tools", []):
         if isinstance(tool, dict):
             errors.extend(version_source_errors(tool))
+
+    from agentteams.agent_runtime import AgentRuntimeError, parse as _parse_agent_runtime  # #508
+
+    try:
+        _parse_agent_runtime(description)
+    except AgentRuntimeError as exc:
+        errors.append(str(exc))
 
     return errors
 

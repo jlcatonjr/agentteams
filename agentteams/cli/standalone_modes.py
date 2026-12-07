@@ -311,6 +311,12 @@ def run_standalone_modes(
             from agentteams.cli.itest_tripwire import tripwire_notes
 
             messages = list(messages) + tripwire_notes()
+            from agentteams.frameworks._claude_egress_check import egress_wiring_notes
+
+            messages += egress_wiring_notes(Path(wiring_root))  # advisory: booleans only, never the exit status
+            from agentteams.frameworks._claude_wiring_check import runtime_drift
+
+            messages += runtime_drift(Path(wiring_root), manifest)  # advisory: model/effort drift, exit-neutral
         elif framework == "grok":
             from agentteams.frameworks._grok_sandbox_emit import verify_grok_sandbox_wiring
 

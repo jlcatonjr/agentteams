@@ -46,9 +46,18 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
                                          # same constitutional weight and must be tracked too.
     "agentteams/cli/decision_chain.py",  # the decisions log's hash chain (deletion detection)
     "agentteams/cli/decision_text.py",   # binds a signed row's conditions/evidence (text_digest)
+    "agentteams/cli/decision_expiry.py",  # a signed row's expires_at, which the gate enforces
+    "agentteams/cli/gates_only.py",  # the gates-only mode: Ed25519-only clearances, no waivers
     "agentteams/governance_logs.py",     # the one appender of signed decision rows: lock, chain-break,
                                          # check_log and forged-record guards, confirm-time prefix (#470)
     "agentteams/cli/decision_lineage.py",  # C-2: derives_from lineage, so a rename can't evade a HALT
+    "agentteams/cli/decision_authors.py",  # C-5: the approver roster and the one roster check the gate uses
+    "agentteams/cli/open_halts.py",  # C-2: the public listing of open HALTs, judged by the gate's own scan
+    "agentteams/cli/sign_decision_refusals.py",  # --sign-decision's pre-key refusals (author roster, open HALT)
+    "agentteams/cli/key_retirement.py",  # C-5: a retired verify key verifies only its signed snapshot
+    "agentteams/cli/key_retirement_verb.py",  # --retire-verify-key: what the snapshot keeps, each signature verified
+    "agentteams/signing_switch.py",  # C-2/C-5: is_governed (decides fail-closed signing), the switch reads and the
+                                     # symlink refusal the decision gate reads its log and switch through
     "agentteams/cli/action_ids.py",      # C-2/C-5: which rows clear an action, which HALTs block it
     "agentteams/scan.py",                # C-4: the deterministic content scanner
     "agentteams/scan_operational.py",    # C-4: which pipeline-written JSON the scanner exempts
@@ -56,8 +65,10 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/unfenced.py",            # C-1: constraint ratchet
     "agentteams/front_matter_merge.py",  # C-3: capability comparison
     "agentteams/front_matter_reconcile.py",
+    "agentteams/front_matter_widening.py",  # C-3: which --reconcile-apply changes widen a grant (strict read)
     "agentteams/cli/adopt_merge_gate.py",  # C-3 + Rule 15: the one gated path that extends an
                                            # orchestrator's `agents:` grant under --merge
+    "agentteams/cli/reconcile_apply_gate.py",  # C-3: what clears a capability widening by --reconcile-apply
     "agentteams/data/goose-readfs-mcp.py",  # C-3 on Goose: the read-only file server; read-only by
                                             # construction, so any change to it must be a reviewed re-record
     "agentteams/data/codex-role-gate.py",  # C-3 on Codex: the PreToolUse role gate (write_policy orchestrator-only);
@@ -119,6 +130,60 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     # one sibling emitter left unpinned, so a silent edit dropping a control-plane entry weakened
     # every emitted goose/macOS boundary without tripping --verify-integrity or E4.
     "agentteams/frameworks/_goose_sandbox_emit.py",
+    "agentteams/frameworks/_goose_egress.py",
+    "agentteams/ollama_filter.py",
+    # collab-watch (SEC-2026-11-30-collab-watch-design, condition 7): the GET-only allowlist and backends, the
+    # request budget, the config and watchlist validator, the one untrusted-text sanitizer, the state directory's
+    # worktree refusal, the outputs (the tracking issue's guards), the poll's outbox ordering, and the
+    # CLI's agent-session refusal. A silent edit to any of them widens what the unattended service reads or writes.
+    "agentteams/collab_watch/budget.py",
+    "agentteams/collab_watch/cli.py",
+    "agentteams/collab_watch/clock.py",
+    "agentteams/collab_watch/config.py",
+    "agentteams/collab_watch/fetch.py",
+    "agentteams/collab_watch/outputs.py",
+    "agentteams/collab_watch/poll.py",
+    "agentteams/collab_watch/proc.py",
+    "agentteams/collab_watch/sanitize.py",
+    "agentteams/collab_watch/state.py",
+    # Notice drafts and the operator-only send (condition 5; SEC-2026-11-30-collab-watch-send-impl): the draft
+    # allowlists (targets, recipients, mentions, references, the content scan) and the clearance digest, the send
+    # verb's agent-session and tty refusals and its spend-before-gh order, the two GitHub writes, the send gate (exact
+    # PASS, exact-id HALT retraction, signed log, the operator's Ed25519 target grant), and send.sh, which refuses an
+    # agent session and execs the verb with a clean environment.
+    "agentteams/collab_watch/drafts.py",
+    "agentteams/collab_watch/send.py",
+    "agentteams/collab_watch/writes.py",
+    "agentteams/cli/collab_send_gate.py",
+    "agentteams/data/collab_watch/send.sh.template",
+    # The operator-run installer (condition 7; SEC-2026-11-30-collab-watch-design 3, 8, 10, 11): the agent-session and
+    # tty refusals, the gh pin and token-withholding auth display, the snapshot's copy, manifest, seal and the
+    # verify_snapshot check every unit run starts with, and the unit renderers and their templates (the -I snapshot
+    # interpreter, the 300 s floor, the escaping). A silent edit to any of them changes what the unattended service runs.
+    "agentteams/collab_watch/install.py",
+    "agentteams/collab_watch/pins.py",
+    "agentteams/collab_watch/terminal.py",   # the operator-only check send and install share
+    "agentteams/collab_watch/wheel_record.py",   # a wheel install's copy is held to its dist-info RECORD
+    "agentteams/collab_watch/snapshot.py",
+    "agentteams/collab_watch/units.py",
+    "agentteams/data/collab_watch/launchd.plist.template",
+    "agentteams/data/collab_watch/systemd.service.template",
+    "agentteams/data/collab_watch/systemd.timer.template",
+    # Phase 2, the tool-less model reviewer (SEC-2026-11-30-collab-watch-reviewer-design, Pins): the verdict parser,
+    # caps, injection screen and private-repository gate with its fixed system prompt; the barrier selftest and its
+    # Goose record; the keychain read; the child's sandbox profile, environment, egress and key hygiene; the fixed
+    # provider list and vetted Goose releases (Rule S-10); the installer's Goose pin and key step; the config schema;
+    # and activity.py, whose *_untrusted fields are the reviewer's only input. A silent edit to any of them changes
+    # what leaves the machine or what the model's verdict can do.
+    "agentteams/collab_watch/activity.py",
+    "agentteams/collab_watch/reviewer.py",
+    "agentteams/collab_watch/review_gate.py",
+    "agentteams/collab_watch/selftest.py",
+    "agentteams/collab_watch/keystore.py",
+    "agentteams/collab_watch/review_child.py",
+    "agentteams/collab_watch/providers.py",
+    "agentteams/collab_watch/review_install.py",
+    "agentteams/schemas/collab-watch-config.schema.json",
     # The Codex runner emitter (Phase 1a/1b, 2026-10-08): builds .codex/confined-run.example.sh (the launcher
     # flags, CODEX_HOME placement, the in-launcher self-probe) and pins the role gate's hash. A silent edit
     # dropping a --protect, the self-probe or the gate's pin check weakens every emitted Codex boundary.
@@ -182,6 +247,13 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     # Template only: this repository has no installed copy until an operator wires one.
     "agentteams/templates/universal/hooks/work-summary-stop.py",
     "agentteams/frameworks/_work_summary_hook_emit.py",
+    # The optional gate firing counter (2026-11-28). Once an operator wires it, the script runs on
+    # every agent call, outside the sandbox. It only appends a row to a file outside the project; a
+    # silent edit could make it block calls, record prompts, or write elsewhere, and would ship to
+    # every Claude team with a devops-bloat agent. The emitter decides which teams get it and keeps
+    # its example apart from the gate's. Template only: no installed copy here until wired.
+    "agentteams/templates/universal/hooks/gate-firing-counter.py",
+    "agentteams/frameworks/_gate_firing_hook_emit.py",
     ".claude/hooks/constitutional-gate.py",                          # this repo's installed Claude hook
     ".github/hooks/constitutional-gate.py",                          # this repo's installed copilot hook
     # Exception-governance hardening (2026-W38). These carry constitutional weight now:
@@ -365,6 +437,7 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/cli/clearance_binding.py",      # the sha-bound clearance check operator scripts gate on
     "agentteams/cli/sandbox_effects.py",        # Rule 15/D7: the seven sandbox-relaxation kinds + token vocabulary
     "agentteams/sandbox_tokens.py",             # Rule 15/D7: the grant-token spelling sandbox_effects re-exports
+    "agentteams/slugs.py",                      # the slug checks, relied on by the pinned gates that import it
     "agentteams/cli/sandbox_relaxation_gate.py",  # Rule 15/D7: the Ed25519 gate for turning a sandbox off / widening
     "agentteams/cli/s10_exempt_gate.py",         # Rule 15: the Ed25519 gate for the S-10 local-repository carve-out
     "agentteams/cli/s10_deprecation_gate.py",    # Rule 15: the Ed25519 gate for the S-10 cooldown deprecation (#592)
@@ -372,6 +445,10 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/cli/dev_merge.py",               # the signed integration-branch merge authorization and --merge-pr
     "agentteams/cli/dev_merge_commands.py",      # resolves the governance dir (verify-key store) for --merge-pr
     "agentteams/cli/dev_merge_release.py",       # --merge-pr's release-mechanics, pin and enforcement-code refusals (1.3.2)
+    "agentteams/cli/managed_merge.py",           # #602: the signed managed-repository merge authorization and verifier
+    "agentteams/cli/managed_merge_commands.py",  # #602: resolves the governance dir for the managed-merge verbs
+    "agentteams/cli/merge_authorization_switch.py",  # #602: both merge authorizations' flags (an edit could reroute --pr)
+    "agentteams/cli/signed_authorization.py",    # #602: the merge authorizations' shared file checks, verify and signer
     "agentteams/manifest_format.py",             # _REPO_ID_RE: the workspace binding --merge-pr checks (1.3.2: import tree)
     "agentteams/update_lock.py",                 # imported by --merge-pr's toolchain group (1.3.2: import tree)
     "agentteams/cli/commands_output.py",         # --merge-pr's output helpers (1.3.2: import tree)
@@ -382,6 +459,7 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/cli/__init__.py",                # runs on every agentteams.cli import, before the gate (1.3.2)
     "agentteams/frameworks/__init__.py",         # runs when the gate's s10 check imports frameworks._sandbox_emit (1.3.2)
     "agentteams/prompt_roots.py",                # imported by the gate's s10 check on the --merge-pr route (1.3.2)
+    "agentteams/drift.py",                       # dev: signing_switch imports is_interop_marker on the --merge-pr route
     "agentteams/cli/toolchain_group_commands.py",  # resolves the governance dir for both signed-file verbs
     "agentteams/cli/os_sandbox_switch.py",      # D7/S1: decides WHEN that gate engages (an edit could step around it)
     "agentteams/sandbox_state.py",              # D7: SandboxState, its record, and the fail-toward-on previous state
@@ -568,7 +646,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     # because their repository pins agentteams; an unpinned edit could quietly lift every lock.
     "agentteams/_fleet_locks.py",
     # Scanner public-hash exemptions (2026-11-12, #460). _scan_public_hashes decides which high-entropy tokens
-    # the C-4 credential detector suppresses (lockfile SRI bodies, GitHub commit-URL SHAs); an unpinned edit could
+    # the C-4 credential detector suppresses (lockfile SRI bodies, GitHub commit-URL SHAs, labelled git ids, SSH key
+    # fingerprints, PEM public-key bodies); an unpinned edit could
     # widen it into a blanket credential exemption.
     "agentteams/_scan_public_hashes.py",
     "agentteams/integrity.py",           # self, so removing an entry is itself detectable

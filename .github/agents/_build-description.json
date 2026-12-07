@@ -57,7 +57,6 @@
   "reference_key_convention": "AuthorYear",
   "memory_index_extra_dirs": [
     "agentteams/templates",
-    "examples",
     "docs_src/why",
     "docs_src/contribute"
   ],
@@ -94,7 +93,7 @@
     }
   ],
   "style_rules": [
-    "stdlib-only: no external dependencies in agentteams/ (pytest is dev-only; the agentteams[research] and agentteams[signing] extras are the two disclosed exceptions -- both lazily imported so the base install stays dependency-free)",
+    "stdlib-only in agentteams/ except `jsonschema` (a declared runtime dependency); pytest is dev-only; the agentteams[research] and agentteams[signing] extras are lazily imported, so neither is needed by the base install",
     "All public functions must have docstrings with Args/Returns/Raises",
     "Type annotations required on all public function signatures",
     "Templates use `{UPPER_SNAKE_CASE}` for auto-resolved placeholders and `{MANUAL:UPPER_SNAKE_CASE}` for human-required",
@@ -292,6 +291,7 @@
     "level": "scan"
   },
   "pr_management": true,
+  "legacy_plan_folder": true,
   "git_workflow": {
     "branch_model": "integration",
     "integration_branch": "dev",

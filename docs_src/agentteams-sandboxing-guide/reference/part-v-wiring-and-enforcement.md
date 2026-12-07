@@ -25,6 +25,15 @@ Read-only, output-only verifiers close the "looks confined, enforces nothing" ga
 live-config secrets:
 
 - `claude.verify_sandbox_wiring` — was the settings block merged (and the escape-hatch left closed)?
+- `_claude_egress_check.egress_wiring_notes` — advisory lines `--check-wiring` adds for a Claude team: a
+  `sandbox.network.strictAllowlist` in the project settings is named IGNORED (Claude Code honours it only in
+  user or managed settings); the user settings file `~/.claude/settings.json` either sets it to `true`, does
+  not (`UNCONFINED`, with how to confine), or could not be read (`UNKNOWN`: missing, a symlink, over 1 MiB,
+  malformed), and `NOT IN EFFECT` unless `sandbox.enabled` is `true` and `allowUnsandboxedCommands` `false` in the
+  effective settings (local, then project, then user); for a sandboxed team, whether the emitted `WebFetch` ask
+  rule is merged; and a `WebFetch` allow rule or a `bypassPermissions` default mode, which may skip ask prompts. It reads those
+  files only, starts no process, prints no settings value and never changes the exit status. Managed
+  settings and an outer `confine-run.sh` wrapper are not checked.
 - `_goose_sandbox_emit.verify_goose_sandbox_wiring` — **platform-honest**: on **Linux** it verifies
   `sandbox/confine-run.sh` is present and returns `ENFORCEABLE` (noting it must still be wrapped); on
   **Windows** it is exit-neutral "NOT ENFORCEABLE HERE"; on **macOS** it checks the Seatbelt

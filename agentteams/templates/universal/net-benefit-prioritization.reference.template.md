@@ -12,7 +12,7 @@ SECTION MANIFEST
 How this team decides **which item to do first** when a plan or metaplan holds two or more
 development or remediation items. Dependency order (`depends_on`, Workflow 0A waves) says what
 *may* run; this rubric says what is *worth* running first. It is the procedure behind the
-prioritization clause of the plan rule (Rule 9 in the instructions file, Rule 10 in the
+prioritization clause of the plan rule ("Every request must generate a plan", in the instructions file and in the
 orchestrator) and behind Workflow 0C steps 1, 3 and 6.
 
 Every item gets four ratings. The order is computed from them, never set by hand.
@@ -100,7 +100,7 @@ that once, in C; do not also lower p for the same reason.
    rationale is not accepted.
 2. The plan's `@adversarial` audit checks every rating against its rationale and the anchors
    above, and recommends a revision where one does not hold. `@adversarial` is read-only: the
-   orchestrator applies an accepted revision after re-checking its evidence (Rule 14).
+   orchestrator applies an accepted revision after re-checking its evidence (an auditor's evidence is a claim to re-check, not ground truth).
 3. The ratings **and the `depends_on` edges between rated items** are **frozen** when the plan's
    pre-execution audit closes (for a metaplan, at the end of Workflow 0C step 5). Any later change
    is recorded in the item's `notes` with the old value, the new value and the reason. Edges are

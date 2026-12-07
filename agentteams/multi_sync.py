@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import shlex
 import sys
 import tempfile
@@ -51,6 +52,7 @@ from agentteams.frameworks._sandbox_emit import (
 from agentteams.frameworks._write_roots import PROJECT_ROOT_KEY
 from agentteams.frameworks.registry import FRAMEWORK_IDS, FRAMEWORKS, agents_dir_for
 from agentteams.interop import export_to_cai, import_from_cai
+from agentteams.interop_helpers import instructions_path
 from agentteams.interop_grant_check import ProjectionPolicy
 from agentteams.sync_baseline import load_baseline, write_baseline
 from agentteams.sync_classifier import Action, Classification, classify_sync
@@ -284,10 +286,16 @@ def _write_store_sentinel(root: Path, framework: str, *, dry_run: bool) -> list[
 
 
 def _projected_privilege_manifest(root: Path, framework: str, privilege: dict[str, Any]) -> dict[str, Any]:
-    """Build the privilege-bearing manifest a projection renders the boundary from (P00: carries ``os_sandbox``)."""
+    """Build the privilege-bearing manifest a projection renders the boundary from (P00: carries ``os_sandbox``).
+
+    Raises:
+        ValueError: An exclusive goose egress reaching Ollama unfiltered (``checked_goose_egress``, as build_manifest).
+    """
+    from agentteams.frameworks._goose_egress import checked_goose_egress
     from agentteams.host_features import merge_profile_features
 
     profile = privilege.get("privilege_profile")
+    checked_goose_egress(privilege.get("goose_egress_proxy"), framework, profile)  # F4: sync refuses it too
     manifest: dict[str, Any] = {
         "project_name": "SyncedTeam",
         "privilege_profile": profile,
@@ -483,30 +491,22 @@ def _changed_paths_since(root: Path, since: str) -> list[str] | None:
 def _detect_changed_frameworks(
     root: Path, frameworks: list[str], since: str
 ) -> list[str]:
-    """Map changed paths to the frameworks whose agents directories moved."""
+    """Map changed paths to the frameworks whose agents directory or instruction file moved (#462)."""
     changed_paths = _changed_paths_since(root, since)
     if changed_paths is None:
         return list(frameworks)  # conservative: can't tell → sync all
     root = Path(root)
-    rels: dict[str, str] = {}
-    for fw in frameworks:
-        try:
-            rel = framework_agents_dir(root, fw).resolve().relative_to(root.resolve())
-            rels[fw] = str(rel)
-        except (ValueError, OSError):
-            rels[fw] = ""
     hit: list[str] = []
     for fw in frameworks:
-        rel = rels[fw]
-        prefix = "" if rel in ("", ".") else rel + "/"
-        for p in changed_paths:
-            if prefix and p.startswith(prefix):
-                hit.append(fw)
-                break
-            if not prefix:  # root-level agents dir: match top-level files
-                if "/" not in p:
-                    hit.append(fw)
-                    break
+        agents = framework_agents_dir(root, fw)
+        try:
+            rel = str(agents.resolve().relative_to(root.resolve()))
+        except (ValueError, OSError):
+            rel = ""
+        prefix = "" if rel in ("", ".") else rel + "/"  # "": a root-level agents dir matches top-level files
+        inst = os.path.relpath(instructions_path(agents, fw), root).replace(os.sep, "/")  # edit, add or delete
+        if any(p == inst or (p.startswith(prefix) if prefix else "/" not in p) for p in changed_paths):
+            hit.append(fw)
     return hit
 
 
@@ -624,7 +624,7 @@ def _reconcile(
 # ---------------------------------------------------------------------------
 
 def _check_projected_write_roots(
-    root: Path, privilege: dict[str, Any], frameworks: list[str], accepted: list[str] | None,
+    root: Path, privilege: dict[str, Any], frameworks: list[str], accepted: list[str] | None, notice: bool = True,
 ) -> None:
     """Apply the generation-time write-root policy to a projection (follow-up #2).
 
@@ -638,7 +638,8 @@ def _check_projected_write_roots(
     """
     from agentteams.sandbox_state import effective_sandbox_state
 
-    if not any(effective_sandbox_state(_projected_privilege_manifest(root, fw, privilege)).os for fw in frameworks):
+    # A list, not a short-circuiting any(): every framework's manifest refusal (F4 goose egress) fires before a write.
+    if not any([effective_sandbox_state(_projected_privilege_manifest(root, fw, privilege)).os for fw in frameworks]):
         return  # P00: no projected boundary consumes the roots
     from agentteams.cli.write_root_policy import live_claude_allow_write
     from agentteams.frameworks._write_roots import (
@@ -655,7 +656,7 @@ def _check_projected_write_roots(
         need = unaccepted_external_roots(roots, project_root=project_root, baseline=baseline,
                                          accepted=accepted or [])
         for r in roots:
-            if r != "." and is_external_root(r, project_root):
+            if notice and r != "." and is_external_root(r, project_root):
                 print(f"  !  SANDBOX WIDENING [{fw}]: projected allowWrite includes external root "
                       f"{r!r} (source: brief workspace_write_roots).", file=sys.stderr)
         if need:
@@ -821,7 +822,7 @@ def sync_init(
     pin_dir = framework_agents_dir(root, pin)
     refuse_missing_pin(pin_dir, pin)
     seed = export_to_cai(pin_dir, pin)
-    refuse_unsafe_pin_instructions(root, {"pinned_framework": pin, "frameworks": fws}, seed)
+    refuse_unsafe_pin_instructions(root, {"pinned_framework": pin, "frameworks": fws}, seed, existing_hub_dir=canonical_dir)
     # C2: capture the pin's brief privilege posture into the team-level canonical block so it
     # persists in team.cai.json and projection re-emits each framework's OS boundary.
     priv = _read_brief_privilege(root)
@@ -900,6 +901,8 @@ def run_sync(
     changed = _detect_changed_frameworks(root, fws, anchor)
     if not changed:
         return SyncResult(note="no framework changed since last sync")
+    if early := _read_brief_privilege(root):  # F4: a refused projection (write root, egress) stops before any write
+        _check_projected_write_roots(root, early, fws, accepted_write_roots, notice=False)   # the later pass prints
 
     refuse_missing_pin(framework_agents_dir(root, pin), pin)
     refuse_unsafe_pin_instructions(root, pin_doc, load_canonical(canonical_dir))

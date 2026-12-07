@@ -4,7 +4,7 @@ One JSON file per server under ``agentteams/templates/mcp/``. Each is a valid ``
 plus catalogue-only keys (:data:`CATALOG_KEYS`) that are removed before the entry reaches the manifest:
 
 * ``catalog_default`` — ``True`` for the first-party read-only servers (``agentteams-recall``,
-  ``agentteams-gitread``), which are on wherever MCP is enabled for the framework; ``False`` for opt-in templates
+  ``agentteams-gitread``, ``agentteams-knowledge``), which are on wherever MCP is enabled for the framework; ``False`` for opt-in templates
   (``github-read``, ``github-write``, ``fetch``);
 * ``role_scope`` — the agent slugs the server suits, intersected with the team's roster; a group token from
   :data:`ROLE_GROUPS` (``@workstream-experts``) stands for every agent in that manifest list;

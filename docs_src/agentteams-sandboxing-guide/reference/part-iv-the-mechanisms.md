@@ -13,8 +13,11 @@ files even inside a write root, plus the whole `.claude` dir so it cannot be ren
 replaced — F-4, mechanism-verified, product-unverified), `denyRead`/`allowRead` (for `exclusive`), and the
 `allowUnsandboxedCommands: false` escape-hatch closure. Claude Code applies it natively once the operator
 merges the example into their live `settings.json`. **The block emits no network/egress directive** —
-claude network confinement is Claude Code's own product default, which agentteams neither emits nor
-verifies.
+on purpose: Claude Code ignores `sandbox.network.strictAllowlist` in project settings, and under a
+user-level strict allowlist a project's own `allowedDomains` are inert, so a project block would read as a
+boundary it is not. `--check-wiring` reports whether the user settings set a strict allowlist (it does not
+confine anything itself). Because neither the block nor the gate covers `WebFetch`, the same branch adds
+`"WebFetch"` to `permissions.ask`: every fetch prompts once merged.
 
 The block is **inert until merged** — agentteams ships an *example*, never writes the operator's
 `settings.json`. `verify_sandbox_wiring` (P1-3) is the read-only, output-only check that the block was
@@ -29,9 +32,10 @@ actually merged; it reports booleans and never echoes live-settings secrets.
 ## SB11 — Mechanism B: the native macOS boundaries (goose Seatbelt; claude Seatbelt)  ✅/⚙
 
 For `goose` on **macOS**, `goose_sandbox_output_files` emits a `sandbox.sb` Seatbelt profile
-(`sandbox-exec`) that `deny file-write*` outside the write roots, `deny network*` **by default** (an
-egress-proxy allow for ONE endpoint is behind an explicit flag), and — for `exclusive` — `deny
-file-read*` of the protected set. It ships an **inert** `config.yaml.agentteams.example` carrying
+(`sandbox-exec`) that `deny file-write*` outside the write roots. For `exclusive` it also emits
+`deny network*`, with one loopback egress allowed only when `goose_egress_proxy` is set, and `deny
+file-read*` of the protected set. A `confined` profile leaves egress open, so the team can reach its
+LLM. It ships an **inert** `config.yaml.agentteams.example` carrying
 `GOOSE_SANDBOX`, which the operator merges. An explicit `sys.platform == "darwin"` guard ensures this
 path emits **only** on macOS; off macOS it returns `[]` — not "no boundary" (Linux uses the launcher of
 SB12), only Windows has none.
@@ -41,6 +45,37 @@ host — a green *emission* test means "the profile is shaped right," never "it 
 
 *Source:* `agentteams/frameworks/_goose_sandbox_emit.py:333` `goose_sandbox_output_files`, `:350`
 (darwin guard); `_seatbelt_path_expr`.
+
+### Seatbelt profile dialect: what was measured
+
+These were measured with `sandbox-exec` on Darwin 25.5 (2026-11-23), using minimal profiles:
+`(allow default)` plus the rule under test, and the deny it overrides where needed. Anyone writing or reviewing an emitted profile should know them, because most of them fail
+silently:
+
+- **Bounded counts match nothing.** In a `#"..."` regex, a bounded count (measured: `{32}`) silently
+  matches nothing, so a deny rule that uses one fails open, and an allow rule never allows. Backslash
+  escapes (`\.`), character classes (`[.]`, `[0-9a-f]`) and `+` work. `tests/test_seatbelt_regex_dialect.py` fails any `(regex`
+  literal under `agentteams/` that uses a count.
+- **Long strings don't load.** A string literal longer than about 900 to 1,100 characters makes the
+  profile fail to load, with "Error reading string". Split a long path list into several rules.
+- **`(vnode-type REGULAR-FILE)` works inside `require-all`.**
+- **Paths are case-sensitive, APFS isn't.** A protected name needs a two-case class, as the nested-`.git`
+  rule does (`[gG][iI][tT]`).
+- **Hard links.** Seatbelt checks a hard link's source path.
+- **No DNS, no names.** A process can't resolve a host name when no DNS socket is allowed. Give loopback
+  by address (`127.0.0.1`): with `(remote ip "localhost:*")` allowed and no DNS socket, `127.0.0.1` still
+  connects. The rule itself still names `localhost`, the only host form Seatbelt accepts there.
+- **Ollama relays.** Ollama's `/api/pull` of a model named `host/ns/x` tries to fetch from `host`
+  (measured with Ollama 0.40.16). The chat endpoints don't auto-pull an unknown model. A profile that lets
+  an agent reach Ollama directly therefore has a channel off the machine. The render warns when an
+  `exclusive` egress can reach Ollama (`agentteams/frameworks/_goose_egress.py`; see
+  [Goose privileges](../../goose-privileges.md)).
+
+The first failing rule was blamed on the backslash. It also used `{32}`, and the count turned out to be the
+real cause.
+
+*Source:* measured by the operator's management team, 2026-11-23, Darwin 25.5; `@security`
+SEC-2026-11-23-im-sealed-mail-B and -C.
 
 ## SB12 — Mechanism C: the framework-neutral launcher (Linux `bwrap` + macOS `sandbox-exec`)  ✅/⚙
 

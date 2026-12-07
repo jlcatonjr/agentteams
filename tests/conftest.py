@@ -375,6 +375,18 @@ def _no_real_operator_key_dir(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_gate_firings_log(tmp_path_factory, monkeypatch):
+    """No test may read the operator's real gate firing log: the catch ledger looks for one by default.
+
+    Tests that want the real derivation (tests/test_gate_firing_counter.py) restore it themselves.
+    """
+    import agentteams.gate_catch_ledger as ledger
+
+    monkeypatch.delenv("AGENTTEAMS_GATE_FIRINGS_LOG", raising=False)
+    monkeypatch.setattr(ledger, "_claude_config_dir", lambda: tmp_path_factory.getbasetemp() / "no-claude-config")
+
+
+@pytest.fixture(autouse=True)
 def _no_real_hmac_key_dir(tmp_path_factory, monkeypatch):
     """No test may read the operator's real ~/.config/agentteams/keys/<kind>-hmac.key (hmac-key-autoresolve).
 
@@ -387,3 +399,19 @@ def _no_real_hmac_key_dir(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(sl, "hmac_fingerprint_dir", lambda: tmp_path_factory.getbasetemp() / "no-hmac-fingerprints")
     monkeypatch.setattr(sl, "_location_cache", {})
     monkeypatch.setattr(sl, "_warned_both", set())
+
+
+@pytest.fixture(autouse=True)
+def _no_real_user_claude_settings(tmp_path_factory, monkeypatch):
+    """No in-process test reads the operator's real ~/.claude/settings.json through the --check-wiring egress report.
+
+    This patch reaches only the test process. A test that runs ``--check-wiring`` in a subprocess must pass a
+    temporary ``HOME`` (and ``USERPROFILE``) itself, as tests/test_mcp_runner_wiring.py and
+    tests/test_gate_interpreter_pin.py do.
+    Tests that want a user settings file point HOME at a temporary directory and restore the path function
+    themselves (tests/test_claude_egress_check.py).
+    """
+    import agentteams.frameworks._claude_egress_check as egress
+
+    monkeypatch.setattr(egress, "_user_settings_path",
+                        lambda: tmp_path_factory.getbasetemp() / "no-user-home" / ".claude" / "settings.json")

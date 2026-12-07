@@ -109,7 +109,7 @@ def _schema(field_names: list[str] | None, csv_path: Path) -> str:
         return "runtime"
     missing = [c for c in _REQUIRED_COLUMNS if c not in field_names]
     raise ValueError(f"plan-steps CSV {csv_path} is missing required columns: {missing} (the 11-column form), "
-                     "and it is not the Rule 9 form either (step,agent,action,inputs,outputs,status,notes)")
+                     "and it is not the plan-rule form either (step,agent,action,inputs,outputs,status,notes)")
 
 
 def _from_runtime(row: dict[str, str]) -> PlanStep:

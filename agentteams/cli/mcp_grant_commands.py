@@ -69,7 +69,7 @@ def run_sign_mcp_direct_grant(args: argparse.Namespace) -> int:
         if not 1 <= days <= G.MAX_DAYS:
             raise ProposalError(f"--grant-days must be 1-{G.MAX_DAYS}")
         max_writes = int(getattr(args, "max_writes", None) or 50)
-        if not (G._KEY_ID_RE.match(getattr(args, "key_id", None) or "")):
+        if not (G._KEY_ID_RE.fullmatch(getattr(args, "key_id", None) or "")):
             raise ProposalError("--key-id must name the operator key (letters, digits, . _ -)")
         now = datetime.now(UTC).replace(microsecond=0)
         record = {"grant_id": secrets.token_hex(8), "agent": agent, **binding, "issued": now.isoformat(),

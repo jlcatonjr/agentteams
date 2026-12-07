@@ -19,8 +19,10 @@ This reference defines the **supported public API surface** (documented modules 
 | [`render`](render.md) | Resolve templates and produce rendered agent file content |
 | [`placeholder_scan`](placeholder-scan.md) | `SETUP-REQUIRED.md` lists every `{MANUAL:}` token in the emitted text; one rule for every scanner |
 | [`emit`](emit.md) | Write rendered agent files to disk safely |
+| [`emit_report`](emit-report.md) | The run's printed reports: the dry-run report and the generation summary (carved from emit) |
 | [`fences`](fences.md) | Section-fencing internals (regexes, MergeResult, fenced merge, shrink detection) — carved from emit |
 | [`fence_baseline`](fence-baseline.md) | Per-fence digests of what agentteams authored, so a fence unedited since generation takes a shrinking template update instead of being preserved |
+| [`project_text_carry`](project-text-carry.md) | Carries a team's hand-written paragraphs out of a template-owned fence (the orchestrator's old workflow section, the hygiene reference's project rules) instead of leaving them only in the `.lost` side file |
 | [`fence_twins`](fence-twins.md) | Drops an unfenced pre-fencing copy of a fenced section only on proof (git-derived lineage corpus or the fenced copy); keeps and flags the rest |
 | [`fence_twin_acks`](fence-twin-acks.md) | Operator ledger that acknowledges a kept twin: it turns that twin's fleet REVIEW into a notice, is bound to the twin's exact text and never drops anything |
 | [`whole_body_migration`](whole-body-migration.md) | Retires a legacy whole-body `content` fence beside the fences the render still has, keeping or flagging non-template text; reports a section present twice |
@@ -73,6 +75,7 @@ This reference defines the **supported public API surface** (documented modules 
 |--------|------|
 | [`enrich`](enrich.md) | Default-value audit and context-aware placeholder enrichment |
 | [`memory-index`](memory-index.md) | Lexical (BM25) search index for work summaries and documentation |
+| [`memory_index_query_log`](memory-index-query-log.md) | Opt-in, local log of real `--query-index` calls (brief key `memory_index_query_log`); never committed |
 | [`memory-index-incremental`](memory-index-incremental.md) | In-place single-document index patching; declines conservatively to a full rebuild |
 | [`memory-index-store`](memory-index-store.md) | On-disk layout of the committed index: compact lines, size-capped native shards read without reassembly |
 | [`memory-index-surfaces`](memory-index-surfaces.md) | The index across a project's surfaces: all-surface refresh, query fallback, finding the brief, coverage report |
@@ -106,8 +109,12 @@ This reference defines the **supported public API surface** (documented modules 
 | [`man`](man.md) | Generate and validate the project man-page source |
 | [`handoff_payloads`](handoff_payloads.md) | Typed handoff payload substrate for plan `.steps.csv` artifacts |
 | [`plan_steps`](plan_steps.md) | Tolerant reader for plan `.steps.csv` artifacts |
+| [`plan_header`](plan-header.md) | A short header for plans and reports (type, date, week, topic, state, outcome), written and checked by the tool |
+| [`plan_paths`](plan-paths.md) | Where plans live: the tracked `plans/` folder, then the earlier plan folder, a plan in both read once |
+| [`plan_scan`](plan-scan.md) | Pre-commit scan of staged `plans/` files; a secret or a home-directory path refuses the commit |
 | [`plan_steps_todo`](plan-steps-todo.md) | TodoWrite projection of plan `.steps.csv` (CSV is canonical; TodoWrite is the projection) |
 | [`liaison_logs`](liaison-logs.md) | Cross-repository coordination logs and artifacts |
+| [`coord`](coord.md) | Structured file-backed cross-agent & cross-repo handoffs, Maildir bus, and zero-token reactive watcher |
 | [`mcp_need`](mcp-need.md) | Agent MCP-need protocol under the orchestrator-only switch: the procedure reference and the need register |
 | [`mcp_catalog`](mcp-catalog.md) | The catalogue of foundational MCP servers (`agentteams/templates/mcp/`) and its expansion into `mcp_servers` |
 | [`governance_logs`](governance-logs.md) | Well-formedness check (`--verify-integrity`) and the validated, append-only `append_row` for the governance CSV logs |
@@ -121,9 +128,15 @@ This reference defines the **supported public API surface** (documented modules 
 | [`prompt_roots`](prompt-roots.md) | Prompt-root change detection: per-fence hashes in the build-log, `PROMPT-ROOT CHANGED` warning, `--strict-prompt-roots` (detection only) |
 | [`parallel_plan`](parallel-plan.md) | Parallelisation analysis over a plan's `depends_on` column |
 | [`plan_priority`](plan-priority.md) | Expected-net-benefit ordering of plan items (severity, breadth, cost, confidence) |
+| [`ref_branch`](ref-branch.md) | The default-branch ref: read files from it, and report how far behind and how recently fetched a checkout is |
+| [`script_census`](script-census.md) | Scripts under one or more folders: an inventory with every omission counted, and which files are copies |
+| [`script_census_check`](script-census-check.md) | Which script families and fragments recur, with declared exceptions and a content-keyed baseline; exits 1 on a new one |
+| [`script_census_rules`](script-census-rules.md) | Families and repeated fragments among inventoried scripts, by rules the repository writes; slow patterns are stopped |
+| [`doc_overlap`](doc-overlap.md) | Repeated passages across Markdown files: detect, move to a docs-site snippet, and hold a baseline |
 | [`sandbox_handoff`](sandbox-handoff.md) | Operator handoff scripts: the reviewable `.sh` plus hash-checked command a sandboxed agent gives the operator for work the sandbox refuses |
 | [`feature_inventory`](feature-inventory.md) | Generated inventory of the shipped feature surface |
 | [`front_matter_reconcile`](front-matter-reconcile.md) | Report (and optionally apply) template-vs-deployed YAML front-matter divergence |
+| [`front_matter_widening`](front-matter-widening.md) | Whether a reconcile change widens a capability grant, read strictly |
 | [`front_matter_baseline`](front-matter-baseline.md) | The three-way front-matter merge's baseline (what agentteams authored, version 2) and the guard that restores dropped hand-written handoffs |
 | [`template_pins`](template-pins.md) | Trust root for installed template digests (`--pin-templates`) |
 
@@ -134,6 +147,7 @@ This reference defines the **supported public API surface** (documented modules 
 | [`host_features`](host-features.md) | Parse / validate `<ns>:<feature>` opt-in subselector tokens for emission gating |
 | [`sandbox_state`](sandbox-state.md) | Effective OS/WASM sandbox state (`os_sandbox` switch precedence), its build-log record, the previous state |
 | [`sandbox_tokens`](sandbox-tokens.md) | The WASM grant-token spelling and read-path grammar (stdlib-only leaf; re-exported by `cli/sandbox_effects`) |
+| [`slugs`](slugs.md) | The shared agent-slug and safe-name checks, applied with `fullmatch` so a trailing newline is refused |
 | [Workspace Privilege Scoping](workspace-privilege-scoping.md) | Opt-in `privilege_profile` / `claude:sandbox` — emit Claude Code's OS-level write-confinement sandbox (feature page) |
 | [`rank_conformance`](rank-conformance.md) | AP-2 rank-conformance validator — an agent's declared `tools:` must not exceed what its taxonomy rank (orchestrator / governance / domain / expert) permits (C-3) |
 | [`baseline`](baseline.md) | Deterministic SHA-256 emission baselines (capture / diff) used by regression tests |
@@ -162,6 +176,8 @@ This reference defines the **supported public API surface** (documented modules 
 | [`proposal_runner`](proposal-runner.md) | Orchestrator-only-writes pilot (P4a): the out-of-session runner that alone holds the ledger key and serves the orchestrator's queue |
 | [`runner_wasm`](runner-wasm.md) | The runner's `sandbox: wasm` jails: `wasm:<lang> <path>` commands run as the pinned wasmtime in a fresh OS wrap, and the `wasm-to-os-switch` gate (WASM P12) |
 | [`sealed_result`](sealed-result.md) | Seals the orchestrator's runner results (in the session-readable `.agentteams-status/` tree) to the process that queued each request |
+| [`ollama_filter`](ollama-filter.md) | The loopback filter in front of Ollama: the only route a Goose `exclusive` egress may give an agent to Ollama (inference routes, one pinned model) |
+| [`collab_watch`](collab-watch.md) | A GitHub collaboration monitor the operator runs: GET-only reads on an exact allowlist, blockers and coauthor activity in a local inbox, a counts-only notification, and an optional tracking issue in the team's own repository |
 | [`git_exec`](git-exec.md) | The one git core: argv, run, and the read-only hardening against repo-planted config |
 | [`source_provenance`](source-provenance.md) | Which agentteams code is running (kind, commit, branch, dirty, on_remote), recorded in build-log.json and printed by `--version` |
 | [`user_regions`](user-regions.md) | The user-editable Notes/Rules regions of generated files, carried across `--overwrite` (P5a) |
@@ -171,6 +187,8 @@ This reference defines the **supported public API surface** (documented modules 
 | [`bridge_subagents_goose`](bridge-subagents-goose.md) | Per-agent Goose stub-recipe emitter (bridge:`<src>`-to-goose:subagents) |
 | [`bridge_sources`](bridge-sources.md) | Source-team inventory, file collection, hashing + bridge-freshness check (framework-aware) |
 | [`term_index`](term-index.md) | **Beta.** Term register, occurrence index and checks (`--term-check`; researchteam-compatible) |
+| [`term_governance`](term-governance.md) | **Beta.** The governance term register and its two checks over the shipped templates |
+| [`security_gate`](security-gate.md) | The gate's read-only lookups for an embedding project: `check_clearance`, `latest_security_decision`, `latest_security_waiver` |
 | [`hooks_emit`](hooks-emit.md) | Claude hooks settings + recursion-bounded guard emitter (bridge:copilot-vscode-to-claude:hooks) |
 | [`instructions_split`](instructions-split.md) | Cache-aware CLAUDE.md layout: preamble + boundary + dynamic stanza (bridge:copilot-vscode-to-claude:cache-split) |
 | [`schedule_emit`](schedule-emit.md) | `/schedule` routine spec emitter (bridge:copilot-vscode-to-claude:schedule) |
@@ -196,9 +214,15 @@ This reference defines the **supported public API surface** (documented modules 
 | [`canonical`](canonical.md) | Durable exploded on-disk canonical agent format — the hub `multi_sync` reconciles through |
 | [`capability_map`](capability-map.md) | Canonical tool-scope vocabulary and framework ↔ canonical capability mapping, shared by `interop` and this family |
 | [`agent_doc_sync`](agent-doc-sync.md) | `--sync-agent-docs`: propagates each agent's `AGENTTEAMS-LEARNED` block across its `.github`/`.claude`/`.goose` copies (three-way baseline outside the project, content gates, no file creation) |
+| [`knowledge_refresh`](knowledge-refresh.md) | `--knowledge-refresh`: lists where agent files went stale, at commit, push, merge and session close |
+| [`knowledge_refs`](knowledge-refs.md) | The paths an agent file cites (backticked or Markdown links) and who owns each line: template, learned block, Project-Specific Notes, other unfenced prose |
+| [`knowledge_hooks`](knowledge-hooks.md) | The knowledge-refresh blocks for `pre-commit`, `pre-push`, `post-merge` and `post-rewrite` |
+| [`knowledge_report`](knowledge-report.md) | The text and JSON forms of a knowledge-refresh report, and what a `Stop` hook asks |
+| [`knowledge_session`](knowledge-session.md) | `--knowledge-session`: an agent CLI with the knowledge check before and after |
 | [`learned_blocks`](learned-blocks.md) | Pure-text parse/compose/verify of the learned block in markdown agent files and goose recipes |
 | [`branch_inventory`](branch-inventory.md) | `--branch-inventory`: read-only branch classification (ancestry, Merged-by-PR via the GitHub API, holds) and a leased deletion plan |
 | [`branch_model`](branch-model.md) | Brief `git_workflow`: trunk or integration-branch model; the integration rows and reference; the integration branch the branch tools keep |
+| [`agent_runtime`](agent-runtime.md) | Brief `agent_runtime`: model and reasoning effort per role (orchestrator, subagents, per agent) on every provider; default effort medium |
 | [`github_management`](github-management.md) | Brief `github_management`: the constitution's GitHub management section (gh/git by role; never consent to a gate prompt) |
 | [`release_required_checks`](release-required-checks.md) | `python -m agentteams.release_required_checks`: switch the default branch's required checks when a release renames a CI job (fingerprint-approved `--apply`, backup and `--restore`) |
 | [`agent_refactor_codes`](agent-refactor-codes.md) | Brief `agent_refactor`: the opt-in AR-01..AR-10 violation-code section for `@agent-refactor`, with the AR-05 line budget |

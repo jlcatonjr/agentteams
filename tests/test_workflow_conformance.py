@@ -425,6 +425,20 @@ def test_shell_writes_and_subagent_messages() -> None:
     assert events[0]["plan_artifact"] == "steps"
 
 
+def test_the_tracked_plan_folder_holds_plan_artifacts() -> None:
+    """A plan in the tracked ``plans/<week>/`` folder is a plan artifact; one under another ``plans/`` folder is not."""
+    lines = _claude(
+        {"type": "tool_use", "id": "t1", "name": "Write", "input": {"file_path": "/w/plans/2026-W48/p.plan.md"}},
+        {"type": "tool_use", "id": "t2", "name": "Bash",
+         "input": {"command": "python -m agentteams.plan_steps write_steps plans/2026-W48/p.steps.csv"}},
+        {"type": "tool_use", "id": "t3", "name": "Write", "input": {"file_path": "/w/docs/plans/2026-W48/p.plan.md"}},
+    )
+    events = workflow_trace.normalise("claude", lines, work_tree="/w", session_slug="s")["events"]
+    assert [(e["path"], e["plan_artifact"]) for e in events] == [
+        ("plans/2026-W48/p.plan.md", "plan"), ("plans/2026-W48/p.steps.csv", "steps"),
+        ("docs/plans/2026-W48/p.plan.md", None)]
+
+
 def test_restating_the_final_check_heading_is_not_recursion() -> None:
     """Two announcements with no action between are one entry; re-entry after an action is a FAIL."""
     restated = _score([{"kind": "workflow", "workflow": "11"}, {"kind": "workflow", "workflow": "11"},
@@ -459,3 +473,33 @@ def test_a_one_model_panel_is_accepted_and_every_draw_deviations_are_flagged() -
     ok = [{**r, "conforming": 5, "first_deviations": []} for r in results]
     clean = conformance_report.build_conformance_report(RC, {"draws": 5, "min_conforming": 4}, panel, ok)
     assert conformance_report.check_conformance_report(clean, RC, TEMPLATE) == []
+
+
+# --- the index/procedures split ----------------------------------------------------------------------------
+
+def test_every_live_workflow_parses_required_steps_from_the_procedures() -> None:
+    """The steps come from the procedures reference; every live workflow still has a required invocation."""
+    assert workflow_spec.check_live_workflows_have_steps(TEMPLATE) == []
+
+
+def test_the_bare_index_has_no_steps_and_is_caught() -> None:
+    """Negative control: parsing the orchestrator template alone (the index) finds no steps to check."""
+    bare = (ROOT / workflow_spec.TEMPLATE_REL).read_text(encoding="utf-8")
+    problems = workflow_spec.check_live_workflows_have_steps(bare)
+    assert "Workflow 1: no required invocation parsed" in problems
+    assert len(problems) >= 10
+
+
+def test_a_missing_procedures_fence_is_refused() -> None:
+    """Negative control: a reference without its fence cannot be spliced in silently."""
+    bare = (ROOT / workflow_spec.TEMPLATE_REL).read_text(encoding="utf-8")
+    with pytest.raises(ValueError):
+        workflow_spec.with_procedures(bare, "no fence here")
+
+
+def test_scenarios_refuse_the_bare_index() -> None:
+    """Negative control: the orchestrator template alone (the index) holds no steps, so it is refused."""
+    bare = (ROOT / workflow_spec.TEMPLATE_REL).read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="workflow steps missing"):
+        workflow_spec.build_workflow_scenarios(bare, {"agent_slug_list": sorted(CORE)})
+    assert workflow_spec.build_workflow_scenarios(TEMPLATE, {"agent_slug_list": sorted(CORE)})

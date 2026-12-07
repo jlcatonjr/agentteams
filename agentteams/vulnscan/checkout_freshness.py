@@ -112,21 +112,30 @@ def _deps_at(repo: Path, ref: str, rel: str) -> set[tuple[str, str, str]] | None
     return {(d.ecosystem, d.name.lower(), d.version) for d in m.deps}
 
 
-def _freshness_section(fresh: list[dict[str, Any]]) -> str:
-    """Return the summary's ``## Checkout freshness`` section (after the per-repository sections), or ""."""
-    if not fresh:
+def _freshness_section(fresh: list[dict[str, Any]], mirrors: str = "") -> str:
+    """Return the summary's ``## Checkout freshness`` section (after the per-repository sections), or "".
+
+    ``mirrors`` is the run's scan-mirror tally line (:func:`.scan_mirror.choose_all`, "" with ``scan_mirror`` off),
+    printed under the heading.
+    """
+    if not fresh and not mirrors:
         return ""
-    lines = ["## Checkout freshness (read-only: as of each repository's last fetch)", "",
-             "| Repository | Branch | Behind origin/HEAD | Last fetch | Findings already fixed upstream | Scanned |",
-             "|---|---|---|---|---|---|"]
+    lines = ["## Checkout freshness (read-only: as of each repository's last fetch)", ""]
+    lines += [f"{mirrors}.", ""] if mirrors else []
+    if fresh:
+        lines += ["| Repository | Branch | Behind origin/HEAD | Last fetch | Findings already fixed upstream | Scanned |",
+                  "|---|---|---|---|---|---|"]
     for r in fresh:
         behind = r.get("error") or ("no origin/HEAD" if r["behind"] is None else str(r["behind"]))
         age = "never" if r["fetch_age_h"] is None else f"{r['fetch_age_h']:.0f}h ago"
         lines.append(f"| `{r['repo']}` | `{r['branch']}` | {behind} | {age} | {r['fixed_upstream']} |"
                      f" {r.get('scanned', 'checkout')} |")
-    lines += ["", "A finding noted *fixed upstream (checkout behind)* is gone from that file at `origin/HEAD`: "
-              "pull the checkout. It stays in the findings and is not counted as fixed. *Scanned* says whether the "
-              "scan read the checkout or its default-branch mirror (config `scan_mirror`, refreshed today).", ""]
+    if fresh:
+        lines += ["", "A finding noted *fixed upstream (checkout behind)* is gone from that file at `origin/HEAD`: "
+                  "pull the checkout. It stays in the findings and is not counted as fixed. *Scanned* says whether "
+                  "the scan read the checkout or its default-branch mirror (config `scan_mirror`): refreshed today, "
+                  "or *stale* (the last good mirror, when today's refresh failed), whose findings fixed since then "
+                  "still show.", ""]
     from agentteams.vulnscan import publish   # lazy, as in effectiveness: publish imports the executor
 
     return publish.rewrite_paths("\n".join(lines))

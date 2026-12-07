@@ -310,7 +310,7 @@ def test_s10_l3_never_holds_a_fix_silently(tmp_path: Path) -> None:
         probe = f"set -u\n{body}\nhandle_binary {shlex.quote(str(node))}\n"
         proc = subprocess.run([BASH, "-c", probe, "x", *args], capture_output=True, text=True, env=env, check=False)
         assert proc.stdout.startswith(want), (args, proc.stdout, proc.stderr)
-    assert "--allow-fresh if the vulnerability scan flagged" in subprocess.run(
+    assert "--allow-fresh if this runtime is vulnerable (scan-reported or recorded advisory)" in subprocess.run(
         [BASH, "-c", f"set -u\n{body}\nhandle_binary {shlex.quote(str(node))}\n", "x"],
         capture_output=True, text=True, env=env, check=False).stdout
 

@@ -6,6 +6,7 @@ that the reference-section heading is a parameter (``skip_heading``) instead of 
 
 CEILING (do not soften): matching finds forms, not meanings. An occurrence is a place where a registered
 form appears, not evidence that the term is used in its defined sense. Standard library only.
+Python: >=3.11; 3.10 best-effort, not tested. It imports nothing from agentteams, so it can be vendored.
 """
 from __future__ import annotations
 

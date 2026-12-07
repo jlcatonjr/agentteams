@@ -34,15 +34,12 @@ Input hints follow the ``mcp_hints`` item shape in
 
 from __future__ import annotations
 
-import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from agentteams.mcp_need import REFUSE, USE_CLI, USE_RUNNER_PATH
+from agentteams.slugs import AGENT_SLUG_RE as _SLUG_RE  # an agent slug, when no roster is given
 from agentteams.write_policy import ORCHESTRATOR_SLUGS
-
-#: An agent slug, when no roster is given (direct callers).
-_SLUG_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 BUILD_MCP = "BUILD_MCP"
 USE_DIRECT_API = "USE_DIRECT_API"

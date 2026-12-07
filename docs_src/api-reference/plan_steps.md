@@ -52,9 +52,61 @@ for finding in findings:
 
 ---
 
+### `write_steps(path, rows, fieldnames=None)`
+
+Writes `rows` as a whole steps CSV, replacing any file at `path`. Returns `None`.
+
+- The text is checked before the file is touched, and the write is a rename: a refusal leaves an existing file as
+  it was.
+- A file whose header line ends in CRLF is written with CRLF throughout. A symlink stays a link.
+- Raises `ValueError`, writing nothing, when there are no rows and no `fieldnames`, a row has a key outside
+  `fieldnames`, or a `status` is not `pending`, `in_progress`, `done`, `blocked` or the legacy `completed` (an
+  empty status included). A table with no `status` column is not checked.
+- Raises `PermissionError` when the file is read-only.
+
+To change one step of an existing table, use `update_step` or `set_step`: they keep every other row as it is.
+
+---
+
+### `update_step(path, step, **fields)`
+
+Sets `fields` on one step by rewriting that row only. Returns `None`. Any column may be set. With no fields it
+looks the step up and writes nothing.
+
+- Every other byte of the file is kept: line endings, blank lines, quoting, and rows that are themselves malformed.
+- The step id is matched with surrounding spaces ignored.
+- Raises `KeyError` when `step` is empty or not in the file.
+- Raises `ValueError`, writing nothing, when a field is not a header column, a `status` is outside the vocabulary
+  above, the id names more than one row, the header repeats a column, or the target row has more cells than the
+  header.
+- Raises `PermissionError` when the file is read-only.
+
+---
+
+### `set_step(path, step, *, status, note, append_note)`
+
+Sets one step's status, its notes, or both, and returns the updated row. It rewrites that row only: every other
+byte of the file is kept, including line endings, blank lines, and other rows that are themselves malformed.
+(`update_step` does the same for any column and also accepts the legacy `completed`, which `set_step` does not
+write.) The result is checked before anything is written, and the write is a
+rename. Use it, or the `--set` command below, instead of a one-off script that edits the CSV.
+
+It refuses, and leaves the file unchanged, when:
+
+- the status is not one of `pending`, `in_progress`, `done`, `blocked` (compared case-insensitively; the legacy
+  `completed` is read by the tools but is not written);
+- the step id names no row (`KeyError`) or more than one row (ids are compared with surrounding spaces ignored);
+- the step's row has more cells than the header, which is what an unquoted comma produces;
+- nothing is given to set, both `note` and `append_note` are given, or the appended note is empty;
+- the header repeats a column, or lacks the column being set (`status`, or `notes` for a note).
+
+`note` replaces the step's notes. `append_note` adds to them after `"; "`.
+
+---
+
 ### `validate(path)`
 
-Checks a steps CSV against the Rule 9 contract and returns `(errors, warnings)`.
+Checks a steps CSV against the plan rule's contract and returns `(errors, warnings)`.
 
 - **Errors**, only when the file is unusable: no `step` column and no legacy `step_id` either.
 - **Warnings**, under warn-first:
@@ -69,6 +121,11 @@ Checks a steps CSV against the Rule 9 contract and returns `(errors, warnings)`.
 
 CLI (`main(argv)`): `python -m agentteams.plan_steps --check STEPS.csv [...]` prints `ERROR`/`WARNING` lines and exits 1 only on an
 error. Workflow 11 Part A runs it on the session's steps CSVs.
+
+`python -m agentteams.plan_steps --set STEPS.csv STEP [--status S] [--note TEXT | --append-note TEXT]` updates one
+step through `set_step`. It prints `OK <file>: step <id> status=<status>` and exits 0, or prints an `ERROR` line and
+exits 1 when the update is refused. `--check` and `--set` cannot be combined. A step id that begins with `-`
+followed by a letter cannot be given on the command line on every Python version; call `set_step` for those.
 
 ### `runnable(steps)`
 

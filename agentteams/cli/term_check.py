@@ -17,21 +17,28 @@ Exit codes: 0 no defect, advisory mode, or nothing checked | 1 at least one defe
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
 from agentteams import term_index as ti
-from agentteams.unfenced import _FENCE_BEGIN_RE, _FENCE_END_RE
+from agentteams.unfenced import FENCE_BEGIN_RE, FENCE_END_RE, validate_fences
+
+#: Every character but a line feed: what blanking replaces with a space, so offsets and line breaks are kept.
+_BLANK = re.compile(r"[^\n]")
 
 
 def fence_scan(text: str) -> tuple[str, str | None]:
     """Keep only the text inside well-formed ``AGENTTEAMS`` fences, as the fence engine reads them.
 
     Markers follow the fence engine's grammar (``<!-- AGENTTEAMS:BEGIN <sid> v=N -->`` …
-    ``<!-- AGENTTEAMS:END <sid> -->``). Everything outside a fence, and the marker lines themselves, become
-    spaces of the same length, so offsets and line breaks are kept and a blanked line is a paragraph break.
-    When the fences are not well formed (an unclosed, nested or mismatched fence, or an END without a
-    BEGIN) **nothing** is kept: a broken marker must never widen the scan into user-editable text.
+    ``<!-- AGENTTEAMS:END <sid> -->``), parsed by :func:`agentteams.unfenced.validate_fences`, the parser the
+    merge engine uses. Everything outside a fence, and the marker lines themselves, become spaces of the same
+    length, so offsets and line breaks are kept and a blanked line is a paragraph break. When the fences are not
+    well formed (an unclosed, nested or mismatched fence, a repeated section id, or an END without a BEGIN)
+    **nothing** is kept: a broken marker must never widen the scan into user-editable text. The gate is
+    stricter than the merge engine in two ways: it refuses an END outside any fence, and a line carrying both a
+    BEGIN and an END marker (the engine ignores the first and reads the second as one marker).
 
     Args:
         text: A rendered agent file or template, with ``\\n`` line breaks.
@@ -39,25 +46,20 @@ def fence_scan(text: str) -> tuple[str, str | None]:
     Returns:
         ``(kept, problem)``: the filtered text, and ``None`` or a description of the fence defect.
     """
-    out, open_sid, problem = [], None, None
-    for n, line in enumerate(text.split("\n"), 1):
-        begin, end = _FENCE_BEGIN_RE.search(line), _FENCE_END_RE.search(line)
-        if begin and problem is None:
-            if open_sid is not None:
-                problem = f"line {n}: fence '{begin.group('sid')}' opens inside '{open_sid}'"
-            open_sid = begin.group("sid")
-        elif end and problem is None:
-            if end.group("sid") != open_sid:
-                problem = f"line {n}: END '{end.group('sid')}' does not close " + (
-                    f"'{open_sid}'" if open_sid else "an open fence")
-            open_sid = None
-        else:
-            out.append(line if open_sid is not None else " " * len(line))
-            continue
-        out.append(" " * len(line))
-    if problem is None and open_sid is not None:
-        problem = f"fence '{open_sid}' has no END marker"
-    return ("\n".join(" " * len(line) for line in text.split("\n")) if problem else "\n".join(out)), problem
+    spans = validate_fences(text)
+    # Split on "\n" only: a "\r" or other break between the two markers does not make them two lines here.
+    both = next((n for n, line in enumerate(text.split("\n"), 1)
+                 if FENCE_BEGIN_RE.search(line) and FENCE_END_RE.search(line)), None)
+    if both and not isinstance(spans, str):
+        spans = f"line {both}: a BEGIN and an END marker on one line"
+    if isinstance(spans, str):
+        return _BLANK.sub(" ", text), spans
+    out, pos = [], 0
+    for span in spans:
+        out += [_BLANK.sub(" ", text[pos:span.body_start]), text[span.body_start:span.body_end]]
+        pos = span.body_end
+    out.append(_BLANK.sub(" ", text[pos:]))
+    return "".join(out), None
 
 
 def fenced_only(text: str) -> str:
@@ -73,9 +75,11 @@ def fenced_only(text: str) -> str:
 
 
 #: How agentteams reads a team's register: fenced text only, no reference-list sections, no source check.
-#: The generator differs from the module default because the fence filter changes what is indexed.
+#: The generator differs from the module default because the fence filter changes what is indexed. ``/2``: the
+#: filter now parses with the merge engine's parser, which can keep different text for the same input; an index
+#: built under ``/1+fenced`` is then reported as an advisory REBUILD rather than a STALE hand edit.
 TEAM_CONFIG = ti.TermIndexConfig(
-    generator="agentteams-term-index/1+fenced",
+    generator="agentteams-term-index/1+fenced/2",
     region_filter=fenced_only,
     rebuild_hint="--term-check checks live; it reads no committed index",
     glossary_hint="Check it: agentteams --term-check <agents dir>.",
@@ -99,8 +103,8 @@ def _fence_findings(root: Path) -> tuple[list, list]:
         text = raw.decode("utf-8", errors="replace").replace("\r\n", "\n") if raw else ""
         problem = fence_scan(text)[1]
         if problem:
-            ends = {m.group("sid") for m in _FENCE_END_RE.finditer(text)}
-            generated = any(m.group("sid") in ends for m in _FENCE_BEGIN_RE.finditer(text))
+            ends = {m.group("sid") for m in FENCE_END_RE.finditer(text)}
+            generated = any(m.group("sid") in ends for m in FENCE_BEGIN_RE.finditer(text))
             (defects if generated else reviews).append(("FENCE", f"{ti.shown(rel)}: {problem}; the file was not scanned"))
     return defects, reviews
 

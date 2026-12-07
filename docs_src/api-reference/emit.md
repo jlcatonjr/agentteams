@@ -163,7 +163,7 @@ Write rendered files to `output_dir`.
 - `shrink_policy` (`str`, keyword-only) — *(T2.D5)* Behaviour when a fenced-region merge would lose concrete references (paths, identifiers, list items). One of:
     - `"preserve"` (default): keep the existing enriched body for any fence the new render would shrink, while still applying template updates to non-shrinking fences. Respectful and non-destructive — no content is lost and the write is not blocked. Preserved fences are recorded in `MergeResult.sections_preserved`.
     - `"warn"`: log the shrink notice into `EmitResult.notices` and proceed with the smaller content (recoverable via the `.lost.<sid>.md.agentteams-bak` sidecar when `backup_path` is set).
-    - `"halt"`: log the notice, refuse the write, and append the path to `EmitResult.shrink_blocked`. Use to enforce strict fence-content preservation for self-team daily runs.
+    - `"halt"`: log the notice, refuse the write, and append the path to `EmitResult.shrink_blocked`. No `.lost` sidecar is written (nothing is replaced) and the notice says `not written`; the CLI exits 1 on a real run with any blocked file. Use to enforce strict fence-content preservation for self-team daily runs.
     - `"allow"`: suppress notices and write the smaller content silently. Use for one-time recovery when a previous halt was over-cautious.
 
     The fence-id allowlist `_LIVE_DATA_FENCES` (`threat_intelligence`, `threat_data`, `framework_data`) is exempt from the shrink heuristic — those fences are filled each run from live CISA KEV / NVD / OSV feeds or the framework-research snapshot, and their rotation is expected behavior, not user-content deletion. The canonical history for these fences is the cache JSON (`references/security-vulnerability-watch.json`), not the embedded snapshot.
@@ -186,7 +186,7 @@ Write rendered files to `output_dir`.
 
 ### `print_summary(result, manifest)`
 
-> *Source: `agentteams/emit.py`*
+> *Source: `agentteams/emit_report.py` (re-exported from `agentteams/emit.py`; see [`emit_report`](emit-report.md))*
 
 Print a human-readable summary of an emit operation to stdout.
 
@@ -202,7 +202,7 @@ Print a human-readable summary of an emit operation to stdout.
 
 `stream` defaults to `sys.stdout`. `--dry-run --json` passes the *real* stdout explicitly, because the CLI has redirected `sys.stdout` to stderr for that run so progress narration cannot corrupt the JSON document — see `agentteams.cli.json_mode`.
 
-> *Source: `agentteams/emit.py`*
+> *Source: `agentteams/emit_report.py` (re-exported from `agentteams/emit.py`; see [`emit_report`](emit-report.md))*
 
 Print the structured dry-run plan recorded on `EmitResult.dry_run_report`.
 

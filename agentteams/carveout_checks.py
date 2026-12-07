@@ -89,7 +89,7 @@ def clause_problems(root: Path, registry: dict) -> list[Problem]:
         if not isinstance(entry, dict):
             continue
         for clause in _str_list(entry.get("relaxes")) or []:
-            m = _CLAUSE_RE.match(clause)
+            m = _CLAUSE_RE.fullmatch(clause)
             if m and int(m.group("num")) in numbers and m.group("letter") not in RELAXABLE_RULE15_CLAUSES:
                 out.append(Problem(str(entry.get("id")), "unrelaxable", f"'{clause}' lifts a clause of the "
                                    "constraint-relaxing-authorizations rule other than (b); never allowed"))

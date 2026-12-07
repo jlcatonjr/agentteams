@@ -82,3 +82,31 @@ def test_tolerates_results_missing_optional_fields(tmp_path: Path) -> None:
 
     assert has_attributable_events(Minimal()) is False
     assert write_report(Minimal(), tmp_path) is None
+
+
+def test_the_real_emit_result_carries_what_the_report_reads() -> None:
+    """The report read fields the emit result never had, so kept and orphaned sections were never
+    recorded (2026-12-02 investigation). Pin the contract against the real class, not a stand-in."""
+    from agentteams.emit import EmitResult
+
+    result = EmitResult()
+    assert not has_attributable_events(result)
+    for name in ("sections_preserved", "sections_orphaned", "fence_injected", "skipped_legacy"):
+        assert getattr(result, name) == [], name
+    result.sections_preserved.append("navigator.agent.md: rules")
+    assert has_attributable_events(result)
+    assert "- PASS: preserved `navigator.agent.md: rules`" in build_report(result)
+
+
+def test_orphaned_sections_and_retrofits_are_recorded(tmp_path: Path) -> None:
+    from agentteams.emit import EmitResult
+
+    result = EmitResult()
+    result.sections_orphaned.append("navigator.agent.md: retired")
+    result.fence_injected.append("legacy.agent.md")
+    path = write_report(result, tmp_path)
+    assert path is not None and path.name == REPORT_NAME
+    body = path.read_text(encoding="utf-8")
+    assert "## Orphaned sections left in place" in body
+    assert "- REVIEW: orphaned `navigator.agent.md: retired`" in body
+    assert "- PASS: markers added to `legacy.agent.md`" in body

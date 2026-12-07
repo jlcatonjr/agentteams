@@ -5,6 +5,7 @@
   "description": "Input specification for the Agent Teams build_team pipeline. Describes the project, its deliverables, tools, and components to generate a complete agent team.",
   "type": "object",
   "required": ["project_goal"],
+  "definitions": {"agentRuntimeEffort": {"description": "Reasoning effort: a neutral level (low, medium, high, xhigh, max; default medium), or an object {\"default\": <neutral level>, \"<framework>\": <that provider's own level>} to reach a level only one provider offers (e.g. codex ultra). A level a provider cannot take is refused at render.", "oneOf": [{"type": "string", "enum": ["low", "medium", "high", "xhigh", "max"]}, {"type": "object", "minProperties": 1, "propertyNames": {"enum": ["default", "copilot", "claude", "copilot-vscode", "copilot-cli", "codex", "goose", "grok", "antigravity", "agents-md", "wasm"]}, "additionalProperties": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$"}}]}, "agentRuntimeModel": {"description": "Model per provider: a Claude model string, or an object keyed by claude, copilot (both Copilot adapters), copilot-vscode, copilot-cli, codex, goose, grok, antigravity. A bare model name only: never a provider, base URL or profile.", "oneOf": [{"type": "string", "minLength": 1, "maxLength": 100}, {"type": "object", "propertyNames": {"enum": ["claude", "copilot", "copilot-vscode", "copilot-cli", "codex", "goose", "grok", "antigravity"]}, "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 100}}]}, "agentRuntimeRole": {"type": "object", "additionalProperties": false, "properties": {"effort": {"$ref": "#/definitions/agentRuntimeEffort"}, "model": {"$ref": "#/definitions/agentRuntimeModel"}}}},
   "properties": {
     "project_name": {
       "type": "string",
@@ -496,10 +497,11 @@
       }
     },
     "write_policy": {"type": "string", "enum": ["default", "orchestrator-only"], "description": "Orchestrator-only-writes pilot (opt-in). \"orchestrator-only\": non-orchestrator agents are narrowed to read-only tools and return typed change/deletion proposals and command requests carrying a dispatch nonce. The orchestrator queues them for the out-of-session runner (agentteams --serve-requests, started by the operator outside every agent session), which alone holds the ledger key (a 0600 file in ~/.config/agentteams/keys) and applies them under the policy below, running commands and gates in an OS sandbox (confined_programs). Turns on the AR_WRITE_POLICY audit check and forces goose_tool_scoping \"grant\". Allowed on claude (goose is refused: Goose delegates inherit the orchestrator's write/edit/shell extensions, so the policy can't be enforced there; biographies pilot 1, agentteams #204) and, historically, goose with privilege_profile not \"cooperative\" (their session sandbox keeps the key file from the orchestrator), and on codex only when the codex:sandbox host feature is in effect (an explicit privilege_profile \"confined\" or \"exclusive\") AND Codex is launched through .codex/confined-run.example.sh, whose agentteams launcher masks the key directory and turns on a generated PreToolUse role gate (.agentteams/bin/codex-role-gate.py, wired by .codex/hooks.json) that limits spawned agents to the read-only agentteams_readfs tools (harness-level); generation can't verify that launch. Generation refuses it elsewhere."},
-    "mcp_catalog": {"type": "array", "uniqueItems": true, "items": {"type": "string", "enum": ["agentteams-recall", "agentteams-gitread", "github-read", "github-write", "fetch"]}, "description": "MCP catalogue opt-ins (agentteams/templates/mcp/). The first-party read-only servers agentteams-recall and agentteams-gitread are on by default wherever an MCP host-feature token is set; list them here only to opt in on Codex (which ignores scope). github-read, github-write and fetch are opt-in templates, emitted inert with their security metadata until the operator activates them. Each server is scoped to its role scope intersected with the roster. Under write_policy orchestrator-only nothing from the catalogue is emitted (the GitHub servers wait for P5). A GitHub id also brings in the pr-manager, pr-notifier and devops-bloat agents."},
-    "mcp_catalog_exclude": {"type": "array", "uniqueItems": true, "items": {"type": "string", "enum": ["agentteams-recall", "agentteams-gitread", "github-read", "github-write", "fetch"]}, "description": "MCP catalogue ids to leave out, including the default-on ones."},
+    "mcp_catalog": {"type": "array", "uniqueItems": true, "items": {"type": "string", "enum": ["agentteams-recall", "agentteams-gitread", "agentteams-knowledge", "github-read", "github-write", "fetch"]}, "description": "MCP catalogue opt-ins (agentteams/templates/mcp/). The first-party read-only servers agentteams-recall and agentteams-gitread are on by default wherever an MCP host-feature token is set; list them here only to opt in on Codex (which ignores scope). github-read, github-write and fetch are opt-in templates, emitted inert with their security metadata until the operator activates them. Each server is scoped to its role scope intersected with the roster. Under write_policy orchestrator-only nothing from the catalogue is emitted (the GitHub servers wait for P5). A GitHub id also brings in the pr-manager, pr-notifier and devops-bloat agents."},
+    "mcp_catalog_exclude": {"type": "array", "uniqueItems": true, "items": {"type": "string", "enum": ["agentteams-recall", "agentteams-gitread", "agentteams-knowledge", "github-read", "github-write", "fetch"]}, "description": "MCP catalogue ids to leave out, including the default-on ones."},
     "git_workflow": {"type": "object", "additionalProperties": false, "description": "Branch model (opt-in; absent means trunk). \"trunk\": feature branches merge to the default branch through PRs (today's behaviour, byte-identical render). \"integration\": feature branches merge locally into integration_branch behind a local quality gate, and the default branch advances only through a release PR (integration_branch to default, merged with a merge commit) or a hotfix PR, so cloud CI and deploys run once per release instead of once per feature. Adds references/integration-branch.reference.md and integration rows to git-operations, pr-manager and the merge and branch-lifecycle references; the branch tools then never propose integration_branch for deletion.", "properties": {"branch_model": {"type": "string", "enum": ["trunk", "integration"], "default": "trunk"}, "integration_branch": {"type": "string", "default": "dev", "pattern": "^(?!-)(?!main$)(?!master$)(?!.*\\.\\.)(?!.*(?:\\.lock(?:/|$)|/\\.|/$|//|@\\{))[A-Za-z0-9._/-]{1,200}$", "description": "Integration branch name (default dev). Must not be main or master. Validated in code by the same rule as vulnerability_scanning.base_branch, plus no '..'."}, "release_cadence": {"type": "string", "enum": ["milestone", "weekly", "on-demand"], "default": "milestone", "description": "When the release PR is opened: at a release milestone, weekly, or on demand."}}},
     "github_management": {"type": "boolean", "description": "Authorize routine GitHub management through the gh and git CLIs, allocated by role (git-operations writes, pr-manager owns the PR lifecycle, the orchestrator reads), rendered as the constitution's GitHub management section. It widens no tools: line, activates no MCP server and leaves every gate prompt in place. Default true; false renders a notice that every GitHub write goes to the operator first."},
+    "agent_runtime": {"type": "object", "additionalProperties": false, "description": "Model and reasoning effort per role, on every provider (agentteams #508; agentteams/agent_runtime.py). orchestrator: the orchestrator (and the Claude session); subagents: every other agent; agents.<slug>: a per-agent override. Effort defaults to medium for both roles and is written per agent where the provider has a per-agent key (Claude effort:, VS Code Copilot reasoning-effort:, Codex model_reasoning_effort); a provider without one is reported, never dropped silently. Codex writes model and model_reasoning_effort into a custom agent only when the brief names them for Codex (or, for effort, names the neutral level); with nothing set, its agents inherit the session's values. With no model set, each adapter keeps its default. On --update --merge, effort: merges like any front-matter key (a missing line is added where the build log has a baseline; a hand-edited value is kept and reported); model: stays a reported proposal (a capability key). An agents.<slug> effort covers only the providers it names; the others fall through to the role.", "properties": {"orchestrator": {"$ref": "#/definitions/agentRuntimeRole"}, "subagents": {"$ref": "#/definitions/agentRuntimeRole"}, "agents": {"type": "object", "propertyNames": {"pattern": "^[a-z0-9][a-z0-9-]*$"}, "additionalProperties": {"$ref": "#/definitions/agentRuntimeRole"}}}},
     "pr_management": {"type": "boolean", "description": "Add the pr-manager and pr-notifier agents (pull-request lifecycle and reviewer notification) and the devops-bloat agent (advisory review of process cost). Also implied by opting into github-read or github-write in mcp_catalog. Default false."},
     "mcp_grants": {"type": "object", "description": "Orchestrator-only-writes (R2/R5, mcp-mediated-agent-writes): agents that write and execute only through the first-party agentteams_runner MCP server, which queues for the runner. Each entry grants exact tool names, and an approval mode: staged (the orchestrator approves each write; default) or direct, which only requests direct writes: the runner applies them directly only with a verified operator-signed grant (R5); without one they stay staged. The runner then refuses that agent's artifacts on the orchestrator's queue. Requires write_policy orchestrator-only; the orchestrator can't be named.", "propertyNames": {"pattern": "^[a-z0-9][a-z0-9-]*$"}, "additionalProperties": {"type": "object", "additionalProperties": false, "required": ["tools"], "properties": {"tools": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "enum": ["write_file", "delete_file", "run_command", "request_status", "read_file_hashed"]}}, "approval": {"type": "string", "enum": ["staged", "direct"]}}}},
     "write_policy_frameworks": {"type": "array", "minItems": 1, "items": {"type": "string", "enum": ["claude", "goose", "codex"]}, "description": "Orchestrator-only-writes pilot (P5a): the frameworks the switch covers when one brief emits several. Each listed framework renders under write_policy; every other framework renders as if the switch were off and is outside the pilot's guarantee. codex is supported only when Codex is launched through .codex/confined-run.example.sh (codex:sandbox, from an explicit confined/exclusive privilege_profile); generation can't verify the launch. goose stays a valid value for compatibility but is refused at render (agentteams #204). Unset: the switch applies to the framework being generated and is refused off claude/goose/codex."},
@@ -649,6 +651,16 @@
         ["Projects/Alpha/00-scope.md", "docs/operator/runbook.md"]
       ]
     },
+    "legacy_plan_folder": {
+      "type": "boolean",
+      "default": false,
+      "description": "Opt-out, off by default. A team saves the plan rule's plan and steps CSV in the tracked folder plans/YYYY-Www/ and commits them; its instruction file carries a 'Plans are committed' section (session_work_rule) saying so. True keeps the earlier wording, tmp/by-week/YYYY-Www/ (usually gitignored), and leaves that section out of the render. Readers of plans read plans/ and tmp/by-week/ either way."
+    },
+    "memory_index_query_log": {
+      "type": "boolean",
+      "default": false,
+      "description": "Opt-in: when true, every --query-index call appends one JSON line (time, query text cut to 500 characters, k, strategy, hit count, hit paths) to .agentteams-local/memory-index-queries.jsonl at the project root. That folder holds its own .gitignore of '*', so the log is never committed (an existing .gitignore there without '*' or with a '!' line stops logging). A query the secret scanner rates high is recorded as redacted, without its text. The log stops at 5,000,000 bytes. A failure to log never changes a query's result. Off by default. Used to rerun the retrieval experiment on real queries. See docs_src/api-reference/memory-index-query-log.md."
+    },
     "memory_index_exclude": {
       "type": "array",
       "description": "Optional consumer-declared project-relative paths/globs to EXCLUDE from the durable memory index, even when they would otherwise be swept in by the built-in defaults (workSummaries/, docs_src/, references/) or by memory_index_extra_dirs. Each entry is matched against a source's project-relative posix path as a directory prefix (entry, or entry + '/') or an fnmatch glob. Use this when durable content has been relocated out of the repository (e.g. to a private work-docs repo) so its paths and content snippets are not embedded in the committed, publicly-visible index. Absolute paths are ignored. See docs_src/api-reference/memory-index.md.",
@@ -657,6 +669,11 @@
         ["workSummaries"],
         ["references/*-2026-*.adversarial.md", "references/private-notes.md"]
       ]
+    },
+    "memory_index_include_ignored": {
+      "type": "boolean",
+      "default": false,
+      "description": "Optional. In a git repository the memory index leaves out every file git ignores or cannot classify (beyond a symlinked folder, inside a nested repository, or any file when git gives no answer), so a committed index carries no snippet of it. Kept although ignored: files under workSummaries/ and references/plans/, and the exact files in memory_index_extra_files; folder and glob entries in memory_index_extra_dirs are filtered too. A symlink is kept only when its target passes as well. true keeps every file (the behaviour before the filter). Outside git it has no effect. See docs_src/api-reference/memory-index-surfaces.md."
     },
     "code_index_extra_dirs": {
       "type": "array",
@@ -777,7 +794,7 @@
     "frozen_surfaces": {
       "type": "array",
       "uniqueItems": true,
-      "items": {"type": "string", "enum": ["codex", "goose", "agents-md", "claude", "copilot-vscode", "copilot-cli", "grok", "wasm"]},
+      "items": {"type": "string", "enum": ["codex", "goose", "agents-md", "claude", "copilot-vscode", "copilot-cli", "grok", "antigravity", "wasm"]},
       "description": "Layer-2 key (constraint-relaxing-authorizations rule): the agent surfaces (framework ids) the project keeps frozen; updates leave the paths each one owns (agentteams.cli.frozen_surfaces.FROZEN_SURFACE_PATHS) to the project. The working brief is not the freeze baseline: the effect classifier takes the recorded freeze state. [] or absent freezes nothing."
     },
     "s10_cooldown_exempt_repos": {
@@ -819,6 +836,76 @@
         "map_path": {"type": "string", "description": "File name, inside each unit folder, of the unit's methodology map (e.g. interpretation.md)."}
       },
       "description": "Layer-2 key (researchteam): where the methodology-coverage check finds its units and their maps. Read by researchteam's coverage check; agentteams validates only its shape."
+    },
+    "post_production_audit": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional configuration for the post-production-auditor archetype (defaults are applied when omitted).",
+      "properties": {
+        "trigger_contract_version": {
+          "type": "string",
+          "description": "Semantic version or tag for the post-production trigger contract (default: 'v1')."
+        },
+        "bulk_mutation_threshold": {
+          "type": ["integer", "string"],
+          "description": "Minimum affected unit count that unconditionally triggers a post-production audit (default: '10')."
+        },
+        "source_of_truth_spec": {
+          "type": "string",
+          "description": "Source-of-truth specification for verification (defaults to a summary derived from authority_sources)."
+        },
+        "duplicate_cluster_cap": {
+          "type": ["integer", "string"],
+          "description": "Maximum number of identity-collision clusters included per sample set (default: '20')."
+        },
+        "audit_slug": {
+          "type": "string",
+          "description": "Slug under tmp/by-week/YYYY-Www/ for post-production audit outputs (default: 'post-production-audit')."
+        }
+      }
+    },
+    "redteam_notes": {
+      "type": "string",
+      "description": "Optional project-specific redteam probes and notes rendered into references/redteam-methodology.reference.md."
+    },
+    "coordination_protocol": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional configuration for the standard file-backed cross-agent and cross-repository coordination reference (defaults apply when omitted).",
+      "properties": {
+        "coordination_dir": {
+          "type": "string",
+          "description": "Default directory for cross-orchestrator handoff files (default: 'references/cross-orchestrator-requests')."
+        },
+        "queue_mode": {
+          "type": "string",
+          "enum": ["bilateral", "maildir"],
+          "description": "Default handoff queue mode: 'bilateral' Markdown files or 'maildir' atomic tmp/new/cur queue (default: 'bilateral')."
+        },
+        "poll_interval_seconds": {
+          "type": "integer",
+          "minimum": 5,
+          "description": "Default chained one-shot timer cadence in seconds for bounded listeners (default: 15)."
+        },
+        "max_poll_iterations": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum bounded listener iterations before stopping on an idle handoff (default: 20)."
+        },
+        "bus_dir": {
+          "type": "string",
+          "description": "Default neutral Maildir coordination bus directory outside repo trees (default: '~/.agentteams/bus')."
+        },
+        "event_log_format": {
+          "type": "string",
+          "enum": ["jsonl", "markdown"],
+          "description": "Event log representation for bilateral handoffs: append-only '.events.jsonl' (default) or legacy Markdown log."
+        },
+        "archive_on_terminal": {
+          "type": "boolean",
+          "description": "Whether terminal handoffs move automatically from active/ into archive/YYYY-Www/ (default: true)."
+        }
+      }
     }
   },
   "additionalProperties": false
