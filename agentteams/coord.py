@@ -24,9 +24,11 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import datetime as _dt
 import hashlib
+import io
 import json
 import os
 import re
@@ -35,7 +37,12 @@ import sys
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
+
+try:
+    import fcntl as _fcntl
+except ImportError:  # Windows
+    _fcntl = None  # type: ignore[assignment]
 
 from agentteams import _coord_bus, _coord_crypto, _coord_dispatch
 from agentteams.atomicio import replace_no_follow
@@ -182,9 +189,8 @@ _FRONT_MATTER_ORDER: tuple[str, ...] = (
 )
 
 
-def parse_handoff(path: Path) -> dict[str, Any]:
-    """Parse structured YAML front matter or legacy Markdown metadata from a handoff file."""
-    text = path.read_text(encoding="utf-8")
+def _parse_handoff_text(path: Path, text: str) -> dict[str, Any]:
+    """Parse structured YAML front matter or legacy Markdown metadata from already-read *text*."""
     m = _FRONT_MATTER_RE.match(text)
     if m:
         raw_fm, body = m.group(1), m.group(2)
@@ -240,26 +246,43 @@ def parse_handoff(path: Path) -> dict[str, Any]:
     }
 
 
+def parse_handoff(path: Path) -> dict[str, Any]:
+    """Parse structured YAML front matter or legacy Markdown metadata from a handoff file."""
+    return _parse_handoff_text(path, path.read_text(encoding="utf-8"))
+
+
 def _events_path_for(handoff_path: Path, parsed: dict[str, Any] | None = None) -> Path:
     info = parsed if parsed is not None else (parse_handoff(handoff_path) if handoff_path.is_file() else {})
     ev_name = info.get("events_file") or f"{handoff_path.stem}.events.jsonl"
     return handoff_path.parent / ev_name
 
 
+def _parse_events_text(text: str) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        events.append(json.loads(stripped))
+    return events
+
+
 def read_events(
-    handoff_path: Path, *, keyring_dir: Path | str | None = None, team: str | None = None, mode: str = "off"
+    handoff_path: Path,
+    *,
+    parsed: dict[str, Any] | None = None,
+    keyring_dir: Path | str | None = None,
+    team: str | None = None,
+    mode: str = "off",
 ) -> list[dict[str, Any]]:
     """Return all parsed JSONL events for *handoff_path* in sequence order, decrypting if requested."""
-    ev_path = _events_path_for(handoff_path)
+    ev_path = _events_path_for(handoff_path, parsed)
     if not ev_path.is_file():
         return []
-    parsed = parse_handoff(handoff_path) if (keyring_dir is not None and team) else {}
-    hid, did = str(parsed.get("id") or handoff_path.stem), str(parsed.get("directive_id") or "")
+    info = parsed if parsed is not None else (parse_handoff(handoff_path) if (keyring_dir is not None and team) else {})
+    hid, did = str(info.get("id") or handoff_path.stem), str(info.get("directive_id") or "")
     events: list[dict[str, Any]] = []
-    for line in ev_path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        ev = json.loads(line)
+    for ev in _parse_events_text(ev_path.read_text(encoding="utf-8")):
         if keyring_dir is not None and team and (mode != "off" or isinstance(ev.get("encryption"), dict)):
             ev = _coord_crypto.decrypt_event_record(ev, handoff_id=hid, keyring_dir=keyring_dir, team=team, directive_id=did, mode=mode)
         events.append(ev)
@@ -269,6 +292,42 @@ def read_events(
 def decrypt_handoff_body(handoff_path: Path, *, keyring_dir: Path | str, team: str, mode: str = "optional") -> dict[str, Any]:
     """Decrypt an encrypted bilateral handoff body and return plaintext + C-4 inert-data notice."""
     return _coord_crypto.decrypt_handoff_body_text(parse_handoff(handoff_path), keyring_dir=keyring_dir, team=team, mode=mode)
+
+
+@contextlib.contextmanager
+def _handoff_lock(ev_path: Path) -> Iterator[None]:
+    """Acquire a cross-platform advisory lock around ``reply_handoff()`` sequence allocation."""
+    lock_path = ev_path.parent / f".{ev_path.name}.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    if _fcntl is not None:
+        fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            _fcntl.flock(fd, _fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                _fcntl.flock(fd, _fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+        return
+    deadline = time.monotonic() + 10.0
+    fd = -1
+    while True:
+        try:
+            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+            break
+        except FileExistsError:
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Timed out waiting for handoff lock {lock_path}") from None
+            time.sleep(0.02)
+    try:
+        yield
+    finally:
+        os.close(fd)
+        try:
+            lock_path.unlink()
+        except OSError:
+            pass
 
 
 def _append_event(ev_path: Path, event: dict[str, Any]) -> None:
@@ -294,6 +353,30 @@ def _last_csv_outcome(log_csv: Path, handoff_id: str) -> str | None:
     return last
 
 
+def _migrate_legacy_coord_csv(log_csv: Path) -> None:
+    """Upgrade legacy 4-column coordination CSVs (missing ``handoff_id``) atomically in place."""
+    if not log_csv.is_file() or log_csv.stat().st_size == 0:
+        return
+    raw_text = log_csv.read_text(encoding="utf-8")
+    reader = csv.DictReader(io.StringIO(raw_text))
+    fields = list(reader.fieldnames or ())
+    if fields != ["date", "adjacent_repo", "direction", "outcome"]:
+        return
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=list(COORD_LOG_COLUMNS))
+    writer.writeheader()
+    for row in reader:
+        writer.writerow({
+            "date": row.get("date", ""),
+            "adjacent_repo": row.get("adjacent_repo", ""),
+            "direction": row.get("direction", ""),
+            "outcome": row.get("outcome", ""),
+            "handoff_id": "",
+        })
+    replace_no_follow(log_csv, buf.getvalue())
+    _coord_bus._fsync_dir(log_csv.parent)
+
+
 def sync_coordination_log(
     log_csv: Path,
     *,
@@ -306,6 +389,7 @@ def sync_coordination_log(
 ) -> Path:
     """Append a normalized row to ``adjacent-repos-coordination-log.csv``."""
     _assert_opsec(adjacent_repo, outcome, handoff_id)
+    _migrate_legacy_coord_csv(log_csv)
     if dedupe and _last_csv_outcome(log_csv, handoff_id) == outcome:
         return log_csv
     log_csv.parent.mkdir(parents=True, exist_ok=True)
@@ -450,40 +534,41 @@ def reply_handoff(
     now_iso = _utc_now_iso()
 
     ev_path = _events_path_for(handoff_path, parsed)
-    existing_events = read_events(handoff_path)
-    next_seq = (existing_events[-1]["seq"] + 1) if existing_events else 1
+    with _handoff_lock(ev_path):
+        existing_events = read_events(handoff_path, parsed=parsed)
+        next_seq = (existing_events[-1]["seq"] + 1) if existing_events else 1
 
-    event: dict[str, Any] = {
-        "seq": next_seq,
-        "ts": now_iso,
-        "sender": clean_sender,
-        "status": new_status,
-        "summary": summary.strip(),
-    }
-    if branch:
-        event["branch"] = branch.strip()
-    if commit:
-        event["commit"] = commit.strip()
-    if artifacts:
-        event["artifacts"] = list(artifacts)
-    target_team = parsed.get("from") if clean_sender == parsed.get("to") else parsed.get("to")
-    event = _coord_crypto.maybe_encrypt_event(
-        event,
-        handoff_id=parsed["id"],
-        recipient=str(target_team or parsed.get("to") or ""),
-        directive_id=str(parsed.get("directive_id") or ""),
-        encryption=encryption,
-    )
-    # WAL-first: append and fsync .events.jsonl first, then project YAML front matter and CSV log.
-    _append_event(ev_path, event)
-    if parsed["format"] == "yaml":
-        meta = dict(parsed["meta"])
-        meta["status"] = new_status
-        meta["updated_at"] = now_iso
-        if not meta.get("events_file"):
-            meta["events_file"] = ev_path.name
-        replace_no_follow(handoff_path, _dump_front_matter(meta, _FRONT_MATTER_ORDER) + "\n" + parsed["body"].lstrip("\n"))
-        _coord_bus._fsync_dir(handoff_path.parent)
+        event: dict[str, Any] = {
+            "seq": next_seq,
+            "ts": now_iso,
+            "sender": clean_sender,
+            "status": new_status,
+            "summary": summary.strip(),
+        }
+        if branch:
+            event["branch"] = branch.strip()
+        if commit:
+            event["commit"] = commit.strip()
+        if artifacts:
+            event["artifacts"] = list(artifacts)
+        target_team = parsed.get("from") if clean_sender == parsed.get("to") else parsed.get("to")
+        event = _coord_crypto.maybe_encrypt_event(
+            event,
+            handoff_id=parsed["id"],
+            recipient=str(target_team or parsed.get("to") or ""),
+            directive_id=str(parsed.get("directive_id") or ""),
+            encryption=encryption,
+        )
+        # WAL-first: append and fsync .events.jsonl first, then project YAML front matter and CSV log.
+        _append_event(ev_path, event)
+        if parsed["format"] == "yaml":
+            meta = dict(parsed["meta"])
+            meta["status"] = new_status
+            meta["updated_at"] = now_iso
+            if not meta.get("events_file"):
+                meta["events_file"] = ev_path.name
+            replace_no_follow(handoff_path, _dump_front_matter(meta, _FRONT_MATTER_ORDER) + "\n" + parsed["body"].lstrip("\n"))
+            _coord_bus._fsync_dir(handoff_path.parent)
 
     if log_csv is not None:
         sync_coordination_log(
@@ -510,19 +595,22 @@ def reply_handoff(
 
 
 def handoff_status(handoff_path: Path) -> dict[str, Any]:
-    """Return current metadata, sequence number, and latest event for *handoff_path*."""
+    """Return current metadata, sequence number, and latest event for *handoff_path* (single-read)."""
     if not handoff_path.is_file():
         raise FileNotFoundError(f"Handoff not found: {handoff_path}")
-    parsed = parse_handoff(handoff_path)
-    events = read_events(handoff_path)
+    md_bytes = handoff_path.read_bytes()
+    parsed = _parse_handoff_text(handoff_path, md_bytes.decode("utf-8"))
+    ev_path = _events_path_for(handoff_path, parsed)
+    hasher = hashlib.sha256(md_bytes)
+    events: list[dict[str, Any]] = []
+    if ev_path.is_file():
+        ev_bytes = ev_path.read_bytes()
+        hasher.update(b"\n")
+        hasher.update(ev_bytes)
+        events = _parse_events_text(ev_bytes.decode("utf-8"))
     last_seq = events[-1]["seq"] if events else 0
     latest_event = events[-1] if events else None
     eff_status = str(latest_event.get("status") or parsed["status"]) if (latest_event and parsed["format"] == "yaml") else parsed["status"]
-    raw_bytes = handoff_path.read_bytes()
-    ev_path = _events_path_for(handoff_path, parsed)
-    if ev_path.is_file():
-        raw_bytes += b"\n" + ev_path.read_bytes()
-    digest = hashlib.sha256(raw_bytes).hexdigest()
     return {
         "id": parsed["id"],
         "from": parsed["from"],
@@ -533,8 +621,9 @@ def handoff_status(handoff_path: Path) -> dict[str, Any]:
         "terminal": eff_status in TERMINAL_STATUSES,
         "last_seq": last_seq,
         "latest_event": latest_event,
-        "sha256": digest,
+        "sha256": hasher.hexdigest(),
         "path": str(handoff_path),
+        "events_path": str(ev_path),
     }
 
 
@@ -574,12 +663,38 @@ def repair_handoff(coord_dir: Path, *, log_csv: Path | None = None) -> dict[str,
     return _coord_dispatch.repair_handoff(coord_dir, log_csv=log_csv)
 
 
+def archive_legacy_terminal_handoffs(coord_dir: Path) -> list[str]:
+    """Move terminal flat legacy ``*.md`` handoffs in *coord_dir* into ``archive/legacy/``."""
+    moved: list[str] = []
+    if not coord_dir.is_dir():
+        return moved
+    dest_dir = coord_dir / "archive" / "legacy"
+    for md_path in sorted(p for p in coord_dir.glob("*.md") if not p.name.endswith("-reply.md")):
+        parsed = parse_handoff(md_path)
+        if parsed["status"] not in TERMINAL_STATUSES:
+            continue
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(md_path), str(dest_dir / md_path.name))
+        ev_path = _events_path_for(md_path, parsed)
+        if ev_path.is_file():
+            shutil.move(str(ev_path), str(dest_dir / ev_path.name))
+        reply_path = coord_dir / f"{md_path.stem}-reply.md"
+        if reply_path.is_file():
+            shutil.move(str(reply_path), str(dest_dir / reply_path.name))
+        moved.append(parsed["id"])
+    if moved:
+        _coord_bus._fsync_dir(coord_dir)
+        _coord_bus._fsync_dir(dest_dir)
+    return moved
+
+
 def list_inbox(
     coord_dir: Path | None = None,
     *,
     team: str | None = None,
     include_terminal: bool = False,
     bus_dir: Path | None = None,
+    active_only: bool = False,
 ) -> list[dict[str, Any]]:
     """Return active handoffs (plus Maildir ``new/`` bus messages) addressed to *team*."""
     items: list[dict[str, Any]] = []
@@ -590,9 +705,10 @@ def list_inbox(
         active_dir = coord_dir / "active"
         if active_dir.is_dir():
             candidates.extend(sorted(active_dir.glob("*.md")))
-        candidates.extend(
-            sorted(p for p in coord_dir.glob("*.md") if not p.name.endswith("-reply.md"))
-        )
+        if not active_only:
+            candidates.extend(
+                sorted(p for p in coord_dir.glob("*.md") if not p.name.endswith("-reply.md"))
+            )
         for md_path in candidates:
             resolved = md_path.resolve()
             if resolved in seen_paths:
@@ -603,7 +719,7 @@ def list_inbox(
                 continue
             if not include_terminal and parsed["status"] in TERMINAL_STATUSES:
                 continue
-            events = read_events(md_path)
+            events = read_events(md_path, parsed=parsed)
             items.append({
                 "source": "coord",
                 "id": parsed["id"],
@@ -748,6 +864,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_inbox.add_argument("--bus-dir", type=Path, default=None, help="Optional neutral Maildir bus directory")
     p_inbox.add_argument("--team", default=None, help="Filter to recipient team_id")
     p_inbox.add_argument("--include-terminal", action="store_true", help="Include closed/blocked/resolved items")
+    p_inbox.add_argument("--active-only", action="store_true", help="Scan only <dir>/active/ (skip flat legacy files)")
 
     p_status = sub.add_parser("status", help="Inspect current handoff status and latest event")
     p_status.add_argument("path", type=Path, help="Path to handoff Markdown file")
@@ -808,6 +925,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_hc.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Maildir bus directory")
     p_hc.add_argument("--workspace", type=Path, default=None, help="Optional workspace root for directive verification")
     p_hc.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
+    p_hc.add_argument(
+        "--format",
+        dest="output_format",
+        choices=("text", "json", "antigravity"),
+        default="text",
+        help="Output format (text, json, or antigravity protojson injectSteps)",
+    )
 
     p_disp = sub.add_parser("dispatch", help="Opt-in Maildir dispatcher for sleeping repos (fail-closed)")
     p_disp.add_argument("--team", required=True, help="Recipient team_id")
@@ -857,6 +981,7 @@ def main(argv: list[str] | None = None) -> int:
                 team=args.team,
                 include_terminal=args.include_terminal,
                 bus_dir=args.bus_dir,
+                active_only=args.active_only,
             )
         elif args.command == "status":
             res = handoff_status(args.path)
@@ -908,8 +1033,11 @@ def main(argv: list[str] | None = None) -> int:
             res = verify_handoff_authority(src, args.workspace)
         elif args.command == "hook-check":
             res = hook_check(args.dir, team=args.team, bus_dir=args.bus_dir, workspace_root=args.workspace)
-            if args.as_json:
+            if args.as_json or args.output_format == "json":
                 print(json.dumps(res, indent=2, ensure_ascii=False))
+            elif args.output_format == "antigravity":
+                if res["notice"]:
+                    print(json.dumps({"injectSteps": [{"text": res["notice"]}]}, ensure_ascii=False))
             elif res["notice"]:
                 print(res["notice"])
             return 0

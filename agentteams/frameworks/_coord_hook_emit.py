@@ -13,11 +13,22 @@ def _team_id(manifest: dict[str, Any]) -> str:
     return str(manifest.get("team_id") or "team").strip() or "team"
 
 
+def _coord_dir(manifest: dict[str, Any]) -> str:
+    cp = manifest.get("coordination_protocol")
+    if isinstance(cp, dict):
+        raw = str(cp.get("coordination_dir") or "").strip()
+        if raw and ".." not in raw and not raw.startswith(("/", "~")):
+            return raw
+    return "references/cross-orchestrator-requests"
+
+
 def coord_hook_files(manifest: dict[str, Any]) -> list[tuple[str, str]]:
     """Return an inert ``settings.coord-inbox.example.json`` for Claude Code SessionStart / UserPromptSubmit."""
     team_id = _team_id(manifest)
+    coord_dir = _coord_dir(manifest)
     cmd = (
         f'python3 -m agentteams.coord hook-check --team {team_id} '
+        f'--dir "${{CLAUDE_PROJECT_DIR}}/{coord_dir}" '
         '--workspace "${CLAUDE_PROJECT_DIR}"'
     )
     hook_entry = [{"matcher": "*", "hooks": [{"type": "command", "command": cmd, "timeout": 10}]}]
@@ -38,7 +49,8 @@ def coord_hook_files(manifest: dict[str, Any]) -> list[tuple[str, str]]:
 def coord_session_hook_files(framework_id: str, manifest: dict[str, Any]) -> list[tuple[str, str]]:
     """Return inert coordination inbox hook kits for Copilot (``copilot-vscode``, ``copilot-cli``) and ``codex``."""
     team_id = _team_id(manifest)
-    cmd = f"python3 -m agentteams.coord hook-check --team {team_id} --workspace ."
+    coord_dir = _coord_dir(manifest)
+    cmd = f"python3 -m agentteams.coord hook-check --team {team_id} --dir {coord_dir} --workspace ."
 
     if framework_id in ("copilot-vscode", "copilot-cli"):
         payload = {

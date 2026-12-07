@@ -1454,9 +1454,10 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="serve_mcp",
         choices=tuple(_MCP_SERVERS),
         default=None,
-        help="Run a first-party read-only MCP server over stdio for --project (else CWD): 'recall' (query the "
-             "memory and code indexes; never refreshes them), 'gitread' (isolated read-only git history) or 'knowledge' "
-             "(the --knowledge-refresh report as a tool; changes nothing). "
+        help="Run a first-party MCP server over stdio for --project (else CWD): 'recall' (read-only memory and code "
+             "index queries), 'gitread' (isolated read-only git history), 'knowledge' (read-only --knowledge-refresh "
+             "report), 'coord-read' (read-only cross-repo Maildir bus inspector), or 'coord' (opt-in Maildir bus "
+             "client writing only to ~/.agentteams/bus and repo-local receipts). "
              "Launched by an MCP client from the team's catalogue entries, not by hand.",
     )
     parser.add_argument(

@@ -1,0 +1,71 @@
+{
+  "artifact_type": "mcp-server",
+  "mcp_server_schema_version": "1.0",
+  "server_id": "agentteams-coord",
+  "domain": "cross-repo-coordination",
+  "description": "First-party cross-repo coordination bus over agentteams' hardened POSIX Maildir (~/.agentteams/bus). Opt-in only (security_review.required: true) and scoped to orchestrator and repo-liaison because it writes to the neutral Maildir bus and optional repo-local archive receipts (never peer git trees). Disabled under privilege_profile 'exclusive'. Every inbound payload is labeled Tier-6 inert data until verify_authority confirms a signed management directive.",
+  "trust_tier": "first-party",
+  "transport": "stdio",
+  "command": "agentteams",
+  "args": [
+    "--serve-mcp",
+    "coord"
+  ],
+  "auth": {
+    "mechanism": "none"
+  },
+  "tools": [
+    {
+      "name": "coord_inbox",
+      "side_effects": "read",
+      "description": "List pending Maildir new/ envelopes for this team (and optional active local handoffs)."
+    },
+    {
+      "name": "coord_wait",
+      "side_effects": "read",
+      "description": "Wait reactively in Python (0 LLM tokens, capped at 120s) for a new Maildir envelope."
+    },
+    {
+      "name": "coord_verify_authority",
+      "side_effects": "read",
+      "description": "Verify fail-closed whether a Maildir envelope carries a valid signed management directive."
+    },
+    {
+      "name": "coord_read_pointer",
+      "side_effects": "read",
+      "description": "Read a SHA-256-pinned peer handoff artifact from allowlisted handoff subdirectories (O_NOFOLLOW, 64 KiB cap)."
+    },
+    {
+      "name": "coord_enqueue",
+      "side_effects": "write",
+      "description": "Atomically enqueue a 0o600 OPSEC-checked JSON envelope to a peer team's Maildir bus (no repo-tree writes)."
+    },
+    {
+      "name": "coord_claim",
+      "side_effects": "write",
+      "description": "Atomically claim the oldest new/ envelope for this team into cur/ with a bounded lease."
+    },
+    {
+      "name": "coord_ack",
+      "side_effects": "write",
+      "description": "Move a claimed cur/ envelope to done/ and optionally write a durable receipt inside this repo's archive."
+    },
+    {
+      "name": "coord_reclaim",
+      "side_effects": "write",
+      "description": "Reclaim expired cur/ leases back to new/ or move to dlq/ after max_attempts."
+    }
+  ],
+  "scope": [],
+  "progressive_disclosure": "eager",
+  "security_review": {
+    "required": true,
+    "authorized_by": null,
+    "authorized_at": null
+  },
+  "catalog_default": false,
+  "role_scope": [
+    "orchestrator",
+    "repo-liaison"
+  ]
+}

@@ -17,7 +17,15 @@ from agentteams.memory_index import RETRIEVAL_CONTENT_AUTHORITY as CONTENT_AUTHO
 
 SERVER_NAME = "agentteams-recall"
 #: Where a team's ``references/`` may live, relative to the project root, in the order searched.
-TEAM_DIRS: tuple[str, ...] = (".", ".claude/agents", ".github/agents", ".goose", ".codex/agents", ".grok/agents")
+TEAM_DIRS: tuple[str, ...] = (
+    ".",
+    ".agents/agents",
+    ".claude/agents",
+    ".github/agents",
+    ".goose",
+    ".codex/agents",
+    ".grok/agents",
+)
 MAX_K = 20
 _KINDS = ("all", "local", "api", "doc")
 #: Hit fields passed through (whatever the scorer returns beyond these is dropped); snippets are capped.
@@ -68,30 +76,61 @@ def _team_dir(root: Path, marker: str) -> Path:
     raise ToolError(f"no {marker} under {', '.join(TEAM_DIRS)}; ask the orchestrator to run --refresh-index")
 
 
+#: In-process validated index caches keyed by ``(resolved_path, st_mtime_ns, st_size, ...)``.
+_JSON_CACHE: dict[tuple[Any, ...], Any] = {}
+_MEMORY_INDEX_CACHE: dict[tuple[Any, ...], Any] = {}
+
+
+def _stat_sig(path: Path) -> tuple[str, int, int]:
+    st = path.stat()
+    return (str(path), st.st_mtime_ns, st.st_size)
+
+
+def _memory_index_cache_key(root: Path, resolved: Path) -> tuple[Any, ...] | None:
+    """Compute a stat-only cache key covering *resolved* and any sibling shard files."""
+    try:
+        entries: list[tuple[str, int, int]] = [_stat_sig(resolved)]
+        for part in sorted(resolved.parent.glob("memory-index.part-*.json")):
+            entries.append(_stat_sig(_inside(root, part)))
+        return tuple(entries)
+    except (OSError, ToolError):
+        return None
+
+
 def _load(root: Path, path: Path, schema: str, label: str) -> Any:
-    """Read and schema-validate one index file. Uncached on purpose: the CLI's loaders record a validation
-    sidecar (``.vcache``), which is a write."""
+    """Read and schema-validate one index file, caching in-process by ``(path, st_mtime_ns, st_size)``."""
     from agentteams.cli.schema_cache import _schema_path, _validate_against_schema
 
     try:
-        raw = _inside(root, path).read_bytes()
+        resolved = _inside(root, path)
+        key = (schema, _stat_sig(resolved))
+        if key in _JSON_CACHE:
+            return _JSON_CACHE[key]
+        raw = resolved.read_bytes()
         data = json.loads(raw)
         _validate_against_schema(data, _schema_path(schema).read_bytes(), error_cls=ToolError, label=label)
+        _JSON_CACHE[key] = data
     except (OSError, ValueError) as exc:
         raise ToolError(f"cannot read {label} at {path.name}: {exc}") from exc
     return data
 
 
 def _load_memory_index(root: Path, path: Path) -> Any:
-    """Read and schema-validate the memory index, single-file or sharded; every shard is confined too."""
+    """Read and schema-validate the memory index (single-file or sharded), caching in-process by stat signature."""
     from agentteams.cli.schema_cache import _schema_path, _validate_against_schema
     from agentteams.errors import MemoryIndexError
     from agentteams.memory_index_store import read_memory_index_payload
 
     try:
-        data, _ = read_memory_index_payload(_inside(root, path), confine=lambda p: _inside(root, p))
+        resolved = _inside(root, path)
+        cache_key = _memory_index_cache_key(root, resolved)
+        if cache_key is not None and cache_key in _MEMORY_INDEX_CACHE:
+            return _MEMORY_INDEX_CACHE[cache_key]
+        data, _ = read_memory_index_payload(resolved, confine=lambda p: _inside(root, p))
         _validate_against_schema(data, _schema_path("memory-index.schema.json").read_bytes(),
                                  error_cls=ToolError, label="memory index")
+        if cache_key is not None:
+            _MEMORY_INDEX_CACHE[cache_key] = data
     except (OSError, MemoryIndexError) as exc:
         raise ToolError(f"cannot read memory index: {exc}") from exc
     return data

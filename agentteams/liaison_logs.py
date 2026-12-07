@@ -74,7 +74,7 @@ CONFLICT_LOG_CSV = "conflict-log.csv"
 
 #: Column headers for each CSV
 CHANGELOG_HEADERS: list[str] = ["date", "repo_name", "action", "files_changed", "summary"]
-COORD_LOG_HEADERS: list[str] = ["date", "adjacent_repo", "direction", "outcome"]
+COORD_LOG_HEADERS: list[str] = ["date", "adjacent_repo", "direction", "outcome", "handoff_id"]
 SECURITY_DECISIONS_HEADERS: list[str] = [
     "timestamp",
     "requesting_agent",

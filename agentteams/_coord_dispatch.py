@@ -119,6 +119,31 @@ def verify_handoff_authority(
     }
 
 
+def _resolve_coord_dir(coord_dir: Path | None, workspace_root: Path | None) -> Path | None:
+    """Resolve coordination directory from *coord_dir* or *workspace_root*'s brief/default."""
+    if coord_dir is not None:
+        return coord_dir
+    if workspace_root is None:
+        return None
+    brief_path = workspace_root / "brief.json"
+    rel_dir = "references/cross-orchestrator-requests"
+    if brief_path.is_file() and not brief_path.is_symlink():
+        try:
+            brief = json.loads(brief_path.read_text(encoding="utf-8"))
+            cp = brief.get("coordination_protocol") if isinstance(brief, dict) else None
+            if isinstance(cp, dict) and isinstance(cp.get("coordination_dir"), str) and cp["coordination_dir"].strip():
+                rel_dir = cp["coordination_dir"].strip()
+        except (OSError, ValueError):
+            pass
+    candidate = (workspace_root / rel_dir).resolve()
+    try:
+        if not candidate.is_relative_to(workspace_root.resolve()):
+            return None
+    except ValueError:
+        return None
+    return candidate if candidate.is_dir() else None
+
+
 def hook_check(
     coord_dir: Path | None,
     *,
@@ -129,7 +154,8 @@ def hook_check(
     """Read-only, fail-open turn-boundary inbox check for SessionStart / UserPromptSubmit hooks."""
     from agentteams import coord
 
-    items = coord.list_inbox(coord_dir, team=team, include_terminal=False, bus_dir=bus_dir)
+    effective_coord_dir = _resolve_coord_dir(coord_dir, workspace_root)
+    items = coord.list_inbox(effective_coord_dir, team=team, include_terminal=False, bus_dir=bus_dir)
     if workspace_root is not None:
         from agentteams import _coord_bus
 
@@ -209,7 +235,7 @@ def dispatch_next(
             "authority": auth,
         }
 
-    claimed = coord.claim_message(bus_dir, team=clean_team)
+    claimed = _coord_bus.claim_specific_message(bus_dir, team=clean_team, msg_path=head_path)
     if claimed is None:
         return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
     envelope = claimed
@@ -298,19 +324,38 @@ def repair_handoff(coord_dir: Path, *, log_csv: Path | None = None) -> dict[str,
     }
 
 
-def _inbox_dir_snapshot(coord_dir: Path | None, bus_dir: Path | None, team: str | None) -> tuple[tuple[str, int, int], ...]:
-    snap: list[tuple[str, int, int]] = []
-    targets: list[Path] = []
+def _inbox_dir_snapshot(
+    coord_dir: Path | None,
+    bus_dir: Path | None,
+    team: str | None,
+) -> tuple[tuple[str, int, int, int], ...]:
+    """Return a lightweight stat-only snapshot catching directory mutations AND in-place ``.events.jsonl`` appends."""
+    snap: list[tuple[str, int, int, int]] = []
+    targets: list[tuple[Path, bool]] = []
     if coord_dir is not None:
-        targets.extend([coord_dir / "active", coord_dir])
+        targets.append((coord_dir / "active", True))
+        targets.append((coord_dir, False))
     if bus_dir is not None and team is not None:
-        targets.append(bus_dir / team / "new")
-    for d in targets:
+        targets.append((bus_dir / team / "new", False))
+    for d, track_children in targets:
         try:
             st = d.stat()
-            snap.append((str(d), st.st_mtime_ns, sum(1 for _ in d.iterdir())))
+            count = 0
+            max_child_mtime = 0
+            if track_children:
+                with os.scandir(d) as it:
+                    for entry in it:
+                        count += 1
+                        if entry.name.endswith((".events.jsonl", ".md")):
+                            try:
+                                cm = entry.stat(follow_symlinks=False).st_mtime_ns
+                                if cm > max_child_mtime:
+                                    max_child_mtime = cm
+                            except OSError:
+                                pass
+            snap.append((str(d), st.st_mtime_ns, max_child_mtime, count))
         except OSError:
-            snap.append((str(d), -1, -1))
+            snap.append((str(d), -1, -1, -1))
     return tuple(snap)
 
 
@@ -333,19 +378,25 @@ def wait_for_change(
 
     deadline = time.monotonic() + max(0.0, timeout_seconds)
     baseline_ids: set[str] | None = None
-    last_snap: tuple[tuple[str, int, int], ...] | None = None
+    last_snap: tuple[tuple[str, int, int, int], ...] | None = None
     last_file_mtime: tuple[int, int] | None = None
+    cached_md_mtime: int | None = None
+    cached_ev_path: Path | None = None
 
     while True:
         if handoff_path is not None and handoff_path.is_file():
-            ev_path = coord._events_path_for(handoff_path)
-            cur_mtime = (
-                handoff_path.stat().st_mtime_ns,
-                ev_path.stat().st_mtime_ns if ev_path.is_file() else -1,
-            )
-            if cur_mtime != last_file_mtime:
-                last_file_mtime = cur_mtime
+            md_mtime = handoff_path.stat().st_mtime_ns
+            if cached_ev_path is not None and md_mtime == cached_md_mtime:
+                ev_mtime = cached_ev_path.stat().st_mtime_ns if cached_ev_path.is_file() else -1
+                cur_mtime = (md_mtime, ev_mtime)
+            else:
+                cur_mtime = None
+            if cur_mtime is None or cur_mtime != last_file_mtime:
                 state = coord.handoff_status(handoff_path)
+                cached_ev_path = Path(state["events_path"])
+                cached_md_mtime = md_mtime
+                ev_mtime = cached_ev_path.stat().st_mtime_ns if cached_ev_path.is_file() else -1
+                last_file_mtime = (md_mtime, ev_mtime)
                 if state["terminal"]:
                     return {"changed": True, **state}
                 if since_seq is not None and state["last_seq"] > since_seq:

@@ -180,11 +180,45 @@ def test_inert_hooks_and_mcp_extra_output_files() -> None:
     assert hooks["agentteams-security-gate"]["enabled"] is False
     assert hooks["agentteams-hygiene-audit"]["enabled"] is False
     assert hooks["agentteams-coord-inbox"]["enabled"] is False
-    assert "hook-check --team demo-team" in hooks["agentteams-coord-inbox"]["SessionStart"][0]["hooks"][0]["command"]
-    assert "hook-check --team demo-team" in hooks["agentteams-coord-inbox"]["UserPromptSubmit"][0]["hooks"][0]["command"]
+    session_cmd = hooks["agentteams-coord-inbox"]["SessionStart"][0]["hooks"][0]["command"]
+    pre_cmd = hooks["agentteams-coord-inbox"]["PreInvocation"][0]["hooks"][0]["command"]
+    for cmd in (session_cmd, pre_cmd):
+        assert "hook-check --team demo-team" in cmd
+        assert "--dir references/cross-orchestrator-requests" in cmd
+        assert "--workspace ." in cmd
+        assert "--format antigravity" in cmd
+    assert "UserPromptSubmit" not in hooks["agentteams-coord-inbox"]
 
     mcp = json.loads(extras["../mcp_config.agentteams.json"])
     assert mcp["mcpServers"] == {}
+
+    # When manifest carries mcp_servers, _inert_mcp_example renders them with pinned team env
+    extras_with_mcp = dict(adapter.extra_output_files({
+        "team_id": "demo-team",
+        "mcp_servers": [
+            {
+                "server_id": "agentteams-coord",
+                "transport": "stdio",
+                "command": "agentteams",
+                "args": ["--serve-mcp", "coord"],
+                "security_review": {"required": True},
+            },
+            {
+                "server_id": "agentteams-recall",
+                "transport": "stdio",
+                "command": "agentteams",
+                "args": ["--serve-mcp", "recall"],
+                "security_review": {"required": False},
+            },
+        ],
+    }))
+    mcp_populated = json.loads(extras_with_mcp["../mcp_config.agentteams.json"])
+    coord_srv = mcp_populated["mcpServers"]["agentteams-coord"]
+    assert coord_srv["command"] == "agentteams"
+    assert coord_srv["args"] == ["--serve-mcp", "coord", "--project", "."]
+    assert coord_srv["env"] == {"AGENTTEAMS_COORD_TEAM": "demo-team"}
+    assert coord_srv["_security_review_required"] is True
+    assert mcp_populated["mcpServers"]["agentteams-recall"]["args"] == ["--serve-mcp", "recall"]
 
 
 def test_surface_matrix_antigravity_read_only_classification(tmp_path: Path) -> None:

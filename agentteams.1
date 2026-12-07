@@ -436,7 +436,7 @@ Operator\-only (P5b): validate FILE (a JSON confined_programs object, optionally
 Read\-only: summarize the runner ledger (.agentteams/proposal\-ledger.jsonl under \-\-project, else CWD) and the MCP need register per agent: repeated commands with times, proposal bytes, open register rows. Figures are unverified; it never writes or decides (references/mcp\-need.reference.md).
 .TP
 .B \-\-serve\-mcp NAME
-Run a first\-party read\-only MCP server over stdio for \-\-project (else CWD): 'recall' (query the memory and code indexes; never refreshes them), 'gitread' (isolated read\-only git history) or 'knowledge' (the \-\-knowledge\-refresh report as a tool; changes nothing). Launched by an MCP client from the team's catalogue entries, not by hand.
+Run a first\-party MCP server over stdio for \-\-project (else CWD): 'recall' (read\-only memory and code index queries), 'gitread' (isolated read\-only git history), 'knowledge' (read\-only \-\-knowledge\-refresh report), 'coord\-read' (read\-only cross\-repo Maildir bus inspector), or 'coord' (opt\-in Maildir bus client writing only to ~/.agentteams/bus and repo\-local receipts). Launched by an MCP client from the team's catalogue entries, not by hand.
 .TP
 .B \-\-mcp\-need\-register PATH
 With \-\-mcp\-need\-report: the need register (mcp\-needs.csv) to read, instead of auto\-detecting it.
