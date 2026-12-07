@@ -128,7 +128,16 @@ def test_parse_agent_source_roundtrip(tmp_path: Path) -> None:
     assert "read" in parsed["tool_scopes"]
     assert "execute" in parsed["tool_scopes"]
     assert "agent" in parsed["tool_scopes"]
+    assert parsed["capabilities"] == {"tool_scopes": ["read", "execute", "agent"]}
+    assert parsed["handoffs"] == []
     assert canonical_tools_for_antigravity(rendered) == ["read", "execute", "agent"]
+
+    # 1-arg call matching interop.export_to_cai(source_dir, "antigravity")
+    parsed_no_path = adapter.parse_agent_source(rendered)
+    assert parsed_no_path["slug"] == "orchestrator"
+    assert parsed_no_path["name"] == "orchestrator"
+    assert parsed_no_path["capabilities"] == {"tool_scopes": ["read", "execute", "agent"]}
+    assert parsed_no_path["handoffs"] == []
 
 
 def test_agents_md_co_ownership(tmp_path: Path) -> None:
@@ -198,3 +207,64 @@ def test_surface_matrix_antigravity_read_only_classification(tmp_path: Path) -> 
     assert capability(matrix.agents["auditor"]["antigravity"].tools) == "read-only"
     assert capability(matrix.agents["with-mcp"]["antigravity"].tools) != "read-only"
     assert capability(matrix.agents["definer"]["antigravity"].tools) != "read-only"
+
+
+def test_export_to_cai_antigravity_roundtrip(tmp_path: Path) -> None:
+    """export_to_cai parses .agents/agents/ via 1-arg parse_agent_source and strips repo-root AGENTS.md."""
+    from agentteams.interop import export_to_cai
+
+    adapter = AntigravityAdapter()
+    agents_dir = tmp_path / ".agents" / "agents"
+    agents_dir.mkdir(parents=True)
+    (agents_dir / "orchestrator.md").write_text(
+        adapter.render_agent_file(SAMPLE_ORCHESTRATOR, "orchestrator", {}),
+        encoding="utf-8",
+    )
+    (tmp_path / "AGENTS.md").write_text(
+        adapter.render_instructions_file("# Team Instructions\n\nKEEP_ME_IN_CAI\n", {}),
+        encoding="utf-8",
+    )
+
+    cai = export_to_cai(agents_dir, "antigravity")
+    assert cai["source_framework"] == "antigravity"
+    assert len(cai["agents"]) == 1
+    agent = cai["agents"][0]
+    assert agent["slug"] == "orchestrator"
+    assert agent["capabilities"] == {"tool_scopes": ["read", "execute", "agent"]}
+    assert cai["instructions_binding"]["source_name"] == "AGENTS.md"
+    assert "KEEP_ME_IN_CAI" in cai["instructions_binding"]["content"]
+    assert ANTIGRAVITY_FENCE_ID not in cai["instructions_binding"]["content"]
+
+
+def test_sync_init_dry_run_with_antigravity_agents_present(tmp_path: Path) -> None:
+    """Regression: --sync-init --pin claude --frameworks ...,antigravity,... must not crash on .agents/agents/."""
+    from agentteams.cli.entry import main as cli_main
+
+    claude_dir = tmp_path / ".claude" / "agents"
+    claude_dir.mkdir(parents=True)
+    (claude_dir / "orchestrator.md").write_text(
+        "---\nname: orchestrator\ndescription: Coordinates work\ntools: Read, Bash\n---\n# Orchestrator\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "CLAUDE.md").write_text("# Team Instructions\n\nFollow rules.\n", encoding="utf-8")
+
+    adapter = AntigravityAdapter()
+    ag_dir = tmp_path / ".agents" / "agents"
+    ag_dir.mkdir(parents=True)
+    (ag_dir / "orchestrator.md").write_text(
+        adapter.render_agent_file(SAMPLE_ORCHESTRATOR, "orchestrator", {}),
+        encoding="utf-8",
+    )
+    (tmp_path / "AGENTS.md").write_text(
+        adapter.render_instructions_file("# Team Instructions\n\nFollow rules.\n", {}),
+        encoding="utf-8",
+    )
+
+    rc = cli_main([
+        "--sync-init",
+        "--pin", "claude",
+        "--frameworks", "claude,copilot-vscode,codex,grok,antigravity,agents-md",
+        "--project", str(tmp_path),
+        "--dry-run",
+    ])
+    assert rc == 0
