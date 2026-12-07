@@ -71,6 +71,7 @@ nav:
           - Interoperability patterns: interoperability-patterns-guide.md
           - Bridge CI automation: bridge-ci-automation-guide.md
           - Cross-repository coordination: cross-repository-coordination-guide.md
+          - Collaborator repo monitoring: collaborator-repo-monitoring-guide.md
       - Framework notes:
           - Claude Code and Copilot:
               - Cheat sheet (Claude Code): claude-code-cheat-sheet.md
