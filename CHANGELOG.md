@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (optional post-quantum hybrid encryption for `agentteams.coord`)
+
+- **Optional RFC 9180 PQ-HPKE + FIPS 204 `ML-DSA-87` encryption (`agentteams/_coord_crypto.py`).**
+  Adds opt-in post-quantum hybrid encryption (`x25519-mlkem768` / `ml-kem-1024`, `aes-256-gcm` /
+  `chacha20-poly1305`) reusing pinned `cryptography==50.0.2` (`[encryption]` extra, zero new dependencies),
+  canonical JSON header binding via RFC 9180 §8.1 `Suite.encrypt(..., info=...)`, detached `ML-DSA-87`
+  sender signatures binding `directive_id` + `id` + `ciphertext_sha256`, `0o700`/`0o600` keyring isolation
+  outside git trees, redacted `ack_message` archive receipts, per-channel opt-in flags (`encrypt_bus`,
+  `encrypt_events`, `encrypt_handoff_body`), schema support under `coordination_protocol.encryption`, and
+  Constitutional C-4 Tier-6 inert-data notices on every decryption read path.
+
 ### fixed (`AntigravityAdapter.parse_agent_source` and `interop_grant_check` breaking `--sync-init` for `antigravity`)
 
 - **Fix `AntigravityAdapter.parse_agent_source`, `interop.export_to_cai`, and `interop_grant_check` for `--sync-init`.**

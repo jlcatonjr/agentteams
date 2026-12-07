@@ -37,7 +37,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from agentteams import _coord_bus, _coord_dispatch
+from agentteams import _coord_bus, _coord_crypto, _coord_dispatch
 from agentteams.atomicio import replace_no_follow
 from agentteams.sandbox_handoff import iso_week
 
@@ -246,18 +246,29 @@ def _events_path_for(handoff_path: Path, parsed: dict[str, Any] | None = None) -
     return handoff_path.parent / ev_name
 
 
-def read_events(handoff_path: Path) -> list[dict[str, Any]]:
-    """Return all parsed JSONL events for *handoff_path* in sequence order."""
+def read_events(
+    handoff_path: Path, *, keyring_dir: Path | str | None = None, team: str | None = None, mode: str = "off"
+) -> list[dict[str, Any]]:
+    """Return all parsed JSONL events for *handoff_path* in sequence order, decrypting if requested."""
     ev_path = _events_path_for(handoff_path)
     if not ev_path.is_file():
         return []
+    parsed = parse_handoff(handoff_path) if (keyring_dir is not None and team) else {}
+    hid, did = str(parsed.get("id") or handoff_path.stem), str(parsed.get("directive_id") or "")
     events: list[dict[str, Any]] = []
     for line in ev_path.read_text(encoding="utf-8").splitlines():
-        stripped = line.strip()
-        if not stripped:
+        if not line.strip():
             continue
-        events.append(json.loads(stripped))
+        ev = json.loads(line)
+        if keyring_dir is not None and team and (mode != "off" or isinstance(ev.get("encryption"), dict)):
+            ev = _coord_crypto.decrypt_event_record(ev, handoff_id=hid, keyring_dir=keyring_dir, team=team, directive_id=did, mode=mode)
+        events.append(ev)
     return events
+
+
+def decrypt_handoff_body(handoff_path: Path, *, keyring_dir: Path | str, team: str, mode: str = "optional") -> dict[str, Any]:
+    """Decrypt an encrypted bilateral handoff body and return plaintext + C-4 inert-data notice."""
+    return _coord_crypto.decrypt_handoff_body_text(parse_handoff(handoff_path), keyring_dir=keyring_dir, team=team, mode=mode)
 
 
 def _append_event(ev_path: Path, event: dict[str, Any]) -> None:
@@ -331,6 +342,7 @@ def open_handoff(
     date: str | None = None,
     log_csv: Path | None = None,
     directive_id: str = "",
+    encryption: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Create a structured handoff under ``<coord_dir>/active/`` with its ``.events.jsonl`` log."""
     clean_slug = _validate_slug(slug, "slug")
@@ -374,16 +386,25 @@ def open_handoff(
         "## Acceptance & Verification Criteria\n\n"
         f"{acceptance.strip() or 'TBD'}\n"
     )
+    body, body_encrypted = _coord_crypto.maybe_encrypt_handoff_body(body, meta=meta, encryption=encryption)
+    if body_encrypted:
+        meta["enc_version"] = "1"
     replace_no_follow(handoff_path, _dump_front_matter(meta, _FRONT_MATTER_ORDER) + "\n" + body)
 
     ev_path = active_dir / events_name
-    initial_event = {
-        "seq": 1,
-        "ts": now_iso,
-        "sender": clean_sender,
-        "status": "open",
-        "summary": f"Request opened: {title}",
-    }
+    initial_event = _coord_crypto.maybe_encrypt_event(
+        {
+            "seq": 1,
+            "ts": now_iso,
+            "sender": clean_sender,
+            "status": "open",
+            "summary": f"Request opened: {title}",
+        },
+        handoff_id=handoff_id,
+        recipient=clean_recipient,
+        directive_id=directive_id.strip(),
+        encryption=encryption,
+    )
     _append_event(ev_path, initial_event)
 
     if log_csv is not None:
@@ -416,6 +437,7 @@ def reply_handoff(
     artifacts: list[str] | None = None,
     auto_archive: bool = False,
     log_csv: Path | None = None,
+    encryption: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Append an event to a handoff's ``.events.jsonl`` and update front-matter status atomically."""
     if not handoff_path.is_file():
@@ -444,6 +466,14 @@ def reply_handoff(
         event["commit"] = commit.strip()
     if artifacts:
         event["artifacts"] = list(artifacts)
+    target_team = parsed.get("from") if clean_sender == parsed.get("to") else parsed.get("to")
+    event = _coord_crypto.maybe_encrypt_event(
+        event,
+        handoff_id=parsed["id"],
+        recipient=str(target_team or parsed.get("to") or ""),
+        directive_id=str(parsed.get("directive_id") or ""),
+        encryption=encryption,
+    )
     # WAL-first: append and fsync .events.jsonl first, then project YAML front matter and CSV log.
     _append_event(ev_path, event)
     if parsed["format"] == "yaml":
@@ -604,30 +634,10 @@ def list_inbox(
     return items
 
 
-def enqueue_message(
-    bus_dir: Path,
-    *,
-    recipient: str,
-    sender: str,
-    subject: str,
-    body: str,
-    handoff_id: str = "",
-    status: str = "open",
-    directive_id: str = "",
-    idempotency_key: str = "",
-) -> Path:
-    """Atomically deliver a ``0o600`` JSON envelope via the Maildir staging dir -> ``new/`` with fsync and dedup."""
-    return _coord_bus.enqueue_message(
-        bus_dir,
-        recipient=recipient,
-        sender=sender,
-        subject=subject,
-        body=body,
-        handoff_id=handoff_id,
-        status=status,
-        directive_id=directive_id,
-        idempotency_key=idempotency_key,
-    )
+enqueue_message = _coord_bus.enqueue_message
+decrypt_envelope = _coord_bus.decrypt_envelope
+generate_team_keys = _coord_crypto.generate_team_keys
+C4_DECRYPTED_NOTICE = _coord_crypto.C4_DECRYPTED_NOTICE
 
 
 def claim_message(bus_dir: Path, *, team: str, lease_seconds: int = 300) -> dict[str, Any] | None:

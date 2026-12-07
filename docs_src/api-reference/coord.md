@@ -41,17 +41,21 @@ Return OPSEC violation descriptions if any text embeds an absolute local home-di
 
 Parse YAML front matter from a structured handoff file, falling back cleanly to legacy bilateral Markdown metadata headers (`- **From:**`, `- **To:**`, `- **Status:**`).
 
-### `open_handoff(coord_dir, *, slug, sender, recipient, title, target_branch="", context="", plan="", acceptance="", date=None, log_csv=None, directive_id="")`
+### `open_handoff(coord_dir, *, slug, sender, recipient, title, target_branch="", context="", plan="", acceptance="", date=None, log_csv=None, directive_id="", encryption=None)`
 
-Create `<coord_dir>/active/<week>-<slug>.md` with YAML front matter, C-4 Notice, and an initial `seq=1` entry in `<week>-<slug>.events.jsonl`, optionally appending to `adjacent-repos-coordination-log.csv`.
+Create `<coord_dir>/active/<week>-<slug>.md` with YAML front matter, C-4 Notice, and an initial `seq=1` entry in `<week>-<slug>.events.jsonl`, optionally appending to `adjacent-repos-coordination-log.csv` and encrypting the body/event when `encryption` enables `encrypt_handoff_body` / `encrypt_events`.
 
-### `reply_handoff(handoff_path, *, sender, summary, status=None, branch="", commit="", artifacts=None, auto_archive=False, log_csv=None)`
+### `reply_handoff(handoff_path, *, sender, summary, status=None, branch="", commit="", artifacts=None, auto_archive=False, log_csv=None, encryption=None)`
 
-Append an immutable event row to `.events.jsonl`, atomically update `status` and `updated_at` in YAML front matter via `replace_no_follow`, optionally sync `adjacent-repos-coordination-log.csv`, and archive on terminal status when `auto_archive=True`.
+Append an immutable event row to `.events.jsonl` (encrypting its summary when `encryption` enables `encrypt_events`), atomically update `status` and `updated_at` in YAML front matter via `replace_no_follow`, optionally sync `adjacent-repos-coordination-log.csv`, and archive on terminal status when `auto_archive=True`.
 
-### `read_events(handoff_path)`
+### `read_events(handoff_path, *, keyring_dir=None, team=None, mode="off")`
 
-Return all parsed JSONL event dicts for `handoff_path` in sequence order.
+Return all parsed JSONL event dicts for `handoff_path` in sequence order, decrypting encrypted records (and attaching the Constitutional C-4 notice) when `keyring_dir` and `team` are supplied.
+
+### `decrypt_handoff_body(handoff_path, *, keyring_dir, team, mode="optional")`
+
+Decrypt an encrypted bilateral handoff Markdown body using RFC 9180 PQ-HPKE (and verify its detached `ML-DSA-87` signature when present or under `mode="required"`), returning plaintext alongside the Constitutional C-4 inert-data notice.
 
 ### `handoff_status(handoff_path)`
 
@@ -73,9 +77,13 @@ Reconcile stale `.md` front-matter projections against the latest `.events.jsonl
 
 Append a normalized coordination row to `adjacent-repos-coordination-log.csv` after OPSEC validation (skipping consecutive duplicate outcomes when `dedupe=True`).
 
-### `enqueue_message(bus_dir, *, recipient, sender, subject, body, handoff_id="", status="open", directive_id="", idempotency_key="")`
+### `enqueue_message(bus_dir, *, recipient, sender, subject, body, handoff_id="", status="open", directive_id="", idempotency_key="", encryption=None)`
 
-Write and fsync a `0o600` JSON envelope in `<bus_dir>/<recipient>/tmp/`, deduplicating on `idempotency_key`, and atomically publish it to `new/` via `os.replace()` + directory fsync.
+Write and fsync a `0o600` JSON envelope in `<bus_dir>/<recipient>/tmp/`, deduplicating on `idempotency_key`, optionally encrypting `subject`/`body` with RFC 9180 PQ-HPKE + `ML-DSA-87` when `encryption` enables `encrypt_bus`, and atomically publish it to `new/` via `os.replace()` + directory fsync.
+
+### `decrypt_envelope(envelope, *, keyring_dir, team, mode="optional")`
+
+Decrypt an encrypted Maildir bus envelope, verify canonical header binding and optional/required `ML-DSA-87` sender signatures, and return decrypted `subject`/`body` with the Constitutional C-4 inert-data notice.
 
 ### `claim_message(bus_dir, *, team, lease_seconds=300)`
 
