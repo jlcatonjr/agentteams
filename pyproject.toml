@@ -85,6 +85,11 @@ browser = [
 signing = [
     "cryptography==50.0.2",
 ]
+# Optional PQ-HPKE + ML-DSA-87 inter-agent coordination encryption (`agentteams._coord_crypto`).
+# Reuses the exact same vetted `cryptography==50.0.2` pin as `signing` (Rule S-10 PASS, zero new deps).
+encryption = [
+    "cryptography==50.0.2",
+]
 
 [project.urls]
 Homepage = "https://github.com/jlcatonjr/agentteams"

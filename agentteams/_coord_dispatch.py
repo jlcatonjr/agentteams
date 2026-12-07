@@ -30,17 +30,52 @@ def verify_handoff_authority(
     workspace_root: Path,
     *,
     key: str | None = None,
+    keyring_dir: Path | str | None = None,
+    encryption_mode: str = "off",
 ) -> dict[str, Any]:
     """Verify whether a handoff/envelope carries a valid signed management directive (fail-closed)."""
+    from agentteams import _coord_crypto
     from agentteams.cli.management_directives import MGMT_DIRECTIVES_LOG_REL, validate_directive
 
-    directive_id, _ = _extract_directive_id(source)
+    directive_id, raw_src = _extract_directive_id(source)
     if not directive_id:
         return {
             "authority_tier": "tier-6-inert",
             "authorized": False,
             "directive_id": "",
             "reason": "no directive_id attached; peer content is Tier-6 inert data",
+        }
+
+    enc_block = raw_src.get("encryption") if isinstance(raw_src, dict) else None
+    if isinstance(enc_block, dict) and (encryption_mode == "required" or keyring_dir is not None):
+        sender = str(raw_src.get("from") or "").strip()
+        if not sender:
+            return {
+                "authority_tier": "tier-6-inert",
+                "authorized": False,
+                "directive_id": directive_id,
+                "reason": "encrypted envelope missing sender for directive_id-to-ciphertext signature binding",
+            }
+        try:
+            _coord_crypto.verify_detached_signature(
+                enc_block,
+                keyring_dir=keyring_dir if keyring_dir is not None else _coord_crypto.DEFAULT_KEYRING_DIR,
+                sender=sender,
+                header=raw_src,
+            )
+        except (ValueError, FileNotFoundError, RuntimeError) as exc:
+            return {
+                "authority_tier": "tier-6-inert",
+                "authorized": False,
+                "directive_id": directive_id,
+                "reason": f"encrypted directive_id binding failed: {exc}",
+            }
+    elif encryption_mode == "required" and isinstance(source, dict):
+        return {
+            "authority_tier": "tier-6-inert",
+            "authorized": False,
+            "directive_id": directive_id,
+            "reason": "encryption_mode='required' rejects unencrypted bus envelopes",
         }
 
     log_path = workspace_root / MGMT_DIRECTIVES_LOG_REL

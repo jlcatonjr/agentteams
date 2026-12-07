@@ -102,9 +102,10 @@ def enqueue_message(
     status: str = "open",
     directive_id: str = "",
     idempotency_key: str = "",
+    encryption: dict[str, Any] | None = None,
 ) -> Path:
     """Atomically deliver a ``0o600`` JSON envelope via the Maildir staging dir -> ``new/`` with fsync and dedup."""
-    from agentteams import coord
+    from agentteams import _coord_crypto, coord
 
     clean_recipient = coord._validate_slug(recipient, "recipient")
     clean_sender = coord._validate_slug(sender, "sender")
@@ -120,22 +121,115 @@ def enqueue_message(
 
     stamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     msg_id = f"{stamp}-{uuid.uuid4().hex[:8]}"
+    now_iso = coord._utc_now_iso()
+    clean_handoff = handoff_id.strip()
+    clean_directive = directive_id.strip()
+
+    enc_cfg = _coord_crypto.normalize_encryption_config(encryption)
+    use_enc = enc_cfg["mode"] in ("optional", "required") and enc_cfg["encrypt_bus"]
+
     envelope: dict[str, Any] = {
         "id": msg_id,
-        "ts": coord._utc_now_iso(),
+        "ts": now_iso,
         "from": clean_sender,
         "to": clean_recipient,
         "subject": subject.strip(),
         "body": body.strip(),
-        "handoff_id": handoff_id.strip(),
+        "handoff_id": clean_handoff,
         "status": clean_status,
         "attempt": 0,
-        **({"directive_id": directive_id.strip()} if directive_id.strip() else {}),
+        **({"directive_id": clean_directive} if clean_directive else {}),
         **({"idempotency_key": clean_key} if clean_key else {}),
     }
+
+    if use_enc:
+        secret_bytes = json.dumps(
+            {"subject": subject.strip(), "body": body.strip()},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        try:
+            enc_block = _coord_crypto.encrypt_payload(
+                secret_bytes,
+                keyring_dir=enc_cfg["keyring_dir"],
+                recipient=clean_recipient,
+                header=envelope,
+                kem=enc_cfg["kem"],
+                aead=enc_cfg["aead"],
+                sender=clean_sender,
+                sign=(enc_cfg["mode"] == "required"),
+            )
+        except (FileNotFoundError, RuntimeError):
+            if enc_cfg["mode"] == "required":
+                raise
+        else:
+            envelope["enc_version"] = 1
+            envelope["subject"] = "[encrypted]"
+            envelope.pop("body", None)
+            envelope["encryption"] = enc_block
+
     new_path = dirs["new"] / f"{msg_id}.json"
     _write_private_json_atomic(dirs["tmp"], new_path, envelope)
     return new_path
+
+
+def decrypt_envelope(
+    envelope: dict[str, Any],
+    *,
+    keyring_dir: Path | str,
+    team: str,
+    mode: str = "optional",
+) -> dict[str, Any]:
+    """Decrypt an encrypted Maildir bus envelope and attach the Constitutional C-4 inert-data notice.
+
+    Args:
+        envelope: Parsed JSON envelope dict from ``new/``, ``cur/``, or ``done/``.
+        keyring_dir: Keyring root directory.
+        team: Recipient team slug whose private KEM key decrypts the payload.
+        mode: ``"off"``, ``"optional"``, or ``"required"`` (fails closed on plaintext or missing signature).
+
+    Returns:
+        Copy of *envelope* with decrypted ``subject`` and ``body``, plus ``c4_notice``,
+        ``authority_tier`` (``"tier-6-inert"``), ``signature_verified``, and ``ciphertext_sha256``.
+
+    Raises:
+        ValueError: On plaintext under ``mode="required"``, header tampering, or invalid signature.
+        FileNotFoundError: If required keys are missing.
+        RuntimeError: If PQ cryptography is unavailable.
+    """
+    from agentteams import _coord_crypto
+
+    if mode not in _coord_crypto.ENCRYPTION_MODES:
+        raise ValueError(f"Invalid encryption mode {mode!r}")
+    enc_block = envelope.get("encryption")
+    if not isinstance(enc_block, dict):
+        if mode == "required":
+            raise ValueError("Encryption mode is 'required', but envelope is not encrypted.")
+        return {
+            **envelope,
+            "c4_notice": _coord_crypto.C4_DECRYPTED_NOTICE,
+            "authority_tier": "tier-6-inert",
+            "signature_verified": False,
+        }
+
+    plaintext, meta = _coord_crypto.decrypt_payload(
+        enc_block,
+        keyring_dir=keyring_dir,
+        recipient=team,
+        header=envelope,
+        sender=str(envelope.get("from") or ""),
+        require_signature=(mode == "required"),
+    )
+    decoded = json.loads(plaintext.decode("utf-8"))
+    return {
+        **envelope,
+        "subject": str(decoded.get("subject") or ""),
+        "body": str(decoded.get("body") or ""),
+        "c4_notice": meta["c4_notice"],
+        "authority_tier": meta["authority_tier"],
+        "signature_verified": meta["signature_verified"],
+        "ciphertext_sha256": meta["ciphertext_sha256"],
+    }
 
 
 def claim_message(bus_dir: Path, *, team: str, lease_seconds: int = 300) -> dict[str, Any] | None:
@@ -256,15 +350,24 @@ def ack_message(
         out_dir = receipt_dir / "archive" / week_str
         out_dir.mkdir(parents=True, exist_ok=True)
         receipt_path = out_dir / f"{clean_id}-receipt.md"
+        is_encrypted = int(payload.get("enc_version") or 0) >= 1 or isinstance(payload.get("encryption"), dict)
+        if is_encrypted:
+            enc_info = payload.get("encryption") if isinstance(payload.get("encryption"), dict) else {}
+            ct_sha = str(enc_info.get("ciphertext_sha256") or "unknown")
+            receipt_subject = "[encrypted]"
+            receipt_body = f"[encrypted payload redacted — ciphertext_sha256: `{ct_sha}`]"
+        else:
+            receipt_subject = str(payload.get("subject") or clean_id)
+            receipt_body = str(payload.get("body") or "")
         receipt_text = (
-            f"# Coordination Receipt: {payload.get('subject', clean_id)}\n\n"
+            f"# Coordination Receipt: {receipt_subject}\n\n"
             f"- **Message ID:** `{clean_id}`\n"
             f"- **From:** `{payload.get('from', '')}`\n"
             f"- **To:** `{payload.get('to', clean_team)}`\n"
             f"- **Outcome:** `{clean_outcome}`\n"
             f"- **Acked at:** `{coord._utc_now_iso()}`\n\n"
             "## Summary\n\n"
-            f"{payload.get('body', '')}\n"
+            f"{receipt_body}\n"
         )
         coord._assert_opsec(receipt_text)
         replace_no_follow(receipt_path, receipt_text)
