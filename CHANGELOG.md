@@ -17,6 +17,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `encrypt_events`, `encrypt_handoff_body`), schema support under `coordination_protocol.encryption`, and
   Constitutional C-4 Tier-6 inert-data notices on every decryption read path.
 
+### fixed (`AntigravityAdapter.parse_agent_source` and `interop_grant_check` breaking `--sync-init` for `antigravity`)
+
+- **Fix `AntigravityAdapter.parse_agent_source`, `interop.export_to_cai`, and `interop_grant_check` for `--sync-init`.**
+  `interop.export_to_cai` calls `adapter.parse_agent_source(content)` with one argument, which previously raised
+  `TypeError: missing 1 required positional argument: 'path'` during `--sync-init --frameworks ...,antigravity,...`
+  whenever `.agents/agents/` existed. `parse_agent_source` now accepts `path: Path | None = None`, passes full
+  content to `_extract_name_description`, and returns CAI `capabilities` and `handoffs`; `export_to_cai` resolves
+  and strips co-owned repo-root `AGENTS.md` for `antigravity`; and `interop_grant_check` (`tools_line` and
+  `projected_grant`) now handles `antigravity`'s block-list YAML `tools:` instead of refusing projections as
+  full-grant widenings.
+
 ## [1.4.0] - 2026-12-06
 
 ### added (Antigravity provider, placeholder remediation, and `agentteams.coord` cross-agent coordination)

@@ -208,10 +208,10 @@ def export_to_cai(source_dir: Path, source_framework: str | None = None) -> dict
         # AGENTS.md sits at the project root, TWO levels up; every other
         # framework keeps the single-parent lookup.
         parents = [source_dir.parent]
-        if framework in ("goose", "codex", "grok"):
+        if framework in ("goose", "codex", "grok", "antigravity"):
             parents.append(source_dir.parent.parent)
-        # grok co-owns the repo-root AGENTS.md; never pick up a sibling CLAUDE.md for it.
-        names = ["AGENTS.md"] if framework == "grok" else sorted(_INSTRUCTIONS_NAMES)
+        # grok and antigravity co-own repo-root AGENTS.md; never pick up a sibling CLAUDE.md.
+        names = ["AGENTS.md"] if framework in ("grok", "antigravity") else sorted(_INSTRUCTIONS_NAMES)
         for parent in parents:
             found = False
             for candidate_name in names:
@@ -226,6 +226,8 @@ def export_to_cai(source_dir: Path, source_framework: str | None = None) -> dict
 
     if framework == "grok" and instructions_content:  # Grok's notice and block are wrapping, not the brief
         instructions_content = _strip_fence(_strip_all_ownership_notices(instructions_content), _GROK_FENCE_ID)
+    elif framework == "antigravity" and instructions_content:
+        instructions_content = _strip_fence(_strip_all_ownership_notices(instructions_content), _ANTIGRAVITY_FENCE_ID)
 
     # A.4: Read the runtime-handoffs.json sidecar back for manifest-delivery
     # frameworks (claude, copilot-cli, agents-md) so handoffs survive
@@ -917,7 +919,10 @@ def _frontmatter_value(content: str, key: str) -> str:
 
 # A.3/A.4 helpers extracted to interop_helpers.py (CH-07 module-size compliance)
 from agentteams.frameworks._agents_md_ownership import (  # noqa: E402
-    GROK_FENCE_ID as _GROK_FENCE_ID, strip_fence as _strip_fence, strip_foreign_fences as _strip_foreign_fences,
+    ANTIGRAVITY_FENCE_ID as _ANTIGRAVITY_FENCE_ID,
+    GROK_FENCE_ID as _GROK_FENCE_ID,
+    strip_fence as _strip_fence,
+    strip_foreign_fences as _strip_foreign_fences,
     strip_all_ownership_notices as _strip_all_ownership_notices,
 )
 from agentteams._interop_grok import (  # noqa: E402
