@@ -13,6 +13,8 @@ import pytest
 from agentteams import _coord_bus, _coord_crypto, _coord_dispatch, coord
 
 _SCHEMA_PATH = Path(__file__).resolve().parents[1] / "agentteams" / "schemas" / "project-description.schema.json"
+_PQ_OK, _PQ_REASON = _coord_crypto.pq_crypto_available()
+_REQUIRE_PQ = pytest.mark.skipif(not _PQ_OK, reason=f"cryptography PQ-HPKE extra not installed: {_PQ_REASON}")
 
 
 def _make_keys(tmp_path: Path, *, kem: str = "x25519-mlkem768") -> Path:
@@ -60,11 +62,12 @@ def test_schema_accepts_valid_encryption_block_and_rejects_unknown_keys() -> Non
         jsonschema.validate(bad_kem, schema)
 
 
+@_REQUIRE_PQ
 def test_keyring_permissions_and_git_repo_refusal(tmp_path: Path) -> None:
     keyring = _make_keys(tmp_path)
     team_dir = keyring / "recv-team"
     assert stat.S_IMODE(team_dir.stat().st_mode) == 0o700
-    for priv in ("kem-mlkem768.priv.pem", "kem-x25519.priv.pem", "sig-mldsa87.priv.pem"):
+    for priv in ("kem-mlkem768.priv.key", "kem-x25519.priv.key", "sig-mldsa87.priv.key"):
         assert stat.S_IMODE((team_dir / priv).stat().st_mode) == 0o600
 
     git_repo = tmp_path / "repo"
@@ -89,6 +92,7 @@ def test_mode_off_preserves_plaintext_backwards_compatibility(tmp_path: Path) ->
     assert raw["body"] == "Plain body"
 
 
+@_REQUIRE_PQ
 @pytest.mark.parametrize(
     ("kem", "aead"),
     [
@@ -165,6 +169,7 @@ def test_bus_pq_hpke_roundtrip_aad_tamper_and_redacted_receipt(
     assert "CONFIDENTIAL-BODY-TEXT" not in receipt_text
 
 
+@_REQUIRE_PQ
 def test_directive_id_replay_across_encrypted_envelopes_fails_closed(tmp_path: Path) -> None:
     keyring = _make_keys(tmp_path)
     bus_dir = tmp_path / "bus"
@@ -209,8 +214,8 @@ def test_fail_closed_missing_keys_or_library_under_required_mode(tmp_path: Path)
     empty_keyring = tmp_path / "empty-keys"
     empty_keyring.mkdir()
 
-    # Missing keys under required -> FileNotFoundError
-    with pytest.raises(FileNotFoundError):
+    # Missing keys under required -> FileNotFoundError (when crypto installed) or RuntimeError (when absent)
+    with pytest.raises((FileNotFoundError, RuntimeError)):
         coord.enqueue_message(
             bus_dir,
             recipient="recv-team",
@@ -249,6 +254,7 @@ def test_fail_closed_missing_keys_or_library_under_required_mode(tmp_path: Path)
             )
 
 
+@_REQUIRE_PQ
 def test_per_channel_events_and_handoff_body_encryption_with_c4_notices(tmp_path: Path) -> None:
     keyring = _make_keys(tmp_path)
     coord_dir = tmp_path / "coord"

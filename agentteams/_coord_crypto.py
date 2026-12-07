@@ -152,10 +152,13 @@ def pq_crypto_available() -> tuple[bool, str]:
 
         _ = (AEAD.AES_256_GCM, KDF.HKDF_SHA256, KEM.MLKEM768_X25519, KEM.MLKEM1024, Suite)
         _ = (MLKEM768X25519PrivateKey, mlkem.MLKEM768PrivateKey, mlkem.MLKEM1024PrivateKey, mldsa.MLDSA87PrivateKey, x25519.X25519PrivateKey)
+    except (ImportError, AttributeError, OSError) as exc:
+        return False, str(exc)
+    try:
         # Lightweight backend capability probe
         mlkem.MLKEM768PrivateKey.generate()
         return True, getattr(cryptography, "__version__", "unknown")
-    except (ImportError, AttributeError, UnsupportedAlgorithm, OSError) as exc:
+    except (UnsupportedAlgorithm, RuntimeError, OSError) as exc:
         return False, str(exc)
 
 
@@ -228,36 +231,36 @@ def generate_team_keys(
     if meta_path.exists() and not overwrite:
         raise FileExistsError(f"Keys for {team!r} ({kem}) already exist at {team_dir}")
 
-    pem_priv = serialization.PrivateFormat.PKCS8
-    pem_pub = serialization.PublicFormat.SubjectPublicKeyInfo
-    enc = serialization.Encoding.PEM
+    raw_enc = serialization.Encoding.Raw
+    raw_priv = serialization.PrivateFormat.Raw
+    raw_pub = serialization.PublicFormat.Raw
     no_enc = serialization.NoEncryption()
 
     pub_hash = hashlib.sha256()
     if kem == "x25519-mlkem768":
         km = mlkem.MLKEM768PrivateKey.generate()
         kx = x25519.X25519PrivateKey.generate()
-        km_pub = km.public_key().public_bytes(enc, pem_pub)
-        kx_pub = kx.public_key().public_bytes(enc, pem_pub)
-        _write_key_file(team_dir / "kem-mlkem768.priv.pem", km.private_bytes(enc, pem_priv, no_enc), mode=0o600)
-        _write_key_file(team_dir / "kem-mlkem768.pub.pem", km_pub, mode=0o644)
-        _write_key_file(team_dir / "kem-x25519.priv.pem", kx.private_bytes(enc, pem_priv, no_enc), mode=0o600)
-        _write_key_file(team_dir / "kem-x25519.pub.pem", kx_pub, mode=0o644)
+        km_pub = km.public_key().public_bytes_raw()
+        kx_pub = kx.public_key().public_bytes(raw_enc, raw_pub)
+        _write_key_file(team_dir / "kem-mlkem768.priv.key", km.private_bytes_raw(), mode=0o600)
+        _write_key_file(team_dir / "kem-mlkem768.pub.key", km_pub, mode=0o644)
+        _write_key_file(team_dir / "kem-x25519.priv.key", kx.private_bytes(raw_enc, raw_priv, no_enc), mode=0o600)
+        _write_key_file(team_dir / "kem-x25519.pub.key", kx_pub, mode=0o644)
         pub_hash.update(km_pub)
         pub_hash.update(kx_pub)
     else:
         k1 = mlkem.MLKEM1024PrivateKey.generate()
-        k1_pub = k1.public_key().public_bytes(enc, pem_pub)
-        _write_key_file(team_dir / "kem-mlkem1024.priv.pem", k1.private_bytes(enc, pem_priv, no_enc), mode=0o600)
-        _write_key_file(team_dir / "kem-mlkem1024.pub.pem", k1_pub, mode=0o644)
+        k1_pub = k1.public_key().public_bytes_raw()
+        _write_key_file(team_dir / "kem-mlkem1024.priv.key", k1.private_bytes_raw(), mode=0o600)
+        _write_key_file(team_dir / "kem-mlkem1024.pub.key", k1_pub, mode=0o644)
         pub_hash.update(k1_pub)
 
-    sig_priv_path = team_dir / "sig-mldsa87.priv.pem"
-    sig_pub_path = team_dir / "sig-mldsa87.pub.pem"
+    sig_priv_path = team_dir / "sig-mldsa87.priv.key"
+    sig_pub_path = team_dir / "sig-mldsa87.pub.key"
     if overwrite or not sig_priv_path.is_file():
         sig_key = mldsa.MLDSA87PrivateKey.generate()
-        sig_pub_bytes = sig_key.public_key().public_bytes(enc, pem_pub)
-        _write_key_file(sig_priv_path, sig_key.private_bytes(enc, pem_priv, no_enc), mode=0o600)
+        sig_pub_bytes = sig_key.public_key().public_bytes_raw()
+        _write_key_file(sig_priv_path, sig_key.private_bytes_raw(), mode=0o600)
         _write_key_file(sig_pub_path, sig_pub_bytes, mode=0o644)
     else:
         sig_pub_bytes = read_regular_nofollow(sig_pub_path, max_bytes=65536)
@@ -276,14 +279,14 @@ def generate_team_keys(
     return {**meta, "key_dir": str(team_dir)}
 
 
-def _read_pem_bytes(path: Path) -> bytes:
+def _read_key_bytes(path: Path) -> bytes:
     if not path.is_file():
         raise FileNotFoundError(f"Key file not found: {path}")
     return read_regular_nofollow(path, max_bytes=131_072)
 
 
 def _load_recipient_public(keyring_dir: Path, team: str, *, kem: str) -> tuple[Any, str]:
-    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import mlkem, x25519
     from cryptography.hazmat.primitives.hpke import MLKEM768X25519PublicKey
 
     from agentteams import coord
@@ -292,20 +295,20 @@ def _load_recipient_public(keyring_dir: Path, team: str, *, kem: str) -> tuple[A
     team_dir = resolve_keyring_dir(keyring_dir) / clean_team
     pub_hash = hashlib.sha256()
     if kem == "x25519-mlkem768":
-        km_bytes = _read_pem_bytes(team_dir / "kem-mlkem768.pub.pem")
-        kx_bytes = _read_pem_bytes(team_dir / "kem-x25519.pub.pem")
+        km_bytes = _read_key_bytes(team_dir / "kem-mlkem768.pub.key")
+        kx_bytes = _read_key_bytes(team_dir / "kem-x25519.pub.key")
         pub_hash.update(km_bytes)
         pub_hash.update(kx_bytes)
-        km_pub = serialization.load_pem_public_key(km_bytes)
-        kx_pub = serialization.load_pem_public_key(kx_bytes)
+        km_pub = mlkem.MLKEM768PublicKey.from_public_bytes(km_bytes)
+        kx_pub = x25519.X25519PublicKey.from_public_bytes(kx_bytes)
         return MLKEM768X25519PublicKey(km_pub, kx_pub), pub_hash.hexdigest()[:16]
-    k1_bytes = _read_pem_bytes(team_dir / "kem-mlkem1024.pub.pem")
+    k1_bytes = _read_key_bytes(team_dir / "kem-mlkem1024.pub.key")
     pub_hash.update(k1_bytes)
-    return serialization.load_pem_public_key(k1_bytes), pub_hash.hexdigest()[:16]
+    return mlkem.MLKEM1024PublicKey.from_public_bytes(k1_bytes), pub_hash.hexdigest()[:16]
 
 
 def _load_recipient_private(keyring_dir: Path, team: str, *, kem: str) -> Any:
-    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import mlkem, x25519
     from cryptography.hazmat.primitives.hpke import MLKEM768X25519PrivateKey
 
     from agentteams import coord
@@ -313,32 +316,32 @@ def _load_recipient_private(keyring_dir: Path, team: str, *, kem: str) -> Any:
     clean_team = coord._validate_slug(team, "team")
     team_dir = resolve_keyring_dir(keyring_dir) / clean_team
     if kem == "x25519-mlkem768":
-        km_priv = serialization.load_pem_private_key(_read_pem_bytes(team_dir / "kem-mlkem768.priv.pem"), password=None)
-        kx_priv = serialization.load_pem_private_key(_read_pem_bytes(team_dir / "kem-x25519.priv.pem"), password=None)
+        km_priv = mlkem.MLKEM768PrivateKey.from_seed_bytes(_read_key_bytes(team_dir / "kem-mlkem768.priv.key"))
+        kx_priv = x25519.X25519PrivateKey.from_private_bytes(_read_key_bytes(team_dir / "kem-x25519.priv.key"))
         return MLKEM768X25519PrivateKey(km_priv, kx_priv)
-    return serialization.load_pem_private_key(_read_pem_bytes(team_dir / "kem-mlkem1024.priv.pem"), password=None)
+    return mlkem.MLKEM1024PrivateKey.from_seed_bytes(_read_key_bytes(team_dir / "kem-mlkem1024.priv.key"))
 
 
 def _load_signing_private(keyring_dir: Path, team: str) -> tuple[Any, str]:
-    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import mldsa
 
     from agentteams import coord
 
     clean_team = coord._validate_slug(team, "team")
     team_dir = resolve_keyring_dir(keyring_dir) / clean_team
-    priv = serialization.load_pem_private_key(_read_pem_bytes(team_dir / "sig-mldsa87.priv.pem"), password=None)
-    pub_bytes = _read_pem_bytes(team_dir / "sig-mldsa87.pub.pem")
+    priv = mldsa.MLDSA87PrivateKey.from_seed_bytes(_read_key_bytes(team_dir / "sig-mldsa87.priv.key"))
+    pub_bytes = _read_key_bytes(team_dir / "sig-mldsa87.pub.key")
     return priv, hashlib.sha256(pub_bytes).hexdigest()[:16]
 
 
 def _load_signing_public(keyring_dir: Path, team: str) -> Any:
-    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import mldsa
 
     from agentteams import coord
 
     clean_team = coord._validate_slug(team, "team")
     team_dir = resolve_keyring_dir(keyring_dir) / clean_team
-    return serialization.load_pem_public_key(_read_pem_bytes(team_dir / "sig-mldsa87.pub.pem"))
+    return mldsa.MLDSA87PublicKey.from_public_bytes(_read_key_bytes(team_dir / "sig-mldsa87.pub.key"))
 
 
 def _build_suite(kem: str, aead: str) -> Any:
