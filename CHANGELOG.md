@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `encrypt_events`, `encrypt_handoff_body`), schema support under `coordination_protocol.encryption`, and
   Constitutional C-4 Tier-6 inert-data notices on every decryption read path.
 
+## [1.4.1] - 2026-12-07
+
 ### fixed (`AntigravityAdapter.parse_agent_source` and `interop_grant_check` breaking `--sync-init` for `antigravity`)
 
 - **Fix `AntigravityAdapter.parse_agent_source`, `interop.export_to_cai`, and `interop_grant_check` for `--sync-init`.**
