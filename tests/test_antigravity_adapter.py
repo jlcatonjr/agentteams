@@ -180,8 +180,8 @@ def test_inert_hooks_and_mcp_extra_output_files() -> None:
     assert hooks["agentteams-security-gate"]["enabled"] is False
     assert hooks["agentteams-hygiene-audit"]["enabled"] is False
     assert hooks["agentteams-coord-inbox"]["enabled"] is False
-    session_cmd = hooks["agentteams-coord-inbox"]["SessionStart"][0]["hooks"][0]["command"]
-    pre_cmd = hooks["agentteams-coord-inbox"]["PreInvocation"][0]["hooks"][0]["command"]
+    session_cmd = hooks["agentteams-coord-inbox"]["SessionStart"][0]["command"]
+    pre_cmd = hooks["agentteams-coord-inbox"]["PreInvocation"][0]["command"]
     for cmd in (session_cmd, pre_cmd):
         assert "hook-check --team demo-team" in cmd
         assert "--dir references/cross-orchestrator-requests" in cmd
@@ -302,3 +302,51 @@ def test_sync_init_dry_run_with_antigravity_agents_present(tmp_path: Path) -> No
         "--dry-run",
     ])
     assert rc == 0
+
+
+def test_r5_antigravity_known_tools_excludes_define_subagent_bool_params() -> None:
+    from agentteams.capability_map import ANTIGRAVITY_KNOWN_TOOLS
+
+    for param in ("enable_mcp_tools", "enable_write_tools", "enable_subagent_tools"):
+        assert param not in ANTIGRAVITY_KNOWN_TOOLS
+
+
+def test_r1_hook_guard_fail_closed_pre_tool_use() -> None:
+    import io
+    from agentteams import hook_guard
+
+    # 1. Malformed JSON fails closed with decision: deny and exit 0
+    out = io.StringIO()
+    rc = hook_guard.main(["--event", "PreToolUse"], stdin=io.StringIO("{bad json"), stdout=out)
+    assert rc == 0
+    assert json.loads(out.getvalue())["decision"] == "deny"
+
+    # 2. Destructive command blocked
+    out2 = io.StringIO()
+    rc2 = hook_guard.main(
+        ["--event", "PreToolUse"],
+        stdin=io.StringIO(json.dumps({"tool_name": "run_command", "tool_input": {"CommandLine": "rm -rf /tmp/x"}})),
+        stdout=out2,
+    )
+    assert rc2 == 0
+    assert json.loads(out2.getvalue())["decision"] == "deny"
+
+    # 3. Protected trust-root path blocked
+    out3 = io.StringIO()
+    rc3 = hook_guard.main(
+        ["--event", "PreToolUse"],
+        stdin=io.StringIO(json.dumps({"tool_name": "edit_file", "tool_input": {"Path": "references/security-decisions.log.csv"}})),
+        stdout=out3,
+    )
+    assert rc3 == 0
+    assert json.loads(out3.getvalue())["decision"] == "deny"
+
+    # 4. Benign command produces empty output (allow)
+    out4 = io.StringIO()
+    rc4 = hook_guard.main(
+        ["--event", "PreToolUse"],
+        stdin=io.StringIO(json.dumps({"tool_name": "run_command", "tool_input": {"CommandLine": "git status"}})),
+        stdout=out4,
+    )
+    assert rc4 == 0
+    assert out4.getvalue() == ""
