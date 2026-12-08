@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-08
+
 ### added (`agentteams-coord` MCP server, Phase 1 coord hotfixes, and Antigravity `R1`/`R5` fixes)
 
 - **First-party `agentteams-coord` / `agentteams-coord-read` stdio MCP server (`agentteams/mcp_servers/coord.py`).**
