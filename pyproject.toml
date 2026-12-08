@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentteams"
-version = "1.4.1"
+version = "1.4.2"
 description = "Generate a complete, coordinated AI agent team for any project from a single description file."
 readme = "README.md"
 license = { text = "MIT" }
@@ -83,6 +83,11 @@ browser = [
 # tests/test_supply_chain_pins.py. Feed the adoption date into the Rule S-10 dependency cooldown
 # before relying on it in enforcement.
 signing = [
+    "cryptography==50.0.2",
+]
+# Optional PQ-HPKE + ML-DSA-87 inter-agent coordination encryption (`agentteams._coord_crypto`).
+# Reuses the exact same vetted `cryptography==50.0.2` pin as `signing` (Rule S-10 PASS, zero new deps).
+encryption = [
     "cryptography==50.0.2",
 ]
 

@@ -555,3 +555,192 @@ def test_p2_repair_handoff_reconciles_wal_and_split_archive(tmp_path: Path) -> N
     assert coord.parse_handoff(moved_md)["status"] == "closed"
 
 
+
+def test_v141_dispatch_next_exact_target_claim_prevents_toctou(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """P0: dispatch_next() must claim ONLY the exact head_path whose directive it verified."""
+    from agentteams import _coord_bus, _coord_dispatch
+
+    ws = tmp_path / "ws"
+    (ws / "references").mkdir(parents=True)
+    bus_dir = tmp_path / "bus"
+
+    # Enqueue envelope A (authorized) and envelope B (unverified)
+    path_a = coord.enqueue_message(bus_dir, recipient="team-b", sender="mgr", subject="A", body="Auth A", directive_id="dir-ok")
+    path_b = coord.enqueue_message(bus_dir, recipient="team-b", sender="evil", subject="B", body="Unverified B")
+    # Ensure A sorts strictly before B
+    a_ordered = path_a.parent / "20260101T000000Z-aaaa0001.json"
+    b_ordered = path_b.parent / "20260101T000001Z-bbbb0002.json"
+    path_a.rename(a_ordered)
+    path_b.rename(b_ordered)
+
+    # Simulate a concurrent worker claiming/removing A right after verify_handoff_authority succeeds
+    def _fake_verify(source, workspace_root, *, key=None):
+        if a_ordered.exists():
+            a_ordered.unlink()
+        return {"authority_tier": "management-directive", "authorized": True, "directive_id": "dir-ok", "reason": "ok"}
+
+    monkeypatch.setattr(_coord_dispatch, "verify_handoff_authority", _fake_verify)
+
+    res = coord.dispatch_next(bus_dir, team="team-b", workspace_root=ws, runner_cmd=["true"], dry_run=False)
+    assert res["dispatched"] is False
+    assert res["reason"] == "empty"
+    # Unverified envelope B must still sit untouched in new/, NEVER claimed!
+    assert b_ordered.is_file()
+    assert list((bus_dir / "team-b" / "cur").glob("*.json")) == []
+
+
+def test_v141_wait_for_change_path_parses_handoff_at_most_once_while_idle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """P1: wait_for_change(--path) must not re-parse handoff on every idle tick."""
+    coord_dir = tmp_path / "coord"
+    opened = coord.open_handoff(
+        coord_dir,
+        slug="idle-wait",
+        sender="team-a",
+        recipient="team-b",
+        title="Idle watch",
+        date="2026-12-07",
+    )
+    handoff_path = Path(opened["path"])
+
+    parse_calls = 0
+    real_parse_text = coord._parse_handoff_text
+
+    def _counting_parse(path: Path, text: str):
+        nonlocal parse_calls
+        parse_calls += 1
+        return real_parse_text(path, text)
+
+    monkeypatch.setattr(coord, "_parse_handoff_text", _counting_parse)
+
+    res = coord.wait_for_change(handoff_path=handoff_path, since_seq=1, timeout_seconds=0.12, poll_interval=0.02)
+    assert res["changed"] is False
+    assert res["timeout"] is True
+    assert parse_calls == 1
+
+
+def test_v141_idempotency_marker_o1_and_corrupt_file_no_early_abort(tmp_path: Path) -> None:
+    """P1: _find_by_idempotency_key() must not abort on corrupt files and uses O(1) .idem/ markers."""
+    from agentteams import _coord_bus
+
+    bus_dir = tmp_path / "bus"
+    first = coord.enqueue_message(
+        bus_dir,
+        recipient="team-b",
+        sender="team-a",
+        subject="Idem test",
+        body="Body",
+        idempotency_key="key-v141-001",
+    )
+    # Plant a corrupt JSON file that sorts BEFORE the valid envelope
+    corrupt = first.parent / "00000000T000000Z-corrupt.json"
+    corrupt.write_text("{not valid json", encoding="utf-8")
+
+    # 1. Marker hit (O(1))
+    second = coord.enqueue_message(
+        bus_dir,
+        recipient="team-b",
+        sender="team-a",
+        subject="Idem test",
+        body="Body",
+        idempotency_key="key-v141-001",
+    )
+    assert second == first
+    idem_files = list((bus_dir / "team-b" / ".idem").iterdir())
+    assert len(idem_files) == 1
+
+    # 2. Even if marker is removed (legacy pre-1.4.1 envelope), fallback scan skips corrupt file instead of aborting
+    idem_files[0].unlink()
+    dirs = _coord_bus._ensure_maildir(bus_dir / "team-b")
+    found = _coord_bus._find_by_idempotency_key(dirs, "key-v141-001")
+    assert found == first
+    # Fallback backfills the .idem/ marker
+    assert len(list((bus_dir / "team-b" / ".idem").iterdir())) == 1
+
+
+def test_v141_liaison_logs_and_coord_csv_schema_agreement_and_migration(tmp_path: Path) -> None:
+    """P1: liaison_logs.COORD_LOG_HEADERS and coord.COORD_LOG_COLUMNS agree on 5 columns; 4-col CSVs auto-migrate."""
+    from agentteams.liaison_logs import COORD_LOG_CSV, COORD_LOG_HEADERS, init_csv_stubs
+
+    assert COORD_LOG_HEADERS == list(coord.COORD_LOG_COLUMNS)
+
+    refs = tmp_path / "references"
+    init_csv_stubs(refs)
+    csv_path = refs / COORD_LOG_CSV
+    coord.sync_coordination_log(
+        csv_path,
+        adjacent_repo="peer-repo",
+        direction="outbound",
+        outcome="open",
+        handoff_id="2026-W50-demo",
+    )
+    with csv_path.open(encoding="utf-8", newline="") as fh:
+        rows = list(csv.reader(fh))
+    assert rows[0] == list(coord.COORD_LOG_COLUMNS)
+    assert rows[1][-1] == "2026-W50-demo"
+
+    # Legacy 4-column CSV is migrated atomically before appending
+    legacy_csv = tmp_path / "legacy.csv"
+    legacy_csv.write_text("date,adjacent_repo,direction,outcome\n2026-11-01,old-repo,inbound,closed\n", encoding="utf-8")
+    coord.sync_coordination_log(
+        legacy_csv,
+        adjacent_repo="new-repo",
+        direction="outbound",
+        outcome="open",
+        handoff_id="2026-W50-migrated",
+    )
+    with legacy_csv.open(encoding="utf-8", newline="") as fh:
+        migrated = list(csv.reader(fh))
+    assert migrated[0] == list(coord.COORD_LOG_COLUMNS)
+    assert migrated[1] == ["2026-11-01", "old-repo", "inbound", "closed", ""]
+    assert migrated[2][1:] == ["new-repo", "outbound", "open", "2026-W50-migrated"]
+
+
+def test_v141_hook_check_resolves_coord_dir_and_antigravity_format(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """P0: hook-check resolves coordination_dir from --workspace and supports --format antigravity."""
+    ws = tmp_path / "ws"
+    coord_dir = ws / "references" / "cross-orchestrator-requests"
+    coord_dir.mkdir(parents=True)
+    (coord_dir / "2026-W50-flat.md").write_text(
+        "---\nid: 2026-W50-flat\nfrom: team-a\nto: team-b\ndate: 2026-12-07\nstatus: open\n---\n# Flat\n",
+        encoding="utf-8",
+    )
+    bus_dir = tmp_path / "bus"
+
+    rc = coord.main(["hook-check", "--team", "team-b", "--workspace", str(ws), "--bus-dir", str(bus_dir), "--format", "antigravity"])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    assert "injectSteps" in out
+    assert "2026-W50-flat" in out["injectSteps"][0]["text"]
+
+
+def test_v141_inbox_active_only_and_archive_legacy_and_structured_artifacts(tmp_path: Path) -> None:
+    coord_dir = tmp_path / "coord"
+    coord_dir.mkdir()
+    flat_open = coord_dir / "2026-W50-open-flat.md"
+    flat_open.write_text("---\nid: 2026-W50-open-flat\nfrom: a\nto: team-b\nstatus: open\n---\n# Open\n", encoding="utf-8")
+    flat_closed = coord_dir / "2026-W49-closed-flat.md"
+    flat_closed.write_text("---\nid: 2026-W49-closed-flat\nfrom: a\nto: team-b\nstatus: closed\n---\n# Closed\n", encoding="utf-8")
+
+    # Default keeps non-archived flat handoffs readable; active_only skips them
+    assert len(coord.list_inbox(coord_dir, team="team-b")) == 1
+    assert len(coord.list_inbox(coord_dir, team="team-b", active_only=True)) == 0
+
+    moved = coord.archive_legacy_terminal_handoffs(coord_dir)
+    assert moved == ["2026-W49-closed-flat"]
+    assert not flat_closed.exists()
+    assert (coord_dir / "archive" / "legacy" / flat_closed.name).is_file()
+    assert flat_open.is_file()
+
+    # Structured artifacts on enqueue_message
+    bus_dir = tmp_path / "bus"
+    sha = "a" * 64
+    p = coord.enqueue_message(
+        bus_dir,
+        recipient="team-b",
+        sender="team-a",
+        subject="With artifact",
+        body="See pointer",
+        artifacts=[{"path": "~/githubrepositories/a/references/handoffs/x.md", "sha256": sha}],
+    )
+    env = json.loads(p.read_text(encoding="utf-8"))
+    assert env["artifacts"] == [{"path": "~/githubrepositories/a/references/handoffs/x.md", "sha256": sha}]

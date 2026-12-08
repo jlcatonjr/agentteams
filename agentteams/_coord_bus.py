@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as _dt
+import hashlib
 import json
 import os
 import re
@@ -14,6 +15,7 @@ from agentteams.atomicio import read_regular_nofollow, replace_no_follow
 from agentteams.sandbox_handoff import iso_week
 
 _MSG_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _MAX_ENVELOPE_BYTES = 1_048_576
 _MAILDIR_SUBDIRS: tuple[str, ...] = ("tmp", "new", "cur", "done", "dlq", "quarantine")
 
@@ -79,14 +81,102 @@ def _ensure_maildir(team_dir: Path) -> dict[str, Path]:
     return dirs
 
 
-def _find_by_idempotency_key(dirs: dict[str, Path], key: str) -> Path | None:
+def _ensure_idem_dir(team_dir: Path) -> Path:
+    idem_dir = team_dir / ".idem"
+    if idem_dir.is_symlink():
+        raise ValueError(f"Refusing symlinked idempotency dir: {idem_dir}")
+    idem_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(idem_dir, 0o700)
+    return idem_dir
+
+
+def _idem_marker_path(team_dir: Path, key: str) -> Path:
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+    return _ensure_idem_dir(team_dir) / digest
+
+
+def _lookup_msg_by_id(dirs: dict[str, Path], msg_id: str) -> Path | None:
+    try:
+        clean_id = _validate_msg_id(msg_id)
+    except ValueError:
+        return None
     for bucket in ("new", "cur", "done"):
+        candidate = dirs[bucket] / f"{clean_id}.json"
+        if candidate.is_file() and not candidate.is_symlink():
+            return candidate
+    return None
+
+
+def _write_idem_marker(marker: Path, msg_id: str) -> bool:
+    """Atomically claim an idempotency marker via ``O_CREAT | O_EXCL``; returns False if it already exists."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(marker), flags, 0o600)
+    except FileExistsError:
+        return False
+    try:
+        os.write(fd, (msg_id + "\n").encode("utf-8"))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    _fsync_dir(marker.parent)
+    return True
+
+
+def _validate_artifacts(artifacts: list[dict[str, str]] | None) -> list[dict[str, str]]:
+    """Validate structured pointer artifacts (``[{"path": "~/...", "sha256": "<64-hex>"}]``)."""
+    if not artifacts:
+        return []
+    from agentteams import coord
+
+    cleaned: list[dict[str, str]] = []
+    for idx, entry in enumerate(artifacts):
+        if not isinstance(entry, dict):
+            raise ValueError(f"artifacts[{idx}] must be an object with 'path' and 'sha256'")
+        raw_path = entry.get("path")
+        raw_sha = entry.get("sha256")
+        if not isinstance(raw_path, str) or not isinstance(raw_sha, str):
+            raise ValueError(f"artifacts[{idx}] requires string 'path' and 'sha256'")
+        ap = raw_path.strip()
+        ah = raw_sha.strip()
+        coord._assert_opsec(ap)
+        if not ap.startswith("~/") or "\\" in ap:
+            raise ValueError(f"artifacts[{idx}].path must be a clean '~/'-relative POSIX path")
+        tail = ap[2:]
+        if not tail or tail.startswith("/") or Path(tail).is_absolute():
+            raise ValueError(f"artifacts[{idx}].path must not start with multiple slashes or an absolute path")
+        if any(seg in ("", ".", "..") for seg in tail.split("/")):
+            raise ValueError(f"artifacts[{idx}].path must not contain empty, '.', or '..' segments")
+        if not _HEX64_RE.fullmatch(ah):
+            raise ValueError(f"artifacts[{idx}].sha256 must be a 64-character lowercase hex digest")
+        cleaned.append({"path": ap, "sha256": ah})
+    return cleaned
+
+
+def _find_by_idempotency_key(dirs: dict[str, Path], key: str) -> Path | None:
+    team_dir = dirs["new"].parent
+    marker = _idem_marker_path(team_dir, key)
+    if marker.is_file() and not marker.is_symlink():
+        try:
+            raw_id = read_regular_nofollow(marker, max_bytes=256).decode("utf-8").strip()
+        except (OSError, ValueError):
+            raw_id = ""
+        if raw_id:
+            hit = _lookup_msg_by_id(dirs, raw_id)
+            if hit is not None:
+                return hit
+
+    for bucket in ("new", "cur", "done"):
+        unreadable = 0
         for candidate in sorted(dirs[bucket].glob("*.json")):
             try:
                 env = _read_bus_json(candidate)
             except (OSError, ValueError):
-                return None
+                unreadable += 1
+                continue
             if env.get("idempotency_key") == key:
+                msg_id = str(env.get("id") or candidate.stem)
+                _write_idem_marker(marker, msg_id)
                 return candidate
     return None
 
@@ -102,17 +192,21 @@ def enqueue_message(
     status: str = "open",
     directive_id: str = "",
     idempotency_key: str = "",
+    encryption: dict[str, Any] | None = None,
+    artifacts: list[dict[str, str]] | None = None,
 ) -> Path:
     """Atomically deliver a ``0o600`` JSON envelope via the Maildir staging dir -> ``new/`` with fsync and dedup."""
-    from agentteams import coord
+    from agentteams import _coord_crypto, coord
 
     clean_recipient = coord._validate_slug(recipient, "recipient")
     clean_sender = coord._validate_slug(sender, "sender")
     clean_status = coord._validate_status(status)
     clean_key = idempotency_key.strip()
+    clean_artifacts = _validate_artifacts(artifacts)
     coord._assert_opsec(subject, body, handoff_id, directive_id, clean_key)
 
-    dirs = _ensure_maildir(bus_dir / clean_recipient)
+    team_dir = bus_dir / clean_recipient
+    dirs = _ensure_maildir(team_dir)
     if clean_key:
         existing = _find_by_idempotency_key(dirs, clean_key)
         if existing is not None:
@@ -120,22 +214,156 @@ def enqueue_message(
 
     stamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     msg_id = f"{stamp}-{uuid.uuid4().hex[:8]}"
+    now_iso = coord._utc_now_iso()
+    clean_handoff = handoff_id.strip()
+    clean_directive = directive_id.strip()
+
+    enc_cfg = _coord_crypto.normalize_encryption_config(encryption)
+    use_enc = enc_cfg["mode"] in ("optional", "required") and enc_cfg["encrypt_bus"]
+
+    if clean_key:
+        marker = _idem_marker_path(team_dir, clean_key)
+        if not _write_idem_marker(marker, msg_id):
+            existing = _find_by_idempotency_key(dirs, clean_key)
+            if existing is not None:
+                return existing
+
     envelope: dict[str, Any] = {
         "id": msg_id,
-        "ts": coord._utc_now_iso(),
+        "ts": now_iso,
         "from": clean_sender,
         "to": clean_recipient,
         "subject": subject.strip(),
         "body": body.strip(),
-        "handoff_id": handoff_id.strip(),
+        "handoff_id": clean_handoff,
         "status": clean_status,
         "attempt": 0,
-        **({"directive_id": directive_id.strip()} if directive_id.strip() else {}),
+        **({"directive_id": clean_directive} if clean_directive else {}),
         **({"idempotency_key": clean_key} if clean_key else {}),
+        **({"artifacts": clean_artifacts} if clean_artifacts else {}),
     }
+
+    if use_enc:
+        secret_bytes = json.dumps(
+            {"subject": subject.strip(), "body": body.strip()},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        try:
+            enc_block = _coord_crypto.encrypt_payload(
+                secret_bytes,
+                keyring_dir=enc_cfg["keyring_dir"],
+                recipient=clean_recipient,
+                header=envelope,
+                kem=enc_cfg["kem"],
+                aead=enc_cfg["aead"],
+                sender=clean_sender,
+                sign=(enc_cfg["mode"] == "required"),
+            )
+        except (FileNotFoundError, RuntimeError):
+            if enc_cfg["mode"] == "required":
+                raise
+        else:
+            envelope["enc_version"] = 1
+            envelope["subject"] = "[encrypted]"
+            envelope.pop("body", None)
+            envelope["encryption"] = enc_block
+
     new_path = dirs["new"] / f"{msg_id}.json"
     _write_private_json_atomic(dirs["tmp"], new_path, envelope)
     return new_path
+
+
+def decrypt_envelope(
+    envelope: dict[str, Any],
+    *,
+    keyring_dir: Path | str,
+    team: str,
+    mode: str = "optional",
+) -> dict[str, Any]:
+    """Decrypt an encrypted Maildir bus envelope and attach the Constitutional C-4 inert-data notice.
+
+    Args:
+        envelope: Parsed JSON envelope dict from ``new/``, ``cur/``, or ``done/``.
+        keyring_dir: Keyring root directory.
+        team: Recipient team slug whose private KEM key decrypts the payload.
+        mode: ``"off"``, ``"optional"``, or ``"required"`` (fails closed on plaintext or missing signature).
+
+    Returns:
+        Copy of *envelope* with decrypted ``subject`` and ``body``, plus ``c4_notice``,
+        ``authority_tier`` (``"tier-6-inert"``), ``signature_verified``, and ``ciphertext_sha256``.
+
+    Raises:
+        ValueError: On plaintext under ``mode="required"``, header tampering, or invalid signature.
+        FileNotFoundError: If required keys are missing.
+        RuntimeError: If PQ cryptography is unavailable.
+    """
+    from agentteams import _coord_crypto
+
+    if mode not in _coord_crypto.ENCRYPTION_MODES:
+        raise ValueError(f"Invalid encryption mode {mode!r}")
+    enc_block = envelope.get("encryption")
+    if not isinstance(enc_block, dict):
+        if mode == "required":
+            raise ValueError("Encryption mode is 'required', but envelope is not encrypted.")
+        return {
+            **envelope,
+            "c4_notice": _coord_crypto.C4_DECRYPTED_NOTICE,
+            "authority_tier": "tier-6-inert",
+            "signature_verified": False,
+        }
+
+    plaintext, meta = _coord_crypto.decrypt_payload(
+        enc_block,
+        keyring_dir=keyring_dir,
+        recipient=team,
+        header=envelope,
+        sender=str(envelope.get("from") or ""),
+        require_signature=(mode == "required"),
+    )
+    decoded = json.loads(plaintext.decode("utf-8"))
+    return {
+        **envelope,
+        "subject": str(decoded.get("subject") or ""),
+        "body": str(decoded.get("body") or ""),
+        "c4_notice": meta["c4_notice"],
+        "authority_tier": meta["authority_tier"],
+        "signature_verified": meta["signature_verified"],
+        "ciphertext_sha256": meta["ciphertext_sha256"],
+    }
+
+
+def claim_specific_message(
+    bus_dir: Path,
+    *,
+    team: str,
+    msg_path: Path,
+    lease_seconds: int = 300,
+) -> dict[str, Any] | None:
+    """Atomically claim a specific ``new/`` envelope into ``cur/`` with lease metadata."""
+    from agentteams import coord
+
+    if lease_seconds <= 0:
+        raise ValueError("lease_seconds must be positive")
+    clean_team = coord._validate_slug(team, "team")
+    dirs = _ensure_maildir(bus_dir / clean_team)
+    if msg_path.is_symlink() or msg_path.parent.resolve() != dirs["new"].resolve():
+        raise ValueError(f"msg_path must be a non-symlink file inside {dirs['new']}")
+
+    cur_path = dirs["cur"] / msg_path.name
+    try:
+        os.replace(msg_path, cur_path)
+    except FileNotFoundError:
+        return None
+    _fsync_dir(dirs["new"])
+    _fsync_dir(dirs["cur"])
+    payload = _read_bus_json(cur_path)
+    payload["claimed_at"] = coord._utc_now_iso()
+    payload["lease_seconds"] = int(lease_seconds)
+    payload["attempt"] = int(payload.get("attempt") or 0) + 1
+    _write_private_json_atomic(dirs["tmp"], cur_path, payload)
+    payload["claimed_path"] = str(cur_path)
+    return payload
 
 
 def claim_message(bus_dir: Path, *, team: str, lease_seconds: int = 300) -> dict[str, Any] | None:
@@ -146,23 +374,12 @@ def claim_message(bus_dir: Path, *, team: str, lease_seconds: int = 300) -> dict
         raise ValueError("lease_seconds must be positive")
     clean_team = coord._validate_slug(team, "team")
     dirs = _ensure_maildir(bus_dir / clean_team)
-    raced = 0
     for candidate in sorted(dirs["new"].glob("*.json")):
-        cur_path = dirs["cur"] / candidate.name
-        try:
-            os.replace(candidate, cur_path)
-        except FileNotFoundError:
-            raced += 1  # another consumer claimed this item first
+        if candidate.is_symlink():
             continue
-        _fsync_dir(dirs["new"])
-        _fsync_dir(dirs["cur"])
-        payload = _read_bus_json(cur_path)
-        payload["claimed_at"] = coord._utc_now_iso()
-        payload["lease_seconds"] = int(lease_seconds)
-        payload["attempt"] = int(payload.get("attempt") or 0) + 1
-        _write_private_json_atomic(dirs["tmp"], cur_path, payload)
-        payload["claimed_path"] = str(cur_path)
-        return payload
+        claimed = claim_specific_message(bus_dir, team=clean_team, msg_path=candidate, lease_seconds=lease_seconds)
+        if claimed is not None:
+            return claimed
     return None
 
 
@@ -256,15 +473,24 @@ def ack_message(
         out_dir = receipt_dir / "archive" / week_str
         out_dir.mkdir(parents=True, exist_ok=True)
         receipt_path = out_dir / f"{clean_id}-receipt.md"
+        is_encrypted = int(payload.get("enc_version") or 0) >= 1 or isinstance(payload.get("encryption"), dict)
+        if is_encrypted:
+            enc_info = payload.get("encryption") if isinstance(payload.get("encryption"), dict) else {}
+            ct_sha = str(enc_info.get("ciphertext_sha256") or "unknown")
+            receipt_subject = "[encrypted]"
+            receipt_body = f"[encrypted payload redacted — ciphertext_sha256: `{ct_sha}`]"
+        else:
+            receipt_subject = str(payload.get("subject") or clean_id)
+            receipt_body = str(payload.get("body") or "")
         receipt_text = (
-            f"# Coordination Receipt: {payload.get('subject', clean_id)}\n\n"
+            f"# Coordination Receipt: {receipt_subject}\n\n"
             f"- **Message ID:** `{clean_id}`\n"
             f"- **From:** `{payload.get('from', '')}`\n"
             f"- **To:** `{payload.get('to', clean_team)}`\n"
             f"- **Outcome:** `{clean_outcome}`\n"
             f"- **Acked at:** `{coord._utc_now_iso()}`\n\n"
             "## Summary\n\n"
-            f"{payload.get('body', '')}\n"
+            f"{receipt_body}\n"
         )
         coord._assert_opsec(receipt_text)
         replace_no_follow(receipt_path, receipt_text)
