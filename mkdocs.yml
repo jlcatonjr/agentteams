@@ -71,6 +71,7 @@ nav:
           - Interoperability patterns: interoperability-patterns-guide.md
           - Bridge CI automation: bridge-ci-automation-guide.md
           - Cross-repository coordination: cross-repository-coordination-guide.md
+          - Collaborator repo monitoring: collaborator-repo-monitoring-guide.md
       - Framework notes:
           - Claude Code and Copilot:
               - Cheat sheet (Claude Code): claude-code-cheat-sheet.md
@@ -293,6 +294,7 @@ nav:
               - plan-steps-todo: api-reference/plan-steps-todo.md
               - liaison-logs: api-reference/liaison-logs.md
               - coord: api-reference/coord.md
+              - hook_guard: api-reference/hook-guard.md
               - mcp_need: api-reference/mcp-need.md
               - mcp_catalog: api-reference/mcp-catalog.md
               - governance_logs: api-reference/governance-logs.md

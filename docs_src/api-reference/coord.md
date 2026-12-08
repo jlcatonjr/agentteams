@@ -13,7 +13,7 @@ Structured file-backed cross-agent and cross-repository coordination CLI, append
 ```bash
 python -m agentteams.coord open --dir DIR --slug SLUG --from SENDER --to TARGET --title TITLE [--branch BRANCH] [--log-csv CSV]
 python -m agentteams.coord reply PATH --from SENDER --summary TEXT [--status STATUS] [--commit SHA] [--auto-archive] [--log-csv CSV]
-python -m agentteams.coord inbox [--dir DIR] [--team TEAM] [--bus-dir BUS] [--include-terminal]
+python -m agentteams.coord inbox [--dir DIR] [--team TEAM] [--bus-dir BUS] [--include-terminal] [--active-only]
 python -m agentteams.coord status PATH
 python -m agentteams.coord archive PATH [--dir DIR]
 python -m agentteams.coord wait [--path PATH | --dir DIR --team TEAM] [--since-seq N] [--timeout SEC]
@@ -21,7 +21,7 @@ python -m agentteams.coord enqueue --bus-dir BUS --from SENDER --to TARGET --sub
 python -m agentteams.coord claim --bus-dir BUS --team TEAM
 python -m agentteams.coord ack --bus-dir BUS --team TEAM --id MSG_ID [--receipt-dir DIR] [--outcome STATUS]
 python -m agentteams.coord verify-authority PATH --workspace ROOT
-python -m agentteams.coord hook-check --team TEAM [--dir DIR] [--bus-dir BUS] [--workspace ROOT] [--json]
+python -m agentteams.coord hook-check --team TEAM [--dir DIR] [--bus-dir BUS] [--workspace ROOT] [--json] [--format text|json|antigravity]
 python -m agentteams.coord dispatch --team TEAM --workspace ROOT [--bus-dir BUS] [--runner-cmd CMD ...] [--execute]
 python -m agentteams.coord reclaim --bus-dir BUS --team TEAM [--max-attempts 3]
 python -m agentteams.coord repair --dir DIR [--log-csv CSV]
@@ -41,29 +41,37 @@ Return OPSEC violation descriptions if any text embeds an absolute local home-di
 
 Parse YAML front matter from a structured handoff file, falling back cleanly to legacy bilateral Markdown metadata headers (`- **From:**`, `- **To:**`, `- **Status:**`).
 
-### `open_handoff(coord_dir, *, slug, sender, recipient, title, target_branch="", context="", plan="", acceptance="", date=None, log_csv=None, directive_id="")`
+### `open_handoff(coord_dir, *, slug, sender, recipient, title, target_branch="", context="", plan="", acceptance="", date=None, log_csv=None, directive_id="", encryption=None)`
 
-Create `<coord_dir>/active/<week>-<slug>.md` with YAML front matter, C-4 Notice, and an initial `seq=1` entry in `<week>-<slug>.events.jsonl`, optionally appending to `adjacent-repos-coordination-log.csv`.
+Create `<coord_dir>/active/<week>-<slug>.md` with YAML front matter, C-4 Notice, and an initial `seq=1` entry in `<week>-<slug>.events.jsonl`, optionally appending to `adjacent-repos-coordination-log.csv` and encrypting the body/event when `encryption` enables `encrypt_handoff_body` / `encrypt_events`.
 
-### `reply_handoff(handoff_path, *, sender, summary, status=None, branch="", commit="", artifacts=None, auto_archive=False, log_csv=None)`
+### `reply_handoff(handoff_path, *, sender, summary, status=None, branch="", commit="", artifacts=None, auto_archive=False, log_csv=None, encryption=None)`
 
-Append an immutable event row to `.events.jsonl`, atomically update `status` and `updated_at` in YAML front matter via `replace_no_follow`, optionally sync `adjacent-repos-coordination-log.csv`, and archive on terminal status when `auto_archive=True`.
+Append an immutable event row to `.events.jsonl` (encrypting its summary when `encryption` enables `encrypt_events`), atomically update `status` and `updated_at` in YAML front matter via `replace_no_follow`, optionally sync `adjacent-repos-coordination-log.csv`, and archive on terminal status when `auto_archive=True`.
 
-### `read_events(handoff_path)`
+### `read_events(handoff_path, *, parsed=None, keyring_dir=None, team=None, mode="off")`
 
-Return all parsed JSONL event dicts for `handoff_path` in sequence order.
+Return all parsed JSONL event dicts for `handoff_path` in sequence order, decrypting encrypted records (and attaching the Constitutional C-4 notice) when `keyring_dir` and `team` are supplied.
+
+### `decrypt_handoff_body(handoff_path, *, keyring_dir, team, mode="optional")`
+
+Decrypt an encrypted bilateral handoff Markdown body using RFC 9180 PQ-HPKE (and verify its detached `ML-DSA-87` signature when present or under `mode="required"`), returning plaintext alongside the Constitutional C-4 inert-data notice.
 
 ### `handoff_status(handoff_path)`
 
 Return current metadata, `terminal` boolean, `last_seq`, `latest_event`, and `sha256` digest for `handoff_path`.
 
-### `list_inbox(coord_dir=None, *, team=None, include_terminal=False, bus_dir=None)`
+### `list_inbox(coord_dir=None, *, team=None, include_terminal=False, bus_dir=None, active_only=False)`
 
-Return active handoffs from `<coord_dir>/active/` and flat `<coord_dir>/` (plus Maildir `new/` messages from `bus_dir`), filtered by `team` and excluding terminal statuses by default.
+Return active handoffs from `<coord_dir>/active/` and (unless `active_only=True`) flat `<coord_dir>/` plus Maildir `new/` messages from `bus_dir`, filtered by `team` and excluding terminal statuses by default.
 
 ### `archive_handoff(handoff_path, coord_dir=None)`
 
 Move a terminal handoff (`blocked`, `resolved-pending-merge`, or `closed`) and its sibling `.events.jsonl` into `<coord_dir>/archive/<week>/` with directory fsync.
+
+### `archive_legacy_terminal_handoffs(coord_dir)`
+
+Move terminal flat legacy `*.md` handoffs (and any sibling `.events.jsonl` or `-reply.md` files) from `<coord_dir>/` into `<coord_dir>/archive/legacy/` with directory fsync, returning the list of archived handoff IDs.
 
 ### `repair_handoff(coord_dir, *, log_csv=None)`
 
@@ -73,9 +81,13 @@ Reconcile stale `.md` front-matter projections against the latest `.events.jsonl
 
 Append a normalized coordination row to `adjacent-repos-coordination-log.csv` after OPSEC validation (skipping consecutive duplicate outcomes when `dedupe=True`).
 
-### `enqueue_message(bus_dir, *, recipient, sender, subject, body, handoff_id="", status="open", directive_id="", idempotency_key="")`
+### `enqueue_message(bus_dir, *, recipient, sender, subject, body, handoff_id="", status="open", directive_id="", idempotency_key="", encryption=None, artifacts=None)`
 
-Write and fsync a `0o600` JSON envelope in `<bus_dir>/<recipient>/tmp/`, deduplicating on `idempotency_key`, and atomically publish it to `new/` via `os.replace()` + directory fsync.
+Write and fsync a `0o600` JSON envelope in `<bus_dir>/<recipient>/tmp/`, deduplicating in $O(1)$ via `.idem/<sha256(key)>` markers on `idempotency_key`, optionally attaching validated `artifacts` (`[{"path": "~/...", "sha256": "<64-hex>"}]`), optionally encrypting `subject`/`body` with RFC 9180 PQ-HPKE + `ML-DSA-87` when `encryption` enables `encrypt_bus`, and atomically publish it to `new/` via `os.replace()` + directory fsync.
+
+### `decrypt_envelope(envelope, *, keyring_dir, team, mode="optional")`
+
+Decrypt an encrypted Maildir bus envelope, verify canonical header binding and optional/required `ML-DSA-87` sender signatures, and return decrypted `subject`/`body` with the Constitutional C-4 inert-data notice.
 
 ### `claim_message(bus_dir, *, team, lease_seconds=300)`
 
@@ -108,3 +120,33 @@ Peek (when `dry_run=True`) or claim the oldest Maildir `new/` message and option
 ### `main(argv=None)`
 
 CLI entrypoint returning exit code `0` on success, `1` on validation/OPSEC/file error, `2` on `wait` timeout, or `3` when `dispatch` refuses an unverified message.
+
+---
+
+## First-Party MCP Server (`agentteams/mcp_servers/coord.py`)
+
+> *Source: `agentteams/mcp_servers/coord.py` — served via `agentteams --serve-mcp coord` (bus-write opt-in) or `agentteams --serve-mcp coord-read` (strictly read-only).*
+
+### `CoordServerConfig(*, bus_dir=None, pinned_team=None, multi_team=False, allowed_teams=None, read_only=False, allow_peer_pointers=False, peer_base_dir=None, home_dir=None)`
+
+Immutable launch-time policy object binding Maildir `bus_dir`, pinned or allowlisted team identity, read-only mode, and optional SHA-256-pinned peer pointer confinement.
+
+### `dispatch_tool(name, arguments, root, cfg)`
+
+Validate arguments against the tool allowlist, enforce `--read-only` and team pinning, and execute one `coord_*` MCP tool (`coord_inbox`, `coord_wait`, `coord_verify_authority`, `coord_read_pointer`, `coord_enqueue`, `coord_claim`, `coord_ack`, `coord_reclaim`).
+
+### `call(name, arguments, root)`
+
+Module-level tool handler for `agentteams --serve-mcp coord`, reading `AGENTTEAMS_COORD_*` environment variables into a `CoordServerConfig`.
+
+### `call_read_only(name, arguments, root)`
+
+Module-level tool handler for `agentteams --serve-mcp coord-read`, forcing `read_only=True` so all write tools are refused.
+
+### `serve_stdio(cfg, *, root=None, stdin=None, stdout=None)`
+
+Serve `agentteams-coord` or `agentteams-coord-read` over newline-delimited JSON-RPC 2.0 stdio using `agentteams.mcp_servers._stdio.serve`.
+
+### `run_mcp_server(root, *, read_only=False)`
+
+Entrypoint invoked by `agentteams.mcp_servers.run_server()` for `coord` and `coord-read`, constructing `CoordServerConfig` from environment variables and launching `serve_stdio()`.

@@ -6,6 +6,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-08
+
+### added (`agentteams-coord` MCP server, Phase 1 coord hotfixes, and Antigravity `R1`/`R5` fixes)
+
+- **First-party `agentteams-coord` / `agentteams-coord-read` stdio MCP server (`agentteams/mcp_servers/coord.py`).**
+  Exposes sandbox-safe cross-repo Maildir bus tools (`coord_inbox`, `coord_enqueue`, `coord_claim`, `coord_ack`,
+  `coord_reclaim`, `coord_wait`, `coord_verify_authority`, and optional SHA-256-pinned `coord_read_pointer`)
+  via `--serve-mcp coord` / `--serve-mcp coord-read`, with two opt-in catalogue templates
+  (`agentteams-coord.json`, `agentteams-coord-read.json`), narrow `write_policy: "orchestrator-only"` opt-in
+  support, fail-closed disablement under `privilege_profile: "exclusive"`, and `AntigravityAdapter._inert_mcp_example()`
+  rendering with pinned `AGENTTEAMS_COORD_TEAM`.
+- **Phase 1 `coord` / `_coord_bus` / `_coord_dispatch` / `recall` / `liaison_logs` efficiency & safety hotfixes.**
+  Fixes `dispatch_next()` peek-vs-claim TOCTOU via `claim_specific_message()`, adds `--dir` / `--workspace` /
+  `--format antigravity` (`injectSteps`) to turn-boundary hook emitters, caches `ev_path` in `wait_for_change()`,
+  unifies `liaison_logs.COORD_LOG_HEADERS` on 5 columns (`+handoff_id`) with atomic 4-to-5-column migration,
+  replaces linear idempotency scans with $O(1)$ `.idem/<sha256>` markers, adds `.agents/agents` + stat-keyed
+  in-process caching to `mcp_servers/recall.py`, adds advisory locking to `reply_handoff()`, single-read
+  `handoff_status()`, `--active-only` on `list_inbox()`, `archive_legacy_terminal_handoffs()`, and structured
+  `artifacts` on `enqueue_message()`.
+- **Antigravity `R1` & `R5` remediation (`agentteams/hook_guard.py`, `agentteams/capability_map.py`, `agentteams/frameworks/antigravity.py`).**
+  Removes `define_subagent` boolean parameters (`enable_*`) from `ANTIGRAVITY_KNOWN_TOOLS`, flattens
+  `SessionStart` / `PreInvocation` handlers in `.agents/hooks.agentteams.example.json`, and ships thin
+  fail-closed `agentteams/hook_guard.py`.
+
+### added (optional post-quantum hybrid encryption for `agentteams.coord`)
+
+- **Optional RFC 9180 PQ-HPKE + FIPS 204 `ML-DSA-87` encryption (`agentteams/_coord_crypto.py`).**
+  Adds opt-in post-quantum hybrid encryption (`x25519-mlkem768` / `ml-kem-1024`, `aes-256-gcm` /
+  `chacha20-poly1305`) reusing pinned `cryptography==50.0.2` (`[encryption]` extra, zero new dependencies),
+  canonical JSON header binding via RFC 9180 §8.1 `Suite.encrypt(..., info=...)`, detached `ML-DSA-87`
+  sender signatures binding `directive_id` + `id` + `ciphertext_sha256`, `0o700`/`0o600` keyring isolation
+  outside git trees, redacted `ack_message` archive receipts, per-channel opt-in flags (`encrypt_bus`,
+  `encrypt_events`, `encrypt_handoff_body`), schema support under `coordination_protocol.encryption`, and
+  Constitutional C-4 Tier-6 inert-data notices on every decryption read path.
+
 ## [1.4.1] - 2026-12-07
 
 ### fixed (`AntigravityAdapter.parse_agent_source` and `interop_grant_check` breaking `--sync-init` for `antigravity`)

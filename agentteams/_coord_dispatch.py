@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import contextlib
 import csv
+import io
 import json
 import os
 import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
+
+try:
+    import fcntl as _fcntl
+except ImportError:  # Windows
+    _fcntl = None  # type: ignore[assignment]
 
 from agentteams.atomicio import replace_no_follow
 
@@ -30,17 +37,52 @@ def verify_handoff_authority(
     workspace_root: Path,
     *,
     key: str | None = None,
+    keyring_dir: Path | str | None = None,
+    encryption_mode: str = "off",
 ) -> dict[str, Any]:
     """Verify whether a handoff/envelope carries a valid signed management directive (fail-closed)."""
+    from agentteams import _coord_crypto
     from agentteams.cli.management_directives import MGMT_DIRECTIVES_LOG_REL, validate_directive
 
-    directive_id, _ = _extract_directive_id(source)
+    directive_id, raw_src = _extract_directive_id(source)
     if not directive_id:
         return {
             "authority_tier": "tier-6-inert",
             "authorized": False,
             "directive_id": "",
             "reason": "no directive_id attached; peer content is Tier-6 inert data",
+        }
+
+    enc_block = raw_src.get("encryption") if isinstance(raw_src, dict) else None
+    if isinstance(enc_block, dict) and (encryption_mode == "required" or keyring_dir is not None):
+        sender = str(raw_src.get("from") or "").strip()
+        if not sender:
+            return {
+                "authority_tier": "tier-6-inert",
+                "authorized": False,
+                "directive_id": directive_id,
+                "reason": "encrypted envelope missing sender for directive_id-to-ciphertext signature binding",
+            }
+        try:
+            _coord_crypto.verify_detached_signature(
+                enc_block,
+                keyring_dir=keyring_dir if keyring_dir is not None else _coord_crypto.DEFAULT_KEYRING_DIR,
+                sender=sender,
+                header=raw_src,
+            )
+        except (ValueError, FileNotFoundError, RuntimeError) as exc:
+            return {
+                "authority_tier": "tier-6-inert",
+                "authorized": False,
+                "directive_id": directive_id,
+                "reason": f"encrypted directive_id binding failed: {exc}",
+            }
+    elif encryption_mode == "required" and isinstance(source, dict):
+        return {
+            "authority_tier": "tier-6-inert",
+            "authorized": False,
+            "directive_id": directive_id,
+            "reason": "encryption_mode='required' rejects unencrypted bus envelopes",
         }
 
     log_path = workspace_root / MGMT_DIRECTIVES_LOG_REL
@@ -84,6 +126,31 @@ def verify_handoff_authority(
     }
 
 
+def _resolve_coord_dir(coord_dir: Path | None, workspace_root: Path | None) -> Path | None:
+    """Resolve coordination directory from *coord_dir* or *workspace_root*'s brief/default."""
+    if coord_dir is not None:
+        return coord_dir
+    if workspace_root is None:
+        return None
+    brief_path = workspace_root / "brief.json"
+    rel_dir = "references/cross-orchestrator-requests"
+    if brief_path.is_file() and not brief_path.is_symlink():
+        try:
+            brief = json.loads(brief_path.read_text(encoding="utf-8"))
+            cp = brief.get("coordination_protocol") if isinstance(brief, dict) else None
+            if isinstance(cp, dict) and isinstance(cp.get("coordination_dir"), str) and cp["coordination_dir"].strip():
+                rel_dir = cp["coordination_dir"].strip()
+        except (OSError, ValueError):
+            rel_dir = "references/cross-orchestrator-requests"
+    candidate = (workspace_root / rel_dir).resolve()
+    try:
+        if not candidate.is_relative_to(workspace_root.resolve()):
+            return None
+    except ValueError:
+        return None
+    return candidate if candidate.is_dir() else None
+
+
 def hook_check(
     coord_dir: Path | None,
     *,
@@ -94,7 +161,8 @@ def hook_check(
     """Read-only, fail-open turn-boundary inbox check for SessionStart / UserPromptSubmit hooks."""
     from agentteams import coord
 
-    items = coord.list_inbox(coord_dir, team=team, include_terminal=False, bus_dir=bus_dir)
+    effective_coord_dir = _resolve_coord_dir(coord_dir, workspace_root)
+    items = coord.list_inbox(effective_coord_dir, team=team, include_terminal=False, bus_dir=bus_dir)
     if workspace_root is not None:
         from agentteams import _coord_bus
 
@@ -174,7 +242,7 @@ def dispatch_next(
             "authority": auth,
         }
 
-    claimed = coord.claim_message(bus_dir, team=clean_team)
+    claimed = _coord_bus.claim_specific_message(bus_dir, team=clean_team, msg_path=head_path)
     if claimed is None:
         return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
     envelope = claimed
@@ -263,19 +331,38 @@ def repair_handoff(coord_dir: Path, *, log_csv: Path | None = None) -> dict[str,
     }
 
 
-def _inbox_dir_snapshot(coord_dir: Path | None, bus_dir: Path | None, team: str | None) -> tuple[tuple[str, int, int], ...]:
-    snap: list[tuple[str, int, int]] = []
-    targets: list[Path] = []
+def _inbox_dir_snapshot(
+    coord_dir: Path | None,
+    bus_dir: Path | None,
+    team: str | None,
+) -> tuple[tuple[str, int, int, int], ...]:
+    """Return a lightweight stat-only snapshot catching directory mutations AND in-place ``.events.jsonl`` appends."""
+    snap: list[tuple[str, int, int, int]] = []
+    targets: list[tuple[Path, bool]] = []
     if coord_dir is not None:
-        targets.extend([coord_dir / "active", coord_dir])
+        targets.append((coord_dir / "active", True))
+        targets.append((coord_dir, False))
     if bus_dir is not None and team is not None:
-        targets.append(bus_dir / team / "new")
-    for d in targets:
+        targets.append((bus_dir / team / "new", False))
+    for d, track_children in targets:
         try:
             st = d.stat()
-            snap.append((str(d), st.st_mtime_ns, sum(1 for _ in d.iterdir())))
+            count = 0
+            max_child_mtime = 0
+            if track_children:
+                with os.scandir(d) as it:
+                    for entry in it:
+                        count += 1
+                        if entry.name.endswith((".events.jsonl", ".md")):
+                            try:
+                                cm = entry.stat(follow_symlinks=False).st_mtime_ns
+                                if cm > max_child_mtime:
+                                    max_child_mtime = cm
+                            except OSError:
+                                cm = 0
+            snap.append((str(d), st.st_mtime_ns, max_child_mtime, count))
         except OSError:
-            snap.append((str(d), -1, -1))
+            snap.append((str(d), -1, -1, -1))
     return tuple(snap)
 
 
@@ -298,19 +385,25 @@ def wait_for_change(
 
     deadline = time.monotonic() + max(0.0, timeout_seconds)
     baseline_ids: set[str] | None = None
-    last_snap: tuple[tuple[str, int, int], ...] | None = None
+    last_snap: tuple[tuple[str, int, int, int], ...] | None = None
     last_file_mtime: tuple[int, int] | None = None
+    cached_md_mtime: int | None = None
+    cached_ev_path: Path | None = None
 
     while True:
         if handoff_path is not None and handoff_path.is_file():
-            ev_path = coord._events_path_for(handoff_path)
-            cur_mtime = (
-                handoff_path.stat().st_mtime_ns,
-                ev_path.stat().st_mtime_ns if ev_path.is_file() else -1,
-            )
-            if cur_mtime != last_file_mtime:
-                last_file_mtime = cur_mtime
+            md_mtime = handoff_path.stat().st_mtime_ns
+            if cached_ev_path is not None and md_mtime == cached_md_mtime:
+                ev_mtime = cached_ev_path.stat().st_mtime_ns if cached_ev_path.is_file() else -1
+                cur_mtime = (md_mtime, ev_mtime)
+            else:
+                cur_mtime = None
+            if cur_mtime is None or cur_mtime != last_file_mtime:
                 state = coord.handoff_status(handoff_path)
+                cached_ev_path = Path(state["events_path"])
+                cached_md_mtime = md_mtime
+                ev_mtime = cached_ev_path.stat().st_mtime_ns if cached_ev_path.is_file() else -1
+                last_file_mtime = (md_mtime, ev_mtime)
                 if state["terminal"]:
                     return {"changed": True, **state}
                 if since_seq is not None and state["last_seq"] > since_seq:
@@ -333,3 +426,90 @@ def wait_for_change(
         if time.monotonic() >= deadline:
             return {"changed": False, "timeout": True}
         time.sleep(min(poll_interval, max(0.01, deadline - time.monotonic())))
+
+
+@contextlib.contextmanager
+def _handoff_lock(ev_path: Path) -> Iterator[None]:
+    """Acquire a cross-platform advisory lock around ``reply_handoff()`` sequence allocation."""
+    lock_path = ev_path.parent / f".{ev_path.name}.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    if _fcntl is not None:
+        fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            _fcntl.flock(fd, _fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                _fcntl.flock(fd, _fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+        return
+    deadline = time.monotonic() + 10.0
+    fd = -1
+    while True:
+        try:
+            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+            break
+        except FileExistsError:
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Timed out waiting for handoff lock {lock_path}") from None
+            time.sleep(0.02)
+    try:
+        yield
+    finally:
+        os.close(fd)
+        if lock_path.exists():
+            lock_path.unlink(missing_ok=True)
+
+
+def _migrate_legacy_coord_csv(log_csv: Path, columns: tuple[str, ...]) -> None:
+    """Upgrade legacy 4-column coordination CSVs (missing ``handoff_id``) atomically in place."""
+    from agentteams import _coord_bus
+
+    if not log_csv.is_file() or log_csv.stat().st_size == 0:
+        return
+    raw_text = log_csv.read_text(encoding="utf-8")
+    reader = csv.DictReader(io.StringIO(raw_text))
+    fields = list(reader.fieldnames or ())
+    if fields != ["date", "adjacent_repo", "direction", "outcome"]:
+        return
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=list(columns))
+    writer.writeheader()
+    for row in reader:
+        writer.writerow({
+            "date": row.get("date", ""),
+            "adjacent_repo": row.get("adjacent_repo", ""),
+            "direction": row.get("direction", ""),
+            "outcome": row.get("outcome", ""),
+            "handoff_id": "",
+        })
+    replace_no_follow(log_csv, buf.getvalue())
+    _coord_bus._fsync_dir(log_csv.parent)
+
+
+def archive_legacy_terminal_handoffs(coord_dir: Path) -> list[str]:
+    """Move terminal flat legacy ``*.md`` handoffs in *coord_dir* into ``archive/legacy/``."""
+    from agentteams import _coord_bus, coord
+
+    moved: list[str] = []
+    if not coord_dir.is_dir():
+        return moved
+    dest_dir = coord_dir / "archive" / "legacy"
+    for md_path in sorted(p for p in coord_dir.glob("*.md") if not p.name.endswith("-reply.md")):
+        parsed = coord.parse_handoff(md_path)
+        if parsed["status"] not in coord.TERMINAL_STATUSES:
+            continue
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(md_path), str(dest_dir / md_path.name))
+        ev_path = coord._events_path_for(md_path, parsed)
+        if ev_path.is_file():
+            shutil.move(str(ev_path), str(dest_dir / ev_path.name))
+        reply_path = coord_dir / f"{md_path.stem}-reply.md"
+        if reply_path.is_file():
+            shutil.move(str(reply_path), str(dest_dir / reply_path.name))
+        moved.append(parsed["id"])
+    if moved:
+        _coord_bus._fsync_dir(coord_dir)
+        _coord_bus._fsync_dir(dest_dir)
+    return moved

@@ -904,6 +904,51 @@
         "archive_on_terminal": {
           "type": "boolean",
           "description": "Whether terminal handoffs move automatically from active/ into archive/YYYY-Www/ (default: true)."
+        },
+        "encryption": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Optional post-quantum hybrid encryption settings for agentteams.coord (defaults to mode='off' with all per-channel flags false).",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": ["off", "optional", "required"],
+              "default": "off",
+              "description": "Encryption enforcement mode: 'off' (default), 'optional', or 'required' (fail-closed with detached ML-DSA-87 sender signatures)."
+            },
+            "encrypt_bus": {
+              "type": "boolean",
+              "default": false,
+              "description": "Encrypt confidential subject/body payloads in Maildir bus envelopes (default: false)."
+            },
+            "encrypt_events": {
+              "type": "boolean",
+              "default": false,
+              "description": "Encrypt confidential event summaries in .events.jsonl logs (default: false)."
+            },
+            "encrypt_handoff_body": {
+              "type": "boolean",
+              "default": false,
+              "description": "Encrypt bilateral Markdown handoff bodies while keeping YAML routing front matter plaintext (default: false)."
+            },
+            "kem": {
+              "type": "string",
+              "enum": ["x25519-mlkem768", "ml-kem-1024"],
+              "default": "x25519-mlkem768",
+              "description": "RFC 9180 PQ-HPKE KEM algorithm (default: 'x25519-mlkem768')."
+            },
+            "aead": {
+              "type": "string",
+              "enum": ["aes-256-gcm", "chacha20-poly1305"],
+              "default": "aes-256-gcm",
+              "description": "RFC 9180 HPKE AEAD cipher (default: 'aes-256-gcm')."
+            },
+            "keyring_dir": {
+              "type": "string",
+              "default": "~/.config/agentteams/keys",
+              "description": "Keyring root directory outside any git repository (default: '~/.config/agentteams/keys')."
+            }
+          }
         }
       }
     }
