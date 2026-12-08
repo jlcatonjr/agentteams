@@ -451,9 +451,6 @@ ANTIGRAVITY_KNOWN_TOOLS: frozenset[str] = frozenset({
     "invoke_subagent",
     "define_subagent",
     "manage_subagents",
-    "enable_mcp_tools",
-    "enable_write_tools",
-    "enable_subagent_tools",
 })
 
 #: Strictly read-only Antigravity tools. Explicitly excludes edit_file, write_file,

@@ -150,8 +150,8 @@ def test_migrate_extracts_coord_log_rows(tmp_path):
     with (refs / COORD_LOG_CSV).open(newline="", encoding="utf-8") as fh:
         rows = list(csv.reader(fh))
     assert rows[0] == COORD_LOG_HEADERS
-    assert rows[1] == ["2025-01-10", "my-other-repo", "outbound", "ACCEPT"]
-    assert rows[2] == ["2025-02-20", "third-repo", "inbound", "REJECT"]
+    assert rows[1] == ["2025-01-10", "my-other-repo", "outbound", "ACCEPT", ""]
+    assert rows[2] == ["2025-02-20", "third-repo", "inbound", "REJECT", ""]
 
 
 def test_migrate_coord_log_removes_table_from_md(tmp_path):
