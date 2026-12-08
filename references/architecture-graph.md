@@ -3,9 +3,9 @@
 
 > **Auto-generated.** Regenerated on every commit that touches the `agentteams` package. Do not edit manually — changes will be overwritten.
 
-- Modules mapped: **575**
+- Modules mapped: **577**
 - Packages: **15**
-- Internal import edges: **2250**
+- Internal import edges: **2256**
 - Distinct external dependencies: **12**
 
 ---
@@ -22,7 +22,7 @@ Inter-package import dependencies (module-level detail in the tables below).
 
 | Package | Modules | Depends on |
 | --- | --- | --- |
-| `agentteams` | 238 | `agentteams.cli`, `agentteams.enrich`, `agentteams.frameworks`, `agentteams.mcp_servers`, `agentteams.model_providers`, `agentteams.redteam`, `agentteams.research`, `agentteams.vulnscan`, `agentteams.wasm_agent` |
+| `agentteams` | 239 | `agentteams.cli`, `agentteams.enrich`, `agentteams.frameworks`, `agentteams.mcp_servers`, `agentteams.model_providers`, `agentteams.redteam`, `agentteams.research`, `agentteams.vulnscan`, `agentteams.wasm_agent` |
 | `agentteams.cli` | 87 | `agentteams`, `agentteams.frameworks`, `agentteams.redteam`, `agentteams.vulnscan`, `agentteams.wasm_agent` |
 | `agentteams.collab_watch` | 30 | `agentteams`, `agentteams.cli` |
 | `agentteams.data` | 8 | — |
@@ -31,7 +31,7 @@ Inter-package import dependencies (module-level detail in the tables below).
 | `agentteams.enrich` | 6 | `agentteams`, `agentteams.frameworks` |
 | `agentteams.eval_adapters` | 2 | — |
 | `agentteams.frameworks` | 48 | `agentteams`, `agentteams.cli`, `agentteams.wasm_agent` |
-| `agentteams.mcp_servers` | 4 | `agentteams`, `agentteams.cli` |
+| `agentteams.mcp_servers` | 6 | `agentteams`, `agentteams.cli` |
 | `agentteams.model_providers` | 8 | `agentteams`, `agentteams.vulnscan` |
 | `agentteams.redteam` | 21 | `agentteams`, `agentteams.frameworks`, `agentteams.research` |
 | `agentteams.research` | 11 | `agentteams` |
@@ -59,9 +59,9 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams._api_surface` | — | `agentteams._api_impact_categories`, `agentteams.api_impact` |
 | `agentteams._archetype_placeholders` | — | `agentteams.cli.render_pipeline`, `agentteams.enrich._fills` |
 | `agentteams._bwrap_survivors` | `agentteams._sandbox_profiles` | `agentteams.confinement` |
-| `agentteams._coord_bus` | `agentteams._coord_crypto`, `agentteams.atomicio`, `agentteams.coord`, `agentteams.sandbox_handoff` | `agentteams._coord_dispatch`, `agentteams.coord` |
+| `agentteams._coord_bus` | `agentteams._coord_crypto`, `agentteams.atomicio`, `agentteams.coord`, `agentteams.sandbox_handoff` | `agentteams._coord_dispatch`, `agentteams.coord`, `agentteams.mcp_servers.coord` |
 | `agentteams._coord_crypto` | `agentteams.atomicio`, `agentteams.coord` | `agentteams._coord_bus`, `agentteams._coord_dispatch`, `agentteams.coord` |
-| `agentteams._coord_dispatch` | `agentteams._coord_bus`, `agentteams._coord_crypto`, `agentteams.atomicio`, `agentteams.cli.management_directives`, `agentteams.coord` | `agentteams.coord` |
+| `agentteams._coord_dispatch` | `agentteams._coord_bus`, `agentteams._coord_crypto`, `agentteams.atomicio`, `agentteams.cli.management_directives`, `agentteams.coord` | `agentteams.coord`, `agentteams.mcp_servers.coord` |
 | `agentteams._emit_build_state` | `agentteams.drift` | `agentteams.emit` |
 | `agentteams._fleet_bridge` | `agentteams.fences` | `agentteams.fleet` |
 | `agentteams._fleet_fences` | `agentteams.fences` | `agentteams.fleet` |
@@ -188,7 +188,7 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.cli.sandbox_effects` | `agentteams.sandbox_tokens` | `agentteams.cli.action_ids`, `agentteams.cli.effect_classifier`, `agentteams.cli.management_directives`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.wasm_agent_commands`, `agentteams.cli.write_root_policy`, `agentteams.frameworks._control_plane_protect`, `agentteams.runner_wasm`, `agentteams.wasm_config`, `agentteams.wasm_policy` |
 | `agentteams.cli.sandbox_relaxation_gate` | `agentteams.cli.decision_expiry`, `agentteams.cli.decision_log`, `agentteams.cli.effect_classifier`, `agentteams.cli.exception_registry`, `agentteams.cli.sandbox_effects`, `agentteams.cli.security_gate`, `agentteams.frameworks.registry`, `agentteams.gate_policy`, `agentteams.sandbox_state` | `agentteams.cli.artifacts`, `agentteams.cli.collab_send_gate`, `agentteams.cli.os_sandbox_switch`, `agentteams.cli.s10_deprecation_gate`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.wasm_agent_commands`, `agentteams.cli.write_root_policy`, `agentteams.multi_sync`, `agentteams.runner_wasm` |
 | `agentteams.cli.schema_cache` | `agentteams.atomicio` | `agentteams.cli.artifacts`, `agentteams.cli.code_index_artifacts`, `agentteams.mcp_servers.recall`, `agentteams.security_refs` |
-| `agentteams.cli.security_gate` | `agentteams.atomicio`, `agentteams.cli.action_ids`, `agentteams.cli.decision_expiry`, `agentteams.cli.decision_log`, `agentteams.cli.gates_only`, `agentteams.cli.signed_ledger` | `agentteams._wasm_pin_update`, `agentteams.branch_cleanup`, `agentteams.cli.adopt_merge_gate`, `agentteams.cli.clearance_binding`, `agentteams.cli.collab_send_gate`, `agentteams.cli.commands`, `agentteams.cli.dev_merge`, `agentteams.cli.generate`, `agentteams.cli.managed_merge`, `agentteams.cli.package_switch`, `agentteams.cli.reconcile_apply_gate`, `agentteams.cli.routing_at_risk`, `agentteams.cli.s10_deprecation_gate`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.standalone_modes`, `agentteams.cli.toolchain_group`, `agentteams.hook_guard`, `agentteams.security_refs`, `agentteams.vulnscan.server_apply` |
+| `agentteams.cli.security_gate` | `agentteams.atomicio`, `agentteams.cli.action_ids`, `agentteams.cli.decision_expiry`, `agentteams.cli.decision_log`, `agentteams.cli.gates_only`, `agentteams.cli.signed_ledger` | `agentteams._wasm_pin_update`, `agentteams.branch_cleanup`, `agentteams.cli.adopt_merge_gate`, `agentteams.cli.clearance_binding`, `agentteams.cli.collab_send_gate`, `agentteams.cli.commands`, `agentteams.cli.dev_merge`, `agentteams.cli.generate`, `agentteams.cli.managed_merge`, `agentteams.cli.package_switch`, `agentteams.cli.reconcile_apply_gate`, `agentteams.cli.routing_at_risk`, `agentteams.cli.s10_deprecation_gate`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.standalone_modes`, `agentteams.cli.toolchain_group`, `agentteams.security_refs`, `agentteams.vulnscan.server_apply` |
 | `agentteams.cli.sign_decision_refusals` | `agentteams.cli.clearance_binding`, `agentteams.cli.decision_expiry`, `agentteams.cli.decision_log`, `agentteams.cli.exception_registry` | `agentteams.cli.key_retirement_verb`, `agentteams.cli.operator_signing` |
 | `agentteams.cli.signed_authorization` | `agentteams.cli.decision_log`, `agentteams.cli.exception_registry`, `agentteams.cli.governance_targets`, `agentteams.cli.operator_signing`, `agentteams.cli.signed_ledger`, `agentteams.cli.toolchain_group`, `agentteams.update_lock` | `agentteams.cli.dev_merge`, `agentteams.cli.managed_merge` |
 | `agentteams.cli.signed_ledger` | `agentteams.atomicio`, `agentteams.capability_hints`, `agentteams.cli.signer_location` | `agentteams.carveouts`, `agentteams.cli.app`, `agentteams.cli.carveout_commands`, `agentteams.cli.decision_log`, `agentteams.cli.exception_registry`, `agentteams.cli.gates_only`, `agentteams.cli.grants`, `agentteams.cli.key_retirement`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.management_directives`, `agentteams.cli.operator_signing`, `agentteams.cli.security_gate`, `agentteams.cli.signed_authorization`, `agentteams.cli.toolchain_group`, `agentteams.mcp_direct_grants`, `agentteams.proposals`, `agentteams.vulnscan.escalations`, `agentteams.vulnscan.executor_guard`, `agentteams.vulnscan.grant`, `agentteams.vulnscan.known`, `agentteams.vulnscan.publish` |
@@ -241,7 +241,7 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.confinement` | `agentteams._bwrap_survivors`, `agentteams._sandbox_profiles`, `agentteams.atomicio`, `agentteams.frameworks._sandbox_emit`, `agentteams.runner_wasm` | `agentteams.cli.proposal_commands`, `agentteams.cli.standalone_modes`, `agentteams.mcp_direct_grants`, `agentteams.memory_index_surfaces`, `agentteams.proposal_policy`, `agentteams.proposal_runner`, `agentteams.proposals`, `agentteams.runner_wasm`, `agentteams.surface_matrix` |
 | `agentteams.control_plane_io` | `agentteams.frameworks._sandbox_emit`, `agentteams.sandbox_state` | `agentteams.cli.generate_helpers`, `agentteams.multi_sync`, `agentteams.projection_marker` |
 | `agentteams.convert` | `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks.base`, `agentteams.frameworks.registry`, `agentteams.interop_grant_check`, `agentteams.interop_helpers`, `agentteams.interop_write_policy`, `agentteams.wasm_enforcement` | `agentteams.cli.commands` |
-| `agentteams.coord` | `agentteams._coord_bus`, `agentteams._coord_crypto`, `agentteams._coord_dispatch`, `agentteams.atomicio`, `agentteams.sandbox_handoff` | `agentteams._coord_bus`, `agentteams._coord_crypto`, `agentteams._coord_dispatch`, `agentteams.analyze` |
+| `agentteams.coord` | `agentteams._coord_bus`, `agentteams._coord_crypto`, `agentteams._coord_dispatch`, `agentteams.atomicio`, `agentteams.sandbox_handoff` | `agentteams._coord_bus`, `agentteams._coord_crypto`, `agentteams._coord_dispatch`, `agentteams.analyze`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers.coord` |
 | `agentteams.copilot_body_limit` | `agentteams.frameworks.copilot_vscode`, `agentteams.user_regions`, `agentteams.yaml_frontmatter` | `agentteams.cli.generate_helpers`, `agentteams.doctor` |
 | `agentteams.data.agentteams-runner-mcp` | — | — |
 | `agentteams.data.agentteams-wasm-mcp` | — | — |
@@ -349,7 +349,7 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.graph_inputs` | `agentteams.yaml_frontmatter` | `agentteams.graph` |
 | `agentteams.grok_config_emit` | `agentteams.codex_mcp_emit`, `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks._sandbox_emit`, `agentteams.mcp_emit`, `agentteams.toml_write`, `agentteams.wasm_mcp` | `agentteams.cli.artifacts`, `agentteams.frameworks._grok_sandbox_emit`, `agentteams.mcp_catalog` |
 | `agentteams.handoff_payloads` | — | `agentteams.behavioral_drift`, `agentteams.script_census_rules` |
-| `agentteams.hook_guard` | `agentteams.cli.security_gate` | — |
+| `agentteams.hook_guard` | — | — |
 | `agentteams.hooks_emit` | `agentteams.atomicio`, `agentteams.cli.term_check` | `agentteams.bridge` |
 | `agentteams.host_features` | — | `agentteams.analyze`, `agentteams.cli.app`, `agentteams.cli.artifacts`, `agentteams.cli.os_sandbox_switch`, `agentteams.frameworks._goose_sandbox_emit`, `agentteams.frameworks._linux_sandbox_emit`, `agentteams.multi_sync`, `agentteams.wasm_config` |
 | `agentteams.hygiene_rules` | `agentteams.fences`, `agentteams.scan` | `agentteams.doctor`, `agentteams.project_text_carry` |
@@ -378,7 +378,9 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.mcp_need` | — | `agentteams.cli.generate`, `agentteams.cli.render_pipeline`, `agentteams.liaison_logs`, `agentteams.mcp_detect`, `agentteams.mcp_need_report` |
 | `agentteams.mcp_need_report` | `agentteams.mcp_need` | `agentteams.cli.app` |
 | `agentteams.mcp_servers` | `agentteams.mcp_servers._stdio` | `agentteams.cli.app`, `agentteams.cli.parser` |
-| `agentteams.mcp_servers._stdio` | — | `agentteams.mcp_servers`, `agentteams.mcp_servers.gitread`, `agentteams.mcp_servers.knowledge`, `agentteams.mcp_servers.recall` |
+| `agentteams.mcp_servers._coord_tools` | `agentteams.coord` | `agentteams.mcp_servers.coord` |
+| `agentteams.mcp_servers._stdio` | — | `agentteams.mcp_servers`, `agentteams.mcp_servers.coord`, `agentteams.mcp_servers.gitread`, `agentteams.mcp_servers.knowledge`, `agentteams.mcp_servers.recall` |
+| `agentteams.mcp_servers.coord` | `agentteams._coord_bus`, `agentteams._coord_dispatch`, `agentteams.coord`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers._stdio` | — |
 | `agentteams.mcp_servers.gitread` | `agentteams.mcp_servers._stdio` | — |
 | `agentteams.mcp_servers.knowledge` | `agentteams.knowledge_refresh`, `agentteams.knowledge_report`, `agentteams.mcp_servers._stdio` | — |
 | `agentteams.mcp_servers.recall` | `agentteams.cli.schema_cache`, `agentteams.code_index`, `agentteams.errors`, `agentteams.mcp_servers._stdio`, `agentteams.memory_index`, `agentteams.memory_index_store` | — |
@@ -4657,9 +4659,7 @@ digraph "agentteams architecture" {
       "package": "agentteams",
       "path": "agentteams/hook_guard.py",
       "is_package": false,
-      "imports_internal": [
-        "agentteams.cli.security_gate"
-      ],
+      "imports_internal": [],
       "external": [],
       "repo_local": []
     },
@@ -5020,11 +5020,35 @@ digraph "agentteams architecture" {
       "external": [],
       "repo_local": []
     },
+    "agentteams.mcp_servers._coord_tools": {
+      "package": "agentteams.mcp_servers",
+      "path": "agentteams/mcp_servers/_coord_tools.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.coord"
+      ],
+      "external": [],
+      "repo_local": []
+    },
     "agentteams.mcp_servers._stdio": {
       "package": "agentteams.mcp_servers",
       "path": "agentteams/mcp_servers/_stdio.py",
       "is_package": false,
       "imports_internal": [],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.mcp_servers.coord": {
+      "package": "agentteams.mcp_servers",
+      "path": "agentteams/mcp_servers/coord.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._coord_bus",
+        "agentteams._coord_dispatch",
+        "agentteams.coord",
+        "agentteams.mcp_servers._coord_tools",
+        "agentteams.mcp_servers._stdio"
+      ],
       "external": [],
       "repo_local": []
     },
@@ -13232,10 +13256,6 @@ digraph "agentteams architecture" {
       "target": "agentteams.wasm_mcp"
     },
     {
-      "source": "agentteams.hook_guard",
-      "target": "agentteams.cli.security_gate"
-    },
-    {
       "source": "agentteams.hooks_emit",
       "target": "agentteams.atomicio"
     },
@@ -13657,6 +13677,30 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.mcp_servers",
+      "target": "agentteams.mcp_servers._stdio"
+    },
+    {
+      "source": "agentteams.mcp_servers._coord_tools",
+      "target": "agentteams.coord"
+    },
+    {
+      "source": "agentteams.mcp_servers.coord",
+      "target": "agentteams._coord_bus"
+    },
+    {
+      "source": "agentteams.mcp_servers.coord",
+      "target": "agentteams._coord_dispatch"
+    },
+    {
+      "source": "agentteams.mcp_servers.coord",
+      "target": "agentteams.coord"
+    },
+    {
+      "source": "agentteams.mcp_servers.coord",
+      "target": "agentteams.mcp_servers._coord_tools"
+    },
+    {
+      "source": "agentteams.mcp_servers.coord",
       "target": "agentteams.mcp_servers._stdio"
     },
     {

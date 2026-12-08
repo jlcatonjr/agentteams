@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import contextlib
 import csv
+import io
 import json
 import os
 import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
+
+try:
+    import fcntl as _fcntl
+except ImportError:  # Windows
+    _fcntl = None  # type: ignore[assignment]
 
 from agentteams.atomicio import replace_no_follow
 
@@ -134,7 +141,7 @@ def _resolve_coord_dir(coord_dir: Path | None, workspace_root: Path | None) -> P
             if isinstance(cp, dict) and isinstance(cp.get("coordination_dir"), str) and cp["coordination_dir"].strip():
                 rel_dir = cp["coordination_dir"].strip()
         except (OSError, ValueError):
-            pass
+            rel_dir = "references/cross-orchestrator-requests"
     candidate = (workspace_root / rel_dir).resolve()
     try:
         if not candidate.is_relative_to(workspace_root.resolve()):
@@ -352,7 +359,7 @@ def _inbox_dir_snapshot(
                                 if cm > max_child_mtime:
                                     max_child_mtime = cm
                             except OSError:
-                                pass
+                                cm = 0
             snap.append((str(d), st.st_mtime_ns, max_child_mtime, count))
         except OSError:
             snap.append((str(d), -1, -1, -1))
@@ -419,3 +426,90 @@ def wait_for_change(
         if time.monotonic() >= deadline:
             return {"changed": False, "timeout": True}
         time.sleep(min(poll_interval, max(0.01, deadline - time.monotonic())))
+
+
+@contextlib.contextmanager
+def _handoff_lock(ev_path: Path) -> Iterator[None]:
+    """Acquire a cross-platform advisory lock around ``reply_handoff()`` sequence allocation."""
+    lock_path = ev_path.parent / f".{ev_path.name}.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    if _fcntl is not None:
+        fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            _fcntl.flock(fd, _fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                _fcntl.flock(fd, _fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+        return
+    deadline = time.monotonic() + 10.0
+    fd = -1
+    while True:
+        try:
+            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+            break
+        except FileExistsError:
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Timed out waiting for handoff lock {lock_path}") from None
+            time.sleep(0.02)
+    try:
+        yield
+    finally:
+        os.close(fd)
+        if lock_path.exists():
+            lock_path.unlink(missing_ok=True)
+
+
+def _migrate_legacy_coord_csv(log_csv: Path, columns: tuple[str, ...]) -> None:
+    """Upgrade legacy 4-column coordination CSVs (missing ``handoff_id``) atomically in place."""
+    from agentteams import _coord_bus
+
+    if not log_csv.is_file() or log_csv.stat().st_size == 0:
+        return
+    raw_text = log_csv.read_text(encoding="utf-8")
+    reader = csv.DictReader(io.StringIO(raw_text))
+    fields = list(reader.fieldnames or ())
+    if fields != ["date", "adjacent_repo", "direction", "outcome"]:
+        return
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=list(columns))
+    writer.writeheader()
+    for row in reader:
+        writer.writerow({
+            "date": row.get("date", ""),
+            "adjacent_repo": row.get("adjacent_repo", ""),
+            "direction": row.get("direction", ""),
+            "outcome": row.get("outcome", ""),
+            "handoff_id": "",
+        })
+    replace_no_follow(log_csv, buf.getvalue())
+    _coord_bus._fsync_dir(log_csv.parent)
+
+
+def archive_legacy_terminal_handoffs(coord_dir: Path) -> list[str]:
+    """Move terminal flat legacy ``*.md`` handoffs in *coord_dir* into ``archive/legacy/``."""
+    from agentteams import _coord_bus, coord
+
+    moved: list[str] = []
+    if not coord_dir.is_dir():
+        return moved
+    dest_dir = coord_dir / "archive" / "legacy"
+    for md_path in sorted(p for p in coord_dir.glob("*.md") if not p.name.endswith("-reply.md")):
+        parsed = coord.parse_handoff(md_path)
+        if parsed["status"] not in coord.TERMINAL_STATUSES:
+            continue
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(md_path), str(dest_dir / md_path.name))
+        ev_path = coord._events_path_for(md_path, parsed)
+        if ev_path.is_file():
+            shutil.move(str(ev_path), str(dest_dir / ev_path.name))
+        reply_path = coord_dir / f"{md_path.stem}-reply.md"
+        if reply_path.is_file():
+            shutil.move(str(reply_path), str(dest_dir / reply_path.name))
+        moved.append(parsed["id"])
+    if moved:
+        _coord_bus._fsync_dir(coord_dir)
+        _coord_bus._fsync_dir(dest_dir)
+    return moved

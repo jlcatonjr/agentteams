@@ -24,11 +24,9 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import contextlib
 import csv
 import datetime as _dt
 import hashlib
-import io
 import json
 import os
 import re
@@ -37,12 +35,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Iterator
-
-try:
-    import fcntl as _fcntl
-except ImportError:  # Windows
-    _fcntl = None  # type: ignore[assignment]
+from typing import Any
 
 from agentteams import _coord_bus, _coord_crypto, _coord_dispatch
 from agentteams.atomicio import replace_no_follow
@@ -294,40 +287,7 @@ def decrypt_handoff_body(handoff_path: Path, *, keyring_dir: Path | str, team: s
     return _coord_crypto.decrypt_handoff_body_text(parse_handoff(handoff_path), keyring_dir=keyring_dir, team=team, mode=mode)
 
 
-@contextlib.contextmanager
-def _handoff_lock(ev_path: Path) -> Iterator[None]:
-    """Acquire a cross-platform advisory lock around ``reply_handoff()`` sequence allocation."""
-    lock_path = ev_path.parent / f".{ev_path.name}.lock"
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    if _fcntl is not None:
-        fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
-        try:
-            _fcntl.flock(fd, _fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                _fcntl.flock(fd, _fcntl.LOCK_UN)
-        finally:
-            os.close(fd)
-        return
-    deadline = time.monotonic() + 10.0
-    fd = -1
-    while True:
-        try:
-            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
-            break
-        except FileExistsError:
-            if time.monotonic() >= deadline:
-                raise TimeoutError(f"Timed out waiting for handoff lock {lock_path}") from None
-            time.sleep(0.02)
-    try:
-        yield
-    finally:
-        os.close(fd)
-        try:
-            lock_path.unlink()
-        except OSError:
-            pass
+_handoff_lock = _coord_dispatch._handoff_lock
 
 
 def _append_event(ev_path: Path, event: dict[str, Any]) -> None:
@@ -353,30 +313,6 @@ def _last_csv_outcome(log_csv: Path, handoff_id: str) -> str | None:
     return last
 
 
-def _migrate_legacy_coord_csv(log_csv: Path) -> None:
-    """Upgrade legacy 4-column coordination CSVs (missing ``handoff_id``) atomically in place."""
-    if not log_csv.is_file() or log_csv.stat().st_size == 0:
-        return
-    raw_text = log_csv.read_text(encoding="utf-8")
-    reader = csv.DictReader(io.StringIO(raw_text))
-    fields = list(reader.fieldnames or ())
-    if fields != ["date", "adjacent_repo", "direction", "outcome"]:
-        return
-    buf = io.StringIO()
-    writer = csv.DictWriter(buf, fieldnames=list(COORD_LOG_COLUMNS))
-    writer.writeheader()
-    for row in reader:
-        writer.writerow({
-            "date": row.get("date", ""),
-            "adjacent_repo": row.get("adjacent_repo", ""),
-            "direction": row.get("direction", ""),
-            "outcome": row.get("outcome", ""),
-            "handoff_id": "",
-        })
-    replace_no_follow(log_csv, buf.getvalue())
-    _coord_bus._fsync_dir(log_csv.parent)
-
-
 def sync_coordination_log(
     log_csv: Path,
     *,
@@ -389,7 +325,7 @@ def sync_coordination_log(
 ) -> Path:
     """Append a normalized row to ``adjacent-repos-coordination-log.csv``."""
     _assert_opsec(adjacent_repo, outcome, handoff_id)
-    _migrate_legacy_coord_csv(log_csv)
+    _coord_dispatch._migrate_legacy_coord_csv(log_csv, COORD_LOG_COLUMNS)
     if dedupe and _last_csv_outcome(log_csv, handoff_id) == outcome:
         return log_csv
     log_csv.parent.mkdir(parents=True, exist_ok=True)
@@ -663,29 +599,7 @@ def repair_handoff(coord_dir: Path, *, log_csv: Path | None = None) -> dict[str,
     return _coord_dispatch.repair_handoff(coord_dir, log_csv=log_csv)
 
 
-def archive_legacy_terminal_handoffs(coord_dir: Path) -> list[str]:
-    """Move terminal flat legacy ``*.md`` handoffs in *coord_dir* into ``archive/legacy/``."""
-    moved: list[str] = []
-    if not coord_dir.is_dir():
-        return moved
-    dest_dir = coord_dir / "archive" / "legacy"
-    for md_path in sorted(p for p in coord_dir.glob("*.md") if not p.name.endswith("-reply.md")):
-        parsed = parse_handoff(md_path)
-        if parsed["status"] not in TERMINAL_STATUSES:
-            continue
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(md_path), str(dest_dir / md_path.name))
-        ev_path = _events_path_for(md_path, parsed)
-        if ev_path.is_file():
-            shutil.move(str(ev_path), str(dest_dir / ev_path.name))
-        reply_path = coord_dir / f"{md_path.stem}-reply.md"
-        if reply_path.is_file():
-            shutil.move(str(reply_path), str(dest_dir / reply_path.name))
-        moved.append(parsed["id"])
-    if moved:
-        _coord_bus._fsync_dir(coord_dir)
-        _coord_bus._fsync_dir(dest_dir)
-    return moved
+archive_legacy_terminal_handoffs = _coord_dispatch.archive_legacy_terminal_handoffs
 
 
 def list_inbox(
@@ -784,43 +698,10 @@ def ack_message(
     return _coord_bus.ack_message(bus_dir, team=team, msg_id=msg_id, receipt_dir=receipt_dir, outcome=outcome)
 
 
-def wait_for_change(
-    *,
-    handoff_path: Path | None = None,
-    coord_dir: Path | None = None,
-    bus_dir: Path | None = None,
-    team: str | None = None,
-    since_seq: int | None = None,
-    since_sha256: str | None = None,
-    timeout_seconds: float = 120.0,
-    poll_interval: float = 0.25,
-) -> dict[str, Any]:
-    """Block in Python (0 LLM tokens) using ``st_mtime_ns`` fast-path until an update arrives."""
-    return _coord_dispatch.wait_for_change(
-        handoff_path=handoff_path,
-        coord_dir=coord_dir,
-        bus_dir=bus_dir,
-        team=team,
-        since_seq=since_seq,
-        since_sha256=since_sha256,
-        timeout_seconds=timeout_seconds,
-        poll_interval=poll_interval,
-    )
-
-
-def verify_handoff_authority(source: Path | dict[str, Any], workspace_root: Path, *, key: str | None = None) -> dict[str, Any]:
-    """Verify whether a handoff/envelope carries a valid signed management directive (fail-closed)."""
-    return _coord_dispatch.verify_handoff_authority(source, workspace_root, key=key)
-
-
-def hook_check(coord_dir: Path | None, *, team: str, bus_dir: Path | None = None, workspace_root: Path | None = None) -> dict[str, Any]:
-    """Read-only, fail-open turn-boundary inbox check for SessionStart / UserPromptSubmit hooks."""
-    return _coord_dispatch.hook_check(coord_dir, team=team, bus_dir=bus_dir, workspace_root=workspace_root)
-
-
-def dispatch_next(bus_dir: Path, *, team: str, workspace_root: Path, runner_cmd: list[str] | None = None, dry_run: bool = True, require_directive: bool = True, key: str | None = None) -> dict[str, Any]:
-    """Peek or claim the next Maildir ``new/`` message and optionally invoke *runner_cmd* (fail-closed)."""
-    return _coord_dispatch.dispatch_next(bus_dir, team=team, workspace_root=workspace_root, runner_cmd=runner_cmd, dry_run=dry_run, require_directive=require_directive, key=key)
+wait_for_change = _coord_dispatch.wait_for_change
+verify_handoff_authority = _coord_dispatch.verify_handoff_authority
+hook_check = _coord_dispatch.hook_check
+dispatch_next = _coord_dispatch.dispatch_next
 
 
 # ---------------------------------------------------------------------------

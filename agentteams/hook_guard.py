@@ -81,20 +81,6 @@ def evaluate_pre_tool_use(payload: Any, *, workspace: Path | None = None) -> dic
     if reason is None:
         return None
 
-    # Delegate read-only clearance verification to security_gate.check_clearance when available
-    if workspace is not None:
-        output_dir = _resolve_team_output_dir(workspace)
-        if output_dir is not None:
-            try:
-                from agentteams.cli.security_gate import check_clearance
-
-                action_id = str(tool_input.get("action_id") or cmd or target_path or tool_name)
-                cleared, _detail = check_clearance(output_dir, action=action_id)
-                if cleared:
-                    return None
-            except Exception:  # noqa: BLE001 — fail closed on any clearance-check error
-                pass
-
     return _deny(reason)
 
 

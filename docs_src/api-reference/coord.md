@@ -49,7 +49,7 @@ Create `<coord_dir>/active/<week>-<slug>.md` with YAML front matter, C-4 Notice,
 
 Append an immutable event row to `.events.jsonl` (encrypting its summary when `encryption` enables `encrypt_events`), atomically update `status` and `updated_at` in YAML front matter via `replace_no_follow`, optionally sync `adjacent-repos-coordination-log.csv`, and archive on terminal status when `auto_archive=True`.
 
-### `read_events(handoff_path, *, keyring_dir=None, team=None, mode="off")`
+### `read_events(handoff_path, *, parsed=None, keyring_dir=None, team=None, mode="off")`
 
 Return all parsed JSONL event dicts for `handoff_path` in sequence order, decrypting encrypted records (and attaching the Constitutional C-4 notice) when `keyring_dir` and `team` are supplied.
 

@@ -167,10 +167,12 @@ def _find_by_idempotency_key(dirs: dict[str, Path], key: str) -> Path | None:
                 return hit
 
     for bucket in ("new", "cur", "done"):
+        unreadable = 0
         for candidate in sorted(dirs[bucket].glob("*.json")):
             try:
                 env = _read_bus_json(candidate)
             except (OSError, ValueError):
+                unreadable += 1
                 continue
             if env.get("idempotency_key") == key:
                 msg_id = str(env.get("id") or candidate.stem)
