@@ -145,6 +145,61 @@ def scan_directory(agents_dir: Path) -> BudgetReport:
     return report
 
 
+def scan_instruction_budgets(project_root: Path) -> BudgetReport:
+    """Check shared ``AGENTS.md`` and ``.agents/rules/*.md`` against multi-surface byte caps (R2).
+
+    - ``AGENTS.md``: warns above ``ANTIGRAVITY_BUDGET_BYTES`` (24,000 B), fails above ``CODEX_BUDGET_BYTES`` (32,768 B).
+    - ``.agents/rules/*.md``: warns above ``ANTIGRAVITY_BUDGET_BYTES`` (24,000 B).
+    """
+    from agentteams.rules_projection import ANTIGRAVITY_BUDGET_BYTES, CODEX_BUDGET_BYTES
+
+    report = BudgetReport()
+    agents_md = project_root / "AGENTS.md"
+    if agents_md.is_file() and not agents_md.is_symlink():
+        try:
+            raw = agents_md.read_bytes()
+        except OSError:
+            raw = b""
+        report.scanned_files += 1
+        nbytes = len(raw)
+        if nbytes > CODEX_BUDGET_BYTES:
+            report.findings.append(BudgetFinding(
+                file="AGENTS.md",
+                severity="fail",
+                category="instruction-budget",
+                message=(
+                    f"{nbytes} bytes exceeds Codex ({CODEX_BUDGET_BYTES} B) and "
+                    f"Antigravity ({ANTIGRAVITY_BUDGET_BYTES} B) caps"
+                ),
+            ))
+        elif nbytes > ANTIGRAVITY_BUDGET_BYTES:
+            report.findings.append(BudgetFinding(
+                file="AGENTS.md",
+                severity="warn",
+                category="instruction-budget",
+                message=f"{nbytes} bytes exceeds Antigravity cap ({ANTIGRAVITY_BUDGET_BYTES} B)",
+            ))
+
+    rules_dir = project_root / ".agents" / "rules"
+    if rules_dir.is_dir() and not rules_dir.is_symlink():
+        for rule_file in sorted(rules_dir.glob("*.md")):
+            if rule_file.is_symlink() or not rule_file.is_file():
+                continue
+            try:
+                nbytes = len(rule_file.read_bytes())
+            except OSError:
+                nbytes = 0
+            report.scanned_files += 1
+            if nbytes > ANTIGRAVITY_BUDGET_BYTES:
+                report.findings.append(BudgetFinding(
+                    file=f".agents/rules/{rule_file.name}",
+                    severity="warn",
+                    category="instruction-budget",
+                    message=f"{nbytes} bytes exceeds Antigravity rule cap ({ANTIGRAVITY_BUDGET_BYTES} B)",
+                ))
+    return report
+
+
 def print_report(report: BudgetReport) -> None:
     """Human-readable summary for CLI / daily-pipeline log."""
     print(f"Agent-budget scan: {report.scanned_files} file(s)")

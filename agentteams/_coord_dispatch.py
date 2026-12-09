@@ -18,6 +18,7 @@ try:
 except ImportError:  # Windows
     _fcntl = None  # type: ignore[assignment]
 
+from agentteams._coord_team_discovery import find_brief_dict
 from agentteams.atomicio import replace_no_follow
 
 
@@ -132,16 +133,12 @@ def _resolve_coord_dir(coord_dir: Path | None, workspace_root: Path | None) -> P
         return coord_dir
     if workspace_root is None:
         return None
-    brief_path = workspace_root / "brief.json"
     rel_dir = "references/cross-orchestrator-requests"
-    if brief_path.is_file() and not brief_path.is_symlink():
-        try:
-            brief = json.loads(brief_path.read_text(encoding="utf-8"))
-            cp = brief.get("coordination_protocol") if isinstance(brief, dict) else None
-            if isinstance(cp, dict) and isinstance(cp.get("coordination_dir"), str) and cp["coordination_dir"].strip():
-                rel_dir = cp["coordination_dir"].strip()
-        except (OSError, ValueError):
-            rel_dir = "references/cross-orchestrator-requests"
+    _brief_path, brief = find_brief_dict(workspace_root)
+    if isinstance(brief, dict):
+        cp = brief.get("coordination_protocol")
+        if isinstance(cp, dict) and isinstance(cp.get("coordination_dir"), str) and cp["coordination_dir"].strip():
+            rel_dir = cp["coordination_dir"].strip()
     candidate = (workspace_root / rel_dir).resolve()
     try:
         if not candidate.is_relative_to(workspace_root.resolve()):

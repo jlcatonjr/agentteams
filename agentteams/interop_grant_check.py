@@ -131,13 +131,16 @@ def enforcement_class(framework: str, manifest: dict[str, Any]) -> str:
         # Grok honours tools: (with injectDefaultTools false), but no live negative test has shown a Read-only
         # agent's Edit blocked yet; hooks fail open and the sandbox is operator-activated (@security step 6/12b).
         return DECLARED
+    if framework == "antigravity":
+        # Antigravity subagents declare tools: in front matter, but PreToolUse hooks fail open on runtime/timeout.
+        return DECLARED
     return ENFORCED
 
 
 def _allowed(scopes: Iterable[str], framework: str) -> frozenset[str]:
-    """The scopes a projection onto *framework* may grant: on goose, read and search stand for each other."""
+    """The scopes a projection onto *framework* may grant: on goose and antigravity, read and search stand for each other."""
     found = frozenset(scopes)
-    return found | _READ_CLASS if framework == "goose" and found & _READ_CLASS else found
+    return found | _READ_CLASS if framework in ("goose", "antigravity") and found & _READ_CLASS else found
 
 
 def narrower_than_default(scopes: Iterable[str]) -> bool:
