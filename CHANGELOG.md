@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.3] - 2026-12-09
+
 ### added (coord monitoring R1–R5, nested peer pointers, and Antigravity Fit R2/R3/R4/R6)
 
 - **Multi-path `team_id` discovery + POLA boundary (`agentteams/_coord_team_discovery.py`, `agentteams/coord_agy_hook.py`).**
