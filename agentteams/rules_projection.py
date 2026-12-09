@@ -46,6 +46,7 @@ _NOTES_HEADING, _RULES_HEADING = HEADINGS
 SOURCE_CANDIDATES: tuple[str, ...] = (".claude/CLAUDE.md", "CLAUDE.md", ".github/copilot-instructions.md", "AGENTS.md")
 #: Codex's combined project-instructions budget (``project_doc_max_bytes``).
 CODEX_BUDGET_BYTES = 32 * 1024
+ANTIGRAVITY_BUDGET_BYTES = 24_000
 #: Agents whose notes get a pointer to the rules (P10).
 POINTER_AGENTS: tuple[str, ...] = ("security", "orchestrator")
 
@@ -534,6 +535,6 @@ def sync_pointers(root: Path, *, configured: str | None = None, frozen: object =
     return outcomes
 
 
-__all__ = ["CODEX_BUDGET_BYTES", "POINTER_AGENTS", "SOURCE_CANDIDATES", "Outcome", "Report", "find_source",
+__all__ = ["ANTIGRAVITY_BUDGET_BYTES", "CODEX_BUDGET_BYTES", "POINTER_AGENTS", "SOURCE_CANDIDATES", "Outcome", "Report", "find_source",
            "pointer_files", "project", "projection_content", "rules_body", "sync_pointers", "table_of_contents",
            "targets", "frozen_targets"]

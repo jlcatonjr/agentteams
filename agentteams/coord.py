@@ -703,6 +703,14 @@ verify_handoff_authority = _coord_dispatch.verify_handoff_authority
 hook_check = _coord_dispatch.hook_check
 dispatch_next = _coord_dispatch.dispatch_next
 
+from agentteams._coord_fleet import (  # noqa: E402
+    dispatch_fleet_command,
+    fleet_status,
+    format_fleet_status_table,
+    register_fleet_subparsers,
+    watch_inbox,
+)
+
 
 # ---------------------------------------------------------------------------
 # CLI entrypoint
@@ -801,7 +809,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_va.add_argument("--workspace", required=True, type=Path, help="Managed workspace root")
 
     p_hc = sub.add_parser("hook-check", help="Passive turn-boundary inbox check (0 output when empty)")
-    p_hc.add_argument("--team", required=True, help="Recipient team_id")
+    p_hc.add_argument("--team", default=None, help="Recipient team_id (auto-discovered from --workspace if omitted)")
     p_hc.add_argument("--dir", type=Path, default=None, help="Coordination root directory")
     p_hc.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Maildir bus directory")
     p_hc.add_argument("--workspace", type=Path, default=None, help="Optional workspace root for directive verification")
@@ -813,6 +821,8 @@ def _build_parser() -> argparse.ArgumentParser:
         default="text",
         help="Output format (text, json, or antigravity protojson injectSteps)",
     )
+
+    register_fleet_subparsers(sub, DEFAULT_BUS_DIR)
 
     p_disp = sub.add_parser("dispatch", help="Opt-in Maildir dispatcher for sleeping repos (fail-closed)")
     p_disp.add_argument("--team", required=True, help="Recipient team_id")
@@ -913,7 +923,18 @@ def main(argv: list[str] | None = None) -> int:
             src: Path | dict[str, Any] = json.loads(args.path.read_text(encoding="utf-8")) if args.path.suffix == ".json" else args.path
             res = verify_handoff_authority(src, args.workspace)
         elif args.command == "hook-check":
-            res = hook_check(args.dir, team=args.team, bus_dir=args.bus_dir, workspace_root=args.workspace)
+            from agentteams._coord_team_discovery import discover_team_id
+
+            team_id = args.team
+            advisory = None
+            if not team_id:
+                disc = discover_team_id(args.workspace or Path.cwd())
+                team_id = disc.team_id
+                advisory = disc.advisory
+            if not team_id:
+                res = {"team": None, "count": 0, "items": [], "notice": advisory or ""}
+            else:
+                res = hook_check(args.dir, team=team_id, bus_dir=args.bus_dir, workspace_root=args.workspace)
             if args.as_json or args.output_format == "json":
                 print(json.dumps(res, indent=2, ensure_ascii=False))
             elif args.output_format == "antigravity":
@@ -922,6 +943,8 @@ def main(argv: list[str] | None = None) -> int:
             elif res["notice"]:
                 print(res["notice"])
             return 0
+        elif args.command in ("watch", "fleet-status"):
+            return int(dispatch_fleet_command(args) or 0)
         elif args.command == "dispatch":
             res = dispatch_next(
                 args.bus_dir,

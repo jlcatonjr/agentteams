@@ -294,6 +294,8 @@ nav:
               - plan-steps-todo: api-reference/plan-steps-todo.md
               - liaison-logs: api-reference/liaison-logs.md
               - coord: api-reference/coord.md
+              - coord_agy_hook: api-reference/coord-agy-hook.md
+              - coord_daemon: api-reference/coord-daemon.md
               - hook_guard: api-reference/hook-guard.md
               - mcp_need: api-reference/mcp-need.md
               - mcp_catalog: api-reference/mcp-catalog.md
