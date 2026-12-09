@@ -15,6 +15,7 @@ Implements R1 (POLA boundary, ADV-2026-12-08-04) and shared ``0o600`` ``O_NOFOLL
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -156,7 +157,7 @@ def find_brief_dict(root: Path | None) -> tuple[Path | None, dict[str, Any] | No
             raw = _read_regular_nofollow(candidate, max_bytes=_MAX_DESCRIPTOR_BYTES)
             data = json.loads(raw.decode("utf-8"))
         except (OSError, ValueError, UnicodeDecodeError):
-            continue
+            data = None
         if isinstance(data, dict):
             return candidate, data
     return None, None
@@ -260,19 +261,15 @@ def save_team_roots_file(path: Path, mapping: dict[str, str | Path]) -> Path:
             os.fchmod(fd, 0o600)
         os.write(fd, payload.encode("utf-8"))
         os.fsync(fd)
-    except Exception:
+    except (OSError, ValueError):
         os.close(fd)
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(tmp_name)
-        except OSError:
-            pass
         raise
     os.close(fd)
     if path.is_symlink():
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(tmp_name)
-        except OSError:
-            pass
         raise ValueError(f"refusing symlink target: {path}")
     os.replace(tmp_name, str(path))
     if os.name == "posix":

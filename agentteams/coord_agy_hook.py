@@ -60,16 +60,20 @@ def main(argv: list[str] | None = None) -> int:
     if argv:
         workspace = Path(argv[0])
     elif not sys.stdin.isatty():
+        raw = ""
         try:
             raw = sys.stdin.read().strip()
-            if raw:
+        except OSError:
+            raw = ""
+        if raw:
+            try:
                 payload = json.loads(raw)
-                if isinstance(payload, dict):
-                    cwd = payload.get("cwd") or payload.get("workspace") or payload.get("workspace_root")
-                    if isinstance(cwd, str) and cwd.strip():
-                        workspace = Path(cwd.strip())
-        except (OSError, ValueError):
-            pass
+            except ValueError:
+                payload = None
+            if isinstance(payload, dict):
+                cwd = payload.get("cwd") or payload.get("workspace") or payload.get("workspace_root")
+                if isinstance(cwd, str) and cwd.strip():
+                    workspace = Path(cwd.strip())
 
     out = run_hook(workspace)
     sys.stdout.write(json.dumps(out) + "\n")

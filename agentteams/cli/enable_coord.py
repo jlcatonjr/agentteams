@@ -307,12 +307,12 @@ def enable_coord_fleet(
                 if cand.is_file() and not cand.is_symlink():
                     try:
                         raw = json.loads(cand.read_text(encoding="utf-8"))
-                        pname = raw.get("project_name") if isinstance(raw, dict) else None
-                        if isinstance(pname, str) and pname.strip():
-                            team_id = _slugify_name(pname)
-                            break
                     except (OSError, ValueError):
-                        pass
+                        raw = None
+                    pname = raw.get("project_name") if isinstance(raw, dict) else None
+                    if isinstance(pname, str) and pname.strip():
+                        team_id = _slugify_name(pname)
+                        break
 
         if not team_id:
             repo_reports.append({

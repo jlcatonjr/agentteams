@@ -188,7 +188,7 @@ def scan_instruction_budgets(project_root: Path) -> BudgetReport:
             try:
                 nbytes = len(rule_file.read_bytes())
             except OSError:
-                continue
+                nbytes = 0
             report.scanned_files += 1
             if nbytes > ANTIGRAVITY_BUDGET_BYTES:
                 report.findings.append(BudgetFinding(

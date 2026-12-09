@@ -57,7 +57,7 @@ def _read_turn_state(bus_dir: Path) -> dict[str, int]:
         if isinstance(raw, dict):
             return {str(k): int(v) for k, v in raw.items() if isinstance(v, int)}
     except (OSError, ValueError):
-        pass
+        return {}
     return {}
 
 
@@ -119,10 +119,9 @@ def poll_once(
             continue
 
         head = candidates[0]
-        try:
-            age = max(0.0, current_ts - head.stat().st_mtime)
-        except OSError:
+        if not head.exists():
             continue
+        age = max(0.0, current_ts - head.stat().st_mtime)
         if age < grace_seconds:
             results.append({
                 "team": team,
