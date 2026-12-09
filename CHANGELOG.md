@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (`v1.5.0` Phase 2 — Partitioned SQLite WAL+FTS5, Maildir Drain, POLA Exclusive Guard, & ReDoS Validator)
+
+- **Workspace-local SQLite WAL+FTS5 (`agentteams/_local_db.py`).**
+  Stores strictly repo-local `fts_corpus` (BM25), compact intra-team `handoff_cards`, and `conversation_entries` in `0o600` `.agentteams/local.db` (`0o077` umask covering `-wal`/`-shm`), with opt-in `export_memory_json()` for CI/schema consumers during deprecation.
+- **Cross-repo SQLite WAL bus (`agentteams/_bus_db.py`).**
+  Stores cross-repo `bus_messages` with `UNIQUE(idempotency_key)`, atomic `UPDATE ... RETURNING` lease claims, W49 PQ-HPKE ciphertext-only storage + `redact_encrypted_receipt()`, Maildir-to-`bus.db` compatibility drain (`drain_maildir_to_bus_db()`), and 1-line atomic JSON watermarks (`~/.agentteams/notify/<team>.json`).
+- **POLA `exclusive`-profile exclusion (`agentteams/mcp_servers/coord.py`) & ReDoS-bounded validator (`agentteams/_schema_redos.py`).**
+  Fails closed on all cross-repo bus calls when `AGENTTEAMS_COORD_EXCLUSIVE=1` (`exclusive_profile=True`); adds fail-closed ReDoS-safe in-process schema validation rejecting nested quantifiers/backreferences while preserving `multiprocessing` V5 fallback for unsupported keywords.
+
 ### added (coord monitoring R1–R5, nested peer pointers, and Antigravity Fit R2/R3/R4/R6)
 
 - **Multi-path `team_id` discovery + POLA boundary (`agentteams/_coord_team_discovery.py`, `agentteams/coord_agy_hook.py`).**
