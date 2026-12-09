@@ -1449,6 +1449,51 @@ def _build_parser() -> argparse.ArgumentParser:
              "rows. Figures are unverified; it never writes or decides (references/mcp-need.reference.md).",
     )
     parser.add_argument(
+        "--enable-coord",
+        action="store_true",
+        dest="enable_coord",
+        default=False,
+        help="Idempotently provision agentteams-coord across --project (or --enable-coord-repos): "
+             "maintains 0o600 ~/.agentteams/teams.json, auto-merges hooks, sets trigger: always_on, "
+             "and emits per-workspace --team MCP config.",
+    )
+    parser.add_argument(
+        "--enable-coord-repos",
+        nargs="+",
+        metavar="DIR",
+        dest="enable_coord_repos",
+        default=None,
+        help="With --enable-coord: list of repository roots to provision.",
+    )
+    parser.add_argument(
+        "--team-roots-file",
+        metavar="PATH",
+        dest="team_roots_file",
+        default=None,
+        help="Path to 0o600 teams.json mapping team_id -> canonical workspace root.",
+    )
+    parser.add_argument(
+        "--backfill-team-id",
+        action="store_true",
+        dest="backfill_team_id",
+        default=False,
+        help="With --enable-coord: backfill explicit team_id into repo briefs when missing.",
+    )
+    parser.add_argument(
+        "--coord-status",
+        action="store_true",
+        dest="coord_status",
+        default=False,
+        help="Display single-table fleet dashboard across ~/.agentteams/bus/*/ (new/, cur/, dlq/, health, daemon).",
+    )
+    parser.add_argument(
+        "--coord-watch",
+        metavar="TEAM",
+        dest="coord_watch",
+        default=None,
+        help="Tier A 0-token Maildir watcher for TEAM; exits 0 when new/ is non-empty.",
+    )
+    parser.add_argument(
         "--serve-mcp",
         metavar="NAME",
         dest="serve_mcp",

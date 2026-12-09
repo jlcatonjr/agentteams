@@ -335,6 +335,70 @@ def _agent_runtime(root: Path, brief: dict) -> tuple[list[str], int]:
     return lines, 0
 
 
+def _instruction_budgets(root: Path) -> tuple[list[str], int]:
+    """Check AGENTS.md and .agents/rules/*.md against multi-surface byte caps (R2)."""
+    from agentteams.budget import scan_instruction_budgets
+
+    report = scan_instruction_budgets(root)
+    if not report.scanned_files:
+        return [], 0
+    if not report.findings:
+        return [f"  ✓  OK   {report.scanned_files} instruction file(s) within byte caps"], 0
+    lines: list[str] = []
+    fails = 0
+    for f in report.findings:
+        if f.severity == "fail":
+            lines.append(f"  ✗  FAIL {f.file}: {f.message}")
+            fails += 1
+        else:
+            lines.append(f"  ⚠  WARN {f.file}: {f.message}")
+    return lines, fails
+
+
+def _agents_dir_hygiene(root: Path) -> tuple[list[str], int]:
+    """Read-only, symlink-safe .agents/ hygiene diagnostics (R6)."""
+    agents_root = root / ".agents"
+    if not agents_root.exists() or agents_root.is_symlink() or not agents_root.is_dir():
+        return [], 0
+
+    lines: list[str] = []
+    # 1. Stale nested .agents/.agents/
+    nested = agents_root / ".agents"
+    if nested.exists() or nested.is_symlink():
+        lines.append("  ⚠  WARN stale nested .agents/.agents/ directory detected; remove after verifying contents")
+
+    # 2. Dual agents-md + antigravity agent trees under .agents/
+    flat_agents = [p for p in agents_root.glob("*.md") if not p.is_symlink() and p.is_file()]
+    agy_agents_dir = agents_root / "agents"
+    nested_agents = (
+        [p for p in agy_agents_dir.glob("*.md") if not p.is_symlink() and p.is_file()]
+        if (agy_agents_dir.is_dir() and not agy_agents_dir.is_symlink())
+        else []
+    )
+    if flat_agents and nested_agents:
+        lines.append(
+            f"  ⚠  WARN dual agent trees under .agents/: {len(flat_agents)} flat .agents/*.md "
+            f"and {len(nested_agents)} .agents/agents/*.md"
+        )
+
+    # 3. Shared .agents/skills/ integrity
+    skills_dir = agents_root / "skills"
+    if skills_dir.is_symlink():
+        lines.append("  ⚠  WARN .agents/skills is a symlink; expected a regular directory")
+    elif skills_dir.is_dir():
+        for entry in sorted(skills_dir.iterdir()):
+            if entry.is_symlink():
+                if not entry.exists():
+                    lines.append(f"  ⚠  WARN broken symlink in .agents/skills/{entry.name}")
+                continue
+            if entry.is_dir() and not (entry / "SKILL.md").is_file():
+                lines.append(f"  ⚠  WARN .agents/skills/{entry.name} is missing SKILL.md")
+
+    if not lines:
+        lines.append("  ✓  OK   .agents/ layout and skills integrity clean")
+    return lines, 0
+
+
 def run_doctor(project: str | None) -> int:
     """``--doctor``: print the cross-surface report for the project at *project* (else the working directory).
 
@@ -353,7 +417,10 @@ def run_doctor(project: str | None) -> int:
     print(f"agentteams doctor — {root}")
     sections = (("Rules projection", lambda: _rules(root, brief)), ("Memory index", lambda: (_indexes(root, brief), 0)),
                 ("Copilot body limit", lambda: _body_limit(root)), ("Agents", lambda: (_agents(root), 0)),
-                ("Shared AGENTS.md", lambda: (_shared_agents_md(root), 0)), ("Backup stubs", lambda: _backup_stubs(root)),
+                ("Shared AGENTS.md", lambda: (_shared_agents_md(root), 0)),
+                ("Instruction budgets", lambda: _instruction_budgets(root)),
+                (".agents/ hygiene", lambda: _agents_dir_hygiene(root)),
+                ("Backup stubs", lambda: _backup_stubs(root)),
                 ("Hygiene rule ids", lambda: _hygiene_rule_ids(root)),
                 ("Signing governance", lambda: _signing_governance(root)),
                 ("Agentteams source", lambda: _agentteams_source(root)),
