@@ -82,8 +82,9 @@ if rc == 0:   # still under both locks: no job can start between the install and
     with open(tmp, "w") as fh:
         json.dump({"commit": argv[0], "at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}, fh)
     os.replace(tmp, argv[1])
-sys.exit(rc)' "$wait" "$STATE/remediate.flock" "$STATE/daily.lock" "$SHA" "$STATE/deployed.json" pipx install --force "$SRC"
-PY="$HOME/.local/pipx/venvs/agentteams/bin/python"
+sys.exit(rc)' "$wait" "$STATE/remediate.flock" "$STATE/daily.lock" "$SHA" "$STATE/deployed.json" pipx install --force --suffix -vulnscan "$SRC"
+VULNSCAN_VENV="${AGENTTEAMS_VULNSCAN_VENV:-$HOME/.local/pipx/venvs/agentteams-vulnscan}"
+PY="$VULNSCAN_VENV/bin/python"
 VS=("$PY" -P -m agentteams.vulnscan)
 "$PY" -P -c 'import importlib.metadata as m; print("agentteams", m.version("agentteams"))'
 echo "  recorded the deployed commit in $STATE/deployed.json (the scheduled jobs refuse any other install)"
