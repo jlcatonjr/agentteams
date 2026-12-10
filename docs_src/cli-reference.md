@@ -1115,7 +1115,7 @@ Search for newly disclosed AI-adversary techniques and write candidate strings �
 triage only** — to `references/redteam-freshness-candidates.md`.
 
 **Operator command, not part of the standing audit or any cycle phase.** Requires
-`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.4.2"` (never from PyPI); without it, exits `2` with a clear message. Uses
+`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.4.4"` (never from PyPI); without it, exits `2` with a clear message. Uses
 `agentteams.research.search` (a small, fixed, declared query set — never open-ended) but not
 `agentteams.research.verify`'s automated corroboration, which needs a caller-supplied LLM chat
 function this command has no plumbing for. Results are raw search output, never claimed as
@@ -2637,3 +2637,39 @@ python -m agentteams.doc_overlap --extract NAME PAGE [PAGE ...] [--yes]
 | `1` | Error (validation failure, file not found, drift detected with `--check`, security issues with `--scan-security`, or a Tier-1 blocking finding with `--stale-check`) |
 | `2` | Baseline drift detected (with `--check-baseline`) |
 | `3` | Remediation attempted but unresolved (with `--stale-check --stale-remediate`) |
+
+### `--enable-coord`
+
+Idempotently provision `agentteams-coord` across `--project` (or `--enable-coord-repos`): maintains `0o600` `O_NOFOLLOW` `~/.agentteams/teams.json`, merges active Claude/Copilot/Antigravity hooks, ensures `trigger: always_on` on `~/.gemini/config/rules/agentteams-coord.md`, and emits per-workspace `.mcp.json` (`--team <slug> --root .`).
+
+### `--enable-coord-repos`
+
+With `--enable-coord`: list of repository root directories to provision in one pass.
+
+### `--team-roots-file`
+
+Path to a `0o600` `O_NOFOLLOW` `teams.json` file mapping `team_id` to canonical workspace root path (used by `--enable-coord`, `--coord-status`, and `agentteams-coord` `--multi-team` mode).
+
+### `--backfill-team-id`
+
+With `--enable-coord`: backfill an explicit `"team_id"` into the repository's brief descriptor when missing (never inferred from `.git/config`).
+
+### `--coord-status`
+
+Display a single-table fleet dashboard across `~/.agentteams/bus/*/` showing `new/` count and oldest age, `cur/` active leases, `dlq/` count, descriptor `team_id` health, and `coord-daemon` heartbeat status.
+
+### `--coord-watch`
+
+Tier A 0-token Maildir watcher for a given `TEAM`; polls `~/.agentteams/bus/<team>/new/` in Python and exits `0` as soon as `new/` is non-empty (or `124` on timeout).
+
+### `--multi-team`
+
+With `--serve-mcp coord` / `coord-read`: enable multi-team mode (forwards `AGENTTEAMS_COORD_MULTI_TEAM=1`).
+
+### `--allowed-teams`
+
+With `--serve-mcp coord` / `coord-read --multi-team`: comma-separated allowlist of canonical team slugs (forwards `AGENTTEAMS_COORD_ALLOWED_TEAMS`).
+
+### `--allow-peer-pointers`
+
+With `--serve-mcp coord` / `coord-read`: enable the SHA-256-pinned `coord_read_pointer` tool (forwards `AGENTTEAMS_COORD_ALLOW_POINTERS=1`).

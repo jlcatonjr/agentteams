@@ -136,8 +136,35 @@ def _main_dispatch(
 ) -> int:
     # --serve-mcp: a stdio MCP server; dispatched first so nothing else writes to the protocol's stdout.
     if getattr(args, "serve_mcp", None):
+        if getattr(args, "multi_team", False):
+            os.environ["AGENTTEAMS_COORD_MULTI_TEAM"] = "1"
+        if getattr(args, "allowed_teams", None):
+            os.environ["AGENTTEAMS_COORD_ALLOWED_TEAMS"] = str(args.allowed_teams)
+        if getattr(args, "allow_peer_pointers", False):
+            os.environ["AGENTTEAMS_COORD_ALLOW_POINTERS"] = "1"
+        if getattr(args, "team_roots_file", None):
+            os.environ["AGENTTEAMS_COORD_TEAM_ROOTS_FILE"] = str(args.team_roots_file)
         from agentteams.mcp_servers import run_server
         return run_server(args.serve_mcp, Path(getattr(args, "project", None) or os.getcwd()).resolve())
+
+    # --enable-coord / --coord-status / --coord-watch: standalone coordination CLI commands (R2/R4/R5).
+    if getattr(args, "enable_coord", False):
+        from agentteams.cli.enable_coord import run_enable_coord_cli
+        return run_enable_coord_cli(args)
+    if getattr(args, "coord_status", False):
+        from agentteams import coord as _coord
+        tf = Path(args.team_roots_file) if getattr(args, "team_roots_file", None) else None
+        report = _coord.fleet_status(_coord.DEFAULT_BUS_DIR, team_roots_file=tf)
+        if getattr(args, "json", False):
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+        else:
+            print(_coord.format_fleet_status_table(report))
+        return 0
+    if getattr(args, "coord_watch", None):
+        from agentteams import coord as _coord
+        res = _coord.watch_inbox(_coord.DEFAULT_BUS_DIR, team=args.coord_watch, once=True)
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0 if res.get("changed") else 124
 
     # --set-vulnscan: standalone; writes one block of the brief after its own confirmation.
     if getattr(args, "set_vulnscan", None) or getattr(args, "set_vulnscan_confirm_sha256", None):

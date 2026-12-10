@@ -18,6 +18,7 @@ try:
 except ImportError:  # Windows
     _fcntl = None  # type: ignore[assignment]
 
+from agentteams._coord_team_discovery import find_brief_dict
 from agentteams.atomicio import replace_no_follow
 
 
@@ -132,16 +133,12 @@ def _resolve_coord_dir(coord_dir: Path | None, workspace_root: Path | None) -> P
         return coord_dir
     if workspace_root is None:
         return None
-    brief_path = workspace_root / "brief.json"
     rel_dir = "references/cross-orchestrator-requests"
-    if brief_path.is_file() and not brief_path.is_symlink():
-        try:
-            brief = json.loads(brief_path.read_text(encoding="utf-8"))
-            cp = brief.get("coordination_protocol") if isinstance(brief, dict) else None
-            if isinstance(cp, dict) and isinstance(cp.get("coordination_dir"), str) and cp["coordination_dir"].strip():
-                rel_dir = cp["coordination_dir"].strip()
-        except (OSError, ValueError):
-            rel_dir = "references/cross-orchestrator-requests"
+    _brief_path, brief = find_brief_dict(workspace_root)
+    if isinstance(brief, dict):
+        cp = brief.get("coordination_protocol")
+        if isinstance(cp, dict) and isinstance(cp.get("coordination_dir"), str) and cp["coordination_dir"].strip():
+            rel_dir = cp["coordination_dir"].strip()
     candidate = (workspace_root / rel_dir).resolve()
     try:
         if not candidate.is_relative_to(workspace_root.resolve()):
@@ -195,7 +192,9 @@ def dispatch_next(
     runner_cmd: list[str] | None = None,
     dry_run: bool = True,
     require_directive: bool = True,
+    quarantine_unsigned: bool = True,
     key: str | None = None,
+    msg_path: Path | None = None,
 ) -> dict[str, Any]:
     """Verify authority BEFORE claiming the oldest ``new/`` message; quarantine unverified envelopes."""
     from agentteams import _coord_bus, coord
@@ -205,23 +204,28 @@ def dispatch_next(
     if not new_dir.is_dir():
         return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
 
-    candidates = sorted(new_dir.glob("*.json"))
-    if not candidates:
-        return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
-
-    head_path = candidates[0]
+    if msg_path is not None:
+        if not msg_path.is_file() or msg_path.is_symlink() or msg_path.parent.resolve() != new_dir.resolve():
+            return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
+        head_path = msg_path
+    else:
+        candidates = sorted(new_dir.glob("*.json"))
+        if not candidates:
+            return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
+        head_path = candidates[0]
     envelope = _coord_bus._read_bus_json(head_path)
     msg_id = str(envelope.get("id") or head_path.stem)
     auth = verify_handoff_authority(envelope, workspace_root, key=key)
 
     if require_directive and not auth["authorized"]:
-        if dry_run:
+        if dry_run or (not quarantine_unsigned and not auth.get("directive_id")):
             return {
                 "dispatched": False,
                 "reason": "unverified-directive",
                 "message_id": msg_id,
                 "authority": auth,
-                "dry_run": True,
+                "quarantined": False,
+                "dry_run": dry_run,
             }
         q_path = _coord_bus.quarantine_message(bus_dir, team=clean_team, msg_path=head_path)
         return {

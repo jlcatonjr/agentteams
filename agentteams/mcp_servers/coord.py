@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from agentteams import _coord_bus, _coord_dispatch, coord
+from agentteams._coord_team_discovery import discover_team_id, load_team_roots_file
 from agentteams.mcp_servers._coord_tools import (
     ALLOWED_POINTER_SUBDIRS,
     MAX_BODY_CHARS,
@@ -250,22 +251,12 @@ def _check_no_symlinks_under(root: Path, rel_parts: tuple[str, ...]) -> Path:
 
 
 def _infer_team_from_root(root: Path | None) -> str | None:
-    if root is None:
-        return None
-    brief = root / "brief.json"
-    if not brief.is_file() or brief.is_symlink():
-        return None
-    try:
-        data = json.loads(_read_regular_nofollow(brief, max_bytes=256 * 1024).decode("utf-8"))
-    except (ToolError, UnicodeDecodeError, ValueError):
-        return None
-    raw_id = data.get("team_id") if isinstance(data, dict) else None
-    if isinstance(raw_id, str) and raw_id.strip():
-        try:
-            return _validate_slug(raw_id, "team_id")
-        except ToolError:
-            return None
-    return None
+    """Discover explicit schema-validated ``team_id`` across canonical descriptor paths.
+
+    Checks ``.agentteams/brief.json`` -> ``brief.json`` -> ``.github/agents/_build-description.json``.
+    Never infers ``team_id`` from ``.git/config`` (POLA / ADV-2026-12-08-04).
+    """
+    return discover_team_id(root).team_id
 
 
 def _validate_pointer_args(artifact_path: Any, artifact_sha256: Any) -> tuple[str, str]:
@@ -341,6 +332,7 @@ class CoordServerConfig:
         "pinned_team",
         "multi_team",
         "allowed_teams",
+        "team_roots",
         "read_only",
         "allow_peer_pointers",
         "peer_base_dir",
@@ -354,6 +346,7 @@ class CoordServerConfig:
         pinned_team: str | None = None,
         multi_team: bool = False,
         allowed_teams: frozenset[str] | None = None,
+        team_roots: dict[str, Path] | None = None,
         read_only: bool = False,
         allow_peer_pointers: bool = False,
         peer_base_dir: Path | None = None,
@@ -365,7 +358,13 @@ class CoordServerConfig:
         self.bus_dir = (bus_dir or (self.home_dir / ".agentteams" / "bus")).expanduser()
         self.pinned_team = _validate_slug(pinned_team, "team") if pinned_team else None
         self.multi_team = bool(multi_team)
-        self.allowed_teams = allowed_teams
+        self.team_roots: dict[str, Path] = dict(team_roots) if team_roots else {}
+        if allowed_teams is not None:
+            self.allowed_teams = allowed_teams
+        elif self.multi_team and self.team_roots:
+            self.allowed_teams = frozenset(self.team_roots.keys())
+        else:
+            self.allowed_teams = None
         self.read_only = bool(read_only)
         self.allow_peer_pointers = bool(allow_peer_pointers)
         self.peer_base_dir = (peer_base_dir or (self.home_dir / "githubrepositories")).expanduser()
@@ -396,13 +395,18 @@ def _resolve_team(arguments: dict[str, Any], cfg: CoordServerConfig, root: Path 
 
 
 def _root_for_team(root: Path | None, cfg: CoordServerConfig, team: str) -> Path | None:
-    """In multi-team mode, allow workspace-local ops only when ``root`` belongs to ``team``."""
-    if root is None:
-        return None
+    """Resolve workspace root for *team*, honoring ``--team-roots-file`` in multi-team mode."""
     if cfg.multi_team:
-        inferred = _infer_team_from_root(root)
-        if inferred != team:
-            return None
+        mapped = cfg.team_roots.get(team)
+        if mapped is not None and not mapped.is_symlink() and mapped.is_dir():
+            inferred = _infer_team_from_root(mapped)
+            if inferred is None or inferred == team:
+                return mapped
+        if root is not None:
+            inferred = _infer_team_from_root(root)
+            if inferred == team:
+                return root
+        return None
     return root
 
 
@@ -437,8 +441,15 @@ def _read_peer_pointer(
     base_rel_parts = tuple(rel_to_base_str.split(os.sep))
     if len(base_rel_parts) < 4:
         raise ToolError("pointer path must live inside <repo>/references/(cross-orchestrator-requests|handoffs)/")
-    repo_rel_posix = "/".join(base_rel_parts[1:])
-    if not any(repo_rel_posix.startswith(prefix) for prefix in ALLOWED_POINTER_SUBDIRS):
+    # Support both <repo>/references/... (depth 1) and <org>/<repo>/references/... (depth 2)
+    candidates_posix = ["/".join(base_rel_parts[1:])]
+    if len(base_rel_parts) >= 5:
+        candidates_posix.append("/".join(base_rel_parts[2:]))
+    if not any(
+        rel_posix.startswith(prefix)
+        for rel_posix in candidates_posix
+        for prefix in ALLOWED_POINTER_SUBDIRS
+    ):
         raise ToolError("pointer path is outside allowlisted handoff subdirectories; refusing")
 
     # 2. TOCTOU-safe dir_fd traversal with O_DIRECTORY | O_NOFOLLOW at every component
@@ -743,16 +754,27 @@ def _parse_allowed_teams(raw: str | None) -> frozenset[str] | None:
     return frozenset(_validate_slug(t, "allowed_team") for t in parts)
 
 
+def _load_team_roots(path: Path | None) -> dict[str, Path] | None:
+    if path is None:
+        return None
+    try:
+        return load_team_roots_file(path.expanduser(), require_mode_0600=True)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from None
+
+
 def _config_from_env(*, force_read_only: bool = False) -> CoordServerConfig:
     bus_env = os.environ.get("AGENTTEAMS_COORD_BUS_DIR")
     team_env = os.environ.get("AGENTTEAMS_COORD_TEAM")
     allowed_env = os.environ.get("AGENTTEAMS_COORD_ALLOWED_TEAMS")
+    roots_env = os.environ.get("AGENTTEAMS_COORD_TEAM_ROOTS_FILE")
     peer_base_env = os.environ.get("AGENTTEAMS_COORD_PEER_BASE_DIR")
     return CoordServerConfig(
         bus_dir=Path(bus_env).expanduser() if bus_env else None,
         pinned_team=team_env if team_env else None,
         multi_team=os.environ.get("AGENTTEAMS_COORD_MULTI_TEAM") == "1",
         allowed_teams=_parse_allowed_teams(allowed_env),
+        team_roots=_load_team_roots(Path(roots_env)) if roots_env else None,
         read_only=force_read_only or os.environ.get("AGENTTEAMS_COORD_READ_ONLY") == "1",
         allow_peer_pointers=os.environ.get("AGENTTEAMS_COORD_ALLOW_POINTERS", "0") == "1",
         peer_base_dir=Path(peer_base_env).expanduser() if peer_base_env else None,
@@ -789,11 +811,39 @@ def serve_stdio(
     return serve(server_name, tools, _handler, effective_root, stdin=stdin, stdout=stdout)
 
 
+def _log_server_error(bus_dir: Path | None, message: str) -> None:
+    """Append a timestamped error line to ``0o600`` ``O_NOFOLLOW`` ``mcp-server.err.log`` (SH-3)."""
+    target_dir = (bus_dir or (Path.home() / ".agentteams" / "bus")).expanduser()
+    if target_dir.is_symlink():
+        return
+    try:
+        target_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    except OSError:
+        return
+    log_path = target_dir / "mcp-server.err.log"
+    if log_path.is_symlink():
+        return
+    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+    ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    line = f"[{ts}] [{SERVER_NAME}] {message}\n".encode("utf-8", errors="replace")
+    try:
+        fd = os.open(str(log_path), flags, 0o600)
+    except OSError:
+        return
+    try:
+        if os.name == "posix":
+            os.fchmod(fd, 0o600)
+        os.write(fd, line)
+    finally:
+        os.close(fd)
+
+
 def run_mcp_server(root: Path, *, read_only: bool = False) -> int:
     """Launch from ``agentteams --serve-mcp coord`` or ``coord-read`` honoring ``AGENTTEAMS_COORD_*`` env vars."""
     try:
         cfg = _config_from_env(force_read_only=read_only)
     except ToolError as exc:
+        _log_server_error(None, f"configuration error: {exc}")
         print(f"[{SERVER_NAME}] configuration error: {exc}", file=sys.stderr)
         return 2
     effective_root = None if cfg.multi_team else root
@@ -812,6 +862,7 @@ def main(argv: list[str] | None = None) -> int:
     mode_grp.add_argument("--team", default=None, help="Pin sender & consumer team_id (recommended anti-spoofing mode)")
     mode_grp.add_argument("--multi-team", action="store_true", help="Allow multi-team calls (for global Antigravity mcp_config.json)")
     ap.add_argument("--allowed-teams", default=None, help="Optional comma-separated allowlist of team slugs in --multi-team mode")
+    ap.add_argument("--team-roots-file", type=Path, default=None, help="Path to 0o600 teams.json mapping team_id -> canonical workspace root")
     ap.add_argument("--read-only", action="store_true", help="Expose only read-only inbox/wait/verify/pointer tools")
     ap.add_argument("--allow-peer-pointers", action="store_true", help="Enable SHA-256-pinned coord_read_pointer tool")
     ap.add_argument("--peer-base-dir", type=Path, default=None, help="Allowed base dir for peer pointers (default ~/githubrepositories)")
@@ -820,17 +871,20 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         allowed = _parse_allowed_teams(args.allowed_teams)
+        team_roots = _load_team_roots(args.team_roots_file)
         cfg = CoordServerConfig(
             bus_dir=args.bus_dir,
             pinned_team=args.team,
             multi_team=args.multi_team,
             allowed_teams=allowed,
+            team_roots=team_roots,
             read_only=args.read_only,
             allow_peer_pointers=args.allow_peer_pointers,
             peer_base_dir=args.peer_base_dir,
             home_dir=args.home_dir,
         )
     except ToolError as exc:
+        _log_server_error(args.bus_dir, f"configuration error: {exc}")
         print(f"[{SERVER_NAME}] configuration error: {exc}", file=sys.stderr)
         return 2
     effective_root = args.root if args.root is not None else (None if args.multi_team else Path.cwd())

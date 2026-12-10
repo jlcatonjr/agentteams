@@ -668,6 +668,13 @@ def _check_projected_write_roots(
             )
 
 
+from agentteams.interop_helpers import (
+    mark_projected_team as _mark_projected_team,
+    read_brief_agent_runtime as _read_brief_agent_runtime,
+    rel_source_dir as _rel_source_dir,
+)
+
+
 def _project_and_rebaseline(
     root: Path,
     canonical_dir: Path,
@@ -678,6 +685,7 @@ def _project_and_rebaseline(
     notices: list[str] | None = None,
     accepted_write_roots: list[str] | None = None,
     dropped: list[str] | None = None,
+    shrink_policy: str = "preserve",
 ) -> list[str]:
     """Project canonical to every framework (deleting each one's copy of a ``dropped`` agent) and rebaseline.
 
@@ -701,10 +709,12 @@ def _project_and_rebaseline(
     # A projection never widens a grant (interop_grant_check): goose renders grant-scoped and each agent is re-read
     # and compared with the canonical one. Not strict: the enforcement-class / Copilot-size refusals are
     # --interop-from's. A dry pass over every framework first, so a refusal aborts before any framework is written.
+    brief_runtime = _read_brief_agent_runtime(root)
     policy = ProjectionPolicy(strict=False)
     for fw in frameworks if not dry_run else ():
         import_from_cai(canonical_cai, fw, framework_agents_dir(root, fw), overwrite=True, dry_run=True,
-                        preserve_existing=True, projection=policy)
+                        preserve_existing=True, projection=policy, agent_runtime=brief_runtime,
+                        shrink_policy=shrink_policy)
     projected: list[str] = []
     for fw in frameworks:
         agents_dir = framework_agents_dir(root, fw)
@@ -718,7 +728,8 @@ def _project_and_rebaseline(
         # (bespoke front matter survives) and an existing instruction file is fence-merged,
         # never replaced by another framework's instructions.
         res = import_from_cai(canonical_cai, fw, agents_dir, overwrite=True, dry_run=dry_run,
-                              preserve_existing=True, projection=policy)
+                              preserve_existing=True, projection=policy, agent_runtime=brief_runtime,
+                              shrink_policy=shrink_policy)
         if notices is not None:
             notices.extend(f"[{fw}] {n}" for n in res.notices)
         if not dry_run:
@@ -731,31 +742,11 @@ def _project_and_rebaseline(
         agents_dir = framework_agents_dir(root, fw)
         _emit_privilege_artifacts(root, fw, privilege, dry_run=dry_run)
         if not dry_run:
-            write_baseline(canonical_dir, fw, export_to_cai(agents_dir, fw), native_source_dir=str(agents_dir))
+            write_baseline(
+                canonical_dir, fw, export_to_cai(agents_dir, fw),
+                native_source_dir=_rel_source_dir(agents_dir, root),
+            )
     return projected
-
-
-def _mark_projected_team(
-    agents_dir: Path, framework: str, canonical_dir: Path, canonical_cai: dict[str, Any],
-    converted: list[str], notices: list[str] | None,
-) -> None:
-    """Write the projection's ``origin: "interop"`` team marker, control plane first.
-
-    ``projection_marker.write_projection_marker`` never overwrites a native build-log and writes
-    no marker when a control-plane write fails (the error is printed and added to *notices*).
-    """
-    from agentteams.projection_marker import print_marker_outcome, write_projection_marker
-
-    outcome = write_projection_marker(
-        agents_dir, framework, source_dir=canonical_dir, source_framework="canonical",
-        files_written=list(converted),
-        agent_slugs=[str(a.get("slug")) for a in canonical_cai.get("agents", []) if a.get("slug")],
-    )
-    print_marker_outcome(outcome, label=f"[{framework}] ")
-    if notices is not None:
-        notices.extend(outcome.notices)  # switch relaxed / kept (signing_switch)
-    if outcome.error and notices is not None:
-        notices.append(f"[{framework}] {outcome.error}; NO team marker was written")
 
 
 def _append_conflict_log(root: Path, records: list[ConflictRecord]) -> None:
@@ -789,6 +780,7 @@ def sync_init(
     canonical_rel: str = DEFAULT_CANONICAL_REL,
     dry_run: bool = False,
     accepted_write_roots: list[str] | None = None,
+    shrink_policy: str = "preserve",
 ) -> SyncResult:
     """Bootstrap the pinned sync: seed canonical from the pin, project to all.
 
@@ -822,6 +814,7 @@ def sync_init(
     pin_dir = framework_agents_dir(root, pin)
     refuse_missing_pin(pin_dir, pin)
     seed = export_to_cai(pin_dir, pin)
+    seed["source_dir"] = _rel_source_dir(pin_dir, root)
     refuse_unsafe_pin_instructions(root, {"pinned_framework": pin, "frameworks": fws}, seed, existing_hub_dir=canonical_dir)
     # C2: capture the pin's brief privilege posture into the team-level canonical block so it
     # persists in team.cai.json and projection re-emits each framework's OS boundary.
@@ -835,7 +828,7 @@ def sync_init(
     notices: list[str] = []
     projected = _project_and_rebaseline(
         root, canonical_dir, seed, fws, dry_run=dry_run, notices=notices,
-        accepted_write_roots=accepted_write_roots,
+        accepted_write_roots=accepted_write_roots, shrink_policy=shrink_policy,
     )
     # A re-init keeps no hub agent the pin lacks, but deletes no framework's copy (the earlier pin may differ).
     # After the projection, so a refusal there leaves the hub's agents alone.
@@ -865,6 +858,7 @@ def run_sync(
     since: str | None = None,
     dry_run: bool = False,
     accepted_write_roots: list[str] | None = None,
+    shrink_policy: str = "preserve",
 ) -> SyncResult:
     """Run one sync pass: detect changes, reconcile to the pin, project all.
 
@@ -956,7 +950,7 @@ def run_sync(
     refresh_hub_for_projection(root, pin_doc, final_canonical, canonical_dir, dry_run=dry_run, notices=notices)
     projected = _project_and_rebaseline(
         root, canonical_dir, final_canonical, fws, dry_run=dry_run, notices=notices,
-        accepted_write_roots=accepted_write_roots, dropped=dropped,
+        accepted_write_roots=accepted_write_roots, dropped=dropped, shrink_policy=shrink_policy,
     )
     if not dry_run:
         _append_conflict_log(root, all_conflicts)
