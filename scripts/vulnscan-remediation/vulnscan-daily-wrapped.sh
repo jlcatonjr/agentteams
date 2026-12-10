@@ -17,7 +17,8 @@
 
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-PY="$HOME/.local/pipx/venvs/agentteams/bin/python"
+VULNSCAN_VENV="${AGENTTEAMS_VULNSCAN_VENV:-$HOME/.local/pipx/venvs/agentteams-vulnscan}"
+PY="$VULNSCAN_VENV/bin/python"
 VS=("$PY" -P -m agentteams.vulnscan)
 STATE="${AGENTTEAMS_VULNSCAN_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/agentteams/vulnscan}"
 MAX_INFRA_RETRIES="${MAX_INFRA_RETRIES:-2}"
