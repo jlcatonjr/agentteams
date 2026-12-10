@@ -157,3 +157,24 @@ def test_idle_wakeup_skips_running_session(tmp_path: Path) -> None:
     )
     assert res["action"] == "wakeup-session-busy"
     assert res["woken"] is False
+
+
+def test_run_hook_falls_back_to_teams_json_reverse_lookup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bus_dir = tmp_path / "bus"
+    ws = tmp_path / "repo"
+    ws.mkdir()
+    teams_file = tmp_path / "teams.json"
+    teams_file.write_text(json.dumps({"teams": {"agentteams": str(ws)}}) + "\n", encoding="utf-8")
+    if os.name == "posix":
+        os.chmod(teams_file, 0o600)
+
+    monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", "conv-fallback-1")
+    monkeypatch.setenv("ANTIGRAVITY_LS_ADDRESS", "127.0.0.1:41234")
+
+    coord_agy_hook.run_hook(ws, bus_dir=bus_dir, teams_file=teams_file)
+    sess = bus_dir / "agentteams" / "active-session.json"
+    assert sess.is_file()
+    data = json.loads(sess.read_text(encoding="utf-8"))
+    assert data["conversation_id"] == "conv-fallback-1"

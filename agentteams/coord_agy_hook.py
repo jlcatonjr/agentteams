@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from agentteams import _coord_dispatch
-from agentteams._coord_team_discovery import discover_team_id
+from agentteams._coord_team_discovery import default_teams_file, discover_team_id, load_team_roots_file
 
 ACTIVE_SESSION_FILENAME = "active-session.json"
 
@@ -27,6 +27,25 @@ def _find_team_id(root: Path | None) -> tuple[str | None, str | None]:
     """Return ``(team_id, advisory)`` via unified multi-path discovery."""
     res = discover_team_id(root)
     return res.team_id, res.advisory
+
+
+def _lookup_team_id_in_teams_file(root: Path, teams_file: Path | None = None) -> str | None:
+    """Read-only ``0o600`` ``O_NOFOLLOW`` reverse-lookup of *root* in ``teams.json``."""
+    tf = (teams_file or default_teams_file()).expanduser()
+    if not tf.is_file() or tf.is_symlink():
+        return None
+    try:
+        roots = load_team_roots_file(tf, require_mode_0600=True)
+    except (OSError, ValueError):
+        return None
+    resolved_root = root.resolve()
+    for team, mapped_root in sorted(roots.items()):
+        try:
+            if mapped_root.resolve() == resolved_root:
+                return team
+        except OSError:
+            continue
+    return None
 
 
 def register_active_session(
@@ -81,10 +100,13 @@ def run_hook(
     workspace_root: Path | None = None,
     *,
     bus_dir: Path | None = None,
+    teams_file: Path | None = None,
 ) -> dict[str, Any]:
     """Execute read-only turn-boundary inbox check for Antigravity hooks."""
     root = (workspace_root or Path.cwd()).resolve()
     team_id, advisory = _find_team_id(root)
+    if not team_id:
+        team_id = _lookup_team_id_in_teams_file(root, teams_file=teams_file)
     if not team_id:
         if advisory:
             return {"additionalContext": advisory, "advisory": advisory}
