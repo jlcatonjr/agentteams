@@ -16,17 +16,22 @@ import json
 import os
 import sys
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from agentteams import _coord_bus, _coord_dispatch
 from agentteams._coord_team_discovery import default_teams_file, load_team_roots_file
 
-DEFAULT_GRACE_SECONDS = 15.0
+DEFAULT_GRACE_SECONDS = 30.0
 DEFAULT_POLL_INTERVAL = 5.0
 DEFAULT_MAX_AUTO_TURNS = 3
+DEFAULT_WAKEUP_COOLDOWN_SECONDS = 60.0
 HEARTBEAT_FILENAME = ".daemon-heartbeat.json"
 TURN_STATE_FILENAME = ".daemon-turns.json"
+WAKEUP_STATE_FILENAME = "wakeups.json"
+ACTIVE_SESSION_FILENAME = "active-session.json"
 
 
 def _heartbeat_path(bus_dir: Path) -> Path:
@@ -35,6 +40,180 @@ def _heartbeat_path(bus_dir: Path) -> Path:
 
 def _turn_state_path(bus_dir: Path) -> Path:
     return bus_dir / TURN_STATE_FILENAME
+
+
+def _wakeup_state_path(bus_dir: Path) -> Path:
+    return bus_dir / WAKEUP_STATE_FILENAME
+
+
+def build_c4_wakeup_prompt(msg_id: str, team: str) -> str:
+    """Return a strictly C-4-safe static wakeup prompt (never inlines subject/body)."""
+    return f"Pending unclaimed agentteams-coord message {msg_id} for {team}. Inspect via coord_inbox / coord_claim."
+
+
+def read_active_session(bus_dir: Path, team: str) -> dict[str, Any] | None:
+    """Read ``<bus_dir>/<team>/active-session.json`` with ``O_NOFOLLOW``."""
+    path = bus_dir / team / ACTIVE_SESSION_FILENAME
+    if not path.is_file() or path.is_symlink():
+        return None
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(path), flags)
+    except OSError:
+        return None
+    try:
+        raw = os.read(fd, 64 * 1024)
+    finally:
+        os.close(fd)
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _read_wakeup_state(bus_dir: Path) -> dict[str, Any]:
+    path = _wakeup_state_path(bus_dir)
+    if not path.is_file() or path.is_symlink():
+        return {"msg_ids": {}, "team_last_ts": {}}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            msg_ids = raw.get("msg_ids")
+            team_last_ts = raw.get("team_last_ts")
+            return {
+                "msg_ids": msg_ids if isinstance(msg_ids, dict) else {},
+                "team_last_ts": team_last_ts if isinstance(team_last_ts, dict) else {},
+            }
+    except (OSError, ValueError):
+        pass
+    return {"msg_ids": {}, "team_last_ts": {}}
+
+
+def _default_http_post(url: str, headers: dict[str, str], payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=10.0) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
+            parsed = json.loads(body) if body.strip() else {}
+            return int(resp.status), parsed if isinstance(parsed, dict) else {}
+    except urllib.error.HTTPError as exc:
+        return int(exc.code), {"error": str(exc)}
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        return 0, {"error": str(exc)}
+
+
+def dispatch_idle_session_wakeup(
+    bus_dir: Path,
+    *,
+    team: str,
+    msg_id: str,
+    dry_run: bool = True,
+    cooldown_seconds: float = DEFAULT_WAKEUP_COOLDOWN_SECONDS,
+    ls_address: str | None = None,
+    csrf_token: str | None = None,
+    http_post: Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Trigger a C-4-safe idle-session wakeup via Antigravity ``ConversationService``.
+
+    Enforces 1-wakeup-per-``msg_id`` deduplication and per-team cooldown in
+    ``0o600`` ``wakeups.json``. Never inlines message subject or body.
+    """
+    current_ts = time.time() if now is None else now
+    state = _read_wakeup_state(bus_dir)
+    if msg_id in state["msg_ids"]:
+        return {
+            "team": team,
+            "action": "wakeup-dedup",
+            "message_id": msg_id,
+            "woken": False,
+        }
+    last_ts = float(state["team_last_ts"].get(team, 0.0) or 0.0)
+    if last_ts > 0.0 and (current_ts - last_ts) < cooldown_seconds:
+        return {
+            "team": team,
+            "action": "wakeup-cooldown",
+            "message_id": msg_id,
+            "woken": False,
+            "cooldown_remaining": round(cooldown_seconds - (current_ts - last_ts), 2),
+        }
+
+    session = read_active_session(bus_dir, team) or {}
+    resolved_ls = (ls_address or str(session.get("ls_address") or "") or os.environ.get("ANTIGRAVITY_LS_ADDRESS", "")).strip()
+    resolved_csrf = (csrf_token if csrf_token is not None else os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "")).strip()
+    conv_id = str(session.get("conversation_id") or "").strip()
+    project_id = str(session.get("project_id") or "").strip()
+    prompt = build_c4_wakeup_prompt(msg_id, team)
+
+    if dry_run:
+        return {
+            "team": team,
+            "action": "idle-wakeup",
+            "message_id": msg_id,
+            "woken": False,
+            "dry_run": True,
+            "conversation_id": conv_id,
+            "ls_address": resolved_ls,
+            "prompt": prompt,
+        }
+
+    if not resolved_ls:
+        return {
+            "team": team,
+            "action": "idle-wakeup-error",
+            "message_id": msg_id,
+            "woken": False,
+            "reason": "missing ANTIGRAVITY_LS_ADDRESS",
+        }
+
+    poster = http_post or _default_http_post
+    headers = {
+        "Content-Type": "application/json",
+        "Connect-Protocol-Version": "1",
+    }
+    if resolved_csrf:
+        headers["x-antigravity-csrf-token"] = resolved_csrf
+
+    # Check if the registered conversation is currently running; if already running, skip duplicate create.
+    if conv_id:
+        get_url = f"http://{resolved_ls}/product.v1.ConversationService/GetConversation"
+        status, resp = poster(get_url, headers, {"conversationId": conv_id})
+        run_state = str(((resp.get("conversation") or resp).get("state") or {}).get("runState") or "")
+        if status == 200 and run_state == "RUN_STATE_RUNNING":
+            return {
+                "team": team,
+                "action": "wakeup-session-busy",
+                "message_id": msg_id,
+                "woken": False,
+                "conversation_id": conv_id,
+            }
+
+    create_url = f"http://{resolved_ls}/product.v1.ConversationService/CreateConversation"
+    create_payload: dict[str, Any] = {
+        "title": f"Coord wakeup: {team} ({msg_id})",
+        "tags": ["agentteams-coord", team],
+        "prompt": [{"text": prompt}],
+    }
+    if project_id:
+        create_payload["projectId"] = project_id
+
+    status, resp = poster(create_url, headers, create_payload)
+    woken = 200 <= status < 300
+    if woken:
+        state["msg_ids"][msg_id] = current_ts
+        state["team_last_ts"][team] = current_ts
+        _write_json_0600(_wakeup_state_path(bus_dir), state)
+    return {
+        "team": team,
+        "action": "idle-wakeup" if woken else "idle-wakeup-error",
+        "message_id": msg_id,
+        "woken": woken,
+        "http_status": status,
+        "conversation_id": conv_id,
+        "prompt": prompt,
+    }
 
 
 def _write_json_0600(path: Path, data: dict[str, Any]) -> None:
@@ -169,6 +348,9 @@ def poll_once(
     dry_run: bool = True,
     require_directive: bool = True,
     quarantine_unsigned: bool = False,
+    idle_wakeup: bool = False,
+    wakeup_cooldown_seconds: float = DEFAULT_WAKEUP_COOLDOWN_SECONDS,
+    wakeup_http_post: Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
     now: float | None = None,
 ) -> list[dict[str, Any]]:
     """Run one non-blocking daemon sweep across *team_roots* (with SH-2 reclaim & SH-4 outbox drain)."""
@@ -220,6 +402,19 @@ def poll_once(
                 "age_seconds": round(age, 2),
                 "grace_seconds": grace_seconds,
             })
+            continue
+
+        if idle_wakeup and require_directive and not quarantine_unsigned and not str(envelope.get("directive_id") or "").strip():
+            w_res = dispatch_idle_session_wakeup(
+                bus_dir,
+                team=team,
+                msg_id=str(envelope.get("id") or head.stem),
+                dry_run=dry_run,
+                cooldown_seconds=wakeup_cooldown_seconds,
+                http_post=wakeup_http_post,
+                now=current_ts,
+            )
+            results.append(w_res)
             continue
 
         thread_key = f"{team}:{envelope.get('handoff_id') or envelope.get('id') or head.stem}"
@@ -321,6 +516,17 @@ def main(argv: list[str] | None = None) -> int:
         help="Quarantine unsigned Tier-6 peer envelopes without directive_id (default: leave in new/ for Tier-A)",
     )
     ap.add_argument("--runner", nargs="+", default=None, help="Headless runner command (e.g. claude -p)")
+    ap.add_argument(
+        "--idle-wakeup",
+        action="store_true",
+        help="Wake idle Antigravity sessions via ConversationService when unsigned peer messages exceed --grace-seconds",
+    )
+    ap.add_argument(
+        "--wakeup-cooldown",
+        type=float,
+        default=DEFAULT_WAKEUP_COOLDOWN_SECONDS,
+        help="Per-team idle-session wakeup cooldown in seconds (default 60s)",
+    )
     ap.add_argument("--emit-launchd-plist", action="store_true", help="Print user-level launchd plist and exit")
     args = ap.parse_args(argv)
 
@@ -351,6 +557,8 @@ def main(argv: list[str] | None = None) -> int:
             runner_cmd=args.runner,
             dry_run=not args.execute,
             quarantine_unsigned=args.quarantine_unsigned,
+            idle_wakeup=args.idle_wakeup,
+            wakeup_cooldown_seconds=args.wakeup_cooldown,
         )
         if args.once:
             print(json.dumps({"cycle": cycle, "results": res}, indent=2))
