@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import sys
 import time
@@ -23,6 +24,8 @@ from typing import Any, Callable
 
 from agentteams import _coord_bus, _coord_dispatch
 from agentteams._coord_team_discovery import default_teams_file, load_team_roots_file
+
+_LOG = logging.getLogger(__name__)
 
 DEFAULT_GRACE_SECONDS = 30.0
 DEFAULT_POLL_INTERVAL = 5.0
@@ -85,8 +88,8 @@ def _read_wakeup_state(bus_dir: Path) -> dict[str, Any]:
                 "msg_ids": msg_ids if isinstance(msg_ids, dict) else {},
                 "team_last_ts": team_last_ts if isinstance(team_last_ts, dict) else {},
             }
-    except (OSError, ValueError):
-        pass
+    except (OSError, ValueError) as exc:
+        _LOG.debug("unreadable wakeup state %s: %s", path, exc)
     return {"msg_ids": {}, "team_last_ts": {}}
 
 

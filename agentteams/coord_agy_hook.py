@@ -11,6 +11,7 @@ warning instead of silently returning ``{}``.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 import time
@@ -20,6 +21,7 @@ from typing import Any
 from agentteams import _coord_dispatch
 from agentteams._coord_team_discovery import default_teams_file, discover_team_id, load_team_roots_file
 
+_LOG = logging.getLogger(__name__)
 ACTIVE_SESSION_FILENAME = "active-session.json"
 
 
@@ -43,8 +45,8 @@ def _lookup_team_id_in_teams_file(root: Path, teams_file: Path | None = None) ->
         try:
             if mapped_root.resolve() == resolved_root:
                 return team
-        except OSError:
-            continue
+        except OSError as exc:
+            _LOG.debug("skipping unresolvable team root %s: %s", mapped_root, exc)
     return None
 
 
@@ -115,8 +117,8 @@ def run_hook(
     resolved_bus = (bus_dir or (Path.home() / ".agentteams" / "bus")).expanduser()
     try:
         register_active_session(resolved_bus, team=team_id, workspace_root=root)
-    except (OSError, ValueError):
-        pass
+    except (OSError, ValueError) as exc:
+        _LOG.debug("active-session registration skipped for %s: %s", team_id, exc)
 
     res = _coord_dispatch.hook_check(
         None,
