@@ -334,6 +334,7 @@ class CoordServerConfig:
         "allowed_teams",
         "team_roots",
         "read_only",
+        "exclusive_profile",
         "allow_peer_pointers",
         "peer_base_dir",
         "home_dir",
@@ -348,6 +349,7 @@ class CoordServerConfig:
         allowed_teams: frozenset[str] | None = None,
         team_roots: dict[str, Path] | None = None,
         read_only: bool = False,
+        exclusive_profile: bool = False,
         allow_peer_pointers: bool = False,
         peer_base_dir: Path | None = None,
         home_dir: Path | None = None,
@@ -366,6 +368,7 @@ class CoordServerConfig:
         else:
             self.allowed_teams = None
         self.read_only = bool(read_only)
+        self.exclusive_profile = bool(exclusive_profile)
         self.allow_peer_pointers = bool(allow_peer_pointers)
         self.peer_base_dir = (peer_base_dir or (self.home_dir / "githubrepositories")).expanduser()
 
@@ -505,6 +508,8 @@ def dispatch_tool(
     if not isinstance(arguments, dict):
         raise ToolError("arguments must be a JSON object")
     _check_allowed_keys(name, arguments)
+    if cfg.exclusive_profile:
+        raise ToolError("cross-repo coordination bus is disabled under privilege_profile 'exclusive' (fail-closed)")
     if cfg.read_only and name not in READ_ONLY_TOOLS:
         raise ToolError(f"tool {name!r} is disabled in --read-only mode")
 
@@ -776,6 +781,7 @@ def _config_from_env(*, force_read_only: bool = False) -> CoordServerConfig:
         allowed_teams=_parse_allowed_teams(allowed_env),
         team_roots=_load_team_roots(Path(roots_env)) if roots_env else None,
         read_only=force_read_only or os.environ.get("AGENTTEAMS_COORD_READ_ONLY") == "1",
+        exclusive_profile=os.environ.get("AGENTTEAMS_COORD_EXCLUSIVE") == "1",
         allow_peer_pointers=os.environ.get("AGENTTEAMS_COORD_ALLOW_POINTERS", "0") == "1",
         peer_base_dir=Path(peer_base_env).expanduser() if peer_base_env else None,
     )
