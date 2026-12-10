@@ -811,11 +811,39 @@ def serve_stdio(
     return serve(server_name, tools, _handler, effective_root, stdin=stdin, stdout=stdout)
 
 
+def _log_server_error(bus_dir: Path | None, message: str) -> None:
+    """Append a timestamped error line to ``0o600`` ``O_NOFOLLOW`` ``mcp-server.err.log`` (SH-3)."""
+    target_dir = (bus_dir or (Path.home() / ".agentteams" / "bus")).expanduser()
+    if target_dir.is_symlink():
+        return
+    try:
+        target_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    except OSError:
+        return
+    log_path = target_dir / "mcp-server.err.log"
+    if log_path.is_symlink():
+        return
+    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+    ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    line = f"[{ts}] [{SERVER_NAME}] {message}\n".encode("utf-8", errors="replace")
+    try:
+        fd = os.open(str(log_path), flags, 0o600)
+    except OSError:
+        return
+    try:
+        if os.name == "posix":
+            os.fchmod(fd, 0o600)
+        os.write(fd, line)
+    finally:
+        os.close(fd)
+
+
 def run_mcp_server(root: Path, *, read_only: bool = False) -> int:
     """Launch from ``agentteams --serve-mcp coord`` or ``coord-read`` honoring ``AGENTTEAMS_COORD_*`` env vars."""
     try:
         cfg = _config_from_env(force_read_only=read_only)
     except ToolError as exc:
+        _log_server_error(None, f"configuration error: {exc}")
         print(f"[{SERVER_NAME}] configuration error: {exc}", file=sys.stderr)
         return 2
     effective_root = None if cfg.multi_team else root
@@ -856,6 +884,7 @@ def main(argv: list[str] | None = None) -> int:
             home_dir=args.home_dir,
         )
     except ToolError as exc:
+        _log_server_error(args.bus_dir, f"configuration error: {exc}")
         print(f"[{SERVER_NAME}] configuration error: {exc}", file=sys.stderr)
         return 2
     effective_root = args.root if args.root is not None else (None if args.multi_team else Path.cwd())

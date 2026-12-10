@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.4] - 2026-12-09
+
+### added (`agentteams-coord` self-healing remediation `SH-1`–`SH-4`)
+
+- **SH-1 (`enable_coord.py`, `cli/parser.py`, `cli/app.py`):** Emit `sys.executable` (never bare `python3`) in `.mcp.json` and Claude/Copilot/Antigravity hooks with idempotent upgrade on `--enable-coord`, and forward `--multi-team`, `--allowed-teams`, `--allow-peer-pointers`, and `--team-roots-file` in `agentteams --serve-mcp coord`.
+- **SH-2 (`coord_daemon.py`, `_coord_fleet.py`):** Periodic `reclaim_expired()` lease sweep in `coord_daemon.poll_once()` plus `QUAR` (`quarantine_count`) column and `ALERTS:` banner in `agentteams --coord-status`.
+- **SH-3 (`mcp_servers/coord.py`):** Persistent `0o600` `O_NOFOLLOW` startup/configuration error log at `~/.agentteams/bus/mcp-server.err.log`.
+- **SH-4 (`coord_daemon.py`):** Rule S-2 safe workspace-local `<repo>/.agentteams/outbox/` drain (`O_NOFOLLOW` + sender-pinned to `teams.json`, moving drained envelopes to `outbox/sent/`).
+
 ## [1.4.3] - 2026-12-09
 
 ### added (coord monitoring R1–R5, nested peer pointers, and Antigravity Fit R2/R3/R4/R6)
