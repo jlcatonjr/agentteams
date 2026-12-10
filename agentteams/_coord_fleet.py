@@ -107,6 +107,11 @@ def fleet_status(
             if (tdir / "dlq").is_dir()
             else []
         )
+        quar_files = (
+            [p for p in sorted((tdir / "quarantine").glob("*.json")) if not p.is_symlink()]
+            if (tdir / "quarantine").is_dir()
+            else []
+        )
         oldest_age: float | None = None
         if new_files:
             mtimes = [p.stat().st_mtime for p in new_files if p.exists()]
@@ -135,14 +140,21 @@ def fleet_status(
             "oldest_age_seconds": round(oldest_age, 1) if oldest_age is not None else None,
             "cur_count": len(cur_files),
             "dlq_count": len(dlq_files),
+            "quarantine_count": len(quar_files),
             "descriptor_health": health,
         })
 
+    alerts = [
+        f"{r['team']}: dlq={r['dlq_count']} quarantine={r['quarantine_count']}"
+        for r in rows
+        if r["dlq_count"] > 0 or r["quarantine_count"] > 0
+    ]
     daemon = read_heartbeat(bus_dir)
     return {
         "bus_dir": str(bus_dir),
         "teams_file": str(tf),
         "daemon": daemon,
+        "alerts": alerts,
         "teams": rows,
     }
 
@@ -154,7 +166,7 @@ def format_fleet_status_table(report: dict[str, Any]) -> str:
     d_age = _format_age(daemon.get("age_seconds"))
     header_line = f"coord-daemon: {d_status} (heartbeat age: {d_age}, pid: {daemon.get('pid') or '-'})"
 
-    cols = ("TEAM", "NEW", "OLDEST", "CUR", "DLQ", "DESCRIPTOR")
+    cols = ("TEAM", "NEW", "OLDEST", "CUR", "DLQ", "QUAR", "DESCRIPTOR")
     rows = report.get("teams") or []
     str_rows = [
         (
@@ -163,6 +175,7 @@ def format_fleet_status_table(report: dict[str, Any]) -> str:
             _format_age(r.get("oldest_age_seconds")),
             str(r["cur_count"]),
             str(r["dlq_count"]),
+            str(r.get("quarantine_count", 0)),
             str(r["descriptor_health"]),
         )
         for r in rows
@@ -172,7 +185,11 @@ def format_fleet_status_table(report: dict[str, Any]) -> str:
         for i in range(len(cols))
     ]
     fmt = "  ".join(f"{{:<{w}}}" for w in widths)
-    lines = [header_line, "", fmt.format(*cols), fmt.format(*("-" * w for w in widths))]
+    lines = [header_line]
+    alerts = report.get("alerts") or []
+    if alerts:
+        lines.append(f"ALERTS: {'; '.join(alerts)}")
+    lines.extend(["", fmt.format(*cols), fmt.format(*("-" * w for w in widths))])
     if not str_rows:
         lines.append("(no teams registered or present in bus)")
     else:

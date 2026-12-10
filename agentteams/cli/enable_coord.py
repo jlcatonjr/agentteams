@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -82,7 +83,8 @@ def _merge_claude_settings_hooks(
     if not isinstance(hooks, dict):
         raise ValueError(f"{settings_path} 'hooks' must be a JSON object")
 
-    cmd = f'python3 -m agentteams.coord hook-check --team {team_id} --workspace "${{CLAUDE_PROJECT_DIR}}"'
+    py = sys.executable
+    cmd = f'"{py}" -m agentteams.coord hook-check --team {team_id} --workspace "${{CLAUDE_PROJECT_DIR}}"'
     entry = {"matcher": "*", "hooks": [{"type": "command", "command": cmd, "timeout": 10}]}
 
     changed = False
@@ -91,16 +93,21 @@ def _merge_claude_settings_hooks(
         if not isinstance(existing, list):
             existing = []
             hooks[event] = existing
-        already = any(
-            isinstance(item, dict)
-            and any(
-                isinstance(h, dict) and "agentteams.coord hook-check" in str(h.get("command", ""))
-                for h in (item.get("hooks") or [])
-            )
-            for item in existing
-        )
-        if not already:
+        upgraded = False
+        found = False
+        for item in existing:
+            if not isinstance(item, dict):
+                continue
+            for h in item.get("hooks") or []:
+                if isinstance(h, dict) and "agentteams.coord hook-check" in str(h.get("command", "")):
+                    found = True
+                    if h.get("command") != cmd:
+                        h["command"] = cmd
+                        upgraded = True
+        if not found:
             existing.append(entry)
+            changed = True
+        elif upgraded:
             changed = True
 
     if changed and not dry_run:
@@ -117,7 +124,8 @@ def _merge_copilot_hooks(
     hook_path = repo_root / ".github" / "hooks" / "agentteams-coord.json"
     if hook_path.is_symlink():
         raise ValueError(f"refusing symlink: {hook_path}")
-    cmd = f"python3 -m agentteams.coord hook-check --team {team_id} --workspace ."
+    py = sys.executable
+    cmd = f'"{py}" -m agentteams.coord hook-check --team {team_id} --workspace .'
     payload = {
         "version": 1,
         "hooks": {
@@ -156,7 +164,8 @@ def _merge_agy_hooks(
         hooks = {}
         data["hooks"] = hooks
 
-    cmd = "python3 -m agentteams.coord_agy_hook"
+    py = sys.executable
+    cmd = f'"{py}" -m agentteams.coord_agy_hook'
     entry = {"type": "command", "command": cmd, "enabled": True, "timeout": 10}
     changed = False
     for event in ("SessionStart", "PreInvocation"):
@@ -164,11 +173,14 @@ def _merge_agy_hooks(
         if not isinstance(existing, list):
             existing = []
             hooks[event] = existing
-        already = any(
-            isinstance(item, dict) and "coord_agy_hook" in str(item.get("command", ""))
-            for item in existing
-        )
-        if not already:
+        found = False
+        for item in existing:
+            if isinstance(item, dict) and "coord_agy_hook" in str(item.get("command", "")):
+                found = True
+                if item.get("command") != cmd:
+                    item["command"] = cmd
+                    changed = True
+        if not found:
             existing.append(entry)
             changed = True
 
@@ -232,7 +244,7 @@ def _emit_workspace_mcp_config(
         raise ValueError(f"{mcp_path} 'mcpServers' must be a JSON object")
 
     desired = {
-        "command": "python3",
+        "command": sys.executable,
         "args": [
             "-m",
             "agentteams.mcp_servers.coord",

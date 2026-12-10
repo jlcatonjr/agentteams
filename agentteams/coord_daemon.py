@@ -94,6 +94,71 @@ def read_heartbeat(bus_dir: Path, *, stale_after_seconds: float = 60.0) -> dict[
         return {"status": "stopped", "pid": None, "age_seconds": None}
 
 
+def drain_workspace_outbox(
+    bus_dir: Path,
+    *,
+    team: str,
+    workspace_root: Path,
+    dry_run: bool = False,
+) -> list[dict[str, Any]]:
+    """Rule S-2 safe workspace-local ``<repo>/.agentteams/outbox/`` drain (SH-4).
+
+    Reads regular non-symlink ``*.json`` files with ``O_NOFOLLOW``, pins ``sender``
+    to *team* (from ``teams.json``, ignoring any caller-supplied ``from``), enqueues
+    to *bus_dir*, and moves drained files to ``outbox/sent/``.
+    """
+    at_dir = workspace_root / ".agentteams"
+    outbox_dir = at_dir / "outbox"
+    if at_dir.is_symlink() or outbox_dir.is_symlink() or not outbox_dir.is_dir():
+        return []
+
+    sent_dir = outbox_dir / "sent"
+    drained: list[dict[str, Any]] = []
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    for item in sorted(outbox_dir.glob("*.json")):
+        if item.is_symlink() or not item.is_file():
+            continue
+        try:
+            fd = os.open(str(item), flags)
+        except OSError:
+            fd = -1
+        if fd < 0:
+            continue
+        try:
+            raw = os.read(fd, 256 * 1024)
+        finally:
+            os.close(fd)
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            payload = None
+        if not isinstance(payload, dict):
+            continue
+        recipient = str(payload.get("to") or payload.get("recipient") or "").strip()
+        subject = str(payload.get("subject") or "").strip()
+        body = str(payload.get("body") or "").strip()
+        if not recipient or not subject or not body:
+            continue
+        if dry_run:
+            drained.append({"file": item.name, "sender": team, "to": recipient, "dry_run": True})
+            continue
+        enq_path = _coord_bus.enqueue_message(
+            bus_dir,
+            recipient=recipient,
+            sender=team,
+            subject=subject,
+            body=body,
+            handoff_id=str(payload.get("handoff_id") or ""),
+            status=str(payload.get("status") or "open"),
+            directive_id=str(payload.get("directive_id") or ""),
+            idempotency_key=str(payload.get("idempotency_key") or ""),
+        )
+        sent_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.replace(str(item), str(sent_dir / item.name))
+        drained.append({"file": item.name, "sender": team, "to": recipient, "enqueued": str(enq_path)})
+    return drained
+
+
 def poll_once(
     bus_dir: Path,
     team_roots: dict[str, Path],
@@ -105,12 +170,24 @@ def poll_once(
     require_directive: bool = True,
     now: float | None = None,
 ) -> list[dict[str, Any]]:
-    """Run one non-blocking daemon sweep across *team_roots*."""
+    """Run one non-blocking daemon sweep across *team_roots* (with SH-2 reclaim & SH-4 outbox drain)."""
     current_ts = time.time() if now is None else now
     turn_counts = _read_turn_state(bus_dir)
     results: list[dict[str, Any]] = []
 
     for team, root in sorted(team_roots.items()):
+        # SH-2: periodic expired lease reclaim
+        if not dry_run and (bus_dir / team / "cur").is_dir():
+            reclaimed = _coord_bus.reclaim_expired(bus_dir, team=team, max_attempts=max_auto_turns)
+            if reclaimed.get("requeued") or reclaimed.get("dead_lettered"):
+                results.append({"team": team, "action": "reclaim", **reclaimed})
+
+        # SH-4: Rule S-2 workspace-local outbox drain
+        if root.is_dir() and not root.is_symlink():
+            outbox_res = drain_workspace_outbox(bus_dir, team=team, workspace_root=root, dry_run=dry_run)
+            if outbox_res:
+                results.append({"team": team, "action": "outbox-drain", "items": outbox_res})
+
         new_dir = bus_dir / team / "new"
         if not new_dir.is_dir() or new_dir.is_symlink():
             continue
