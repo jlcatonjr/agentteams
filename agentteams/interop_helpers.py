@@ -613,7 +613,7 @@ def instructions_path(agents_dir: Path, framework: str) -> Path:
     return Path(os.path.normpath(agents_dir / instructions_rel(framework)))
 
 
-def merge_instruction_file(rendered: str, existing: str) -> tuple[str | None, str]:
+def merge_instruction_file(rendered: str, existing: str, *, shrink_policy: str = "preserve") -> tuple[str | None, str]:
     """Fence-merge a projected instruction file into the one already on disk.
 
     Fenced (template-owned) regions come from *rendered*, except a fence whose deployed
@@ -649,15 +649,98 @@ def merge_instruction_file(rendered: str, existing: str) -> tuple[str | None, st
             notices.append(f"pointer instruction file (fences: {', '.join(have)}): {len(skipped)} template "
                            f"section(s) not added: {', '.join(skipped)}; regenerate it natively (--update --merge) "
                            "to adopt them")
-    result = _merge_fenced_content(rendered, existing, preserve_on_shrink=True)
+    result = _merge_fenced_content(rendered, existing, preserve_on_shrink=(shrink_policy != "allow"))
     if result.parse_errors or not result.merged_content:
         return None, "existing instruction file has no mergeable AGENTTEAMS fences; left untouched"
+    if shrink_policy == "halt" and result.shrink_notices:
+        return None, f"not written: --shrink-policy=halt refused shrinking instruction file ({'; '.join(result.shrink_notices)})"
     if result.sections_added:
         notices.append(f"added section(s): {', '.join(result.sections_added)}")
     notice = "; ".join(notices)
     if result.merged_content == existing:
         return None, notice
     return result.merged_content, notice
+
+
+def mark_projected_team(
+    agents_dir: Path, framework: str, canonical_dir: Path, canonical_cai: dict[str, Any],
+    converted: list[str], notices: list[str] | None,
+) -> None:
+    """Write the projection's ``origin: "interop"`` team marker, control plane first."""
+    from agentteams.projection_marker import print_marker_outcome, write_projection_marker
+
+    outcome = write_projection_marker(
+        agents_dir, framework, source_dir=canonical_dir, source_framework="canonical",
+        files_written=list(converted),
+        agent_slugs=[str(a.get("slug")) for a in canonical_cai.get("agents", []) if a.get("slug")],
+    )
+    print_marker_outcome(outcome, label=f"[{framework}] ")
+    if notices is not None:
+        notices.extend(outcome.notices)
+    if outcome.error and notices is not None:
+        notices.append(f"[{framework}] {outcome.error}; NO team marker was written")
+
+
+def rel_source_dir(path: Path, root: Path) -> str:
+    """Return *path* relative to *root* when inside it (OPSEC Rule S-8)."""
+    resolved, r_root = Path(path).resolve(), Path(root).resolve()
+    return str(resolved.relative_to(r_root)) if resolved.is_relative_to(r_root) else str(path)
+
+
+def read_brief_agent_runtime(root: Path) -> dict[str, Any]:
+    """Return the normalized manifest ``agent_runtime`` record from the brief, or ``{}`` when absent."""
+    from agentteams import agent_runtime as _ar
+    from agentteams.memory_index_surfaces import brief_candidate, brief_problem
+
+    root = Path(root)
+    if brief_problem(root) is not None:
+        return {}
+    path = brief_candidate(root)
+    if path is None:
+        return {}
+    brief = json.loads(path.read_text(encoding="utf-8"))
+    return _ar.to_manifest(_ar.parse(brief)) if isinstance(brief.get("agent_runtime"), dict) else {}
+
+
+def extract_cai_handoffs(agent: dict[str, Any], native_agent: dict[str, Any] | None, delivery: str) -> list[dict[str, Any]]:
+    """Extract normalized handoff dicts from *agent*, falling back to *native_agent* when *delivery* is ``native``."""
+    src = agent.get("handoffs") or (native_agent.get("handoffs") if delivery == "native" and native_agent else [])
+    return [
+        {"label": str(h.get("label") or ""), "agent": str(h.get("to", "")).strip(),
+         "prompt": str(h.get("prompt", "") or ""), "send": bool(h.get("send", False))}
+        for h in src if str(h.get("to", "")).strip()
+    ]
+
+
+def merge_preserved_native_rfm(
+    cai_raw_fm: Any, native_agent: dict[str, Any] | None, *, source_fw: str, target_fw: str,
+) -> tuple[dict[str, Any], Any]:
+    """Merge target-native ``user-invocable`` / ``model`` into *cai_raw_fm* when the source pin omits them."""
+    merged: dict[str, Any] = dict(cai_raw_fm) if isinstance(cai_raw_fm, dict) else {}
+    preserved_model: Any = None
+    if native_agent and target_fw in ("copilot-vscode", "copilot-cli"):
+        native_rfm = native_agent.get("raw_front_matter")
+        if isinstance(native_rfm, dict):
+            if "user-invocable" not in merged and "user-invocable" in native_rfm:
+                merged["user-invocable"] = native_rfm["user-invocable"]
+            if "model" in native_rfm and ("model" not in merged or drops_source_model(source_fw, target_fw)):
+                preserved_model = native_rfm["model"]
+    return merged, preserved_model
+
+
+def shrink_halt_notice(dest: Path, rendered: str, shrink_policy: str) -> str | None:
+    """Return a refusal notice when ``shrink_policy == 'halt'`` would shrink an existing *dest*."""
+    if shrink_policy != "halt" or not dest.is_file():
+        return None
+    from agentteams.fences import _merge_fenced_content
+
+    existing = dest.read_text(encoding="utf-8")
+    mres = _merge_fenced_content(rendered, existing, preserve_on_shrink=True)
+    if mres.shrink_notices:
+        return f"{dest}: not written — --shrink-policy=halt refused shrinking file ({'; '.join(mres.shrink_notices)})"
+    if mres.parse_errors and len(rendered) < int(len(existing) * 0.85):
+        return f"{dest}: not written — --shrink-policy=halt refused shrinking un-fenced file ({len(existing)} -> {len(rendered)} chars)"
+    return None
 
 
 # Carved from interop.py (CH-07, 2026-09-29); re-imported there as _capture_mcp_servers.

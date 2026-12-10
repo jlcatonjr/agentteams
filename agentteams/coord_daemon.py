@@ -168,6 +168,7 @@ def poll_once(
     runner_cmd: list[str] | None = None,
     dry_run: bool = True,
     require_directive: bool = True,
+    quarantine_unsigned: bool = False,
     now: float | None = None,
 ) -> list[dict[str, Any]]:
     """Run one non-blocking daemon sweep across *team_roots* (with SH-2 reclaim & SH-4 outbox drain)."""
@@ -195,7 +196,19 @@ def poll_once(
         if not candidates:
             continue
 
+        # Prefer the oldest directive-bearing envelope so unsigned Tier-6 peer envelopes
+        # (left in new/ for Tier-A interactive sessions) never head-of-line block Tier-B directives.
         head = candidates[0]
+        envelope = _coord_bus._read_bus_json(head) if head.exists() else {}
+        if require_directive and not quarantine_unsigned and not str(envelope.get("directive_id") or "").strip():
+            for cand in candidates[1:]:
+                if not cand.exists():
+                    continue
+                cand_env = _coord_bus._read_bus_json(cand)
+                if str(cand_env.get("directive_id") or "").strip():
+                    head = cand
+                    envelope = cand_env
+                    break
         if not head.exists():
             continue
         age = max(0.0, current_ts - head.stat().st_mtime)
@@ -209,7 +222,6 @@ def poll_once(
             })
             continue
 
-        envelope = _coord_bus._read_bus_json(head)
         thread_key = f"{team}:{envelope.get('handoff_id') or envelope.get('id') or head.stem}"
         turns_used = turn_counts.get(thread_key, 0)
         if turns_used >= max_auto_turns:
@@ -234,6 +246,8 @@ def poll_once(
             runner_cmd=runner_cmd,
             dry_run=dry_run,
             require_directive=require_directive,
+            quarantine_unsigned=quarantine_unsigned,
+            msg_path=head,
         )
         if res.get("dispatched"):
             turn_counts[thread_key] = turns_used + 1
@@ -301,6 +315,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-auto-turns", type=int, default=DEFAULT_MAX_AUTO_TURNS)
     ap.add_argument("--once", action="store_true", help="Run a single sweep and exit")
     ap.add_argument("--execute", action="store_true", help="Execute runner instead of dry-run")
+    ap.add_argument(
+        "--quarantine-unsigned",
+        action="store_true",
+        help="Quarantine unsigned Tier-6 peer envelopes without directive_id (default: leave in new/ for Tier-A)",
+    )
     ap.add_argument("--runner", nargs="+", default=None, help="Headless runner command (e.g. claude -p)")
     ap.add_argument("--emit-launchd-plist", action="store_true", help="Print user-level launchd plist and exit")
     args = ap.parse_args(argv)
@@ -331,6 +350,7 @@ def main(argv: list[str] | None = None) -> int:
             max_auto_turns=args.max_auto_turns,
             runner_cmd=args.runner,
             dry_run=not args.execute,
+            quarantine_unsigned=args.quarantine_unsigned,
         )
         if args.once:
             print(json.dumps({"cycle": cycle, "results": res}, indent=2))
