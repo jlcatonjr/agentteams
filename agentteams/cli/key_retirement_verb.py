@@ -195,10 +195,7 @@ def _unseen_stores(team_dir: Path, old: str) -> list[Path]:
         store = d / kr.STORE_REL
         if lstat_or_none(store, "verify-key store") is None:
             continue
-        try:
-            pems = sorted(store.glob("*.pub.pem"))
-        except OSError as exc:
-            raise RuntimeError(f"the verify-key store {store} cannot be listed: {exc}") from exc
+        pems = kr.list_store(store, ".pub.pem", "verify-key store")
         if any(kr.material(pem) == key for pem in pems) and here not in {x.resolve() for x in kr.scan_dirs(d)}:
             unseen.append(d)
     return unseen

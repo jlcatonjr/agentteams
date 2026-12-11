@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import stat
 from datetime import date
@@ -319,15 +320,36 @@ def scan_dirs(team_dir: Path) -> list[Path]:
     return dirs
 
 
+def list_store(store: Path, suffix: str, what: str) -> list[Path]:
+    """The entries of ``store`` whose name ends in ``suffix``, sorted; an unlistable store is an error.
+
+    ``Path.glob`` returns nothing for a directory it may not list (Python 3.13 and later), which would read as
+    "no retirement records" and let a retired key verify again. ``os.listdir`` raises instead.
+
+    Args:
+        store: The directory to list.
+        suffix: The file-name suffix to keep (``.retired.json``, ``.pub.pem``).
+        what: How the error names the directory ("verify-key store").
+
+    Returns:
+        The matching paths, sorted.
+
+    Raises:
+        RuntimeError: The directory cannot be listed (fail-closed).
+    """
+    try:
+        names = os.listdir(store)
+    except OSError as exc:
+        raise RuntimeError(f"the {what} {store} cannot be listed: {exc}") from exc
+    return sorted(Path(store) / n for n in names if n.endswith(suffix))
+
+
 def _record_paths(team_dir: Path) -> list[Path]:
     """The retirement records in ``team_dir``'s store (none when the store is absent)."""
     store = Path(team_dir) / STORE_REL
     if lstat_or_none(store, "verify-key store") is None:
         return []
-    try:
-        return sorted(store.glob(f"*{RECORD_SUFFIX}"))
-    except OSError as exc:
-        raise RuntimeError(f"the verify-key store {store} cannot be listed: {exc}") from exc
+    return list_store(store, RECORD_SUFFIX, "verify-key store")
 
 
 def applicable_records(team_dir: Path, key: bytes) -> list[tuple[Path, str]]:

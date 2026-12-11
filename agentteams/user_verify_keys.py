@@ -130,10 +130,7 @@ def _user_records(directory: Path) -> list[str]:
     """Key ids of the ``*.retired.json`` records in the store whose stem is a valid key id."""
     from agentteams.cli import key_retirement as kr
 
-    try:
-        names = sorted(p.name for p in directory.glob(f"*{kr.RECORD_SUFFIX}"))
-    except OSError as exc:
-        raise RuntimeError(f"the verify-keys directory {directory} cannot be listed: {exc}") from exc
+    names = [p.name for p in kr.list_store(directory, kr.RECORD_SUFFIX, "verify-keys directory")]
     ids = [n[: -len(kr.RECORD_SUFFIX)] for n in names]
     return [i for i in ids if KEY_ID_RE.fullmatch(i) and kr.KEY_ID_RE.fullmatch(i)]
 
@@ -379,10 +376,7 @@ def user_store_copy(record: dict, retired_key: bytes) -> tuple[Path, str] | None
     if not os.path.lexists(directory):
         return None
     directory = _checked_store()
-    try:
-        names = sorted(p.name[: -len(".pub.pem")] for p in directory.glob("*.pub.pem"))
-    except OSError as exc:
-        raise RuntimeError(f"the verify-keys directory {directory} cannot be listed: {exc}") from exc
+    names = [p.name[: -len(".pub.pem")] for p in kr.list_store(directory, ".pub.pem", "verify-keys directory")]
     same = [n for n in names if KEY_ID_RE.fullmatch(n) and (h := _key(directory, n)) is not None
             and h[1] == retired_key]
     if not same:

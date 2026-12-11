@@ -30,6 +30,10 @@ without its snapshot. The CLI reference documented that gap and asked the operat
 - **The user-level store** `~/.config/agentteams/verify-keys/` (MCP-direct and vulnscan grants): covered too, see
   "key retirement now applies to the user-level verify-key store" above.
 
+- **An unlistable store refuses.** Every reader of a verify-key store now lists it with `os.listdir`.
+  `Path.glob` returns nothing for a directory it may not list (Python 3.13 and later), which read as "no
+  retirement records" and let a retired key verify again.
+
 Affected releases: 1.4.0 to 1.5.1.
 
 ## [1.5.0] - 2026-12-10
