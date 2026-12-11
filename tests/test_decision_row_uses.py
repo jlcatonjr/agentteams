@@ -112,7 +112,7 @@ def test_the_refusal_says_how_to_restore_the_log(tmp_path, monkeypatch):
     row = _signed("overwrite", stamp="2026-11-01")   # a date-only stamp: the same PASS twice in a day is one row
     _write(tmp_path, SIGNED, [row, dict(row)])
     ok, why = security_gate.check_clearance(tmp_path, action="overwrite")
-    assert not ok and "operator removes the later copy" in why and "--verify-integrity" in why
+    assert not ok and "operator removes one copy" in why and "keep the copy marked spent" in why and "--verify-integrity" in why
     assert "distinct timestamp" in why and "restores" not in why
     lines, broken = describe_log_chain(tmp_path)
     assert broken and any("distinct timestamp" in line for line in lines)

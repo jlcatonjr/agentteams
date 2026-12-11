@@ -268,6 +268,9 @@ An archetype in `selected_archetypes` with no agentteams template is reported as
 - **The decisions log as a whole:** HALTs and their retractions are rows of the same log, so a team directory whose
   decisions log is removed has no HALT on record either. `--verify-integrity` reports a log it can read; it does not
   report one that is missing.
+- **Two uses at the same moment:** recording a use reads the log and rewrites it without holding a lock across both
+  steps. Two gated actions that spend the same clearance at the same moment can both proceed, and a row another
+  process appends in that moment can be lost. Run gated actions for one team directory one at a time.
 - **Decision:** a record of spent clearances kept outside the decisions log is planned.
 
 ### A waiver's anchor needs a chained decisions log

@@ -136,7 +136,9 @@ def duplicate_clearing_rows(rows: list[dict[str, str]]) -> list[tuple[int, int]]
 
 
 #: How an operator restores a log that repeats a row (said wherever the refusal is reported).
-_RECOVERY = ("the operator removes the later copy outside any agent session (no agent edits the decisions log): "
+_RECOVERY = ("the operator removes one copy outside any agent session (no agent edits the decisions log): keep the "
+             "copy marked spent in its `consumed` cell if either is, so a spent clearance does not become usable "
+             "again, and otherwise remove the later copy; "
              "commit the log first so the removal is a one-row diff, record the reason, then confirm with "
              "`agentteams --verify-integrity`; to record the same decision twice on purpose, the second one is "
              "recorded with a distinct timestamp")

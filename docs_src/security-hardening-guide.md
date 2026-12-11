@@ -468,10 +468,13 @@ file lines.
 
 **Upgrade note.** A signed log without a `prev_digest` column whose rows carry date-only stamps can hold the same PASS
 recorded twice on one day; those two rows are identical, so after the upgrade every gate refuses the log. To recover,
-the **operator** removes the later copy by hand, outside any agent session; an agent must not edit the decisions log.
+the **operator** removes one copy by hand, outside any agent session; an agent must not edit the decisions log. If
+either copy has a value in its `consumed` cell, keep that copy and remove the other: a clearance spent before the
+upgrade has no other record of its use, and removing the spent copy would make it usable again. Otherwise remove the
+later copy.
 Commit the log first, so the removal shows as a one-row diff; record the reason the way your team records any manual
 edit to the log (the gate cannot clear the edit while it refuses the log); then confirm with
-`agentteams --verify-integrity`. The later copy repeats the earlier row, so no decision is lost, but on a chained log
+`agentteams --verify-integrity`. The two copies carry the same decision, so none is lost, but on a chained log
 removing a row can break a link, which `--verify-integrity` reports. To record the same decision twice on purpose,
 give the second row a distinct timestamp, such as a full ISO-8601 time.
 
