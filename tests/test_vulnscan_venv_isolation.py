@@ -20,7 +20,7 @@ def test_no_vulnscan_script_targets_shared_agentteams_pipx_venv() -> None:
 
 def test_vulnscan_deploy_uses_pipx_suffix_vulnscan() -> None:
     deploy = (SCRIPTS_DIR / "vulnscan-deploy.sh").read_text(encoding="utf-8")
-    assert "pipx install --force --suffix -vulnscan" in deploy
+    assert "pipx install --force --suffix=-vulnscan" in deploy
     assert "AGENTTEAMS_VULNSCAN_VENV" in deploy
 
 
