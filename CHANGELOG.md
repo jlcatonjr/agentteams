@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-10
+
+### added (`agentteams-coord` native idle-session wakeup, cross-provider defaults, and `vulnscan` venv isolation)
+
+- **Native Antigravity idle-session wakeup (`coord_daemon.py`, `coord_agy_hook.py`):** Added `register_active_session` (`0o600` `O_NOFOLLOW` `~/.agentteams/bus/<team>/active-session.json`, no secrets), `0o600` `~/.agentteams/teams.json` reverse-lookup fallback in `run_hook`, `DEFAULT_GRACE_SECONDS = 30.0`, `--idle-wakeup`, `--wakeup-cooldown` (default `60s`), C-4-safe static prompt (`build_c4_wakeup_prompt`), `0o600` `wakeups.json` deduplication + per-team cooldown, and `ConversationService` busy-check + wakeup.
+- **Cross-provider default coordination docs (`cross-agent-coordination.reference.template.md` `v=3`):** Establishes `agentteams-coord` MCP over the neutral Maildir bus as the default cross-repo and cross-provider transport across Antigravity, Claude Code, Goose, Copilot CLI / VS Code Copilot, Codex, and Grok Build, with Grok Build MCP tests (`tests/test_grok_coord_mcp.py`).
+- **Dedicated `vulnscan` pipx venv isolation (`scripts/vulnscan-remediation/`):** Isolates scheduled `vulnscan` jobs into `~/.local/pipx/venvs/agentteams-vulnscan` (`pipx install --force --suffix -vulnscan`, overridable via `AGENTTEAMS_VULNSCAN_VENV`) so interactive `agentteams` CLI upgrades never break scheduled scans.
+
 ## [1.4.4] - 2026-12-09
 
 ### added (`agentteams-coord` self-healing remediation `SH-1`–`SH-4`)
