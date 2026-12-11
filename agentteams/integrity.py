@@ -92,6 +92,7 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/runner_mcp.py",  # R4: the agentteams_runner server's install path and pinned hash
     "agentteams/data/agentteams-runner-mcp.py",  # R4: the server granted agents launch to write and execute
     "agentteams/mcp_direct_grants.py",  # R5: the only way an agent's writes skip the orchestrator's approval
+    "agentteams/user_verify_keys.py",  # the one loader of user-store verify keys: custody and key retirement
     "agentteams/frameworks/goose_tool_scoping.py",  # C-3 on Goose: declared tools -> recipe grants;
                                                      # a silent widening here re-arms every recipe
     "agentteams/frameworks/_grok_tool_scoping.py",  # C-3 on Grok: Claude tool names -> Grok agent tools:

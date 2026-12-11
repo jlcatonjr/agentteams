@@ -117,7 +117,7 @@ TRUST_ROOT_MARKERS: tuple[str, ...] = (
 SELF_PACKAGES = frozenset({"agentteams"})
 
 ENTRY_ID_RE = re.compile(r"^vk-[0-9a-f]{16}$")
-_KEY_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_KEY_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")  # shape only: user_verify_keys.KEY_ID_RE governs key loads
 _SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 _EVIDENCE_RE = re.compile(r"^sha256:[0-9a-f]{64};files=([1-9][0-9]{0,3});deny=([1-9][0-9]{0,3})$")
 CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
@@ -583,7 +583,7 @@ def verify(record: dict[str, Any], *, now: datetime | None = None) -> str:
     if not re.fullmatch(r"[0-9a-f]{128}", sig):
         raise KnownError("not an Ed25519 signature (a symmetric/HMAC signature is never accepted)")
     try:
-        ok = ed25519_verify(grant.verify_key(record["key_id"]), signed_values(record), sig)
+        ok = ed25519_verify(grant.verify_key(record["key_id"], sig), signed_values(record), sig)
     except (RuntimeError, ValueError) as exc:   # GrantError is a ValueError
         raise KnownError(f"cannot verify: {exc}") from exc
     if not ok:
