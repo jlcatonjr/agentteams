@@ -234,9 +234,10 @@ def render_html(
         esc_team = html.escape(team)
         active = "1" if (row["new"] > 0 or row["cur"] > 0) else "0"
         if row["mapped"]:
-            vscode_href = "vscode://file" + str(row["repo_path"])
+            vscode_href = html.escape("vscode://file" + str(row["repo_path"]), quote=True)
             team_cell = (
-                f'<button class="team-btn" onclick="focusTeam({json.dumps(team)}, {json.dumps(vscode_href)})" '
+                f'<button class="team-btn" data-team="{esc_team}" data-href="{vscode_href}" '
+                f'onclick="focusTeam(this.dataset.team, this.dataset.href)" '
                 f'title="Focus existing workspace for {esc_team} (or open if closed)">'
                 f"{esc_team}</button>"
             )
