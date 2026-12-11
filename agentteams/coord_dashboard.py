@@ -234,8 +234,9 @@ def render_html(
         esc_team = html.escape(team)
         active = "1" if (row["new"] > 0 or row["cur"] > 0) else "0"
         if row["mapped"]:
+            vscode_href = "vscode://file" + str(row["repo_path"])
             team_cell = (
-                f'<button class="team-btn" onclick="focusTeam({json.dumps(team)})" '
+                f'<button class="team-btn" onclick="focusTeam({json.dumps(team)}, {json.dumps(vscode_href)})" '
                 f'title="Focus existing workspace for {esc_team} (or open if closed)">'
                 f"{esc_team}</button>"
             )
@@ -304,8 +305,11 @@ def render_html(
 <script>
 const SERVER_URL = {json.dumps(server_url)};
 let onlyActive = false;
-function focusTeam(team) {{
-  fetch(SERVER_URL + 'api/focus?team=' + encodeURIComponent(team), {{ method: 'POST' }}).catch(() => {{}});
+function focusTeam(team, fallbackHref) {{
+  fetch(SERVER_URL + 'api/focus?team=' + encodeURIComponent(team), {{ method: 'POST' }})
+    .then(r => {{ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }})
+    .then(d => {{ if (!d || !d.ok) throw new Error('focus failed'); }})
+    .catch(() => {{ if (fallbackHref) window.location.href = fallbackHref; }});
 }}
 function toggleActive() {{
   onlyActive = !onlyActive;
