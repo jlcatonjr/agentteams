@@ -144,6 +144,53 @@ SITES = {"mcp-direct-grant": _mcp_site, "vulnscan-grant": _grant_site, "escalati
          "known-publish-verify_key": _verify_key_site}
 REFUSED = (ProposalError, grant.GrantError, escalations.EscalationError, RuntimeError, ValueError)
 
+# ------------------------------------------------------------------- a store that can be searched but not listed
+
+def _search_only(directory):
+    """Context manager: ``directory``'s files open by name but it cannot be listed (mode 0o300)."""
+    import contextlib
+
+    @contextlib.contextmanager
+    def cm():
+        mode = directory.stat().st_mode & 0o777
+        os.chmod(directory, 0o300)
+        try:
+            try:
+                os.listdir(directory)
+            except OSError:
+                yield
+            else:
+                pytest.skip("this user can list a search-only directory")
+        finally:
+            os.chmod(directory, mode)
+
+    return cm()
+
+
+def test_a_search_only_team_store_refuses_a_retired_key(world):
+    """The key file still opens, so before the listing fix the retired key verified as if no record existed."""
+    kept, _ = _verify_key_site(world, OLD)
+    later, _ = _verify_key_site(world, OLD)
+    _team_record(world, [kept])
+    with pytest.raises(RuntimeError, match="is retired"):
+        kr.assert_signature_permitted(world["team"], OLD, later)
+    with _search_only(world["team"] / kr.STORE_REL):
+        with pytest.raises(RuntimeError, match="cannot be listed"):
+            kr.assert_signature_permitted(world["team"], OLD, later)
+
+
+@pytest.mark.parametrize("site", ["mcp-direct-grant", "vulnscan-grant", "escalation", "known-publish-verify_key"])
+def test_a_search_only_user_store_refuses_a_retired_key(site, world):
+    kept, _ = SITES[site](world, OLD)
+    _later, verify_later = SITES[site](world, OLD)
+    _user_record(world, [kept])
+    _team_record(world, [kept])
+    with _search_only(world["vk"]):
+        with pytest.raises(REFUSED):
+            verify_later()
+
+
+
 
 @pytest.mark.parametrize("site", SITES)
 def test_a_retired_key_verifies_only_its_snapshot(site, world):
