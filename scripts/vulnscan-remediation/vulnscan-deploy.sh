@@ -82,7 +82,7 @@ if rc == 0:   # still under both locks: no job can start between the install and
     with open(tmp, "w") as fh:
         json.dump({"commit": argv[0], "at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}, fh)
     os.replace(tmp, argv[1])
-sys.exit(rc)' "$wait" "$STATE/remediate.flock" "$STATE/daily.lock" "$SHA" "$STATE/deployed.json" pipx install --force --suffix -vulnscan "$SRC"
+sys.exit(rc)' "$wait" "$STATE/remediate.flock" "$STATE/daily.lock" "$SHA" "$STATE/deployed.json" pipx install --force --suffix=-vulnscan "$SRC"
 VULNSCAN_VENV="${AGENTTEAMS_VULNSCAN_VENV:-$HOME/.local/pipx/venvs/agentteams-vulnscan}"
 PY="$VULNSCAN_VENV/bin/python"
 VS=("$PY" -P -m agentteams.vulnscan)
