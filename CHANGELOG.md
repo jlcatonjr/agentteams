@@ -6,6 +6,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (key retirement now applies to the user-level verify-key store)
+
+`--retire-verify-key` (added in 1.4.0) did not reach keys loaded from `~/.config/agentteams/verify-keys/`:
+MCP direct grants and vulnscan grants, known records, publish grants and escalations verified a retired key
+without its snapshot. The CLI reference documented that gap and asked the operator to remove the old key there.
+
+- **One loader.** `agentteams/user_verify_keys.py` is now the only reader of that store, and it applies retirement.
+  - It matches keys by their bytes.
+  - It verifies the user-store record under a key that is not itself retired.
+  - It intersects the user-store snapshot with any team-store snapshot.
+  - It fails closed on an orphaned, malformed or untrusted record and on a custody failure.
+  - A test refuses any other reader of the store.
+- **Fixed project context.** Vulnscan runs take project context from the operator's own vulnscan configuration and
+  project registry, never from a signed grant, so a run outside any repository still sees team-store retirements.
+- **The verb copies records to the user store.** `--retire-verify-key` copies the verified retirement record, and
+  every record it re-signs, into the user store when that store holds the key. It never installs a key.
+- **Upgrade step.** For every key you retired before this release, run `--retire-verify-key OLD --key-id NEW
+  --team-dir DIR` once more, with `OLD.pub.pem` and `NEW.pub.pem` both in the user store. It signs nothing; it copies
+  the existing verified records into the user store. Keep `OLD.pub.pem` there: a record whose key file is missing
+  refuses every verify from that store.
+
+- **An unlistable store refuses.** Every reader of a verify-key store now lists it with `os.listdir`.
+  `Path.glob` returns nothing for a directory it may not list (Python 3.13 and later), which read as "no
+  retirement records" and let a retired key verify again.
+
+Affected releases: 1.4.0 to 1.5.0 (the `v1.5.1` tag is the same commit as `v1.5.0`).
+
 ## [1.5.0] - 2026-12-10
 
 ### added (`agentteams-coord` native idle-session wakeup, cross-provider defaults, and `vulnscan` venv isolation)

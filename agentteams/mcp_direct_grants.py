@@ -23,12 +23,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from agentteams import confinement as _confinement
+from agentteams import user_verify_keys as _user_verify_keys
 from agentteams.frameworks._sandbox_emit import MCP_GRANTS_DIR as _MCP_GRANTS_DIR
 from agentteams.frameworks._sandbox_emit import OPERATOR_VERIFY_KEYS_DIR as _OPERATOR_VERIFY_KEYS_DIR
 from agentteams.proposal_policy import Policy, ProposalError
@@ -50,7 +50,7 @@ MAX_FILE_BYTES = 256 * 1024
 _FIELDS = ("grant_id", "agent", "server", "map_version", "tools", "approval", "write_scopes", "gates", "server_sha256",
            "issued",
            "expires", "max_writes", "key_id")
-_KEY_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_KEY_ID_RE = _user_verify_keys.KEY_ID_RE  # the one loader's id rule
 
 
 def grants_file_for(root: Path) -> Path:
@@ -123,17 +123,14 @@ def _require_bounded(binding: dict[str, Any]) -> None:
         raise ProposalError("a direct grant needs at least one gate, or write scopes that name single files")
 
 
-def _public_key(key_id: str) -> str:
+def _public_key(key_id: str, signature: str, root: Path | None = None) -> str:
+    """The operator verify key for one grant signature, via the one user-store loader (custody and retirement)."""
     if not _KEY_ID_RE.fullmatch(key_id or ""):
         raise ProposalError(f"malformed key_id {key_id!r}")
-    directory = Path(os.path.expanduser(VERIFY_KEYS_DIR))
-    path = directory / f"{key_id}.pub.pem"
     try:
-        _confinement._check_custody(directory, directory=True)
-        _confinement._check_custody(path, directory=False)
-    except (OSError, _confinement.ConfinementError) as exc:
-        raise ProposalError(f"no usable operator verify key {path} ({exc})") from exc
-    return path.read_text(encoding="utf-8")
+        return _user_verify_keys.load_verify_key(key_id, signature, project_root=root)
+    except (OSError, RuntimeError) as exc:
+        raise ProposalError(f"no usable operator verify key {key_id!r} ({exc})") from exc
 
 
 def read_grants(root: Path) -> tuple[list[dict[str, Any]], str | None]:
@@ -172,7 +169,7 @@ def read_grants(root: Path) -> tuple[list[dict[str, Any]], str | None]:
 
 
 def verify(record: dict[str, Any], policy: Policy, brief: dict[str, Any], *,
-           now: datetime | None = None) -> dict[str, Any]:
+           now: datetime | None = None, root: Path | None = None) -> dict[str, Any]:
     """Verify one grant record: signature, binding to the live brief, sunset and caps.
 
     Args:
@@ -180,6 +177,7 @@ def verify(record: dict[str, Any], policy: Policy, brief: dict[str, Any], *,
         policy: The loaded policy.
         brief: The parsed brief.
         now: The time to check against (tests).
+        root: The project root, whose team stores' key-retirement records also apply (None: the cwd's git root).
 
     Returns:
         The record, verified.
@@ -197,7 +195,7 @@ def verify(record: dict[str, Any], policy: Policy, brief: dict[str, Any], *,
     agent = str(record["agent"])
     try:
         ok = verify_by_scheme(SIG_SCHEME_ED25519, signed_values(record), str(record["signature"]),
-                              public_pem=_public_key(str(record["key_id"])))
+                              public_pem=_public_key(str(record["key_id"]), str(record["signature"]), root))
     except (RuntimeError, ValueError) as exc:
         raise ProposalError(f"grant {record.get('grant_id')!r} can't be verified: {exc}") from exc
     if not ok:
@@ -243,7 +241,7 @@ def active_grants(root: Path, policy: Policy, brief: dict[str, Any]) -> tuple[di
     problems: list[str] = []
     for record in records:
         try:
-            verified = verify(record, policy, brief)
+            verified = verify(record, policy, brief, root=root)
         except ProposalError as exc:
             problems.append(str(exc))
             continue
@@ -313,11 +311,13 @@ def check_write_allowed(grant: dict[str, Any], used: int, *, now: datetime | Non
                             "stage further writes")
 
 
-def key_fingerprint(key_id: str) -> str:
+def key_fingerprint(key_id: str, signature: str, root: Path | None = None) -> str:
     """The sha256 of the operator verify key a grant names, for the runner's start-up ledger row (condition 2).
 
     Args:
         key_id: The key's id.
+        signature: The verified grant's signature (the key is loaded for it, so retirement applies).
+        root: The project root.
 
     Returns:
         A hex digest, or ``"unreadable"``.
@@ -326,7 +326,7 @@ def key_fingerprint(key_id: str) -> str:
         Nothing.
     """
     try:
-        return hashlib.sha256(_public_key(key_id).encode()).hexdigest()
+        return hashlib.sha256(_public_key(key_id, signature, root).encode()).hexdigest()
     except ProposalError:
         return "unreadable"
 
