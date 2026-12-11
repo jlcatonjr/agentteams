@@ -1487,6 +1487,27 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Display single-table fleet dashboard across ~/.agentteams/bus/*/ (new/, cur/, dlq/, health, daemon).",
     )
     parser.add_argument(
+        "--coord-dashboard",
+        action="store_true",
+        dest="coord_dashboard",
+        default=False,
+        help="Start the local agentteams-coord Fleet Queue Dashboard HTTP server and open it in the browser.",
+    )
+    parser.add_argument(
+        "--coord-dashboard-port",
+        type=int,
+        dest="coord_dashboard_port",
+        default=8765,
+        help="Port for --coord-dashboard (default 8765).",
+    )
+    parser.add_argument(
+        "--coord-dashboard-no-open",
+        action="store_true",
+        dest="coord_dashboard_no_open",
+        default=False,
+        help="With --coord-dashboard: do not auto-open the URL in the browser.",
+    )
+    parser.add_argument(
         "--coord-watch",
         metavar="TEAM",
         dest="coord_watch",
