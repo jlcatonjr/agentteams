@@ -136,6 +136,14 @@ def _main_dispatch(
 ) -> int:
     # --serve-mcp: a stdio MCP server; dispatched first so nothing else writes to the protocol's stdout.
     if getattr(args, "serve_mcp", None):
+        if getattr(args, "multi_team", False):
+            os.environ["AGENTTEAMS_COORD_MULTI_TEAM"] = "1"
+        if getattr(args, "allowed_teams", None):
+            os.environ["AGENTTEAMS_COORD_ALLOWED_TEAMS"] = str(args.allowed_teams)
+        if getattr(args, "allow_peer_pointers", False):
+            os.environ["AGENTTEAMS_COORD_ALLOW_POINTERS"] = "1"
+        if getattr(args, "team_roots_file", None):
+            os.environ["AGENTTEAMS_COORD_TEAM_ROOTS_FILE"] = str(args.team_roots_file)
         from agentteams.mcp_servers import run_server
         return run_server(args.serve_mcp, Path(getattr(args, "project", None) or os.getcwd()).resolve())
 

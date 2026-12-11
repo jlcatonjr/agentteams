@@ -59,7 +59,7 @@ Returns CAI object with keys including:
 7. `references` — present only when the source team has a non-empty `references/` directory
 8. `framework_extensions` — present only when the source framework contributes project-level config (e.g., goose recipe parameters/response/retry)
 
-### `import_from_cai(cai, target_framework, target_dir, *, dry_run=False, overwrite=False, preserve_existing=False, skills_only=False, write_policy_fields=None, projection=None)`
+### `import_from_cai(cai, target_framework, target_dir, *, dry_run=False, overwrite=False, preserve_existing=False, skills_only=False, write_policy_fields=None, projection=None, agent_runtime=None, shrink_policy="allow")`
 
 Imports CAI payload into target framework files. With `preserve_existing=True` (used by pinned sync), an agent whose complete exported record already equals the canonical entry is left byte-for-byte untouched. This applies only to Markdown front-matter frameworks; codex and goose are always re-rendered. An existing instruction file is fence-merged rather than replaced, and a fence it carries at a higher `v=` than the incoming one is kept (`interop_helpers.keep_newer_fences`: a fence version is never lowered, up to the newest shipped template's version). Agent and skill slugs must be safe single path components (`ValueError` otherwise). With `skills_only=True` (CLI `--interop-skills-only`), only the CAI `skills[]` are imported into the adapter's `skills_dir`. No agent, instructions, MCP or sidecar file is written, and a target without a skill concept (including `canonical`) raises `ValueError`.
 

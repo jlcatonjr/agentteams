@@ -1115,7 +1115,7 @@ Search for newly disclosed AI-adversary techniques and write candidate strings �
 triage only** — to `references/redteam-freshness-candidates.md`.
 
 **Operator command, not part of the standing audit or any cycle phase.** Requires
-`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.4.2"` (never from PyPI); without it, exits `2` with a clear message. Uses
+`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.5.0"` (never from PyPI); without it, exits `2` with a clear message. Uses
 `agentteams.research.search` (a small, fixed, declared query set — never open-ended) but not
 `agentteams.research.verify`'s automated corroboration, which needs a caller-supplied LLM chat
 function this command has no plumbing for. Results are raw search output, never claimed as
@@ -2661,3 +2661,15 @@ Display a single-table fleet dashboard across `~/.agentteams/bus/*/` showing `ne
 ### `--coord-watch`
 
 Tier A 0-token Maildir watcher for a given `TEAM`; polls `~/.agentteams/bus/<team>/new/` in Python and exits `0` as soon as `new/` is non-empty (or `124` on timeout).
+
+### `--multi-team`
+
+With `--serve-mcp coord` / `coord-read`: enable multi-team mode (forwards `AGENTTEAMS_COORD_MULTI_TEAM=1`).
+
+### `--allowed-teams`
+
+With `--serve-mcp coord` / `coord-read --multi-team`: comma-separated allowlist of canonical team slugs (forwards `AGENTTEAMS_COORD_ALLOWED_TEAMS`).
+
+### `--allow-peer-pointers`
+
+With `--serve-mcp coord` / `coord-read`: enable the SHA-256-pinned `coord_read_pointer` tool (forwards `AGENTTEAMS_COORD_ALLOW_POINTERS=1`).

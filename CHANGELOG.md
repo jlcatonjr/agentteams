@@ -6,7 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### added (`v1.5.0` Phase 2 — Partitioned SQLite WAL+FTS5, Maildir Drain, POLA Exclusive Guard, & ReDoS Validator)
+### added (Phase 2 storage modules: partitioned SQLite, Maildir drain, exclusive-profile guard, bounded schema validator; not yet wired in)
 
 - **Workspace-local SQLite WAL+FTS5 (`agentteams/_local_db.py`).**
   Stores strictly repo-local `fts_corpus` (BM25), compact intra-team `handoff_cards`, and `conversation_entries` in `0o600` `.agentteams/local.db` (`0o077` umask covering `-wal`/`-shm`), with opt-in `export_memory_json()` for CI/schema consumers during deprecation.
@@ -14,6 +14,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Stores cross-repo `bus_messages` with `UNIQUE(idempotency_key)`, atomic `UPDATE ... RETURNING` lease claims, W49 PQ-HPKE ciphertext-only storage + `redact_encrypted_receipt()`, Maildir-to-`bus.db` compatibility drain (`drain_maildir_to_bus_db()`), and 1-line atomic JSON watermarks (`~/.agentteams/notify/<team>.json`).
 - **POLA `exclusive`-profile exclusion (`agentteams/mcp_servers/coord.py`) & ReDoS-bounded validator (`agentteams/_schema_redos.py`).**
   Fails closed on all cross-repo bus calls when `AGENTTEAMS_COORD_EXCLUSIVE=1` (`exclusive_profile=True`); adds fail-closed ReDoS-safe in-process schema validation rejecting nested quantifiers/backreferences while preserving `multiprocessing` V5 fallback for unsupported keywords.
+
+## [1.5.0] - 2026-12-10
+
+### added (`agentteams-coord` native idle-session wakeup, cross-provider defaults, and `vulnscan` venv isolation)
+
+- **Native Antigravity idle-session wakeup (`coord_daemon.py`, `coord_agy_hook.py`):** Added `register_active_session` (`0o600` `O_NOFOLLOW` `~/.agentteams/bus/<team>/active-session.json`, no secrets), `0o600` `~/.agentteams/teams.json` reverse-lookup fallback in `run_hook`, `DEFAULT_GRACE_SECONDS = 30.0`, `--idle-wakeup`, `--wakeup-cooldown` (default `60s`), C-4-safe static prompt (`build_c4_wakeup_prompt`), `0o600` `wakeups.json` deduplication + per-team cooldown, and `ConversationService` busy-check + wakeup.
+- **Cross-provider default coordination docs (`cross-agent-coordination.reference.template.md` `v=3`):** Establishes `agentteams-coord` MCP over the neutral Maildir bus as the default cross-repo and cross-provider transport across Antigravity, Claude Code, Goose, Copilot CLI / VS Code Copilot, Codex, and Grok Build, with Grok Build MCP tests (`tests/test_grok_coord_mcp.py`).
+- **Dedicated `vulnscan` pipx venv isolation (`scripts/vulnscan-remediation/`):** Isolates scheduled `vulnscan` jobs into `~/.local/pipx/venvs/agentteams-vulnscan` (`pipx install --force --suffix -vulnscan`, overridable via `AGENTTEAMS_VULNSCAN_VENV`) so interactive `agentteams` CLI upgrades never break scheduled scans.
+
+## [1.4.4] - 2026-12-09
+
+### added (`agentteams-coord` self-healing remediation `SH-1`–`SH-4`)
+
+- **SH-1 (`enable_coord.py`, `cli/parser.py`, `cli/app.py`):** Emit `sys.executable` (never bare `python3`) in `.mcp.json` and Claude/Copilot/Antigravity hooks with idempotent upgrade on `--enable-coord`, and forward `--multi-team`, `--allowed-teams`, `--allow-peer-pointers`, and `--team-roots-file` in `agentteams --serve-mcp coord`.
+- **SH-2 (`coord_daemon.py`, `_coord_fleet.py`):** Periodic `reclaim_expired()` lease sweep in `coord_daemon.poll_once()` plus `QUAR` (`quarantine_count`) column and `ALERTS:` banner in `agentteams --coord-status`.
+- **SH-3 (`mcp_servers/coord.py`):** Persistent `0o600` `O_NOFOLLOW` startup/configuration error log at `~/.agentteams/bus/mcp-server.err.log`.
+- **SH-4 (`coord_daemon.py`):** Rule S-2 safe workspace-local `<repo>/.agentteams/outbox/` drain (`O_NOFOLLOW` + sender-pinned to `teams.json`, moving drained envelopes to `outbox/sent/`).
+
+## [1.4.3] - 2026-12-09
 
 ### added (coord monitoring R1–R5, nested peer pointers, and Antigravity Fit R2/R3/R4/R6)
 

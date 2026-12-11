@@ -92,12 +92,21 @@ def write_baseline(
     # created_at, instructions_binding, etc.) is not part of the per-agent
     # sync baseline.  The classifier compares agent fields, not top-level team
     # metadata.
+    # OPSEC (Rule S-8): store repo-relative source_dir so committed sync-baselines never leak local home paths.
+    stored_source_dir = native_source_dir
+    if stored_source_dir:
+        src_p = Path(stored_source_dir)
+        c_dir = Path(canonical_dir)
+        if src_p.is_absolute() and c_dir.name == "canonical" and c_dir.parent.name == ".agentteams":
+            proj_root = c_dir.parent.parent.resolve()
+            if src_p.resolve().is_relative_to(proj_root):
+                stored_source_dir = str(src_p.resolve().relative_to(proj_root))
     agents = native_cai.get("agents") or []
     baseline_doc = {
         "schema_version": BASELINE_SCHEMA_VERSION,
         "framework": framework,
         "created_at": datetime.now(timezone.utc).isoformat(),
-        "source_dir": native_source_dir,
+        "source_dir": stored_source_dir,
         "agents": agents,
     }
     bpath.parent.mkdir(parents=True, exist_ok=True)

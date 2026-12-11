@@ -192,7 +192,9 @@ def dispatch_next(
     runner_cmd: list[str] | None = None,
     dry_run: bool = True,
     require_directive: bool = True,
+    quarantine_unsigned: bool = True,
     key: str | None = None,
+    msg_path: Path | None = None,
 ) -> dict[str, Any]:
     """Verify authority BEFORE claiming the oldest ``new/`` message; quarantine unverified envelopes."""
     from agentteams import _coord_bus, coord
@@ -202,23 +204,28 @@ def dispatch_next(
     if not new_dir.is_dir():
         return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
 
-    candidates = sorted(new_dir.glob("*.json"))
-    if not candidates:
-        return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
-
-    head_path = candidates[0]
+    if msg_path is not None:
+        if not msg_path.is_file() or msg_path.is_symlink() or msg_path.parent.resolve() != new_dir.resolve():
+            return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
+        head_path = msg_path
+    else:
+        candidates = sorted(new_dir.glob("*.json"))
+        if not candidates:
+            return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
+        head_path = candidates[0]
     envelope = _coord_bus._read_bus_json(head_path)
     msg_id = str(envelope.get("id") or head_path.stem)
     auth = verify_handoff_authority(envelope, workspace_root, key=key)
 
     if require_directive and not auth["authorized"]:
-        if dry_run:
+        if dry_run or (not quarantine_unsigned and not auth.get("directive_id")):
             return {
                 "dispatched": False,
                 "reason": "unverified-directive",
                 "message_id": msg_id,
                 "authority": auth,
-                "dry_run": True,
+                "quarantined": False,
+                "dry_run": dry_run,
             }
         q_path = _coord_bus.quarantine_message(bus_dir, team=clean_team, msg_path=head_path)
         return {

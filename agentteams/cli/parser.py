@@ -1494,6 +1494,27 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Tier A 0-token Maildir watcher for TEAM; exits 0 when new/ is non-empty.",
     )
     parser.add_argument(
+        "--multi-team",
+        action="store_true",
+        dest="multi_team",
+        default=False,
+        help="With --serve-mcp coord/coord-read: run in multi-team mode (forwards AGENTTEAMS_COORD_MULTI_TEAM=1).",
+    )
+    parser.add_argument(
+        "--allowed-teams",
+        metavar="CSV",
+        dest="allowed_teams",
+        default=None,
+        help="With --serve-mcp coord/coord-read --multi-team: comma-separated allowlist of team slugs.",
+    )
+    parser.add_argument(
+        "--allow-peer-pointers",
+        action="store_true",
+        dest="allow_peer_pointers",
+        default=False,
+        help="With --serve-mcp coord/coord-read: enable SHA-256-pinned coord_read_pointer tool.",
+    )
+    parser.add_argument(
         "--serve-mcp",
         metavar="NAME",
         dest="serve_mcp",
