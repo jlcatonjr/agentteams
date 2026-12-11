@@ -38,27 +38,27 @@ details are in `SECURITY.md`.
 | `vX.Y.Z`, `vX.Y.Z-rc.N` | One exact release, signed by Jim, never moved; what you install and pin | Jim only |
 | Your work branch (`feat/…`, `fix/…`, `docs/…`, `chore/…`) | One change, deleted after merge | Its author |
 
-Today `main` and `release/1.4` are at `v1.4.4`, and `dev` is `1.5.0.dev0`. The older lines' latest tags are `v1.3.3`, `v1.2.2`, `v1.1.4` and `v1.0.7`.
+Today `main` and `release/1.4` are at `v1.5.0`, and `dev` is `1.5.0.dev0`. The older lines' latest tags are `v1.3.3`, `v1.2.2`, `v1.1.4` and `v1.0.7`.
 
 The name `release/<X.Y>` is reserved for maintained lines. Never create a `release/*` branch, locally or on GitHub.
 
 ## Using agentteams
 
-Install the latest signed release tag: today `v1.4.4`.
+Install the latest signed release tag: today `v1.5.0`.
 
 ```bash
-pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.4.4"
+pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.5.0"
 ```
 
 **Verified install,** for a governed team, an experiment or a paper. Clone the tag into a directory of its own, check its signature with repository config neutralised, then install from that checkout:
 
 ```bash
-git clone --branch v1.4.4 https://github.com/jlcatonjr/agentteams.git agentteams-v1.4.4
-cd agentteams-v1.4.4
+git clone --branch v1.5.0 https://github.com/jlcatonjr/agentteams.git agentteams-v1.5.0
+cd agentteams-v1.5.0
 git -c gpg.format=ssh -c gpg.ssh.program=/usr/bin/ssh-keygen \
     -c gpg.ssh.allowedSignersFile=$HOME/.config/agentteams/allowed_signers \
     -c gpg.program=/usr/bin/gpg -c core.fsmonitor=false -c core.hooksPath=/dev/null \
-    tag -v v1.4.4 && pip install .
+    tag -v v1.5.0 && pip install .
 ```
 
 The `&&` stops the install if the signature check fails. The output must also show the release key's full fingerprint, which begins `SHA256:IPdnLwlF`, not just "Good signature"; if it doesn't, stop and uninstall. "Verifying a release" below explains how to set up `allowed_signers` once. For a patch release, repeat this with the new tag in a new directory.
@@ -194,7 +194,7 @@ copy inside the repository you are checking, or confirm the fingerprint with Jim
    git -c gpg.format=ssh -c gpg.ssh.program=/usr/bin/ssh-keygen \
        -c gpg.ssh.allowedSignersFile=$HOME/.config/agentteams/allowed_signers \
        -c gpg.program=/usr/bin/gpg -c core.fsmonitor=false -c core.hooksPath=/dev/null \
-       tag -v v1.4.4
+       tag -v v1.5.0
    ```
 
 3. Check that the output shows the full fingerprint from `SECURITY.md`, not just "Good signature".
