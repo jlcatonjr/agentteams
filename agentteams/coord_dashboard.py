@@ -11,7 +11,9 @@ import argparse
 import html
 import json
 import logging
+import os
 import shutil
+import signal
 import subprocess
 import time
 import webbrowser
@@ -30,6 +32,44 @@ DEFAULT_BUS_DIR = Path.home() / ".agentteams" / "bus"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 DEFAULT_REFRESH_SECONDS = 15
+PID_FILENAME = ".coord-dashboard.pid"
+
+
+def _stop_existing_dashboard(bus_dir: Path) -> None:
+    """Stop any previously running coord_dashboard instance recorded in PID_FILENAME."""
+    pfile = bus_dir / PID_FILENAME
+    if not pfile.is_file() or pfile.is_symlink():
+        return
+    try:
+        old_pid = int(pfile.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError) as exc:
+        _LOG.debug("unreadable dashboard pid file %s: %s", pfile, exc)
+        return
+    if old_pid <= 0 or old_pid == os.getpid():
+        return
+    try:
+        os.kill(old_pid, signal.SIGTERM)
+    except OSError as exc:
+        _LOG.debug("previous dashboard pid %d not running: %s", old_pid, exc)
+        return
+    deadline = time.time() + 3.0
+    while time.time() < deadline:
+        try:
+            os.kill(old_pid, 0)
+            time.sleep(0.1)
+        except OSError:
+            break
+
+
+def _write_dashboard_pid(bus_dir: Path) -> Path:
+    bus_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    pfile = bus_dir / PID_FILENAME
+    if pfile.is_symlink():
+        raise ValueError(f"refusing symlink: {pfile}")
+    pfile.write_text(f"{os.getpid()}\n", encoding="utf-8")
+    if os.name == "posix":
+        os.chmod(pfile, 0o600)
+    return pfile
 
 _APPLESCRIPT_FOCUS = """
 on titleMatchesWorkspace(t, repoName)
@@ -368,7 +408,9 @@ def serve_dashboard(
             self.end_headers()
             self.wfile.write(body)
 
+    _stop_existing_dashboard(bdir)
     httpd = _ReusableThreadingHTTPServer((host, port), Handler)
+    _write_dashboard_pid(bdir)
     print(f"agentteams-coord Fleet Queue Dashboard serving at {server_url} (Ctrl+C to stop)")
     if open_browser:
         webbrowser.open(server_url)
