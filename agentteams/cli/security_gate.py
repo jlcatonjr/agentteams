@@ -23,11 +23,12 @@ from pathlib import Path
 
 from agentteams.atomicio import atomic_rewrite_csv_rows
 from agentteams.cli import decision_expiry
-from agentteams.cli.decision_chain import row_chain_digest, verify_chain
 from agentteams.cli.decision_expiry import assert_unexpired, parse_deadline
 from agentteams.cli.decision_uses import USED_VERDICT, append_use_row, is_spent, row_identity, used_identities
 from agentteams.cli.gates_only import mark_waivers_not_consulted, waivers_disabled
 from agentteams.cli.signed_ledger import load_hmac_key, require_strong_hmac_key
+from agentteams.cli.waiver_anchor import WAIVER_ANCHOR_FIELD as _WAIVER_ANCHOR_FIELD
+from agentteams.cli.waiver_anchor import assert_waiver_not_older_than_a_retraction as _assert_waiver_not_older_than_a_retraction
 
 # --- migrate destructive-gate exemption -----------------------------------
 #
@@ -76,11 +77,6 @@ _WAIVER_SIGNATURE_FIELDS: tuple[str, ...] = (
     "conditions_verified",
 )
 
-#: Optional waiver column: the chain digest (``decision_chain.row_chain_digest``) of the decisions log's last row when
-#: the waiver was issued. It places the waiver in the log's order, so a waiver for an action whose HALT was retracted
-#: can be shown to come after the retraction. Signed, as ``|decisions_tip=<digest>`` after the fixed fields, only
-#: when non-empty, so a waiver without it keeps its signature.
-_WAIVER_ANCHOR_FIELD = "decisions_tip"
 
 _SECURITY_INTEL_TTL_HOURS = 24
 
@@ -598,48 +594,6 @@ def _waiver_signature_payload(waiver: dict[str, str]) -> str:
     if not re.fullmatch(r"[0-9a-f]{64}", anchor):
         raise RuntimeError(f"waiver {_WAIVER_ANCHOR_FIELD} is not a sha256 hex digest")
     return f"{payload}|{_WAIVER_ANCHOR_FIELD}={anchor}"
-
-
-def _assert_waiver_not_older_than_a_retraction(
-    output_dir: Path, read: tuple[list[dict[str, str]], list[str]] | None, waiver: dict[str, str], *, action: str,
-    also: tuple[str, ...] = (),
-) -> None:
-    """Refuse a waiver for *action* that is not anchored after every accepted retraction of a HALT that blocked it.
-
-    The clearance rule (:func:`_assert_not_older_than_a_retraction`), applied to a waiver over the same ids: a HALT
-    on the action, on a family it belongs to, on a ``derives_from`` ancestor, or on one of the further ids *also* a
-    caller's HALT checks cover. With no such retraction the waiver
-    is judged as before. With one, the waiver's ``decisions_tip`` must name exactly one row of this read, outside a
-    legacy unchained prefix of a chained log, and no accepted retraction may come after that row.
-
-    Raises:
-        OpenHaltError: A HALT on a target is open in this read.
-        RuntimeError: The waiver carries no anchor, the log has no ``prev_digest`` column, the anchor names no row
-            or more than one, or lies in the legacy prefix, or a retraction comes after it.
-    """
-    retracted = _accepted_retractions(output_dir, read, action=action, also=also)
-    if not retracted or read is None:
-        return
-    rows, fieldnames = read
-    where = (f"waiver '{(waiver.get('waiver_id') or '').strip()}' for '{action}': a HALT on it was retracted "
-             f"(row {retracted[-1] + 1}), so a waiver needs a log anchor placing it after the retraction")
-    anchor = (waiver.get(_WAIVER_ANCHOR_FIELD) or "").strip()   # lower-case hex: _waiver_signature_payload checks it
-    if not anchor:
-        raise RuntimeError(f"{where}, and this one carries no {_WAIVER_ANCHOR_FIELD}. Issue a new waiver whose "
-                           f"{_WAIVER_ANCHOR_FIELD} is the chain digest of the decisions log's last row")
-    report = verify_chain(rows, fieldnames, signing_active=_decision_signing_active(fieldnames))
-    if not report.chained:
-        raise RuntimeError(f"{where}, and the decisions log has no prev_digest column to place it in")
-    found = [i for i, row in enumerate(rows) if row_chain_digest(row) == anchor]
-    if len(found) != 1:
-        raise RuntimeError(f"{where}; its {_WAIVER_ANCHOR_FIELD} names {len(found)} rows of the decisions log, not one")
-    if report.legacy_prefix and found[0] <= report.legacy_prefix:
-        raise RuntimeError(f"{where}; its {_WAIVER_ANCHOR_FIELD} names row {found[0] + 1}, inside the log's unchained "
-                           "legacy prefix, where row order is not protected")
-    later = [r for r in retracted if r > found[0]]
-    if later:
-        raise RuntimeError(f"{where}; it is anchored at row {found[0] + 1}, before the retraction at row "
-                           f"{later[-1] + 1}. Issue a new waiver after the retraction")
 
 
 def _consume_security_waiver_use(output_dir: Path, waiver: dict[str, str], *, action: str) -> None:
