@@ -5,7 +5,7 @@
 
 - Modules mapped: **585**
 - Packages: **15**
-- Internal import edges: **2275**
+- Internal import edges: **2276**
 - Distinct external dependencies: **12**
 
 ---
@@ -58,7 +58,7 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams._api_impact_range` | — | `agentteams.api_impact`, `agentteams.knowledge_refresh` |
 | `agentteams._api_surface` | — | `agentteams._api_impact_categories`, `agentteams.api_impact` |
 | `agentteams._archetype_placeholders` | — | `agentteams.cli.render_pipeline`, `agentteams.enrich._fills` |
-| `agentteams._bus_db` | `agentteams._coord_team_discovery` | — |
+| `agentteams._bus_db` | `agentteams._coord_team_discovery`, `agentteams._local_db` | — |
 | `agentteams._bwrap_survivors` | `agentteams._sandbox_profiles` | `agentteams.confinement` |
 | `agentteams._coord_bus` | `agentteams._coord_crypto`, `agentteams.atomicio`, `agentteams.coord`, `agentteams.sandbox_handoff` | `agentteams._coord_dispatch`, `agentteams.coord`, `agentteams.coord_daemon`, `agentteams.mcp_servers.coord` |
 | `agentteams._coord_crypto` | `agentteams.atomicio`, `agentteams.coord` | `agentteams._coord_bus`, `agentteams._coord_dispatch`, `agentteams.coord` |
@@ -77,7 +77,7 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams._hook_python` | — | `agentteams.api_impact`, `agentteams.git_hooks`, `agentteams.knowledge_hooks` |
 | `agentteams._ingest_authority` | — | `agentteams.ingest` |
 | `agentteams._interop_grok` | `agentteams.capability_map`, `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks.base`, `agentteams.frameworks.grok`, `agentteams.interop`, `agentteams.interop_helpers` | `agentteams.interop` |
-| `agentteams._local_db` | — | — |
+| `agentteams._local_db` | — | `agentteams._bus_db` |
 | `agentteams._makefile_screen` | — | `agentteams.vscode_tasks` |
 | `agentteams._sandbox_profiles` | — | `agentteams._bwrap_survivors`, `agentteams.cli.os_sandbox_switch`, `agentteams.cli.wasm_sandbox_switch`, `agentteams.collab_watch.review_child`, `agentteams.collab_watch.review_gate`, `agentteams.confinement`, `agentteams.frameworks._wasm_team_docs`, `agentteams.runner_wasm`, `agentteams.sandbox_state`, `agentteams.wasm_agent.launch`, `agentteams.wasm_agent.team`, `agentteams.wasm_config`, `agentteams.wasm_session` |
 | `agentteams._scan_public_hashes` | — | `agentteams.scan` |
@@ -850,7 +850,8 @@ digraph "agentteams architecture" {
       "path": "agentteams/_bus_db.py",
       "is_package": false,
       "imports_internal": [
-        "agentteams._coord_team_discovery"
+        "agentteams._coord_team_discovery",
+        "agentteams._local_db"
       ],
       "external": [],
       "repo_local": []
@@ -8407,6 +8408,10 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams._bus_db",
       "target": "agentteams._coord_team_discovery"
+    },
+    {
+      "source": "agentteams._bus_db",
+      "target": "agentteams._local_db"
     },
     {
       "source": "agentteams._bwrap_survivors",
