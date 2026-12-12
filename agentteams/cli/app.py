@@ -13,6 +13,7 @@ build_team.py re-exports main/_finalize_exit_code/_deprecated_build_team_entry.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path

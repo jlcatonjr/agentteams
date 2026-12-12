@@ -6,11 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.5.2] - 2026-12-11
+## [1.5.3] - 2026-12-12
 
-Security patch release on the `release/1.5` line. There is no 1.5.1 release: the `v1.5.1` tag names the same commit
-as `v1.5.0` and carries no change, as `v1.4.5` does for `v1.4.4`. Tags are immutable, so both stay; install
-`v1.5.2`. `v1.5.0` was tagged unsigned; `v1.5.2` is signed.
+Security patch release on the `release/1.5` line; it also carries the fixes merged to `main` since 1.5.0.
+
+**Earlier 1.5 tags carry none of this.** `v1.5.1` names the same commit as `v1.5.0`. `v1.5.2` names `main` as it
+was after the vulnscan `pipx` fix (#727) and still reports version 1.5.0; it has none of the security fixes below.
+Tags are immutable, so all three stay. Install `v1.5.3`.
 
 ### security (a waiver for an action whose HALT was retracted needs a log anchor)
 
@@ -84,7 +86,14 @@ without its snapshot. The CLI reference documented that gap and asked the operat
   `Path.glob` returns nothing for a directory it may not list (Python 3.13 and later), which read as "no
   retirement records" and let a retired key verify again.
 
-Affected releases: 1.4.0 to 1.5.0 (the `v1.5.1` tag is the same commit as `v1.5.0`).
+Affected releases: 1.4.0 to 1.5.2.
+
+### fixed (Round-4 defects reported by infrastructure-management)
+
+- **`--check` failed straight after `generate` or `--update` on an untouched team (`drift.py`, `cli/generate.py`, `cli/render_pipeline.py`).** Four causes, all fixed. The manifest fingerprint included three values that change with the clock (`SECURITY_DATA_PAYLOAD_DIGEST`, `SECURITY_DATA_AGE_HOURS`, `SECURITY_DATA_FRESHNESS_STATUS`) and one read from disk by `--update` only (`existing_agent_slugs`), so it rarely matched the build log. And on frameworks that rename agent files (Claude and Goose, for example), the re-render comparison looked each agent up under its planned `.agent.md` name and never found it. `--check` now compares every rendered file with disk even when the fingerprint matches, so an edit inside a generated region is still reported. `FINGERPRINT_ALGO_VERSION` is now 2: the first `--check` on an existing team re-evaluates it once, and `--update` records the new baseline.
+- **`--coord-status --json` and `--coord-watch TEAM` crashed with `NameError` (`cli/app.py`).**
+- **`--sync-project-rules --check` and `--sync-carveouts --check` wrote files and exited 0 (`cli/parser_validate.py`).** Both combinations are now refused, naming `--dry-run`.
+- **A brief field of the wrong type ended in a traceback (`ingest.py`).** `project_goal`, `components` and `tools` are type-checked, and the error names the field.
 
 ## [1.5.0] - 2026-12-10
 
