@@ -160,7 +160,7 @@
     "agentteams/frameworks/_write_roots.py": "bfa42145214d90b29afd4b0b933721bb7176194edecb0f31dff6e03e294f1b4a",
     "agentteams/frameworks/goose_recipe_grants.py": "8404d8d445ea49d3010c79f3eb63995354a3f6b6d5cc6f248e8a3ecb323e9d32",
     "agentteams/frameworks/goose_tool_scoping.py": "f46c9fe0113caf84998b93b801ba60145d1f0fb62739857b9448c9c5e81e70fa",
-    "agentteams/frameworks/wasm.py": "ba6024046eae7f8d274f7127327445d18462e9d0e828ec7af5e0d56104736463",
+    "agentteams/frameworks/wasm.py": "06b7017fc09655c0f93350a26945a059c04772aa63971ea8c7ecd4be55685ed3",
     "agentteams/front_matter_baseline.py": "f26cb6ee781091f5ed59aac252814c862eb31e92ef33d752430139084d4267b2",
     "agentteams/front_matter_merge.py": "4bc7694ebc29d2e841d07c8faee4d05433f33eadb570d1810cb4553c112689b9",
     "agentteams/front_matter_reconcile.py": "34b23b0ffd3b0441c13836f53cac2deda5ae971d6b107219a9c821d08843c759",
