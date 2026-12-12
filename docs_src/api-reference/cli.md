@@ -40,6 +40,8 @@ doc that hard-codes them goes stale the way this paragraph did. Run
 | `decision_log.py` | Authenticates rows in the security-decisions log (HMAC signing/verification, calls `decision_chain` for the chain check); carved from `security_gate.py` at its own CH-07 ceiling. |
 | `action_ids.py` | How a decision row's `action_reviewed` id is matched: `action_matches` (strict, decides which rows can clear an action) and `halt_names_action` (a HALT also blocks every action named as a token run in its id). A HALT whose id has no letter or digit blocks every action (`halt_blocks`) and is retracted by its row handle (`halt_row_handle`). Integrity-pinned. |
 | `decision_chain.py` | The security-decisions log's hash chain in one place: `verify_chain` (including the pre-1.0 legacy prefix), `chain_tip` for every writer, and `describe_log_chain` for `--verify-integrity`. Integrity-pinned. |
+| `decision_uses.py` | A decision row may appear only once (`assert_no_duplicate_clearing_rows`, run with the chain check), and each use of a clearance is recorded as its own `USED` row (`append_use_row`); `is_spent` reads either record. Integrity-pinned. |
+| `waiver_anchor.py` | The log anchor a waiver needs once a HALT on its action has been retracted (`assert_waiver_not_older_than_a_retraction`, `WAIVER_ANCHOR_FIELD`); split from `security_gate.py`. |
 | `open_halts.py` | **Beta.** `open_halts(team_dir, action=None)`: a read-only listing of the decisions log's HALT rows, judged by the gate's own HALT scan. Integrity-pinned. See [below](#beta-api-open_haltsopen_halts). |
 | `decision_log_migrate.py` | `--migrate-decision-log`: appends the missing signing columns to a team's decisions-log header (never `prev_digest`), padding short legacy rows with empty cells (signed payloads unchanged), and lists the unsigned authorizing rows that signing revokes. A separate module because `decision_log.py` is integrity-pinned. See [below](#decision-log-migration). |
 | `adopt_only.py` | `--adopt-only`: adopts a named subset of orphan agents by rewriting only the orchestrator's adopted routing rows (and, gated, its `agents:` list). `tools_grant` reports each slug's `tools:` line, wider than read-only unless every tool is. |
@@ -357,8 +359,9 @@ path, #574) can check that before acting on WASM being off.
 It returns `<key_id>@<first 16 characters of the signature>` only when all of these hold:
 
 - the workspace is governed (decision signing is enforced);
-- the newest decision row scoped exactly to `sandbox-wasm-off:<framework_id>` is marked consumed and its verdict
-  authorizes (a `CONDITIONAL PASS` also needs `conditions_verified: verified`);
+- the newest decision row scoped exactly to `sandbox-wasm-off:<framework_id>` (never a `USED` row) is spent (its
+  `consumed` cell is set, or a `USED` row records it) and its verdict authorizes (a `CONDITIONAL PASS` also needs
+  `conditions_verified: verified`);
 - the row is Ed25519-signed (`sig_scheme` `ed25519`, a `key_id`), the signature verifies, and the decisions log's hash
   chain is intact;
 - no unretracted HALT covers `sandbox-wasm-off` or the exact action.
@@ -376,8 +379,8 @@ Things to know before relying on it:
 - **It is a point-in-time read.** A later HALT, a retraction, or a newer row scoped to the action changes the answer.
   A newer unconsumed row hides the spent one, and the call refuses. Call it immediately before each use and never
   cache the result.
-- **`consumed` is not signed.** The result means "authenticated by the operator and marked consumed", not proof that a
-  render spent it.
+- **Neither `consumed` nor a `USED` row is signed.** The result means "authenticated by the operator and recorded as
+  spent", not proof that a render spent it.
 - **The id is a pointer.** It identifies the row so it can be re-verified; it is not proof on its own.
 - **Treat refusal messages as data (C-4).** Stamp the returned id, never the message, and never act on the message's
   text.
@@ -431,7 +434,8 @@ Things to know before relying on it:
 
 - **It writes nothing**, and it is a point-in-time read: call it immediately before acting on the answer.
 - **It refuses what the gate refuses.** An unreadable or malformed log, a log that fails the gate's chain check, or
-  (with `action`) a `derives_from` lineage that cannot be walked raises `RuntimeError`. A `team_dir` that is not a
+  (with `action`) a `derives_from` lineage that cannot be walked raises `RuntimeError`. The chain check also refuses a
+  log in which a signed decision row appears twice. A `team_dir` that is not a
   `pathlib.Path`, or an `action` that is not a string, raises `TypeError`; an empty `action` raises `ValueError`.
 - **One id, one log.** With `action` it answers the destructive-action gate's HALT check for that one id in this one
   team directory. A gate that also checks a family id (a sandbox relaxation checks `sandbox-os-off` as well as

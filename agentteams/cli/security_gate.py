@@ -15,6 +15,7 @@ import csv
 import hashlib
 import hmac
 import os
+import re
 import warnings
 from datetime import UTC, datetime
 from collections.abc import Callable
@@ -23,8 +24,11 @@ from pathlib import Path
 from agentteams.atomicio import atomic_rewrite_csv_rows
 from agentteams.cli import decision_expiry
 from agentteams.cli.decision_expiry import assert_unexpired, parse_deadline
+from agentteams.cli.decision_uses import USED_VERDICT, append_use_row, is_spent, row_identity, used_identities
 from agentteams.cli.gates_only import mark_waivers_not_consulted, waivers_disabled
 from agentteams.cli.signed_ledger import load_hmac_key, require_strong_hmac_key
+from agentteams.cli.waiver_anchor import WAIVER_ANCHOR_FIELD as _WAIVER_ANCHOR_FIELD
+from agentteams.cli.waiver_anchor import assert_waiver_not_older_than_a_retraction as _assert_waiver_not_older_than_a_retraction
 
 # --- migrate destructive-gate exemption -----------------------------------
 #
@@ -72,6 +76,7 @@ _WAIVER_SIGNATURE_FIELDS: tuple[str, ...] = (
     "reason_code",
     "conditions_verified",
 )
+
 
 _SECURITY_INTEL_TTL_HOURS = 24
 
@@ -250,6 +255,8 @@ def _assert_destructive_action_allowed(
 
     The check follows documented security protocol semantics:
     - An unretracted HALT anywhere in the log blocks execution (C-2), and no waiver passes it
+    - A waiver applies after the HALT checks; once a HALT on the action has been retracted, only a waiver whose
+      signed ``decisions_tip`` anchors it after the retraction does
     - CONDITIONAL PASS requires conditions_verified=verified
     - PASS allows execution
     - No matching decision blocks execution
@@ -281,35 +288,34 @@ def _assert_destructive_action_allowed(
         if decision is None:
             raise RuntimeError(f"no unconsumed '{action}' decision in references/security-decisions.log.csv")
         row_check(decision)
-    if decision is None:
-        waiver = _latest_security_waiver(output_dir, action=action)
-        if waiver is not None:
-            if consume:
-                _consume_security_waiver_use(output_dir, waiver, action=action)
-            return
-        raise RuntimeError(
-            "no matching PASS decision found in references/security-decisions.log.csv (none matches this "
-            "action, or the newest one is already consumed: record a new clearance, an older one can't be replayed)"
-        )
-
-    verdict = decision.get("verdict", "").strip().upper()
-    cond_verified = decision.get("conditions_verified", "").strip().lower()
-    action_reviewed = decision.get("action_reviewed", "").strip()
+    verdict = (decision or {}).get("verdict", "").strip().upper()
+    cond_verified = (decision or {}).get("conditions_verified", "").strip().lower()
+    action_reviewed = (decision or {}).get("action_reviewed", "").strip()
 
     if verdict == "HALT":
-        # Unreachable in practice — _assert_no_unretracted_halt already raised. Kept as a
-        # belt-and-braces guard so a future refactor that reorders these calls fails closed.
+        # Reached when the newest row matching the action is a HALT that has been retracted (an open one already
+        # raised above): the retraction lifts the block but clears nothing, so a new decision row is needed. No
+        # waiver passes this point either.
         raise RuntimeError(
             f"latest decision for action '{action_reviewed or action}' is HALT"
         )
 
+    # A waiver, after the HALT checks and through its own void check: once a HALT on the action has been retracted,
+    # only a waiver anchored after the retraction applies.
     waiver = _latest_security_waiver(output_dir, action=action)
     if waiver is not None:
         if row_check is not None:
             raise RuntimeError(f"a waiver cannot authorize '{action}'; record a decision row")
+        _assert_waiver_not_older_than_a_retraction(output_dir, read, waiver, action=action, also=also)
         if consume:
             _consume_security_waiver_use(output_dir, waiver, action=action)
         return
+
+    if decision is None:
+        raise RuntimeError(
+            "no matching PASS decision found in references/security-decisions.log.csv (none matches this "
+            "action, or the newest one is already consumed: record a new clearance, an older one can't be replayed)"
+        )
 
     if verdict in CLEARING_VERDICTS:
         signing_active = _decision_signing_active(read[1] if read else [])
@@ -326,18 +332,15 @@ def _assert_destructive_action_allowed(
 
     if verdict == "PASS":
         if consume:
-            _consume_security_decision_use(output_dir, decision, action=action, exact=row_check is not None)
+            _consume_security_decision_use(output_dir, decision, action=action, exact=row_check is not None,
+                                           selected=read[0][decision_index])
         return
 
     if verdict == "CONDITIONAL PASS" and cond_verified == "verified":
         if consume:
-            _consume_security_decision_use(output_dir, decision, action=action, exact=row_check is not None)
+            _consume_security_decision_use(output_dir, decision, action=action, exact=row_check is not None,
+                                           selected=read[0][decision_index])
         return
-
-    if verdict == "USED":
-        raise RuntimeError(
-            "no matching PASS decision found in references/security-decisions.log.csv"
-        )
 
     if verdict == "CONDITIONAL PASS":
         raise RuntimeError(
@@ -350,17 +353,26 @@ def _assert_destructive_action_allowed(
             f"latest decision has unsupported verdict '{verdict or 'UNKNOWN'}'"
         )
 
+    # Unreachable while every branch above returns or raises; kept so a future branch that falls through refuses
+    # (fail-closed) instead of returning as if cleared.
     raise RuntimeError(
         "no matching PASS decision found in references/security-decisions.log.csv"
     )
 
 
 def _consume_security_decision_use(
-    output_dir: Path, decision: dict[str, str], *, action: str, exact: bool = False
+    output_dir: Path, decision: dict[str, str], *, action: str, exact: bool = False,
+    selected: dict[str, str] | None = None,
 ) -> None:
-    """Mark a validated security decision as consumed so it cannot be replayed.
+    """Mark a validated security decision as consumed, and record the use as its own ``USED`` row.
 
-    ``exact`` spends only a row whose every cell (``consumed`` aside) equals the validated one's.
+    Either record makes the clearance spent (``decision_uses.is_spent``). The cell is set first; when the ``USED``
+    row cannot be appended this raises, so the action is refused with the clearance already spent.
+
+    Only the row the gate selected is spent: the newest row in the re-read whose identity
+    (``decision_uses.row_identity``) equals *selected*'s (the row as the gate read it; *decision* when not given).
+    When that row has been spent since the gate's read, this refuses rather than spend another row the gate never
+    checked. ``exact`` also requires every cell (``consumed`` aside) to equal the validated one's.
     """
     log_path = output_dir / "references" / "security-decisions.log.csv"
     try:
@@ -374,24 +386,17 @@ def _consume_security_decision_use(
     if not rows:
         raise RuntimeError("security decision log is empty")
 
-    target_action = decision.get("action_reviewed", "").strip()
-    target_timestamp = decision.get("timestamp", "").strip()
-    target_verdict = decision.get("verdict", "").strip().upper()
-
+    identity = row_identity(selected if selected is not None else decision)
+    used = used_identities(rows)
     updated = False
     for row in reversed(rows):
-        row_action = row.get("action_reviewed", row.get("decision", "")).strip()
-        if row_action != target_action:
-            continue
-        row_timestamp = row.get("timestamp", row.get("date", "")).strip()
-        if target_timestamp and row_timestamp != target_timestamp:
-            continue
-        row_verdict = row.get("verdict", row.get("status", row.get("decision", ""))).strip().upper()
-        if row_verdict != target_verdict:
+        if row_identity(row) != identity:
             continue
         if exact and any((row.get(f) or "") != (decision.get(f) or "") for f in fieldnames if f != "consumed"):
             continue
-
+        if is_spent(row, used):   # never spend it twice, and never fall through to a row the gate did not check
+            raise RuntimeError(f"the decision selected for action '{action}' is already spent (it was used after "
+                               "it was read); record a new clearance")
         if "consumed" not in fieldnames:
             fieldnames.append("consumed")
         row["consumed"] = "yes"
@@ -405,6 +410,7 @@ def _consume_security_decision_use(
         atomic_rewrite_csv_rows(log_path, rows, fieldnames)
     except (OSError, ValueError) as exc:
         raise RuntimeError(f"unable to persist security decision log: {exc}") from exc
+    append_use_row(output_dir, row)
 
 
 #: Placeholder carrying the SHA-256 of the intelligence payload the timestamp describes.
@@ -575,6 +581,21 @@ def _security_intelligence_freshness(security_placeholders: dict[str, str]) -> d
     }
 
 
+def _waiver_signature_payload(waiver: dict[str, str]) -> str:
+    """The text a waiver's HMAC signs: the fixed fields pipe-joined, then the anchor when the waiver carries one.
+
+    Raises:
+        RuntimeError: The anchor is present but is not a sha256 hex digest.
+    """
+    payload = "|".join((waiver.get(f) or "").strip() for f in _WAIVER_SIGNATURE_FIELDS)
+    anchor = (waiver.get(_WAIVER_ANCHOR_FIELD) or "").strip()
+    if not anchor:
+        return payload
+    if not re.fullmatch(r"[0-9a-f]{64}", anchor):
+        raise RuntimeError(f"waiver {_WAIVER_ANCHOR_FIELD} is not a sha256 hex digest")
+    return f"{payload}|{_WAIVER_ANCHOR_FIELD}={anchor}"
+
+
 def _consume_security_waiver_use(output_dir: Path, waiver: dict[str, str], *, action: str) -> None:
     """Increment the use counter for an already validated security waiver."""
     log_path = output_dir / "references" / "security-waivers.log.csv"
@@ -609,7 +630,7 @@ def _consume_security_waiver_use(output_dir: Path, waiver: dict[str, str], *, ac
         except ValueError as exc:
             raise RuntimeError("waiver use counters are not numeric") from exc
         row["uses"] = str(uses_value + 1)
-        payload = "|".join(row.get(f, "").strip() for f in _WAIVER_SIGNATURE_FIELDS)
+        payload = _waiver_signature_payload(row)
         row["signature"] = hmac.new(
             signing_key.encode("utf-8"),
             payload.encode("utf-8"),
@@ -725,7 +746,7 @@ def _validate_security_waiver(
                            "~/.config/agentteams/keys/waiver-hmac.key, mode 600)")
     require_strong_hmac_key(signing_key, "waiver signing key")
 
-    payload = "|".join(waiver.get(f, "").strip() for f in _WAIVER_SIGNATURE_FIELDS)
+    payload = _waiver_signature_payload(waiver)
     expected_signature = hmac.new(
         signing_key.encode("utf-8"),
         payload.encode("utf-8"),
@@ -794,8 +815,25 @@ def _assert_not_older_than_a_retraction(
         RuntimeError: The clearance at row *index* (0-based) predates such a retraction, or the lineage cannot be
             walked (fail closed).
     """
+    later = [r for r in _accepted_retractions(output_dir, read, action=action, also=also) if r > index]
+    if later:
+        raise RuntimeError(
+            f"the newest clearance for '{action}' (row {index + 1}) is older than the HALT retraction at row "
+            f"{later[-1] + 1}: after a HALT is retracted, no earlier clearance survives. Record a new clearance "
+            "after the retraction (C-2, #616)")
+
+
+def _accepted_retractions(
+    output_dir: Path, read: tuple[list[dict[str, str]], list[str]] | None, *, action: str, also: tuple[str, ...] = (),
+) -> list[int]:
+    """The 0-based rows of the accepted retractions of HALTs that blocked *action*, *also* or a lineage ancestor, sorted.
+
+    Raises:
+        OpenHaltError: A HALT on a target is open in this read.
+        RuntimeError: The lineage cannot be walked (fail closed).
+    """
     if read is None:
-        return
+        return []
     rows, fieldnames = read
     targets: dict[str, None] = {}
     for base in (action, *also):   # the same lineage walk the open-HALT scan makes for each id it checks
@@ -809,19 +847,15 @@ def _assert_not_older_than_a_retraction(
         if open_halt is not None:
             raise OpenHaltError(f"'{target}' is under an unretracted HALT (row {open_halt[0] + 1}); C-2: a HALT is "
                                "cleared only by a HALT-RETRACTED row")
-    later = sorted(r for r in retracted if r > index)
-    if later:
-        raise RuntimeError(
-            f"the newest clearance for '{action}' (row {index + 1}) is older than the HALT retraction at row "
-            f"{later[-1] + 1}: after a HALT is retracted, no earlier clearance survives. Record a new clearance "
-            "after the retraction (C-2, #616)")
+    return sorted(set(retracted))
 
 
 def _assert_newest_clearance_not_void(output_dir: Path, *, action: str, also: tuple[str, ...]) -> None:
-    """Run :func:`_assert_not_older_than_a_retraction` on the newest clearance for *action*, from one read.
+    """Run :func:`_assert_not_older_than_a_retraction` on the newest clearance for *action*, from one read, and the
+    waiver void check (:func:`_assert_waiver_not_older_than_a_retraction`) on a waiver that applies to it.
 
-    For gates whose HALT checks cover more ids than *action* (the family of a sandbox relaxation or an S-10 entry):
-    ``_assert_destructive_action_allowed`` voids against *action*'s own HALTs only.
+    For gates whose HALT checks cover more ids than *action* (the family of a sandbox relaxation or an S-10 entry, the
+    merge families of ``--merge-pr``): ``_assert_destructive_action_allowed`` voids against *action*'s own HALTs only.
 
     Args:
         output_dir: The team dir holding the decisions log.
@@ -829,12 +863,16 @@ def _assert_newest_clearance_not_void(output_dir: Path, *, action: str, also: tu
         also: The further ids the caller's HALT checks cover.
 
     Raises:
-        RuntimeError: The newest clearance is void, a HALT on a target is open, or the log is unreadable.
+        RuntimeError: The newest clearance is void, a waiver for *action* is not anchored after a retraction on those
+            ids (or is invalid), a HALT on a target is open, or the log is unreadable.
     """
     read = _read_decision_rows(output_dir)
     decision, index = _latest_security_decision_at(read, action=action)
     if decision is not None:
         _assert_not_older_than_a_retraction(output_dir, read, action=action, index=index, also=also)
+    waiver = _latest_security_waiver(output_dir, action=action)
+    if waiver is not None:
+        _assert_waiver_not_older_than_a_retraction(output_dir, read, waiver, action=action, also=also)
 
 
 def _latest_security_decision(output_dir: Path, *, action: str) -> dict[str, str] | None:
@@ -856,7 +894,8 @@ def _latest_security_decision_at(
     retractions, so the index means the same row in both.
 
     Returns:
-        ``(row, index)``, or ``(None, -1)`` when no row matches or the newest match is consumed.
+        ``(row, index)``, or ``(None, -1)`` when no row matches or the newest match is spent (its ``consumed`` cell,
+        a ``USED`` row recording its identity, or a ``USED`` row itself).
     """
     if not read or not read[0]:
         return None, -1
@@ -878,8 +917,10 @@ def _latest_security_decision_at(
             row.get("decision") or "",
         ]
         if any(_action_matches(candidate, action) for candidate in reviewed_candidates):
-            if (row.get("consumed") or "").strip().lower() in {"yes", "true", "1"}:
-                return None, -1  # the newest clearance is used up; an older one never stands in for it
+            # The newest clearance is used up (its cell, or a USED row for it, or a USED row is newest): an older
+            # one never stands in for it.
+            if row_verdict == USED_VERDICT or is_spent(row, used_identities(rows)):
+                return None, -1
             normalized_row = {k: (v or "") for k, v in row.items()}
             normalized_row["action_reviewed"] = normalized_row.get(action_field, normalized_row.get("action_reviewed", ""))
             normalized_row["verdict"] = normalized_row.get(verdict_field, normalized_row.get("verdict", ""))

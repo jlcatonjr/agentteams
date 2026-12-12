@@ -39,6 +39,7 @@ from agentteams.cli.decision_lineage import (  # noqa: F401  (re-exported: tests
 from agentteams.cli.clearance_binding import lstat_or_none  # not Path.exists(): False on any OSError (3.14, C-2)
 from agentteams.cli.decision_expiry import EXPIRES_AT_FIELD
 from agentteams.cli.decision_text import TEXT_DIGEST_FIELD, assert_text_bound, bind_text_digest
+from agentteams.cli.decision_uses import assert_no_duplicate_clearing_rows
 from agentteams.cli.effect_classifier import (
     EffectClassifierError,
     non_eligibility_reason,
@@ -754,9 +755,11 @@ def _assert_decision_chain_intact(rows: list[dict[str, str]], fieldnames: list[s
 
     A log with no ``prev_digest`` column is unchained and passes: chaining is opt-in the same
     way signing is, so an existing log keeps working until it is migrated. The rule, including
-    the pre-1.0 legacy prefix, lives in :mod:`agentteams.cli.decision_chain`.
+    the pre-1.0 legacy prefix, lives in :mod:`agentteams.cli.decision_chain`. A signed clearing row may appear only
+    once (:mod:`agentteams.cli.decision_uses`).
     """
     verify_chain(rows, fieldnames, signing_active=_decision_signing_active(fieldnames))
+    assert_no_duplicate_clearing_rows(rows)
 
 
 def _read_decision_rows(output_dir: Path) -> tuple[list[dict[str, str]], list[str]] | None:
