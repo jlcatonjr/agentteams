@@ -132,7 +132,7 @@ are facts carried into every edition, not caveats to be softened:
 A reviewer should treat these four sentences as the load-bearing residual-risk
 list for the whole system.
 
-**Source.** `SECURITY.md` §threat-model; `agentteams/cli/security_gate.py:1-10`;
+**Source.** `SECURITY.md` §threat-model; `agentteams/cli/security_gate.py` (module docstring);
 `agentteams/templates/universal/hooks/constitutional-gate.py:1-49`;
 `agentteams/templates/universal/security-infrastructure-layers.reference.template.md:31-44`.
 Full treatment: Edition R, S2.

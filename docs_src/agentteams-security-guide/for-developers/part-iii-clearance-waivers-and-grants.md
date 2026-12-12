@@ -19,11 +19,11 @@ cross-workspace analogue of a waiver
 instrument is consulted for it (`agentteams/cli/grants.py:47-48`).
 
 **One shared trust model — symmetric HMAC, fail-closed**
-(`agentteams/cli/signed_ledger.py:9-14`): keyed HMAC-SHA256 over an ordered field
+(`agentteams/cli/signed_ledger.py` (module docstring)): keyed HMAC-SHA256 over an ordered field
 list, an ISO-8601 expiry check, and a symlink/`..`-safe containment test. Each
 instrument uses its own key (`AGENTTEAMS_WAIVER_SIGNING_KEY`,
 `AGENTTEAMS_GRANT_SIGNING_KEY`; decision-signing when active,
-`agentteams/cli/security_gate.py:39-69`), or its fingerprint-pinned key file in
+`agentteams/cli/decision_log.py` (`_decision_signing_active`)), or its fingerprint-pinned key file in
 `~/.config/agentteams/keys/`. **No key ⇒ fails closed** — it refuses rather than
 proceeding unsigned.
 
@@ -41,7 +41,7 @@ Every sentinel verdict — including PASS — appends a row to
 `references/security-decisions.log.csv`. Current schema is **9 columns**:
 `date,plan_slug,step,decision,status,conditions,conditions_verified,evidence,owner`.
 A legacy 6-column schema is still accepted by a schema-kind detector
-(`agentteams/cli/decision_log.py:22-63`).
+(`agentteams/cli/decision_log.py` (`_security_decision_schema_kind`)).
 
 The destructive gate consults this log as the clearance engine:
 
@@ -51,10 +51,10 @@ The destructive gate consults this log as the clearance engine:
 | **PASS** (matching, unconsumed) | Allows |
 | **CONDITIONAL PASS**, `conditions_verified == "verified"` | Allows |
 | **CONDITIONAL PASS**, not verified | Blocks **"as if HALT"** |
-| Row already consumed | Skipped — a clearance **cannot be replayed** |
+| Row already used (its `consumed` cell, or a `USED` row recording it) | Never clears again; a signed clearing row that appears twice refuses the log |
 
-HALT-first, replay-proof logic: `agentteams/cli/security_gate.py:96-259`;
-consumption bookkeeping: `agentteams/cli/security_gate.py:619-659`. Fail-closed
+HALT-first, replay-proof logic: `agentteams/cli/security_gate.py` (`_assert_destructive_action_allowed`);
+consumption bookkeeping: `agentteams/cli/security_gate.py` (`_consume_security_decision_use`). Fail-closed
 throughout.
 
 **Pre-Execution Security Check (⚙ orchestrator procedure).** For any CONDITIONAL
@@ -66,14 +66,15 @@ This mirrors the code check; it is not a second code control.
 
 **Inspect without spending:** `check_clearance()` reports what a clearance
 *would* do, consuming nothing
-(`agentteams/cli/decision_log.py:187-234`). An authorizing PASS/CONDITIONAL PASS
+(`agentteams/cli/security_gate.py` (`check_clearance`)). An authorizing PASS/CONDITIONAL PASS
 row must be issued by an **approved author** and carry a valid signature when
 decision-signing is active.
 
 **Honest ceiling.** The log makes verdicts *durable, ordered, replay-proof*; it
 does not make them *correct* (S5). Its guarantee is bookkeeping integrity — a
-spent clearance can't be reused, a HALT can't be outvoted — not verdict
-soundness.
+spent clearance isn't reused (within the limits in
+[known limitations](../../known-limitations.md#the-record-of-a-spent-clearance-can-be-lost-on-an-unchained-log-or-from-the-end-of-the-log)),
+a HALT can't be outvoted — not verdict soundness.
 
 ## Signed waivers  ✅ {#S9}
 
@@ -85,7 +86,7 @@ kept in `references/security-waivers.log.csv`. It **never overrides a HALT**.
 / first approver), **not shipped**. Their absence in a fresh tree is expected —
 do not read "no waivers file" as "waivers disabled."
 
-**Validity requires all of** (`agentteams/cli/security_gate.py:511-616`):
+**Validity requires all of** (`agentteams/cli/security_gate.py` (`_validate_security_waiver`)):
 
 | Requirement | Meaning |
 |---|---|
@@ -96,11 +97,14 @@ do not read "no waivers file" as "waivers disabled."
 | `expires_at` in the future | **time-bounded** |
 | `uses < max_uses` | **use-counted** |
 | Verifying HMAC-SHA256 signature | over business fields, excluding `timestamp`/`signature` |
+| After a HALT retraction: a `decisions_tip` anchor after it | once a HALT on the action has been retracted, only a waiver anchored in the decisions log after the retraction applies |
 
 On consumption `uses` is incremented and the row **re-signed**
-(`agentteams/cli/security_gate.py:430-477`) — because `uses` is a signed field, a
-tampered counter invalidates the row. Missing signing key ⇒ **fail-closed**
-(`agentteams/cli/signed_ledger.py:40-92`).
+(`agentteams/cli/security_gate.py` (`_consume_security_waiver_use`)) — because `uses` is a signed field, a
+tampered counter invalidates the row (use-counting has limits; see
+[known limitations](../../known-limitations.md#a-waivers-use-count-is-kept-in-the-waiver-log-only)).
+Missing signing key ⇒ **fail-closed**
+(`agentteams/cli/signed_ledger.py` (`load_hmac_key`)).
 
 **The command:**
 
@@ -110,7 +114,7 @@ agentteams --verify-waivers
 
 A **read-only audit** — validates every row without consuming any, one
 `valid`/`invalid`+reason line per row
-(`agentteams/cli/security_gate.py:39-69`).
+(`agentteams/cli/security_gate.py` (`verify_waivers`)).
 
 **Honest ceiling — what it costs.** Every waiver guarantee is symmetric-HMAC
 bounded (S7): the signature stops a keyless forger, not a key-holder. Scope,
@@ -176,7 +180,7 @@ boundary engages only when you regenerate with the sandbox on.
 
 **Sources for Part III.**
 `agentteams/cli/grants.py:1-49,74-120,223-354,425-452,541-635,712-902`;
-`agentteams/cli/security_gate.py:39-69,96-259,430-477,511-616,619-659`;
-`agentteams/cli/decision_log.py:22-63,187-234`;
-`agentteams/cli/signed_ledger.py:9-14,40-92`;
+`agentteams/cli/security_gate.py` (`verify_waivers`, `_assert_destructive_action_allowed`, `_consume_security_waiver_use`, `_validate_security_waiver`, `_consume_security_decision_use`);
+`agentteams/cli/decision_log.py` (`_security_decision_schema_kind`, `_assert_authorizing_row_is_authentic`);
+`agentteams/cli/signed_ledger.py` (module docstring, `load_hmac_key`);
 `agentteams/templates/universal/orchestrator.template.md:339-350`.

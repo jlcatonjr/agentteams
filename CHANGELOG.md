@@ -6,6 +6,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-11
+
+Security patch release on the `release/1.5` line. There is no 1.5.1 release: the `v1.5.1` tag names the same commit
+as `v1.5.0` and carries no change, as `v1.4.5` does for `v1.4.4`. Tags are immutable, so both stay; install
+`v1.5.2`. `v1.5.0` was tagged unsigned; `v1.5.2` is signed.
+
+### security (a waiver for an action whose HALT was retracted needs a log anchor)
+
+- **New waiver column:** `decisions_tip`, the chain digest of the decisions log's last row when the waiver is
+  issued. It is signed (appended to the payload as `|decisions_tip=<digest>`) only when non-empty, so existing
+  waivers keep verifying.
+- **After a retraction:** once the decisions log holds an accepted retraction of a HALT that blocked an action (on
+  the action, a family it belongs to, or a `derives_from` ancestor), the destructive-action gate accepts a waiver for
+  that action only when its `decisions_tip` names exactly one row of a chained log, outside a legacy unchained
+  prefix, with no such retraction after it. Gates whose HALT checks cover further ids (`--merge-pr`'s merge
+  families) apply the same check over those ids. The waiver check now runs after the HALT checks and through this
+  void check, never before it; an open HALT is still checked first of all. When the newest unspent row matching
+  the action is itself a HALT that was retracted, even an anchored waiver is refused until a new decision row is
+  recorded, as before. A row marked spent is not selected, also as before, and the anchor check then applies alone.
+- **Who notices:** a team that relies on an unanchored waiver for an action whose HALT has been retracted: the gate
+  now refuses it, and a new anchored waiver is needed (the security hardening guide shows how). A waiver for an
+  action with no retraction works as before. The stale-intelligence gate's waivers are unchanged.
+- **Newly accepted, one case:** a waiver signed over the anchored payload (`|decisions_tip=<digest>` appended) now
+  verifies; making one needs the waiver signing key. Everything else only refuses more.
+
+### security (a decision row may appear only once, and each use of a clearance is recorded as its own row)
+
+- **One row, once:** every gate now refuses a decisions log in which a signed PASS or CONDITIONAL PASS row appears
+  more than once (the same signed payload and signature; the signature is compared as the verifier reads it, so
+  hex case does not make two rows different). The refusal, `--verify-integrity` (which fails) and
+  `--migrate-decision-log --dry-run` name both rows and their file lines. To recover, the operator removes one
+  copy outside any agent session (an agent must not edit the decisions log). Keep the copy whose `consumed` cell is set
+  if either copy has one, so a clearance spent before the upgrade does not become usable again; otherwise remove the
+  later copy. Commit the log first so the removal is a one-row diff, record the reason, then confirm with `--verify-integrity`, since on a chained log removing a row can
+  break a link. To record the same decision twice on purpose, give the second row a distinct timestamp. Unsigned rows
+  are not compared.
+- **A use is its own row:** spending a clearance still sets the row's `consumed` cell, and now also appends a `USED`
+  row through the append-only log writer. It repeats the clearance's action id, names the clearance (a sha256 of its
+  signed payload and signature) in `conditions_verified`, and carries the chain link in `prev_digest` where the log
+  has that column. A clearance is spent while either record says so. The gate, the sandbox spent-row check and the
+  migration's list of rows it would revoke all read a `USED` row as spent, and none of them takes a `USED` row for
+  the newest decision on an action. Spending, including the exact path a caller's own row check uses (`--reconcile-apply`),
+  marks only the row the gate selected (the same row identity) and refuses when that row has been spent since the
+  gate read it; it never spends another row in its place.
+- **Who notices:** a team whose log already holds a repeated signed clearing row, because every gate refuses until
+  the repeat is removed. This includes a signed log without a `prev_digest` column whose rows carry date-only stamps,
+  where the same PASS was recorded twice on one day: the two rows are identical. Anyone reading the log sees one
+  `USED` row per spent clearance. A sandbox exception-registry entry bound to a decision row whose signature was
+  written by hand in upper case no longer matches its row and lapses; a freshly signed decision for the relaxation
+  replaces it on the next render.
+- **Newly accepted, one case:** the sandbox spent-row check (`spent_off_decision` and the stale-evidence excuse)
+  accepts a `USED` row recording the use where it used to require the `consumed` cell. Both records are unsigned.
+  Everything else only refuses more. The limits are in the known-limitations page.
 ### security (key retirement now applies to the user-level verify-key store)
 
 `--retire-verify-key` (added in 1.4.0) did not reach keys loaded from `~/.config/agentteams/verify-keys/`:
