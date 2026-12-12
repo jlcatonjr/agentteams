@@ -103,7 +103,8 @@ Keep your `--config` and optional `--watchlist` files **outside every git worktr
    ```
 
 6. **Optional: wake your team when a blocker clears.** Add `"wake": {"enabled": true, "bus_dir": "...", "team": "<your-team-id>"}`
-   to the config and re-run `install`. A cleared blocker then enqueues one fixed-text notice on the coordination bus;
+   to the config and re-run `install`. `install` asks which agent should take over: `none`, or `antigravity` if you
+   run the coordination daemon with `--idle-wakeup --execute`. A cleared blocker then enqueues one fixed-text notice on the coordination bus;
    a session waiting in `coord wait` returns at once, and the Step 3 hooks show it at the next turn. Coauthor activity
    never wakes anyone. See [the API page](api-reference/collab-watch.md).
 

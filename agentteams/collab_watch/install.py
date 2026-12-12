@@ -10,7 +10,9 @@ The operator runs it once, from their own terminal. It refuses inside an agent s
    SEC-2026-11-30-collab-watch-design, 3 and 11). With ``reviewer.enabled`` on macOS, Goose's path, version and
    sha256 go into ``reviewer.goose`` after Rule S-10's check (``--repin-goose`` accepts a changed hash), then the
    provider disclosure is shown and the model key is stored through the keychain's own prompt
-   (:mod:`agentteams.collab_watch.review_install`; SEC-2026-11-30-collab-watch-reviewer-design).
+   (:mod:`agentteams.collab_watch.review_install`; SEC-2026-11-30-collab-watch-reviewer-design). With ``wake.enabled``,
+   the operator is asked which agent program a wake hands over to (:func:`choose_responder`), and the answer goes into
+   the snapshot's config as ``wake.responder`` (SEC-2026-12-12-collab-watch-wake-provider-design, condition 8).
 2. **Snapshot.** The state root (0700, refused in a git worktree) and its ``snapshots/`` directory are created if
    missing. The installed ``agentteams`` package (schemas included), the pinned config and the rendered ``send.sh``
    are written into a new venv-backed snapshot there, recorded in a sha256 manifest and sealed read-only
@@ -66,6 +68,55 @@ SNAPSHOTS = "snapshots"
 RUN_TIMEOUT_S = 300
 INSTALLED, CHECK_FAILED, REFUSED, PARTIAL = 0, 1, 2, 3
 _SH_UNSAFE = re.compile(r"[\"$`\\\x00-\x1f\x7f]")
+
+
+RESPONDER_QUESTION = (
+    "Which agent program should take over when a watched blocker clears?\n"
+    "(This is separate from the reviewer's model provider{reviewer}.)\n"
+    "  [1] none: the notice waits on the coordination bus for `coord wait` or your next hooked prompt\n"
+    "  [2] antigravity: the coordination daemon opens a new Antigravity conversation (needs the daemon run with\n"
+    "      --idle-wakeup --execute; health reports it when it isn't)\n"
+    "  Claude Code, Codex, Copilot CLI and Goose as headless responders are not available yet.\n"
+    "Choose 1 or 2 [{default}]: ")
+_RESPONDER_ANSWERS = {"1": "none", "none": "none", "2": "antigravity", "antigravity": "antigravity"}
+
+
+def choose_responder(raw: dict[str, Any], cfg: dict[str, Any], *, ask: Callable[[str], str],
+                     out: Callable[[str], None]) -> dict[str, Any]:
+    """Ask the operator which agent program a wake hands over to, and write it into the config to be sealed.
+
+    Asked only when the config's wake is on (SEC-2026-12-12-collab-watch-wake-provider-design, condition 8). An empty
+    answer keeps the config's value (``none`` unless it sets one). The answer goes into the snapshot's config, so the
+    manifest sha256 covers it.
+
+    Args:
+        raw: The operator's config as parsed (copied, not changed).
+        cfg: Its validated form.
+        ask: Reads the operator's answer.
+        out: Shows a line.
+
+    Returns:
+        The raw config to seal, with ``wake.responder`` set when the wake is on; *raw* itself when it is off.
+
+    Raises:
+        InstallRefused: The answer is not one of the choices.
+    """
+    wk = cfg["wake"]
+    if not wk["enabled"]:
+        return raw
+    rv = cfg["reviewer"]
+    reviewer = f", currently {rv['provider']}" if rv.get("enabled") and rv.get("provider") else ""
+    answer = ask(RESPONDER_QUESTION.format(reviewer=reviewer, default=wk["responder"])).strip().lower()
+    choice = wk["responder"] if not answer else _RESPONDER_ANSWERS.get(answer)
+    if choice is None:
+        raise InstallRefused(f"not a responder choice: {clean_line(answer, 40)!r}; nothing was installed")
+    sealed = json.loads(json.dumps(raw))
+    sealed["wake"]["responder"] = choice
+    out(f"Wake responder: {choice}")
+    if choice == "antigravity":
+        out("  Run the coordination daemon with --idle-wakeup --execute for this to act; for example:")
+        out(f"  python -m agentteams.coord_daemon --bus-dir {wk['bus_dir']} --idle-wakeup --execute")
+    return sealed
 
 
 class InstallRefused(RuntimeError):
@@ -257,6 +308,8 @@ def run_install(config_path: Path, watchlist_path: Path | None, state_dir: Path 
         raw, cfg, interval = _prepare(config_path, watchlist_path, interval, platform, run, out, repin_gh,
                                       repin_goose)
         store_key(cfg, platform, ask=ask, out=out, interactive=interactive)
+        raw = choose_responder(raw, cfg, ask=ask, out=out)
+        cfg = validate_config(raw)
         root = check_state_dir(state_dir or default_state_dir(env, platform))
         parent = check_state_dir(root / SNAPSHOTS)
         package_dir = package_dir or Path(agentteams.__file__).resolve().parent

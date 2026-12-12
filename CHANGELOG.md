@@ -22,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   id set, so a crash loses nothing and sends the same set once. A failed enqueue is a reported poll error and the ids wait for
   the next run and that run is not counted healthy. The bus directory (and the team's directory in it, once it
   exists) must be owned by the current user, and be neither a symlink nor group- or world-writable.
+- **`install` asks which agent takes over** when the wake is on, and seals the answer as `wake.responder`: `none`
+  (the default) or `antigravity` (the coordination daemon's idle wakeup). `health` reports when `antigravity` would
+  do nothing: the daemon is not running, runs without `--idle-wakeup --execute`, or does not serve the team. The
+  daemon's heartbeat now records those two flags. The field is separate from the reviewer's model provider, and
+  `validate` refuses a provider name there. Headless Claude Code, Codex, Copilot CLI and Goose responders are
+  designed but not cleared, and are refused for now (SEC-2026-12-12-collab-watch-wake-provider-design).
 - `wake.py` is integrity-pinned (SEC-2026-12-12-collab-watch-wake-autosend-design, part A).
 
 ### added (Phase 2 storage modules: partitioned SQLite, Maildir drain, exclusive-profile guard, bounded schema validator; not yet wired in)

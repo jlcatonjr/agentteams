@@ -137,6 +137,29 @@ def _abs_path(value: Any, where: str) -> str:
     return value
 
 
+#: The agent programs a wake may hand over to today. ``none``: the notice waits for ``coord wait`` or the next hooked
+#: prompt. ``antigravity``: the coordination daemon's idle wakeup (run with ``--idle-wakeup --execute``).
+RESPONDERS = ("none", "antigravity")
+#: Headless responders designed but not yet cleared (SEC-2026-12-12-collab-watch-wake-provider-design, conditions
+#: 1-7); refused until they land.
+PLANNED_RESPONDERS = ("claude-code", "codex", "copilot-cli", "goose")
+
+
+def _responder(value: Any) -> str:
+    """``wake.responder``: which agent program takes over when a wake fires (not the reviewer's model provider)."""
+    from agentteams.collab_watch.providers import PROVIDERS
+
+    if value in RESPONDERS:
+        return value
+    if value in PLANNED_RESPONDERS:
+        raise ConfigError(f"wake.responder: {value!r} is not available yet (a headless responder needs its own "
+                          f"@security clearance); choose one of {RESPONDERS}")
+    if isinstance(value, str) and value in PROVIDERS:
+        raise ConfigError(f"wake.responder: {value!r} is a model provider for the reviewer (reviewer.provider), not "
+                          f"an agent program; choose one of {RESPONDERS}")
+    raise ConfigError(f"wake.responder: must be one of {RESPONDERS}")
+
+
 def _team(value: Any) -> str:
     """``wake.team`` under the coordination bus's own slug rule (one rule, kept in :mod:`agentteams.coord`)."""
     from agentteams.coord import validate_slug
@@ -315,10 +338,11 @@ def validate_config(raw: Any) -> dict[str, Any]:
         if backends["gh"]["sha256"] is None:
             raise ConfigError("tracking_issue: filing needs backends.gh.sha256 set; an unpinned gh follows its "
                               "package manager's symlink, so an unvetted upgrade would hold the write path")
-    wk = _keys(c.get("wake", {}), "wake", set(), {"enabled", "bus_dir", "team"})
+    wk = _keys(c.get("wake", {}), "wake", set(), {"enabled", "bus_dir", "team", "responder"})
     wake = {"enabled": _bool(wk.get("enabled", False), "wake.enabled"),
             "bus_dir": _abs_path(wk["bus_dir"], "wake.bus_dir") if "bus_dir" in wk else None,
-            "team": _team(wk["team"]) if "team" in wk else None}
+            "team": _team(wk["team"]) if "team" in wk else None,
+            "responder": _responder(wk.get("responder", "none"))}
     if wake["enabled"] and (wake["bus_dir"] is None or wake["team"] is None):
         raise ConfigError("wake: an enabled wake needs bus_dir and team")
     from agentteams.collab_watch.providers import ReviewerConfigError, validate_reviewer

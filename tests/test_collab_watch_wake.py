@@ -62,7 +62,7 @@ def _envelopes(bus: Path) -> list[dict]:
 
 
 def test_wake_is_off_by_default_and_needs_both_fields() -> None:
-    assert config()["wake"] == {"enabled": False, "bus_dir": None, "team": None}
+    assert config()["wake"] == {"enabled": False, "bus_dir": None, "team": None, "responder": "none"}
     for block in ({"enabled": True}, {"enabled": True, "bus_dir": "/b"}, {"enabled": True, "team": "t"}):
         with pytest.raises(cwc.ConfigError, match="wake"):
             cwc.validate_config(raw_config(wake=block))
@@ -254,3 +254,40 @@ def test_a_bus_refusal_is_a_wake_error(tmp_path: Path) -> None:
         raise ValueError("no")
     with pytest.raises(wake.WakeError, match="refused or failed"):
         wake.send_wake(_cfg(_bus(tmp_path)), ["blocker:a"], enqueue=refuse)
+
+
+# ------------------------------------------------------------------------------------------------ responder
+def test_the_responder_defaults_to_none_and_refuses_what_is_not_cleared() -> None:
+    assert config(wake={"enabled": True, "bus_dir": "/b", "team": "t"})["wake"]["responder"] == "none"
+    assert config(wake={"enabled": True, "bus_dir": "/b", "team": "t", "responder": "antigravity"})[
+        "wake"]["responder"] == "antigravity"
+    for value, why in (("claude-code", "not available yet"), ("goose", "not available yet"),
+                       ("openrouter", "model provider"), ("ollama", "model provider"), ("x", "must be one of"),
+                       (1, "must be one of")):
+        with pytest.raises(cwc.ConfigError, match=why):
+            cwc.validate_config(raw_config(wake={"responder": value}))
+
+
+def _antigravity(bus: Path):
+    return _cfg(bus) | {"wake": {"enabled": True, "bus_dir": str(bus), "team": "team-a", "responder": "antigravity"}}
+
+
+def test_health_says_when_antigravity_would_do_nothing(tmp_path: Path) -> None:
+    from agentteams import coord_daemon
+    from agentteams.collab_watch.cli import _daemon_heartbeat
+    from agentteams.collab_watch.health import responder_problems
+
+    bus = _bus(tmp_path)
+    cfg = _antigravity(bus)
+    assert responder_problems(cfg, _daemon_heartbeat(cfg)) == [
+        f"wake.responder is antigravity, but the coordination daemon is not running (no fresh heartbeat in {bus}); "
+        "wakes will only wait in the bus"]
+    coord_daemon.write_heartbeat(bus, teams=["team-a"], cycle=1)
+    (p,) = responder_problems(cfg, _daemon_heartbeat(cfg))
+    assert "--idle-wakeup --execute" in p
+    coord_daemon.write_heartbeat(bus, teams=["other"], cycle=2, idle_wakeup=True, execute=True)
+    (p,) = responder_problems(cfg, _daemon_heartbeat(cfg))
+    assert "does not serve team team-a" in p
+    coord_daemon.write_heartbeat(bus, teams=["team-a"], cycle=3, idle_wakeup=True, execute=True)
+    assert responder_problems(cfg, _daemon_heartbeat(cfg)) == []
+    assert responder_problems(_cfg(bus), None) == [] and responder_problems(config(), None) == []

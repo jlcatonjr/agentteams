@@ -54,6 +54,42 @@ def find_problems(cfg: dict[str, Any], data: dict[str, Any], now: _dt.datetime) 
     return problems
 
 
+#: How old the coordination daemon's heartbeat may be before ``antigravity`` counts as not running (the daemon
+#: writes one every poll, every few seconds by default).
+DAEMON_STALE_S = 300.0
+
+
+def responder_problems(cfg: dict[str, Any], heartbeat: dict[str, Any] | None) -> list[str]:
+    """Problems with the wake's responder: the chosen hand-over that would silently do nothing.
+
+    Args:
+        cfg: The validated config.
+        heartbeat: :func:`agentteams.coord_daemon.read_heartbeat`'s result for the wake's bus, or None when the wake
+            is off or the responder needs no daemon.
+
+    Returns:
+        One line per problem; empty when the responder can act (or none is chosen).
+
+    Raises:
+        Nothing.
+    """
+    wk = cfg["wake"]
+    if not wk["enabled"] or wk["responder"] != "antigravity":
+        return []
+    hb = heartbeat or {}
+    if hb.get("status") != "alive":
+        return ["wake.responder is antigravity, but the coordination daemon is not running (no fresh heartbeat in "
+                f"{wk['bus_dir']}); wakes will only wait in the bus"]
+    problems = []
+    if not (hb.get("idle_wakeup") and hb.get("execute")):
+        problems.append("wake.responder is antigravity, but the coordination daemon runs without --idle-wakeup "
+                        "--execute, so it wakes no session")
+    if wk["team"] not in (hb.get("teams") or []):
+        problems.append(f"wake.responder is antigravity, but the coordination daemon does not serve team "
+                        f"{wk['team']} (register it in teams.json)")
+    return problems
+
+
 def health_transition(data: dict[str, Any], problems: list[str], now: str) -> tuple[str, str] | None:
     """Record the health check and say whether a notice is due.
 

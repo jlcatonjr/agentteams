@@ -190,6 +190,16 @@ decides what a wake is about.
   earlier ids go out again in the larger message. After a state reset, baselined blockers never fire, so they never wake.
 - **The bus directory** must exist, be owned by the operator, and be neither a symlink nor group- or world-writable.
   The team's directory inside it is held to the same rule once it exists.
+- **Which agent takes over (`wake.responder`).** `install` asks, when the wake is on, which agent program a wake
+  hands over to, and seals the answer into the snapshot's config:
+  - `none` (the default): the notice waits on the bus for `coord wait` or the next hooked prompt.
+  - `antigravity`: the coordination daemon, run with `--idle-wakeup --execute`, opens a new Antigravity
+    conversation. `install` prints that command; `health` reports when the daemon is not running, runs without
+    those flags, or does not serve the team.
+
+  This is separate from `reviewer.provider`, the reviewer's model provider; `validate` refuses a model provider's
+  name here. Claude Code, Codex, Copilot CLI and Goose as headless responders are designed but not cleared
+  (SEC-2026-12-12-collab-watch-wake-provider-design), so `validate` refuses them for now.
   `team` follows the bus's slug rule (`a-z`, `0-9`, `.`, `_`, `-`; no `..`).
 
 ## Notice drafts and the operator-only send
@@ -551,6 +561,7 @@ Goose does with them.
 | `install.run_install(config_path, watchlist_path, state_dir, *, interval=None, ...) -> int`, `install.run_uninstall(state_dir, ...) -> int` | The operator-run installer, in the order above, and the printed removal commands. |
 | `terminal.check_operator_terminal(session=None, isatty=None)`, `terminal.session_from(env)` | The agent-session and tty refusal shared by `send` and `install` (`OperatorRefused`). |
 | `pins.pin_gh(gh, run, *, repin=False)`, `pins.pin_tools(raw, platform, run, *, repin_gh=False)`, `pins.auth_status_lines(text)`, `pins.find_tool(name)`, `install.render_send_sh(python, config)` | The `gh` pin (`PinRefused` on a changed gh without `--repin-gh`), the token-withholding auth display, the custody-checked lookup of git and notify-send, and `send.sh`'s rendering. |
+| `install.choose_responder(raw, cfg, *, ask, out) -> dict`, `health.responder_problems(cfg, heartbeat) -> list[str]` | The install-time responder question, and the health lines for a responder that would do nothing. |
 | `wake.is_blocker_id(value)`, `wake.wake_ids(entries)`, `wake.build_message(ids)`, `wake.check_bus_dir(path, team=None)`, `wake.send_wake(cfg, ids, *, enqueue=None) -> str` | The wake bridge: the blocker ids of delivered entries, the fixed subject, body and idempotency key, the bus directory's custody check, and the enqueue (`WakeError`). |
 | `wheel_record.check_package_record(package_dir) -> PackageSource` | A wheel install's dist-info `RECORD` digests, which the copy must match (`SnapshotError`). |
 | `snapshot.verify_snapshot(root, manifest_sha256, *, package_dir=None)`, `snapshot.check_package_source(package_dir, *, git) -> PackageSource`, `snapshot.copy_package(src, dest, source=None)`, `snapshot.git_blob_id`, `snapshot.write_manifest`, `snapshot.seal` | The pin checked at every unit start, the editable-install refusal, and the snapshot's copy, manifest and seal (`SnapshotError`). |

@@ -384,6 +384,14 @@
           "type": "string",
           "pattern": "^(?!.*\\.\\.)[a-z0-9][a-z0-9._-]{0,120}$",
           "description": "The team slug the message is addressed to."
+        },
+        "responder": {
+          "enum": [
+            "none",
+            "antigravity"
+          ],
+          "default": "none",
+          "description": "The agent program a wake hands over to: none (the notice waits for coord wait or the next hooked prompt) or antigravity (the coordination daemon's idle wakeup, run with --idle-wakeup --execute). Asked at install. Separate from reviewer.provider, the reviewer's model provider."
         }
       }
     }

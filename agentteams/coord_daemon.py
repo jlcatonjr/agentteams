@@ -243,13 +243,20 @@ def _read_turn_state(bus_dir: Path) -> dict[str, int]:
     return {}
 
 
-def write_heartbeat(bus_dir: Path, *, teams: list[str], cycle: int) -> Path:
-    """Write ``0o600`` daemon heartbeat for ``coord-status`` (R5)."""
+def write_heartbeat(bus_dir: Path, *, teams: list[str], cycle: int, idle_wakeup: bool = False,
+                    execute: bool = False) -> Path:
+    """Write ``0o600`` daemon heartbeat for ``coord-status`` (R5).
+
+    It also records whether this daemon wakes idle sessions for real (``idle_wakeup`` and ``execute``), so a caller
+    that relies on the wakeup (collab-watch's ``wake.responder: antigravity``) can tell it is not.
+    """
     hb = {
         "pid": os.getpid(),
         "ts": time.time(),
         "teams": sorted(teams),
         "cycle": cycle,
+        "idle_wakeup": bool(idle_wakeup),
+        "execute": bool(execute),
     }
     path = _heartbeat_path(bus_dir)
     _write_json_0600(path, hb)
@@ -271,6 +278,9 @@ def read_heartbeat(bus_dir: Path, *, stale_after_seconds: float = 60.0) -> dict[
             "pid": raw.get("pid"),
             "age_seconds": round(age, 1),
             "cycle": raw.get("cycle"),
+            "teams": raw.get("teams") if isinstance(raw.get("teams"), list) else [],
+            "idle_wakeup": raw.get("idle_wakeup") is True,
+            "execute": raw.get("execute") is True,
         }
     except (OSError, ValueError, TypeError):
         return {"status": "stopped", "pid": None, "age_seconds": None}
@@ -551,7 +561,8 @@ def main(argv: list[str] | None = None) -> int:
     cycle = 0
     while True:
         cycle += 1
-        write_heartbeat(bus_dir, teams=list(team_roots.keys()), cycle=cycle)
+        write_heartbeat(bus_dir, teams=list(team_roots.keys()), cycle=cycle, idle_wakeup=args.idle_wakeup,
+                        execute=args.execute)
         res = poll_once(
             bus_dir,
             team_roots,

@@ -662,3 +662,44 @@ def test_the_service_refuses_a_tampered_snapshot_at_poll_start(real_snapshot: tu
     assert proc.returncode == 2
     assert "collab_watch/fetch.py does not match the snapshot's manifest" in proc.stderr
     assert "blockers_cleared" not in proc.stdout
+
+
+# ------------------------------------------------------------------------------------------------ wake responder
+def _wake_setup(d: dict, **wake: object) -> None:
+    raw = json.loads(d["config"].read_text())
+    raw["wake"] = {"enabled": True, "bus_dir": str(d["tmp"]), "team": "team-a", **wake}
+    d["config"].write_text(json.dumps(raw))
+
+
+def _sealed_wake(d: dict) -> dict:
+    return json.loads((_snapshot(d) / "config.json").read_text())["wake"]
+
+
+@pytest.mark.parametrize("answer,expected", [("2", "antigravity"), ("antigravity", "antigravity"), ("1", "none"),
+                                             ("", "none")])
+def test_install_asks_which_responder_and_seals_the_answer(setup: dict, answer: str, expected: str) -> None:
+    _wake_setup(setup)
+    setup["answers"][:0] = [answer]
+    assert _install(setup) == cwi.INSTALLED
+    assert _sealed_wake(setup)["responder"] == expected
+    assert f"Wake responder: {expected}" in setup["out"]
+    assert ("--idle-wakeup --execute" in "\n".join(setup["out"])) == (expected == "antigravity")
+
+
+def test_an_empty_answer_keeps_the_configs_own_responder(setup: dict) -> None:
+    _wake_setup(setup, responder="antigravity")
+    setup["answers"][:0] = [""]
+    assert _install(setup) == cwi.INSTALLED and _sealed_wake(setup)["responder"] == "antigravity"
+
+
+@pytest.mark.parametrize("answer", ["3", "claude-code", "openrouter", "yes"])
+def test_any_other_answer_installs_nothing(setup: dict, answer: str, capsys: pytest.CaptureFixture[str]) -> None:
+    _wake_setup(setup)
+    setup["answers"][:0] = [answer]
+    assert _install(setup) == 2 and "not a responder choice" in capsys.readouterr().err
+    assert not (setup["state"] / cwi.SNAPSHOTS).exists() or not any((setup["state"] / cwi.SNAPSHOTS).iterdir())
+
+
+def test_no_question_when_the_wake_is_off(setup: dict) -> None:
+    assert _install(setup) == cwi.INSTALLED
+    assert not any("Wake responder" in line for line in setup["out"])

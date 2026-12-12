@@ -46,7 +46,7 @@ from agentteams.collab_watch.config import (
     load_watchlist,
 )
 from agentteams.collab_watch.fetch import make_backends
-from agentteams.collab_watch.health import find_problems, health_transition
+from agentteams.collab_watch.health import DAEMON_STALE_S, find_problems, health_transition, responder_problems
 from agentteams.collab_watch.poll import run_poll
 from agentteams.collab_watch.state import (
     Lock,
@@ -123,6 +123,16 @@ def _err(msg: str) -> None:
 _TOO_LARGE = ("collab-watch: state too large", "the state file is over its size cap; run the health command")
 
 
+def _daemon_heartbeat(cfg: dict[str, Any]) -> dict[str, Any] | None:
+    """The coordination daemon's heartbeat on the wake's bus, when the responder relies on the daemon."""
+    wk = cfg["wake"]
+    if not wk["enabled"] or wk["responder"] != "antigravity":
+        return None
+    from agentteams.coord_daemon import read_heartbeat
+
+    return read_heartbeat(Path(wk["bus_dir"]), stale_after_seconds=DAEMON_STALE_S)
+
+
 def _health(cfg: dict[str, Any], state_dir: Path, notifier: Callable[[str, str], str | None] | None) -> list[str]:
     from agentteams.collab_watch.review_gate import reviewer_problems
 
@@ -133,7 +143,8 @@ def _health(cfg: dict[str, Any], state_dir: Path, notifier: Callable[[str, str],
             notifier(*_TOO_LARGE)
         return [str(exc)]
     now = utc_now()
-    problems = find_problems(cfg, st.data, now) + reviewer_problems(cfg, state_dir, st.data)
+    problems = (find_problems(cfg, st.data, now) + reviewer_problems(cfg, state_dir, st.data)
+                + responder_problems(cfg, _daemon_heartbeat(cfg)))
     notice = health_transition(st.data, problems, iso(now))
     st.save()
     if notice and notifier is not None:
