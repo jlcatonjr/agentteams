@@ -97,7 +97,10 @@ first write, so the refusal leaves the hub, the pin and every framework untouche
 
 Bootstrap the pinned sync: export the pin framework to canonical, materialize the hub, project
 to every framework in the set, and record all baselines plus the change-detection anchor.
-Writes `.agentteams/pin.json`. Raises `ValueError` for an unregistered pin or a pin outside the
+Writes `.agentteams/pin.json` and relativizes `source_dir` in `.agentteams/canonical/team.cai.json`
+and `sync-baselines/*.json` to repo-relative paths (OPSEC Rule S-8). Propagates the brief's
+`agent_runtime` (including Codex `model_reasoning_effort`) and honors `shrink_policy` (including
+`--shrink-policy=halt`). Raises `ValueError` for an unregistered pin or a pin outside the
 sync set, and, when a hub already exists, for a pin whose instruction file is missing while the hub has fences
 (a re-init would otherwise empty the hub's instruction content).
 
