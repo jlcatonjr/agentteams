@@ -5,7 +5,9 @@ The order is the guarantee:
 1. **Read.** Each enabled repository is one source. Its blockers and activity are read into a staging area, and
    applied to the state only when every read for that source succeeded (all or nothing per source). A failed source
    keeps its old heads and cursor, so the next run retries the whole window.
-2. **Persist.** New entries go into the state's outbox, and the state is saved, **before any side effect**.
+2. **Persist.** New entries go into the state's outbox, and the state is saved, **before any side effect**. With
+   ``respond.enabled``, the ids of triggering entries are then queued for the separate respond service
+   (:func:`agentteams.collab_watch.respond.queue_triggers`); the poll starts nothing itself.
    With the phase 2 reviewer on, it then relabels the persisted outbox's activity entries in place
    (:func:`agentteams.collab_watch.reviewer.review_outbox`); an ``auto_closed`` entry is still delivered and counted,
    but never opens a tracking issue.
@@ -79,6 +81,9 @@ def _read_sources(cfg: dict[str, Any], watchlist: list[dict[str, Any]], st: Stat
             summary["errors"].append(f"{slug}: {clean_line(exc, 300)}")
             continue
         data["blockers"].update(blocker_updates)
+        if rc.get("all_branches"):   # a deleted branch's head leaves the state
+            for key in [k for k in data["heads"] if k.startswith(f"{slug}@") and k not in heads]:
+                del data["heads"][key]
         data["heads"].update(heads)
         if cursor is not None:
             data["cursors"][slug] = cursor
@@ -154,6 +159,13 @@ def run_poll(cfg: dict[str, Any], watchlist: list[dict[str, Any]], state_dir: Pa
         pending.extend(e["id"] for e in new if e["id"] not in st.data["issues"] and e["id"] not in pending)
     st.data["last_run"] = stamp
     st.save()
+    if cfg["respond"]["enabled"]:   # ids only; the separate respond service starts the agent
+        from agentteams.collab_watch.respond import RespondError, queue_triggers
+
+        try:
+            summary["respond_queued"] = queue_triggers(cfg, state_dir, new, stamp)
+        except (OSError, RespondError) as exc:
+            summary["errors"].append(f"respond: the triggers were not queued: {clean_line(exc, 200)}")
     if reviewer is not None and st.data["outbox"]:
         reviewer(st, summary)   # relabels only; the outbox is already saved, so a crash here loses nothing
         closed = {e["id"] for e in st.data["outbox"] if e.get("action") == "auto_closed"}

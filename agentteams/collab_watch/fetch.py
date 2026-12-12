@@ -59,6 +59,8 @@ PATH_ALLOW: tuple[re.Pattern[str], ...] = tuple(re.compile(rf"^{p}\Z") for p in 
     rf"commits/{REF_TEXT}/check-runs\?per_page=100", rf"branches/{REF_TEXT}",
     # A branch with '/': each '/' sent as %2F, and nothing else after a '%' (SEC-2026-12-01-collab-watch-config-relax).
     rf"branches/{BRANCH_SEG_TEXT}(?:%2F{BRANCH_SEG_TEXT})+",
+    # all_branches: the branch listing, at most three pages (SEC-2026-12-12-collab-watch-respond-design, 7).
+    r"branches\?per_page=100(?:&page=[23])?",
     r"compare/[0-9a-f]{40}\.\.\.[0-9a-f]{40}",
     rf"issues\?state=all&since={TS_TEXT}&per_page=100{_PAGE}",
     rf"issues/comments\?since={TS_TEXT}&per_page=100{_PAGE}",

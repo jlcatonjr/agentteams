@@ -354,6 +354,82 @@ Exit codes: 0 installed, so the operator loads it; 1 the snapshot's `validate` o
 before any unit file was written; 3 a unit file could not be written after another one was (the removal commands
 are printed).
 
+## The responder: starting an agent on watched work
+
+Off by default. With `respond.enabled`, collab-watch starts the agent the operator chose when a coauthor's own
+commit lands on a watched branch, or when a blocker clears. The trigger is not an agent: the poll compares branch
+heads and blocker states, and nothing a collaborator wrote decides whether the agent starts.
+
+```json
+"repos": [{"slug": "octo-org/example", "backend": "gh", "activity": true, "all_branches": true}],
+"respond": {"enabled": true, "agent": "claude-code", "workspace": "/srv/example/team"}
+```
+
+**Branches.** `all_branches` watches every branch in the listing (at most 300) instead of a `branches` list; the two
+are exclusive. The first listing is a silent baseline. A new or rewritten branch is compared from `base_branch`
+(default `main`), so its own commits are seen once. Branches named under `ignore_branch_prefixes` (default
+`dependabot/` and `renovate/`) are skipped. At most `limits.max_compares_per_run` compares run (default 20); a branch
+past the cap keeps its old head and is compared on a later run. A deleted branch's head leaves the state.
+
+**What triggers.** A coauthor commit carries `trigger: true` only when a coauthor committed it: the committer
+decides, so the operator's rebase or cherry-pick of a coauthor's commit never starts the agent. A commit GitHub made
+on someone's behalf (committer `web-flow`) counts as its author's. A cleared blocker triggers too. New branches,
+rewrites, truncated compares, issues and comments are recorded but never trigger. `respond.on` narrows this to
+`commit` or `blocker`. A pull request the operator merges with a merge commit does not trigger: the operator committed
+it.
+
+**Two services, one snapshot.** The poll only writes the triggering ids to `respond/pending/` in the state
+directory and starts nothing. `install` renders a second unit (`agentteams.collab-watch-respond` /
+`agentteams-collab-watch-respond`) that runs `respond` from the same snapshot every 60 seconds; a run with nothing
+queued exits at once. A run:
+
+1. refuses inside an agent session (an agent it started carries `AGENTTEAMS_AGENT_SESSION`, so it can't start another);
+2. takes `respond/lock` without waiting, separate from the poll's lock;
+3. stops at `respond.max_per_day` starts (default 6, at most 24); the batch stays queued;
+4. with a governed `governance_dir`, requires the operator's Ed25519 grant
+   `collab-respond:<team_repo>:<snapshot manifest sha256>` (`scope` the same, `effect_cross_repo=yes`, a 30-day
+   sunset, counted in the aggregate cap) and no HALT on `collab-respond`, `collab-respond:<team_repo>` or the full
+   id. A reinstall changes the digest and needs a new grant. Without a governed `governance_dir`, the operator's
+   terminal install is the authorization;
+5. re-checks the agent's pinned real path and sha256, and the workspace: its `.gitignore` must still cover
+   `.agentteams/collab-watch/`, its git config (local and worktree, includes followed) may set no `credential.*`, `url.*`, `include*`,
+   `http.*.extraheader`, `core.sshCommand`, `core.askpass` or `core.hooksPath`, no remote URL may carry a credential, and each of `.agentteams`, `collab-watch` and `replies` must be a real directory the user owns.
+   A `governance_dir` that is set but missing is refused, and a HALT on `collab-respond` or
+   `collab-respond:<team_repo>` stops the run whether or not the dir is governed. The grant is checked last, so a
+   refused run spends none;
+6. writes the batch (ids, repositories, kinds, links, logins; no text an author wrote) to
+   `<workspace>/.agentteams/collab-watch/batch-<stamp>.json`, and records the run as begun;
+7. starts the agent in the workspace with a fixed prompt that names only that file;
+8. kills its process group at `respond.timeout_s` (default 1800, at most 7200; systemd's `RuntimeMaxSec`, the timeout plus 300 s, backs it)
+   and keeps the first MiB of its output in `respond/logs/`.
+
+Three failed runs in a row make `health` unhealthy.
+
+| `respond.agent` | Command line |
+|---|---|
+| `claude-code` | `claude -p PROMPT --restricted --permission-mode acceptEdits --strict-mcp-config --mcp-config <empty> --settings <deny Edit/Write on .git, .claude, .vscode, .github, .envrc, .agentteams/*.json> --disallowedTools Bash WebFetch WebSearch`. `--restricted` drops every code-running tool and ignores user, project and local settings files, so no inherited allow rule or hook applies. |
+| `codex` | `codex exec --ignore-user-config --sandbox workspace-write -c sandbox_workspace_write.network_access=false PROMPT` (no user config, so no user MCP servers) |
+| `copilot-cli` | `copilot -p PROMPT --disable-builtin-mcps --deny-tool shell(git push) --deny-tool shell(gh) --deny-tool shell(curl) --deny-tool shell(wget) --deny-tool write(.git)` plus `--allow-tool T` for each `respond.allow_tools` entry: one of `shell(ls)`, `shell(wc)`, `shell(git status)`, `shell(git ls-files)` or `shell(git rev-parse)` (an allowlist: Copilot's `shell(CMD)` matches any arguments, and options such as `git grep -O` or `git diff --output` run code or write files). Refused while `~/.copilot/mcp-config.json` lists a server. |
+
+Goose is refused until it runs under an OS sandbox profile.
+
+**Environment.** Only `HOME`, `PATH`, `LANG`, `TMPDIR`, `USER`, `LOGNAME` and the names in `respond.env` reach the
+agent. `respond.env` refuses GitHub tokens, `SSH_AUTH_SOCK`, and every `GIT_*` and `AGENTTEAMS_*` name. GitHub and git
+credentials are neutralised: `GH_CONFIG_DIR` is an empty directory, `GIT_CONFIG_GLOBAL` is a file whose only content
+clears `credential.helper`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_TERMINAL_PROMPT=0`, the askpass helpers are `/usr/bin/false`,
+and `GIT_SSH_COMMAND` offers no key. The agent can read and edit the workspace and `git fetch` a public repository;
+it cannot push, open a pull request or post. Replies go to `.agentteams/collab-watch/replies/` as drafts for the
+operator, and `send` stays operator-only.
+
+**Install.** With `respond.enabled`, `install` asks which agent to use (unless the config names one), shows the
+workspace and asks the operator to type `YES`, and refuses a workspace whose `.gitignore` does not cover
+`.agentteams/collab-watch/`. It finds the agent on the operator's PATH (or `respond.agent_path`), checks its custody and pins its
+real path and sha256 (`--repin-agent` accepts a changed hash). It prints the second unit's load commands and, for a
+governed `governance_dir`, the grant row to sign.
+
+*Known limit:* a child that starts its own session escapes the process-group kill; `RuntimeMaxSec` (systemd) still
+ends the unit.
+
 ## The model reviewer (phase 2)
 
 The reviewer is off by default. Turn it on with a `reviewer` block in the config:
@@ -493,7 +569,7 @@ Goose does with them.
 
 | Name | Purpose |
 |---|---|
-| `cli.main(argv=None, *, backends=None, notifier=None, session=None) -> int` | The command line (`validate`, `poll`, `health`, `draft`, `send`, `install`, `uninstall`; `--snapshot` checks the snapshot first). |
+| `cli.main(argv=None, *, backends=None, notifier=None, session=None) -> int` | The command line (`validate`, `poll`, `respond`, `health`, `draft`, `send`, `install`, `uninstall`; `--snapshot` checks the snapshot first). |
 | `poll.run_poll(cfg, watchlist, state_dir, *, backends, now=None, notifier=None, issue_filer=None) -> dict` | One run: read, stage, persist the outbox, deliver. The caller holds the lock. |
 | `config.load_config(path)`, `config.validate_config(raw)` | Read and validate a config; raise `ConfigError`. |
 | `config.load_watchlist(path, cfg)`, `config.validate_watchlist(raw, cfg)` | Read and validate a watchlist against the config; raise `ConfigError`. |
@@ -510,7 +586,9 @@ Goose does with them.
 | `state.default_state_dir(env=None, platform=None)`, `state.check_state_dir(path)` | The default state directory, and the 0700, outside-every-worktree check (`StateDirError`). |
 | `state.State`, `state.Lock`, `state.StateTooLargeError`, `state.lost_state_trace(directory)` | The state file (atomic; corrupt moved aside and marked for a blocker baseline and a filing hold; oversized refused), the run lock, and the file that shows a missing state was lost. |
 | `blockers.evaluate_blocker(entry, fetch)`, `blockers.collect_blockers(..., baseline=False)` | Deterministic blocker checks, staged; a baseline read records without firing. |
-| `activity.collect_activity(rc, cfg, state, fetch, now)`, `activity.is_coauthor(user, cfg)` | Coauthor activity since the cursor, staged. |
+| `activity.collect_activity(rc, cfg, state, fetch, now)`, `activity.is_coauthor(user, cfg)`, `activity.triggers(commit, cfg)` | Coauthor activity since the cursor, staged; whether a commit may start the responder (its committer is a coauthor). |
+| `respond.run_respond(cfg, state_dir, *, manifest_sha256=None, now=None, session=None, runner=run_logged, environ=None) -> dict`, `respond.queue_triggers(cfg, state_dir, entries, stamp)`, `respond.wants(entry, cfg)`, `respond.build_argv(...)`, `respond.build_env(...)`, `respond.run_logged(...)`, `respond.respond_problems(state_dir)`, `respond.respond_dir(state_dir)` | The responder: one run, the poll's queue, the trigger test, the agent's command line and neutralised environment, the bounded logged run, and its health lines (`RespondError`). |
+| `respond_install.configure_respond(raw, *, ask, out, run, env, repin=False)`, `respond_install.grant_lines(cfg, manifest_sha256)` | The installer's agent question, workspace check and agent pin (`PinRefused`), and the grant to sign. |
 | `outputs.append_inbox`, `outputs.read_inbox`, `outputs.rotate_inbox_if_full`, `outputs.render_inbox`, `outputs.write_inbox_md` | The JSONL inbox (idempotent by id; read without following a symlink, size-capped, malformed lines counted and reported) and its Markdown table. |
 | `outputs.notify_argv`, `outputs.desktop_notify`, `outputs.counts_message` | The counts-only notification. |
 | `outputs.check_issue_target(cfg)`, `outputs.file_tracking_issue(...)`, `outputs.issue_title`, `outputs.issue_body` | The tracking issue's guards (`IssueRefused`) and its fixed template. |
@@ -523,9 +601,9 @@ Goose does with them.
 | `pins.pin_gh(gh, run, *, repin=False)`, `pins.pin_tools(raw, platform, run, *, repin_gh=False)`, `pins.auth_status_lines(text)`, `pins.find_tool(name)`, `install.render_send_sh(python, config)` | The `gh` pin (`PinRefused` on a changed gh without `--repin-gh`), the token-withholding auth display, the custody-checked lookup of git and notify-send, and `send.sh`'s rendering. |
 | `wheel_record.check_package_record(package_dir) -> PackageSource` | A wheel install's dist-info `RECORD` digests, which the copy must match (`SnapshotError`). |
 | `snapshot.verify_snapshot(root, manifest_sha256, *, package_dir=None)`, `snapshot.check_package_source(package_dir, *, git) -> PackageSource`, `snapshot.copy_package(src, dest, source=None)`, `snapshot.git_blob_id`, `snapshot.write_manifest`, `snapshot.seal` | The pin checked at every unit start, the editable-install refusal, and the snapshot's copy, manifest and seal (`SnapshotError`). |
-| `units.service_argv(...)`, `units.render_launchd(...)`, `units.render_systemd(...)`, `units.lint_units(...)`, `units.load_commands(...)`, `units.uninstall_commands(...)` | The unit's command line, the two renderers (escaping, 300 s floor; `UnitError`), the linter call, and the printed commands. |
+| `units.service_argv(...)`, `units.render_launchd(...)`, `units.render_systemd(...)`, `units.lint_units(...)`, `units.load_commands(...)`, `units.uninstall_commands(...)` | The units' command line, the two renderers (escaping; the poll's 300 s floor and the responder's 60 s; `UnitError`), the linter call, and the printed commands; each takes `verb` (`poll` or `respond`). |
 | `agentteams.cli.collab_send_gate.check_send(governance_dir, action)`, `spend_send(...)`, `authorize_target(governance_dir, repo, *, consume)` | The per-send clearance (read-only, then spent) and the per-repository target grant (`CollabGateError`). |
-| `agentteams.cli.collab_send_gate.authorize_repo_grant(governance_dir, kind, repo, *, consume)`, `authorize_review_private(governance_dir, repo, *, consume)`, `grant_action(kind, repo)` | The one Ed25519 per-repository grant gate, shared by send targets and private reviews (`CollabGateError`). |
+| `agentteams.cli.collab_send_gate.authorize_repo_grant(governance_dir, kind, repo, *, consume)`, `authorize_review_private(governance_dir, repo, *, consume)`, `authorize_respond(governance_dir, team_repo, manifest_sha256, *, consume, now=None)`, `grant_action(kind, repo)` | The one Ed25519 grant gate, shared by send targets, private reviews and the responder (`CollabGateError`). |
 | `reviewer.review_outbox(cfg, st, day, summary, deps=None)`, `reviewer.run_model(...)`, `reviewer.call_model(...)`, `reviewer.parse_verdict(stdout)`, `reviewer.check_entry_text(entry)`, `reviewer.proven_public(cfg, slug)` | The phase 2 reviewer: the relabelling loop, one Goose run and one verdict, the strict verdict parser (`VerdictError`), the injection screen, and the public test. |
 | `review_gate.check_review_ready(cfg, state_dir, deps, *, record=True)`, `review_gate.check_goose_record(cfg, state_dir)`, `review_gate.record_matches(cfg, record)`, `review_gate.reviewer_problems(cfg, state_dir, data)`, `review_gate.ReviewDeps` | Whether review may run (`ReviewOff`), the selftest's Goose record, and the health lines. |
 | `selftest.run_selftest(cfg, state_dir, *, deps=None)`, `selftest.check_barriers(...)`, `selftest.check_keyless_keychain(path)`, `selftest.check_canaries(...)`, `selftest.check_output_cap(raw, cap)` | The barrier selftest, the model canaries, the output-cap check, and the record it writes. |
@@ -540,5 +618,6 @@ reviewer); SEC-2026-12-01-collab-watch-config-relax (ALLOW-WITH-CONDITIONS, the 
 SEC-2026-12-01-collab-watch-f7-f9-impl (CONDITIONAL PASS); SEC-2026-12-01-collab-watch-reviewer-impl (CONDITIONAL
 PASS) and SEC-2026-12-01-collab-watch-reviewer-keychain-verify (PASS); SEC-2026-12-02-collab-watch-followups (the
 link-target check and grant expiry); SEC-2026-12-02-collab-watch-keyless-lost-state (the keyless keychain probe and
-lost-state signs); SEC-2026-12-02-collab-watch-goose-s10 (HALT: Goose 1.37.0 withdrawn); and
-SEC-2026-12-02-goose-1.61.1-repin (CONDITIONAL PASS: the 1.61.1 re-pin under Rule S-10's security-fix carve-out).
+lost-state signs); SEC-2026-12-02-collab-watch-goose-s10 (HALT: Goose 1.37.0 withdrawn); 
+SEC-2026-12-02-goose-1.61.1-repin (CONDITIONAL PASS: the 1.61.1 re-pin under Rule S-10's security-fix carve-out); and
+SEC-2026-12-12-collab-watch-respond-design (CONDITIONAL PASS: the responder).

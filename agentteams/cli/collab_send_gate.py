@@ -65,10 +65,16 @@ SEND_FAMILY = "collab-send"
 TARGET_KIND = "collab-send-target"
 #: The per-repository grant family for sending a private repository's text to the reviewer's model provider.
 REVIEW_PRIVATE_KIND = "collab-review-private"
+#: The grant family for collab-watch's responder starting an agent on watched work:
+#: ``collab-respond:<team_repo>:<snapshot manifest sha256>`` (SEC-2026-12-12-collab-watch-respond-design, 4).
+RESPOND_KIND = "collab-respond"
 #: The grant families :func:`authorize_repo_grant` serves; each is a cross-repository effect under Rule 15.
-GRANT_KINDS = (TARGET_KIND, REVIEW_PRIVATE_KIND)
+GRANT_KINDS = (TARGET_KIND, REVIEW_PRIVATE_KIND, RESPOND_KIND)
 #: The sunset of a registered grant, counted from its signed date (Rule 15(d)).
 TARGET_TTL_DAYS = 90
+#: A family whose sunset is shorter than :data:`TARGET_TTL_DAYS`.
+GRANT_TTL_DAYS = {RESPOND_KIND: 30}
+_MANIFEST_RE = re.compile(r"^[0-9a-f]{64}\Z")
 _SEND_ACTION_RE = re.compile(r"^collab-send:[0-9a-f]{64}\Z")
 
 
@@ -232,12 +238,13 @@ def _check_new(governance_dir: Path, action: str, kind: str) -> dict[str, str]:
 
 
 def _authorize(governance_dir: Path, action: str, kind: str, *, consume: bool, now: datetime) -> None:
+    ttl = GRANT_TTL_DAYS.get(kind, TARGET_TTL_DAYS)
     for halt_id in (kind, action):   # C-2 first, before any carry-over
         security_gate._assert_no_unretracted_halt(governance_dir, action=halt_id)
     entries = entries_for(governance_dir, action)
     reasons: list[str] = []
     for entry in active_relaxing_exceptions({"exceptions": entries}, now=now):
-        reason = _unbound_reason(governance_dir, entry, now=now, ttl_days=TARGET_TTL_DAYS, halt_ids=(kind,))
+        reason = _unbound_reason(governance_dir, entry, now=now, ttl_days=ttl, halt_ids=(kind,))
         if reason is None:
             return
         reasons.append(f"registered grant {entry.get('id')} did not carry over: it {reason}")
@@ -246,7 +253,7 @@ def _authorize(governance_dir: Path, action: str, kind: str, *, consume: bool, n
         row = _check_new(governance_dir, action, kind)
     except RuntimeError as exc:
         raise RuntimeError("; ".join([*reasons, str(exc)])) from exc
-    stale = _signed_lapse_reason(row, now, TARGET_TTL_DAYS)
+    stale = _signed_lapse_reason(row, now, ttl)
     if stale is not None:
         raise RuntimeError(f"the newest decision {stale}; the operator re-signs it")
     assert_within_aggregate_cap(governance_dir, adding=1, now=now, retiring=lapsed)
@@ -261,7 +268,7 @@ def _authorize(governance_dir: Path, action: str, kind: str, *, consume: bool, n
         "effect": {"cross_repo": True},
         "lineage": sorted(_split(row.get("derives_from") or "")),
         "issued": now.isoformat(),
-        "expires": _signed_sunset(row, TARGET_TTL_DAYS).isoformat(),
+        "expires": _signed_sunset(row, ttl).isoformat(),
         "decision_key_id": (row.get("key_id") or "").strip(),
         "decision_sha256": _decision_binding(row),
     }, now=now)
@@ -328,3 +335,50 @@ def authorize_review_private(governance_dir: Path, repo: str, *, consume: bool, 
         authorize_repo_grant(governance_dir, REVIEW_PRIVATE_KIND, repo, consume=consume, now=now)
     except CollabGateError as exc:
         raise CollabGateError(f"reviewing {repo}'s text with a model is not granted: {exc}") from exc
+
+
+def authorize_respond(governance_dir: Path, team_repo: str, manifest_sha256: str, *, consume: bool,
+                      now: datetime | None = None) -> None:
+    """Allow collab-watch's responder to start an agent for *team_repo*'s installed snapshot, or refuse.
+
+    The grant names the snapshot's manifest sha256, so a reinstall with a changed config needs a new signature. A
+    HALT on the family, on ``collab-respond:<team_repo>`` or on the full id blocks it.
+
+    Args:
+        governance_dir: The team dir holding the decisions log and the exception registry.
+        team_repo: The team's repository, ``owner/name``.
+        manifest_sha256: The installed snapshot's manifest sha256.
+        consume: True to spend a new grant row and register it; False only checks.
+        now: Reference time (default now, UTC).
+
+    Raises:
+        CollabGateError: The digest is malformed, a HALT covers the team's responder, the governance dir isn't
+            governed, or no registered or new Ed25519 grant covers it.
+    """
+    if not isinstance(manifest_sha256, str) or not _MANIFEST_RE.match(manifest_sha256):
+        raise CollabGateError("the responder's grant needs the snapshot's manifest sha256")
+    check_respond_halts(governance_dir, team_repo)
+    try:
+        authorize_repo_grant(governance_dir, RESPOND_KIND, f"{team_repo}:{manifest_sha256}", consume=consume, now=now)
+    except CollabGateError as exc:
+        raise CollabGateError(f"starting an agent on watched work is not granted: {exc}") from exc
+
+
+def check_respond_halts(governance_dir: Path, team_repo: str) -> None:
+    """Refuse when a HALT covers the responder: on the family or on ``collab-respond:<team_repo>``.
+
+    Runs whether or not the governance dir is governed, so a HALT stops the responder even where no grant is needed.
+
+    Args:
+        governance_dir: The team dir holding the decisions log.
+        team_repo: The team's repository, ``owner/name``.
+
+    Raises:
+        CollabGateError: A HALT covers it, or the log can't be read.
+    """
+    respond_prefix = f"{RESPOND_KIND}:{team_repo.lower()}"
+    for respond_halt in (RESPOND_KIND, respond_prefix):
+        try:
+            security_gate._assert_no_unretracted_halt(governance_dir, action=respond_halt)
+        except (RuntimeError, OSError, ValueError) as exc:
+            raise CollabGateError(f"the responder for {team_repo} is halted ({exc})") from exc

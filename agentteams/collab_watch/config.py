@@ -67,7 +67,27 @@ MAX_CONFIG_BYTES = 1 << 20
 MAX_ARGV = 16
 MAX_ARG_CHARS = 512
 
-DEFAULT_LIMITS = {"max_requests_per_run": 200, "anonymous_per_hour": 60, "min_poll_interval_s": 300}
+DEFAULT_LIMITS = {"max_requests_per_run": 200, "anonymous_per_hour": 60, "min_poll_interval_s": 300,
+                  "max_compares_per_run": 20}
+#: Branches ``all_branches`` skips by default: dependency bots open and rebase them on their own schedule.
+DEFAULT_IGNORE_BRANCH_PREFIXES = ("dependabot/", "renovate/")
+#: A branch-name prefix: a branch name's characters, optionally ending ``/``.
+BRANCH_PREFIX_RE = re.compile(rf"^(?=[^\n]{{1,100}}\Z){BRANCH_TEXT}/?\Z")
+#: The agent programs ``respond`` can start (:mod:`agentteams.collab_watch.respond`). Goose is refused until it runs
+#: under an OS sandbox profile (SEC-2026-12-12-collab-watch-respond-design, condition 5).
+RESPOND_AGENTS = ("claude-code", "codex", "copilot-cli")
+#: The inbox entry kinds that may start the agent: coauthor commits (further gated on the committer in
+#: :mod:`agentteams.collab_watch.activity`) and cleared blockers.
+RESPOND_KINDS = ("commit", "blocker")
+#: Environment names ``respond.env`` may never pass to the agent: GitHub and agentteams credentials, and the names
+#: the responder sets itself.
+RESPOND_DENIED_ENV = frozenset({"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
+                                "GH_CONFIG_DIR", "GIT_ASKPASS", "SSH_ASKPASS", "SSH_AUTH_SOCK", "HOME", "LANG"})
+#: The only Copilot tools ``respond.allow_tools`` may grant: an allowlist, because a command's own options can run code
+#: or write files (``git grep -O``, ``git diff --output``, ``make``) and Copilot's ``shell(CMD)`` matches any arguments
+#: (SEC-2026-12-12-collab-watch-respond-impl re-review, R1).
+COPILOT_ALLOWED_TOOLS = frozenset({"shell(ls)", "shell(wc)", "shell(git status)", "shell(git ls-files)",
+                                   "shell(git rev-parse)"})
 DEFAULT_HEALTH = {"stale_after_s": 7200}
 DEFAULT_TRACKING = {"enabled": False, "max_per_day": 3}
 #: The kinds of GitHub thread a notice draft may comment on.
@@ -201,7 +221,8 @@ def _validate_backends(raw: Any) -> dict[str, Any]:
 
 def _validate_repo(raw: Any, i: int, backends: dict[str, Any]) -> dict[str, Any]:
     where = f"repos[{i}]"
-    r = _keys(raw, where, {"slug", "backend"}, {"public", "enabled", "activity", "branches"})
+    r = _keys(raw, where, {"slug", "backend"},
+              {"public", "enabled", "activity", "branches", "all_branches", "base_branch", "ignore_branch_prefixes"})
     slug = _match(SLUG_RE, r["slug"], f"{where}.slug")
     backend = r["backend"]
     if backend not in BACKENDS:
@@ -216,9 +237,19 @@ def _validate_repo(raw: Any, i: int, backends: dict[str, Any]) -> dict[str, Any]
         raise ConfigError(f"{where}.branches: must be a list of at most 20 branch names")
     for b in branches:
         _match(BRANCH_RE, b, f"{where}.branches")
+    all_branches = _bool(r.get("all_branches", False), f"{where}.all_branches")
+    if all_branches and branches:
+        raise ConfigError(f"{where}: all_branches and branches are exclusive (all_branches watches every branch)")
+    base = _match(BRANCH_RE, r["base_branch"], f"{where}.base_branch") if "base_branch" in r else "main"
+    prefixes = r.get("ignore_branch_prefixes", list(DEFAULT_IGNORE_BRANCH_PREFIXES))
+    if not isinstance(prefixes, list) or len(prefixes) > 20:
+        raise ConfigError(f"{where}.ignore_branch_prefixes: must be a list of at most 20 prefixes")
+    for p in prefixes:
+        _match(BRANCH_PREFIX_RE, p, f"{where}.ignore_branch_prefixes")
     return {"slug": slug, "backend": backend, "public": public,
             "enabled": _bool(r.get("enabled", True), f"{where}.enabled"),
-            "activity": _bool(r.get("activity", False), f"{where}.activity"), "branches": list(branches)}
+            "activity": _bool(r.get("activity", False), f"{where}.activity"), "branches": list(branches),
+            "all_branches": all_branches, "base_branch": base, "ignore_branch_prefixes": list(prefixes)}
 
 
 def _validate_send_policy(c: dict[str, Any]) -> dict[str, Any]:
@@ -241,6 +272,55 @@ def _validate_send_policy(c: dict[str, Any]) -> dict[str, Any]:
             **{k: _abs_path(c[k], k) if k in c else None for k in ("drafts_dir", "governance_dir")}}
 
 
+def _validate_respond(raw: Any) -> dict[str, Any]:
+    """The ``respond`` block: which agent the responder starts when watched work arrives (off by default)."""
+    keys = {"enabled", "agent", "workspace", "timeout_s", "max_per_day", "env", "allow_tools",
+            "agent_path", "agent_sha256", "on"}
+    r = _keys(raw, "respond", set(), keys)
+    out: dict[str, Any] = {
+        "enabled": _bool(r.get("enabled", False), "respond.enabled"),
+        "agent": None, "workspace": None, "agent_path": None, "agent_sha256": None,
+        "timeout_s": _int(r.get("timeout_s", 1800), "respond.timeout_s", 60, 7200),
+        "max_per_day": _int(r.get("max_per_day", 6), "respond.max_per_day", 1, 24),
+        "env": _env_names(r.get("env", []), "respond.env"),
+        "allow_tools": [], "on": list(RESPOND_KINDS)}
+    for name in out["env"]:
+        if name in RESPOND_DENIED_ENV or name.startswith(("AGENTTEAMS_", "GIT_")):
+            raise ConfigError(f"respond.env: {name} may not be passed to the agent")
+    if "agent" in r:
+        if r["agent"] == "goose":
+            raise ConfigError("respond.agent: goose is refused until it runs under an OS sandbox profile "
+                              f"(SEC-2026-12-12-collab-watch-respond-design, 5); choose one of {RESPOND_AGENTS}")
+        if r["agent"] not in RESPOND_AGENTS:
+            raise ConfigError(f"respond.agent: must be one of {RESPOND_AGENTS}")
+        out["agent"] = r["agent"]
+    if "workspace" in r:
+        out["workspace"] = _abs_path(r["workspace"], "respond.workspace")
+    if "agent_path" in r:
+        out["agent_path"] = _abs_path(r["agent_path"], "respond.agent_path")
+    if "agent_sha256" in r:
+        out["agent_sha256"] = _match(SHA256_RE, r["agent_sha256"], "respond.agent_sha256")
+    on = r.get("on", list(RESPOND_KINDS))
+    if not isinstance(on, list) or not on or any(k not in RESPOND_KINDS for k in on) or len(set(on)) != len(on):
+        raise ConfigError(f"respond.on: a non-empty list drawn from {RESPOND_KINDS}")
+    out["on"] = list(on)
+    tools = r.get("allow_tools", [])
+    if not isinstance(tools, list) or len(tools) > 20:
+        raise ConfigError("respond.allow_tools: a list of at most 20 Copilot tool names")
+    for t in tools:
+        if t not in COPILOT_ALLOWED_TOOLS:
+            raise ConfigError(f"respond.allow_tools: {t!r} is refused; only {sorted(COPILOT_ALLOWED_TOOLS)} may be "
+                              "allowed (none runs code, writes a file or reaches the network)")
+    out["allow_tools"] = list(tools)
+    if tools and out["agent"] != "copilot-cli":
+        raise ConfigError("respond.allow_tools: applies to agent copilot-cli only")
+    if out["enabled"]:
+        missing = [k for k in ("agent", "workspace") if out[k] is None]
+        if missing:
+            raise ConfigError(f"respond: an enabled responder needs {', '.join(missing)}")
+    return out
+
+
 def validate_config(raw: Any) -> dict[str, Any]:
     """Validate a config and fill its defaults.
 
@@ -256,11 +336,12 @@ def validate_config(raw: Any) -> dict[str, Any]:
             tracking issue whose repository isn't the config's own ``team_repo`` or whose ``gh`` isn't sha256-pinned,
             or a malformed notice-draft policy (``allowed_targets``, ``allowed_recipients``, ``drafts_dir``,
             ``governance_dir``), or a malformed ``reviewer`` block
-            (:func:`agentteams.collab_watch.providers.validate_reviewer`).
+            (:func:`agentteams.collab_watch.providers.validate_reviewer`), or a malformed ``respond`` block or
+            repository ``all_branches`` settings.
     """
     c = _keys(raw, "config", {"version", "team_repo", "operator", "repos"},
               {"coauthors", "ignore_authors", "backends", "limits", "notify", "tracking_issue", "health",
-               "allowed_targets", "allowed_recipients", "drafts_dir", "governance_dir", "reviewer"})
+               "allowed_targets", "allowed_recipients", "drafts_dir", "governance_dir", "reviewer", "respond"})
     if c["version"] != 1:
         raise ConfigError("config.version: must be 1")
     team_repo = _match(SLUG_RE, c["team_repo"], "team_repo")
@@ -283,7 +364,9 @@ def validate_config(raw: Any) -> dict[str, Any]:
     limits = {"max_requests_per_run": _int(lim.get("max_requests_per_run", 200), "limits.max_requests_per_run", 1, 1000),
               "anonymous_per_hour": _int(lim.get("anonymous_per_hour", 60), "limits.anonymous_per_hour", 1, 60),
               "min_poll_interval_s": _int(lim.get("min_poll_interval_s", 300), "limits.min_poll_interval_s",
-                                          300, 86400)}
+                                          300, 86400),
+              "max_compares_per_run": _int(lim.get("max_compares_per_run", 20), "limits.max_compares_per_run",
+                                           1, 100)}
     hl = _keys(c.get("health", {}), "health", set(), set(DEFAULT_HEALTH))
     health = {"stale_after_s": _int(hl.get("stale_after_s", 7200), "health.stale_after_s", 600, 7 * 86400)}
     nt = _keys(c.get("notify", {}), "notify", set(), {"desktop", "notify_send"})
@@ -310,7 +393,7 @@ def validate_config(raw: Any) -> dict[str, Any]:
         raise ConfigError(str(exc)) from exc
     return {"version": 1, "team_repo": team_repo, "operator": operator, **people, "backends": backends,
             "repos": repos, "limits": limits, "health": health, "notify": notify, "tracking_issue": tracking,
-            **_validate_send_policy(c), "reviewer": reviewer}
+            **_validate_send_policy(c), "reviewer": reviewer, "respond": _validate_respond(c.get("respond", {}))}
 
 
 def check_config_file(path: Path) -> None:

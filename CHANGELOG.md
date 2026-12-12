@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (collab-watch: start the chosen agent when a coauthor commits or a blocker clears; off by default)
+
+- **`all_branches`.** A repository can watch every branch from the branch listing instead of a fixed list. The first
+  listing is a silent baseline; new and rewritten branches are compared from `base_branch`; `dependabot/` and
+  `renovate/` are skipped by default; `limits.max_compares_per_run` (default 20) bounds the compares per run.
+- **The responder (`respond`).** The poll queues the ids of a coauthor's own commits (the committer decides; GitHub's
+  `web-flow` counts as the author) and of cleared blockers. A second service, installed from the same snapshot,
+  starts the agent the operator chose at install (`claude-code`, `codex` or `copilot-cli`; Goose refused) in the
+  configured workspace with a fixed prompt naming a batch file of ids and links. The agent gets no GitHub or git
+  credentials, carries the new `AGENTTEAMS_AGENT_SESSION` marker, and is bounded by a daily cap and a timeout.
+  Replies are drafts; `send` stays operator-only. In a governed `governance_dir` it needs the operator's Ed25519
+  grant `collab-respond:<team_repo>:<manifest sha256>` (30-day sunset). SEC-2026-12-12-collab-watch-respond-design.
+
 ### added (Phase 2 storage modules: partitioned SQLite, Maildir drain, exclusive-profile guard, bounded schema validator; not yet wired in)
 
 - **Workspace-local SQLite WAL+FTS5 (`agentteams/_local_db.py`).**

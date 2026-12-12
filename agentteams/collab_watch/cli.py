@@ -1,4 +1,4 @@
-"""cli.py — ``python -m agentteams.collab_watch {validate,poll,health,draft,send,install,uninstall,selftest}``.
+"""cli.py — ``python -m agentteams.collab_watch {validate,poll,respond,health,draft,send,install,uninstall,selftest}``.
 
 * With tracking issues on, every command first refuses a config file that is a symlink, inside a git worktree, not
   the user's own, or group- or world-writable (SEC-2026-11-30-collab-watch-engine-impl, M6).
@@ -11,6 +11,9 @@
   session, off macOS, and until the selftest has passed for the pinned Goose).
 * ``selftest`` tests the reviewer's barriers and records the Goose that passed
   (:func:`agentteams.collab_watch.selftest.run_selftest`); exit 0 passed, 1 failed, 2 refused.
+* ``respond`` is the respond service's run (:func:`agentteams.collab_watch.respond.run_respond`): it starts the
+  configured agent for queued triggers, or exits at once when none are queued. It takes its own lock, not the poll's.
+  Exit 0 ran or idle, 1 the agent failed or timed out, 2 refused.
 * ``health`` reports, and raises a notice once per episode and once on recovery.
 * ``draft`` writes a notice draft (:mod:`agentteams.collab_watch.drafts`); it sends nothing.
 * ``install`` is the operator-run service installer (:mod:`agentteams.collab_watch.install`): a sealed snapshot, a
@@ -82,6 +85,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--no-notify", action="store_true", help="show no desktop notification")
         if name == "poll":
             p.add_argument("--no-review", action="store_true", help="skip the phase 2 model reviewer this run")
+    sub.add_parser("respond", help="start the configured agent for queued triggers (the respond service runs it)")
     sub.add_parser("selftest", help="operator only: test the reviewer's sandbox barriers and record the Goose")
     d = sub.add_parser("draft", help="write a notice draft (sends nothing)")
     d.add_argument("--repo", required=True, help="the target repository, owner/name")
@@ -97,6 +101,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="accept a gh whose sha256 differs from the config's pin (after checking the upgrade)")
     i.add_argument("--repin-goose", action="store_true",
                    help="accept a Goose whose sha256 differs from the reviewer's pin (after checking the upgrade)")
+    i.add_argument("--repin-agent", action="store_true",
+                   help="accept a responder agent whose sha256 differs from its pin (after checking the upgrade)")
     sub.add_parser("uninstall", help="print the commands that stop and remove the service (runs nothing)")
     return ap
 
@@ -133,7 +139,10 @@ def _health(cfg: dict[str, Any], state_dir: Path, notifier: Callable[[str, str],
             notifier(*_TOO_LARGE)
         return [str(exc)]
     now = utc_now()
-    problems = find_problems(cfg, st.data, now) + reviewer_problems(cfg, state_dir, st.data)
+    from agentteams.collab_watch.respond import respond_problems
+
+    problems = (find_problems(cfg, st.data, now) + reviewer_problems(cfg, state_dir, st.data)
+                + (respond_problems(state_dir) if cfg["respond"]["enabled"] else []))
     notice = health_transition(st.data, problems, iso(now))
     st.save()
     if notice and notifier is not None:
@@ -189,7 +198,7 @@ def main(argv: list[str] | None = None, *, backends: dict[str, Any] | None = Non
         from agentteams.collab_watch.install import run_install
 
         return run_install(args.config.absolute(), args.watchlist, args.state_dir, interval=args.interval,
-                           repin_gh=args.repin_gh, repin_goose=args.repin_goose)
+                           repin_gh=args.repin_gh, repin_goose=args.repin_goose, repin_agent=args.repin_agent)
     try:
         cfg = load_config(args.config)
         if cfg["tracking_issue"]["enabled"]:
@@ -228,6 +237,17 @@ def main(argv: list[str] | None = None, *, backends: dict[str, Any] | None = Non
             return outputs.desktop_notify(title, message, cfg)
     elif quiet:
         notifier = None
+    if args.cmd == "respond":
+        from agentteams.collab_watch.respond import RespondError, run_respond
+
+        try:
+            result = run_respond(cfg, state_dir, manifest_sha256=args.snapshot_sha256, session=session)
+        except (OSError, RespondError) as exc:
+            _err(f"respond: {exc}")
+            return 2
+        if result["outcome"] not in ("idle", "off", "busy"):
+            print(json.dumps(result, sort_keys=True))
+        return {"refused": 2, "failed": 1, "timeout": 1}.get(result["outcome"], 0)
     lock = Lock(state_dir)
     try:
         if not lock.acquire():

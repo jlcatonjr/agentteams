@@ -69,6 +69,9 @@ INVOKER_ENV_MARKERS: tuple[tuple[str, str], ...] = (
     ("GOOSE_TERMINAL", "goose"),
     ("CODEX_SANDBOX", "codex"),
     ("CODEX_SANDBOX_NETWORK_DISABLED", "codex"),
+    # Set by collab-watch's responder in every agent it starts (Copilot CLI sets no marker of its own), so an agent
+    # it started takes every agent-session refusal (SEC-2026-12-12-collab-watch-respond-design, 6).
+    ("AGENTTEAMS_AGENT_SESSION", "collab-watch-respond"),
 )
 
 #: Flags whose value is kept in recorded argv (a framework id, a policy name, adopted slugs).

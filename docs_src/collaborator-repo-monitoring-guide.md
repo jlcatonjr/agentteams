@@ -104,6 +104,12 @@ Keep your `--config` and optional `--watchlist` files **outside every git worktr
 
 ---
 
+**Optional: start an agent on new work.** To have the watcher start an agent when a coauthor commits to any branch or
+a blocker clears, set `"all_branches": true` on the repository and add a `respond` block naming the checkout the
+agent works in. `install` then asks which agent to use (Claude Code, Codex or Copilot CLI) and installs a second
+service. The agent works in that checkout without GitHub credentials and writes any reply as a draft for you to send.
+Details: [collab_watch API, The responder](api-reference/collab-watch.md#the-responder-starting-an-agent-on-watched-work).
+
 ### Step 3 — Wire Passive Turn-Boundary Coordination Hooks (`agentteams.coord`)
 
 When `agentteams` renders or updates your repository team, it emits **inert** hook examples that never touch live provider configs automatically. Each collaborator activates their preferred harness hook:

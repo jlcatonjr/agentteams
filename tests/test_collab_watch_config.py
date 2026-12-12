@@ -32,7 +32,8 @@ def test_both_schemas_are_valid_draft7() -> None:
 def test_a_minimal_config_validates_and_gets_defaults() -> None:
     cfg = config()
     assert cfg["tracking_issue"] == {"enabled": False, "repo": None, "max_per_day": 3}
-    assert cfg["limits"] == {"max_requests_per_run": 200, "anonymous_per_hour": 60, "min_poll_interval_s": 300}
+    assert cfg["limits"] == {"max_requests_per_run": 200, "anonymous_per_hour": 60, "min_poll_interval_s": 300,
+                            "max_compares_per_run": 20}
     assert _schema_ok(CONFIG_SCHEMA, raw_config())
 
 
