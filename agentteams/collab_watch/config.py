@@ -157,6 +157,12 @@ def _abs_path(value: Any, where: str) -> str:
     return value
 
 
+def _at_most(value: Any, cap: int, where: str) -> Any:
+    if isinstance(value, list) and len(value) > cap:
+        raise ConfigError(f"{where}: at most {cap} entries")
+    return value
+
+
 def _env_names(value: Any, where: str) -> list[str]:
     if not isinstance(value, list):
         raise ConfigError(f"{where}: must be a list of environment variable names")
@@ -282,7 +288,7 @@ def _validate_respond(raw: Any) -> dict[str, Any]:
         "agent": None, "workspace": None, "agent_path": None, "agent_sha256": None,
         "timeout_s": _int(r.get("timeout_s", 1800), "respond.timeout_s", 60, 7200),
         "max_per_day": _int(r.get("max_per_day", 6), "respond.max_per_day", 1, 24),
-        "env": _env_names(r.get("env", []), "respond.env"),
+        "env": _env_names(_at_most(r.get("env", []), 20, "respond.env"), "respond.env"),
         "allow_tools": [], "on": list(RESPOND_KINDS)}
     for name in out["env"]:
         if name in RESPOND_DENIED_ENV or name.startswith(("AGENTTEAMS_", "GIT_")):
@@ -305,8 +311,8 @@ def _validate_respond(raw: Any) -> dict[str, Any]:
         raise ConfigError(f"respond.on: a non-empty list drawn from {RESPOND_KINDS}")
     out["on"] = list(on)
     tools = r.get("allow_tools", [])
-    if not isinstance(tools, list) or len(tools) > 20:
-        raise ConfigError("respond.allow_tools: a list of at most 20 Copilot tool names")
+    if not isinstance(tools, list) or len(tools) > len(COPILOT_ALLOWED_TOOLS) or len(set(map(str, tools))) != len(tools):
+        raise ConfigError(f"respond.allow_tools: a list of at most {len(COPILOT_ALLOWED_TOOLS)} distinct Copilot tool names")
     for t in tools:
         if t not in COPILOT_ALLOWED_TOOLS:
             raise ConfigError(f"respond.allow_tools: {t!r} is refused; only {sorted(COPILOT_ALLOWED_TOOLS)} may be "

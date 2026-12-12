@@ -407,7 +407,7 @@ Three failed runs in a row make `health` unhealthy.
 
 | `respond.agent` | Command line |
 |---|---|
-| `claude-code` | `claude -p PROMPT --restricted --permission-mode acceptEdits --strict-mcp-config --mcp-config <empty> --settings <deny Edit/Write on .git, .claude, .vscode, .github, .envrc, .agentteams/*.json> --disallowedTools Bash WebFetch WebSearch`. `--restricted` drops every code-running tool and ignores user, project and local settings files, so no inherited allow rule or hook applies. |
+| `claude-code` | `claude -p PROMPT --restricted --permission-mode acceptEdits --strict-mcp-config --mcp-config <empty> --settings <deny Edit/Write on .git, .claude, .vscode, .github, .envrc, .agentteams/*.json, .mcp.json, .husky, .githooks, .pre-commit-config.yaml> --disallowedTools Bash WebFetch WebSearch`. `--restricted` drops every code-running tool and ignores user, project and local settings files, so no inherited allow rule or hook applies. |
 | `codex` | `codex exec --ignore-user-config --sandbox workspace-write -c sandbox_workspace_write.network_access=false PROMPT` (no user config, so no user MCP servers) |
 | `copilot-cli` | `copilot -p PROMPT --disable-builtin-mcps --deny-tool shell(git push) --deny-tool shell(gh) --deny-tool shell(curl) --deny-tool shell(wget) --deny-tool write(.git)` plus `--allow-tool T` for each `respond.allow_tools` entry: one of `shell(ls)`, `shell(wc)`, `shell(git status)`, `shell(git ls-files)` or `shell(git rev-parse)` (an allowlist: Copilot's `shell(CMD)` matches any arguments, and options such as `git grep -O` or `git diff --output` run code or write files). Refused while `~/.copilot/mcp-config.json` lists a server. |
 

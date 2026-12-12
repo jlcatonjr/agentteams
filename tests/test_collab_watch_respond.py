@@ -430,3 +430,15 @@ def test_a_missing_governance_dir_is_refused_not_ungoverned(tmp_path: Path) -> N
     runner = Runner()
     r = rs.run_respond(cfg, sd, session=lambda: None, runner=runner)
     assert r["outcome"] == "refused" and "does not exist" in r["reason"] and runner.calls == []
+
+
+def test_respond_list_limits_match_schema() -> None:
+    """allow_tools must be distinct and env is capped at 20 names, as the schema says."""
+    import pytest
+    from agentteams.collab_watch import config as c
+    with pytest.raises(c.ConfigError):
+        c._validate_respond({"enabled": False, "env": [f"X{i}" for i in range(21)]})
+    tool = sorted(c.COPILOT_ALLOWED_TOOLS)[0]
+    base = {"enabled": False, "allow_tools": [tool, tool]}
+    with pytest.raises(c.ConfigError):
+        c._validate_respond(base)
