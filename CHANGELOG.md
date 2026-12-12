@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-11
+
+Security patch release on the `release/1.5` line. There is no 1.5.1 release: the `v1.5.1` tag names the same commit
+as `v1.5.0` and carries no change, as `v1.4.5` does for `v1.4.4`. Tags are immutable, so both stay; install
+`v1.5.2`. `v1.5.0` was tagged unsigned; `v1.5.2` is signed.
+
 ### security (a waiver for an action whose HALT was retracted needs a log anchor)
 
 - **New waiver column:** `decisions_tip`, the chain digest of the decisions log's last row when the waiver is
