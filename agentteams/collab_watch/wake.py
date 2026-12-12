@@ -4,14 +4,14 @@ When the config's ``wake`` block is on, a poll that delivers **blocker** entries
 on the local coordination bus (:func:`agentteams._coord_bus.enqueue_message`). Coauthor activity never wakes anyone:
 only the team's own watchlist decides what a wake is about (@security SEC-2026-12-12-collab-watch-wake-autosend-design).
 
-The message is fixed text, counts and entry ids (:func:`build_message`). An id is ``blocker:<watch_id>``, and the
-watchlist schema bounds a watch id's characters. It carries no ``on_clear``, title, URL or untrusted field, and no
+The message is fixed text, counts and entry ids (:func:`build_message`). Every id must fully match
+``blocker:<watch_id>`` under the watchlist's own rule (:func:`is_blocker_id`), wherever it was read from. It carries no ``on_clear``, title, URL or untrusted field, and no
 ``directive_id``, so it is inert data (C-4): it tells a session to read the inbox and authorizes nothing.
 
 Who sees it: a session waiting in ``python -m agentteams.coord wait`` returns at once; the turn-boundary hook shows it
 at the next session start or prompt; and a ``coord_daemon`` run with ``--idle-wakeup --execute`` opens a new
-conversation where the host supports it. It does **not** start an unattended session by itself, and a daemon run with
-``--quarantine-unsigned`` quarantines it.
+conversation where the host supports it, with no one present. Without that daemon it starts nothing by itself, and
+a daemon run with ``--quarantine-unsigned`` quarantines it.
 
 Integrity-pinned (it writes outside the state directory). Stdlib only.
 """
@@ -25,6 +25,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from agentteams.collab_watch.config import WATCH_ID_RE
 from agentteams.collab_watch.sanitize import clean_line
 
 #: The bus sender name of every wake message.
@@ -35,6 +36,25 @@ BLOCKER_PREFIX = "blocker:"
 MAX_LISTED = 50
 
 Enqueue = Callable[..., Any]
+
+
+def is_blocker_id(value: object) -> bool:
+    """Whether *value* is exactly ``blocker:<watch_id>``, with a watch id the watchlist rule allows.
+
+    The state file is not signed, so an id read back from it is checked again before it reaches a message: a prefix
+    alone would let a hand-edited state put free text on the bus.
+
+    Args:
+        value: A candidate entry id.
+
+    Returns:
+        True only for a string that fully matches.
+
+    Raises:
+        Nothing.
+    """
+    return (isinstance(value, str) and value.startswith(BLOCKER_PREFIX)
+            and WATCH_ID_RE.match(value[len(BLOCKER_PREFIX):]) is not None)
 
 
 class WakeError(RuntimeError):
@@ -56,7 +76,7 @@ def wake_ids(entries: list[dict[str, Any]]) -> list[str]:
     out: list[str] = []
     for e in entries:
         eid = e.get("id")
-        if e.get("source") == "blocker" and isinstance(eid, str) and eid.startswith(BLOCKER_PREFIX) and eid not in out:
+        if e.get("source") == "blocker" and is_blocker_id(eid) and eid not in out:
             out.append(eid)
     return out
 
@@ -74,7 +94,7 @@ def build_message(ids: list[str]) -> tuple[str, str, str]:
     Raises:
         WakeError: *ids* is empty or holds something that isn't a blocker entry id.
     """
-    if not ids or any(not isinstance(i, str) or not i.startswith(BLOCKER_PREFIX) for i in ids):
+    if not ids or not all(is_blocker_id(i) for i in ids):
         raise WakeError("a wake needs at least one blocker entry id")
     ordered = sorted(set(ids))
     n = len(ordered)
@@ -88,29 +108,38 @@ def build_message(ids: list[str]) -> tuple[str, str, str]:
     return subject, body, key
 
 
-def check_bus_dir(path: Path) -> Path:
+def check_bus_dir(path: Path, team: str | None = None) -> Path:
     """Refuse a bus directory someone other than the operator could have changed.
 
     Args:
         path: The configured ``wake.bus_dir``.
+        team: The team slug; when its directory under *path* already exists it is held to the same rule (the bus
+            creates and chmods it through a path that would follow a symlink).
 
     Returns:
         The path.
 
     Raises:
-        WakeError: It is missing, a symlink, not a directory, not owned by the current user, or group- or
-            world-writable.
+        WakeError: The bus directory is missing, or it (or the team's existing directory) is a symlink, not a
+            directory, not owned by the current user, or group- or world-writable.
     """
-    try:
-        st = os.lstat(path)
-    except OSError as exc:
-        raise WakeError(f"wake.bus_dir {path}: {clean_line(exc, 200)}") from exc
-    if not stat.S_ISDIR(st.st_mode):
-        raise WakeError(f"wake.bus_dir {path} is a symlink or not a directory")
-    if st.st_uid != os.geteuid():
-        raise WakeError(f"wake.bus_dir {path} is not owned by the current user")
-    if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
-        raise WakeError(f"wake.bus_dir {path} is group- or world-writable")
+    for label, p, required in (("wake.bus_dir", path, True), ("the team's bus directory", path / (team or ""), False)):
+        if not required and not team:
+            continue
+        try:
+            st = os.lstat(p)
+        except FileNotFoundError as exc:
+            if required:
+                raise WakeError(f"{label} {p}: {clean_line(exc, 200)}") from exc
+            continue
+        except OSError as exc:
+            raise WakeError(f"{label} {p}: {clean_line(exc, 200)}") from exc
+        if not stat.S_ISDIR(st.st_mode):
+            raise WakeError(f"{label} {p} is a symlink or not a directory")
+        if st.st_uid != os.geteuid():
+            raise WakeError(f"{label} {p} is not owned by the current user")
+        if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            raise WakeError(f"{label} {p} is group- or world-writable")
     return path
 
 
@@ -128,15 +157,15 @@ def send_wake(cfg: dict[str, Any], ids: list[str], *, enqueue: Enqueue | None = 
     Raises:
         WakeError: The wake is off, the bus directory is refused, or the bus refuses or fails the write.
     """
-    wk = cfg.get("wake") or {}
-    if not wk.get("enabled"):
+    wk = cfg["wake"]
+    if not wk["enabled"]:
         raise WakeError("wake is not enabled")
     subject, body, key = build_message(ids)
-    bus = check_bus_dir(Path(wk["bus_dir"]))
+    bus = check_bus_dir(Path(wk["bus_dir"]), wk["team"])
     if enqueue is None:
         from agentteams._coord_bus import enqueue_message as enqueue
     try:
         enqueue(bus, recipient=wk["team"], sender=SENDER, subject=subject, body=body, idempotency_key=key)
-    except Exception as exc:   # the bus's own refusals and I/O errors: reported, and retried on the next poll
+    except (OSError, ValueError, RuntimeError) as exc:   # the bus's refusals and I/O errors; retried next poll
         raise WakeError(f"the coordination bus refused or failed the wake: {clean_line(exc, 200)}") from exc
     return key

@@ -109,6 +109,10 @@ def _validate_slug(value: str, label: str = "slug") -> str:
     return cleaned
 
 
+#: The bus's team-slug rule, public for callers outside this module (collab-watch's ``wake.team``).
+validate_slug = _validate_slug
+
+
 def _validate_status(status: str) -> str:
     cleaned = status.strip()
     if cleaned not in STATUSES:

@@ -184,6 +184,7 @@ def run_poll(cfg: dict[str, Any], watchlist: list[dict[str, Any]], state_dir: Pa
     if rotated:
         summary["errors"].append(f"inbox: inbox.jsonl reached its {outputs.MAX_INBOX_BYTES >> 20} MiB cap; moved it "
                                  f"to {rotated} and started a new one (pending entries carried over)")
+    prev_ok = st.data.get("last_ok_run")
     if not summary["errors"]:
         st.data["last_ok_run"] = stamp   # a run with no errors so far, delivery included
     st.save()
@@ -208,17 +209,20 @@ def run_poll(cfg: dict[str, Any], watchlist: list[dict[str, Any]], state_dir: Pa
     if filing and st.data["issue_pending"]:
         _file_pending(cfg, st, state_dir, summary, issue_filer or outputs.file_tracking_issue, now)
     if cfg["wake"]["enabled"] and st.data["wake_pending"]:
-        _wake(cfg, st, summary, waker or wake.send_wake)
+        _wake(cfg, st, summary, waker or wake.send_wake, prev_ok)
     return summary
 
 
-def _wake(cfg: dict[str, Any], st: State, summary: dict[str, Any], waker: Waker) -> None:
+def _wake(cfg: dict[str, Any], st: State, summary: dict[str, Any], waker: Waker, prev_ok: Any) -> None:
     """Enqueue one wake for the pending blocker ids; they stay pending until the bus has taken them.
 
-    The bus dedups by a key over the id set, so a crash between the enqueue and the save sends nothing twice. Ids
-    that are not well-formed blocker entry ids (a hand-edited state) are dropped with a reported error.
+    The bus dedups by a key over the id set, so a crash between the enqueue and the save sends the same set once.
+    (If more blockers clear before a failed wake is retried, the earlier ids go out again in the larger set.) Ids that
+    don't fully match a blocker entry id (a hand-edited state) are dropped with a reported error. A failed wake
+    takes back this run's ``last_ok_run`` (*prev_ok* is the value before it), so ``health`` goes stale rather than
+    staying green while wakes fail.
     """
-    ids = [i for i in st.data["wake_pending"] if isinstance(i, str) and i.startswith(wake.BLOCKER_PREFIX)]
+    ids = [i for i in st.data["wake_pending"] if wake.is_blocker_id(i)]
     if len(ids) != len(st.data["wake_pending"]):
         summary["errors"].append("wake: dropped pending ids that are not blocker entries")
     if ids:
@@ -226,6 +230,10 @@ def _wake(cfg: dict[str, Any], st: State, summary: dict[str, Any], waker: Waker)
             waker(cfg, ids)
         except wake.WakeError as exc:
             st.data["wake_pending"] = ids
+            if prev_ok is None:
+                st.data.pop("last_ok_run", None)
+            else:
+                st.data["last_ok_run"] = prev_ok
             st.save()
             summary["errors"].append(f"wake: {clean_line(exc, 300)} (kept for the next run)")
             return

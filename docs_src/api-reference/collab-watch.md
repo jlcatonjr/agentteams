@@ -174,17 +174,22 @@ decides what a wake is about.
 
 - **The message is fixed text, counts and entry ids** (`blocker:<watch_id>`, at most 50 listed). It carries no
   `on_clear`, title, URL or untrusted field, and no `directive_id`. It is inert data: it tells a session to read the
-  inbox and authorizes nothing. Inbox text stays data too; a session resumes only its own recorded plan.
+  inbox and authorizes nothing. Inbox text stays data too. Every id is re-checked against the watchlist's id rule
+  before it is sent, wherever it was read from. What a session then does is governed by its team's own rules, not by
+  this code.
 - **Who sees it.**
   - A session waiting in `python -m agentteams.coord wait` returns at once.
   - The turn-boundary hook (`coord hook-check`) shows it at the next session start or prompt.
   - A `coord_daemon` run with `--idle-wakeup --execute` opens a new conversation where the host supports it.
 
-  It does **not** start an unattended session by itself, and a daemon run with `--quarantine-unsigned` quarantines it.
+  So where that daemon runs, a third party's merge, close or tag on a watched blocker starts an unattended
+  conversation. Without it, a wake starts nothing by itself. A daemon run with `--quarantine-unsigned` quarantines it.
 - **Ordering.** The ids are saved in the state (`wake_pending`) before the bus is written, and the bus dedups by a key
-  over the id set. A crash repeats nothing and loses nothing. A failed enqueue is a reported poll error (exit 1), and
-  the ids wait for the next run. After a state reset, baselined blockers never fire, so they never wake.
+  over the id set. A crash loses nothing and sends the same set once. A failed enqueue is a reported poll error
+  (exit 1), the run is not counted healthy, and the ids wait for the next run; if more blockers clear first, the
+  earlier ids go out again in the larger message. After a state reset, baselined blockers never fire, so they never wake.
 - **The bus directory** must exist, be owned by the operator, and be neither a symlink nor group- or world-writable.
+  The team's directory inside it is held to the same rule once it exists.
   `team` follows the bus's slug rule (`a-z`, `0-9`, `.`, `_`, `-`; no `..`).
 
 ## Notice drafts and the operator-only send
@@ -546,7 +551,7 @@ Goose does with them.
 | `install.run_install(config_path, watchlist_path, state_dir, *, interval=None, ...) -> int`, `install.run_uninstall(state_dir, ...) -> int` | The operator-run installer, in the order above, and the printed removal commands. |
 | `terminal.check_operator_terminal(session=None, isatty=None)`, `terminal.session_from(env)` | The agent-session and tty refusal shared by `send` and `install` (`OperatorRefused`). |
 | `pins.pin_gh(gh, run, *, repin=False)`, `pins.pin_tools(raw, platform, run, *, repin_gh=False)`, `pins.auth_status_lines(text)`, `pins.find_tool(name)`, `install.render_send_sh(python, config)` | The `gh` pin (`PinRefused` on a changed gh without `--repin-gh`), the token-withholding auth display, the custody-checked lookup of git and notify-send, and `send.sh`'s rendering. |
-| `wake.wake_ids(entries)`, `wake.build_message(ids)`, `wake.check_bus_dir(path)`, `wake.send_wake(cfg, ids, *, enqueue=None) -> str` | The wake bridge: the blocker ids of delivered entries, the fixed subject, body and idempotency key, the bus directory's custody check, and the enqueue (`WakeError`). |
+| `wake.is_blocker_id(value)`, `wake.wake_ids(entries)`, `wake.build_message(ids)`, `wake.check_bus_dir(path, team=None)`, `wake.send_wake(cfg, ids, *, enqueue=None) -> str` | The wake bridge: the blocker ids of delivered entries, the fixed subject, body and idempotency key, the bus directory's custody check, and the enqueue (`WakeError`). |
 | `wheel_record.check_package_record(package_dir) -> PackageSource` | A wheel install's dist-info `RECORD` digests, which the copy must match (`SnapshotError`). |
 | `snapshot.verify_snapshot(root, manifest_sha256, *, package_dir=None)`, `snapshot.check_package_source(package_dir, *, git) -> PackageSource`, `snapshot.copy_package(src, dest, source=None)`, `snapshot.git_blob_id`, `snapshot.write_manifest`, `snapshot.seal` | The pin checked at every unit start, the editable-install refusal, and the snapshot's copy, manifest and seal (`SnapshotError`). |
 | `units.service_argv(...)`, `units.render_launchd(...)`, `units.render_systemd(...)`, `units.lint_units(...)`, `units.load_commands(...)`, `units.uninstall_commands(...)` | The unit's command line, the two renderers (escaping, 300 s floor; `UnitError`), the linter call, and the printed commands. |

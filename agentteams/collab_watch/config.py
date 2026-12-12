@@ -44,8 +44,6 @@ BRANCH_TEXT = rf"{BRANCH_SEG_TEXT}(?:/{BRANCH_SEG_TEXT})*"
 BRANCH_RE = re.compile(rf"^(?=[^\n]{{1,200}}\Z)(?![^\n]*\.\.)(?![^\n]*@\{{)(?![^\n]*\.lock(?:/|\Z)){BRANCH_TEXT}\Z")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}\Z")
 WATCH_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,80}\Z")
-#: A coordination-bus team slug (``wake.team``): the bus's own rule, and never holding ``..``.
-TEAM_RE = re.compile(r"^(?!.*\.\.)[a-z0-9][a-z0-9._-]{0,120}\Z")
 ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}\Z")
 #: gh's version as the installer recorded it (informational: the sha256 pin is the check).
 GH_VERSION_TEXT = r"[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}"
@@ -137,6 +135,18 @@ def _abs_path(value: Any, where: str) -> str:
     if not isinstance(value, str) or not os.path.isabs(value) or "\x00" in value or os.path.normpath(value) != value:
         raise ConfigError(f"{where}: must be an absolute, normalized path")
     return value
+
+
+def _team(value: Any) -> str:
+    """``wake.team`` under the coordination bus's own slug rule (one rule, kept in :mod:`agentteams.coord`)."""
+    from agentteams.coord import validate_slug
+
+    try:
+        if not isinstance(value, str) or value != value.strip():
+            raise ValueError("must be a bus team slug")
+        return validate_slug(value, "wake.team")
+    except ValueError as exc:
+        raise ConfigError(f"wake.team: {exc}") from exc
 
 
 def _env_names(value: Any, where: str) -> list[str]:
@@ -308,7 +318,7 @@ def validate_config(raw: Any) -> dict[str, Any]:
     wk = _keys(c.get("wake", {}), "wake", set(), {"enabled", "bus_dir", "team"})
     wake = {"enabled": _bool(wk.get("enabled", False), "wake.enabled"),
             "bus_dir": _abs_path(wk["bus_dir"], "wake.bus_dir") if "bus_dir" in wk else None,
-            "team": _match(TEAM_RE, wk["team"], "wake.team") if "team" in wk else None}
+            "team": _team(wk["team"]) if "team" in wk else None}
     if wake["enabled"] and (wake["bus_dir"] is None or wake["team"] is None):
         raise ConfigError("wake: an enabled wake needs bus_dir and team")
     from agentteams.collab_watch.providers import ReviewerConfigError, validate_reviewer

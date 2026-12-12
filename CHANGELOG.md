@@ -16,11 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   authorizes nothing.
 - **Who sees it.** A session waiting in `python -m agentteams.coord wait` returns at once; the turn-boundary hook
   shows it at the next session start or prompt; a `coord_daemon` run with `--idle-wakeup --execute` opens a new
-  conversation where the host supports it. It does not start an unattended session by itself, and
-  `--quarantine-unsigned` quarantines it.
+  conversation where the host supports it, with no one present. Without that daemon it starts nothing by
+  itself, and `--quarantine-unsigned` quarantines it.
 - **Ordering.** Pending ids are saved in the state before the bus is written, and the bus dedups by a key over the
-  id set, so a crash repeats nothing and loses nothing. A failed enqueue is a reported poll error and the ids wait for
-  the next run. The bus directory must be the operator's own: not a symlink, not group- or world-writable.
+  id set, so a crash loses nothing and sends the same set once. A failed enqueue is a reported poll error and the ids wait for
+  the next run and that run is not counted healthy. The bus directory (and the team's directory in it, once it
+  exists) must be owned by the current user, and be neither a symlink nor group- or world-writable.
 - `wake.py` is integrity-pinned (SEC-2026-12-12-collab-watch-wake-autosend-design, part A).
 
 ### added (Phase 2 storage modules: partitioned SQLite, Maildir drain, exclusive-profile guard, bounded schema validator; not yet wired in)
