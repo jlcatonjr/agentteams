@@ -33,6 +33,11 @@ the project's providers see the same rules, the same memory, and the same agents
   and role, every value a framework does not write, a review-critical agent run below the default effort, and the
   Claude agent files on disk with no ``effort:`` (agentteams #508) — :mod:`agentteams.agent_runtime`.
 
+* **Control-plane protection** (WARN/INFO; a non-boolean field is a FAIL): ``write_policy`` scoped away from a
+  framework rendered here without ``control_plane_protect``; the field set with no OS sandbox requested; the field
+  denying in-session agent-file edits where no orchestrator-only runner applies —
+  :func:`agentteams.control_plane_field.doctor_lines`.
+
 Exit code 1 when any FAIL is reported.
 
 Stdlib only.
@@ -335,6 +340,13 @@ def _agent_runtime(root: Path, brief: dict) -> tuple[list[str], int]:
     return lines, 0
 
 
+def _control_plane_field(root: Path, brief: dict) -> list[str]:
+    """The ``control_plane_protect`` notices for the frameworks rendered here (``control_plane_field``)."""
+    from agentteams.control_plane_field import doctor_lines
+
+    return doctor_lines(brief, list(dict.fromkeys(fw for fw, _ in _runtime_frameworks(root))))
+
+
 def _instruction_budgets(root: Path) -> tuple[list[str], int]:
     """Check AGENTS.md and .agents/rules/*.md against multi-surface byte caps (R2)."""
     from agentteams.budget import scan_instruction_budgets
@@ -425,7 +437,8 @@ def run_doctor(project: str | None) -> int:
                 ("Signing governance", lambda: _signing_governance(root)),
                 ("Agentteams source", lambda: _agentteams_source(root)),
                 ("Constitutional gate", lambda: _constitutional_gate(root)),
-                ("Agent runtime (model / effort)", lambda: _agent_runtime(root, brief)))
+                ("Agent runtime (model / effort)", lambda: _agent_runtime(root, brief)),
+                ("Control-plane protection", lambda: (_control_plane_field(root, brief), 0)))
     for title, section in sections:
         try:
             lines, failed = section()

@@ -280,6 +280,43 @@ See `docs_src/api-reference/proposal-runner.md` and `runner-mcp.md`.
 
 ---
 
+### `control_plane_protect`
+
+**Type:** boolean · **Default:** absent (off)
+**Purpose:** Write-protects the session control plane for every framework this brief renders, without the
+`orchestrator-only` tool narrowing. The protected paths are `.agentteams/` and the agent files: on Claude a
+`denyWrite` entry plus `Edit(/.agentteams/**)` and `Edit(/.claude/agents/**)` rules, and on Goose (macOS Seatbelt,
+Linux runner) `.agentteams` and `.goose/recipes`.
+
+When to set it: `write_policy: "orchestrator-only"` scoped with `write_policy_frameworks` leaves the other
+frameworks unprotected when they are rendered natively, while a hub sync of the same brief protects them. Setting
+`control_plane_protect: true` makes a native render protect them too. For example, researchteam sets
+`write_policy_frameworks: ["codex"]` and renders Claude natively.
+
+**What it does and does not do:**
+- It takes effect only where an OS sandbox is requested: a `privilege_profile` other than `"cooperative"` (the
+  default is `"confined"`) without `os_sandbox: "off"`, or `os_sandbox: "on"`. A cooperative team gets nothing.
+- Codex is unchanged: its runner already protects `.agentteams`. Grok gets no rule: its profile cannot deny a write
+  without denying the read, so the field is advisory there.
+- Only `true` has an effect. `false` is the same as leaving the field out. It never removes protection that
+  `write_policy` or the WASM sandbox turns on. Any value that is not a JSON boolean (`"true"`, `1`, `null`) is
+  refused at generation and at hub sync.
+
+**What stops working:** with the field on, and once the emitted settings are merged (Claude) or the sandbox profile
+is wired (Goose), agents in a session can no longer edit their own agent files or anything under `.agentteams/`.
+Until then the rules are emitted but not in force; `agentteams --check-wiring` shows which. On Codex the protection
+depends on the confined launcher, as before.
+
+**Supported update path:** change agent files with `agentteams --update` (or `--update --merge`), run outside the
+agent session.
+
+`agentteams --doctor` reports, under **Control-plane protection**: a scoped `write_policy` that leaves out a
+framework rendered here while the field is not set; the field set with no OS sandbox requested; and, for each
+framework the field protects without the orchestrator-only runner, that agent files change only through
+`agentteams --update`.
+
+---
+
 ### `git_workflow`
 
 Optional. Chooses how work reaches the default branch. Leaving it out means `"trunk"`.

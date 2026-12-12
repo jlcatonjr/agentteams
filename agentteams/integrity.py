@@ -40,6 +40,7 @@ from agentteams.git_exec import run_git
 #: it would disable or weaken a control rather than merely change behaviour.
 ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/cli/security_gate.py",   # C-2, C-5: the destructive-action gate
+    "agentteams/hook_guard.py",  # the Antigravity PreToolUse shim that classifies commands and calls that gate
     "agentteams/cli/decision_log.py",    # C-2 HALT-finality + C-5 authorization authenticity
                                          # + the enforce_decision_signing switch read; the gate
                                          # imports its enforcement from here, so it carries the
@@ -196,6 +197,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     # WASM is on (or under the write policy). A silent edit dropping a rule re-opens the WASM runtime and MCP bundle
     # to session writes. And the read-only drift checks --check-wiring runs (P13 reads verify_control_plane_merged).
     "agentteams/frameworks/_control_plane_protect.py",
+    # The brief field control_plane_protect: decides whether that protection is switched on without the write policy.
+    "agentteams/control_plane_field.py",
     "agentteams/frameworks/_sandbox_drift.py",
     # The write-root chokepoint (follow-up #2, 2026-09-30; @security CLEAR_WITH_CONDITIONS). Every
     # emitter refuses hard-banned roots through it, and the CLI acceptance gate below uses it; a

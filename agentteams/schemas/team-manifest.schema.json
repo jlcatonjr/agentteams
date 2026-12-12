@@ -571,6 +571,10 @@
       "type": "object",
       "description": "agentteams_runner MCP grants carried from the project description, only under write_policy orchestrator-only and only when set (R6)."
     },
+    "control_plane_protect": {
+      "type": "boolean",
+      "description": "Carried from the project description only when it is true (absent otherwise, including when the brief sets false): the R1 control-plane write protection is emitted without write_policy."
+    },
     "write_policy": {
       "type": "string",
       "enum": ["orchestrator-only"],

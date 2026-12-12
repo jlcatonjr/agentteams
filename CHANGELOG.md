@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (brief field `control_plane_protect`)
+
+- **`control_plane_protect` (boolean, opt-in) (`control_plane_field.py`, `analyze.py`, `multi_sync.py`, `frameworks/_control_plane_protect.py`, `doctor.py`).** Emits the control-plane write protection (`.agentteams/` and the agent files: Claude `denyWrite` and `Edit` rules, the Goose Seatbelt and Linux-runner deny) for every framework a brief renders, without the `orchestrator-only` tool narrowing. Before, `write_policy_frameworks` left a natively rendered, scoped-out framework unprotected while a hub sync of the same brief protected it. Only `true` has an effect (`false` is the same as absent); a non-boolean value is refused at generation and in hub sync. The rules are emitted only where an OS sandbox is requested and are in force once the emitted settings are merged or the profile is wired. Codex output is unchanged; Grok and Copilot are advisory. `--doctor` gains a "Control-plane protection" section. Default renders are unchanged. `_control_plane_protect.py` is integrity-pinned and its pin is re-recorded.
+- **Two modules join the integrity pin list (`integrity.py`).** `control_plane_field.py`, which decides whether that protection is on, and `hook_guard.py`, the Antigravity `PreToolUse` shim (the antigravity-fit request asked for it to be pinned).
+
 ### added (Phase 2 storage modules: partitioned SQLite, Maildir drain, exclusive-profile guard, bounded schema validator; not yet wired in)
 
 - **Workspace-local SQLite WAL+FTS5 (`agentteams/_local_db.py`).**
