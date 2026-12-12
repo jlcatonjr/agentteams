@@ -23,7 +23,7 @@ from agentteams.frameworks.base import FrameworkAdapter
 from agentteams.frameworks.claude import ClaudeAdapter
 from agentteams.frameworks.copilot_cli import CopilotCLIAdapter
 from agentteams.frameworks.copilot_vscode import CopilotVSCodeAdapter
-from agentteams.frameworks.goose import GooseAdapter
+from agentteams.frameworks.goose import LEGACY_TOOL_RECIPES_KEY, GooseAdapter
 
 TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "templates"
 
@@ -457,6 +457,44 @@ def _stale_tool_agent_paths(
             continue
         paths.append(candidate)
     return paths
+
+
+def mark_legacy_tool_recipes(
+    manifest: dict[str, Any],
+    output_dir: Path,
+    framework_id: str,
+    *,
+    agent_ext: str,
+    overwrite: bool,
+) -> list[str]:
+    """Record the Goose legacy tool recipes the orchestrator keeps delegating to.
+
+    Sets the transient ``LEGACY_TOOL_RECIPES_KEY`` to the ``tool_agents`` slugs whose legacy
+    ``tool-<name>.yaml`` is still on disk (:func:`_stale_tool_agent_paths`). Goose only, and never
+    under --overwrite (which removes those files and their entries). The manifest fingerprint
+    skips underscore keys, so setting it never registers as drift.
+
+    Args:
+        manifest: Team manifest, updated in place.
+        output_dir: The framework's agents directory.
+        framework_id: The target framework id.
+        agent_ext: The framework's agent-file extension.
+        overwrite: Whether this run overwrites (then nothing is kept).
+
+    Returns:
+        The kept slugs (empty when the key is left unset).
+
+    Raises:
+        Nothing.
+    """
+    manifest.pop(LEGACY_TOOL_RECIPES_KEY, None)
+    if framework_id != "goose" or overwrite:
+        return []
+    slugs = [p.name[: -len(agent_ext)]
+             for p in _stale_tool_agent_paths(manifest, output_dir, framework_id, agent_ext=agent_ext)]
+    if slugs:
+        manifest[LEGACY_TOOL_RECIPES_KEY] = slugs
+    return slugs
 
 
 def _backup_verified(backup_path: Path | None, output_dir: Path, p: Path) -> bool:

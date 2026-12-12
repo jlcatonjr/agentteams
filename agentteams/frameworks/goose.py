@@ -244,6 +244,9 @@ def _task_prompt(manifest: dict[str, Any],
 
 #: The repo-root AGENTS.md, relative to the recipes dir (``.goose/recipes``).
 _AGENTS_MD_REL = "../../AGENTS.md"
+#: Transient manifest key (set by the CLI on --update/--check without --overwrite): ``tool_agents`` slugs
+#: whose legacy ``tool-<name>.yaml`` is still on disk. The orchestrator keeps delegating to them.
+LEGACY_TOOL_RECIPES_KEY = "_legacy_tool_recipes"
 
 #: Goose's AGENTS.md ownership notice; its first characters are the marker ``classify_agents_md`` checks.
 GOOSE_AGENTS_MD_NOTICE = (
@@ -797,11 +800,20 @@ def _sub_recipe_exclusions(manifest: dict[str, Any], team: frozenset[str]) -> fr
     Excludes ``tool_agents`` slugs (tools are docs, never agents), the reserved bridge slugs
     (``bridge_subagents_goose._RESERVED_SLUGS``), and roster members with no recipe emitted or
     on disk. Each skipped roster member is warned about on stderr, by name.
+
+    A tool slug listed under ``LEGACY_TOOL_RECIPES_KEY`` (its legacy recipe file is still on disk,
+    and this is an update without --overwrite) is not excluded, with a notice; it reaches
+    ``sub_recipes`` only through the roster, so only when it is also in ``existing_agent_slugs``.
     """
     # Lazy: bridge_subagents_goose imports this module (its _emit_recipe re-export).
     from agentteams.bridge_subagents_goose import _RESERVED_SLUGS
 
+    legacy = set(manifest.get(LEGACY_TOOL_RECIPES_KEY) or ())
     excluded = {str(t.get("slug", "")) for t in manifest.get("tool_agents", []) if t.get("slug")}
+    for slug in sorted(excluded & legacy & team):
+        print(f"  ⚠  goose: orchestrator keeps sub_recipe '{slug}' — a legacy tool-agent recipe, no longer "
+              f"regenerated. Re-run with --overwrite or delete {slug}.yaml to retire it.", file=sys.stderr)
+    excluded -= legacy
     excluded.update(_RESERVED_SLUGS)
     backed = _recipe_backed_slugs(manifest)
     if backed is not None:

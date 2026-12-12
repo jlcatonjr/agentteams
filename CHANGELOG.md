@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (render defects reported by researchteam)
+
+- **Goose keeps the delegation to a legacy tool recipe (`frameworks/goose.py`, `cli/render_pipeline.py`).** Under `--update --merge` and `--check`, the orchestrator keeps its `sub_recipes` entry for a legacy tool-agent recipe (`tool-<name>.yaml`) while that file is still on disk, and prints a notice that the recipe is legacy and no longer regenerated. `--overwrite`, or deleting the file, retires it. Before, the merge dropped the delegation without saying so.
+- **Cross-surface agents-directory lists are left alone (`frameworks/_agents_dir_rewrite.py`; Codex, agents-md, WASM, Grok, Antigravity).** The rewrite of `.github/agents` to the adapter's own agents directory no longer touches a line that also names another surface's agents directory (the security agent's agent-file list, the governed-workspace definition, the agent-updater sync note, the navigator's search order), so Copilot is no longer dropped from those lists. Own-team references are rewritten as before. `frameworks/wasm.py` is integrity-pinned and its pin is re-recorded.
+
 ### added (Phase 2 storage modules: partitioned SQLite, Maildir drain, exclusive-profile guard, bounded schema validator; not yet wired in)
 
 - **Workspace-local SQLite WAL+FTS5 (`agentteams/_local_db.py`).**
