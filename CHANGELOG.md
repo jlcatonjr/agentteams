@@ -6,14 +6,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (Phase 2 storage modules hardened; still not wired in)
+
+- **Safe open (`_local_db.py`, shared by `_bus_db.py`).** The database, its `-wal`/`-shm`/`-journal` files and the parent folder are checked through `O_NOFOLLOW` handles (no symlinks, hard links or foreign owners); new files are created `O_EXCL` at `0o600`; after connecting, the file identity is re-checked and the schema is checked against an allowlist of names and kinds (no triggers or views). `trusted_schema=OFF` always; `SQLITE_DBCONFIG_DEFENSIVE` where Python exposes it. Non-POSIX platforms are refused.
+- **Readers do not write (`_local_db.py`, `_bus_db.py`).** Read functions open `mode=ro`, never create the database or a table, and refuse loose modes instead of fixing them. Reading a WAL-mode database with no sidecars still creates an empty `-wal` and `-shm` at `0o600`.
+- **FTS5 queries are literal (`_local_db.py`).** Each term is phrase-quoted; a query over 512 characters or 32 terms is refused.
+- **Bus (`_bus_db.py`).** An encrypted envelope must carry verifiable ciphertext and an empty body, and its subject is stored as `[encrypted]`. Idempotency keys are unique per (sender, recipient); an existing `bus.db` is migrated in one transaction. A colliding message id or an invalid envelope is logged and skipped by the Maildir drain. New `purge_done_bus_db()` (not yet called).
+- **Schema validator (`_schema_redos.py`).** Every keyword value is type-checked and non-finite numbers are refused (fail closed). The ReDoS check walks the parsed pattern and rejects nested, alternated and overlapping quantifiers (all sets overlap under `IGNORECASE`), lookarounds and backreferences; matched input is capped at 1,024 characters. It is a first filter: the `multiprocessing` timeout guard remains required.
+
 ### added (Phase 2 storage modules: partitioned SQLite, Maildir drain, exclusive-profile guard, bounded schema validator; not yet wired in)
 
 - **Workspace-local SQLite WAL+FTS5 (`agentteams/_local_db.py`).**
-  Stores strictly repo-local `fts_corpus` (BM25), compact intra-team `handoff_cards`, and `conversation_entries` in `0o600` `.agentteams/local.db` (`0o077` umask covering `-wal`/`-shm`), with opt-in `export_memory_json()` for CI/schema consumers during deprecation.
+  Stores strictly repo-local `fts_corpus` (BM25), compact intra-team `handoff_cards`, and `conversation_entries` in `0o600` `.agentteams/local.db` (a `0o077` umask held only around connect and setup, covering `-wal`/`-shm`), with opt-in `export_memory_json()` for CI/schema consumers during deprecation.
 - **Cross-repo SQLite WAL bus (`agentteams/_bus_db.py`).**
-  Stores cross-repo `bus_messages` with `UNIQUE(idempotency_key)`, atomic `UPDATE ... RETURNING` lease claims, W49 PQ-HPKE ciphertext-only storage + `redact_encrypted_receipt()`, Maildir-to-`bus.db` compatibility drain (`drain_maildir_to_bus_db()`), and 1-line atomic JSON watermarks (`~/.agentteams/notify/<team>.json`).
+  Stores cross-repo `bus_messages` with an idempotency key unique per (sender, recipient), atomic `UPDATE ... RETURNING` lease claims, W49 PQ-HPKE ciphertext-only storage + `redact_encrypted_receipt()`, Maildir-to-`bus.db` compatibility drain (`drain_maildir_to_bus_db()`), and 1-line atomic JSON watermarks (`~/.agentteams/notify/<team>.json`).
 - **POLA `exclusive`-profile exclusion (`agentteams/mcp_servers/coord.py`) & ReDoS-bounded validator (`agentteams/_schema_redos.py`).**
-  Fails closed on all cross-repo bus calls when `AGENTTEAMS_COORD_EXCLUSIVE=1` (`exclusive_profile=True`); adds fail-closed ReDoS-safe in-process schema validation rejecting nested quantifiers/backreferences while preserving `multiprocessing` V5 fallback for unsupported keywords.
+  Fails closed on all cross-repo bus calls when `AGENTTEAMS_COORD_EXCLUSIVE=1` (`exclusive_profile=True`); adds fail-closed in-process schema validation with a parse-tree ReDoS filter (a first filter, not a guarantee) while preserving `multiprocessing` V5 fallback for unsupported keywords.
 
 ### fixed (Round-4 defects reported by infrastructure-management)
 
