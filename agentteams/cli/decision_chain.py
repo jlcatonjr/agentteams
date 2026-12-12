@@ -127,11 +127,13 @@ def describe_log_chain(team_dir: Path) -> tuple[list[str], bool]:
         team_dir: The team root (the log is ``references/security-decisions.log.csv``).
 
     Returns:
-        ``(lines, broken)``: report lines, and True when the chain is broken (an integrity failure).
-        A legacy prefix, and any HALT inside it, is reported but is not a failure.
+        ``(lines, broken)``: report lines, and True when the chain is broken or a signed decision row appears more
+        than once (each an integrity failure every gate refuses). A legacy prefix, and any HALT inside it, is
+        reported but is not a failure.
     """
     # Local import: decision_log imports this module, so a top-level import would be a cycle.
     from agentteams.cli.decision_log import _decision_signing_active, _read_decision_rows
+    from agentteams.cli.decision_uses import describe_duplicate_rows
 
     try:
         read = _read_decision_rows(team_dir)
@@ -140,8 +142,9 @@ def describe_log_chain(team_dir: Path) -> tuple[list[str], bool]:
         report = verify_chain(read[0], read[1], signing_active=_decision_signing_active(read[1]))
     except RuntimeError as exc:
         return [f"Decision log chain: BROKEN — {exc}"], True
+    repeats = describe_duplicate_rows(read[0])
     if not report.chained:
-        return ["Decision log chain: none (no prev_digest column)"], False
+        return ["Decision log chain: none (no prev_digest column)", *repeats], bool(repeats)
     lines = ["Decision log chain: OK"]
     if report.legacy_prefix:
         lines.append(f"  legacy prefix: {report.legacy_prefix} row(s) after row 1 carry no link (pre-1.0 "
@@ -149,7 +152,7 @@ def describe_log_chain(team_dir: Path) -> tuple[list[str], bool]:
     if report.halts_in_prefix:
         lines.append(f"  HALT row(s) inside the prefix: {report.halts_in_prefix}; their deletion would be "
                      "undetectable, so confirm they are still present as recorded")
-    return lines, False
+    return lines + repeats, bool(repeats)
 
 
 __all__ = ["ChainReport", "chain_tip", "describe_log_chain", "is_chained", "row_chain_digest", "verify_chain"]

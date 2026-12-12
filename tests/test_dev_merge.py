@@ -315,8 +315,8 @@ def _merge(root, team, monkeypatch, gh, branch=_BRANCH) -> int:
                        release=lambda *_: None, loaded=lambda: None)
 
 
-def _pass(team: Path) -> None:
-    _log(team, _row(dm.merge_action_id(_REPO, 7, _SHA)))
+def _pass(team: Path, stamp: str = "2026-10-31") -> None:
+    _log(team, _row(dm.merge_action_id(_REPO, 7, _SHA), stamp=stamp))
 
 
 def test_a_qualifying_merge_runs_exactly_the_merge_commit_command_and_spends_the_pass(tmp_path, monkeypatch) -> None:
@@ -434,7 +434,7 @@ def test_a_large_pull_request_is_checked_across_pages(tmp_path, monkeypatch) -> 
     _pass(team)
     files = [f"src/m{i}.py" for i in range(120)]
     assert _merge(root, team, monkeypatch, _FakeGh(files=files)) == 0
-    _pass(team)
+    _pass(team, stamp="2026-11-01")   # a new PASS, not a repeat of the spent one
     sneaky = _FakeGh(files=[*files, ".github/workflows/x.yml"])
     assert _merge(root, team, monkeypatch, sneaky) == 2
 
@@ -550,6 +550,6 @@ def test_a_retracted_integration_merge_halt_voids_an_older_pass(tmp_path, monkey
     assert _merge(root, team, monkeypatch, gh) == 2
     assert not [c for c in gh.calls if c[:2] == ["pr", "merge"]]
     assert "#616" in capsys.readouterr().err
-    _pass(team)   # negative control: a PASS recorded after the retraction merges
+    _pass(team, stamp="2026-11-16")   # negative control: a PASS recorded after the retraction merges
     gh = _FakeGh()
     assert _merge(root, team, monkeypatch, gh) == 0

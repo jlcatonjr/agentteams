@@ -63,6 +63,14 @@ def keys(tmp_path) -> dict[str, str]:
 
 
 @pytest.fixture(autouse=True)
+def _no_user_store(tmp_path, monkeypatch):
+    """Point the user verify-key store (which the verb also writes) into ``tmp_path``: never the operator's."""
+    from agentteams import mcp_direct_grants
+
+    monkeypatch.setattr(mcp_direct_grants, "VERIFY_KEYS_DIR", str(tmp_path / "user-verify-keys"))
+
+
+@pytest.fixture(autouse=True)
 def _signing_env(monkeypatch):
     """Let the signers run here: no agent-session marker, integrity and install location pre-approved."""
     monkeypatch.setattr(dev_merge, "agent_session", lambda: None)
@@ -829,21 +837,59 @@ def test_a_parent_team_outside_the_root_or_linked_refuses_cleanly(case, tmp_path
     assert err.startswith("Error:") and "parent_team" in err and "The key was not read." in err
 
 
+def _unlistable(directory):
+    """Context manager: ``directory`` cannot be listed for the duration (skips when the user can list it anyway)."""
+    import contextlib
+    import os
+
+    @contextlib.contextmanager
+    def cm():
+        mode = directory.stat().st_mode & 0o777
+        os.chmod(directory, 0)
+        try:
+            try:
+                os.listdir(directory)
+            except OSError:
+                yield
+            else:
+                pytest.skip("this user can list a mode-0 directory")
+        finally:
+            os.chmod(directory, mode)
+
+    return cm()
+
+
 def test_an_unlistable_sibling_store_refuses_cleanly(tmp_path, keys, monkeypatch, capsys):
     team = _team(tmp_path)
     sibling = _standard(tmp_path, ".github/agents", OLD)
-    real_glob = Path.glob
-
-    def glob(self, pattern):
-        if self == sibling / kr.STORE_REL and pattern == "*.pub.pem":
-            raise OSError("permission denied")
-        return real_glob(self, pattern)
-
-    monkeypatch.setattr(Path, "glob", glob)
     monkeypatch.setenv(_KEY_ENV, str(tmp_path / "absent.key"))
-    assert _retire(team) == 1
+    with _unlistable(sibling / kr.STORE_REL):
+        assert _retire(team) == 1
     err = capsys.readouterr().err
     assert "cannot be listed" in err and "The key was not read." in err
+
+
+def test_an_unlistable_store_is_an_error_not_an_empty_record_list(tmp_path, keys):
+    """``Path.glob`` returns [] for a directory it may not list (3.13+), which read as "no retirement records"."""
+    team = _team(tmp_path)
+    store = team / kr.STORE_REL
+    (store / f"{OLD}{kr.RECORD_SUFFIX}").write_text("{}", encoding="utf-8")
+    assert [p.name for p in kr._record_paths(team)] == [f"{OLD}{kr.RECORD_SUFFIX}"]
+    with _unlistable(store):
+        with pytest.raises(RuntimeError, match="cannot be listed"):
+            kr.list_store(store, kr.RECORD_SUFFIX, "verify-key store")
+
+
+def test_the_user_store_reader_refuses_an_unlistable_directory(tmp_path):
+    from agentteams import user_verify_keys as uvk
+
+    directory = tmp_path / "verify-keys"
+    directory.mkdir()
+    (directory / f"{OLD}{kr.RECORD_SUFFIX}").write_text("{}", encoding="utf-8")
+    assert uvk._user_records(directory) == [OLD]
+    with _unlistable(directory):
+        with pytest.raises(RuntimeError, match="cannot be listed"):
+            uvk._user_records(directory)
 
 
 # -------------------------------------------------------------------------- the reconcile-apply widening gate

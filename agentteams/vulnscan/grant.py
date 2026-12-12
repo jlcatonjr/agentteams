@@ -62,7 +62,7 @@ MAX_USES = 500
 MAX_ACTIVE = 2
 FIELDS = ("grant_id", "issued", "expires", "ops", "repo_roots", "hosts", "max_uses", "key_id", "governance_dir")
 _ID_RE = re.compile(r"^vg-[0-9a-f]{16}$")
-_KEY_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_KEY_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")  # shape only: user_verify_keys.KEY_ID_RE governs key loads
 _HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
@@ -297,46 +297,93 @@ def revoke(grant_id: str) -> bool:
     return False
 
 
-def verify_key(key_id: str) -> str:
-    """Return the operator's public verify key ``<key_id>.pub.pem`` (owner-checked).
+def verify_key(key_id: str, signature: str, *, project_root: Path | None = None) -> str:
+    """Return the operator's public verify key ``<key_id>.pub.pem`` for verifying ``signature``.
+
+    Loaded through :func:`agentteams.user_verify_keys.load_verify_key`: directory and file custody (X7: lstat /
+    O_NOFOLLOW on the final component, owner, not group/world-writable) and key retirement by key bytes. The
+    projects whose team-store retirement records apply are fixed context: ``project_root`` (else the cwd's git root)
+    plus :func:`operator_project_roots` (the operator's enrolled roots, so a launchd/cron run outside any repository
+    still sees them), never a path inside the signed document (a grant's ``governance_dir`` is not used).
 
     Args:
         key_id: Operator verify-key id.
+        signature: The hex signature about to be verified.
+        project_root: The caller's project root, or None.
 
     Returns:
         The PEM text.
 
     Raises:
-        GrantError: Malformed id, missing file, or a file not owned by you / group-world-writable.
+        GrantError: Malformed id, missing file, failed custody, an unreadable operator config or registry, or a
+            retired key whose snapshot lacks ``signature``.
     """
-    from agentteams import mcp_direct_grants as G
+    from agentteams import user_verify_keys
 
-    directory = Path(os.path.expanduser(G.VERIFY_KEYS_DIR))
-    path = directory / f"{key_id}.pub.pem"
-    if not _KEY_ID_RE.fullmatch(key_id):
-        raise GrantError(f"no operator verify key {path}")
-    # X7: whoever can write the directory can swap the key, so the directory is judged too. Each check looks at
-    # the final component only (lstat / O_NOFOLLOW), never resolve() against a full path: /var → /private/var.
-    unsafe = dir_problem(directory)
-    if unsafe:
-        raise GrantError(f"verify-keys directory {directory}: {unsafe}")
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-    except FileNotFoundError as exc:
-        raise GrantError(f"no operator verify key {path}") from exc
-    except OSError as exc:   # ELOOP: the key file is a symlink
-        raise GrantError(f"verify key {path} could not be opened safely (symlink?): {exc}") from exc
-    with os.fdopen(fd, "rb") as fh:
-        st = os.fstat(fh.fileno())
-        if not stat.S_ISREG(st.st_mode):
-            raise GrantError(f"verify key {path} is not a regular file")
-        if st.st_uid != os.getuid() or st.st_mode & 0o022:
-            raise GrantError(f"verify key {path} is not owned by you or is group/world-writable")
-        data = fh.read(65536)
+        return user_verify_keys.load_verify_key(str(key_id), signature, project_root=project_root,
+                                                extra_roots=operator_project_roots())
+    except (OSError, RuntimeError, UnicodeDecodeError) as exc:
+        raise GrantError(str(exc)) from exc
+
+
+def _git_root(path: Path) -> Path | None:
+    """The nearest directory at or above ``path`` holding ``.git``, or None."""
+    for d in (path, *path.parents):
+        if os.path.lexists(d / ".git"):
+            return d
+    return None
+
+
+def operator_project_roots() -> list[Path]:
+    """The project roots the operator enrolled, from the operator's own vulnscan configuration (fail-closed).
+
+    Sources, all operator-owned and none inside a signed document: the registry's ``fix_checkout`` and
+    ``checkouts`` (``vulnscan enroll``); the daily config's ``repo_roots`` (a repository, or each repository directly
+    inside a folder of them); and the git roots above its ``governance_dir`` and ``agent.team_dir``. A missing config
+    or registry contributes nothing.
+
+    Returns:
+        Existing roots, without duplicates.
+
+    Raises:
+        RuntimeError: The config or registry exists but cannot be read or is malformed (a key retired there could
+            otherwise be missed).
+    """
+    from agentteams.vulnscan import daily, registry
+
+    candidates: list[Path] = []
     try:
-        return data.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise GrantError(f"verify key {path} is not UTF-8 text") from exc
+        for entry in registry.load():
+            candidates += [Path(entry.fix_checkout), *map(Path, entry.checkouts)]
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"cannot read the project registry to find the enrolled projects whose key-retirement "
+                           f"records apply: {exc} (re-run `python -m agentteams.vulnscan enroll`) (fail-closed)") from exc
+    try:
+        cfg = daily.load_config()
+    except FileNotFoundError:
+        cfg = {}
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"the operator's vulnscan config cannot be read to find the enrolled projects whose "
+                           f"key-retirement records apply: {exc} (fail-closed)") from exc
+    for raw in cfg.get("repo_roots") or []:
+        root = Path(os.path.expanduser(str(raw)))
+        candidates.append(root)
+        if root.is_dir() and not os.path.lexists(root / ".git"):
+            try:
+                candidates += [c for c in root.iterdir() if os.path.lexists(c / ".git")]
+            except OSError as exc:
+                raise RuntimeError(f"repo_roots entry {root} cannot be listed to find its repositories: {exc} "
+                                   "(fail-closed)") from exc
+    for team in (cfg.get("governance_dir"), (cfg.get("agent") or {}).get("team_dir")):
+        if team:
+            found = _git_root(Path(os.path.expanduser(str(team))).absolute())
+            candidates += [found] if found else []
+    roots: list[Path] = []
+    for c in candidates:
+        if c.is_dir() and c.absolute() not in roots:
+            roots.append(c.absolute())
+    return roots
 
 
 def dir_problem(directory: Path) -> str | None:
@@ -401,7 +448,7 @@ def verify(record: dict[str, Any], *, now: datetime | None = None) -> None:
     if not issued <= now < expires:
         raise GrantError(f"not valid now (valid {record['issued']} .. {record['expires']})")
     try:
-        ok = ed25519_verify(verify_key(record["key_id"]), signed_values(record), str(record["signature"]))
+        ok = ed25519_verify(verify_key(record["key_id"], str(record["signature"])), signed_values(record), str(record["signature"]))
     except RuntimeError as exc:
         raise GrantError(f"cannot verify: {exc}") from exc
     if not ok:

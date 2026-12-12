@@ -47,6 +47,7 @@ from agentteams.cli.decision_log import (
     _enforce_decision_signing,
     _read_decision_rows,
 )
+from agentteams.cli.decision_uses import row_verdict as _verdict
 from agentteams.cli.effect_classifier import EffectClassifierError, requires_operator_signature
 from agentteams.cli.exception_registry import (
     ExceptionRegistryError,
@@ -100,10 +101,6 @@ class CarryOverError(RuntimeError):
 
 def _row_id(row: dict[str, str]) -> str:
     return (row.get("action_reviewed") or row.get("decision") or "").strip()
-
-
-def _verdict(row: dict[str, str]) -> str:
-    return (row.get("verdict") or row.get("status") or "").strip().upper()
 
 
 def _retracts_exactly(row: dict[str, str], halt_id: str, *, halt_dir: Path, signing_active: bool) -> bool:
