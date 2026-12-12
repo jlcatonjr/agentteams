@@ -273,7 +273,6 @@ def _run_generate_locked(
     # not regenerate its file (D1). Roster-ref lifecycle then tracks file lifecycle: only
     # --prune (which deletes the file) retires a roster entry. Lighter than --adopt-orphans
     # — it preserves existing cross-references without adding the agent to handoff routing.
-    # --check renders what --update would write, so it reads the same roster.
     if (getattr(args, "update", False) or getattr(args, "check", False)) and output_dir.exists():
         _ext = adapter.get_file_extension("agent")
         manifest["existing_agent_slugs"] = sorted(

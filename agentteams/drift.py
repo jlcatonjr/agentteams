@@ -467,6 +467,50 @@ def refine_manifest_promotion(
     report.drifted_files = survivors
 
 
+def needs_content_comparison(report: StructuralDiffReport) -> bool:
+    """Whether ``--check`` must render the team and compare it with disk.
+
+    Args:
+        report: The structural diff of this run.
+
+    Returns:
+        True when files were promoted for a manifest reason (they may be demoted), or when the
+        fingerprint matched and unchanged files remain to be compared (:func:`flag_content_mismatches`).
+    """
+    if report.manifest_changed:
+        return any(e.get("_reason") in _MANIFEST_PROMOTION_REASONS for e in report.drifted_files)
+    return bool(report.unchanged_files)
+
+
+def flag_content_mismatches(
+    report: StructuralDiffReport,
+    content_matches: Callable[[str], bool],
+    exempt_paths: set[str],
+) -> None:
+    """Move an unchanged file to drifted when its rendered content differs from disk.
+
+    The fingerprint used to differ on every run (clock-dependent values, the disk roster), so the
+    promotion comparison always ran, and it alone caught an edit inside a generated region:
+    template hashes do not read the output files. With a stable fingerprint the comparison has to
+    be asked for, or ``--check`` would pass a tampered file. A no-op when the manifest changed
+    (:func:`refine_manifest_promotion` has compared those files already).
+
+    Args:
+        report: The structural diff; edited in place.
+        content_matches: Does a path's rendered content match disk?
+        exempt_paths: Live-refresh files, whose values move on every render.
+    """
+    if report.manifest_changed:
+        return
+    kept: list[dict[str, Any]] = []
+    for entry in report.unchanged_files:
+        if entry["path"] in exempt_paths or content_matches(entry["path"]):
+            kept.append(entry)
+        else:
+            report.drifted_files.append({**entry, "_reason": "differs from the rendered team"})
+    report.unchanged_files = kept
+
+
 def print_structural_diff_report(report: StructuralDiffReport) -> None:
     """Print a human-readable structural diff report to stdout.
 
