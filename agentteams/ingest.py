@@ -336,7 +336,13 @@ def _supplement_from_directory(desc: dict[str, Any], project_path: Path) -> dict
         desc["tools"] = _detect_tools(project_path)
 
     # Supplement tools with dependency manifest contents
-    existing_names = {t.get("name", "").lower() for t in desc.get("tools", [])}
+    tools_val = desc.get("tools", [])
+    if not isinstance(tools_val, list):
+        raise ValueError(f"Brief field 'tools' must be a list of objects, got {type(tools_val).__name__}")
+    for idx, t in enumerate(tools_val):
+        if not isinstance(t, dict):
+            raise ValueError(f"Brief field 'tools[{idx}]' must be an object, got {type(t).__name__}")
+    existing_names = {str(t.get("name", "")).lower() for t in tools_val}
     added_from: Counter[str] = Counter()
     for dep, source in _manifest_tools(project_path):
         if dep["name"].lower() not in existing_names:
@@ -839,18 +845,33 @@ def validate(description: dict[str, Any]) -> list[str]:
     """Return a list of validation errors. Returns [] if valid."""
     errors: list[str] = []
 
-    if "project_goal" not in description or not description["project_goal"].strip():
-        errors.append("project_goal is required and must not be empty")
+    goal = description.get("project_goal")
+    if not isinstance(goal, str) or not goal.strip():
+        errors.append("project_goal is required and must be a non-empty string")
 
-    for component in description.get("components", []):
-        if not re.fullmatch(r"^[a-z0-9\-]+$", component.get("slug", "")):
-            errors.append(
-                f"Component slug must be lowercase alphanumeric with hyphens: {component.get('slug')!r}"
-            )
+    components = description.get("components", [])
+    if not isinstance(components, list):
+        errors.append(f"Brief field 'components' must be a list of objects, got {type(components).__name__}")
+    else:
+        for idx, component in enumerate(components):
+            if not isinstance(component, dict):
+                errors.append(f"Brief field 'components[{idx}]' must be an object, got {type(component).__name__}")
+                continue
+            slug = component.get("slug", "")
+            if not isinstance(slug, str) or not re.fullmatch(r"^[a-z0-9\-]+$", slug):
+                errors.append(
+                    f"Component slug must be lowercase alphanumeric with hyphens: {slug!r}"
+                )
 
     # A bad `version_source.pattern` would otherwise surface only when an agent applies it.
-    for tool in description.get("tools", []):
-        if isinstance(tool, dict):
+    tools = description.get("tools", [])
+    if not isinstance(tools, list):
+        errors.append(f"Brief field 'tools' must be a list of objects, got {type(tools).__name__}")
+    else:
+        for idx, tool in enumerate(tools):
+            if not isinstance(tool, dict):
+                errors.append(f"Brief field 'tools[{idx}]' must be an object, got {type(tool).__name__}")
+                continue
             errors.extend(version_source_errors(tool))
 
     from agentteams.agent_runtime import AgentRuntimeError, parse as _parse_agent_runtime  # #508

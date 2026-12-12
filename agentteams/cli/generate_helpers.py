@@ -901,8 +901,22 @@ def _handle_check(
         check_final = _build_final_rendered(manifest, adapter, project_name, filled_from=output_dir)
         drift.refine_manifest_promotion(
             sdreport,
-            _make_content_matches(output_dir, dict(check_final), live_refresh_files),
+            _make_content_matches(output_dir, dict(check_final), live_refresh_files, adapter=adapter),
         )
+    elif sdreport is not None and not sdreport.manifest_changed and sdreport.unchanged_files:
+        # The fingerprint used to differ on every run (clock-dependent values, the disk roster), so
+        # the comparison above always ran, and it alone caught an edit inside a generated region:
+        # template hashes do not read the output files. With a stable fingerprint that has to be
+        # asked for, or --check would pass a tampered file.
+        check_final = _build_final_rendered(manifest, adapter, project_name, filled_from=output_dir)
+        _same = _make_content_matches(output_dir, dict(check_final), live_refresh_files, adapter=adapter)
+        _kept: list[dict] = []
+        for _entry in sdreport.unchanged_files:
+            if _entry["path"] in live_refresh_files or _same(_entry["path"]):
+                _kept.append(_entry)
+            else:
+                sdreport.drifted_files.append({**_entry, "_reason": "differs from the rendered team"})
+        sdreport.unchanged_files = _kept
 
     # Print structural diff under the same condition `--update` uses
     # (R1c — print on has_changes, not just on added/removed).

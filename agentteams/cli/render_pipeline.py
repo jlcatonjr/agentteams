@@ -375,8 +375,15 @@ def _make_content_matches(
     output_dir: Path,
     rendered_by_path: dict[str, str],
     security_refresh_paths: set[str],
+    *,
+    adapter: Any = None,
 ) -> Callable[[str], bool]:
     """Return a predicate: does a file's disk content match its rendered content?
+
+    The structural diff names files by their planned path (``orchestrator.agent.md``); the render
+    and the disk use the adapter's (``orchestrator.md`` for Claude, ``orchestrator.yaml`` for
+    Goose). With *adapter* the planned path is mapped first; without that, no agent file of such a
+    framework was ever found, so none was ever demoted.
 
     Files in ``security_refresh_paths`` always return False (they are
     force-written on every ``--update``). Missing files return False.
@@ -392,6 +399,8 @@ def _make_content_matches(
     def _matches(path: str) -> bool:
         if path in security_refresh_paths:
             return False
+        if adapter is not None and path not in rendered_by_path:
+            path = adapter.finalize_output_path(path, _guess_file_type(path))
         rendered = rendered_by_path.get(path)
         if rendered is None:
             return False
