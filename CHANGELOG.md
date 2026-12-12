@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (Round-4 defects reported by infrastructure-management)
+
+- **`--check` failed straight after `generate` or `--update` on an untouched team (`drift.py`, `cli/generate.py`, `cli/render_pipeline.py`).** Four causes, all fixed. The manifest fingerprint included three values that change with the clock (`SECURITY_DATA_PAYLOAD_DIGEST`, `SECURITY_DATA_AGE_HOURS`, `SECURITY_DATA_FRESHNESS_STATUS`) and one read from disk by `--update` only (`existing_agent_slugs`), so it rarely matched the build log. And on frameworks that rename agent files (Claude and Goose, for example), the re-render comparison looked each agent up under its planned `.agent.md` name and never found it. `--check` now compares every rendered file with disk even when the fingerprint matches, so an edit inside a generated region is still reported. `FINGERPRINT_ALGO_VERSION` is now 2: the first `--check` on an existing team re-evaluates it once, and `--update` records the new baseline.
+- **`--coord-status --json` and `--coord-watch TEAM` crashed with `NameError` (`cli/app.py`).**
+- **`--sync-project-rules --check` and `--sync-carveouts --check` wrote files and exited 0 (`cli/parser_validate.py`).** Both combinations are now refused, naming `--dry-run`.
+- **A brief field of the wrong type ended in a traceback (`ingest.py`).** `project_goal`, `components` and `tools` are type-checked, and the error names the field.
+
 ## [1.5.0] - 2026-12-10
 
 ### added (`agentteams-coord` native idle-session wakeup, cross-provider defaults, and `vulnscan` venv isolation)

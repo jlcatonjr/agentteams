@@ -64,6 +64,11 @@ def _validate_option_combinations(parser: argparse.ArgumentParser, args: argpars
     if args.prune and not args.update:
         parser.error("--prune can only be used with --update")
 
+    if getattr(args, "sync_project_rules", False) and getattr(args, "check", False):
+        parser.error("--sync-project-rules cannot be combined with --check; use --dry-run instead")
+    if getattr(args, "sync_carveouts", False) and getattr(args, "check", False):
+        parser.error("--sync-carveouts cannot be combined with --check; use --dry-run instead")
+
     # CP-1: the standalone integrity/retention ops are mutually exclusive. Each
     # is a terminal read-or-prune action with its own exit-code contract;
     # combining them would silently run only the first in app.py dispatch order.
