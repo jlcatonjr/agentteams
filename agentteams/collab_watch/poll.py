@@ -220,7 +220,7 @@ def _wake(cfg: dict[str, Any], st: State, summary: dict[str, Any], waker: Waker,
     (If more blockers clear before a failed wake is retried, the earlier ids go out again in the larger set.) Ids that
     don't fully match a blocker entry id (a hand-edited state) are dropped with a reported error. A failed wake
     takes back this run's ``last_ok_run`` (*prev_ok* is the value before it), so ``health`` goes stale rather than
-    staying green while wakes fail.
+    staying green while wakes fail. Any other exception from the waker gets the same restore, then propagates.
     """
     ids = [i for i in st.data["wake_pending"] if wake.is_blocker_id(i)]
     if len(ids) != len(st.data["wake_pending"]):
@@ -228,13 +228,15 @@ def _wake(cfg: dict[str, Any], st: State, summary: dict[str, Any], waker: Waker,
     if ids:
         try:
             waker(cfg, ids)
-        except wake.WakeError as exc:
+        except Exception as exc:   # any failure: the ids stay, and this run is not a healthy one
             st.data["wake_pending"] = ids
             if prev_ok is None:
                 st.data.pop("last_ok_run", None)
             else:
                 st.data["last_ok_run"] = prev_ok
             st.save()
+            if not isinstance(exc, wake.WakeError):
+                raise   # a bug, not a refusal: never hidden as a retry
             summary["errors"].append(f"wake: {clean_line(exc, 300)} (kept for the next run)")
             return
         summary["woken"] = ids

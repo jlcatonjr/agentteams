@@ -209,6 +209,19 @@ def test_a_failed_wake_is_not_a_healthy_run(tmp_path: Path) -> None:
     assert State(sd).load().data["last_ok_run"] != before
 
 
+def test_an_unexpected_waker_error_propagates_but_is_not_a_healthy_run(tmp_path: Path) -> None:
+    cfg = _cfg(_bus(tmp_path))
+    sd, wl, gh = _cleared(tmp_path, cfg)
+    before = State(sd).load().data.get("last_ok_run")
+
+    def bug(c, ids):
+        raise TypeError("a bug")
+    with pytest.raises(TypeError):
+        _run(cfg, wl, sd, gh, waker=bug)
+    data = State(sd).load().data
+    assert data.get("last_ok_run") == before and data["wake_pending"] == ["blocker:b1"]
+
+
 def test_an_existing_team_dir_is_held_to_the_same_custody(tmp_path: Path) -> None:
     bus = _bus(tmp_path)
     elsewhere = tmp_path / "elsewhere"
