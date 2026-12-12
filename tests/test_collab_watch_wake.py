@@ -291,3 +291,25 @@ def test_health_says_when_antigravity_would_do_nothing(tmp_path: Path) -> None:
     coord_daemon.write_heartbeat(bus, teams=["team-a"], cycle=3, idle_wakeup=True, execute=True)
     assert responder_problems(cfg, _daemon_heartbeat(cfg)) == []
     assert responder_problems(_cfg(bus), None) == [] and responder_problems(config(), None) == []
+
+
+@pytest.mark.parametrize("content", [b"[]", b"1", b'"x"', b"{", b"\xff", b"{}" + b" " * (64 * 1024)])
+def test_a_malformed_heartbeat_reads_as_stopped(tmp_path: Path, content: bytes) -> None:
+    from agentteams import coord_daemon
+
+    bus = _bus(tmp_path)
+    (bus / coord_daemon.HEARTBEAT_FILENAME).write_bytes(content)
+    assert coord_daemon.read_heartbeat(bus)["status"] == "stopped"
+
+
+def test_a_symlinked_or_special_heartbeat_reads_as_stopped(tmp_path: Path) -> None:
+    from agentteams import coord_daemon
+
+    bus = _bus(tmp_path)
+    real = tmp_path / "real.json"
+    real.write_text(json.dumps({"ts": 9e12, "teams": ["team-a"], "idle_wakeup": True, "execute": True}))
+    (bus / coord_daemon.HEARTBEAT_FILENAME).symlink_to(real)
+    assert coord_daemon.read_heartbeat(bus)["status"] == "stopped"
+    (bus / coord_daemon.HEARTBEAT_FILENAME).unlink()
+    os.mkfifo(bus / coord_daemon.HEARTBEAT_FILENAME)
+    assert coord_daemon.read_heartbeat(bus)["status"] == "stopped"   # a FIFO neither blocks nor counts

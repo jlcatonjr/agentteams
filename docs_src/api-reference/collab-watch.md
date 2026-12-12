@@ -195,7 +195,8 @@ decides what a wake is about.
   - `none` (the default): the notice waits on the bus for `coord wait` or the next hooked prompt.
   - `antigravity`: the coordination daemon, run with `--idle-wakeup --execute`, opens a new Antigravity
     conversation. `install` prints that command; `health` reports when the daemon is not running, runs without
-    those flags, or does not serve the team.
+    those flags, or does not serve the team. That warning is advisory: it reads the daemon's heartbeat file, which
+    any process running as the operator can write, so a forged heartbeat can hide it.
 
   This is separate from `reviewer.provider`, the reviewer's model provider; `validate` refuses a model provider's
   name here. Claude Code, Codex, Copilot CLI and Goose as headless responders are designed but not cleared
