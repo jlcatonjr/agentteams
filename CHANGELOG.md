@@ -30,6 +30,88 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **POLA `exclusive`-profile exclusion (`agentteams/mcp_servers/coord.py`) & ReDoS-bounded validator (`agentteams/_schema_redos.py`).**
   Fails closed on all cross-repo bus calls when `AGENTTEAMS_COORD_EXCLUSIVE=1` (`exclusive_profile=True`); adds fail-closed in-process schema validation with a parse-tree ReDoS filter (a first filter, not a guarantee) while preserving `multiprocessing` V5 fallback for unsupported keywords.
 
+## [1.5.3] - 2026-12-12
+
+Security patch release on the `release/1.5` line; it also carries the fixes merged to `main` since 1.5.0.
+
+**Earlier 1.5 tags carry none of this.** `v1.5.1` names the same commit as `v1.5.0`. `v1.5.2` names `main` as it
+was after the vulnscan `pipx` fix (#727) and still reports version 1.5.0; it has none of the security fixes below.
+Tags are immutable, so all three stay. Install `v1.5.3`.
+
+### security (a waiver for an action whose HALT was retracted needs a log anchor)
+
+- **New waiver column:** `decisions_tip`, the chain digest of the decisions log's last row when the waiver is
+  issued. It is signed (appended to the payload as `|decisions_tip=<digest>`) only when non-empty, so existing
+  waivers keep verifying.
+- **After a retraction:** once the decisions log holds an accepted retraction of a HALT that blocked an action (on
+  the action, a family it belongs to, or a `derives_from` ancestor), the destructive-action gate accepts a waiver for
+  that action only when its `decisions_tip` names exactly one row of a chained log, outside a legacy unchained
+  prefix, with no such retraction after it. Gates whose HALT checks cover further ids (`--merge-pr`'s merge
+  families) apply the same check over those ids. The waiver check now runs after the HALT checks and through this
+  void check, never before it; an open HALT is still checked first of all. When the newest unspent row matching
+  the action is itself a HALT that was retracted, even an anchored waiver is refused until a new decision row is
+  recorded, as before. A row marked spent is not selected, also as before, and the anchor check then applies alone.
+- **Who notices:** a team that relies on an unanchored waiver for an action whose HALT has been retracted: the gate
+  now refuses it, and a new anchored waiver is needed (the security hardening guide shows how). A waiver for an
+  action with no retraction works as before. The stale-intelligence gate's waivers are unchanged.
+- **Newly accepted, one case:** a waiver signed over the anchored payload (`|decisions_tip=<digest>` appended) now
+  verifies; making one needs the waiver signing key. Everything else only refuses more.
+
+### security (a decision row may appear only once, and each use of a clearance is recorded as its own row)
+
+- **One row, once:** every gate now refuses a decisions log in which a signed PASS or CONDITIONAL PASS row appears
+  more than once (the same signed payload and signature; the signature is compared as the verifier reads it, so
+  hex case does not make two rows different). The refusal, `--verify-integrity` (which fails) and
+  `--migrate-decision-log --dry-run` name both rows and their file lines. To recover, the operator removes one
+  copy outside any agent session (an agent must not edit the decisions log). Keep the copy whose `consumed` cell is set
+  if either copy has one, so a clearance spent before the upgrade does not become usable again; otherwise remove the
+  later copy. Commit the log first so the removal is a one-row diff, record the reason, then confirm with `--verify-integrity`, since on a chained log removing a row can
+  break a link. To record the same decision twice on purpose, give the second row a distinct timestamp. Unsigned rows
+  are not compared.
+- **A use is its own row:** spending a clearance still sets the row's `consumed` cell, and now also appends a `USED`
+  row through the append-only log writer. It repeats the clearance's action id, names the clearance (a sha256 of its
+  signed payload and signature) in `conditions_verified`, and carries the chain link in `prev_digest` where the log
+  has that column. A clearance is spent while either record says so. The gate, the sandbox spent-row check and the
+  migration's list of rows it would revoke all read a `USED` row as spent, and none of them takes a `USED` row for
+  the newest decision on an action. Spending, including the exact path a caller's own row check uses (`--reconcile-apply`),
+  marks only the row the gate selected (the same row identity) and refuses when that row has been spent since the
+  gate read it; it never spends another row in its place.
+- **Who notices:** a team whose log already holds a repeated signed clearing row, because every gate refuses until
+  the repeat is removed. This includes a signed log without a `prev_digest` column whose rows carry date-only stamps,
+  where the same PASS was recorded twice on one day: the two rows are identical. Anyone reading the log sees one
+  `USED` row per spent clearance. A sandbox exception-registry entry bound to a decision row whose signature was
+  written by hand in upper case no longer matches its row and lapses; a freshly signed decision for the relaxation
+  replaces it on the next render.
+- **Newly accepted, one case:** the sandbox spent-row check (`spent_off_decision` and the stale-evidence excuse)
+  accepts a `USED` row recording the use where it used to require the `consumed` cell. Both records are unsigned.
+  Everything else only refuses more. The limits are in the known-limitations page.
+### security (key retirement now applies to the user-level verify-key store)
+
+`--retire-verify-key` (added in 1.4.0) did not reach keys loaded from `~/.config/agentteams/verify-keys/`:
+MCP direct grants and vulnscan grants, known records, publish grants and escalations verified a retired key
+without its snapshot. The CLI reference documented that gap and asked the operator to remove the old key there.
+
+- **One loader.** `agentteams/user_verify_keys.py` is now the only reader of that store, and it applies retirement.
+  - It matches keys by their bytes.
+  - It verifies the user-store record under a key that is not itself retired.
+  - It intersects the user-store snapshot with any team-store snapshot.
+  - It fails closed on an orphaned, malformed or untrusted record and on a custody failure.
+  - A test refuses any other reader of the store.
+- **Fixed project context.** Vulnscan runs take project context from the operator's own vulnscan configuration and
+  project registry, never from a signed grant, so a run outside any repository still sees team-store retirements.
+- **The verb copies records to the user store.** `--retire-verify-key` copies the verified retirement record, and
+  every record it re-signs, into the user store when that store holds the key. It never installs a key.
+- **Upgrade step.** For every key you retired before this release, run `--retire-verify-key OLD --key-id NEW
+  --team-dir DIR` once more, with `OLD.pub.pem` and `NEW.pub.pem` both in the user store. It signs nothing; it copies
+  the existing verified records into the user store. Keep `OLD.pub.pem` there: a record whose key file is missing
+  refuses every verify from that store.
+
+- **An unlistable store refuses.** Every reader of a verify-key store now lists it with `os.listdir`.
+  `Path.glob` returns nothing for a directory it may not list (Python 3.13 and later), which read as "no
+  retirement records" and let a retired key verify again.
+
+Affected releases: 1.4.0 to 1.5.2.
+
 ### fixed (Round-4 defects reported by infrastructure-management)
 
 - **`--check` failed straight after `generate` or `--update` on an untouched team (`drift.py`, `cli/generate.py`, `cli/render_pipeline.py`).** Four causes, all fixed. The manifest fingerprint included three values that change with the clock (`SECURITY_DATA_PAYLOAD_DIGEST`, `SECURITY_DATA_AGE_HOURS`, `SECURITY_DATA_FRESHNESS_STATUS`) and one read from disk by `--update` only (`existing_agent_slugs`), so it rarely matched the build log. And on frameworks that rename agent files (Claude and Goose, for example), the re-render comparison looked each agent up under its planned `.agent.md` name and never found it. `--check` now compares every rendered file with disk even when the fingerprint matches, so an edit inside a generated region is still reported. `FINGERPRINT_ALGO_VERSION` is now 2: the first `--check` on an existing team re-evaluates it once, and `--update` records the new baseline.

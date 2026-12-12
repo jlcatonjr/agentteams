@@ -104,13 +104,13 @@ correctly — which is why the scanner, integrity manifest, hook, and sandbox ex
 any alternative. **C-2 is enforced in code:** the CLI destructive gate checks for
 an **unretracted HALT first, over the whole decision log**, before consulting any
 instrument, and **no waiver passes it** — fail-closed, every unresolved path
-raises = deny (`agentteams/cli/security_gate.py:120-169`).
+raises = deny (`agentteams/cli/security_gate.py` (`_assert_destructive_action_allowed`)).
 
 **Waivers lift *gates*, never HALTs.** A gate waiver is **HMAC-SHA256-signed**,
 time-bounded (`expires_at`), use-counted (`max_uses`/`uses`), and **refuses when
 `AGENTTEAMS_WAIVER_SIGNING_KEY` (or its fingerprint-pinned key file) is absent**. The signing is **symmetric** (one
 shared key): honest ceiling — it defends a **keyless forger, not a key-holder**.
-`agentteams/cli/signed_ledger.py:9-92` is the documented **asymmetric swap
+`agentteams/cli/signed_ledger.py` (`verify_by_scheme`) is the documented **asymmetric swap
 point**.
 
 **C-3 is enforced mechanically at merge time** (`front_matter_merge.py:368-408`):

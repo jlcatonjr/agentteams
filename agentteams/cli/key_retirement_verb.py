@@ -10,7 +10,16 @@ does not verify, or a file of any other kind, refuses the retirement and is name
 It runs only in a generated team dir (``.claude/agents``, ``.github/agents``, ...), whose record every other store of
 the project reads (:func:`agentteams.cli.key_retirement.scan_dirs`); a gates-only team dir is refused. When the key
 being retired signed other keys' retirement records, the same run re-signs each of them with the new key, snapshot
-unchanged, so retiring a signer never silently revokes what those records kept. Integrity-pinned and in the signing closure: it runs in the signing process.
+unchanged, so retiring a signer never silently revokes what those records kept.
+
+The user store ``~/.config/agentteams/verify-keys/`` gets the same record, copied unchanged (no re-signing), as
+``<OLD>.retired.json`` when it holds ``<OLD>.pub.pem`` with the same key bytes (:func:`copy_to_user_store`); the
+record must verify there under a user-store key (``user_verify_keys.verify_user_record``), so ``NEW`` must be
+provisioned in the user store too, and ``<OLD>.pub.pem`` must stay there (an orphaned record refuses every
+user-store verify). Records the run re-signs with ``NEW`` are copied the same way. **Migration:** re-running
+``--retire-verify-key OLD --key-id NEW`` for a key that already has a team-store record verifies that record, and
+every record ``NEW`` signed in the project's stores, and copies them into the user store; nothing is signed and no
+key is read. Integrity-pinned and in the signing closure: it runs in the signing process.
 Stdlib only (``cryptography`` is the lazily imported ``signing`` extra).
 """
 
@@ -186,10 +195,7 @@ def _unseen_stores(team_dir: Path, old: str) -> list[Path]:
         store = d / kr.STORE_REL
         if lstat_or_none(store, "verify-key store") is None:
             continue
-        try:
-            pems = sorted(store.glob("*.pub.pem"))
-        except OSError as exc:
-            raise RuntimeError(f"the verify-key store {store} cannot be listed: {exc}") from exc
+        pems = kr.list_store(store, ".pub.pem", "verify-key store")
         if any(kr.material(pem) == key for pem in pems) and here not in {x.resolve() for x in kr.scan_dirs(d)}:
             unseen.append(d)
     return unseen
@@ -229,6 +235,73 @@ def _resign_plan(team_dir: Path, old: str, new: str) -> list[tuple[Path, dict, s
         note = _snapshot_note(d, doc)
         plan.append((d, {k: doc[k] for k in kr.RECORD_FIELDS if k != "signature"} | {"signed_by": new}, note))
     return plan
+
+
+def copy_to_user_store(record: dict, retired_key: bytes) -> str:
+    """Copy a verified team-store record into the user verify-key store, unchanged; return a line saying what happened.
+
+    Args:
+        record: The verified record (every ``RECORD_FIELDS`` field, signature included).
+        retired_key: The raw bytes of the retired key.
+
+    Returns:
+        The report line (written, or why nothing needed writing).
+
+    Raises:
+        RuntimeError: The user store fails custody, holds the key only under another name, or the record does not
+            verify there; OSError: the write failed.
+    """
+    import os
+
+    from agentteams import user_verify_keys as uvk
+    from agentteams.atomicio import replace_no_follow
+
+    plan = uvk.user_store_copy(record, retired_key)
+    if plan is None:
+        return (f"The user verify-key store holds no key with {record['key_id']!r}'s bytes; nothing to copy there for "
+                "it.")
+    path, text = plan
+    replace_no_follow(path, text)
+    try:
+        os.chmod(path, 0o600, follow_symlinks=False)
+    except NotImplementedError:   # Linux has no lchmod; replace_no_follow just wrote a regular file there
+        os.chmod(path, 0o600)
+    return (f"Wrote {path} (the same record, for MCP-direct and vulnscan verification). Keep "
+            f"{record['key_id']}.pub.pem in the user store too: a record without it refuses every user-store verify.")
+
+
+def _copy_all(writes: list[tuple[Path, dict]]) -> list[str]:
+    """:func:`copy_to_user_store` for each ``(team dir, record)``, re-signed ones first (raises on the first failure)."""
+    return [copy_to_user_store(doc, kr.material(Path(d) / kr.STORE_REL / f"{doc['key_id']}.pub.pem"))
+            for d, doc in writes]
+
+
+def _migrate(old: str, new: str, team_dir: Path) -> int:
+    """Re-run for an already-retired key: copy its verified record, and every verified record ``new`` signed in the
+    project's stores (the ones an earlier run re-signed), into the user store. Nothing is signed."""
+    from agentteams.cli.dev_merge import agent_session
+
+    host = agent_session()
+    if host:
+        print(f"Error: refusing to run inside an agent session ({host}); run this from your own terminal.",
+              file=sys.stderr)
+        return 1
+    try:
+        doc = kr.verified_record(team_dir, old)
+        if doc is None:
+            raise RuntimeError(f"there is no retirement record for {old!r} in {team_dir}")
+        others: list[tuple[Path, dict]] = []
+        new_pem = Path(team_dir) / kr.STORE_REL / f"{new}.pub.pem"
+        if kr.KEY_ID_RE.fullmatch(new or "") and lstat_or_none(new_pem, "verify key") is not None:
+            others = [(d, r) for d, r in kr.records_signed_by(team_dir, kr.material(new_pem))
+                      if not (Path(d).resolve() == Path(team_dir).resolve() and r["key_id"] == old)]
+        line = " ".join(_copy_all([*others, (team_dir, doc)]))
+    except (RuntimeError, OSError) as exc:
+        print(f"Error: {old!r} is already retired here, and its record could not be copied into the user store: "
+              f"{exc}. Nothing was signed.", file=sys.stderr)
+        return 1
+    print(f"{old!r} is already retired in {team_dir}; nothing was signed. {line}")
+    return 0
 
 
 def _pre_key_refusal(old: str, new: str, team_dir: Path) -> str | None:
@@ -286,6 +359,8 @@ def retire_verify_key(old: str, new: str, team_dir: Path, includes: list[str], *
     from agentteams.cli import signed_ledger as sl
 
     team_dir = Path(team_dir)
+    if kr.KEY_ID_RE.fullmatch(old or "") and lstat_or_none(kr.record_path(team_dir, old), "retirement record"):
+        return _migrate(old, new, team_dir)
     labelled: list[tuple[str, str]] = []
     resign: list[tuple[Path, dict, str]] = []
     try:
@@ -342,9 +417,16 @@ def retire_verify_key(old: str, new: str, team_dir: Path, includes: list[str], *
                   f"{', '.join(map(str, paths[n:]))}. Each written record verifies on its own; re-run to finish.",
                   file=sys.stderr)
             return 1
-    print(f"\nWrote {kr.record_path(team_dir, old)}. Commit it where the team dir is tracked; keep {old}.pub.pem. "
-          "Also remove the old key from ~/.config/agentteams/verify-keys/ if it is there (that store has no "
-          "retirement records).")
+    print(f"\nWrote {kr.record_path(team_dir, old)}. Commit it where the team dir is tracked; keep {old}.pub.pem.")
+    try:
+        for line in _copy_all([(d, doc) for d, doc in writes]):
+            print(line)
+    except (RuntimeError, OSError) as exc:
+        print(f"Error: the team-store record is written, but it could not be copied into the user verify-key store: "
+              f"{exc}. Until it is, MCP-direct and vulnscan verification in this project refuses every signature "
+              f"under {old!r}; fix that and re-run --retire-verify-key {old} (it copies without re-signing).",
+              file=sys.stderr)
+        return 1
     return 0
 
 
@@ -365,8 +447,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
               "carve-out registry, toolchain group and dev-merge authorization, and each --retire-include file, "
               "signed with --key-id NEW (a different key that is not retired), after the same preflight, review "
               "digest and confirmation as --sign-decision. Afterwards, in every team dir store of the project, a "
-              "signature under OLD verifies only if it is listed, and new signing under OLD is refused. It does not "
-              "cover ~/.config/agentteams/verify-keys/."))
+              "signature under OLD verifies only if it is listed, and new signing under OLD is refused. The record is "
+              "also copied, unchanged, to ~/.config/agentteams/verify-keys/OLD.retired.json when that store holds "
+              "OLD with the same key bytes (NEW must be there too). Re-running it for a key already retired copies "
+              "the existing record there without signing."))
     parser.add_argument(
         "--retire-include", dest="retire_include", action="append", default=None, metavar="FILE",
         help=("With --retire-verify-key (repeatable): another signed decisions log, capability-grants log, carve-out "
@@ -392,4 +476,4 @@ def run_retire_verify_key(args: argparse.Namespace) -> int:
                              allow_checkout=bool(getattr(args, "allow_checkout_signing", False)))
 
 
-__all__ = ["add_arguments", "collect_signatures", "retire_verify_key", "run_retire_verify_key"]
+__all__ = ["add_arguments", "collect_signatures", "copy_to_user_store", "retire_verify_key", "run_retire_verify_key"]
