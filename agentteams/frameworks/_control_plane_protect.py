@@ -40,7 +40,10 @@ SYNC_PROTECT_KEY = "_sync_control_plane_protect"
 
 
 def protect_control_plane(manifest: dict[str, Any]) -> bool:
-    """Return ``protect_ledger or state.wasm`` for ``manifest`` (computed once per emitter).
+    """Return ``protect_ledger or state.wasm`` (or the sync key, or ``control_plane_protect is True``) for ``manifest``.
+
+    The manifest's ``control_plane_protect`` (set by ``analyze.build_manifest`` only when the brief's value is
+    ``True``) turns the protection on without the orchestrator-only tool narrowing; it never turns it off.
 
     Args:
         manifest: The team manifest.
@@ -56,6 +59,8 @@ def protect_control_plane(manifest: dict[str, Any]) -> bool:
     # The WASM switch alone (P01): the same value as ``effective_sandbox_state(manifest).wasm``, without building
     # grants, so R1 holds on every render path, including those with no CLI-set project root.
     if manifest.get(SYNC_PROTECT_KEY) is True:   # a sync projection of a team that had R1 (WASM on / orchestrator-only)
+        return True
+    if manifest.get("control_plane_protect") is True:  # the brief's opt-in field (only ever adds protection)
         return True
     return manifest.get("write_policy") == "orchestrator-only" or wasm_switch(manifest)[0]
 
