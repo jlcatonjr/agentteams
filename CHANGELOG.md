@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (collector-management v1.4.5 soak findings)
+
+- **`--shrink-policy` reaches pinned sync (`multi_sync.py`, `cli/sync_switch.py`, `interop.py`, `interop_helpers.py`).** `sync_init()` and `run_sync()` pass the policy to `import_from_cai()` and `merge_instruction_file()`; under `halt`, an agent or instruction file that would shrink is skipped with a notice. Copilot's `orchestrator` defaults to `user-invocable: true`, and an existing Copilot `user-invocable`, `model` or `handoffs:` is kept under `preserve_existing=True`.
+- **Codex `model_reasoning_effort` matches `--doctor` (`multi_sync.py`, `interop.py`).** A sync loads the brief's `agent_runtime` and passes it to `import_from_cai()`.
+- **`source_dir` is repository-relative (`canonical.py`, `sync_baseline.py`).** `.agentteams/canonical/team.cai.json` and the sync baselines no longer hold an absolute path (Rule S-8).
+- **Unsigned peer envelopes are not quarantined by default (`coord_daemon.py`, `_coord_dispatch.py`).** The daemon leaves them in `new/` and scans past them; a forged or invalid `directive_id` is still quarantined. `--quarantine-unsigned` restores strict quarantine.
+
 ## [1.4.4] - 2026-12-09
 
 ### added (`agentteams-coord` self-healing remediation `SH-1`–`SH-4`)
