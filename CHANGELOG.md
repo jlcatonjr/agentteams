@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **FTS5 queries are literal (`_local_db.py`).** Each term is phrase-quoted; a query over 512 characters or 32 terms is refused.
 - **Bus (`_bus_db.py`).** An encrypted envelope must carry verifiable ciphertext and an empty body, and its subject is stored as `[encrypted]`. Idempotency keys are unique per (sender, recipient); an existing `bus.db` is migrated in one transaction. A colliding message id or an invalid envelope is logged and skipped by the Maildir drain. New `purge_done_bus_db()` (not yet called).
 - **Schema validator (`_schema_redos.py`).** Every keyword value is type-checked and non-finite numbers are refused (fail closed). The ReDoS check walks the parsed pattern and rejects nested, alternated and overlapping quantifiers (all sets overlap under `IGNORECASE`), lookarounds and backreferences; matched input is capped at 1,024 characters. It is a first filter: the `multiprocessing` timeout guard remains required.
+### fixed (Goose and an Antigravity-owned `AGENTS.md`)
+
+- **Goose leaves an Antigravity-owned `AGENTS.md` untouched (`frameworks/_agents_md_ownership.py`).** A root `AGENTS.md` generated for Antigravity was not among the owners Goose refuses to replace, so a Goose render overwrote it. It is now refused with the same notice as a Codex- or Grok-owned file. The module is integrity-pinned and its pin is re-recorded.
 
 ### added (Phase 2 storage modules: partitioned SQLite, Maildir drain, exclusive-profile guard, bounded schema validator; not yet wired in)
 

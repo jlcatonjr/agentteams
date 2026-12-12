@@ -138,7 +138,7 @@
     "agentteams/fence_twins.py": "38825764d17d5d14814e7b983c967e09e9a9dc3bce3210b8c96c4447e76cf17b",
     "agentteams/fences.py": "3a0cf13bec26ea64dcd385dca87c898ff1b24e38431da0cafa80b4a2ac8d71d7",
     "agentteams/frameworks/__init__.py": "57c1f4bdc8ccf2c17ce20690368b5667714642945454cba44fbda2583eca7a3b",
-    "agentteams/frameworks/_agents_md_ownership.py": "2bbfaa0abb2dab089f5afaf4ba198aecbc9023fb25f1221e629e0619796db819",
+    "agentteams/frameworks/_agents_md_ownership.py": "3453ce0c3a1203d3476f9f5ce1b7b3f74a5cb51bf1904d8aecd7867dca02d6f8",
     "agentteams/frameworks/_codex_role_gate_emit.py": "fb84729c1955f33f482c58aef3aaa40826c610d36543623cdfc15aa8e1d13537",
     "agentteams/frameworks/_codex_sandbox_emit.py": "17963bab244b3acaebc2f69b284a5a9d57bf630bcd3d3dbd821a7a60e81785c8",
     "agentteams/frameworks/_codex_wasm_gate.py": "c44e20e95eb4a203d34017a87a58585c3bbf598cfc7fd20793b8704eca0a6222",

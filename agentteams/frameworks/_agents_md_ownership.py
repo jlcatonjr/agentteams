@@ -355,7 +355,7 @@ def goose_agents_md_decision(target: Path, rendered: str, *, repo_root: Path) ->
         return rendered, None
     if owner == UNSAFE:
         return None, f"{target}: {_UNSAFE_NOTICE}"
-    if owner in (CODEX, GROK, AGENTS_MD):
+    if owner in (CODEX, GROK, ANTIGRAVITY, AGENTS_MD):
         return None, (f"{target}: AGENTS.md was generated for {_LABELS[owner]}; goose left it untouched. "
                       f"{_GOOSE_OPT_IN}")
     try:
