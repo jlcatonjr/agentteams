@@ -132,7 +132,7 @@
     "agentteams/data/wasm_probes/probe.mjs": "d5a4288997f9b950a16ec54b8535096475640f9b8bb122efdf81b34186691a58",
     "agentteams/data/wasm_probes/probe.py": "1ce444ee1a54d5ebb15db105e4b8376e833e3614199b32353e2488e835745ed1",
     "agentteams/data/wasm_runtime_pins.json": "330299ea58511d7c043f37ad4ee60e9fd3a01a01b19c5867214bf29e46f549ba",
-    "agentteams/drift.py": "573faba094694b6e7200d5bd90b6e14e12814b6e6a3a2830a8b601c241fdf3a5",
+    "agentteams/drift.py": "0cffb5b9fd35cba31ebf99827e9a16998e516a979d25feabc06b09faf2f17d8b",
     "agentteams/fence_baseline.py": "c8d4026b4026e1ed853236d50bf4d0907e74071176ddbab345f98bb8238f2ab0",
     "agentteams/fence_twin_acks.py": "df01ee0fa42b634290b00943da637a175a04b1f5ed20c167d64ba85a63a72dea",
     "agentteams/fence_twins.py": "38825764d17d5d14814e7b983c967e09e9a9dc3bce3210b8c96c4447e76cf17b",
