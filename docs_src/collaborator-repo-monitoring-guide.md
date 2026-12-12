@@ -102,6 +102,11 @@ Keep your `--config` and optional `--watchlist` files **outside every git worktr
    python -m agentteams.collab_watch --config "$CONFIG_FILE" --watchlist "$WATCHLIST_FILE" poll --no-notify
    ```
 
+6. **Optional: wake your team when a blocker clears.** Add `"wake": {"enabled": true, "bus_dir": "...", "team": "<your-team-id>"}`
+   to the config and re-run `install`. A cleared blocker then enqueues one fixed-text notice on the coordination bus;
+   a session waiting in `coord wait` returns at once, and the Step 3 hooks show it at the next turn. Coauthor activity
+   never wakes anyone. See [the API page](api-reference/collab-watch.md).
+
 ---
 
 ### Step 3 — Wire Passive Turn-Boundary Coordination Hooks (`agentteams.coord`)

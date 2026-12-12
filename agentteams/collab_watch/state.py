@@ -46,7 +46,7 @@ _SECTIONS = ("heads", "cursors", "blockers", "seen", "sources", "issues", "issue
              "rebaseline", "reviewer")
 #: ``filing_hold``'s value before a poll replaces it with the day it holds.
 HOLD_PENDING = "pending"
-_LISTS = ("outbox", "issue_pending", "issue_check")
+_LISTS = ("outbox", "issue_pending", "issue_check", "wake_pending")
 
 
 class StateDirError(RuntimeError):

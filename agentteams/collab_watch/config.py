@@ -44,6 +44,8 @@ BRANCH_TEXT = rf"{BRANCH_SEG_TEXT}(?:/{BRANCH_SEG_TEXT})*"
 BRANCH_RE = re.compile(rf"^(?=[^\n]{{1,200}}\Z)(?![^\n]*\.\.)(?![^\n]*@\{{)(?![^\n]*\.lock(?:/|\Z)){BRANCH_TEXT}\Z")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}\Z")
 WATCH_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,80}\Z")
+#: A coordination-bus team slug (``wake.team``): the bus's own rule, and never holding ``..``.
+TEAM_RE = re.compile(r"^(?!.*\.\.)[a-z0-9][a-z0-9._-]{0,120}\Z")
 ENV_NAME_RE = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}\Z")
 #: gh's version as the installer recorded it (informational: the sha256 pin is the check).
 GH_VERSION_TEXT = r"[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}"
@@ -256,11 +258,12 @@ def validate_config(raw: Any) -> dict[str, Any]:
             tracking issue whose repository isn't the config's own ``team_repo`` or whose ``gh`` isn't sha256-pinned,
             or a malformed notice-draft policy (``allowed_targets``, ``allowed_recipients``, ``drafts_dir``,
             ``governance_dir``), or a malformed ``reviewer`` block
-            (:func:`agentteams.collab_watch.providers.validate_reviewer`).
+            (:func:`agentteams.collab_watch.providers.validate_reviewer`), or a ``wake`` block that is enabled
+            without ``bus_dir`` and ``team`` or names a malformed one.
     """
     c = _keys(raw, "config", {"version", "team_repo", "operator", "repos"},
               {"coauthors", "ignore_authors", "backends", "limits", "notify", "tracking_issue", "health",
-               "allowed_targets", "allowed_recipients", "drafts_dir", "governance_dir", "reviewer"})
+               "allowed_targets", "allowed_recipients", "drafts_dir", "governance_dir", "reviewer", "wake"})
     if c["version"] != 1:
         raise ConfigError("config.version: must be 1")
     team_repo = _match(SLUG_RE, c["team_repo"], "team_repo")
@@ -302,6 +305,12 @@ def validate_config(raw: Any) -> dict[str, Any]:
         if backends["gh"]["sha256"] is None:
             raise ConfigError("tracking_issue: filing needs backends.gh.sha256 set; an unpinned gh follows its "
                               "package manager's symlink, so an unvetted upgrade would hold the write path")
+    wk = _keys(c.get("wake", {}), "wake", set(), {"enabled", "bus_dir", "team"})
+    wake = {"enabled": _bool(wk.get("enabled", False), "wake.enabled"),
+            "bus_dir": _abs_path(wk["bus_dir"], "wake.bus_dir") if "bus_dir" in wk else None,
+            "team": _match(TEAM_RE, wk["team"], "wake.team") if "team" in wk else None}
+    if wake["enabled"] and (wake["bus_dir"] is None or wake["team"] is None):
+        raise ConfigError("wake: an enabled wake needs bus_dir and team")
     from agentteams.collab_watch.providers import ReviewerConfigError, validate_reviewer
 
     try:
@@ -310,7 +319,7 @@ def validate_config(raw: Any) -> dict[str, Any]:
         raise ConfigError(str(exc)) from exc
     return {"version": 1, "team_repo": team_repo, "operator": operator, **people, "backends": backends,
             "repos": repos, "limits": limits, "health": health, "notify": notify, "tracking_issue": tracking,
-            **_validate_send_policy(c), "reviewer": reviewer}
+            **_validate_send_policy(c), "reviewer": reviewer, "wake": wake}
 
 
 def check_config_file(path: Path) -> None:

@@ -13,6 +13,10 @@ The order is the guarantee:
    re-rendered, one counts-only notification shown, and pending tracking issues filed one at a time, each saved as it
    lands. A crash anywhere in step 3 repeats nothing and loses nothing on the next run.
 
+4. **Wake.** With the config's ``wake`` block on, the ids of delivered blocker entries are saved as pending and one
+   fixed-text message is enqueued on the coordination bus (:mod:`agentteams.collab_watch.wake`). A failed enqueue is a
+   reported error and the ids wait for the next run.
+
 A run within ``limits.min_poll_interval_s`` (at least five minutes) of the last one does nothing.
 
 After a reset (a missing or corrupt state, :mod:`agentteams.collab_watch.state`), each source's first successful read
@@ -30,7 +34,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from agentteams.collab_watch import outputs
+from agentteams.collab_watch import outputs, wake
 from agentteams.collab_watch.activity import collect_activity
 from agentteams.collab_watch.blockers import collect_blockers
 from agentteams.collab_watch.budget import FetchError, NotSent, RequestBudget
@@ -43,6 +47,7 @@ _DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
 Notifier = Callable[[str, str], "str | None"]
 IssueFiler = Callable[[dict[str, Any], dict[str, Any], dict[str, int], int], int]
 Reviewer = Callable[[State, dict[str, Any]], None]
+Waker = Callable[[dict[str, Any], list[str]], Any]
 
 
 def _too_soon(data: dict[str, Any], now: _dt.datetime, interval: int) -> bool:
@@ -99,7 +104,8 @@ def _read_sources(cfg: dict[str, Any], watchlist: list[dict[str, Any]], st: Stat
 
 def run_poll(cfg: dict[str, Any], watchlist: list[dict[str, Any]], state_dir: Path, *,
              backends: Mapping[str, Backend], now: _dt.datetime | None = None, notifier: Notifier | None = None,
-             issue_filer: IssueFiler | None = None, reviewer: Reviewer | None = None) -> dict[str, Any]:
+             issue_filer: IssueFiler | None = None, reviewer: Reviewer | None = None,
+             waker: Waker | None = None) -> dict[str, Any]:
     """Run one poll. The caller holds the state directory's lock.
 
     Args:
@@ -112,6 +118,8 @@ def run_poll(cfg: dict[str, Any], watchlist: list[dict[str, Any]], state_dir: Pa
         issue_filer: Files one tracking issue (default :func:`agentteams.collab_watch.outputs.file_tracking_issue`);
             used only when ``tracking_issue.enabled``.
         reviewer: Relabels the persisted outbox in place (the phase 2 reviewer); None reviews nothing.
+        waker: Enqueues one wake for blocker entry ids (default :func:`agentteams.collab_watch.wake.send_wake`); used
+            only when ``wake.enabled``.
 
     Returns:
         A summary: ``skipped`` (a reason) when the run was too soon, else counts, delivered entry ids, issues filed,
@@ -170,6 +178,9 @@ def run_poll(cfg: dict[str, Any], watchlist: list[dict[str, Any]], state_dir: Pa
         summary["errors"].append(f"inbox: delivery failed, entries kept for the next run: {clean_line(exc, 200)}")
     else:
         st.data["outbox"] = []
+        if cfg["wake"]["enabled"]:   # saved below, before the bus is written: a crash re-sends, never loses
+            pending = st.data["wake_pending"]
+            pending.extend(i for i in wake.wake_ids(delivered) if i not in pending)
     if rotated:
         summary["errors"].append(f"inbox: inbox.jsonl reached its {outputs.MAX_INBOX_BYTES >> 20} MiB cap; moved it "
                                  f"to {rotated} and started a new one (pending entries carried over)")
@@ -196,7 +207,31 @@ def run_poll(cfg: dict[str, Any], watchlist: list[dict[str, Any]], state_dir: Pa
                 summary["errors"].append(err)
     if filing and st.data["issue_pending"]:
         _file_pending(cfg, st, state_dir, summary, issue_filer or outputs.file_tracking_issue, now)
+    if cfg["wake"]["enabled"] and st.data["wake_pending"]:
+        _wake(cfg, st, summary, waker or wake.send_wake)
     return summary
+
+
+def _wake(cfg: dict[str, Any], st: State, summary: dict[str, Any], waker: Waker) -> None:
+    """Enqueue one wake for the pending blocker ids; they stay pending until the bus has taken them.
+
+    The bus dedups by a key over the id set, so a crash between the enqueue and the save sends nothing twice. Ids
+    that are not well-formed blocker entry ids (a hand-edited state) are dropped with a reported error.
+    """
+    ids = [i for i in st.data["wake_pending"] if isinstance(i, str) and i.startswith(wake.BLOCKER_PREFIX)]
+    if len(ids) != len(st.data["wake_pending"]):
+        summary["errors"].append("wake: dropped pending ids that are not blocker entries")
+    if ids:
+        try:
+            waker(cfg, ids)
+        except wake.WakeError as exc:
+            st.data["wake_pending"] = ids
+            st.save()
+            summary["errors"].append(f"wake: {clean_line(exc, 300)} (kept for the next run)")
+            return
+        summary["woken"] = ids
+    st.data["wake_pending"] = []
+    st.save()
 
 
 def _file_pending(cfg: dict[str, Any], st: State, state_dir: Path, summary: dict[str, Any],

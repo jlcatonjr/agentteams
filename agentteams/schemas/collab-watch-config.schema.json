@@ -365,6 +365,27 @@
           "description": "Extra Goose runs after a failed one; each counts against both caps like the first."
         }
       }
+    },
+    "wake": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Off by default. When on, a poll that delivers blocker entries enqueues one fixed-text message (counts and entry ids only, no directive) for the team on the local coordination bus. Coauthor activity never wakes anyone.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "bus_dir": {
+          "type": "string",
+          "pattern": "^/",
+          "description": "The coordination bus directory: owned by the operator, not a symlink, not group- or world-writable."
+        },
+        "team": {
+          "type": "string",
+          "pattern": "^(?!.*\\.\\.)[a-z0-9][a-z0-9._-]{0,120}$",
+          "description": "The team slug the message is addressed to."
+        }
+      }
     }
   }
 }

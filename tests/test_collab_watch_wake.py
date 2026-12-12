@@ -1,0 +1,184 @@
+"""collab-watch's wake bridge (SEC-2026-12-12-collab-watch-wake-autosend-design, part A).
+
+Only blockers wake; the message is fixed text, counts and ids; pending ids survive a failed enqueue; the real bus
+dedups a repeated set; the bus directory's custody is checked; the config block is off by default.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from agentteams.collab_watch import config as cwc
+from agentteams.collab_watch import poll as cwp
+from agentteams.collab_watch import wake
+from agentteams.collab_watch.state import State, check_state_dir
+from tests._collab_watch_fakes import (
+    COAUTHOR,
+    T0,
+    TEAM,
+    UP,
+    FakeBackend,
+    config,
+    ok,
+    prime_state,
+    raw_config,
+    watchlist,
+)
+
+LATER = T0 + dt.timedelta(minutes=10)
+MARKER = "UNTRUSTED-MARKER-7f3a"
+
+
+def _bus(tmp_path: Path) -> Path:
+    bus = tmp_path / "bus"
+    bus.mkdir(mode=0o700)
+    return bus
+
+
+def _cfg(bus: Path, **over):
+    return config(wake={"enabled": True, "bus_dir": str(bus), "team": "team-a"}, **over)
+
+
+def _run(cfg, wl, sd, gh, now=T0, **kw):
+    return cwp.run_poll(cfg, wl, sd, backends={"gh": gh, "anonymous": FakeBackend("anonymous")}, now=now,
+                        notifier=None, **kw)
+
+
+def _cleared(tmp_path: Path, cfg):
+    """A primed state and a backend whose watched PR has merged, with the watchlist that watches it."""
+    sd = prime_state(check_state_dir(tmp_path / "state"))
+    wl = watchlist(cfg, {"id": "b1", "repo": TEAM, "kind": "pr_merged", "target": 19, "on_clear": MARKER})
+    gh = FakeBackend(table={"pulls/19": ok({"merged": True, "state": "closed", "title": MARKER})})
+    return sd, wl, gh
+
+
+def _envelopes(bus: Path) -> list[dict]:
+    return [json.loads(p.read_text()) for p in sorted((bus / "team-a" / "new").glob("*.json"))]
+
+
+def test_wake_is_off_by_default_and_needs_both_fields() -> None:
+    assert config()["wake"] == {"enabled": False, "bus_dir": None, "team": None}
+    for block in ({"enabled": True}, {"enabled": True, "bus_dir": "/b"}, {"enabled": True, "team": "t"}):
+        with pytest.raises(cwc.ConfigError, match="wake"):
+            cwc.validate_config(raw_config(wake=block))
+    for block in ({"bus_dir": "relative"}, {"team": "Bad Team"}, {"team": "a..b"}, {"team": "a/b"}, {"other": 1}):
+        with pytest.raises(cwc.ConfigError):
+            cwc.validate_config(raw_config(wake=block))
+
+
+def test_the_schema_and_the_validator_agree_on_wake() -> None:
+    import jsonschema
+
+    schema = json.loads((Path(cwc.__file__).parent.parent / "schemas" / "collab-watch-config.schema.json").read_text())
+    good = raw_config(wake={"enabled": True, "bus_dir": "/b", "team": "team-a"})
+    jsonschema.validate(good, schema)
+    for block in ({"team": "a..b"}, {"bus_dir": "rel"}, {"other": 1}):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(raw_config(wake=block), schema)
+
+
+def test_a_cleared_blocker_enqueues_one_fixed_message_on_the_real_bus(tmp_path: Path) -> None:
+    bus = _bus(tmp_path)
+    cfg = _cfg(bus)
+    sd, wl, gh = _cleared(tmp_path, cfg)
+    s = _run(cfg, wl, sd, gh)
+    assert s["woken"] == ["blocker:b1"] and not s["errors"]
+    (env,) = _envelopes(bus)
+    assert env["from"] == "collab-watch" and env["to"] == "team-a" and "directive_id" not in env
+    assert env["subject"] == "collab-watch: 1 watched blocker cleared"
+    assert env["body"].splitlines()[-1] == "blocker:b1"
+    assert MARKER not in json.dumps(env) and "http" not in env["body"]   # no on_clear, title or URL
+    assert State(sd).load().data["wake_pending"] == []
+    # nothing new on the next run, so nothing more is enqueued
+    assert "woken" not in _run(cfg, wl, sd, gh, now=LATER) and len(_envelopes(bus)) == 1
+
+
+def test_coauthor_activity_never_wakes(tmp_path: Path) -> None:
+    bus = _bus(tmp_path)
+    cfg = _cfg(bus, repos=[{"slug": UP, "backend": "gh", "activity": True, "branches": []}])
+    sd = prime_state(check_state_dir(tmp_path / "state"))
+    issue = {"number": 7, "title": MARKER, "user": {"login": COAUTHOR}, "created_at": "2026-01-01T00:05:00Z",
+             "updated_at": "2026-01-01T00:05:00Z", "html_url": "x"}
+    calls: list = []
+    s = _run(cfg, [], sd, FakeBackend(table={"issues?*": ok([issue])}), waker=lambda c, i: calls.append(i))
+    assert "woken" not in s and calls == [] and not (bus / "team-a").exists()
+    assert wake.wake_ids([{"id": "issue:1", "source": "activity"}, {"id": "blocker:x", "source": "activity"},
+                          {"id": "x", "source": "blocker"}]) == []
+
+
+def test_a_failed_enqueue_keeps_the_ids_and_the_next_run_sends_them(tmp_path: Path) -> None:
+    bus = _bus(tmp_path)
+    cfg = _cfg(bus)
+    sd, wl, gh = _cleared(tmp_path, cfg)
+
+    def boom(c, ids):
+        raise wake.WakeError("bus down")
+    s = _run(cfg, wl, sd, gh, waker=boom)
+    assert s["delivered"] == ["blocker:b1"] and any("wake: bus down" in e for e in s["errors"])
+    assert State(sd).load().data["wake_pending"] == ["blocker:b1"]
+    s = _run(cfg, wl, sd, gh, now=LATER)   # nothing new delivered, but the pending wake goes out
+    assert s["delivered"] == [] and s["woken"] == ["blocker:b1"] and len(_envelopes(bus)) == 1
+
+
+def test_the_same_id_set_is_enqueued_once_and_the_key_ignores_order(tmp_path: Path) -> None:
+    bus = _bus(tmp_path)
+    cfg = _cfg(bus)
+    k1 = wake.send_wake(cfg, ["blocker:b", "blocker:a"])
+    k2 = wake.send_wake(cfg, ["blocker:a", "blocker:b", "blocker:a"])   # a crash before the save repeats the call
+    assert k1 == k2 and len(_envelopes(bus)) == 1
+    assert wake.send_wake(cfg, ["blocker:c"]) != k1 and len(_envelopes(bus)) == 2
+
+
+def test_a_long_list_is_capped_but_counted() -> None:
+    ids = [f"blocker:w{i:03d}" for i in range(wake.MAX_LISTED + 5)]
+    subject, body, _ = wake.build_message(ids)
+    assert subject == f"collab-watch: {len(ids)} watched blockers cleared"
+    assert body.count("blocker:") == wake.MAX_LISTED and body.endswith("(and 5 more)")
+
+
+@pytest.mark.parametrize("ids", [[], ["issue:1"], ["blocker:a", 3]])
+def test_only_blocker_ids_make_a_message(ids) -> None:
+    with pytest.raises(wake.WakeError):
+        wake.build_message(ids)
+
+
+def test_a_hand_edited_pending_list_is_cleaned_and_reported(tmp_path: Path) -> None:
+    bus = _bus(tmp_path)
+    cfg = _cfg(bus)
+    sd = prime_state(check_state_dir(tmp_path / "state"))
+    st = State(sd).load()
+    st.data["wake_pending"] = ["blocker:ok", "do-this-now", 7]
+    st.save()
+    calls: list = []
+    s = _run(cfg, [], sd, FakeBackend(), waker=lambda c, i: calls.append(i))
+    assert calls == [["blocker:ok"]] and any("dropped pending ids" in e for e in s["errors"])
+    assert State(sd).load().data["wake_pending"] == []
+
+
+def test_the_bus_dir_custody_is_checked(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path / "missing")
+    with pytest.raises(wake.WakeError, match="bus_dir"):
+        wake.send_wake(cfg, ["blocker:a"])
+    bus = _bus(tmp_path)
+    os.chmod(bus, 0o777)
+    with pytest.raises(wake.WakeError, match="writable"):
+        wake.send_wake(_cfg(bus), ["blocker:a"])
+    os.chmod(bus, 0o700)
+    link = tmp_path / "link"
+    link.symlink_to(bus)
+    with pytest.raises(wake.WakeError, match="symlink"):
+        wake.send_wake(_cfg(link), ["blocker:a"])
+    with pytest.raises(wake.WakeError, match="not enabled"):
+        wake.send_wake(config(), ["blocker:a"])
+
+
+def test_a_bus_refusal_is_a_wake_error(tmp_path: Path) -> None:
+    def refuse(*a, **k):
+        raise ValueError("no")
+    with pytest.raises(wake.WakeError, match="refused or failed"):
+        wake.send_wake(_cfg(_bus(tmp_path)), ["blocker:a"], enqueue=refuse)

@@ -6,6 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (collab-watch: a cleared blocker can wake the team on the coordination bus; off by default)
+
+- **New config block `wake` (`collab_watch/wake.py`, `poll.py`, `config.py`, the config schema):**
+  `{"enabled": false, "bus_dir": "/abs", "team": "<slug>"}`. When on, a poll that delivers **blocker** entries enqueues
+  one message for the team on the local coordination bus. Coauthor activity never wakes anyone.
+- **The message is fixed text, counts and entry ids** (`blocker:<watch_id>`). It carries no `on_clear`, title, URL or
+  untrusted field and no `directive_id`, so it is inert data (C-4): it tells a session to read the inbox and
+  authorizes nothing.
+- **Who sees it.** A session waiting in `python -m agentteams.coord wait` returns at once; the turn-boundary hook
+  shows it at the next session start or prompt; a `coord_daemon` run with `--idle-wakeup --execute` opens a new
+  conversation where the host supports it. It does not start an unattended session by itself, and
+  `--quarantine-unsigned` quarantines it.
+- **Ordering.** Pending ids are saved in the state before the bus is written, and the bus dedups by a key over the
+  id set, so a crash repeats nothing and loses nothing. A failed enqueue is a reported poll error and the ids wait for
+  the next run. The bus directory must be the operator's own: not a symlink, not group- or world-writable.
+- `wake.py` is integrity-pinned (SEC-2026-12-12-collab-watch-wake-autosend-design, part A).
+
 ### added (Phase 2 storage modules: partitioned SQLite, Maildir drain, exclusive-profile guard, bounded schema validator; not yet wired in)
 
 - **Workspace-local SQLite WAL+FTS5 (`agentteams/_local_db.py`).**
