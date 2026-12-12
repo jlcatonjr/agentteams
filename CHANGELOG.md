@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (Goose and an Antigravity-owned `AGENTS.md`)
+
+- **Goose leaves an Antigravity-owned `AGENTS.md` untouched (`frameworks/_agents_md_ownership.py`).** A root `AGENTS.md` generated for Antigravity was not among the owners Goose refuses to replace, so a Goose render overwrote it. It is now refused with the same notice as a Codex- or Grok-owned file. The module is integrity-pinned and its pin is re-recorded.
+
 ### added (Phase 2 storage modules: partitioned SQLite, Maildir drain, exclusive-profile guard, bounded schema validator; not yet wired in)
 
 - **Workspace-local SQLite WAL+FTS5 (`agentteams/_local_db.py`).**
