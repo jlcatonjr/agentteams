@@ -158,7 +158,11 @@ class TestAgentsMdGenerate:
         text = (self._generate(tmp_path) / "AGENTS.md").read_text(encoding="utf-8")
         assert "Copilot" not in text
         assert "SECTION MANIFEST" not in text
-        assert ".github/agents" not in text
+        # `.github/agents` survives only on the governed-workspace definition, a cross-surface list
+        # naming every surface's agents dir; every own-team path is still rewritten.
+        kept = [ln for ln in text.splitlines() if ".github/agents" in ln]
+        assert kept and all("A **governed workspace** is a project in which a team agents directory" in ln
+                            for ln in kept), kept
         assert text.lstrip().startswith("<!-- AGENTS.md")
         # self-sufficient: roster/routing inline (the orchestrator is named)
         assert "@orchestrator" in text

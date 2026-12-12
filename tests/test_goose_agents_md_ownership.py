@@ -249,3 +249,17 @@ def test_a_goose_owned_file_keeps_hand_notes_under_merge(tmp_path: Path, monkeyp
     assert build_team.main([*args, "--update", "--merge"]) == 0
     text = agents_md.read_text(encoding="utf-8")
     assert "HAND-NOTE-OUTSIDE-FENCES" in text and text.count(own.GOOSE_AGENTS_MD_MARKER) == 1
+
+
+def test_goose_leaves_an_antigravity_owned_file_untouched(tmp_path: Path) -> None:
+    """An AGENTS.md generated for Antigravity is another surface's file: goose must not replace it."""
+    from agentteams.frameworks.antigravity import ANTIGRAVITY_AGENTS_MD_NOTICE
+
+    target = tmp_path / "AGENTS.md"
+    original = f"{ANTIGRAVITY_AGENTS_MD_NOTICE}\n\n# Team\n\nAntigravity body.\n"
+    target.write_text(original, encoding="utf-8")
+    assert own.classify_agents_md(target, repo_root=tmp_path) == own.ANTIGRAVITY
+    content, notice = own.goose_agents_md_decision(target, "GOOSE RENDER\n", repo_root=tmp_path)
+    assert content is None
+    assert notice is not None and "Antigravity" in notice and "left it untouched" in notice
+    assert target.read_text(encoding="utf-8") == original
