@@ -15,6 +15,9 @@ still goes to the ``.lost`` sidecar.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from agentteams import emit
 from agentteams import fence_baseline as fb
 from agentteams import github_management as gm
@@ -77,3 +80,60 @@ def test_preserve_path_unchanged_for_authoritative_fence():
     mr = emit._merge_fenced_content(_doc(OFF), _doc(ON), preserve_on_shrink=True, fence_baseline={SID: fb.digest(ON)})
     assert SID in mr.sections_replaced
     assert SID not in mr.shrink_unedited
+
+
+# --- End to end through emit_all: the real build-log baseline, the halt decision and the .lost sidecar. ---
+
+_REL = "CLAUDE.md"
+
+
+def _deploy(root: Path, on_disk: str, baseline: dict | None) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    (root / _REL).write_text(_doc(on_disk), encoding="utf-8")
+    log: dict = {"file_hashes": {}}
+    if baseline is not None:
+        log[fb.BUILD_LOG_KEY] = baseline
+    (root / "references").mkdir(exist_ok=True)
+    (root / "references" / "build-log.json").write_text(json.dumps(log), encoding="utf-8")
+    return root / _REL
+
+
+def _halt_run(root: Path, backup: Path | None, dry_run: bool = False):
+    return emit.emit_all([(_REL, _doc(OFF))], output_dir=root, dry_run=dry_run, overwrite=False, merge=True,
+                         yes=True, backup_path=backup, shrink_policy="halt",
+                         twin_drop=(backup is not None) if dry_run else None)
+
+
+def test_end_to_end_halt_writes_the_tightening_and_its_sidecar(tmp_path):
+    root, backup = tmp_path / "agents", tmp_path / "backup"
+    target = _deploy(root, ON, {_REL: {SID: fb.digest(ON)}})
+    result = _halt_run(root, backup)
+    text = target.read_text(encoding="utf-8")
+    assert "not authorized by default" in text and "authorized for this team by default" not in text
+    assert str(target) not in result.shrink_blocked
+    sidecars = list(backup.rglob("*.lost.*"))
+    assert len(sidecars) == 1 and "authorized for this team by default" in sidecars[0].read_text(encoding="utf-8")
+
+
+def test_end_to_end_dry_run_plan_matches(tmp_path):
+    root = tmp_path / "agents"
+    target = _deploy(root, ON, {_REL: {SID: fb.digest(ON)}})
+    result = _halt_run(root, tmp_path / "backup", dry_run=True)
+    assert str(target) not in result.shrink_blocked
+
+
+def test_end_to_end_tampered_fence_still_halts_and_names_the_remedy(tmp_path, capsys):
+    root, backup = tmp_path / "agents", tmp_path / "backup"
+    tampered = ON.replace("Routine GitHub work", "All GitHub work, merges included,")
+    target = _deploy(root, tampered, {_REL: {SID: fb.digest(ON)}})
+    result = _halt_run(root, backup)
+    assert str(target) in result.shrink_blocked
+    assert "All GitHub work, merges included," in target.read_text(encoding="utf-8")
+    assert f"--shrink-allow {_REL}:{SID}" in capsys.readouterr().err
+
+
+def test_end_to_end_no_backup_means_no_release(tmp_path):
+    root = tmp_path / "agents"
+    target = _deploy(root, ON, {_REL: {SID: fb.digest(ON)}})
+    result = _halt_run(root, None)
+    assert str(target) in result.shrink_blocked

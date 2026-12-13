@@ -628,7 +628,7 @@ def emit_all(
                 existing_text,
                 preserve_on_shrink=(shrink_policy == "preserve"),
                 additive_on_shrink=(shrink_policy == "additive"),
-                    halt_on_shrink=(shrink_policy == "halt"),
+                halt_on_shrink=(shrink_policy == "halt"),
                 file_is_unmodified=(rel_path in _unmodified),
                 rel_path=rel_path,
                 brief_derived_files=brief_derived_files,
@@ -710,7 +710,10 @@ def emit_all(
                 print(
                     f"  ⛔  shrink-halt: refused to write {rel_path} "
                     f"({len(_halting)} shrink notice(s)). "
-                    f"Re-run with --shrink-policy=warn or allow to override.",
+                    f"Read each section's old and new body, then release it with "
+                    + " ".join(f"--shrink-allow {rel_path}:{_shrink_notice_sid(n)}" for n in _halting)
+                    + ", or re-run with "
+                    f"--shrink-policy=warn or allow to override.",
                     file=sys.stderr,
                 )
                 continue
