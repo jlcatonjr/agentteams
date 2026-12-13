@@ -55,6 +55,8 @@ TS_TEXT = r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"
 _PAGE = r"(&page=([2-9]|10))?"
 #: Every GET path, relative to ``repos/OWNER/NAME/``, must fully match one of these.
 PATH_ALLOW: tuple[re.Pattern[str], ...] = tuple(re.compile(rf"^{p}\Z") for p in (
+    # The repository itself (``repos/OWNER/NAME``): autosend reads its visibility (design revision 8, P7).
+    r"",
     r"pulls/\d{1,7}", r"issues/\d{1,7}", rf"git/ref/tags/{REF_TEXT}",
     rf"commits/{REF_TEXT}/check-runs\?per_page=100", rf"branches/{REF_TEXT}",
     # A branch with '/': each '/' sent as %2F, and nothing else after a '%' (SEC-2026-12-01-collab-watch-config-relax).
@@ -67,6 +69,22 @@ PATH_ALLOW: tuple[re.Pattern[str], ...] = tuple(re.compile(rf"^{p}\Z") for p in 
     rf"pulls/comments\?since={TS_TEXT}&per_page=100{_PAGE}",
 ))
 API_ROOT = "https://api.github.com"
+
+
+def api_path(slug: str, path: str) -> str:
+    """The API path of an allowlisted read: ``repos/SLUG/PATH``, or ``repos/SLUG`` for the repository itself.
+
+    Args:
+        slug: ``owner/name`` (allowlisted by the caller).
+        path: The path below it (allowlisted by the caller), or ``""``.
+
+    Returns:
+        The path.
+
+    Raises:
+        Nothing.
+    """
+    return f"repos/{slug}/{path}" if path else f"repos/{slug}"
 
 
 class Backend(Protocol):
@@ -170,7 +188,7 @@ class GhBackend:
         """
         check_path(slug, path)
         exe = check_executable(self.path, self.sha256)
-        rc, out, err = self.runner([exe, "api", "--method", "GET", "--include", f"repos/{slug}/{path}"], self.run_env())
+        rc, out, err = self.runner([exe, "api", "--method", "GET", "--include", api_path(slug, path)], self.run_env())
         status, headers, body = _split_included(out)
         if status is None:
             raise FetchError(f"gh failed (exit {rc}): {scrub_stderr(err)}")
@@ -231,7 +249,7 @@ class CommandBackend:
         """
         check_path(slug, path)
         exe = check_executable(self.argv[0], self.sha256)
-        rc, out, err = self.runner([exe, *self.argv[1:], f"repos/{slug}/{path}"], build_env(self.env, {}))
+        rc, out, err = self.runner([exe, *self.argv[1:], api_path(slug, path)], build_env(self.env, {}))
         if rc != 0:
             raise FetchError(f"the command backend exited {rc}: {scrub_stderr(err)}")
         reply = parse_json(out, "command backend")
@@ -281,7 +299,7 @@ class AnonymousBackend:
             FetchError: A network failure, an oversized or non-JSON body.
         """
         check_path(slug, path)
-        req = urllib.request.Request(f"{API_ROOT}/repos/{slug}/{path}", method="GET", headers={
+        req = urllib.request.Request(f"{API_ROOT}/{api_path(slug, path)}", method="GET", headers={
             "Accept": "application/vnd.github+json", "User-Agent": "agentteams-collab-watch",
             "X-GitHub-Api-Version": "2022-11-28"})
         try:
