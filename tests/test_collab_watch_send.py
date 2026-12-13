@@ -516,3 +516,32 @@ def test_send_sh_execs_the_pinned_verb_with_a_clean_environment(tmp_path: Path) 
     for leaked in ("SOME_SECRET", "PYTHONPATH", "GH_DEBUG"):
         assert f"{leaked}=" not in text
     assert "PATH=/usr/bin:/bin" in text
+
+
+# ------------------------------------------------------------------------------- the responder's grant (collab-respond)
+RESPOND_SHA = "c" * 64
+
+
+def respond_grant_row(sha: str = RESPOND_SHA) -> dict[str, str]:
+    action = gate.grant_action(gate.RESPOND_KIND, f"{TEAM}:{sha}")
+    row = _row(action, relaxes="", scheme="ed25519", stamp=TODAY) | {"effect_cross_repo": "yes"}
+    row["signature"] = _stub_sig(dl._decision_signature_values(row))
+    return row
+
+
+def test_a_respond_halt_on_the_family_or_the_team_blocks_the_responder(rig: Rig) -> None:
+    gate.check_respond_halts(rig.gov, TEAM)   # negative control: no HALT
+    for halted in ("collab-respond", f"collab-respond:{TEAM.lower()}"):
+        g = _team(rig.tmp / halted.replace("/", "_").replace(":", "_"))
+        _log(g, halt(halted))
+        with pytest.raises(gate.CollabGateError, match="halted"):
+            gate.check_respond_halts(g, TEAM)
+
+
+def test_the_responder_runs_under_its_signed_grant_and_not_another_snapshots(rig: Rig) -> None:
+    rig.add(respond_grant_row())
+    gate.authorize_respond(rig.gov, TEAM, RESPOND_SHA, consume=False)
+    with pytest.raises(gate.CollabGateError, match="not granted"):
+        gate.authorize_respond(rig.gov, TEAM, "d" * 64, consume=False)   # a reinstall needs a new grant
+    with pytest.raises(gate.CollabGateError):
+        gate.authorize_respond(rig.gov, TEAM, "not-a-digest", consume=False)
