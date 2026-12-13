@@ -70,9 +70,9 @@ back. A direct grant also needs a gate, or write scopes that name single files.
 | `signed_values(record) -> list[str]` | The exact signed payload. |
 | `expected_binding(agent, policy, brief) -> dict` | What a grant for the agent must bind, from the live brief. |
 | `read_grants(root) -> (records, sha)` | The custody-checked file. |
-| `verify(record, policy, brief, *, now=None) -> dict` | Signature, binding, sunset and caps. |
+| `verify(record, policy, brief, *, now=None, root=None) -> dict` | Signature, binding, sunset and caps. The key loads through [`user_verify_keys`](user-verify-keys.md), so a retired key is refused; `root` is the project whose team-store retirement records apply. |
 | `active_grants(root, policy, brief) -> (agent -> grant, problems, sha)` | Every verified grant, under the aggregate cap. |
 | `count_direct_writes(root) -> dict` | Each grant's direct writes, counted only from a verified ledger. |
 | `check_write_allowed(grant, used, *, now=None)` | The per-write expiry and write-cap check. |
-| `key_fingerprint(key_id) -> str` | The sha256 of a trusted verify key, for the start-up row. |
+| `key_fingerprint(key_id, signature, root=None) -> str` | The sha256 of the verify key a grant names, for the start-up row, loaded (with retirement applied for `signature`) through `user_verify_keys`. |
 | `sign_record(record, private_pem, *, password=None) -> dict` | The operator signs; run outside every session. |

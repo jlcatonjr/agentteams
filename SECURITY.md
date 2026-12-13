@@ -107,8 +107,8 @@ design-time-only and unchanged.
 installing the name `agentteams` from PyPI (with or without an extra) gets whoever holds it there.
 Every install instruction this project emits uses the `git+https://github.com/jlcatonjr/agentteams.git`
 form. The optional `research` extra
-(`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.5.0"`) — and its heavier `browser` sibling
-(`pip install "agentteams[browser] @ git+https://github.com/jlcatonjr/agentteams.git@v1.5.0"`, layered on top of `research`, adding real Playwright-driven
+(`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.5.3"`) — and its heavier `browser` sibling
+(`pip install "agentteams[browser] @ git+https://github.com/jlcatonjr/agentteams.git@v1.5.3"`, layered on top of `research`, adding real Playwright-driven
 browser rendering for JavaScript-heavy pages, and requiring a further one-time
 `playwright install chromium` beyond the `pip install` itself) — are a genuinely different kind of
 thing: real, importable Python libraries (`agentteams.research`, `agentteams.research.browser`) a
@@ -208,8 +208,9 @@ carries no marker; a signed marker is planned for the next grant schema version.
 **Retiring a key.** `agentteams --retire-verify-key <old> --key-id <new> --team-dir <team>` signs a retirement record
 for `<old>` with `<new>` from this same trusted install, with the same review digest, confirmation and
 verify-before-write. In the team dir stores of the project, signatures `<old>` made before then keep verifying and no
-other signature under it does. The user-level `~/.config/agentteams/verify-keys/` has no retirement records: remove
-`<old>.pub.pem` there too, which ends outstanding MCP-direct and vulnscan grants under it. Check every listed
+other signature under it does. When the user-level `~/.config/agentteams/verify-keys/` holds `<old>.pub.pem` with
+the same bytes (and `<new>.pub.pem`), the same record is copied there, so MCP-direct and vulnscan verification applies
+the snapshot too; re-running the verb for a key already retired copies it without signing. Check every listed
 signature in the review before confirming: see `references/authorized-verify-keys/README.md` ("Retiring a key").
 
 ## Advisories

@@ -31,8 +31,10 @@ retired keep verifying, and no other signature under it does.
   digest its committed copy does not, and warns when a committed record is missing on disk (deleting a record
   un-retires the key). Neither is enforced at verify time; whoever holds the signing key can widen a snapshot, and
   the warnings are how the operator sees it.
-* **Not covered:** the user-level store ``~/.config/agentteams/verify-keys/`` (MCP-direct and vulnscan grants) has no
-  retirement records; retiring a key there means removing its ``.pub.pem``.
+* **The user-level store** ``~/.config/agentteams/verify-keys/`` (MCP-direct and vulnscan grants) is read only through
+  :mod:`agentteams.user_verify_keys`, which applies the same snapshot rule: the verb copies the verified record into
+  that store as ``<key_id>.retired.json`` when it holds the same key bytes, and a key retired by the current project's
+  team stores but with no user-store record refuses there (fail-closed).
 
 ``assert_signature_permitted`` runs inside ``decision_log._load_verify_key``, so every Ed25519 verify path (and
 the verify-before-write of every signer) applies it. The operator verb is :mod:`agentteams.cli.key_retirement_verb`.
@@ -44,6 +46,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import stat
 from datetime import date
@@ -192,17 +195,37 @@ def material(pem_path: Path) -> bytes:
         RuntimeError: The file cannot be read, is not an Ed25519 public key, or the ``signing`` extra is absent.
     """
     try:
+        data = Path(pem_path).read_bytes()
+    except OSError as exc:
+        raise RuntimeError(f"verify key {pem_path} cannot be read as a public key: {exc}") from exc
+    return material_from_pem(data, str(pem_path))
+
+
+def material_from_pem(data: bytes, what: str) -> bytes:
+    """The raw 32-byte Ed25519 public key in PEM bytes already read (by a caller that applied its own custody).
+
+    Args:
+        data: The PEM bytes.
+        what: The file's name, for messages.
+
+    Returns:
+        The raw public key bytes.
+
+    Raises:
+        RuntimeError: The bytes are not an Ed25519 public key, or the ``signing`` extra is absent.
+    """
+    try:
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     except ImportError as exc:
         raise RuntimeError("the Ed25519 backend (the 'signing' extra) is not installed, so a retired key cannot be "
                            "compared") from exc
     try:
-        key = serialization.load_pem_public_key(Path(pem_path).read_bytes())
-    except (OSError, ValueError, TypeError) as exc:
-        raise RuntimeError(f"verify key {pem_path} cannot be read as a public key: {exc}") from exc
+        key = serialization.load_pem_public_key(data)
+    except (ValueError, TypeError) as exc:
+        raise RuntimeError(f"verify key {what} cannot be read as a public key: {exc}") from exc
     if not isinstance(key, Ed25519PublicKey):
-        raise RuntimeError(f"verify key {pem_path} is not an Ed25519 public key")
+        raise RuntimeError(f"verify key {what} is not an Ed25519 public key")
     return key.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
 
 
@@ -297,15 +320,36 @@ def scan_dirs(team_dir: Path) -> list[Path]:
     return dirs
 
 
+def list_store(store: Path, suffix: str, what: str) -> list[Path]:
+    """The entries of ``store`` whose name ends in ``suffix``, sorted; an unlistable store is an error.
+
+    ``Path.glob`` returns nothing for a directory it may not list (Python 3.13 and later), which would read as
+    "no retirement records" and let a retired key verify again. ``os.listdir`` raises instead.
+
+    Args:
+        store: The directory to list.
+        suffix: The file-name suffix to keep (``.retired.json``, ``.pub.pem``).
+        what: How the error names the directory ("verify-key store").
+
+    Returns:
+        The matching paths, sorted.
+
+    Raises:
+        RuntimeError: The directory cannot be listed (fail-closed).
+    """
+    try:
+        names = os.listdir(store)
+    except OSError as exc:
+        raise RuntimeError(f"the {what} {store} cannot be listed: {exc}") from exc
+    return sorted(Path(store) / n for n in names if n.endswith(suffix))
+
+
 def _record_paths(team_dir: Path) -> list[Path]:
     """The retirement records in ``team_dir``'s store (none when the store is absent)."""
     store = Path(team_dir) / STORE_REL
     if lstat_or_none(store, "verify-key store") is None:
         return []
-    try:
-        return sorted(store.glob(f"*{RECORD_SUFFIX}"))
-    except OSError as exc:
-        raise RuntimeError(f"the verify-key store {store} cannot be listed: {exc}") from exc
+    return list_store(store, RECORD_SUFFIX, "verify-key store")
 
 
 def applicable_records(team_dir: Path, key: bytes) -> list[tuple[Path, str]]:
@@ -563,6 +607,6 @@ def report_lines(team_dir: Path) -> list[str]:
 
 
 __all__ = ["KEY_ID_RE", "MAX_BYTES", "PURPOSE", "RECORD_FIELDS", "RECORD_SUFFIX", "STORE_REL", "applicable_records",
-           "assert_signature_permitted", "binding", "committed_digests", "material", "payload_claims_retirement_purpose", "project_root",
+           "assert_signature_permitted", "binding", "committed_digests", "material", "material_from_pem", "payload_claims_retirement_purpose", "project_root",
            "record_path", "records_signed_by", "report_lines", "scan_dirs", "signature_digest", "signed_values",
            "validate", "verified_record", "verify_signed_record"]

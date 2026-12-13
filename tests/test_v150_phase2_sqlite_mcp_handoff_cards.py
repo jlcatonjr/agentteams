@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import os
 import stat
@@ -55,14 +57,21 @@ def test_bus_db_enqueue_claim_ack_watermark_and_pq_hpke_redaction(tmp_path: Path
     db_path = tmp_path / "bus.db"
     notify_dir = tmp_path / "notify"
 
+    # Hardening F5: ciphertext lives only in the encryption block (b64 + matching sha256);
+    # an encrypted envelope carries no body.
+    ct = b"\xde\xad\xbe\xef"
     r1 = _bus_db.enqueue_bus_db(
         db_path,
         recipient="alpha",
         sender="beta",
         subject="Encrypted handoff",
-        body="ciphertext-placeholder",
+        body="",
         idempotency_key="idem-1",
-        encryption={"alg": "PQ-HPKE", "ct": "deadbeef"},
+        encryption={
+            "alg": "PQ-HPKE",
+            "ciphertext_b64": base64.b64encode(ct).decode("ascii"),
+            "ciphertext_sha256": hashlib.sha256(ct).hexdigest(),
+        },
         notify_dir=notify_dir,
     )
     assert r1["deduplicated"] is False

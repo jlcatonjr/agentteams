@@ -11,17 +11,17 @@
 | § | Topic | Primary sources | Status |
 |---|---|---|---|
 | S1 | What agentteams security is | `SECURITY.md` (threat-model, design-time-vs-runtime); `.claude/CLAUDE.md` (Constitutional Core); `agentteams/templates/universal/security.template.md`; `agentteams/host_features.py:184` (`DEFAULT_PRIVILEGE_PROFILE = "confined"`); `hooks/constitutional-gate.py:22-36` (fail-open default) | ✅/⚙ |
-| S2 | Two surfaces & where enforcement lives | `SECURITY.md`; `agentteams/cli/security_gate.py:1-10`; `agentteams/templates/universal/hooks/constitutional-gate.py:1-49`; `agentteams/templates/universal/security-infrastructure-layers.reference.template.md:31-44` | ✅/⚙ |
+| S2 | Two surfaces & where enforcement lives | `SECURITY.md`; `agentteams/cli/security_gate.py` (module docstring); `agentteams/templates/universal/hooks/constitutional-gate.py:1-49`; `agentteams/templates/universal/security-infrastructure-layers.reference.template.md:31-44` | ✅/⚙ |
 | S3 | Constitutional Core (C-1..C-5) | `.claude/CLAUDE.md`; `agentteams/templates/universal/orchestrator.template.md:121-142`; `agentteams/templates/universal/instruction-authority.reference.template.md:27-43` | ✅ |
 | S4 | Instruction-authority ordering | `agentteams/templates/universal/instruction-authority.reference.template.md:9-91`; `agentteams/audit_agent_contract.py:95-152` | ⚙ rule / ✅ presence |
 | S5 | The `@security` sentinel | `agentteams/templates/universal/security.template.md:5,28-38,49-72,76-247,250-279`; `agentteams/scan.py` | ✅ contract / ⚙ rules |
-| S6 | HALT finality & capability limits | `agentteams/cli/security_gate.py:120-169,430-477`; `agentteams/cli/signed_ledger.py:9-92`; `agentteams/front_matter_merge.py:368-408`; `agentteams/audit_agent_contract.py:202-243` | ✅ |
-| S7 | The authorization triad | `agentteams/cli/grants.py:1-36`; `agentteams/cli/security_gate.py:39-69`; `agentteams/cli/signed_ledger.py:9-14` | ✅ |
-| S8 | Decisions log & CONDITIONAL PASS | `agentteams/cli/decision_log.py:22-63,187-234`; `agentteams/cli/security_gate.py:96-259,619-659`; `agentteams/templates/universal/orchestrator.template.md:339-350` | ✅ |
-| S9 | Signed waivers | `agentteams/cli/security_gate.py:39-69,430-477,511-616`; `agentteams/cli/signed_ledger.py:40-92` | ✅ |
+| S6 | HALT finality & capability limits | `agentteams/cli/security_gate.py` (`_assert_destructive_action_allowed`, `_consume_security_waiver_use`); `agentteams/cli/signed_ledger.py` (`verify_by_scheme`); `agentteams/front_matter_merge.py:368-408`; `agentteams/audit_agent_contract.py:202-243` | ✅ |
+| S7 | The authorization triad | `agentteams/cli/grants.py:1-36`; `agentteams/cli/security_gate.py` (`_WAIVER_SIGNATURE_FIELDS`); `agentteams/cli/signed_ledger.py` (module docstring) | ✅ |
+| S8 | Decisions log & CONDITIONAL PASS | `agentteams/cli/decision_log.py` (`_security_decision_schema_kind`, `_assert_authorizing_row_is_authentic`); `agentteams/cli/security_gate.py` (`_assert_destructive_action_allowed`, `_consume_security_decision_use`); `agentteams/templates/universal/orchestrator.template.md:339-350` | ✅ |
+| S9 | Signed waivers | `agentteams/cli/security_gate.py` (`verify_waivers`, `_consume_security_waiver_use`, `_validate_security_waiver`); `agentteams/cli/signed_ledger.py` (`load_hmac_key`) | ✅ |
 | S10 | Capability grants | `agentteams/cli/grants.py:56-84,126-235,306-473,476-639` | ✅ |
-| S11 | Destructive-operation gate | `agentteams/cli/generate.py:605-615,1060-1072`; `agentteams/cli/standalone_modes.py:62-65`; `agentteams/cli/security_gate.py:24-37,96-214` | ✅ |
-| S12 | Intelligence-freshness gate | `agentteams/cli/generate.py:466-471`; `agentteams/cli/security_gate.py:262-427`; `agentteams/security_refs.py:835-916` | ✅ |
+| S11 | Destructive-operation gate | `agentteams/cli/generate.py:605-615,1060-1072`; `agentteams/cli/standalone_modes.py:62-65`; `agentteams/cli/security_gate.py` (`_assert_destructive_action_allowed`) | ✅ |
+| S12 | Intelligence-freshness gate | `agentteams/cli/generate.py:466-471`; `agentteams/cli/security_gate.py` (`_assert_security_intelligence_fresh`); `agentteams/security_refs.py:835-916` | ✅ |
 | S13 | Shrink-policy | `agentteams/cli/parser.py:725-739`; `agentteams/emit.py:302-334,685-717`; `agentteams/fences.py:158-268,271-300,351-403` | ✅ |
 | S14 | Bridge-refresh safety | `references/bridge-refresh-safety.md:5-95,219-245`; `agentteams/templates/universal/orchestrator.template.md:177` | ✅ policy / ⚙ Pre-Flight |
 | S15 | The content scanner | `agentteams/scan.py:38-102,157-174,275-303,536-568,679-857` | ✅ |

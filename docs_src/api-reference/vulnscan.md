@@ -2590,11 +2590,21 @@ add a value, never widen what the executor does). `grants_dir()` is `<config>/vu
 
 Whether the grant's scope includes `op` on `target` (use counts are the ledger's).
 
-#### `verify_key(key_id)`
+#### `verify_key(key_id, signature, *, project_root=None)`
 
-The public key PEM from `~/.config/agentteams/verify-keys/<key-id>.pub.pem`, refused when the
-directory fails [`dir_problem`](#dir_problemdirectory), or the file is a symlink, not a regular file,
-not yours, or group- or world-writable. Raises `GrantError`.
+The public key PEM from `~/.config/agentteams/verify-keys/<key-id>.pub.pem` for verifying `signature`,
+loaded through [`user_verify_keys`](user-verify-keys.md). It is refused when the directory fails
+[`dir_problem`](#dir_problemdirectory), when the file is a symlink, not a regular file, not yours, or group- or
+world-writable, or when the key is retired and `signature` is not in its retirement snapshot. Retirement records are
+looked up in the user store and in the team stores of `project_root` (else the git root above the current directory)
+and of [`operator_project_roots`](#operator_project_roots), never in a directory a grant names. Raises `GrantError`.
+
+#### `operator_project_roots()`
+
+The project roots the operator enrolled, read only from the operator's own files: the vulnscan project registry
+(`fix_checkout`, `checkouts`), the daily config's `repo_roots` (each entry, or each repository directly inside it), and
+the git roots above the config's `governance_dir` and `agent.team_dir`. A missing file adds nothing; one that exists
+but cannot be read or is malformed raises `GrantError` (fail-closed).
 
 #### `dir_problem(directory)`
 
