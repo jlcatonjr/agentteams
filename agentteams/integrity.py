@@ -192,6 +192,11 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     # edit to either changes what runs unattended in the operator's workspace.
     "agentteams/collab_watch/respond.py",
     "agentteams/collab_watch/respond_install.py",
+    # The unattended poster (autosend, design revision 8): what the responder's run may post and push with the
+    # operator's gh. A silent edit to a path, CI, cap or grant check changes what leaves the machine unreviewed.
+    "agentteams/collab_watch/publish.py",
+    "agentteams/collab_watch/publish_git.py",
+    "agentteams/collab_watch/workspace.py",   # the workspace git runner, its hardening and its config refusals
     # The Codex runner emitter (Phase 1a/1b, 2026-10-08): builds .codex/confined-run.example.sh (the launcher
     # flags, CODEX_HOME placement, the in-launcher self-probe) and pins the role gate's hash. A silent edit
     # dropping a --protect, the self-probe or the gate's pin check weakens every emitted Codex boundary.
