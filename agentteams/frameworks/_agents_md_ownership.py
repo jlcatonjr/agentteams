@@ -618,7 +618,7 @@ def rendered_from_evidence(*, pin_frameworks: frozenset[str] | None, present_pat
 #: reads, and no flag an agent can pass proves the operator meant it. The operator removes it by hand.
 HAND_REMOVAL_ONLY_FENCE_IDS = frozenset({CODEX_WRITE_POLICY_FENCE_ID})
 
-_CODE_FENCE_LINE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$")
+_CODE_FENCE_LINE = re.compile(r"[ \t]{0,3}(`{3,}|~{3,})(.*)")  # whole line: used with fullmatch
 
 
 def _inside_code_block(before: str) -> bool:
@@ -626,7 +626,7 @@ def _inside_code_block(before: str) -> bool:
     only on a fence of the same character at least as long as the opener, with nothing after it)."""
     opener: str | None = None
     for line in before.split("\n"):
-        m = _CODE_FENCE_LINE.match(line.rstrip("\r"))
+        m = _CODE_FENCE_LINE.fullmatch(line.rstrip("\r"))
         if m is None:
             continue
         run, rest = m.group(1), m.group(2)
