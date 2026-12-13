@@ -579,6 +579,11 @@ def test_every_gate_call_site_is_listed():
                 # #616: the signer's refusal of a clearance under an open HALT. HALT scans only, never a clearance.
                 assert "_assert_no_unretracted_halt(output_dir, action=halt_scan_action)" in text
                 assert "_assert_destructive_action_allowed" not in text and "check_clearance" not in text
+            elif arg == "respond_halt" and path.name == "collab_send_gate.py":
+                # The responder's family and collab-respond:<team_repo>: HALT scans only.
+                assert text.count('respond_prefix = f"{RESPOND_KIND}:{team_repo.lower()}"') == 1
+                assert "for respond_halt in (RESPOND_KIND, respond_prefix):" in text
+                assert "_assert_no_unretracted_halt(governance_dir, action=respond_halt)" in text
             elif arg in {"action", "halt_id"} and path.name == "collab_send_gate.py":
                 # collab-send:<64 hex> (check_send refuses any other shape before its gate calls) and the per-repository
                 # grants collab-send-target:<owner>/<name> and collab-review-private:<owner>/<name> (grant_action,
@@ -586,6 +591,7 @@ def test_every_gate_call_site_is_listed():
                 from agentteams.cli.collab_send_gate import (
                     _SEND_ACTION_RE,
                     GRANT_KINDS,
+                    RESPOND_KIND,
                     REVIEW_PRIVATE_KIND,
                     SEND_FAMILY,
                     TARGET_KIND,
@@ -594,7 +600,7 @@ def test_every_gate_call_site_is_listed():
                 )
 
                 assert {SEND_FAMILY, *GRANT_KINDS} <= set(GATE_ACTIONS)
-                assert GRANT_KINDS == (TARGET_KIND, REVIEW_PRIVATE_KIND)
+                assert GRANT_KINDS == (TARGET_KIND, REVIEW_PRIVATE_KIND, RESPOND_KIND)
                 assert _SEND_ACTION_RE.pattern == r"^collab-send:[0-9a-f]{64}\Z"
                 assert target_action("O/R") == "collab-send-target:o/r"
                 assert grant_action(REVIEW_PRIVATE_KIND, "O/R") == "collab-review-private:o/r"

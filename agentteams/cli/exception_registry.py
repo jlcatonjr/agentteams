@@ -493,7 +493,7 @@ def cap_notice(root: Path) -> str | None:
 ACTIVATING_FAMILIES: tuple[str, ...] = (
     "adopt-orphans-merge", "reconcile-apply-widen", "s10-cooldown-deprecated", "s10-cooldown-exempt",
     "sandbox-os-off", "wasm-grant-widen", "native-exec-keep", "wasm-to-os-switch", "mcp-approval-auto",
-    "collab-send-target", "collab-review-private",
+    "collab-send-target", "collab-review-private", "collab-respond",
 )
 
 

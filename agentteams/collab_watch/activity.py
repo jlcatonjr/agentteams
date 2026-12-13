@@ -2,7 +2,11 @@
 
 * **Branches.** Each watched branch's head is compared with ``compare/<old>...<new>``, not ``commits?since=``, which
   misses backdated and rebased commits. A force-push or a diverged branch is its own ``branch_rewritten`` event,
-  and a compare GitHub truncated is a ``many_commits`` event.
+  and a compare GitHub truncated is a ``many_commits`` event. Under ``all_branches`` the branch listing replaces the
+  configured list: its first read is a silent baseline, a new or rewritten branch is compared from ``base_branch``,
+  and at most ``limits.max_compares_per_run`` compares run (the rest keep their old head for a later run).
+* **Triggers.** A coauthor commit carries ``trigger: true`` only when a coauthor committed it (:func:`triggers`); the
+  responder (:mod:`agentteams.collab_watch.respond`) starts only for those and for cleared blockers.
 * **Issues and comments.** ``since=`` listings are paginated to at most :data:`MAX_PAGES` pages; past that a
   ``truncated`` event records the gap rather than dropping it silently.
 * **Authors.** The operator, bots and ``ignore_authors`` are ignored; a coauthor is matched by exact login.
@@ -20,7 +24,7 @@ import re
 from typing import Any
 
 from agentteams.collab_watch.budget import FetchError, Response
-from agentteams.collab_watch.config import LOGIN_RE
+from agentteams.collab_watch.config import BRANCH_RE, LOGIN_RE
 from agentteams.collab_watch.fetch import Fetcher
 from agentteams.collab_watch.sanitize import clean_line, untrusted_fields
 
@@ -103,36 +107,127 @@ def _event(slug: str, kind: str, key: str, now: str, actor: str = "", url: str =
     return entry
 
 
+#: Pages of the branch listing ``all_branches`` reads (100 a page); past that a ``many_branches`` event records it.
+MAX_BRANCH_PAGES = 3
+#: GitHub's committer login for commits it makes on a user's behalf (a merge or an edit in the web UI).
+WEB_FLOW = "web-flow"
+
+
+def _sha(obj: Any) -> str | None:
+    sha = ((obj or {}).get("commit") or {}).get("sha") if isinstance(obj, dict) else None
+    return sha if isinstance(sha, str) and _SHA40_RE.match(sha) else None
+
+
+def triggers(commit: dict[str, Any], cfg: dict[str, Any]) -> bool:
+    """Whether a compare commit may start the responder: a coauthor committed it.
+
+    The committer, not the author, decides, so an operator's or a bot's rebase or cherry-pick of a coauthor's commit
+    never triggers. A commit GitHub made on someone's behalf (committer ``web-flow``) counts as its author's.
+
+    Args:
+        commit: One commit object from a compare reply.
+        cfg: The validated config.
+
+    Returns:
+        True when the committer, or the author of a ``web-flow`` commit, is a coauthor.
+
+    Raises:
+        Nothing.
+    """
+    committer = commit.get("committer")
+    if isinstance(committer, dict) and committer.get("login") == WEB_FLOW:
+        return is_coauthor(commit.get("author"), cfg) is not None
+    return is_coauthor(committer, cfg) is not None
+
+
+def _listed_heads(fetch: Fetcher, rc: dict[str, Any], now: str,
+                  events: list[dict[str, Any]]) -> dict[str, str]:
+    """Branch name to head sha: the configured branches, or every listed branch under ``all_branches``."""
+    slug = rc["slug"]
+    out: dict[str, str] = {}
+    if not rc.get("all_branches"):
+        for br in rc["branches"]:
+            # A '/' in a branch is sent as %2F, so it never adds a path segment; {br} itself only names a state key,
+            # an entry id and a link, never a filesystem path.
+            new = _sha(_ok(fetch.get(slug, f"branches/{br.replace('/', '%2F')}"), f"branches/{br}"))
+            if new is None:
+                raise FetchError(f"branches/{br}: no commit sha in the reply")
+            out[br] = new
+        return out
+    skipped = 0
+    ignore = tuple(rc.get("ignore_branch_prefixes", ()))
+    for page in range(1, MAX_BRANCH_PAGES + 1):
+        items = _ok(fetch.get(slug, "branches?per_page=100" + (f"&page={page}" if page > 1 else "")), "branches")
+        if not isinstance(items, list):
+            raise FetchError("branches: the reply is not a list")
+        for it in items:
+            name = it.get("name") if isinstance(it, dict) else None
+            sha = _sha(it)
+            if not isinstance(name, str) or not BRANCH_RE.match(name) or sha is None:
+                skipped += 1
+            elif not name.startswith(ignore) or name == rc.get("base_branch"):
+                out[name] = sha
+        if len(items) < PER_PAGE:
+            break
+    else:
+        events.append(_event(slug, "many_branches", now[:10], now,
+                             detail=f"more than {MAX_BRANCH_PAGES * PER_PAGE} branches; the rest were not read"))
+    if skipped:
+        events.append(_event(slug, "branches_skipped", now, now,
+                             detail=f"{skipped} branch(es) with a name or reply collab-watch does not accept"))
+    return out
+
+
 def _branch_events(fetch: Fetcher, rc: dict[str, Any], cfg: dict[str, Any], heads: dict[str, str],
                    now: str) -> tuple[dict[str, str], list[dict[str, Any]]]:
     slug, web = rc["slug"], f"https://github.com/{rc['slug']}"
-    staged: dict[str, str] = {}
     events: list[dict[str, Any]] = []
-    for br in rc["branches"]:
-        # A '/' in a branch is sent as %2F, so it never adds a path segment; {br} itself only names a state key, an
-        # entry id and a link, never a filesystem path.
-        body = _ok(fetch.get(slug, f"branches/{br.replace('/', '%2F')}"), f"branches/{br}")
-        new = ((body or {}).get("commit") or {}).get("sha") if isinstance(body, dict) else None
-        if not isinstance(new, str) or not _SHA40_RE.match(new):
-            raise FetchError(f"branches/{br}: no commit sha in the reply")
+    listed = _listed_heads(fetch, rc, now, events)
+    staged: dict[str, str] = {}
+    known = any(k.startswith(f"{slug}@") for k in heads)
+    if rc.get("all_branches") and not known:   # the first listing is a silent baseline
+        return {f"{slug}@{br}": sha for br, sha in listed.items()}, events
+    base = listed.get(rc["base_branch"]) if rc.get("all_branches") else listed.get(rc.get("base_branch") or "main")
+    compares, cap = 0, cfg["limits"].get("max_compares_per_run", 20)
+    for br, new in listed.items():
         key = f"{slug}@{br}"
         old = heads.get(key)
-        staged[key] = new
-        if not old or old == new:
+        if old == new or (not old and not rc.get("all_branches")):
+            staged[key] = new
             continue
-        cmp_ = fetch.get(slug, f"compare/{old}...{new}")
-        status = cmp_.body.get("status") if cmp_.status == 200 and isinstance(cmp_.body, dict) else None
-        if cmp_.status == 404 or status in ("diverged", "behind"):
-            events.append(_event(slug, "branch_rewritten", f"{br}:{new}", now, url=f"{web}/commits/{br}",
-                                 detail=f"{br} moved from {old[:8]} to {new[:8]}, not a fast-forward"))
+        if compares >= cap:   # left for a later run: the head keeps its old value (a new branch stays unrecorded)
+            if old:
+                staged[key] = old
             continue
+        compares += 1
+        frm = old
+        if old:
+            cmp_ = fetch.get(slug, f"compare/{old}...{new}")
+            status = cmp_.body.get("status") if cmp_.status == 200 and isinstance(cmp_.body, dict) else None
+            if cmp_.status == 404 or status in ("diverged", "behind"):
+                events.append(_event(slug, "branch_rewritten", f"{br}:{new}", now, url=f"{web}/commits/{br}",
+                                     detail=f"{br} moved from {old[:8]} to {new[:8]}, not a fast-forward"))
+                if not base or base == new:
+                    staged[key] = new
+                    continue
+                frm, cmp_ = base, None
+        else:
+            events.append(_event(slug, "branch_created", f"{br}:{new}", now, url=f"{web}/commits/{br}",
+                                 detail=f"new branch {br} at {new[:8]}"))
+            if not base or base == new:
+                staged[key] = new
+                continue
+            frm, cmp_ = base, None
+        if cmp_ is None:
+            cmp_ = fetch.get(slug, f"compare/{frm}...{new}")
         cmp_body = _ok(cmp_, "compare")
         commits = cmp_body.get("commits") if isinstance(cmp_body, dict) else None
         if not isinstance(commits, list):
             raise FetchError("compare: no commit list in the reply")
+        staged[key] = new
         total = _int_field(cmp_body, "total_commits") or len(commits)
         if total > len(commits):
-            events.append(_event(slug, "many_commits", f"{br}:{new}", now, url=f"{web}/compare/{old}...{new}",
+            events.append(_event(slug, "many_commits", f"{br}:{new}", now, url=f"{web}/compare/{frm}...{new}",
                                  detail=f"{total} commits on {br}; {len(commits)} inspected"))
         for c in commits:
             sha = c.get("sha") if isinstance(c, dict) else None
@@ -142,8 +237,11 @@ def _branch_events(fetch: Fetcher, rc: dict[str, Any], cfg: dict[str, Any], head
             if login:
                 msg = (c.get("commit") or {}).get("message") if isinstance(c.get("commit"), dict) else ""
                 msg = msg if isinstance(msg, str) else ""
-                events.append(_event(slug, "commit", sha, now, actor=login, url=f"{web}/commit/{sha}",
-                                     title=clean_line(msg.split("\n", 1)[0], 200), body=msg))
+                ev = _event(slug, "commit", sha, now, actor=login, url=f"{web}/commit/{sha}",
+                            detail=f"on {br}", title=clean_line(msg.split("\n", 1)[0], 200), body=msg)
+                if triggers(c, cfg):
+                    ev["trigger"] = True
+                events.append(ev)
     return staged, events
 
 

@@ -1,9 +1,9 @@
-# collab-watch: one poll, run from a sha256-pinned snapshot by its own interpreter with -I. Started by
+# collab-watch: one @@VERB@@ run, from a sha256-pinned snapshot by its own interpreter with -I. Started by
 # @@UNIT_NAME@@.timer. Rendered by `python -m agentteams.collab_watch install` (agentteams/collab_watch/units.py);
 # every ExecStart argument is quoted, with % and $ escaped. The operator enables it; the installer never does.
 # @security SEC-2026-11-30-collab-watch-design, conditions 7 and 10. Integrity-pinned.
 [Unit]
-Description=agentteams collab-watch: one poll from a pinned snapshot
+Description=agentteams collab-watch: one @@VERB@@ run from a pinned snapshot
 
 [Service]
 Type=oneshot
@@ -13,3 +13,4 @@ Environment="LANG=C.UTF-8"
 WorkingDirectory=/
 UMask=0077
 NoNewPrivileges=yes
+RuntimeMaxSec=@@RUNTIME_MAX@@
