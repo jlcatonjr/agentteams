@@ -523,7 +523,7 @@ def os_extended_support(os_id: str, version_id: str, today: _dt.date | None = No
     return None if info is None else _extended_active(info, today or _dt.date.today())
 
 
-def check_go_stdlib_osv(version: str) -> list[str]:
+def go_stdlib_advisories(version: str) -> list[str]:
     """Return OSV advisory IDs affecting Go ``stdlib`` at ``version`` (e.g. ``"1.22.3"``).
 
     Queries OSV's ``Go`` ecosystem for ``stdlib`` so a Go runtime behind its latest patch can be

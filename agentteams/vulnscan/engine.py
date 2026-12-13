@@ -496,8 +496,7 @@ def scan_path(root: Path, *, include_worktrees: bool = False, exclude: Iterable[
                 dev_policy[target] = pol.include_dev
             for d in actions.scan_workflow(path, rel, target, report):
                 if pol.private_packages and project_policy.is_private(d.name, pol.private_packages, d.ecosystem):
-                    label = f"{target}: {d.name} ({d.ecosystem})"
-                    if label not in report.withheld:
+                    if (label := f"{target}: {d.name} ({d.ecosystem})") not in report.withheld:
                         report.withheld.append(label)
                 else:
                     deps.append((target, d))

@@ -62,6 +62,22 @@ def fetch_kev() -> frozenset[str]:
     return _KEV_CACHE["kev"]
 
 
+def _parse_epss_row(row: object) -> tuple[str, float, float] | None:
+    if not isinstance(row, dict):
+        return None
+    cid = str(row.get("cve") or "").strip().upper()
+    if not _CVE.fullmatch(cid):
+        return None
+    try:
+        score = float(row["epss"])
+        pct = float(row.get("percentile", 0.0))
+    except (KeyError, TypeError, ValueError):
+        return None
+    if 0.0 <= score <= 1.0 and 0.0 <= pct <= 1.0:
+        return cid, score, pct
+    return None
+
+
 def fetch_epss(cves: Iterable[str]) -> dict[str, tuple[float, float]]:
     """Return ``{cve: (epss_probability, percentile)}`` from FIRST EPSS (cached per CVE).
 
@@ -84,18 +100,9 @@ def fetch_epss(cves: Iterable[str]) -> dict[str, tuple[float, float]]:
         if not isinstance(rows, list):
             raise _http.FeedError("FIRST EPSS: malformed reply (missing data list)")
         for row in rows:
-            if not isinstance(row, dict):
-                continue
-            cid = str(row.get("cve") or "").strip().upper()
-            if not _CVE.fullmatch(cid):
-                continue
-            try:
-                score = float(row["epss"])
-                pct = float(row.get("percentile", 0.0))
-            except (KeyError, TypeError, ValueError):
-                continue
-            if 0.0 <= score <= 1.0 and 0.0 <= pct <= 1.0:
-                _EPSS_CACHE[cid] = (score, pct)
+            parsed = _parse_epss_row(row)
+            if parsed is not None:
+                _EPSS_CACHE[parsed[0]] = (parsed[1], parsed[2])
     return {c: _EPSS_CACHE[c] for c in wanted if c in _EPSS_CACHE}
 
 

@@ -104,7 +104,7 @@ def refs(path: Path) -> tuple[list[ActionRef], list[str]]:
         stripped = raw.strip()
         if not stripped or stripped.startswith("#"):
             continue
-        m = _USES.match(raw)
+        m = _USES.fullmatch(raw)
         if not m:
             continue
         spec = _strip_comment(m.group(1))

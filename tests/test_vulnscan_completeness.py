@@ -161,7 +161,7 @@ def test_go_mod_emits_stdlib_when_three_part_version_or_toolchain_present(tmp_pa
     assert lockfiles.GO_STDLIB_NOTE not in r2.notes
 
 
-def test_check_go_stdlib_osv(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_go_stdlib_advisories(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake_fetch(url: str, payload: dict | None = None, **_: object) -> object:
         assert url.endswith("/querybatch")
         q = payload["queries"][0]
@@ -169,7 +169,7 @@ def test_check_go_stdlib_osv(monkeypatch: pytest.MonkeyPatch) -> None:
         return {"results": [{"vulns": [{"id": "GO-2026-0001"}]}]}
 
     monkeypatch.setattr(_http, "fetch_json", fake_fetch)
-    assert runtimes.check_go_stdlib_osv("go1.22.3") == ["GO-2026-0001"]
+    assert runtimes.go_stdlib_advisories("go1.22.3") == ["GO-2026-0001"]
 
 
 def test_pypi_yanked_returns_reason_or_none(monkeypatch: pytest.MonkeyPatch) -> None:
