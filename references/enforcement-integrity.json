@@ -1,7 +1,7 @@
 {
   "modules": {
-    ".claude/hooks/constitutional-gate.py": "48c028f9945bbdf2aec6c16738a74a5968a2cdf3783c1c6bc6e48165e42961c1",
-    ".github/hooks/constitutional-gate.py": "48c028f9945bbdf2aec6c16738a74a5968a2cdf3783c1c6bc6e48165e42961c1",
+    ".claude/hooks/constitutional-gate.py": "24b1333d98afa39ea748741e772064eee9b046b1a17f934fd924735ac3f428f6",
+    ".github/hooks/constitutional-gate.py": "24b1333d98afa39ea748741e772064eee9b046b1a17f934fd924735ac3f428f6",
     "agentteams/__init__.py": "7fa13f3119c98e5c53ae3267cc189bd5e8be42d536f999f1c8fb6df0a95e9c30",
     "agentteams/_bwrap_survivors.py": "9136881e410ae47a12489ae1ea5ba3e4df9271ac253d4f48a6d0e5ec4d772462",
     "agentteams/_fleet_locks.py": "a8ae845ec7e0f06613df6fc68934e4b4ed275af509fb60a3372aef52b73da162",
