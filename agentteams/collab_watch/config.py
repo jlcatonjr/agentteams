@@ -327,6 +327,40 @@ def _validate_respond(raw: Any) -> dict[str, Any]:
     return out
 
 
+#: A git author name or e-mail for the commits ``autosend`` pushes: printable, no angle brackets or newlines.
+_IDENT_RE = re.compile(r"^[^<>\x00-\x1f\x7f]{1,100}\Z")
+_EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\Z")
+
+
+def _validate_autosend(raw: Any, c: dict[str, Any]) -> dict[str, Any]:
+    """The ``autosend`` block: the responder's unattended comments and new-branch pushes (off by default)."""
+    a = _keys(raw, "autosend", set(), {"enabled", "push", "max_per_day", "max_per_target_per_day",
+                                       "max_push_per_day", "max_push_per_target_per_day", "author_name",
+                                       "author_email"})
+    out: dict[str, Any] = {
+        "enabled": _bool(a.get("enabled", False), "autosend.enabled"),
+        "push": _bool(a.get("push", False), "autosend.push"),
+        "max_per_day": _int(a.get("max_per_day", 5), "autosend.max_per_day", 1, 20),
+        "max_per_target_per_day": _int(a.get("max_per_target_per_day", 2), "autosend.max_per_target_per_day", 1, 5),
+        "max_push_per_day": _int(a.get("max_push_per_day", 3), "autosend.max_push_per_day", 1, 10),
+        "max_push_per_target_per_day": _int(a.get("max_push_per_target_per_day", 1),
+                                            "autosend.max_push_per_target_per_day", 1, 1),
+        "author_name": _match(_IDENT_RE, a["author_name"], "autosend.author_name") if "author_name" in a else None,
+        "author_email": _match(_EMAIL_RE, a["author_email"], "autosend.author_email") if "author_email" in a else None,
+    }
+    if out["push"] and not out["enabled"]:
+        raise ConfigError("autosend.push: needs autosend.enabled")
+    if out["enabled"]:
+        missing = [k for k, ok in (("respond.enabled", c["respond"]["enabled"]), ("governance_dir", c["governance_dir"]),
+                                   ("backends.gh.sha256", (c["backends"].get("gh") or {}).get("sha256")))
+                   if not ok]
+        if out["push"]:
+            missing += [f"autosend.{k}" for k in ("author_name", "author_email") if out[k] is None]
+        if missing:
+            raise ConfigError(f"autosend: an enabled autosend needs {', '.join(missing)}")
+    return out
+
+
 def validate_config(raw: Any) -> dict[str, Any]:
     """Validate a config and fill its defaults.
 
@@ -347,7 +381,8 @@ def validate_config(raw: Any) -> dict[str, Any]:
     """
     c = _keys(raw, "config", {"version", "team_repo", "operator", "repos"},
               {"coauthors", "ignore_authors", "backends", "limits", "notify", "tracking_issue", "health",
-               "allowed_targets", "allowed_recipients", "drafts_dir", "governance_dir", "reviewer", "respond"})
+               "allowed_targets", "allowed_recipients", "drafts_dir", "governance_dir", "reviewer", "respond",
+               "autosend"})
     if c["version"] != 1:
         raise ConfigError("config.version: must be 1")
     team_repo = _match(SLUG_RE, c["team_repo"], "team_repo")
@@ -397,9 +432,11 @@ def validate_config(raw: Any) -> dict[str, Any]:
         reviewer = validate_reviewer(c.get("reviewer"))
     except ReviewerConfigError as exc:
         raise ConfigError(str(exc)) from exc
-    return {"version": 1, "team_repo": team_repo, "operator": operator, **people, "backends": backends,
-            "repos": repos, "limits": limits, "health": health, "notify": notify, "tracking_issue": tracking,
-            **_validate_send_policy(c), "reviewer": reviewer, "respond": _validate_respond(c.get("respond", {}))}
+    out = {"version": 1, "team_repo": team_repo, "operator": operator, **people, "backends": backends,
+           "repos": repos, "limits": limits, "health": health, "notify": notify, "tracking_issue": tracking,
+           **_validate_send_policy(c), "reviewer": reviewer, "respond": _validate_respond(c.get("respond", {}))}
+    out["autosend"] = _validate_autosend(c.get("autosend", {}), out)
+    return out
 
 
 def check_config_file(path: Path) -> None:

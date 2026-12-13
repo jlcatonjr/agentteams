@@ -18,6 +18,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   credentials, carries the new `AGENTTEAMS_AGENT_SESSION` marker, and is bounded by a daily cap and a timeout.
   Replies are drafts; `send` stays operator-only. In a governed `governance_dir` it needs the operator's Ed25519
   grant `collab-respond:<team_repo>:<manifest sha256>` (30-day sunset). SEC-2026-12-12-collab-watch-respond-design.
+- **`autosend` (collab-watch, off by default, governed only).** After the responder's agent exits 0 before its
+  timeout, a non-agentic poster (`collab_watch/publish.py`, `publish_git.py`, integrity-pinned) posts its replies and
+  pushes its uncommitted changes to a new `collab-watch/<run-id>` branch with the operator's pinned `gh`, after design
+  revision 8's checks P1-P10: a run binding in the state dir (clean workspace, HEAD and refs unchanged), targets only
+  from the batch copy, no-follow single reads, an isolated poster-owned bare repository and literal GitHub URL with
+  `gh auth git-credential` as the only credential path, refused paths and content, a conservative CI gate on the
+  parent's workflows, a visibility rule, one automatic reply per thread, daily caps raised before sending, and the
+  operator's Ed25519 grant `collab-autosend-target:<owner>/<repo>:<manifest sha256>` (30-day sunset) activated by the
+  new operator-terminal verb `autosend-activate`, which writes an anchor in the user verify-key store. Every comment
+  ends with a fixed disclosure line. The fetch allowlist gains `repos/<owner>/<repo>` (visibility); the responder's
+  workspace git-config refusal adds `filter.*`, `diff.*`, `core.fsmonitor`, `gpg.*` and `core.editor`.
 ### fixed (coord heartbeat read)
 
 - **`coord_daemon.read_heartbeat`.** Opens the heartbeat with `O_NOFOLLOW|O_NONBLOCK`, requires a regular file, caps reads at 64 KiB, and treats a non-object as stopped, so a symlinked, FIFO or malformed heartbeat cannot hang or mislead the daemon.

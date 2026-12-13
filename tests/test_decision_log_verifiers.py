@@ -584,12 +584,19 @@ def test_every_gate_call_site_is_listed():
                 assert text.count('respond_prefix = f"{RESPOND_KIND}:{team_repo.lower()}"') == 1
                 assert "for respond_halt in (RESPOND_KIND, respond_prefix):" in text
                 assert "_assert_no_unretracted_halt(governance_dir, action=respond_halt)" in text
+            elif arg == "autosend_halt" and path.name == "collab_send_gate.py":
+                # autosend's HALT set (design revision 3 D): HALT scans only, over the family, the repository-level id,
+                # the full id, collab-send, collab-send-target and collab-send-target:<repo>.
+                assert ("for autosend_halt in (AUTOSEND_KIND, repo_level, full, SEND_FAMILY, TARGET_KIND, "
+                        "target_action(repo)):") in text
+                assert "_assert_no_unretracted_halt(governance_dir, action=autosend_halt)" in text
             elif arg in {"action", "halt_id"} and path.name == "collab_send_gate.py":
                 # collab-send:<64 hex> (check_send refuses any other shape before its gate calls) and the per-repository
                 # grants collab-send-target:<owner>/<name> and collab-review-private:<owner>/<name> (grant_action,
                 # refusing any other kind), whose HALT scan also covers the family.
                 from agentteams.cli.collab_send_gate import (
                     _SEND_ACTION_RE,
+                    AUTOSEND_KIND,
                     GRANT_KINDS,
                     RESPOND_KIND,
                     REVIEW_PRIVATE_KIND,
@@ -600,7 +607,7 @@ def test_every_gate_call_site_is_listed():
                 )
 
                 assert {SEND_FAMILY, *GRANT_KINDS} <= set(GATE_ACTIONS)
-                assert GRANT_KINDS == (TARGET_KIND, REVIEW_PRIVATE_KIND, RESPOND_KIND)
+                assert GRANT_KINDS == (TARGET_KIND, REVIEW_PRIVATE_KIND, RESPOND_KIND, AUTOSEND_KIND)
                 assert _SEND_ACTION_RE.pattern == r"^collab-send:[0-9a-f]{64}\Z"
                 assert target_action("O/R") == "collab-send-target:o/r"
                 assert grant_action(REVIEW_PRIVATE_KIND, "O/R") == "collab-review-private:o/r"

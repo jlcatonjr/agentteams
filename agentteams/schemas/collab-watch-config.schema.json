@@ -480,6 +480,58 @@
           ]
         }
       }
+    },
+    "autosend": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Post the responder's replies and push its uncommitted work to a new branch collab-watch/<run-id>, unattended, after deterministic checks (off by default; governed only). Each watched repository needs the operator's Ed25519 grant collab-autosend-target:<owner>/<repo>:<snapshot manifest sha256> activated with autosend-activate. See the collab-watch API reference.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "push": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also push the workspace's uncommitted changes to a new branch."
+        },
+        "max_per_day": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 5
+        },
+        "max_per_target_per_day": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "default": 2
+        },
+        "max_push_per_day": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 3
+        },
+        "max_push_per_target_per_day": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1,
+          "default": 1
+        },
+        "author_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The operator's git author name for pushed commits (required with push)."
+        },
+        "author_email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 255,
+          "description": "The operator's git author e-mail for pushed commits (required with push)."
+        }
+      }
     }
   }
 }
