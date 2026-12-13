@@ -421,6 +421,7 @@ def emit_all(
                     existing_text,
                     preserve_on_shrink=(shrink_policy == "preserve"),
                     additive_on_shrink=(shrink_policy == "additive"),
+                    halt_on_shrink=(shrink_policy == "halt"),
                     rel_path=rel_path,
                     brief_derived_files=brief_derived_files,
                     shrink_allow=_allow,
@@ -437,7 +438,7 @@ def emit_all(
                         suffix = f" ({why}: the real run will replace it and keep the prior body in a .lost.<sid>.md.agentteams-bak sidecar in the backup dir)"
                     elif shrink_policy == "preserve":
                         suffix = " (existing enriched body will be retained; template update suppressed for this fence — use --shrink-policy=allow to force)"
-                    elif shrink_policy == "halt" and _shrink_notice_sid(notice) not in mr.shrink_overridden:
+                    elif shrink_policy == "halt" and _shrink_notice_sid(notice) not in (*mr.shrink_overridden, *mr.shrink_unedited):
                         suffix = (" (the real run will refuse this file's write: the file keeps its current body, "
                                   "no .lost sidecar is written, and the run exits 1)")
                     elif shrink_policy == "additive":
@@ -463,7 +464,7 @@ def emit_all(
                 # so operators see what a real --shrink-policy=halt run would
                 # block, without actually modifying any file.
                 if (  # a --shrink-allow-released section's notice never halts (same rule as the real run below)
-                    any(_shrink_notice_sid(n) not in mr.shrink_overridden for n in mr.shrink_notices)
+                    any(_shrink_notice_sid(n) not in (*mr.shrink_overridden, *mr.shrink_unedited) for n in mr.shrink_notices)
                     and shrink_policy == "halt"
                     and result.dry_run_report is not None
                 ):
@@ -627,6 +628,7 @@ def emit_all(
                 existing_text,
                 preserve_on_shrink=(shrink_policy == "preserve"),
                 additive_on_shrink=(shrink_policy == "additive"),
+                halt_on_shrink=(shrink_policy == "halt"),
                 file_is_unmodified=(rel_path in _unmodified),
                 rel_path=rel_path,
                 brief_derived_files=brief_derived_files,
@@ -696,8 +698,9 @@ def emit_all(
             # Plan 3: surface shrink Notices from this merge (real-run path).
             # T2.D5: shrink_policy controls whether to surface and whether
             # to write the smaller content.
-            _halting = [n for n in merge_result.shrink_notices
-                        if _shrink_notice_sid(n) not in merge_result.shrink_overridden] if shrink_policy == "halt" else []
+            _released = (*merge_result.shrink_overridden, *merge_result.shrink_unedited)
+            _halting = ([n for n in merge_result.shrink_notices if _shrink_notice_sid(n) not in _released]
+                        if shrink_policy == "halt" else [])
             result.notices.extend(
                 _shrink_notice_lines(rel_path, merge_result, shrink_policy, backup_path, halted=bool(_halting))
             )
@@ -707,7 +710,10 @@ def emit_all(
                 print(
                     f"  ⛔  shrink-halt: refused to write {rel_path} "
                     f"({len(_halting)} shrink notice(s)). "
-                    f"Re-run with --shrink-policy=warn or allow to override.",
+                    f"Read each section's old and new body, then release it with "
+                    + " ".join(f"--shrink-allow {rel_path}:{_shrink_notice_sid(n)}" for n in _halting)
+                    + ", or re-run with "
+                    f"--shrink-policy=warn or allow to override.",
                     file=sys.stderr,
                 )
                 continue
