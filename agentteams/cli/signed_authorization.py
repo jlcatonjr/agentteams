@@ -69,6 +69,43 @@ def validate_common(doc: dict, *, signed: bool, error: ErrorClass) -> None:
         raise error("the file is not signed (no 128-hex Ed25519 signature)")
 
 
+def assert_trust_root_committed(path: Path, what: str, error: ErrorClass) -> None:
+    """Refuse a trust-root file that is not byte-identical on the default branch (IM Q7; :mod:`trust_root_base`).
+
+    Args:
+        path: The file about to be read.
+        what: Its name in the refusal.
+        error: The caller's error class.
+
+    Raises:
+        SignedAuthorizationError: (as *error*) the file differs from, or is absent on, the default branch.
+    """
+    from agentteams.cli.trust_root_base import TrustRootBaseError, assert_on_default_branch
+
+    try:
+        assert_on_default_branch(path, what=what)
+    except TrustRootBaseError as exc:
+        raise error(str(exc)) from exc
+
+
+def assert_verify_key_committed(governance_dir: Path, key_id: str, error: ErrorClass) -> None:
+    """Refuse a verify key that is not byte-identical on the default branch. A missing key is left to the loader.
+
+    Args:
+        governance_dir: The team dir holding the verify-key store.
+        key_id: The signed ``key_id`` (already validated as a bare stem).
+        error: The caller's error class.
+
+    Raises:
+        SignedAuthorizationError: (as *error*) the key file differs from, or is absent on, the default branch.
+    """
+    from agentteams.cli import decision_log as dl
+
+    key = governance_dir / dl._VERIFY_KEY_STORE_REL / f"{key_id}.pub.pem"
+    if key.is_file() and not key.is_symlink():
+        assert_trust_root_committed(key, f"the verify key {key_id!r}", error)
+
+
 def read_document(project_root: Path, rel: str, check: Callable[[object], dict], error: ErrorClass) -> dict | None:
     """Read ``<project_root>/<rel>`` and validate it with *check*; None when the file is absent.
 
@@ -89,6 +126,7 @@ def read_document(project_root: Path, rel: str, check: Callable[[object], dict],
         return None
     if path.is_symlink() or not path.is_file():
         raise error(f"{rel} is not a regular file")
+    assert_trust_root_committed(path, f"the signed authorization {rel}", error)
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -116,6 +154,7 @@ def verify_signature(doc: dict, governance_dir: Path, values: Callable[[dict], l
     if not tg.backend_available():
         raise error("the Ed25519 backend (the 'signing' extra, cryptography) is not installed here, so the signed "
                     "authorization cannot be verified", env=True)
+    assert_verify_key_committed(governance_dir, doc["key_id"], error)
     try:
         public_pem = dl._load_verify_key(governance_dir, doc["key_id"], signature=doc["signature"])
         ok = sl.ed25519_verify(public_pem, values(doc), doc["signature"])

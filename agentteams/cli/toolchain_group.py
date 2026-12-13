@@ -197,6 +197,9 @@ def read_document(project_root: Path, *, signed: bool = True) -> dict | None:
         return None
     if not stat.S_ISREG(os.lstat(path).st_mode):  # a symlink, a dir, ...
         raise ToolchainGroupError(f"{GROUP_FILE_REL} is not a regular file")
+    from agentteams.cli import signed_authorization as sa
+
+    sa.assert_trust_root_committed(path, f"the signed toolchain group {GROUP_FILE_REL}", ToolchainGroupError)
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -247,6 +250,9 @@ def verify_signature(doc: dict, governance_dir: Path) -> None:
         raise ToolchainGroupError(
             "the Ed25519 backend (the 'signing' extra, cryptography) is not installed here, so the signed group "
             "cannot be verified; install the extra in this environment (CI included)", env=True)
+    from agentteams.cli import signed_authorization as sa
+
+    sa.assert_verify_key_committed(governance_dir, doc["key_id"], ToolchainGroupError)
     try:
         public_pem = dl._load_verify_key(governance_dir, doc["key_id"], signature=doc["signature"])
         ok = sl.ed25519_verify(public_pem, signed_values(doc), doc["signature"])

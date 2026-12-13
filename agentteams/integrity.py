@@ -452,6 +452,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/cli/managed_merge_commands.py",  # #602: resolves the governance dir for the managed-merge verbs
     "agentteams/cli/merge_authorization_switch.py",  # #602: both merge authorizations' flags (an edit could reroute --pr)
     "agentteams/cli/signed_authorization.py",    # #602: the merge authorizations' shared file checks, verify and signer
+    "agentteams/cli/trust_root_base.py",         # IM Q7: a signed authorization and its key count only on the default branch
+    "agentteams/ref_branch.py",                  # IM Q7: reads the default branch for trust_root_base (import tree)
     "agentteams/manifest_format.py",             # _REPO_ID_RE: the workspace binding --merge-pr checks (1.3.2: import tree)
     "agentteams/update_lock.py",                 # imported by --merge-pr's toolchain group (1.3.2: import tree)
     "agentteams/cli/commands_output.py",         # --merge-pr's output helpers (1.3.2: import tree)
