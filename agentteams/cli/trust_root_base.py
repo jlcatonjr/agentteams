@@ -35,8 +35,12 @@ under the hardened, read-only git of :mod:`agentteams.git_exec`, inherited ``GIT
   of service for that layout, never a bypass.
 - *Who can write ``.git`` defeats it.* ``update-ref refs/remotes/origin/main`` or ``remote set-head`` rewrites the
   reference this compares with. The guard binds an attacker who can write the working tree but not the git
-  directory; the sandbox's ``.git`` write protection is what keeps that line. The local ``main`` fallback (no
-  remote-tracking ref at all) is the same class.
+  directory. A generated team's sandbox does **not** deny ``.git`` writes (agents commit and fetch), so against an
+  in-sandbox agent this fix holds only where the verify-key store and the authorization path are themselves
+  write-denied (this repository denies ``.github/agents``; the confined profile denies the key store). Comparing
+  against ``git ls-remote`` is the recorded follow-up. Replace refs (``refs/replace/``) are ignored for the
+  comparison read (``core.useReplaceRefs=false``). The local ``main`` fallback (no remote-tracking ref) is the same
+  class.
 - *A stale fetch*: the remote-tracking ref can lag the remote, so a key retired on the remote but not fetched still
   matches; :mod:`agentteams.cli.key_retirement` keeps its own snapshot check.
 - *Other Ed25519 verify paths* (decision-log rows, grants, carve-outs, key retirement, operator signing) are out of
@@ -127,7 +131,8 @@ def read_committed(path: Path, *, what: str) -> bytes:
     rel = Path(os.path.abspath(path)).relative_to(top).as_posix()
     try:
         ref = ref_branch.default_ref(top)
-        proc = run_git(top, "cat-file", "blob", f"{ref}:{rel}", hardened=True, env=ref_branch._env(),
+        # core.useReplaceRefs=false: a refs/replace/<blob> entry would otherwise substitute any bytes (3rd review).
+        proc = run_git(top, "-c", "core.useReplaceRefs=false", "cat-file", "blob", f"{ref}:{rel}", hardened=True, env=ref_branch._env(),
                        timeout=ref_branch.GIT_TIMEOUT, text=False, devnull_stdin=True)
     except (ref_branch.RefBranchError, OSError, subprocess.TimeoutExpired) as exc:
         raise TrustRootBaseError(f"{what}: cannot compare with the default branch ({exc}); refused (fail closed)"

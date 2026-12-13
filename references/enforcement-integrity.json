@@ -67,7 +67,7 @@
     "agentteams/cli/signer_location.py": "cbf02c7157d91dab99744a47ebfbfc52a5c634031f375076f66124250d94122e",
     "agentteams/cli/toolchain_group.py": "9f86640d152860e0821b878f4f5738206ff6a807ca3939574a3d5babe83d8d0f",
     "agentteams/cli/toolchain_group_commands.py": "2ca54934baf8094f22dc5966380b2dea14efce478136e8d43fa922ea81f24160",
-    "agentteams/cli/trust_root_base.py": "91914a35b8614c5f091b9b86ecc9c0b957d42d909af8f8dfd8cfe3f8d4c33d63",
+    "agentteams/cli/trust_root_base.py": "346ba9e12a3e43536d26b64bd4af2e4f4cfac98f18fe8977a45afa7750a5ee36",
     "agentteams/cli/waiver_anchor.py": "d03154fac34be5d23b0c4e9ab0b9fd4f80e93091ee667cc6eab385c7b82934bf",
     "agentteams/cli/wasm_agent_commands.py": "564048eeece12d44e0b122193d4e58a8829224588d5e0ee968416929699c1026",
     "agentteams/cli/wasm_commands.py": "731e81bb3a172b35e0f831906226b80eb97dfd893d190fc23f1fcd1cef539b12",

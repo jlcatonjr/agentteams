@@ -186,3 +186,18 @@ def test_a_gitignored_key_names_the_remedy(tmp_path):
     (root / "keys" / "k.pub.pem").write_text("key\n")
     with pytest.raises(TrustRootBaseError, match="gitignored here"):
         assert_on_default_branch(root / "keys" / "k.pub.pem", what="k")
+
+
+def test_a_replace_ref_cannot_substitute_the_committed_blob(tmp_path):
+    """Third review, finding 2: refs/replace/<blob> would make cat-file return the attacker's bytes."""
+    root = _repo(tmp_path)
+    (root / "k.pem").write_text("real\n")
+    commit_main(root)
+    git = ["git", "-C", str(root)]
+    real = subprocess.run([*git, "rev-parse", "main:k.pem"], check=True, capture_output=True, text=True).stdout.strip()
+    planted = subprocess.run([*git, "hash-object", "-w", "--stdin"], input="planted\n", check=True,
+                             capture_output=True, text=True).stdout.strip()
+    subprocess.run([*git, "replace", real, planted], check=True)
+    (root / "k.pem").write_text("planted\n")
+    with pytest.raises(TrustRootBaseError, match="differs from the default branch"):
+        assert_on_default_branch(root / "k.pem", what="k")
