@@ -6,6 +6,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (orphaned co-owner fences in the shared AGENTS.md)
+
+- **`--doctor`.** The Shared AGENTS.md section warns about a `grok_runtime`, `antigravity_runtime` or
+  `codex_write_policy` fence with no trace of its framework left (sync pin, build log, agents or top-level dir), which the
+  owner's re-render would otherwise carry over for ever. WARN only.
+- **`--prune-orphan-fences FENCE_ID [...]`.** Removes the named orphaned fences from the root `AGENTS.md`, leaving
+  every other byte and the file mode unchanged; backs the file up first, prints a unified diff, honours `--dry-run`;
+  `codex_write_policy` is never removed (`--doctor` says to remove it by hand). Refuses a still-rendered, unknown, duplicated, unbalanced, nested or
+  code-block fence and a symlinked, non-regular or non-UTF-8 file. New `orphan_fences` module (I/O only);
+  `_agents_md_ownership` gains `orphaned_co_owner_fences`, `rendered_from_evidence` and `remove_co_owner_fence`, and
+  `atomicio.replace_no_follow` an optional `mode`; `orphan_fences` joins `ENFORCEMENT_MODULES` (re-record the manifest).
+### changed (root AGENTS.md size: a generation warning, a ratchet, and a smaller generator-fixed part)
+
+- **Size warning.** When a rendered root `AGENTS.md` is over the 24,000-byte instruction budget
+  (`ANTIGRAVITY_BUDGET_BYTES`, the constant `--doctor` already uses), generation prints one warning naming the size,
+  the budget and the three largest sections. It never fails generation: a team's brief and operator text can push
+  any file over, so the budget cannot be guaranteed.
+- **Ratchet.** `tests/test_agents_md_size_ratchet.py` pins the generator-fixed bytes of a fully co-owned
+  `AGENTS.md` for the reference brief (28,529 B, from 30,911 B). Lower the baseline when you shrink it; raising it
+  needs a reason.
+- **Grok and Antigravity notes moved to their rules files.** The `grok_runtime` fence (now `v=3`) and the
+  `antigravity_runtime` fence (now `v=2`) are short pointers; the detail lives in
+  `.grok/rules/agentteams-grok-runtime.md` (new; Grok loads `.grok/rules/*.md`) and in the always-on
+  `.agents/rules/agentteams-antigravity-runtime.md`. `codex_write_policy` and the four authorization fences are
+  unchanged.
+- **Tighter wording, same rules.** The header line, `tone_and_style` (`v=2`) and `governed_workspace_term` (`v=2`)
+  are reworded without dropping any obligation. `constitutional_core` is unchanged.
+- **Existing teams** show template drift on these sections until `agentteams --update`.
+
 ### added (collab-watch: start the chosen agent when a coauthor commits or a blocker clears; off by default)
 
 - **`all_branches`.** A repository can watch every branch from the branch listing instead of a fixed list. The first

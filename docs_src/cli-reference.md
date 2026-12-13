@@ -525,7 +525,9 @@ else the working directory, and the brief found there. The report covers:
 - **Copilot body limit (FAIL):** operator notes past 30,000 characters.
 - **Agents (INFO):** agents missing on some surface (the full list is in `references/agent-surface-matrix.md`, written on
   every generate and `--update`), and notes that differ by surface.
-- **Shared AGENTS.md (WARN):** a root `AGENTS.md` whose `constitutional_core` is older than the other entry files'.
+- **Shared AGENTS.md (WARN):** a root `AGENTS.md` whose `constitutional_core` is older than the other entry files';
+  and orphaned co-owner fences (a `grok_runtime`, `antigravity_runtime` or `codex_write_policy` block whose
+  framework is no longer rendered here), with the `--prune-orphan-fences` command that removes them.
 - **Backup stubs (WARN):** a backed-up agent file under any runtime dir's `.agentteams-backups/` (`.claude/agents`,
   `.goose/recipes`, `.codex/agents`, `.grok/agents`) that the runtime would still load as a live agent: a copy made
   before 2026-10-12. The next `--update --merge` or `--bridge-merge` that takes a backup renames it inert.
@@ -547,6 +549,28 @@ else the working directory, and the brief found there. The report covers:
   `--update` prints one `NOTE` line when the gate is not wired.
 
 Exits `1` when any FAIL is reported.
+
+### `--prune-orphan-fences FENCE_ID [FENCE_ID ...]`
+
+Remove the named co-owner fences from the project's root `AGENTS.md` (`--project`, else the working directory)
+([`orphan_fences`](api-reference/orphan-fences.md)). A co-owner fence is a block another target keeps in an
+`AGENTS.md` it does not own: `grok_runtime` (grok), `antigravity_runtime` (antigravity), `codex_write_policy`
+(codex). It is orphaned only when no trace of its framework is left: not in the sync pin, not in any
+`references/build-log.json`, and neither its agents dir nor its top-level dir exists (`.grok/agents` or `.grok/`,
+`.agents/agents` or `.agents/`, `.codex/agents` or `.codex/`). Any trace keeps the fence. `--doctor` lists them.
+`codex_write_policy` is never removed by this flag (no flag an agent can pass proves operator intent); `--doctor`
+still reports it, with a "remove by hand" hint: back `AGENTS.md` up and delete the block yourself.
+
+- Removes only the named fences, each with its own line ending and at most one separating blank line; every other
+  byte is unchanged.
+- Refuses (exit `1`, nothing written) a fence whose framework is still rendered, `codex_write_policy` (always),
+  an unknown or non-co-owner id, a duplicated or unbalanced fence, a fence holding another fence's marker,
+  a fence inside a Markdown fenced code block (CommonMark: closed only by the opener's character, at least as long), a fence sharing a line with other text, a symlinked `AGENTS.md`, and a file
+  that is missing, not regular, or not UTF-8. One bad id refuses the whole request.
+- Keeps the file's permission bits (set on the temp file before the rename).
+- Backs `AGENTS.md` up to `.agentteams-backups/<timestamp>/` first (`--restore-backup` applies), then prints a
+  unified diff. With `--dry-run` it prints the diff and writes nothing.
+- A named fence already absent is nothing to do (exit `0`), so a second run is a no-op.
 
 ### `--sync-project-rules`
 

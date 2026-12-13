@@ -549,3 +549,140 @@ def codex_write_policy_block(rendered: str) -> str | None:
     sid = CODEX_WRITE_POLICY_FENCE_ID
     # Bumping v= here needs a literal BEGIN marker too: interop_helpers.template_fence_versions can't see an f-string.
     return f"<!-- AGENTTEAMS:BEGIN {sid} v=1 -->\n{inner.strip()}\n<!-- AGENTTEAMS:END {sid} -->"
+
+
+def _fence_marker_present(text: str, fence_id: str) -> bool:
+    """True when *text* holds a BEGIN or END marker for *fence_id* (a stray half counts)."""
+    sid = re.escape(fence_id)
+    return re.search(rf"<!--\s*AGENTTEAMS:(?:BEGIN|END)\s+{sid}\s", text) is not None
+
+
+def orphaned_co_owner_fences(text: str, rendered_frameworks: frozenset[str] | set[str]) -> list[str]:
+    """Return the co-owner fence ids in *text* whose framework is not rendered in this project.
+
+    A co-owner fence (:data:`CO_OWNER_FENCE_IDS`) belongs to the framework :data:`FRAMEWORK_OWNED_FENCE_IDS`
+    names. It is orphaned when that framework is not in *rendered_frameworks*: no render refreshes it, and the
+    file owner's re-render carries it over unchanged for ever. Read-only. A stray BEGIN or END half counts as
+    present, so a malformed fence is reported rather than hidden.
+
+    Args:
+        text: The ``AGENTS.md`` text.
+        rendered_frameworks: The framework ids rendered in the project.
+
+    Returns:
+        The orphaned fence ids, sorted and deduplicated.
+
+    Raises:
+        Nothing.
+    """
+    return sorted({fid for fid in CO_OWNER_FENCE_IDS
+                   if FRAMEWORK_OWNED_FENCE_IDS[fid] not in rendered_frameworks and _fence_marker_present(text, fid)})
+
+
+#: Paths (relative to the project root) whose presence is evidence a fence-owning framework is rendered: its agents
+#: dir and its top-level dir. Deliberately broad (``.agents/`` is shared with agents-md and skills): a doubtful
+#: case keeps the fence.
+FRAMEWORK_TRACE_PATHS: dict[str, tuple[str, ...]] = {
+    "grok": (".grok/agents", ".grok"),
+    "antigravity": (".agents/agents", ".agents"),
+    "codex": (".codex/agents", ".codex"),
+}
+
+
+def rendered_from_evidence(*, pin_frameworks: frozenset[str] | None, present_paths: frozenset[str],
+                           manifest_frameworks: frozenset[str]) -> frozenset[str]:
+    """Decide, fail-closed, which frameworks count as rendered from facts the caller observed.
+
+    A framework counts as rendered when ANY trace exists: the sync pin names it (*pin_frameworks*; None when the
+    pin is absent, unreadable or not a regular file), a build log names it (*manifest_frameworks*), or one of its
+    :data:`FRAMEWORK_TRACE_PATHS` is in *present_paths* (exists, as a dir, file or link). Traces always count, pin
+    or not, so a stale or edited pin can only add frameworks, never hide one.
+
+    Args:
+        pin_frameworks: The pin's ``pinned_framework`` and ``frameworks``, or None.
+        present_paths: The :data:`FRAMEWORK_TRACE_PATHS` entries that exist.
+        manifest_frameworks: Framework ids recorded by the project's build logs.
+
+    Returns:
+        The rendered framework ids.
+
+    Raises:
+        Nothing.
+    """
+    found = set(pin_frameworks or ()) | set(manifest_frameworks)
+    found |= {fw for fw, rels in FRAMEWORK_TRACE_PATHS.items() if any(rel in present_paths for rel in rels)}
+    return frozenset(found)
+
+
+#: Never removed by a tool: dropping Codex's write-policy block drops the orchestrator-only instructions Codex
+#: reads, and no flag an agent can pass proves the operator meant it. The operator removes it by hand.
+HAND_REMOVAL_ONLY_FENCE_IDS = frozenset({CODEX_WRITE_POLICY_FENCE_ID})
+
+_CODE_FENCE_LINE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$")
+
+
+def _inside_code_block(before: str) -> bool:
+    """True when the end of *before* lies inside an open Markdown fenced code block (CommonMark: a block closes
+    only on a fence of the same character at least as long as the opener, with nothing after it)."""
+    opener: str | None = None
+    for line in before.split("\n"):
+        m = _CODE_FENCE_LINE.match(line.rstrip("\r"))
+        if m is None:
+            continue
+        run, rest = m.group(1), m.group(2)
+        if opener is None:
+            if not (run[0] == "`" and "`" in rest):  # a backtick info string may not hold a backtick
+                opener = run
+        elif run[0] == opener[0] and len(run) >= len(opener) and not rest.strip():
+            opener = None
+    return opener is not None
+
+
+def remove_co_owner_fence(text: str, fence_id: str, rendered_frameworks: frozenset[str] | set[str]) -> str:
+    """Remove the one orphaned *fence_id* co-owner fence from *text*, leaving every other byte unchanged.
+
+    The one place that decides a removal is allowed. The fence must be orphaned (its framework, by
+    :data:`FRAMEWORK_OWNED_FENCE_IDS`, not in *rendered_frameworks*), not in
+    :data:`HAND_REMOVAL_ONLY_FENCE_IDS`, single and balanced, on lines of its own, free of any other fence's
+    marker, and outside a Markdown code block. Its own line ending goes with it, plus at most ONE separating blank
+    line: the one before it when there is one (what :func:`upsert_fenced_block` and the renders add), else the
+    one after it.
+
+    Args:
+        text: The ``AGENTS.md`` text.
+        fence_id: A co-owner fence id (:data:`CO_OWNER_FENCE_IDS`).
+        rendered_frameworks: The rendered framework ids (:func:`rendered_from_evidence`).
+
+    Returns:
+        *text* without the fence; *text* itself when the fence is absent.
+
+    Raises:
+        ValueError: any of the conditions above fails.
+    """
+    if fence_id not in CO_OWNER_FENCE_IDS:
+        raise ValueError(f"{fence_id!r} is not a co-owner fence id ({', '.join(CO_OWNER_FENCE_IDS)})")
+    owner = FRAMEWORK_OWNED_FENCE_IDS[fence_id]
+    if owner in rendered_frameworks:
+        raise ValueError(f"{fence_id!r} is not orphaned: {owner} is still rendered here")
+    if fence_id in HAND_REMOVAL_ONLY_FENCE_IDS:
+        raise ValueError(f"{fence_id!r} is never removed by a tool: if Codex is truly gone from this project, back "
+                         "AGENTS.md up and remove the block by hand")
+    match = _single_fence(text, fence_id)
+    if match is None:
+        return text
+    inner = match.group(0)
+    sid = re.escape(fence_id)
+    if len(re.findall(r"<!--\s*AGENTTEAMS:(?:BEGIN|END)\s", inner)) != 2 or not re.match(
+            rf"<!--\s*AGENTTEAMS:BEGIN\s+{sid}\s", inner):
+        raise ValueError(f"the {fence_id!r} fence contains another fence's marker; refusing to edit it")
+    before, after = text[: match.start()], text[match.end():]
+    if _inside_code_block(before):
+        raise ValueError(f"the {fence_id!r} fence is inside a Markdown code block; refusing to edit it")
+    if (before and not before.endswith("\n")) or (after and not after.startswith("\n")):
+        raise ValueError(f"the {fence_id!r} fence shares a line with other text; refusing to edit it")
+    after = after[1:]  # the fence's own line ending
+    if before.endswith("\n\n"):
+        before = before[:-1]
+    elif after.startswith("\n"):
+        after = after[1:]
+    return before + after

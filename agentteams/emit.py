@@ -789,6 +789,9 @@ def emit_all(
 
     _sa.warn_unused(_allow, _allow_used)
     _pinned.write()
+    from agentteams.budget import warn_agents_md_budget
+
+    warn_agents_md_budget(rendered_files, output_dir, dry_run=dry_run)  # D6b-1: advisory, never fails
     return result
 
 

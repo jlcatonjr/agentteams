@@ -748,6 +748,10 @@ def _main_dispatch(
     if getattr(args, "doctor", False):
         from agentteams.doctor import run_doctor
         return run_doctor(getattr(args, "project", None))
+    if getattr(args, "prune_orphan_fences", None):
+        from agentteams.orphan_fences import run_prune_orphan_fences
+        return run_prune_orphan_fences(getattr(args, "project", None), list(args.prune_orphan_fences),
+                                       dry_run=bool(getattr(args, "dry_run", False)))
     if getattr(args, "sync_carveouts", False):
         from agentteams.cli.carveout_commands import run_sync_carveouts
         return run_sync_carveouts(getattr(args, "project", None), dry_run=bool(getattr(args, "dry_run", False)))

@@ -155,6 +155,13 @@ def _shared_agents_md(root: Path) -> list[str]:
     return []
 
 
+def _orphan_fences(root: Path) -> list[str]:
+    """WARN on a co-owner fence in AGENTS.md whose framework is no longer rendered (never a FAIL)."""
+    from agentteams.orphan_fences import doctor_lines
+
+    return doctor_lines(root)
+
+
 def _backup_stubs(root: Path) -> tuple[list[str], int]:
     """WARN per backed-up agent file a runtime would still load (IM item 01): it shadows a live agent.
 
@@ -429,7 +436,7 @@ def run_doctor(project: str | None) -> int:
     print(f"agentteams doctor — {root}")
     sections = (("Rules projection", lambda: _rules(root, brief)), ("Memory index", lambda: (_indexes(root, brief), 0)),
                 ("Copilot body limit", lambda: _body_limit(root)), ("Agents", lambda: (_agents(root), 0)),
-                ("Shared AGENTS.md", lambda: (_shared_agents_md(root), 0)),
+                ("Shared AGENTS.md", lambda: (_shared_agents_md(root) + _orphan_fences(root), 0)),
                 ("Instruction budgets", lambda: _instruction_budgets(root)),
                 (".agents/ hygiene", lambda: _agents_dir_hygiene(root)),
                 ("Backup stubs", lambda: _backup_stubs(root)),
