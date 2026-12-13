@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (coord heartbeat read)
+
+- **`coord_daemon.read_heartbeat`.** Opens the heartbeat with `O_NOFOLLOW|O_NONBLOCK`, requires a regular file, caps reads at 64 KiB, and treats a non-object as stopped, so a symlinked, FIFO or malformed heartbeat cannot hang or mislead the daemon.
+
 ### security (Phase 2 storage modules hardened; still not wired in)
 
 - **Safe open (`_local_db.py`, shared by `_bus_db.py`).** The database, its `-wal`/`-shm`/`-journal` files and the parent folder are checked through `O_NOFOLLOW` handles (no symlinks, hard links or foreign owners); new files are created `O_EXCL` at `0o600`; after connecting, the file identity is re-checked and the schema is checked against an allowlist of names and kinds (no triggers or views). `trusted_schema=OFF` always; `SQLITE_DBCONFIG_DEFENSIVE` where Python exposes it. Non-POSIX platforms are refused.
