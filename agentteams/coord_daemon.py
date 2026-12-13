@@ -15,6 +15,7 @@ import argparse
 import json
 import logging
 import os
+import stat
 import sys
 import time
 import urllib.error
@@ -258,11 +259,27 @@ def write_heartbeat(bus_dir: Path, *, teams: list[str], cycle: int) -> Path:
 
 def read_heartbeat(bus_dir: Path, *, stale_after_seconds: float = 60.0) -> dict[str, Any]:
     """Read daemon heartbeat and report ``status`` (``alive``, ``stale``, or ``stopped``)."""
+    stopped = {"status": "stopped", "pid": None, "age_seconds": None}
     path = _heartbeat_path(bus_dir)
-    if not path.is_file() or path.is_symlink():
-        return {"status": "stopped", "pid": None, "age_seconds": None}
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:   # no symlink, a regular file only, at most 64 KiB: never stalls or follows a swapped-in link
+        fd = os.open(str(path), flags)
+    except OSError:
+        return stopped
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return stopped
+        data = os.read(fd, 64 * 1024 + 1)
+    except OSError:
+        return stopped
+    finally:
+        os.close(fd)
+    if len(data) > 64 * 1024:
+        return stopped
+    try:
+        raw = json.loads(data.decode("utf-8"))
+        if not isinstance(raw, dict):
+            return stopped
         ts = float(raw.get("ts", 0.0))
         age = max(0.0, time.time() - ts)
         status = "alive" if age <= stale_after_seconds else "stale"
@@ -272,8 +289,8 @@ def read_heartbeat(bus_dir: Path, *, stale_after_seconds: float = 60.0) -> dict[
             "age_seconds": round(age, 1),
             "cycle": raw.get("cycle"),
         }
-    except (OSError, ValueError, TypeError):
-        return {"status": "stopped", "pid": None, "age_seconds": None}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return stopped
 
 
 def drain_workspace_outbox(
