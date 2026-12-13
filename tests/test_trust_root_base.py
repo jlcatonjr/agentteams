@@ -112,3 +112,50 @@ def test_a_planted_key_alone_is_refused_even_with_a_merged_authorization(tmp_pat
     _p, other_public = tdm._keypair()
     (team / "references" / "authorized-verify-keys" / "op-2026.pub.pem").write_text(other_public)
     assert "the verify key 'op-2026'" in (tdm._load(root, team).problem or "")
+
+
+# --- adversarial-review bypasses (each failed against the first version of the guard) -------------------------------
+
+def test_a_symlinked_verify_key_is_refused(tmp_path):
+    """Finding 1: a symlink in the key store pointing at a planted file inside the store."""
+    root, team, private = tdm._project(tmp_path)
+    commit_main(root)
+    store = team / "references" / "authorized-verify-keys"
+    planted_private, planted_public = tdm._keypair()
+    (store / "x").write_text(planted_public)
+    (store / "op-2026.pub.pem").unlink()
+    (store / "op-2026.pub.pem").symlink_to("x")
+    path = root / dm.AUTH_FILE_REL
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(tdm._doc(planted_private), indent=2))
+    commit_main(root)  # even committed: a symlinked key is never a trust root
+    assert tdm._load(root, team).problem
+
+
+def test_a_nested_repository_does_not_vouch_for_a_trust_root(tmp_path):
+    """Finding 2: git init + commit to a local main inside the store, so the store's own repo 'has' the key."""
+    root, team, private = tdm._project(tmp_path)
+    commit_main(root)
+    store = team / "references" / "authorized-verify-keys"
+    planted_private, planted_public = tdm._keypair()
+    (store / "op-2026.pub.pem").write_text(planted_public)
+    subprocess.run(["git", "init", "-q", str(store)], check=True)
+    commit_main(store)
+    agentteams_dir = root / ".agentteams"
+    agentteams_dir.mkdir(exist_ok=True)
+    (agentteams_dir / "dev-merge-authorization.json").write_text(json.dumps(tdm._doc(planted_private), indent=2))
+    subprocess.run(["git", "init", "-q", str(agentteams_dir)], check=True)
+    commit_main(agentteams_dir)
+    assert tdm._load(root, team).problem
+
+
+def test_a_broken_git_dir_refuses_instead_of_skipping(tmp_path):
+    """Finding 3: a .git that git cannot read must fail closed, not read as 'not a work tree'."""
+    root = _repo(tmp_path)
+    (root / "k.pem").write_text("key\n")
+    commit_main(root)
+    import shutil
+    shutil.rmtree(root / ".git")
+    (root / ".git").write_text("gitdir: /nonexistent/nowhere\n")
+    with pytest.raises(TrustRootBaseError):
+        assert_on_default_branch(root / "k.pem", what="k")

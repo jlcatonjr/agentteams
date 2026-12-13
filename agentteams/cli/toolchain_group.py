@@ -199,10 +199,10 @@ def read_document(project_root: Path, *, signed: bool = True) -> dict | None:
         raise ToolchainGroupError(f"{GROUP_FILE_REL} is not a regular file")
     from agentteams.cli import signed_authorization as sa
 
-    sa.assert_trust_root_committed(path, f"the signed toolchain group {GROUP_FILE_REL}", ToolchainGroupError)
+    text = sa.read_trust_root(path, f"the signed toolchain group {GROUP_FILE_REL}", ToolchainGroupError)
     try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        doc = json.loads(text)
+    except json.JSONDecodeError as exc:
         raise ToolchainGroupError(f"{GROUP_FILE_REL} cannot be read: {exc}") from exc
     return validate(doc, signed=signed)
 
@@ -243,7 +243,6 @@ def verify_signature(doc: dict, governance_dir: Path) -> None:
         ToolchainGroupError: No backend (``env=True``), no such key (revoked or never provisioned), or a signature
             that does not verify.
     """
-    from agentteams.cli import decision_log as dl
     from agentteams.cli import signed_ledger as sl
 
     if not backend_available():
@@ -252,9 +251,8 @@ def verify_signature(doc: dict, governance_dir: Path) -> None:
             "cannot be verified; install the extra in this environment (CI included)", env=True)
     from agentteams.cli import signed_authorization as sa
 
-    sa.assert_verify_key_committed(governance_dir, doc["key_id"], ToolchainGroupError)
+    public_pem = sa.load_committed_verify_key(governance_dir, doc["key_id"], doc["signature"], ToolchainGroupError)
     try:
-        public_pem = dl._load_verify_key(governance_dir, doc["key_id"], signature=doc["signature"])
         ok = sl.ed25519_verify(public_pem, signed_values(doc), doc["signature"])
     except RuntimeError as exc:
         raise ToolchainGroupError(str(exc)) from exc
