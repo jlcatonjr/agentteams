@@ -35,6 +35,7 @@ import os
 import re
 import secrets
 import stat
+import sys
 import subprocess
 import time
 from collections.abc import Callable, Mapping
@@ -188,7 +189,8 @@ def _read_pending(pending: Path) -> tuple[list[Path], list[dict[str, Any]]]:
                 if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
                     continue
                 raw = json.loads(fh.read(_MAX_PENDING_BYTES + 1)[:_MAX_PENDING_BYTES])
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
+            print(f"collab-watch respond: skipped unreadable pending file {p.name}: {exc}", file=sys.stderr)
             continue
         for e in raw if isinstance(raw, list) else []:
             item = _pending_item(e) if isinstance(e, dict) else None
