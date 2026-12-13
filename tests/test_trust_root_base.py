@@ -81,11 +81,27 @@ def test_a_repository_without_a_default_branch_refuses(tmp_path):
         assert_on_default_branch(root / "k.pem", what="k")
 
 
-def test_outside_a_git_work_tree_the_check_is_skipped(tmp_path):
+def test_outside_a_git_work_tree_is_refused(tmp_path):
+    """Second review, finding 2: deleting a worktree's .git file must not switch the check off."""
     path = tmp_path / "plain" / "k.pem"
     path.parent.mkdir()
     path.write_text("key\n")
-    assert_on_default_branch(path, what="k")
+    with pytest.raises(TrustRootBaseError, match="not inside a git repository"):
+        assert_on_default_branch(path, what="k")
+
+
+def test_a_gitdir_file_pointing_at_an_attacker_repository_is_refused(tmp_path):
+    """Second review, finding 1: a worktree-style .git *file* redirected to a git dir that vouches for the key."""
+    evil = _repo(tmp_path / "evil")
+    (evil / "k.pem").write_text("planted\n")
+    commit_main(evil)
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "k.pem").write_text("planted\n")
+    (work / ".git").write_text(f"gitdir: {evil / '.git'}\n")
+    subprocess.run(["git", "-C", str(evil), "config", "core.worktree", str(work)], check=True)
+    with pytest.raises(TrustRootBaseError, match="not a directory"):
+        assert_on_default_branch(work / "k.pem", what="k")
 
 
 # --- the reported attack, end to end through the dev-merge authorization --------------------------------------------
@@ -159,3 +175,14 @@ def test_a_broken_git_dir_refuses_instead_of_skipping(tmp_path):
     (root / ".git").write_text("gitdir: /nonexistent/nowhere\n")
     with pytest.raises(TrustRootBaseError):
         assert_on_default_branch(root / "k.pem", what="k")
+
+
+def test_a_gitignored_key_names_the_remedy(tmp_path):
+    """Consumers whose agents dir is gitignored are told why the key is missing on the default branch."""
+    root = _repo(tmp_path)
+    (root / ".gitignore").write_text("keys/\n")
+    commit_main(root)
+    (root / "keys").mkdir()
+    (root / "keys" / "k.pub.pem").write_text("key\n")
+    with pytest.raises(TrustRootBaseError, match="gitignored here"):
+        assert_on_default_branch(root / "keys" / "k.pub.pem", what="k")

@@ -22,13 +22,17 @@ under the hardened, read-only git of :mod:`agentteams.git_exec`, inherited ``GIT
   repository with its own ``main`` cannot vouch for it. Submodules, and a git worktree placed inside another
   checkout (``.claude/worktrees/...``), are refused by the same rule (fail closed): run the gated verbs from a
   checkout that is not nested in another, as ``--merge-pr`` already is (``references/git-procedures.md`` §J).
-- *A ``.git`` that git cannot read* (a broken ``gitdir:``, a dubious-ownership refusal, a timeout) refuses. Only a
-  file with no ``.git`` anywhere above it is outside a work tree, and only then is the check skipped.
+- *A ``.git`` that git cannot read* (a dubious-ownership refusal, a timeout) refuses.
+- *A ``.git`` that is a file, not a directory* (a linked worktree, a submodule, a hand-written ``gitdir:``) refuses:
+  that file lives in the working tree, so whoever can write the tree could point it at a git directory of their
+  own whose ``origin/HEAD`` vouches for a planted key (second review, 2026-12-13). Run the gated verbs from a full
+  clone.
+- *No ``.git`` at all* refuses. Skipping there would let deleting a worktree's ``.git`` file switch the check off.
 
 **What remains (Rule 12).**
 
-- *Outside any git work tree the check is skipped*: there is no default branch to compare with, and every action
-  these files lift acts on a git repository, which then fails here or in its own repository checks.
+- *A ``.git`` above the repository* (a dotfiles repository in ``$HOME``) counts as nesting and refuses: a denial
+  of service for that layout, never a bypass.
 - *Who can write ``.git`` defeats it.* ``update-ref refs/remotes/origin/main`` or ``remote set-head`` rewrites the
   reference this compares with. The guard binds an attacker who can write the working tree but not the git
   directory; the sandbox's ``.git`` write protection is what keeps that line. The local ``main`` fallback (no
@@ -100,15 +104,19 @@ def read_committed(path: Path, *, what: str) -> bytes:
     path = Path(path)
     repos = _git_entries_above(path)
     if not repos:
-        try:
-            return path.read_bytes()  # outside any work tree: nothing to compare with (module docstring)
-        except OSError as exc:
-            raise TrustRootBaseError(f"{what} ({path}) cannot be read: {exc}") from exc
+        raise TrustRootBaseError(
+            f"{what} ({path}) is not inside a git repository, so it cannot be compared with a default branch "
+            "(refused, fail closed)")
     if len(repos) > 1:
         raise TrustRootBaseError(
             f"{what} ({path}) lies in a nested repository ({repos[0]} inside {repos[-1]}); a trust root must belong "
             "to exactly one work tree (refused, fail closed)")
     top = repos[0]
+    git_entry = top / ".git"
+    if not stat.S_ISDIR(os.lstat(git_entry).st_mode):
+        raise TrustRootBaseError(
+            f"{what}: {git_entry} is not a directory (a linked worktree, a submodule or a redirected gitdir); its "
+            "target can be rewritten from the working tree, so run this from a full clone (refused, fail closed)")
     _no_symlink_between(top, path, what)
     try:
         code, out = ref_branch._git(top, "rev-parse", "--show-toplevel")
@@ -125,9 +133,15 @@ def read_committed(path: Path, *, what: str) -> bytes:
         raise TrustRootBaseError(f"{what}: cannot compare with the default branch ({exc}); refused (fail closed)"
                                  ) from exc
     if proc.returncode != 0:
+        try:
+            ignored = ref_branch._git(top, "check-ignore", "-q", "--", rel)[0] == 0
+        except ref_branch.RefBranchError:
+            ignored = False
+        hint = (f" It is gitignored here: un-ignore it in .gitignore (verify keys are public and safe to publish) "
+                "and commit it." if ignored else "")
         raise TrustRootBaseError(
             f"{what} ({rel}) is not on the default branch {ref}; a trust root takes effect only once an "
-            "operator-merged change puts it there")
+            f"operator-merged change puts it there.{hint}")
     try:
         local = path.read_bytes()
     except OSError as exc:
