@@ -391,3 +391,39 @@ def minimal_fix(ids: list[str], ecosystem: str, name: str, version: str) -> tupl
         else:
             fixes.append(f)
     return (max(fixes, key=version_key) if fixes else None), unfixed
+
+
+_PYPI_YANKED: dict[tuple[str, str], str | None] = {}
+_SAFE_PYPI = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+!-]{0,127}$")
+
+
+def pypi_yanked(name: str, version: str) -> str | None:
+    """Return the yank reason when PyPI marks ``name==version`` as yanked, else ``None``.
+
+    Yanked PyPI releases often indicate a broken or compromised release before a ``MAL-*`` or
+    ``PYSEC-*`` advisory is published. Cached per process.
+
+    Args:
+        name: PyPI package name.
+        version: Exact release version.
+
+    Returns:
+        Reason text (``"yanked on PyPI"`` when yanked without a reason), or ``None`` if not yanked.
+
+    Raises:
+        _http.FeedError: PyPI could not be queried or the name/version is invalid.
+    """
+    key = (normalize_name("PyPI", name), version)
+    if key not in _PYPI_YANKED:
+        if not (_SAFE_PYPI.fullmatch(name) and _SAFE_PYPI.fullmatch(version)):
+            raise _http.FeedError(f"invalid PyPI identifier for yank check: {name[:40]!r} {version[:40]!r}")
+        data = _http.fetch_json(f"{_http.PYPI_JSON}/{name}/{version}/json")
+        info = data.get("info") if isinstance(data, dict) else None
+        if not isinstance(info, dict):
+            raise _http.FeedError(f"PyPI JSON malformed for {name}=={version}")
+        if info.get("yanked") is True:
+            reason = str(info.get("yanked_reason") or "").strip()[:200]
+            _PYPI_YANKED[key] = reason or "yanked on PyPI"
+        else:
+            _PYPI_YANKED[key] = None
+    return _PYPI_YANKED[key]

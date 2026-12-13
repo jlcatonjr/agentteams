@@ -380,6 +380,9 @@ dnf_autoupd(){  # A1: dnf-automatic's [commands] settings (a key not printed is 
   if [ "$newest" -gt 0 ]; then t=$(( ( $(date +%s) - newest ) / 3600 )); else t=unknown; fi
   printf 'AUTOUPD\tdnf\tmetadata-age-hours\t%s\n' "$t"
   info "dnf metadata age (hours, newest cached repomd.xml): $t"
+  if [ "$t" != "unknown" ] && [ "$t" -gt 72 ]; then
+    check HIGH "dnf metadata is ${t}h old — security-advisory counts may be stale and unreliable"
+  fi
 }
 
 dnf_updateinfo(){  # A2: per-CVE security advisories from the cached updateinfo, for the AL2023 distro verdicts
@@ -454,7 +457,13 @@ os_section(){
     local stamp age n
     stamp=$(stat -c %Y /var/lib/apt/periodic/update-success-stamp 2>/dev/null || stat -c %Y /var/lib/apt/lists 2>/dev/null || echo 0)
     age=$(( ( $(date +%s) - stamp ) / 3600 ))
-    [ "$age" -gt 26 ] && check LOW "apt package lists are ${age}h old — security-update counts below may be stale" || info "apt lists ${age}h old"
+    if [ "$age" -gt 72 ]; then
+      check HIGH "apt package lists are ${age}h old — security-update counts below are stale and unreliable"
+    elif [ "$age" -gt 26 ]; then
+      check LOW "apt package lists are ${age}h old — security-update counts below may be stale"
+    else
+      info "apt lists ${age}h old"
+    fi
     n=$(apt-get -s -o Debug::NoLocking=1 upgrade 2>/dev/null | grep -c '^Inst .*-security')
     [ "$n" -gt 0 ] && check HIGH "$n pending OS security package updates (L2-os-patch.sh)" || ok "no pending security updates (per cached lists)"
     info "$(apt-get -s -o Debug::NoLocking=1 upgrade 2>/dev/null | grep -c '^Inst ') pending updates in total"
@@ -938,7 +947,28 @@ services_section(){
     ex="${ex#argv[]=}"; ex="${ex%% *}"   # the executable only: arguments can carry inline secrets
     echo "$ex" | grep -qiE 'python|gunicorn|uwsgi|uvicorn|node|npm|pm2|php|java|docker|ruby' && info "$u → $ex"
   done
-  command -v ss >/dev/null 2>&1 && ss -ltnpH 2>/dev/null | awk '{printf "INFO        listen %-22s %s\n", $4, $6}'
+  if command -v ss >/dev/null 2>&1; then
+    local _ss_out _addr _port _svc
+    _ss_out=$(ss -ltnpH 2>/dev/null)
+    printf '%s\n' "$_ss_out" | awk 'NF {printf "INFO        listen %-22s %s\n", $4, $6}'
+    while read -r _addr; do
+      [ -n "$_addr" ] || continue
+      case "$_addr" in
+        0.0.0.0:*|\*:*|\[::\]:*|:::*)
+          _port="${_addr##*:}"
+          case "$_port" in
+            2375) check CRITICAL "unencrypted Docker daemon TCP port 2375 listening on wildcard $_addr";;
+            2376) check HIGH "Docker daemon TCP port 2376 listening on wildcard $_addr — confirm mTLS and firewall";;
+            6379) check HIGH "Redis port 6379 listening on wildcard $_addr — bind to 127.0.0.1 or private interface";;
+            5432) check HIGH "PostgreSQL port 5432 listening on wildcard $_addr — confirm firewall and pg_hba.conf";;
+            3306) check HIGH "MySQL/MariaDB port 3306 listening on wildcard $_addr — bind to 127.0.0.1 or private interface";;
+            27017) check HIGH "MongoDB port 27017 listening on wildcard $_addr — bind to 127.0.0.1 or private interface";;
+            11211) check HIGH "Memcached port 11211 listening on wildcard $_addr — bind to 127.0.0.1";;
+            9200) check HIGH "Elasticsearch port 9200 listening on wildcard $_addr — bind to 127.0.0.1 or private interface";;
+          esac;;
+      esac
+    done < <(printf '%s\n' "$_ss_out" | awk 'NF {print $4}' | sort -u)
+  fi
   if command -v docker >/dev/null 2>&1; then
     docker ps --format '{{.Names}}\t{{.Image}}\t{{.Status}}' 2>/dev/null | sed 's/^/INFO        container: /'
     info "container images are refreshed with L5-containers.sh"
@@ -969,6 +999,46 @@ ioc_section(){
     done < <(find $SCAN_ROOTS -xdev -maxdepth 9 \( "${expr[@]}" \) 2>/dev/null)
   fi
   [ "$any" -eq 0 ] && ok "no compromise indicators matched"
+  local _preload="${AGENTTEAMS_L1_ROOT:-}/etc/ld.so.preload"
+  if [ -f "$_preload" ] && [ ! -L "$_preload" ] && grep -qE '^[[:space:]]*[^#[:space:]]' "$_preload" 2>/dev/null; then
+    check HIGH "non-empty /etc/ld.so.preload present — verify every preloaded shared library"
+  fi
+  local _pth_roots=() _pth_f
+  if [ -n "${AGENTTEAMS_L1_ROOT:-}" ]; then
+    [ -d "$AGENTTEAMS_L1_ROOT" ] && _pth_roots+=("$AGENTTEAMS_L1_ROOT")
+  else
+    for _pth_f in $SCAN_ROOTS; do [ -d "$_pth_f" ] && [ ! -L "$_pth_f" ] && _pth_roots+=("$_pth_f"); done
+  fi
+  if [ ${#_pth_roots[@]} -gt 0 ]; then
+    while IFS= read -r _pth_f; do
+      [ -n "$_pth_f" ] && [ -f "$_pth_f" ] && [ ! -L "$_pth_f" ] || continue
+      if grep -qE '^[[:space:]]*import[[:space:]]' "$_pth_f" 2>/dev/null \
+          && grep -qE '(exec|eval|subprocess|urllib|socket|base64|os\.system|curl|wget)' "$_pth_f" 2>/dev/null; then
+        check HIGH "executable .pth file with suspicious primitives: $_pth_f$(scope_note "$_pth_f")"
+      fi
+    done < <(find "${_pth_roots[@]}" -xdev -maxdepth 9 -type f -name '*.pth' \
+             \( -path '*/site-packages/*.pth' -o -path '*/dist-packages/*.pth' \) -print 2>/dev/null)
+  fi
+}
+
+ssh_section(){
+  local R="${AGENTTEAMS_L1_ROOT:-}" f files=() root_yes=0 pass_yes=0
+  for f in "$R/etc/ssh/sshd_config" "$R"/etc/ssh/sshd_config.d/*.conf; do
+    [ -f "$f" ] && [ ! -L "$f" ] && [ -r "$f" ] && files+=("$f")
+  done
+  [ ${#files[@]} -gt 0 ] || return 0
+  sec "SSH daemon hardening"
+  if grep -qiE '^[[:space:]]*PermitRootLogin[[:space:]]+yes([[:space:]]|#|$)' "${files[@]}" 2>/dev/null; then
+    check HIGH "sshd_config enables PermitRootLogin yes — disable direct root SSH login"
+    root_yes=1
+  fi
+  if grep -qiE '^[[:space:]]*PasswordAuthentication[[:space:]]+yes([[:space:]]|#|$)' "${files[@]}" 2>/dev/null; then
+    check MODERATE "sshd_config enables PasswordAuthentication yes — prefer SSH key-only authentication"
+    pass_yes=1
+  fi
+  if [ "$root_yes" -eq 0 ] && [ "$pass_yes" -eq 0 ]; then
+    ok "sshd_config does not enable root login or password authentication"
+  fi
 }
 
 # Web-root evidence key (@security R1): a random per-host HMAC key, so the audit never prints a plain hash of a
@@ -1072,7 +1142,7 @@ nginx_dump(){  # run `nginx -T` once, in the main shell, into a mktemp file the 
 
 main(){
   nginx_dump
-  os_section; disabled_section; runtime_section; server_section; packages_section; services_section; ioc_section; docroot_section
+  os_section; disabled_section; runtime_section; server_section; packages_section; services_section; ssh_section; ioc_section; docroot_section
   sec "RESULT"
   case "$RC" in
     0) echo "RESULT clean (package/runtime verdicts come from the workstation report)";;
