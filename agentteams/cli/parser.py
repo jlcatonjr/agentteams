@@ -288,13 +288,14 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--ide",
-        choices=("android-studio",),
+        choices=("android-studio", "positron", "codex", "claude", "goose", "grok"),
         default=None,
         dest="ide",
         help=(
-            "Emit inert IDE-specific overlay examples under the project root (e.g. --ide android-studio "
-            "writes inert examples under .android-studio/ without touching live IDE profiles or repo-root "
-            ".aiexclude). Uses --project (else the working directory) and optional --team-id / --dry-run."
+            "Emit inert IDE-specific overlay examples under the project root (e.g. --ide positron, "
+            "--ide codex, --ide android-studio, --ide claude, --ide goose, --ide grok) without touching "
+            "live IDE profiles or active repo configs. Uses --project (else the working directory) and "
+            "optional --team-id / --dry-run."
         ),
     )
     parser.add_argument(
@@ -1510,6 +1511,27 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="coord_status",
         default=False,
         help="Display single-table fleet dashboard across ~/.agentteams/bus/*/ (new/, cur/, dlq/, health, daemon).",
+    )
+    parser.add_argument(
+        "--coord-dashboard",
+        action="store_true",
+        dest="coord_dashboard",
+        default=False,
+        help="Start the local agentteams-coord Fleet Queue Dashboard HTTP server and open it in the browser.",
+    )
+    parser.add_argument(
+        "--coord-dashboard-port",
+        type=int,
+        dest="coord_dashboard_port",
+        default=8765,
+        help="Port for --coord-dashboard (default 8765).",
+    )
+    parser.add_argument(
+        "--coord-dashboard-no-open",
+        action="store_true",
+        dest="coord_dashboard_no_open",
+        default=False,
+        help="With --coord-dashboard: do not auto-open the URL in the browser.",
     )
     parser.add_argument(
         "--coord-watch",
