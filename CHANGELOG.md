@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   directed to the Claude Code JetBrains plugin `27310` or integrated terminal). `--doctor` detects Android/JetBrains
   workspaces (`.idea/`, `.android-studio/`, Gradle files) and warns on `.vscode/mcp*.json` vs. IDE-global `mcp.json`,
   missing/partial `.aiexclude`, Gradle auto-sync code execution risk, and Windows `.sh` confinement launchers.
+### added (vulnscan completeness: CISA KEV/EPSS, GitHub Actions, Go stdlib, PyPI yank, and L1 hardening)
+
+- **Active-exploitation enrichment (`vulnscan/kev.py`, `_http.py`, `report.py`, `daily.py`, `__main__.py`).** Adds opt-in CISA KEV (`--kev` / `check_kev`) and FIRST EPSS (`--epss` / `check_epss`) enrichment over HTTPS (`www.cisa.gov`, `api.first.org`). Direct `CVE-*` IDs and OSV `aliases`/`upstream` matching KEV are escalated to `CRITICAL` (rank 4), force `EXIT_FINDINGS`, and void signed `known` waivers; feed outages fail closed (`feed_errors`, exit 3).
+- **GitHub Actions workflow scanning (`vulnscan/actions.py`, `manifests.py`, `engine.py`, `report.py`).** Discovers `.github/workflows/*.y(a)ml`, queries OSV's `GitHub Actions` ecosystem (catching `GHSA-*` and `MAL-*` advisories), and flags mutable non-40-char-SHA action refs as `LOW`.
+- **Go `stdlib` and PyPI yanked checks (`vulnscan/lockfiles.py`, `runtimes.py`, `osv.py`).** Emits `("Go", "stdlib", version)` from `go.mod` 3-part `go`/`toolchain` directives, adds `runtimes.go_stdlib_advisories()`, and adds `osv.pypi_yanked()`.
+- **Hardened `L1-audit.sh`.** Escalates `>72h` stale apt/dnf metadata to `HIGH`, flags wildcard-bound internal services (`2375` `CRITICAL`; `2376`, `6379`, `5432`, `3306`, `27017`, `11211`, `9200` `HIGH`), checks `sshd_config` for `PermitRootLogin yes` (`HIGH`) and `PasswordAuthentication yes` (`MODERATE`), and checks `/etc/ld.so.preload` and executable `.pth` files with suspicious primitives. Ten modified pinned modules are re-recorded in `references/enforcement-integrity.json`.
 
 ### added (collab-watch: start the chosen agent when a coauthor commits or a blocker clears; off by default)
 

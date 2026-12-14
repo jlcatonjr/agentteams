@@ -521,3 +521,27 @@ def os_extended_support(os_id: str, version_id: str, today: _dt.date | None = No
     except _http.FeedError:
         return None
     return None if info is None else _extended_active(info, today or _dt.date.today())
+
+
+def go_stdlib_advisories(version: str) -> list[str]:
+    """Return OSV advisory IDs affecting Go ``stdlib`` at ``version`` (e.g. ``"1.22.3"``).
+
+    Queries OSV's ``Go`` ecosystem for ``stdlib`` so a Go runtime behind its latest patch can be
+    distinguished from one with known published stdlib vulnerabilities.
+
+    Args:
+        version: Installed Go version (leading ``go`` / ``v`` stripped).
+
+    Returns:
+        Sorted advisory IDs (empty when none affect ``version``).
+
+    Raises:
+        _http.FeedError: OSV could not be queried.
+    """
+    from agentteams.vulnscan import osv
+
+    ver = version.strip().removeprefix("go").lstrip("v")
+    if not ver:
+        return []
+    hits = osv.vulnerable_ids([("Go", "stdlib", ver)])
+    return hits.get(("Go", "stdlib", ver), [])
