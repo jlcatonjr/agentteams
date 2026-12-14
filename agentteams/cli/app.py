@@ -748,6 +748,17 @@ def _main_dispatch(
     if getattr(args, "doctor", False):
         from agentteams.doctor import run_doctor
         return run_doctor(getattr(args, "project", None))
+    if getattr(args, "ide", None) and (getattr(args, "description", None) or getattr(args, "self_maintain", False)):
+        print("Error: --ide runs on its own; it cannot be combined with --description or --self.", file=sys.stderr)
+        return 2
+    if getattr(args, "ide", None):
+        from agentteams.ide_android_studio import run_ide_overlay
+        return run_ide_overlay(
+            args.ide,
+            getattr(args, "project", None),
+            team_slug=getattr(args, "team_id", None),
+            dry_run=bool(getattr(args, "dry_run", False)),
+        )
     if getattr(args, "sync_carveouts", False):
         from agentteams.cli.carveout_commands import run_sync_carveouts
         return run_sync_carveouts(getattr(args, "project", None), dry_run=bool(getattr(args, "dry_run", False)))
