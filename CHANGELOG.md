@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### docs (API reference: collab-watch, user verify keys and rules projection gaps)
+
+- **`collab_watch`.** Public-surface rows for `respond`, `respond_install`, `publish`, `publish_git`, `workspace`
+  and `snapshot`; the collab-watch command line (`build_parser`, `snapshot_config`, `respond`, `autosend-activate`) on
+  the `cli` page.
+- **`user_verify_keys`, `rules_projection`.** `read_anchor` and `write_anchor`; `CODEX_BUDGET_BYTES`,
+  `ANTIGRAVITY_BUDGET_BYTES` and `POINTER_AGENTS`.
+
 ### added (orphaned co-owner fences in the shared AGENTS.md)
 
 - **`--doctor`.** The Shared AGENTS.md section warns about a `grok_runtime`, `antigravity_runtime` or
