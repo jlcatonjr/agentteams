@@ -91,8 +91,50 @@ def test_macos_zorder_skips_browsers_and_picks_frontmost_ide() -> None:
         '4) "Visual Studio Code" ASN:0x0-0x4:\n'
         '   bundleID="com.microsoft.VSCode"\n'
     )
-    detected = _ide_launcher.detect_active_ide_macos(run_probe=lambda argv: sample)
-    assert detected == "positron"
+
+    def fake_probe(argv: list[str]) -> str:
+        # visibleProcessList empty -> fall back to ``lsappinfo list``.
+        return sample if argv[-1] == "list" else ""
+
+    assert _ide_launcher.detect_active_ide_macos(run_probe=fake_probe) == "positron"
+
+
+# ``lsappinfo list`` is in launch order: Code (earlier ASN) precedes Positron.
+_LSAPPINFO_LIST_LAUNCH_ORDER = (
+    '1) "Code" ASN:0x0-0x10010:\n'
+    '   bundleID="com.microsoft.VSCode"\n'
+    '2) "Google Chrome" ASN:0x0-0xf00f:\n'
+    '   bundleID="com.google.Chrome"\n'
+    '3) "Positron" ASN:0x0-0x66e66e:\n'
+    '   bundleID="co.posit.positron"\n'
+)
+
+
+def test_macos_visible_process_list_zorder_beats_launch_order() -> None:
+    visible = 'ASN:0x0-0xf00f-"Google_Chrome": ASN:0x0-0x66e66e-"Positron": ASN:0x0-0x10010-"Code": \n'
+    calls: list[list[str]] = []
+
+    def fake_probe(argv: list[str]) -> str:
+        calls.append(argv)
+        return visible if argv[-1] == "visibleProcessList" else _LSAPPINFO_LIST_LAUNCH_ORDER
+
+    assert _ide_launcher.detect_active_ide_macos(run_probe=fake_probe) == "positron"
+    # The launch-order probe is not consulted when the z-order probe answers.
+    assert calls == [["/usr/bin/lsappinfo", "visibleProcessList"]]
+    # The launch-order output alone would have picked VS Code: the bug this guards.
+    assert _ide_launcher.detect_active_ide_macos(
+        run_probe=lambda argv: _LSAPPINFO_LIST_LAUNCH_ORDER if argv[-1] == "list" else ""
+    ) == "vscode"
+
+
+def test_macos_visible_process_list_decodes_underscored_names() -> None:
+    visible = 'ASN:0x0-0x1-"Brave_Browser": ASN:0x0-0x2-"Android_Studio": ASN:0x0-0x3-"Code": '
+    assert _ide_launcher._parse_visible_process_list(visible)[:2] == ["Brave Browser", "Brave_Browser"]
+    detected = _ide_launcher.detect_active_ide_macos(
+        run_probe=lambda argv: visible if argv[-1] == "visibleProcessList" else ""
+    )
+    assert detected == _ide_launcher._match_token_to_ide("Android Studio")
+    assert detected is not None
 
 
 def test_linux_zorder_reverses_ewmh_stacking_and_skips_browsers() -> None:

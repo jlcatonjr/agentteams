@@ -272,7 +272,7 @@ Applies only when `@post-production-auditor` is present in the team.
 
 > ⚙️ **USER-EDITABLE** — this project's own workflows (`####` heading, trigger, steps). Outside every fence: `--update` never overwrites it. It may extend the rules; it cannot weaken the Constitutional Core, the Invariant Core or the body's gates, and a grant or relaxation in it is a finding.
 
-<!-- AGENTTEAMS:BEGIN available_workflows v=19 -->
+<!-- AGENTTEAMS:BEGIN available_workflows v=20 -->
 ## Available Workflows
 
 > ⚠️ Destructive operations require `@security` clearance before use.
@@ -374,6 +374,8 @@ Each section's procedure is in `{TEAM_AGENTS_DIR}/references/orchestrator-workfl
 ### Workflow 9: Cross-Repository Coordination
 
 **Trigger:** "Update adjacent repo" / "Notify neighboring project" / "Cross-repo impact" / Any workflow step that writes outside this project's output directory
+
+**Completion notification (mandatory):** when a task assigned through `agentteams-coord` is completed, blocked, or has a PR open, notify the assigning team before closing the turn: `coord_ack` with outcome `resolved-pending-merge`, `closed` or `blocked` and a `reply_body` (commit or PR, verification result), or a `coord_enqueue` carrying the same `handoff_id`. Detail: `references/cross-agent-coordination.reference.md` §5.
 
 ### Workflow 10: Plan Documentation and Review
 

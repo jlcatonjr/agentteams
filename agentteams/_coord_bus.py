@@ -20,6 +20,10 @@ _MSG_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _MAX_ENVELOPE_BYTES = 1_048_576
 _MAILDIR_SUBDIRS: tuple[str, ...] = ("tmp", "new", "cur", "done", "dlq", "quarantine")
+#: Ack outcomes that owe the assigning team a completion reply unless the caller opts out.
+ACK_NOTIFY_OUTCOMES: frozenset[str] = frozenset({"resolved-pending-merge", "closed", "blocked"})
+ACK_REPLY_KEY_PREFIX = "ack-reply:"
+_MAX_SUBJECT_CHARS = 300
 
 
 def _fsync_dir(directory: Path) -> bool:
@@ -198,8 +202,15 @@ def enqueue_message(
     artifacts: list[dict[str, str]] | None = None,
     to_agent: str = "",
     from_agent: str = "",
+    in_reply_to: str = "",
+    is_ack_reply: bool = False,
 ) -> Path:
-    """Atomically deliver a ``0o600`` JSON envelope via the Maildir staging dir -> ``new/`` with fsync and dedup."""
+    """Atomically deliver a ``0o600`` JSON envelope via the Maildir staging dir -> ``new/`` with fsync and dedup.
+
+    *in_reply_to* names the message this one answers. *is_ack_reply* marks an automatic
+    completion reply written by :func:`ack_message`; acking such an envelope never sends
+    another reply.
+    """
     from agentteams import _coord_crypto, coord
 
     clean_recipient = coord._validate_slug(recipient, "recipient")
@@ -209,6 +220,7 @@ def enqueue_message(
     clean_status = coord._validate_status(status)
     clean_key = idempotency_key.strip()
     clean_artifacts = _validate_artifacts(artifacts)
+    clean_reply_to = _validate_msg_id(in_reply_to) if in_reply_to.strip() else ""
     coord._assert_opsec(subject, body, handoff_id, directive_id, clean_key, clean_to_agent, clean_from_agent)
 
     team_dir = bus_dir / clean_recipient
@@ -249,6 +261,8 @@ def enqueue_message(
         **({"artifacts": clean_artifacts} if clean_artifacts else {}),
         **({"to_agent": clean_to_agent} if clean_to_agent else {}),
         **({"from_agent": clean_from_agent} if clean_from_agent else {}),
+        **({"in_reply_to": clean_reply_to} if clean_reply_to else {}),
+        **({"is_ack_reply": True} if is_ack_reply else {}),
     }
 
     if use_enc:
@@ -470,6 +484,38 @@ def quarantine_message(bus_dir: Path, *, team: str, msg_path: Path) -> Path:
     return dest
 
 
+def is_ack_reply_envelope(envelope: dict[str, Any]) -> bool:
+    """Return True when *envelope* is an automatic completion reply written by :func:`ack_message`."""
+    if envelope.get("is_ack_reply") is True:
+        return True
+    return str(envelope.get("idempotency_key") or "").startswith(ACK_REPLY_KEY_PREFIX)
+
+
+def _plan_ack_reply(
+    envelope: dict[str, Any],
+    *,
+    team: str,
+    outcome: str,
+    notify_sender: bool | None,
+) -> tuple[str, str]:
+    """Decide whether acking *envelope* owes its sender a reply; return ``(recipient, skip_reason)``."""
+    from agentteams import coord
+
+    if notify_sender is False:
+        return "", "notify_sender is off"
+    if notify_sender is None and outcome not in ACK_NOTIFY_OUTCOMES:
+        return "", f"outcome {outcome!r} is not a completion outcome"
+    if is_ack_reply_envelope(envelope):
+        return "", "acked envelope is itself an ack reply"
+    try:
+        sender = coord._validate_slug(str(envelope.get("from") or ""), "sender")
+    except ValueError:
+        return "", "acked envelope has no valid sender"
+    if sender == team:
+        return "", "sender is this team"
+    return sender, ""
+
+
 def ack_message(
     bus_dir: Path,
     *,
@@ -477,19 +523,73 @@ def ack_message(
     msg_id: str,
     receipt_dir: Path | None = None,
     outcome: str = "closed",
+    notify_sender: bool | None = None,
+    reply_body: str = "",
+    encryption: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Move a claimed message from ``cur/`` to ``done/`` and optionally write a durable receipt."""
+    """Move a claimed message from ``cur/`` to ``done/``, notify its sender, and optionally write a receipt.
+
+    The completion reply is enqueued to the sender's ``new/`` *before* the envelope leaves
+    ``cur/``, under the idempotency key ``ack-reply:<msg_id>:<outcome>``. A failed ack can
+    therefore be retried without sending the reply twice, and an ack never completes silently.
+
+    Args:
+        bus_dir: Bus root directory.
+        team: Team acknowledging the message.
+        msg_id: ID of the claimed message in ``cur/``.
+        receipt_dir: Coordination dir for an optional durable receipt.
+        outcome: Final status recorded for the message.
+        notify_sender: ``None`` (default) replies when *outcome* is in
+            :data:`ACK_NOTIFY_OUTCOMES`; ``True`` replies for any outcome; ``False`` never
+            replies. An ack reply, and a message this team sent itself, is never answered.
+        reply_body: Completion summary for the reply (commit, PR, verification result).
+            A structured default is used when empty.
+        encryption: Optional encryption config applied to the reply, as for
+            :func:`enqueue_message`.
+
+    Returns:
+        Dict with ``id``, ``status``, ``done_path``, ``receipt_path`` and ``reply``
+        (``{"notified": bool, "to": str, "id": str, "reason": str}``).
+
+    Raises:
+        FileNotFoundError: If the message is not claimed in ``cur/``.
+        ValueError: On an invalid team, id or outcome, or an OPSEC violation in *reply_body*.
+            Nothing has moved when this is raised.
+    """
     from agentteams import coord
 
     clean_team = coord._validate_slug(team, "team")
     clean_id = _validate_msg_id(msg_id)
     clean_outcome = coord._validate_status(outcome)
-    coord._assert_opsec(clean_id)
+    coord._assert_opsec(clean_id, reply_body)
 
     dirs = _ensure_maildir(bus_dir / clean_team)
     cur_path = dirs["cur"] / f"{clean_id}.json"
     if not cur_path.is_file():
         raise FileNotFoundError(f"Claimed message not found in cur/: {cur_path}")
+
+    original = _read_bus_json(cur_path)
+    reply_to, skip_reason = _plan_ack_reply(
+        original, team=clean_team, outcome=clean_outcome, notify_sender=notify_sender
+    )
+    reply: dict[str, Any] = {"notified": False, "to": reply_to, "id": "", "reason": skip_reason}
+    if reply_to:
+        reply_path = enqueue_message(
+            bus_dir,
+            recipient=reply_to,
+            sender=clean_team,
+            subject=f"Re: [{clean_outcome}] {original.get('subject') or clean_id}"[:_MAX_SUBJECT_CHARS],
+            body=reply_body.strip()
+            or f"Task {clean_id} acknowledged with outcome={clean_outcome} by {clean_team}.",
+            handoff_id=str(original.get("handoff_id") or ""),
+            status=clean_outcome,
+            idempotency_key=f"{ACK_REPLY_KEY_PREFIX}{clean_id}:{clean_outcome}",
+            encryption=encryption,
+            in_reply_to=clean_id,
+            is_ack_reply=True,
+        )
+        reply = {"notified": True, "to": reply_to, "id": reply_path.stem, "reason": ""}
+
     done_path = dirs["done"] / f"{clean_id}.json"
     os.replace(cur_path, done_path)
     _fsync_dir(dirs["cur"])
@@ -530,4 +630,5 @@ def ack_message(
         "status": clean_outcome,
         "done_path": str(done_path),
         "receipt_path": str(receipt_path) if receipt_path is not None else None,
+        "reply": reply,
     }

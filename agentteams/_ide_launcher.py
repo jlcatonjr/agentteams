@@ -436,12 +436,39 @@ def _parse_lsappinfo_order(output: str) -> list[str]:
     return tokens
 
 
+def _parse_visible_process_list(output: str) -> list[str]:
+    """Parse ``lsappinfo visibleProcessList`` output into front-to-back app names.
+
+    The probe prints ``ASN:0x0-0xf00f-"Google_Chrome": ASN:0x0-0x66e66e-"Positron": ...``
+    in activation (z) order and writes spaces in an app name as underscores. Each
+    name is returned with underscores turned back into spaces, followed by its raw
+    form when the two differ, so a name that really contains an underscore still matches.
+    """
+    tokens: list[str] = []
+    for chunk in output.split('"')[1::2]:
+        raw = chunk.strip()
+        if not raw:
+            continue
+        spaced = raw.replace("_", " ")
+        tokens.append(spaced)
+        if spaced != raw:
+            tokens.append(raw)
+    return tokens
+
+
 def detect_active_ide_macos(
     run_probe: Callable[[list[str]], str] = _run_probe,
 ) -> str | None:
-    """Return the frontmost running allowlisted IDE on macOS, skipping browsers."""
-    out = run_probe(["/usr/bin/lsappinfo", "list"])
-    for tok in _parse_lsappinfo_order(out):
+    """Return the frontmost running allowlisted IDE on macOS, skipping browsers.
+
+    ``lsappinfo visibleProcessList`` is the primary probe because it lists visible
+    apps front to back. ``lsappinfo list`` is in launch order, not z-order, so it is
+    used only when the primary probe returns nothing.
+    """
+    tokens = _parse_visible_process_list(run_probe(["/usr/bin/lsappinfo", "visibleProcessList"]))
+    if not tokens:
+        tokens = _parse_lsappinfo_order(run_probe(["/usr/bin/lsappinfo", "list"]))
+    for tok in tokens:
         if tok.strip().lower() in BROWSER_NAMES:
             continue
         matched = _match_token_to_ide(tok)

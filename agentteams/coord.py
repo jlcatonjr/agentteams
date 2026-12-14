@@ -692,9 +692,32 @@ def ack_message(
     msg_id: str,
     receipt_dir: Path | None = None,
     outcome: str = "closed",
+    notify_sender: bool | None = None,
+    reply_body: str = "",
 ) -> dict[str, Any]:
-    """Move a claimed message from ``cur/`` to ``done/`` and optionally write a durable receipt."""
-    return _coord_bus.ack_message(bus_dir, team=team, msg_id=msg_id, receipt_dir=receipt_dir, outcome=outcome)
+    """Move a claimed message from ``cur/`` to ``done/``, notify its sender, and optionally write a receipt.
+
+    Args:
+        bus_dir: Bus root directory.
+        team: Team acknowledging the message.
+        msg_id: ID of the claimed message in ``cur/``.
+        receipt_dir: Coordination dir for an optional durable receipt.
+        outcome: Final status recorded for the message.
+        notify_sender: ``None`` replies to the sender on ``resolved-pending-merge``,
+            ``closed`` and ``blocked``; ``True`` replies for any outcome; ``False`` never replies.
+        reply_body: Completion summary carried by the reply.
+
+    Returns:
+        The ack result, including a ``reply`` dict that says whether the sender was notified.
+
+    Raises:
+        FileNotFoundError: If the message is not claimed in ``cur/``.
+        ValueError: On invalid input or an OPSEC violation in *reply_body*.
+    """
+    return _coord_bus.ack_message(
+        bus_dir, team=team, msg_id=msg_id, receipt_dir=receipt_dir, outcome=outcome,
+        notify_sender=notify_sender, reply_body=reply_body,
+    )
 
 
 wait_for_change = _coord_dispatch.wait_for_change
@@ -806,6 +829,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ack.add_argument("--id", dest="msg_id", required=True, help="Message ID")
     p_ack.add_argument("--receipt-dir", type=Path, default=None, help="Coordination dir for durable receipt")
     p_ack.add_argument("--outcome", default="closed", choices=STATUSES)
+    p_ack.add_argument(
+        "--notify-sender",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Send the sender a completion reply (default: on for resolved-pending-merge, closed and blocked)",
+    )
+    p_ack.add_argument("--reply-body", default="", help="Completion summary for the reply (commit, PR, result)")
 
     p_va = sub.add_parser("verify-authority", help="Verify whether a handoff carries a signed management directive")
     p_va.add_argument("path", type=Path, help="Path to handoff Markdown or Maildir JSON file")
@@ -909,6 +939,8 @@ def main(argv: list[str] | None = None) -> int:
                 msg_id=args.msg_id,
                 receipt_dir=args.receipt_dir,
                 outcome=args.outcome,
+                notify_sender=args.notify_sender,
+                reply_body=args.reply_body,
             )
         elif args.command == "verify-authority":
             src: Path | dict[str, Any] = json.loads(args.path.read_text(encoding="utf-8")) if args.path.suffix == ".json" else args.path

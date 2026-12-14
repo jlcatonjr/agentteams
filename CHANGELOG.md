@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (coord: mandatory completion notification on `coord_ack`, `STALE` queue badge)
+
+- **`coord_ack` notifies the assigning team (`_coord_bus.ack_message`, `coord ack --notify-sender/--no-notify-sender --reply-body`, MCP `coord_ack` `notify_sender` / `reply_body`).** An ack with outcome `resolved-pending-merge`, `closed` or `blocked` now enqueues a `0600` completion reply to the sender, carrying the original `handoff_id`, `in_reply_to`, `is_ack_reply: true` and the idempotency key `ack-reply:<msg_id>:<outcome>`. An ack reply is never answered, so teams cannot loop. `notify_sender=False` opts out; `notify_sender=True` replies for any outcome. **Behaviour change:** an ack that used to be silent now writes one envelope to the sender's `new/`.
+- **Mandatory Completion Notification rule in generated teams (`cross-agent-coordination.reference.template.md` `bilateral_handoff_protocol` `v=3`, `orchestrator.template.md` `available_workflows` `v=20`).** A team that completes, is blocked on, or opens a PR for a task assigned over `agentteams-coord` must notify the assigning team before closing the turn.
+- **`STALE` badge in `coord_dashboard`.** A team whose oldest unclaimed `new/` envelope is older than 15 minutes (`--stale-minutes`, `stale_after_seconds`) is flagged in the table, the header and `/api/snapshot`. Queue age is now read from the enqueue time in the message id, so reclaimed leases no longer reset it.
+
+### Fixed (`coord_dashboard`: macOS active-IDE detection used launch order)
+
+- **`_ide_launcher.detect_active_ide_macos()`.** Probes `lsappinfo visibleProcessList` (true front-to-back order, with underscores decoded to spaces) and falls back to `lsappinfo list` only when it returns nothing. `lsappinfo list` is in launch order, so a team button could open VS Code when Positron was the frontmost IDE.
+
 ### Added (multi-IDE overlays & hardened `coord_dashboard` IDE launcher)
 
 - **Hardened `coord_dashboard` active/last-used IDE launcher (`agentteams/_ide_launcher.py`, `agentteams/coord_dashboard.py`, `--coord-dashboard`, `--coord-dashboard-port`, `--coord-dashboard-no-open`).** Replaced hardcoded Antigravity/VS Code AppleScript focus with an immutable 10-IDE `IDE_REGISTRY` (`antigravity`, `vscode`, `android-studio`, `positron`, `codex`, `claude`, `goose`, `grok`, `cursor`, `zed`), Tier (a) OS window/app z-order active IDE detection skipping browsers, Tier (b) atomic `0600` `~/.agentteams/bus/.last-ide.json` MRU (`O_NOFOLLOW`, `fstat` UID/mode/4 KiB cap) + OS last-used fallback + UI selector override, and loopback-only `POST /api/focus` enforcing `Host`, `Origin`, per-session `X-Coord-CSRF`, `Content-Type: application/json`, and canonical `realpath` fleet-repo equality.

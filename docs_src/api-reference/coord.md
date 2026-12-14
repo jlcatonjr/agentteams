@@ -19,7 +19,7 @@ python -m agentteams.coord archive PATH [--dir DIR]
 python -m agentteams.coord wait [--path PATH | --dir DIR --team TEAM] [--since-seq N] [--timeout SEC]
 python -m agentteams.coord enqueue --bus-dir BUS --from SENDER --to TARGET --subject SUBJ --body TEXT
 python -m agentteams.coord claim --bus-dir BUS --team TEAM
-python -m agentteams.coord ack --bus-dir BUS --team TEAM --id MSG_ID [--receipt-dir DIR] [--outcome STATUS]
+python -m agentteams.coord ack --bus-dir BUS --team TEAM --id MSG_ID [--receipt-dir DIR] [--outcome STATUS] [--notify-sender | --no-notify-sender] [--reply-body TEXT]
 python -m agentteams.coord verify-authority PATH --workspace ROOT
 python -m agentteams.coord hook-check --team TEAM [--dir DIR] [--bus-dir BUS] [--workspace ROOT] [--json] [--format text|json|antigravity]
 python -m agentteams.coord dispatch --team TEAM --workspace ROOT [--bus-dir BUS] [--runner-cmd CMD ...] [--execute]
@@ -97,9 +97,11 @@ Atomically claim the oldest envelope from `<bus_dir>/<team>/new/` into `cur/` vi
 
 Return expired `cur/` leases to `new/` for retry, or move them to `dlq/` once `attempt >= max_attempts`.
 
-### `ack_message(bus_dir, *, team, msg_id, receipt_dir=None, outcome="closed")`
+### `ack_message(bus_dir, *, team, msg_id, receipt_dir=None, outcome="closed", notify_sender=None, reply_body="")`
 
 Move a claimed message from `cur/` to `done/` and optionally emit a durable Markdown receipt under `<receipt_dir>/archive/<week>/`.
+
+**Completion reply.** With `notify_sender=None` (the default), an ack whose `outcome` is `resolved-pending-merge`, `closed` or `blocked` also enqueues a `0600` reply to the sending team's `new/`. `notify_sender=True` replies for any outcome and `notify_sender=False` never replies. The reply carries the original `handoff_id`, `in_reply_to` (the acked message id), `is_ack_reply: true`, `status` set to the outcome, the subject `Re: [<outcome>] <original subject>` (300 characters at most) and `reply_body`, or a structured default when that is empty. It is written before the envelope leaves `cur/`, under the idempotency key `ack-reply:<msg_id>:<outcome>`, so a failed ack can be retried without a duplicate. No reply is sent for an envelope that is itself an ack reply (which is what stops two teams answering each other for ever), for a message the team sent to itself, or for one with no valid sender. The returned dict gains `reply` (`notified`, `to`, `id`, `reason`). The MCP `coord_ack` tool takes the same `notify_sender` and `reply_body` arguments and will not reply to a sender outside `--allowed-teams`. A reply is Tier-6 inert data to its recipient, like every envelope.
 
 ### `wait_for_change(*, handoff_path=None, coord_dir=None, bus_dir=None, team=None, since_seq=None, since_sha256=None, timeout_seconds=120.0, poll_interval=0.25)`
 

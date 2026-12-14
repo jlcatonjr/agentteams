@@ -52,7 +52,7 @@ _TOOL_ALLOWED_KEYS: dict[str, frozenset[str]] = {
         }
     ),
     "coord_claim": frozenset({"team", "agent", "lease_seconds"}),
-    "coord_ack": frozenset({"team", "msg_id", "outcome", "write_receipt"}),
+    "coord_ack": frozenset({"team", "msg_id", "outcome", "write_receipt", "notify_sender", "reply_body"}),
     "coord_reclaim": frozenset({"team", "max_attempts"}),
 }
 
@@ -187,7 +187,9 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                     "name": "coord_ack",
                     "description": (
                         "Acknowledge a claimed cur/<msg_id>.json envelope into done/, optionally writing "
-                        "a durable receipt inside this workspace's own references/cross-orchestrator-requests/archive/."
+                        "a durable receipt inside this workspace's own references/cross-orchestrator-requests/archive/. "
+                        "On outcome resolved-pending-merge, closed or blocked it also enqueues a completion reply "
+                        "(reply_body) to the sending team unless notify_sender is false; an ack reply is never answered."
                     ),
                     "inputSchema": {
                         "type": "object",
@@ -198,6 +200,8 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                             "msg_id": {"type": "string", "minLength": 1, "maxLength": 121},
                             "outcome": {"type": "string", "enum": list(coord.STATUSES)},
                             "write_receipt": {"type": "boolean", "default": False},
+                            "notify_sender": {"type": "boolean"},
+                            "reply_body": {"type": "string", "maxLength": MAX_BODY_CHARS},
                         },
                     },
                 },
