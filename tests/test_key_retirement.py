@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pytest
 
+from tests._trust_root_helpers import commit_main
+
 pytest.importorskip("cryptography", reason="the 'signing' extra is not installed")
 
 from cryptography.hazmat.primitives import serialization  # noqa: E402
@@ -84,7 +86,16 @@ def _team(tmp_path: Path) -> Path:
     (team / "references" / "agent-privilege.json").write_text("{}\n", encoding="utf-8")
     (team / "references" / "security-approvers.txt").write_text("security\n", encoding="utf-8")
     (team / "references" / "build-log.json").write_text(json.dumps({"project_name": "proj"}), encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(team.parents[1])], check=True)
     return team
+
+
+def _after_commit(team: Path, verify):
+    """Signed authorizations and their keys count only as merged on the default branch: commit, then verify."""
+    def run() -> None:
+        commit_main(team.parents[1])
+        verify()
+    return run
 
 
 def _record(team: Path, keys: dict[str, str], signatures: list[str], *, signer: str = NEW,
@@ -142,7 +153,7 @@ def _group_doc(keys: dict[str, str], key_id: str = OLD) -> dict:
 
 def _group_site(team: Path, keys: dict[str, str], key_id: str = OLD):
     doc = _group_doc(keys, key_id)
-    return doc["signature"], lambda: tg.verify_signature(doc, team)
+    return doc["signature"], _after_commit(team, lambda: tg.verify_signature(doc, team))
 
 
 def _dev_merge_site(team: Path, keys: dict[str, str], key_id: str = OLD):
@@ -150,7 +161,7 @@ def _dev_merge_site(team: Path, keys: dict[str, str], key_id: str = OLD):
            "workspaces": [{"repo": "acme/app", "team": "app"}], "purpose": dev_merge.PURPOSE, "sequence": next(_SEQ),
            "key_id": key_id, "derives_from": ""}
     doc["signature"] = sl.ed25519_sign(keys[key_id], dev_merge.signed_values(doc))
-    return doc["signature"], lambda: dev_merge.verify_signature(doc, team)
+    return doc["signature"], _after_commit(team, lambda: dev_merge.verify_signature(doc, team))
 
 
 def _grant_site(team: Path, keys: dict[str, str], key_id: str = OLD):
@@ -419,6 +430,7 @@ def test_retired_key_refuses_new_group_signing(tmp_path, keys, monkeypatch, caps
     assert tg.sign_group_file(path, team) == 1
     assert _RETIRED in capsys.readouterr().err and "signature" not in json.loads(path.read_text(encoding="utf-8"))
     kr.record_path(team, OLD).unlink()  # negative control
+    commit_main(team.parents[1])  # the key counts only as merged on the default branch
     assert tg.sign_group_file(path, team) == 0
 
 
@@ -445,6 +457,7 @@ def test_retire_verb_snapshots_the_logs_and_includes(tmp_path, keys, monkeypatch
     include.write_text(json.dumps(group), encoding="utf-8")
     unlisted, verify_unlisted = _direct_load_site(team, keys)
     monkeypatch.setenv(_KEY_ENV, str(_keyfile(tmp_path, keys, NEW)))
+    commit_main(team.parents[1])  # the keys count only as merged on the default branch
     rc = _retire(team, "--retire-include", str(include))
     out = capsys.readouterr().out
     assert rc == 0, out

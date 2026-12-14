@@ -69,6 +69,63 @@ def validate_common(doc: dict, *, signed: bool, error: ErrorClass) -> None:
         raise error("the file is not signed (no 128-hex Ed25519 signature)")
 
 
+def read_trust_root(path: Path, what: str, error: ErrorClass) -> str:
+    """A trust-root file's text, refused unless byte-identical on the default branch (IM Q7; :mod:`trust_root_base`).
+
+    Args:
+        path: The file to read.
+        what: Its name in the refusal.
+        error: The caller's error class.
+
+    Returns:
+        The text of the one read that was compared; parse this, never the file again.
+
+    Raises:
+        SignedAuthorizationError: (as *error*) a symlink, a nested repository, an unreadable git directory, the file
+            absent on or different from the default branch, or not UTF-8.
+    """
+    from agentteams.cli.trust_root_base import TrustRootBaseError, read_committed
+
+    try:
+        return read_committed(path, what=what).decode("utf-8")
+    except TrustRootBaseError as exc:
+        raise error(str(exc)) from exc
+    except UnicodeDecodeError as exc:
+        raise error(f"{what} is not UTF-8: {exc}") from exc
+
+
+def load_committed_verify_key(governance_dir: Path, key_id: str, signature: str, error: ErrorClass) -> str:
+    """The PEM of verify key *key_id*, only as committed on the default branch (IM Q7).
+
+    Runs the ordinary loader (:func:`decision_log._load_verify_key`: key-id shape, store containment, retirement
+    snapshot) and then requires the PEM it returned to equal the guarded, committed bytes of the same path; a
+    symlinked key or any swap between the two reads is refused.
+
+    Args:
+        governance_dir: The team dir holding the verify-key store.
+        key_id: The signed ``key_id``.
+        signature: The signature about to be verified (for the retirement snapshot).
+        error: The caller's error class.
+
+    Returns:
+        The PEM text.
+
+    Raises:
+        SignedAuthorizationError: (as *error*) any refusal of the loader or of :func:`read_trust_root`.
+    """
+    from agentteams.cli import decision_log as dl
+
+    try:
+        public_pem = dl._load_verify_key(governance_dir, key_id, signature=signature)
+    except (RuntimeError, UnicodeDecodeError) as exc:
+        raise error(str(exc)) from exc
+    committed = read_trust_root(governance_dir / dl._VERIFY_KEY_STORE_REL / f"{key_id}.pub.pem",
+                                f"the verify key {key_id!r}", error)
+    if committed != public_pem:
+        raise error(f"the verify key {key_id!r} changed while it was being read; refused")
+    return committed
+
+
 def read_document(project_root: Path, rel: str, check: Callable[[object], dict], error: ErrorClass) -> dict | None:
     """Read ``<project_root>/<rel>`` and validate it with *check*; None when the file is absent.
 
@@ -89,9 +146,10 @@ def read_document(project_root: Path, rel: str, check: Callable[[object], dict],
         return None
     if path.is_symlink() or not path.is_file():
         raise error(f"{rel} is not a regular file")
+    text = read_trust_root(path, f"the signed authorization {rel}", error)
     try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        doc = json.loads(text)
+    except json.JSONDecodeError as exc:
         raise error(f"{rel} cannot be read: {exc}") from exc
     return check(doc)
 
@@ -109,15 +167,14 @@ def verify_signature(doc: dict, governance_dir: Path, values: Callable[[dict], l
         SignedAuthorizationError: (as *error*) no Ed25519 backend (``env=True``), no such key (revoked or never
             provisioned), or a signature that does not verify.
     """
-    from agentteams.cli import decision_log as dl
     from agentteams.cli import signed_ledger as sl
     from agentteams.cli import toolchain_group as tg
 
     if not tg.backend_available():
         raise error("the Ed25519 backend (the 'signing' extra, cryptography) is not installed here, so the signed "
                     "authorization cannot be verified", env=True)
+    public_pem = load_committed_verify_key(governance_dir, doc["key_id"], doc["signature"], error)
     try:
-        public_pem = dl._load_verify_key(governance_dir, doc["key_id"], signature=doc["signature"])
         ok = sl.ed25519_verify(public_pem, values(doc), doc["signature"])
     except RuntimeError as exc:
         raise error(str(exc)) from exc

@@ -8,7 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.5.5] - 2026-12-13
 
-Adds the two hotfixes that went to main after 1.5.3 (#743, #747), which 1.5.4 lacked, and #749.
+Adds the two hotfixes that went to main after 1.5.3 (#743, #747), which 1.5.4 lacked, and #749. It is also a security release (GHSA-56wg-549p-hvwm): **affected** 1.5.4 and earlier wherever the signed merge or toolchain authorizations are used; after upgrading, commit your team's `references/authorized-verify-keys/*.pub.pem` to the default branch if they are gitignored.
+
+### security (a signed authorization and its verify key count only as merged on the default branch)
+
+- The signed merge authorizations (`.agentteams/dev-merge-authorization.json`, the managed-merge file) and the first-party toolchain group were verified against keys read from the working copy. An uncommitted verify key, plus a file signed with it, passed `--merge-pr` and the S-10 cooldown lift. Each file, and the verify key it names, must now be byte-identical on the repository's default branch (`origin/HEAD`, else `origin/main`/`master`, else a local `main`/`master`). A file that is missing there or differs is refused, and a repository without a resolvable default branch fails closed. **Operator workflow change:** a newly signed authorization or newly provisioned key takes effect only after it is merged to the default branch. The check also refuses a symlink on the path, a nested repository or submodule, a `.git` that is a file (a linked worktree) or that git cannot read, and a path outside any git repository; run gated verbs from a full clone. **Consumer action:** a team whose agents directory is gitignored must un-ignore `references/authorized-verify-keys/*.pub.pem` (public keys) and commit them; the refusal says so. This repository now tracks its two verify keys. Reported by infrastructure-management (Q7).
 
 ### added
 

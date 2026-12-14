@@ -29,6 +29,14 @@ _intake-notes.md
 # Un-ignore the self-team description so CI can run security-maintenance.
 # Must come AFTER the _build-description.json pattern above (last rule wins).
 !.github/agents/_build-description.json
+# Ed25519 public verify keys: safe to publish, and tracked on purpose. A signed authorization and the key it
+# names count only as merged on the default branch (agentteams/cli/trust_root_base.py, 1.5.4). Only *.pub.pem
+# is un-ignored; everything else under references/ stays ignored.
+!.github/agents/references/
+.github/agents/references/*
+!.github/agents/references/authorized-verify-keys/
+.github/agents/references/authorized-verify-keys/*
+!.github/agents/references/authorized-verify-keys/*.pub.pem
 
 # Planning and step CSVs
 build-team-steps.csv
