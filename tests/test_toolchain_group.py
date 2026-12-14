@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pytest
 
+from tests._trust_root_helpers import commit_main
+
 from agentteams import analyze, ingest, render
 from agentteams.cli import exception_registry as er
 from agentteams.cli import s10_exempt_gate as gate
@@ -84,6 +86,7 @@ def _write(root: Path, doc: dict) -> Path:
     path = root / tg.GROUP_FILE_REL
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(doc, indent=2))
+    commit_main(root)
     return path
 
 
@@ -257,6 +260,7 @@ def test_the_operator_signs_the_file_in_place(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(ops, "_signing_preflight", lambda *_a, **_k: (str(keyfile), False))
     monkeypatch.setattr(ops, "_confirm", lambda *_a, **_k: True)
     assert tg.sign_group_file(path, team) == 0
+    commit_main(path.parents[1])  # signed in place; it counts once merged to the default branch
     assert _authorize(team) == ["acme/toolkit", "acme/builder"]
 
 
