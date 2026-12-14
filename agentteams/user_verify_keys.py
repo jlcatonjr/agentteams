@@ -427,3 +427,63 @@ def install_public_key(key_id: str, public: bytes) -> Path:
 
 __all__ = ["KEY_ID_RE", "MAX_BYTES", "context_team_dirs", "dir_problem", "install_public_key", "load_verify_key", "project_context",
            "store_dir", "user_store_copy", "verified_user_record", "verify_user_record"]
+
+
+#: Operator anchors the store may hold beside its keys: a fixed allowlist of names, each a small JSON document only
+#: an operator-terminal verb writes (collab-watch's ``autosend-activate``, design revision 3 B).
+ANCHOR_NAMES = frozenset({"collab-autosend.json"})
+
+
+def read_anchor(name: str) -> dict | None:
+    """Read an operator anchor from the store under the store's custody rules.
+
+    Args:
+        name: One of :data:`ANCHOR_NAMES`.
+
+    Returns:
+        The parsed JSON object, or None when the file is absent.
+
+    Raises:
+        RuntimeError: The name isn't an anchor, the store or the file fails custody, or the file isn't a JSON object.
+    """
+    if name not in ANCHOR_NAMES:
+        raise RuntimeError(f"not an anchor name: {name!r}")
+    if not os.path.lexists(store_dir()):   # no store, so no anchor
+        return None
+    path = _checked_store() / name
+    try:
+        data = _read(path, "anchor")
+    except FileNotFoundError:
+        return None
+    try:
+        doc = json.loads(data.decode("utf-8"))
+    except ValueError as exc:
+        raise RuntimeError(f"anchor {path} is not JSON") from exc
+    if not isinstance(doc, dict):
+        raise RuntimeError(f"anchor {path} is not a JSON object")
+    return doc
+
+
+def write_anchor(name: str, doc: dict) -> Path:
+    """Write an operator anchor into the store atomically (0600), creating the store (0700) when absent.
+
+    Args:
+        name: One of :data:`ANCHOR_NAMES`.
+        doc: The JSON object.
+
+    Returns:
+        The file's path.
+
+    Raises:
+        RuntimeError: The name isn't an anchor, or the store fails custody.
+        OSError: The write fails.
+    """
+    from agentteams.atomicio import write_new_atomic
+
+    if name not in ANCHOR_NAMES:
+        raise RuntimeError(f"not an anchor name: {name!r}")
+    directory = store_dir()
+    if not os.path.lexists(directory):
+        os.makedirs(directory, mode=0o700)
+    directory = _checked_store()
+    return write_new_atomic(directory, name, (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode("utf-8"))
