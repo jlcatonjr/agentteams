@@ -1848,6 +1848,8 @@ Statuses per `(workspace, target)`: `OK` (only fenced/generated regeneration), `
 
 **Safety:** fleet mode is non-destructive by construction. It is **merge-only** — `--overwrite`, `--prune`, `--migrate`, `--bridge-refresh`, and `--shrink-policy=allow` are rejected, and `.claude/` is only ever **bridge-merged**, never bridge-refreshed. Descriptor resolution prefers `.agentteams/brief.json` (then the root `brief.json`) over the thin `_build-description.json` stub. A brief with no `selected_archetypes` takes the stub's roster when it is loaded, so a fleet re-render keeps the agents the stub records (`agentteams/descriptor_union.py`, IM item 12).
 
+**Wave operator scripts:** multi-repository / mass-update operator scripts that orchestrate render, commit, push, and PR creation across a wave default to a **single upfront operator confirmation** for the entire wave rather than per-repository or per-phase prompts. Preserve all guardrails unchanged: agent-session refusal, interactive TTY, fail-closed input/SHA-256/CLI version verification before the confirmation prompt, holding `WARN`/`REVIEW`/`FAIL` targets for review rather than committing them blindly, and separate live operator approval per merge into `main` or `release/*`.
+
 ### `--fleet DIR`
 
 Update every agent-infrastructure workspace under `DIR` and its subfolders, except `--fleet-exclude` matches and release-locked workspaces (see `--fleet-ignore-locks`). Requires `--update --merge`. Defaults to a dry-run preview; pass `--yes` to apply.
