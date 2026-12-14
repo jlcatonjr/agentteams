@@ -116,7 +116,7 @@ def test_register_with_another_schema_is_refused() -> None:
 
 def test_governed_workspace_definition_is_fenced_and_referenced() -> None:
     instr = (tg.TEMPLATES / "copilot-instructions.template.md").read_text(encoding="utf-8")
-    assert "<!-- AGENTTEAMS:BEGIN governed_workspace_term v=1 -->\n## Governed workspace\n" in instr
+    assert "<!-- AGENTTEAMS:BEGIN governed_workspace_term v=2 -->\n## Governed workspace\n" in instr
     assert "In a governed workspace (defined under *Governed workspace* below)" in instr
     security = (tg.TEMPLATES / "universal" / "security.template.md").read_text(encoding="utf-8")
     assert "exempts nothing in a governed workspace (see the constitution)" in security

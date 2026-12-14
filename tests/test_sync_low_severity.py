@@ -159,10 +159,10 @@ _F_STRING_FENCES = {
     ("fence_inject.py", "fence_id", None, 1),  # content / content_N, chosen at runtime
     ("wasm_policy.py", "FENCE_ID", "wasm_sandbox", 1),
     ("frameworks/codex.py", "_TRANSLATION_FENCE_ID", "codex_translation", 1),
-    ("frameworks/grok.py", "GROK_FENCE_ID", "grok_runtime", 2),
+    ("frameworks/grok.py", "GROK_FENCE_ID", "grok_runtime", 3),
     ("frameworks/_agents_md_rules.py", "SECTION_ID", "constitutional_rules_baseline", 1),
     ("frameworks/_agents_md_ownership.py", "sid", "codex_write_policy", 1),  # sid = CODEX_WRITE_POLICY_FENCE_ID
-    ("frameworks/antigravity.py", "ANTIGRAVITY_FENCE_ID", "antigravity_runtime", 1),
+    ("frameworks/antigravity.py", "ANTIGRAVITY_FENCE_ID", "antigravity_runtime", 2),
 }
 
 

@@ -272,6 +272,7 @@ nav:
               - carveout-checks: api-reference/carveout-checks.md
               - surface-matrix: api-reference/surface-matrix.md
               - doctor: api-reference/doctor.md
+              - orphan-fences: api-reference/orphan-fences.md
               - ide-android-studio: api-reference/ide-android-studio.md
               - hygiene-rules: api-reference/hygiene-rules.md
               - fence-inject: api-reference/fence-inject.md

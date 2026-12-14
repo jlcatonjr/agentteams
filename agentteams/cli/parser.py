@@ -273,6 +273,20 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--prune-orphan-fences",
+        nargs="+",
+        metavar="FENCE_ID",
+        dest="prune_orphan_fences",
+        help=(
+            "Remove the named co-owner fences (grok_runtime, antigravity_runtime) from the "
+            "project's root AGENTS.md when no trace of their framework is left (pin, build log, agents or "
+            "top-level dir; --doctor lists them). codex_write_policy is never removed: edit it out by hand. Refuses a still-rendered, "
+            "unknown, duplicated, unbalanced, nested or code-block fence and a symlinked or non-UTF-8 file; "
+            "backs the file up first and prints the diff. With --dry-run it writes nothing. Uses --project "
+            "(else the working directory)."
+        ),
+    )
+    parser.add_argument(
         "--ide",
         choices=("android-studio",),
         default=None,
