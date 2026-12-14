@@ -332,6 +332,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/vulnscan/npm_groups.py",       # stage-fix: which packages npm update moves together (selection)
     "agentteams/vulnscan/npm_ops.py",          # stage-fix: npm_ops.npm_moves runs those moves (fail-closed checks)
     "agentteams/vulnscan/image_fix.py",        # stage-image: the FROM tag planner and validate_diff's check of it
+    "agentteams/vulnscan/actions.py",          # GitHub Actions workflow scanning (OSV GitHub Actions + SHA pin check)
+    "agentteams/vulnscan/kev.py",              # CISA KEV + FIRST EPSS active-exploitation enrichment (fail closed)
     "agentteams/vulnscan/ops.py",              # REPO_OPS: which ops get executor_guard and a repo-root grant
     # vfr-s / vfr-d.D4 (2026-11-02, @security Phase 2 design row): the host-changing ops and the v2 grant that bounds them
     "agentteams/vulnscan/grant_v2.py",         # v2 grant fields: host x level pairs, restart units/window, paths, runtimes

@@ -56,6 +56,7 @@ from agentteams.vulnscan import (
     grant,
     handoff,
     host_change,
+    kev,
     known_cli,
     operator_cli,
     paths,
@@ -74,6 +75,9 @@ KIT_CONFIGS = ("hosts.conf", "apps.conf")
 
 def _emit(report: Report, args: argparse.Namespace) -> int:
     report.apply_unscored(args.unscored_as)
+    if getattr(args, "kev", False) or getattr(args, "epss", False):
+        kev.enrich_report(report, check_kev=bool(getattr(args, "kev", False)),
+                          check_epss=bool(getattr(args, "epss", False)))
     text = json.dumps(report.to_dict(), indent=2) if args.format == "json" else report.markdown()
     if args.out:
         Path(args.out).write_text(text + "\n", encoding="utf-8")
@@ -149,6 +153,10 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--include-dev", action="store_true", help="dev-only dependencies count toward --fail-on")
         sp.add_argument("--unscored-as", default="high", choices=("critical", "high", "moderate", "low"),
                         help="what an advisory with no CVSS vector or severity label counts as (default high)")
+        sp.add_argument("--kev", action="store_true",
+                        help="enrich findings with CISA KEV active-exploitation status (escalates KEV hits to CRITICAL)")
+        sp.add_argument("--epss", action="store_true",
+                        help="enrich findings with FIRST EPSS 30-day exploitation probability scores")
 
     sp = sub.add_parser("scan", help="scan manifests under a repo or a folder of repos")
     sp.add_argument("path", type=Path)
