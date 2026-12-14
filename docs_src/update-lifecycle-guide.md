@@ -14,6 +14,8 @@ For long-term infrastructure hygiene standards that keep teams compatible with `
 
 If you are running `--update` across **many repositories at once**, use the built-in fleet command — [`--fleet DIR`](cli-reference.md#fleet-update-multi-workspace) — which discovers every workspace under `DIR`, snapshots each via a git commit, applies `--update --merge`, and classifies the resulting `git diff` by real content-loss signals. Note that a successful, non-destructive merge can report a non-zero exit and tens of thousands of "outside-fence deletions"; derive real safety status from a content audit instead (the model `--fleet` implements).
 
+For **multi-repository / mass / wave update operator scripts** that wrap rendering, committing, pushing, and PR creation across a wave, default to a **single upfront operator confirmation** covering the full wave rather than prompting per repository or per phase. Keep all existing safety guardrails unchanged: refuse to run inside agent sessions, require an interactive TTY, run fail-closed input/SHA-256/CLI version verification before the confirmation prompt, hold any `WARN`/`REVIEW`/`FAIL` target for review instead of committing it blindly, and keep merges into `main` or `release/*` as a separate live operator decision per merge.
+
 ---
 
 ## Core Concepts
