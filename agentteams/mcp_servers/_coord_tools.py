@@ -31,7 +31,7 @@ READ_ONLY_TOOLS: frozenset[str] = frozenset(
 )
 
 _TOOL_ALLOWED_KEYS: dict[str, frozenset[str]] = {
-    "coord_inbox": frozenset({"team", "include_local", "verify_authority"}),
+    "coord_inbox": frozenset({"team", "agent", "include_local", "verify_authority"}),
     "coord_wait": frozenset({"team", "timeout_seconds", "poll_interval"}),
     "coord_verify_authority": frozenset({"team", "msg_id", "bucket"}),
     "coord_read_pointer": frozenset({"artifact_path", "expected_sha256"}),
@@ -39,6 +39,8 @@ _TOOL_ALLOWED_KEYS: dict[str, frozenset[str]] = {
         {
             "sender",
             "recipient",
+            "to_agent",
+            "from_agent",
             "subject",
             "body",
             "handoff_id",
@@ -49,7 +51,7 @@ _TOOL_ALLOWED_KEYS: dict[str, frozenset[str]] = {
             "artifact_sha256",
         }
     ),
-    "coord_claim": frozenset({"team", "lease_seconds"}),
+    "coord_claim": frozenset({"team", "agent", "lease_seconds"}),
     "coord_ack": frozenset({"team", "msg_id", "outcome", "write_receipt"}),
     "coord_reclaim": frozenset({"team", "max_attempts"}),
 }
@@ -69,6 +71,7 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                 "additionalProperties": False,
                 "properties": {
                     "team": {"type": "string", "minLength": 1, "maxLength": 121},
+                    "agent": {"type": "string", "minLength": 1, "maxLength": 121},
                     "include_local": {"type": "boolean", "default": False},
                     "verify_authority": {"type": "boolean", "default": False},
                 },
@@ -147,6 +150,8 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                         "properties": {
                             "sender": {"type": "string", "minLength": 1, "maxLength": 121},
                             "recipient": {"type": "string", "minLength": 1, "maxLength": 121},
+                            "to_agent": {"type": "string", "minLength": 1, "maxLength": 121},
+                            "from_agent": {"type": "string", "minLength": 1, "maxLength": 121},
                             "subject": {"type": "string", "minLength": 1, "maxLength": MAX_SUBJECT_CHARS},
                             "body": {"type": "string", "minLength": 1, "maxLength": MAX_BODY_CHARS},
                             "handoff_id": {"type": "string", "maxLength": MAX_META_STR_CHARS},
@@ -169,6 +174,7 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                         "additionalProperties": False,
                         "properties": {
                             "team": {"type": "string", "minLength": 1, "maxLength": 121},
+                            "agent": {"type": "string", "minLength": 1, "maxLength": 121},
                             "lease_seconds": {
                                 "type": "integer",
                                 "minimum": MIN_LEASE_SECONDS,

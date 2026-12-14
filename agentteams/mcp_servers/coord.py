@@ -529,6 +529,8 @@ def _dispatch_inner(
 ) -> Any:
     if name == "coord_inbox":
         team = _resolve_team(arguments, cfg, root, "team")
+        raw_agent = arguments.get("agent")
+        agent_filter = _validate_slug(raw_agent, "agent") if raw_agent is not None else None
         include_local = _opt_bool(arguments, "include_local", False)
         do_verify = _opt_bool(arguments, "verify_authority", False)
         team_root = _root_for_team(root, cfg, team)
@@ -544,6 +546,10 @@ def _dispatch_inner(
                 except ToolError:
                     skipped_invalid += 1
                     continue
+                to_agent = str(env.get("to_agent") or "").strip()
+                if agent_filter is not None and to_agent and to_agent != agent_filter:
+                    continue
+                from_agent = str(env.get("from_agent") or "").strip()
                 auth = _verify_authority(env, team_root) if do_verify else {
                     "authority_tier": "tier-6-inert",
                     "authorized": False,
@@ -561,6 +567,8 @@ def _dispatch_inner(
                         "subject": str(env.get("subject") or ""),
                         "handoff_id": str(env.get("handoff_id") or ""),
                         "content_authority": auth["authority_tier"],
+                        **({"to_agent": to_agent} if to_agent else {}),
+                        **({"from_agent": from_agent} if from_agent else {}),
                         **({"authority": auth} if do_verify else {}),
                     }
                 )
@@ -592,6 +600,10 @@ def _dispatch_inner(
     if name == "coord_enqueue":
         sender = _resolve_team(arguments, cfg, root, "sender")
         recipient = _validate_slug(arguments.get("recipient"), "recipient")
+        raw_to_agent = arguments.get("to_agent")
+        raw_from_agent = arguments.get("from_agent")
+        to_agent = _validate_slug(raw_to_agent, "to_agent") if raw_to_agent is not None else ""
+        from_agent = _validate_slug(raw_from_agent, "from_agent") if raw_from_agent is not None else ""
         if cfg.allowed_teams is not None and recipient not in cfg.allowed_teams:
             raise ToolError(f"recipient {recipient!r} is outside --allowed-teams")
         subject = arguments.get("subject")
@@ -621,6 +633,8 @@ def _dispatch_inner(
                 directive_id=directive_id,
                 idempotency_key=idempotency_key,
                 artifacts=artifacts,
+                to_agent=to_agent,
+                from_agent=from_agent,
             )
         except (OSError, ValueError) as exc:
             raise ToolError(str(exc)) from None
@@ -630,6 +644,8 @@ def _dispatch_inner(
             "id": str(env.get("id") or enqueued_path.stem),
             "from": sender,
             "to": recipient,
+            **({"to_agent": to_agent} if to_agent else {}),
+            **({"from_agent": from_agent} if from_agent else {}),
             "status": status,
             "handoff_id": handoff_id,
             **({"artifact_path": ap, "artifact_sha256": ah, "artifacts": env.get("artifacts", [])} if ap else {}),
@@ -638,6 +654,8 @@ def _dispatch_inner(
 
     if name == "coord_claim":
         team = _resolve_team(arguments, cfg, root, "team")
+        raw_agent = arguments.get("agent")
+        agent_filter = _validate_slug(raw_agent, "agent") if raw_agent is not None else None
         lease_seconds = arguments.get("lease_seconds", 300)
         if not isinstance(lease_seconds, int) or isinstance(lease_seconds, bool):
             raise ToolError("lease_seconds must be an integer")
@@ -645,7 +663,9 @@ def _dispatch_inner(
             raise ToolError(f"lease_seconds must be between {MIN_LEASE_SECONDS} and {MAX_LEASE_SECONDS}")
         _ensure_bus_safe(cfg.bus_dir, team)
         try:
-            claimed = _coord_bus.claim_message(cfg.bus_dir, team=team, lease_seconds=lease_seconds)
+            claimed = _coord_bus.claim_message(
+                cfg.bus_dir, team=team, lease_seconds=lease_seconds, agent=agent_filter
+            )
         except (OSError, ValueError) as exc:
             raise ToolError(str(exc)) from None
         if claimed is None:
