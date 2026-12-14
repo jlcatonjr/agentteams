@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as _dt
 import hashlib
 import json
+import logging
 import os
 import re
 import uuid
@@ -14,6 +15,7 @@ from typing import Any
 from agentteams.atomicio import read_regular_nofollow, replace_no_follow
 from agentteams.sandbox_handoff import iso_week
 
+_LOG = logging.getLogger(__name__)
 _MSG_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _MAX_ENVELOPE_BYTES = 1_048_576
@@ -194,16 +196,20 @@ def enqueue_message(
     idempotency_key: str = "",
     encryption: dict[str, Any] | None = None,
     artifacts: list[dict[str, str]] | None = None,
+    to_agent: str = "",
+    from_agent: str = "",
 ) -> Path:
     """Atomically deliver a ``0o600`` JSON envelope via the Maildir staging dir -> ``new/`` with fsync and dedup."""
     from agentteams import _coord_crypto, coord
 
     clean_recipient = coord._validate_slug(recipient, "recipient")
     clean_sender = coord._validate_slug(sender, "sender")
+    clean_to_agent = coord._validate_slug(to_agent, "to_agent") if to_agent.strip() else ""
+    clean_from_agent = coord._validate_slug(from_agent, "from_agent") if from_agent.strip() else ""
     clean_status = coord._validate_status(status)
     clean_key = idempotency_key.strip()
     clean_artifacts = _validate_artifacts(artifacts)
-    coord._assert_opsec(subject, body, handoff_id, directive_id, clean_key)
+    coord._assert_opsec(subject, body, handoff_id, directive_id, clean_key, clean_to_agent, clean_from_agent)
 
     team_dir = bus_dir / clean_recipient
     dirs = _ensure_maildir(team_dir)
@@ -241,6 +247,8 @@ def enqueue_message(
         **({"directive_id": clean_directive} if clean_directive else {}),
         **({"idempotency_key": clean_key} if clean_key else {}),
         **({"artifacts": clean_artifacts} if clean_artifacts else {}),
+        **({"to_agent": clean_to_agent} if clean_to_agent else {}),
+        **({"from_agent": clean_from_agent} if clean_from_agent else {}),
     }
 
     if use_enc:
@@ -366,17 +374,38 @@ def claim_specific_message(
     return payload
 
 
-def claim_message(bus_dir: Path, *, team: str, lease_seconds: int = 300) -> dict[str, Any] | None:
-    """Atomically claim the oldest ``new/`` envelope into ``cur/`` with lease metadata."""
+def claim_message(
+    bus_dir: Path,
+    *,
+    team: str,
+    lease_seconds: int = 300,
+    agent: str | None = None,
+) -> dict[str, Any] | None:
+    """Atomically claim the oldest ``new/`` envelope into ``cur/`` with lease metadata.
+
+    When *agent* is provided, skips envelopes explicitly addressed to a different
+    ``to_agent`` while still claiming envelopes matching *agent* or team-wide
+    broadcasts (empty ``to_agent``).
+    """
     from agentteams import coord
 
     if lease_seconds <= 0:
         raise ValueError("lease_seconds must be positive")
     clean_team = coord._validate_slug(team, "team")
+    clean_agent = coord._validate_slug(agent, "agent") if (agent is not None and agent.strip()) else None
     dirs = _ensure_maildir(bus_dir / clean_team)
     for candidate in sorted(dirs["new"].glob("*.json")):
         if candidate.is_symlink():
             continue
+        if clean_agent is not None:
+            try:
+                preview = _read_bus_json(candidate)
+            except (OSError, ValueError) as exc:
+                _LOG.debug("skipping unreadable envelope %s: %s", candidate, exc)
+                continue
+            target_agent = str(preview.get("to_agent") or "").strip()
+            if target_agent and target_agent != clean_agent:
+                continue
         claimed = claim_specific_message(bus_dir, team=clean_team, msg_path=candidate, lease_seconds=lease_seconds)
         if claimed is not None:
             return claimed

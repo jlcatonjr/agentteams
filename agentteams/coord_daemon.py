@@ -15,6 +15,7 @@ import argparse
 import json
 import logging
 import os
+import re
 import stat
 import sys
 import time
@@ -50,8 +51,17 @@ def _wakeup_state_path(bus_dir: Path) -> Path:
     return bus_dir / WAKEUP_STATE_FILENAME
 
 
-def build_c4_wakeup_prompt(msg_id: str, team: str) -> str:
+_AGENT_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,120}$")
+
+
+def build_c4_wakeup_prompt(msg_id: str, team: str, *, to_agent: str = "") -> str:
     """Return a strictly C-4-safe static wakeup prompt (never inlines subject/body)."""
+    clean_agent = to_agent.strip()
+    if clean_agent and ".." not in clean_agent and _AGENT_SLUG_RE.fullmatch(clean_agent):
+        return (
+            f"Pending unclaimed agentteams-coord message {msg_id} for {team} "
+            f"(target agent: {clean_agent}). Inspect via coord_inbox / coord_claim."
+        )
     return f"Pending unclaimed agentteams-coord message {msg_id} for {team}. Inspect via coord_inbox / coord_claim."
 
 
@@ -113,6 +123,7 @@ def dispatch_idle_session_wakeup(
     *,
     team: str,
     msg_id: str,
+    to_agent: str = "",
     dry_run: bool = True,
     cooldown_seconds: float = DEFAULT_WAKEUP_COOLDOWN_SECONDS,
     ls_address: str | None = None,
@@ -149,7 +160,7 @@ def dispatch_idle_session_wakeup(
     resolved_csrf = (csrf_token if csrf_token is not None else os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "")).strip()
     conv_id = str(session.get("conversation_id") or "").strip()
     project_id = str(session.get("project_id") or "").strip()
-    prompt = build_c4_wakeup_prompt(msg_id, team)
+    prompt = build_c4_wakeup_prompt(msg_id, team, to_agent=to_agent)
 
     if dry_run:
         return {
@@ -351,6 +362,8 @@ def drain_workspace_outbox(
             status=str(payload.get("status") or "open"),
             directive_id=str(payload.get("directive_id") or ""),
             idempotency_key=str(payload.get("idempotency_key") or ""),
+            to_agent=str(payload.get("to_agent") or ""),
+            from_agent=str(payload.get("from_agent") or ""),
         )
         sent_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.replace(str(item), str(sent_dir / item.name))
@@ -425,10 +438,35 @@ def poll_once(
             continue
 
         if idle_wakeup and require_directive and not quarantine_unsigned and not str(envelope.get("directive_id") or "").strip():
+            # Avoid head-of-line blocking: if candidates[0] was already woken, pick the oldest
+            # unwoken unsigned candidate that has passed the grace window.
+            w_state = _read_wakeup_state(bus_dir)
+            woken_ids = w_state["msg_ids"]
+            selected_head = head
+            selected_env = envelope
+            selected_id = str(selected_env.get("id") or selected_head.stem)
+            if selected_id in woken_ids:
+                for cand in candidates[1:]:
+                    if not cand.exists():
+                        continue
+                    cand_env = _coord_bus._read_bus_json(cand)
+                    if str(cand_env.get("directive_id") or "").strip():
+                        continue
+                    cand_id = str(cand_env.get("id") or cand.stem)
+                    if cand_id in woken_ids:
+                        continue
+                    cand_age = max(0.0, current_ts - cand.stat().st_mtime)
+                    if cand_age < grace_seconds:
+                        continue
+                    selected_head = cand
+                    selected_env = cand_env
+                    selected_id = cand_id
+                    break
             w_res = dispatch_idle_session_wakeup(
                 bus_dir,
                 team=team,
-                msg_id=str(envelope.get("id") or head.stem),
+                msg_id=selected_id,
+                to_agent=str(selected_env.get("to_agent") or ""),
                 dry_run=dry_run,
                 cooldown_seconds=wakeup_cooldown_seconds,
                 http_post=wakeup_http_post,
@@ -480,11 +518,18 @@ def generate_launchd_plist(
     bus_dir: Path | None = None,
     grace_seconds: float = DEFAULT_GRACE_SECONDS,
     poll_interval: float = DEFAULT_POLL_INTERVAL,
+    idle_wakeup: bool = False,
+    execute: bool = False,
 ) -> str:
     """Return a user-level macOS ``launchd`` plist XML for ``agentteams.coord_daemon``."""
     py = python_executable or sys.executable
     tf = str((teams_file or default_teams_file()).expanduser())
     bd = str((bus_dir or (Path.home() / ".agentteams" / "bus")).expanduser())
+    extra_args = ""
+    if idle_wakeup:
+        extra_args += "\n    <string>--idle-wakeup</string>"
+    if execute:
+        extra_args += "\n    <string>--execute</string>"
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -503,7 +548,7 @@ def generate_launchd_plist(
     <string>--grace-seconds</string>
     <string>{grace_seconds}</string>
     <string>--poll-interval</string>
-    <string>{poll_interval}</string>
+    <string>{poll_interval}</string>{extra_args}
   </array>
   <key>RunAtLoad</key>
   <true/>
@@ -560,6 +605,8 @@ def main(argv: list[str] | None = None) -> int:
                 bus_dir=bus_dir,
                 grace_seconds=args.grace_seconds,
                 poll_interval=args.poll_interval,
+                idle_wakeup=args.idle_wakeup,
+                execute=args.execute,
             )
         )
         return 0
@@ -583,6 +630,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.once:
             print(json.dumps({"cycle": cycle, "results": res}, indent=2))
             return 0
+        for item in res:
+            action = str(item.get("action") or "")
+            if action.endswith("-error") or item.get("woken") or item.get("dispatched"):
+                sys.stderr.write(json.dumps({"cycle": cycle, **item}) + "\n")
+                sys.stderr.flush()
         time.sleep(max(0.5, args.poll_interval))
 
 

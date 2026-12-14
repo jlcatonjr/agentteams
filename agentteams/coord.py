@@ -603,14 +603,11 @@ archive_legacy_terminal_handoffs = _coord_dispatch.archive_legacy_terminal_hando
 
 
 def list_inbox(
-    coord_dir: Path | None = None,
-    *,
-    team: str | None = None,
-    include_terminal: bool = False,
-    bus_dir: Path | None = None,
-    active_only: bool = False,
+    coord_dir: Path | None = None, *, team: str | None = None, include_terminal: bool = False,
+    bus_dir: Path | None = None, active_only: bool = False, agent: str | None = None,
 ) -> list[dict[str, Any]]:
     """Return active handoffs (plus Maildir ``new/`` bus messages) addressed to *team*."""
+    clean_agent = _validate_slug(agent, "agent") if (agent is not None and agent.strip()) else None
     items: list[dict[str, Any]] = []
     seen_paths: set[Path] = set()
 
@@ -650,15 +647,17 @@ def list_inbox(
         if new_dir.is_dir():
             for msg_path in sorted(new_dir.glob("*.json")):
                 payload = _coord_bus._read_bus_json(msg_path)
+                to_agent = str(payload.get("to_agent") or "").strip()
+                if clean_agent is not None and to_agent and to_agent != clean_agent:
+                    continue
+                from_agent = str(payload.get("from_agent") or "").strip()
                 items.append({
-                    "source": "bus",
-                    "id": payload.get("id", msg_path.stem),
-                    "from": payload.get("from", ""),
-                    "to": payload.get("to", team),
-                    "date": payload.get("ts", ""),
-                    "status": payload.get("status", "open"),
-                    "subject": payload.get("subject", ""),
-                    "path": str(msg_path),
+                    "source": "bus", "id": payload.get("id", msg_path.stem),
+                    "from": payload.get("from", ""), "to": payload.get("to", team),
+                    "date": payload.get("ts", ""), "status": payload.get("status", "open"),
+                    "subject": payload.get("subject", ""), "path": str(msg_path),
+                    **({"to_agent": to_agent} if to_agent else {}),
+                    **({"from_agent": from_agent} if from_agent else {}),
                 })
 
     return items
@@ -670,9 +669,9 @@ generate_team_keys = _coord_crypto.generate_team_keys
 C4_DECRYPTED_NOTICE = _coord_crypto.C4_DECRYPTED_NOTICE
 
 
-def claim_message(bus_dir: Path, *, team: str, lease_seconds: int = 300) -> dict[str, Any] | None:
+def claim_message(bus_dir: Path, *, team: str, lease_seconds: int = 300, agent: str | None = None) -> dict[str, Any] | None:
     """Atomically claim the oldest ``new/`` envelope into ``cur/`` with lease metadata."""
-    return _coord_bus.claim_message(bus_dir, team=team, lease_seconds=lease_seconds)
+    return _coord_bus.claim_message(bus_dir, team=team, lease_seconds=lease_seconds, agent=agent)
 
 
 def reclaim_expired(
@@ -752,6 +751,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_inbox.add_argument("--dir", type=Path, default=None, help="Coordination root directory")
     p_inbox.add_argument("--bus-dir", type=Path, default=None, help="Optional neutral Maildir bus directory")
     p_inbox.add_argument("--team", default=None, help="Filter to recipient team_id")
+    p_inbox.add_argument("--agent", default=None, help="Filter to target agent_id (plus team broadcasts)")
     p_inbox.add_argument("--include-terminal", action="store_true", help="Include closed/blocked/resolved items")
     p_inbox.add_argument("--active-only", action="store_true", help="Scan only <dir>/active/ (skip flat legacy files)")
 
@@ -776,6 +776,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_enq.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Bus root directory")
     p_enq.add_argument("--from", dest="sender", required=True, help="Sender team_id")
     p_enq.add_argument("--to", dest="recipient", required=True, help="Recipient team_id")
+    p_enq.add_argument("--to-agent", default="", help="Optional target agent_id within recipient team")
+    p_enq.add_argument("--from-agent", default="", help="Optional sender agent_id")
     p_enq.add_argument("--subject", required=True, help="Message subject")
     p_enq.add_argument("--body", required=True, help="Message body")
     p_enq.add_argument("--handoff-id", default="", help="Optional linked handoff ID")
@@ -786,6 +788,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_claim = sub.add_parser("claim", help="Atomically claim the next queued message for a team")
     p_claim.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Bus root directory")
     p_claim.add_argument("--team", required=True, help="Consumer team_id")
+    p_claim.add_argument("--agent", default=None, help="Optional consumer agent_id filter")
     p_claim.add_argument("--lease-seconds", type=int, default=300, help="Lease TTL in seconds")
 
     p_rec = sub.add_parser("reclaim", help="Reclaim expired cur/ leases to new/ or dlq/")
@@ -867,13 +870,7 @@ def main(argv: list[str] | None = None) -> int:
                 log_csv=args.log_csv,
             )
         elif args.command == "inbox":
-            res = list_inbox(
-                args.dir,
-                team=args.team,
-                include_terminal=args.include_terminal,
-                bus_dir=args.bus_dir,
-                active_only=args.active_only,
-            )
+            res = list_inbox(args.dir, team=args.team, include_terminal=args.include_terminal, bus_dir=args.bus_dir, active_only=args.active_only, agent=args.agent)
         elif args.command == "status":
             res = handoff_status(args.path)
         elif args.command == "archive":
@@ -894,19 +891,13 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if res.get("changed") else 2
         elif args.command == "enqueue":
             new_path = enqueue_message(
-                args.bus_dir,
-                recipient=args.recipient,
-                sender=args.sender,
-                subject=args.subject,
-                body=args.body,
-                handoff_id=args.handoff_id,
-                status=args.status,
-                directive_id=args.directive_id,
-                idempotency_key=args.idempotency_key,
+                args.bus_dir, recipient=args.recipient, sender=args.sender, subject=args.subject, body=args.body,
+                handoff_id=args.handoff_id, status=args.status, directive_id=args.directive_id,
+                idempotency_key=args.idempotency_key, to_agent=args.to_agent, from_agent=args.from_agent,
             )
             res = {"enqueued_path": str(new_path)}
         elif args.command == "claim":
-            res = claim_message(args.bus_dir, team=args.team, lease_seconds=args.lease_seconds)
+            res = claim_message(args.bus_dir, team=args.team, lease_seconds=args.lease_seconds, agent=args.agent)
         elif args.command == "reclaim":
             res = reclaim_expired(args.bus_dir, team=args.team, max_attempts=args.max_attempts)
         elif args.command == "repair":

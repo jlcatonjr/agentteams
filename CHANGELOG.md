@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (coord message bus: agent-level routing and idle-wakeup reliability)
+
+- **Agent-level message addressing (`to_agent` / `from_agent`).** Added optional slug-validated `to_agent` and `from_agent` fields to `_coord_bus.enqueue_message`, `coord` CLI (`enqueue --to-agent/--from-agent`, `inbox --agent`, `claim --agent`), MCP `agentteams-coord` (`coord_enqueue`, `coord_inbox`, `coord_claim`), `hook_check` notices, and `dispatch_next` runner environment (`AGENTTEAMS_COORD_TO_AGENT` / `AGENTTEAMS_COORD_FROM_AGENT`).
+- **Daemon idle-wakeup reliability (`coord_daemon.py`, `coord_agy_hook.py`).** Eliminated head-of-line blocking in `poll_once()` when earlier `new/` messages are already recorded in `wakeups.json`, preserved non-empty `ls_address`/`project_id`/`conversation_id` in `active-session.json` across hook invocations, sanitized `to_agent` in `build_c4_wakeup_prompt()`, logged daemon wakeup/dispatch errors to `stderr`, and added `idle_wakeup`/`execute` options to `generate_launchd_plist()`.
+
 ### added (orphaned co-owner fences in the shared AGENTS.md)
 
 - **`--doctor`.** The Shared AGENTS.md section warns about a `grok_runtime`, `antigravity_runtime` or
