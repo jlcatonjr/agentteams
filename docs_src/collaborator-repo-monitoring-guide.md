@@ -104,6 +104,19 @@ Keep your `--config` and optional `--watchlist` files **outside every git worktr
 
 ---
 
+**Optional: start an agent on new work.** To have the watcher start an agent when a coauthor commits to any branch or
+a blocker clears, set `"all_branches": true` on the repository and add a `respond` block naming the checkout the
+agent works in. `install` then asks which agent to use (Claude Code, Codex or Copilot CLI) and installs a second
+service. The agent works in that checkout without GitHub credentials and writes any reply as a draft for you to send.
+Details: [collab_watch API, The responder](api-reference/collab-watch.md#the-responder-starting-an-agent-on-watched-work).
+
+**Optional: let the responder's replies and work go out automatically.** In a governed workspace, an `autosend` block
+(off by default) lets a non-agentic poster post the agent's replies, each ending with a line saying it was posted
+automatically, and push its uncommitted changes to a new `collab-watch/<run-id>` branch, never an existing one. It
+needs your signed `collab-autosend-target` grant and one `autosend-activate` run at your terminal per repository and
+install. Opening a pull request from such a branch runs that repository's `pull_request` workflows with its secrets,
+so read the branch first. Details: [collab_watch API, Autosend](api-reference/collab-watch.md#autosend-posting-the-responders-replies-and-pushing-its-work).
+
 ### Step 3 — Wire Passive Turn-Boundary Coordination Hooks (`agentteams.coord`)
 
 When `agentteams` renders or updates your repository team, it emits **inert** hook examples that never touch live provider configs automatically. Each collaborator activates their preferred harness hook:

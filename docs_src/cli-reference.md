@@ -515,6 +515,10 @@ This is detection only: the build-log is agent-writable, and a fresh generate or
 re-baselines (it prints a `PROMPT-ROOT RE-BASELINE` notice first when it re-records over a detected
 change). See [`prompt_roots`](api-reference/prompt-roots.md).
 
+### `--ide`
+
+Emit inert IDE-specific overlay examples under the project root ([`ide_android_studio`](api-reference/ide-android-studio.md)). Currently supports `--ide android-studio`, which writes inert examples under `.android-studio/` (`mcp.agentteams.example.json`, `aiexclude.agentteams.example`, `README.md`) without modifying live IDE profiles or repo-root `.aiexclude`. Uses `--project` (else the working directory) and optional `--team-id` / `--dry-run`.
+
 ### `--doctor`
 
 Report whether the project's providers agree, and write nothing ([`doctor`](api-reference/doctor.md)). Uses `--project`,
@@ -1115,7 +1119,7 @@ Search for newly disclosed AI-adversary techniques and write candidate strings �
 triage only** — to `references/redteam-freshness-candidates.md`.
 
 **Operator command, not part of the standing audit or any cycle phase.** Requires
-`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.5.3"` (never from PyPI); without it, exits `2` with a clear message. Uses
+`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.5.5"` (never from PyPI); without it, exits `2` with a clear message. Uses
 `agentteams.research.search` (a small, fixed, declared query set — never open-ended) but not
 `agentteams.research.verify`'s automated corroboration, which needs a caller-supplied LLM chat
 function this command has no plumbing for. Results are raw search output, never claimed as
