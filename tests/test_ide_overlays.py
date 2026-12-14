@@ -36,14 +36,20 @@ def test_emit_ide_overlay_inert_idempotent_and_opsec_clean(tmp_path: Path, ide: 
             servers = data.get("mcpServers") or data.get("servers") or {}
             assert servers
             for srv in servers.values():
-                assert srv.get("trust") is False
+                if ide == "positron":
+                    assert "trust" not in srv
+                    assert "includeTools" not in srv
+                else:
+                    assert srv.get("trust") is False
                 assert srv["env"].get("AGENTTEAMS_COORD_TEAM") == "agentteams"
                 assert "<absolute-project-root>" in srv["args"]
 
 
 def test_global_ide_examples_are_strictly_read_only_with_cross_project_warning(tmp_path: Path) -> None:
+    ide_overlays.emit_ide_overlay("positron", tmp_path, team_slug="agentteams")
+    assert not (tmp_path / ".positron/assistant-mcp.agentteams.example.json").exists()
+
     for ide, rel in (
-        ("positron", ".positron/assistant-mcp.agentteams.example.json"),
         ("claude", ".claude/desktop-mcp.agentteams.example.json"),
     ):
         ide_overlays.emit_ide_overlay(ide, tmp_path, team_slug="agentteams")

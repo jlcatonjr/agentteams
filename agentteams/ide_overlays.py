@@ -80,27 +80,8 @@ def _render_positron_files(team_slug: str | None = None, project_root: Path | No
                 "command": "agentteams",
                 "args": ["--serve-mcp", "coord", "--project", root],
                 "env": _env_block(slug),
-                "trust": False,
-                "includeTools": list(REPO_LOCAL_COORD_TOOLS),
             }
         }
-    }
-
-    global_assistant_mcp = {
-        "_warning": (
-            "CROSS-PROJECT EXPOSURE WARNING: ~/.posit/assistant/settings.json is IDE-global across all "
-            "Positron workspaces. Keep read-only coord-read mode, trust=false, and includeTools restricted "
-            "to coord_inbox and coord_verify_authority."
-        ),
-        "mcpServers": {
-            "agentteams-coord-read": {
-                "command": "agentteams",
-                "args": ["--serve-mcp", "coord-read", "--project", root],
-                "env": _env_block(slug),
-                "trust": False,
-                "includeTools": list(READ_ONLY_GLOBAL_COORD_TOOLS),
-            }
-        },
     }
 
     readme = (
@@ -108,22 +89,19 @@ def _render_positron_files(team_slug: str | None = None, project_root: Path | No
         "\n"
         "These files are **inert examples** emitted by `agentteams --ide positron` (Posit Positron IDE, Code OSS).\n"
         "`agentteams` never modifies your live `.vscode/mcp.json` or `~/.posit/assistant/settings.json`.\n"
-        "\n"
-        "## Live-Binary Gate (`UNVERIFIED-LIVE`)\n"
-        "\n"
-        "`Positron.app` / `positron` CLI launch, `.vscode/mcp.json`, and `~/.posit/assistant/settings.json`\n"
-        "require live verification against an installed `Positron.app` build before promoting out of `UNVERIFIED-LIVE`.\n"
+        "Verified against `Positron.app` `2026.12.0-353` (`co.posit.positron`).\n"
         "\n"
         "## 1. Repo-Local MCP (Recommended — `mcp.agentteams.example.json`)\n"
         "\n"
-        "Merge into repo-local `.vscode/mcp.json`. Keeps `\"trust\": false`, pins `AGENTTEAMS_COORD_TEAM`,\n"
-        "and restricts `includeTools` to `coord_inbox`, `coord_verify_authority`, `coord_claim`, `coord_ack`.\n"
+        "Merge into repo-local `.vscode/mcp.json` (native Code OSS `servers` / `type: stdio` shape; no `trust` or\n"
+        "`includeTools` keys). Pins `AGENTTEAMS_COORD_TEAM`. Restrict enabled tools in the IDE's tool picker to\n"
+        "`coord_inbox`, `coord_verify_authority`, `coord_claim`, `coord_ack` and leave auto-approval off.\n"
         "\n"
-        "## 2. IDE-Global Positron Assistant (`assistant-mcp.agentteams.example.json`)\n"
+        "## 2. Positron Assistant (`~/.posit/assistant/settings.json`)\n"
         "\n"
-        "> **Cross-Project Exposure Warning:** `~/.posit/assistant/settings.json` is IDE-global and visible\n"
-        "> to **every** workspace opened in Positron. Keep it strictly read-only (`coord-read` + `coord_inbox`,\n"
-        "> `coord_verify_authority` only) and `\"trust\": false`.\n"
+        "No global Positron Assistant MCP example is emitted: live inspection of `Positron.app` `2026.12.0-353`\n"
+        "confirmed `~/.posit/assistant/settings.json` holds only Posit Assistant's own settings and no MCP\n"
+        "provider configuration.\n"
         "\n"
         "## 3. Confinement\n"
         "\n"
@@ -133,7 +111,6 @@ def _render_positron_files(team_slug: str | None = None, project_root: Path | No
 
     return {
         ".positron/mcp.agentteams.example.json": json.dumps(repo_local_mcp, indent=2) + "\n",
-        ".positron/assistant-mcp.agentteams.example.json": json.dumps(global_assistant_mcp, indent=2) + "\n",
         ".positron/IDE-README.md": readme,
     }
 

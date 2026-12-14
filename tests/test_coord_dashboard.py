@@ -87,7 +87,7 @@ def test_macos_zorder_skips_browsers_and_picks_frontmost_ide() -> None:
         '2) "Safari" ASN:0x0-0x2:\n'
         '   bundleID="com.apple.Safari"\n'
         '3) "Positron" ASN:0x0-0x3:\n'
-        '   bundleID="com.posit.positron"\n'
+        '   bundleID="co.posit.positron"\n'
         '4) "Visual Studio Code" ASN:0x0-0x4:\n'
         '   bundleID="com.microsoft.VSCode"\n'
     )
