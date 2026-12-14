@@ -287,6 +287,17 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--ide",
+        choices=("android-studio",),
+        default=None,
+        dest="ide",
+        help=(
+            "Emit inert IDE-specific overlay examples under the project root (e.g. --ide android-studio "
+            "writes inert examples under .android-studio/ without touching live IDE profiles or repo-root "
+            ".aiexclude). Uses --project (else the working directory) and optional --team-id / --dry-run."
+        ),
+    )
+    parser.add_argument(
         "--sync-project-rules",
         action="store_true",
         dest="sync_project_rules",
