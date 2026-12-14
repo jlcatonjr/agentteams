@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.4] - 2026-12-13
+
+Security patch release on the `release/1.5` line (GHSA-56wg-549p-hvwm). It also carries the integrity re-pin of the installed gate hooks merged to `main` after 1.5.3 (#743).
+
+**Affected releases:** 1.5.3 and earlier, wherever the signed merge or toolchain authorizations are in use. **Upgrade:** `pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.5.4"`, then commit your team's `references/authorized-verify-keys/*.pub.pem` to the default branch if they are gitignored.
+
 ### security (a signed authorization and its verify key count only as merged on the default branch)
 
 - The signed merge authorizations (`.agentteams/dev-merge-authorization.json`, the managed-merge file) and the first-party toolchain group were verified against keys read from the working copy. An uncommitted verify key, plus a file signed with it, passed `--merge-pr` and the S-10 cooldown lift. Each file, and the verify key it names, must now be byte-identical on the repository's default branch (`origin/HEAD`, else `origin/main`/`master`, else a local `main`/`master`). A file that is missing there or differs is refused, and a repository without a resolvable default branch fails closed. **Operator workflow change:** a newly signed authorization or newly provisioned key takes effect only after it is merged to the default branch. The check also refuses a symlink on the path, a nested repository or submodule, a `.git` that is a file (a linked worktree) or that git cannot read, and a path outside any git repository; run gated verbs from a full clone. **Consumer action:** a team whose agents directory is gitignored must un-ignore `references/authorized-verify-keys/*.pub.pem` (public keys) and commit them; the refusal says so. This repository now tracks its two verify keys. Reported by infrastructure-management (Q7).
