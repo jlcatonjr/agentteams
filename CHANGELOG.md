@@ -6,6 +6,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.5] - 2026-12-13
+
+Adds the two hotfixes that went to main after 1.5.3 (#743, #747), which 1.5.4 lacked, and #749.
+
+### added
+
+
+- **Android Studio IDE overlay (`--ide android-studio`) and `--doctor` checks (#749).** Emits inert configuration
+  examples under `.android-studio/` (`mcp.agentteams.example.json` with `trust: false`, explicit `includeTools`,
+  `agentteams --serve-mcp coord --project <root>` and the team pinned through `AGENTTEAMS_COORD_TEAM` from a
+  validated `--team-id`; `aiexclude.agentteams.example`; and `README.md`) without touching live IDE profiles or repo-root
+  `.aiexclude`. `acp.agentteams.example.json` is intentionally omitted per the B3 confinement gate fallback (users are
+  directed to the Claude Code JetBrains plugin `27310` or integrated terminal). `--doctor` detects Android/JetBrains
+  workspaces (`.idea/`, `.android-studio/`, Gradle files) and warns on `.vscode/mcp*.json` vs. IDE-global `mcp.json`,
+
+### fixed
+
+- **Installed gate-hook digests re-pinned (#743).** The integrity manifest records the current
+  `constitutional-gate.py` template digest; 1.5.4 carried the stale one, so an installed current hook reported drift.
+- **README streamlined (#747).**
+
 ## [1.5.4] - 2026-12-13
 
 Backport of #741, #742 and #745 from dev.
