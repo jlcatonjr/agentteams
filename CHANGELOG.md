@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (Goose team-builder grant scoping and cross-framework control-plane protection)
+
+- **Native Goose `team-builder.yaml` grant scoping (`frameworks/goose.py`, `templates/builder/team-builder-goose.template.md`).** `GooseAdapter.render_builder_file` now honors `goose_tool_scoping: "grant"` even when `write_policy` is disabled or scoped away via `write_policy_frameworks`, and `team-builder-goose.template.md` declares `tools: ['read', 'edit', 'search', 'execute', 'todo']` — preventing native `--framework goose --update` from widening a `--sync`-projected `team-builder.yaml` back to unscoped `developer`.
+- **Shared `.agentteams` control-plane protection across `write_policy_frameworks` (`analyze.py`).** When `brief.write_policy == "orchestrator-only"` is active on sibling frameworks via `write_policy_frameworks`, native renders of excluded frameworks (e.g., Goose or Claude when `write_policy_frameworks: ["codex"]`) now set `control_plane_protect: True`, keeping `.goose/sandbox.sb` (`/.agentteams`, `/.goose/recipes`) and Claude `denyWrite`/`Edit` rules aligned with `--sync` (fail-closed).
+
 ### changed (mass/wave update operator scripts: single upfront approval default)
 
 - **Generated templates and fleet-update docs (`sandbox-handoff.reference.template.md` `v=5`, `agent-updater.template.md`, `docs_src/update-lifecycle-guide.md`, `docs_src/cli-reference.md`).** Multi-repository / mass / wave update operator scripts now default to a **single upfront operator confirmation** covering the full wave (render + commit + push + PR creation on update branches), while preserving agent-session refusal, interactive TTY, fail-closed input/SHA-256/CLI version verification before confirmation, `WARN`/`REVIEW` review protection, and separate live operator approval per merge into `main` / `release/*`.
