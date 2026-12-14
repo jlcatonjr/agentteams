@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 
 _CORE_RE = re.compile(r"<!-- AGENTTEAMS:BEGIN constitutional_core v=(\d+) -->")
@@ -411,6 +412,90 @@ def _agents_dir_hygiene(root: Path) -> tuple[list[str], int]:
     return lines, 0
 
 
+_ANDROID_GRADLE_FILES = (
+    "build.gradle",
+    "build.gradle.kts",
+    "settings.gradle",
+    "settings.gradle.kts",
+)
+_AIEXCLUDE_REQUIRED = (
+    "*.jks",
+    "*.keystore",
+    "local.properties",
+    "gradle.properties",
+    "google-services.json",
+)
+_SH_CONFINEMENT_LAUNCHERS = (
+    "sandbox/confine-run.sh",
+    ".codex/confined-run.example.sh",
+    ".grok/confined-run.example.sh",
+)
+
+
+def _android_studio(root: Path, *, platform_name: str | None = None) -> tuple[list[str], int]:
+    """Read-only Android Studio / JetBrains workspace advisories (B2)."""
+    gradle_present = [name for name in _ANDROID_GRADLE_FILES if (root / name).is_file()]
+    has_idea = (root / ".idea").is_dir() and not (root / ".idea").is_symlink()
+    has_as_dir = (root / ".android-studio").is_dir() and not (root / ".android-studio").is_symlink()
+    if not (gradle_present or has_idea or has_as_dir):
+        return [], 0
+
+    lines: list[str] = []
+
+    # 1. .vscode/mcp*.json vs IDE-global mcp.json
+    vscode_dir = root / ".vscode"
+    if vscode_dir.is_dir() and not vscode_dir.is_symlink():
+        vscode_mcps = sorted(p.name for p in vscode_dir.glob("mcp*.json") if p.is_file() and not p.is_symlink())
+        if vscode_mcps:
+            lines.append(
+                f"  !  WARN .vscode/{', '.join(vscode_mcps)} detected: Android Studio reads "
+                "<PathManager.getConfigDir()>/mcp.json (IDE-global across all opened projects), not .vscode/mcp.json. "
+                "Set trust=false, explicit includeTools, and a pinned team (AGENTTEAMS_COORD_TEAM) to limit cross-project exposure."
+            )
+
+    # 2. .aiexclude presence and Android secret patterns
+    aiexclude = root / ".aiexclude"
+    if not aiexclude.is_file() or aiexclude.is_symlink():
+        lines.append(
+            "  !  WARN .aiexclude is missing; add one covering "
+            f"{', '.join(_AIEXCLUDE_REQUIRED)} (note: .aiexclude governs the Gemini plugin only, "
+            "not ACP/MCP subprocesses or Gradle sync)."
+        )
+    else:
+        entries = {
+            line.strip()
+            for line in aiexclude.read_text(encoding="utf-8", errors="replace").splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        }
+        missing = [pat for pat in _AIEXCLUDE_REQUIRED if pat not in entries]
+        if missing:
+            lines.append(
+                f"  !  WARN .aiexclude omits required Android secret pattern(s): {', '.join(missing)} "
+                "(note: .aiexclude governs the Gemini plugin only, not ACP/MCP subprocesses or Gradle sync)."
+            )
+
+    # 3. Gradle auto-sync code execution risk
+    if gradle_present:
+        lines.append(
+            f"  !  WARN Gradle build file(s) detected ({', '.join(gradle_present)}): Gradle auto-sync "
+            "executes build scripts on IDE sync; treat these files as code-execution targets."
+        )
+
+    # 4. Windows host with .sh confinement launchers
+    plat = platform_name if platform_name is not None else sys.platform
+    if plat.startswith("win"):
+        sh_launchers = [rel for rel in _SH_CONFINEMENT_LAUNCHERS if (root / rel).is_file()]
+        if sh_launchers:
+            lines.append(
+                f"  !  WARN Windows host detected with POSIX confinement launcher(s) ({', '.join(sh_launchers)}): "
+                "run agentteams confinement workflows inside a WSL terminal."
+            )
+
+    if not lines:
+        lines.append("  ✓  OK   Android Studio workspace checks clean")
+    return lines, 0
+
+
 def run_doctor(project: str | None) -> int:
     """``--doctor``: print the cross-surface report for the project at *project* (else the working directory).
 
@@ -438,7 +523,8 @@ def run_doctor(project: str | None) -> int:
                 ("Agentteams source", lambda: _agentteams_source(root)),
                 ("Constitutional gate", lambda: _constitutional_gate(root)),
                 ("Agent runtime (model / effort)", lambda: _agent_runtime(root, brief)),
-                ("Control-plane protection", lambda: (_control_plane_field(root, brief), 0)))
+                ("Control-plane protection", lambda: (_control_plane_field(root, brief), 0)),
+                ("Android Studio", lambda: _android_studio(root)))
     for title, section in sections:
         try:
             lines, failed = section()

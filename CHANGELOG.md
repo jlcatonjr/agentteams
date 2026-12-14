@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Android Studio IDE overlay (`--ide android-studio`) and `--doctor` checks (#749).** Emits inert configuration
+  examples under `.android-studio/` (`mcp.agentteams.example.json` with `trust: false`, explicit `includeTools`,
+  `agentteams --serve-mcp coord --project <root>` and the team pinned through `AGENTTEAMS_COORD_TEAM` from a
+  validated `--team-id`; `aiexclude.agentteams.example`; and `README.md`) without touching live IDE profiles or repo-root
+  `.aiexclude`. `acp.agentteams.example.json` is intentionally omitted per the B3 confinement gate fallback (users are
+  directed to the Claude Code JetBrains plugin `27310` or integrated terminal). `--doctor` detects Android/JetBrains
+  workspaces (`.idea/`, `.android-studio/`, Gradle files) and warns on `.vscode/mcp*.json` vs. IDE-global `mcp.json`,
+  missing/partial `.aiexclude`, Gradle auto-sync code execution risk, and Windows `.sh` confinement launchers.
+
 ### added (collab-watch: start the chosen agent when a coauthor commits or a blocker clears; off by default)
 
 - **`all_branches`.** A repository can watch every branch from the branch listing instead of a fixed list. The first

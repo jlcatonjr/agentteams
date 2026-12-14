@@ -515,6 +515,10 @@ This is detection only: the build-log is agent-writable, and a fresh generate or
 re-baselines (it prints a `PROMPT-ROOT RE-BASELINE` notice first when it re-records over a detected
 change). See [`prompt_roots`](api-reference/prompt-roots.md).
 
+### `--ide`
+
+Emit inert IDE-specific overlay examples under the project root ([`ide_android_studio`](api-reference/ide-android-studio.md)). Currently supports `--ide android-studio`, which writes inert examples under `.android-studio/` (`mcp.agentteams.example.json`, `aiexclude.agentteams.example`, `README.md`) without modifying live IDE profiles or repo-root `.aiexclude`. Uses `--project` (else the working directory) and optional `--team-id` / `--dry-run`.
+
 ### `--doctor`
 
 Report whether the project's providers agree, and write nothing ([`doctor`](api-reference/doctor.md)). Uses `--project`,
