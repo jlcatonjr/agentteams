@@ -29,6 +29,7 @@ from agentteams.frameworks.grok import (
     GROK_EMITTED_KEYS,
     GrokAdapter,
     grok_runtime_block,
+    grok_runtime_rule,
 )
 from agentteams.frameworks.registry import FRAMEWORKS
 from agentteams.yaml_frontmatter import parse_yaml_front_matter
@@ -88,9 +89,11 @@ def test_no_claude_artifacts_under_grok() -> None:
     a = GrokAdapter()
     manifest = {"project_name": "Demo"}
     files = a.extra_output_files(manifest)
-    # The neutral baseline plus the .grok/hooks stub that keeps the dir launcher-protected (Phase 2, P2-A).
-    assert files[:-1] == FrameworkAdapter.extra_output_files(a, manifest)
-    assert files[-1][0] == "../hooks/README.md" and "fail open" in files[-1][1]
+    # The neutral baseline, the .grok/hooks stub that keeps the dir launcher-protected (Phase 2, P2-A), and the
+    # .grok/rules notes the grok_runtime fence points to (D6c).
+    assert files[:-2] == FrameworkAdapter.extra_output_files(a, manifest)
+    assert files[-2][0] == "../hooks/README.md" and "fail open" in files[-2][1]
+    assert files[-1] == ("../rules/agentteams-grok-runtime.md", grok_runtime_rule())
     joined = " ".join(p for p, _ in files)
     for forbidden in ("constitutional-gate", "settings.hooks", "runner"):
         assert forbidden not in joined
@@ -191,9 +194,38 @@ def test_instructions_render() -> None:
     assert a.render_instructions_file(out, {}) == out  # idempotent: no stacked notice or fence
 
 
-def test_runtime_block_tells_operator_to_review_before_trusting() -> None:
+def test_runtime_rule_tells_operator_to_review_before_trusting() -> None:
+    rule = grok_runtime_rule()
+    assert rule.index("Review") < rule.index("grok --trust")
+
+
+def test_runtime_block_is_a_short_pointer_to_the_rules_file() -> None:
     block = grok_runtime_block()
-    assert block.index("Review") < block.index("grok --trust")
+    assert "v=3" in block and ".grok/rules/agentteams-grok-runtime.md" in block and "grok --trust" in block
+    assert len(block.splitlines()) <= 9  # BEGIN, heading, blank, trust + spawn lines, 2-line pointer, END
+    # F2: the operator's pre-trust review and the untyped-spawn ban stay in AGENTS.md (the rules file loads only
+    # after trust).
+    assert "before `grok --trust`" in block and "never retry it without a type" in block
+
+
+def test_a_gitignored_grok_rules_file_is_named(tmp_path: Path, monkeypatch) -> None:
+    """F1: the moved Grok notes are lost if .grok/rules is ignored, so it is check-ignored like AGENTS.md."""
+    import subprocess
+
+    from agentteams.frameworks.grok import parity_notices
+
+    calls: list[str] = []
+
+    def fake_run(cmd, **_kw):
+        calls.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0 if cmd[-1].startswith(".grok/") else 1)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    notices = parity_notices([], tmp_path / ".grok" / "agents", tmp_path)
+    assert calls == ["AGENTS.md", ".grok/rules/agentteams-grok-runtime.md"]
+    assert [n for n in notices if "gitignored" in n] == [
+        f"{tmp_path / '.grok/rules/agentteams-grok-runtime.md'}: the Grok rules file AGENTS.md points to is "
+        "gitignored; Grok may skip it (keep it tracked)."]
 
 
 def test_builder_render() -> None:
