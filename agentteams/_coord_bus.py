@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as _dt
 import hashlib
 import json
+import logging
 import os
 import re
 import uuid
@@ -14,6 +15,7 @@ from typing import Any
 from agentteams.atomicio import read_regular_nofollow, replace_no_follow
 from agentteams.sandbox_handoff import iso_week
 
+_LOG = logging.getLogger(__name__)
 _MSG_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _MAX_ENVELOPE_BYTES = 1_048_576
@@ -398,7 +400,8 @@ def claim_message(
         if clean_agent is not None:
             try:
                 preview = _read_bus_json(candidate)
-            except (OSError, ValueError):
+            except (OSError, ValueError) as exc:
+                _LOG.debug("skipping unreadable envelope %s: %s", candidate, exc)
                 continue
             target_agent = str(preview.get("to_agent") or "").strip()
             if target_agent and target_agent != clean_agent:

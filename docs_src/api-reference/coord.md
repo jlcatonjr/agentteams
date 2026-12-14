@@ -61,7 +61,7 @@ Decrypt an encrypted bilateral handoff Markdown body using RFC 9180 PQ-HPKE (and
 
 Return current metadata, `terminal` boolean, `last_seq`, `latest_event`, and `sha256` digest for `handoff_path`.
 
-### `list_inbox(coord_dir=None, *, team=None, include_terminal=False, bus_dir=None, active_only=False)`
+### `list_inbox(coord_dir=None, *, team=None, include_terminal=False, bus_dir=None, active_only=False, agent=None)`
 
 Return active handoffs from `<coord_dir>/active/` and (unless `active_only=True`) flat `<coord_dir>/` plus Maildir `new/` messages from `bus_dir`, filtered by `team` and excluding terminal statuses by default.
 
@@ -89,7 +89,7 @@ Write and fsync a `0o600` JSON envelope in `<bus_dir>/<recipient>/tmp/`, dedupli
 
 Decrypt an encrypted Maildir bus envelope, verify canonical header binding and optional/required `ML-DSA-87` sender signatures, and return decrypted `subject`/`body` with the Constitutional C-4 inert-data notice.
 
-### `claim_message(bus_dir, *, team, lease_seconds=300)`
+### `claim_message(bus_dir, *, team, lease_seconds=300, agent=None)`
 
 Atomically claim the oldest envelope from `<bus_dir>/<team>/new/` into `cur/` via `os.replace()` and record `claimed_at`, `lease_seconds`, and `attempt` lease metadata.
 

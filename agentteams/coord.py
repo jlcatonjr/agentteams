@@ -603,13 +603,8 @@ archive_legacy_terminal_handoffs = _coord_dispatch.archive_legacy_terminal_hando
 
 
 def list_inbox(
-    coord_dir: Path | None = None,
-    *,
-    team: str | None = None,
-    include_terminal: bool = False,
-    bus_dir: Path | None = None,
-    active_only: bool = False,
-    agent: str | None = None,
+    coord_dir: Path | None = None, *, team: str | None = None, include_terminal: bool = False,
+    bus_dir: Path | None = None, active_only: bool = False, agent: str | None = None,
 ) -> list[dict[str, Any]]:
     """Return active handoffs (plus Maildir ``new/`` bus messages) addressed to *team*."""
     clean_agent = _validate_slug(agent, "agent") if (agent is not None and agent.strip()) else None
@@ -657,14 +652,10 @@ def list_inbox(
                     continue
                 from_agent = str(payload.get("from_agent") or "").strip()
                 items.append({
-                    "source": "bus",
-                    "id": payload.get("id", msg_path.stem),
-                    "from": payload.get("from", ""),
-                    "to": payload.get("to", team),
-                    "date": payload.get("ts", ""),
-                    "status": payload.get("status", "open"),
-                    "subject": payload.get("subject", ""),
-                    "path": str(msg_path),
+                    "source": "bus", "id": payload.get("id", msg_path.stem),
+                    "from": payload.get("from", ""), "to": payload.get("to", team),
+                    "date": payload.get("ts", ""), "status": payload.get("status", "open"),
+                    "subject": payload.get("subject", ""), "path": str(msg_path),
                     **({"to_agent": to_agent} if to_agent else {}),
                     **({"from_agent": from_agent} if from_agent else {}),
                 })
@@ -678,13 +669,7 @@ generate_team_keys = _coord_crypto.generate_team_keys
 C4_DECRYPTED_NOTICE = _coord_crypto.C4_DECRYPTED_NOTICE
 
 
-def claim_message(
-    bus_dir: Path,
-    *,
-    team: str,
-    lease_seconds: int = 300,
-    agent: str | None = None,
-) -> dict[str, Any] | None:
+def claim_message(bus_dir: Path, *, team: str, lease_seconds: int = 300, agent: str | None = None) -> dict[str, Any] | None:
     """Atomically claim the oldest ``new/`` envelope into ``cur/`` with lease metadata."""
     return _coord_bus.claim_message(bus_dir, team=team, lease_seconds=lease_seconds, agent=agent)
 
@@ -885,14 +870,7 @@ def main(argv: list[str] | None = None) -> int:
                 log_csv=args.log_csv,
             )
         elif args.command == "inbox":
-            res = list_inbox(
-                args.dir,
-                team=args.team,
-                include_terminal=args.include_terminal,
-                bus_dir=args.bus_dir,
-                active_only=args.active_only,
-                agent=args.agent,
-            )
+            res = list_inbox(args.dir, team=args.team, include_terminal=args.include_terminal, bus_dir=args.bus_dir, active_only=args.active_only, agent=args.agent)
         elif args.command == "status":
             res = handoff_status(args.path)
         elif args.command == "archive":
@@ -913,17 +891,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if res.get("changed") else 2
         elif args.command == "enqueue":
             new_path = enqueue_message(
-                args.bus_dir,
-                recipient=args.recipient,
-                sender=args.sender,
-                subject=args.subject,
-                body=args.body,
-                handoff_id=args.handoff_id,
-                status=args.status,
-                directive_id=args.directive_id,
-                idempotency_key=args.idempotency_key,
-                to_agent=args.to_agent,
-                from_agent=args.from_agent,
+                args.bus_dir, recipient=args.recipient, sender=args.sender, subject=args.subject, body=args.body,
+                handoff_id=args.handoff_id, status=args.status, directive_id=args.directive_id,
+                idempotency_key=args.idempotency_key, to_agent=args.to_agent, from_agent=args.from_agent,
             )
             res = {"enqueued_path": str(new_path)}
         elif args.command == "claim":
