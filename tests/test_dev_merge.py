@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from tests._trust_root_helpers import commit_main
+
 from agentteams.cli import dev_merge as dm
 from agentteams.cli import exception_registry as er
 from tests._sandbox_gate_helpers import _keypair, _log, _retraction, _row
@@ -59,6 +61,7 @@ def _write(root: Path, doc: dict) -> Path:
     path = root / dm.AUTH_FILE_REL
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(doc, indent=2))
+    commit_main(root)
     return path
 
 
@@ -159,6 +162,8 @@ def test_the_operator_signs_the_file_in_place(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(ops, "_signing_preflight", lambda *_a, **_k: (str(keyfile), False))
     monkeypatch.setattr(ops, "_confirm", lambda *_a, **_k: True)
     assert dm.sign_file(path, team) == 0
+    assert "differs from the default branch" in (_load(root, team).problem or "")  # signed, not yet merged
+    commit_main(root)
     assert _load(root, team).problem is None
 
 

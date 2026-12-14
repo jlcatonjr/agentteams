@@ -692,6 +692,11 @@ The project root is the team dir's parent project, so the command works from any
 - The install's path and version change only by an operator-merged edit of this section, never by substituting a
   newer install informally.
 - This binds cooperative agents only. It does not stop a hostile process.
+- **From 1.5.4 the authorization and its verify key count only as merged on `main`** (`agentteams/cli/trust_root_base.py`):
+  the working-copy bytes must equal `origin/HEAD`'s. Sign or provision, then merge through the operator, then run
+  `--merge-pr`. The command also refuses from a linked worktree, a repository nested in another, or a checkout whose
+  `.git` is not a directory; the shared checkout meets all three. (The 1.3.2 install named above predates this check;
+  moving the pin to 1.5.4 is an operator-merged edit of this section.)
 
 ---
 
