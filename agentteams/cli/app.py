@@ -748,7 +748,10 @@ def _main_dispatch(
     if getattr(args, "doctor", False):
         from agentteams.doctor import run_doctor
         return run_doctor(getattr(args, "project", None))
-    if getattr(args, "ide", None) and not getattr(args, "description", None) and not getattr(args, "self_maintain", False):
+    if getattr(args, "ide", None) and (getattr(args, "description", None) or getattr(args, "self_maintain", False)):
+        print("Error: --ide runs on its own; it cannot be combined with --description or --self.", file=sys.stderr)
+        return 2
+    if getattr(args, "ide", None):
         from agentteams.ide_android_studio import run_ide_overlay
         return run_ide_overlay(
             args.ide,

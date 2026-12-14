@@ -450,7 +450,7 @@ def _android_studio(root: Path, *, platform_name: str | None = None) -> tuple[li
             lines.append(
                 f"  !  WARN .vscode/{', '.join(vscode_mcps)} detected: Android Studio reads "
                 "<PathManager.getConfigDir()>/mcp.json (IDE-global across all opened projects), not .vscode/mcp.json. "
-                "Set trust=false, explicit includeTools, and --team <slug> to limit cross-project exposure."
+                "Set trust=false, explicit includeTools, and a pinned team (AGENTTEAMS_COORD_TEAM) to limit cross-project exposure."
             )
 
     # 2. .aiexclude presence and Android secret patterns

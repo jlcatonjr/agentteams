@@ -6,7 +6,8 @@ Emits inert example configuration files under `<project>/.android-studio/` for A
 
 ## Public API
 
-- `render_mcp_example(team_slug: str | None = None) -> str` — returns canonical JSON for `.android-studio/mcp.agentteams.example.json` (`trust: false`, explicit `includeTools`, explicit `--team <slug>`, zero remote URLs).
-- `render_overlay_files(team_slug: str | None = None) -> dict[str, str]` — returns `{relative_posix_path: content}` for all inert overlay files (`mcp.agentteams.example.json`, `aiexclude.agentteams.example`, `README.md`).
+- `render_mcp_example(team_slug: str | None = None, project_root: Path | None = None) -> str` — returns the JSON for `.android-studio/mcp.agentteams.example.json`: `agentteams --serve-mcp coord --project <root>`, `trust: false`, an explicit `includeTools` allowlist, the team pinned through `AGENTTEAMS_COORD_TEAM`, zero remote URLs.
+- `check_team_slug(team_slug: str | None) -> str | None` — validates `--team-id` against `TEAM_SLUG_RE` (`ValueError` otherwise).
+- `render_overlay_files(team_slug: str | None = None, project_root: Path | None = None) -> dict[str, str]` — returns `{relative_posix_path: content}` for all inert overlay files (`mcp.agentteams.example.json`, `aiexclude.agentteams.example`, `README.md`).
 - `emit_android_studio_overlay(project_root: Path, *, team_slug: str | None = None, dry_run: bool = False) -> OverlayResult` — idempotently writes the inert overlay under `project_root/.android-studio/` (refuses symlinks and never writes outside `.android-studio/`).
 - `run_ide_overlay(ide: str, project: str | None = None, *, team_slug: str | None = None, dry_run: bool = False) -> int` — CLI handler for `--ide <ide>`.

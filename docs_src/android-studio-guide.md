@@ -31,7 +31,7 @@ Android Studio reads local MCP servers from its **IDE-global** configuration fil
 Because this file is IDE-global, any MCP server configured there is visible to **every** project opened in Android Studio. Always keep:
 - `"trust": false`
 - An explicit `"includeTools"` allowlist
-- Explicit `--team <slug>` binding
+- The team pinned through `AGENTTEAMS_COORD_TEAM` (from `--team-id`), and the server launched as `agentteams --serve-mcp coord --project <root>`
 - Zero remote URLs by default
 
 ## Exclusions (`.aiexclude`) & Scope Limits

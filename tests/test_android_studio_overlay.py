@@ -41,7 +41,66 @@ def test_mcp_example_schema_and_least_privilege(tmp_path: Path) -> None:
     assert set(srv.keys()).issubset(ALLOWED_MCP_SERVER_KEYS)
     assert srv["trust"] is False
     assert isinstance(srv["includeTools"], list) and len(srv["includeTools"]) > 0
-    assert "--team" in srv["args"] and "demo-team" in srv["args"]
+    assert srv["command"] == "agentteams"
+    assert srv["args"] == ["--serve-mcp", "coord", "--project", "<absolute-project-root>"]
+    assert srv["env"] == {"AGENTTEAMS_COORD_TEAM": "demo-team"}
+
+
+def test_mcp_example_matches_the_real_coord_server() -> None:
+    """The emitted launch is the catalogue's, and every allowed tool exists and needs no launch flag."""
+    from agentteams.ide_android_studio import DEFAULT_COORD_INCLUDE_TOOLS, render_mcp_example
+
+    catalogue = json.loads((Path(__file__).resolve().parents[1] / "agentteams/templates/mcp/agentteams-coord.json")
+                           .read_text(encoding="utf-8"))
+    srv = json.loads(render_mcp_example("demo", project_root=Path("/srv/app")))["mcpServers"]["agentteams-coord"]
+    assert srv["command"] == catalogue["command"]
+    assert srv["args"][:len(catalogue["args"])] == catalogue["args"]
+    assert srv["args"][-2:] == ["--project", str(Path("/srv/app").resolve())]
+    known = {t["name"] for t in catalogue["tools"]}
+    assert set(DEFAULT_COORD_INCLUDE_TOOLS) <= known
+    assert "coord_read_pointer" not in DEFAULT_COORD_INCLUDE_TOOLS   # needs --allow-peer-pointers
+
+
+@pytest.mark.parametrize("slug", ["--root=/", "Demo", "a b", "x" * 65, "-lead"])
+def test_bad_team_slug_is_refused(tmp_path: Path, slug: str) -> None:
+    """A malformed --team-id is refused before anything is written."""
+    with pytest.raises(ValueError, match="--team-id"):
+        emit_android_studio_overlay(tmp_path, team_slug=slug)
+    assert not (tmp_path / OVERLAY_DIR_NAME).exists()
+    rc = cli_main(["--ide", "android-studio", "--project", str(tmp_path), f"--team-id={slug}"])
+    assert rc == 2
+
+
+def test_symlinked_overlay_dir_is_refused(tmp_path: Path) -> None:
+    """A symlinked .android-studio/ is refused, and the CLI reports it with exit 2."""
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / OVERLAY_DIR_NAME).symlink_to(elsewhere)
+    with pytest.raises(ValueError, match="symlink"):
+        emit_android_studio_overlay(proj)
+    assert list(elsewhere.iterdir()) == []
+    assert cli_main(["--ide", "android-studio", "--project", str(proj)]) == 2
+
+
+def test_symlinked_overlay_file_is_refused(tmp_path: Path) -> None:
+    """A symlinked file inside .android-studio/ is refused, and its target is left alone."""
+    outside = tmp_path / "outside.json"
+    outside.write_text("keep\n", encoding="utf-8")
+    proj = tmp_path / "proj"
+    (proj / OVERLAY_DIR_NAME).mkdir(parents=True)
+    (proj / OVERLAY_DIR_NAME / MCP_EXAMPLE_NAME).symlink_to(outside)
+    with pytest.raises(ValueError, match="symlink"):
+        emit_android_studio_overlay(proj)
+    assert outside.read_text(encoding="utf-8") == "keep\n"
+
+
+def test_dry_run_writes_nothing(tmp_path: Path) -> None:
+    """--dry-run reports all three files and writes none."""
+    res = emit_android_studio_overlay(tmp_path, dry_run=True)
+    assert len(res.written) == 3 and res.dry_run
+    assert not (tmp_path / OVERLAY_DIR_NAME).exists()
 
 
 def test_inert_only_guarantee_does_not_touch_existing_aiexclude(tmp_path: Path) -> None:
@@ -128,3 +187,11 @@ def test_doctor_windows_host_with_sh_launcher_advises_wsl(tmp_path: Path) -> Non
     joined = "\n".join(lines)
     assert fails == 0
     assert "WSL" in joined
+
+
+def test_ide_with_description_is_refused(tmp_path: Path) -> None:
+    """--ide combined with --description fails loudly instead of being ignored."""
+    brief = tmp_path / "brief.json"
+    brief.write_text("{}\n", encoding="utf-8")
+    assert cli_main(["--ide", "android-studio", "--description", str(brief), "--project", str(tmp_path)]) == 2
+    assert not (tmp_path / OVERLAY_DIR_NAME).exists()
