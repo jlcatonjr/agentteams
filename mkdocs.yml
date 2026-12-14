@@ -72,6 +72,7 @@ nav:
           - Bridge CI automation: bridge-ci-automation-guide.md
           - Cross-repository coordination: cross-repository-coordination-guide.md
           - Collaborator repo monitoring: collaborator-repo-monitoring-guide.md
+          - Android Studio integration: android-studio-guide.md
       - Framework notes:
           - Claude Code and Copilot:
               - Cheat sheet (Claude Code): claude-code-cheat-sheet.md
@@ -271,6 +272,7 @@ nav:
               - carveout-checks: api-reference/carveout-checks.md
               - surface-matrix: api-reference/surface-matrix.md
               - doctor: api-reference/doctor.md
+              - ide-android-studio: api-reference/ide-android-studio.md
               - hygiene-rules: api-reference/hygiene-rules.md
               - fence-inject: api-reference/fence-inject.md
               - code-index: api-reference/code-index.md
