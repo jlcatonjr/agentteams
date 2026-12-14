@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Agent-level message addressing (`to_agent` / `from_agent`).** Added optional slug-validated `to_agent` and `from_agent` fields to `_coord_bus.enqueue_message`, `coord` CLI (`enqueue --to-agent/--from-agent`, `inbox --agent`, `claim --agent`), MCP `agentteams-coord` (`coord_enqueue`, `coord_inbox`, `coord_claim`), `hook_check` notices, and `dispatch_next` runner environment (`AGENTTEAMS_COORD_TO_AGENT` / `AGENTTEAMS_COORD_FROM_AGENT`).
 - **Daemon idle-wakeup reliability (`coord_daemon.py`, `coord_agy_hook.py`).** Eliminated head-of-line blocking in `poll_once()` when earlier `new/` messages are already recorded in `wakeups.json`, preserved non-empty `ls_address`/`project_id`/`conversation_id` in `active-session.json` across hook invocations, sanitized `to_agent` in `build_c4_wakeup_prompt()`, logged daemon wakeup/dispatch errors to `stderr`, and added `idle_wakeup`/`execute` options to `generate_launchd_plist()`.
+### docs (API reference: collab-watch, user verify keys and rules projection gaps)
+
+- **`collab_watch`.** Public-surface rows for `respond`, `respond_install`, `publish`, `publish_git`, `workspace`
+  and `snapshot`; the collab-watch command line (`build_parser`, `snapshot_config`, `respond`, `autosend-activate`) on
+  the `cli` page.
+- **`user_verify_keys`, `rules_projection`.** `read_anchor` and `write_anchor`; `CODEX_BUDGET_BYTES`,
+  `ANTIGRAVITY_BUDGET_BYTES` and `POINTER_AGENTS`.
 
 ### added (orphaned co-owner fences in the shared AGENTS.md)
 
