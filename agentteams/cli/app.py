@@ -161,6 +161,14 @@ def _main_dispatch(
         else:
             print(_coord.format_fleet_status_table(report))
         return 0
+    if getattr(args, "coord_dashboard", False):
+        from agentteams import coord_dashboard as _coord_dashboard
+        tf = Path(args.team_roots_file) if getattr(args, "team_roots_file", None) else None
+        return _coord_dashboard.serve_dashboard(
+            teams_file=tf,
+            port=int(getattr(args, "coord_dashboard_port", 8765)),
+            open_browser=not bool(getattr(args, "coord_dashboard_no_open", False)),
+        )
     if getattr(args, "coord_watch", None):
         from agentteams import coord as _coord
         res = _coord.watch_inbox(_coord.DEFAULT_BUS_DIR, team=args.coord_watch, once=True)
@@ -756,7 +764,7 @@ def _main_dispatch(
         print("Error: --ide runs on its own; it cannot be combined with --description or --self.", file=sys.stderr)
         return 2
     if getattr(args, "ide", None):
-        from agentteams.ide_android_studio import run_ide_overlay
+        from agentteams.ide_overlays import run_ide_overlay
         return run_ide_overlay(
             args.ide,
             getattr(args, "project", None),
