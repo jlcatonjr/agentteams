@@ -36,7 +36,8 @@ def _guard(tmp_path: Path, *, import_rc: int = 0, url: str = "", deployed: objec
     (stub / "osascript").write_text(f'#!/bin/bash\necho notified >> "{tmp_path}/notified.log"\nexit {notify_rc}\n',
                                     encoding="utf-8")
     (stub / "osascript").chmod(0o755)
-    py = tmp_path / "python"
+    py = tmp_path / "venv" / "bin" / "python"   # the isolated venv's interpreter (AGENTTEAMS_VULNSCAN_VENV below)
+    py.parent.mkdir(parents=True, exist_ok=True)
     py.write_text(_FAKE_PY, encoding="utf-8")
     py.chmod(0o755)
     state = tmp_path / "state"
@@ -47,7 +48,7 @@ def _guard(tmp_path: Path, *, import_rc: int = 0, url: str = "", deployed: objec
     proc = subprocess.run(
         ["/bin/bash", "-c", f'. "{_GUARD}"; install_guard daily "$GUARD_STATE"'],
         env={"PATH": f"{stub}:/usr/bin:/bin", "PY": str(py), "GUARD_STATE": str(state), "STATE": "/nonexistent-inherited", "FAKE_IMPORT_RC": str(import_rc),
-             "FAKE_URL": url, "HOME": str(tmp_path)},
+             "FAKE_URL": url, "HOME": str(tmp_path), "AGENTTEAMS_VULNSCAN_VENV": str(tmp_path / "venv")},
         capture_output=True, text=True, timeout=60)
     return proc.returncode, proc.stderr, state
 
@@ -131,7 +132,7 @@ def _wrapper(tmp_path: Path, script: Path, *args: str, guard: bool = True) -> su
         (inst / _STALE.name).unlink()
     (inst / "vulnscan-ensure-docker.sh").write_text("#!/bin/bash\necho 'READY stub'\n", encoding="utf-8")
     home = tmp_path / "home"
-    venv = home / ".local" / "pipx" / "venvs" / "agentteams" / "bin"
+    venv = home / ".local" / "pipx" / "venvs" / "agentteams-vulnscan" / "bin"
     venv.mkdir(parents=True, exist_ok=True)
     (venv / "python").write_text("#!/bin/bash\nexit 1\n", encoding="utf-8")   # no agentteams.vulnscan
     (venv / "python").chmod(0o755)
