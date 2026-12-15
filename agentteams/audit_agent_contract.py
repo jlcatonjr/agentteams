@@ -97,6 +97,7 @@ _UNTRUSTED_CONTENT_READERS: frozenset[str] = frozenset({
     "research-analyst",
     "technical-validator",
     "retrieval-integrator",
+    "ux-auditor",
 })
 
 #: Emitted path of the instruction-authority ordering (Tier 0-6), referenced by the pointer.

@@ -7,10 +7,12 @@ scanner that correctly handles YAML block-scalar values containing bare '---' li
 Public API
 ----------
 parse_yaml_front_matter(content) -> (yaml_text | None, body)
+unquote_yaml_scalar(raw) -> str
 FRONT_MATTER_MODEL_LINE_RE — a top-level ``model:`` key with its block-list items or continuation lines
 """
 
 from __future__ import annotations
+import json
 import re
 
 # Matches a YAML mapping key that opens a block scalar:
@@ -102,3 +104,34 @@ def parse_yaml_front_matter(content: str) -> tuple[str | None, str]:
 
     # No closing delimiter found.
     return None, content
+
+
+def unquote_yaml_scalar(raw: str) -> str:
+    """Unquote a single-line YAML scalar using stdlib primitives only.
+
+    Strips leading and trailing whitespace, then decodes double-quoted scalars
+    via ``json.loads`` (falling back to stripping the outer quotes on malformed
+    escapes) and single-quoted scalars by unescaping doubled ``''`` sequences.
+    Unquoted values are returned stripped.
+
+    Args:
+        raw: Raw scalar text extracted from a YAML mapping line.
+
+    Returns:
+        The unquoted string value.
+
+    Raises:
+        Nothing.
+    """
+    text = raw.strip()
+    if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            return text[1:-1]
+        if isinstance(parsed, str):
+            return parsed
+        return text[1:-1]
+    if len(text) >= 2 and text[0] == "'" and text[-1] == "'":
+        return text[1:-1].replace("''", "'")
+    return text
