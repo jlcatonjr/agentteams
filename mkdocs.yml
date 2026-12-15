@@ -73,6 +73,7 @@ nav:
           - Cross-repository coordination: cross-repository-coordination-guide.md
           - Collaborator repo monitoring: collaborator-repo-monitoring-guide.md
           - Android Studio integration: android-studio-guide.md
+          - Multi-IDE overlays: ide-overlays-guide.md
       - Framework notes:
           - Claude Code and Copilot:
               - Cheat sheet (Claude Code): claude-code-cheat-sheet.md
@@ -274,6 +275,7 @@ nav:
               - doctor: api-reference/doctor.md
               - orphan-fences: api-reference/orphan-fences.md
               - ide-android-studio: api-reference/ide-android-studio.md
+              - ide-overlays: api-reference/ide-overlays.md
               - hygiene-rules: api-reference/hygiene-rules.md
               - fence-inject: api-reference/fence-inject.md
               - code-index: api-reference/code-index.md
@@ -299,6 +301,7 @@ nav:
               - coord: api-reference/coord.md
               - coord_agy_hook: api-reference/coord-agy-hook.md
               - coord_daemon: api-reference/coord-daemon.md
+              - coord_dashboard: api-reference/coord-dashboard.md
               - hook_guard: api-reference/hook-guard.md
               - mcp_need: api-reference/mcp-need.md
               - mcp_catalog: api-reference/mcp-catalog.md

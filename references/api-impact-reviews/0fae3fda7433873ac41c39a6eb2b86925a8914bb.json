@@ -1,0 +1,8 @@
+{
+  "patch_id": "0fae3fda7433873ac41c39a6eb2b86925a8914bb",
+  "commit": "86082969ac496690449628011158497ca8a7f050",
+  "subject": "fix(storage): harden the Phase 2 SQLite modules after security review (not wired in)",
+  "impact": "14 symbols added, 3 symbols changed",
+  "note": "v1.6.0 release-prep review: all 20 API-affecting commits since v1.5.6 (coord R1-R5, multi-IDE overlays/dashboard, coord_ack completion notify, decision-log --include-prev-digest, Protocol v2 Phase A P1-P3, persistent task-owner routing P5, 3h/5m stale-session watchdog, and post-production validator) are additive/backward-compatible and verified by pytest + post-production validation.",
+  "recorded_at": "2026-12-15T15:29:17Z"
+}

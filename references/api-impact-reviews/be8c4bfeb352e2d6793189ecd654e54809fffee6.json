@@ -1,0 +1,8 @@
+{
+  "patch_id": "be8c4bfeb352e2d6793189ecd654e54809fffee6",
+  "commit": "5ad055bc350232d0b415c78b719b1608ba00e083",
+  "subject": "feat(collab-watch): autosend \u2014 post replies and push a new branch under a signed grant (off by default)",
+  "impact": "3 modules added, 56 symbols added, 4 symbols removed, 1 symbols changed, 1 schemas changed",
+  "note": "v1.6.0 release-prep review: all 20 API-affecting commits since v1.5.6 (coord R1-R5, multi-IDE overlays/dashboard, coord_ack completion notify, decision-log --include-prev-digest, Protocol v2 Phase A P1-P3, persistent task-owner routing P5, 3h/5m stale-session watchdog, and post-production validator) are additive/backward-compatible and verified by pytest + post-production validation.",
+  "recorded_at": "2026-12-15T15:29:17Z"
+}
