@@ -1,0 +1,8 @@
+{
+  "patch_id": "2d86402c52893a4e71ae6c9b71144ba5727c2f07",
+  "commit": "1d890f90e01c6f9342260d4bf5a411ad6c235d2a",
+  "subject": "chore(ci): satisfy changelog, cli-reference, module-doc, and code-hygiene ratchets",
+  "impact": "1 modules added, 8 symbols added, 5 symbols removed, 7 cli added, 2 cli removed",
+  "note": "v1.6.0 release-prep review: all 20 API-affecting commits since v1.5.6 (coord R1-R5, multi-IDE overlays/dashboard, coord_ack completion notify, decision-log --include-prev-digest, Protocol v2 Phase A P1-P3, persistent task-owner routing P5, 3h/5m stale-session watchdog, and post-production validator) are additive/backward-compatible and verified by pytest + post-production validation.",
+  "recorded_at": "2026-12-15T15:29:17Z"
+}
