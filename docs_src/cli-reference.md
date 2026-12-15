@@ -360,6 +360,12 @@ A backup of the output directory is created automatically before any writes. By 
 
 On a successful (non-dry-run) `--update`, AgentTeams writes a delivery receipt to `references/delivery-receipt.json` (schema: `agentteams/schemas/delivery-receipt.schema.json`) recording the project name, framework, manifest fingerprint, and fingerprint algorithm version of the delivered build. When no material drift is detected but the build-log baseline is stale (for example after a `FINGERPRINT_ALGO_VERSION` bump), the baseline is healed in place: the build-log is rewritten first, the delivery receipt is then written against the healed baseline (heal-first-attest-second), and `--update` prints `✓  Healed build-log baseline (no material drift; fingerprint refreshed).` after both writes complete. Receipt write failures warn on stderr but do not fail the run.
 
+### `--all-surfaces`
+
+Used with `--update` (e.g. `agentteams --description <brief> --project <dir> --all-surfaces --update --merge`): detects every installed agent surface directory under `--project` (or CWD) via the framework registry (`.github/agents`, `.claude/agents`, `.goose/recipes`, `.agents`, `.codex/agents`, `.grok/agents`, `.agents/agents`, `.agentteams-wasm/agents`) and updates all of them in a single run under the same `agentteams` version/commit. Disambiguates shared directories (such as `.github/agents` between `copilot-vscode` and `copilot-cli`) from `references/build-log.json`, skips symlinked or out-of-project paths, and cannot be combined with `--output`.
+
+When `--update` runs on a single `--framework` in a repository that also has other installed surfaces, AgentTeams emits an advisory warning on stderr whenever `references/build-log.json` `agentteams_version` differs across surfaces (suppressed under `--json`). `--doctor` reports the same cross-surface version drift under **Surface version drift**.
+
 ### `--prune`
 
 Used with `--update`: also delete agent files that are no longer part of the team taxonomy.

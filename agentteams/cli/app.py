@@ -800,9 +800,22 @@ def _main_dispatch(
     if not args.description:
         parser.error("--description is required (or use --self for self-maintenance)")
 
-    return run_generate(
+    if getattr(args, "all_surfaces", False):
+        from agentteams.cli.all_surfaces_switch import run_all_surfaces
+        return run_all_surfaces(
+            args,
+            strict_manual_placeholders,
+            migrate_exemption=migrate_exemption,
+            runner=run_generate,
+        )
+
+    rc = run_generate(
         args, strict_manual_placeholders, migrate_exemption=migrate_exemption
     )
+    if rc == 0:
+        from agentteams.cli.all_surfaces_switch import emit_single_surface_drift_warning
+        emit_single_surface_drift_warning(args)
+    return rc
 
 
 def _run_set_vulnscan(args: argparse.Namespace) -> int:

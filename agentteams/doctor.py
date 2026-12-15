@@ -546,6 +546,13 @@ def _ide_overlays(root: Path) -> tuple[list[str], int]:
     return lines, 0
 
 
+def _surface_version_drift(root: Path) -> tuple[list[str], int]:
+    """Report agentteams_version drift across installed agent surfaces."""
+    from agentteams.cli.all_surfaces_switch import surface_version_drift_lines
+
+    return surface_version_drift_lines(root)
+
+
 def run_doctor(project: str | None) -> int:
     """``--doctor``: print the cross-surface report for the project at *project* (else the working directory).
 
@@ -571,6 +578,7 @@ def run_doctor(project: str | None) -> int:
                 ("Hygiene rule ids", lambda: _hygiene_rule_ids(root)),
                 ("Signing governance", lambda: _signing_governance(root)),
                 ("Agentteams source", lambda: _agentteams_source(root)),
+                ("Surface version drift", lambda: _surface_version_drift(root)),
                 ("Constitutional gate", lambda: _constitutional_gate(root)),
                 ("Agent runtime (model / effort)", lambda: _agent_runtime(root, brief)),
                 ("Control-plane protection", lambda: (_control_plane_field(root, brief), 0)),

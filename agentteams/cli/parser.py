@@ -15,6 +15,7 @@ from typing import Any
 
 from agentteams import __version__
 from agentteams.capability_hints import AGENTTEAMS_GIT_SOURCE
+from agentteams.cli.all_surfaces_switch import add_all_surfaces_arguments
 from agentteams.cli.backup_switch import add_stale_and_backup_arguments
 from agentteams.cli.fleet_switch import add_fleet_arguments
 from agentteams.cli.goose_switch import add_goose_arguments
@@ -2054,6 +2055,7 @@ def _build_parser() -> argparse.ArgumentParser:
     add_stale_and_backup_arguments(parser)
 
     # -- Fleet update: run --update --merge across every workspace under a dir --
+    add_all_surfaces_arguments(parser)
     add_fleet_arguments(parser)
     add_sync_arguments(parser)
     add_agent_doc_sync_arguments(parser)
