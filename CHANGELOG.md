@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (`--enable-coord`: live Antigravity MCP config)
+
+- **`agentteams --enable-coord` now writes Antigravity's live coord MCP entry.** For each repository with an
+  `.agents/` directory it merges `agentteams-coord` into `.agents/mcp_config.json`, using the launch command of
+  `agentteams/templates/mcp/agentteams-coord.json` (`agentteams --serve-mcp coord --project .`, with
+  `AGENTTEAMS_COORD_TEAM`). No interpreter or home path, symlinks refused, `--dry-run` honoured, other servers kept,
+  idempotent. New public helper `antigravity_coord_mcp_entry`. The Antigravity plugin bundle stays deferred.
+
 ### changed (mass/wave update operator scripts: single upfront approval default)
 
 - **Generated templates and fleet-update docs (`sandbox-handoff.reference.template.md` `v=5`, `agent-updater.template.md`, `docs_src/update-lifecycle-guide.md`, `docs_src/cli-reference.md`).** Multi-repository / mass / wave update operator scripts now default to a **single upfront operator confirmation** covering the full wave (render + commit + push + PR creation on update branches), while preserving agent-session refusal, interactive TTY, fail-closed input/SHA-256/CLI version verification before confirmation, `WARN`/`REVIEW` review protection, and separate live operator approval per merge into `main` / `release/*`.
