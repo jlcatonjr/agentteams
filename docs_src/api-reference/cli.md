@@ -51,6 +51,7 @@ doc that hard-codes them goes stale the way this paragraph did. Run
 | `schema_cache.py` | Shared JSON-Schema validation plus a content-hash cache, so re-validating unchanged bytes is free. |
 | `goose_switch.py` | Glue for `--goose-source` / `--goose-model` / `--goose-show`. |
 | `backup_switch.py` | Glue for `--stale-check` / `--stale-remediate` / `--prune-backups` / `--backup-mirror`. |
+| `all_surfaces_switch.py` | Glue + dispatch for `--all-surfaces`, post-update single-surface drift warning (`emit_single_surface_drift_warning`), and `--doctor` cross-surface version drift (`surface_version_drift_lines`). |
 | `fleet_switch.py` | Glue for `--fleet` / `--fleet-frameworks` / `--fleet-report` / `--fleet-exclude` / `--fleet-skip-parent` / `--fleet-ignore-locks`. |
 | `package_switch.py` | Glue + dispatch for `--package-team` / `--package-source-framework`. |
 | `sync_switch.py` | Glue + dispatch for `--sync-init` / `--sync` / `--sync-since` / `--pin` / `--sync-refresh-instructions`. |
