@@ -6,6 +6,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### changed (AGENTS.md: governance sections first, so Antigravity's 24,000-byte read limit keeps the authorization rules)
+
+- `copilot-instructions.template.md` now puts the generator-fixed governance first, right after the title:
+  `constitutional_core`, the Constitutional Rules (the fenced `constitutional_rules_baseline` in a root
+  `AGENTS.md`), the four authorization fences (`toolchain_group_rule`, `github_management_rule`,
+  `dev_merge_rule`, `session_work_rule`) and `governed_workspace_term`. The brief-derived sections (overview,
+  directories, outputs, roster, tone, authority, source repositories), Style Rules and Project-Specific Rules
+  follow. The SECTION MANIFEST comment moved from the top to after the governance block.
+- Fence text is unchanged byte for byte (`constitutional_core` included), and no fence's `v=` changed: the
+  fence conventions raise `v=` for a content revision, and nothing reads `v=` for position.
+- On the five example teams, `session_work_rule` used to end at 26.8 to 29.0 KB, so Antigravity lost it. It now
+  ends at about 19.8 KB, and `governed_workspace_term` at about 20.7 KB. The total size is unchanged (the
+  reference team is still 28,529 B).
+- Generation now fails, before writing anything, when a rendered root `AGENTS.md` has an authorization fence
+  that ends past 24,000 bytes (`budget.authorization_fence_errors`). The total-size warning above 24,000 bytes
+  stays a warning.
+- The agents-md target still strips the SECTION MANIFEST comment, wherever it sits.
+
+**Migration.** Every deployed team reports template drift for its instruction file until it is updated.
+`--update --merge` does not reorder sections in an existing file: it replaces each fence's body in place, and
+adds only missing fences at their render position (`fences._insert_section_at_render_position`, "existing
+content is never reordered"). A deployed `AGENTS.md` therefore keeps its old order, and its authorization fences
+past 24,000 bytes, after a merge. The new hard error checks only the fresh render, so it does not block that
+update. To get the new order, move the governance fences up by hand (whole fences, markers included), or save
+the file's Project-Specific Rules text, remove the file and regenerate it.
+
 ### changed (mass/wave update operator scripts: single upfront approval default)
 
 - **Generated templates and fleet-update docs (`sandbox-handoff.reference.template.md` `v=5`, `agent-updater.template.md`, `docs_src/update-lifecycle-guide.md`, `docs_src/cli-reference.md`).** Multi-repository / mass / wave update operator scripts now default to a **single upfront operator confirmation** covering the full wave (render + commit + push + PR creation on update branches), while preserving agent-session refusal, interactive TTY, fail-closed input/SHA-256/CLI version verification before confirmation, `WARN`/`REVIEW` review protection, and separate live operator approval per merge into `main` / `release/*`.
