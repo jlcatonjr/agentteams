@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (`--all-surfaces` multi-surface `--update` & `--doctor` surface drift checks)
+
+- **`--all-surfaces` multi-surface `--update` and `--doctor` surface version drift checks (`agentteams/cli/all_surfaces_switch.py`, `agentteams/cli/app.py`, `agentteams/cli/parser.py`, `agentteams/doctor.py`).** Added `--all-surfaces` to `agentteams --update` so a single invocation updates all configured agent surfaces in a repository, and extended `agentteams --doctor` to detect and report version drift across surfaces.
+
 ### Added (`--enable-coord`: live Antigravity MCP config)
 
 - **`agentteams --enable-coord` now writes Antigravity's live coord MCP entry.** For each repository with an
