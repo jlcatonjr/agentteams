@@ -25,7 +25,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
-from agentteams import _coord_bus, _coord_dispatch, _coord_threads
+from agentteams import _coord_bus, _coord_dispatch, _coord_stale_watchdog, _coord_threads
 from agentteams._coord_team_discovery import default_teams_file, load_team_roots_file
 
 _LOG = logging.getLogger(__name__)
@@ -421,6 +421,9 @@ def poll_once(
     idle_wakeup: bool = False,
     wakeup_cooldown_seconds: float = DEFAULT_WAKEUP_COOLDOWN_SECONDS,
     wakeup_http_post: Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
+    stale_watchdog: bool = False,
+    stale_session_seconds: float = _coord_stale_watchdog.DEFAULT_STALE_SESSION_SECONDS,
+    stale_sweep_interval_seconds: float = _coord_stale_watchdog.DEFAULT_STALE_SWEEP_INTERVAL_SECONDS,
     now: float | None = None,
 ) -> list[dict[str, Any]]:
     """Run one non-blocking daemon sweep across *team_roots* (with SH-2 reclaim & SH-4 outbox drain)."""
@@ -564,6 +567,18 @@ def poll_once(
             _write_json_0600(_turn_state_path(bus_dir), turn_counts)
         results.append({"team": team, "action": "dispatch", **res})
 
+    if stale_watchdog:
+        stale_res = _coord_stale_watchdog.maybe_run_stale_sweep(
+            bus_dir,
+            team_roots,
+            stale_after_seconds=stale_session_seconds,
+            sweep_interval_seconds=stale_sweep_interval_seconds,
+            dry_run=dry_run,
+            http_post=wakeup_http_post,
+            now=current_ts,
+        )
+        results.extend(stale_res)
+
     return results
 
 
@@ -576,6 +591,7 @@ def generate_launchd_plist(
     grace_seconds: float = DEFAULT_GRACE_SECONDS,
     poll_interval: float = DEFAULT_POLL_INTERVAL,
     idle_wakeup: bool = False,
+    stale_watchdog: bool = True,
     execute: bool = False,
 ) -> str:
     """Return a user-level macOS ``launchd`` plist XML for ``agentteams.coord_daemon``."""
@@ -585,6 +601,8 @@ def generate_launchd_plist(
     extra_args = ""
     if idle_wakeup:
         extra_args += "\n    <string>--idle-wakeup</string>"
+    if stale_watchdog:
+        extra_args += "\n    <string>--stale-watchdog</string>"
     if execute:
         extra_args += "\n    <string>--execute</string>"
     return f"""<?xml version="1.0" encoding="UTF-8"?>
@@ -649,6 +667,23 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_WAKEUP_COOLDOWN_SECONDS,
         help="Per-team idle-session wakeup cooldown in seconds (default 60s)",
     )
+    ap.add_argument(
+        "--stale-watchdog",
+        action="store_true",
+        help="Run the 5-minute stale-session watchdog across all providers (pings sessions inactive >= --stale-hours)",
+    )
+    ap.add_argument(
+        "--stale-hours",
+        type=float,
+        default=3.0,
+        help="Inactivity threshold in hours before a session/message is considered stale (default 3.0)",
+    )
+    ap.add_argument(
+        "--stale-check-interval",
+        type=float,
+        default=_coord_stale_watchdog.DEFAULT_STALE_SWEEP_INTERVAL_SECONDS,
+        help="Interval in seconds between stale-session sweeps (default 300s / 5 minutes)",
+    )
     ap.add_argument("--emit-launchd-plist", action="store_true", help="Print user-level launchd plist and exit")
     args = ap.parse_args(argv)
 
@@ -663,6 +698,7 @@ def main(argv: list[str] | None = None) -> int:
                 grace_seconds=args.grace_seconds,
                 poll_interval=args.poll_interval,
                 idle_wakeup=args.idle_wakeup,
+                stale_watchdog=args.stale_watchdog or True,
                 execute=args.execute,
             )
         )
@@ -683,6 +719,9 @@ def main(argv: list[str] | None = None) -> int:
             quarantine_unsigned=args.quarantine_unsigned,
             idle_wakeup=args.idle_wakeup,
             wakeup_cooldown_seconds=args.wakeup_cooldown,
+            stale_watchdog=args.stale_watchdog,
+            stale_session_seconds=max(60.0, args.stale_hours * 3600.0),
+            stale_sweep_interval_seconds=max(10.0, args.stale_check_interval),
         )
         if args.once:
             print(json.dumps({"cycle": cycle, "results": res}, indent=2))
