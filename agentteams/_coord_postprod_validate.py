@@ -388,7 +388,7 @@ def run_all_checks(*, include_live: bool = False) -> dict[str, Any]:
         for name, fn in runners:
             try:
                 checks.append(fn())
-            except Exception as exc:
+            except (AssertionError, OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
                 checks.append({"check": name, "passed": False, "error": f"{type(exc).__name__}: {exc}"})
 
     if include_live:

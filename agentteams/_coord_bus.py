@@ -729,7 +729,8 @@ def expire_new_messages(
             continue
         try:
             payload = _read_bus_json(new_path)
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
+            _LOG.debug("skipping unreadable envelope during TTL sweep %s: %s", new_path, exc)
             continue
         if not is_expired(payload, ref_now):
             continue
@@ -739,7 +740,8 @@ def expire_new_messages(
         dest = dirs["dlq"] / new_path.name
         try:
             os.replace(new_path, dest)
-        except FileNotFoundError:
+        except FileNotFoundError as exc:
+            _LOG.debug("envelope vanished before TTL move %s: %s", new_path, exc)
             continue
         _fsync_dir(dirs["new"])
         _fsync_dir(dirs["dlq"])

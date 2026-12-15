@@ -362,7 +362,8 @@ def sweep_stale_sessions(
                     continue
                 try:
                     env = _coord_bus._read_bus_json(mpath)
-                except (OSError, ValueError):
+                except (OSError, ValueError) as exc:
+                    _LOG.debug("skipping unreadable envelope during stale sweep %s: %s", mpath, exc)
                     continue
                 if str(env.get("from") or "") == "coord-watchdog":
                     continue

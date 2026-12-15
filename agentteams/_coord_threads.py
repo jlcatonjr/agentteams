@@ -228,6 +228,7 @@ def find_eligible_new_messages(
     *,
     correlation_id: str = "",
     now: _dt.datetime | None = None,
+    error_types: tuple[type[BaseException], ...] = (OSError, ValueError),
 ) -> list[Path]:
     """Return eligible ``new/`` envelopes (skipping future ``not_before`` and expired TTL, optionally filtered by ``correlation_id``)."""
     from agentteams import _coord_bus
@@ -241,7 +242,8 @@ def find_eligible_new_messages(
             continue
         try:
             env = read_envelope(p)
-        except Exception:
+        except error_types as exc:
+            _LOG.debug("skipping unreadable envelope %s: %s", p, exc)
             continue
         if _coord_bus.is_not_before_future(env, ref_now) or _coord_bus.is_expired(env, ref_now):
             continue
