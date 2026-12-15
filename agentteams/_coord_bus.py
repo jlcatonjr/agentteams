@@ -198,6 +198,8 @@ def enqueue_message(
     artifacts: list[dict[str, str]] | None = None,
     to_agent: str = "",
     from_agent: str = "",
+    in_reply_to: str = "",
+    is_ack_reply: bool = False,
 ) -> Path:
     """Atomically deliver a ``0o600`` JSON envelope via the Maildir staging dir -> ``new/`` with fsync and dedup."""
     from agentteams import _coord_crypto, coord
@@ -208,8 +210,11 @@ def enqueue_message(
     clean_from_agent = coord._validate_slug(from_agent, "from_agent") if from_agent.strip() else ""
     clean_status = coord._validate_status(status)
     clean_key = idempotency_key.strip()
+    clean_in_reply_to = _validate_msg_id(in_reply_to) if in_reply_to.strip() else ""
     clean_artifacts = _validate_artifacts(artifacts)
-    coord._assert_opsec(subject, body, handoff_id, directive_id, clean_key, clean_to_agent, clean_from_agent)
+    coord._assert_opsec(
+        subject, body, handoff_id, directive_id, clean_key, clean_to_agent, clean_from_agent, clean_in_reply_to
+    )
 
     team_dir = bus_dir / clean_recipient
     dirs = _ensure_maildir(team_dir)
@@ -249,6 +254,8 @@ def enqueue_message(
         **({"artifacts": clean_artifacts} if clean_artifacts else {}),
         **({"to_agent": clean_to_agent} if clean_to_agent else {}),
         **({"from_agent": clean_from_agent} if clean_from_agent else {}),
+        **({"in_reply_to": clean_in_reply_to} if clean_in_reply_to else {}),
+        **({"is_ack_reply": True} if is_ack_reply else {}),
     }
 
     if use_enc:
@@ -470,6 +477,11 @@ def quarantine_message(bus_dir: Path, *, team: str, msg_path: Path) -> Path:
     return dest
 
 
+TERMINAL_OR_BLOCKED_OUTCOMES: frozenset[str] = frozenset(
+    {"resolved-pending-merge", "closed", "blocked"}
+)
+
+
 def ack_message(
     bus_dir: Path,
     *,
@@ -477,8 +489,10 @@ def ack_message(
     msg_id: str,
     receipt_dir: Path | None = None,
     outcome: str = "closed",
+    notify_sender: bool = True,
+    reply_body: str = "",
 ) -> dict[str, Any]:
-    """Move a claimed message from ``cur/`` to ``done/`` and optionally write a durable receipt."""
+    """Move a claimed message from ``cur/`` to ``done/``, optionally writing a receipt and notifying sender."""
     from agentteams import coord
 
     clean_team = coord._validate_slug(team, "team")
@@ -525,9 +539,48 @@ def ack_message(
         replace_no_follow(receipt_path, receipt_text)
         _fsync_dir(out_dir)
 
+    notified_sender: str | None = None
+    reply_msg_id: str | None = None
+    orig_sender = str(payload.get("from") or "").strip()
+    if (
+        notify_sender
+        and clean_outcome in TERMINAL_OR_BLOCKED_OUTCOMES
+        and not bool(payload.get("is_ack_reply"))
+        and orig_sender
+        and orig_sender != clean_team
+    ):
+        try:
+            clean_orig_sender = coord._validate_slug(orig_sender, "from")
+        except ValueError:
+            clean_orig_sender = ""
+        if clean_orig_sender:
+            orig_subject = str(payload.get("subject") or clean_id).strip()
+            orig_handoff = str(payload.get("handoff_id") or "").strip()
+            reply_subject = f"[{clean_outcome}] Re: {orig_subject}"[:300]
+            final_reply_body = (
+                reply_body.strip()
+                or f"Message `{clean_id}` acknowledged by `{clean_team}` with outcome `{clean_outcome}`."
+            )
+            reply_path = enqueue_message(
+                bus_dir,
+                recipient=clean_orig_sender,
+                sender=clean_team,
+                subject=reply_subject,
+                body=final_reply_body,
+                handoff_id=orig_handoff,
+                status=clean_outcome,
+                idempotency_key=f"ack-reply:{clean_team}:{clean_id}:{clean_outcome}",
+                in_reply_to=clean_id,
+                is_ack_reply=True,
+            )
+            notified_sender = clean_orig_sender
+            reply_msg_id = reply_path.stem
+
     return {
         "id": clean_id,
         "status": clean_outcome,
         "done_path": str(done_path),
         "receipt_path": str(receipt_path) if receipt_path is not None else None,
+        "notified_sender": notified_sender,
+        "reply_msg_id": reply_msg_id,
     }
