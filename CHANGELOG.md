@@ -14,6 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Codex role-gate warning & cross-surface glob preservation (`frameworks/codex.py`, `frameworks/_agents_dir_rewrite.py`).** `_READING_UNDER_ROLE_GATE` retains the explicit `sandbox_mode` non-enforcement warning, and `_OTHER_SURFACE_RE` preserves standalone `.github/agents/*.agent.md` globs from being rewritten to `.codex/agents/*.agent.md`.
 - **`--doctor` hardening regression checks (`doctor.py`).** Added a `Hardening regressions` section flagging missing `.goose/sandbox.sb` control-plane denies, missing `.claude/settings.hooks.example.json` `deny`/`denyWrite` entries, and widened `.goose/recipes/team-builder.yaml` tool grants.
 
+### Added (`--enable-coord`: live Antigravity MCP config)
+
+- **`agentteams --enable-coord` now writes Antigravity's live coord MCP entry.** For each repository with an
+  `.agents/` directory it merges `agentteams-coord` into `.agents/mcp_config.json`, using the launch command of
+  `agentteams/templates/mcp/agentteams-coord.json` (`agentteams --serve-mcp coord --project .`, with
+  `AGENTTEAMS_COORD_TEAM`). No interpreter or home path, symlinks refused, `--dry-run` honoured, other servers kept,
+  idempotent. New public helper `antigravity_coord_mcp_entry`. The Antigravity plugin bundle stays deferred.
+
 ## [1.6.0] - 2026-12-15
 
 ### Added (coord Protocol v2 Phase A, persistent task-owner sessions, 3h/5m stale-session watchdog & post-production validator)
