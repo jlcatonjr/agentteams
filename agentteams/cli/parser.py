@@ -234,7 +234,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Upgrade the target team's references/security-decisions.log.csv header to the signing "
              "schema, then exit (no render). Existing columns stay in place; the missing columns of "
              "decision_log.SIGNED_DECISION_COLUMNS are appended, except prev_digest (chaining stays "
-             "opt-in); text_digest, which binds a signed row's conditions and evidence, is added empty and "
+             "opt-in unless --include-prev-digest is also passed); text_digest, which binds a signed row's conditions and evidence, is added empty and "
              "filled by --sign-decision on new rows. The header line is rewritten; each data line keeps its bytes as a prefix, and a row "
              "narrower than the new header gets empty cells appended (signed payloads unchanged; a torn "
              "row is refused). Backed "
@@ -243,6 +243,13 @@ def _build_parser() -> argparse.ArgumentParser:
              "every live unsigned PASS, CONDITIONAL PASS or HALT-RETRACTED row stops clearing: --dry-run "
              "lists them by line and action, and a real run prints them and requires --yes. Works with "
              "--self or --description, --framework, --output, --dry-run and --json.",
+    )
+    parser.add_argument(
+        "--include-prev-digest",
+        action="store_true",
+        dest="include_prev_digest",
+        help="With --migrate-decision-log: also append prev_digest (empty on existing rows so signed "
+             "payloads stay unchanged) for ledgers that require the full 24-column hash-chained schema.",
     )
     parser.add_argument(
         "--check",

@@ -144,18 +144,25 @@ class MigrationPlan:
         }
 
 
-def missing_signing_columns(columns: list[str]) -> list[str]:
-    """Return the signing columns *columns* lacks, in signed-schema order, never ``prev_digest``.
+def missing_signing_columns(columns: list[str], *, include_prev_digest: bool = False) -> list[str]:
+    """Return the signing columns *columns* lacks, in signed-schema order.
+
+    ``prev_digest`` is excluded by default so hash chaining stays opt-in; pass
+    ``include_prev_digest=True`` to append it empty for logs (such as researchteam survey
+    ledgers) that require the full 24-column schema.
 
     Args:
         columns: A decisions-log header's column names.
+        include_prev_digest: When True, include ``prev_digest`` if absent.
 
     Returns:
         Each :data:`~agentteams.cli.decision_log.SIGNED_DECISION_COLUMNS` entry absent from
-        *columns* (compared stripped), excluding :data:`EXCLUDED_COLUMNS`.
+        *columns* (compared stripped), excluding :data:`EXCLUDED_COLUMNS` unless
+        *include_prev_digest* is True.
     """
     present = {c.strip() for c in columns}
-    return [c for c in SIGNED_DECISION_COLUMNS if c not in present and c not in EXCLUDED_COLUMNS]
+    excluded = frozenset() if include_prev_digest else EXCLUDED_COLUMNS
+    return [c for c in SIGNED_DECISION_COLUMNS if c not in present and c not in excluded]
 
 
 def _split_header(raw: bytes, log_path: Path) -> tuple[bytes, bytes, bytes]:
@@ -379,7 +386,7 @@ def _assert_payloads_unchanged(old_bytes: bytes, new_bytes: bytes, log_path: Pat
         raise DecisionLogMigrationError(f"migrating {log_path} would change a row's signed payload; refusing")
 
 
-def plan_migration(log_path: Path) -> MigrationPlan:
+def plan_migration(log_path: Path, *, include_prev_digest: bool = False) -> MigrationPlan:
     """Work out the migration of one decisions log, writing nothing.
 
     Args:
@@ -405,7 +412,7 @@ def plan_migration(log_path: Path) -> MigrationPlan:
         kind = _security_decision_schema_kind(columns)
     except RuntimeError as exc:
         raise DecisionLogMigrationError(f"{log_path}: unknown header schema; {exc}") from exc
-    added = missing_signing_columns(columns)
+    added = missing_signing_columns(columns, include_prev_digest=include_prev_digest)
     records = _records(rest, log_path)
     if not added:
         padded_rest, padded = _pad_records(rest, records, columns, log_path)
@@ -494,7 +501,10 @@ def _print_plan(plan: MigrationPlan, *, dry_run: bool) -> None:
     tag = "[DRY RUN] " if dry_run else ""
     print(f"  {tag}migrate-decision-log → {plan.log_path} ({plan.schema_kind} header)")
     if plan.added_columns:
-        print(f"    header: + {', '.join(plan.added_columns)}  (prev_digest is never added)")
+        note = ("(prev_digest added empty; new signed rows will hash-chain)"
+                if "prev_digest" in plan.added_columns
+                else "(prev_digest is never added)")
+        print(f"    header: + {', '.join(plan.added_columns)}  {note}")
     if plan.padded_lines:
         print(f"    pads {len(plan.padded_lines)} short row(s) with empty cells (signed payloads unchanged)")
     if not plan.revoked:
@@ -535,7 +545,10 @@ def run_migrate_decision_log(args: argparse.Namespace) -> int:
     """
     try:
         team_dir = resolve_team_dir(args)
-        plan = plan_migration(team_dir / DECISION_LOG_REL)
+        plan = plan_migration(
+            team_dir / DECISION_LOG_REL,
+            include_prev_digest=bool(getattr(args, "include_prev_digest", False)),
+        )
     except DecisionLogMigrationError as exc:
         print(f"[MIGRATE-DECISION-LOG] refused: {exc}", file=sys.stderr)
         return 1
