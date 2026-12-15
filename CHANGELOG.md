@@ -10,6 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Shipped `ux-auditor` domain archetype and conditional `references/experiential-ux.reference.md` (`agentteams/templates/domain/ux-auditor.template.md`, `agentteams/templates/universal/experiential-ux.reference.template.md`, `agentteams/analyze.py`, `agentteams/output_plan.py`, `agentteams/schemas/project-description.schema.json`).** Added a read-only (`tools: ['read', 'search']`, `user-invocable: false`) UX auditor backed by the provisional experiential-UX pattern catalogue (`XA` WCAG 2.2 A/AA as S1, `XE-01`–`XE-05` interim S2 cap with mandatory `@security` routing). Selected via explicit `user_facing_surfaces` opt-in in the brief or guarded UI-surface + interaction keyword co-occurrence (`html`, `report`, and `cli` alone never select it), implying `technical-validator`. Emits the reference and conditional orchestrator, workstream-expert (`ux_brief`), workflow-gate, and terse-mode hooks only when `ux-auditor` is selected, keeping non-UX teams byte-identical. Registered in `audit_agent_contract._UNTRUSTED_CONTENT_READERS`, `audit._CONDITIONAL_ARCHETYPES`, `graph`, `graph_inputs`, `manifest_format`, `gate_catch_ledger`, and `template-chapter-audit.csv`, and bound `references/docs-site-ux-rubric.reference.md` §7–§8 to the shipped archetype.
 
+### Fixed
+
+- **`agentteams --enable-coord` writes a portable `.mcp.json` coord entry (`agentteams/cli/enable_coord.py`).**
+  The Claude `.mcp.json` `agentteams-coord` entry now uses the launch command of
+  `agentteams/templates/mcp/agentteams-coord.json` (`agentteams --serve-mcp coord --project .`) with the team
+  pinned through `AGENTTEAMS_COORD_TEAM`, instead of `sys.executable` (an absolute interpreter path that leaked a
+  home path into a file that may be committed). An existing entry in the old form is replaced in place,
+  idempotently, and other servers are kept. New public helper `coord_mcp_entry(team_id)`.
+
 ### Added (`--enable-coord`: live Antigravity MCP config)
 
 - **`agentteams --enable-coord` now writes Antigravity's live coord MCP entry.** For each repository with an
@@ -17,6 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `agentteams/templates/mcp/agentteams-coord.json` (`agentteams --serve-mcp coord --project .`, with
   `AGENTTEAMS_COORD_TEAM`). No interpreter or home path, symlinks refused, `--dry-run` honoured, other servers kept,
   idempotent. New public helper `antigravity_coord_mcp_entry`. The Antigravity plugin bundle stays deferred.
+### fixed (instruction budget scan: unreadable files are reported, not counted as 0 bytes)
+
+- `budget.scan_instruction_budgets` (used by `--doctor`) now reports a root `AGENTS.md` or `.agents/rules/*.md`
+  file it cannot read as a warning finding. Before, it counted the file as 0 bytes and said nothing, so an
+  unreadable oversized file passed the size check.
+- `budget.agents_md_budget_warning` raises `TypeError` when `text` is not a string, and its docstring now says
+  that an authorization fence ending past the budget fails generation (#764).
 
 ## [1.6.0] - 2026-12-15
 
