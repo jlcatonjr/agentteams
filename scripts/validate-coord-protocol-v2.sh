@@ -27,4 +27,5 @@ if [[ -z "${PY_BIN}" ]]; then
 fi
 
 echo "==> Running agentteams-coord Protocol v2 post-production validation (${PY_BIN})"
-PYTHONPATH="${REPO_ROOT}" "${PY_BIN}" -m agentteams._coord_postprod_validate "$@"
+cd "${REPO_ROOT}"
+PYTHONPATH="${REPO_ROOT}${PYTHONPATH:+:${PYTHONPATH}}" "${PY_BIN}" -m agentteams._coord_postprod_validate "$@"
