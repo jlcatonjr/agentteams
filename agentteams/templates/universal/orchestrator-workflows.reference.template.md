@@ -448,6 +448,7 @@ carry an appended handoff:
 **Trigger:** "Update adjacent repo" / "Notify neighboring project" / "Cross-repo impact" / Any workflow step that writes outside this project's output directory
 
 - File-backed handoffs across sessions, harnesses, or repositories follow `references/cross-agent-coordination.reference.md` and `references/handoff-request.template.md`.
+- **Completion notification (mandatory).** When a task assigned through `agentteams-coord` is completed, blocked, or has a PR open, notify the assigning team before closing the turn. Use `coord_ack` with outcome `resolved-pending-merge`, `closed` or `blocked` and a `reply_body` (commit or PR, verification result, or the blocker). If the result's `reply.notified` is false, send a `coord_enqueue` carrying the same `handoff_id` instead. An ack reply or other status report is not a task: never answer it. Detail: `references/cross-agent-coordination.reference.md` §5, "Mandatory Completion Notification".
 
 1. Invoke `@repo-liaison` → Protocol 1 (Assess Cross-Repository Impact); receive Impact Report
 2. Review Impact Report — decide which updates are approved

@@ -697,10 +697,6 @@ def _dispatch_inner(
         msg_id = _validate_msg_id(arguments.get("msg_id"))
         outcome = _validate_status(arguments.get("outcome", "closed"))
         write_receipt = _opt_bool(arguments, "write_receipt", False)
-        notify_sender = _opt_bool(arguments, "notify_sender", True)
-        reply_body = _opt_str(arguments, "reply_body", max_len=MAX_BODY_CHARS)
-        if reply_body:
-            _assert_opsec(reply_body)
         team_root = _root_for_team(root, cfg, team)
         if write_receipt and team_root is None:
             raise ToolError("write_receipt requires a matching workspace --root for this team")
@@ -713,6 +709,17 @@ def _dispatch_inner(
             raise ToolError(f"claimed message {msg_id!r} not found in cur/")
 
         payload = _read_envelope(cur_path)
+        notify_sender: bool | None = _opt_bool(arguments, "notify_sender") if "notify_sender" in arguments else None
+        reply_body = _opt_str(arguments, "reply_body", max_len=MAX_BODY_CHARS)
+        _assert_opsec(reply_body)
+        reply_refused = ""
+        reply_to, _skip = _coord_bus._plan_ack_reply(payload, team=team, outcome=outcome, notify_sender=notify_sender)
+        if reply_to:
+            if cfg.allowed_teams is not None and reply_to not in cfg.allowed_teams:
+                # The allowlist bounds every Maildir this server writes to, replies included.
+                notify_sender, reply_refused = False, "sender is outside --allowed-teams"
+            else:
+                _ensure_bus_safe(cfg.bus_dir, reply_to)
         receipt_dir: Path | None = None
         if write_receipt and team_root is not None:
             receipt_dir = _check_no_symlinks_under(team_root, ("references", "cross-orchestrator-requests"))
@@ -731,6 +738,9 @@ def _dispatch_inner(
             )
         except (OSError, ValueError) as exc:
             raise ToolError(str(exc)) from None
+        reply = dict(res.get("reply") or {})
+        if reply_refused:
+            reply["reason"] = reply_refused
         if outcome in ("closed", "resolved-pending-merge"):
             tkey = _coord_threads.resolve_thread_key(payload)
             if tkey:
@@ -739,6 +749,7 @@ def _dispatch_inner(
             "id": res["id"],
             "status": res["status"],
             "receipt_written": res.get("receipt_path") is not None,
+            "reply": reply,
             "notified_sender": res.get("notified_sender"),
             "reply_msg_id": res.get("reply_msg_id"),
         }

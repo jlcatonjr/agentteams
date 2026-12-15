@@ -5,7 +5,7 @@
 
 - Modules mapped: **607**
 - Packages: **15**
-- Internal import edges: **2399**
+- Internal import edges: **2400**
 - Distinct external dependencies: **12**
 
 ---
@@ -60,7 +60,7 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams._archetype_placeholders` | — | `agentteams.cli.render_pipeline`, `agentteams.enrich._fills` |
 | `agentteams._bus_db` | `agentteams._coord_team_discovery`, `agentteams._local_db` | — |
 | `agentteams._bwrap_survivors` | `agentteams._sandbox_profiles` | `agentteams.confinement` |
-| `agentteams._coord_bus` | `agentteams._coord_crypto`, `agentteams.atomicio`, `agentteams.coord`, `agentteams.sandbox_handoff` | `agentteams._coord_dispatch`, `agentteams._coord_postprod_validate`, `agentteams._coord_stale_watchdog`, `agentteams._coord_threads`, `agentteams.coord`, `agentteams.coord_daemon`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers.coord` |
+| `agentteams._coord_bus` | `agentteams._coord_crypto`, `agentteams.atomicio`, `agentteams.coord`, `agentteams.sandbox_handoff` | `agentteams._coord_dispatch`, `agentteams._coord_postprod_validate`, `agentteams._coord_stale_watchdog`, `agentteams._coord_threads`, `agentteams.coord`, `agentteams.coord_daemon`, `agentteams.coord_dashboard`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers.coord` |
 | `agentteams._coord_crypto` | `agentteams.atomicio`, `agentteams.coord` | `agentteams._coord_bus`, `agentteams._coord_dispatch`, `agentteams._coord_postprod_validate`, `agentteams.coord` |
 | `agentteams._coord_dispatch` | `agentteams._coord_bus`, `agentteams._coord_crypto`, `agentteams._coord_team_discovery`, `agentteams.atomicio`, `agentteams.cli.management_directives`, `agentteams.coord` | `agentteams.coord`, `agentteams.coord_agy_hook`, `agentteams.coord_daemon`, `agentteams.mcp_servers.coord` |
 | `agentteams._coord_fleet` | `agentteams._coord_team_discovery`, `agentteams.coord_daemon` | `agentteams.coord` |
@@ -264,7 +264,7 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.coord` | `agentteams._coord_bus`, `agentteams._coord_crypto`, `agentteams._coord_dispatch`, `agentteams._coord_fleet`, `agentteams._coord_team_discovery`, `agentteams.atomicio`, `agentteams.sandbox_handoff` | `agentteams._coord_bus`, `agentteams._coord_crypto`, `agentteams._coord_dispatch`, `agentteams.analyze`, `agentteams.cli.app`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers.coord` |
 | `agentteams.coord_agy_hook` | `agentteams._coord_dispatch`, `agentteams._coord_team_discovery` | — |
 | `agentteams.coord_daemon` | `agentteams._coord_bus`, `agentteams._coord_dispatch`, `agentteams._coord_stale_watchdog`, `agentteams._coord_team_discovery`, `agentteams._coord_threads` | `agentteams._coord_fleet`, `agentteams._coord_postprod_validate`, `agentteams._coord_stale_watchdog`, `agentteams.coord_dashboard` |
-| `agentteams.coord_dashboard` | `agentteams._coord_team_discovery`, `agentteams._ide_launcher`, `agentteams.coord_daemon` | `agentteams.cli.app` |
+| `agentteams.coord_dashboard` | `agentteams._coord_bus`, `agentteams._coord_team_discovery`, `agentteams._ide_launcher`, `agentteams.coord_daemon` | `agentteams.cli.app` |
 | `agentteams.copilot_body_limit` | `agentteams.frameworks.copilot_vscode`, `agentteams.user_regions`, `agentteams.yaml_frontmatter` | `agentteams.cli.generate_helpers`, `agentteams.doctor` |
 | `agentteams.data.agentteams-runner-mcp` | — | — |
 | `agentteams.data.agentteams-wasm-mcp` | — | — |
@@ -3707,6 +3707,7 @@ digraph "agentteams architecture" {
       "path": "agentteams/coord_dashboard.py",
       "is_package": false,
       "imports_internal": [
+        "agentteams._coord_bus",
         "agentteams._coord_team_discovery",
         "agentteams._ide_launcher",
         "agentteams.coord_daemon"
@@ -12731,6 +12732,10 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.coord_daemon",
       "target": "agentteams._coord_threads"
+    },
+    {
+      "source": "agentteams.coord_dashboard",
+      "target": "agentteams._coord_bus"
     },
     {
       "source": "agentteams.coord_dashboard",

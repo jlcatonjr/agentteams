@@ -375,6 +375,8 @@ Each section's procedure is in `{TEAM_AGENTS_DIR}/references/orchestrator-workfl
 
 **Trigger:** "Update adjacent repo" / "Notify neighboring project" / "Cross-repo impact" / Any workflow step that writes outside this project's output directory
 
+**Mandatory:** report an `agentteams-coord` task's completion, block or PR to its assigner (`coord_ack` + `reply_body`; coordination reference §5).
+
 ### Workflow 10: Plan Documentation and Review
 
 **Trigger:** "Show plan status" / "Review plan progress" / "Update plan steps"
