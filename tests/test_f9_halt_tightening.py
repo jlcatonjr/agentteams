@@ -123,13 +123,20 @@ def test_end_to_end_dry_run_plan_matches(tmp_path):
 
 
 def test_end_to_end_tampered_fence_still_halts_and_names_the_remedy(tmp_path, capsys):
+    from agentteams import shrink_allow
+    from agentteams.cli.exit_codes import _finalize_exit_code
+    import argparse
+
     root, backup = tmp_path / "agents", tmp_path / "backup"
     tampered = ON.replace("Routine GitHub work", "All GitHub work, merges included,")
     target = _deploy(root, tampered, {_REL: {SID: fb.digest(ON)}})
     result = _halt_run(root, backup)
     assert str(target) in result.shrink_blocked
+    assert str(target) not in result.unchanged
     assert "All GitHub work, merges included," in target.read_text(encoding="utf-8")
-    assert f"--shrink-allow {_REL}:{SID}" in capsys.readouterr().err
+    expected_key = shrink_allow.key(_REL, SID, tampered)
+    assert f"--shrink-allow {expected_key}" in capsys.readouterr().err
+    assert _finalize_exit_code(result, argparse.Namespace(dry_run=False, fail_on_legacy_skip=False)) == 1
 
 
 def test_end_to_end_no_backup_means_no_release(tmp_path):
@@ -137,3 +144,49 @@ def test_end_to_end_no_backup_means_no_release(tmp_path):
     target = _deploy(root, ON, {_REL: {SID: fb.digest(ON)}})
     result = _halt_run(root, None)
     assert str(target) in result.shrink_blocked
+    assert str(target) not in result.unchanged
+
+
+def test_end_to_end_github_management_true_to_false_under_halt(tmp_path):
+    """Step 1 regression check: switching github_management True -> False under halt lands cleanly via baseline."""
+    from agentteams import analyze, render
+
+    root = Path(__file__).resolve().parents[1]
+    brief_path = root / "examples" / "software-project" / "brief.json"
+    templates_dir = root / "agentteams" / "templates"
+    base_desc = json.loads(brief_path.read_text(encoding="utf-8"))
+    out = tmp_path / ".github" / "agents"
+    backup = tmp_path / "backup"
+
+    manifest_on = analyze.build_manifest({**base_desc, "github_management": True}, framework="copilot-vscode")
+    rendered_on = render.render_all(manifest_on, templates_dir=templates_dir)
+    emit.emit_all(rendered_on, output_dir=out, overwrite=True, yes=True)
+
+    # Record fence_baseline as build_team._write_run_log does on initial generate.
+    import build_team
+    build_team._write_run_log(
+        manifest_on,
+        emit.EmitResult(
+            written=[str(emit._resolve_path(out, rel)) for rel, _ in rendered_on],
+            template_fence_digests={
+                rel: fb.block_digests(emit._normalize_generated_content(rel, body))
+                for rel, body in rendered_on
+            },
+        ),
+        out,
+    )
+
+    manifest_off = analyze.build_manifest({**base_desc, "github_management": False}, framework="copilot-vscode")
+    rendered_off = render.render_all(manifest_off, templates_dir=templates_dir)
+    res = emit.emit_all(
+        rendered_off,
+        output_dir=out,
+        merge=True,
+        yes=True,
+        shrink_policy="halt",
+        backup_path=backup,
+    )
+    inst = (tmp_path / ".github" / "copilot-instructions.md").read_text(encoding="utf-8")
+    assert "not authorized by default" in inst
+    assert "authorized for this team by default" not in inst
+    assert str(tmp_path / ".github" / "copilot-instructions.md") not in res.shrink_blocked

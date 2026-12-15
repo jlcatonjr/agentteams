@@ -32,6 +32,7 @@ from agentteams.atomicio import (  # noqa: F401 — re-exported for callers/test
 )
 from agentteams.user_regions import merge_carry as _merge_carry, overwrite_carry as _overwrite_carry
 from agentteams.project_text_carry import carry_project_text
+from agentteams._retrieval_carry import carry_retrieval_edits
 
 from agentteams.fences import (  # noqa: E402,F401  (carved for CH-07; re-exported)
     _merge_front_matter,
@@ -63,7 +64,11 @@ from agentteams.frameworks.structural_merge import post_merge_structural
 from agentteams.frameworks.codex import write_checked
 from agentteams.learned_blocks import carry_learned_block
 from agentteams._emit_build_state import _unmodified_since_build  # noqa: F401  (tests use emit.*)
-from agentteams.fence_baseline import block_digests as _fence_digests, for_run as _fence_baseline_for_run
+from agentteams.fence_baseline import (
+    block_digests as _fence_digests,
+    for_run as _fence_baseline_for_run,
+    load_for as _load_fence_baseline,
+)
 from agentteams.fence_twins import persist_dropped as _persist_twins
 from agentteams.stale_surface_paths import notice as _stale_surface_notice, own_surface as _own_surface_of
 from agentteams.front_matter_baseline import (
@@ -259,7 +264,8 @@ def emit_all(
                                 no whole-file block.
                         "warn": log notice, write smaller content (recoverable
                                 via .lost.<sid>.md.agentteams-bak sidecar).
-                        "halt": log notice, SKIP write, append to
+                        "halt": log notice, hold back each shrinking/unreleased fence
+                                (non-halting fences still update), append to
                                 result.shrink_blocked.
                         "allow": suppress notice, write smaller content.
                         Plan: references/plans/T2-D5-shrink-policy-2026-05-25.plan.md
@@ -343,6 +349,9 @@ def emit_all(
     _unmodified = _unmodified_since_build(output_dir)
     _fm_baseline = _front_matter_baseline(output_dir)
     _fence_bl = _fence_baseline_for_run(output_dir, merge=merge, dry_run=dry_run, twin_drop=twin_drop, backup_path=backup_path)
+    # Retrieval carry uses the on-disk baseline for `is_unedited` even under `--no-backup`
+    # (when `_fence_bl` is `{}` so shrink-release stays disabled).
+    _retrieval_bl = _fence_bl if _fence_bl else (_load_fence_baseline(output_dir) if merge and not dry_run else {})
     _own_surface = _own_surface_of(output_dir) if merge else None  # F10: stale cross-surface path notice
 
     # Write files
@@ -439,14 +448,25 @@ def emit_all(
                 # Annotate so operators understand what the real run will do
                 # with each shrink — preserve in place, or sidecar+write.
                 for notice in mr.shrink_notices:
-                    if shrink_policy == "preserve" and _shrink_notice_sid(notice) in mr.lost_fence_bodies:
-                        why = _release_reason(mr, _shrink_notice_sid(notice))
+                    sid = _shrink_notice_sid(notice)
+                    is_shrink_or_mig = (
+                        "body shrank" in notice
+                        or "list item(s)" in notice
+                        or "lost concrete refs" in notice
+                        or sid in mr.lost_fence_bodies
+                        or sid in mr.shrink_halted
+                        or sid in mr.shrink_pinned
+                    )
+                    if not is_shrink_or_mig:
+                        suffix = ""
+                    elif shrink_policy == "preserve" and sid in mr.lost_fence_bodies:
+                        why = _release_reason(mr, sid)
                         suffix = f" ({why}: the real run will replace it and keep the prior body in a .lost.<sid>.md.agentteams-bak sidecar in the backup dir)"
                     elif shrink_policy == "preserve":
                         suffix = " (existing enriched body will be retained; template update suppressed for this fence — use --shrink-policy=allow to force)"
-                    elif shrink_policy == "halt" and _shrink_notice_sid(notice) not in (*mr.shrink_overridden, *mr.shrink_unedited):
-                        suffix = (" (the real run will refuse this file's write: the file keeps its current body, "
-                                  "no .lost sidecar is written, and the run exits 1)")
+                    elif shrink_policy == "halt" and sid in mr.shrink_halted:
+                        suffix = (" (the real run will hold back this fence: its current body is kept, "
+                                  "no .lost sidecar is written for it, and the run exits 1)")
                     elif shrink_policy == "additive":
                         # Additive notices are self-describing (either "spliced in N
                         # sub-section(s)" or a fall-back-to-preserve message); no generic
@@ -469,8 +489,8 @@ def emit_all(
                 # T5.1 / IV.1: in dry-run, also pre-flight the halt decision
                 # so operators see what a real --shrink-policy=halt run would
                 # block, without actually modifying any file.
-                if (  # a --shrink-allow-released section's notice never halts (same rule as the real run below)
-                    any(_shrink_notice_sid(n) not in (*mr.shrink_overridden, *mr.shrink_unedited) for n in mr.shrink_notices)
+                if (
+                    mr.shrink_halted
                     and shrink_policy == "halt"
                     and result.dry_run_report is not None
                 ):
@@ -492,6 +512,11 @@ def emit_all(
                             result.skipped_legacy_drift.append(
                                 existing_text != normalized_content
                             )
+                elif mr.shrink_halted and mr.merged_content == existing_text:
+                    # Full halt (all fences or whole-body migration halted): skip tail transforms,
+                    # but still surface read-only merge advisories before returning UNCHANGED.
+                    _emit_merge_advisories(result, rel_path, mr, fm_applied=False, include_dups=False)
+                    entry.action = "UNCHANGED"
                 else:
                     # Run the SAME front-matter merge the real path runs. Without this the
                     # preview compares content whose front matter was never merged, so a file
@@ -537,27 +562,8 @@ def emit_all(
                         result.notices.append(annotated)
                         if result.dry_run_report is not None:
                             result.dry_run_report.notices.append(annotated)
-                    # Drift on front matter the merge did NOT apply. The real path suppresses
-                    # this when the key was applied, because reporting an applied change as
-                    # unresolved drift describes the opposite of what happened.
-                    for notice in mr.front_matter_drift:
-                        if "front matter:" in notice and _pv_applied:
-                            continue
-                        annotated = (
-                            f"{rel_path}: {notice} — preserved on-disk value; edit the file "
-                            f"directly if the template's version is wanted"
-                        )
-                        result.notices.append(annotated)
-                        if result.dry_run_report is not None:
-                            result.dry_run_report.notices.append(annotated)
-                    # A constraint-bearing line deleted from an unfenced region is never
-                    # restored by a merge, and the drift notice above is silent on edited
-                    # files — which is every tampered file. Same reasoning as the real path.
-                    for notice in mr.deleted_constraint_notices:
-                        annotated = f"{rel_path}: {notice}"
-                        result.notices.append(annotated)
-                        if result.dry_run_report is not None:
-                            result.dry_run_report.notices.append(annotated)
+                    # Drift on front matter the merge did NOT apply, plus deleted-constraint notices.
+                    _emit_merge_advisories(result, rel_path, mr, fm_applied=bool(_pv_applied), include_dups=False)
                     migrated = _ensure_project_notes_section(rel_path, _pv_content)
                     if (
                         not mr.content_changed
@@ -577,6 +583,8 @@ def emit_all(
                             entry.fence_actions.append({"fence_id": sid, "action": "orphaned"})
                         for sid in mr.sections_preserved:
                             entry.fence_actions.append({"fence_id": sid, "action": "preserved"})
+                        for sid in mr.shrink_halted:
+                            entry.fence_actions.append({"fence_id": sid, "action": "halted"})
             elif existing_text is not None and not overwrite:
                 entry.action = "SKIP"
             elif existing_text is not None and overwrite:
@@ -642,9 +650,25 @@ def emit_all(
                 twin_source=(twin_sources or {}).get(rel_path), twin_drop=twin_drop is not False and backup_path is not None,
                 fence_baseline=_fence_bl.get(rel_path))
             _sa.track(_allow_used, _pinned, rel_path, existing_text, merge_result)
+            # Full halt (all fences or whole-body migration held back): skip non-fence tail transforms
+            # and do not write, while still surfacing notices and recording shrink_blocked (Security Cond 1).
+            if merge_result.shrink_halted and merge_result.merged_content == existing_text:
+                _emit_merge_advisories(result, rel_path, merge_result, fm_applied=False, include_dups=True)
+                result.notices.extend(
+                    _shrink_notice_lines(rel_path, merge_result, shrink_policy, backup_path, halted=True)
+                )
+                result.shrink_blocked.append(str(target))
+                _emit_halt_stderr(rel_path, existing_text, merge_result.shrink_halted, partial=False)
+                continue
             _moved, _bad = carry_project_text(rel_path, existing_text, merge_result, _fence_bl.get(rel_path), backup_path)
             result.notices += [f"{rel_path}: {n}" for n in _moved]
             result.errors += [f"{rel_path}: {e}" for e in _bad]
+            _ret_moved, _ret_bad = carry_retrieval_edits(
+                rel_path, existing_text, merge_result, _retrieval_bl.get(rel_path), backup_path,
+                output_dir=output_dir,
+            )
+            result.notices += [f"{rel_path}: {n}" for n in _ret_moved]
+            result.errors += [f"{rel_path}: {e}" for e in _ret_bad]
             # Front-matter drift: the template's front matter moved on while this file kept its own; merge
             # cannot fix it (front matter is outside every fence), so say so. Without this, a template `tools:`
             # change reaches new teams only, and no run output mentions it (verified 2026-07-30
@@ -704,25 +728,15 @@ def emit_all(
             # Plan 3: surface shrink Notices from this merge (real-run path).
             # T2.D5: shrink_policy controls whether to surface and whether
             # to write the smaller content.
-            _released = (*merge_result.shrink_overridden, *merge_result.shrink_unedited)
-            _halting = ([n for n in merge_result.shrink_notices if _shrink_notice_sid(n) not in _released]
-                        if shrink_policy == "halt" else [])
             result.notices.extend(
-                _shrink_notice_lines(rel_path, merge_result, shrink_policy, backup_path, halted=bool(_halting))
-            )
-            if _halting:
-                # Skip the write; record the path for review. (A --shrink-allow-released section never halts.)
-                result.shrink_blocked.append(str(target))
-                print(
-                    f"  ⛔  shrink-halt: refused to write {rel_path} "
-                    f"({len(_halting)} shrink notice(s)). "
-                    f"Read each section's old and new body, then release it with "
-                    + " ".join(f"--shrink-allow {rel_path}:{_shrink_notice_sid(n)}" for n in _halting)
-                    + ", or re-run with "
-                    f"--shrink-policy=warn or allow to override.",
-                    file=sys.stderr,
+                _shrink_notice_lines(
+                    rel_path, merge_result, shrink_policy, backup_path,
+                    halted=bool(merge_result.shrink_halted),
                 )
-                continue
+            )
+            if merge_result.shrink_halted:
+                result.shrink_blocked.append(str(target))
+                _emit_halt_stderr(rel_path, existing_text, merge_result.shrink_halted, partial=True)
             if merge_result.has_errors:
                 legacy_no_fence = all(
                     "No fence markers detected" in err for err in merge_result.parse_errors
@@ -752,12 +766,17 @@ def emit_all(
                     rel_path, merge_result.merged_content
                 )
                 if (
-                    not merge_result.content_changed
+                    not merge_result.shrink_halted
+                    and not merge_result.content_changed
                     and not merge_result.sections_added
                     and migrated == existing_text
                 ):
                     result.unchanged.append(str(target))
-                else:
+                elif (
+                    merge_result.content_changed
+                    or merge_result.sections_added
+                    or migrated != existing_text
+                ):
                     try:  # a TOML that won't parse is refused, and this run's retrofit undone (write_checked)
                         if _ok := write_checked(_atomic_write_text, target, rel_path, migrated, result.errors,
                                                 restore=_pre_text if auto_fenced_now else None):
@@ -818,3 +837,58 @@ def file_hash(path: Path) -> str:
     """Return the first 8 characters of the SHA-256 hash of a file."""
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     return digest[:8]
+
+
+def _emit_merge_advisories(
+    result: EmitResult,
+    rel_path: str,
+    mr: MergeResult,
+    *,
+    fm_applied: bool,
+    include_dups: bool,
+) -> None:
+    """Append front-matter drift, deleted-constraint, and optional duplicate-section notices."""
+    advisories: list[str] = []
+    for notice in mr.front_matter_drift:
+        if "front matter:" in notice and fm_applied:
+            continue
+        advisories.append(
+            f"{rel_path}: {notice} — preserved on-disk value; edit the file directly if "
+            f"the template's version is wanted"
+        )
+    if include_dups:
+        advisories.extend(f"{rel_path}: {n}" for n in mr.duplicate_section_notices)
+    advisories.extend(f"{rel_path}: {n}" for n in mr.deleted_constraint_notices)
+    result.notices.extend(advisories)
+    if result.dry_run_report is not None:
+        result.dry_run_report.notices.extend(advisories)
+
+
+def _halt_allow_hints(rel_path: str, existing_text: str, sids: list[str]) -> str:
+    """Return space-separated ``--shrink-allow <rel>:<sid>@<12-hex>`` CLI hints for halted fences."""
+    from agentteams import shrink_allow as _sa
+
+    regions = _extract_fenced_regions(existing_text)
+    region_map = regions if isinstance(regions, dict) else {}
+    hints: list[str] = []
+    for sid in sids:
+        block = region_map.get(sid, "")
+        entry = _sa.key(rel_path, sid, block) if block else f"{rel_path}:{sid}"
+        hints.append(f"--shrink-allow {entry}")
+    return " ".join(hints)
+
+
+def _emit_halt_stderr(rel_path: str, existing_text: str, sids: list[str], *, partial: bool) -> None:
+    """Print the stderr shrink-halt advisory with content-bound ``--shrink-allow`` hints."""
+    verb = (
+        f"held back {len(sids)} fence(s) in {rel_path} (other fences updated)"
+        if partial
+        else f"refused to write {rel_path} ({len(sids)} shrink notice(s))"
+    )
+    hints = _halt_allow_hints(rel_path, existing_text, sids)
+    print(
+        f"  ⛔  shrink-halt: {verb}. "
+        f"Read each section's old and new body, then release it with "
+        f"{hints}, or re-run with --shrink-policy=warn or allow to override.",
+        file=sys.stderr,
+    )

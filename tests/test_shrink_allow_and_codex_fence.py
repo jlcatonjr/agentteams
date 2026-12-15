@@ -148,7 +148,16 @@ def test_halt_still_refuses_a_file_with_another_unreleased_shrink(tmp_path, dry_
     result = emit.emit_all([("agent.agent.md", _NEW2)], output_dir=out, merge=True, yes=True, dry_run=dry_run,
                            backup_path=backup, shrink_policy="halt", shrink_allow=frozenset({_entry(_DISK2)}))
     assert result.shrink_blocked == [str(target)]
-    assert target.read_text(encoding="utf-8") == _DISK2
+    on_disk = target.read_text(encoding="utf-8")
+    if dry_run:
+        assert on_disk == _DISK2
+    else:
+        # F9-A per-fence hold-back: the unreleased `protocols` fence keeps its body while
+        # the `--shrink-allow`-released `content` fence updates and writes its `.lost` sidecar.
+        assert "old-proto.md" in on_disk
+        assert "new.md" in on_disk and "retired-doc.md" not in on_disk
+        assert list(backup.rglob("*.lost.content.*"))
+        assert not list(backup.rglob("*.lost.protocols.*"))
 
 
 def test_review_report_lists_pinned_sections_with_provenance(tmp_path, monkeypatch):
