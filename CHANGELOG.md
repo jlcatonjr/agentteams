@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (`agentteams --coord-dashboard`)
+
+- **First-party Fleet Queue Dashboard (`agentteams --coord-dashboard`, `agentteams/coord_dashboard.py`):** Localhost HTTP dashboard for the `agentteams-coord` Maildir bus with auto-reload, `vscode://file` fallback, `data-team`/`data-href` action buttons, `--coord-dashboard-port`, and `--coord-dashboard-no-open`.
+
 ## [1.5.0] - 2026-12-10
 
 ### added (`agentteams-coord` native idle-session wakeup, cross-provider defaults, and `vulnscan` venv isolation)

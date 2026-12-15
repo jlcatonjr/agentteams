@@ -2658,6 +2658,18 @@ With `--enable-coord`: backfill an explicit `"team_id"` into the repository's br
 
 Display a single-table fleet dashboard across `~/.agentteams/bus/*/` showing `new/` count and oldest age, `cur/` active leases, `dlq/` count, descriptor `team_id` health, and `coord-daemon` heartbeat status.
 
+### `--coord-dashboard`
+
+Launch the local HTTP Fleet Queue Dashboard (`agentteams.coord_dashboard`) for inspecting `~/.agentteams/bus/*/` queues, active leases, and dead-letter entries in a browser.
+
+### `--coord-dashboard-port`
+
+With `--coord-dashboard`: localhost TCP port for the Fleet Queue Dashboard HTTP server (default: `8765`, or `0` for an OS-assigned ephemeral port).
+
+### `--coord-dashboard-no-open`
+
+With `--coord-dashboard`: start the local Fleet Queue Dashboard server without automatically opening a browser tab.
+
 ### `--coord-watch`
 
 Tier A 0-token Maildir watcher for a given `TEAM`; polls `~/.agentteams/bus/<team>/new/` in Python and exits `0` as soon as `new/` is non-empty (or `124` on timeout).
