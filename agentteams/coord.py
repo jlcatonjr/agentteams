@@ -697,13 +697,8 @@ def ack_message(
 ) -> dict[str, Any]:
     """Move a claimed message from ``cur/`` to ``done/`` and optionally write a durable receipt and notify sender."""
     return _coord_bus.ack_message(
-        bus_dir,
-        team=team,
-        msg_id=msg_id,
-        receipt_dir=receipt_dir,
-        outcome=outcome,
-        notify_sender=notify_sender,
-        reply_body=reply_body,
+        bus_dir, team=team, msg_id=msg_id, receipt_dir=receipt_dir, outcome=outcome,
+        notify_sender=notify_sender, reply_body=reply_body,
     )
 
 
@@ -816,13 +811,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ack.add_argument("--id", dest="msg_id", required=True, help="Message ID")
     p_ack.add_argument("--receipt-dir", type=Path, default=None, help="Coordination dir for durable receipt")
     p_ack.add_argument("--outcome", default="closed", choices=STATUSES)
-    p_ack.add_argument(
-        "--no-notify-sender",
-        dest="notify_sender",
-        action="store_false",
-        default=True,
-        help="Disable automatic completion notification reply to the original sender",
-    )
+    p_ack.add_argument("--no-notify-sender", dest="notify_sender", action="store_false", default=True,
+                       help="Disable automatic completion notification reply to the original sender")
     p_ack.add_argument("--reply-body", default="", help="Optional summary text for the auto-enqueued completion reply")
 
     p_va = sub.add_parser("verify-authority", help="Verify whether a handoff carries a signed management directive")
