@@ -344,3 +344,30 @@ def test_no_hint_for_a_header_of_no_schema() -> None:
     """@security #12 condition 3: floor 0 means no schema; nothing is paddable."""
     assert dlm.short_row_problem(["a", "b", "signature"], ["1", "2"]) is not None
 
+
+def test_include_prev_digest_opt_in_adds_column_and_preserves_payloads(tmp_path: Path) -> None:
+    """--include-prev-digest appends prev_digest empty without altering existing signed payloads."""
+    out = _team(tmp_path, (_LEGACY + "\n2026-10-31,security,x,PASS,,verified,\n").encode())
+    log = out / dlm.DECISION_LOG_REL
+    # Default migration excludes prev_digest.
+    default_plan = dlm.plan_migration(log)
+    assert "prev_digest" not in default_plan.added_columns
+    dlm.apply_migration(default_plan, out, framework="claude")
+    assert dlm.plan_migration(log).current
+    # Opt-in migration adds prev_digest and pads existing rows with an empty cell.
+    plan = dlm.plan_migration(log, include_prev_digest=True)
+    assert plan.added_columns == ["prev_digest"]
+    assert plan.padded_lines == [2]
+    assert plan.new_bytes is not None
+    dlm.apply_migration(plan, out, framework="claude")
+    assert dlm.plan_migration(log, include_prev_digest=True).current
+
+
+def test_include_prev_digest_requires_migrate_decision_log() -> None:
+    """Parser validation refuses --include-prev-digest without --migrate-decision-log."""
+    from agentteams.cli.app import main
+
+    with pytest.raises(SystemExit):
+        main(["--include-prev-digest"])
+
+

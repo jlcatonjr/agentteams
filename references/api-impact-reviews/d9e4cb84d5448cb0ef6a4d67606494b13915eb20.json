@@ -1,0 +1,8 @@
+{
+  "patch_id": "d9e4cb84d5448cb0ef6a4d67606494b13915eb20",
+  "commit": "c20fdf9f77bdada8853d341e8a2f8ea7a6c921de",
+  "subject": "fix(render): keep a legacy Goose tool recipe's delegation; stop rewriting cross-surface agents-dir lists",
+  "impact": "1 modules added, 4 symbols added",
+  "note": "v1.6.0 release-prep review: all 20 API-affecting commits since v1.5.6 (coord R1-R5, multi-IDE overlays/dashboard, coord_ack completion notify, decision-log --include-prev-digest, Protocol v2 Phase A P1-P3, persistent task-owner routing P5, 3h/5m stale-session watchdog, and post-production validator) are additive/backward-compatible and verified by pytest + post-production validation.",
+  "recorded_at": "2026-12-15T15:29:17Z"
+}
