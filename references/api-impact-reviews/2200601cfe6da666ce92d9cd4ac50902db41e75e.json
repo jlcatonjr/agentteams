@@ -1,0 +1,8 @@
+{
+  "patch_id": "2200601cfe6da666ce92d9cd4ac50902db41e75e",
+  "commit": "c80e92af9a18046fb284667c84f3e03abbefe6f0",
+  "subject": "fix(merge,codex,doctor): preserve unfenced hardening, keep Codex sandbox_mode warning & globs, flag regressions in --doctor",
+  "impact": "1 modules added, 2 symbols added",
+  "note": "Reviewed c80e92af9a18 (agentteams/_hardening_merge.py::preserve_unfenced_hardening): internal _-prefixed helper module invoked only from emit.py during --update --merge (no public API doc page required). Re-verified by @code-hygiene/@adversarial and fixed CH-23 non-dict/malformed JSON guards and operator notices in follow-up commit 6040d6cd.",
+  "recorded_at": "2026-12-15T19:45:30Z"
+}
