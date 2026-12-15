@@ -9,8 +9,9 @@ Idempotently:
    ``.claude/settings.json``, ``SessionStart`` / ``PreInvocation`` into
    ``~/.gemini/config/hooks.json``, and ``.github/hooks/agentteams-coord.json``.
 4. Ensures ``~/.gemini/config/rules/agentteams-coord.md`` has ``trigger: always_on``.
-5. Emits per-workspace ``--team <slug> --root .`` MCP config (``.mcp.json``) where
-   requested (hard POLA, eliminates ``coord_wait`` head-of-line blocking) and
+5. Emits per-workspace ``.mcp.json`` with the portable ``agentteams --serve-mcp coord --project .``
+   launch command and the team pinned through ``AGENTTEAMS_COORD_TEAM`` (no interpreter or home path)
+   where requested (hard POLA, eliminates ``coord_wait`` head-of-line blocking) and
    ``--team-roots-file ~/.agentteams/teams.json`` for global ``--multi-team`` hosts.
 """
 
@@ -223,13 +224,42 @@ def _ensure_agy_rule_always_on(
     return {"path": str(agy_rule_path), "changed": True, "action": "added-frontmatter"}
 
 
+def coord_mcp_entry(team_id: str) -> dict[str, Any]:
+    """Return the portable ``agentteams-coord`` ``mcpServers`` entry for one team.
+
+    Uses the launch command of ``agentteams/templates/mcp/agentteams-coord.json``
+    (``agentteams --serve-mcp coord``) plus ``--project .`` and ``AGENTTEAMS_COORD_TEAM``. It carries no
+    interpreter path, home path or secret, so a repository may commit the file that holds it.
+
+    Args:
+        team_id: The team slug to pin the server to.
+
+    Returns:
+        The ``mcpServers`` entry as a dict.
+
+    Raises:
+        ValueError: If ``team_id`` is not a valid team slug.
+    """
+    slug = validate_team_slug(team_id, "team_id")
+    return {
+        "command": "agentteams",
+        "args": ["--serve-mcp", "coord", "--project", "."],
+        "env": {"AGENTTEAMS_COORD_TEAM": slug},
+    }
+
+
 def _emit_workspace_mcp_config(
     repo_root: Path,
     team_id: str,
     *,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Emit per-workspace ``.mcp.json`` pinning ``--team <team_id> --root .`` (R3)."""
+    """Merge the portable ``agentteams-coord`` entry into per-workspace ``.mcp.json`` (R3).
+
+    An existing entry in the older absolute-interpreter form (``<python> -m agentteams.mcp_servers.coord
+    --team <slug> --root .``) is replaced in place. Other servers and keys are kept, and the file is
+    written only when the entry differs.
+    """
     mcp_path = repo_root / ".mcp.json"
     if mcp_path.is_symlink():
         raise ValueError(f"refusing symlink: {mcp_path}")
@@ -243,17 +273,7 @@ def _emit_workspace_mcp_config(
     if not isinstance(servers, dict):
         raise ValueError(f"{mcp_path} 'mcpServers' must be a JSON object")
 
-    desired = {
-        "command": sys.executable,
-        "args": [
-            "-m",
-            "agentteams.mcp_servers.coord",
-            "--team",
-            team_id,
-            "--root",
-            ".",
-        ],
-    }
+    desired = coord_mcp_entry(team_id)
     changed = servers.get("agentteams-coord") != desired
     if changed:
         servers["agentteams-coord"] = desired

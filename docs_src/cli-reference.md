@@ -2677,7 +2677,7 @@ python -m agentteams.doc_overlap --extract NAME PAGE [PAGE ...] [--yes]
 
 ### `--enable-coord`
 
-Idempotently provision `agentteams-coord` across `--project` (or `--enable-coord-repos`): maintains `0o600` `O_NOFOLLOW` `~/.agentteams/teams.json`, merges active Claude/Copilot/Antigravity hooks, ensures `trigger: always_on` on `~/.gemini/config/rules/agentteams-coord.md`, and emits per-workspace `.mcp.json` (`--team <slug> --root .`).
+Idempotently provision `agentteams-coord` across `--project` (or `--enable-coord-repos`): maintains `0o600` `O_NOFOLLOW` `~/.agentteams/teams.json`, merges active Claude/Copilot/Antigravity hooks, ensures `trigger: always_on` on `~/.gemini/config/rules/agentteams-coord.md`, and emits per-workspace `.mcp.json` with the portable `agentteams --serve-mcp coord --project .` entry and `AGENTTEAMS_COORD_TEAM` pinned in `env` (no interpreter or home path, so the file can be committed; an older absolute-interpreter entry is replaced in place).
 
 ### `--enable-coord-repos`
 
