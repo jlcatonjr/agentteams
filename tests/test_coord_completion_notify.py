@@ -236,9 +236,11 @@ def test_templates_carry_the_mandatory_completion_notification_rule() -> None:
     assert "### Mandatory Completion Notification" in reference
     for needle in ("coord_ack(", "reply_body", "resolved-pending-merge", "coord_enqueue", "handoff_id", "is_ack_reply"):
         assert needle in reference
-    assert "**Completion notification (mandatory):**" in orchestrator
-    for needle in ("coord_ack", "reply_body", "coord_enqueue", "handoff_id", "before closing the turn"):
-        assert needle in orchestrator
+    assert "before closing the turn" in reference
+    # The orchestrator body is size-budgeted: it carries the rule as one line and points at the reference.
+    (line,) = [ln for ln in orchestrator.splitlines() if ln.startswith("**Mandatory:** report an `agentteams-coord` task")]
+    for needle in ("coord_ack", "reply_body", "assigner", "coordination reference"):
+        assert needle in line
 
 
 def _drop_envelope(bus: Path, team: str, age: dt.timedelta) -> Path:

@@ -375,7 +375,7 @@ Each section's procedure is in `{TEAM_AGENTS_DIR}/references/orchestrator-workfl
 
 **Trigger:** "Update adjacent repo" / "Notify neighboring project" / "Cross-repo impact" / Any workflow step that writes outside this project's output directory
 
-**Completion notification (mandatory):** when a task assigned through `agentteams-coord` is completed, blocked, or has a PR open, notify the assigning team before closing the turn: `coord_ack` with outcome `resolved-pending-merge`, `closed` or `blocked` and a `reply_body` (commit or PR, verification result), or a `coord_enqueue` carrying the same `handoff_id`. Detail: `references/cross-agent-coordination.reference.md` §5.
+**Mandatory:** report an `agentteams-coord` task's completion, block or PR to its assigner (`coord_ack` + `reply_body`; coordination reference §5).
 
 ### Workflow 10: Plan Documentation and Review
 
