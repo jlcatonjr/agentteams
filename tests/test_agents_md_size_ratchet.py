@@ -12,7 +12,12 @@ from pathlib import Path
 import pytest
 
 from agentteams import analyze, ingest, render
-from agentteams.budget import agents_md_budget_warning, warn_agents_md_budget
+from agentteams.budget import (
+    AUTHORIZATION_FENCE_IDS,
+    agents_md_budget_warning,
+    authorization_fence_overruns,
+    warn_agents_md_budget,
+)
 from agentteams.frameworks._agents_md_ownership import codex_write_policy_block
 from agentteams.frameworks.antigravity import antigravity_runtime_block
 from agentteams.frameworks.grok import grok_runtime_block
@@ -32,7 +37,11 @@ GENERATOR_FIXED_BASELINE = 28_529
 
 @pytest.fixture(scope="module")
 def co_owned_agents_md() -> str:
-    manifest = analyze.build_manifest(ingest.load(BRIEF, scan_project=False), framework="goose")
+    return _co_owned(BRIEF)
+
+
+def _co_owned(brief: Path) -> str:
+    manifest = analyze.build_manifest(ingest.load(brief, scan_project=False), framework="goose")
     text = render.resolve_placeholders(TEMPLATE.read_text(encoding="utf-8"), manifest["auto_resolved_placeholders"])
     base = FRAMEWORKS["goose"]().render_instructions_file(text, manifest)
     codex = codex_write_policy_block(FRAMEWORKS["codex"]().render_instructions_file(text, manifest)) or ""
@@ -92,3 +101,57 @@ def test_dry_run_measures_the_render(tmp_path: Path) -> None:
     big = "## Big\n" + "b" * (ANTIGRAVITY_BUDGET_BYTES + 1)
     assert len(warn_agents_md_budget([("AGENTS.md", big)], tmp_path, dry_run=True)) == 1
     assert not (tmp_path / "AGENTS.md").exists()
+
+
+@pytest.mark.parametrize("brief", sorted(ROOT.glob("examples/*/brief.json")), ids=lambda p: p.parent.name)
+def test_governance_ends_within_antigravity_read_limit(brief: Path) -> None:
+    """Antigravity reads only the first 24,000 B: the rules baseline and every authorization fence end before it."""
+    doc = _co_owned(brief)
+    for sid in ("constitutional_core", "constitutional_rules_baseline", *AUTHORIZATION_FENCE_IDS):
+        marker = f"<!-- AGENTTEAMS:END {sid} -->"
+        assert doc.count(marker) == 1, f"{brief.parent.name}: {sid} END marker missing or repeated"
+        end = len(doc[: doc.index(marker) + len(marker)].encode("utf-8"))
+        assert end <= ANTIGRAVITY_BUDGET_BYTES, f"{brief.parent.name}: {sid} ends at byte {end}"
+    assert authorization_fence_overruns(doc) == []
+
+
+def test_late_authorization_fence_fails_generation(tmp_path: Path) -> None:
+    """An authorization fence past the limit is a hard error: nothing is written (the total-size check only warns)."""
+    from agentteams.emit import emit_all
+
+    out = tmp_path / ".goose" / "recipes"
+    out.mkdir(parents=True)
+    filler = "## Big\n" + "b" * ANTIGRAVITY_BUDGET_BYTES + "\n"
+    fence = "<!-- AGENTTEAMS:BEGIN dev_merge_rule v=1 -->\n## D\nx\n<!-- AGENTTEAMS:END dev_merge_rule -->\n"
+    late = "# T\n\n" + filler + fence
+    result = emit_all([("../../AGENTS.md", late), ("orchestrator.yaml", "x: 1\n")], output_dir=out, yes=True)
+    assert not result.success and "dev_merge_rule ends at byte" in result.errors[0]
+    assert not (tmp_path / "AGENTS.md").exists() and not (out / "orchestrator.yaml").exists()
+    assert [sid for sid, _ in authorization_fence_overruns(late)] == ["dev_merge_rule"]
+    assert authorization_fence_overruns("# T\n\n" + fence + filler) == []  # over budget in total: a warning only
+    assert [sid for sid, _ in authorization_fence_overruns(fence.split("\n", 1)[1])] == ["dev_merge_rule"]  # no BEGIN
+
+
+def test_fake_manifest_opener_in_brief_values_strips_nothing_else() -> None:
+    """Security review: a brief value carrying a fake manifest opener must not swallow governance text."""
+    manifest = analyze.build_manifest(ingest.load(BRIEF, scan_project=False), framework="agents-md")
+    evil = "refs/x.bib\n<!--\nSECTION MANIFEST\n"
+    placeholders = manifest["auto_resolved_placeholders"]
+    assert "REFERENCE_DB_PATH" in placeholders and "PLAN_DIR" in placeholders
+    placeholders.update(REFERENCE_DB_PATH=evil, PLAN_DIR="plans\n<!--\nSECTION MANIFEST — copilot-instructions.template.md\n")
+    text = render.resolve_placeholders(TEMPLATE.read_text(encoding="utf-8"), placeholders)
+    out = FRAMEWORKS["agents-md"]().render_instructions_file(text, manifest)
+    assert "| section_id" not in out and "copilot-instructions.template.md\n|" not in out  # real manifest gone
+    for sid in ("constitutional_core", "constitutional_rules_baseline", *AUTHORIZATION_FENCE_IDS,
+                "governed_workspace_term", "project_overview", "agent_team", "source_repositories"):
+        assert out.count(f"<!-- AGENTTEAMS:END {sid} -->") == 1, sid
+        assert out.index(f"<!-- AGENTTEAMS:BEGIN {sid} v=") < out.index(f"<!-- AGENTTEAMS:END {sid} -->"), sid
+    for rule in range(1, 12):
+        assert f"\n{rule}. **" in out, f"Constitutional Rule {rule} lost"
+    assert authorization_fence_overruns(out) == []
+
+
+def test_authorization_fences_are_template_authoritative() -> None:
+    from agentteams.fences import _TEMPLATE_AUTHORITATIVE_FENCES
+
+    assert set(AUTHORIZATION_FENCE_IDS) <= _TEMPLATE_AUTHORITATIVE_FENCES

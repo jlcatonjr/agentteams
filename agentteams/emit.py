@@ -298,6 +298,12 @@ def emit_all(
         dry_run=dry_run,
         dry_run_report=DryRunReport() if dry_run else None,
     )
+    from agentteams.budget import authorization_fence_errors
+
+    # Hard error, before any write: an authorization fence Antigravity would cut off (total size only warns).
+    result.errors.extend(authorization_fence_errors(rendered_files))
+    if result.errors:
+        return result
 
     # Check for existing files before writing anything (only relevant for
     # overwrite path — merge handles its own existence check per-file)
