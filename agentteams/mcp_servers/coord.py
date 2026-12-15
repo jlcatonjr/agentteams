@@ -54,6 +54,9 @@ from agentteams.mcp_servers._coord_tools import (
     READ_ONLY_TOOLS,
     SERVER_NAME,
     _TOOL_ALLOWED_KEYS,
+    _check_allowed_keys,
+    _opt_bool,
+    _opt_str,
     _tool_defs,
 )
 from agentteams.mcp_servers._stdio import ToolError, serve
@@ -74,35 +77,6 @@ READ_ONLY_TOOLS_DEF: list[dict[str, Any]] = _tool_defs(read_only=True, allow_pee
 # ---------------------------------------------------------------------------
 # Strict runtime validation, OPSEC, and symlink-hardened filesystem helpers
 # ---------------------------------------------------------------------------
-
-
-def _check_allowed_keys(tool: str, arguments: dict[str, Any]) -> None:
-    allowed = _TOOL_ALLOWED_KEYS.get(tool)
-    if allowed is None:
-        raise ToolError(f"unknown tool {tool!r}")
-    extra = sorted(set(arguments) - allowed)
-    if extra:
-        raise ToolError(f"{tool}: unknown argument(s) {extra}")
-
-
-def _opt_bool(arguments: dict[str, Any], key: str, default: bool = False) -> bool:
-    if key not in arguments:
-        return default
-    val = arguments[key]
-    if not isinstance(val, bool):
-        raise ToolError(f"{key} must be a boolean")
-    return val
-
-
-def _opt_str(arguments: dict[str, Any], key: str, *, max_len: int) -> str:
-    if key not in arguments or arguments[key] is None:
-        return ""
-    val = arguments[key]
-    if not isinstance(val, str):
-        raise ToolError(f"{key} must be a string")
-    if len(val) > max_len:
-        raise ToolError(f"{key} exceeds maxLength {max_len}")
-    return val.strip()
 
 
 def _validate_slug(value: Any, label: str) -> str:
@@ -797,7 +771,7 @@ def _dispatch_inner(
         deadline = time.monotonic() + float(timeout_s)
         while True:
             matching = _coord_threads.find_eligible_new_messages(
-                dirs["new"], _read_envelope, correlation_id=corr_filter
+                dirs["new"], _read_envelope, correlation_id=corr_filter, error_types=(ToolError, OSError, ValueError)
             )
             if matching:
                 return {

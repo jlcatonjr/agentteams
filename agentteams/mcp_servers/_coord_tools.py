@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from agentteams import _coord_bus, coord
+from agentteams.mcp_servers._stdio import ToolError
 
 SERVER_NAME = "agentteams-coord"
 READ_ONLY_SERVER_NAME = "agentteams-coord-read"
@@ -280,3 +281,32 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
         )
 
     return tools
+
+
+def _check_allowed_keys(tool: str, arguments: dict[str, Any]) -> None:
+    allowed = _TOOL_ALLOWED_KEYS.get(tool)
+    if allowed is None:
+        raise ToolError(f"unknown tool {tool!r}")
+    extra = sorted(set(arguments) - allowed)
+    if extra:
+        raise ToolError(f"{tool}: unknown argument(s) {extra}")
+
+
+def _opt_bool(arguments: dict[str, Any], key: str, default: bool = False) -> bool:
+    if key not in arguments:
+        return default
+    val = arguments[key]
+    if not isinstance(val, bool):
+        raise ToolError(f"{key} must be a boolean")
+    return val
+
+
+def _opt_str(arguments: dict[str, Any], key: str, *, max_len: int) -> str:
+    if key not in arguments or arguments[key] is None:
+        return ""
+    val = arguments[key]
+    if not isinstance(val, str):
+        raise ToolError(f"{key} must be a string")
+    if len(val) > max_len:
+        raise ToolError(f"{key} exceeds maxLength {max_len}")
+    return val.strip()
