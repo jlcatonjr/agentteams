@@ -61,7 +61,7 @@ Decrypt an encrypted bilateral handoff Markdown body using RFC 9180 PQ-HPKE (and
 
 Return current metadata, `terminal` boolean, `last_seq`, `latest_event`, and `sha256` digest for `handoff_path`.
 
-### `list_inbox(coord_dir=None, *, team=None, include_terminal=False, bus_dir=None, active_only=False)`
+### `list_inbox(coord_dir=None, *, team=None, include_terminal=False, bus_dir=None, active_only=False, agent=None)`
 
 Return active handoffs from `<coord_dir>/active/` and (unless `active_only=True`) flat `<coord_dir>/` plus Maildir `new/` messages from `bus_dir`, filtered by `team` and excluding terminal statuses by default.
 
@@ -89,7 +89,7 @@ Write and fsync a `0o600` JSON envelope in `<bus_dir>/<recipient>/tmp/`, dedupli
 
 Decrypt an encrypted Maildir bus envelope, verify canonical header binding and optional/required `ML-DSA-87` sender signatures, and return decrypted `subject`/`body` with the Constitutional C-4 inert-data notice.
 
-### `claim_message(bus_dir, *, team, lease_seconds=300)`
+### `claim_message(bus_dir, *, team, lease_seconds=300, agent=None)`
 
 Atomically claim the oldest envelope from `<bus_dir>/<team>/new/` into `cur/` via `os.replace()` and record `claimed_at`, `lease_seconds`, and `attempt` lease metadata.
 
@@ -97,9 +97,9 @@ Atomically claim the oldest envelope from `<bus_dir>/<team>/new/` into `cur/` vi
 
 Return expired `cur/` leases to `new/` for retry, or move them to `dlq/` once `attempt >= max_attempts`.
 
-### `ack_message(bus_dir, *, team, msg_id, receipt_dir=None, outcome="closed")`
+### `ack_message(bus_dir, *, team, msg_id, receipt_dir=None, outcome="closed", notify_sender=True, reply_body="")`
 
-Move a claimed message from `cur/` to `done/` and optionally emit a durable Markdown receipt under `<receipt_dir>/archive/<week>/`.
+Move a claimed message from `cur/` to `done/` and optionally emit a durable Markdown receipt under `<receipt_dir>/archive/<week>/`. When `notify_sender=True` and `outcome` is terminal or blocked (`resolved-pending-merge`, `closed`, `blocked`), automatically enqueues a `0600` completion reply back to the original `sender` (preserving `handoff_id`, setting `in_reply_to=<msg_id>` and `is_ack_reply=True`, and suppressing auto-replies to `is_ack_reply=True` envelopes or self-addressed messages). CLI flags: `--no-notify-sender`, `--reply-body`.
 
 ### `wait_for_change(*, handoff_path=None, coord_dir=None, bus_dir=None, team=None, since_seq=None, since_sha256=None, timeout_seconds=120.0, poll_interval=0.25)`
 

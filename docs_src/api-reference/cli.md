@@ -444,6 +444,25 @@ Things to know before relying on it:
 - **No open HALT is not a clearance.** The action still needs a PASS or a waiver, and a retracted HALT that is still
   the newest row matching the action refuses until a new clearance is recorded.
 
+## collab-watch command line: `collab_watch/cli.py`
+
+`python -m agentteams.collab_watch` is documented on the [collab_watch](collab-watch.md) page. Two functions besides
+`main` are public:
+
+| Name | What |
+|---|---|
+| `build_parser() -> argparse.ArgumentParser` | The parser: global `--config` (required), `--watchlist`, `--state-dir`, `--snapshot`, `--snapshot-sha256`, and the commands `validate`, `poll`, `health`, `respond`, `selftest`, `draft`, `autosend-activate --repo OWNER/NAME`, `send`, `install` and `uninstall`. |
+| `snapshot_config(snapshot, manifest, config_path) -> dict \| None` | When `--config` is the verified snapshot's own `config.json`, the validated config parsed from the exact bytes checked against the manifest; else `None`. Raises `ConfigError` when the file can't be read, its sha256 differs from the manifest's, or it does not validate. |
+
+- `respond` runs the respond service once (`respond.run_respond`): it starts the configured agent for queued
+  triggers or exits at once when none are queued, under its own lock. Exit `0` ran or idle, `1` the agent failed or
+  timed out, `2` refused.
+- `autosend-activate --repo OWNER/NAME` is operator-only (an agent session or a missing terminal refuses). It spends
+  and registers the operator's signed `collab-autosend-target` and `collab-send-target` grants for the repository and
+  writes the autosend anchor (`publish.activate`). Exit `0` activated, `2` refused.
+- With `autosend.enabled`, `respond` and `autosend-activate` refuse unless they run with `--snapshot` and that
+  snapshot's own `config.json`.
+
 ## Related pages
 
 - [CLI Reference](../cli-reference.md) — flags and option semantics

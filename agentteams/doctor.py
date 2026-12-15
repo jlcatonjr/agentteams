@@ -33,6 +33,11 @@ the project's providers see the same rules, the same memory, and the same agents
   and role, every value a framework does not write, a review-critical agent run below the default effort, and the
   Claude agent files on disk with no ``effort:`` (agentteams #508) — :mod:`agentteams.agent_runtime`.
 
+* **Control-plane protection** (WARN/INFO; a non-boolean field is a FAIL): ``write_policy`` scoped away from a
+  framework rendered here without ``control_plane_protect``; the field set with no OS sandbox requested; the field
+  denying in-session agent-file edits where no orchestrator-only runner applies —
+  :func:`agentteams.control_plane_field.doctor_lines`.
+
 Exit code 1 when any FAIL is reported.
 
 Stdlib only.
@@ -149,6 +154,13 @@ def _shared_agents_md(root: Path) -> list[str]:
                 "It was likely frozen (a Codex freeze holds the shared AGENTS.md) while they moved on; Goose and "
                 "other AGENTS.md readers see the older core until it is updated."]
     return []
+
+
+def _orphan_fences(root: Path) -> list[str]:
+    """WARN on a co-owner fence in AGENTS.md whose framework is no longer rendered (never a FAIL)."""
+    from agentteams.orphan_fences import doctor_lines
+
+    return doctor_lines(root)
 
 
 def _backup_stubs(root: Path) -> tuple[list[str], int]:
@@ -336,6 +348,13 @@ def _agent_runtime(root: Path, brief: dict) -> tuple[list[str], int]:
     return lines, 0
 
 
+def _control_plane_field(root: Path, brief: dict) -> list[str]:
+    """The ``control_plane_protect`` notices for the frameworks rendered here (``control_plane_field``)."""
+    from agentteams.control_plane_field import doctor_lines
+
+    return doctor_lines(brief, list(dict.fromkeys(fw for fw, _ in _runtime_frameworks(root))))
+
+
 def _instruction_budgets(root: Path) -> tuple[list[str], int]:
     """Check AGENTS.md and .agents/rules/*.md against multi-surface byte caps (R2)."""
     from agentteams.budget import scan_instruction_budgets
@@ -484,6 +503,49 @@ def _android_studio(root: Path, *, platform_name: str | None = None) -> tuple[li
     return lines, 0
 
 
+def _ide_overlays(root: Path) -> tuple[list[str], int]:
+    """Read-only multi-IDE overlay advisories (Positron, Codex, Claude)."""
+    lines: list[str] = []
+
+    # 1. Positron: warn if .positron/ exists without repo-root AGENTS.md
+    positron_dir = root / ".positron"
+    if positron_dir.is_dir() and not positron_dir.is_symlink():
+        agents_md = root / "AGENTS.md"
+        if not agents_md.is_file() or agents_md.is_symlink():
+            lines.append(
+                "  !  WARN .positron/ detected without repo-root AGENTS.md; add AGENTS.md so Positron "
+                "workspace sessions receive project instructions."
+            )
+
+    # 2. Codex: warn if .codex/config.toml sets approval_policy = "never" or omits enabled_tools on [mcp_servers.*]
+    codex_cfg = root / ".codex" / "config.toml"
+    if codex_cfg.is_file() and not codex_cfg.is_symlink():
+        text = codex_cfg.read_text(encoding="utf-8", errors="replace")
+        if re.search(r'^\s*approval_policy\s*=\s*"never"', text, re.MULTILINE):
+            lines.append(
+                '  !  WARN .codex/config.toml sets approval_policy = "never"; use "on-request" to keep '
+                "operator confirmation on Codex IDE/CLI actions."
+            )
+        if re.search(r"^\s*\[mcp_servers\.[^\]]+\]", text, re.MULTILINE) and "enabled_tools" not in text:
+            lines.append(
+                "  !  WARN .codex/config.toml defines [mcp_servers.*] without enabled_tools; add an explicit "
+                "enabled_tools allowlist (least privilege)."
+            )
+
+    # 3. Claude IDE/Desktop: warn if .claude/ overlay exists without PreToolUse hook wiring
+    claude_overlay = root / ".claude" / "mcp.agentteams.example.json"
+    if claude_overlay.is_file() and not claude_overlay.is_symlink():
+        hooks_dir = root / ".claude" / "hooks"
+        gate_hook = hooks_dir / "constitutional-gate.py"
+        if not (hooks_dir.is_dir() and gate_hook.is_file() and not gate_hook.is_symlink()):
+            lines.append(
+                "  !  WARN .claude/ IDE overlay present but .claude/hooks/constitutional-gate.py is missing; "
+                "wire PreToolUse hooks in .claude/settings.json for Claude Code IDE confinement."
+            )
+
+    return lines, 0
+
+
 def run_doctor(project: str | None) -> int:
     """``--doctor``: print the cross-surface report for the project at *project* (else the working directory).
 
@@ -502,7 +564,7 @@ def run_doctor(project: str | None) -> int:
     print(f"agentteams doctor — {root}")
     sections = (("Rules projection", lambda: _rules(root, brief)), ("Memory index", lambda: (_indexes(root, brief), 0)),
                 ("Copilot body limit", lambda: _body_limit(root)), ("Agents", lambda: (_agents(root), 0)),
-                ("Shared AGENTS.md", lambda: (_shared_agents_md(root), 0)),
+                ("Shared AGENTS.md", lambda: (_shared_agents_md(root) + _orphan_fences(root), 0)),
                 ("Instruction budgets", lambda: _instruction_budgets(root)),
                 (".agents/ hygiene", lambda: _agents_dir_hygiene(root)),
                 ("Backup stubs", lambda: _backup_stubs(root)),
@@ -511,7 +573,9 @@ def run_doctor(project: str | None) -> int:
                 ("Agentteams source", lambda: _agentteams_source(root)),
                 ("Constitutional gate", lambda: _constitutional_gate(root)),
                 ("Agent runtime (model / effort)", lambda: _agent_runtime(root, brief)),
-                ("Android Studio", lambda: _android_studio(root)))
+                ("Control-plane protection", lambda: (_control_plane_field(root, brief), 0)),
+                ("Android Studio", lambda: _android_studio(root)),
+                ("IDE overlays", lambda: _ide_overlays(root)))
     for title, section in sections:
         try:
             lines, failed = section()

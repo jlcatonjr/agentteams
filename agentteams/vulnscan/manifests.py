@@ -248,8 +248,12 @@ def discover(root: Path, *, include_worktrees: bool = False) -> list[Path]:
                 continue
             keep.append(d)
         dirnames[:] = sorted(keep)
+        in_gh_workflows = here.name == "workflows" and here.parent.name == ".github"
         names = set(filenames)
         for name in sorted(names):
+            if in_gh_workflows and name.lower().endswith((".yml", ".yaml")):
+                found.append(here / name)
+                continue
             if name in LOCKFILES or name in PLAN_ONLY_LOCKS or name in UNSUPPORTED or REQ_SCAN_NAME.fullmatch(name) \
                     or _DOCKERFILE.fullmatch(name):
                 found.append(here / name)

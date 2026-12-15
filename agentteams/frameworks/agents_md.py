@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any
 
 from .base import FrameworkAdapter
+from ._agents_dir_rewrite import rewrite_agents_dir
 from ._agents_md_ownership import agents_md_decision, symlink_on_path
 from ._agents_md_rules import apply_constitutional_rules_baseline
 from agentteams.yaml_frontmatter import parse_yaml_front_matter as _parse_yaml_front_matter
@@ -116,7 +117,7 @@ class AgentsMdAdapter(FrameworkAdapter):
         name, description = _extract_name_description(content, agent_slug, manifest)
         body = self._strip_yaml_front_matter(content)
         body = self._strip_handoffs_section(body)
-        body = body.replace(".github/agents", ".agents").strip()
+        body = rewrite_agents_dir(body, ".agents").strip()
         body = _strip_leading_synthesized_header(body, description)
         header = f"# {name}\n"
         if description:
@@ -257,7 +258,7 @@ def _neutralize_instructions(content: str, agents_dir: str | None = ".agents") -
     content = content.replace("all GitHub Copilot agents", "all AI coding agents")
     content = content.replace("GitHub Copilot agents", "AI coding agents")
     if agents_dir is not None:
-        content = content.replace(".github/agents", agents_dir)
+        content = rewrite_agents_dir(content, agents_dir)
     return content.strip()
 
 

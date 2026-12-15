@@ -198,14 +198,17 @@ def test_update_merge_reconciles_a_stale_sub_recipes_block(
     out = capsys.readouterr()
     merged = orch.read_text(encoding="utf-8")
 
-    assert "tool_pandoc" not in merged, "a tool (a doc, not an agent) is still delegated to"
+    # The legacy tool recipe is still on disk, so under
+    # --update --merge its entry is kept (with a legacy notice) instead of being removed.
+    assert merged.count('name: "tool_pandoc"') == 1
     assert f'name: "{victim}"' in merged
     assert merged.count("sub_recipes:") == 1 and SUB_RECIPES_MANAGED_COMMENT in merged
     assert _validate_recipe_yaml(merged, recipes) == [], "reconciled recipe must validate"
     assert _recipe_block_scalar(merged, "instructions") == _recipe_block_scalar(stale, "instructions")
     combined = out.out + out.err
     assert f"sub_recipes: added {victim}" in combined
-    assert "removed tool_pandoc" in combined
+    assert "removed tool_pandoc" not in combined
+    assert "keeps sub_recipe 'tool-pandoc' — a legacy tool-agent recipe" in out.err
 
     # Idempotent: a second run leaves the recipe byte-identical and reports nothing new.
     assert _update(proj) == 0

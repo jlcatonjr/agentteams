@@ -1,0 +1,8 @@
+{
+  "patch_id": "55312f92e97616baf8a051632ec9810986afccf8",
+  "commit": "6881dad81672848d70d3fb181d6c97343cab7f55",
+  "subject": "feat(coord,antigravity): implement coord R1-R5, nested peer pointers, and Antigravity fit R2/R3/R4/R6",
+  "impact": "4 modules added, 24 symbols added, 2 symbols changed, 18 cli added",
+  "note": "v1.6.0 release-prep review: all 20 API-affecting commits since v1.5.6 (coord R1-R5, multi-IDE overlays/dashboard, coord_ack completion notify, decision-log --include-prev-digest, Protocol v2 Phase A P1-P3, persistent task-owner routing P5, 3h/5m stale-session watchdog, and post-production validator) are additive/backward-compatible and verified by pytest + post-production validation.",
+  "recorded_at": "2026-12-15T15:29:17Z"
+}

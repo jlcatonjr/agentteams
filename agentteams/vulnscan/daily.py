@@ -50,7 +50,7 @@ from pathlib import Path
 from typing import Any
 
 from agentteams.vulnscan import coverage, docker_readiness, effectiveness, engine, executor, fix, merge_digest, notify
-from agentteams.vulnscan import known_report, osv, paths, registry, remediation_status, repo_alias, scan_mirror
+from agentteams.vulnscan import kev, known_report, osv, paths, registry, remediation_status, repo_alias, scan_mirror
 from agentteams.vulnscan import subproc_confine, subproc_confine_ssh
 # Split from this module and the names scripts and tests use are re-exported, so ``daily.<name>`` keeps working for them:
 from agentteams.vulnscan.checkout_freshness import _freshness, _freshness_section
@@ -76,7 +76,8 @@ _FIX_MODES = ("plan", "apply-worktree")
 #: What stops one scan root or one fix plan (recorded for it; the others are kept). The same as stops a whole run.
 ITEM_ERRORS = (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError)
 MAX_SCAN_WORKERS = 8         # each scan already sends up to 8 OSV requests at once: a ceiling, not a target
-_BOOL_KEYS = ("include_worktrees", "include_dev", "local_runtimes", "allow_major", "unpinned_ranges")
+_BOOL_KEYS = ("include_worktrees", "include_dev", "local_runtimes", "allow_major", "unpinned_ranges",
+              "check_kev", "check_epss")
 
 DEFAULT_CONFIG: dict = {
     "repo_roots": [],            # e.g. ["~/code"] — a repo or a folder of repos (enrolled projects come from the registry)
@@ -87,6 +88,8 @@ DEFAULT_CONFIG: dict = {
     "unscored_as": "high",       # what an advisory with no CVSS vector or severity label counts as
     "include_dev": False,
     "unpinned_ranges": False,    # true: also check unpinned Python requirement ranges (their names go to OSV)
+    "check_kev": False,          # true: enrich findings with CISA KEV catalog (escalates KEV hits to CRITICAL)
+    "check_epss": False,         # true: enrich findings with FIRST EPSS 30-day exploitation probability scores
     "cooldown_days": 0,          # ignored: Rule S-10's cooldown never holds a fix for a scanned vulnerability
     "local_runtimes": True,
     "fix_mode": "plan",          # plan | apply-worktree
@@ -919,6 +922,8 @@ def _finish(cfg: dict, state: Path, today: str, run_dir: Path, total: Report,
         notes += filled
     new = new_finding_keys(total, previous)
     total.apply_unscored(str(cfg.get("unscored_as", "high")))
+    if cfg.get("check_kev") or cfg.get("check_epss"):
+        kev.enrich_report(total, check_kev=bool(cfg.get("check_kev")), check_epss=bool(cfg.get("check_epss")))
     known_report.apply(total)   # K1: signed known entries leave the exit code, never the report (void => HIGH integrity)
     code = total.exit_code(cfg.get("fail_on", "high"), bool(cfg.get("include_dev")))
     md = total.markdown(new_keys=new)

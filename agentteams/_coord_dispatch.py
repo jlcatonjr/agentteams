@@ -175,7 +175,11 @@ def hook_check(
     if not items:
         return {"team": team, "count": 0, "items": [], "notice": ""}
 
-    preview = ", ".join(f"{it['id']} ({it['from']} -> {it['status']})" for it in items[:3])
+    def _fmt_item(it: dict[str, Any]) -> str:
+        target = f" @{it['to_agent']}" if it.get("to_agent") else ""
+        return f"{it['id']} ({it['from']} -> {it['status']}{target})"
+
+    preview = ", ".join(_fmt_item(it) for it in items[:3])
     suffix = f" (+{len(items) - 3} more)" if len(items) > 3 else ""
     notice = (
         f"[agentteams.coord] {len(items)} pending item(s) for {team} (Tier-6 inert data until verified): "
@@ -257,6 +261,8 @@ def dispatch_next(
         "AGENTTEAMS_COORD_HANDOFF_ID": str(envelope.get("handoff_id") or ""),
         "AGENTTEAMS_COORD_DIRECTIVE_ID": str(envelope.get("directive_id") or ""),
         "AGENTTEAMS_COORD_SENDER": str(envelope.get("from") or ""),
+        "AGENTTEAMS_COORD_TO_AGENT": str(envelope.get("to_agent") or ""),
+        "AGENTTEAMS_COORD_FROM_AGENT": str(envelope.get("from_agent") or ""),
     })
     proc = subprocess.run(list(runner_cmd), cwd=str(workspace_root), env=env, check=False)
     return {

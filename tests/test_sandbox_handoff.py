@@ -322,6 +322,24 @@ def test_reference_template_limits_scripts_to_refused_work_and_running_as_approv
     assert "`confirm` (default `false`" in ref
 
 
+def test_mass_update_templates_default_to_single_upfront_approval_and_preserve_guardrails():
+    handoff_ref = (_TEMPLATES / "sandbox-handoff.reference.template.md").read_text(encoding="utf-8")
+    handoff_body = _between(
+        handoff_ref,
+        "<!-- AGENTTEAMS:BEGIN sandbox_handoff",
+        "<!-- AGENTTEAMS:END sandbox_handoff",
+    )
+    updater = (_TEMPLATES / "agent-updater.template.md").read_text(encoding="utf-8")
+    for text in (handoff_body, updater):
+        normalized = " ".join(text.split())
+        assert "single upfront operator confirmation" in normalized
+        assert "interactive TTY" in normalized
+        assert ("agent sessions" in normalized or "agent-session" in normalized)
+        assert "SHA-256" in normalized
+        assert "CLI version" in normalized
+        assert "`main`" in normalized and "`release/*`" in normalized
+
+
 @pytest.mark.parametrize("cmd", [
     "rm -rf build", "git push --force origin x", "git push origin --delete feat/x", "git push origin :feat/x",
     "git reset --hard origin/main", "git clean -fdx", "git branch -D feat/x", "git worktree remove ../wt",

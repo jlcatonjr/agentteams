@@ -139,6 +139,8 @@ def read_go_mod(path: Path) -> LockRead:
     requires: list[tuple[str, str]] = []
     replaces: dict[tuple[str, str], tuple[str, str]] = {}
     go_version: tuple[int, int] | None = None
+    stdlib_version: str = ""
+    toolchain_version: str = ""
     block = ""
     for raw in _text(path).splitlines():
         toks = _go_fields(raw)
@@ -155,10 +157,16 @@ def read_go_mod(path: Path) -> LockRead:
         else:
             verb, args = toks[0], toks[1:]
         if verb == "go" and args:
-            hit = re.fullmatch(r"(\d{1,4})\.(\d{1,4})(?:\.\d{1,4})?(?:rc\d+|beta\d+)?", args[0])
+            hit = re.fullmatch(r"(\d{1,4})\.(\d{1,4})(?:\.(\d{1,4}))?(?:rc\d+|beta\d+)?", args[0])
             if not hit:
                 raise Unreadable("go.mod: a go directive of an unusual form: not read")
             go_version = (int(hit.group(1)), int(hit.group(2)))
+            if hit.group(3) is not None:
+                stdlib_version = args[0]
+        elif verb == "toolchain" and args:
+            tc = re.fullmatch(r"go(\d{1,4}\.\d{1,4}\.\d{1,4}(?:rc\d+|beta\d+)?)", args[0])
+            if tc:
+                toolchain_version = tc.group(1)
         elif verb == "require":
             if len(args) != 2:
                 raise Unreadable("go.mod: a malformed require line: not read")
@@ -189,13 +197,17 @@ def read_go_mod(path: Path) -> LockRead:
         if (mod, ver) not in seen:
             seen.add((mod, ver))
             out.deps.append(("Go", mod, ver[1:], "runtime"))
+    pinned_go = toolchain_version or stdlib_version
+    if pinned_go:
+        out.deps.append(("Go", "stdlib", pinned_go, "runtime"))
     if local:
         out.notes.append(f"{len(local)} module(s) replaced by a local path, not scanned: {', '.join(sorted(local))}")
     if go_version is None or go_version < GO_FULL_LIST:
         out.notes.append(GO_OLD_NOTE)
     if _go_work_above(path):
         out.notes.append(GO_WORK_NOTE)
-    out.notes.append(GO_STDLIB_NOTE)
+    if not pinned_go:
+        out.notes.append(GO_STDLIB_NOTE)
     return out
 
 

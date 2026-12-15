@@ -64,6 +64,7 @@ from agentteams.agent_runtime import CODEX_AGENT_KEYS_PROBED, check_codex_agent_
 from agentteams.yaml_frontmatter import parse_yaml_front_matter as _parse_yaml_front_matter
 
 from .agents_md import AgentsMdAdapter, _extract_name_description, _neutralize_instructions
+from ._agents_dir_rewrite import rewrite_agents_dir
 from ._agents_md_rules import apply_constitutional_rules_baseline
 from ._codex_role_gate_emit import CODEX_TESTED_VERSIONS, codex_hooks_json_is_ours, codex_role_gate_enabled
 from ._agents_md_ownership import (
@@ -714,7 +715,7 @@ class CodexAdapter(AgentsMdAdapter):
         body = self._strip_handoffs_section(body)
         body = _TRANSLATION_BLOCK_RE.sub("\n", body)
         if not manifest.get("interop_source_framework"):
-            body = body.replace(".github/agents", ".codex/agents")
+            body = rewrite_agents_dir(body, ".codex/agents")
         body = _ensure_single_leading_h1(body, name)
         if not manifest.get("interop_source_framework"):  # an interop import stays verbatim
             body = _fence_native_body(body)
