@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 
 from agentteams.capability_map import (
     ANTIGRAVITY_KNOWN_TOOLS,
@@ -350,3 +351,192 @@ def test_r1_hook_guard_fail_closed_pre_tool_use() -> None:
     )
     assert rc4 == 0
     assert out4.getvalue() == ""
+
+
+def test_render_skill_file_valid_yaml_and_matches_codex() -> None:
+    """AntigravityAdapter.render_skill_file emits valid YAML frontmatter matching CodexAdapter."""
+    from agentteams.yaml_frontmatter import parse_yaml_front_matter
+
+    ag = AntigravityAdapter()
+    codex = CodexAdapter()
+
+    tool_body = "# tool-doctl\n\n## API Surface\n\nUse `doctl compute`.\n"
+    manifest = {
+        "project_name": "CloudOps",
+        "tool_agents": [{"slug": "tool-doctl", "tool_name": "doctl"}],
+    }
+    ag_rendered = ag.render_skill_file(tool_body, "tool-doctl", manifest)
+    codex_rendered = codex.render_skill_file(tool_body, "tool-doctl", manifest)
+
+    assert ag_rendered == codex_rendered
+    assert ag_rendered.startswith("---\n")
+    yaml_text, body = parse_yaml_front_matter(ag_rendered)
+    assert yaml_text is not None
+    parsed = yaml.safe_load(yaml_text)
+    assert isinstance(parsed, dict)
+    assert parsed["name"] == "tool-doctl"
+    assert isinstance(parsed["description"], str) and "doctl" in parsed["description"]
+    assert "## API Surface" in body
+
+    # Imported skill description with quotes, colons, backslashes, and stray frontmatter/handoffs.
+    stray = (
+        "---\nname: stale\n---\n"
+        "# Intake Skill\n\nCollect details.\n\n"
+        "## Handoffs\n\n- `@other` — ignored\n"
+    )
+    imported_desc = 'Intake: handle "quoted" paths like C:\\logs\\intake'
+    skill_manifest = {
+        "project_name": "Support",
+        "skill_descriptions": {"tech-support-intake": imported_desc},
+    }
+    ag_skill = ag.render_skill_file(stray, "tech-support-intake", skill_manifest)
+    codex_skill = codex.render_skill_file(stray, "tech-support-intake", skill_manifest)
+    assert ag_skill == codex_skill
+    yaml_text_2, body_2 = parse_yaml_front_matter(ag_skill)
+    assert yaml_text_2 is not None
+    parsed_2 = yaml.safe_load(yaml_text_2)
+    assert parsed_2 == {"name": "tech-support-intake", "description": imported_desc}
+    assert "stale" not in body_2
+    assert "## Handoffs" not in body_2
+    assert "# Intake Skill" in body_2
+
+
+def test_render_pipeline_and_emit_all_merge_preserves_antigravity_skill_frontmatter(tmp_path: Path) -> None:
+    """Direct render_pipeline + emit_all (fresh and --update --merge) keeps SKILL.md frontmatter."""
+    from agentteams import analyze, emit
+    from agentteams.cli.render_pipeline import _build_final_rendered
+    from agentteams.yaml_frontmatter import parse_yaml_front_matter
+
+    adapter = AntigravityAdapter()
+    manifest = analyze.build_manifest(
+        {
+            "project_name": "DataProj",
+            "project_goal": "Query PostgreSQL databases reliably",
+            "tools": [{"name": "postgresql"}],
+        },
+        framework="antigravity",
+    )
+    agents_dir = adapter.get_agents_dir(tmp_path)
+    final = _build_final_rendered(manifest, adapter, "DataProj", output_dir=agents_dir)
+    skill_entries = [(p, c) for p, c in final if p == "../skills/tool-postgresql/SKILL.md"]
+    assert len(skill_entries) == 1
+
+    res1 = emit.emit_all(final, output_dir=agents_dir, yes=True)
+    assert res1.errors == []
+
+    skill_path = tmp_path / ".agents" / "skills" / "tool-postgresql" / "SKILL.md"
+    assert skill_path.is_file()
+    initial_text = skill_path.read_text(encoding="utf-8")
+    yaml_1, _ = parse_yaml_front_matter(initial_text)
+    assert yaml_1 is not None
+    meta_1 = yaml.safe_load(yaml_1)
+    assert meta_1["name"] == "tool-postgresql"
+    assert isinstance(meta_1["description"], str) and meta_1["description"].strip()
+
+    # Re-emit in --update --merge mode (merge=True) and verify frontmatter stays valid.
+    final_2 = _build_final_rendered(
+        manifest, adapter, "DataProj", output_dir=agents_dir, filled_from=agents_dir
+    )
+    res2 = emit.emit_all(final_2, output_dir=agents_dir, merge=True, yes=True)
+    assert res2.errors == []
+    merged_text = skill_path.read_text(encoding="utf-8")
+    assert merged_text.startswith("---\n")
+    yaml_2, _ = parse_yaml_front_matter(merged_text)
+    assert yaml_2 is not None
+    meta_2 = yaml.safe_load(yaml_2)
+    assert meta_2 == meta_1
+
+
+def test_claude_skills_interop_import_to_antigravity_and_codex_parity(tmp_path: Path) -> None:
+    """Claude export -> Antigravity import (skills_only & full) + Codex shared .agents/skills/ parity."""
+    from agentteams.interop import export_to_cai, import_from_cai
+    from agentteams.yaml_frontmatter import parse_yaml_front_matter
+
+    src = tmp_path / "src"
+    claude_agents = src / ".claude" / "agents"
+    claude_skills = src / ".claude" / "skills" / "recall"
+    claude_agents.mkdir(parents=True)
+    claude_skills.mkdir(parents=True)
+    (src / ".claude" / "CLAUDE.md").write_text("# Claude Team\n\nFollow rules.\n", encoding="utf-8")
+    (claude_agents / "orchestrator.md").write_text(
+        "---\nname: orchestrator\ndescription: Coordinates\ntools: Read, Bash\n---\n# Orchestrator\n",
+        encoding="utf-8",
+    )
+    (claude_skills / "SKILL.md").write_text(
+        '---\nname: recall\ndescription: "Recall prior decisions & logs"\n---\n# Recall\n\nQuery index.\n',
+        encoding="utf-8",
+    )
+    (claude_skills / "helper.sh").write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
+
+    cai = export_to_cai(claude_agents, "claude")
+    assert len(cai["skills"]) == 1
+
+    # 1. skills_only=True writes only .agents/skills/recall/...
+    dst_skills_only = tmp_path / "dst_skills_only"
+    res_only = import_from_cai(cai, "antigravity", dst_skills_only / ".agents" / "agents", skills_only=True)
+    assert res_only.errors == []
+    assert not (dst_skills_only / ".agents" / "agents" / "orchestrator.md").exists()
+    assert not (dst_skills_only / "AGENTS.md").exists()
+    skill_only_md = dst_skills_only / ".agents" / "skills" / "recall" / "SKILL.md"
+    assert skill_only_md.is_file()
+    assert (dst_skills_only / ".agents" / "skills" / "recall" / "helper.sh").is_file()
+    yaml_only, body_only = parse_yaml_front_matter(skill_only_md.read_text(encoding="utf-8"))
+    assert yaml_only is not None
+    assert yaml.safe_load(yaml_only) == {"name": "recall", "description": "Recall prior decisions & logs"}
+    assert "Query index." in body_only
+
+    # 2. Full import writes agents, AGENTS.md, and .agents/skills/recall/SKILL.md
+    dst_full = tmp_path / "dst_full"
+    res_full = import_from_cai(cai, "antigravity", dst_full / ".agents" / "agents")
+    assert res_full.errors == []
+    assert (dst_full / ".agents" / "agents" / "orchestrator.md").is_file()
+    assert (dst_full / "AGENTS.md").is_file()
+    assert (dst_full / ".agents" / "skills" / "recall" / "SKILL.md").read_text(encoding="utf-8") == (
+        skill_only_md.read_text(encoding="utf-8")
+    )
+
+    # 3. Shared .agents/skills/ parity: codex runs first, then antigravity runs after codex
+    shared = tmp_path / "shared"
+    res_codex = import_from_cai(cai, "codex", shared / ".codex" / "agents", skills_only=True)
+    assert res_codex.errors == []
+    shared_skill = shared / ".agents" / "skills" / "recall" / "SKILL.md"
+    codex_text = shared_skill.read_text(encoding="utf-8")
+
+    # Antigravity without overwrite skips existing skill without stripping frontmatter
+    res_ag_skip = import_from_cai(cai, "antigravity", shared / ".agents" / "agents", overwrite=False)
+    assert res_ag_skip.errors == []
+    assert shared_skill.read_text(encoding="utf-8") == codex_text
+
+    # Antigravity with overwrite=True produces identical valid frontmatter
+    res_ag_over = import_from_cai(cai, "antigravity", shared / ".agents" / "agents", overwrite=True)
+    assert res_ag_over.errors == []
+    ag_text = shared_skill.read_text(encoding="utf-8")
+    assert ag_text == codex_text
+    yaml_shared, _ = parse_yaml_front_matter(ag_text)
+    assert yaml_shared is not None
+    assert yaml.safe_load(yaml_shared) == {"name": "recall", "description": "Recall prior decisions & logs"}
+
+
+def test_all_skill_concept_adapters_emit_valid_yaml_frontmatter() -> None:
+    """Invariant: every adapter with has_skill_concept() is True emits valid name/description YAML."""
+    from agentteams.yaml_frontmatter import parse_yaml_front_matter
+
+    skill_adapters = [fw for fw, cls in FRAMEWORKS.items() if cls().has_skill_concept()]
+    assert {"claude", "codex", "antigravity"} <= set(skill_adapters)
+
+    manifest = {
+        "project_name": "InvariantProj",
+        "tool_agents": [{"slug": "demo-skill", "tool_name": "DemoTool"}],
+    }
+    for fw in skill_adapters:
+        adapter = FRAMEWORKS[fw]()
+        rendered = adapter.render_skill_file("# DemoTool\n\nBody text.\n", "demo-skill", manifest)
+        assert rendered.startswith("---\n"), f"{fw}: missing opening YAML fence"
+        yaml_text, body = parse_yaml_front_matter(rendered)
+        assert yaml_text is not None, f"{fw}: unclosed YAML frontmatter"
+        meta = yaml.safe_load(yaml_text)
+        assert isinstance(meta, dict), f"{fw}: YAML frontmatter is not a mapping"
+        assert meta.get("name") == "demo-skill", f"{fw}: unexpected name {meta.get('name')!r}"
+        desc = meta.get("description")
+        assert isinstance(desc, str) and desc.strip(), f"{fw}: empty description"
+        assert "# DemoTool" in body, f"{fw}: body stripped"
