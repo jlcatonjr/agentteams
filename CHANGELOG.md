@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (`--enable-coord`: live Antigravity MCP config)
+
+- **`agentteams --enable-coord` now writes Antigravity's live coord MCP entry.** For each repository with an
+  `.agents/` directory it merges `agentteams-coord` into `.agents/mcp_config.json`, using the launch command of
+  `agentteams/templates/mcp/agentteams-coord.json` (`agentteams --serve-mcp coord --project .`, with
+  `AGENTTEAMS_COORD_TEAM`). No interpreter or home path, symlinks refused, `--dry-run` honoured, other servers kept,
+  idempotent. New public helper `antigravity_coord_mcp_entry`. The Antigravity plugin bundle stays deferred.
 ### fixed (instruction budget scan: unreadable files are reported, not counted as 0 bytes)
 
 - `budget.scan_instruction_budgets` (used by `--doctor`) now reports a root `AGENTS.md` or `.agents/rules/*.md`

@@ -2677,7 +2677,7 @@ python -m agentteams.doc_overlap --extract NAME PAGE [PAGE ...] [--yes]
 
 ### `--enable-coord`
 
-Idempotently provision `agentteams-coord` across `--project` (or `--enable-coord-repos`): maintains `0o600` `O_NOFOLLOW` `~/.agentteams/teams.json`, merges active Claude/Copilot/Antigravity hooks, ensures `trigger: always_on` on `~/.gemini/config/rules/agentteams-coord.md`, and emits per-workspace `.mcp.json` (`--team <slug> --root .`).
+Idempotently provision `agentteams-coord` across `--project` (or `--enable-coord-repos`): maintains `0o600` `O_NOFOLLOW` `~/.agentteams/teams.json`, merges active Claude/Copilot/Antigravity hooks, ensures `trigger: always_on` on `~/.gemini/config/rules/agentteams-coord.md`, and emits per-workspace `.mcp.json` (`--team <slug> --root .`). When the repository has an `.agents/` directory it also merges a live `agentteams-coord` entry into Antigravity's workspace MCP config, `.agents/mcp_config.json` (`agentteams --serve-mcp coord --project .` with `AGENTTEAMS_COORD_TEAM=<slug>`; no interpreter or home path, so the file can be committed). Other servers in that file are kept, symlinks are refused, and `--dry-run` writes nothing. The Antigravity plugin bundle is not emitted yet (deferred).
 
 ### `--enable-coord-repos`
 
