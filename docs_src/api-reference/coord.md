@@ -81,9 +81,9 @@ Reconcile stale `.md` front-matter projections against the latest `.events.jsonl
 
 Append a normalized coordination row to `adjacent-repos-coordination-log.csv` after OPSEC validation (skipping consecutive duplicate outcomes when `dedupe=True`).
 
-### `enqueue_message(bus_dir, *, recipient, sender, subject, body, handoff_id="", status="open", directive_id="", idempotency_key="", encryption=None, artifacts=None)`
+### `enqueue_message(bus_dir, *, recipient, sender, subject, body, handoff_id="", status="open", directive_id="", idempotency_key="", encryption=None, artifacts=None, to_agent="", from_agent="", in_reply_to="", is_ack_reply=False)`
 
-Write and fsync a `0o600` JSON envelope in `<bus_dir>/<recipient>/tmp/`, deduplicating in $O(1)$ via `.idem/<sha256(key)>` markers on `idempotency_key`, optionally attaching validated `artifacts` (`[{"path": "~/...", "sha256": "<64-hex>"}]`), optionally encrypting `subject`/`body` with RFC 9180 PQ-HPKE + `ML-DSA-87` when `encryption` enables `encrypt_bus`, and atomically publish it to `new/` via `os.replace()` + directory fsync.
+Write and fsync a `0o600` JSON envelope in `<bus_dir>/<recipient>/tmp/`, deduplicating in $O(1)$ via `.idem/<sha256(key)>` markers on `idempotency_key`, optionally attaching validated `artifacts` (`[{"path": "~/...", "sha256": "<64-hex>"}]`), optionally encrypting `subject`/`body` with RFC 9180 PQ-HPKE + `ML-DSA-87` when `encryption` enables `encrypt_bus`, and atomically publish it to `new/` via `os.replace()` + directory fsync. `to_agent` / `from_agent` address one agent within a team. `in_reply_to` names the message this one answers, and `is_ack_reply` marks the automatic completion reply that `ack_message` writes; `_coord_bus.is_ack_reply_envelope(envelope)` recognises such a reply by that flag or by its `ack-reply:` idempotency key.
 
 ### `decrypt_envelope(envelope, *, keyring_dir, team, mode="optional")`
 
