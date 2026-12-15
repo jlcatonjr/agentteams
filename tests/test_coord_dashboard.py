@@ -95,6 +95,26 @@ def test_macos_zorder_skips_browsers_and_picks_frontmost_ide() -> None:
     assert detected == "positron"
 
 
+def test_macos_visible_process_list_prefers_activation_zorder_over_launch_asn() -> None:
+    def fake_probe(argv: list[str]) -> str:
+        if "visibleProcessList" in argv:
+            return (
+                'ASN:0x0-0xf00f-"Google_Chrome": '
+                'ASN:0x0-0x66e66e-"Positron": '
+                'ASN:0x0-0x10010-"Code": '
+                'ASN:0x0-0x2e02e-"Finder"\n'
+            )
+        # lsappinfo list puts Code before Positron due to earlier launch ASN.
+        return (
+            '1) "Code" ASN:0x0-0x10010:\n'
+            '   bundleID="com.microsoft.VSCode"\n'
+            '2) "Positron" ASN:0x0-0x66e66e:\n'
+            '   bundleID="co.posit.positron"\n'
+        )
+
+    assert _ide_launcher.detect_active_ide_macos(run_probe=fake_probe) == "positron"
+
+
 def test_linux_zorder_reverses_ewmh_stacking_and_skips_browsers() -> None:
     def fake_probe(argv: list[str]) -> str:
         if "_NET_CLIENT_LIST_STACKING" in argv:
