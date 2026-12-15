@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-15
+
 ### Added (coord Protocol v2 Phase A, persistent task-owner sessions, 3h/5m stale-session watchdog & post-production validator)
 
 - **Protocol v2 Phase A (`P1`–`P3`) (`agentteams/_coord_bus.py`, `agentteams/_coord_crypto.py`, `agentteams/mcp_servers/_coord_tools.py`, `agentteams/mcp_servers/coord.py`, `agentteams/coord_daemon.py`):** Added `coord_renew_lease` (`30..3600s`), `coord_nack` (`retry_after_seconds` → `not_before` deferral or `permanent=True` → `dlq/` + bounce), backward-compatible Envelope v2 fields (`correlation_id`, `in_reply_to`, `message_type`, `priority`, `expires_at`), `enc_version=2` PQ-HPKE AAD binding (preserving `enc_version=1` AAD unchanged), `coord_wait(correlation_id=...)` thread filtering, priority ordering, TTL auto-expiry, loop-proof `dlq-bounce` notifications (`dlq-bounce` and `is_ack_reply` never re-bounce), and fixed `coord_daemon.poll_once()` `requeued` → `reclaimed` reporting.
