@@ -272,7 +272,7 @@ Where this differs from the project's real layout, the **Project Layout** sectio
 
 Read-only auditor and governance roles (`@security`, `@adversarial`, `@code-hygiene`,
 `@conflict-auditor`, `@navigator`, `@quality-auditor`, `@technical-validator`,
-`@post-production-auditor`, `@module-doc-validator`, `@reference-manager` in read mode) default to
+`@post-production-auditor`, `@module-doc-validator`{UX_AUDITOR_TERSE_ROLE}, `@reference-manager` in read mode) default to
 terse output, ≤200 words unless the task requires longer, to save tokens on audit-and-route turns.
 Producing roles (`@primary-producer`, `@module-doc-author`, `@content-enricher`, `@output-compiler`,
 `@orchestrator` when summarizing a multi-step session) are exempt, emit the deliverable in full, and
