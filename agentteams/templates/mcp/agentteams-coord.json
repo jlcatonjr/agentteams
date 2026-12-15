@@ -48,7 +48,7 @@
     {
       "name": "coord_ack",
       "side_effects": "write",
-      "description": "Move a claimed cur/ envelope to done/ and optionally write a durable receipt inside this repo's archive."
+      "description": "Move a claimed cur/ envelope to done/, optionally write a durable receipt inside this repo's archive, and on a completion outcome (resolved-pending-merge, closed, blocked) write one reply into the original sender's new/ unless notify_sender is false."
     },
     {
       "name": "coord_reclaim",
