@@ -76,7 +76,9 @@ def test_conditional_emission_and_hooks_when_selected_vs_not_selected():
     assert "references/experiential-ux.reference.md" not in plain_paths
     for key in (
         "UX_AUDITOR_ROUTING_ROWS",
+        "UX_BRIEF_MANIFEST_ROW",
         "UX_BRIEF_SECTION",
+        "UX_AUDIT_WF1_NOTE",
         "UX_AUDIT_GATE_SECTION",
         "UX_AUDITOR_TERSE_ROLE",
     ):
@@ -90,9 +92,25 @@ def test_conditional_emission_and_hooks_when_selected_vs_not_selected():
     assert "ux-auditor.agent.md" in ux_paths
     assert "references/experiential-ux.reference.md" in ux_paths
     assert "@ux-auditor" in ux_manifest["auto_resolved_placeholders"]["UX_AUDITOR_ROUTING_ROWS"]
+    assert "ux_brief" in ux_manifest["auto_resolved_placeholders"]["UX_BRIEF_MANIFEST_ROW"]
     assert "AGENTTEAMS:BEGIN ux_brief" in ux_manifest["auto_resolved_placeholders"]["UX_BRIEF_SECTION"]
+    assert "Workflows 1 and 2" in ux_manifest["auto_resolved_placeholders"]["UX_AUDIT_WF1_NOTE"]
     assert "**UX audit.**" in ux_manifest["auto_resolved_placeholders"]["UX_AUDIT_GATE_SECTION"]
     assert "`@ux-auditor`" in ux_manifest["auto_resolved_placeholders"]["UX_AUDITOR_TERSE_ROLE"]
+
+
+def test_project_repositories_and_cross_component_gui_do_not_select_ux_auditor():
+    pr_brief = json.loads((REPO_ROOT / "examples" / "project-repositories" / "brief.json").read_text(encoding="utf-8"))
+    assert "ux-auditor" not in analyze.select_archetypes(pr_brief)
+
+    split_brief = _brief(
+        project_goal="Interactive HTML data visualizations.",
+        components=[
+            {"name": "Model", "description": "Python simulation with GUI.py runner."},
+            {"name": "Charts", "description": "Interactive Plotly exports."},
+        ],
+    )
+    assert "ux-auditor" not in analyze.select_archetypes(split_brief)
 
 
 def test_rendered_ux_auditor_and_reference_contract():
@@ -106,9 +124,28 @@ def test_rendered_ux_auditor_and_reference_contract():
     agent_text = rendered["ux-auditor.agent.md"]
     assert "user-invocable: false" in agent_text
     assert "tools: ['read', 'search']" in agent_text
+    assert "AGENTTEAMS:BEGIN content_privacy v=1" in agent_text
     assert "instruction-authority.reference.md" in agent_text
     assert "S-1" in agent_text and "S-8" in agent_text
 
     ref_text = rendered["references/experiential-ux.reference.md"]
     assert "AGENTTEAMS:BEGIN content v=1" in ref_text
     assert "provisional" in ref_text.lower()
+
+    wf_text = rendered["references/orchestrator-workflows.reference.md"]
+    assert "apply the UX audit gate below Workflow 2" in wf_text
+    assert "**UX audit.** *(Workflows 1 and 2.)*" in wf_text
+
+
+def test_multi_framework_ux_auditor_smoke():
+    from agentteams.frameworks.registry import FRAMEWORKS
+
+    for fw in ("copilot-vscode", "claude", "goose", "codex", "antigravity", "grok"):
+        ux_brief = _brief(user_facing_surfaces=["web app"])
+        manifest = analyze.build_manifest(ux_brief, framework=fw)
+        rendered = dict(render.render_all(manifest, templates_dir=REPO_ROOT / "agentteams" / "templates"))
+        adapter = FRAMEWORKS[fw]()
+        agent_out = adapter.render_agent_file(rendered["ux-auditor.agent.md"], "ux-auditor", manifest)
+        assert "ux-auditor" in agent_out.lower() or "UX Auditor" in agent_out, fw
+        assert "references/experiential-ux.reference.md" in rendered, fw
+        assert "content_privacy" in agent_out, fw

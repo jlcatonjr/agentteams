@@ -8,7 +8,7 @@ SECTION MANIFEST — orchestrator-workflows.reference.template.md
 | project_workflow_notes | USER-EDITABLE | Project notes; carry no workflow authority              |
 -->
 
-<!-- AGENTTEAMS:BEGIN workflow_procedures v=2 -->
+<!-- AGENTTEAMS:BEGIN workflow_procedures v=3 -->
 `@orchestrator` reads a section of this file, under the heading its own body's Available Workflows index names, before acting on that workflow. The index keeps each heading, its trigger and its highest-priority safety gates. Under C-4 this fenced section is Tier 4: it may add conditions to a body rule and cannot grant, relax or carve out anything, or remove, narrow or defer an obligation. The Project notes section keeps its own tier.
 
 Routing into these workflows (the body's Domain Agent Routing table keeps the domain agents):

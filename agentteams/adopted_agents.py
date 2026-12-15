@@ -18,6 +18,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from agentteams.manifest_format import _dedupe_keep_order, _format_agent_list
 from agentteams.yaml_frontmatter import parse_yaml_front_matter
 
 #: Maximum rendered length of an adopted agent's trigger text.
@@ -324,3 +325,56 @@ def set_adopted_rows(
     manifest.setdefault("auto_resolved_placeholders", {})["ADOPTED_AGENT_ROUTING_ROWS"] = (
         format_adopted_routing_rows(slugs, metadata, agent_dir=agent_dir, agent_ext=agent_ext)
     )
+
+
+def adopt_orphan_agents(
+    manifest: dict[str, Any],
+    orphan_slugs: list[str],
+    metadata: dict[str, dict[str, str]] | None = None,
+    *,
+    agent_dir: str = "",
+    agent_ext: str = "",
+) -> list[str]:
+    """Register pre-existing ("orphan") agent files into the team roster.
+
+    Adds each orphan slug to ``agent_slug_list`` (so the orchestrator declares
+    them as handoff targets), records them under ``adopted_agents``, and renders
+    ``{ADOPTED_AGENT_ROUTING_ROWS}`` so every framework's orchestrator body routes
+    to them — not only Copilot's front matter, which the Claude adapter strips.
+    Deliberately does NOT touch ``output_files`` — the adopted agents' own files
+    are never generated or overwritten, preserving their bespoke content.
+
+    Args:
+        manifest: The team manifest, mutated in place.
+        orphan_slugs: Slugs of agent files found on disk with no template.
+        metadata: Per-slug ``adopted_agents.read_adopted_agent_metadata`` output;
+            absent slugs render a "no description" row.
+        agent_dir: Repository-relative agent directory, cited as each row's canonical file.
+        agent_ext: The framework's agent file extension.
+
+    Returns:
+        The slugs newly adopted (those not already in the roster).
+    """
+    existing = set(manifest.get("agent_slug_list", []))
+    newly = [s for s in orphan_slugs if s and s not in existing]
+    if not newly:
+        return []
+    # Add to the handoff roster only. Deliberately NOT added to
+    # domain_agent_slugs: bespoke adopted agents are not standard domain
+    # archetypes and carry no auto-generated routing/trigger metadata, so
+    # folding them into the domain-routing placeholder would mislabel them.
+    # _get_team_slugs unions adopted_agents so the adapter keeps them in the
+    # orchestrator's agents:/handoffs: lists regardless.
+    manifest["agent_slug_list"] = _dedupe_keep_order(
+        list(manifest.get("agent_slug_list", [])) + newly
+    )
+    manifest["adopted_agents"] = _dedupe_keep_order(
+        list(manifest.get("adopted_agents", [])) + newly
+    )
+    placeholders = manifest.setdefault("auto_resolved_placeholders", {})
+    # Placeholder key is UPPERCASE (resolve_placeholders matches {AGENT_SLUG_LIST}).
+    placeholders["AGENT_SLUG_LIST"] = _format_agent_list(manifest["agent_slug_list"])
+    placeholders["ADOPTED_AGENT_ROUTING_ROWS"] = format_adopted_routing_rows(
+        manifest["adopted_agents"], metadata, agent_dir=agent_dir, agent_ext=agent_ext
+    )
+    return newly

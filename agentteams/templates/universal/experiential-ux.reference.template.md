@@ -495,11 +495,13 @@ Personal data seen in fixtures or samples is never copied; cite the path only.
 - W3C (World Wide Web Consortium). 2024. *Web Content Accessibility Guidelines (WCAG) 2.2*. Edited by Alastair Campbell, Chuck Adams, Rachael Bradley Montgomery, Michael Cooper, and Andrew Kirkpatrick. W3C Recommendation, 12 December 2024. https://www.w3.org/TR/2024/REC-WCAG22-20241212/
 - Weisberg, Deena Skolnick, Kathy Hirsh-Pasek, and Roberta Michnick Golinkoff. 2013. "Guided Play: Where Curricular Goals Meet a Playful Pedagogy." *Mind, Brain, and Education* 7 (2): 104–112. https://doi.org/10.1111/mbe.12015
 - Zosh, Jennifer M., Kathy Hirsh-Pasek, Emily J. Hopkins, Hanne Jensen, Claire Liu, Dave Neale, S. Lynneth Solis, and David Whitebread. 2018. "Accessing the Inaccessible: Redefining Play as a Spectrum." *Frontiers in Psychology* 9: 1124. https://doi.org/10.3389/fpsyg.2018.01124
+
+**Scope of Project-Specific Notes:** Additions under `## Project-Specific Notes` (extra patterns under a project prefix, a recorded signal budget, excluded surfaces and reasons) may add a condition or a pattern, and may never relax, waive, or carve out any rule inside this `content` fence.
 <!-- AGENTTEAMS:END content -->
 
 ## Project-Specific Notes
 
 > ⚙️ **USER-EDITABLE** — additions for this project: extra patterns under a project prefix, a recorded
-> signal budget, surfaces excluded from audit and why. Never edit inside the fence above. Nothing
-> written here can relax, waive or carve out a rule inside the fence: a note may add a condition or a
-> pattern, never remove one.
+> signal budget, surfaces excluded from audit and why. This section lies outside every `AGENTTEAMS`
+> fence and is preserved verbatim across `agentteams --update --merge`, subject to the additive-only
+> scope rule in the `content` block.

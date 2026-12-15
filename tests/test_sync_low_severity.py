@@ -148,7 +148,7 @@ def test_the_fences_a_release_writes_from_code_are_exactly_these() -> None:
     package = Path(agentteams.__file__).parent
     found = {(m["sid"], int(m["v"])) for p in package.rglob("*.py")
              for m in _VERSIONED_BEGIN_RE.finditer(p.read_text(encoding="utf-8"))}
-    assert found == {("write_policy", 1), ("goose_operational_notes", 1), ("content", 1)}
+    assert found == {("write_policy", 1), ("goose_operational_notes", 1), ("content", 1), ("ux_brief", 1)}
 
 
 #: Every fence a release builds by f-string, so ``template_fence_versions`` cannot see its ``v=`` (row 662 (3)).

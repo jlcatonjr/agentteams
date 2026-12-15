@@ -29,8 +29,7 @@ SECTION MANIFEST — workstream-expert.template.md
 | section_id           | designation   | notes                              |
 |----------------------|---------------|------------------------------------|
 | component_spec       | FENCED        | Component spec block from manifest |
-| component_brief_prep | USER-EDITABLE | Brief process — project may extend |
-| ux_brief             | FENCED        | Conditional UX brief (ux-auditor)  |
+| component_brief_prep | USER-EDITABLE | Brief process — project may extend |{UX_BRIEF_MANIFEST_ROW}
 | review_protocol      | USER-EDITABLE | Review protocol — project may add  |
 | invariant_core       | FENCED        | Immutable agent contract           |
 -->

@@ -22,12 +22,12 @@ from agentteams.write_policy import resolve as _wp_resolve
 from agentteams.control_plane_field import manifest_fields as _cpp_manifest_fields
 from agentteams.frameworks._goose_egress import checked_goose_egress  # SEC-2026-11-24 C7
 from agentteams import agent_refactor_codes as _agent_refactor_codes, branch_model as _branch_model, coord as _coord
-from agentteams import github_management as _github_management, plan_paths as _plan_paths
+from agentteams import github_management as _github_management, plan_paths as _plan_paths, _ux_auditor
 from agentteams.output_plan import _plan_output_files  # noqa: F401,E402
 
 from agentteams import tool_metadata_catalog
 from agentteams._utils import _slugify, _slugify_tool_name
-from agentteams.adopted_agents import format_adopted_routing_rows
+from agentteams.adopted_agents import adopt_orphan_agents, format_adopted_routing_rows  # noqa: F401 (carved CH-07; re-exported)
 from agentteams.analyze_tools import (  # CH-07 carve; re-exported
     classify_tool_importance,
     _classify_without_override,
@@ -127,21 +127,8 @@ _POST_PRODUCTION_LEGACY_KEYWORDS: tuple[str, ...] = (
     "pipeline", "etl", "collector",
 )
 
-#: UX-auditor surface cues — tight UI/application phrases requiring co-occurrence
-#: with an interaction/user cue. Deliberately excludes bare "ui", "ux", "html",
-#: "report", and "cli" so CLI-only and report-only projects stay opt-in via the
-#: schema-backed ``user_facing_surfaces`` field.
-_UX_SURFACE_KEYWORDS: tuple[str, ...] = (
-    "web app", "web application", "web interface", "desktop app", "desktop application",
-    "mobile app", "mobile application", "frontend", "front-end", "user interface",
-    "graphical interface", "gui", "dashboard", "browser extension", "screen reader", "wcag",
-)
-
-_UX_INTERACTION_KEYWORDS: tuple[str, ...] = (
-    "user", "screen", "dialog", "form", "navigation", "layout", "button", "widget",
-    "interactive", "accessibility", "usability", "onboarding", "visitor",
-    "student", "learner", "child", "children", "patient", "customer",
-)
+_ux_auditor_placeholders = _ux_auditor.placeholders
+_has_user_facing_surfaces_opt_in = _ux_auditor.has_user_facing_surfaces_opt_in
 
 
 
@@ -195,86 +182,7 @@ def _should_select_post_production_auditor(text: str) -> bool:
     return (has_operation and has_verification) or (has_legacy and has_verification)
 
 
-def _has_user_facing_surfaces_opt_in(description: dict[str, Any]) -> bool | None:
-    """Return True if brief opts in via ``user_facing_surfaces``, False if explicitly disabled, None if absent."""
-    if "user_facing_surfaces" not in description:
-        return None
-    val = description.get("user_facing_surfaces")
-    if isinstance(val, bool):
-        return val
-    if isinstance(val, list):
-        return any(isinstance(item, str) and item.strip() for item in val)
-    return False
 
-
-def _should_select_ux_auditor(description: dict[str, Any], text: str) -> bool:
-    """Return True when the brief declares ``user_facing_surfaces`` or matches guarded UI cues."""
-    if not isinstance(text, str):
-        raise TypeError("text must be str")
-    opt_in = _has_user_facing_surfaces_opt_in(description)
-    if opt_in is not None:
-        return opt_in
-    has_surface = any(_contains_keyword(text, kw) for kw in _UX_SURFACE_KEYWORDS)
-    has_interaction = any(_contains_keyword(text, kw) for kw in _UX_INTERACTION_KEYWORDS)
-    return has_surface and has_interaction
-
-
-def _ux_auditor_placeholders(archetypes: list[str]) -> dict[str, str]:
-    """Return conditional ux-auditor placeholders (all empty when ``ux-auditor`` is not selected)."""
-    if "ux-auditor" not in archetypes:
-        return {
-            "UX_AUDITOR_ROUTING_ROWS": "",
-            "UX_BRIEF_SECTION": "",
-            "UX_AUDIT_GATE_SECTION": "",
-            "UX_AUDITOR_TERSE_ROLE": "",
-        }
-    return {
-        "UX_AUDITOR_ROUTING_ROWS": (
-            "\n| User experience and accessibility audit | `@ux-auditor` "
-            "| User-facing surfaces, feature inventory, experiential-UX catalogue "
-            "(`references/experiential-ux.reference.md`) |"
-        ),
-        "UX_BRIEF_SECTION": (
-            "\n\n<!-- AGENTTEAMS:BEGIN ux_brief v=1 -->\n"
-            "### User-facing components\n\n"
-            "When the component is something a person reads or operates (a screen, a generated report, a\n"
-            "command-line prompt, an error message, a notification), the Component Brief also states:\n\n"
-            "1. **Users:** who, how often, how skilled in the task; whether children are likely users; whether use\n"
-            "   is joint or mandated.\n"
-            "2. **Context profile** from `references/experiential-ux.reference.md` §4, with the reason.\n"
-            "3. **Signal budget** for the surface: how many attention-demanding signals it may emit.\n"
-            "4. **Patterns in scope:** the catalogue IDs that apply, taken from the build checklist (reference §6)\n"
-            "   for the phases this component covers. Always include `XA-01`, `XA-02`, `XS-04` and `XS-09`.\n"
-            "5. **Shared vocabulary:** the labels, severity scheme and section order this component must reuse\n"
-            "   from existing surfaces, so that one idea has one name and one rendering.\n"
-            "6. **Delivery note:** the producer lists each pattern ID in scope and where it is met. An ID that\n"
-            "   could not be met is reported, not dropped.\n\n"
-            "The brief asks for no decoration, sound, motion or game element beyond what the chosen context\n"
-            "profile and the catalogue allow. Where the profile allows one (for example matched sound in a\n"
-            "children's learning product, or a quiet informative sound a user has switched on), the brief names\n"
-            "the pattern that permits it (`XS-01`, `XS-11`, `XS-12`, `XM-03`, `XM-04`).\n"
-            "<!-- AGENTTEAMS:END ux_brief -->"
-        ),
-        "UX_AUDIT_GATE_SECTION": (
-            "\n\n**UX audit.** When a plan creates or changes a user-facing surface, add a step for `@ux-auditor`\n"
-            "after the producer's step and before the closing consistency check.\n\n"
-            "- A fail in an `XA` pattern that rests on a WCAG 2.2 Level A or AA criterion is severity S1 and is\n"
-            "  reported to the operator before the plan closes.\n"
-            "- An `XE` finding, or any finding that involves personal data, goes to `@security`. A `@security`\n"
-            "  HALT on it stops the plan (C-2). An unresolved CONDITIONAL PASS on it blocks plan closeout. Either\n"
-            "  is recorded in `references/security-decisions.log.csv`.\n"
-            "- **Interim cap.** Until a person has verified the quoted codes behind `XE-01` to `XE-05` (the\n"
-            "  reference's provenance note says whether that has happened), a fail in those patterns is rated at\n"
-            "  most S2. The routing to `@security` above does not depend on the severity.\n"
-            "- An unresolved finding at S2 under the reference's rule 6 (`XS-09` in a report or view about\n"
-            "  people or risk) is also reported to the operator before the plan closes.\n"
-            "- Every other finding is advisory.\n\n"
-            "The UX auditor is not run on plans that touch no user-facing surface, and is never a per-change gate.\n"
-            "The first audit of a product starts with the full feature inventory; later audits may reuse it and\n"
-            "re-inventory only what the plan touches."
-        ),
-        "UX_AUDITOR_TERSE_ROLE": ", `@ux-auditor`",
-    }
 
 
 def _contains_keyword(text: str, keyword: str) -> bool:
@@ -891,7 +799,9 @@ def select_archetypes(description: dict[str, Any]) -> list[str]:
         seen.add("post-production-auditor")
 
     # ux-auditor: opt-in via user_facing_surfaces or guarded UI keyword co-occurrence.
-    if "ux-auditor" not in seen and _should_select_ux_auditor(description, text):
+    if "ux-auditor" not in seen and _ux_auditor.should_select_ux_auditor(
+        description, contains_keyword=_contains_keyword
+    ):
         selected.append("ux-auditor")
         seen.add("ux-auditor")
 
@@ -1023,56 +933,3 @@ def _resolve_project_name(description: dict[str, Any]) -> str:
     if not name and description.get("existing_project_path"):
         name = Path(description["existing_project_path"]).name
     return name or "MyProject"
-
-
-def adopt_orphan_agents(
-    manifest: dict[str, Any],
-    orphan_slugs: list[str],
-    metadata: dict[str, dict[str, str]] | None = None,
-    *,
-    agent_dir: str = "",
-    agent_ext: str = "",
-) -> list[str]:
-    """Register pre-existing ("orphan") agent files into the team roster.
-
-    Adds each orphan slug to ``agent_slug_list`` (so the orchestrator declares
-    them as handoff targets), records them under ``adopted_agents``, and renders
-    ``{ADOPTED_AGENT_ROUTING_ROWS}`` so every framework's orchestrator body routes
-    to them — not only Copilot's front matter, which the Claude adapter strips.
-    Deliberately does NOT touch ``output_files`` — the adopted agents' own files
-    are never generated or overwritten, preserving their bespoke content.
-
-    Args:
-        manifest: The team manifest, mutated in place.
-        orphan_slugs: Slugs of agent files found on disk with no template.
-        metadata: Per-slug ``adopted_agents.read_adopted_agent_metadata`` output;
-            absent slugs render a "no description" row.
-        agent_dir: Repository-relative agent directory, cited as each row's canonical file.
-        agent_ext: The framework's agent file extension.
-
-    Returns:
-        The slugs newly adopted (those not already in the roster).
-    """
-    existing = set(manifest.get("agent_slug_list", []))
-    newly = [s for s in orphan_slugs if s and s not in existing]
-    if not newly:
-        return []
-    # Add to the handoff roster only. Deliberately NOT added to
-    # domain_agent_slugs: bespoke adopted agents are not standard domain
-    # archetypes and carry no auto-generated routing/trigger metadata, so
-    # folding them into the domain-routing placeholder would mislabel them.
-    # _get_team_slugs unions adopted_agents so the adapter keeps them in the
-    # orchestrator's agents:/handoffs: lists regardless.
-    manifest["agent_slug_list"] = _dedupe_keep_order(
-        list(manifest.get("agent_slug_list", [])) + newly
-    )
-    manifest["adopted_agents"] = _dedupe_keep_order(
-        list(manifest.get("adopted_agents", [])) + newly
-    )
-    placeholders = manifest.setdefault("auto_resolved_placeholders", {})
-    # Placeholder key is UPPERCASE (resolve_placeholders matches {AGENT_SLUG_LIST}).
-    placeholders["AGENT_SLUG_LIST"] = _format_agent_list(manifest["agent_slug_list"])
-    placeholders["ADOPTED_AGENT_ROUTING_ROWS"] = format_adopted_routing_rows(
-        manifest["adopted_agents"], metadata, agent_dir=agent_dir, agent_ext=agent_ext
-    )
-    return newly
