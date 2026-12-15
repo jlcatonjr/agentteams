@@ -121,13 +121,13 @@ Return additional `(rel_path, content)` files the framework emits that are not d
 
 #### `has_skill_concept()`
 
-Whether this framework has a first-class skill concept. **Default implementation: `False`.** `ClaudeAdapter` overrides it to return `True` (Claude Code's `skills/<slug>/SKILL.md` directories); every other framework emits operational tool docs as reference documents instead. `CodexAdapter` also returns `True` (Codex skills at `.agents/skills/<slug>/SKILL.md`), and `GrokAdapter` inherits Claude's `True` (`.grok/skills/<slug>/SKILL.md`). Skill placement comes from two hooks: `skill_output_rel_path(slug)` (agents-dir-relative emit path; default `../` + `tool_doc_rel_path`) and `skills_dir(agents_dir)` (the skills root; default the `skills` sibling of the agents dir, which Codex overrides to `<root>/.agents/skills`).
+Whether this framework has a first-class skill concept. **Default implementation: `False`.** `ClaudeAdapter` overrides it to return `True` (Claude Code's `skills/<slug>/SKILL.md` directories), `GrokAdapter` inherits Claude's `True` (`.grok/skills/<slug>/SKILL.md`), `CodexAdapter` returns `True` (Codex skills at `.agents/skills/<slug>/SKILL.md`), and `AntigravityAdapter` also returns `True` (sharing `.agents/skills/<slug>/SKILL.md`); every other framework emits operational tool docs as reference documents instead. Skill placement comes from two hooks: `skill_output_rel_path(slug)` (agents-dir-relative emit path; default `../` + `tool_doc_rel_path`, overridden by `CodexAdapter` to `../../.agents/skills/<slug>/SKILL.md` and `AntigravityAdapter` to `../skills/<slug>/SKILL.md`) and `skills_dir(agents_dir)` (the skills root; default the `skills` sibling of the agents dir, which `CodexAdapter` overrides to `<root>/.agents/skills`).
 
 **Returns:** `bool`
 
 #### `render_skill_file(content, slug, manifest)`
 
-Post-process a rendered operational tool-doc emitted as a skill. **Default implementation: identity** (returns `content` unchanged). Only frameworks with a first-class skill concept invoke this path; `ClaudeAdapter` overrides it to strip stray front matter/handoffs and prepend a minimal skill front-matter block (`name` + `description`), writing the body to `.claude/skills/<slug>/SKILL.md`.
+Post-process a rendered operational tool-doc emitted as a skill. **Default implementation: identity** (returns `content` unchanged). Only frameworks with a first-class skill concept invoke this path; `ClaudeAdapter` (inherited by `GrokAdapter`), `CodexAdapter`, and `AntigravityAdapter` override it to delegate to `_render_markdown_skill`, stripping stray front matter/handoffs and prepending a minimal skill front-matter block (`name` + `description`) for `.claude/skills/<slug>/SKILL.md`, `.grok/skills/<slug>/SKILL.md`, and `.agents/skills/<slug>/SKILL.md`.
 
 **Args:**
 

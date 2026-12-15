@@ -75,6 +75,7 @@ GATE_AGENTS = (
     "code-hygiene",
     "technical-validator",
     "quality-auditor",
+    "ux-auditor",
     "agent-updater",
     "work-summarizer",
 )

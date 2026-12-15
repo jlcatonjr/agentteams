@@ -245,6 +245,8 @@ noted; all of these are built in, no plugin required)
 
 ## 7. Binding to this repository (overrides §1–§6 on conflict)
 
+The rubric's repository bindings override the shared experiential-UX catalogue (`references/experiential-ux.reference.md`) on conflict, as they override §1 to §6.
+
 | Guard (evidence) | Constraint | Rubric items affected |
 |---|---|---|
 | `tests/test_docs_nav_completeness.py:43` regex `:\s*([A-Za-z0-9_\-/]+\.md)\s*$` | Every nav entry is `Title: path.md`, unquoted, on one line. No bare entries. | MAT-3 (OK: titled index form verified) |
@@ -271,5 +273,13 @@ noted; all of these are built in, no plugin required)
   - content fixes go to `@primary-producer`;
   - flow problems inside a section go to `@cohesion-repairer`;
   - claims of fact go to `@technical-validator`.
-- **Remediation-log candidate (Rule 11b).** The template library has no UX/usability archetype for
-  projects whose deliverables include a web UI or docs site. `visual-designer` covers figures only.
+- **Shipped archetype:** Teams whose deliverables include a web UI, docs site, or other user-facing surface can now opt into the shipped `ux-auditor` archetype (via `user_facing_surfaces` in the brief or guarded UI keywords), backed by `references/experiential-ux.reference.md`. `ux-reviewer` remains a separate, local-only agent for this repository's own documentation site and cites the shared catalogue (context profile 4.4 for page content, 4.2 for interactive navigation/search/forms) for anything this rubric does not cover; where both apply, cite the rubric ID first.
+
+| Docs-site rubric | Shared catalogue |
+|---|---|
+| `IA-6` (at most two disclosure levels to a tutorial or how-to) | `XG-05` |
+| `IA-5`, `IA-8`, `IA-9` (tab labels, opening sentences and audience routes that tell visitors where they are) | `XN-04` |
+| `A11Y-6` (targets at least 24 by 24 CSS px) | `XI-01` |
+| `A11Y-1`, `A11Y-3` (contrast, text alternatives) | `XA-02`; the catalogue has no contrast pattern, so the rubric governs |
+| `A11Y-7`, `A11Y-8` (heading order, language, titles) | no equivalent; rubric only |
+| `IA-1` to `IA-4`, `IA-10`, and the UX, CON, MAT and URL families | no equivalent; rubric only |

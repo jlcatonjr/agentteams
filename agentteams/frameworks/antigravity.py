@@ -344,6 +344,27 @@ class AntigravityAdapter(FrameworkAdapter):
         body = upsert_fenced_block(neutral, ANTIGRAVITY_FENCE_ID, block)
         return f"{ANTIGRAVITY_AGENTS_MD_NOTICE}\n\n{body.lstrip()}"
 
+    def render_skill_file(self, content: str, slug: str, manifest: dict[str, Any]) -> str:
+        """Render an operational tool doc as an Antigravity skill (``.agents/skills/<slug>/SKILL.md``).
+
+        Delegates to :meth:`FrameworkAdapter._render_markdown_skill` so emitted
+        skills carry ``name`` and ``description`` YAML front matter matching the
+        shared ``.agents/skills/`` contract.
+
+        Args:
+            content: The rendered tool-doc or skill body.
+            slug: The skill slug (directory name).
+            manifest: Render manifest (``project_name``, ``tool_agents``,
+                ``skill_descriptions``).
+
+        Returns:
+            The ``SKILL.md`` text with ``name`` and ``description`` front matter.
+
+        Raises:
+            Nothing.
+        """
+        return self._render_markdown_skill(content, slug, manifest)
+
     def merge_agents_md(self, target: Path, rendered: str, *, repo_root: Path) -> tuple[str | None, str | None]:
         """Co-own repo-root ``AGENTS.md`` safely with codex, goose, grok, and agents-md.
 

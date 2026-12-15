@@ -70,15 +70,15 @@ class FrameworkAdapter(ABC):
     def render_skill_file(self, content: str, slug: str, manifest: dict[str, Any]) -> str:
         """Post-process a rendered operational tool-doc emitted as a skill.
 
-        Only frameworks with a first-class skill concept (Claude Code, Codex) emit
-        skill files; for every other framework operational tool docs are emitted
-        as reference documents and this method is never invoked. The default is
-        a no-op so all adapters satisfy the interface.
+        Only frameworks with a first-class skill concept (Claude Code, Codex,
+        Antigravity) emit skill files; for every other framework operational
+        tool docs are emitted as reference documents and this method is never
+        invoked. The default is a no-op so all adapters satisfy the interface.
         """
         return content
 
     def _render_markdown_skill(self, content: str, slug: str, manifest: dict[str, Any]) -> str:
-        """Shared ``SKILL.md`` rendering for Markdown-skill frameworks (Claude Code, Codex)."""
+        """Shared ``SKILL.md`` rendering for Markdown-skill frameworks (Claude Code, Codex, Antigravity)."""
         body = self._strip_handoffs_section(self._strip_yaml_front_matter(content))
         # An imported skill keeps its own authored description (interop); a rendered tool doc
         # gets the generated one.
@@ -88,7 +88,8 @@ class FrameworkAdapter(ABC):
     def has_skill_concept(self) -> bool:
         """Whether this framework has a first-class skill concept.
 
-        Claude Code (``.claude/skills/<slug>/SKILL.md``) and Codex
+        Claude Code (``.claude/skills/<slug>/SKILL.md``), Codex
+        (``.agents/skills/<slug>/SKILL.md``), and Antigravity
         (``.agents/skills/<slug>/SKILL.md``) do; placement comes from
         :meth:`skill_output_rel_path` / :meth:`skills_dir`.
         Drives the doc-text phrasing ("skill" vs "reference doc") where render
@@ -503,7 +504,7 @@ def skill_description(slug: str, manifest: dict[str, Any]) -> str:
 def inject_skill_front_matter(content: str, slug: str, description: str) -> str:
     """Prepend a skill front matter block (``name`` + ``description``).
 
-    Claude Code and Codex skills share this shape.
+    Claude Code, Codex, and Antigravity skills share this shape.
 
     Args:
         content: The skill body.
