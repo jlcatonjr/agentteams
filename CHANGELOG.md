@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (`ux-auditor` archetype & experiential-UX pattern catalogue reference)
+
+- **Shipped `ux-auditor` domain archetype and conditional `references/experiential-ux.reference.md` (`agentteams/templates/domain/ux-auditor.template.md`, `agentteams/templates/universal/experiential-ux.reference.template.md`, `agentteams/analyze.py`, `agentteams/output_plan.py`, `agentteams/schemas/project-description.schema.json`).** Added a read-only (`tools: ['read', 'search']`, `user-invocable: false`) UX auditor backed by the provisional experiential-UX pattern catalogue (`XA` WCAG 2.2 A/AA as S1, `XE-01`–`XE-05` interim S2 cap with mandatory `@security` routing). Selected via explicit `user_facing_surfaces` opt-in in the brief or guarded UI-surface + interaction keyword co-occurrence (`html`, `report`, and `cli` alone never select it), implying `technical-validator`. Emits the reference and conditional orchestrator, workstream-expert (`ux_brief`), workflow-gate, and terse-mode hooks only when `ux-auditor` is selected, keeping non-UX teams byte-identical. Registered in `audit_agent_contract._UNTRUSTED_CONTENT_READERS`, `audit._CONDITIONAL_ARCHETYPES`, `graph`, `graph_inputs`, `manifest_format`, `gate_catch_ledger`, and `template-chapter-audit.csv`, and bound `references/docs-site-ux-rubric.reference.md` §7–§8 to the shipped archetype.
+
 ### Added (`--enable-coord`: live Antigravity MCP config)
 
 - **`agentteams --enable-coord` now writes Antigravity's live coord MCP entry.** For each repository with an

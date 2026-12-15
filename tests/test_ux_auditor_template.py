@@ -1,0 +1,114 @@
+"""Tests for the shipped ux-auditor archetype, conditional reference, and hooks."""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+
+import pytest
+
+from agentteams import analyze, brief_schema, render
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+BASE_BRIEF = json.loads(
+    (REPO_ROOT / "examples" / "software-project" / "brief.json").read_text(encoding="utf-8")
+)
+
+
+def _brief(**overrides):
+    doc = copy.deepcopy(BASE_BRIEF)
+    doc.update(overrides)
+    return doc
+
+
+def test_schema_accepts_user_facing_surfaces_variants():
+    for val in (True, False, [], ["web UI", "desktop app"]):
+        assert brief_schema.schema_errors(_brief(user_facing_surfaces=val)) == []
+
+
+def test_schema_rejects_invalid_user_facing_surfaces():
+    for bad in (123, "web UI", [""], [42]):
+        assert brief_schema.schema_errors(_brief(user_facing_surfaces=bad)) != []
+
+
+def test_cli_report_html_and_bare_ui_do_not_select_ux_auditor():
+    for desc in (
+        "A Python CLI tool that generates HTML and PDF reports from CSV files.",
+        "Backend API service with CLI flags and automated HTML report output.",
+        "Internal library mentioning ui and ux terminology in passing without an app.",
+    ):
+        brief = _brief(project_goal=desc, components=[{"name": "Core", "description": desc}])
+        assert "ux-auditor" not in analyze.select_archetypes(brief)
+
+
+def test_user_facing_surfaces_opt_in_selects_ux_auditor_and_implies_technical_validator():
+    brief = _brief(
+        project_goal="A minimal CLI tool.",
+        user_facing_surfaces=["interactive CLI prompt", "generated status report"],
+        selected_archetypes=["primary-producer", "quality-auditor"],
+    )
+    manifest = analyze.build_manifest(brief)
+    assert "ux-auditor" in manifest["selected_archetypes"]
+    assert "technical-validator" in manifest["selected_archetypes"]
+
+
+def test_user_facing_surfaces_false_or_empty_suppresses_keyword_trigger():
+    desc = "An interactive web application with navigation, dialogs, and user onboarding screens."
+    for disabled in (False, []):
+        brief = _brief(project_goal=desc, user_facing_surfaces=disabled)
+        assert "ux-auditor" not in analyze.select_archetypes(brief)
+
+
+def test_guarded_ui_keyword_cooccurrence_selects_ux_auditor():
+    desc = "An interactive web application with user navigation and accessible forms."
+    brief = _brief(project_goal=desc)
+    assert "ux-auditor" in analyze.select_archetypes(brief)
+
+
+def test_conditional_emission_and_hooks_when_selected_vs_not_selected():
+    # Not selected: no ux-auditor, no experiential-ux reference, all 4 hook placeholders empty
+    plain_brief = _brief(project_goal="A Python batch processor that converts CSV to JSON.")
+    plain_manifest = analyze.build_manifest(plain_brief)
+    assert "ux-auditor" not in plain_manifest["selected_archetypes"]
+    plain_paths = {f["path"] for f in plain_manifest["output_files"]}
+    assert "ux-auditor.agent.md" not in plain_paths
+    assert "references/experiential-ux.reference.md" not in plain_paths
+    for key in (
+        "UX_AUDITOR_ROUTING_ROWS",
+        "UX_BRIEF_SECTION",
+        "UX_AUDIT_GATE_SECTION",
+        "UX_AUDITOR_TERSE_ROLE",
+    ):
+        assert plain_manifest["auto_resolved_placeholders"][key] == ""
+
+    # Selected: ux-auditor + experiential-ux reference + non-empty hooks
+    ux_brief = _brief(user_facing_surfaces=["web app"])
+    ux_manifest = analyze.build_manifest(ux_brief)
+    assert "ux-auditor" in ux_manifest["selected_archetypes"]
+    ux_paths = {f["path"] for f in ux_manifest["output_files"]}
+    assert "ux-auditor.agent.md" in ux_paths
+    assert "references/experiential-ux.reference.md" in ux_paths
+    assert "@ux-auditor" in ux_manifest["auto_resolved_placeholders"]["UX_AUDITOR_ROUTING_ROWS"]
+    assert "AGENTTEAMS:BEGIN ux_brief" in ux_manifest["auto_resolved_placeholders"]["UX_BRIEF_SECTION"]
+    assert "**UX audit.**" in ux_manifest["auto_resolved_placeholders"]["UX_AUDIT_GATE_SECTION"]
+    assert "`@ux-auditor`" in ux_manifest["auto_resolved_placeholders"]["UX_AUDITOR_TERSE_ROLE"]
+
+
+def test_rendered_ux_auditor_and_reference_contract():
+    ux_brief = _brief(user_facing_surfaces=["web app"])
+    manifest = analyze.build_manifest(ux_brief)
+    rendered = dict(render.render_all(manifest, templates_dir=REPO_ROOT / "agentteams" / "templates"))
+
+    assert "ux-auditor.agent.md" in rendered
+    assert "references/experiential-ux.reference.md" in rendered
+
+    agent_text = rendered["ux-auditor.agent.md"]
+    assert "user-invocable: false" in agent_text
+    assert "tools: ['read', 'search']" in agent_text
+    assert "instruction-authority.reference.md" in agent_text
+    assert "S-1" in agent_text and "S-8" in agent_text
+
+    ref_text = rendered["references/experiential-ux.reference.md"]
+    assert "AGENTTEAMS:BEGIN content v=1" in ref_text
+    assert "provisional" in ref_text.lower()

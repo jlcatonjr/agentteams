@@ -127,6 +127,22 @@ _POST_PRODUCTION_LEGACY_KEYWORDS: tuple[str, ...] = (
     "pipeline", "etl", "collector",
 )
 
+#: UX-auditor surface cues — tight UI/application phrases requiring co-occurrence
+#: with an interaction/user cue. Deliberately excludes bare "ui", "ux", "html",
+#: "report", and "cli" so CLI-only and report-only projects stay opt-in via the
+#: schema-backed ``user_facing_surfaces`` field.
+_UX_SURFACE_KEYWORDS: tuple[str, ...] = (
+    "web app", "web application", "web interface", "desktop app", "desktop application",
+    "mobile app", "mobile application", "frontend", "front-end", "user interface",
+    "graphical interface", "gui", "dashboard", "browser extension", "screen reader", "wcag",
+)
+
+_UX_INTERACTION_KEYWORDS: tuple[str, ...] = (
+    "user", "screen", "dialog", "form", "navigation", "layout", "button", "widget",
+    "interactive", "accessibility", "usability", "onboarding", "visitor",
+    "student", "learner", "child", "children", "patient", "customer",
+)
+
 
 
 #: Module-doc archetype selection — a tight, package-exclusive decisive set.
@@ -177,6 +193,88 @@ def _should_select_post_production_auditor(text: str) -> bool:
     has_legacy = any(_contains_keyword(text, kw) for kw in _POST_PRODUCTION_LEGACY_KEYWORDS)
 
     return (has_operation and has_verification) or (has_legacy and has_verification)
+
+
+def _has_user_facing_surfaces_opt_in(description: dict[str, Any]) -> bool | None:
+    """Return True if brief opts in via ``user_facing_surfaces``, False if explicitly disabled, None if absent."""
+    if "user_facing_surfaces" not in description:
+        return None
+    val = description.get("user_facing_surfaces")
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, list):
+        return any(isinstance(item, str) and item.strip() for item in val)
+    return False
+
+
+def _should_select_ux_auditor(description: dict[str, Any], text: str) -> bool:
+    """Return True when the brief declares ``user_facing_surfaces`` or matches guarded UI cues."""
+    if not isinstance(text, str):
+        raise TypeError("text must be str")
+    opt_in = _has_user_facing_surfaces_opt_in(description)
+    if opt_in is not None:
+        return opt_in
+    has_surface = any(_contains_keyword(text, kw) for kw in _UX_SURFACE_KEYWORDS)
+    has_interaction = any(_contains_keyword(text, kw) for kw in _UX_INTERACTION_KEYWORDS)
+    return has_surface and has_interaction
+
+
+def _ux_auditor_placeholders(archetypes: list[str]) -> dict[str, str]:
+    """Return conditional ux-auditor placeholders (all empty when ``ux-auditor`` is not selected)."""
+    if "ux-auditor" not in archetypes:
+        return {
+            "UX_AUDITOR_ROUTING_ROWS": "",
+            "UX_BRIEF_SECTION": "",
+            "UX_AUDIT_GATE_SECTION": "",
+            "UX_AUDITOR_TERSE_ROLE": "",
+        }
+    return {
+        "UX_AUDITOR_ROUTING_ROWS": (
+            "\n| User experience and accessibility audit | `@ux-auditor` "
+            "| User-facing surfaces, feature inventory, experiential-UX catalogue "
+            "(`references/experiential-ux.reference.md`) |"
+        ),
+        "UX_BRIEF_SECTION": (
+            "\n\n<!-- AGENTTEAMS:BEGIN ux_brief v=1 -->\n"
+            "### User-facing components\n\n"
+            "When the component is something a person reads or operates (a screen, a generated report, a\n"
+            "command-line prompt, an error message, a notification), the Component Brief also states:\n\n"
+            "1. **Users:** who, how often, how skilled in the task; whether children are likely users; whether use\n"
+            "   is joint or mandated.\n"
+            "2. **Context profile** from `references/experiential-ux.reference.md` §4, with the reason.\n"
+            "3. **Signal budget** for the surface: how many attention-demanding signals it may emit.\n"
+            "4. **Patterns in scope:** the catalogue IDs that apply, taken from the build checklist (reference §6)\n"
+            "   for the phases this component covers. Always include `XA-01`, `XA-02`, `XS-04` and `XS-09`.\n"
+            "5. **Shared vocabulary:** the labels, severity scheme and section order this component must reuse\n"
+            "   from existing surfaces, so that one idea has one name and one rendering.\n"
+            "6. **Delivery note:** the producer lists each pattern ID in scope and where it is met. An ID that\n"
+            "   could not be met is reported, not dropped.\n\n"
+            "The brief asks for no decoration, sound, motion or game element beyond what the chosen context\n"
+            "profile and the catalogue allow. Where the profile allows one (for example matched sound in a\n"
+            "children's learning product, or a quiet informative sound a user has switched on), the brief names\n"
+            "the pattern that permits it (`XS-01`, `XS-11`, `XS-12`, `XM-03`, `XM-04`).\n"
+            "<!-- AGENTTEAMS:END ux_brief -->"
+        ),
+        "UX_AUDIT_GATE_SECTION": (
+            "\n\n**UX audit.** When a plan creates or changes a user-facing surface, add a step for `@ux-auditor`\n"
+            "after the producer's step and before the closing consistency check.\n\n"
+            "- A fail in an `XA` pattern that rests on a WCAG 2.2 Level A or AA criterion is severity S1 and is\n"
+            "  reported to the operator before the plan closes.\n"
+            "- An `XE` finding, or any finding that involves personal data, goes to `@security`. A `@security`\n"
+            "  HALT on it stops the plan (C-2). An unresolved CONDITIONAL PASS on it blocks plan closeout. Either\n"
+            "  is recorded in `references/security-decisions.log.csv`.\n"
+            "- **Interim cap.** Until a person has verified the quoted codes behind `XE-01` to `XE-05` (the\n"
+            "  reference's provenance note says whether that has happened), a fail in those patterns is rated at\n"
+            "  most S2. The routing to `@security` above does not depend on the severity.\n"
+            "- An unresolved finding at S2 under the reference's rule 6 (`XS-09` in a report or view about\n"
+            "  people or risk) is also reported to the operator before the plan closes.\n"
+            "- Every other finding is advisory.\n\n"
+            "The UX auditor is not run on plans that touch no user-facing surface, and is never a per-change gate.\n"
+            "The first audit of a product starts with the full feature inventory; later audits may reuse it and\n"
+            "re-inventory only what the plan touches."
+        ),
+        "UX_AUDITOR_TERSE_ROLE": ", `@ux-auditor`",
+    }
 
 
 def _contains_keyword(text: str, keyword: str) -> bool:
@@ -380,6 +478,9 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
     if mcp_catalog.wants_pr_agents(description):
         archetypes = [*archetypes, *(a for a in ("pr-manager", "pr-notifier", "devops-bloat") if a not in archetypes)]
 
+    if _has_user_facing_surfaces_opt_in(description) is True and "ux-auditor" not in archetypes:
+        archetypes = [*archetypes, "ux-auditor"]
+
     # A research-type project with no research capability declared is the single most common way
     # this framework ships a literature-review team that cannot look anything up: measured
     # 2026-07-30, neither of the two downstream research teams had the flag set, so the
@@ -409,6 +510,7 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
     # that may not be independently triggered by keyword matching.
     _ARCHETYPE_IMPLIES: dict[str, list[str]] = {
         "post-production-auditor": ["technical-validator"],
+        "ux-auditor": ["technical-validator"],
     }
     archetypes = list(archetypes)
     for archetype, implied in _ARCHETYPE_IMPLIES.items():
@@ -535,6 +637,7 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
     auto_resolved[_agent_refactor_codes.PLACEHOLDER] = _agent_refactor_codes.section(description)
     auto_resolved.update(_github_management.placeholders(description, archetypes)  # names only rostered PR roles
                          | _plan_paths.placeholders(description))  # plans/ unless legacy_plan_folder opts out
+    auto_resolved.update(_ux_auditor_placeholders(archetypes))
 
     # Manual-required placeholders (unfilled MANUAL tokens)
     manual_required = _collect_manual_required(auto_resolved)
@@ -786,6 +889,11 @@ def select_archetypes(description: dict[str, Any]) -> list[str]:
     if "post-production-auditor" not in seen and _should_select_post_production_auditor(text):
         selected.append("post-production-auditor")
         seen.add("post-production-auditor")
+
+    # ux-auditor: opt-in via user_facing_surfaces or guarded UI keyword co-occurrence.
+    if "ux-auditor" not in seen and _should_select_ux_auditor(description, text):
+        selected.append("ux-auditor")
+        seen.add("ux-auditor")
 
     # Always include primary-producer and quality-auditor
     for required in ("primary-producer", "quality-auditor"):

@@ -74,6 +74,7 @@ _CONDITIONAL_ARCHETYPES: frozenset[str] = frozenset({
     "visual-designer",
     "format-converter",
     "output-compiler",
+    "ux-auditor",
 })
 
 #: Regex: unresolved auto-placeholder token {UPPER_SNAKE_CASE}

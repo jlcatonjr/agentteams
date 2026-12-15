@@ -380,7 +380,7 @@ carry an appended handoff:
 5. *(If `@style-guardian` in team)* Invoke `@style-guardian` → audit style consistency
 6. Invoke `@conflict-auditor` → verify no new contradictions introduced
 7. *(If `@reference-manager` in team)* Invoke `@reference-manager` → verify all references still resolve
-8. → **Post-Deliverable Retrospective**
+8. → **Post-Deliverable Retrospective**{UX_AUDIT_GATE_SECTION}
 
 ### Workflow 3: Technical Accuracy Audit
 
