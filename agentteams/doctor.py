@@ -274,23 +274,14 @@ def _constitutional_gate(root: Path) -> tuple[list[str], int]:
 
 def _runtime_frameworks(root: Path) -> list[tuple[str, Path]]:
     """The frameworks generated here, each with its agents dir: the build log names it where a dir is shared."""
-    from agentteams.frameworks.registry import FRAMEWORK_IDS, agents_dir_for
+    from agentteams.cli.all_surfaces_switch import _discover_surfaces
 
-    found: dict[Path, list[str]] = {}
-    for fw in FRAMEWORK_IDS:
-        d = agents_dir_for(fw, root)
-        if d.is_dir() and d.resolve().is_relative_to(root):
-            found.setdefault(d, []).append(fw)
-    out: list[tuple[str, Path]] = []
-    for d, fws in found.items():
-        if len(fws) > 1:  # copilot-vscode and copilot-cli share .github/agents: the build log says which
-            try:
-                logged = json.loads((d / "references" / "build-log.json").read_text(encoding="utf-8")).get("framework")
-            except (OSError, ValueError):
-                logged = None
-            fws = [logged] if logged in fws else fws
-        out += [(fw, d) for fw in fws]
-    return out
+    return _discover_surfaces(
+        root.resolve(),
+        require_populated=False,
+        skip_symlinks=False,
+        keep_ambiguous=True,
+    )
 
 
 def _runtime_table(runtime: object, frameworks: list[str]) -> list[str]:

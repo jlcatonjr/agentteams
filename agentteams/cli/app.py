@@ -588,15 +588,19 @@ def _main_dispatch(
         # Default to the chosen framework's own agents directory (registry-owned, CH-05); the
         # description above is still read from .github/agents. Non-rendering ids keep copilot's.
         self_fw = args.framework if args.framework in FRAMEWORKS else "copilot-vscode"
-        if not args.output:
+        if not args.output and not getattr(args, "all_surfaces", False):
             args.output = str(agents_dir_for(self_fw, _SCRIPT_DIR))
         # Fail closed when that surface's governance is weaker than .github/agents' (signing_switch).
-        refusal = self_governance_refusal(
-            FRAMEWORKS[self_fw]().normalize_output_path(Path(args.output).resolve()),
-            _SCRIPT_DIR / ".github" / "agents")
-        if refusal:
-            print(f"[SELF-GOVERNANCE] refused: {refusal}", file=sys.stderr)
-            return 1
+        if args.output:
+            target_dirs = [FRAMEWORKS[self_fw]().normalize_output_path(Path(args.output).resolve())]
+        else:
+            from agentteams.cli.all_surfaces_switch import detect_installed_surfaces
+            target_dirs = [d for _, d in detect_installed_surfaces(_SCRIPT_DIR)]
+        for target_dir in target_dirs:
+            refusal = self_governance_refusal(target_dir, _SCRIPT_DIR / ".github" / "agents")
+            if refusal:
+                print(f"[SELF-GOVERNANCE] refused: {refusal}", file=sys.stderr)
+                return 1
         print(f"Self-maintenance mode: using {self_desc.name}")
 
     # --migrate-decision-log: standalone header upgrade of the team's decisions log. Dispatched
