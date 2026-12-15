@@ -354,14 +354,15 @@ def check_live_environment() -> dict[str, Any]:
     if teams_file.is_file() and not _mode_ok(teams_file, 0o600):
         findings.append("~/.agentteams/teams.json is not mode 0o600")
 
-    hb = coord_daemon.read_heartbeat(bus_dir) if bus_dir.is_dir() else {"alive": False}
+    hb = coord_daemon.read_heartbeat(bus_dir) if bus_dir.is_dir() else {"status": "stopped"}
     plist_has_watchdog = (
         plist_path.is_file() and "--stale-watchdog" in plist_path.read_text(encoding="utf-8", errors="replace")
     )
     return {
         "check": "live_environment_readonly",
         "passed": len(findings) == 0,
-        "daemon_heartbeat_alive": bool(hb.get("alive")),
+        "daemon_heartbeat_alive": hb.get("status") == "alive",
+        "daemon_status": hb.get("status"),
         "daemon_cycle": hb.get("cycle"),
         "plist_installed": plist_path.is_file(),
         "plist_has_stale_watchdog": plist_has_watchdog,
