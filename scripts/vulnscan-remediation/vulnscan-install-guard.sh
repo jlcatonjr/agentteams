@@ -25,7 +25,7 @@ install_guard() {
   local who="${1:-vulnscan}" state="${2:-}" problem="" want="" got=""
   [[ -n "$state" ]] || { echo "install-guard: no state dir" >&2; return 1; }
   # The scheduled jobs run the isolated venv only (2026-W50): never the shared interactive one, which any
-  # `pipx install --force agentteams` replaces.
+  # reinstall of the interactive CLI replaces.
   local isolated="${AGENTTEAMS_VULNSCAN_VENV:-$HOME/.local/pipx/venvs/agentteams-vulnscan}/bin/python"
   if [[ "$PY" != "$isolated" ]]; then
     problem="the job runs $PY, not the isolated vulnscan venv's $isolated"
