@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (`--migrate-decision-log --include-prev-digest`)
+
+- **Opt-in `prev_digest` column migration (`agentteams/cli/decision_log_migrate.py`, `parser.py`, `parser_validate.py`):** Added `--include-prev-digest` for `--migrate-decision-log` to append `prev_digest` empty (payload-neutral, preserving existing signatures) for ledgers requiring the full 24-column hash-chained schema (e.g. `researchteam` survey ledgers), while keeping `prev_digest` opt-in by default.
+
 ### Added (multi-IDE overlays & hardened `coord_dashboard` IDE launcher)
 
 - **Hardened `coord_dashboard` active/last-used IDE launcher (`agentteams/_ide_launcher.py`, `agentteams/coord_dashboard.py`, `--coord-dashboard`, `--coord-dashboard-port`, `--coord-dashboard-no-open`).** Replaced hardcoded Antigravity/VS Code AppleScript focus with an immutable 10-IDE `IDE_REGISTRY` (`antigravity`, `vscode`, `android-studio`, `positron`, `codex`, `claude`, `goose`, `grok`, `cursor`, `zed`), Tier (a) OS window/app z-order active IDE detection skipping browsers, Tier (b) atomic `0600` `~/.agentteams/bus/.last-ide.json` MRU (`O_NOFOLLOW`, `fstat` UID/mode/4 KiB cap) + OS last-used fallback + UI selector override, and loopback-only `POST /api/focus` enforcing `Host`, `Origin`, per-session `X-Coord-CSRF`, `Content-Type: application/json`, and canonical `realpath` fleet-repo equality.
