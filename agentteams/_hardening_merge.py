@@ -24,53 +24,71 @@ _SEATBELT_WS_SUBPATH_RE = re.compile(
 )
 
 
+def _union_str_list(
+    old_items: object, new_parent: object, key: str, prefix: str, carried: list[str]
+) -> None:
+    """Append string entries from *old_items* into ``new_parent[key]`` if missing."""
+    if not (isinstance(old_items, list) and isinstance(new_parent, dict)):
+        return
+    target = new_parent.get(key)
+    if target is None:
+        target = []
+        new_parent[key] = target
+    if not isinstance(target, list):
+        return
+    seen = {x for x in target if isinstance(x, str)}
+    for entry in old_items:
+        if isinstance(entry, str) and entry not in seen:
+            target.append(entry)
+            seen.add(entry)
+            carried.append(f"{prefix}:{entry}")
+
+
 def _preserve_claude_settings_hardening(
     rel_path: str, existing_text: str, fresh_text: str
 ) -> tuple[str, list[str]]:
     """Union-preserve ``permissions.deny`` and ``sandbox.filesystem.denyWrite`` entries."""
     try:
         old = json.loads(existing_text)
+    except (ValueError, TypeError) as exc:
+        return fresh_text, [
+            f"{rel_path}: existing file is invalid JSON ({exc}); replaced with fresh render during --update --merge"
+        ]
+    if not isinstance(old, dict):
+        return fresh_text, [
+            f"{rel_path}: existing file is not a JSON object; replaced with fresh render during --update --merge"
+        ]
+    try:
         new = json.loads(fresh_text)
-    except (ValueError, TypeError):
-        return fresh_text, []
-    if not (isinstance(old, dict) and isinstance(new, dict)):
-        return fresh_text, []
+    except (ValueError, TypeError) as exc:
+        return fresh_text, [
+            f"{rel_path}: fresh render is invalid JSON ({exc}); could not preserve on-disk hardening entries"
+        ]
+    if not isinstance(new, dict):
+        return fresh_text, [
+            f"{rel_path}: fresh render is not a JSON object; could not preserve on-disk hardening entries"
+        ]
 
     carried: list[str] = []
 
-    old_deny = (old.get("permissions") or {}).get("deny")
-    if isinstance(old_deny, list):
-        new_perms = new.setdefault("permissions", {})
-        if isinstance(new_perms, dict):
-            new_deny = new_perms.get("deny")
-            if new_deny is None:
-                new_deny = []
-                new_perms["deny"] = new_deny
-            if isinstance(new_deny, list):
-                seen = set(x for x in new_deny if isinstance(x, str))
-                for entry in old_deny:
-                    if isinstance(entry, str) and entry not in seen:
-                        new_deny.append(entry)
-                        seen.add(entry)
-                        carried.append(f"permissions.deny:{entry}")
+    old_perms = old.get("permissions")
+    if isinstance(old_perms, dict):
+        _union_str_list(
+            old_perms.get("deny"), new.setdefault("permissions", {}), "deny", "permissions.deny", carried
+        )
 
-    old_dw = ((old.get("sandbox") or {}).get("filesystem") or {}).get("denyWrite")
-    if isinstance(old_dw, list):
+    old_sb = old.get("sandbox")
+    old_fs = old_sb.get("filesystem") if isinstance(old_sb, dict) else None
+    if isinstance(old_fs, dict):
         new_sb = new.setdefault("sandbox", {})
         if isinstance(new_sb, dict):
-            new_fs = new_sb.setdefault("filesystem", {})
-            if isinstance(new_fs, dict):
-                new_dw = new_fs.get("denyWrite")
-                if new_dw is None:
-                    new_dw = []
-                    new_fs["denyWrite"] = new_dw
-                if isinstance(new_dw, list):
-                    seen = set(x for x in new_dw if isinstance(x, str))
-                    for entry in old_dw:
-                        if isinstance(entry, str) and entry not in seen:
-                            new_dw.append(entry)
-                            seen.add(entry)
-                            carried.append(f"sandbox.filesystem.denyWrite:{entry}")
+            _union_str_list(
+                old_fs.get("denyWrite"),
+                new_sb.setdefault("filesystem", {}),
+                "denyWrite",
+                "sandbox.filesystem.denyWrite",
+                carried,
+            )
 
     if not carried:
         return fresh_text, []

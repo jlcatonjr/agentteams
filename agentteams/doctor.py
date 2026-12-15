@@ -524,22 +524,53 @@ def _hardening_regressions(root: Path, brief: dict) -> tuple[list[str], int]:
         if claude_ex.is_file() and not claude_ex.is_symlink():
             try:
                 data = json.loads(claude_ex.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
+            except (OSError, ValueError) as exc:
+                lines.append(
+                    f"  !  WARN .claude/settings.hooks.example.json could not be parsed ({exc})"
+                )
                 data = None
-            if isinstance(data, dict):
-                deny = (data.get("permissions") or {}).get("deny") or []
-                dw = ((data.get("sandbox") or {}).get("filesystem") or {}).get("denyWrite") or []
-                missing_cl: list[str] = []
-                for req in ("Edit(/.agentteams/**)", "Edit(/.claude/agents/**)"):
-                    if req not in deny:
-                        missing_cl.append(f"permissions.deny:{req}")
-                if ".agentteams" not in dw:
-                    missing_cl.append("sandbox.filesystem.denyWrite:.agentteams")
-                if missing_cl:
+            else:
+                if not isinstance(data, dict):
                     lines.append(
-                        f"  !  WARN .claude/settings.hooks.example.json is missing control-plane hardening: "
-                        f"{', '.join(missing_cl)}"
+                        "  !  WARN .claude/settings.hooks.example.json is not a JSON object"
                     )
+                    data = None
+            if isinstance(data, dict):
+                perms = data.get("permissions")
+                sb_cfg = data.get("sandbox")
+                fs = sb_cfg.get("filesystem") if isinstance(sb_cfg, dict) else None
+                deny = perms.get("deny") if isinstance(perms, dict) else None
+                dw = fs.get("denyWrite") if isinstance(fs, dict) else None
+                bad_shape: list[str] = []
+                if perms is not None and not isinstance(perms, dict):
+                    bad_shape.append("permissions (expected object)")
+                elif deny is not None and not isinstance(deny, list):
+                    bad_shape.append("permissions.deny (expected list)")
+                if sb_cfg is not None and not isinstance(sb_cfg, dict):
+                    bad_shape.append("sandbox (expected object)")
+                elif fs is not None and not isinstance(fs, dict):
+                    bad_shape.append("sandbox.filesystem (expected object)")
+                elif dw is not None and not isinstance(dw, list):
+                    bad_shape.append("sandbox.filesystem.denyWrite (expected list)")
+                if bad_shape:
+                    lines.append(
+                        f"  !  WARN .claude/settings.hooks.example.json has invalid hardening structure: "
+                        f"{', '.join(bad_shape)}"
+                    )
+                else:
+                    deny_list = deny or []
+                    dw_list = dw or []
+                    missing_cl: list[str] = []
+                    for req in ("Edit(/.agentteams/**)", "Edit(/.claude/agents/**)"):
+                        if req not in deny_list:
+                            missing_cl.append(f"permissions.deny:{req}")
+                    if ".agentteams" not in dw_list:
+                        missing_cl.append("sandbox.filesystem.denyWrite:.agentteams")
+                    if missing_cl:
+                        lines.append(
+                            f"  !  WARN .claude/settings.hooks.example.json is missing control-plane hardening: "
+                            f"{', '.join(missing_cl)}"
+                        )
 
     grant_expected = (
         brief.get("goose_tool_scoping") == "grant"

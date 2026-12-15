@@ -211,3 +211,56 @@ def test_doctor_hardening_regressions_flags_missing_denies_and_widened_builder(t
     assert ".goose/sandbox.sb is missing control-plane write-deny subpath(s)" in joined
     assert ".claude/settings.hooks.example.json is missing control-plane hardening" in joined
     assert ".goose/recipes/team-builder.yaml has widened tool grants" in joined
+
+
+def test_preserve_claude_settings_hardening_handles_malformed_and_non_dict():
+    fresh = json.dumps(
+        {
+            "permissions": {"deny": ["Edit(/.agentteams/**)"]},
+            "sandbox": {"filesystem": {"denyWrite": [".agentteams"]}},
+        },
+        indent=2,
+    )
+    out_bad_json, notices_bad_json = preserve_unfenced_hardening("../settings.hooks.example.json", "{bad", fresh)
+    assert out_bad_json == fresh
+    assert len(notices_bad_json) == 1 and "invalid JSON" in notices_bad_json[0]
+
+    out_list, notices_list = preserve_unfenced_hardening("../settings.hooks.example.json", "[]", fresh)
+    assert out_list == fresh
+    assert len(notices_list) == 1 and "not a JSON object" in notices_list[0]
+
+    nondict = json.dumps({"permissions": [], "sandbox": "off"})
+    out_nondict, notices_nondict = preserve_unfenced_hardening("../settings.hooks.example.json", nondict, fresh)
+    assert out_nondict == fresh
+    assert notices_nondict == []
+
+    partial = json.dumps({"permissions": {"deny": ["Edit(/secrets/**)"]}, "sandbox": {"filesystem": "bad"}})
+    out_partial, notices_partial = preserve_unfenced_hardening("../settings.hooks.example.json", partial, fresh)
+    assert "Edit(/secrets/**)" in json.loads(out_partial)["permissions"]["deny"]
+    assert len(notices_partial) == 1
+
+
+def test_doctor_hardening_regressions_warns_on_malformed_and_nondict_claude_settings(tmp_path: Path):
+    brief = {"control_plane_protect": True}
+    (tmp_path / ".claude").mkdir(parents=True)
+    claude_ex = tmp_path / ".claude" / "settings.hooks.example.json"
+
+    claude_ex.write_text("{not-json", encoding="utf-8")
+    lines, fails = _hardening_regressions(tmp_path, brief)
+    assert fails == 0
+    assert any("could not be parsed" in ln for ln in lines)
+
+    claude_ex.write_text("[]", encoding="utf-8")
+    lines, fails = _hardening_regressions(tmp_path, brief)
+    assert fails == 0
+    assert any("is not a JSON object" in ln for ln in lines)
+
+    for payload in (
+        {"permissions": [], "sandbox": "off"},
+        {"permissions": {"deny": "bad"}, "sandbox": {"filesystem": []}},
+        {"permissions": {"deny": []}, "sandbox": {"filesystem": {"denyWrite": "bad"}}},
+    ):
+        claude_ex.write_text(json.dumps(payload), encoding="utf-8")
+        lines, fails = _hardening_regressions(tmp_path, brief)
+        assert fails == 0
+        assert any("has invalid hardening structure" in ln for ln in lines)
