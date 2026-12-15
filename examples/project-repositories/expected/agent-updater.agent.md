@@ -150,7 +150,7 @@ For batch runs across multiple repos, use `batch_update.py` (or an equivalent sc
 
 **Pre-run security assertion** — Before executing any batch run, assert in the run log or script output: (a) backup will be created for each target, (b) `--update --merge` (never `--update --overwrite`) will be used, (c) operator has reviewed the dry-run output. This satisfies the Rule S-2 Infrastructure Exception Pathway conditions required by `@security`.
 
-**No batch commit until the operator has reviewed the results CSV and all WARN entries.**
+**Single upfront approval default (multi-repository / mass / wave operator scripts)** — Multi-repository and wave update operator scripts default to a **single upfront operator confirmation** covering the full wave (render + commit + push + PR creation on update branches) for clean `OK` targets, rather than prompting per repository or per phase. Existing guardrails remain in effect per `references/sandbox-handoff.reference.md` §3: agent-session refusal, interactive TTY, fail-closed input/SHA-256/CLI version verification before the confirmation prompt, holding `WARN`/`REVIEW` or `ERROR` targets for operator review of the results CSV and deleted lines, and separate live operator approval per merge into `main` or `release/*`.
 
 ## Update Compatibility Infrastructure Maintenance
 
