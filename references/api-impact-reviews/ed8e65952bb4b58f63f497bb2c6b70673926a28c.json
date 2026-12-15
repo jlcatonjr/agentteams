@@ -1,0 +1,8 @@
+{
+  "patch_id": "ed8e65952bb4b58f63f497bb2c6b70673926a28c",
+  "commit": "177c97a32337301f6ab2ce4f711d7f25239ba8fe",
+  "subject": "fix(coord): satisfy CH-07 ceiling margin and CH-24 broad/swallowed exception ratchets",
+  "impact": "1 symbols changed",
+  "note": "Reviewed CH-07/CH-24 hygiene fix (177c97a3 / c75058f8): optional error_types parameter added to internal helper agentteams._coord_threads.find_eligible_new_messages with backward-compatible default (OSError, ValueError); sole caller agentteams/mcp_servers/coord.py updated.",
+  "recorded_at": "2026-12-15T17:36:15Z"
+}
