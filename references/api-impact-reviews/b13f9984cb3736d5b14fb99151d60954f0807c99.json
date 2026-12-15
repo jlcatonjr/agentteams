@@ -1,0 +1,8 @@
+{
+  "patch_id": "b13f9984cb3736d5b14fb99151d60954f0807c99",
+  "commit": "01c532d052ed1c1088e5b4de250271be0f7e9105",
+  "subject": "feat(ide): add Android Studio IDE overlay (--ide android-studio) and --doctor checks",
+  "impact": "1 modules added, 6 symbols added, 1 cli added",
+  "note": "v1.6.0 release-prep review: all 20 API-affecting commits since v1.5.6 (coord R1-R5, multi-IDE overlays/dashboard, coord_ack completion notify, decision-log --include-prev-digest, Protocol v2 Phase A P1-P3, persistent task-owner routing P5, 3h/5m stale-session watchdog, and post-production validator) are additive/backward-compatible and verified by pytest + post-production validation.",
+  "recorded_at": "2026-12-15T15:29:17Z"
+}

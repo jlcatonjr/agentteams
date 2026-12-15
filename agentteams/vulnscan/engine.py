@@ -64,8 +64,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from agentteams.vulnscan import (_http, distro_verdict, images, offnpm_sources, osv, private_sources, project_policy,
-                                 runtimes, specifiers)
+from agentteams.vulnscan import (_http, actions, distro_verdict, images, offnpm_sources, osv, private_sources,
+                                 project_policy, runtimes, specifiers)
 from agentteams.vulnscan.manifests import REQ_SCAN_NAME, Dep, Manifest, discover, parse
 from agentteams.vulnscan.report import OS_RELEASE, PARTIAL_RANGE_CAP, Finding, Report
 from agentteams.vulnscan.versions import version_key
@@ -490,6 +490,16 @@ def scan_path(root: Path, *, include_worktrees: bool = False, exclude: Iterable[
             continue
         if path.name == "gradle.lockfile" and not gradle_lockfiles:
             report.unscannable.append((rel, GRADLE_OPT_IN))
+            continue
+        if actions.is_workflow(path):
+            if pol.include_dev is not None:
+                dev_policy[target] = pol.include_dev
+            for d in actions.scan_workflow(path, rel, target, report):
+                if pol.private_packages and project_policy.is_private(d.name, pol.private_packages, d.ecosystem):
+                    if (label := f"{target}: {d.name} ({d.ecosystem})") not in report.withheld:
+                        report.withheld.append(label)
+                else:
+                    deps.append((target, d))
             continue
         m = parse(path)
         if images.is_container_manifest(path.name):   # base images judged; the layer contents stay unscanned

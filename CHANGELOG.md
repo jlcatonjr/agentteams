@@ -6,6 +6,108 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-15
+
+### Added (coord Protocol v2 Phase A, persistent task-owner sessions, 3h/5m stale-session watchdog & post-production validator)
+
+- **Protocol v2 Phase A (`P1`–`P3`) (`agentteams/_coord_bus.py`, `agentteams/_coord_crypto.py`, `agentteams/mcp_servers/_coord_tools.py`, `agentteams/mcp_servers/coord.py`, `agentteams/coord_daemon.py`):** Added `coord_renew_lease` (`30..3600s`), `coord_nack` (`retry_after_seconds` → `not_before` deferral or `permanent=True` → `dlq/` + bounce), backward-compatible Envelope v2 fields (`correlation_id`, `in_reply_to`, `message_type`, `priority`, `expires_at`), `enc_version=2` PQ-HPKE AAD binding (preserving `enc_version=1` AAD unchanged), `coord_wait(correlation_id=...)` thread filtering, priority ordering, TTL auto-expiry, loop-proof `dlq-bounce` notifications (`dlq-bounce` and `is_ack_reply` never re-bounce), and fixed `coord_daemon.poll_once()` `requeued` → `reclaimed` reporting.
+- **Persistent end-to-end task-owner sessions (`P5` core, `agentteams/_coord_threads.py`, `agentteams/coord_daemon.py`):** Added `0o600` per-team `~/.agentteams/bus/<team>/active-threads.json` registry so `coord_daemon` creates one persistent conversation per thread (`correlation_id` / `handoff_id`), refreshes heartbeat on `coord_wait(correlation_id=...)`, suppresses duplicate `CreateConversation` calls (`action: "routed-to-persistent-agent"`), and retires threads on terminal `coord_ack`.
+- **Cross-provider 3h/5m stale-session watchdog (`agentteams/_coord_stale_watchdog.py`, `agentteams/coord_daemon.py`):** Added `--stale-watchdog`, `--stale-hours` (default `3.0`), and `--stale-check-interval` (default `300.0`, enabled by default in `generate_launchd_plist()`) to sweep all providers every 5 minutes, prompt sessions/threads/messages inactive ≥3h with the 4-step closeout checklist (skipping `RUN_STATE_RUNNING` Antigravity sessions), and reset the 3h clock on ping in `0o600` `.stale-watchdog.json`.
+- **`agentteams --update` propagation & post-production validator (`cross-agent-coordination.reference.template.md`, `agentteams/_coord_postprod_validate.py`, `scripts/validate-coord-protocol-v2.sh`):** Propagates Protocol v2, persistent task-owner, and stale-watchdog docs via `--update --merge`, and adds an end-to-end + `--live` post-production validator.
+
+### added (`--migrate-decision-log --include-prev-digest`)
+
+- **Opt-in `prev_digest` column migration (`agentteams/cli/decision_log_migrate.py`, `parser.py`, `parser_validate.py`):** Added `--include-prev-digest` for `--migrate-decision-log` to append `prev_digest` empty (payload-neutral, preserving existing signatures) for ledgers requiring the full 24-column hash-chained schema (e.g. `researchteam` survey ledgers), while keeping `prev_digest` opt-in by default.
+
+### Added (multi-IDE overlays & hardened `coord_dashboard` IDE launcher)
+
+- **Hardened `coord_dashboard` active/last-used IDE launcher (`agentteams/_ide_launcher.py`, `agentteams/coord_dashboard.py`, `--coord-dashboard`, `--coord-dashboard-port`, `--coord-dashboard-no-open`).** Replaced hardcoded Antigravity/VS Code AppleScript focus with an immutable 10-IDE `IDE_REGISTRY` (`antigravity`, `vscode`, `android-studio`, `positron`, `codex`, `claude`, `goose`, `grok`, `cursor`, `zed`), Tier (a) OS window/app z-order active IDE detection skipping browsers, Tier (b) atomic `0600` `~/.agentteams/bus/.last-ide.json` MRU (`O_NOFOLLOW`, `fstat` UID/mode/4 KiB cap) + OS last-used fallback + UI selector override, and loopback-only `POST /api/focus` enforcing `Host`, `Origin`, per-session `X-Coord-CSRF`, `Content-Type: application/json`, and canonical `realpath` fleet-repo equality.
+- **Generalized `--ide <target>` inert overlay registry (`agentteams/ide_overlays.py`).** Subsumes `ide_android_studio.py` (`--ide android-studio`) and adds Wave 1 (`positron`, `codex`) and Wave 2 (`claude`, `goose`, `grok`) inert `*.agentteams.example*` overlays with read-only `coord-read` + `coord_inbox`/`coord_verify_authority` on IDE-global examples, cross-project exposure warnings, and `--doctor` advisories.
+
+### changed (mass/wave update operator scripts: single upfront approval default)
+
+- **Generated templates and fleet-update docs (`sandbox-handoff.reference.template.md` `v=5`, `agent-updater.template.md`, `docs_src/update-lifecycle-guide.md`, `docs_src/cli-reference.md`).** Multi-repository / mass / wave update operator scripts now default to a **single upfront operator confirmation** covering the full wave (render + commit + push + PR creation on update branches), while preserving agent-session refusal, interactive TTY, fail-closed input/SHA-256/CLI version verification before confirmation, `WARN`/`REVIEW` review protection, and separate live operator approval per merge into `main` / `release/*`.
+
+### Fixed (coord message bus: agent-level routing and idle-wakeup reliability)
+
+- **Agent-level message addressing (`to_agent` / `from_agent`).** Added optional slug-validated `to_agent` and `from_agent` fields to `_coord_bus.enqueue_message`, `coord` CLI (`enqueue --to-agent/--from-agent`, `inbox --agent`, `claim --agent`), MCP `agentteams-coord` (`coord_enqueue`, `coord_inbox`, `coord_claim`), `hook_check` notices, and `dispatch_next` runner environment (`AGENTTEAMS_COORD_TO_AGENT` / `AGENTTEAMS_COORD_FROM_AGENT`).
+- **Daemon idle-wakeup reliability (`coord_daemon.py`, `coord_agy_hook.py`).** Eliminated head-of-line blocking in `poll_once()` when earlier `new/` messages are already recorded in `wakeups.json`, preserved non-empty `ls_address`/`project_id`/`conversation_id` in `active-session.json` across hook invocations, sanitized `to_agent` in `build_c4_wakeup_prompt()`, logged daemon wakeup/dispatch errors to `stderr`, and added `idle_wakeup`/`execute` options to `generate_launchd_plist()`.
+### docs (API reference: collab-watch, user verify keys and rules projection gaps)
+
+- **`collab_watch`.** Public-surface rows for `respond`, `respond_install`, `publish`, `publish_git`, `workspace`
+  and `snapshot`; the collab-watch command line (`build_parser`, `snapshot_config`, `respond`, `autosend-activate`) on
+  the `cli` page.
+- **`user_verify_keys`, `rules_projection`.** `read_anchor` and `write_anchor`; `CODEX_BUDGET_BYTES`,
+  `ANTIGRAVITY_BUDGET_BYTES` and `POINTER_AGENTS`.
+
+### added (orphaned co-owner fences in the shared AGENTS.md)
+
+- **`--doctor`.** The Shared AGENTS.md section warns about a `grok_runtime`, `antigravity_runtime` or
+  `codex_write_policy` fence with no trace of its framework left (sync pin, build log, agents or top-level dir), which the
+  owner's re-render would otherwise carry over for ever. WARN only.
+- **`--prune-orphan-fences FENCE_ID [...]`.** Removes the named orphaned fences from the root `AGENTS.md`, leaving
+  every other byte and the file mode unchanged; backs the file up first, prints a unified diff, honours `--dry-run`;
+  `codex_write_policy` is never removed (`--doctor` says to remove it by hand). Refuses a still-rendered, unknown, duplicated, unbalanced, nested or
+  code-block fence and a symlinked, non-regular or non-UTF-8 file. New `orphan_fences` module (I/O only);
+  `_agents_md_ownership` gains `orphaned_co_owner_fences`, `rendered_from_evidence` and `remove_co_owner_fence`, and
+  `atomicio.replace_no_follow` an optional `mode`; `orphan_fences` joins `ENFORCEMENT_MODULES` (re-record the manifest).
+### changed (root AGENTS.md size: a generation warning, a ratchet, and a smaller generator-fixed part)
+
+- **Size warning.** When a rendered root `AGENTS.md` is over the 24,000-byte instruction budget
+  (`ANTIGRAVITY_BUDGET_BYTES`, the constant `--doctor` already uses), generation prints one warning naming the size,
+  the budget and the three largest sections. It never fails generation: a team's brief and operator text can push
+  any file over, so the budget cannot be guaranteed.
+- **Ratchet.** `tests/test_agents_md_size_ratchet.py` pins the generator-fixed bytes of a fully co-owned
+  `AGENTS.md` for the reference brief (28,529 B, from 30,911 B). Lower the baseline when you shrink it; raising it
+  needs a reason.
+- **Grok and Antigravity notes moved to their rules files.** The `grok_runtime` fence (now `v=3`) and the
+  `antigravity_runtime` fence (now `v=2`) are short pointers; the detail lives in
+  `.grok/rules/agentteams-grok-runtime.md` (new; Grok loads `.grok/rules/*.md`) and in the always-on
+  `.agents/rules/agentteams-antigravity-runtime.md`. `codex_write_policy` and the four authorization fences are
+  unchanged.
+- **Tighter wording, same rules.** The header line, `tone_and_style` (`v=2`) and `governed_workspace_term` (`v=2`)
+  are reworded without dropping any obligation. `constitutional_core` is unchanged.
+- **Existing teams** show template drift on these sections until `agentteams --update`.
+
+### added (vulnscan completeness: CISA KEV/EPSS, GitHub Actions, Go stdlib, PyPI yank, and L1 hardening)
+
+- **Active-exploitation enrichment (`vulnscan/kev.py`, `_http.py`, `report.py`, `daily.py`, `__main__.py`).** Adds opt-in CISA KEV (`--kev` / `check_kev`) and FIRST EPSS (`--epss` / `check_epss`) enrichment over HTTPS (`www.cisa.gov`, `api.first.org`). Direct `CVE-*` IDs and OSV `aliases`/`upstream` matching KEV are escalated to `CRITICAL` (rank 4), force `EXIT_FINDINGS`, and void signed `known` waivers; feed outages fail closed (`feed_errors`, exit 3).
+- **GitHub Actions workflow scanning (`vulnscan/actions.py`, `manifests.py`, `engine.py`, `report.py`).** Discovers `.github/workflows/*.y(a)ml`, queries OSV's `GitHub Actions` ecosystem (catching `GHSA-*` and `MAL-*` advisories), and flags mutable non-40-char-SHA action refs as `LOW`.
+- **Go `stdlib` and PyPI yanked checks (`vulnscan/lockfiles.py`, `runtimes.py`, `osv.py`).** Emits `("Go", "stdlib", version)` from `go.mod` 3-part `go`/`toolchain` directives, adds `runtimes.go_stdlib_advisories()`, and adds `osv.pypi_yanked()`.
+- **Hardened `L1-audit.sh`.** Escalates `>72h` stale apt/dnf metadata to `HIGH`, flags wildcard-bound internal services (`2375` `CRITICAL`; `2376`, `6379`, `5432`, `3306`, `27017`, `11211`, `9200` `HIGH`), checks `sshd_config` for `PermitRootLogin yes` (`HIGH`) and `PasswordAuthentication yes` (`MODERATE`), and checks `/etc/ld.so.preload` and executable `.pth` files with suspicious primitives. Ten modified pinned modules are re-recorded in `references/enforcement-integrity.json`.
+
+### security (Phase 2 storage modules hardened; still not wired in)
+
+- **Safe open (`_local_db.py`, shared by `_bus_db.py`).** The database, its `-wal`/`-shm`/`-journal` files and the parent folder are checked through `O_NOFOLLOW` handles (no symlinks, hard links or foreign owners); new files are created `O_EXCL` at `0o600`; after connecting, the file identity is re-checked and the schema is checked against an allowlist of names and kinds (no triggers or views). `trusted_schema=OFF` always; `SQLITE_DBCONFIG_DEFENSIVE` where Python exposes it. Non-POSIX platforms are refused.
+- **Readers do not write (`_local_db.py`, `_bus_db.py`).** Read functions open `mode=ro`, never create the database or a table, and refuse loose modes instead of fixing them. Reading a WAL-mode database with no sidecars still creates an empty `-wal` and `-shm` at `0o600`.
+- **FTS5 queries are literal (`_local_db.py`).** Each term is phrase-quoted; a query over 512 characters or 32 terms is refused.
+- **Bus (`_bus_db.py`).** An encrypted envelope must carry verifiable ciphertext and an empty body, and its subject is stored as `[encrypted]`. Idempotency keys are unique per (sender, recipient); an existing `bus.db` is migrated in one transaction. A colliding message id or an invalid envelope is logged and skipped by the Maildir drain. New `purge_done_bus_db()` (not yet called).
+- **Schema validator (`_schema_redos.py`).** Every keyword value is type-checked and non-finite numbers are refused (fail closed). The ReDoS check walks the parsed pattern and rejects nested, alternated and overlapping quantifiers (all sets overlap under `IGNORECASE`), lookarounds and backreferences; matched input is capped at 1,024 characters. It is a first filter: the `multiprocessing` timeout guard remains required.
+### fixed (a brief-driven tightening is no longer refused under `--shrink-policy=halt`)
+
+- Setting `github_management: false` shortens the `github_management_rule` fence. Under `--shrink-policy=halt` that read as a shrink, and the instruction file's write was refused, so the team kept the permissive GitHub-management rule. A template-authoritative fence whose on-disk block matches the render agentteams recorded writing is now released under `halt`, as it already was under `preserve`. An edited or unrecorded fence still halts, the shrink notice still prints, and the old body still goes to the `.lost` sidecar.
+
+### fixed (Goose and an Antigravity-owned `AGENTS.md`)
+
+- **Goose leaves an Antigravity-owned `AGENTS.md` untouched (`frameworks/_agents_md_ownership.py`).** A root `AGENTS.md` generated for Antigravity was not among the owners Goose refuses to replace, so a Goose render overwrote it. It is now refused with the same notice as a Codex- or Grok-owned file. The module is integrity-pinned and its pin is re-recorded.
+### fixed (render defects reported by researchteam)
+
+- **Goose keeps the delegation to a legacy tool recipe (`frameworks/goose.py`, `cli/render_pipeline.py`).** Under `--update --merge` and `--check`, the orchestrator keeps its `sub_recipes` entry for a legacy tool-agent recipe (`tool-<name>.yaml`) while that file is still on disk, and prints a notice that the recipe is legacy and no longer regenerated. `--overwrite`, or deleting the file, retires it. Before, the merge dropped the delegation without saying so.
+- **Cross-surface agents-directory lists are left alone (`frameworks/_agents_dir_rewrite.py`; Codex, agents-md, WASM, Grok, Antigravity).** The rewrite of `.github/agents` to the adapter's own agents directory no longer touches a line that also names another surface's agents directory (the security agent's agent-file list, the governed-workspace definition, the agent-updater sync note, the navigator's search order), so Copilot is no longer dropped from those lists. Own-team references are rewritten as before. `frameworks/wasm.py` is integrity-pinned and its pin is re-recorded.
+### added (brief field `control_plane_protect`)
+
+- **`control_plane_protect` (boolean, opt-in) (`control_plane_field.py`, `analyze.py`, `multi_sync.py`, `frameworks/_control_plane_protect.py`, `doctor.py`).** Emits the control-plane write protection (`.agentteams/` and the agent files: Claude `denyWrite` and `Edit` rules, the Goose Seatbelt and Linux-runner deny) for every framework a brief renders, without the `orchestrator-only` tool narrowing. Before, `write_policy_frameworks` left a natively rendered, scoped-out framework unprotected while a hub sync of the same brief protected it. Only `true` has an effect (`false` is the same as absent); a non-boolean value is refused at generation and in hub sync. The rules are emitted only where an OS sandbox is requested and are in force once the emitted settings are merged or the profile is wired. Codex output is unchanged; Grok and Copilot are advisory. `--doctor` gains a "Control-plane protection" section. Default renders are unchanged. `_control_plane_protect.py` is integrity-pinned and its pin is re-recorded.
+- **Two modules join the integrity pin list (`integrity.py`).** `control_plane_field.py`, which decides whether that protection is on, and `hook_guard.py`, the Antigravity `PreToolUse` shim (the antigravity-fit request asked for it to be pinned).
+
+### added (Phase 2 storage modules: partitioned SQLite, Maildir drain, exclusive-profile guard, bounded schema validator; not yet wired in)
+
+- **Workspace-local SQLite WAL+FTS5 (`agentteams/_local_db.py`).**
+  Stores strictly repo-local `fts_corpus` (BM25), compact intra-team `handoff_cards`, and `conversation_entries` in `0o600` `.agentteams/local.db` (a `0o077` umask held only around connect and setup, covering `-wal`/`-shm`), with opt-in `export_memory_json()` for CI/schema consumers during deprecation.
+- **Cross-repo SQLite WAL bus (`agentteams/_bus_db.py`).**
+  Stores cross-repo `bus_messages` with an idempotency key unique per (sender, recipient), atomic `UPDATE ... RETURNING` lease claims, W49 PQ-HPKE ciphertext-only storage + `redact_encrypted_receipt()`, Maildir-to-`bus.db` compatibility drain (`drain_maildir_to_bus_db()`), and 1-line atomic JSON watermarks (`~/.agentteams/notify/<team>.json`).
+- **POLA `exclusive`-profile exclusion (`agentteams/mcp_servers/coord.py`) & ReDoS-bounded validator (`agentteams/_schema_redos.py`).**
+  Fails closed on all cross-repo bus calls when `AGENTTEAMS_COORD_EXCLUSIVE=1` (`exclusive_profile=True`); adds fail-closed in-process schema validation with a parse-tree ReDoS filter (a first filter, not a guarantee) while preserving `multiprocessing` V5 fallback for unsupported keywords.
+
 ## [1.5.6] - 2026-12-13
 
 Security patch release on the `release/1.5` line (GHSA-56wg-549p-hvwm).

@@ -199,7 +199,7 @@ def _read_brief_privilege(root: Path) -> dict[str, Any]:
 
     Raises:
         ValueError: A brief is there but cannot be used (a symlink, outside ``root``, unreadable, not a JSON object,
-            or naming another project in ``existing_project_path``):
+            or naming another project in ``existing_project_path``), or its ``control_plane_protect`` is not a boolean:
             projecting no boundary would silently drop a later brief's profile (IM-da review of #603).
     """
     from agentteams.memory_index_surfaces import brief_candidate, brief_problem
@@ -213,6 +213,9 @@ def _read_brief_privilege(root: Path) -> dict[str, Any]:
     brief = json.loads(path.read_text(encoding="utf-8"))  # brief_problem has already refused a non-object
     if "privilege_profile" not in brief and path != root / ".agentteams" / "brief.json":
         return {}
+    from agentteams.control_plane_field import checked_value as cpp_checked
+
+    cpp_field = cpp_checked(brief)  # a non-boolean control_plane_protect is refused
     # Normalize through the SAME default as generation (a missing key → confined as of
     # 2026-W39), so a team that merely ACCEPTS the default still gets its boundary projected —
     # otherwise sync would under-protect exactly the default the flip made universal
@@ -243,7 +246,8 @@ def _read_brief_privilege(root: Path) -> dict[str, Any]:
     # R1 on sync (wave-4 @security P20 finding 1): a team with WASM on or orchestrator-only had its control plane
     # write-protected; sync re-emits the boundary, so it must re-emit that protection too.
     wblock = brief.get("wasm_sandbox")
-    if brief.get("write_policy") == "orchestrator-only" or (isinstance(wblock, dict) and wblock.get("enabled") is True):
+    wasm_on = isinstance(wblock, dict) and wblock.get("enabled") is True
+    if brief.get("write_policy") == "orchestrator-only" or wasm_on or cpp_field is True:  # only ever set, never cleared
         priv["control_plane_protect"] = True
     # P20 D7: the projected model-substrate switch rides with the posture, so a sync keeps the file current.
     block = brief.get("wasm_sandbox")

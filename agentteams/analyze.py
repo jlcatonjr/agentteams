@@ -19,6 +19,7 @@ from typing import Any
 # re-exported so analyze._plan_output_files resolves unchanged.
 from agentteams.write_policy import manifest_fields as _wp_manifest_fields
 from agentteams.write_policy import resolve as _wp_resolve
+from agentteams.control_plane_field import manifest_fields as _cpp_manifest_fields
 from agentteams.frameworks._goose_egress import checked_goose_egress  # SEC-2026-11-24 C7
 from agentteams import agent_refactor_codes as _agent_refactor_codes, branch_model as _branch_model, coord as _coord
 from agentteams import github_management as _github_management, plan_paths as _plan_paths
@@ -593,6 +594,7 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
         **({"coordination_write_roots": list(coordination_write_roots)} if coordination_write_roots else {}),
         **({"goose_tool_scoping": goose_tool_scoping} if goose_tool_scoping else {}),
         **_wp_manifest_fields(description, write_policy),  # write_policy (and R6 mcp_grants) under the switch
+        **_cpp_manifest_fields(description),  # control_plane_protect only when the brief's value is True
         **({"mcp_catalog": mcp_catalog_opt_ins} if mcp_catalog_opt_ins else {}),
         **({"mcp_catalog_exclude": mcp_catalog_excludes} if mcp_catalog_excludes else {}),
         **({"protected_read_paths": list(description["protected_read_paths"])} if description.get("protected_read_paths") else {}),

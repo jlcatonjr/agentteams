@@ -54,7 +54,7 @@ from agentteams.cli.render_pipeline import (
     _build_final_rendered, twin_sources,
     _make_content_matches,
     _preserve_manual_values,
-    _remove_stale_tool_agents,
+    _remove_stale_tool_agents, mark_legacy_tool_recipes,
 )
 from agentteams.errors import (
     DeliveryReceiptError,
@@ -270,9 +270,8 @@ def _run_generate_locked(
 
     # Step 4·preserve: on --update, record the agent slugs already deployed ON DISK so the
     # roster pruner never drops a DEPLOYED teammate's cross-ref merely because this run did
-    # not regenerate its file (D1). Roster-ref lifecycle then tracks file lifecycle: only
-    # --prune (which deletes the file) retires a roster entry. Lighter than --adopt-orphans
-    # — it preserves existing cross-references without adding the agent to handoff routing.
+    # not regenerate its file (D1); only --prune (deleting the file) retires a roster entry.
+    # Goose also keeps delegating to a legacy tool recipe still on disk unless --overwrite.
     if (getattr(args, "update", False) or getattr(args, "check", False)) and output_dir.exists():
         _ext = adapter.get_file_extension("agent")
         manifest["existing_agent_slugs"] = sorted(
@@ -283,6 +282,7 @@ def _run_generate_locked(
                 or 'version: "1.0.0"' in p.read_text(encoding="utf-8", errors="ignore")
             )
         )
+        mark_legacy_tool_recipes(manifest, output_dir, framework_id, agent_ext=_ext, overwrite=bool(args.overwrite))
 
     # -----------------------------------------------------------------------
     # Step 4a: Handle --list-backups and --restore-backup (no rendering needed)

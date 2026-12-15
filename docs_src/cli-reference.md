@@ -476,6 +476,10 @@ repository's own log, not the team log being migrated (the migration revokes it)
 Example: `agentteams --self --framework copilot-vscode --migrate-decision-log --dry-run`, then the same with
 `--yes`.
 
+### `--include-prev-digest`
+
+With `--migrate-decision-log`: also append the `prev_digest` column (padded empty on existing rows so signed payloads stay unchanged) for ledgers that require the full 24-column hash-chained schema (such as `researchteam` survey ledgers). Refused without `--migrate-decision-log`.
+
 ### `--materialize-native`
 
 Used with `--update` against a **bridge** target (a `.claude/`, `.github/`, etc. that bridges to a canonical framework maintained elsewhere): opt in to generating a full **native** team over the bridge. Without this flag, `--update` on a detected bridge **fails closed** with guidance (use `--bridge-merge` to refresh the bridge, or this flag to materialize a native team) rather than silently writing a full native team (D3). Bridge detection is positive and structured — a `references/bridges/<source>-to-<framework>/bridge-manifest.json` for the target framework, or an `AGENTTEAMS-BRIDGE` HTML-comment fence in a framework **entry file** — never a substring match on agent bodies and never absent-build-log (a first-generation native team legitimately has no build-log).
@@ -517,7 +521,7 @@ change). See [`prompt_roots`](api-reference/prompt-roots.md).
 
 ### `--ide`
 
-Emit inert IDE-specific overlay examples under the project root ([`ide_android_studio`](api-reference/ide-android-studio.md)). Currently supports `--ide android-studio`, which writes inert examples under `.android-studio/` (`mcp.agentteams.example.json`, `aiexclude.agentteams.example`, `README.md`) without modifying live IDE profiles or repo-root `.aiexclude`. Uses `--project` (else the working directory) and optional `--team-id` / `--dry-run`.
+Emit inert IDE-specific overlay examples under the project root ([`ide_overlays`](ide-overlays-guide.md) / [`ide_android_studio`](api-reference/ide-android-studio.md)). Supports `android-studio`, `positron`, `codex`, `claude`, `goose`, and `grok`, writing inert `*.agentteams.example*` files under `.<ide>/` without modifying live IDE profiles or active repository configs. Uses `--project` (else the working directory) and optional `--team-id` / `--dry-run`.
 
 ### `--doctor`
 
@@ -529,7 +533,9 @@ else the working directory, and the brief found there. The report covers:
 - **Copilot body limit (FAIL):** operator notes past 30,000 characters.
 - **Agents (INFO):** agents missing on some surface (the full list is in `references/agent-surface-matrix.md`, written on
   every generate and `--update`), and notes that differ by surface.
-- **Shared AGENTS.md (WARN):** a root `AGENTS.md` whose `constitutional_core` is older than the other entry files'.
+- **Shared AGENTS.md (WARN):** a root `AGENTS.md` whose `constitutional_core` is older than the other entry files';
+  and orphaned co-owner fences (a `grok_runtime`, `antigravity_runtime` or `codex_write_policy` block whose
+  framework is no longer rendered here), with the `--prune-orphan-fences` command that removes them.
 - **Backup stubs (WARN):** a backed-up agent file under any runtime dir's `.agentteams-backups/` (`.claude/agents`,
   `.goose/recipes`, `.codex/agents`, `.grok/agents`) that the runtime would still load as a live agent: a copy made
   before 2026-10-12. The next `--update --merge` or `--bridge-merge` that takes a backup renames it inert.
@@ -551,6 +557,28 @@ else the working directory, and the brief found there. The report covers:
   `--update` prints one `NOTE` line when the gate is not wired.
 
 Exits `1` when any FAIL is reported.
+
+### `--prune-orphan-fences FENCE_ID [FENCE_ID ...]`
+
+Remove the named co-owner fences from the project's root `AGENTS.md` (`--project`, else the working directory)
+([`orphan_fences`](api-reference/orphan-fences.md)). A co-owner fence is a block another target keeps in an
+`AGENTS.md` it does not own: `grok_runtime` (grok), `antigravity_runtime` (antigravity), `codex_write_policy`
+(codex). It is orphaned only when no trace of its framework is left: not in the sync pin, not in any
+`references/build-log.json`, and neither its agents dir nor its top-level dir exists (`.grok/agents` or `.grok/`,
+`.agents/agents` or `.agents/`, `.codex/agents` or `.codex/`). Any trace keeps the fence. `--doctor` lists them.
+`codex_write_policy` is never removed by this flag (no flag an agent can pass proves operator intent); `--doctor`
+still reports it, with a "remove by hand" hint: back `AGENTS.md` up and delete the block yourself.
+
+- Removes only the named fences, each with its own line ending and at most one separating blank line; every other
+  byte is unchanged.
+- Refuses (exit `1`, nothing written) a fence whose framework is still rendered, `codex_write_policy` (always),
+  an unknown or non-co-owner id, a duplicated or unbalanced fence, a fence holding another fence's marker,
+  a fence inside a Markdown fenced code block (CommonMark: closed only by the opener's character, at least as long), a fence sharing a line with other text, a symlinked `AGENTS.md`, and a file
+  that is missing, not regular, or not UTF-8. One bad id refuses the whole request.
+- Keeps the file's permission bits (set on the temp file before the rename).
+- Backs `AGENTS.md` up to `.agentteams-backups/<timestamp>/` first (`--restore-backup` applies), then prints a
+  unified diff. With `--dry-run` it prints the diff and writes nothing.
+- A named fence already absent is nothing to do (exit `0`), so a second run is a no-op.
 
 ### `--sync-project-rules`
 
@@ -1119,7 +1147,7 @@ Search for newly disclosed AI-adversary techniques and write candidate strings �
 triage only** — to `references/redteam-freshness-candidates.md`.
 
 **Operator command, not part of the standing audit or any cycle phase.** Requires
-`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.5.6"` (never from PyPI); without it, exits `2` with a clear message. Uses
+`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.6.0"` (never from PyPI); without it, exits `2` with a clear message. Uses
 `agentteams.research.search` (a small, fixed, declared query set — never open-ended) but not
 `agentteams.research.verify`'s automated corroboration, which needs a caller-supplied LLM chat
 function this command has no plumbing for. Results are raw search output, never claimed as
@@ -1823,6 +1851,8 @@ How it works, per discovered workspace:
 Statuses per `(workspace, target)`: `OK` (only fenced/generated regeneration), `REVIEW` (shrink Notice or USER-EDITABLE deletion — inspect the diff), `FAIL` (the update exited non-zero: it raised, a gate refused it, or the merge errored), `SKIP` (ambiguous `.claude` with no bridge signal and no descriptor), `WOULD-UPDATE` (dry-run).
 
 **Safety:** fleet mode is non-destructive by construction. It is **merge-only** — `--overwrite`, `--prune`, `--migrate`, `--bridge-refresh`, and `--shrink-policy=allow` are rejected, and `.claude/` is only ever **bridge-merged**, never bridge-refreshed. Descriptor resolution prefers `.agentteams/brief.json` (then the root `brief.json`) over the thin `_build-description.json` stub. A brief with no `selected_archetypes` takes the stub's roster when it is loaded, so a fleet re-render keeps the agents the stub records (`agentteams/descriptor_union.py`, IM item 12).
+
+**Wave operator scripts:** multi-repository / mass-update operator scripts that orchestrate render, commit, push, and PR creation across a wave default to a **single upfront operator confirmation** for the entire wave rather than per-repository or per-phase prompts. Preserve all guardrails unchanged: agent-session refusal, interactive TTY, fail-closed input/SHA-256/CLI version verification before the confirmation prompt, holding `WARN`/`REVIEW`/`FAIL` targets for review rather than committing them blindly, and separate live operator approval per merge into `main` or `release/*`.
 
 ### `--fleet DIR`
 
@@ -2664,6 +2694,18 @@ With `--enable-coord`: backfill an explicit `"team_id"` into the repository's br
 ### `--coord-status`
 
 Display a single-table fleet dashboard across `~/.agentteams/bus/*/` showing `new/` count and oldest age, `cur/` active leases, `dlq/` count, descriptor `team_id` health, and `coord-daemon` heartbeat status.
+
+### `--coord-dashboard`
+
+Start the local loopback-only `agentteams-coord` Fleet Queue Dashboard HTTP server ([`coord_dashboard`](api-reference/coord-dashboard.md)) with active/last-used allowlisted IDE workspace focusing and open it in the default browser.
+
+### `--coord-dashboard-port`
+
+Port for `--coord-dashboard` (default `8765`).
+
+### `--coord-dashboard-no-open`
+
+With `--coord-dashboard`: do not auto-open the dashboard URL in the browser.
 
 ### `--coord-watch`
 

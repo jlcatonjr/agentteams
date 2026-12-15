@@ -302,6 +302,7 @@ Transforms each rendered Markdown agent into a recipe (`title`/`description`/`in
 
 - `supports_handoffs()` is `True`; `handoff_delivery_mode()` is `'native'`.
 - One delegation layer only (Goose constraint); deeper structure is preserved as in-context `summon` `load(...)` references, not nested delegations.
+- **Legacy tool recipes.** Brief tools are emitted as documents, never agents, so a fresh orchestrator never lists a `tool-<name>` sub-recipe. Under `--update --merge` (and `--check`), a legacy `tool-<name>.yaml` still on disk keeps its orchestrator `sub_recipes` entry, with a stderr notice that it is a legacy recipe agentteams no longer regenerates. `--overwrite` removes the file (after a verified backup) and the entry; deleting the file removes the entry on the next update.
 - **AGENTS.md ownership** (`guard_rendered_files` → the pinned `_agents_md_ownership.goose_agents_md_decision`). `render_instructions_file` opens the file with a generated notice (`GOOSE_AGENTS_MD_MARKER`), so a later run classifies it as `goose`. Native generation, convert and interop all go through the guard:
 
   | Existing `AGENTS.md` | What goose does |
@@ -329,7 +330,7 @@ Adapter for the cross-tool `AGENTS.md` standard.
 
 **Current behavior notes:**
 
-- `render_agent_file` strips the VS Code YAML front matter and handoff blocks, rewrites `.github/agents` path references to `.agents`, and prepends a `# {Name}` heading; idempotent on re-render (no compounding duplicate headers).
+- `render_agent_file` strips the VS Code YAML front matter and handoff blocks, rewrites `.github/agents` path references to `.agents` (except on a line that also names another surface's agents directory, such as `.claude/agents` or `.goose/recipes`: that line is a cross-surface list and is left as written, so Copilot stays in it; the same exception applies to the instructions file and to the Codex, Grok, Antigravity and WASM adapters), and prepends a `# {Name}` heading; idempotent on re-render (no compounding duplicate headers).
 - `render_instructions_file` neutralizes the Copilot-authored instructions template — strips the leading SECTION-MANIFEST comment, retitles off "Copilot Instructions", rewrites paths, rewords Copilot-specific phrasing — while preserving the AGENTTEAMS fence markers.
 - `finalize_output_path` maps the planned instructions path to the repo-root `AGENTS.md`.
 - `required_front_matter_keys()` is `()`, stated explicitly rather than left as an unexamined default.
@@ -368,7 +369,7 @@ Adapter for the OpenAI Codex CLI. Emits each agent as a Codex **custom agent**, 
   With the switch off, nothing changes: a non-Codex `AGENTS.md` is left untouched, and a stale `codex_write_policy` block in a goose file is named in the notice.
 
   The fence carries `CODEX_WRITE_POLICY_SCOPE_NOTE` under its heading: the section applies to Codex sessions only, and Grok and Goose sessions reading the shared file ignore it (#249).
-- An interop import keeps `.github/agents/...` paths as they are, because interop does not copy references. Native generation rewrites them to `.codex/agents/...`.
+- An interop import keeps `.github/agents/...` paths as they are, because interop does not copy references. Native generation rewrites them to `.codex/agents/...`, except on a line that also names another surface's agents directory (a cross-surface list, left as written).
 - Codex loads `.codex/agents/**/*.toml` only, so reference docs under `.codex/agents/references/` are ignored by Codex.
 - `codex exec --ephemeral` breaks custom-agent spawning in codex-cli 0.160.1 ("collab spawn failed: ... no rollout found for thread id"): spawned agents need the session's rollout. Run multi-agent teams without `--ephemeral`. Observed in mathAgents' live check, 2026-10-07.
 - MCP servers are configured separately in `.codex/config.toml`, emitted by [`codex_mcp_emit`](codex-mcp-emit.md) when the `codex:mcp` host-feature token is enabled and the project declares `mcp_servers[]`.

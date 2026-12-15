@@ -200,6 +200,76 @@ def scan_instruction_budgets(project_root: Path) -> BudgetReport:
     return report
 
 
+_SECTION_RE = re.compile(r"^## +(.+?)[ \t]*$", re.MULTILINE)
+
+
+def agents_md_budget_warning(text: str, label: str = "AGENTS.md") -> str | None:
+    """One warning line when a rendered root ``AGENTS.md`` is over ``ANTIGRAVITY_BUDGET_BYTES`` (D6b-1).
+
+    Advisory only: generation never fails on size. The largest contributors are the three biggest
+    ``## `` sections by bytes (the text before the first heading counts as ``(header)``).
+
+    Args:
+        text: The AGENTS.md text as written (or, in a dry run, as it would be written).
+        label: The path to name in the warning.
+
+    Returns:
+        The warning, or None when the file is within the budget.
+    """
+    from agentteams.rules_projection import ANTIGRAVITY_BUDGET_BYTES
+
+    nbytes = len(text.encode("utf-8"))
+    if nbytes <= ANTIGRAVITY_BUDGET_BYTES:
+        return None
+    marks = [(m.start(), m.group(1)) for m in _SECTION_RE.finditer(text)]
+    spans = [(0, "(header)"), *marks]
+    sizes = []
+    for i, (start, name) in enumerate(spans):
+        end = spans[i + 1][0] if i + 1 < len(spans) else len(text)
+        sizes.append((len(text[start:end].encode("utf-8")), name))
+    def _clean(name: str) -> str:
+        name = "".join(ch for ch in name if ch.isprintable())
+        return name if len(name) <= 60 else name[:57] + "..."
+
+    top = ", ".join(f"{_clean(name)} {size} B" for size, name in sorted(sizes, reverse=True)[:3])
+    return (f"{label}: {nbytes} bytes exceeds the {ANTIGRAVITY_BUDGET_BYTES}-byte instruction budget "
+            f"(Antigravity cap; generation continues). Largest sections: {top}.")
+
+
+def warn_agents_md_budget(rendered_files: list[tuple[str, str]], output_dir: Path, *, dry_run: bool) -> list[str]:
+    """Print :func:`agents_md_budget_warning` for each emitted ``AGENTS.md``, read back from disk after a write.
+
+    Args:
+        rendered_files: The ``(rel_path, content)`` pairs the emit run was given.
+        output_dir: The agents output directory the paths are relative to.
+        dry_run: When True, nothing was written, so the rendered content is measured.
+
+    Returns:
+        The warnings printed (to stderr).
+    """
+    import os
+    import sys
+
+    warnings: list[str] = []
+    for rel_path, content in rendered_files:
+        if Path(rel_path).name != "AGENTS.md":
+            continue
+        target = Path(os.path.normpath(output_dir / rel_path))
+        text = content
+        if not dry_run and target.is_file() and not target.is_symlink():
+            try:
+                text = target.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                warnings.append(f"{target}: size not checked ({exc}).")
+                continue
+        message = agents_md_budget_warning(text, str(target))
+        if message:
+            warnings.append(message)
+    for message in warnings:
+        print(f"  \u26a0  {message}", file=sys.stderr)
+    return warnings
+
+
 def print_report(report: BudgetReport) -> None:
     """Human-readable summary for CLI / daily-pipeline log."""
     print(f"Agent-budget scan: {report.scanned_files} file(s)")

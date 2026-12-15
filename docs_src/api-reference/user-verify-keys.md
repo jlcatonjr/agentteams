@@ -53,5 +53,7 @@ in the team store copies the existing verified record without signing or reading
 | `verify_user_record(directory, doc, retired, team_dirs) -> None` | Verify a validated user-store record under a user-store key that is neither the retired key nor itself retired. Raises `RuntimeError`. |
 | `verified_user_record(directory, rid, retired, team_dirs) -> dict` | Read `<rid>.retired.json` under custody, validate it and verify it. |
 | `user_store_copy(record, retired_key) -> tuple[Path, str] \| None` | Where and what `--retire-verify-key` writes to carry a verified team-store record into the user store, or `None` when the store does not hold the key. |
+| `read_anchor(name) -> dict \| None` | Read an operator anchor (a name in `ANCHOR_NAMES`, currently only `collab-autosend.json`) from the store under its custody rules. `None` when the store or the file is absent. Raises `RuntimeError` for a name that is not an anchor, a store or file that fails custody, or a file that is not a JSON object. |
+| `write_anchor(name, doc) -> Path` | Write an anchor into the store atomically (`0600`), creating the store (`0700`) when absent. Raises `RuntimeError` for a name that is not an anchor or a store that fails custody, `OSError` when the write fails. |
 | `install_public_key(key_id, public) -> Path` | Install an operator public key in the user store, or confirm that the same bytes are already there (used by `--sign-mcp-direct-grant`). |
 

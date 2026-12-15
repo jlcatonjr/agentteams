@@ -78,6 +78,27 @@ def register_active_session(
     if target.is_symlink():
         raise ValueError(f"refusing symlink: {target}")
 
+    # Preserve previously registered non-empty fields for the same workspace when
+    # a subsequent hook invocation lacks those environment variables (e.g. ls_address / project_id).
+    if target.is_file():
+        rflags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            rfd = os.open(str(target), rflags)
+            try:
+                prev_raw = os.read(rfd, 64 * 1024)
+            finally:
+                os.close(rfd)
+            prev = json.loads(prev_raw.decode("utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError):
+            prev = None
+        if isinstance(prev, dict) and str(prev.get("workspace_root") or "") == str(workspace_root):
+            if not conv_id:
+                conv_id = str(prev.get("conversation_id") or "").strip()
+            if not ls_addr:
+                ls_addr = str(prev.get("ls_address") or "").strip()
+            if not proj_id:
+                proj_id = str(prev.get("project_id") or "").strip()
+
     payload = {
         "conversation_id": conv_id,
         "ls_address": ls_addr,

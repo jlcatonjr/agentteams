@@ -40,6 +40,7 @@ from agentteams.git_exec import run_git
 #: it would disable or weaken a control rather than merely change behaviour.
 ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/cli/security_gate.py",   # C-2, C-5: the destructive-action gate
+    "agentteams/hook_guard.py",  # the Antigravity PreToolUse shim that classifies commands and calls that gate
     "agentteams/cli/decision_log.py",    # C-2 HALT-finality + C-5 authorization authenticity
                                          # + the enforce_decision_signing switch read; the gate
                                          # imports its enforcement from here, so it carries the
@@ -106,6 +107,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
                                        # .grok/config.toml; a silent edit drops a deny or wires an unvetted server
     "agentteams/frameworks/_agents_md_ownership.py",  # who may modify the shared AGENTS.md; a silent edit
                                                        # lets a render overwrite hand-written instructions
+    "agentteams/orphan_fences.py",  # gathers the rendered-framework evidence the pinned fence-removal refusal
+                                    # relies on; a silent edit hides a trace and exposes a live fence
     # The standing red-team audit's phase-6 checks. These are controls, not reporters: a
     # silent edit to any of them turns a check that fires into one that cannot, which is the
     # F-1 defect applied to the machinery built to catch F-1. Registry is included because it
@@ -209,6 +212,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     # WASM is on (or under the write policy). A silent edit dropping a rule re-opens the WASM runtime and MCP bundle
     # to session writes. And the read-only drift checks --check-wiring runs (P13 reads verify_control_plane_merged).
     "agentteams/frameworks/_control_plane_protect.py",
+    # The brief field control_plane_protect: decides whether that protection is switched on without the write policy.
+    "agentteams/control_plane_field.py",
     "agentteams/frameworks/_sandbox_drift.py",
     # The write-root chokepoint (follow-up #2, 2026-09-30; @security CLEAR_WITH_CONDITIONS). Every
     # emitter refuses hard-banned roots through it, and the CLI acceptance gate below uses it; a
@@ -327,6 +332,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/vulnscan/npm_groups.py",       # stage-fix: which packages npm update moves together (selection)
     "agentteams/vulnscan/npm_ops.py",          # stage-fix: npm_ops.npm_moves runs those moves (fail-closed checks)
     "agentteams/vulnscan/image_fix.py",        # stage-image: the FROM tag planner and validate_diff's check of it
+    "agentteams/vulnscan/actions.py",          # GitHub Actions workflow scanning (OSV GitHub Actions + SHA pin check)
+    "agentteams/vulnscan/kev.py",              # CISA KEV + FIRST EPSS active-exploitation enrichment (fail closed)
     "agentteams/vulnscan/ops.py",              # REPO_OPS: which ops get executor_guard and a repo-root grant
     # vfr-s / vfr-d.D4 (2026-11-02, @security Phase 2 design row): the host-changing ops and the v2 grant that bounds them
     "agentteams/vulnscan/grant_v2.py",         # v2 grant fields: host x level pairs, restart units/window, paths, runtimes

@@ -30,7 +30,7 @@ OS_RELEASE = "os-release"
 PARTIAL_RANGE_CAP = SEVERITY_RANK["MODERATE"]
 #: How the summary names a finding kind where it differs from the kind (``range``: an unpinned requirement
 #: range, :mod:`.specifiers`; ``image``: a container base image, :mod:`.images`).
-KIND_LABEL = {"range": "requirement range", "image": "base image"}
+KIND_LABEL = {"range": "requirement range", "image": "base image", "action": "GitHub Action"}
 #: Distro verdicts of an OS-managed package finding (:mod:`.distro_verdict`), best first.
 DISTRO_VERDICTS = ("fixed-in-installed", "fix-available-not-installed", "esm-only", "no-distro-fix")
 #: ``Finding.name`` of the LOW host check for an AL2023 updateinfo pass that was not read (:mod:`.distro_verdict`);
@@ -76,7 +76,8 @@ class Finding:
     distro_verdict: str = ""
     distro_note: str = ""
     evidence: str = ""              # host: "sha256:<hex>;files=N;deny=M" of the audit's HOSTEVIDENCE lines (.known)
-    kev: bool = False               # on CISA KEV, when a feed sets it (none does yet); voids a known entry
+    kev: bool = False               # on CISA KEV (populated by :mod:`.kev`); escalates to CRITICAL and voids known entries
+    epss: float | None = None       # FIRST EPSS 30-day exploitation probability (0.0–1.0), when queried
     known: str = ""                 # the known entry (.known) that covers this finding ("" = none)
     known_until: str = ""           # that entry's expiry date
 
@@ -198,6 +199,8 @@ class Report:
             return EXIT_CLEAN
         floor = 0 if fail_on == "any" else SEVERITY_RANK.get(fail_on.upper(), 3)
         for f in self.findings:
+            if f.kev:
+                return EXIT_FINDINGS
             counts_dev = include_dev if f.count_dev is None else f.count_dev
             if f.known or f.distro or (f.scope == "dev" and not counts_dev):
                 continue

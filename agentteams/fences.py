@@ -992,6 +992,7 @@ def _merge_fenced_content(
     preserve_on_shrink: bool = False,
     *,
     additive_on_shrink: bool = False,
+    halt_on_shrink: bool = False,
     file_is_unmodified: bool = False,
     rel_path: str = "",
     brief_derived_files: frozenset[str] = frozenset(),
@@ -1030,6 +1031,11 @@ def _merge_fenced_content(
             (:mod:`agentteams.fence_baseline`), or None. A shrinking fence whose on-disk block matches its
             recorded digest is unedited since generation and takes the replace path (old body to the
             ``.lost`` sidecar) instead of being preserved. None or a mismatch keeps today's behaviour.
+        halt_on_shrink: True under ``--shrink-policy=halt``. The only effect here: a *template-authoritative*
+            fence whose on-disk block matches its recorded digest is marked ``shrink_unedited``, so the caller
+            does not halt on it (F9). Halting on such a fence protects nothing: no hand edit or tampering exists
+            to keep, and the template body would replace it under every other policy anyway. An edited or
+            unrecorded authoritative fence still halts, which keeps the tamper signal.
 
     Returns:
         MergeResult describing what changed.  ``merged_content`` is empty on
@@ -1061,7 +1067,8 @@ def _merge_fenced_content(
         if mig is not None:
             inner = _merge_fenced_content(
                 new_rendered, mig.content, preserve_on_shrink,
-                additive_on_shrink=additive_on_shrink, file_is_unmodified=file_is_unmodified,
+                additive_on_shrink=additive_on_shrink, halt_on_shrink=halt_on_shrink,
+                file_is_unmodified=file_is_unmodified,
                 rel_path=rel_path, brief_derived_files=brief_derived_files, shrink_allow=shrink_allow,
                 twin_source=twin_source, twin_drop=twin_drop, fence_baseline=fence_baseline,
             )
@@ -1180,9 +1187,12 @@ def _merge_fenced_content(
                     # authoring, so the shrink guard has no enrichment to protect (ops-team, 2026-11-01).
                     # Only where a shrink would otherwise be kept (preserve/additive); halt and warn are unchanged,
                     # and a template-authoritative fence keeps its own path (and notice): it is never preserved.
+                    # F9: under halt, an unedited template-authoritative fence is released as well, so a
+                    # brief-driven tightening (github_management: false) is not refused for being shorter.
+                    _authoritative = _is_template_authoritative(sid, rel_path, brief_derived_files)
                     unedited = bool(notice and not overridden and fence_baseline
-                                    and (preserve_on_shrink or additive_on_shrink)
-                                    and not _is_template_authoritative(sid, rel_path, brief_derived_files)
+                                    and (((preserve_on_shrink or additive_on_shrink) and not _authoritative)
+                                         or (halt_on_shrink and _authoritative))
                                     ) and _fence_baseline.is_unedited(
                         fence_baseline, sid, existing_regions.get(sid, ""))
                     if unedited:

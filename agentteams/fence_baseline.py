@@ -29,7 +29,14 @@ it is not and the digest no longer matches), else records nothing.
   sidecar. With no backup dir (``--no-backup``) there would be no sidecar, so emit does not release then.
 - *An interop projection.* A projection marker's log authorises no overwrite (cond 13); :func:`load_for` returns
   nothing for it.
-- Template-authoritative fences, ``--shrink-allow`` and ``--shrink-policy=halt`` are unchanged.
+- ``--shrink-allow`` is unchanged. Template-authoritative fences are never preserved, so under ``preserve`` and
+  ``additive`` the baseline does not apply to them.
+- ``--shrink-policy=halt`` (F9, 2026-12-12): a *template-authoritative* fence that is unedited by this test is
+  released instead of halting, so a brief-driven tightening (``github_management: false``) is written. Every other
+  fence halts as before. Residue: someone who forges ``build-log.json`` can turn an appended tamper of an
+  authoritative fence from a halt (exit 1) into a notice. The tampered body is still *replaced* by the template, not
+  kept, and the notice and ``.lost`` sidecar still record it, but the notice then calls it "unedited since
+  generation". Accepted on this module's reasoning: whoever can write the log can already write the file.
 
 Stdlib only.
 """

@@ -18,7 +18,7 @@ import pytest
 
 from agentteams import capability_map as cm
 from agentteams.frameworks import _grok_tool_scoping as gts
-from agentteams.frameworks.grok import GrokAdapter, grok_runtime_block, stale_scope_notices
+from agentteams.frameworks.grok import GrokAdapter, grok_runtime_block, grok_runtime_rule, stale_scope_notices
 from agentteams.interop import import_from_cai
 from tests._fresh_intel import seed_offline_intel
 
@@ -177,8 +177,9 @@ def test_a_scoped_grok_agent_exports_as_not_exact() -> None:
 # Operator guidance (TYPE, C5) ----------------------------------------------------------------------------------
 
 def test_the_runtime_block_names_the_working_route() -> None:
-    block = grok_runtime_block()
-    assert "grok --agent .grok/agents/<slug>.md" in block and "v=2" in block
+    assert "v=3" in grok_runtime_block() and ".grok/rules/agentteams-grok-runtime.md" in grok_runtime_block()
+    block = grok_runtime_rule()  # D6c: the detail moved to the natively loaded .grok/rules file
+    assert "grok --agent .grok/agents/<slug>.md" in block
     assert "never" in block and "untyped" in block and "full shell" in block
     assert "replaces" not in block   # the unconfirmed same-name shadowing claim (G15) is gone
 
@@ -227,7 +228,7 @@ def test_a_scoped_deny_also_exports_as_not_exact() -> None:
 
 
 def test_the_runtime_block_forbids_an_untyped_retry() -> None:
-    assert "never\n  retry it without a type" in grok_runtime_block()
+    assert "never\n  retry it without a type" in grok_runtime_rule()
 
 
 # grok-scope-verify findings: MCPTool breaks the list; disallowedTools is ignored -----------------------------

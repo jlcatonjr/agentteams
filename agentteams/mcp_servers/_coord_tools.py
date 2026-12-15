@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from agentteams import coord
+from agentteams import _coord_bus, coord
+from agentteams.mcp_servers._stdio import ToolError
 
 SERVER_NAME = "agentteams-coord"
 READ_ONLY_SERVER_NAME = "agentteams-coord-read"
@@ -31,14 +32,16 @@ READ_ONLY_TOOLS: frozenset[str] = frozenset(
 )
 
 _TOOL_ALLOWED_KEYS: dict[str, frozenset[str]] = {
-    "coord_inbox": frozenset({"team", "include_local", "verify_authority"}),
-    "coord_wait": frozenset({"team", "timeout_seconds", "poll_interval"}),
+    "coord_inbox": frozenset({"team", "agent", "include_local", "verify_authority"}),
+    "coord_wait": frozenset({"team", "correlation_id", "timeout_seconds", "poll_interval"}),
     "coord_verify_authority": frozenset({"team", "msg_id", "bucket"}),
     "coord_read_pointer": frozenset({"artifact_path", "expected_sha256"}),
     "coord_enqueue": frozenset(
         {
             "sender",
             "recipient",
+            "to_agent",
+            "from_agent",
             "subject",
             "body",
             "handoff_id",
@@ -47,10 +50,17 @@ _TOOL_ALLOWED_KEYS: dict[str, frozenset[str]] = {
             "idempotency_key",
             "artifact_path",
             "artifact_sha256",
+            "correlation_id",
+            "in_reply_to",
+            "message_type",
+            "priority",
+            "expires_at",
         }
     ),
-    "coord_claim": frozenset({"team", "lease_seconds"}),
-    "coord_ack": frozenset({"team", "msg_id", "outcome", "write_receipt"}),
+    "coord_claim": frozenset({"team", "agent", "lease_seconds"}),
+    "coord_renew_lease": frozenset({"team", "msg_id", "extend_seconds"}),
+    "coord_nack": frozenset({"team", "msg_id", "reason", "retry_after_seconds", "permanent"}),
+    "coord_ack": frozenset({"team", "msg_id", "outcome", "write_receipt", "notify_sender", "reply_body"}),
     "coord_reclaim": frozenset({"team", "max_attempts"}),
 }
 
@@ -69,6 +79,7 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                 "additionalProperties": False,
                 "properties": {
                     "team": {"type": "string", "minLength": 1, "maxLength": 121},
+                    "agent": {"type": "string", "minLength": 1, "maxLength": 121},
                     "include_local": {"type": "boolean", "default": False},
                     "verify_authority": {"type": "boolean", "default": False},
                 },
@@ -77,14 +88,16 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
         {
             "name": "coord_wait",
             "description": (
-                "Block locally in Python (0 LLM tokens) until a new Maildir bus message arrives "
-                "for team or timeout_seconds expires (capped at 120s). Read-only."
+                "Block locally in Python (0 LLM tokens) until an eligible new Maildir bus message "
+                "(optionally matching correlation_id / handoff_id) arrives for team or timeout_seconds "
+                "expires (capped at 120s). Refreshes persistent task-owner heartbeat when correlation_id is set. Read-only."
             ),
             "inputSchema": {
                 "type": "object",
                 "additionalProperties": False,
                 "properties": {
                     "team": {"type": "string", "minLength": 1, "maxLength": 121},
+                    "correlation_id": {"type": "string", "minLength": 1, "maxLength": 121},
                     "timeout_seconds": {"type": "number", "minimum": 0.1, "maximum": MAX_WAIT_SECONDS},
                     "poll_interval": {"type": "number", "minimum": MIN_POLL_INTERVAL, "maximum": MAX_POLL_INTERVAL},
                 },
@@ -147,6 +160,8 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                         "properties": {
                             "sender": {"type": "string", "minLength": 1, "maxLength": 121},
                             "recipient": {"type": "string", "minLength": 1, "maxLength": 121},
+                            "to_agent": {"type": "string", "minLength": 1, "maxLength": 121},
+                            "from_agent": {"type": "string", "minLength": 1, "maxLength": 121},
                             "subject": {"type": "string", "minLength": 1, "maxLength": MAX_SUBJECT_CHARS},
                             "body": {"type": "string", "minLength": 1, "maxLength": MAX_BODY_CHARS},
                             "handoff_id": {"type": "string", "maxLength": MAX_META_STR_CHARS},
@@ -155,25 +170,75 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                             "idempotency_key": {"type": "string", "maxLength": MAX_META_STR_CHARS},
                             "artifact_path": {"type": "string", "maxLength": MAX_POINTER_PATH_CHARS},
                             "artifact_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                            "correlation_id": {"type": "string", "maxLength": 121},
+                            "in_reply_to": {"type": "string", "maxLength": 121},
+                            "message_type": {"type": "string", "enum": list(_coord_bus.MESSAGE_TYPES)},
+                            "priority": {"type": "string", "enum": list(_coord_bus.PRIORITIES)},
+                            "expires_at": {"type": "string", "maxLength": 64},
                         },
                     },
                 },
                 {
                     "name": "coord_claim",
                     "description": (
-                        "Atomically claim the oldest new/ Maildir envelope for team into cur/ with a "
-                        "bounded lease (30..3600s). Returned payload is Tier-6 inert data."
+                        "Atomically claim the highest-priority eligible new/ Maildir envelope for team into cur/ "
+                        "with a bounded lease (30..3600s). Returned payload is Tier-6 inert data."
                     ),
                     "inputSchema": {
                         "type": "object",
                         "additionalProperties": False,
                         "properties": {
                             "team": {"type": "string", "minLength": 1, "maxLength": 121},
+                            "agent": {"type": "string", "minLength": 1, "maxLength": 121},
                             "lease_seconds": {
                                 "type": "integer",
                                 "minimum": MIN_LEASE_SECONDS,
                                 "maximum": MAX_LEASE_SECONDS,
                             },
+                        },
+                    },
+                },
+                {
+                    "name": "coord_renew_lease",
+                    "description": (
+                        "Atomically extend the lease deadline (30..3600s) on a claimed cur/<msg_id>.json envelope "
+                        "so long-running tasks are not reclaimed mid-flight."
+                    ),
+                    "inputSchema": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["msg_id"],
+                        "properties": {
+                            "team": {"type": "string", "minLength": 1, "maxLength": 121},
+                            "msg_id": {"type": "string", "minLength": 1, "maxLength": 121},
+                            "extend_seconds": {
+                                "type": "integer",
+                                "minimum": MIN_LEASE_SECONDS,
+                                "maximum": MAX_LEASE_SECONDS,
+                            },
+                        },
+                    },
+                },
+                {
+                    "name": "coord_nack",
+                    "description": (
+                        "Explicitly NACK a claimed cur/<msg_id>.json envelope back to new/ with an optional "
+                        "retry_after_seconds delay (sets not_before), or move permanently to dlq/ (emitting dlq-bounce)."
+                    ),
+                    "inputSchema": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["msg_id", "reason"],
+                        "properties": {
+                            "team": {"type": "string", "minLength": 1, "maxLength": 121},
+                            "msg_id": {"type": "string", "minLength": 1, "maxLength": 121},
+                            "reason": {"type": "string", "minLength": 1, "maxLength": _coord_bus.MAX_NACK_REASON_CHARS},
+                            "retry_after_seconds": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": _coord_bus.MAX_NACK_DELAY_SECONDS,
+                            },
+                            "permanent": {"type": "boolean", "default": False},
                         },
                     },
                 },
@@ -192,6 +257,8 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                             "msg_id": {"type": "string", "minLength": 1, "maxLength": 121},
                             "outcome": {"type": "string", "enum": list(coord.STATUSES)},
                             "write_receipt": {"type": "boolean", "default": False},
+                            "notify_sender": {"type": "boolean", "default": True},
+                            "reply_body": {"type": "string", "maxLength": MAX_BODY_CHARS},
                         },
                     },
                 },
@@ -214,3 +281,32 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
         )
 
     return tools
+
+
+def _check_allowed_keys(tool: str, arguments: dict[str, Any]) -> None:
+    allowed = _TOOL_ALLOWED_KEYS.get(tool)
+    if allowed is None:
+        raise ToolError(f"unknown tool {tool!r}")
+    extra = sorted(set(arguments) - allowed)
+    if extra:
+        raise ToolError(f"{tool}: unknown argument(s) {extra}")
+
+
+def _opt_bool(arguments: dict[str, Any], key: str, default: bool = False) -> bool:
+    if key not in arguments:
+        return default
+    val = arguments[key]
+    if not isinstance(val, bool):
+        raise ToolError(f"{key} must be a boolean")
+    return val
+
+
+def _opt_str(arguments: dict[str, Any], key: str, *, max_len: int) -> str:
+    if key not in arguments or arguments[key] is None:
+        return ""
+    val = arguments[key]
+    if not isinstance(val, str):
+        raise ToolError(f"{key} must be a string")
+    if len(val) > max_len:
+        raise ToolError(f"{key} exceeds maxLength {max_len}")
+    return val.strip()
