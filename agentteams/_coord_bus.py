@@ -20,6 +20,11 @@ _MSG_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _MAX_ENVELOPE_BYTES = 1_048_576
 _MAILDIR_SUBDIRS: tuple[str, ...] = ("tmp", "new", "cur", "done", "dlq", "quarantine")
+#: Ack outcomes that owe the assigning team a completion reply unless the caller opts out.
+ACK_NOTIFY_OUTCOMES: frozenset[str] = frozenset({"resolved-pending-merge", "closed", "blocked"})
+TERMINAL_OR_BLOCKED_OUTCOMES = ACK_NOTIFY_OUTCOMES  # name released in 1.6.0
+ACK_REPLY_KEY_PREFIX = "ack-reply:"
+_MAX_SUBJECT_CHARS = 300
 
 MIN_LEASE_SECONDS = 30
 MAX_LEASE_SECONDS = 3600
@@ -290,7 +295,12 @@ def enqueue_message(
     priority: str = "",
     expires_at: str = "",
 ) -> Path:
-    """Atomically deliver a ``0o600`` JSON envelope via the Maildir staging dir -> ``new/`` with fsync and dedup."""
+    """Atomically deliver a ``0o600`` JSON envelope via the Maildir staging dir -> ``new/`` with fsync and dedup.
+
+    *in_reply_to* names the message this one answers. *is_ack_reply* marks an automatic
+    completion reply written by :func:`ack_message`; acking such an envelope never sends
+    another reply.
+    """
     from agentteams import _coord_crypto, coord
 
     clean_recipient = coord._validate_slug(recipient, "recipient")
@@ -827,9 +837,38 @@ def quarantine_message(bus_dir: Path, *, team: str, msg_path: Path) -> Path:
     return dest
 
 
-TERMINAL_OR_BLOCKED_OUTCOMES: frozenset[str] = frozenset(
-    {"resolved-pending-merge", "closed", "blocked"}
-)
+def is_ack_reply_envelope(envelope: dict[str, Any]) -> bool:
+    """Return True when *envelope* is an automatic completion reply written by :func:`ack_message`."""
+    if envelope.get("is_ack_reply") is True:
+        return True
+    return str(envelope.get("idempotency_key") or "").startswith(ACK_REPLY_KEY_PREFIX)
+
+
+def _plan_ack_reply(
+    envelope: dict[str, Any],
+    *,
+    team: str,
+    outcome: str,
+    notify_sender: bool | None,
+) -> tuple[str, str]:
+    """Decide whether acking *envelope* owes its sender a reply; return ``(recipient, skip_reason)``."""
+    from agentteams import coord
+
+    if notify_sender is False:
+        return "", "notify_sender is off"
+    if notify_sender is None and outcome not in ACK_NOTIFY_OUTCOMES:
+        return "", f"outcome {outcome!r} is not a completion outcome"
+    if is_ack_reply_envelope(envelope):
+        return "", "acked envelope is itself an ack reply"
+    if str(envelope.get("message_type") or "").strip() == "dlq-bounce":
+        return "", "acked envelope is a dead-letter bounce"
+    try:
+        sender = coord._validate_slug(str(envelope.get("from") or ""), "sender")
+    except ValueError:
+        return "", "acked envelope has no valid sender"
+    if sender == team:
+        return "", "sender is this team"
+    return sender, ""
 
 
 def ack_message(
@@ -839,21 +878,56 @@ def ack_message(
     msg_id: str,
     receipt_dir: Path | None = None,
     outcome: str = "closed",
-    notify_sender: bool = True,
+    notify_sender: bool | None = None,
     reply_body: str = "",
+    encryption: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Move a claimed message from ``cur/`` to ``done/``, optionally writing a receipt and notifying sender."""
+    """Move a claimed message from ``cur/`` to ``done/``, notify its sender, and optionally write a receipt.
+
+    The reply is enqueued *before* the envelope leaves ``cur/`` (idempotency key
+    ``ack-reply:<msg_id>:<outcome>``), so a retried ack never sends it twice.
+    *notify_sender*: ``None`` replies on :data:`ACK_NOTIFY_OUTCOMES`, ``True`` on any
+    outcome, ``False`` never; an ack reply, a dlq bounce or a self-sent message is never
+    answered. Returns ``id``, ``status``, ``done_path``, ``receipt_path``, ``reply``
+    (``notified``/``to``/``id``/``reason``) and the 1.6.0 keys ``notified_sender`` and
+    ``reply_msg_id``. Raises ``FileNotFoundError``/``ValueError``; nothing moves on error.
+    """
     from agentteams import coord
 
     clean_team = coord._validate_slug(team, "team")
     clean_id = _validate_msg_id(msg_id)
     clean_outcome = coord._validate_status(outcome)
-    coord._assert_opsec(clean_id)
+    coord._assert_opsec(clean_id, reply_body)
 
     dirs = _ensure_maildir(bus_dir / clean_team)
     cur_path = dirs["cur"] / f"{clean_id}.json"
     if not cur_path.is_file():
         raise FileNotFoundError(f"Claimed message not found in cur/: {cur_path}")
+
+    original = _read_bus_json(cur_path)
+    reply_to, skip_reason = _plan_ack_reply(
+        original, team=clean_team, outcome=clean_outcome, notify_sender=notify_sender
+    )
+    reply: dict[str, Any] = {"notified": False, "to": reply_to, "id": "", "reason": skip_reason}
+    if reply_to:
+        reply_path = enqueue_message(
+            bus_dir,
+            recipient=reply_to,
+            sender=clean_team,
+            subject=f"Re: [{clean_outcome}] {original.get('subject') or clean_id}"[:_MAX_SUBJECT_CHARS],
+            body=reply_body.strip()
+            or f"Task {clean_id} acknowledged with outcome={clean_outcome} by {clean_team}.",
+            handoff_id=str(original.get("handoff_id") or ""),
+            status=clean_outcome,
+            idempotency_key=f"{ACK_REPLY_KEY_PREFIX}{clean_id}:{clean_outcome}",
+            encryption=encryption,
+            in_reply_to=clean_id,
+            is_ack_reply=True,
+            correlation_id=str(original.get("correlation_id") or ""),
+            message_type="reply",
+        )
+        reply = {"notified": True, "to": reply_to, "id": reply_path.stem, "reason": ""}
+
     done_path = dirs["done"] / f"{clean_id}.json"
     os.replace(cur_path, done_path)
     _fsync_dir(dirs["cur"])
@@ -889,52 +963,12 @@ def ack_message(
         replace_no_follow(receipt_path, receipt_text)
         _fsync_dir(out_dir)
 
-    notified_sender: str | None = None
-    reply_msg_id: str | None = None
-    orig_sender = str(payload.get("from") or "").strip()
-    if (
-        notify_sender
-        and clean_outcome in TERMINAL_OR_BLOCKED_OUTCOMES
-        and not bool(payload.get("is_ack_reply"))
-        and str(payload.get("message_type") or "").strip() != "dlq-bounce"
-        and orig_sender
-        and orig_sender != clean_team
-    ):
-        try:
-            clean_orig_sender = coord._validate_slug(orig_sender, "from")
-        except ValueError:
-            clean_orig_sender = ""
-        if clean_orig_sender:
-            orig_subject = str(payload.get("subject") or clean_id).strip()
-            orig_handoff = str(payload.get("handoff_id") or "").strip()
-            orig_corr = str(payload.get("correlation_id") or "").strip()
-            reply_subject = f"[{clean_outcome}] Re: {orig_subject}"[:300]
-            final_reply_body = (
-                reply_body.strip()
-                or f"Message `{clean_id}` acknowledged by `{clean_team}` with outcome `{clean_outcome}`."
-            )
-            reply_path = enqueue_message(
-                bus_dir,
-                recipient=clean_orig_sender,
-                sender=clean_team,
-                subject=reply_subject,
-                body=final_reply_body,
-                handoff_id=orig_handoff,
-                status=clean_outcome,
-                idempotency_key=f"ack-reply:{clean_team}:{clean_id}:{clean_outcome}",
-                in_reply_to=clean_id,
-                is_ack_reply=True,
-                correlation_id=orig_corr,
-                message_type="reply",
-            )
-            notified_sender = clean_orig_sender
-            reply_msg_id = reply_path.stem
-
     return {
         "id": clean_id,
         "status": clean_outcome,
         "done_path": str(done_path),
         "receipt_path": str(receipt_path) if receipt_path is not None else None,
-        "notified_sender": notified_sender,
-        "reply_msg_id": reply_msg_id,
+        "reply": reply,
+        "notified_sender": reply["to"] if reply["notified"] else None,
+        "reply_msg_id": reply["id"] if reply["notified"] else None,
     }

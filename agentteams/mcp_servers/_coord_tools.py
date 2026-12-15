@@ -246,7 +246,11 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                     "name": "coord_ack",
                     "description": (
                         "Acknowledge a claimed cur/<msg_id>.json envelope into done/, optionally writing "
-                        "a durable receipt inside this workspace's own references/cross-orchestrator-requests/archive/."
+                        "a durable receipt inside this workspace's own references/cross-orchestrator-requests/archive/. "
+                        "On outcome resolved-pending-merge, closed or blocked it also writes one completion reply "
+                        "(reply_body) into the original sender's new/ unless notify_sender is false; notify_sender=true "
+                        "replies for any outcome. No reply goes to an ack reply, to this team itself, or to a sender "
+                        "outside --allowed-teams; the result's reply field says which happened."
                     ),
                     "inputSchema": {
                         "type": "object",
@@ -257,7 +261,7 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                             "msg_id": {"type": "string", "minLength": 1, "maxLength": 121},
                             "outcome": {"type": "string", "enum": list(coord.STATUSES)},
                             "write_receipt": {"type": "boolean", "default": False},
-                            "notify_sender": {"type": "boolean", "default": True},
+                            "notify_sender": {"type": "boolean"},
                             "reply_body": {"type": "string", "maxLength": MAX_BODY_CHARS},
                         },
                     },
