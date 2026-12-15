@@ -31,7 +31,7 @@ CEILINGS: dict[str, int] = {
 
 #: Extra per-agent ceilings for Codex bodies only (their wrapper adds about 4,000 characters).
 CODEX_CEILINGS: dict[str, int] = {
-    "orchestrator": 31_969,
+    "orchestrator": 32_106,  # +137: mandatory coord completion-notification line (operator ruling, 2026-12-14)
 }
 
 
