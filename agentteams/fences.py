@@ -321,6 +321,9 @@ _TEMPLATE_AUTHORITATIVE_FENCES: frozenset[str] = frozenset([
     # template retirement here (a source line the template no longer cites) must reach every team
     # rather than be pinned by preserve-on-shrink.
     "infra_security_model",
+    # ux-auditor C-4, S-1, and S-8 content/privacy rules; projects extend `project_conventions`
+    # outside fences, so preserve-on-shrink must never pin a tampered copy.
+    "content_privacy",
 ])
 
 
@@ -334,8 +337,10 @@ _TEMPLATE_AUTHORITATIVE_FENCES: frozenset[str] = frozenset([
 #: on was the one fence the shrink-preserve fix did not cover.
 #:
 #: Membership applies the criterion already stated for `_TEMPLATE_AUTHORITATIVE_FENCES`: a file
-#: belongs here only when the project has **no legitimate reason to extend its body**. Exactly
-#: one of the 24 reference files in a generated team meets that today. The others that share
+#: belongs here only when the project has **no legitimate reason to extend its body**. Two
+#: reference files in a generated team meet that today (`instruction-authority.reference.md` and
+#: `experiential-ux.reference.md`, which reserves project extensions to its unfenced
+#: `## Project-Specific Notes` footer). The others that share
 #: the `content` fence — the code-hygiene rules, the retrospective procedure — are files a
 #: project may reasonably add to, so blanket-listing the `content` section id would trade one
 #: defect for a worse one. Add entries deliberately, one at a time, and say why here.
@@ -344,6 +349,9 @@ _CONSTITUTIONAL_FILES: frozenset[str] = frozenset([
     # and restored on every `--update --merge`; before this entry that claim was false under
     # the preserve policy.
     "instruction-authority.reference.md",
+    # Experiential-UX reference: its `content` fence states the catalogue and non-relaxation rule;
+    # project extensions belong in the unfenced `## Project-Specific Notes` footer.
+    "experiential-ux.reference.md",
 ])
 
 

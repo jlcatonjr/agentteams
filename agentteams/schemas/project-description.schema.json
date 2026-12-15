@@ -247,7 +247,7 @@
         "type": "string",
         "pattern": "^[a-z][a-z0-9-]*$"
       },
-      "x-agentteams-known-archetypes": ["agentteams-updater", "cohesion-repairer", "content-enricher", "devops-bloat", "format-converter", "module-doc-author", "module-doc-validator", "output-compiler", "post-production-auditor", "pr-manager", "pr-notifier", "primary-producer", "quality-auditor", "reference-manager", "research-analyst", "retrieval-integrator", "style-guardian", "technical-validator", "tool-doc-researcher", "visual-designer", "vuln-remediation", "work-summarizer"]
+      "x-agentteams-known-archetypes": ["agentteams-updater", "cohesion-repairer", "content-enricher", "devops-bloat", "format-converter", "module-doc-author", "module-doc-validator", "output-compiler", "post-production-auditor", "pr-manager", "pr-notifier", "primary-producer", "quality-auditor", "reference-manager", "research-analyst", "retrieval-integrator", "style-guardian", "technical-validator", "tool-doc-researcher", "ux-auditor", "visual-designer", "vuln-remediation", "work-summarizer"]
     },
     "capabilities": {
       "type": "array",
@@ -952,6 +952,16 @@
           }
         }
       }
+    },
+    "user_facing_surfaces": {
+      "description": "Declares that this project ships user-facing surfaces (screens, web/desktop/mobile UI, interactive prompts, notifications, or human-operated reports) and opts into the ux-auditor archetype and references/experiential-ux.reference.md. Accepts either true or a non-empty list of surface names; false or an empty list does not select ux-auditor.",
+      "oneOf": [
+        { "type": "boolean" },
+        {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      ]
     }
   },
   "additionalProperties": false
