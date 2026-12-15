@@ -1,0 +1,8 @@
+{
+  "patch_id": "d7981a764b7742ba901b2028cec325cdd5ea30e9",
+  "commit": "e7077d24ffafde450fc9d75c1516799c4a252c93",
+  "subject": "feat(v1.5.0): Phase 2 partitioned SQLite (local.db/bus.db), Maildir drain, POLA exclusive guard, and ReDoS validator",
+  "impact": "3 modules added, 20 symbols added, 1 symbols changed",
+  "note": "v1.6.0 release-prep review: all 20 API-affecting commits since v1.5.6 (coord R1-R5, multi-IDE overlays/dashboard, coord_ack completion notify, decision-log --include-prev-digest, Protocol v2 Phase A P1-P3, persistent task-owner routing P5, 3h/5m stale-session watchdog, and post-production validator) are additive/backward-compatible and verified by pytest + post-production validation.",
+  "recorded_at": "2026-12-15T15:29:17Z"
+}

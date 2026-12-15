@@ -10,9 +10,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Native Goose `team-builder.yaml` grant scoping (`frameworks/goose.py`, `templates/builder/team-builder-goose.template.md`).** `GooseAdapter.render_builder_file` now honors `goose_tool_scoping: "grant"` even when `write_policy` is disabled or scoped away via `write_policy_frameworks`, and `team-builder-goose.template.md` declares `tools: ['read', 'edit', 'search', 'execute', 'todo']` — preventing native `--framework goose --update` from widening a `--sync`-projected `team-builder.yaml` back to unscoped `developer`.
 - **Shared `.agentteams` control-plane protection across `write_policy_frameworks` (`analyze.py`).** When `brief.write_policy == "orchestrator-only"` is active on sibling frameworks via `write_policy_frameworks`, native renders of excluded frameworks (e.g., Goose or Claude when `write_policy_frameworks: ["codex"]`) now set `control_plane_protect: True`, keeping `.goose/sandbox.sb` (`/.agentteams`, `/.goose/recipes`) and Claude `denyWrite`/`Edit` rules aligned with `--sync` (fail-closed).
-- **Unfenced merge hardening preservation (`_hardening_merge.py`, `emit.py`, `frameworks/goose_recipe_merge.py`).** `--update --merge` now union-preserves project-added `permissions.deny` / `sandbox.filesystem.denyWrite` entries in `.claude/settings.hooks.example.json` and missing `WORKSPACE_ROOT` write-deny subpaths in `.goose/sandbox.sb` (with operator notices), and `reconcile_extensions` refuses to silently widen scoped `available_tools` to unscoped grants.
+- **Unfenced merge hardening preservation (`_hardening_merge.py`, `emit.py`, `frameworks/goose_recipe_merge.py`).** `--update --merge` now union-preserves project-added `permissions.deny` / `sandbox.filesystem.denyWrite` entries in `.claude/settings.hooks.example.json` and missing `WORKSPACE_ROOT` write-deny subpaths in `.goose/sandbox.sb` (with operator notices), and `reconcile_extensions` refuses to silently widen scoped `available_tools` to unscoped grants or drop `agentteams_readfs`.
 - **Codex role-gate warning & cross-surface glob preservation (`frameworks/codex.py`, `frameworks/_agents_dir_rewrite.py`).** `_READING_UNDER_ROLE_GATE` retains the explicit `sandbox_mode` non-enforcement warning, and `_OTHER_SURFACE_RE` preserves standalone `.github/agents/*.agent.md` globs from being rewritten to `.codex/agents/*.agent.md`.
 - **`--doctor` hardening regression checks (`doctor.py`).** Added a `Hardening regressions` section flagging missing `.goose/sandbox.sb` control-plane denies, missing `.claude/settings.hooks.example.json` `deny`/`denyWrite` entries, and widened `.goose/recipes/team-builder.yaml` tool grants.
+
+## [1.6.0] - 2026-12-15
+
+### Added (coord Protocol v2 Phase A, persistent task-owner sessions, 3h/5m stale-session watchdog & post-production validator)
+
+- **Protocol v2 Phase A (`P1`–`P3`) (`agentteams/_coord_bus.py`, `agentteams/_coord_crypto.py`, `agentteams/mcp_servers/_coord_tools.py`, `agentteams/mcp_servers/coord.py`, `agentteams/coord_daemon.py`):** Added `coord_renew_lease` (`30..3600s`), `coord_nack` (`retry_after_seconds` → `not_before` deferral or `permanent=True` → `dlq/` + bounce), backward-compatible Envelope v2 fields (`correlation_id`, `in_reply_to`, `message_type`, `priority`, `expires_at`), `enc_version=2` PQ-HPKE AAD binding (preserving `enc_version=1` AAD unchanged), `coord_wait(correlation_id=...)` thread filtering, priority ordering, TTL auto-expiry, loop-proof `dlq-bounce` notifications (`dlq-bounce` and `is_ack_reply` never re-bounce), and fixed `coord_daemon.poll_once()` `requeued` → `reclaimed` reporting.
+- **Persistent end-to-end task-owner sessions (`P5` core, `agentteams/_coord_threads.py`, `agentteams/coord_daemon.py`):** Added `0o600` per-team `~/.agentteams/bus/<team>/active-threads.json` registry so `coord_daemon` creates one persistent conversation per thread (`correlation_id` / `handoff_id`), refreshes heartbeat on `coord_wait(correlation_id=...)`, suppresses duplicate `CreateConversation` calls (`action: "routed-to-persistent-agent"`), and retires threads on terminal `coord_ack`.
+- **Cross-provider 3h/5m stale-session watchdog (`agentteams/_coord_stale_watchdog.py`, `agentteams/coord_daemon.py`):** Added `--stale-watchdog`, `--stale-hours` (default `3.0`), and `--stale-check-interval` (default `300.0`, enabled by default in `generate_launchd_plist()`) to sweep all providers every 5 minutes, prompt sessions/threads/messages inactive ≥3h with the 4-step closeout checklist (skipping `RUN_STATE_RUNNING` Antigravity sessions), and reset the 3h clock on ping in `0o600` `.stale-watchdog.json`.
+- **`agentteams --update` propagation & post-production validator (`cross-agent-coordination.reference.template.md`, `agentteams/_coord_postprod_validate.py`, `scripts/validate-coord-protocol-v2.sh`):** Propagates Protocol v2, persistent task-owner, and stale-watchdog docs via `--update --merge`, and adds an end-to-end + `--live` post-production validator.
+
+### added (`--migrate-decision-log --include-prev-digest`)
+
+- **Opt-in `prev_digest` column migration (`agentteams/cli/decision_log_migrate.py`, `parser.py`, `parser_validate.py`):** Added `--include-prev-digest` for `--migrate-decision-log` to append `prev_digest` empty (payload-neutral, preserving existing signatures) for ledgers requiring the full 24-column hash-chained schema (e.g. `researchteam` survey ledgers), while keeping `prev_digest` opt-in by default.
+
+### Added (multi-IDE overlays & hardened `coord_dashboard` IDE launcher)
+
+- **Hardened `coord_dashboard` active/last-used IDE launcher (`agentteams/_ide_launcher.py`, `agentteams/coord_dashboard.py`, `--coord-dashboard`, `--coord-dashboard-port`, `--coord-dashboard-no-open`).** Replaced hardcoded Antigravity/VS Code AppleScript focus with an immutable 10-IDE `IDE_REGISTRY` (`antigravity`, `vscode`, `android-studio`, `positron`, `codex`, `claude`, `goose`, `grok`, `cursor`, `zed`), Tier (a) OS window/app z-order active IDE detection skipping browsers, Tier (b) atomic `0600` `~/.agentteams/bus/.last-ide.json` MRU (`O_NOFOLLOW`, `fstat` UID/mode/4 KiB cap) + OS last-used fallback + UI selector override, and loopback-only `POST /api/focus` enforcing `Host`, `Origin`, per-session `X-Coord-CSRF`, `Content-Type: application/json`, and canonical `realpath` fleet-repo equality.
+- **Generalized `--ide <target>` inert overlay registry (`agentteams/ide_overlays.py`).** Subsumes `ide_android_studio.py` (`--ide android-studio`) and adds Wave 1 (`positron`, `codex`) and Wave 2 (`claude`, `goose`, `grok`) inert `*.agentteams.example*` overlays with read-only `coord-read` + `coord_inbox`/`coord_verify_authority` on IDE-global examples, cross-project exposure warnings, and `--doctor` advisories.
+### changed (AGENTS.md: governance sections first, so Antigravity's 24,000-byte read limit keeps the authorization rules)
+
+- `copilot-instructions.template.md` now puts the generator-fixed governance first, right after the title:
+  `constitutional_core`, the Constitutional Rules (the fenced `constitutional_rules_baseline` in a root
+  `AGENTS.md`), the four authorization fences (`toolchain_group_rule`, `github_management_rule`,
+  `dev_merge_rule`, `session_work_rule`) and `governed_workspace_term`. The brief-derived sections (overview,
+  directories, outputs, roster, tone, authority, source repositories), Style Rules and Project-Specific Rules
+  follow. The SECTION MANIFEST comment moved from the top to after the governance block.
+- Fence text is unchanged byte for byte (`constitutional_core` included), and no fence's `v=` changed: the
+  fence conventions raise `v=` for a content revision, and nothing reads `v=` for position.
+- On the five example teams, `session_work_rule` used to end at 26.8 to 29.0 KB, so Antigravity lost it. It now
+  ends at about 19.8 KB, and `governed_workspace_term` at about 20.7 KB. The total size is unchanged (the
+  reference team is still 28,529 B).
+- Generation now fails, before writing anything, when a rendered root `AGENTS.md` has an authorization fence
+  that ends past 24,000 bytes (`budget.authorization_fence_errors`). The total-size warning above 24,000 bytes
+  stays a warning.
+- The agents-md target still strips the SECTION MANIFEST comment, wherever it sits.
+
+**Migration.** Every deployed team reports template drift for its instruction file until it is updated.
+`--update --merge` does not reorder sections in an existing file: it replaces each fence's body in place, and
+adds only missing fences at their render position (`fences._insert_section_at_render_position`, "existing
+content is never reordered"). A deployed `AGENTS.md` therefore keeps its old order, and its authorization fences
+past 24,000 bytes, after a merge. The new hard error checks only the fresh render, so it does not block that
+update. To get the new order, move the governance fences up by hand (whole fences, markers included), or save
+the file's Project-Specific Rules text, remove the file and regenerate it.
 
 ### changed (mass/wave update operator scripts: single upfront approval default)
 

@@ -58,6 +58,14 @@ _HEADER_FIELDS: tuple[str, ...] = (
     "alg",
     "kid",
 )
+_HEADER_FIELDS_V2: tuple[str, ...] = (
+    *_HEADER_FIELDS,
+    "correlation_id",
+    "in_reply_to",
+    "message_type",
+    "priority",
+    "expires_at",
+)
 
 
 def normalize_encryption_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
@@ -366,17 +374,15 @@ def _build_suite(kem: str, aead: str) -> Any:
 def canonical_header_bytes(header: dict[str, Any]) -> bytes:
     """Serialize canonical routing header fields for RFC 9180 §8.1 ``info`` and signature binding.
 
-    Args:
-        header: Envelope or event routing metadata dict.
-
-    Returns:
-        Canonical UTF-8 JSON bytes over :data:`_HEADER_FIELDS`.
-
-    Raises:
-        Nothing.
+    ``enc_version == 1`` binds :data:`_HEADER_FIELDS` (strict v1 backward compatibility);
+    ``enc_version >= 2`` binds :data:`_HEADER_FIELDS_V2` including Envelope v2 routing fields.
     """
-    canonical = {field: str(header.get(field) if header.get(field) is not None else "") for field in _HEADER_FIELDS}
-    canonical["enc_version"] = int(header.get("enc_version") or _ENC_VERSION)
+    enc_ver = int(header.get("enc_version") or _ENC_VERSION)
+    fields = _HEADER_FIELDS_V2 if enc_ver >= 2 else _HEADER_FIELDS
+    canonical: dict[str, Any] = {
+        field: str(header.get(field) if header.get(field) is not None else "") for field in fields
+    }
+    canonical["enc_version"] = enc_ver
     return json.dumps(canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
@@ -390,6 +396,7 @@ def encrypt_payload(
     aead: str = "aes-256-gcm",
     sender: str | None = None,
     sign: bool = False,
+    enc_version: int = _ENC_VERSION,
 ) -> dict[str, Any]:
     """Encrypt *plaintext* with RFC 9180 PQ-HPKE, binding *header* via ``info`` and optionally signing with ML-DSA-87.
 
@@ -402,6 +409,7 @@ def encrypt_payload(
         aead: ``"aes-256-gcm"`` or ``"chacha20-poly1305"``.
         sender: Sender team slug (required when *sign* is True).
         sign: Attach a detached ``ML-DSA-87`` signature binding *header* + ``ciphertext_sha256``.
+        enc_version: Envelope encryption header version (``1`` for v1 AAD, ``2`` for v2 routing-field AAD).
 
     Returns:
         Serializable encryption metadata dict (``enc_version``, ``alg``, ``kem``, ``aead``,
@@ -413,10 +421,13 @@ def encrypt_payload(
         ValueError: If *kem*/*aead* are invalid or *sign* is True without *sender*.
     """
     _require_pq_crypto()
+    ver = int(enc_version)
+    if ver not in (1, 2):
+        raise ValueError(f"Unsupported enc_version {enc_version!r}; expected 1 or 2")
     root = resolve_keyring_dir(keyring_dir)
     pub_key, kid = _load_recipient_public(root, recipient, kem=kem)
     alg = f"{kem}/{aead}"
-    bound_header = {**header, "enc_version": _ENC_VERSION, "alg": alg, "kid": kid}
+    bound_header = {**header, "enc_version": ver, "alg": alg, "kid": kid}
     info = canonical_header_bytes(bound_header)
 
     suite = _build_suite(kem, aead)
@@ -424,7 +435,7 @@ def encrypt_payload(
     ct_sha256 = hashlib.sha256(ciphertext).hexdigest()
 
     result: dict[str, Any] = {
-        "enc_version": _ENC_VERSION,
+        "enc_version": ver,
         "alg": alg,
         "kem": kem,
         "aead": aead,

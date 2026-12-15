@@ -18,7 +18,7 @@ source region in every other enabled provider's entry file. It runs after every 
 | Name | Purpose |
 |---|---|
 | `CODEX_BUDGET_BYTES` | `32 * 1024`: Codex's combined project-instructions budget. A copy that would exceed it is projected as a reference. |
-| `ANTIGRAVITY_BUDGET_BYTES` | `24_000`. Not used by projection itself: `budget.py` imports it to warn when `AGENTS.md` or an `.agents/rules/*.md` file is over Antigravity's cap. |
+| `ANTIGRAVITY_BUDGET_BYTES` | `24_000`. Not used by projection itself: `budget.py` imports it to warn when `AGENTS.md` or an `.agents/rules/*.md` file is over Antigravity's cap, and to fail generation when an authorization fence in a rendered `AGENTS.md` ends past it. |
 | `POINTER_AGENTS` | `("security", "orchestrator")`: the agents whose notes get the rules pointer. |
 | `SOURCE_CANDIDATES` | Where the source is looked for when the brief's `project_rules_source` names none. |
 | `rules_body(text)` | The operator's own rules: the Rules region without its heading, the USER-EDITABLE note and any projected block. |

@@ -12,6 +12,7 @@ Also emits a macOS user-level ``launchd`` plist via ``--emit-launchd-plist``.
 from __future__ import annotations
 
 import argparse
+import datetime as _dt
 import json
 import logging
 import os
@@ -24,7 +25,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
-from agentteams import _coord_bus, _coord_dispatch
+from agentteams import _coord_bus, _coord_dispatch, _coord_stale_watchdog, _coord_threads
 from agentteams._coord_team_discovery import default_teams_file, load_team_roots_file
 
 _LOG = logging.getLogger(__name__)
@@ -124,6 +125,7 @@ def dispatch_idle_session_wakeup(
     team: str,
     msg_id: str,
     to_agent: str = "",
+    thread_key: str = "",
     dry_run: bool = True,
     cooldown_seconds: float = DEFAULT_WAKEUP_COOLDOWN_SECONDS,
     ls_address: str | None = None,
@@ -133,8 +135,10 @@ def dispatch_idle_session_wakeup(
 ) -> dict[str, Any]:
     """Trigger a C-4-safe idle-session wakeup via Antigravity ``ConversationService``.
 
-    Enforces 1-wakeup-per-``msg_id`` deduplication and per-team cooldown in
-    ``0o600`` ``wakeups.json``. Never inlines message subject or body.
+    Enforces 1-wakeup-per-``msg_id`` deduplication, per-team cooldown in ``0o600``
+    ``wakeups.json``, and persistent task-owner routing via ``active-threads.json`` (P5)
+    so follow-up messages on an active thread route to the existing persistent session
+    instead of spawning duplicate conversations. Never inlines message subject or body.
     """
     current_ts = time.time() if now is None else now
     state = _read_wakeup_state(bus_dir)
@@ -145,6 +149,20 @@ def dispatch_idle_session_wakeup(
             "message_id": msg_id,
             "woken": False,
         }
+    clean_thread = thread_key.strip()
+    if clean_thread:
+        active_thread = _coord_threads.get_active_thread(
+            bus_dir, team=team, thread_key=clean_thread, now=current_ts
+        )
+        if active_thread is not None:
+            return {
+                "team": team,
+                "action": "routed-to-persistent-agent",
+                "message_id": msg_id,
+                "thread_key": clean_thread,
+                "conversation_id": str(active_thread.get("conversation_id") or ""),
+                "woken": False,
+            }
     last_ts = float(state["team_last_ts"].get(team, 0.0) or 0.0)
     if last_ts > 0.0 and (current_ts - last_ts) < cooldown_seconds:
         return {
@@ -160,7 +178,11 @@ def dispatch_idle_session_wakeup(
     resolved_csrf = (csrf_token if csrf_token is not None else os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "")).strip()
     conv_id = str(session.get("conversation_id") or "").strip()
     project_id = str(session.get("project_id") or "").strip()
-    prompt = build_c4_wakeup_prompt(msg_id, team, to_agent=to_agent)
+    prompt = (
+        _coord_threads.build_persistent_wakeup_prompt(msg_id, team, to_agent=to_agent, thread_key=clean_thread)
+        if clean_thread
+        else build_c4_wakeup_prompt(msg_id, team, to_agent=to_agent)
+    )
 
     if dry_run:
         return {
@@ -206,9 +228,12 @@ def dispatch_idle_session_wakeup(
             }
 
     create_url = f"http://{resolved_ls}/product.v1.ConversationService/CreateConversation"
+    tags = ["agentteams-coord", team]
+    if clean_thread:
+        tags.append(f"thread:{clean_thread}")
     create_payload: dict[str, Any] = {
-        "title": f"Coord wakeup: {team} ({msg_id})",
-        "tags": ["agentteams-coord", team],
+        "title": f"Coord wakeup: {team} ({clean_thread or msg_id})",
+        "tags": tags,
         "prompt": [{"text": prompt}],
     }
     if project_id:
@@ -216,17 +241,29 @@ def dispatch_idle_session_wakeup(
 
     status, resp = poster(create_url, headers, create_payload)
     woken = 200 <= status < 300
+    created_conv_id = str((resp.get("conversation") or resp).get("id") or "").strip() if woken else ""
     if woken:
         state["msg_ids"][msg_id] = current_ts
         state["team_last_ts"][team] = current_ts
         _write_json_0600(_wakeup_state_path(bus_dir), state)
+        if clean_thread:
+            _coord_threads.register_thread_session(
+                bus_dir,
+                team=team,
+                thread_key=clean_thread,
+                conversation_id=created_conv_id or conv_id,
+                to_agent=to_agent,
+                initial_msg_id=msg_id,
+                now=current_ts,
+            )
     return {
         "team": team,
         "action": "idle-wakeup" if woken else "idle-wakeup-error",
         "message_id": msg_id,
+        **({"thread_key": clean_thread} if clean_thread else {}),
         "woken": woken,
         "http_status": status,
-        "conversation_id": conv_id,
+        "conversation_id": created_conv_id or conv_id,
         "prompt": prompt,
     }
 
@@ -384,6 +421,9 @@ def poll_once(
     idle_wakeup: bool = False,
     wakeup_cooldown_seconds: float = DEFAULT_WAKEUP_COOLDOWN_SECONDS,
     wakeup_http_post: Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
+    stale_watchdog: bool = False,
+    stale_session_seconds: float = _coord_stale_watchdog.DEFAULT_STALE_SESSION_SECONDS,
+    stale_sweep_interval_seconds: float = _coord_stale_watchdog.DEFAULT_STALE_SWEEP_INTERVAL_SECONDS,
     now: float | None = None,
 ) -> list[dict[str, Any]]:
     """Run one non-blocking daemon sweep across *team_roots* (with SH-2 reclaim & SH-4 outbox drain)."""
@@ -392,10 +432,10 @@ def poll_once(
     results: list[dict[str, Any]] = []
 
     for team, root in sorted(team_roots.items()):
-        # SH-2: periodic expired lease reclaim
-        if not dry_run and (bus_dir / team / "cur").is_dir():
+        # SH-2: periodic expired lease reclaim + TTL expiry (P2/P3)
+        if not dry_run and ((bus_dir / team / "cur").is_dir() or (bus_dir / team / "new").is_dir()):
             reclaimed = _coord_bus.reclaim_expired(bus_dir, team=team, max_attempts=max_auto_turns)
-            if reclaimed.get("requeued") or reclaimed.get("dead_lettered"):
+            if reclaimed.get("reclaimed") or reclaimed.get("dead_lettered"):
                 results.append({"team": team, "action": "reclaim", **reclaimed})
 
         # SH-4: Rule S-2 workspace-local outbox drain
@@ -407,19 +447,31 @@ def poll_once(
         new_dir = bus_dir / team / "new"
         if not new_dir.is_dir() or new_dir.is_symlink():
             continue
-        candidates = sorted(p for p in new_dir.glob("*.json") if not p.is_symlink())
-        if not candidates:
+        ref_now_dt = _dt.datetime.fromtimestamp(current_ts, tz=_dt.timezone.utc)
+        raw_candidates = sorted(p for p in new_dir.glob("*.json") if not p.is_symlink())
+        eligible_pairs: list[tuple[Path, dict[str, Any]]] = []
+        for cand in raw_candidates:
+            try:
+                cand_env = _coord_bus._read_bus_json(cand)
+            except (OSError, ValueError) as exc:
+                _LOG.debug("skipping unreadable envelope %s: %s", cand, exc)
+                continue
+            if _coord_bus.is_not_before_future(cand_env, ref_now_dt) or _coord_bus.is_expired(cand_env, ref_now_dt):
+                continue
+            eligible_pairs.append((cand, cand_env))
+        if not eligible_pairs:
             continue
+        eligible_pairs.sort(key=lambda item: _coord_bus.priority_sort_key(item[0], item[1]))
+        candidates = [p for p, _ in eligible_pairs]
+        env_by_path = {p: e for p, e in eligible_pairs}
 
-        # Prefer the oldest directive-bearing envelope so unsigned Tier-6 peer envelopes
+        # Prefer the highest-priority directive-bearing envelope so unsigned Tier-6 peer envelopes
         # (left in new/ for Tier-A interactive sessions) never head-of-line block Tier-B directives.
         head = candidates[0]
-        envelope = _coord_bus._read_bus_json(head) if head.exists() else {}
+        envelope = env_by_path[head]
         if require_directive and not quarantine_unsigned and not str(envelope.get("directive_id") or "").strip():
             for cand in candidates[1:]:
-                if not cand.exists():
-                    continue
-                cand_env = _coord_bus._read_bus_json(cand)
+                cand_env = env_by_path[cand]
                 if str(cand_env.get("directive_id") or "").strip():
                     head = cand
                     envelope = cand_env
@@ -467,6 +519,7 @@ def poll_once(
                 team=team,
                 msg_id=selected_id,
                 to_agent=str(selected_env.get("to_agent") or ""),
+                thread_key=_coord_threads.resolve_thread_key(selected_env),
                 dry_run=dry_run,
                 cooldown_seconds=wakeup_cooldown_seconds,
                 http_post=wakeup_http_post,
@@ -475,19 +528,27 @@ def poll_once(
             results.append(w_res)
             continue
 
-        thread_key = f"{team}:{envelope.get('handoff_id') or envelope.get('id') or head.stem}"
+        thread_key = f"{team}:{envelope.get('correlation_id') or envelope.get('handoff_id') or envelope.get('id') or head.stem}"
         turns_used = turn_counts.get(thread_key, 0)
         if turns_used >= max_auto_turns:
+            bounce = None
             if not dry_run:
                 dlq_dir = bus_dir / team / "dlq"
                 dlq_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
                 os.replace(str(head), str(dlq_dir / head.name))
+                bounce = _coord_bus._maybe_enqueue_dlq_bounce(
+                    bus_dir,
+                    team=team,
+                    payload=envelope,
+                    reason=f"max-auto-turns-exceeded ({turns_used})",
+                )
             results.append({
                 "team": team,
                 "action": "dlq-max-auto-turns",
                 "message_id": head.stem,
                 "turns_used": turns_used,
                 "max_auto_turns": max_auto_turns,
+                "bounced_to": bounce["bounced_to"] if bounce else None,
                 "dry_run": dry_run,
             })
             continue
@@ -507,6 +568,18 @@ def poll_once(
             _write_json_0600(_turn_state_path(bus_dir), turn_counts)
         results.append({"team": team, "action": "dispatch", **res})
 
+    if stale_watchdog:
+        stale_res = _coord_stale_watchdog.maybe_run_stale_sweep(
+            bus_dir,
+            team_roots,
+            stale_after_seconds=stale_session_seconds,
+            sweep_interval_seconds=stale_sweep_interval_seconds,
+            dry_run=dry_run,
+            http_post=wakeup_http_post,
+            now=current_ts,
+        )
+        results.extend(stale_res)
+
     return results
 
 
@@ -519,6 +592,7 @@ def generate_launchd_plist(
     grace_seconds: float = DEFAULT_GRACE_SECONDS,
     poll_interval: float = DEFAULT_POLL_INTERVAL,
     idle_wakeup: bool = False,
+    stale_watchdog: bool = True,
     execute: bool = False,
 ) -> str:
     """Return a user-level macOS ``launchd`` plist XML for ``agentteams.coord_daemon``."""
@@ -528,6 +602,8 @@ def generate_launchd_plist(
     extra_args = ""
     if idle_wakeup:
         extra_args += "\n    <string>--idle-wakeup</string>"
+    if stale_watchdog:
+        extra_args += "\n    <string>--stale-watchdog</string>"
     if execute:
         extra_args += "\n    <string>--execute</string>"
     return f"""<?xml version="1.0" encoding="UTF-8"?>
@@ -592,6 +668,23 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_WAKEUP_COOLDOWN_SECONDS,
         help="Per-team idle-session wakeup cooldown in seconds (default 60s)",
     )
+    ap.add_argument(
+        "--stale-watchdog",
+        action="store_true",
+        help="Run the 5-minute stale-session watchdog across all providers (pings sessions inactive >= --stale-hours)",
+    )
+    ap.add_argument(
+        "--stale-hours",
+        type=float,
+        default=3.0,
+        help="Inactivity threshold in hours before a session/message is considered stale (default 3.0)",
+    )
+    ap.add_argument(
+        "--stale-check-interval",
+        type=float,
+        default=_coord_stale_watchdog.DEFAULT_STALE_SWEEP_INTERVAL_SECONDS,
+        help="Interval in seconds between stale-session sweeps (default 300s / 5 minutes)",
+    )
     ap.add_argument("--emit-launchd-plist", action="store_true", help="Print user-level launchd plist and exit")
     args = ap.parse_args(argv)
 
@@ -606,6 +699,7 @@ def main(argv: list[str] | None = None) -> int:
                 grace_seconds=args.grace_seconds,
                 poll_interval=args.poll_interval,
                 idle_wakeup=args.idle_wakeup,
+                stale_watchdog=args.stale_watchdog or True,
                 execute=args.execute,
             )
         )
@@ -626,6 +720,9 @@ def main(argv: list[str] | None = None) -> int:
             quarantine_unsigned=args.quarantine_unsigned,
             idle_wakeup=args.idle_wakeup,
             wakeup_cooldown_seconds=args.wakeup_cooldown,
+            stale_watchdog=args.stale_watchdog,
+            stale_session_seconds=max(60.0, args.stale_hours * 3600.0),
+            stale_sweep_interval_seconds=max(10.0, args.stale_check_interval),
         )
         if args.once:
             print(json.dumps({"cycle": cycle, "results": res}, indent=2))

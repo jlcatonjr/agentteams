@@ -568,6 +568,49 @@ def _hardening_regressions(root: Path, brief: dict) -> tuple[list[str], int]:
     return lines, 0
 
 
+def _ide_overlays(root: Path) -> tuple[list[str], int]:
+    """Read-only multi-IDE overlay advisories (Positron, Codex, Claude)."""
+    lines: list[str] = []
+
+    # 1. Positron: warn if .positron/ exists without repo-root AGENTS.md
+    positron_dir = root / ".positron"
+    if positron_dir.is_dir() and not positron_dir.is_symlink():
+        agents_md = root / "AGENTS.md"
+        if not agents_md.is_file() or agents_md.is_symlink():
+            lines.append(
+                "  !  WARN .positron/ detected without repo-root AGENTS.md; add AGENTS.md so Positron "
+                "workspace sessions receive project instructions."
+            )
+
+    # 2. Codex: warn if .codex/config.toml sets approval_policy = "never" or omits enabled_tools on [mcp_servers.*]
+    codex_cfg = root / ".codex" / "config.toml"
+    if codex_cfg.is_file() and not codex_cfg.is_symlink():
+        text = codex_cfg.read_text(encoding="utf-8", errors="replace")
+        if re.search(r'^\s*approval_policy\s*=\s*"never"', text, re.MULTILINE):
+            lines.append(
+                '  !  WARN .codex/config.toml sets approval_policy = "never"; use "on-request" to keep '
+                "operator confirmation on Codex IDE/CLI actions."
+            )
+        if re.search(r"^\s*\[mcp_servers\.[^\]]+\]", text, re.MULTILINE) and "enabled_tools" not in text:
+            lines.append(
+                "  !  WARN .codex/config.toml defines [mcp_servers.*] without enabled_tools; add an explicit "
+                "enabled_tools allowlist (least privilege)."
+            )
+
+    # 3. Claude IDE/Desktop: warn if .claude/ overlay exists without PreToolUse hook wiring
+    claude_overlay = root / ".claude" / "mcp.agentteams.example.json"
+    if claude_overlay.is_file() and not claude_overlay.is_symlink():
+        hooks_dir = root / ".claude" / "hooks"
+        gate_hook = hooks_dir / "constitutional-gate.py"
+        if not (hooks_dir.is_dir() and gate_hook.is_file() and not gate_hook.is_symlink()):
+            lines.append(
+                "  !  WARN .claude/ IDE overlay present but .claude/hooks/constitutional-gate.py is missing; "
+                "wire PreToolUse hooks in .claude/settings.json for Claude Code IDE confinement."
+            )
+
+    return lines, 0
+
+
 def run_doctor(project: str | None) -> int:
     """``--doctor``: print the cross-surface report for the project at *project* (else the working directory).
 
@@ -597,7 +640,8 @@ def run_doctor(project: str | None) -> int:
                 ("Agent runtime (model / effort)", lambda: _agent_runtime(root, brief)),
                 ("Control-plane protection", lambda: (_control_plane_field(root, brief), 0)),
                 ("Hardening regressions", lambda: _hardening_regressions(root, brief)),
-                ("Android Studio", lambda: _android_studio(root)))
+                ("Android Studio", lambda: _android_studio(root)),
+                ("IDE overlays", lambda: _ide_overlays(root)))
     for title, section in sections:
         try:
             lines, failed = section()

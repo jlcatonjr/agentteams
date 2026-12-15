@@ -1,0 +1,8 @@
+{
+  "patch_id": "fb431ac1625b50cbf0e194c53121d2ddd39944c9",
+  "commit": "d97c4ec5274dc2a237d7e5e6091b03d09db02571",
+  "subject": "chore(release): record v1.6.0 API impact reviews, update CHANGELOG, and add host daemon upgrade script",
+  "impact": "1 structural added",
+  "note": "Reviewed scripts/upgrade-host-coord-daemon.sh host pipx upgrade and launchd reload helper for v1.6.0.",
+  "recorded_at": "2026-12-15T15:30:24Z"
+}
