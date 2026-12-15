@@ -1,0 +1,8 @@
+{
+  "patch_id": "9104583839d7d31391574c03cff493f3d1150716",
+  "commit": "e937e6ed763633974f23acbfff8c8d2c66a52957",
+  "subject": "feat(templates): ship ux-auditor archetype and conditional experiential-ux reference",
+  "impact": "1 schemas changed, 2 structural added",
+  "note": "Documented ux-auditor and user_facing_surfaces in docs_src/api-reference/analyze.md, PLACEHOLDER-CONVENTIONS.md, and CHANGELOG.md",
+  "recorded_at": "2026-12-15T20:34:04Z"
+}
