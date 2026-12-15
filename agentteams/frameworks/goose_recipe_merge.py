@@ -406,6 +406,28 @@ def reconcile_extensions(fresh: str, merged: str) -> tuple[str, list[str]]:
     old_block = merged_lines[disk_span[0]:disk_span[1]] if disk_span else []
     if new_block == old_block:
         return merged, []
+    # Refuse silent widening on --update --merge: if on-disk had an extension with a scoped
+    # available_tools list and fresh replaces that same extension with an unscoped (None) grant,
+    # keep the stricter on-disk extensions and notify the operator (use --overwrite to widen).
+    old_grants = {
+        item["name"]: item.get("available_tools")
+        for item in (recipe_extension_grants(merged) or [])
+        if isinstance(item, dict) and item.get("name")
+    }
+    new_grants = {
+        item["name"]: item.get("available_tools")
+        for item in (recipe_extension_grants(fresh) or [])
+        if isinstance(item, dict) and item.get("name")
+    }
+    widened = [
+        name for name, old_tools in old_grants.items()
+        if old_tools is not None and name in new_grants and new_grants[name] is None
+    ]
+    if widened:
+        return merged, [
+            f"extensions: refused to widen scoped tool grants ({', '.join(widened)}) to unscoped on "
+            "--update --merge; kept on-disk extensions (use --overwrite to replace)"
+        ]
     if disk_span is None:
         anchor = next((i for i, ln in enumerate(merged_lines) if _INSTRUCTIONS_RE.match(ln)), len(merged_lines))
         out_lines = merged_lines[:anchor] + new_block + merged_lines[anchor:]
