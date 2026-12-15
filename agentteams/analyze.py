@@ -594,11 +594,10 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
         **({"coordination_write_roots": list(coordination_write_roots)} if coordination_write_roots else {}),
         **({"goose_tool_scoping": goose_tool_scoping} if goose_tool_scoping else {}),
         **_wp_manifest_fields(description, write_policy),  # write_policy (and R6 mcp_grants) under the switch
-        **(
-            {"control_plane_protect": True}
-            if description.get("write_policy") == "orchestrator-only" and write_policy != "orchestrator-only"
-            else _cpp_manifest_fields(description)
-        ),  # brief opt-in, or fail-closed protection for sibling frameworks excluded by write_policy_frameworks
+        **_cpp_manifest_fields(description),
+        **({"control_plane_protect": True}
+           if description.get("write_policy") == "orchestrator-only" and write_policy != "orchestrator-only"
+           else {}),  # fail-closed protection for sibling frameworks excluded by write_policy_frameworks
         **({"mcp_catalog": mcp_catalog_opt_ins} if mcp_catalog_opt_ins else {}),
         **({"mcp_catalog_exclude": mcp_catalog_excludes} if mcp_catalog_excludes else {}),
         **({"protected_read_paths": list(description["protected_read_paths"])} if description.get("protected_read_paths") else {}),
