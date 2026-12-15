@@ -188,8 +188,10 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                     "description": (
                         "Acknowledge a claimed cur/<msg_id>.json envelope into done/, optionally writing "
                         "a durable receipt inside this workspace's own references/cross-orchestrator-requests/archive/. "
-                        "On outcome resolved-pending-merge, closed or blocked it also enqueues a completion reply "
-                        "(reply_body) to the sending team unless notify_sender is false; an ack reply is never answered."
+                        "On outcome resolved-pending-merge, closed or blocked it also writes one completion reply "
+                        "(reply_body) into the original sender's new/ unless notify_sender is false; notify_sender=true "
+                        "replies for any outcome. No reply goes to an ack reply, to this team itself, or to a sender "
+                        "outside --allowed-teams; the result's reply field says which happened."
                     ),
                     "inputSchema": {
                         "type": "object",

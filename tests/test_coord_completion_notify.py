@@ -304,7 +304,7 @@ def test_dashboard_flags_stale_unclaimed_queue(tmp_path: Path) -> None:
     page = coord_dashboard.render_html(snap)
     assert page.count(">STALE</span>") == 1
     assert "STALE: 1" in page
-    assert 'title="Unclaimed for more than 15m00s"' in page
+    assert 'title="Unclaimed task for more than 15m00s"' in page
 
     # The threshold is configurable, and 0 turns the check off.
     assert coord_dashboard.collect_snapshot(bus, teams_file, stale_after_seconds=60)["totals"]["stale"] == 2
@@ -324,3 +324,28 @@ def test_dashboard_age_falls_back_to_mtime_for_unstamped_names(tmp_path: Path) -
 
     (row,) = coord_dashboard.collect_snapshot(bus, tmp_path / "teams.json")["teams"]
     assert row["stale"] is True and 3590 <= row["oldest_new_seconds"] <= 3700
+
+
+def test_dashboard_unclaimed_ack_replies_do_not_make_a_team_stale(tmp_path: Path) -> None:
+    bus = tmp_path / "bus"
+    teams_file = tmp_path / "teams.json"
+    reply = _drop_envelope(bus, "assigner-team", dt.timedelta(hours=3))
+    reply.write_text(json.dumps({"is_ack_reply": True}), encoding="utf-8")
+
+    (row,) = coord_dashboard.collect_snapshot(bus, teams_file)["teams"]
+    assert row["new"] == 1 and row["oldest_new_seconds"] >= 3 * 3600 - 5
+    assert row["stale"] is False and row["oldest_task_seconds"] is None
+
+    # A reply recognised only by its idempotency key, then a real task beside both.
+    keyed = reply.with_name(reply.name.replace("0a1b2c3d", "1b2c3d4e"))
+    keyed.write_text(json.dumps({"idempotency_key": "ack-reply:x:closed"}), encoding="utf-8")
+    assert coord_dashboard.collect_snapshot(bus, teams_file)["teams"][0]["stale"] is False
+
+    task = reply.with_name(reply.name.replace("0a1b2c3d", "2c3d4e5f"))
+    task.write_text(json.dumps({"subject": "real work"}), encoding="utf-8")
+    (row,) = coord_dashboard.collect_snapshot(bus, teams_file)["teams"]
+    assert row["stale"] is True and row["new"] == 3
+
+    # An unreadable envelope still counts as a task, so a broken file surfaces.
+    task.write_text("not json", encoding="utf-8")
+    assert coord_dashboard.collect_snapshot(bus, teams_file)["teams"][0]["stale"] is True

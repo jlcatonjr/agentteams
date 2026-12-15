@@ -96,6 +96,8 @@ def _render_positron_files(team_slug: str | None = None, project_root: Path | No
         "Merge into repo-local `.vscode/mcp.json` (native Code OSS `servers` / `type: stdio` shape; no `trust` or\n"
         "`includeTools` keys). Pins `AGENTTEAMS_COORD_TEAM`. Restrict enabled tools in the IDE's tool picker to\n"
         "`coord_inbox`, `coord_verify_authority`, `coord_claim`, `coord_ack` and leave auto-approval off.\n"
+        "`coord_ack` is the one tool here that writes outside this team: on a completion outcome it sends one reply\n"
+        "to the message's original sender (pass `notify_sender: false` to skip it).\n"
         "\n"
         "## 2. Positron Assistant (`~/.posit/assistant/settings.json`)\n"
         "\n"

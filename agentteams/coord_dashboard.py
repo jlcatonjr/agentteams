@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from agentteams import coord_daemon
+from agentteams import _coord_bus, coord_daemon
 from agentteams._coord_team_discovery import default_teams_file, load_team_roots_file
 from agentteams._ide_launcher import (
     IDE_REGISTRY,
@@ -117,6 +117,17 @@ def _envelope_age_seconds(path: Path, now: float) -> float:
     return max(0.0, now - enqueued)
 
 
+def _is_unclaimed_task(path: Path) -> bool:
+    """Return False for an automatic ack reply, which reports on work rather than asking for it.
+
+    An envelope that cannot be read counts as a task, so a broken file still surfaces.
+    """
+    try:
+        return not _coord_bus.is_ack_reply_envelope(_coord_bus._read_bus_json(path))
+    except (OSError, ValueError):
+        return True
+
+
 def collect_snapshot(
     bus_dir: Path | None = None,
     teams_file: Path | None = None,
@@ -129,7 +140,8 @@ def collect_snapshot(
         bus_dir: Bus root directory (default ``~/.agentteams/bus``).
         teams_file: Team-to-repository map (default fleet ``teams.json``).
         stale_after_seconds: A team whose oldest unclaimed ``new/`` envelope is older
-            than this is marked ``stale``. ``0`` or less turns the check off.
+            than this is marked ``stale``. ``0`` or less turns the check off. Automatic
+            ack replies waiting in ``new/`` do not count: they report finished work.
 
     Returns:
         Dict with ``generated_at``, ``daemon``, ``stale_after_seconds``, ``totals``
@@ -160,6 +172,7 @@ def collect_snapshot(
         tdir = bdir / team
         counts: dict[str, int] = {}
         oldest_new: float | None = None
+        oldest_task: float | None = None
         for sub in ("new", "cur", "done", "dlq", "quarantine"):
             sdir = tdir / sub
             if sdir.is_dir() and not sdir.is_symlink():
@@ -167,6 +180,8 @@ def collect_snapshot(
                 counts[sub] = len(files)
                 if sub == "new" and files:
                     oldest_new = max(_envelope_age_seconds(p, now) for p in files)
+                    task_ages = [_envelope_age_seconds(p, now) for p in files if _is_unclaimed_task(p)]
+                    oldest_task = max(task_ages) if task_ages else None
             else:
                 counts[sub] = 0
 
@@ -177,7 +192,7 @@ def collect_snapshot(
             totals["mapped"] += 1
         for k in ("new", "cur", "done", "dlq", "quarantine"):
             totals[k] += counts[k]
-        stale = stale_after_seconds > 0 and oldest_new is not None and oldest_new > stale_after_seconds
+        stale = stale_after_seconds > 0 and oldest_task is not None and oldest_task > stale_after_seconds
         if stale:
             totals["stale"] += 1
 
@@ -189,6 +204,7 @@ def collect_snapshot(
                 "new": counts["new"],
                 "oldest_new": _fmt_age(oldest_new),
                 "oldest_new_seconds": None if oldest_new is None else int(oldest_new),
+                "oldest_task_seconds": None if oldest_task is None else int(oldest_task),
                 "stale": stale,
                 "cur": counts["cur"],
                 "done": counts["done"],
@@ -253,7 +269,7 @@ def render_html(
             team_cell = f'<span class="muted">{html.escape(team)}</span>'
         new_cls = "badge-warn" if row["new"] > 0 else "badge-ok"
         stale_badge = (
-            f' <span class="badge-err" title="Unclaimed for more than {html.escape(stale_limit, quote=True)}">STALE</span>'
+            f' <span class="badge-err" title="Unclaimed task for more than {html.escape(stale_limit, quote=True)}">STALE</span>'
             if row.get("stale")
             else ""
         )

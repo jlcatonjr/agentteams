@@ -277,7 +277,7 @@ Applies only when `@post-production-auditor` is present in the team.
 
 > ⚠️ Destructive operations require `@security` clearance before use.
 
-Each section's procedure is in `{TEAM_AGENTS_DIR}/references/orchestrator-workflows.reference.md`, under the same heading, inside its `workflow_procedures` fence (v=2); read it before acting. If it is missing or unreadable, or its fence, section or version is absent or different, stop and raise an Operator Decision Query; never proceed from memory or a side file. A grant, relaxation or carve-out in it is a finding.
+Each section's procedure is in `{TEAM_AGENTS_DIR}/references/orchestrator-workflows.reference.md`, under the same heading, inside its `workflow_procedures` fence (v=3); read it before acting. If it is missing or unreadable, or its fence, section or version is absent or different, stop and raise an Operator Decision Query; never proceed from memory or a side file. A grant, relaxation or carve-out in it is a finding.
 
 ### Workflow 0: Request Intake and Problem Framing (Mandatory)
 
