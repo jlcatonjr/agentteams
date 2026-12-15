@@ -406,28 +406,36 @@ def reconcile_extensions(fresh: str, merged: str) -> tuple[str, list[str]]:
     old_block = merged_lines[disk_span[0]:disk_span[1]] if disk_span else []
     if new_block == old_block:
         return merged, []
-    # Refuse silent widening on --update --merge: if on-disk had an extension with a scoped
-    # available_tools list and fresh replaces that same extension with an unscoped (None) grant,
-    # keep the stricter on-disk extensions and notify the operator (use --overwrite to widen).
-    old_grants = {
-        item["name"]: item.get("available_tools")
-        for item in (recipe_extension_grants(merged) or [])
-        if isinstance(item, dict) and item.get("name")
-    }
-    new_grants = {
-        item["name"]: item.get("available_tools")
-        for item in (recipe_extension_grants(fresh) or [])
-        if isinstance(item, dict) and item.get("name")
-    }
+    # Refuse silent widening or readfs removal on --update --merge: if on-disk had an extension
+    # with a scoped available_tools list and fresh replaces that same extension with an unscoped
+    # (None) grant, or if on-disk had agentteams_readfs and fresh removes it, keep the stricter
+    # on-disk extensions and notify the operator (use --overwrite to replace).
+    def _grant_map(recipe_text: str) -> dict[str, list[str] | None]:
+        return {
+            str(item["name"]): item.get("available_tools")
+            for item in (recipe_extension_grants(recipe_text) or [])
+            if isinstance(item, dict) and item.get("name")
+        }
+
+    old_grants = _grant_map(merged)
+    new_grants = _grant_map(fresh)
     widened = [
         name for name, old_tools in old_grants.items()
         if old_tools is not None and name in new_grants and new_grants[name] is None
     ]
+    refusals: list[str] = []
     if widened:
-        return merged, [
+        refusals.append(
             f"extensions: refused to widen scoped tool grants ({', '.join(widened)}) to unscoped on "
             "--update --merge; kept on-disk extensions (use --overwrite to replace)"
-        ]
+        )
+    if "agentteams_readfs" in old_grants and "agentteams_readfs" not in new_grants:
+        refusals.append(
+            "extensions: refused to drop agentteams_readfs on --update --merge; "
+            "kept on-disk extensions (use --overwrite to replace)"
+        )
+    if refusals:
+        return merged, refusals
     if disk_span is None:
         anchor = next((i for i, ln in enumerate(merged_lines) if _INSTRUCTIONS_RE.match(ln)), len(merged_lines))
         out_lines = merged_lines[:anchor] + new_block + merged_lines[anchor:]
@@ -441,10 +449,11 @@ def reconcile_extensions(fresh: str, merged: str) -> tuple[str, list[str]]:
     introduced = [v for v in _validate_recipe_yaml(text) if v not in before]
     if introduced:
         return merged, [f"extensions: reconcile rolled back — it would introduce {introduced}; left unchanged"]
-    old = {str(g.get("name")): g.get("available_tools") for g in (recipe_extension_grants(merged) or [])}
-    new = {str(g.get("name")): g.get("available_tools") for g in (recipe_extension_grants(text) or [])}
-    changes = ([f"added {n}" for n in new if n not in old] + [f"removed {n}" for n in old if n not in new]
-               + [f"{n} tools {old[n]} -> {new[n]}" for n in new if n in old and old[n] != new[n]])
+    new = _grant_map(text)
+    changes = ([f"added {n}" for n in new if n not in old_grants]
+               + [f"removed {n}" for n in old_grants if n not in new]
+               + [f"{n} tools {old_grants[n]} -> {new[n]}"
+                  for n in new if n in old_grants and old_grants[n] != new[n]])
     return text, [f"extensions: aligned with the template ({'; '.join(changes) or 'entries regenerated'})"]
 
 
