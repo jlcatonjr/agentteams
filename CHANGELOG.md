@@ -10,6 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`--all-surfaces` multi-surface `--update` and `--doctor` surface version drift checks (`agentteams/cli/all_surfaces_switch.py`, `agentteams/cli/app.py`, `agentteams/cli/parser.py`, `agentteams/doctor.py`).** Added `--all-surfaces` to `agentteams --update` so a single invocation updates all configured agent surfaces in a repository, and extended `agentteams --doctor` to detect and report version drift across surfaces.
 
+### Fixed
+
+- **`agentteams --enable-coord` writes a portable `.mcp.json` coord entry (`agentteams/cli/enable_coord.py`).**
+  The Claude `.mcp.json` `agentteams-coord` entry now uses the launch command of
+  `agentteams/templates/mcp/agentteams-coord.json` (`agentteams --serve-mcp coord --project .`) with the team
+  pinned through `AGENTTEAMS_COORD_TEAM`, instead of `sys.executable` (an absolute interpreter path that leaked a
+  home path into a file that may be committed). An existing entry in the old form is replaced in place,
+  idempotently, and other servers are kept. New public helper `coord_mcp_entry(team_id)`.
+
 ### Added (`--enable-coord`: live Antigravity MCP config)
 
 - **`agentteams --enable-coord` now writes Antigravity's live coord MCP entry.** For each repository with an
@@ -17,6 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `agentteams/templates/mcp/agentteams-coord.json` (`agentteams --serve-mcp coord --project .`, with
   `AGENTTEAMS_COORD_TEAM`). No interpreter or home path, symlinks refused, `--dry-run` honoured, other servers kept,
   idempotent. New public helper `antigravity_coord_mcp_entry`. The Antigravity plugin bundle stays deferred.
+### fixed (instruction budget scan: unreadable files are reported, not counted as 0 bytes)
+
+- `budget.scan_instruction_budgets` (used by `--doctor`) now reports a root `AGENTS.md` or `.agents/rules/*.md`
+  file it cannot read as a warning finding. Before, it counted the file as 0 bytes and said nothing, so an
+  unreadable oversized file passed the size check.
+- `budget.agents_md_budget_warning` raises `TypeError` when `text` is not a string, and its docstring now says
+  that an authorization fence ending past the budget fails generation (#764).
 
 ## [1.6.0] - 2026-12-15
 

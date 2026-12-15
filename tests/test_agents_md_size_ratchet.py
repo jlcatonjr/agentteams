@@ -1,8 +1,9 @@
 """D6b: root AGENTS.md size — a ratchet on the generator-fixed part, and the advisory generation warning.
 
 The requested 24,000-byte budget (``ANTIGRAVITY_BUDGET_BYTES``) cannot be guaranteed: a team's brief and its
-operator text add to what the generator writes. So generation only warns above it, and this test keeps the part
-the generator controls from growing unnoticed.
+operator text add to what the generator writes. So generation only warns on the total size (it fails only when an
+authorization fence ends past the budget), and this test keeps the part the generator controls from growing
+unnoticed.
 """
 
 from __future__ import annotations
@@ -155,3 +156,28 @@ def test_authorization_fences_are_template_authoritative() -> None:
     from agentteams.fences import _TEMPLATE_AUTHORITATIVE_FENCES
 
     assert set(AUTHORIZATION_FENCE_IDS) <= _TEMPLATE_AUTHORITATIVE_FENCES
+
+
+def test_unreadable_instruction_file_is_reported_not_counted_as_zero(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """CH-23: a read error becomes a finding; it is never measured as 0 bytes and passed."""
+    from agentteams import budget
+
+    (tmp_path / "AGENTS.md").write_text("x" * 10, encoding="utf-8")
+    rules = tmp_path / ".agents" / "rules"
+    rules.mkdir(parents=True)
+    (rules / "r.md").write_text("y", encoding="utf-8")
+
+    def boom(self: Path) -> bytes:
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(Path, "read_bytes", boom)
+    report = budget.scan_instruction_budgets(tmp_path)
+    assert {f.file for f in report.findings if "could not read" in f.message} == {"AGENTS.md", ".agents/rules/r.md"}
+    assert all(f.severity == "warn" for f in report.findings)
+    assert report.scanned_files == 2
+
+
+def test_budget_warning_rejects_non_str() -> None:
+    with pytest.raises(TypeError):
+        agents_md_budget_warning(b"## x\n" * 10)  # type: ignore[arg-type]
