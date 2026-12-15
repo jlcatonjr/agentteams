@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -418,8 +419,21 @@ def _run_probe(argv: list[str], *, timeout: float = PROBE_TIMEOUT_SECONDS) -> st
     return proc.stdout if proc.returncode == 0 else ""
 
 
+_LSAPPINFO_VISIBLE_RE = re.compile(r'ASN:0x[0-9a-fA-F]+-0x[0-9a-fA-F]+-"([^"]+)"')
+
+
+def _parse_lsappinfo_visible_process_list(output: str) -> list[str]:
+    """Parse ``lsappinfo visibleProcessList`` into front-to-back activation z-order tokens."""
+    tokens: list[str] = []
+    for raw in _LSAPPINFO_VISIBLE_RE.findall(output):
+        cleaned = raw.strip()
+        if cleaned:
+            tokens.append(cleaned)
+    return tokens
+
+
 def _parse_lsappinfo_order(output: str) -> list[str]:
-    """Parse ``lsappinfo list`` output into ordered (front-to-back) app tokens."""
+    """Parse ``lsappinfo list`` output into ordered app tokens (fallback when visibleProcessList is empty)."""
     tokens: list[str] = []
     for line in output.splitlines():
         s = line.strip()
@@ -436,24 +450,24 @@ def _parse_lsappinfo_order(output: str) -> list[str]:
     return tokens
 
 
-def _parse_visible_process_list(output: str) -> list[str]:
-    """Parse ``lsappinfo visibleProcessList`` output into front-to-back app names.
+def _first_non_browser_ide(tokens: list[str]) -> str | None:
+    """Return the first allowlisted IDE in *tokens*, skipping browsers.
 
-    The probe prints ``ASN:0x0-0xf00f-"Google_Chrome": ASN:0x0-0x66e66e-"Positron": ...``
-    in activation (z) order and writes spaces in an app name as underscores. Each
-    name is returned with underscores turned back into spaces, followed by its raw
-    form when the two differ, so a name that really contains an underscore still matches.
+    Normalizes ``_`` to spaces so ``lsappinfo visibleProcessList`` names like
+    ``"Google_Chrome"`` and ``"Visual_Studio_Code"`` match ``BROWSER_NAMES``
+    and ``_match_token_to_ide()``.
     """
-    tokens: list[str] = []
-    for chunk in output.split('"')[1::2]:
-        raw = chunk.strip()
-        if not raw:
+    for tok in tokens:
+        raw = tok.strip()
+        norm = raw.replace("_", " ").strip()
+        if raw.lower() in BROWSER_NAMES or norm.lower() in BROWSER_NAMES:
             continue
-        spaced = raw.replace("_", " ")
-        tokens.append(spaced)
-        if spaced != raw:
-            tokens.append(raw)
-    return tokens
+        matched = _match_token_to_ide(raw)
+        if matched is None and norm != raw:
+            matched = _match_token_to_ide(norm)
+        if matched is not None:
+            return matched
+    return None
 
 
 def detect_active_ide_macos(
@@ -461,20 +475,16 @@ def detect_active_ide_macos(
 ) -> str | None:
     """Return the frontmost running allowlisted IDE on macOS, skipping browsers.
 
-    ``lsappinfo visibleProcessList`` is the primary probe because it lists visible
-    apps front to back. ``lsappinfo list`` is in launch order, not z-order, so it is
-    used only when the primary probe returns nothing.
+    Uses ``lsappinfo visibleProcessList`` first (true front-to-back activation
+    z-order), falling back to ``lsappinfo list`` only if ``visibleProcessList``
+    returns no parseable entries.
     """
-    tokens = _parse_visible_process_list(run_probe(["/usr/bin/lsappinfo", "visibleProcessList"]))
-    if not tokens:
-        tokens = _parse_lsappinfo_order(run_probe(["/usr/bin/lsappinfo", "list"]))
-    for tok in tokens:
-        if tok.strip().lower() in BROWSER_NAMES:
-            continue
-        matched = _match_token_to_ide(tok)
-        if matched is not None:
-            return matched
-    return None
+    vis_out = run_probe(["/usr/bin/lsappinfo", "visibleProcessList"])
+    vis_tokens = _parse_lsappinfo_visible_process_list(vis_out)
+    if vis_tokens:
+        return _first_non_browser_ide(vis_tokens)
+    list_out = run_probe(["/usr/bin/lsappinfo", "list"])
+    return _first_non_browser_ide(_parse_lsappinfo_order(list_out))
 
 
 def detect_active_ide_linux(

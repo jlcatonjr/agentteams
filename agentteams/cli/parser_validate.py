@@ -181,6 +181,9 @@ def _validate_option_combinations(parser: argparse.ArgumentParser, args: argpars
         except ValueError as exc:
             parser.error(str(exc))
 
+    if getattr(args, "include_prev_digest", False) and not getattr(args, "migrate_decision_log", False):
+        parser.error("--include-prev-digest requires --migrate-decision-log")
+
     if getattr(args, "migrate_decision_log", False):
         # A standalone header upgrade of one file (cli/decision_log_migrate.py): the render modes, the
         # adopt modes and the standalone ops listed below are refused with it, as is skipping its backup.

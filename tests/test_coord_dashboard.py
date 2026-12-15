@@ -129,12 +129,32 @@ def test_macos_visible_process_list_zorder_beats_launch_order() -> None:
 
 def test_macos_visible_process_list_decodes_underscored_names() -> None:
     visible = 'ASN:0x0-0x1-"Brave_Browser": ASN:0x0-0x2-"Android_Studio": ASN:0x0-0x3-"Code": '
-    assert _ide_launcher._parse_visible_process_list(visible)[:2] == ["Brave Browser", "Brave_Browser"]
+    assert _ide_launcher._parse_lsappinfo_visible_process_list(visible)[0] in ("Brave_Browser", "Brave Browser")
     detected = _ide_launcher.detect_active_ide_macos(
         run_probe=lambda argv: visible if argv[-1] == "visibleProcessList" else ""
     )
     assert detected == _ide_launcher._match_token_to_ide("Android Studio")
     assert detected is not None
+
+
+def test_macos_visible_process_list_prefers_activation_zorder_over_launch_asn() -> None:
+    def fake_probe(argv: list[str]) -> str:
+        if "visibleProcessList" in argv:
+            return (
+                'ASN:0x0-0xf00f-"Google_Chrome": '
+                'ASN:0x0-0x66e66e-"Positron": '
+                'ASN:0x0-0x10010-"Code": '
+                'ASN:0x0-0x2e02e-"Finder"\n'
+            )
+        # lsappinfo list puts Code before Positron due to earlier launch ASN.
+        return (
+            '1) "Code" ASN:0x0-0x10010:\n'
+            '   bundleID="com.microsoft.VSCode"\n'
+            '2) "Positron" ASN:0x0-0x66e66e:\n'
+            '   bundleID="co.posit.positron"\n'
+        )
+
+    assert _ide_launcher.detect_active_ide_macos(run_probe=fake_probe) == "positron"
 
 
 def test_linux_zorder_reverses_ewmh_stacking_and_skips_browsers() -> None:

@@ -48,6 +48,8 @@ DEFAULT_PORT = 8765
 DEFAULT_REFRESH_SECONDS = 15
 #: An unclaimed ``new/`` envelope older than this is flagged ``STALE`` (15 minutes).
 DEFAULT_STALE_SECONDS = 900.0
+#: Name released in 1.6.0 for the same default.
+STALE_NEW_THRESHOLD_SECONDS: float = DEFAULT_STALE_SECONDS
 PID_FILENAME = ".coord-dashboard.pid"
 MAX_FOCUS_BODY_BYTES = 4096
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost"})
@@ -133,6 +135,7 @@ def collect_snapshot(
     teams_file: Path | None = None,
     *,
     stale_after_seconds: float = DEFAULT_STALE_SECONDS,
+    now: float | None = None,
 ) -> dict[str, Any]:
     """Collect a read-only snapshot of all Maildir queues and daemon heartbeat.
 
@@ -150,7 +153,7 @@ def collect_snapshot(
     """
     bdir = (bus_dir or DEFAULT_BUS_DIR).expanduser()
     tfile = (teams_file or default_teams_file()).expanduser()
-    now = time.time()
+    now_ts = time.time() if now is None else now
 
     teams_map: dict[str, str] = {}
     if tfile.is_file() and not tfile.is_symlink():
@@ -179,8 +182,8 @@ def collect_snapshot(
                 files = [p for p in sdir.iterdir() if p.is_file() and not p.name.startswith(".")]
                 counts[sub] = len(files)
                 if sub == "new" and files:
-                    oldest_new = max(_envelope_age_seconds(p, now) for p in files)
-                    task_ages = [_envelope_age_seconds(p, now) for p in files if _is_unclaimed_task(p)]
+                    oldest_new = max(_envelope_age_seconds(p, now_ts) for p in files)
+                    task_ages = [_envelope_age_seconds(p, now_ts) for p in files if _is_unclaimed_task(p)]
                     oldest_task = max(task_ages) if task_ages else None
             else:
                 counts[sub] = 0
@@ -195,7 +198,6 @@ def collect_snapshot(
         stale = stale_after_seconds > 0 and oldest_task is not None and oldest_task > stale_after_seconds
         if stale:
             totals["stale"] += 1
-
         rows.append(
             {
                 "team": team,
@@ -206,6 +208,7 @@ def collect_snapshot(
                 "oldest_new_seconds": None if oldest_new is None else int(oldest_new),
                 "oldest_task_seconds": None if oldest_task is None else int(oldest_task),
                 "stale": stale,
+                "stale_new": stale,
                 "cur": counts["cur"],
                 "done": counts["done"],
                 "dlq": counts["dlq"],

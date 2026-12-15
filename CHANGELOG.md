@@ -6,15 +6,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added (coord: mandatory completion notification on `coord_ack`, `STALE` queue badge)
+### Changed (coord: completion notification on `coord_ack` and `STALE` badge, hardened on top of 1.6.0)
 
 - **`coord_ack` notifies the assigning team (`_coord_bus.ack_message`, `coord ack --notify-sender/--no-notify-sender --reply-body`, MCP `coord_ack` `notify_sender` / `reply_body`).** An ack with outcome `resolved-pending-merge`, `closed` or `blocked` now enqueues a `0600` completion reply to the sender, carrying the original `handoff_id`, `in_reply_to`, `is_ack_reply: true` and the idempotency key `ack-reply:<msg_id>:<outcome>`. An ack reply, a self-addressed message, and (on the MCP server) a sender outside `--allowed-teams` get no reply; the result's `reply` field says which happened. `notify_sender=False` opts out; `notify_sender=True` replies for any outcome. The `coord_ack` tool description, the `agentteams-coord` MCP manifest and the IDE overlay guidance now say that `coord_ack` can write this one reply outside the team. **Behaviour change:** an ack that used to be silent now writes one envelope to the sender's `new/`.
 - **Mandatory Completion Notification rule in generated teams (`cross-agent-coordination.reference.template.md` `bilateral_handoff_protocol` `v=3`, `orchestrator.template.md` `available_workflows` `v=20`, `orchestrator-workflows.reference.template.md` `workflow_procedures` `v=3`).** A team that completes, is blocked on, or opens a PR for a task assigned over `agentteams-coord` must notify the assigning team before closing the turn. An ack reply or other status report is not a task and is never answered.
 - **`STALE` badge in `coord_dashboard`.** A team whose oldest unclaimed task in `new/` is older than 15 minutes is flagged in the table, the header and `/api/snapshot`. Unclaimed ack replies do not count. The threshold is set by `stale_after_seconds`, or by `--stale-minutes` on `python3 -m agentteams.coord_dashboard`; `agentteams --coord-dashboard` always uses 15 minutes. Queue age is now read from the enqueue time in the message id, so reclaimed leases no longer reset it.
 
-### Fixed (`coord_dashboard`: macOS active-IDE detection used launch order)
+## [1.6.0] - 2026-12-15
 
-- **`_ide_launcher.detect_active_ide_macos()`.** Probes `lsappinfo visibleProcessList` (true front-to-back order, with underscores decoded to spaces) and falls back to `lsappinfo list` only when it returns nothing. `lsappinfo list` is in launch order, so a team button could open VS Code when Positron was the frontmost IDE.
+### Added (coord Protocol v2 Phase A, persistent task-owner sessions, 3h/5m stale-session watchdog & post-production validator)
+
+- **Protocol v2 Phase A (`P1`–`P3`) (`agentteams/_coord_bus.py`, `agentteams/_coord_crypto.py`, `agentteams/mcp_servers/_coord_tools.py`, `agentteams/mcp_servers/coord.py`, `agentteams/coord_daemon.py`):** Added `coord_renew_lease` (`30..3600s`), `coord_nack` (`retry_after_seconds` → `not_before` deferral or `permanent=True` → `dlq/` + bounce), backward-compatible Envelope v2 fields (`correlation_id`, `in_reply_to`, `message_type`, `priority`, `expires_at`), `enc_version=2` PQ-HPKE AAD binding (preserving `enc_version=1` AAD unchanged), `coord_wait(correlation_id=...)` thread filtering, priority ordering, TTL auto-expiry, loop-proof `dlq-bounce` notifications (`dlq-bounce` and `is_ack_reply` never re-bounce), and fixed `coord_daemon.poll_once()` `requeued` → `reclaimed` reporting.
+- **Persistent end-to-end task-owner sessions (`P5` core, `agentteams/_coord_threads.py`, `agentteams/coord_daemon.py`):** Added `0o600` per-team `~/.agentteams/bus/<team>/active-threads.json` registry so `coord_daemon` creates one persistent conversation per thread (`correlation_id` / `handoff_id`), refreshes heartbeat on `coord_wait(correlation_id=...)`, suppresses duplicate `CreateConversation` calls (`action: "routed-to-persistent-agent"`), and retires threads on terminal `coord_ack`.
+- **Cross-provider 3h/5m stale-session watchdog (`agentteams/_coord_stale_watchdog.py`, `agentteams/coord_daemon.py`):** Added `--stale-watchdog`, `--stale-hours` (default `3.0`), and `--stale-check-interval` (default `300.0`, enabled by default in `generate_launchd_plist()`) to sweep all providers every 5 minutes, prompt sessions/threads/messages inactive ≥3h with the 4-step closeout checklist (skipping `RUN_STATE_RUNNING` Antigravity sessions), and reset the 3h clock on ping in `0o600` `.stale-watchdog.json`.
+- **`agentteams --update` propagation & post-production validator (`cross-agent-coordination.reference.template.md`, `agentteams/_coord_postprod_validate.py`, `scripts/validate-coord-protocol-v2.sh`):** Propagates Protocol v2, persistent task-owner, and stale-watchdog docs via `--update --merge`, and adds an end-to-end + `--live` post-production validator.
+
+### added (`--migrate-decision-log --include-prev-digest`)
+
+- **Opt-in `prev_digest` column migration (`agentteams/cli/decision_log_migrate.py`, `parser.py`, `parser_validate.py`):** Added `--include-prev-digest` for `--migrate-decision-log` to append `prev_digest` empty (payload-neutral, preserving existing signatures) for ledgers requiring the full 24-column hash-chained schema (e.g. `researchteam` survey ledgers), while keeping `prev_digest` opt-in by default.
 
 ### Added (multi-IDE overlays & hardened `coord_dashboard` IDE launcher)
 

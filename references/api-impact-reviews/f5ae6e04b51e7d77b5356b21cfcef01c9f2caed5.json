@@ -1,0 +1,8 @@
+{
+  "patch_id": "f5ae6e04b51e7d77b5356b21cfcef01c9f2caed5",
+  "commit": "2455bbadb27f984a77a543c6433a073ac4684623",
+  "subject": "test(coord): add end-to-end post-production validation suite and runner script for Protocol v2",
+  "impact": "1 modules added, 3 symbols added, 2 cli added, 1 structural added",
+  "note": "v1.6.0 release-prep review: all 20 API-affecting commits since v1.5.6 (coord R1-R5, multi-IDE overlays/dashboard, coord_ack completion notify, decision-log --include-prev-digest, Protocol v2 Phase A P1-P3, persistent task-owner routing P5, 3h/5m stale-session watchdog, and post-production validator) are additive/backward-compatible and verified by pytest + post-production validation.",
+  "recorded_at": "2026-12-15T15:29:17Z"
+}
