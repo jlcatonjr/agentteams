@@ -160,6 +160,37 @@ def test_invalid_outcome_refuses_before_anything_moves_or_is_sent(tmp_path: Path
     assert _inbox(bus, SENDER) == []
 
 
+def test_home_path_in_reply_body_refuses_before_anything_moves_or_is_sent(tmp_path: Path) -> None:
+    # Built at run time from the real home directory, so this file holds no home-path literal.
+    leaky = f"see {Path.home() / 'secret.txt'}"
+    if not coord.validate_opsec_text(leaky):
+        pytest.skip("home directory is not under /Users or /home, so the OPSEC guard does not apply")
+    bus = tmp_path / "bus"
+    msg_id = _assign(bus)
+
+    with pytest.raises(ValueError, match="OPSEC"):
+        coord.ack_message(bus, team=WORKER, msg_id=msg_id, outcome="closed", reply_body=leaky)
+
+    assert (bus / WORKER / "cur" / f"{msg_id}.json").is_file()
+    assert not (bus / WORKER / "done" / f"{msg_id}.json").exists()
+    assert _inbox(bus, SENDER) == []
+
+
+def test_mcp_coord_ack_refuses_home_path_in_reply_body(tmp_path: Path) -> None:
+    leaky = f"see {Path.home() / 'secret.txt'}"
+    if not coord.validate_opsec_text(leaky):
+        pytest.skip("home directory is not under /Users or /home, so the OPSEC guard does not apply")
+    bus = tmp_path / "bus"
+    cfg = coord_mcp.CoordServerConfig(bus_dir=bus, pinned_team=WORKER)
+    msg_id = _assign(bus)
+
+    with pytest.raises(ToolError, match="OPSEC"):
+        coord_mcp.dispatch_tool("coord_ack", {"msg_id": msg_id, "outcome": "closed", "reply_body": leaky}, tmp_path, cfg)
+
+    assert (bus / WORKER / "cur" / f"{msg_id}.json").is_file()
+    assert _inbox(bus, SENDER) == []
+
+
 def test_retry_after_failed_move_does_not_duplicate_the_reply(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     bus = tmp_path / "bus"
     msg_id = _assign(bus)
