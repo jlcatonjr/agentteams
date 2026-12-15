@@ -453,7 +453,8 @@ def poll_once(
         for cand in raw_candidates:
             try:
                 cand_env = _coord_bus._read_bus_json(cand)
-            except (OSError, ValueError):
+            except (OSError, ValueError) as exc:
+                _LOG.debug("skipping unreadable envelope %s: %s", cand, exc)
                 continue
             if _coord_bus.is_not_before_future(cand_env, ref_now_dt) or _coord_bus.is_expired(cand_env, ref_now_dt):
                 continue
