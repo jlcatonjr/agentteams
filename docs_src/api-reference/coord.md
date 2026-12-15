@@ -152,3 +152,21 @@ Serve `agentteams-coord` or `agentteams-coord-read` over newline-delimited JSON-
 ### `run_mcp_server(root, *, read_only=False)`
 
 Entrypoint invoked by `agentteams.mcp_servers.run_server()` for `coord` and `coord-read`, constructing `CoordServerConfig` from environment variables and launching `serve_stdio()`.
+
+## Antigravity live MCP config (`agentteams --enable-coord`)
+
+`agentteams/cli/enable_coord.py` merges a live `agentteams-coord` server into Antigravity's workspace MCP config,
+`.agents/mcp_config.json`, for each repository that already has an `.agents/` directory (an Antigravity team).
+The location is the workspace path the Antigravity adapter lists (`FORMAT_SPECS["antigravity"]`) and names in its
+runtime notes; the global `~/.gemini/config/mcp_config.json` is not written.
+
+### `antigravity_coord_mcp_entry(team_id)`
+
+Returns the entry: the launch command of `agentteams/templates/mcp/agentteams-coord.json`
+(`agentteams --serve-mcp coord`) plus `--project .` and `env.AGENTTEAMS_COORD_TEAM`, the same shape as the inert
+`.agents/mcp_config.agentteams.json` example. It holds no interpreter path, home path or secret. Raises
+`ValueError` for an invalid team slug.
+
+The merge keeps other servers and keys, writes only when the entry differs, refuses a symlinked `.agents/` or
+config file, and writes nothing under `--dry-run`. The per-repo report carries it as `antigravity_mcp`. A
+standalone Antigravity plugin bundle is deferred.
