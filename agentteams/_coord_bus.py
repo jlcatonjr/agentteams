@@ -22,6 +22,7 @@ _MAX_ENVELOPE_BYTES = 1_048_576
 _MAILDIR_SUBDIRS: tuple[str, ...] = ("tmp", "new", "cur", "done", "dlq", "quarantine")
 #: Ack outcomes that owe the assigning team a completion reply unless the caller opts out.
 ACK_NOTIFY_OUTCOMES: frozenset[str] = frozenset({"resolved-pending-merge", "closed", "blocked"})
+TERMINAL_OR_BLOCKED_OUTCOMES = ACK_NOTIFY_OUTCOMES  # name released in 1.6.0
 ACK_REPLY_KEY_PREFIX = "ack-reply:"
 _MAX_SUBJECT_CHARS = 300
 
@@ -870,10 +871,6 @@ def _plan_ack_reply(
     return sender, ""
 
 
-#: Name released in 1.6.0; same set as :data:`ACK_NOTIFY_OUTCOMES`.
-TERMINAL_OR_BLOCKED_OUTCOMES: frozenset[str] = frozenset(ACK_NOTIFY_OUTCOMES)
-
-
 def ack_message(
     bus_dir: Path,
     *,
@@ -887,33 +884,13 @@ def ack_message(
 ) -> dict[str, Any]:
     """Move a claimed message from ``cur/`` to ``done/``, notify its sender, and optionally write a receipt.
 
-    The completion reply is enqueued to the sender's ``new/`` *before* the envelope leaves
-    ``cur/``, under the idempotency key ``ack-reply:<msg_id>:<outcome>``. A failed ack can
-    therefore be retried without sending the reply twice, and an ack never completes silently.
-
-    Args:
-        bus_dir: Bus root directory.
-        team: Team acknowledging the message.
-        msg_id: ID of the claimed message in ``cur/``.
-        receipt_dir: Coordination dir for an optional durable receipt.
-        outcome: Final status recorded for the message.
-        notify_sender: ``None`` (default) replies when *outcome* is in
-            :data:`ACK_NOTIFY_OUTCOMES`; ``True`` replies for any outcome; ``False`` never
-            replies. An ack reply, and a message this team sent itself, is never answered.
-        reply_body: Completion summary for the reply (commit, PR, verification result).
-            A structured default is used when empty.
-        encryption: Optional encryption config applied to the reply, as for
-            :func:`enqueue_message`.
-
-    Returns:
-        Dict with ``id``, ``status``, ``done_path``, ``receipt_path``, ``reply``
-        (``{"notified": bool, "to": str, "id": str, "reason": str}``), and the 1.6.0 keys
-        ``notified_sender`` and ``reply_msg_id`` (``None`` when no reply was sent).
-
-    Raises:
-        FileNotFoundError: If the message is not claimed in ``cur/``.
-        ValueError: On an invalid team, id or outcome, or an OPSEC violation in *reply_body*.
-            Nothing has moved when this is raised.
+    The reply is enqueued *before* the envelope leaves ``cur/`` (idempotency key
+    ``ack-reply:<msg_id>:<outcome>``), so a retried ack never sends it twice.
+    *notify_sender*: ``None`` replies on :data:`ACK_NOTIFY_OUTCOMES`, ``True`` on any
+    outcome, ``False`` never; an ack reply, a dlq bounce or a self-sent message is never
+    answered. Returns ``id``, ``status``, ``done_path``, ``receipt_path``, ``reply``
+    (``notified``/``to``/``id``/``reason``) and the 1.6.0 keys ``notified_sender`` and
+    ``reply_msg_id``. Raises ``FileNotFoundError``/``ValueError``; nothing moves on error.
     """
     from agentteams import coord
 
