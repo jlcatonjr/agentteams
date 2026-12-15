@@ -145,6 +145,12 @@ def scan_directory(agents_dir: Path) -> BudgetReport:
     return report
 
 
+def _unreadable(rel: str, exc: OSError) -> BudgetFinding:
+    """A file that could not be read is reported, never counted as 0 bytes (CH-23)."""
+    return BudgetFinding(file=rel, severity="warn", category="instruction-budget",
+                         message=f"could not read the file to measure it ({type(exc).__name__})")
+
+
 def scan_instruction_budgets(project_root: Path) -> BudgetReport:
     """Check shared ``AGENTS.md`` and ``.agents/rules/*.md`` against multi-surface byte caps (R2).
 
@@ -156,13 +162,15 @@ def scan_instruction_budgets(project_root: Path) -> BudgetReport:
     report = BudgetReport()
     agents_md = project_root / "AGENTS.md"
     if agents_md.is_file() and not agents_md.is_symlink():
-        try:
-            raw = agents_md.read_bytes()
-        except OSError:
-            raw = b""
         report.scanned_files += 1
-        nbytes = len(raw)
-        if nbytes > CODEX_BUDGET_BYTES:
+        try:
+            nbytes: int | None = len(agents_md.read_bytes())
+        except OSError as exc:
+            nbytes = None
+            report.findings.append(_unreadable("AGENTS.md", exc))
+        if nbytes is None:
+            pass
+        elif nbytes > CODEX_BUDGET_BYTES:
             report.findings.append(BudgetFinding(
                 file="AGENTS.md",
                 severity="fail",
@@ -185,11 +193,12 @@ def scan_instruction_budgets(project_root: Path) -> BudgetReport:
         for rule_file in sorted(rules_dir.glob("*.md")):
             if rule_file.is_symlink() or not rule_file.is_file():
                 continue
+            report.scanned_files += 1
             try:
                 nbytes = len(rule_file.read_bytes())
-            except OSError:
-                nbytes = 0
-            report.scanned_files += 1
+            except OSError as exc:
+                report.findings.append(_unreadable(f".agents/rules/{rule_file.name}", exc))
+                continue
             if nbytes > ANTIGRAVITY_BUDGET_BYTES:
                 report.findings.append(BudgetFinding(
                     file=f".agents/rules/{rule_file.name}",
@@ -206,7 +215,8 @@ _SECTION_RE = re.compile(r"^## +(.+?)[ \t]*$", re.MULTILINE)
 def agents_md_budget_warning(text: str, label: str = "AGENTS.md") -> str | None:
     """One warning line when a rendered root ``AGENTS.md`` is over ``ANTIGRAVITY_BUDGET_BYTES`` (D6b-1).
 
-    Advisory only: generation never fails on size. The largest contributors are the three biggest
+    Advisory only: the total size never fails generation (an authorization fence that ends past the
+    budget does; see ``authorization_fence_errors``). The largest contributors are the three biggest
     ``## `` sections by bytes (the text before the first heading counts as ``(header)``).
 
     Args:
@@ -218,6 +228,8 @@ def agents_md_budget_warning(text: str, label: str = "AGENTS.md") -> str | None:
     """
     from agentteams.rules_projection import ANTIGRAVITY_BUDGET_BYTES
 
+    if not isinstance(text, str):
+        raise TypeError(f"text must be str, not {type(text).__name__}")
     nbytes = len(text.encode("utf-8"))
     if nbytes <= ANTIGRAVITY_BUDGET_BYTES:
         return None
