@@ -476,6 +476,10 @@ repository's own log, not the team log being migrated (the migration revokes it)
 Example: `agentteams --self --framework copilot-vscode --migrate-decision-log --dry-run`, then the same with
 `--yes`.
 
+### `--include-prev-digest`
+
+With `--migrate-decision-log`: also append the `prev_digest` column (padded empty on existing rows so signed payloads stay unchanged) for ledgers that require the full 24-column hash-chained schema (such as `researchteam` survey ledgers). Refused without `--migrate-decision-log`.
+
 ### `--materialize-native`
 
 Used with `--update` against a **bridge** target (a `.claude/`, `.github/`, etc. that bridges to a canonical framework maintained elsewhere): opt in to generating a full **native** team over the bridge. Without this flag, `--update` on a detected bridge **fails closed** with guidance (use `--bridge-merge` to refresh the bridge, or this flag to materialize a native team) rather than silently writing a full native team (D3). Bridge detection is positive and structured — a `references/bridges/<source>-to-<framework>/bridge-manifest.json` for the target framework, or an `AGENTTEAMS-BRIDGE` HTML-comment fence in a framework **entry file** — never a substring match on agent bodies and never absent-build-log (a first-generation native team legitimately has no build-log).
@@ -517,7 +521,7 @@ change). See [`prompt_roots`](api-reference/prompt-roots.md).
 
 ### `--ide`
 
-Emit inert IDE-specific overlay examples under the project root ([`ide_android_studio`](api-reference/ide-android-studio.md)). Currently supports `--ide android-studio`, which writes inert examples under `.android-studio/` (`mcp.agentteams.example.json`, `aiexclude.agentteams.example`, `README.md`) without modifying live IDE profiles or repo-root `.aiexclude`. Uses `--project` (else the working directory) and optional `--team-id` / `--dry-run`.
+Emit inert IDE-specific overlay examples under the project root ([`ide_overlays`](ide-overlays-guide.md) / [`ide_android_studio`](api-reference/ide-android-studio.md)). Supports `android-studio`, `positron`, `codex`, `claude`, `goose`, and `grok`, writing inert `*.agentteams.example*` files under `.<ide>/` without modifying live IDE profiles or active repository configs. Uses `--project` (else the working directory) and optional `--team-id` / `--dry-run`.
 
 ### `--doctor`
 
@@ -1143,7 +1147,7 @@ Search for newly disclosed AI-adversary techniques and write candidate strings �
 triage only** — to `references/redteam-freshness-candidates.md`.
 
 **Operator command, not part of the standing audit or any cycle phase.** Requires
-`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.5.6"` (never from PyPI); without it, exits `2` with a clear message. Uses
+`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.6.0"` (never from PyPI); without it, exits `2` with a clear message. Uses
 `agentteams.research.search` (a small, fixed, declared query set — never open-ended) but not
 `agentteams.research.verify`'s automated corroboration, which needs a caller-supplied LLM chat
 function this command has no plumbing for. Results are raw search output, never claimed as
@@ -2690,6 +2694,18 @@ With `--enable-coord`: backfill an explicit `"team_id"` into the repository's br
 ### `--coord-status`
 
 Display a single-table fleet dashboard across `~/.agentteams/bus/*/` showing `new/` count and oldest age, `cur/` active leases, `dlq/` count, descriptor `team_id` health, and `coord-daemon` heartbeat status.
+
+### `--coord-dashboard`
+
+Start the local loopback-only `agentteams-coord` Fleet Queue Dashboard HTTP server ([`coord_dashboard`](api-reference/coord-dashboard.md)) with active/last-used allowlisted IDE workspace focusing and open it in the default browser.
+
+### `--coord-dashboard-port`
+
+Port for `--coord-dashboard` (default `8765`).
+
+### `--coord-dashboard-no-open`
+
+With `--coord-dashboard`: do not auto-open the dashboard URL in the browser.
 
 ### `--coord-watch`
 

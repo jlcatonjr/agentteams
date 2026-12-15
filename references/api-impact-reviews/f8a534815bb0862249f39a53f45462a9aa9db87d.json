@@ -1,0 +1,8 @@
+{
+  "patch_id": "f8a534815bb0862249f39a53f45462a9aa9db87d",
+  "commit": "34a5e02572005b5a50a4a4891d6c0905d53c5d17",
+  "subject": "feat(coord): implement Protocol v2 Phase A (P1-P3), persistent task-owner routing (P5), and --update template propagation",
+  "impact": "1 modules added, 13 symbols added, 4 symbols changed",
+  "note": "v1.6.0 release-prep review: all 20 API-affecting commits since v1.5.6 (coord R1-R5, multi-IDE overlays/dashboard, coord_ack completion notify, decision-log --include-prev-digest, Protocol v2 Phase A P1-P3, persistent task-owner routing P5, 3h/5m stale-session watchdog, and post-production validator) are additive/backward-compatible and verified by pytest + post-production validation.",
+  "recorded_at": "2026-12-15T15:29:17Z"
+}

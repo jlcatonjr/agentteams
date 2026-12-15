@@ -234,7 +234,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Upgrade the target team's references/security-decisions.log.csv header to the signing "
              "schema, then exit (no render). Existing columns stay in place; the missing columns of "
              "decision_log.SIGNED_DECISION_COLUMNS are appended, except prev_digest (chaining stays "
-             "opt-in); text_digest, which binds a signed row's conditions and evidence, is added empty and "
+             "opt-in unless --include-prev-digest is also passed); text_digest, which binds a signed row's conditions and evidence, is added empty and "
              "filled by --sign-decision on new rows. The header line is rewritten; each data line keeps its bytes as a prefix, and a row "
              "narrower than the new header gets empty cells appended (signed payloads unchanged; a torn "
              "row is refused). Backed "
@@ -243,6 +243,13 @@ def _build_parser() -> argparse.ArgumentParser:
              "every live unsigned PASS, CONDITIONAL PASS or HALT-RETRACTED row stops clearing: --dry-run "
              "lists them by line and action, and a real run prints them and requires --yes. Works with "
              "--self or --description, --framework, --output, --dry-run and --json.",
+    )
+    parser.add_argument(
+        "--include-prev-digest",
+        action="store_true",
+        dest="include_prev_digest",
+        help="With --migrate-decision-log: also append prev_digest (empty on existing rows so signed "
+             "payloads stay unchanged) for ledgers that require the full 24-column hash-chained schema.",
     )
     parser.add_argument(
         "--check",
@@ -288,13 +295,14 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--ide",
-        choices=("android-studio",),
+        choices=("android-studio", "positron", "codex", "claude", "goose", "grok"),
         default=None,
         dest="ide",
         help=(
-            "Emit inert IDE-specific overlay examples under the project root (e.g. --ide android-studio "
-            "writes inert examples under .android-studio/ without touching live IDE profiles or repo-root "
-            ".aiexclude). Uses --project (else the working directory) and optional --team-id / --dry-run."
+            "Emit inert IDE-specific overlay examples under the project root (e.g. --ide positron, "
+            "--ide codex, --ide android-studio, --ide claude, --ide goose, --ide grok) without touching "
+            "live IDE profiles or active repo configs. Uses --project (else the working directory) and "
+            "optional --team-id / --dry-run."
         ),
     )
     parser.add_argument(
@@ -1510,6 +1518,27 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="coord_status",
         default=False,
         help="Display single-table fleet dashboard across ~/.agentteams/bus/*/ (new/, cur/, dlq/, health, daemon).",
+    )
+    parser.add_argument(
+        "--coord-dashboard",
+        action="store_true",
+        dest="coord_dashboard",
+        default=False,
+        help="Start the local agentteams-coord Fleet Queue Dashboard HTTP server and open it in the browser.",
+    )
+    parser.add_argument(
+        "--coord-dashboard-port",
+        type=int,
+        dest="coord_dashboard_port",
+        default=8765,
+        help="Port for --coord-dashboard (default 8765).",
+    )
+    parser.add_argument(
+        "--coord-dashboard-no-open",
+        action="store_true",
+        dest="coord_dashboard_no_open",
+        default=False,
+        help="With --coord-dashboard: do not auto-open the URL in the browser.",
     )
     parser.add_argument(
         "--coord-watch",

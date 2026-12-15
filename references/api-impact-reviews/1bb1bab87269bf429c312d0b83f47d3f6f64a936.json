@@ -1,0 +1,8 @@
+{
+  "patch_id": "1bb1bab87269bf429c312d0b83f47d3f6f64a936",
+  "commit": "f505d8d1baa45ccf5a09e59b2babe8f2c9fdf71d",
+  "subject": "feat(collab-watch): start the chosen agent when a coauthor commits or a blocker clears (off by default)",
+  "impact": "2 modules added, 19 symbols added, 7 symbols changed, 1 cli added, 1 schemas changed",
+  "note": "v1.6.0 release-prep review: all 20 API-affecting commits since v1.5.6 (coord R1-R5, multi-IDE overlays/dashboard, coord_ack completion notify, decision-log --include-prev-digest, Protocol v2 Phase A P1-P3, persistent task-owner routing P5, 3h/5m stale-session watchdog, and post-production validator) are additive/backward-compatible and verified by pytest + post-production validation.",
+  "recorded_at": "2026-12-15T15:29:17Z"
+}
