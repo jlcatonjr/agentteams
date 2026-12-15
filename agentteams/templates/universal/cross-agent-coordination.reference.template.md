@@ -94,6 +94,8 @@ Commands:
 - `python -m agentteams.coord claim --bus-dir {COORDINATION_BUS_DIR} --team <this-team_id>`
 - `python -m agentteams.coord ack --bus-dir {COORDINATION_BUS_DIR} --team <this-team_id> --id <msg_id> --receipt-dir {COORDINATION_DIR}`
 
+**Mandatory Completion Notification:** Whenever a team acknowledges a claimed cross-repo message with a terminal or blocked outcome (`resolved-pending-merge`, `closed`, or `blocked`), `coord_ack` / `coord ack` automatically enqueues a `0600` completion reply back to the original `sender` (`notify_sender=True` by default, preserving `handoff_id`, setting `in_reply_to=<msg_id>` and `is_ack_reply=True`). Pass `reply_body` / `--reply-body` with a concise summary of commits, test results, or blockers. Loop prevention is enforced automatically: acknowledging an envelope carrying `is_ack_reply=True` never triggers another auto-reply. Pass `notify_sender=False` / `--no-notify-sender` only when an explicit separate `coord_enqueue` reply has already been sent.
+
 <!-- AGENTTEAMS:END bilateral_handoff_protocol -->
 
 ---

@@ -101,14 +101,19 @@ def _fmt_age(seconds: float | None) -> str:
     return f"{s // 86400}d{(s % 86400) // 3600:02d}h"
 
 
+STALE_NEW_THRESHOLD_SECONDS: float = 15 * 60.0
+
+
 def collect_snapshot(
     bus_dir: Path | None = None,
     teams_file: Path | None = None,
+    *,
+    now: float | None = None,
 ) -> dict[str, Any]:
     """Collect a read-only snapshot of all Maildir queues and daemon heartbeat."""
     bdir = (bus_dir or DEFAULT_BUS_DIR).expanduser()
     tfile = (teams_file or default_teams_file()).expanduser()
-    now = time.time()
+    now_ts = time.time() if now is None else now
 
     teams_map: dict[str, str] = {}
     if tfile.is_file() and not tfile.is_symlink():
@@ -137,7 +142,7 @@ def collect_snapshot(
                 counts[sub] = len(files)
                 if sub == "new" and files:
                     mtimes = [p.stat().st_mtime for p in files]
-                    oldest_new = max(0.0, now - min(mtimes))
+                    oldest_new = max(0.0, now_ts - min(mtimes))
             else:
                 counts[sub] = 0
 
@@ -149,6 +154,7 @@ def collect_snapshot(
         for k in ("new", "cur", "done", "dlq", "quarantine"):
             totals[k] += counts[k]
 
+        stale_new = bool(oldest_new is not None and oldest_new > STALE_NEW_THRESHOLD_SECONDS)
         rows.append(
             {
                 "team": team,
@@ -156,6 +162,7 @@ def collect_snapshot(
                 "mapped": mapped,
                 "new": counts["new"],
                 "oldest_new": _fmt_age(oldest_new),
+                "stale_new": stale_new,
                 "cur": counts["cur"],
                 "done": counts["done"],
                 "dlq": counts["dlq"],
@@ -212,11 +219,16 @@ def render_html(
             team_cell = f'<span class="muted">{html.escape(team)}</span>'
         new_cls = "badge-warn" if row["new"] > 0 else "badge-ok"
         dlq_cls = "badge-err" if row["dlq"] > 0 else "badge-ok"
+        stale_badge = (
+            ' <span class="badge-err" title="Unclaimed message older than 15 minutes">STALE</span>'
+            if row.get("stale_new")
+            else ""
+        )
         trs.append(
             f'<tr data-team="{html.escape(team.lower(), quote=True)}" data-active="{active}">'
             f"<td>{team_cell}</td>"
             f'<td><span class="{new_cls}">{row["new"]}</span></td>'
-            f"<td>{html.escape(str(row['oldest_new']))}</td>"
+            f"<td>{html.escape(str(row['oldest_new']))}{stale_badge}</td>"
             f"<td>{row['cur']}</td>"
             f"<td>{row['done']}</td>"
             f'<td><span class="{dlq_cls}">{row["dlq"]}</span></td>'

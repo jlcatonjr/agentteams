@@ -375,6 +375,8 @@ Each section's procedure is in `{TEAM_AGENTS_DIR}/references/orchestrator-workfl
 
 **Trigger:** "Update adjacent repo" / "Notify neighboring project" / "Cross-repo impact" / Any workflow step that writes outside this project's output directory
 
+- **Mandatory Completion Notification:** When closing or blocking a claimed `agentteams-coord` message (`resolved-pending-merge`, `closed`, or `blocked`), `coord_ack` notifies the original sender automatically (`notify_sender=True` default, loop-proof via `is_ack_reply=True`); include a concise `reply_body` summarizing the outcome or blocker.
+
 ### Workflow 10: Plan Documentation and Review
 
 **Trigger:** "Show plan status" / "Review plan progress" / "Update plan steps"
