@@ -20,6 +20,7 @@ from agentteams.budget import (
     warn_agents_md_budget,
 )
 from agentteams.frameworks._agents_md_ownership import codex_write_policy_block
+from agentteams.frameworks._agents_md_slim import slim_agents_md
 from agentteams.frameworks.antigravity import antigravity_runtime_block
 from agentteams.frameworks.grok import grok_runtime_block
 from agentteams.frameworks.registry import FRAMEWORKS
@@ -31,14 +32,16 @@ BRIEF = ROOT / "examples" / "research-project" / "brief.json"
 
 #: Bytes of a fully co-owned root AGENTS.md (goose render + every co-owner fence) for the reference brief,
 #: recorded after the D6c shrink (was 30,911 before it; includes +174 B for the pre-trust lines that security
-#: review F2 kept in grok_runtime). LOWER this when you shrink the generator's text.
+#: review F2 kept in grok_runtime); 28,529 until the dev-merge stub, the handle-only roster and goose dropping the
+#: template comment (_agents_md_slim). Measured without a signed dev-merge file; a project that has one carries the
+#: full rule. LOWER this when you shrink the generator's text.
 #: Raising it needs a reason in the CHANGELOG: every byte here lands in every team's AGENTS.md.
-GENERATOR_FIXED_BASELINE = 28_529
+GENERATOR_FIXED_BASELINE = 23_132
 
 
 @pytest.fixture(scope="module")
 def co_owned_agents_md() -> str:
-    return _co_owned(BRIEF)
+    return slim_agents_md(_co_owned(BRIEF), Path("/nonexistent"))  # as written: no signed dev-merge file
 
 
 def _co_owned(brief: Path) -> str:

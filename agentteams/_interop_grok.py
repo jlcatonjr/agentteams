@@ -22,6 +22,7 @@ if TYPE_CHECKING:  # annotations only: interop imports this module
 
 from agentteams import capability_map as _capability_map
 from agentteams.frameworks._agents_md_ownership import ABSENT, GROK, classify_agents_md, symlink_on_path
+from agentteams.frameworks._agents_md_slim import slim_rendered_agents_md
 from agentteams.interop_helpers import merge_instruction_file
 
 #: Front-matter keys a grok source may carry into CAI ``raw_front_matter`` (allow-list; everything else is Grok's).
@@ -86,7 +87,8 @@ def import_grok_instructions(
     inst_dest = Path(os.path.normpath(inst_dest))
     owner = classify_agents_md(inst_dest, repo_root=root)
     rendered = adapter.render_instructions_file(content, manifest)
-    kept, notices = adapter.guard_rendered_files([(os.path.relpath(inst_dest, target_dir), rendered)], target_dir)
+    kept, notices = adapter.guard_rendered_files(
+        slim_rendered_agents_md([(os.path.relpath(inst_dest, target_dir), rendered)], target_dir), target_dir)
     result.notices.extend(notices)
     if owner not in (ABSENT, GROK):
         result.notices.append(f"{inst_dest}: the CAI team brief was not imported (AGENTS.md is owned by {owner}).")
