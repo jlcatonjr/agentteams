@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (Antigravity teams did not see the signed toolchain group)
+
+- The Rule S-10 gate did not recognise `.agents/agents`, so an Antigravity team in a governed project ignored the
+  operator-signed `.agentteams/toolchain-group.json` and rendered "none for this project". It now authorizes against the
+  canonical `.github/agents`, as every other framework does, and a HALT recorded in `.agents/agents` binds every team.
+
 ### changed (root `AGENTS.md` is shorter, to fit Codex's 32 KiB read limit)
 
 - **`AGENTS.md` only (`frameworks/_agents_md_slim.py`); native renders of `CLAUDE.md` and

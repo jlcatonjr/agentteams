@@ -82,8 +82,8 @@ S10_EXEMPT_TTL_DAYS = 90
 #: The project's canonical team dir, whose decisions log holds the operator's signed policy rows.
 CANONICAL_TEAM_DIR = team_agents_dir("copilot")
 
-#: Team dirs outside :data:`~agentteams.prompt_roots.TEAM_AGENT_GLOBS` (not prompt roots): agents-md, wasm.
-_OTHER_TEAM_DIRS: tuple[str, ...] = (".agents", ".agentteams-wasm/agents")
+#: Team dirs outside :data:`~agentteams.prompt_roots.TEAM_AGENT_GLOBS`: agents-md, Antigravity, wasm.
+_OTHER_TEAM_DIRS: tuple[str, ...] = (".agents", ".agents/agents", ".agentteams-wasm/agents")
 
 
 def _project_root_of(team_dir: Path) -> Path | None:

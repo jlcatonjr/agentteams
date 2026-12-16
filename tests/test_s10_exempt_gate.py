@@ -225,13 +225,21 @@ def test_a_symlinked_canonical_dir_inside_the_project_is_refused_too(tmp_path, s
     assert gate.authorized_exempt_repos(native, [_REPO], consume=True, now=_T0) == []
 
 
-def test_agents_md_and_wasm_team_dirs_use_the_canonical_dir(tmp_path, stub_ed25519) -> None:
+def test_the_other_team_dirs_use_the_canonical_dir(tmp_path, stub_ed25519) -> None:
     canonical = _canonical(tmp_path)
     _log(canonical, _row(_ACTION))
-    for sub in (".agents", ".agentteams-wasm/agents"):
+    for sub in (".agents", ".agents/agents", ".agentteams-wasm/agents"):
         team = _native(tmp_path, sub)
         assert gate.governance_team_dir(team) == canonical, sub
         assert gate.authorized_exempt_repos(team, [_REPO], consume=True, now=_T0) == [_REPO], sub
+
+
+def test_every_registered_framework_dir_finds_its_project_root(tmp_path) -> None:
+    """A framework missing here silently loses the operator's signed toolchain group (Antigravity did)."""
+    from agentteams.frameworks.registry import FRAMEWORKS
+
+    for name, adapter in FRAMEWORKS.items():
+        assert gate._project_root_of(adapter().get_agents_dir(tmp_path)) == tmp_path.resolve(), name
 
 
 def test_authorize_into_redirects_a_native_output_dir(tmp_path, stub_ed25519) -> None:
@@ -249,7 +257,7 @@ import os  # noqa: E402
 import pytest  # noqa: E402
 
 
-@pytest.mark.parametrize("surface", [".codex/agents", ".goose/recipes", ".grok/agents", ".agents"])
+@pytest.mark.parametrize("surface", [".codex/agents", ".goose/recipes", ".grok/agents", ".agents", ".agents/agents"])
 def test_a_halt_in_another_team_dir_binds_a_new_exemption(tmp_path, stub_ed25519, surface) -> None:
     """Every surface binds: the TEAM_AGENT_GLOBS dirs, and .agents, which only _surface_dirs adds (TEAM_DIRS is unioned
     in too, so a future team dir listed only there also binds)."""
