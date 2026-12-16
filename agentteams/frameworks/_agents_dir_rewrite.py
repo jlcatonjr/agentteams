@@ -19,6 +19,7 @@ COPILOT_AGENTS_DIR = ".github/agents"
 _OTHER_SURFACE_RE = re.compile(
     r"\.claude/agents|\.goose/recipes|\.codex/agents|\.grok/agents|\.agentteams-wasm/agents"
     r"|(?<![\w.-])\.agents/"
+    r"|\.github/agents/\*\.agent\.md"
 )
 
 

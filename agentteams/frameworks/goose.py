@@ -460,11 +460,13 @@ class GooseAdapter(FrameworkAdapter):
         name, description = _extract_name_description(content, "team-builder", manifest)
         body = self._strip_yaml_front_matter(content)
         body = self._strip_handoffs_section(body).strip() or description or name
-        if _write_policy.enabled(manifest):
-            # Only the orchestrator writes: the builder gets the grant its (narrowed) declared tools give,
-            # like every other agent, and returns proposals/command requests instead of writing.
+        if _write_policy.enabled(manifest) or _grant_mode(manifest):
+            # Under write_policy or goose_tool_scoping "grant", the builder gets the grant its
+            # declared tools give (narrowed by write_policy when enabled), matching render_agent_file
+            # and --sync so native --update never widens team-builder.yaml to unscoped developer.
+            tools = _declared_tools(content)
             extensions, allowlists, scoped_stdio = _grant_extensions(
-                _declared_tools(content), protected=True, spawn=False, deny=_readfs_deny_globs(manifest))
+                tools, protected=_write_policy.enabled(manifest), spawn=False, deny=_readfs_deny_globs(manifest))
             recipe = _emit_recipe(
                 title=name or "Team Builder",
                 description=description,
@@ -473,7 +475,7 @@ class GooseAdapter(FrameworkAdapter):
                 mcp_extensions=list(scoped_stdio),
                 available_tools=allowlists,
             )
-            return _mark_declared(recipe, _declared_tools(content))
+            return _mark_declared(recipe, tools)
         return _emit_recipe(
             title=name or "Team Builder",
             description=description,

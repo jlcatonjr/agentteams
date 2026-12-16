@@ -441,7 +441,11 @@ def test_codex_may_be_listed_in_the_scope(framework, on):
 
 def test_unlisted_framework_renders_like_no_switch():
     base = {k: v for k, v in _DESC.items() if k not in ("write_policy", "write_policy_frameworks")}
-    assert json.dumps(analyze.build_manifest(dict(_DESC), framework="codex"), sort_keys=True) == \
+    scoped_manifest = analyze.build_manifest(dict(_DESC), framework="codex")
+    # Sibling frameworks still protect the shared .agentteams control plane (matching --sync);
+    # every other field of the manifest matches a brief with no write_policy switch.
+    assert scoped_manifest.pop("control_plane_protect") is True
+    assert json.dumps(scoped_manifest, sort_keys=True) == \
         json.dumps(analyze.build_manifest(base, framework="codex"), sort_keys=True)
 
 
