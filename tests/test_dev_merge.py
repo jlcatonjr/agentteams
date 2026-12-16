@@ -558,3 +558,16 @@ def test_a_retracted_integration_merge_halt_voids_an_older_pass(tmp_path, monkey
     _pass(team, stamp="2026-11-16")   # negative control: a PASS recorded after the retraction merges
     gh = _FakeGh()
     assert _merge(root, team, monkeypatch, gh) == 0
+
+
+def test_every_adapters_agents_dir_is_sensitive() -> None:
+    """A pull request that changes any framework's team never merges without the prompt."""
+    from pathlib import Path
+
+    from agentteams.frameworks.registry import FRAMEWORK_IDS, agents_dir_for
+
+    for fid in FRAMEWORK_IDS:
+        rel = agents_dir_for(fid, Path("/p")).relative_to("/p").as_posix()
+        assert dm._sensitive(f"{rel}/orchestrator.md"), rel
+    assert dm._sensitive(".agents/hooks.json") and dm._sensitive("./.Agents/rules/x.md")
+    assert not dm._sensitive("src/agents/x.py")
