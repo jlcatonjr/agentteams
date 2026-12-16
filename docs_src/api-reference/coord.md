@@ -133,8 +133,8 @@ Fail-open turn-boundary inbox check for `SessionStart` / `UserPromptSubmit` hook
 Each bus has one notify folder, `<bus_dir>/.notify/` (by default `~/.agentteams/bus/.notify/`, `0700`; the leading
 dot keeps it out of every team listing). It holds, per team:
 
-- `<team>.json`, the watermark: one line, `{"pending":N,"seq":N,"latest_id":"..."}`, in that key order. It carries
-  counts and a message id only, never a subject (C2). Both backends rewrite it after every enqueue, claim, ack (for
+- `<team>.json`, the watermark: one line, `{"pending":N,"seq":N}`, in that key order. It carries
+  counts only, never a message id or subject (C2). Both backends rewrite it after every enqueue, claim, ack (for
   the acking team and the reply's recipient), nack, expire, reclaim and quarantine, always after the Maildir rename;
   in `dual` mode, after the `bus.db` mirror has committed too. `seq` grows on every write. If a rewrite fails, the
   operation still succeeds and the old watermark is deleted, so hooks fall back to the full check.
