@@ -44,37 +44,50 @@ gives `None`.
 ## Which decision log each gate reads
 
 Every gate reads one file name, `<dir>/references/security-decisions.log.csv`, where `<dir>` is the directory
-the gate is given. No setting changes that path or the log's columns: the header must match one of the two
-accepted schemas, and a log whose header matches neither refuses every decision. What varies is `<dir>`. Most
-gates read the team directory alone; some read a resolved governance directory for the clearance row and scan
-several directories for HALTs, so a HALT in any of them blocks.
+the gate is given. No setting changes that path. The header must contain every column of one of the two accepted
+schemas; further columns (the signing columns, `consumed`) are allowed. A log whose header matches neither refuses
+every decision. What varies is `<dir>`. Most gates read one directory for both the HALTs and the clearance row. Some
+scan several directories for HALTs, and a HALT in any of them blocks unless the table says otherwise.
 
 | Gate (verb or caller) | HALTs are read from | The clearance row is read from |
 |---|---|---|
-| A render with `--overwrite` or `--update`, `--restore-backup`, `--adopt-orphans` merge, `--reconcile-apply` | the team directory being written (`--output`, else the brief's project path plus the framework's agents directory) | the same directory |
-| `--branch-cleanup`, `--branch-post-merge` | the team directory (`--team-dir`, one of `.claude/agents`, `.github/agents` or `.codex/agents` in the project) | the same directory |
-| A render's sandbox relaxation | the team directory; with no team directory, the project root | the same directory |
-| A render's S-10 cooldown exemption, deprecation and toolchain group | the governance directory, the team directory, and every other agents directory in the project (for an exemption, also each carve-out team directory) | the governance directory |
-| `--merge-pr`, `--verify-dev-merge-authorization`, `--verify-managed-merge` | the governance directory, the team directory and every other agents directory in the project | the governance directory |
-| `--verify-toolchain-group`, `--verify-toolchain-pin` | the governance directory, the team directory and every other agents directory in the project | the governance directory (lineage rows) |
-| `--check-clearance` | `--output` (else the current directory), every generated team directory under each git root above it, and the `parent_team` named in its `references/agent-privilege.json` | `--output`, else the current directory |
-| `--sync-carveouts`, `--verify-carveouts` | the decision directory the carve-out registry names (one of the carve-out team directories, `carveouts.TEAM_DIRS`) | the same directory |
+| A render with `--overwrite` (a merging `--update` needs no overwrite clearance), `--update --prune`, `--restore-backup`, `--adopt-orphans` merge, `--adopt-only` where it extends an `agents:` list, `--reconcile-apply` where it widens a grant | the team directory being written (`--output`, else the framework's agents directory under the brief's project path, or under the current directory when the brief names none) | the same directory |
+| `--branch-cleanup --apply` | the team directory (`--team-dir`, else the first of `.claude/agents`, `.github/agents` and `.codex/agents` in the project that holds `references/`) | the same directory |
+| `--branch-post-merge` | the same team directory | none: it needs a signed `branch-delete` grant from the project's grants log |
+| A render's sandbox relaxation (with decision signing enforced; otherwise it prints a notice and reads no log) | the team directory; with no team directory, the project root | the same directory |
+| `--install-confined` moving an agent from `wasm` back to `os` (with decision signing enforced) | `--output`, else every framework agents directory in the project that holds `references/build-log.json` | the same directories, each checked on its own |
+| `--run-wasm-agent` (with decision signing enforced) | the project's `.agentteams-wasm/agents` | the same directory |
+| A render's S-10 cooldown exemption, deprecation and toolchain group | the **surface set**: the governance directory, the team directory, and the project's `.claude/agents`, `.goose/recipes`, `.github/agents`, `.codex/agents`, `.grok/agents`, `.agents` and `.agentteams-wasm/agents`. Without enforced signing, only deprecation reads HALTs | the governance directory (for the group, lineage rows only: its authority is the signed `.agentteams/toolchain-group.json`) |
+| `--merge-pr`, `--verify-managed-merge` | the surface set | the governance directory: the merge's PASS row and the lineage rows. Only `--merge-pr` spends the PASS |
+| `--verify-dev-merge-authorization`, `--verify-managed-merge-authorization` | the surface set | the governance directory (lineage rows) |
+| `--verify-toolchain-group` | the surface set | the governance directory (lineage rows) |
+| `--verify-toolchain-pin` | the surface set. A HALT on an exemption only warns; a HALT on the group refuses | the governance directory (lineage rows, only with enforced signing and a group file) |
+| `--check-clearance` | `--output` (else the current directory), each `carveouts.TEAM_DIRS` directory under every git root at or above it, and the `parent_team` named in its `references/agent-privilege.json`. Outside a git repository, `--output` alone, and a declared `parent_team` refuses | `--output`, else the current directory |
+| `--sync-carveouts`, `--verify-carveouts`, and the carve-out check after a render | the decision directory the carve-out registry names (one of `carveouts.TEAM_DIRS`). For an entry with a `clearance`, also every directory `--check-clearance` scans | the decision directory |
 | `--sign-decision` (its pre-signing HALT check) | `--output`, else `--project`, else the current directory | — |
 | `--wasm-pin-update … --remediation` | `--project`, else the current directory: **the project root, not a team directory** | the same directory |
-| collab-watch send and review | the absolute `governance_dir` in the collab-watch config | the same directory |
-| vulnscan remediation, publish and server-apply | the `governance_dir` signed into the grant (`vulnscan halts` only: else the config's `governance_dir`) | the same directory (server-apply); HALT only otherwise |
+| collab-watch `send`, review (private repositories) and `autosend-activate` | the absolute `governance_dir` in the collab-watch config | the same directory |
+| collab-watch `respond` | the config's `governance_dir`; with none set, no log is read | the same directory, only with enforced signing |
+| collab-watch autosend publishing | the config's `governance_dir`, which must be the directory in the operator's autosend anchor | the same directory: only the row bound to the registered grant |
+| vulnscan remediation, publish and server-apply | the `governance_dir` signed into the grant | the same directory, for server-apply's `remove-path` only |
+| `vulnscan halts` (report only) | the `governance_dir` of every active remediation and publish grant, and the config's | — |
+| vulnscan known-finding entries | the `governance_dir` signed into the entry | the same directory (the row its `decision_ref` names) |
 
 **The governance directory** is what `s10_exempt_gate.governance_team_dir` returns for a team directory. It is
 the project's `.github/agents` when that directory exists, is not reached through a symbolic link, stays inside
 the project and has decision signing enforced. It is the team directory itself when the project root cannot be
 found from the team directory's path, when the team directory is `.github/agents`, or when any of those
-conditions fails. When `.github/agents` or its signing switch cannot be read, the gate refuses rather than fall
-back.
+conditions fails. When `.github/agents` or its signing switch cannot be read, neither falls back: a verb refuses, and
+a render leaves the relaxation out.
 
 **One log per directory.** A decision recorded anywhere else, such as a project's own top-level
 `references/security-decisions.log.csv` kept by other tooling, binds only the gates above whose `<dir>` can be
-the project root. A HALT a gate must honour has to be in a log the gate reads,
-in one of the accepted schemas.
+the project root: `--wasm-pin-update … --remediation`, a sandbox relaxation with no team directory,
+`--check-clearance` run there, and collab-watch or vulnscan when their `governance_dir` names it. A HALT a gate must
+honour has to be in a log that gate reads. A log in neither accepted schema makes the gates that read it refuse.
+
+**Not a gate.** `--retire-verify-key` also reads the decisions log of its `--team-dir`, but only to collect the
+signatures it keeps: it checks no HALT and needs no clearance row.
 
 ## Internal (not covered by SemVer)
 
