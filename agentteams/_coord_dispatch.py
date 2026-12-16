@@ -154,12 +154,36 @@ def hook_check(
     team: str,
     bus_dir: Path | None = None,
     workspace_root: Path | None = None,
+    agent: str | None = None,
+    provider: str = "",
 ) -> dict[str, Any]:
-    """Read-only, fail-open turn-boundary inbox check for SessionStart / UserPromptSubmit hooks."""
-    from agentteams import coord
+    """Fail-open turn-boundary inbox check for SessionStart / UserPromptSubmit hooks.
+
+    Reads the inbox, optionally filters by *agent* (or ``AGENTTEAMS_AGENT_ID``), and records a
+    cross-provider session heartbeat in ``active-sessions.json`` when *provider* is present.
+    """
+    from agentteams import _coord_identity, coord
+
+    resolved_agent = agent if agent is not None else (os.environ.get("AGENTTEAMS_AGENT_ID") or "").strip() or None
+    env_prov, env_sid = _coord_identity.detect_provider_from_env()
+    eff_provider = provider.strip() or env_prov
+    if eff_provider and bus_dir is not None:
+        try:
+            _coord_identity.record_provider_session(
+                bus_dir,
+                team=team,
+                provider=eff_provider,
+                workspace_root=workspace_root,
+                session_id=env_sid,
+                agent_role=resolved_agent or "",
+            )
+        except (OSError, ValueError) as exc:
+            _LOG.debug("skipping active-sessions.json heartbeat for %s: %s", team, exc)
 
     effective_coord_dir = _resolve_coord_dir(coord_dir, workspace_root)
-    items = coord.list_inbox(effective_coord_dir, team=team, include_terminal=False, bus_dir=bus_dir)
+    items = coord.list_inbox(
+        effective_coord_dir, team=team, include_terminal=False, bus_dir=bus_dir, agent=resolved_agent
+    )
     if workspace_root is not None:
         from agentteams import _coord_bus
 

@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from agentteams import coord_daemon
+from agentteams import _coord_stale_digest, coord_daemon
 from agentteams._coord_team_discovery import default_teams_file, load_team_roots_file
 from agentteams._ide_launcher import (
     IDE_REGISTRY,
@@ -264,6 +264,9 @@ def render_html(
   .badge-warn {{ background:rgba(210,153,34,.2); color:var(--warn); padding:2px 8px; border-radius:999px; font-weight:700; }}
   .badge-err {{ background:rgba(248,81,73,.2); color:var(--err); padding:2px 8px; border-radius:999px; font-weight:700; }}
   .badge-ok {{ color:var(--muted); }}
+  .digest-panel {{ margin-top:20px; background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px 16px; }}
+  .digest-hdr {{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; }}
+  .digest-hdr h2 {{ margin:0; font-size:15px; }}
 </style>
 </head>
 <body>
@@ -288,6 +291,13 @@ def render_html(
     {"".join(trs)}
   </tbody>
 </table>
+<section id="staleDigestPanel" class="digest-panel">
+  <div class="digest-hdr">
+    <h2>Stale-Work Digest</h2>
+    <span id="staleDigestMeta" class="meta">Loading stale-work digest...</span>
+  </div>
+  <div id="staleDigestBody" class="meta"></div>
+</section>
 <script>
 const SERVER_URL = {json.dumps(resolved_url)};
 const CSRF_TOKEN = {json.dumps(csrf_token)};
@@ -326,6 +336,59 @@ function applyFilter() {{
     tr.style.display = (matchText && matchActive) ? "" : "none";
   }}
 }}
+function escHtml(val) {{
+  return String(val == null ? "" : val)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}}
+function fmtDigestAge(it) {{
+  if (typeof it.age === "string" && it.age.trim()) return it.age.trim();
+  const secs = typeof it.age_seconds === "number" ? it.age_seconds : (typeof it.age_hours === "number" ? it.age_hours * 3600 : null);
+  if (secs === null || secs < 0) return "-";
+  const s = Math.floor(secs);
+  if (s < 60) return s + "s";
+  if (s < 3600) return Math.floor(s / 60) + "m" + String(s % 60).padStart(2, "0") + "s";
+  if (s < 86400) return Math.floor(s / 3600) + "h" + String(Math.floor((s % 3600) / 60)).padStart(2, "0") + "m";
+  return Math.floor(s / 86400) + "d" + String(Math.floor((s % 86400) / 3600)).padStart(2, "0") + "h";
+}}
+function loadStaleDigest() {{
+  const metaEl = document.getElementById("staleDigestMeta");
+  const bodyEl = document.getElementById("staleDigestBody");
+  if (!metaEl || !bodyEl) return;
+  fetch(SERVER_URL + "api/stale-digest", {{ cache: "no-store" }})
+    .then(r => r.json())
+    .then(d => {{
+      const items = Array.isArray(d.stalled_items) ? d.stalled_items : [];
+      const scanned = Number(d.teams_scanned || 0);
+      const stalled = Number(d.stalled_count != null ? d.stalled_count : items.length);
+      const retired = Number(d.retired_count || 0);
+      metaEl.textContent = "Teams scanned: " + scanned + " · Stalled: " + stalled + " · Auto-retired threads: " + retired;
+      if (!items.length) {{
+        bodyEl.textContent = "No genuinely stalled work items detected.";
+        return;
+      }}
+      const sevRank = {{ critical: 0, high: 1, medium: 2, low: 3, info: 4 }};
+      const ranked = items.slice().sort((a, b) => (sevRank[String(a.severity || "medium").toLowerCase()] ?? 5) - (sevRank[String(b.severity || "medium").toLowerCase()] ?? 5));
+      const rows = ranked.map(it => {{
+        const sev = String(it.severity || "medium").toLowerCase();
+        const cls = (sev === "critical" || sev === "high") ? "badge-err" : (sev === "medium" ? "badge-warn" : "badge-ok");
+        const anchor = it.anchor || it.branch || it.thread_key || it.path || "-";
+        return "<tr><td><span class=\\"" + cls + "\\">" + escHtml(sev.toUpperCase()) + "</span></td>"
+          + "<td>" + escHtml(it.team || "unknown") + "</td>"
+          + "<td>" + escHtml(it.kind || "work") + "</td>"
+          + "<td class=\\"muted\\">" + escHtml(anchor) + "</td>"
+          + "<td>" + escHtml(fmtDigestAge(it)) + "</td></tr>";
+      }}).join("");
+      bodyEl.innerHTML = "<table><thead><tr><th>Severity</th><th>Team</th><th>Kind</th><th>Anchor</th><th>Age</th></tr></thead><tbody>" + rows + "</tbody></table>";
+    }})
+    .catch(() => {{
+      metaEl.textContent = "Stale-work digest unavailable";
+    }});
+}}
+loadStaleDigest();
 </script>
 </body>
 </html>
@@ -448,11 +511,16 @@ def create_dashboard_server(
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
-            snap = collect_snapshot(bdir, tfile)
-            if parsed.path == "/api/snapshot":
+            if parsed.path == "/api/stale-digest":
+                digest = _coord_stale_digest.read_stale_digest(bdir)
+                body = json.dumps(digest, indent=2).encode("utf-8")
+                ctype = "application/json; charset=utf-8"
+            elif parsed.path == "/api/snapshot":
+                snap = collect_snapshot(bdir, tfile)
                 body = json.dumps(snap, indent=2).encode("utf-8")
                 ctype = "application/json; charset=utf-8"
             else:
+                snap = collect_snapshot(bdir, tfile)
                 body = render_html(
                     snap,
                     refresh_sec=refresh_sec,
