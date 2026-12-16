@@ -1,0 +1,124 @@
+"""Regression tests for v1.5.6 --update --merge hardening preservation, Codex notes/paths, and --doctor."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from agentteams._hardening_merge import preserve_unfenced_hardening
+from agentteams.doctor import _hardening_regressions
+from agentteams.frameworks._agents_dir_rewrite import rewrite_agents_dir
+from agentteams.frameworks.codex import _READING_UNDER_ROLE_GATE
+from agentteams.frameworks.goose_recipe_merge import reconcile_extensions
+
+
+def test_preserve_claude_settings_hardening_keeps_project_denies():
+    existing = json.dumps(
+        {
+            "permissions": {
+                "deny": ["Edit(/.agentteams/**)", "Edit(/.claude/agents/**)", "Edit(/secrets/**)"]
+            },
+            "sandbox": {"filesystem": {"denyWrite": [".agentteams", ".private"]}},
+        },
+        indent=2,
+    )
+    fresh = json.dumps(
+        {
+            "permissions": {"deny": ["Edit(/.agentteams/**)"]},
+            "sandbox": {"filesystem": {"denyWrite": [".claude"]}},
+        },
+        indent=2,
+    )
+    merged, notices = preserve_unfenced_hardening("../settings.hooks.example.json", existing, fresh)
+    data = json.loads(merged)
+    assert "Edit(/.claude/agents/**)" in data["permissions"]["deny"]
+    assert "Edit(/secrets/**)" in data["permissions"]["deny"]
+    assert ".agentteams" in data["sandbox"]["filesystem"]["denyWrite"]
+    assert ".private" in data["sandbox"]["filesystem"]["denyWrite"]
+    assert ".claude" in data["sandbox"]["filesystem"]["denyWrite"]
+    assert len(notices) == 1
+    assert "preserved 4 on-disk hardening entry(ies)" in notices[0]
+
+
+def test_preserve_goose_sandbox_hardening_keeps_missing_subpaths():
+    existing = (
+        "(version 1)\n"
+        "(deny file-write*\n"
+        '  (subpath (string-append (param "WORKSPACE_ROOT") "/.agentteams"))\n'
+        '  (subpath (string-append (param "WORKSPACE_ROOT") "/.goose/recipes"))\n'
+        ")\n"
+    )
+    fresh = "(version 1)\n(allow default)\n"
+    merged, notices = preserve_unfenced_hardening("../sandbox.sb", existing, fresh)
+    assert '(subpath (string-append (param "WORKSPACE_ROOT") "/.agentteams"))' in merged
+    assert '(subpath (string-append (param "WORKSPACE_ROOT") "/.goose/recipes"))' in merged
+    assert len(notices) == 1
+    assert "preserved 2 on-disk Seatbelt write-deny subpath(s)" in notices[0]
+
+
+def test_reconcile_extensions_refuses_silent_widening_to_unscoped():
+    scoped = (
+        'version: "1.0.0"\n'
+        'title: "Team Builder"\n'
+        'description: "Builder"\n'
+        'prompt: "Build team"\n'
+        "extensions:\n"
+        "  - type: builtin\n"
+        "    name: developer\n"
+        "    available_tools: [write, edit, shell, tree]\n"
+        "instructions: |\n"
+        "  <!-- AGENTTEAMS:BEGIN content v=1 -->\n"
+        "  body\n"
+        "  <!-- AGENTTEAMS:END content -->\n"
+    )
+    unscoped = (
+        'version: "1.0.0"\n'
+        'title: "Team Builder"\n'
+        'description: "Builder"\n'
+        'prompt: "Build team"\n'
+        "extensions:\n"
+        "  - type: builtin\n"
+        "    name: developer\n"
+        "instructions: |\n"
+        "  <!-- AGENTTEAMS:BEGIN content v=1 -->\n"
+        "  body\n"
+        "  <!-- AGENTTEAMS:END content -->\n"
+    )
+    out, notices = reconcile_extensions(unscoped, scoped)
+    assert out == scoped
+    assert any("refused to widen scoped tool grants (developer)" in n for n in notices)
+
+
+def test_codex_role_gate_keeps_sandbox_mode_warning():
+    joined = "\n".join(_READING_UNDER_ROLE_GATE)
+    assert "Codex does not enforce this agent's `sandbox_mode`" in joined
+
+
+def test_rewrite_agents_dir_preserves_standalone_copilot_agent_glob():
+    line = "Never edit `.github/agents/*.agent.md` without @security clearance.\n"
+    assert rewrite_agents_dir(line, ".codex/agents") == line
+
+
+def test_doctor_hardening_regressions_flags_missing_denies_and_widened_builder(tmp_path: Path):
+    brief = {
+        "write_policy": "orchestrator-only",
+        "goose_tool_scoping": "grant",
+    }
+    (tmp_path / ".goose" / "recipes").mkdir(parents=True)
+    (tmp_path / ".claude").mkdir(parents=True)
+    (tmp_path / ".goose" / "sandbox.sb").write_text("(version 1)\n", encoding="utf-8")
+    (tmp_path / ".claude" / "settings.hooks.example.json").write_text(
+        json.dumps({"permissions": {"deny": []}, "sandbox": {"filesystem": {"denyWrite": []}}}),
+        encoding="utf-8",
+    )
+    (tmp_path / ".goose" / "recipes" / "team-builder.yaml").write_text(
+        "version: 1.0.0\ntitle: Team Builder\ndescription: x\nextensions:\n  - type: builtin\n    name: developer\ninstructions: |\n  hi\n",
+        encoding="utf-8",
+    )
+
+    lines, fails = _hardening_regressions(tmp_path, brief)
+    assert fails == 0
+    joined = "\n".join(lines)
+    assert ".goose/sandbox.sb is missing control-plane write-deny subpath(s)" in joined
+    assert ".claude/settings.hooks.example.json is missing control-plane hardening" in joined
+    assert ".goose/recipes/team-builder.yaml has widened tool grants" in joined

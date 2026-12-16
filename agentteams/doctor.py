@@ -503,6 +503,71 @@ def _android_studio(root: Path, *, platform_name: str | None = None) -> tuple[li
     return lines, 0
 
 
+def _hardening_regressions(root: Path, brief: dict) -> tuple[list[str], int]:
+    """Flag lost control-plane denies or widened Goose team-builder tool grants on disk."""
+    lines: list[str] = []
+    cpp_expected = (
+        brief.get("write_policy") == "orchestrator-only"
+        or brief.get("control_plane_protect") is True
+    )
+    if cpp_expected:
+        sb = root / ".goose" / "sandbox.sb"
+        if sb.is_file() and not sb.is_symlink():
+            sb_text = sb.read_text(encoding="utf-8", errors="replace")
+            missing_sb = [p for p in ("/.agentteams", "/.goose/recipes") if p not in sb_text]
+            if missing_sb:
+                lines.append(
+                    f"  !  WARN .goose/sandbox.sb is missing control-plane write-deny subpath(s): "
+                    f"{', '.join(missing_sb)}"
+                )
+        claude_ex = root / ".claude" / "settings.hooks.example.json"
+        if claude_ex.is_file() and not claude_ex.is_symlink():
+            try:
+                data = json.loads(claude_ex.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                data = None
+            if isinstance(data, dict):
+                deny = (data.get("permissions") or {}).get("deny") or []
+                dw = ((data.get("sandbox") or {}).get("filesystem") or {}).get("denyWrite") or []
+                missing_cl: list[str] = []
+                for req in ("Edit(/.agentteams/**)", "Edit(/.claude/agents/**)"):
+                    if req not in deny:
+                        missing_cl.append(f"permissions.deny:{req}")
+                if ".agentteams" not in dw:
+                    missing_cl.append("sandbox.filesystem.denyWrite:.agentteams")
+                if missing_cl:
+                    lines.append(
+                        f"  !  WARN .claude/settings.hooks.example.json is missing control-plane hardening: "
+                        f"{', '.join(missing_cl)}"
+                    )
+
+    grant_expected = (
+        brief.get("goose_tool_scoping") == "grant"
+        or brief.get("write_policy") == "orchestrator-only"
+    )
+    if grant_expected:
+        tb = root / ".goose" / "recipes" / "team-builder.yaml"
+        if tb.is_file() and not tb.is_symlink():
+            from agentteams.frameworks.goose_recipe_read import recipe_extension_grants
+
+            grants = {
+                item["name"]: item.get("available_tools")
+                for item in (recipe_extension_grants(tb.read_text(encoding="utf-8", errors="replace")) or [])
+                if isinstance(item, dict) and item.get("name")
+            }
+            problems: list[str] = []
+            if "developer" in grants and grants["developer"] is None:
+                problems.append("developer is unscoped (missing available_tools)")
+            if "agentteams_readfs" not in grants:
+                problems.append("agentteams_readfs extension is missing")
+            if problems:
+                lines.append(
+                    f"  !  WARN .goose/recipes/team-builder.yaml has widened tool grants "
+                    f"({'; '.join(problems)})"
+                )
+    return lines, 0
+
+
 def _ide_overlays(root: Path) -> tuple[list[str], int]:
     """Read-only multi-IDE overlay advisories (Positron, Codex, Claude)."""
     lines: list[str] = []
@@ -574,6 +639,7 @@ def run_doctor(project: str | None) -> int:
                 ("Constitutional gate", lambda: _constitutional_gate(root)),
                 ("Agent runtime (model / effort)", lambda: _agent_runtime(root, brief)),
                 ("Control-plane protection", lambda: (_control_plane_field(root, brief), 0)),
+                ("Hardening regressions", lambda: _hardening_regressions(root, brief)),
                 ("Android Studio", lambda: _android_studio(root)),
                 ("IDE overlays", lambda: _ide_overlays(root)))
     for title, section in sections:
