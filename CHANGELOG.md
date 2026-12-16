@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (preserve explicit empty `tools: []` grants across framework renders — #808)
+
+- **Claude (`agentteams/frameworks/claude.py`):** `_map_allowed_tools` now keeps an explicit empty `tools: []` list as `tools: []` without warning (and `ClaudeAdapter.render_agent_file` avoids emitting `[]` when appending MCP/WASM grants), keeps the `Read, Grep, Glob` fallback only when front matter or an inline `tools: [...]` list is missing, and fails closed (`ValueError`) when a non-empty list maps to no Claude tool.
+- **Grok, Antigravity, and Codex (`agentteams/frameworks/grok.py`, `agentteams/capability_map.py`, `agentteams/frameworks/antigravity.py`, `agentteams/frameworks/codex.py`):** `GrokAdapter` refuses explicit `tools: []` fail-closed rather than widening via Claude's fallback; `AntigravityAdapter` and `canonical_tools_for_copilot_vscode` / `canonical_to_antigravity_tools` / `canonical_tools_for_antigravity` / `antigravity_declared_tools` emit and round-trip `tools: []` (with `commandExecutionPolicy: off`) instead of widening to `read_file`; and `CodexAdapter` emits `Declared tools: none.` with `sandbox_mode = "read-only"` and `raw: {"codex": "[]"}` rather than treating `tools: []` as undeclared.
+
 ### Added (Bus Lifecycle Governance, Pointer Hardening, Provenance & Doctor Health)
 
 - **G1 — Non-lossy `is_ack_reply` lifecycle (`agentteams/_coord_lifecycle.py`, `agentteams/_coord_notify.py`, `agentteams/_coord_dispatch.py`, `agentteams/coord.py`, `agentteams/coord_daemon.py`, `agentteams/mcp_servers/coord.py`):**
