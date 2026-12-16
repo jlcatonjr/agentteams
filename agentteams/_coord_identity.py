@@ -17,6 +17,9 @@ _LOG = logging.getLogger(__name__)
 #: System-generated senders that have no inbox consumer and must never receive ack replies or DLQ bounces.
 NON_ROUTABLE_SYSTEM_SENDERS: frozenset[str] = frozenset({"coord-watchdog"})
 
+#: Default canonical agent role slug when a shared MCP server is not pinned via --agent / AGENTTEAMS_AGENT_ID.
+DEFAULT_AGENT_ROLE: str = "orchestrator"
+
 _ROLE_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,120}$")
 _INSTANCE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@-]{0,160}$")
 
@@ -303,6 +306,7 @@ def write_ack_receipt(
 __all__ = [
     "ACTIVE_SESSIONS_FILENAME",
     "AgentIdentity",
+    "DEFAULT_AGENT_ROLE",
     "NON_ROUTABLE_SYSTEM_SENDERS",
     "check_claim_owner",
     "detect_provider_from_env",

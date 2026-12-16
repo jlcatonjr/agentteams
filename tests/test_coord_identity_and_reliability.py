@@ -240,3 +240,38 @@ def test_standard_workflow_templates_integrate_bus_checking_and_agent_ids() -> N
     assert 'from_agent="repo-liaison"' in liaison
     assert 'to_agent="orchestrator"' in liaison
     assert "Two-level agent identity & lease ownership" in coord_ref
+
+
+def test_unpinned_mcp_server_guarantees_default_from_agent_and_instance_id(tmp_path: Path) -> None:
+    bus_dir = tmp_path / "bus"
+    root_a = tmp_path / "repo-a"
+    root_b = tmp_path / "repo-b"
+    root_a.mkdir()
+    root_b.mkdir()
+
+    # Neither server pins --agent; both still guarantee from_agent="orchestrator" and a minted instance_id
+    cfg_a = mcp_coord.CoordServerConfig(bus_dir=bus_dir, pinned_team="team-a")
+    cfg_b = mcp_coord.CoordServerConfig(bus_dir=bus_dir, pinned_team="team-b")
+
+    enq = mcp_coord.dispatch_tool(
+        "coord_enqueue",
+        {"recipient": "team-b", "subject": "Ping", "body": "Guaranteed identity"},
+        root_a,
+        cfg_a,
+    )
+    assert enq["from_agent"] == "orchestrator"
+    assert enq["from_instance"] == cfg_a.instance_id
+
+    inbox = mcp_coord.dispatch_tool("coord_inbox", {}, root_b, cfg_b)
+    assert inbox["agent"] == "orchestrator"
+    assert inbox["instance_id"] == cfg_b.instance_id
+
+    claimed = mcp_coord.dispatch_tool("coord_claim", {}, root_b, cfg_b)
+    assert claimed["claimed"] is True
+    assert claimed["agent"] == "orchestrator"
+    assert claimed["instance_id"] == cfg_b.instance_id
+    assert claimed["message"]["claimed_by"] == {"agent": "orchestrator", "instance_id": cfg_b.instance_id}
+
+    # Owner can ack cleanly without force
+    acked = mcp_coord.dispatch_tool("coord_ack", {"msg_id": claimed["message"]["id"], "outcome": "closed"}, root_b, cfg_b)
+    assert acked["status"] == "closed"

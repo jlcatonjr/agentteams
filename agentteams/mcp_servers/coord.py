@@ -576,7 +576,7 @@ def _dispatch_inner(
                     )
         return {
             "team": team,
-            **({"agent": agent_filter} if agent_filter else {}),
+            "agent": agent_filter or _coord_identity.DEFAULT_AGENT_ROLE,
             "instance_id": cfg.instance_id,
             "mode": "multi-team" if cfg.multi_team else "pinned",
             "count": len(items),
@@ -590,7 +590,11 @@ def _dispatch_inner(
         raw_to_agent = arguments.get("to_agent")
         raw_from_agent = arguments.get("from_agent")
         to_agent = _validate_slug(raw_to_agent, "to_agent") if raw_to_agent is not None else ""
-        from_agent = _validate_slug(raw_from_agent, "from_agent") if raw_from_agent is not None else (cfg.pinned_agent or "")
+        from_agent = (
+            _validate_slug(raw_from_agent, "from_agent")
+            if raw_from_agent is not None
+            else (cfg.pinned_agent or _coord_identity.DEFAULT_AGENT_ROLE)
+        )
         if cfg.allowed_teams is not None and recipient not in cfg.allowed_teams:
             raise ToolError(f"recipient {recipient!r} is outside --allowed-teams")
         subject = arguments.get("subject")
@@ -664,16 +668,18 @@ def _dispatch_inner(
         _ensure_bus_safe(cfg.bus_dir, team)
         try:
             claimed = _coord_bus.claim_message(
-                cfg.bus_dir, team=team, lease_seconds=lease_seconds, agent=agent_filter, instance_id=cfg.instance_id
+                cfg.bus_dir, team=team, lease_seconds=lease_seconds, agent=agent_filter,
+                claimed_by_agent=agent_filter or _coord_identity.DEFAULT_AGENT_ROLE,
+                instance_id=cfg.instance_id,
             )
         except (OSError, ValueError) as exc:
             raise ToolError(str(exc)) from None
+        active_agent = agent_filter or _coord_identity.DEFAULT_AGENT_ROLE
         if claimed is None:
-            return {"claimed": False, "team": team, "message": None}
+            return {"claimed": False, "team": team, "agent": active_agent, "instance_id": cfg.instance_id, "message": None}
         auth = _verify_authority(claimed, _root_for_team(root, cfg, team))
         return {
-            "claimed": True,
-            "team": team,
+            "claimed": True, "team": team, "agent": active_agent, "instance_id": cfg.instance_id,
             "message": _sanitize_envelope_for_client(claimed, auth),
         }
 
@@ -686,7 +692,7 @@ def _dispatch_inner(
         try:
             return _coord_bus.renew_lease(
                 cfg.bus_dir, team=team, msg_id=msg_id, extend_seconds=extend_seconds,
-                agent=cfg.pinned_agent or "", instance_id=cfg.instance_id, force=force,
+                agent=cfg.pinned_agent or _coord_identity.DEFAULT_AGENT_ROLE, instance_id=cfg.instance_id, force=force,
             )
         except (FileNotFoundError, OSError, ValueError) as exc:
             raise ToolError(str(exc)) from None
@@ -703,7 +709,7 @@ def _dispatch_inner(
             return _coord_bus.nack_message(
                 cfg.bus_dir, team=team, msg_id=msg_id, reason=reason,
                 retry_after_seconds=retry_after_seconds, permanent=permanent,
-                agent=cfg.pinned_agent or "", instance_id=cfg.instance_id, force=force,
+                agent=cfg.pinned_agent or _coord_identity.DEFAULT_AGENT_ROLE, instance_id=cfg.instance_id, force=force,
             )
         except (FileNotFoundError, OSError, ValueError) as exc:
             raise ToolError(str(exc)) from None
@@ -746,7 +752,7 @@ def _dispatch_inner(
             res = _coord_bus.ack_message(
                 cfg.bus_dir, team=team, msg_id=msg_id, receipt_dir=receipt_dir, outcome=outcome,
                 notify_sender=notify_sender, reply_body=reply_body,
-                agent=cfg.pinned_agent or "", instance_id=cfg.instance_id,
+                agent=cfg.pinned_agent or _coord_identity.DEFAULT_AGENT_ROLE, instance_id=cfg.instance_id,
                 force=_opt_bool(arguments, "force", False),
             )
         except (OSError, ValueError) as exc:

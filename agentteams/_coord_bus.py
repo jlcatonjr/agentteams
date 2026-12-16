@@ -489,6 +489,7 @@ def claim_message(
     team: str,
     lease_seconds: int = 300,
     agent: str | None = None,
+    claimed_by_agent: str = "",
     instance_id: str = "",
     now: _dt.datetime | None = None,
 ) -> dict[str, Any] | None:
@@ -529,7 +530,7 @@ def claim_message(
     for _, candidate in eligible:
         claimed = claim_specific_message(
             bus_dir, team=clean_team, msg_path=candidate, lease_seconds=lease_seconds,
-            claimed_by_agent=clean_agent or "", claimed_by_instance=instance_id,
+            claimed_by_agent=clean_agent or claimed_by_agent, claimed_by_instance=instance_id,
         )
         if claimed is not None:
             return claimed
