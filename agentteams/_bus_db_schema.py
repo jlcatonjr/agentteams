@@ -54,6 +54,8 @@ _V2_COLUMNS: tuple[tuple[str, str], ...] = (
     ("enc_version", "INTEGER NOT NULL DEFAULT 0"),
     ("to_agent", "TEXT NOT NULL DEFAULT ''"),
     ("from_agent", "TEXT NOT NULL DEFAULT ''"),
+    ("to_instance", "TEXT NOT NULL DEFAULT ''"),
+    ("from_instance", "TEXT NOT NULL DEFAULT ''"),
     ("claimed_at", "TEXT"),
     ("lease_seconds", "INTEGER"),
     ("lease_renewals", "INTEGER NOT NULL DEFAULT 0"),
