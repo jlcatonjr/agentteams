@@ -902,6 +902,11 @@ def serve_stdio(
     def _handler(tool_name: str, args: dict[str, Any], _root: Path) -> Any:
         return dispatch_tool(tool_name, args, root, cfg)
 
+    try:
+        from agentteams import _coord_runtime
+        _coord_runtime.publish_agy_runtime(cfg.bus_dir or (Path.home() / ".agentteams" / "bus"), source="mcp-coord")
+    except (OSError, ValueError) as exc:
+        _log_server_error(cfg.bus_dir, f"agy runtime publish skipped: {exc}")
     return serve(server_name, tools, _handler, effective_root, stdin=stdin, stdout=stdout)
 
 
