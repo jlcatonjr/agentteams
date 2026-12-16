@@ -182,6 +182,20 @@ def test_failure_reports_step_and_rc(tmp_path):
 
 @pytest.mark.skipif(_BASH is None or not (shutil.which("shasum") or shutil.which("sha256sum")),
                     reason="bash and a sha256 tool are required")
+def test_failed_check_inside_and_list_aborts_the_handoff(tmp_path):
+    # `set -e` ignores `test -f missing && echo x`; the step must still fail and later steps must not run.
+    spec = sh.spec_from_dict(_spec(steps=[{"title": "check", "run": "test -f missing.txt && echo present"},
+                                          {"title": "after", "run": "echo ran > after.txt"}], verify=[]))
+    result = sh.write_handoff(spec, tmp_path, week="2026-W43")
+    proc = _run(result.command, tmp_path)
+    assert proc.returncode != 0
+    status = sh.handoff_status(result.log)
+    assert (status.state, status.rc, status.step) == ("failed", 1, 1)
+    assert not (tmp_path / "after.txt").exists()
+
+
+@pytest.mark.skipif(_BASH is None or not (shutil.which("shasum") or shutil.which("sha256sum")),
+                    reason="bash and a sha256 tool are required")
 def test_command_refuses_a_script_edited_after_it_was_written(tmp_path):
     result = sh.write_handoff(sh.spec_from_dict(_spec()), tmp_path, week="2026-W43")
     result.script.write_text(result.script.read_text() + "\necho injected\n")

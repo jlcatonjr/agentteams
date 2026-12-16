@@ -129,7 +129,12 @@ def test_rendered_ux_auditor_and_reference_contract():
     assert "S-1" in agent_text and "S-8" in agent_text
 
     ref_text = rendered["references/experiential-ux.reference.md"]
-    assert "AGENTTEAMS:BEGIN content v=1" in ref_text
+    assert "AGENTTEAMS:BEGIN content v=2" in ref_text
+    assert "sha256 cce8e643989d" in ref_text
+    assert "SC 2.1.2" in ref_text and "SC 2.4.3" in ref_text
+    assert "SC 1.4.3" in ref_text and "advisory companion check" in ref_text
+    assert "Tie-break — XG-05 vs XN-02" in ref_text and "**XN-02 governs**" in ref_text
+    assert "0 audit rounds" in ref_text
     assert "provisional" in ref_text.lower()
 
     wf_text = rendered["references/orchestrator-workflows.reference.md"]

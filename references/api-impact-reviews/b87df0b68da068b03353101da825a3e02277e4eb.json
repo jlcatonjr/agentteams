@@ -1,0 +1,8 @@
+{
+  "patch_id": "b87df0b68da068b03353101da825a3e02277e4eb",
+  "commit": "e5643e9e77e5aef9637f66c000d0f573378756f4",
+  "subject": "fix(fences,emit): per-fence halt hold-back (F9-A), retrieval carry (F9-B), and S-10 worktree docs",
+  "impact": "1 modules added, 2 symbols added",
+  "note": "F9-A per-fence halt hold-back adds MergeResult.shrink_halted; _retrieval_carry is internal (_-prefixed); docs_src/cli-reference.md and agentteams.1 updated",
+  "recorded_at": "2026-12-15T19:58:32Z"
+}
