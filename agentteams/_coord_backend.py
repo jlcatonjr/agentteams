@@ -453,11 +453,15 @@ class MaildirBackend(_WaitMixin):
         return env
 
     def claim(self, *, lease_seconds: int = 300, agent: str | None = None,
+              claimed_by_agent: str = "", instance_id: str = "",
               now: _dt.datetime | None = None) -> dict[str, Any] | None:
         """Claim the highest-priority eligible ``new/`` envelope (see ``_coord_bus.claim_message``)."""
         from agentteams import _coord_bus
 
-        res = _coord_bus.claim_message(self.bus_dir, team=self.team, lease_seconds=lease_seconds, agent=agent, now=now)
+        res = _coord_bus.claim_message(
+            self.bus_dir, team=self.team, lease_seconds=lease_seconds, agent=agent,
+            claimed_by_agent=claimed_by_agent, instance_id=instance_id, now=now,
+        )
         if res is not None:
             self._notify(self.team)
         return res
@@ -507,20 +511,28 @@ class MaildirBackend(_WaitMixin):
         return res
 
     def nack(self, *, msg_id: str, reason: str, retry_after_seconds: int = 0, permanent: bool = False,
+             agent: str = "", instance_id: str = "", force: bool = False,
              now: _dt.datetime | None = None) -> dict[str, Any]:
         """NACK a claimed envelope (see ``_coord_bus.nack_message``)."""
         from agentteams import _coord_bus
 
-        res = _coord_bus.nack_message(self.bus_dir, team=self.team, msg_id=msg_id, reason=reason,
-                                      retry_after_seconds=retry_after_seconds, permanent=permanent, now=now)
+        res = _coord_bus.nack_message(
+            self.bus_dir, team=self.team, msg_id=msg_id, reason=reason,
+            retry_after_seconds=retry_after_seconds, permanent=permanent,
+            agent=agent, instance_id=instance_id, force=force, now=now,
+        )
         self._notify(self.team, str(res.get("bounced_to") or ""))
         return res
 
-    def renew(self, *, msg_id: str, extend_seconds: int = 300, now: _dt.datetime | None = None) -> dict[str, Any]:
+    def renew(self, *, msg_id: str, extend_seconds: int = 300, agent: str = "", instance_id: str = "",
+              force: bool = False, now: _dt.datetime | None = None) -> dict[str, Any]:
         """Extend a lease (see ``_coord_bus.renew_lease``)."""
         from agentteams import _coord_bus
 
-        return _coord_bus.renew_lease(self.bus_dir, team=self.team, msg_id=msg_id, extend_seconds=extend_seconds, now=now)
+        return _coord_bus.renew_lease(
+            self.bus_dir, team=self.team, msg_id=msg_id, extend_seconds=extend_seconds,
+            agent=agent, instance_id=instance_id, force=force, now=now,
+        )
 
     def expire(self, *, now: _dt.datetime | None = None) -> dict[str, Any]:
         """Dead-letter past-TTL ``new/`` envelopes (see ``_coord_bus.expire_new_messages``)."""

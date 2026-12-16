@@ -259,6 +259,12 @@ def _build_placeholder_map_for_file(
     """Build the placeholder map for a single file, merging global and per-component values."""
     # Start with all auto-resolved global placeholders
     mapping = dict(manifest["auto_resolved_placeholders"])
+    raw_team_id = str(manifest.get("team_id") or "").strip()
+    if not raw_team_id:
+        raw_team_id = re.sub(
+            r"[^a-z0-9._-]+", "-", str(mapping.get("PROJECT_NAME") or "team").strip().lower()
+        ).strip("-._") or "team"
+    mapping.setdefault("TEAM_ID", raw_team_id)
     # Rule S-10's local-repository carve-out: only what cli/s10_exempt_gate authorized, never the raw brief list, so
     # a path that skips the gate (convert, interop) renders "none" (fail-closed, the constraint-relaxing-authorizations rule). Includes the signed
     # first-party toolchain group (the constitution's First-party toolchain group section).
