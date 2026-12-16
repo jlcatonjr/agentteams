@@ -388,3 +388,28 @@ def test_watermark_refuses_off_posix(tmp_path: Path, monkeypatch: pytest.MonkeyP
     with pytest.raises(_local_db.UnsafeDatabasePathError):
         _bus_db.write_notify_watermark(tmp_path / "notify", team="alpha", pending=1, seq=1)
     assert not (tmp_path / "notify").exists()
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"msg_id": " m-1"},
+        {"msg_id": "m-1\n"},
+        {"correlation_id": "c1 "},
+        {"in_reply_to": "\tm-0"},
+        {"expires_at": " 2099-01-01T00:00:00Z"},
+        {"expires_at": "2099-01-01T00:00:00Z\n"},
+    ],
+)
+def test_encrypted_row_refuses_padded_aad_bound_ids_and_expiry(tmp_path: Path, kw: dict[str, str]) -> None:
+    args = {"msg_id": "m-1", "ts": "2026-12-15T10:00:00Z", "priority": "high", **kw}
+    with pytest.raises(_bus_db.InvalidEnvelopeError, match="AAD-bound"):
+        _bus_db.enqueue_bus_db(tmp_path / "bus.db", encryption=_ct(ver=2), **_ENC_KW, **args)
+
+
+def test_plaintext_row_still_strips_ids_and_expiry(tmp_path: Path) -> None:
+    db = tmp_path / "bus.db"
+    _bus_db.enqueue_bus_db(db, recipient="alpha", sender="beta", subject="s", body="b", msg_id=" m-1 ",
+                           correlation_id=" c1", in_reply_to="m-0 ", expires_at=" 2099-01-01T00:00:00Z ")
+    row = _state(db, "m-1")
+    assert (row["correlation_id"], row["in_reply_to"], row["expires_at"]) == ("c1", "m-0", "2099-01-01T00:00:00Z")

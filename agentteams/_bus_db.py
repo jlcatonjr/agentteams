@@ -255,12 +255,13 @@ def _canon_ts(value: Any, label: str, *, verbatim: bool) -> str | None:
     *verbatim* (an AAD-bound field of an encrypted envelope) refuses a value that is not
     already canonical, since rewriting it would break decryption.
     """
-    raw = str(value or "").strip()
+    full = str(value or "")
+    raw = full.strip()
     if not raw:
         return None
     canon = _format_utc_iso(_parse_utc_iso(raw, label))
-    if verbatim and canon != raw:
-        raise InvalidEnvelopeError(f"{label} {raw!r} is AAD-bound and not canonical ({canon!r})")
+    if verbatim and canon != full:  # compare the unstripped value: the AAD binds it as sent
+        raise InvalidEnvelopeError(f"{label} {full!r} is AAD-bound and not canonical ({canon!r})")
     return canon
 
 
@@ -297,6 +298,11 @@ def _prepare_row(
         bound = encryption is not None
         mtype = _verbatim_enum(v2.get("message_type"), "message_type", MESSAGE_TYPES, verbatim=bound)
         prio = _verbatim_enum(v2.get("priority"), "priority", PRIORITIES, verbatim=bound)
+        if bound:  # _validate_msg_id strips; an AAD-bound id must already be exact
+            for label, val in (("id", msg_id), ("correlation_id", v2.get("correlation_id")),
+                               ("in_reply_to", v2.get("in_reply_to"))):
+                if str(val or "") != str(val or "").strip():
+                    raise InvalidEnvelopeError(f"{label} {val!r} is AAD-bound and must be stored verbatim")
         artifacts = _validate_artifacts(v2.get("artifacts") or None)
         now = time.time()
         row: dict[str, Any] = {
