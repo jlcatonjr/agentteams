@@ -58,7 +58,7 @@
     "agentteams/cli/proposal_commands.py": "3a759bb63ccb66917650fd316522f23e072b8779e229188e27041447baf574e7",
     "agentteams/cli/reconcile_apply_gate.py": "886cd9ed80b62c7b451865a27eb8529d5192130526ea9d69fce9a5e045bbeac4",
     "agentteams/cli/s10_deprecation_gate.py": "2fd29753bde0b819a596826ca2fa6ff9f3bddd758764c98b5f61b1ecd2c77e61",
-    "agentteams/cli/s10_exempt_gate.py": "ca59127c2de66237ac6499a357a9be3ba99f4448264271515c50fa7c1c2a5bc1",
+    "agentteams/cli/s10_exempt_gate.py": "dee0ec20fab9b3c1e9d044bd4d442b6c16e2bdd364995c074e8a13d919a8a4d7",
     "agentteams/cli/sandbox_effects.py": "ed09dc3030153e0bf58773a380e661adf024ced183205aa6d41c3d541c897835",
     "agentteams/cli/sandbox_relaxation_gate.py": "41a51aa239d38e6379890f8af6fb82676d180cbe69fb4e345d80b5034672f415",
     "agentteams/cli/security_gate.py": "a8225dbfe0a93a57fc5d38ccf83613afa4a51ec0586ff67a23ab22eea8c0c1d6",

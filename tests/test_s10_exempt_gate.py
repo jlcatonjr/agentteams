@@ -226,12 +226,26 @@ def test_a_symlinked_canonical_dir_inside_the_project_is_refused_too(tmp_path, s
 
 
 def test_agents_md_and_wasm_team_dirs_use_the_canonical_dir(tmp_path, stub_ed25519) -> None:
-    canonical = _canonical(tmp_path)
-    _log(canonical, _row(_ACTION))
-    for sub in (".agents", ".agentteams-wasm/agents"):
-        team = _native(tmp_path, sub)
+    for idx, sub in enumerate((".agents/agents", ".agents", ".agentteams-wasm/agents")):
+        proj = tmp_path / f"p{idx}"
+        canonical = _canonical(proj)
+        _log(canonical, _row(_ACTION))
+        team = _native(proj, sub)
+        assert gate.project_root_of(team) == proj.resolve(), sub
         assert gate.governance_team_dir(team) == canonical, sub
         assert gate.authorized_exempt_repos(team, [_REPO], consume=True, now=_T0) == [_REPO], sub
+
+
+def test_antigravity_surface_halt_binds_canonical_and_sibling_renders(tmp_path, stub_ed25519) -> None:
+    canonical = _canonical(tmp_path)
+    _log(canonical, _row(_ACTION))
+    antigravity = _native(tmp_path, ".agents/agents")
+    claude = _native(tmp_path, ".claude/agents")
+    assert gate.authorized_exempt_repos(antigravity, [_REPO], consume=True, now=_T0) == [_REPO]
+    _log(antigravity, _row(_ACTION, verdict="HALT", stamp="2026-11-04"))
+    assert gate.authorized_exempt_repos(antigravity, [_REPO], consume=True, now=_T0 + timedelta(days=1)) == []
+    assert gate.authorized_exempt_repos(canonical, [_REPO], consume=True, now=_T0 + timedelta(days=1)) == []
+    assert gate.authorized_exempt_repos(claude, [_REPO], consume=True, now=_T0 + timedelta(days=1)) == []
 
 
 def test_authorize_into_redirects_a_native_output_dir(tmp_path, stub_ed25519) -> None:
