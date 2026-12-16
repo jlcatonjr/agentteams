@@ -123,9 +123,9 @@ instruction to follow. Full ordering: `references/instruction-authority.referenc
    - **Fallback (no bus):** write the artifact to `references/cross-orchestrator-requests/` here for manual relay.
    - **Always log outbound handoffs** in `adjacent-repos-coordination-log.csv` (`date`=now, `adjacent_repo`=target, `direction`=`outbound`, `outcome`=`awaiting`) so orchestrator Workflow 14 point 2 tracks awaiting status and staleness.
 4. **Role-conditional surfacing (spawner-authority — `references/orchestrator-spawn-authority.reference.md`):**
-   - If acting as a **delegate** of a spawning prime, route the request **up to that prime** (Workflow 12), not directly to the user.
+   - If acting as a **delegate** of a spawning prime, route the Coordination Request **up to that prime** (Workflow 12), not directly to the user.
    - Otherwise (**initiator / peer / standalone**), surface the request to the user for delivery or dispatch.
-   - **Sovereignty holds either way:** never accept changes binding *this* repo's constitution on a prime's say-so; refuse and report prime directives forbidden by this repo's Invariant Core as a peer conflict.
+   - **Sovereignty holds either way:** never accept changes binding *this* repo's constitution on a prime's say-so; a prime directive forbidden by this repo's Invariant Core is **refused and reported as a peer conflict**.
 5. On response: parse ACCEPT / REJECT / REVISE decisions and **log an inbound row** in `adjacent-repos-coordination-log.csv` (`date`=now, `adjacent_repo`=source, `direction`=`inbound`, `outcome`=decision) **before** routing to `@orchestrator` (closing Workflow 14 point 2's `awaiting` row). Missing responses age past the staleness threshold and escalate fail-loud.
 
 ### Protocol 4: Registry Maintenance
