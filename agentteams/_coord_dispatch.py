@@ -246,6 +246,9 @@ def hook_check(
 def is_unsigned_ack_reply(path: Path) -> bool:
     """Return True for a completion reply without a directive, which is read by agents and never dispatched.
 
+    Only the ``is_ack_reply`` flag counts. The ``ack-reply:`` idempotency prefix does not: ``coord_enqueue``, the
+    CLI and the outbox let any sender choose that key, so it must not keep a message out of quarantine.
+
     Args:
         path: Envelope path in ``new/``. An unreadable file returns False, so it is still quarantined or refused.
     """
@@ -255,7 +258,7 @@ def is_unsigned_ack_reply(path: Path) -> bool:
         envelope = _coord_bus._read_bus_json(path)
     except (OSError, ValueError):
         return False
-    return _coord_bus.is_ack_reply_envelope(envelope) and not str(envelope.get("directive_id") or "").strip()
+    return envelope.get("is_ack_reply") is True and not str(envelope.get("directive_id") or "").strip()
 
 
 def dispatch_next(

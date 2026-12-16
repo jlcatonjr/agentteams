@@ -736,7 +736,10 @@ def _dispatch_inner(
                 # The allowlist bounds every Maildir this server writes to, replies included.
                 notify_sender, reply_refused = False, "sender is outside --allowed-teams"
             else:
-                _ensure_bus_safe(cfg.bus_dir, reply_to)
+                try:
+                    _ensure_bus_safe(cfg.bus_dir, reply_to)
+                except (OSError, ValueError, ToolError) as exc:  # an unusable mailbox must not block the ack
+                    notify_sender, reply_refused = False, _coord_bus.ack_reply_failure(exc)
         receipt_dir: Path | None = None
         if write_receipt and team_root is not None:
             receipt_dir = _check_no_symlinks_under(team_root, ("references", "cross-orchestrator-requests"))

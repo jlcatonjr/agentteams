@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from agentteams import _coord_bus, _coord_dispatch, coord, coord_daemon, coord_dashboard
+from agentteams import _coord_bus, _coord_dispatch, _coord_stale_watchdog, coord, coord_daemon, coord_dashboard
 from agentteams.mcp_servers import coord as coord_mcp
 from agentteams.mcp_servers._stdio import ToolError
 
@@ -404,3 +404,74 @@ def test_daemon_with_quarantine_leaves_ack_replies_in_new(tmp_path: Path) -> Non
 def test_template_does_not_call_every_threaded_message_a_status_report() -> None:
     text = (Path(coord.__file__).parent / "templates/universal/cross-agent-coordination.reference.template.md").read_text(encoding="utf-8")
     assert "`in_reply_to` alone does not make an envelope a status report" in text
+
+
+@pytest.mark.parametrize("via_daemon", [False, True])
+def test_a_forged_ack_reply_key_is_still_quarantined(tmp_path: Path, via_daemon: bool) -> None:
+    bus = tmp_path / "bus"
+    _coord_bus.enqueue_message(
+        bus, recipient="assigner-team", sender="worker-team", subject="do this", body="b",
+        idempotency_key="ack-reply:x:closed",
+    )
+    if via_daemon:
+        coord_daemon.poll_once(
+            bus, {"assigner-team": tmp_path}, dry_run=False, quarantine_unsigned=True, grace_seconds=0
+        )
+    else:
+        _coord_dispatch.dispatch_next(bus, team="assigner-team", workspace_root=tmp_path, dry_run=False)
+    assert _inbox(bus, "assigner-team") == []
+    assert len(list((bus / "assigner-team" / "quarantine").glob("*.json"))) == 1
+
+
+def test_mcp_coord_ack_completes_when_the_senders_mailbox_is_unusable(tmp_path: Path) -> None:
+    bus = tmp_path / "bus"
+    msg_id = _coord_bus.enqueue_message(bus, recipient=WORKER, sender="lost-team", subject="s", body="b").stem
+    _coord_bus.claim_message(bus, team=WORKER)
+    (bus / "lost-team").write_text("not a folder", encoding="utf-8")
+    cfg = coord_mcp.CoordServerConfig(bus_dir=bus, pinned_team=WORKER, allowed_teams=frozenset({WORKER, "lost-team"}))
+
+    res = coord_mcp.dispatch_tool("coord_ack", {"msg_id": msg_id, "outcome": "closed"}, tmp_path, cfg)
+
+    assert (bus / WORKER / "done" / f"{msg_id}.json").is_file()
+    assert res["reply"]["notified"] is False and "could not be sent" in res["reply"]["reason"]
+    assert str(tmp_path) not in json.dumps(res)
+
+
+def test_daemon_looks_past_an_ack_reply_and_never_dead_letters_it(tmp_path: Path) -> None:
+    bus = tmp_path / "bus"
+    _reply_waiting_for_assigner(bus)
+    (reply,) = _inbox(bus, "assigner-team")
+    args: dict[str, Any] = {"dry_run": False, "grace_seconds": 0, "max_auto_turns": 0}
+    assert coord_daemon.poll_once(bus, {"assigner-team": tmp_path}, **args) == []
+    _coord_bus.enqueue_message(
+        bus, recipient="assigner-team", sender="worker-team", subject="signed", body="b", directive_id="D-1"
+    )
+    coord_daemon.poll_once(
+        bus, {"assigner-team": tmp_path}, dry_run=False, grace_seconds=0, quarantine_unsigned=True
+    )
+    assert [m["id"] for m in _inbox(bus, "assigner-team")] == [reply["id"]]
+
+
+def test_mcp_coord_ack_writes_nothing_through_a_symlinked_mailbox(tmp_path: Path) -> None:
+    bus = tmp_path / "bus"
+    msg_id = _coord_bus.enqueue_message(bus, recipient=WORKER, sender="lost-team", subject="s", body="b").stem
+    _coord_bus.claim_message(bus, team=WORKER)
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    (bus / "lost-team").symlink_to(target)
+    cfg = coord_mcp.CoordServerConfig(bus_dir=bus, pinned_team=WORKER, allowed_teams=frozenset({WORKER, "lost-team"}))
+
+    res = coord_mcp.dispatch_tool("coord_ack", {"msg_id": msg_id, "outcome": "closed"}, tmp_path, cfg)
+
+    assert res["reply"]["notified"] is False and list(target.iterdir()) == []
+
+
+@pytest.mark.parametrize(("status", "pings"), [("closed", 0), ("blocked", 1)])
+def test_stale_watchdog_pings_only_for_blocked_ack_replies(tmp_path: Path, status: str, pings: int) -> None:
+    bus = tmp_path / "bus"
+    _coord_bus.enqueue_message(
+        bus, recipient="assigner-team", sender="worker-team", subject="r", body="b", status=status, is_ack_reply=True
+    )
+    later = dt.datetime.now(dt.UTC).timestamp() + 4 * 3600
+    res = _coord_stale_watchdog.sweep_stale_sessions(bus, {"assigner-team": tmp_path}, dry_run=False, now=later)
+    assert len(res) == pings

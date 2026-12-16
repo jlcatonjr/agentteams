@@ -929,7 +929,7 @@ def ack_message(
                 to_instance=str(original.get("from_instance") or ""),
             )
             reply = {"notified": True, "to": reply_to, "id": reply_path.stem, "reason": ""}
-        except (OSError, ValueError) as exc:  # the work is finished: never redeliver it over a lost reply
+        except (OSError, RuntimeError, ValueError) as exc:  # the work is finished: never redeliver it over a lost reply
             reply["reason"] = ack_reply_failure(exc)
 
     done_path = dirs["done"] / f"{clean_id}.json"

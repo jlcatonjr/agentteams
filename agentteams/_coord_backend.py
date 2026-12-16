@@ -683,7 +683,8 @@ class BusDbBackend(_WaitMixin):
                     idempotency_key=f"{_coord_bus.ACK_REPLY_KEY_PREFIX}{clean_id}:{clean_outcome}",
                     in_reply_to=clean_id, is_ack_reply=True,
                     correlation_id=str(original.get("correlation_id") or ""), message_type="reply",
-                    from_agent=str(original.get("to_agent") or ""), to_agent=str(original.get("from_agent") or ""),
+                    from_agent=str(options.get("agent") or original.get("to_agent") or ""),
+                    to_agent=str(original.get("from_agent") or ""),
                 )
                 reply = {"notified": True, "to": reply_to, "id": str(sent["id"]), "reason": ""}
             except (OSError, ValueError) as exc:

@@ -383,6 +383,8 @@ def sweep_stale_sessions(
                     continue
                 if str(env.get("from") or "") == "coord-watchdog":
                     continue
+                if env.get("is_ack_reply") is True and env.get("status") != "blocked":
+                    continue  # it reports finished work, so nobody has to act on it
                 msg_id = str(env.get("id") or mpath.stem)
                 target_id = f"msg:{msg_id}"
                 ping_key = f"{team}:{target_id}"
