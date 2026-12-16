@@ -66,7 +66,7 @@ def test_resolve_fallback_runner_auto_prefers_claude_then_codex(
     codex = _make_executable(bin_dir / "codex")
     monkeypatch.setenv("PATH", "")
 
-    expected_claude = [str(claude), "-p", "--allowedTools", runner_mod.CLAUDE_COORD_ALLOWED_TOOLS]
+    expected_claude = [str(claude), "-p", "--allowedTools", runner_mod.CLAUDE_COORD_ALLOWED_TOOLS, "--"]
     assert resolve_fallback_runner(["auto"], extra_bin_dirs=(str(bin_dir),)) == expected_claude
     assert resolve_fallback_runner(["AUTO"], extra_bin_dirs=(str(bin_dir),)) == expected_claude
     assert "Bash" not in runner_mod.CLAUDE_COORD_ALLOWED_TOOLS

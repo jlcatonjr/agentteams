@@ -89,7 +89,7 @@ def resolve_fallback_runner(
     if len(configured) == 1 and configured[0].strip().lower() == "auto":
         claude_bin = shutil.which("claude", path=search_path)
         if claude_bin:
-            return [claude_bin, "-p", "--allowedTools", CLAUDE_COORD_ALLOWED_TOOLS]
+            return [claude_bin, "-p", "--allowedTools", CLAUDE_COORD_ALLOWED_TOOLS, "--"]
         codex_bin = shutil.which("codex", path=search_path)
         return [codex_bin, "exec"] if codex_bin else None
 
