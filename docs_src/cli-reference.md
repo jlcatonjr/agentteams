@@ -1865,7 +1865,7 @@ Statuses per `(workspace, target)`: `OK` (only fenced/generated regeneration), `
 
 **Safety:** fleet mode is non-destructive by construction. It is **merge-only** — `--overwrite`, `--prune`, `--migrate`, `--bridge-refresh`, and `--shrink-policy=allow` are rejected, and `.claude/` is only ever **bridge-merged**, never bridge-refreshed. Descriptor resolution prefers `.agentteams/brief.json` (then the root `brief.json`) over the thin `_build-description.json` stub. A brief with no `selected_archetypes` takes the stub's roster when it is loaded, so a fleet re-render keeps the agents the stub records (`agentteams/descriptor_union.py`, IM item 12).
 
-**Wave operator scripts:** multi-repository / mass-update operator scripts that orchestrate render, commit, push, and PR creation across a wave default to a **single upfront operator confirmation** for the entire wave rather than per-repository or per-phase prompts. Preserve all guardrails unchanged: agent-session refusal, interactive TTY, fail-closed input/SHA-256/CLI version verification before the confirmation prompt, holding `WARN`/`REVIEW`/`FAIL` targets for review rather than committing them blindly, and separate live operator approval per merge into `main` or `release/*`.
+**Operator scripts:** every operator-run shell script (handoff scripts, wave/batch update scripts, and standalone operator scripts) obeys the same non-interactive and single-approval contract: at most one upfront approval (running a non-destructive `sandbox_handoff` script with `confirm: false` is itself approval; prompting scripts ask a single upfront confirmation after fail-closed input, SHA-256, and CLI version verification), emit `export GIT_PAGER=cat PAGER=cat GH_PAGER=cat GIT_EDITOR=true EDITOR=true VISUAL=true GH_PROMPT_DISABLED=1` on its own standalone line right after `set -euo pipefail` (avoiding single-line `GIT_EDITOR=true git ...`), use `git --no-pager` for shown git output, pass `git commit -m` (or `-F`/`--no-edit`), pass every `gh` option on the command line, direct long output to a log, and verify the script with `python -m agentteams.sandbox_handoff check` (or `python -m agentteams.operator_script_check`) before `@security` review. Preserve all guardrails unchanged: agent-session refusal, interactive TTY for prompts, holding `WARN`/`REVIEW`/`FAIL`/`ERROR` targets for review rather than committing them blindly, and separate live operator approval per merge into `main` or `release/*`.
 
 ### `--fleet DIR`
 
@@ -2678,6 +2678,31 @@ python -m agentteams.doc_overlap --extract NAME PAGE [PAGE ...] [--yes]
   expands to its original text.
 - Exit status: 0 clean, 1 new repetition under `--check`, 2 a refused or invalid request.
 - API and the rules for a refusal: [`doc_overlap`](api-reference/doc-overlap.md).
+
+## Operator Script Helpers
+
+Two module CLIs generate and statically validate operator-run shell scripts. Both have their own exit codes;
+the table under **Exit Codes** is for the `agentteams` CLI.
+
+```
+python -m agentteams.sandbox_handoff detect [--json]
+python -m agentteams.sandbox_handoff write SPEC.json [--root DIR] [--week YYYY-Www] [--overwrite] [--json]
+python -m agentteams.sandbox_handoff status SCRIPT_OR_LOG [--json]
+python -m agentteams.sandbox_handoff check PATH [PATH ...]
+python -m agentteams.operator_script_check FILE_OR_DIR [FILE_OR_DIR ...]
+```
+
+- **`sandbox_handoff`** detects sandbox markers (`detect`), renders and hash-signs reviewable handoff scripts
+  with the standalone non-interactive export block (`write`), reads execution outcomes (`status`), and
+  delegates script verification to `operator_script_check` (`check`).
+- **`operator_script_check`** statically checks generated or hand-authored operator scripts for `PROMPTS`
+  (at most one upfront prompt; flags interactive `git commit`), `PAGER`, `EDITOR`, and `VIEWER`
+  violations without executing them.
+- Exit status (`operator_script_check` / `sandbox_handoff check`): 0 when all scripts pass (or all findings
+  carry `# operator-script-check: allow <RULE> <reason>`), 1 on unallowed findings, 2 when arguments are
+  missing or a target cannot be resolved/read.
+- API: [`sandbox_handoff`](api-reference/sandbox-handoff.md) and
+  [`operator_script_check`](api-reference/operator-script-check.md).
 
 ## Exit Codes
 

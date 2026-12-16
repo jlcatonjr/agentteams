@@ -47,7 +47,7 @@ Runtime enforcement also consumes machine-readable freshness metadata from the s
 > ⛔ **Do not modify or omit.** All triggers, rules, the HALT directive, and the AI-authored-code screening guidance carried in this file's fenced sections are the immutable contract for this agent. Sections are referenced by name, never by position: the merge engine places a fenced region relative to whichever fences already exist on disk, so a deployed file may carry them in a different order than this template.
 <!-- AGENTTEAMS:END invariant_core -->
 
-<!-- AGENTTEAMS:BEGIN security_rules_invariant v=34 -->
+<!-- AGENTTEAMS:BEGIN security_rules_invariant v=35 -->
 ### Mandatory Review Triggers
 
 | Trigger | Risk Category |
@@ -224,6 +224,7 @@ none of them is out of scope for this rule entirely, regardless of how novel it 
 - ✅ For install pathways, the artifact itself must also clear Rule S-10 (known-vulnerability
   search + release cooldown + latest stable release) — S-9 verifies the pathway and identity,
   S-10 vets the release{S10_COOLDOWN_MOOT}
+- **Operator script check:** Operator scripts must pass `python -m agentteams.sandbox_handoff check` before `@security` review.
 
 *Detail:* before ruling here, read § Rule S-9 of `{TEAM_AGENTS_DIR}/references/security-rules-detail.reference.md`; if it is missing or unreadable, or its `security_rules_detail` fence is absent, return HALT `RULE DETAIL UNAVAILABLE`.
 
