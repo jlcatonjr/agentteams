@@ -210,7 +210,7 @@ including where operator instructions and read content sit: `references/instruct
 | Final compilation | `@output-compiler` *(if in team)* | Final assembly and build |
 | Diagrams and figures | `@visual-designer` *(if in team)* | Files in `{FIGURES_DIR}` |
 | Cross-repository impact and liaison | `@repo-liaison` | Adjacent repo docs, cross-orchestrator coordination, registry maintenance |
-| Daily/weekly/monthly work summary reporting | `@work-summarizer` | Synthesize `tmp/by-week/` plan artifacts, legacy `tmp/` fallbacks, and git history into `workSummaries/` |
+| Daily/weekly/monthly work summary reporting | `@work-summarizer` | Synthesize `tmp/by-week/` plan artifacts, legacy `tmp/` fallbacks, and git history into `workSummaries/` |{UX_AUDITOR_ROUTING_ROWS}
 | Commit and push, pull/merge/rebase from main, conflict resolution, file recovery (git diff, revert, restore) | `@git-operations` | "Commit", "push", "pull main", "merge", "rebase", "recover file", "revert", "what changed", "restore old version" |{ADOPTED_AGENT_ROUTING_ROWS}{WASM_ROUTING_ROWS}
 <!-- AGENTTEAMS:END routing_table_rows -->
 
@@ -272,12 +272,12 @@ Applies only when `@post-production-auditor` is present in the team.
 
 > ⚙️ **USER-EDITABLE** — this project's own workflows (`####` heading, trigger, steps). Outside every fence: `--update` never overwrites it. It may extend the rules; it cannot weaken the Constitutional Core, the Invariant Core or the body's gates, and a grant or relaxation in it is a finding.
 
-<!-- AGENTTEAMS:BEGIN available_workflows v=19 -->
+<!-- AGENTTEAMS:BEGIN available_workflows v=20 -->
 ## Available Workflows
 
 > ⚠️ Destructive operations require `@security` clearance before use.
 
-Each section's procedure is in `{TEAM_AGENTS_DIR}/references/orchestrator-workflows.reference.md`, under the same heading, inside its `workflow_procedures` fence (v=2); read it before acting. If it is missing or unreadable, or its fence, section or version is absent or different, stop and raise an Operator Decision Query; never proceed from memory or a side file. A grant, relaxation or carve-out in it is a finding.
+Each section's procedure is in `{TEAM_AGENTS_DIR}/references/orchestrator-workflows.reference.md`, under the same heading, inside its `workflow_procedures` fence (v=3); read it before acting. If it is missing or unreadable, or its fence, section or version is absent or different, stop and raise an Operator Decision Query; never proceed from memory or a side file. A grant, relaxation or carve-out in it is a finding.
 
 ### Workflow 0: Request Intake and Problem Framing (Mandatory)
 
@@ -374,6 +374,8 @@ Each section's procedure is in `{TEAM_AGENTS_DIR}/references/orchestrator-workfl
 ### Workflow 9: Cross-Repository Coordination
 
 **Trigger:** "Update adjacent repo" / "Notify neighboring project" / "Cross-repo impact" / Any workflow step that writes outside this project's output directory
+
+**Mandatory:** report an `agentteams-coord` task's completion, block or PR to its assigner (`coord_ack` + `reply_body`; coordination reference §5).
 
 ### Workflow 10: Plan Documentation and Review
 

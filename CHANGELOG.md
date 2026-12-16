@@ -6,6 +6,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (vulnscan: launchd jobs and install guard on the isolated venv)
+
+- **`scripts/vulnscan-remediation/vulnscan-deploy.sh`, `vulnscan-install-guard.sh`.** Closes items 3–4 of 2026-W50-agentteams-vulnscan-venv-isolation. The daily and catch-up plists bake the interpreter that ran `schedule install`, so jobs installed from the interactive CLI kept running the shared `~/.local/pipx/venvs/agentteams`. `--with-scripts` now re-installs them (`schedule install --apply`) from `~/.local/pipx/venvs/agentteams-vulnscan`; without it the deploy warns about each stale plist or installed runner script. The install guard refuses a job whose `PY` is not the isolated venv's interpreter (`AGENTTEAMS_VULNSCAN_VENV` override). Default path documented in the walkthrough; regression tests in `tests/test_vulnscan_venv_isolation.py`.
+### fixed (Goose team-builder grant scoping and cross-framework control-plane protection)
+
+- **Native Goose `team-builder.yaml` grant scoping (`frameworks/goose.py`, `templates/builder/team-builder-goose.template.md`).** `GooseAdapter.render_builder_file` now honors `goose_tool_scoping: "grant"` even when `write_policy` is disabled or scoped away via `write_policy_frameworks`, and `team-builder-goose.template.md` declares `tools: ['read', 'edit', 'search', 'execute', 'todo']` — preventing native `--framework goose --update` from widening a `--sync`-projected `team-builder.yaml` back to unscoped `developer`.
+- **Shared `.agentteams` control-plane protection across `write_policy_frameworks` (`analyze.py`).** When `brief.write_policy == "orchestrator-only"` is active on sibling frameworks via `write_policy_frameworks`, native renders of excluded frameworks (e.g., Goose or Claude when `write_policy_frameworks: ["codex"]`) now set `control_plane_protect: True`, keeping `.goose/sandbox.sb` (`/.agentteams`, `/.goose/recipes`) and Claude `denyWrite`/`Edit` rules aligned with `--sync` (fail-closed).
+- **Unfenced merge hardening preservation (`_hardening_merge.py`, `emit.py`, `frameworks/goose_recipe_merge.py`).** `--update --merge` now union-preserves project-added `permissions.deny` / `sandbox.filesystem.denyWrite` entries in `.claude/settings.hooks.example.json` and missing `WORKSPACE_ROOT` write-deny subpaths in `.goose/sandbox.sb` (with operator notices), and `reconcile_extensions` refuses to silently widen scoped `available_tools` to unscoped grants or drop `agentteams_readfs`.
+- **Codex role-gate warning & cross-surface glob preservation (`frameworks/codex.py`, `frameworks/_agents_dir_rewrite.py`).** `_READING_UNDER_ROLE_GATE` retains the explicit `sandbox_mode` non-enforcement warning, and `_OTHER_SURFACE_RE` preserves standalone `.github/agents/*.agent.md` globs from being rewritten to `.codex/agents/*.agent.md`.
+- **`--doctor` hardening regression checks (`doctor.py`).** Added a `Hardening regressions` section flagging missing `.goose/sandbox.sb` control-plane denies, missing `.claude/settings.hooks.example.json` `deny`/`denyWrite` entries, and widened `.goose/recipes/team-builder.yaml` tool grants.
+
+### Added (`ux-auditor` archetype & experiential-UX pattern catalogue reference)
+
+- **Shipped `ux-auditor` domain archetype and conditional `references/experiential-ux.reference.md` (`agentteams/templates/domain/ux-auditor.template.md`, `agentteams/templates/universal/experiential-ux.reference.template.md`, `agentteams/analyze.py`, `agentteams/output_plan.py`, `agentteams/schemas/project-description.schema.json`).** Added a read-only (`tools: ['read', 'search']`, `user-invocable: false`) UX auditor backed by the provisional experiential-UX pattern catalogue (`XA` WCAG 2.2 A/AA as S1, `XE-01`–`XE-05` interim S2 cap with mandatory `@security` routing). Selected via explicit `user_facing_surfaces` opt-in in the brief or guarded UI-surface + interaction keyword co-occurrence (`html`, `report`, and `cli` alone never select it), implying `technical-validator`. Emits the reference and conditional orchestrator, workstream-expert (`ux_brief`), workflow-gate, and terse-mode hooks only when `ux-auditor` is selected, keeping non-UX teams byte-identical. Registered in `audit_agent_contract._UNTRUSTED_CONTENT_READERS`, `audit._CONDITIONAL_ARCHETYPES`, `graph`, `graph_inputs`, `manifest_format`, `gate_catch_ledger`, and `template-chapter-audit.csv`, and bound `references/docs-site-ux-rubric.reference.md` §7–§8 to the shipped archetype.
+
+### Changed (coord: completion notification on `coord_ack` and `STALE` badge, hardened on top of 1.6.0)
+
+- **`coord_ack` notifies the assigning team (`_coord_bus.ack_message`, `coord ack --notify-sender/--no-notify-sender --reply-body`, MCP `coord_ack` `notify_sender` / `reply_body`).** An ack with outcome `resolved-pending-merge`, `closed` or `blocked` now enqueues a `0600` completion reply to the sender, carrying the original `handoff_id`, `in_reply_to`, `is_ack_reply: true` and the idempotency key `ack-reply:<msg_id>:<outcome>`. An ack reply, a self-addressed message, and (on the MCP server) a sender outside `--allowed-teams` get no reply; the result's `reply` field says which happened. `notify_sender=False` opts out; `notify_sender=True` replies for any outcome. The `coord_ack` tool description, the `agentteams-coord` MCP manifest and the IDE overlay guidance now say that `coord_ack` can write this one reply outside the team. **Behaviour change:** an ack that used to be silent now writes one envelope to the sender's `new/`.
+- **Mandatory Completion Notification rule in generated teams (`cross-agent-coordination.reference.template.md` `bilateral_handoff_protocol` `v=3`, `orchestrator.template.md` `available_workflows` `v=20`, `orchestrator-workflows.reference.template.md` `workflow_procedures` `v=3`).** A team that completes, is blocked on, or opens a PR for a task assigned over `agentteams-coord` must notify the assigning team before closing the turn. An ack reply or other status report is not a task and is never answered.
+- **`STALE` badge in `coord_dashboard`.** A team whose oldest unclaimed task in `new/` is older than 15 minutes is flagged in the table, the header and `/api/snapshot`. Unclaimed ack replies do not count. The threshold is set by `stale_after_seconds`, or by `--stale-minutes` on `python3 -m agentteams.coord_dashboard`; `agentteams --coord-dashboard` always uses 15 minutes. Queue age is now read from the enqueue time in the message id, so reclaimed leases no longer reset it.
+
+### Fixed
+
+- **`agentteams --enable-coord` writes a portable `.mcp.json` coord entry (`agentteams/cli/enable_coord.py`).**
+  The Claude `.mcp.json` `agentteams-coord` entry now uses the launch command of
+  `agentteams/templates/mcp/agentteams-coord.json` (`agentteams --serve-mcp coord --project .`) with the team
+  pinned through `AGENTTEAMS_COORD_TEAM`, instead of `sys.executable` (an absolute interpreter path that leaked a
+  home path into a file that may be committed). An existing entry in the old form is replaced in place,
+  idempotently, and other servers are kept. New public helper `coord_mcp_entry(team_id)`.
+
+### Added (`--enable-coord`: live Antigravity MCP config)
+
+- **`agentteams --enable-coord` now writes Antigravity's live coord MCP entry.** For each repository with an
+  `.agents/` directory it merges `agentteams-coord` into `.agents/mcp_config.json`, using the launch command of
+  `agentteams/templates/mcp/agentteams-coord.json` (`agentteams --serve-mcp coord --project .`, with
+  `AGENTTEAMS_COORD_TEAM`). No interpreter or home path, symlinks refused, `--dry-run` honoured, other servers kept,
+  idempotent. New public helper `antigravity_coord_mcp_entry`. The Antigravity plugin bundle stays deferred.
+
+### fixed (instruction budget scan: unreadable files are reported, not counted as 0 bytes)
+
+- `budget.scan_instruction_budgets` (used by `--doctor`) now reports a root `AGENTS.md` or `.agents/rules/*.md`
+  file it cannot read as a warning finding. Before, it counted the file as 0 bytes and said nothing, so an
+  unreadable oversized file passed the size check.
+- `budget.agents_md_budget_warning` raises `TypeError` when `text` is not a string, and its docstring now says
+  that an authorization fence ending past the budget fails generation (#764).
+
 ## [1.6.0] - 2026-12-15
 
 ### Added (coord Protocol v2 Phase A, persistent task-owner sessions, 3h/5m stale-session watchdog & post-production validator)
@@ -23,6 +69,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Hardened `coord_dashboard` active/last-used IDE launcher (`agentteams/_ide_launcher.py`, `agentteams/coord_dashboard.py`, `--coord-dashboard`, `--coord-dashboard-port`, `--coord-dashboard-no-open`).** Replaced hardcoded Antigravity/VS Code AppleScript focus with an immutable 10-IDE `IDE_REGISTRY` (`antigravity`, `vscode`, `android-studio`, `positron`, `codex`, `claude`, `goose`, `grok`, `cursor`, `zed`), Tier (a) OS window/app z-order active IDE detection skipping browsers, Tier (b) atomic `0600` `~/.agentteams/bus/.last-ide.json` MRU (`O_NOFOLLOW`, `fstat` UID/mode/4 KiB cap) + OS last-used fallback + UI selector override, and loopback-only `POST /api/focus` enforcing `Host`, `Origin`, per-session `X-Coord-CSRF`, `Content-Type: application/json`, and canonical `realpath` fleet-repo equality.
 - **Generalized `--ide <target>` inert overlay registry (`agentteams/ide_overlays.py`).** Subsumes `ide_android_studio.py` (`--ide android-studio`) and adds Wave 1 (`positron`, `codex`) and Wave 2 (`claude`, `goose`, `grok`) inert `*.agentteams.example*` overlays with read-only `coord-read` + `coord_inbox`/`coord_verify_authority` on IDE-global examples, cross-project exposure warnings, and `--doctor` advisories.
+### changed (AGENTS.md: governance sections first, so Antigravity's 24,000-byte read limit keeps the authorization rules)
+
+- `copilot-instructions.template.md` now puts the generator-fixed governance first, right after the title:
+  `constitutional_core`, the Constitutional Rules (the fenced `constitutional_rules_baseline` in a root
+  `AGENTS.md`), the four authorization fences (`toolchain_group_rule`, `github_management_rule`,
+  `dev_merge_rule`, `session_work_rule`) and `governed_workspace_term`. The brief-derived sections (overview,
+  directories, outputs, roster, tone, authority, source repositories), Style Rules and Project-Specific Rules
+  follow. The SECTION MANIFEST comment moved from the top to after the governance block.
+- Fence text is unchanged byte for byte (`constitutional_core` included), and no fence's `v=` changed: the
+  fence conventions raise `v=` for a content revision, and nothing reads `v=` for position.
+- On the five example teams, `session_work_rule` used to end at 26.8 to 29.0 KB, so Antigravity lost it. It now
+  ends at about 19.8 KB, and `governed_workspace_term` at about 20.7 KB. The total size is unchanged (the
+  reference team is still 28,529 B).
+- Generation now fails, before writing anything, when a rendered root `AGENTS.md` has an authorization fence
+  that ends past 24,000 bytes (`budget.authorization_fence_errors`). The total-size warning above 24,000 bytes
+  stays a warning.
+- The agents-md target still strips the SECTION MANIFEST comment, wherever it sits.
+
+**Migration.** Every deployed team reports template drift for its instruction file until it is updated.
+`--update --merge` does not reorder sections in an existing file: it replaces each fence's body in place, and
+adds only missing fences at their render position (`fences._insert_section_at_render_position`, "existing
+content is never reordered"). A deployed `AGENTS.md` therefore keeps its old order, and its authorization fences
+past 24,000 bytes, after a merge. The new hard error checks only the fresh render, so it does not block that
+update. To get the new order, move the governance fences up by hand (whole fences, markers included), or save
+the file's Project-Specific Rules text, remove the file and regenerate it.
 
 ### changed (mass/wave update operator scripts: single upfront approval default)
 

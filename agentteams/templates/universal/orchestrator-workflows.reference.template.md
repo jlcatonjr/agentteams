@@ -8,7 +8,7 @@ SECTION MANIFEST — orchestrator-workflows.reference.template.md
 | project_workflow_notes | USER-EDITABLE | Project notes; carry no workflow authority              |
 -->
 
-<!-- AGENTTEAMS:BEGIN workflow_procedures v=2 -->
+<!-- AGENTTEAMS:BEGIN workflow_procedures v=3 -->
 `@orchestrator` reads a section of this file, under the heading its own body's Available Workflows index names, before acting on that workflow. The index keeps each heading, its trigger and its highest-priority safety gates. Under C-4 this fenced section is Tier 4: it may add conditions to a body rule and cannot grant, relax or carve out anything, or remove, narrow or defer an obligation. The Project notes section keeps its own tier.
 
 Routing into these workflows (the body's Domain Agent Routing table keeps the domain agents):
@@ -367,7 +367,7 @@ carry an appended handoff:
 6. *(If `@cohesion-repairer` in team)* Invoke `@cohesion-repairer` → repair within-section cohesion failures
 7. *(If `@style-guardian` in team)* Invoke `@style-guardian` → three-priority style audit
 8. Invoke `@conflict-auditor` → verify consistency with existing deliverables
-9. → **Post-Deliverable Retrospective**
+9. → **Post-Deliverable Retrospective**{UX_AUDIT_WF1_NOTE}
 
 ### Workflow 2: Revise a Deliverable
 
@@ -380,7 +380,7 @@ carry an appended handoff:
 5. *(If `@style-guardian` in team)* Invoke `@style-guardian` → audit style consistency
 6. Invoke `@conflict-auditor` → verify no new contradictions introduced
 7. *(If `@reference-manager` in team)* Invoke `@reference-manager` → verify all references still resolve
-8. → **Post-Deliverable Retrospective**
+8. → **Post-Deliverable Retrospective**{UX_AUDIT_GATE_SECTION}
 
 ### Workflow 3: Technical Accuracy Audit
 
@@ -448,6 +448,7 @@ carry an appended handoff:
 **Trigger:** "Update adjacent repo" / "Notify neighboring project" / "Cross-repo impact" / Any workflow step that writes outside this project's output directory
 
 - File-backed handoffs across sessions, harnesses, or repositories follow `references/cross-agent-coordination.reference.md` and `references/handoff-request.template.md`.
+- **Completion notification (mandatory).** When a task assigned through `agentteams-coord` is completed, blocked, or has a PR open, notify the assigning team before closing the turn. Use `coord_ack` with outcome `resolved-pending-merge`, `closed` or `blocked` and a `reply_body` (commit or PR, verification result, or the blocker). If the result's `reply.notified` is false, send a `coord_enqueue` carrying the same `handoff_id` instead. An ack reply or other status report is not a task: never answer it. Detail: `references/cross-agent-coordination.reference.md` §5, "Mandatory Completion Notification".
 
 1. Invoke `@repo-liaison` → Protocol 1 (Assess Cross-Repository Impact); receive Impact Report
 2. Review Impact Report — decide which updates are approved

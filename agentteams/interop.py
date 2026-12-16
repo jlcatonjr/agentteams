@@ -25,7 +25,10 @@ from agentteams import write_policy as _write_policy
 from agentteams.frameworks.base import FrameworkAdapter as _FrameworkAdapter
 from agentteams.frameworks.registry import FRAMEWORKS as _ADAPTERS
 from agentteams.projection_marker import mark_interop_projection, write_projection_marker  # noqa: F401
-from agentteams.yaml_frontmatter import parse_yaml_front_matter as _parse_yaml_front_matter
+from agentteams.yaml_frontmatter import (
+    parse_yaml_front_matter as _parse_yaml_front_matter,
+    unquote_yaml_scalar,
+)
 
 _INSTRUCTIONS_NAMES = {"copilot-instructions.md", "CLAUDE.md", "AGENTS.md"}
 # Subdirectories under (or beside) an agents dir whose .md files are NOT agents:
@@ -919,10 +922,10 @@ def _frontmatter_value(content: str, key: str) -> str:
     yaml_text, _ = _parse_yaml_front_matter(content)
     if yaml_text is None:
         return ""
-    m = re.search(rf"^{re.escape(key)}:\s*(.+?)\s*$", yaml_text, re.MULTILINE)
+    m = re.search(rf"^{re.escape(key)}:[ \t]*(.+?)[ \t]*$", yaml_text, re.MULTILINE)
     if not m:
         return ""
-    return m.group(1).strip().strip('"').strip("'")
+    return unquote_yaml_scalar(m.group(1))
 
 
 # A.3/A.4 helpers extracted to interop_helpers.py (CH-07 module-size compliance)

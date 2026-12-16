@@ -76,6 +76,8 @@ def test_the_manifest_carries_the_field_only_when_true():
 def test_non_boolean_refused_at_manifest_build(bad):
     with pytest.raises(ValueError, match=FIELD):
         analyze.build_manifest(_brief(bad), framework="claude")
+    with pytest.raises(ValueError, match=FIELD):
+        analyze.build_manifest(_brief(bad, **_RESEARCHTEAM), framework="claude")
 
 
 def _write_brief(root: Path, data: dict) -> None:
@@ -144,28 +146,33 @@ _RESEARCHTEAM = {"write_policy": "orchestrator-only", "write_policy_frameworks":
 
 
 def test_researchteam_shape_claude_gets_the_denies_without_narrowing(linux):
-    manifest = analyze.build_manifest(_brief(True, **_RESEARCHTEAM), framework="claude")
-    assert "write_policy" not in manifest  # no orchestrator-only tool narrowing on claude
-    settings = _claude_settings(manifest)
-    assert _cp_rules_present(settings)
-    assert not any(r in settings["permissions"]["deny"] for r in _LEDGER_ONLY)
-    assert ".agentteams-status" not in settings["sandbox"]["filesystem"]["denyWrite"]
-    assert not _cp_rules_present(_claude_settings(analyze.build_manifest(_brief(**_RESEARCHTEAM), framework="claude")))
+    for field in (True, _ABSENT, False):
+        manifest = analyze.build_manifest(_brief(field, **_RESEARCHTEAM), framework="claude")
+        assert "write_policy" not in manifest  # no orchestrator-only tool narrowing on claude
+        settings = _claude_settings(manifest)
+        assert _cp_rules_present(settings)
+        assert not any(r in settings["permissions"]["deny"] for r in _LEDGER_ONLY)
+        assert ".agentteams-status" not in settings["sandbox"]["filesystem"]["denyWrite"]
+    assert not _cp_rules_present(_claude_settings(analyze.build_manifest(_brief(), framework="claude")))
 
 
 def test_researchteam_shape_goose_gets_the_seatbelt_deny_on_darwin(monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr("agentteams.frameworks._goose_sandbox_emit.is_sandbox_capable", lambda *a, **k: True)
 
-    def profile(field: object) -> str:
-        files = dict(goose_sandbox_output_files(analyze.build_manifest(_brief(field, **_RESEARCHTEAM), framework="goose")))
+    def profile(field: object, **extra) -> str:
+        files = dict(goose_sandbox_output_files(analyze.build_manifest(_brief(field, **extra), framework="goose")))
         return next(v for k, v in files.items() if k.endswith("sandbox.sb"))
 
-    on, off = profile(True), profile(_ABSENT)
-    for rel in (".agentteams", ".goose/recipes"):
-        assert _seatbelt_path_expr(rel) in on and _seatbelt_path_expr(rel) not in off
-    assert _seatbelt_path_expr(".agentteams-status") not in on
-    assert profile(False) == off
+    on = profile(True, **_RESEARCHTEAM)
+    absent_rt = profile(_ABSENT, **_RESEARCHTEAM)
+    false_rt = profile(False, **_RESEARCHTEAM)
+    plain_off = profile(_ABSENT)
+    for sb in (on, absent_rt, false_rt):
+        for rel in (".agentteams", ".goose/recipes"):
+            assert _seatbelt_path_expr(rel) in sb and _seatbelt_path_expr(rel) not in plain_off
+        assert _seatbelt_path_expr(".agentteams-status") not in sb
+    assert absent_rt == on and false_rt == on
 
 
 def test_codex_output_unchanged_by_the_field(linux):

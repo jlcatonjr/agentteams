@@ -60,6 +60,7 @@ from agentteams.project_notes import _ensure_project_notes_section, _is_agent_do
 # Backup subsystem extracted to agentteams/backup.py (CH-07); re-exported so
 # cli/, build_team, drift, and tests resolve emit.<symbol> unchanged.
 from agentteams.frameworks.structural_merge import post_merge_structural
+from agentteams._hardening_merge import preserve_unfenced_hardening
 from agentteams.frameworks.codex import write_checked
 from agentteams.learned_blocks import carry_learned_block
 from agentteams._emit_build_state import _unmodified_since_build  # noqa: F401  (tests use emit.*)
@@ -298,6 +299,12 @@ def emit_all(
         dry_run=dry_run,
         dry_run_report=DryRunReport() if dry_run else None,
     )
+    from agentteams.budget import authorization_fence_errors
+
+    # Hard error, before any write: an authorization fence Antigravity would cut off (total size only warns).
+    result.errors.extend(authorization_fence_errors(rendered_files))
+    if result.errors:
+        return result
 
     # Check for existing files before writing anything (only relevant for
     # overwrite path — merge handles its own existence check per-file)
@@ -407,6 +414,10 @@ def emit_all(
                 # Mirror the real path: machine-managed maps full-replace in merge, carrying user regions (#533).
                 normalized_content = _merge_carry(rel_path, existing_text, normalized_content,
                                                   result.dry_run_report.notices, discard=discard_user_regions, dry_run=True)
+                normalized_content, _hardening_notices = preserve_unfenced_hardening(
+                    rel_path, existing_text, normalized_content
+                )
+                result.dry_run_report.notices.extend(_hardening_notices)
                 if existing_text == normalized_content:
                     entry.action = "UNCHANGED"
                 else:
@@ -606,6 +617,10 @@ def emit_all(
             if _is_machine_managed_merge_overwrite_path(rel_path, normalized_content, existing_text):
                 normalized_content = _merge_carry(rel_path, existing_text, normalized_content, result.errors,
                                                   discard=discard_user_regions)
+                normalized_content, _hardening_notices = preserve_unfenced_hardening(
+                    rel_path, existing_text, normalized_content
+                )
+                result.notices.extend(_hardening_notices)
                 if existing_text == normalized_content:
                     result.unchanged.append(str(target))
                 else:

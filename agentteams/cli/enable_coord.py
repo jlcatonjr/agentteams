@@ -9,9 +9,14 @@ Idempotently:
    ``.claude/settings.json``, ``SessionStart`` / ``PreInvocation`` into
    ``~/.gemini/config/hooks.json``, and ``.github/hooks/agentteams-coord.json``.
 4. Ensures ``~/.gemini/config/rules/agentteams-coord.md`` has ``trigger: always_on``.
-5. Emits per-workspace ``--team <slug> --root .`` MCP config (``.mcp.json``) where
-   requested (hard POLA, eliminates ``coord_wait`` head-of-line blocking) and
+5. Emits per-workspace ``.mcp.json`` with the portable ``agentteams --serve-mcp coord --project .``
+   launch command and the team pinned through ``AGENTTEAMS_COORD_TEAM`` (no interpreter or home path)
+   where requested (hard POLA, eliminates ``coord_wait`` head-of-line blocking) and
    ``--team-roots-file ~/.agentteams/teams.json`` for global ``--multi-team`` hosts.
+6. Merges a live ``agentteams-coord`` entry into Antigravity's workspace MCP config
+   (``.agents/mcp_config.json``) when the repository already has an ``.agents/``
+   directory, using the portable launch command from
+   ``agentteams/templates/mcp/agentteams-coord.json`` (no interpreter or home paths).
 """
 
 from __future__ import annotations
@@ -223,13 +228,42 @@ def _ensure_agy_rule_always_on(
     return {"path": str(agy_rule_path), "changed": True, "action": "added-frontmatter"}
 
 
+def coord_mcp_entry(team_id: str) -> dict[str, Any]:
+    """Return the portable ``agentteams-coord`` ``mcpServers`` entry for one team.
+
+    Uses the launch command of ``agentteams/templates/mcp/agentteams-coord.json``
+    (``agentteams --serve-mcp coord``) plus ``--project .`` and ``AGENTTEAMS_COORD_TEAM``. It carries no
+    interpreter path, home path or secret, so a repository may commit the file that holds it.
+
+    Args:
+        team_id: The team slug to pin the server to.
+
+    Returns:
+        The ``mcpServers`` entry as a dict.
+
+    Raises:
+        ValueError: If ``team_id`` is not a valid team slug.
+    """
+    slug = validate_team_slug(team_id, "team_id")
+    return {
+        "command": "agentteams",
+        "args": ["--serve-mcp", "coord", "--project", "."],
+        "env": {"AGENTTEAMS_COORD_TEAM": slug},
+    }
+
+
 def _emit_workspace_mcp_config(
     repo_root: Path,
     team_id: str,
     *,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Emit per-workspace ``.mcp.json`` pinning ``--team <team_id> --root .`` (R3)."""
+    """Merge the portable ``agentteams-coord`` entry into per-workspace ``.mcp.json`` (R3).
+
+    An existing entry in the older absolute-interpreter form (``<python> -m agentteams.mcp_servers.coord
+    --team <slug> --root .``) is replaced in place. Other servers and keys are kept, and the file is
+    written only when the entry differs.
+    """
     mcp_path = repo_root / ".mcp.json"
     if mcp_path.is_symlink():
         raise ValueError(f"refusing symlink: {mcp_path}")
@@ -243,23 +277,73 @@ def _emit_workspace_mcp_config(
     if not isinstance(servers, dict):
         raise ValueError(f"{mcp_path} 'mcpServers' must be a JSON object")
 
-    desired = {
-        "command": sys.executable,
-        "args": [
-            "-m",
-            "agentteams.mcp_servers.coord",
-            "--team",
-            team_id,
-            "--root",
-            ".",
-        ],
-    }
+    desired = coord_mcp_entry(team_id)
     changed = servers.get("agentteams-coord") != desired
     if changed:
         servers["agentteams-coord"] = desired
         if not dry_run:
             _atomic_write_text(mcp_path, json.dumps(data, indent=2) + "\n")
     return {"path": str(mcp_path), "changed": changed}
+
+
+#: Antigravity's workspace MCP config, relative to the repository root (see ``FORMAT_SPECS["antigravity"]``).
+ANTIGRAVITY_MCP_CONFIG_REL = Path(".agents") / "mcp_config.json"
+
+
+def antigravity_coord_mcp_entry(team_id: str) -> dict[str, Any]:
+    """Return the live Antigravity ``agentteams-coord`` MCP server entry for one team.
+
+    Uses the portable launch command and arguments of ``agentteams/templates/mcp/agentteams-coord.json``
+    (``agentteams --serve-mcp coord``) plus ``--project .`` and ``AGENTTEAMS_COORD_TEAM``, matching the
+    inert example the Antigravity adapter emits. It carries no interpreter path, home path or secret, so
+    the file is safe to commit.
+
+    Args:
+        team_id: The team slug to pin the server to.
+
+    Returns:
+        The ``mcpServers`` entry as a dict.
+
+    Raises:
+        ValueError: If ``team_id`` is not a valid team slug.
+    """
+    return coord_mcp_entry(team_id)
+
+
+def _emit_antigravity_mcp_config(
+    repo_root: Path,
+    team_id: str,
+    *,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Merge the live ``agentteams-coord`` entry into ``.agents/mcp_config.json``.
+
+    Skipped when the repository has no ``.agents/`` directory (no Antigravity team there). Other servers
+    and keys in an existing file are kept; the write happens only when the entry differs.
+    """
+    agents_dir = repo_root / ".agents"
+    mcp_path = repo_root / ANTIGRAVITY_MCP_CONFIG_REL
+    if agents_dir.is_symlink():
+        raise ValueError(f"refusing symlink: {agents_dir}")
+    if not agents_dir.is_dir():
+        return {"path": None, "changed": False, "action": "skipped-no-agents-dir"}
+    if mcp_path.is_symlink():
+        raise ValueError(f"refusing symlink: {mcp_path}")
+    data: dict[str, Any] = {}
+    if mcp_path.is_file():
+        data = json.loads(mcp_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError(f"{mcp_path} must contain a JSON object")
+    servers = data.setdefault("mcpServers", {})
+    if not isinstance(servers, dict):
+        raise ValueError(f"{mcp_path} 'mcpServers' must be a JSON object")
+    desired = antigravity_coord_mcp_entry(team_id)
+    changed = servers.get("agentteams-coord") != desired
+    if changed:
+        servers["agentteams-coord"] = desired
+        if not dry_run:
+            _atomic_write_text(mcp_path, json.dumps(data, indent=2) + "\n")
+    return {"path": str(mcp_path), "changed": changed, "action": "merged" if changed else "unchanged"}
 
 
 def _backfill_brief_team_id(
@@ -347,6 +431,11 @@ def enable_coord_fleet(
             if emit_workspace_mcp
             else {"path": None, "changed": False}
         )
+        agy_mcp_res = (
+            _emit_antigravity_mcp_config(root, team_id, dry_run=dry_run)
+            if emit_workspace_mcp
+            else {"path": None, "changed": False}
+        )
         updated_map[team_id] = root
 
         repo_reports.append({
@@ -357,6 +446,7 @@ def enable_coord_fleet(
             "claude_hooks": claude_res,
             "copilot_hooks": copilot_res,
             "workspace_mcp": mcp_res,
+            "antigravity_mcp": agy_mcp_res,
         })
 
     if updated_map and not dry_run:
@@ -397,4 +487,4 @@ def run_enable_coord_cli(args: Any) -> int:
     return 0
 
 
-__all__ = ["enable_coord_fleet", "run_enable_coord_cli"]
+__all__ = ["antigravity_coord_mcp_entry", "enable_coord_fleet", "run_enable_coord_cli"]

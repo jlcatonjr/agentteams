@@ -37,7 +37,11 @@ def test_sh1_enable_coord_emits_and_upgrades_to_sys_executable(tmp_path: Path) -
     res = enable_coord_fleet([repo], home_dir=home)
     assert res["repos"][0]["claude_hooks"]["changed"] is True
     mcp_cfg = json.loads((repo / ".mcp.json").read_text(encoding="utf-8"))
-    assert mcp_cfg["mcpServers"]["agentteams-coord"]["command"] == sys.executable
+    assert mcp_cfg["mcpServers"]["agentteams-coord"] == {
+        "command": "agentteams",
+        "args": ["--serve-mcp", "coord", "--project", "."],
+        "env": {"AGENTTEAMS_COORD_TEAM": "demo"},
+    }
     updated_claude = json.loads(claude_settings.read_text(encoding="utf-8"))
     assert sys.executable in updated_claude["hooks"]["SessionStart"][0]["hooks"][0]["command"]
 
@@ -87,3 +91,33 @@ def test_sh4_outbox_drain_pins_sender_and_moves_to_sent(tmp_path: Path) -> None:
     assert len(beta_new) == 1
     env = _coord_bus._read_bus_json(beta_new[0])
     assert env["from"] == "alpha"
+
+
+def test_enable_coord_mcp_json_upgrades_absolute_entry_in_place(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    repo = tmp_path / "demo"
+    (repo / ".agentteams").mkdir(parents=True)
+    (repo / ".agentteams" / "brief.json").write_text(json.dumps({"team_id": "demo"}), encoding="utf-8")
+    old_entry = {
+        "command": "/opt/example-venv/bin/python",
+        "args": ["-m", "agentteams.mcp_servers.coord", "--team", "demo", "--root", "."],
+    }
+    other = {"command": "other-server", "args": []}
+    (repo / ".mcp.json").write_text(
+        json.dumps({"mcpServers": {"other": other, "agentteams-coord": old_entry}, "extra": 1}),
+        encoding="utf-8",
+    )
+
+    res = enable_coord_fleet([repo], home_dir=home)
+    assert res["repos"][0]["workspace_mcp"]["changed"] is True
+    text = (repo / ".mcp.json").read_text(encoding="utf-8")
+    cfg = json.loads(text)
+    assert cfg["extra"] == 1
+    assert cfg["mcpServers"]["other"] == other
+    assert cfg["mcpServers"]["agentteams-coord"]["command"] == "agentteams"
+    assert sys.executable not in text and "example-venv" not in text
+
+    res2 = enable_coord_fleet([repo], home_dir=home)
+    assert res2["repos"][0]["workspace_mcp"]["changed"] is False
+    assert (repo / ".mcp.json").read_text(encoding="utf-8") == text

@@ -8,7 +8,8 @@
 #   REF             commit, tag or branch to deploy (default: origin/main, after a fetch)
 #   --no-wait       refuse at once if a remediation attempt or a daily scan holds its lock (default: wait 30 min each)
 #   --skip-images   do not rebuild the tools / agent images (the readiness check still lists what is missing)
-#   --with-scripts  also re-run vulnscan-remediate-auto.sh --install from the same commit
+#   --with-scripts  also re-run vulnscan-remediate-auto.sh --install from the same commit, and re-install the daily
+#                   job (schedule install --apply) when its plist runs another interpreter than the isolated venv
 #
 # Steps: extract REF with git archive OUTSIDE any git work tree; 1/4 pipx install --force, holding the remediation
 # lock (remediate.flock) and then the daily lock (daily.lock), so neither job starts on a venv being replaced, and
@@ -30,7 +31,7 @@ for a in "$@"; do
     --no-wait) wait=--no-wait ;;
     --skip-images) images=0 ;;
     --with-scripts) scripts=1 ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     -*) echo "unknown option $a"; exit 2 ;;
     *) REF="$a" ;;
   esac
@@ -150,10 +151,41 @@ fi
 "${VS[@]}" handoff status || true
 "${VS[@]}" schedule status || true
 
+# Launchd jobs installed before the isolated venv (2026-W50) still run the shared interactive pipx venv: the daily
+# and catch-up plists bake the interpreter that ran `schedule install`, and earlier installed runner scripts name
+# it too. --with-scripts migrates both; without it, say which ones are stale.
+stale_jobs() {   # prints one line per job that does not run $PY
+  local label plist prog
+  for label in io.agentteams.vulnscan io.agentteams.vulnscan.catchup; do
+    plist="$HOME/Library/LaunchAgents/$label.plist"
+    [[ -f "$plist" ]] || continue
+    prog="$(/usr/bin/python3 -I -c 'import plistlib, sys
+print((plistlib.load(open(sys.argv[1], "rb")).get("ProgramArguments") or [""])[0])' "$plist" 2>/dev/null || echo "?")"
+    [[ "$prog" == "$PY" ]] || echo "daily $plist runs ${prog:-nothing}, not $PY"
+  done
+  local installed="${XDG_CONFIG_HOME:-$HOME/.config}/agentteams/vulnscan-remediation" f
+  for f in "$installed"/*.sh; do
+    [[ -f "$f" ]] || continue
+    if grep -q 'pipx/venvs/agentteams/bin' "$f"; then
+      echo "runner $f predates the isolated venv"
+    fi
+  done
+}
 if [[ "$scripts" == 1 ]]; then
   echo "== remediation runner scripts (--with-scripts)"
   bash "$SRC/scripts/vulnscan-remediation/vulnscan-remediate-auto.sh" --install
+  if stale_jobs | grep -q '^daily '; then
+    echo "== migrating the daily job to $PY"
+    "$PY" -P -m agentteams.vulnscan schedule install --apply
+  fi
+  left="$(stale_jobs)" || true
+  [[ -z "$left" ]] || { echo "WARN still not on the isolated venv:"; echo "$left" | sed 's/^/  /'; }
 else
+  left="$(stale_jobs)" || true
+  if [[ -n "$left" ]]; then
+    echo "WARN these scheduled jobs do not run the isolated venv $VULNSCAN_VENV (re-run with --with-scripts):"
+    echo "$left" | sed 's/^/  /'
+  fi
   echo
   echo "The remediation runner's installed scripts were not touched; re-run with --with-scripts to install this"
   echo "commit's scripts/vulnscan-remediation/ as well."

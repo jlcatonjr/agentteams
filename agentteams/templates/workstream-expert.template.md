@@ -29,7 +29,7 @@ SECTION MANIFEST — workstream-expert.template.md
 | section_id           | designation   | notes                              |
 |----------------------|---------------|------------------------------------|
 | component_spec       | FENCED        | Component spec block from manifest |
-| component_brief_prep | USER-EDITABLE | Brief process — project may extend |
+| component_brief_prep | USER-EDITABLE | Brief process — project may extend |{UX_BRIEF_MANIFEST_ROW}
 | review_protocol      | USER-EDITABLE | Review protocol — project may add  |
 | invariant_core       | FENCED        | Immutable agent contract           |
 -->
@@ -91,7 +91,7 @@ Before `@primary-producer` drafts, you prepare a **Component Brief** containing:
 1. Send brief to `@adversarial` for presupposition review
 2. *(If `@reference-manager` in team)* Send citation keys to `@reference-manager` for verification
 3. Route any challenged assumptions back through `@adversarial`
-4. Brief is ready only when `@adversarial` returns clear *(If `@reference-manager` in team: and `@reference-manager` returns clear)*
+4. Brief is ready only when `@adversarial` returns clear *(If `@reference-manager` in team: and `@reference-manager` returns clear)*{UX_BRIEF_SECTION}
 
 <!-- AGENTTEAMS:BEGIN review_protocol v=1 -->
 ## Review Protocol
