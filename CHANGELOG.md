@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (sandbox handoff: a failed check inside an `&&` list now aborts the step)
+
+- **`agentteams/sandbox_handoff.py`.** `set -e` ignores a failure in a non-final element of an `a && b` list, so a step such as `test -f x && echo ok` could fail and the script still reported `HANDOFF-RESULT: ok` and ran later steps. Each rendered step is now followed by an explicit status check that exits with the step's status. Regression test `test_failed_check_inside_and_list_aborts_the_handoff`.
+
 ### fixed (vulnscan: launchd jobs and install guard on the isolated venv)
 
 - **`scripts/vulnscan-remediation/vulnscan-deploy.sh`, `vulnscan-install-guard.sh`.** Closes items 3–4 of 2026-W50-agentteams-vulnscan-venv-isolation. The daily and catch-up plists bake the interpreter that ran `schedule install`, so jobs installed from the interactive CLI kept running the shared `~/.local/pipx/venvs/agentteams`. `--with-scripts` now re-installs them (`schedule install --apply`) from `~/.local/pipx/venvs/agentteams-vulnscan`; without it the deploy warns about each stale plist or installed runner script. The install guard refuses a job whose `PY` is not the isolated venv's interpreter (`AGENTTEAMS_VULNSCAN_VENV` override). Default path documented in the walkthrough; regression tests in `tests/test_vulnscan_venv_isolation.py`.
