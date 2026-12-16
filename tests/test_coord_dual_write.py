@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import sqlite3
+import threading
 import time
 from pathlib import Path
 
@@ -311,8 +312,8 @@ def test_watermark_refuses_a_symlinked_temp_file(tmp_path: Path) -> None:
     notify = _private(tmp_path / "a" / "notify")
     victim = tmp_path / "victim.txt"
     victim.write_text("keep", encoding="utf-8")
-    (notify / f".alpha.json.tmp.{os.getpid()}").symlink_to(victim)
-    with pytest.raises(ValueError, match="pre-existing watermark temp file"):
+    (notify / f".alpha.json.tmp.{os.getpid()}.{threading.get_ident()}").symlink_to(victim)
+    with pytest.raises(ValueError, match="pre-existing notify temp file"):
         _bus_db.write_notify_watermark(notify, team="alpha", pending=1, seq=1)
     assert victim.read_text(encoding="utf-8") == "keep"
     assert not (notify / "alpha.json").exists()
