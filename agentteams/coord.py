@@ -37,7 +37,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from agentteams import _coord_bus, _coord_crypto, _coord_dispatch
+from agentteams import _coord_backend, _coord_bus, _coord_crypto, _coord_dispatch
 from agentteams.atomicio import replace_no_follow
 from agentteams.sandbox_handoff import iso_week
 
@@ -643,9 +643,9 @@ def list_inbox(
             })
 
     if bus_dir is not None and team is not None:
-        new_dir = bus_dir / team / "new"
+        new_dir = _coord_backend.MaildirBackend.bucket_dir(bus_dir, team, "new")
         if new_dir.is_dir():
-            for msg_path in sorted(new_dir.glob("*.json")):
+            for msg_path in _coord_backend.MaildirBackend.list_envelope_paths(new_dir, include_symlinks=True):
                 payload = _coord_bus._read_bus_json(msg_path)
                 to_agent = str(payload.get("to_agent") or "").strip()
                 if clean_agent is not None and to_agent and to_agent != clean_agent:
@@ -671,7 +671,7 @@ C4_DECRYPTED_NOTICE = _coord_crypto.C4_DECRYPTED_NOTICE
 
 def claim_message(bus_dir: Path, *, team: str, lease_seconds: int = 300, agent: str | None = None) -> dict[str, Any] | None:
     """Atomically claim the oldest ``new/`` envelope into ``cur/`` with lease metadata."""
-    return _coord_bus.claim_message(bus_dir, team=team, lease_seconds=lease_seconds, agent=agent)
+    return _coord_backend.get_backend(bus_dir, team).claim(lease_seconds=lease_seconds, agent=agent)
 
 
 def reclaim_expired(
@@ -682,7 +682,7 @@ def reclaim_expired(
     now: _dt.datetime | None = None,
 ) -> dict[str, Any]:
     """Reclaim expired ``cur/`` leases back to ``new/``, or move to ``dlq/`` after *max_attempts*."""
-    return _coord_bus.reclaim_expired(bus_dir, team=team, max_attempts=max_attempts, now=now)
+    return _coord_backend.get_backend(bus_dir, team).reclaim(max_attempts=max_attempts, now=now)
 
 
 def ack_message(
@@ -696,8 +696,8 @@ def ack_message(
     reply_body: str = "",
 ) -> dict[str, Any]:
     """Ack ``cur/`` -> ``done/``, reply to the sender on completion outcomes, optionally write a receipt."""
-    return _coord_bus.ack_message(bus_dir, team=team, msg_id=msg_id, receipt_dir=receipt_dir, outcome=outcome,
-                                  notify_sender=notify_sender, reply_body=reply_body)
+    return _coord_backend.get_backend(bus_dir, team).ack(msg_id=msg_id, receipt_dir=receipt_dir, outcome=outcome,
+                                                         notify_sender=notify_sender, reply_body=reply_body)
 
 
 wait_for_change = _coord_dispatch.wait_for_change

@@ -213,7 +213,9 @@ def dispatch_next(
             return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
         head_path = msg_path
     else:
-        candidates = sorted(new_dir.glob("*.json"))
+        from agentteams._coord_backend import MaildirBackend
+
+        candidates = MaildirBackend.list_envelope_paths(new_dir, include_symlinks=True)
         if not candidates:
             return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
         head_path = candidates[0]

@@ -141,6 +141,14 @@ Validate arguments against the tool allowlist, enforce `--read-only` and team pi
 
 Module-level tool handler for `agentteams --serve-mcp coord`, reading `AGENTTEAMS_COORD_*` environment variables into a `CoordServerConfig`.
 
+#### Storage backend (`AGENTTEAMS_COORD_BACKEND`)
+
+Every tool reaches the bus through the storage seam in `agentteams/_coord_backend.py`. The backend is chosen by
+`AGENTTEAMS_COORD_BACKEND=maildir|dual|bus-db`; the default and the only value accepted in this release is
+`maildir`, so behaviour is unchanged. `dual` and `bus-db` are refused with "not enabled until PR-3/PR-5" until the
+dual-write and the opt-in `bus.db` primary land. The sender of every envelope is the server's bound team, never a
+tool argument, and the `bus.db` backend refuses to start under the `exclusive` profile (`AGENTTEAMS_COORD_EXCLUSIVE=1`).
+
 ### `call_read_only(name, arguments, root)`
 
 Module-level tool handler for `agentteams --serve-mcp coord-read`, forcing `read_only=True` so all write tools are refused.

@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from agentteams import _coord_bus, _coord_crypto, _coord_stale_watchdog, _coord_threads, coord_daemon
+from agentteams._coord_backend import MaildirBackend
 from agentteams.mcp_servers import coord as coord_mcp
 from agentteams.mcp_servers._coord_tools import _tool_defs
 
@@ -168,7 +169,7 @@ def _check_p3_non_bounce_loop_guard(bus_dir: Path) -> dict[str, Any]:
     assert c is not None
     res = _coord_bus.nack_message(bus_dir, team="team-p3", msg_id=c["id"], reason="drop", permanent=True)
     assert res["bounced_to"] is None
-    assert list((bus_dir / "team-origin" / "new").glob("*.json")) == []
+    assert MaildirBackend.list_envelope_paths(MaildirBackend.bucket_dir(bus_dir, "team-origin", "new")) == []
     return {"check": "p3_non_bounce_loop_guard", "passed": True}
 
 

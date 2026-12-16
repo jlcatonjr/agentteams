@@ -12,8 +12,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from agentteams.atomicio import read_regular_nofollow, replace_no_follow
-from agentteams.sandbox_handoff import iso_week
+from agentteams.atomicio import read_regular_nofollow
 
 _LOG = logging.getLogger(__name__)
 _MSG_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
@@ -258,13 +257,14 @@ def _find_by_idempotency_key(dirs: dict[str, Path], key: str) -> Path | None:
             if hit is not None:
                 return hit
 
+    from agentteams._coord_backend import MaildirBackend
+
     for bucket in ("new", "cur", "done"):
-        unreadable = 0
-        for candidate in sorted(dirs[bucket].glob("*.json")):
+        for candidate in MaildirBackend.list_envelope_paths(dirs[bucket]):
             try:
                 env = _read_bus_json(candidate)
-            except (OSError, ValueError):
-                unreadable += 1
+            except (OSError, ValueError) as exc:
+                _LOG.debug("idempotency scan skipped %s: %s", candidate, exc)
                 continue
             if env.get("idempotency_key") == key:
                 msg_id = str(env.get("id") or candidate.stem)
@@ -514,33 +514,14 @@ def claim_message(
     broadcasts (empty ``to_agent``).
     """
     from agentteams import coord
+    from agentteams._coord_backend import MaildirBackend
 
     if lease_seconds <= 0:
         raise ValueError("lease_seconds must be positive")
     clean_team = coord._validate_slug(team, "team")
     clean_agent = coord._validate_slug(agent, "agent") if (agent is not None and agent.strip()) else None
-    ref_now = now if now is not None else _dt.datetime.now(_dt.timezone.utc)
-    dirs = _ensure_maildir(bus_dir / clean_team)
-
-    eligible: list[tuple[tuple[int, str, str], Path]] = []
-    for candidate in sorted(dirs["new"].glob("*.json")):
-        if candidate.is_symlink():
-            continue
-        try:
-            preview = _read_bus_json(candidate)
-        except (OSError, ValueError) as exc:
-            _LOG.debug("skipping unreadable envelope %s: %s", candidate, exc)
-            continue
-        if is_not_before_future(preview, ref_now) or is_expired(preview, ref_now):
-            continue
-        if clean_agent is not None:
-            target_agent = str(preview.get("to_agent") or "").strip()
-            if target_agent and target_agent != clean_agent:
-                continue
-        eligible.append((priority_sort_key(candidate, preview), candidate))
-
-    eligible.sort(key=lambda item: item[0])
-    for _, candidate in eligible:
+    _ensure_maildir(bus_dir / clean_team)
+    for candidate, _ in MaildirBackend(bus_dir, clean_team).eligible_paths(now=now, agent=clean_agent):
         claimed = claim_specific_message(bus_dir, team=clean_team, msg_path=candidate, lease_seconds=lease_seconds)
         if claimed is not None:
             return claimed
@@ -734,9 +715,9 @@ def expire_new_messages(
     expired: list[str] = []
     bounced: list[dict[str, str]] = []
 
-    for new_path in sorted(dirs["new"].glob("*.json")):
-        if new_path.is_symlink():
-            continue
+    from agentteams._coord_backend import MaildirBackend
+
+    for new_path in MaildirBackend.list_envelope_paths(dirs["new"]):
         try:
             payload = _read_bus_json(new_path)
         except (OSError, ValueError) as exc:
@@ -780,7 +761,9 @@ def reclaim_expired(
     dead_lettered: list[str] = []
     bounced: list[dict[str, str]] = []
 
-    for cur_path in sorted(dirs["cur"].glob("*.json")):
+    from agentteams._coord_backend import MaildirBackend
+
+    for cur_path in MaildirBackend.list_envelope_paths(dirs["cur"]):
         payload = _read_bus_json(cur_path)
         claimed_raw = str(payload.get("claimed_at") or "").strip()
         if not claimed_raw:
@@ -933,35 +916,13 @@ def ack_message(
     _fsync_dir(dirs["cur"])
     _fsync_dir(dirs["done"])
 
-    payload = _read_bus_json(done_path)
     receipt_path: Path | None = None
     if receipt_dir is not None:
-        week_str = iso_week()
-        out_dir = receipt_dir / "archive" / week_str
-        out_dir.mkdir(parents=True, exist_ok=True)
-        receipt_path = out_dir / f"{clean_id}-receipt.md"
-        is_encrypted = int(payload.get("enc_version") or 0) >= 1 or isinstance(payload.get("encryption"), dict)
-        if is_encrypted:
-            enc_info = payload.get("encryption") if isinstance(payload.get("encryption"), dict) else {}
-            ct_sha = str(enc_info.get("ciphertext_sha256") or "unknown")
-            receipt_subject = "[encrypted]"
-            receipt_body = f"[encrypted payload redacted — ciphertext_sha256: `{ct_sha}`]"
-        else:
-            receipt_subject = str(payload.get("subject") or clean_id)
-            receipt_body = str(payload.get("body") or "")
-        receipt_text = (
-            f"# Coordination Receipt: {receipt_subject}\n\n"
-            f"- **Message ID:** `{clean_id}`\n"
-            f"- **From:** `{payload.get('from', '')}`\n"
-            f"- **To:** `{payload.get('to', clean_team)}`\n"
-            f"- **Outcome:** `{clean_outcome}`\n"
-            f"- **Acked at:** `{coord._utc_now_iso()}`\n\n"
-            "## Summary\n\n"
-            f"{receipt_body}\n"
+        from agentteams._coord_backend import write_ack_receipt
+
+        receipt_path = write_ack_receipt(
+            receipt_dir, _read_bus_json(done_path), msg_id=clean_id, team=clean_team, outcome=clean_outcome
         )
-        coord._assert_opsec(receipt_text)
-        replace_no_follow(receipt_path, receipt_text)
-        _fsync_dir(out_dir)
 
     return {
         "id": clean_id,
