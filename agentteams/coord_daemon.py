@@ -429,6 +429,12 @@ def poll_once(
     current_ts = time.time() if now is None else now
     turn_counts = _read_turn_state(bus_dir)
     results: list[dict[str, Any]] = []
+    if not dry_run:  # PR-3: in dual mode the reclaim tick also purges old done rows from bus.db
+        from agentteams._coord_dual import purge_tick
+
+        purged = purge_tick(bus_dir, now=current_ts)
+        if purged:
+            results.append({"team": "", "action": "purge-done-bus-db", "purged": purged})
 
     for team, root in sorted(team_roots.items()):
         # SH-2: periodic expired lease reclaim + TTL expiry (P2/P3)

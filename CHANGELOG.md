@@ -83,6 +83,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **New `agentteams/_coord_backend.py`.** PR-2 of `references/plans/2026-12-15-coord-hub-phase2-design.plan.md`. One `CoordBackend` protocol (enqueue, claim, get, ack, nack, renew, expire, reclaim, inbox, eligible, correlation wait) bound to one team, with `MaildirBackend` (wraps `_coord_bus`) and `BusDbBackend` (wraps `_bus_db`). The MCP server, the `coord` CLI wrappers, the daemon, threads, stale watchdog, dashboard, fleet, dispatch and the `bus.db` drain now reach the bus through it; only `MaildirBackend` lists a Maildir bucket (a grep test enforces it). `AGENTTEAMS_COORD_BACKEND=maildir|dual|bus-db` selects the backend; the default is `maildir`, and `dual` / `bus-db` are refused ("not enabled until PR-3/PR-5"). The ack receipt writer moved to `write_ack_receipt`, so `_coord_bus.py` shrinks from 974 to 935 lines.
 - **Security conditions for wiring.** C1: a backend's sender is its bound team; a `sender` argument is refused. C3: `_local_db.verify_ancestors` checks every ancestor folder up to `$HOME` (or `/`) through `O_NOFOLLOW`: no symlink, owned by the user (or root), not group/world-writable (a root sticky `/tmp` excepted); fails closed. C8: `BusDbBackend` refuses to construct under `AGENTTEAMS_COORD_EXCLUSIVE=1`, using the same check the MCP server now shares (`is_exclusive_profile`). The `bus.db` notify watermark is written only after its transaction commits. Tests: `tests/test_coord_backend_seam.py`, including a contract suite run on both backends.
 
+### Added — coordination dual-write (Phase 2 PR-3)
+
+- `AGENTTEAMS_COORD_BACKEND=dual` is now selectable (`bus-db` still refuses until PR-5). Maildir stays the source of
+  truth: every write goes to Maildir first and the resulting envelope state is mirrored to `~/.agentteams/bus.db`;
+  all reads come from Maildir. A mirror failure is logged and counted, never fails the Maildir operation, and is
+  repaired by the next mirror of the same id. C1 (sender/recipient is the bound team) and C3 (ancestor walk) are
+  enforced at the seam on the mirror path; `dual` is refused under the `exclusive` profile (C8).
+- `agentteams --coord-backend-diff [--team-id T] [--json]` and `python -m agentteams.coord backend-diff` compare
+  Maildir with `bus.db` by id, state and v2 fields; exit 0 on a match, 1 naming each differing id.
+- The daemon's reclaim tick purges old `done` rows from `bus.db` in `dual` mode.
+- `BusDbBackend` gains lease reclaim, the `agent` claim filter and clock override, and ack receipts
+  (`agentteams/_bus_db_ops.py`). Encrypted ack replies on `bus.db` remain unsupported until PR-5.
+
+### Security — `bus.db` hardening (PR-2 @security gate)
+
+- `open_bus_db` / `open_bus_db_readonly` refuse under the `exclusive` profile themselves (C8), whatever the caller.
+- `write_notify_watermark` walks its folder's ancestors (C3) and creates its temp file
+  `O_CREAT|O_EXCL|O_NOFOLLOW` at `0o600`, refusing a planted symlink.
+- `agentteams/_local_db.py` is pinned in the integrity manifest, with its seven verifiers in
+  `references/redteam-verifiers.csv`.
+
 ## [1.6.0] - 2026-12-15
 
 ### Added (coord Protocol v2 Phase A, persistent task-owner sessions, 3h/5m stale-session watchdog & post-production validator)

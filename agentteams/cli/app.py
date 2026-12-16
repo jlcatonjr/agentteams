@@ -161,6 +161,11 @@ def _main_dispatch(
         else:
             print(_coord.format_fleet_status_table(report))
         return 0
+    if getattr(args, "coord_backend_diff", False):
+        from agentteams import coord as _coord
+        from agentteams._coord_dual import run_backend_diff_cli
+        return run_backend_diff_cli(_coord.DEFAULT_BUS_DIR, team=getattr(args, "team_id", None),
+                                    as_json=bool(getattr(args, "json", False)))
     if getattr(args, "coord_dashboard", False):
         from agentteams import coord_dashboard as _coord_dashboard
         tf = Path(args.team_roots_file) if getattr(args, "team_roots_file", None) else None

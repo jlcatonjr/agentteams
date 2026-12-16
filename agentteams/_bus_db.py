@@ -60,10 +60,12 @@ from agentteams._bus_db_schema import (
     SchemaMigrationError,
     _bus_setup,
 )
+from agentteams._coord_backend import ExclusiveProfileError, is_exclusive_profile
 from agentteams._coord_team_discovery import validate_team_slug
 from agentteams._local_db import (
     UnsafeDatabasePathError,
     _require_posix,
+    _verify_parent,
     secure_connect,
     secure_connect_readonly,
     table_exists,
@@ -90,6 +92,12 @@ class InvalidEnvelopeError(ValueError):
     """An envelope failed a fail-closed content rule (for example plaintext under ``encryption``)."""
 
 
+def _refuse_exclusive() -> None:
+    """C8: the ``exclusive`` privilege profile gets no ``bus.db``, whichever caller opens it."""
+    if is_exclusive_profile():
+        raise ExclusiveProfileError("bus.db is disabled under privilege_profile 'exclusive' (C8, fail-closed)")
+
+
 @contextlib.contextmanager
 def open_bus_db(db_path: Path) -> Iterator[sqlite3.Connection]:
     """Open the cross-repo ``bus.db`` read-write (creating it, its schema, or migrating it).
@@ -101,9 +109,11 @@ def open_bus_db(db_path: Path) -> Iterator[sqlite3.Connection]:
         A context manager yielding a connection; commits on normal exit and always closes.
 
     Raises:
+        ExclusiveProfileError: Under the ``exclusive`` privilege profile (C8), before any file is touched.
         UnsafeDatabasePathError: If any fail-closed path, owner, mode or schema check fails.
         sqlite3.Error: If SQLite rejects the database.
     """
+    _refuse_exclusive()
     conn = secure_connect(db_path, setup=_bus_setup, allowed_objects=_BUS_ALLOWED_OBJECTS)
     try:
         yield conn
@@ -125,9 +135,11 @@ def open_bus_db_readonly(db_path: Path) -> Iterator[sqlite3.Connection | None]:
         A context manager yielding a read-only connection or ``None``.
 
     Raises:
+        ExclusiveProfileError: Under the ``exclusive`` privilege profile (C8).
         UnsafeDatabasePathError: If any fail-closed path, owner, mode or schema check fails.
         sqlite3.Error: If SQLite rejects the database.
     """
+    _refuse_exclusive()
     conn = secure_connect_readonly(db_path, allowed_objects=_BUS_ALLOWED_OBJECTS)
     try:
         yield conn
@@ -144,22 +156,45 @@ def write_notify_watermark(
     seq: int,
     latest_id: str = "",
 ) -> Path:
-    """Atomically write 1-line JSON watermark ``<notify_dir>/<team>.json`` for ``<1 ms`` hooks."""
+    """Atomically write the 1-line JSON watermark ``<notify_dir>/<team>.json`` for ``<1 ms`` hooks.
+
+    *notify_dir* and every ancestor up to ``$HOME`` are checked (C3) before anything is created,
+    the folder is made ``0o700``, and the temp file is created ``O_CREAT | O_EXCL | O_NOFOLLOW``
+    at ``0o600``, so a planted symlink or file at its name is refused, never followed.
+
+    Args:
+        notify_dir: Watermark folder.
+        team: Team slug (the file name).
+        pending: Pending ``new`` message count.
+        seq: Highest row sequence.
+        latest_id: Newest pending message id.
+
+    Returns:
+        The watermark path.
+
+    Raises:
+        UnsafeDatabasePathError: If the platform is not POSIX, or *notify_dir* or an ancestor fails C3.
+        ValueError: If *team* is invalid, or the watermark or its temp name is already taken.
+        OSError: If the file cannot be written.
+    """
     _require_posix()  # C9: refuse, never write a watermark without its 0o600 / 0o700 modes
     clean_team = validate_team_slug(team, "team")
-    if notify_dir.is_symlink():
-        raise ValueError(f"refusing symlink notify_dir: {notify_dir}")
-    notify_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if os.name == "posix":
-        os.chmod(notify_dir, 0o700)
+    notify_dir = Path(os.path.abspath(notify_dir))
+    _verify_parent(notify_dir, create=True)  # C3 ancestor walk, no symlink, owned, 0o700
     target = notify_dir / f"{clean_team}.json"
     if target.is_symlink():
         raise ValueError(f"refusing symlink watermark: {target}")
     line = json.dumps({"pending": int(pending), "seq": int(seq), "latest_id": latest_id}, separators=(",", ":")) + "\n"
     tmp = target.with_name(f".{target.name}.tmp.{os.getpid()}")
-    tmp.write_text(line, encoding="utf-8")
-    if os.name == "posix":
-        os.chmod(tmp, 0o600)
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    except FileExistsError as exc:  # never unlink it: it may be someone else's symlink
+        raise ValueError(f"refusing pre-existing watermark temp file: {tmp}") from exc
+    try:
+        os.write(fd, line.encode("utf-8"))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
     os.replace(tmp, target)
     return target
 
@@ -798,83 +833,26 @@ def redact_encrypted_receipt(envelope: dict[str, Any]) -> dict[str, Any]:
 
 
 def drain_maildir_to_bus_db(
-    maildir_bus_dir: Path,
-    db_path: Path,
-    *,
-    team: str,
-    notify_dir: Path | None = None,
+    maildir_bus_dir: Path, db_path: Path, *, team: str, notify_dir: Path | None = None
 ) -> dict[str, Any]:
-    """REVISE (b): Import Maildir ``new/*.json`` envelopes (v1 and Protocol v2) into ``bus.db`` and move to ``done/``.
+    """REVISE (b): import Maildir ``new/`` into ``bus.db`` (see :func:`agentteams._bus_db_ops.drain_maildir_to_bus_db`).
 
-    The v2 fields (``correlation_id``, ``in_reply_to``, ``message_type``, ``priority``,
-    ``expires_at``, ``not_before``, ``is_ack_reply``, ``artifacts``, ``to_agent``, ``from_agent``,
-    ``enc_version``) and the AAD-bound ``id`` / ``ts`` are carried unchanged. An envelope whose
-    message id collides with a different stored message, whose sender is not a valid slug, or
-    whose fields or encryption block are invalid is logged, counted in ``skipped`` and left in
-    ``new/``; the drain continues. A duplicate within the same idempotency scope is moved to ``done/``.
+    Args:
+        maildir_bus_dir: Maildir bus root.
+        db_path: Path to ``bus.db``.
+        team: Team slug.
+        notify_dir: Optional watermark directory.
+
+    Returns:
+        ``{"team", "drained", "skipped"}``.
+
+    Raises:
+        ValueError: If *team* is invalid.
     """
-    clean_team = validate_team_slug(team, "team")
-    new_dir = maildir_bus_dir / clean_team / "new"
-    done_dir = maildir_bus_dir / clean_team / "done"
-    if not new_dir.is_dir() or new_dir.is_symlink():
-        return {"team": clean_team, "drained": 0, "skipped": 0}
+    from agentteams import _bus_db_ops  # lazy: _bus_db_ops imports this module
 
-    done_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    drained = 0
-    skipped = 0
-    from agentteams._coord_backend import MaildirBackend  # lazy: the backend imports this module
+    return _bus_db_ops.drain_maildir_to_bus_db(maildir_bus_dir, db_path, team=team, notify_dir=notify_dir)
 
-    for msg_file in MaildirBackend.list_envelope_paths(new_dir, include_symlinks=True):
-        if msg_file.is_symlink() or not msg_file.is_file():
-            skipped += 1
-            continue
-        try:
-            raw = json.loads(msg_file.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            skipped += 1
-            continue
-        if not isinstance(raw, dict):
-            skipped += 1
-            continue
-        enc = raw.get("encryption")
-        try:
-            sender = validate_team_slug(str(raw.get("from") or "unknown"), "sender")
-        except ValueError as exc:  # slug validation raises plain ValueError
-            _LOG.warning("bus.db drain: skipped %s: %s", msg_file.name, exc)
-            skipped += 1
-            continue
-        try:
-            if enc is not None and not isinstance(enc, dict):
-                raise InvalidEnvelopeError("encryption block must be a JSON object")
-            enqueue_bus_db(
-                db_path,
-                recipient=clean_team,
-                sender=sender,
-                subject=str(raw.get("subject") or ""),
-                body=str(raw.get("body") or ""),
-                handoff_id=str(raw.get("handoff_id") or ""),
-                status=str(raw.get("status") or "open"),
-                directive_id=str(raw.get("directive_id") or ""),
-                idempotency_key=raw.get("idempotency_key") or f"maildir:{raw.get('id') or msg_file.stem}",
-                encryption=enc,
-                msg_id=str(raw.get("id") or msg_file.stem),
-                notify_dir=notify_dir,
-                ts=str(raw.get("ts") or ""),
-                enc_version=raw.get("enc_version"),
-                is_ack_reply=raw.get("is_ack_reply") is True,
-                artifacts=raw.get("artifacts"),
-                **{k: str(raw.get(k) or "") for k in _DRAIN_TEXT_FIELDS},
-            )
-        except (InvalidEnvelopeError, BusMessageIdConflict) as exc:
-            _LOG.warning("bus.db drain: skipped %s: %s", msg_file.name, exc)
-            skipped += 1
-            continue
-        os.replace(str(msg_file), str(done_dir / msg_file.name))
-        drained += 1
-    return {"team": clean_team, "drained": drained, "skipped": skipped}
-
-
-_DRAIN_TEXT_FIELDS = (*_V2_ROUTING_FIELDS, "not_before", "to_agent", "from_agent")
 
 #: Optional v2 envelope keys emitted only when set, exactly as ``_coord_bus`` writes them.
 _OPTIONAL_TEXT_KEYS = (
