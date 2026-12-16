@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Callable
 
 from agentteams.ide_android_studio import (
+    write_replacing,
     DEFAULT_COORD_INCLUDE_TOOLS,
     OverlayResult,
     ROOT_PLACEHOLDER,
@@ -403,8 +404,7 @@ def emit_ide_overlay(
             continue
         written.append(rel)
         if not dry_run:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content, encoding="utf-8")
+            write_replacing(root, target, content)
 
     return OverlayResult(written=tuple(written), unchanged=tuple(unchanged), dry_run=dry_run)
 
@@ -423,7 +423,7 @@ def run_ide_overlay(
     root = Path(project or ".").resolve()
     try:
         result = emit_ide_overlay(ide, root, team_slug=team_slug, dry_run=dry_run)
-    except ValueError as exc:
+    except (ValueError, OSError) as exc:
         print(f"--ide {ide}: refused: {exc}", file=sys.stderr)
         return 2
     prefix = "[dry-run] " if dry_run else ""
