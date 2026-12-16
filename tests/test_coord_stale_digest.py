@@ -208,10 +208,20 @@ def test_dashboard_get_api_stale_digest_and_html_panel(tmp_path: Path) -> None:
         assert st == 200
         assert json.loads(body) == EMPTY_DIGEST
 
-        # Dashboard HTML contains Stale-Work Digest panel, fetch, and XSS escaping helper
+        # Dashboard HTML contains header tabs, Stale-Work Digest panel, UX controls, and XSS escaping helper
         st, ctype, html_doc = get("/")
         assert st == 200
         assert "text/html" in ctype
+        assert 'role="tablist"' in html_doc
+        assert 'id="tabQueues"' in html_doc
+        assert 'id="tabDirty"' in html_doc
+        assert 'id="viewQueues"' in html_doc
+        assert 'id="viewDirty"' in html_doc
+        assert 'id="dirtyTabCount"' in html_doc
+        assert 'id="btnRefresh"' in html_doc
+        assert 'id="btnRefreshNow"' in html_doc
+        assert 'aria-live="polite"' in html_doc
+        assert '<noscript><meta http-equiv="refresh"' in html_doc
         assert 'id="staleDigestPanel"' in html_doc
         assert "Stale-Work Digest" in html_doc
         assert "api/stale-digest" in html_doc
