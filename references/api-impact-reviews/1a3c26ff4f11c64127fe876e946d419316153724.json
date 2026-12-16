@@ -1,0 +1,8 @@
+{
+  "patch_id": "1a3c26ff4f11c64127fe876e946d419316153724",
+  "commit": "7499fc57cd0342459fc0733c8928337cd26aa10e",
+  "subject": "feat(coord): notify watermark, hook guard and macOS kqueue wake (Phase 2 PR-4)",
+  "impact": "1 modules added, 13 symbols added, 3 symbols changed",
+  "note": "Reviewed _coord_runtime, _coord_fallback_runner, and coord_daemon --fallback-runner; docs_src/api-reference/coord-daemon.md updated and 319 tests pass.",
+  "recorded_at": "2026-12-16T16:49:27Z"
+}

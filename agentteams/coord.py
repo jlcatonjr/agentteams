@@ -692,12 +692,14 @@ def ack_message(
     msg_id: str,
     receipt_dir: Path | None = None,
     outcome: str = "closed",
-    notify_sender: bool | None = None,
+    notify_sender: bool = True,
     reply_body: str = "",
 ) -> dict[str, Any]:
-    """Ack ``cur/`` -> ``done/``, reply to the sender on completion outcomes, optionally write a receipt."""
-    return _coord_bus.ack_message(bus_dir, team=team, msg_id=msg_id, receipt_dir=receipt_dir, outcome=outcome,
-                                  notify_sender=notify_sender, reply_body=reply_body)
+    """Move a claimed message from ``cur/`` to ``done/`` and optionally write a durable receipt and notify sender."""
+    return _coord_bus.ack_message(
+        bus_dir, team=team, msg_id=msg_id, receipt_dir=receipt_dir, outcome=outcome,
+        notify_sender=notify_sender, reply_body=reply_body,
+    )
 
 
 wait_for_change = _coord_dispatch.wait_for_change
@@ -809,9 +811,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ack.add_argument("--id", dest="msg_id", required=True, help="Message ID")
     p_ack.add_argument("--receipt-dir", type=Path, default=None, help="Coordination dir for durable receipt")
     p_ack.add_argument("--outcome", default="closed", choices=STATUSES)
-    p_ack.add_argument("--notify-sender", action=argparse.BooleanOptionalAction, default=None,
-                       help="Reply to the sender (default: on for resolved-pending-merge, closed, blocked)")
-    p_ack.add_argument("--reply-body", default="", help="Completion summary for the reply (commit, PR, result)")
+    p_ack.add_argument("--no-notify-sender", dest="notify_sender", action="store_false", default=True,
+                       help="Disable automatic completion notification reply to the original sender")
+    p_ack.add_argument("--reply-body", default="", help="Optional summary text for the auto-enqueued completion reply")
 
     p_va = sub.add_parser("verify-authority", help="Verify whether a handoff carries a signed management directive")
     p_va.add_argument("path", type=Path, help="Path to handoff Markdown or Maildir JSON file")
@@ -822,6 +824,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_hc.add_argument("--dir", type=Path, default=None, help="Coordination root directory")
     p_hc.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Maildir bus directory")
     p_hc.add_argument("--workspace", type=Path, default=None, help="Optional workspace root for directive verification")
+    p_hc.add_argument("--agent", default=None, help="Optional agent role slug filter (or AGENTTEAMS_AGENT_ID)")
+    p_hc.add_argument("--provider", default="", help="Optional provider name for active-sessions.json heartbeat")
     p_hc.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
     p_hc.add_argument(
         "--format",
@@ -910,10 +914,7 @@ def main(argv: list[str] | None = None) -> int:
             res = repair_handoff(args.dir, log_csv=args.log_csv)
         elif args.command == "ack":
             res = ack_message(
-                args.bus_dir,
-                team=args.team,
-                msg_id=args.msg_id,
-                receipt_dir=args.receipt_dir,
+                args.bus_dir, team=args.team, msg_id=args.msg_id, receipt_dir=args.receipt_dir,
                 outcome=args.outcome, notify_sender=args.notify_sender, reply_body=args.reply_body,
             )
         elif args.command == "verify-authority":
@@ -922,16 +923,14 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "hook-check":
             from agentteams._coord_team_discovery import discover_team_id
 
-            team_id = args.team
-            advisory = None
+            team_id, advisory = args.team, None
             if not team_id:
                 disc = discover_team_id(args.workspace or Path.cwd())
-                team_id = disc.team_id
-                advisory = disc.advisory
+                team_id, advisory = disc.team_id, disc.advisory
             if not team_id:
                 res = {"team": None, "count": 0, "items": [], "notice": advisory or ""}
             else:
-                res = hook_check(args.dir, team=team_id, bus_dir=args.bus_dir, workspace_root=args.workspace)
+                res = hook_check(args.dir, team=team_id, bus_dir=args.bus_dir, workspace_root=args.workspace, agent=args.agent, provider=args.provider)
             if args.as_json or args.output_format == "json":
                 print(json.dumps(res, indent=2, ensure_ascii=False))
             elif args.output_format == "antigravity":
