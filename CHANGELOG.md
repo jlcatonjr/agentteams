@@ -6,12 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### security (`--merge-pr` could merge Antigravity agent files without the operator prompt)
+### security (`--merge-pr` could merge some agent files without the operator prompt)
 
 - Under a signed integration-branch merge authorization, `--merge-pr` refuses a pull request that touches agent or
-  control files. Its list omitted `.agents/`, so Antigravity agents, rules, skills, hooks and MCP configuration did not
-  send the merge back to the operator. It now covers `.agents/`, `.agentteams-wasm/`, `.gemini/`, `GEMINI.md`,
-  `AGENTS.override.md` and `.mcp.json`. The other conditions, including a recorded `@security` PASS, always applied.
+  control files, so the operator is asked. Its list omitted Antigravity's `.agents/` and several other surfaces. The
+  other conditions, including a recorded `@security` PASS, always applied. Managed merge shares the check.
+  - Agent config directories now count at any depth, and as a bare name (a symlink or submodule): `.agents`, `.claude`,
+    `.codex`, `.goose`, `.grok`, `.gemini`, `.agentteams` and `.agentteams-wasm`.
+  - So do instruction and MCP files: `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`,
+    `.goosehints`, `.cursorrules` and `.mcp.json`.
+  - Also added: `.github/instructions/`, `.github/prompts/`, `.github/mcp.json` and the `sandbox/` launcher.
 
 ### Added / Fixed (resilient coord-daemon wakeup, host-wide Antigravity runtime, and headless fallback — #788)
 

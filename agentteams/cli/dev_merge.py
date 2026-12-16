@@ -77,14 +77,22 @@ _NEVER_BRANCHES = frozenset({"main", "master", "head"})
 #: Path prefixes a pull request merged without the prompt may not touch (agent, harness, workflow and control-plane
 #: files). Any governance target (``governance_targets.target_is_governance_root``) is refused too.
 SENSITIVE_PREFIXES: tuple[str, ...] = (
-    ".github/agents/", ".github/workflows/", ".github/actions/", ".github/hooks/", ".claude/", ".agentteams/",
-    ".codex/", ".goose/", ".grok/", ".agents/", ".agentteams-wasm/", ".gemini/", ".vscode/", ".githooks/",
+    ".github/agents/", ".github/workflows/", ".github/actions/", ".github/hooks/", ".github/instructions/",
+    ".github/prompts/", ".vscode/", ".githooks/", "sandbox/",
 )
+#: Agent config directories refused at any depth, the bare name too (a symlink or submodule lists only that).
+SENSITIVE_DIR_NAMES: frozenset[str] = frozenset({
+    ".claude", ".agentteams", ".codex", ".goose", ".grok", ".agents", ".agentteams-wasm", ".gemini",
+})
+#: Instruction and MCP files refused at any depth: agents load them from subdirectories too.
+SENSITIVE_FILE_NAMES: frozenset[str] = frozenset({
+    "agents.md", "agents.override.md", "claude.md", "claude.local.md", "gemini.md", ".goosehints", ".cursorrules",
+    ".mcp.json",
+})
 #: Exact paths (case-insensitive) a pull request merged without the prompt may not touch: agent and CI surfaces.
 SENSITIVE_FILES: frozenset[str] = frozenset({
-    ".github/codeowners", "codeowners", "docs/codeowners", "agents.md", "agents.override.md", "claude.md",
-    "gemini.md", ".goosehints", ".mcp.json",
-    ".pre-commit-config.yaml", ".github/dependabot.yml",
+    ".github/codeowners", "codeowners", "docs/codeowners", ".pre-commit-config.yaml", ".github/dependabot.yml",
+    ".github/mcp.json", ".github/copilot-instructions.md",
 })
 #: Merge flags the verb never passes (the release model and C-5: branch deletion is destructive).
 FORBIDDEN_MERGE_FLAGS = ("--admin", "--auto", "--squash", "--rebase", "--delete-branch")
@@ -339,7 +347,9 @@ def _sensitive(path: str) -> bool:
     while p.startswith("./"):
         p = p[2:]
     low = p.lower()
-    return (low in SENSITIVE_FILES or any(low.startswith(prefix) for prefix in SENSITIVE_PREFIXES)
+    parts = low.rstrip("/").split("/")
+    return (low in SENSITIVE_FILES or any(f"{low}/".startswith(prefix) for prefix in SENSITIVE_PREFIXES)
+            or parts[-1] in SENSITIVE_FILE_NAMES or not SENSITIVE_DIR_NAMES.isdisjoint(parts)
             or target_is_governance_root(p))
 
 
@@ -809,7 +819,8 @@ def verify_command(project_root: Path, governance_dir: Path, team_id: str, halt_
 __all__ = [
     "ACTION_FAMILY", "AUTH_FILE_REL", "AuthResult", "DevMergeError", "FAMILY", "FORBIDDEN_MERGE_FLAGS",
     "FORMAT_VERSION", "GhRunner", "HALT_FAMILIES", "HIGH_WATER_KEY", "MAX_HEAD_RUNS", "MAX_PR_FILES", "MAX_REQUIRED_CHECKS", "PURPOSE", "SCOPE", "SENSITIVE_FILES",
-    "SENSITIVE_PREFIXES", "GhError", "agent_session", "branch_refusal", "gather", "gh_object", "halted",
+    "SENSITIVE_DIR_NAMES", "SENSITIVE_FILE_NAMES", "SENSITIVE_PREFIXES",
+    "GhError", "agent_session", "branch_refusal", "gather", "gh_object", "halted",
     "load_authorization", "merge_action_id", "merge_pr", "pr_problem", "read_document", "run_gh", "sign_file",
     "signed_values", "validate", "verify_command", "verify_signature",
 ]
