@@ -11,9 +11,10 @@ Every caller that stores, moves or reads bus envelopes goes through this module:
 - :class:`BusDbBackend` uses :mod:`agentteams._bus_db`. It refuses to construct under the
   ``exclusive`` privilege profile (C8).
 
-Selection: ``AGENTTEAMS_COORD_BACKEND=maildir|dual|bus-db``, default ``maildir``. Until the
-dual-write (PR-3) and opt-in primary (PR-5) land, ``dual`` and ``bus-db`` are refused, so this
-module changes no behaviour; :class:`BusDbBackend` is reachable only by constructing it directly.
+Selection: ``AGENTTEAMS_COORD_BACKEND=maildir|dual|bus-db``, default ``maildir``. ``dual``
+(PR-3) returns :class:`agentteams._coord_dual.DualBackend`: Maildir stays the source of truth and
+every write is mirrored to ``bus.db``. ``bus-db`` is refused until the opt-in primary (PR-5);
+:class:`BusDbBackend` is reachable only by constructing it directly.
 
 C1: the sender of every envelope a backend writes is its bound team, never caller input.
 """
@@ -30,7 +31,7 @@ BACKEND_ENV = "AGENTTEAMS_COORD_BACKEND"
 EXCLUSIVE_ENV = "AGENTTEAMS_COORD_EXCLUSIVE"
 BACKEND_NAMES: tuple[str, ...] = ("maildir", "dual", "bus-db")
 DEFAULT_BACKEND = "maildir"
-_NOT_ENABLED: dict[str, str] = {"dual": "PR-3", "bus-db": "PR-5"}
+_NOT_ENABLED: dict[str, str] = {"bus-db": "PR-5"}
 _BUCKETS: tuple[str, ...] = ("new", "cur", "done", "dlq")
 
 
@@ -67,19 +68,18 @@ def selected_backend_name(environ: Mapping[str, str] | None = None) -> str:
         environ: Environment to read; defaults to :data:`os.environ`.
 
     Returns:
-        ``"maildir"``.
+        ``"maildir"`` or ``"dual"``.
 
     Raises:
-        BackendNotEnabledError: For ``dual`` or ``bus-db``, which are not enabled until PR-3/PR-5.
+        BackendNotEnabledError: For ``bus-db``, which is not enabled until PR-5.
         ValueError: For any other value.
     """
     env = os.environ if environ is None else environ
     name = (env.get(BACKEND_ENV) or DEFAULT_BACKEND).strip().lower()
     if name in _NOT_ENABLED:
         raise BackendNotEnabledError(
-            f"{BACKEND_ENV}={name!r} is not enabled until PR-3/PR-5 "
-            f"(dual-write lands in {_NOT_ENABLED['dual']}, bus-db as primary in {_NOT_ENABLED['bus-db']}); "
-            f"unset it or use 'maildir'"
+            f"{BACKEND_ENV}={name!r} is not enabled until {_NOT_ENABLED[name]} "
+            f"(bus-db as primary); unset it or use 'maildir' or 'dual'"
         )
     if name not in BACKEND_NAMES:
         raise ValueError(f"{BACKEND_ENV} must be one of {', '.join(BACKEND_NAMES)}; got {name!r}")
@@ -95,13 +95,17 @@ def get_backend(bus_dir: Path, team: str, *, environ: Mapping[str, str] | None =
         environ: Environment to read; defaults to :data:`os.environ`.
 
     Returns:
-        A :class:`MaildirBackend` (the only selectable backend in this release).
+        A :class:`MaildirBackend`, or a :class:`agentteams._coord_dual.DualBackend` for ``dual``.
 
     Raises:
-        BackendNotEnabledError: If ``dual`` or ``bus-db`` is selected.
+        BackendNotEnabledError: If ``bus-db`` is selected.
+        ExclusiveProfileError: If ``dual`` is selected under the ``exclusive`` profile (C8).
         ValueError: If the env value or *team* is invalid.
     """
-    selected_backend_name(environ)
+    if selected_backend_name(environ) == "dual":
+        from agentteams._coord_dual import DualBackend
+
+        return DualBackend(bus_dir, team, environ=environ)
     return MaildirBackend(bus_dir, team)
 
 
@@ -424,6 +428,19 @@ class MaildirBackend(_WaitMixin):
 
         return _coord_bus.claim_message(self.bus_dir, team=self.team, lease_seconds=lease_seconds, agent=agent, now=now)
 
+    def claim_specific(self, msg_path: Path, *, lease_seconds: int = 300) -> dict[str, Any] | None:
+        """Claim one ``new/`` envelope by path (see ``_coord_bus.claim_specific_message``)."""
+        from agentteams import _coord_bus
+
+        return _coord_bus.claim_specific_message(self.bus_dir, team=self.team, msg_path=msg_path,
+                                                 lease_seconds=lease_seconds)
+
+    def quarantine(self, msg_path: Path) -> Path:
+        """Move an unverified ``new/`` envelope to ``quarantine/`` (see ``_coord_bus.quarantine_message``)."""
+        from agentteams import _coord_bus
+
+        return _coord_bus.quarantine_message(self.bus_dir, team=self.team, msg_path=msg_path)
+
     def get(self, msg_id: str, bucket: str) -> dict[str, Any] | None:
         """Return ``<bucket>/<msg_id>.json`` for the bound team, or None when absent.
 
@@ -485,8 +502,8 @@ class MaildirBackend(_WaitMixin):
 class BusDbBackend(_WaitMixin):
     """The SQLite ``bus.db`` store (:mod:`agentteams._bus_db`), bound to one team.
 
-    Not selectable through ``AGENTTEAMS_COORD_BACKEND`` in this release. Lease reclaim, the
-    ``agent`` claim filter and ack receipts arrive with the dual-write (PR-3).
+    Not selectable through ``AGENTTEAMS_COORD_BACKEND`` until PR-5. Encrypted ack replies are
+    not supported yet (they need the sender-side encryption step ``_coord_bus`` performs).
     """
 
     name = "bus-db"
@@ -550,13 +567,11 @@ class BusDbBackend(_WaitMixin):
 
     def claim(self, *, lease_seconds: int = 300, agent: str | None = None,
               now: _dt.datetime | None = None) -> dict[str, Any] | None:
-        """Claim the highest-priority eligible message (no ``agent`` filter or clock override yet)."""
-        from agentteams import _bus_db
+        """Claim the highest-priority eligible message (see ``_bus_db_ops.claim_bus_db``)."""
+        from agentteams import _bus_db_ops
 
-        if agent is not None or now is not None:
-            raise NotImplementedError("bus.db claim has no agent filter or clock override until PR-3")
-        return _bus_db.claim_next_bus_db(self.db_path, team=self.team, lease_seconds=lease_seconds,
-                                         notify_dir=self.notify_dir)
+        return _bus_db_ops.claim_bus_db(self.db_path, team=self.team, lease_seconds=lease_seconds, agent=agent,
+                                        now=now, notify_dir=self.notify_dir)
 
     def get(self, msg_id: str, bucket: str) -> dict[str, Any] | None:
         """Return the bound team's message *msg_id* in state *bucket*, or None."""
@@ -572,19 +587,19 @@ class BusDbBackend(_WaitMixin):
         Args:
             msg_id: Claimed message id.
             outcome: Ack outcome (a coordination status).
-            **options: ``notify_sender`` and ``reply_body``; ``receipt_dir`` is not supported yet.
+            **options: ``notify_sender``, ``reply_body`` and ``receipt_dir``.
 
         Returns:
-            ``{"id", "status", "done_path": None, "receipt_path": None, "reply", "notified_sender", "reply_msg_id"}``.
+            ``{"id", "status", "done_path": None, "receipt_path", "reply", "notified_sender", "reply_msg_id"}``.
 
         Raises:
-            NotImplementedError: For ``receipt_dir`` or ``encryption``.
+            NotImplementedError: For ``encryption`` (encrypted replies need the Maildir encryption step).
             FileNotFoundError: If *msg_id* is not a claimed message of the bound team.
         """
         from agentteams import _bus_db, _coord_bus, coord
 
-        if options.get("receipt_dir") is not None or options.get("encryption") is not None:
-            raise NotImplementedError("bus.db ack receipts and reply encryption arrive with PR-3")
+        if options.get("encryption") is not None:
+            raise NotImplementedError("bus.db ack reply encryption is not supported until PR-5")
         clean_id = _coord_bus._validate_msg_id(msg_id)
         clean_outcome = coord._validate_status(outcome)
         reply_body = str(options.get("reply_body") or "")
@@ -608,8 +623,13 @@ class BusDbBackend(_WaitMixin):
             reply = {"notified": True, "to": reply_to, "id": str(sent["id"]), "reason": ""}
         if not _bus_db.ack_bus_db(self.db_path, team=self.team, msg_id=clean_id, outcome=clean_outcome):
             raise _bus_db.BusMessageNotClaimed(f"claimed message not found in bus.db: {clean_id}")
+        receipt = None
+        if options.get("receipt_dir") is not None:
+            receipt = write_ack_receipt(Path(options["receipt_dir"]), self.get(clean_id, "done") or original,
+                                        msg_id=clean_id, team=self.team, outcome=clean_outcome)
         return {
-            "id": clean_id, "status": clean_outcome, "done_path": None, "receipt_path": None, "reply": reply,
+            "id": clean_id, "status": clean_outcome, "done_path": None,
+            "receipt_path": str(receipt) if receipt is not None else None, "reply": reply,
             "notified_sender": reply["to"] if reply["notified"] else None,
             "reply_msg_id": reply["id"] if reply["notified"] else None,
         }
@@ -637,12 +657,11 @@ class BusDbBackend(_WaitMixin):
         return _bus_db.expire_bus_db(self.db_path, team=self.team, now=now, notify_dir=self.notify_dir)
 
     def reclaim(self, *, max_attempts: int = 3, now: _dt.datetime | None = None) -> dict[str, Any]:
-        """Not supported yet: ``bus.db`` has no lease reclaim until PR-3.
+        """Reclaim expired leases, then expire TTLs (see ``_bus_db_ops.reclaim_bus_db``)."""
+        from agentteams import _bus_db_ops
 
-        Raises:
-            NotImplementedError: Always.
-        """
-        raise NotImplementedError("bus.db lease reclaim arrives with PR-3")
+        return _bus_db_ops.reclaim_bus_db(self.db_path, team=self.team, max_attempts=max_attempts, now=now,
+                                          notify_dir=self.notify_dir)
 
     def inbox(self) -> list[dict[str, Any]]:
         """Return every pending message (read-only; empty when no database exists)."""

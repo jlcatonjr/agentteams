@@ -2733,6 +2733,10 @@ With `--enable-coord`: backfill an explicit `"team_id"` into the repository's br
 
 Display a single-table fleet dashboard across `~/.agentteams/bus/*/` showing `new/` count and oldest age, `cur/` active leases, `dlq/` count, descriptor `team_id` health, and `coord-daemon` heartbeat status.
 
+### `--coord-backend-diff`
+
+Compare the Maildir bus (`~/.agentteams/bus/`) with its `bus.db` mirror, written when `AGENTTEAMS_COORD_BACKEND=dual`, by message id, state and every Protocol v2 field. Read-only: `bus.db` is opened `mode=ro` and never created. `--team-id ID` limits it to one team; `--json` prints the report as JSON. Exits `0` when they match, `1` when they differ (each differing id is named, with `missing-in-bus-db`, `missing-in-maildir` or `mismatch` and the fields that differ), and `2` when the comparison cannot run, for example under the `exclusive` profile. A `done` message that the purge removed from `bus.db` is counted as `purged_done`, not as a difference. Same as `python -m agentteams.coord backend-diff` ([`coord`](api-reference/coord.md)).
+
 ### `--coord-dashboard`
 
 Start the local loopback-only `agentteams-coord` Fleet Queue Dashboard HTTP server ([`coord_dashboard`](api-reference/coord-dashboard.md)) with active/last-used allowlisted IDE workspace focusing and open it in the default browser.

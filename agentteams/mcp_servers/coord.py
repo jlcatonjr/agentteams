@@ -200,7 +200,7 @@ def _backend(cfg: CoordServerConfig, team: str) -> Any:
     """Return the selected storage backend bound to *team* (C1: its sender is *team*)."""
     try:
         return _coord_backend.get_backend(cfg.bus_dir, team)
-    except ValueError as exc:
+    except (ValueError, PermissionError) as exc:  # PermissionError: C8 refuses dual under exclusive
         raise ToolError(str(exc)) from None
 
 

@@ -37,7 +37,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from agentteams import _coord_backend, _coord_bus, _coord_crypto, _coord_dispatch
+from agentteams import _coord_backend, _coord_bus, _coord_crypto, _coord_dispatch, _coord_dual
 from agentteams.atomicio import replace_no_follow
 from agentteams.sandbox_handoff import iso_week
 
@@ -833,6 +833,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
     register_fleet_subparsers(sub, DEFAULT_BUS_DIR)
 
+    p_bd = sub.add_parser("backend-diff", help="Compare Maildir with bus.db (dual mode); exit 1 on a difference")
+    p_bd.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Maildir bus directory")
+    p_bd.add_argument("--team", default=None, help="Compare only this team_id")
+    p_bd.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
+
     p_disp = sub.add_parser("dispatch", help="Opt-in Maildir dispatcher for sleeping repos (fail-closed)")
     p_disp.add_argument("--team", required=True, help="Recipient team_id")
     p_disp.add_argument("--workspace", required=True, type=Path, help="Target workspace root")
@@ -896,12 +901,12 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(res, indent=2, ensure_ascii=False))
             return 0 if res.get("changed") else 2
         elif args.command == "enqueue":
-            new_path = enqueue_message(
-                args.bus_dir, recipient=args.recipient, sender=args.sender, subject=args.subject, body=args.body,
+            env = _coord_backend.get_backend(args.bus_dir, args.sender).enqueue(  # C1: --from is the bound team
+                recipient=args.recipient, subject=args.subject, body=args.body,
                 handoff_id=args.handoff_id, status=args.status, directive_id=args.directive_id,
                 idempotency_key=args.idempotency_key, to_agent=args.to_agent, from_agent=args.from_agent,
             )
-            res = {"enqueued_path": str(new_path)}
+            res = {"enqueued_path": str(env["path"])}
         elif args.command == "claim":
             res = claim_message(args.bus_dir, team=args.team, lease_seconds=args.lease_seconds, agent=args.agent)
         elif args.command == "reclaim":
@@ -942,6 +947,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         elif args.command in ("watch", "fleet-status"):
             return int(dispatch_fleet_command(args) or 0)
+        elif args.command == "backend-diff":
+            return _coord_dual.run_backend_diff_cli(args.bus_dir, team=args.team, as_json=args.as_json)
         elif args.command == "dispatch":
             res = dispatch_next(
                 args.bus_dir,

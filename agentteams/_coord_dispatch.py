@@ -201,7 +201,7 @@ def dispatch_next(
     msg_path: Path | None = None,
 ) -> dict[str, Any]:
     """Verify authority BEFORE claiming the oldest ``new/`` message; quarantine unverified envelopes."""
-    from agentteams import _coord_bus, coord
+    from agentteams import _coord_backend, _coord_bus, coord
 
     clean_team = coord._validate_slug(team, "team")
     new_dir = bus_dir / clean_team / "new"
@@ -233,7 +233,7 @@ def dispatch_next(
                 "quarantined": False,
                 "dry_run": dry_run,
             }
-        q_path = _coord_bus.quarantine_message(bus_dir, team=clean_team, msg_path=head_path)
+        q_path = _coord_backend.get_backend(bus_dir, clean_team).quarantine(head_path)
         return {
             "dispatched": False,
             "reason": "unverified-directive",
@@ -252,7 +252,7 @@ def dispatch_next(
             "authority": auth,
         }
 
-    claimed = _coord_bus.claim_specific_message(bus_dir, team=clean_team, msg_path=head_path)
+    claimed = _coord_backend.get_backend(bus_dir, clean_team).claim_specific(head_path)
     if claimed is None:
         return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
     envelope = claimed
@@ -502,7 +502,7 @@ def _migrate_legacy_coord_csv(log_csv: Path, columns: tuple[str, ...]) -> None:
 
 def archive_legacy_terminal_handoffs(coord_dir: Path) -> list[str]:
     """Move terminal flat legacy ``*.md`` handoffs in *coord_dir* into ``archive/legacy/``."""
-    from agentteams import _coord_bus, coord
+    from agentteams import _coord_backend, _coord_bus, coord
 
     moved: list[str] = []
     if not coord_dir.is_dir():
