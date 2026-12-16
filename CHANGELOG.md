@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (coord: completion replies reach the agent that sent the task)
+
+- **A reply that cannot be sent no longer fails the ack (`agentteams/_coord_bus.py`, `agentteams/_coord_backend.py`).** The ack used to fail and the finished task was redelivered when its lease expired. `coord_ack` now completes, with `reply.notified: false` and the cause in `reply.reason`.
+- **The dispatcher leaves completion replies alone (`agentteams/_coord_dispatch.py`, `agentteams/coord_daemon.py`).** An unsigned ack reply was moved to `quarantine/`, where the assigning team never saw it. It now stays in `new/` for the team's agents and does not block signed work behind it; it is still never executed.
+- **Replies from a `bus.db` team carry `from_agent` / `to_agent`,** as Maildir replies do.
+- **Template rule corrected (`cross-agent-coordination.reference.template.md`, `bilateral_handoff_protocol` `v=4`).** Only automatic ack replies and `dlq-bounce` messages go unanswered. An `in_reply_to` alone no longer makes a follow-up task or a question look like a status report. The stale-session prompt says the same.
+
 ### Added / Fixed (coordination bus reliability, two-level agent identity, and template integration — #787)
 
 - **Bus reliability & watchdog loop prevention (`agentteams/_coord_stale_watchdog.py`, `agentteams/coord_daemon.py`):** Deduplicates unclaimed `coord-watchdog` reminders per `(team, target_id)`, blocks unanchored idle-session wakeups (`idle-wakeup-no-session`), bounds wakeup retries (`wakeup_retry_seconds=900.0`, `max_wakeup_attempts=3`), and logs daemon wakeup/dispatch errors to `stderr`.

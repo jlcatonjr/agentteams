@@ -496,6 +496,8 @@ def poll_once(
 
         ref_now_dt = _dt.datetime.fromtimestamp(current_ts, tz=_dt.timezone.utc)
         eligible_pairs = backend.eligible_paths(now=ref_now_dt)
+        if require_directive and quarantine_unsigned:  # completion replies stay in new/ for the team's agents
+            eligible_pairs = [(p, e) for p, e in eligible_pairs if not _coord_dispatch.is_unsigned_ack_reply(p)]
         if not eligible_pairs:
             continue
         candidates = [p for p, _ in eligible_pairs]

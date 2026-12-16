@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from agentteams import _coord_bus, coord, coord_dashboard
+from agentteams import _coord_bus, _coord_dispatch, coord, coord_daemon, coord_dashboard
 from agentteams.mcp_servers import coord as coord_mcp
 from agentteams.mcp_servers._stdio import ToolError
 
@@ -349,3 +349,58 @@ def test_dashboard_unclaimed_ack_replies_do_not_make_a_team_stale(tmp_path: Path
     # An unreadable envelope still counts as a task, so a broken file surfaces.
     task.write_text("not json", encoding="utf-8")
     assert coord_dashboard.collect_snapshot(bus, teams_file)["teams"][0]["stale"] is True
+
+
+def test_reply_that_cannot_be_sent_does_not_fail_the_ack(tmp_path: Path) -> None:
+    bus = tmp_path / "bus"
+    msg_id = _coord_bus.enqueue_message(bus, recipient="worker-team", sender="lost-team", subject="s", body="b").stem
+    assert _coord_bus.claim_message(bus, team="worker-team") is not None
+    (bus / "lost-team").write_text("not a folder", encoding="utf-8")
+
+    res = _coord_bus.ack_message(bus, team="worker-team", msg_id=msg_id, outcome="closed")
+
+    assert (bus / "worker-team" / "done" / f"{msg_id}.json").is_file()
+    assert res["reply"]["notified"] is False and res["notified_sender"] is None and res["reply_msg_id"] is None
+    assert "could not be sent" in res["reply"]["reason"] and str(tmp_path) not in res["reply"]["reason"]
+
+
+def _reply_waiting_for_assigner(bus: Path) -> None:
+    msg_id = _coord_bus.enqueue_message(
+        bus, recipient="worker-team", sender="assigner-team", subject="s", body="b", from_agent="planner"
+    ).stem
+    _coord_bus.claim_message(bus, team="worker-team")
+    _coord_bus.ack_message(bus, team="worker-team", msg_id=msg_id, outcome="closed")
+
+
+def test_dispatcher_leaves_ack_replies_in_new_and_moves_on(tmp_path: Path) -> None:
+    bus = tmp_path / "bus"
+    _reply_waiting_for_assigner(bus)
+    (reply,) = _inbox(bus, "assigner-team")
+    assert reply["to_agent"] == "planner"
+
+    res = _coord_dispatch.dispatch_next(bus, team="assigner-team", workspace_root=tmp_path, dry_run=False)
+    assert res["reason"] == "ack-reply" and len(_inbox(bus, "assigner-team")) == 1
+
+    # Unsigned work behind the reply is still quarantined, and an ack reply naming a directive is not exempt.
+    _coord_bus.enqueue_message(bus, recipient="assigner-team", sender="worker-team", subject="unsigned", body="b")
+    _coord_bus.enqueue_message(
+        bus, recipient="assigner-team", sender="worker-team", subject="forged", body="b", is_ack_reply=True, directive_id="D-1"
+    )
+    for _ in range(2):
+        res = _coord_dispatch.dispatch_next(bus, team="assigner-team", workspace_root=tmp_path, dry_run=False)
+        assert res["reason"] == "unverified-directive" and "quarantined_path" in res
+    assert [m["subject"] for m in _inbox(bus, "assigner-team")] == [reply["subject"]]
+
+
+def test_daemon_with_quarantine_leaves_ack_replies_in_new(tmp_path: Path) -> None:
+    bus = tmp_path / "bus"
+    _reply_waiting_for_assigner(bus)
+    coord_daemon.poll_once(
+        bus, {"assigner-team": tmp_path}, dry_run=False, quarantine_unsigned=True, grace_seconds=0
+    )
+    assert len(_inbox(bus, "assigner-team")) == 1
+
+
+def test_template_does_not_call_every_threaded_message_a_status_report() -> None:
+    text = (Path(coord.__file__).parent / "templates/universal/cross-agent-coordination.reference.template.md").read_text(encoding="utf-8")
+    assert "`in_reply_to` alone does not make an envelope a status report" in text

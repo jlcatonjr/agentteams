@@ -243,6 +243,21 @@ def hook_check(
     return {"team": team, "count": len(items), "items": items, "notice": notice}
 
 
+def is_unsigned_ack_reply(path: Path) -> bool:
+    """Return True for a completion reply without a directive, which is read by agents and never dispatched.
+
+    Args:
+        path: Envelope path in ``new/``. An unreadable file returns False, so it is still quarantined or refused.
+    """
+    from agentteams import _coord_bus
+
+    try:
+        envelope = _coord_bus._read_bus_json(path)
+    except (OSError, ValueError):
+        return False
+    return _coord_bus.is_ack_reply_envelope(envelope) and not str(envelope.get("directive_id") or "").strip()
+
+
 def dispatch_next(
     bus_dir: Path,
     *,
@@ -274,6 +289,14 @@ def dispatch_next(
         if not candidates:
             return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
         head_path = candidates[0]
+        if require_directive:
+            # A completion reply is for this team's agents to read: leave it in new/, and do not let it block the queue.
+            waiting = [p for p in candidates if not is_unsigned_ack_reply(p)]
+            if not waiting:
+                return {"dispatched": False, "reason": "ack-reply", "message_id": head_path.stem, "dry_run": dry_run}
+            head_path = waiting[0]
+    if require_directive and is_unsigned_ack_reply(head_path):
+        return {"dispatched": False, "reason": "ack-reply", "message_id": head_path.stem, "dry_run": dry_run}
     envelope = _coord_bus._read_bus_json(head_path)
     msg_id = str(envelope.get("id") or head_path.stem)
     auth = verify_handoff_authority(envelope, workspace_root, key=key)
