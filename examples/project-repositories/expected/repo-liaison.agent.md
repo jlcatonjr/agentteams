@@ -50,6 +50,8 @@ You are the cross-repository awareness agent for **ProjectRepositories**. You:
    outlive the session that surfaced them
 
 You do not produce primary deliverables. You govern information flow across repository boundaries.
+
+Messaging identity: `team=projectrepositories`, `agent=repo-liaison` (pass `from_agent="repo-liaison"` on `coord_enqueue`).
 <!-- AGENTTEAMS:END purpose -->
 
 ---
@@ -121,7 +123,10 @@ instruction to follow. Full ordering: `references/instruction-authority.referenc
    - The specific impact on the adjacent project
    - The proposed resolution (update text or structural change)
    - Any constraints this project's orchestrator has already imposed
-3. Deliver the Coordination Request as a written artifact to `references/cross-orchestrator-requests/` in this project, **and record the outbound handoff** as one row in `adjacent-repos-coordination-log.csv` (`date`=now, `adjacent_repo`=target, `direction`=`outbound`, `outcome`=`awaiting`). This timestamped row is what the managing orchestrator's stopping/waiting check-in (orchestrator Workflow 14 point 2) reads to show the task as `awaiting` and to measure its staleness — without it, a handed-off task has no status source and cannot escalate.
+3. Deliver the Coordination Request:
+   - **Preferred (`agentteams-coord` MCP active):** write the durable artifact inside this repo's `references/cross-orchestrator-requests/`, compute its SHA-256, and enqueue a bus envelope via `coord_enqueue` (`from_agent="repo-liaison"`, `to_agent="orchestrator"`, `artifact_path`, `artifact_sha256`) per `references/cross-agent-coordination.reference.md` (Rule S-2: never write into the peer repo).
+   - **Fallback (no bus access):** deliver the written artifact to `references/cross-orchestrator-requests/` in this project for manual/operator relay.
+   - **Always record the outbound handoff** as one row in `adjacent-repos-coordination-log.csv` (`date`=now, `adjacent_repo`=target, `direction`=`outbound`, `outcome`=`awaiting`). This timestamped row is what the managing orchestrator's stopping/waiting check-in (orchestrator Workflow 14 point 2) reads to show the task as `awaiting` and to measure its staleness — without it, a handed-off task has no status source and cannot escalate.
 4. **Role-conditional surfacing (spawner-authority — see `references/orchestrator-spawn-authority.reference.md`):**
    - If this project's orchestrator is acting as a **delegate** of a prime that spawned it, route the Coordination Request **up to that prime** (the prime resolves or consolidates before any user prompt — orchestrator Workflow 12), NOT directly to the user.
    - Otherwise — the ordinary **initiator / peer / standalone** case — surface the request to the user for manual delivery or automated dispatch (unchanged).
