@@ -59,6 +59,7 @@ doc that hard-codes them goes stale the way this paragraph did. Run
 | `output_target.py` | Resolves and validates the output directory, including the foreign-output refusal behind `--allow-foreign-output`. |
 | `post_emit_checks.py` | Checks that run after the write phase and cannot change its outcome. |
 | `code_index_artifacts.py` | Writers for the code & API index cache (`references/code-index/`, gitignored). |
+| `retire_handoff_sidecar.py` | `--update` for a `claude`, `copilot-cli` or `antigravity` team: deletes the old `references/runtime-handoffs.json` if it is unmodified, else keeps it and says why (`retire_handoff_sidecar`; `backup_paths` adds it to the pre-update backup). See [`handoff_sidecar`](handoff-sidecar.md). |
 | `json_mode.py` | `--json` output shaping. |
 | `exit_codes.py` | The named exit-code constants, so a status is set in one place and read everywhere. |
 | `os_sandbox_switch.py` | `--os-sandbox` and the brief's `os_sandbox`: sets the effective OS sandbox host features, prints the ENABLED/OFF notice, decides when the sandbox-relaxation gate engages (`gate_engaged`), runs it and records `sandbox_state`. Integrity-pinned. See [below](#sandbox-and-wasm-flags). |

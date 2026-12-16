@@ -4,8 +4,7 @@ claude.py — Framework adapter for Claude Code sub-agents.
 Agent files:  .claude/agents/<slug>.md  (Claude Code sub-agent format)
 Instructions: CLAUDE.md (merged with agents for smaller teams)
 Format:       Claude Code front matter (name, description, tools) + Markdown body
-Handoffs:     Inline handoffs removed from prompt body and not written elsewhere
-              (``none`` delivery; references/runtime-handoffs.json was retired)
+Handoffs:     Removed from the prompt body and not written elsewhere (``none`` delivery)
 
 Claude Code sub-agent front matter specification
 -------------------------------------------------
