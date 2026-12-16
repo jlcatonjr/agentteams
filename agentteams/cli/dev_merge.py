@@ -78,11 +78,12 @@ _NEVER_BRANCHES = frozenset({"main", "master", "head"})
 #: files). Any governance target (``governance_targets.target_is_governance_root``) is refused too.
 SENSITIVE_PREFIXES: tuple[str, ...] = (
     ".github/agents/", ".github/workflows/", ".github/actions/", ".github/hooks/", ".github/instructions/",
-    ".github/prompts/", ".vscode/", ".githooks/", "sandbox/",
+    ".github/prompts/", ".github/skills/", ".github/copilot/", ".vscode/", ".githooks/", "sandbox/",
 )
 #: Agent config directories refused at any depth, the bare name too (a symlink or submodule lists only that).
 SENSITIVE_DIR_NAMES: frozenset[str] = frozenset({
     ".claude", ".agentteams", ".codex", ".goose", ".grok", ".agents", ".agentteams-wasm", ".gemini",
+    ".agentteams-status", ".agentteams-queue",
 })
 #: Instruction and MCP files refused at any depth: agents load them from subdirectories too.
 SENSITIVE_FILE_NAMES: frozenset[str] = frozenset({
@@ -92,7 +93,8 @@ SENSITIVE_FILE_NAMES: frozenset[str] = frozenset({
 #: Exact paths (case-insensitive) a pull request merged without the prompt may not touch: agent and CI surfaces.
 SENSITIVE_FILES: frozenset[str] = frozenset({
     ".github/codeowners", "codeowners", "docs/codeowners", ".pre-commit-config.yaml", ".github/dependabot.yml",
-    ".github/mcp.json", ".github/copilot-instructions.md",
+    ".github", ".github/mcp.json", ".github/copilot-instructions.md", "references/capability-grants.log.csv",
+    "scripts/goose-coordination-mcp.py", "scripts/goose-run-resilient.py", "scripts/goose-openrouter-route-proxy.py",
 })
 #: Merge flags the verb never passes (the release model and C-5: branch deletion is destructive).
 FORBIDDEN_MERGE_FLAGS = ("--admin", "--auto", "--squash", "--rebase", "--delete-branch")

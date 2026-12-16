@@ -15,7 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `.codex`, `.goose`, `.grok`, `.gemini`, `.agentteams` and `.agentteams-wasm`.
   - So do instruction and MCP files: `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`,
     `.goosehints`, `.cursorrules` and `.mcp.json`.
-  - Also added: `.github/instructions/`, `.github/prompts/`, `.github/mcp.json` and the `sandbox/` launcher.
+  - Also added: `.github/instructions/`, `.github/prompts/`, `.github/skills/`, `.github/copilot/`, `.github/mcp.json`,
+    the `sandbox/` launcher, the emitted Goose scripts, the capability-grant ledger and the proposal runner's state.
 
 ### Added / Fixed (resilient coord-daemon wakeup, host-wide Antigravity runtime, and headless fallback — #788)
 

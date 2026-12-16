@@ -507,7 +507,9 @@ def test_every_registered_framework_dir_is_sensitive(tmp_path) -> None:
                                   ".github/prompts/x.md", ".github/mcp.json", ".github/copilot-instructions.md",
                                   "sandbox/confine-run.sh", "sub/.codex/config.toml", "sub/.claude/settings.json",
                                   "./.agents/agents/a.md", "Sub/.CLAUDE/settings.json",
-                                  ".agents", ".claude", ".codex", ".vscode", ".github/agents", "sandbox"])
+                                  ".agents", ".claude", ".codex", ".vscode", ".github/agents", "sandbox", ".github",
+                                  ".github/skills/x/SKILL.md", ".github/copilot/x.md", ".agentteams-queue/x.json",
+                                  "references/capability-grants.log.csv", "scripts/goose-coordination-mcp.py"])
 def test_other_agent_control_files_are_sensitive(path) -> None:
     assert dm._sensitive(path)
 
