@@ -512,3 +512,71 @@ def test_a_consumer_update_render_is_an_ordinary_handoff(cmd):
 def test_message_text_and_hidden_commands_are_still_trust_roots(cmd):
     with pytest.raises(sh.HandoffError, match="trust root"):
         sh.spec_from_dict(_spec(steps=[{"title": "x", "run": cmd}]))
+
+
+@pytest.mark.parametrize("run, lines", [
+    ("test -f a && echo ok\ngit push", [1]),
+    ("false && x; echo done", [1]),
+    ("echo start\ntest -f a && \\\n  echo ok\necho end", [2]),
+    ("test -x app || make app && ./app\ngit push", [1]),
+    ("a && { b; c; }\nd", [1]),
+    ("a && b &>/dev/null\nc", [1]),
+    ("a && b &&\n  c\nd", [1]),
+    ("a &&\n# explain\nb\nc", [1]),
+])
+def test_and_list_followed_by_another_command_is_refused(run, lines):
+    assert sh.ignored_checks(run) == lines
+    with pytest.raises(sh.HandoffError, match="can fail without stopping"):
+        sh.spec_from_dict(_spec(steps=[{"title": "x", "run": run}]))
+
+
+@pytest.mark.parametrize("run", [
+    "test -f a && echo ok",
+    "echo first\ntest -f a && echo ok\n# trailing comment\n",
+    "test -f a && echo ok || exit 1\ngit push",
+    "if test -f a && test -f b; then echo ok; fi\necho done",
+    "while test -f a && test -f b; do sleep 1; done; echo done",
+    "[[ a == b && c == c ]]; echo hi",
+    "(test -f a && echo ok); echo hi",
+    "x=$(test -f a && echo ok); echo $x",
+    "test -f x && { echo a; echo b; }",
+    "a &&\n# explain\n\nb",
+    "cat > f <<'E' &&\nbody\nE\necho ok",
+    "a && b |& cat",
+    "a && { b; c; } || exit 1\nd",
+    "if [ -d x ]; then cd x && make; fi",
+    "case $x in a) p && q ;; esac",
+    "case $x in a) if p && q; then r; fi ;; esac\necho hi",
+    "f() { a && b; }\nf\necho hi",
+    "for ((i=0; i<3 && i<9; i++)); do a; done\necho hi",
+    "a && b &>/dev/null",
+    "a && b &>log || exit 1\nc",
+    "echo 'a && b'; echo hi",
+    "cat <<'E'\na && b\nc\nE\necho hi",
+])
+def test_and_lists_whose_failure_is_handled_are_allowed(run):
+    assert sh.ignored_checks(run) == []
+    sh.spec_from_dict(_spec(steps=[{"title": "x", "run": run}]))
+
+
+@pytest.mark.skipif(_BASH is None or not (shutil.which("shasum") or shutil.which("sha256sum")),
+                    reason="bash and a sha256 tool are required")
+def test_early_exit_zero_is_reported_as_a_failure(tmp_path):
+    spec = sh.spec_from_dict(_spec(steps=[{"title": "early", "run": "exit 0"},
+                                          {"title": "after", "run": "echo ran > after.txt"}]))
+    result = sh.write_handoff(spec, tmp_path, week="2026-W43")
+    assert _run(result.command, tmp_path).returncode != 0
+    status = sh.handoff_status(result.log)
+    assert (status.state, status.rc, status.step) == ("failed", 66, 1)
+    assert not (tmp_path / "after.txt").exists()
+
+
+@pytest.mark.skipif(_BASH is None, reason="bash not available")
+@pytest.mark.parametrize("run", [
+    "false && true\necho REACHED", "true || false && true\necho REACHED", "false || false && true\necho REACHED",
+    "false && true || exit 1\necho REACHED", "false && { true; true; }\necho REACHED",
+    "(false && true)\necho REACHED", "x=$(false && true)\necho REACHED", "false && true | cat\necho REACHED",
+])
+def test_ignored_checks_agrees_with_bash(run):
+    proc = subprocess.run([_BASH, "-c", f"set -euo pipefail\n{run}"], capture_output=True, text=True, check=False)
+    assert bool(sh.ignored_checks(run)) == ("REACHED" in proc.stdout)
