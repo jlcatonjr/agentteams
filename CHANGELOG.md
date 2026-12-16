@@ -12,9 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--framework codex` and `--framework grok` updates when another framework owned an `AGENTS.md` deployed before those
   sections moved to the top. Those targets only add their own block, so they could never fix the order.
 - A section that already ends past the limit on disk, and ends no later in the render, no longer stops the run. It is
-  named in the size warning instead, with the remedy: move those fenced sections nearer the top of the file. New files,
-  sections that newly pass the limit or move further down, a missing BEGIN marker, and a symlinked or unreadable
-  `AGENTS.md` still fail before anything is written.
+  named in the size warning instead, with the remedy: move the governance sections up together, `constitutional_core`
+  first, markers included, to just below the generated notice. New files, sections that newly pass the limit or move
+  further down, any stray, duplicated or unclosed section marker, and a symlinked or unreadable `AGENTS.md` still fail
+  before anything is written.
 
 ### changed (root `AGENTS.md` is shorter, to fit Codex's 32 KiB read limit)
 

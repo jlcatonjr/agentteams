@@ -141,23 +141,28 @@ def _late(fence_id: str = "dev_merge_rule", pad: int = 0) -> str:
             f"## D\nx\n<!-- AGENTTEAMS:END {fence_id} -->\n")
 
 
-def _emit_late(root: Path, deployed: str, rendered: str):
+def _emit_late(root: Path, deployed: str, rendered: str, **mode: bool):
     from agentteams.emit import emit_all
 
     out = root / ".codex" / "agents"
     out.mkdir(parents=True)
     (root / "AGENTS.md").write_text(deployed, encoding="utf-8")
-    return emit_all([("../../AGENTS.md", rendered), ("a.toml", "x = 1\n")], output_dir=out, overwrite=True, yes=True)
+    return emit_all([("../../AGENTS.md", rendered), ("a.toml", "x = 1\n")], output_dir=out, yes=True,
+                    **(mode or {"overwrite": True}))
 
 
+_STRAY = "\n## My rules\nkeep me\n<!-- AGENTTEAMS:END {} -->\n"
+
+
+@pytest.mark.parametrize("mode", ["merge", "overwrite"])
 def test_an_overrun_the_deployed_file_already_has_only_warns(
-        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        tmp_path: Path, capsys: pytest.CaptureFixture[str], mode: str) -> None:
     """Codex/Grok re-emit a Goose-owned AGENTS.md plus their block; an old file's order must not stop them."""
-    result = _emit_late(tmp_path, _late(), _late() + "\n## Own block\n")
+    result = _emit_late(tmp_path, _late(), _late() + "\n## Own block\n", **{mode: True})
     assert result.success, result.errors
     assert (tmp_path / ".codex/agents/a.toml").exists()
     err = capsys.readouterr().err
-    assert "does not read all of: dev_merge_rule." in err and "nearer the top" in err
+    assert "does not read all of: dev_merge_rule." in err and "constitutional_core first" in err
 
 
 @pytest.mark.parametrize(("deployed", "rendered"), [
@@ -174,7 +179,18 @@ def test_any_other_overrun_still_fails_before_writing(tmp_path: Path, deployed: 
     assert not (tmp_path / ".codex/agents/a.toml").exists()
 
 
-def test_a_symlinked_or_undecodable_deployed_file_gives_no_allowance(tmp_path: Path) -> None:
+@pytest.mark.parametrize("sid", ["dev_merge_rule", "agent_team"])
+@pytest.mark.parametrize("mode", ["merge", "overwrite"])
+def test_a_stray_marker_gets_no_allowance(tmp_path: Path, mode: str, sid: str) -> None:
+    """A merge drops the text before a stray END (``fences._strip_corrupt_fence_tail``): keep refusing that file."""
+    text = _late() + _STRAY.format(sid)
+    result = _emit_late(tmp_path, text, text + "\n## Own block\n", **{mode: True})
+    assert not result.success and "authorization fence past" in result.errors[0]
+    assert (tmp_path / "AGENTS.md").read_text(encoding="utf-8") == text
+
+
+def test_a_symlinked_or_undecodable_deployed_file_gives_no_allowance(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     from agentteams.budget import authorization_fence_errors
 
     out = tmp_path / ".codex" / "agents"
@@ -193,6 +209,8 @@ def test_a_symlinked_or_undecodable_deployed_file_gives_no_allowance(tmp_path: P
     link.symlink_to(out)
     (tmp_path / "deep" / "AGENTS.md").write_text("# T\n", encoding="utf-8")
     assert authorization_fence_errors(files, link) == []
+    assert warn_agents_md_budget(files, link, dry_run=False)  # ... and the warning reads that same file
+    assert "does not read all of: dev_merge_rule" in capsys.readouterr().err
 
 
 def test_fake_manifest_opener_in_brief_values_strips_nothing_else() -> None:

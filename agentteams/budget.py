@@ -246,11 +246,11 @@ def agents_md_budget_warning(text: str, label: str = "AGENTS.md") -> str | None:
         return name if len(name) <= 60 else name[:57] + "..."
 
     top = ", ".join(f"{_clean(name)} {size} B" for size, name in sorted(sizes, reverse=True)[:3])
-    cut = ", ".join(sid for sid, _ in authorization_fence_overruns(text))
+    cut = ", ".join(sid for sid, end, _ in _authorization_fence_ends(text) if end > ANTIGRAVITY_BUDGET_BYTES)
     return (f"{label}: {nbytes} bytes exceeds the {ANTIGRAVITY_BUDGET_BYTES}-byte instruction budget "
             f"(Antigravity cap; generation continues). Largest sections: {top}."
-            + (f" Antigravity does not read all of: {cut}. Move those fenced sections, markers included, "
-               "nearer the top of the file." if cut else ""))
+            + (f" Antigravity does not read all of: {cut}. To fix it, move the governance sections up together, "
+               "constitutional_core first, markers included, to just below the generated notice." if cut else ""))
 
 
 #: The authorization fences Antigravity must read whole: each must END within its first
@@ -286,12 +286,14 @@ def authorization_fence_overruns(text: str) -> list[tuple[str, int]]:
             if end > ANTIGRAVITY_BUDGET_BYTES or not begun]
 
 
-def _deployed_overrun_ends(target: Path) -> dict[str, int]:
-    """``{fence_id: end_byte}`` for the whole authorization fences already past the limit in the file at *target*.
+def _deployed_overrun_ends(target: Path, rendered: str) -> dict[str, int]:
+    """``{fence_id: end_byte}`` for the authorization fences already past the limit in the file at *target*.
 
-    Empty for a missing, symlinked or unreadable file: with nothing to compare, the render gets no allowance.
+    Empty (so the render gets no allowance) for a missing, symlinked or unreadable file, and unless every fence
+    in that file and in *rendered* is well formed and used once: a merge drops the text before a stray END.
     """
     from agentteams.rules_projection import ANTIGRAVITY_BUDGET_BYTES
+    from agentteams.unfenced import validate_fences
 
     if target.is_symlink() or not target.is_file():
         return {}
@@ -299,8 +301,14 @@ def _deployed_overrun_ends(target: Path) -> dict[str, int]:
         text = target.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return {}
-    return {sid: end for sid, end, begun in _authorization_fence_ends(text)
-            if begun and end > ANTIGRAVITY_BUDGET_BYTES}
+    if isinstance(validate_fences(text), str) or isinstance(validate_fences(rendered), str):
+        return {}
+    return {sid: end for sid, end, _ in _authorization_fence_ends(text) if end > ANTIGRAVITY_BUDGET_BYTES}
+
+
+def _root_file(output_dir: Path, rel_path: str) -> Path:
+    """The file a write to *rel_path* reaches, its last component unresolved so a symlink there still shows."""
+    return Path(os.path.normpath(output_dir.resolve() / rel_path))
 
 
 def authorization_fence_errors(rendered_files: list[tuple[str, str]], output_dir: Path | None = None) -> list[str]:
@@ -312,8 +320,8 @@ def authorization_fence_errors(rendered_files: list[tuple[str, str]], output_dir
 
     Codex and Grok render an ``AGENTS.md`` another framework owns as its current text plus their own block, so
     a file deployed before governance moved to the top would fail every one of their updates. A fence that
-    already ends past the limit on disk and ends no later in the render is therefore not an error;
-    :func:`agents_md_budget_warning` names it instead.
+    already ends past the limit on disk and ends no later in the render is therefore not an error, provided
+    every fence in both texts is well formed; :func:`agents_md_budget_warning` names it instead.
 
     Args:
         rendered_files: The ``(rel_path, content)`` pairs about to be emitted.
@@ -328,8 +336,7 @@ def authorization_fence_errors(rendered_files: list[tuple[str, str]], output_dir
     for rel_path, content in rendered_files:
         if Path(rel_path).name != "AGENTS.md":
             continue
-        deployed = {} if output_dir is None else _deployed_overrun_ends(
-            Path(os.path.normpath(output_dir.resolve() / rel_path)))  # the file the write reaches
+        deployed = {} if output_dir is None else _deployed_overrun_ends(_root_file(output_dir, rel_path), content)
         bad = [(sid, end) for sid, end, begun in _authorization_fence_ends(content)
                if not begun or end > max(ANTIGRAVITY_BUDGET_BYTES, deployed.get(sid, 0))]
         if bad:
@@ -356,7 +363,7 @@ def warn_agents_md_budget(rendered_files: list[tuple[str, str]], output_dir: Pat
     for rel_path, content in rendered_files:
         if Path(rel_path).name != "AGENTS.md":
             continue
-        target = Path(os.path.normpath(output_dir / rel_path))
+        target = _root_file(output_dir, rel_path)
         text = content
         if not dry_run and target.is_file() and not target.is_symlink():
             try:
