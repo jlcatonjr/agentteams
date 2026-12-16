@@ -17,6 +17,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Two-level agent messaging identity (`agentteams/_coord_identity.py`, `agentteams/_coord_bus.py`, `agentteams/mcp_servers/coord.py`, `agentteams/_bus_db_schema.py`):** Guarantees default `from_agent` / `from_instance` stamping on outbound envelopes, stamps `claimed_by_agent` / `claimed_by_instance` on claim with lease-owner checks on `ack` / `nack` / `renew`, adds `from_instance` / `to_instance` parity columns to `bus.db` schema v2, and records cross-provider session heartbeats (`active-sessions.json`) in `hook_check`.
 - **Template & workflow integration (`orchestrator.template.md`, `repo-liaison.template.md`, `cross-agent-coordination.reference.template.md`):** Integrates explicit agent messaging identity (`from_agent`, `to_agent`, `agent`) and `coord_enqueue` / `coord_claim` / `coord_ack` protocols across orchestrator and repo-liaison templates.
 
+### changed (root `AGENTS.md` is shorter, to fit Codex's 32 KiB read limit)
+
+- **`AGENTS.md` only (`frameworks/_agents_md_slim.py`); native renders of `CLAUDE.md` and
+  `copilot-instructions.md` are unchanged.** A first `--sync-init` or a one-off interop from an `AGENTS.md` framework
+  lists agents by handle only, having no source for the descriptions.
+  - Without a `.agentteams/dev-merge-authorization.json`, the integration-branch merge section says the authorization
+    is not in force instead of carrying its full text. After signing that file, run `--update --merge` to restore it.
+    `--merge-pr` reads the signed file, never this text, so its behaviour does not change.
+  - The agent list gives handles only; `@orchestrator` keeps its line. An edited list is kept as before.
+  - Goose's `AGENTS.md` no longer carries the template's SECTION MANIFEST comment; `--update --merge` drops a deployed copy.
+
 ### fixed (`--ide` overlays no longer write through a hard link)
 
 - Every `--ide` target wrote its example files with a plain write, so a destination that was a hard link (for example `.codex/IDE-README.md` linked to `.codex/config.toml`) overwrote the linked live file. Files are now written to a temporary file and renamed into place (`ide_android_studio.write_replacing`), each directory on the way must be a real directory, and a permission error exits 2 instead of a traceback.

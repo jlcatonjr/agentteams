@@ -41,6 +41,7 @@ from typing import Any
 
 from .base import FrameworkAdapter
 from ._agents_md_rules import apply_constitutional_rules_baseline
+from ._agents_md_slim import TEMPLATE_MANIFEST_RE
 from ._agents_md_ownership import (
     GOOSE_AGENTS_MD_MARKER,
     goose_agents_md_decision,
@@ -395,7 +396,7 @@ class GooseAdapter(FrameworkAdapter):
         return _mark_declared(recipe, _declared_tools(content)) if _grant_mode(manifest) else recipe
 
     def render_instructions_file(self, content: str, manifest: dict[str, Any]) -> str:
-        """The team brief becomes AGENTS.md verbatim (strip any stray front matter).
+        """The team brief becomes AGENTS.md (stray front matter and the template's own comment stripped).
 
         W3: If source copilot-instructions.md content is available in the manifest,
         propagate its project-specific authority_hierarchy into the AGENTS.md body.
@@ -407,6 +408,7 @@ class GooseAdapter(FrameworkAdapter):
         if source_instructions:
             hierarchy = _extract_authority_hierarchy(source_instructions)
             body = _substitute_authority_hierarchy(body, hierarchy)
+        body = TEMPLATE_MANIFEST_RE.sub("", body)  # a template-author's note, as every other owner strips
         body = strip_agents_md_notice(body)  # goose -> goose re-render: never stack a second notice
         return f"{GOOSE_AGENTS_MD_NOTICE}\n\n{body.strip()}\n"
 
