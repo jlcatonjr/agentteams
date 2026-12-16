@@ -4,8 +4,8 @@ claude.py — Framework adapter for Claude Code sub-agents.
 Agent files:  .claude/agents/<slug>.md  (Claude Code sub-agent format)
 Instructions: CLAUDE.md (merged with agents for smaller teams)
 Format:       Claude Code front matter (name, description, tools) + Markdown body
-Handoffs:     Inline handoffs removed from prompt body; extracted handoffs can
-              be preserved in references/runtime-handoffs.json by the build pipeline
+Handoffs:     Inline handoffs removed from prompt body and not written elsewhere
+              (``none`` delivery; references/runtime-handoffs.json was retired)
 
 Claude Code sub-agent front matter specification
 -------------------------------------------------
@@ -306,7 +306,8 @@ class ClaudeAdapter(FrameworkAdapter):
         return kept, [*notices, *pin_notices]
 
     def handoff_delivery_mode(self) -> str:
-        return "manifest"
+        """Return ``"none"``: no runtime reads the sidecar, so handoffs are dropped from the render."""
+        return "none"
 
     def extra_output_files(self, manifest: dict[str, Any]) -> list[tuple[str, str]]:
         """Ship the constitutional PreToolUse hook with every generated Claude team.

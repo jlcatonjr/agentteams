@@ -51,6 +51,7 @@ from agentteams.frameworks._sandbox_emit import (
 )
 from agentteams.frameworks._write_roots import PROJECT_ROOT_KEY
 from agentteams.frameworks.registry import FRAMEWORK_IDS, FRAMEWORKS, agents_dir_for
+from agentteams.handoff_sidecar import keep_undelivered, source_loss_notices
 from agentteams.interop import export_to_cai, import_from_cai
 from agentteams.interop_helpers import instructions_path
 from agentteams.interop_grant_check import ProjectionPolicy
@@ -829,7 +830,7 @@ def sync_init(
     if (canonical_dir / "agents").is_dir():
         refuse_empty_pin(load_canonical(canonical_dir), seed, pin_dir)  # a re-init from an empty or wrong pin
     materialize_canonical(seed, canonical_dir, dry_run=dry_run)
-    notices: list[str] = []
+    notices = source_loss_notices(seed, pin_dir)
     projected = _project_and_rebaseline(
         root, canonical_dir, seed, fws, dry_run=dry_run, notices=notices,
         accepted_write_roots=accepted_write_roots, shrink_policy=shrink_policy,
@@ -922,6 +923,7 @@ def run_sync(
         # reloading would classify the peers, and project, against the hub before the pin's changes.
         canonical_cai = load_canonical(canonical_dir) if canonical_cai is None or not dry_run else canonical_cai
         baseline = load_baseline(canonical_dir, fw)
+        keep_undelivered(native_cai, baseline, fw, agents_dir)  # no sidecar is not "every handoff was deleted"
         if fw == pin:  # the pin's added and removed agents (sync_roster), before its fields are classified
             peers = [f for f in ordered if f != pin]  # "deleted everywhere" needs every peer present (review)
             peer_slugs = ({a.get("slug") for f in peers for a in exports[f].get("agents") or []}

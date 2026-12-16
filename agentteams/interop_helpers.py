@@ -350,65 +350,6 @@ def strip_front_matter_model(content: str) -> str:
     return FRONT_MATTER_MODEL_LINE_RE.sub("", head) + content[end + 1:]
 
 
-def merge_sidecar_handoffs(agents: list[dict[str, Any]], source_dir: Path) -> None:
-    """Read ``references/runtime-handoffs.json`` and merge handoffs into agents.
-
-    A.4 (report section 4.3): the sidecar is written by ``import_from_cai`` for
-    manifest-delivery frameworks (claude, copilot-cli, agents-md; codex too until it
-    moved to native delivery on 2026-09-29) but was never read back by
-    ``export_to_cai``, so handoffs vanished on every native→canonical round trip.
-
-    The sidecar sits at ``source_dir.parent / "references" / "runtime-handoffs.json"``
-    and has the shape::
-
-        {"agents": [{"agent": "slug", "handoffs": [{"label", "agent", "prompt", "send"}]}]}
-
-    Only merges into agents that currently have **no** inline handoffs — inline
-    handoffs (from native-delivery frameworks) always take priority.
-    """
-    sidecar = source_dir.parent / "references" / "runtime-handoffs.json"
-    if not sidecar.is_file():
-        return
-    try:
-        data = json.loads(sidecar.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return
-    sidecar_agents = data.get("agents") if isinstance(data, dict) else None
-    if not isinstance(sidecar_agents, list):
-        return
-    # Build a lookup: slug -> handoffs from the sidecar
-    by_slug: dict[str, list[dict[str, Any]]] = {}
-    for entry in sidecar_agents:
-        if not isinstance(entry, dict):
-            continue
-        slug = str(entry.get("agent", "")).strip()
-        if not slug:
-            continue
-        raw_handoffs = entry.get("handoffs") or []
-        if not isinstance(raw_handoffs, list):
-            continue
-        normalized = [
-            {
-                "to": str(h.get("agent", "")).strip(),
-                "label": h.get("label") or None,
-                "prompt": str(h.get("prompt", "") or ""),
-                "send": bool(h.get("send", False)),
-            }
-            for h in raw_handoffs
-            if isinstance(h, dict) and str(h.get("agent", "")).strip()
-        ]
-        if normalized:
-            by_slug[slug] = normalized
-    if not by_slug:
-        return
-    for agent in agents:
-        slug = agent.get("slug", "")
-        # Only merge if the agent has no inline handoffs (manifest-delivery
-        # frameworks write handoffs ONLY to the sidecar, so inline is empty).
-        if not agent.get("handoffs") and slug in by_slug:
-            agent["handoffs"] = by_slug[slug]
-
-
 # ---------------------------------------------------------------------------
 # Projection fidelity (baseAgent handoff item 3, 2026-09-29): pinned sync re-projected
 # canonical onto every framework with overwrite=True, so an agent nobody changed was still

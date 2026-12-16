@@ -134,6 +134,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `wait_for_change()` wakes through `select.kqueue` (`EVFILT_VNODE` on `new/` and the watermark) on macOS; the
   250 ms poll stays as the fallback, and Linux keeps the poll (operator decision).
 
+### changed (`claude`, `copilot-cli` and `antigravity` teams no longer get `references/runtime-handoffs.json`)
+
+- **Delivery mode `"none"` for those three adapters (`handoff_delivery_mode()`).** No runtime read the file there.
+  `agents-md`, `grok` (now set explicitly, not inherited from Claude) and `wasm` still get it.
+- **`--update` deletes the old copy only when it is unmodified** (new `cli/retire_handoff_sidecar.py`): the build log
+  must record it for the same framework with the same hash. The pre-update backup keeps a copy. A modified, unrecorded,
+  symlinked, frozen or shared file is kept, with a notice. `--dry-run` only reports.
+- **Interop and conversion lose typed handoffs from these three sources.** Without the file, label, prompt, target and
+  `send` cannot be recovered, so the new team is flat. `--interop-from`, `--sync-init` and `--convert-from` now print a
+  `[HANDOFFS]` notice when that happens, and when a target cannot hold the source's handoffs. An existing
+  `<agents dir>/../references/runtime-handoffs.json` is still read. Pinned sync keeps the hub's handoffs when a pin's
+  file is gone, and does not re-render agent files because of handoffs they never hold (new module `handoff_sidecar`).
+
 ## [1.6.1] - 2026-12-16
 
 Patch release on the `release/1.6` line: backports #760 (Goose re-render widening and hardening preservation) and #773 (F9 per-fence `--shrink-policy=halt` hold-back and retrieval-reference preservation) from dev.
