@@ -5,7 +5,7 @@ SECTION MANIFEST
 | sandbox_handoff | FENCED      |
 -->
 
-<!-- AGENTTEAMS:BEGIN sandbox_handoff v=5 -->
+<!-- AGENTTEAMS:BEGIN sandbox_handoff v=6 -->
 # Sandbox Operator Handoff Reference — ResearchPaperProject
 
 How an agent running inside an OS sandbox finishes work the sandbox refuses: it writes a reviewable
@@ -112,14 +112,29 @@ operator reviewed it refuses to start. It works from any directory.
 blocked operation that is ready into the fewest scripts — one per handoff point, not one per command.
 Steps that depend on an operator step's result wait for it; independent in-sandbox work continues.
 
-**Multi-repository / mass / wave update operator scripts.** When an operator script rolls out updates across
-multiple repositories (a fleet or wave run), default to a **single upfront operator confirmation** covering
-the full wave — render, commit, push, and PR creation on feature/update branches — rather than prompting per
-repository or per phase. Every existing guardrail stays intact: the script still refuses to run inside agent
-sessions and requires an interactive TTY, runs fail-closed input, SHA-256, and CLI version verification
-*before* that single confirmation prompt, holds any repository failing content-loss checks
-(`WARN`/`REVIEW`/`FAIL`) for review rather than committing it blindly, and **never** folds merges into
-`main` or `release/*` into the wave (each merge remains a separate live operator decision).
+**Every operator script (handoff scripts, batch/wave update scripts, and standalone operator scripts).**
+Every operator-run shell script obeys five rules on top of the script-shape checks above:
+
+- **At most one approval:** Running a non-destructive `sandbox_handoff` script (`confirm: false`) is itself
+  the operator's approval (0 extra prompts); scripts that prompt (destructive, `confirm: true`, or
+  wave/batch/standalone operator scripts covering render, commit, push, and PR creation on feature/update
+  branches) ask a **single upfront operator confirmation** at the start, *after* fail-closed input,
+  SHA-256, and CLI version verification. Hold any target failing content-loss checks
+  (`WARN`/`REVIEW`/`FAIL`/`ERROR`) for operator review rather than committing it blindly or prompting per
+  repository or per step.
+- **No viewer or editor:** Emit
+  `export GIT_PAGER=cat PAGER=cat GH_PAGER=cat GIT_EDITOR=true EDITOR=true VISUAL=true GH_PROMPT_DISABLED=1`
+  on its own standalone line immediately after `set -euo pipefail` (never inline `GIT_EDITOR=true git ...`
+  on the same line as `git`, which triggers `constitutional-gate.py`'s `git-alias-config`), use
+  `git --no-pager` for shown git output, `git commit -m` (or `-F`/`--no-edit`), pass every `gh` value on
+  the command line, and send long output to a log.
+- **Merges stay separate:** Never fold merges into `main` or `release/*` into a wave or operator script
+  (each merge remains a separate live operator decision).
+- **Check before review:** Run `python -m agentteams.sandbox_handoff check <script>` (or
+  `python -m agentteams.operator_script_check <script>`) before `@security` review.
+- **Guardrails stay intact:** Every existing guardrail stays in effect — the script refuses to run inside
+  agent sessions, requires an interactive TTY when prompting, runs fail-closed input, SHA-256, and CLI
+  version pins before the prompt, holds failing targets, and keeps per-merge live operator approval.
 
 ## 4. Writing the spec
 
@@ -134,6 +149,7 @@ Optional keys: `destructive` (JSON boolean; `true` requires `clearance` and forc
 ```
 python -m agentteams.sandbox_handoff write spec.json --root .          # prints script, log, sha256, command
 python -m agentteams.sandbox_handoff write - --root . --json < spec.json
+python -m agentteams.sandbox_handoff check <script.sh>...               # checks PROMPTS, PAGER, EDITOR, VIEWER
 python -m agentteams.sandbox_handoff status tmp/by-week/YYYY-Www/push-feat-x.handoff.sh
 ```
 
