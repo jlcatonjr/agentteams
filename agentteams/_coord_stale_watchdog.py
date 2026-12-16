@@ -185,8 +185,16 @@ def _deliver_stale_ping(
             "prompt": prompt,
         }
 
-    resolved_ls = (ls_address or os.environ.get("ANTIGRAVITY_LS_ADDRESS", "")).strip()
-    resolved_csrf = (csrf_token if csrf_token is not None else os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "")).strip()
+    from agentteams import _coord_runtime
+
+    resolved_ls, resolved_csrf, resolved_project = _coord_runtime.resolve_wakeup_endpoint(
+        bus_dir,
+        team=team,
+        session={"ls_address": ls_address, "project_id": project_id},
+        csrf_token=csrf_token,
+        now=current_ts,
+    )
+    project_id = resolved_project or project_id
     poster = http_post or coord_daemon._default_http_post
 
     if provider == "antigravity" and resolved_ls:

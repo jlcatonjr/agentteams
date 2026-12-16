@@ -606,10 +606,8 @@ def _dispatch_inner(
         handoff_id = _opt_str(arguments, "handoff_id", max_len=MAX_META_STR_CHARS)
         directive_id = _opt_str(arguments, "directive_id", max_len=MAX_META_STR_CHARS)
         idempotency_key = _opt_str(arguments, "idempotency_key", max_len=MAX_META_STR_CHARS)
-        try:
-            _coord_bus.check_sender_key(idempotency_key)
-        except ValueError as exc:
-            raise ToolError(str(exc)) from None
+        if idempotency_key.strip().startswith(_coord_bus.ACK_REPLY_KEY_PREFIX):
+            raise ToolError("idempotency_key prefix 'ack-reply:' is reserved for automatic ack replies")
         correlation_id = _opt_str(arguments, "correlation_id", max_len=121)
         in_reply_to = _opt_str(arguments, "in_reply_to", max_len=121)
         message_type = _opt_str(arguments, "message_type", max_len=32)
@@ -909,6 +907,11 @@ def serve_stdio(
     def _handler(tool_name: str, args: dict[str, Any], _root: Path) -> Any:
         return dispatch_tool(tool_name, args, root, cfg)
 
+    try:
+        from agentteams import _coord_runtime
+        _coord_runtime.publish_agy_runtime(cfg.bus_dir or (Path.home() / ".agentteams" / "bus"), source="mcp-coord")
+    except (OSError, ValueError) as exc:
+        _log_server_error(cfg.bus_dir, f"agy runtime publish skipped: {exc}")
     return serve(server_name, tools, _handler, effective_root, stdin=stdin, stdout=stdout)
 
 

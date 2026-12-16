@@ -1,0 +1,8 @@
+{
+  "patch_id": "c39cfe951c19b7e977868636a9d3d5b68c41eac4",
+  "commit": "827dae9541199a588a253a5cc312c6926907b73f",
+  "subject": "feat(coord): storage backend seam, no behaviour change (Phase 2 PR-2)",
+  "impact": "1 modules added, 49 symbols added, 1 symbols changed",
+  "note": "Reviewed _coord_runtime, _coord_fallback_runner, and coord_daemon --fallback-runner; docs_src/api-reference/coord-daemon.md updated and 319 tests pass.",
+  "recorded_at": "2026-12-16T16:49:27Z"
+}

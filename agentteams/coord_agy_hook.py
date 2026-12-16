@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from agentteams import _coord_dispatch
+from agentteams import _coord_dispatch, _coord_runtime
 from agentteams._coord_team_discovery import default_teams_file, discover_team_id, load_team_roots_file
 
 _LOG = logging.getLogger(__name__)
@@ -67,6 +67,7 @@ def register_active_session(
     conv_id = (conversation_id if conversation_id is not None else os.environ.get("ANTIGRAVITY_CONVERSATION_ID", "")).strip()
     ls_addr = (ls_address if ls_address is not None else os.environ.get("ANTIGRAVITY_LS_ADDRESS", "")).strip()
     proj_id = (project_id if project_id is not None else os.environ.get("ANTIGRAVITY_PROJECT_ID", "")).strip()
+    fresh_ls_addr = ls_addr
     if not conv_id and not ls_addr:
         return None
 
@@ -98,6 +99,13 @@ def register_active_session(
                 ls_addr = str(prev.get("ls_address") or "").strip()
             if not proj_id:
                 proj_id = str(prev.get("project_id") or "").strip()
+
+    if not proj_id:
+        proj_id = _coord_runtime.read_team_project(bus_dir, team=team)
+    else:
+        _coord_runtime.record_team_project(bus_dir, team=team, project_id=proj_id)
+    if fresh_ls_addr:
+        _coord_runtime.publish_agy_runtime(bus_dir, ls_address=fresh_ls_addr, source=f"agy-hook:{team}")
 
     payload = {
         "conversation_id": conv_id,
