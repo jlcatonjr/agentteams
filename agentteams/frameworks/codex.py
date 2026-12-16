@@ -523,6 +523,10 @@ _READING_UNDER_ROLE_GATE = [
     "are blocked. Read and search with those tools, and return a proposal to the orchestrator for any change.",
     "",
     _SECRET_STORES_LINE,
+    "",
+    "Codex does not enforce this agent's `sandbox_mode`: the session's sandbox (or agentteams' launcher, "
+    "when Codex is run through `.codex/confined-run.example.sh`) governs every agent, so a session that "
+    "can write passes that on. Stay inside the read-only role-gate tools even if the session allows more.",
 ]
 
 
