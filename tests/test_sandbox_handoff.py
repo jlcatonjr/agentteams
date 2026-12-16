@@ -518,10 +518,11 @@ def test_message_text_and_hidden_commands_are_still_trust_roots(cmd):
     ("test -f a && echo ok\ngit push", [1]),
     ("false && x; echo done", [1]),
     ("echo start\ntest -f a && \\\n  echo ok\necho end", [2]),
-    ("if true; then false && x; fi; echo hi", [1]),
-    ("{ false && x; }; echo hi", [1]),
-    ("(false && x; echo in)", [1]),
+    ("test -x app || make app && ./app\ngit push", [1]),
+    ("a && { b; c; }\nd", [1]),
+    ("a && b &>/dev/null\nc", [1]),
     ("a && b &&\n  c\nd", [1]),
+    ("a &&\n# explain\nb\nc", [1]),
 ])
 def test_and_list_followed_by_another_command_is_refused(run, lines):
     assert sh.ignored_checks(run) == lines
@@ -538,6 +539,18 @@ def test_and_list_followed_by_another_command_is_refused(run, lines):
     "[[ a == b && c == c ]]; echo hi",
     "(test -f a && echo ok); echo hi",
     "x=$(test -f a && echo ok); echo $x",
+    "test -f x && { echo a; echo b; }",
+    "a &&\n# explain\n\nb",
+    "cat > f <<'E' &&\nbody\nE\necho ok",
+    "a && b |& cat",
+    "a && { b; c; } || exit 1\nd",
+    "if [ -d x ]; then cd x && make; fi",
+    "case $x in a) p && q ;; esac",
+    "case $x in a) if p && q; then r; fi ;; esac\necho hi",
+    "f() { a && b; }\nf\necho hi",
+    "for ((i=0; i<3 && i<9; i++)); do a; done\necho hi",
+    "a && b &>/dev/null",
+    "a && b &>log || exit 1\nc",
     "echo 'a && b'; echo hi",
     "cat <<'E'\na && b\nc\nE\necho hi",
 ])
@@ -556,3 +569,14 @@ def test_early_exit_zero_is_reported_as_a_failure(tmp_path):
     status = sh.handoff_status(result.log)
     assert (status.state, status.rc, status.step) == ("failed", 66, 1)
     assert not (tmp_path / "after.txt").exists()
+
+
+@pytest.mark.skipif(_BASH is None, reason="bash not available")
+@pytest.mark.parametrize("run", [
+    "false && true\necho REACHED", "true || false && true\necho REACHED", "false || false && true\necho REACHED",
+    "false && true || exit 1\necho REACHED", "false && { true; true; }\necho REACHED",
+    "(false && true)\necho REACHED", "x=$(false && true)\necho REACHED", "false && true | cat\necho REACHED",
+])
+def test_ignored_checks_agrees_with_bash(run):
+    proc = subprocess.run([_BASH, "-c", f"set -euo pipefail\n{run}"], capture_output=True, text=True, check=False)
+    assert bool(sh.ignored_checks(run)) == ("REACHED" in proc.stdout)

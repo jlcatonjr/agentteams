@@ -158,7 +158,8 @@ Commands are written verbatim; quote them as you would in a terminal. Prefer ide
 partial failure is safe. Under `set -e`, a command negated with `!` stops the script only as the last
 command of a step — write a guard as `if <cmd>; then echo '<why>' >&2; exit 1; fi` instead. `write`
 refuses an `a && b` list that another command follows in the same step, because bash ignores its
-failure: give it its own step, add `|| exit 1`, or use `if`. Never end a step early with `exit 0`: it
+failure: give it its own step, add `|| exit 1`, or make it an `if` condition. It does not look at
+lists inside an `if` body, a loop, `case`, `{ }` or a function, so keep checks out of those. Never end a step early with `exit 0`: it
 skips the remaining steps and `verify`, so the result is `failed rc=66`.
 
 **Verify outcomes, not exit codes.** Four checks a first run of this protocol showed are needed:

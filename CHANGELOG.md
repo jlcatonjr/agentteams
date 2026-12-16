@@ -8,8 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### fixed (sandbox handoff and coord dashboard: failures and waits that went unreported)
 
-- **`agentteams/sandbox_handoff.py`.** `write` now refuses a step in which another command follows an `a && b` list (new `ignored_checks`): bash ignores that failure, and the status check added after each step sees only its last command. A step that runs `exit 0` before the script is finished now reports `failed rc=66` instead of `ok`. The sandbox-handoff reference (fence v=7) describes both rules and corrects its note on `!`.
-- **`agentteams/coord_dashboard.py`.** `STALE` no longer flags a message deferred with `not_before` before it is due, and now counts an unread `blocked` ack reply, which the assigner has to resolve. The `--stale-minutes` help says which messages count.
+- **`agentteams/sandbox_handoff.py`.** `write` now refuses a step in which another command follows an `a && b` list (new `ignored_checks`): bash ignores that failure, and the status check added after each step sees only its last command. Lists nested in `if`, a loop, `case`, `{ }`, a function or parentheses are not examined. A step that runs `exit 0` before the script is finished now reports `failed rc=66` instead of `ok`. The sandbox-handoff reference (fence v=7) describes both rules and corrects its note on `!`.
+- **`agentteams/coord_dashboard.py`.** `STALE` no longer flags a message deferred with `not_before` before it is due (for at most 24 hours after it was sent, `MAX_DEFERRED_SECONDS`), and now counts an unread `blocked` ack reply, which the assigner has to resolve. The `--stale-minutes` help says which messages count.
 
 ### changed (root `AGENTS.md` is shorter, to fit Codex's 32 KiB read limit)
 

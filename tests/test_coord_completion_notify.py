@@ -376,3 +376,12 @@ def test_dashboard_ages_a_deferred_message_from_its_due_time(tmp_path: Path) -> 
     assert row(stamp(-5))["stale"] is False
     assert row(stamp(-20))["stale"] is True
     assert row("not a time")["stale"] is True
+    assert row("0001-01-01T00:00:00+23:59")["stale"] is True
+
+
+def test_dashboard_flags_a_task_that_keeps_being_deferred(tmp_path: Path) -> None:
+    bus = tmp_path / "bus"
+    task = _drop_envelope(bus, "busy-team", dt.timedelta(hours=25))
+    later = (dt.datetime.now(dt.UTC) + dt.timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    task.write_text(json.dumps({"subject": "later", "not_before": later}), encoding="utf-8")
+    assert coord_dashboard.collect_snapshot(bus, tmp_path / "teams.json")["teams"][0]["stale"] is True

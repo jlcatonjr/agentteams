@@ -543,13 +543,17 @@ def _comment(text: str) -> str:
     return text.replace("\n", " ").replace("\r", " ")
 
 
+#: Tokens after which the next word is a command, so a shell keyword there is a keyword.
+_COMMAND_PRECEDERS = frozenset({"\n", ";", ";;", "&", "&&", "||", "|", "!", "(", ")", "$(", "`", "{", "then", "do", "else"})
+
+
 def ignored_checks(run: str) -> list[int]:
-    """Find ``a && b`` lists in ``run`` whose failure bash would ignore.
+    """Find top-level ``a && b`` lists in ``run`` whose failure bash would ignore.
 
     ``set -e`` skips a failure in a non-final element of an ``&&`` list, and the status check after a step sees
-    only the step's last command. So an ``&&`` list that another command follows can fail unnoticed. A list with
-    an ``||`` branch, an ``if``/``while``/``until`` condition, ``[[ a && b ]]``, and a list that ends the step, a
-    ``( )`` or a ``$( )`` are fine: their failure is handled or stops the script.
+    only the step's last command. So a list that another command follows can fail unnoticed, unless an ``||``
+    after its last ``&&`` handles the failure. Lists inside ``if``, a loop, ``case``, ``{ }``, a function,
+    ``( )`` or ``$( )`` are not examined, so an ignored failure there is not reported.
 
     Args:
         run: A step's command text.
@@ -560,40 +564,46 @@ def ignored_checks(run: str) -> list[int]:
     from agentteams.operator_script_check import _ShellScanner, _tokenize_blanked
 
     found: list[int] = []
-    # One frame per open parenthesis: and-list line (0 = none), has ||, in a condition, in [[ ]], finished list line.
-    stack: list[list[int]] = [[0, 0, 0, 0, 0]]
-    prev = "\n"
-    for tok in _tokenize_blanked(_ShellScanner(run).run().blanked):
-        frame, text = stack[-1], tok.text
-        if tok.kind in ("SUBST_OPEN", "BACKTICK_OPEN", "SUBSHELL_OPEN"):
-            if frame[4]:
-                found.append(frame[4])
-                frame[4] = 0
-            stack.append([0, 0, 0, 0, 0])
-        elif tok.kind in ("CLOSE_PAREN", "BACKTICK_CLOSE"):
-            if len(stack) > 1:
-                stack.pop()
-        elif text in ("&&", "||"):
-            if not frame[3]:
-                frame[0], frame[1] = (frame[0] or tok.line, frame[1]) if text == "&&" else (frame[0], 1)
-        elif text in (";", "\n", "&", ";;"):
-            if text == "\n" and prev in ("&&", "||", "|", "\n"):
-                continue
-            if frame[0] and not frame[1] and not frame[2]:
-                frame[4] = frame[0]
-            frame[0] = frame[1] = 0
-        elif text != "|":
-            if frame[4]:
-                found.append(frame[4])
-                frame[4] = 0
-            if prev in (";", "\n", "&", ";;", "(", "$(", "`", "{", "then", "do", "else", "&&", "||", "|", "!"):
-                if text in ("if", "elif", "while", "until"):
-                    frame[2] = 1
-                elif text in ("then", "do"):
-                    frame[0] = frame[1] = frame[2] = 0
-            if text in ("[[", "]]"):
-                frame[3] = int(text == "[[")
-        prev = text
+    finished = and_line = 0  # line of a completed unhandled list, and of the list being read (0 = none)
+    depth = 0
+    brackets = False
+    prev, prev_end, last = "\n", -1, ""  # last: the previous token that is not a newline
+    tokens = _tokenize_blanked(_ShellScanner(run).run().blanked)
+    for k, tok in enumerate(tokens):
+        text, at_command = tok.text, prev in _COMMAND_PRECEDERS
+        joined = tok.start == prev_end
+        prev, prev_end = text, tok.end
+        is_word = text not in ("&&", "||", "|", ";", ";;", "&", "\n")
+        if is_word and finished and depth == 0:
+            found.append(finished)
+            finished = 0
+        if tok.kind in ("SUBST_OPEN", "BACKTICK_OPEN", "SUBSHELL_OPEN", "BRACE_OPEN") or (
+            at_command and text in ("if", "while", "until", "for", "case", "select")
+        ):
+            depth += 1
+        elif tok.kind in ("CLOSE_PAREN", "BACKTICK_CLOSE", "BRACE_CLOSE") or (
+            at_command and text in ("fi", "done", "esac")
+        ):
+            depth = max(0, depth - 1)
+        elif depth or is_word:
+            if at_command and text == "[[":
+                brackets = True
+            elif text == "]]":
+                brackets = False
+        elif brackets or text == "|":
+            pass
+        elif text == "&&":
+            and_line = and_line or tok.line
+        elif text == "||":
+            and_line = 0
+        elif text == "&" and ((joined and k and tokens[k - 1].text == "|") or (
+            k + 1 < len(tokens) and tokens[k + 1].start == tok.end and tokens[k + 1].text.startswith(">")
+        )):
+            prev = "&>"  # `|&` and `&>` are a pipe and a redirection, not a background job
+        elif text != "\n" or last not in ("&&", "||", "|"):  # a list continues after a trailing operator
+            finished, and_line = finished or and_line, 0
+        if text != "\n":
+            last = text
     return sorted(set(found))
 
 

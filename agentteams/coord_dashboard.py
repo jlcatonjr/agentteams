@@ -106,6 +106,10 @@ def _fmt_age(seconds: float | None) -> str:
     return f"{s // 86400}d{(s % 86400) // 3600:02d}h"
 
 
+#: How long after it was sent a message may stay out of ``STALE`` because it keeps being deferred.
+MAX_DEFERRED_SECONDS: float = 24 * 3600.0
+
+
 def _envelope_age_seconds(path: Path, now: float) -> float:
     """Return how long ago the envelope at *path* was enqueued.
 
@@ -125,7 +129,8 @@ def _task_wait_seconds(path: Path, now: float) -> float | None:
 
     An automatic ack reply reports on work rather than asking for it, so it does not wait, unless it
     reports ``blocked``, which the assigner has to resolve. A message deferred with ``not_before`` cannot
-    be claimed until then, so its wait starts there. An envelope that cannot be read counts from its
+    be claimed until then, so its wait starts there, but only for :data:`MAX_DEFERRED_SECONDS` after it
+    was sent: a task deferred again and again still surfaces. An envelope that cannot be read counts from its
     enqueue time, so a broken file still surfaces.
     """
     try:
@@ -145,7 +150,9 @@ def _task_wait_seconds(path: Path, now: float) -> float | None:
         return age
     try:
         since_due = now - _coord_bus._parse_utc_iso(raw, "not_before").timestamp()
-    except ValueError:
+    except (ValueError, OverflowError):
+        return age
+    if age > MAX_DEFERRED_SECONDS:
         return age
     return None if since_due < 0 else min(age, since_due)
 

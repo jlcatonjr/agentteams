@@ -36,7 +36,8 @@ A JSON object with these keys. Any other key is refused, and so is a boolean fie
 **Refused:**
 
 - an `a && b` list that another command follows in the same step (`ignored_checks(run)` finds these). Bash ignores its
-  failure under `set -e`, so the script would carry on. Give it its own step, add `|| exit 1`, or use `if`;
+  failure under `set -e`, so the script would carry on. Give it its own step, add `|| exit 1`, or use `if`.
+  Lists nested in `if`, a loop, `case`, `{ }`, a function or parentheses are not examined;
 - a spec whose commands or `touches` name a trust root or capability grant: a governance root (the
   `cli/governance_targets` stems), another surface's constitution (`AGENTS.md`, `AGENTS.override.md`,
   `.goosehints`, `CLAUDE.local.md`, `.github/instructions/`), or a capability grant or signing material
