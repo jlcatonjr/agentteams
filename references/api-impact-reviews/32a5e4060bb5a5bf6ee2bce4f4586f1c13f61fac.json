@@ -1,0 +1,8 @@
+{
+  "patch_id": "32a5e4060bb5a5bf6ee2bce4f4586f1c13f61fac",
+  "commit": "dc4363e92ad464b09e520d4445737620a73ec616",
+  "subject": "fix(merge,codex,doctor): preserve unfenced hardening, keep Codex sandbox_mode warning & globs, flag regressions in --doctor",
+  "impact": "1 modules added, 2 symbols added",
+  "note": "Release v1.6.1 backport of PR #760 (_hardening_merge internal) and PR #773 (F9 _retrieval_carry internal, MergeResult.shrink_halted); pre-reviewed on dev.",
+  "recorded_at": "2026-12-16T02:29:24Z"
+}

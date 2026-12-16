@@ -1,0 +1,8 @@
+{
+  "patch_id": "b87df0b68da068b03353101da825a3e02277e4eb",
+  "commit": "5060ccb91b57ab99035291fee5e3e552f128641d",
+  "subject": "fix(fences,emit): per-fence halt hold-back (F9-A), retrieval carry (F9-B), and S-10 worktree docs",
+  "impact": "1 modules added, 2 symbols added",
+  "note": "Release v1.6.1 backport of PR #760 (_hardening_merge internal) and PR #773 (F9 _retrieval_carry internal, MergeResult.shrink_halted); pre-reviewed on dev.",
+  "recorded_at": "2026-12-16T02:29:24Z"
+}

@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-16
+
+### Fixed (Goose rerender widening, unfenced hardening preservation, F9 per-fence halt & retrieval carry, S-10 worktree docs)
+
+- **Goose team-builder grant scoping & control-plane denies (`agentteams/frameworks/goose.py`, `agentteams/analyze.py`, `agentteams/templates/builder/team-builder-goose.template.md`):** Preserved `goose_tool_scoping: "grant"` on native `team-builder.yaml` renders and `control_plane_protect: True` across excluded `write_policy_frameworks` (#760).
+- **Unfenced merge hardening & `--doctor` regression checks (`agentteams/_hardening_merge.py`, `agentteams/emit.py`, `agentteams/doctor.py`, `agentteams/frameworks/codex.py`, `agentteams/frameworks/_agents_dir_rewrite.py`, `agentteams/frameworks/goose_recipe_merge.py`):** Preserved project-added `permissions.deny`/`denyWrite` and `.goose/sandbox.sb` denies, refused dropping `agentteams_readfs` or widening scoped `available_tools` on recipe merge, retained Codex `sandbox_mode` warnings and `.github/agents/*.agent.md` globs, guarded non-dict hardening JSON, and surfaced `--doctor` hardening regression checks (#760).
+- **Per-fence halt hold-back & baseline carry-forward (`F9-A`, `agentteams/fences.py`, `agentteams/emit.py`, `build_team.py`, `agentteams/cli/parser.py`, `agentteams/cli/exit_codes.py`, `docs_src/cli-reference.md`, `agentteams.1`):** Held back halting fences individually (`MergeResult.shrink_halted`) while updating non-halting fences in the same file, kept `shrink_halted` distinct from `sections_preserved`, guarded whole-body migrations under `halt_on_shrink=True`, preserved prior `fence_baseline` on halted files, and emitted `--shrink-allow <rel>:<sid>@<digest>` hints (#773).
+- **Retrieval-reference preservation (`F9-B`, `agentteams/_retrieval_carry.py`, `agentteams/user_regions.py`, `agentteams/templates/universal/retrieval-*.template.md`):** Added explicit `content` fence markers and `USER-EDITABLE` `## Project-Specific Retrieval Notes` sections, plus `scan_content`-guarded carry-forward across rerenders (#773).
+- **Rule S-10 linked-worktree documentation (`docs_src/cli-reference.md`):** Documented that governed workspaces with `.agentteams/toolchain-group.json` require a full clone for `--update`, `--update --merge --dry-run`, and `--check` (#773).
+
 ## [1.6.0] - 2026-12-15
 
 ### Added (coord Protocol v2 Phase A, persistent task-owner sessions, 3h/5m stale-session watchdog & post-production validator)
