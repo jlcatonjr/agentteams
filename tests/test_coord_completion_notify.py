@@ -502,3 +502,39 @@ def test_outbox_delivers_a_reserved_key_message_as_an_ordinary_task(tmp_path: Pa
         coord_daemon.drain_workspace_outbox(bus, team=WORKER, workspace_root=tmp_path / "repo")
     (env,) = _inbox(bus, SENDER)
     assert not _coord_bus.is_ack_reply_envelope(env)
+
+
+def test_dashboard_blocked_ack_reply_can_make_a_team_stale(tmp_path: Path) -> None:
+    bus = tmp_path / "bus"
+    reply = _drop_envelope(bus, "assigner-team", dt.timedelta(hours=3))
+    reply.write_text(json.dumps({"is_ack_reply": True, "status": "blocked"}), encoding="utf-8")
+    assert coord_dashboard.collect_snapshot(bus, tmp_path / "teams.json")["teams"][0]["stale"] is True
+    reply.write_text(json.dumps({"is_ack_reply": True, "status": "closed"}), encoding="utf-8")
+    assert coord_dashboard.collect_snapshot(bus, tmp_path / "teams.json")["teams"][0]["stale"] is False
+
+
+def test_dashboard_ages_a_deferred_message_from_its_due_time(tmp_path: Path) -> None:
+    bus = tmp_path / "bus"
+    task = _drop_envelope(bus, "busy-team", dt.timedelta(hours=3))
+
+    def row(not_before: str) -> dict:
+        task.write_text(json.dumps({"subject": "later", "not_before": not_before}), encoding="utf-8")
+        return coord_dashboard.collect_snapshot(bus, tmp_path / "teams.json")["teams"][0]
+
+    def stamp(minutes: int) -> str:
+        return (dt.datetime.now(dt.UTC) + dt.timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    deferred = row(stamp(30))
+    assert deferred["stale"] is False and deferred["oldest_task_seconds"] is None and deferred["new"] == 1
+    assert row(stamp(-5))["stale"] is False
+    assert row(stamp(-20))["stale"] is True
+    assert row("not a time")["stale"] is True
+    assert row("0001-01-01T00:00:00+23:59")["stale"] is True
+
+
+def test_dashboard_flags_a_task_that_keeps_being_deferred(tmp_path: Path) -> None:
+    bus = tmp_path / "bus"
+    task = _drop_envelope(bus, "busy-team", dt.timedelta(hours=25))
+    later = (dt.datetime.now(dt.UTC) + dt.timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    task.write_text(json.dumps({"subject": "later", "not_before": later}), encoding="utf-8")
+    assert coord_dashboard.collect_snapshot(bus, tmp_path / "teams.json")["teams"][0]["stale"] is True
