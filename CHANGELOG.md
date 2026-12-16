@@ -9,13 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### fixed (vulnscan: launchd jobs and install guard on the isolated venv)
 
 - **`scripts/vulnscan-remediation/vulnscan-deploy.sh`, `vulnscan-install-guard.sh`.** Closes items 3–4 of 2026-W50-agentteams-vulnscan-venv-isolation. The daily and catch-up plists bake the interpreter that ran `schedule install`, so jobs installed from the interactive CLI kept running the shared `~/.local/pipx/venvs/agentteams`. `--with-scripts` now re-installs them (`schedule install --apply`) from `~/.local/pipx/venvs/agentteams-vulnscan`; without it the deploy warns about each stale plist or installed runner script. The install guard refuses a job whose `PY` is not the isolated venv's interpreter (`AGENTTEAMS_VULNSCAN_VENV` override). Default path documented in the walkthrough; regression tests in `tests/test_vulnscan_venv_isolation.py`.
-### fixed (Goose team-builder grant scoping and cross-framework control-plane protection)
-
-- **Native Goose `team-builder.yaml` grant scoping (`frameworks/goose.py`, `templates/builder/team-builder-goose.template.md`).** `GooseAdapter.render_builder_file` now honors `goose_tool_scoping: "grant"` even when `write_policy` is disabled or scoped away via `write_policy_frameworks`, and `team-builder-goose.template.md` declares `tools: ['read', 'edit', 'search', 'execute', 'todo']` — preventing native `--framework goose --update` from widening a `--sync`-projected `team-builder.yaml` back to unscoped `developer`.
-- **Shared `.agentteams` control-plane protection across `write_policy_frameworks` (`analyze.py`).** When `brief.write_policy == "orchestrator-only"` is active on sibling frameworks via `write_policy_frameworks`, native renders of excluded frameworks (e.g., Goose or Claude when `write_policy_frameworks: ["codex"]`) now set `control_plane_protect: True`, keeping `.goose/sandbox.sb` (`/.agentteams`, `/.goose/recipes`) and Claude `denyWrite`/`Edit` rules aligned with `--sync` (fail-closed).
-- **Unfenced merge hardening preservation (`_hardening_merge.py`, `emit.py`, `frameworks/goose_recipe_merge.py`).** `--update --merge` now union-preserves project-added `permissions.deny` / `sandbox.filesystem.denyWrite` entries in `.claude/settings.hooks.example.json` and missing `WORKSPACE_ROOT` write-deny subpaths in `.goose/sandbox.sb` (with operator notices), and `reconcile_extensions` refuses to silently widen scoped `available_tools` to unscoped grants or drop `agentteams_readfs`.
-- **Codex role-gate warning & cross-surface glob preservation (`frameworks/codex.py`, `frameworks/_agents_dir_rewrite.py`).** `_READING_UNDER_ROLE_GATE` retains the explicit `sandbox_mode` non-enforcement warning, and `_OTHER_SURFACE_RE` preserves standalone `.github/agents/*.agent.md` globs from being rewritten to `.codex/agents/*.agent.md`.
-- **`--doctor` hardening regression checks (`doctor.py`).** Added a `Hardening regressions` section flagging missing `.goose/sandbox.sb` control-plane denies, missing `.claude/settings.hooks.example.json` `deny`/`denyWrite` entries, and widened `.goose/recipes/team-builder.yaml` tool grants.
 
 ### Added (`ux-auditor` archetype & experiential-UX pattern catalogue reference)
 
@@ -51,6 +44,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unreadable oversized file passed the size check.
 - `budget.agents_md_budget_warning` raises `TypeError` when `text` is not a string, and its docstring now says
   that an authorization fence ending past the budget fails generation (#764).
+
+## [1.6.1] - 2026-12-16
+
+Patch release on the `release/1.6` line: backports #760 (Goose re-render widening and hardening preservation) and #773 (F9 per-fence `--shrink-policy=halt` hold-back and retrieval-reference preservation) from dev.
+
+### fixed (Goose team-builder grant scoping and cross-framework control-plane protection)
+
+- **Native Goose `team-builder.yaml` grant scoping (`frameworks/goose.py`, `templates/builder/team-builder-goose.template.md`).** `GooseAdapter.render_builder_file` now honors `goose_tool_scoping: "grant"` even when `write_policy` is disabled or scoped away via `write_policy_frameworks`, and `team-builder-goose.template.md` declares `tools: ['read', 'edit', 'search', 'execute', 'todo']` — preventing native `--framework goose --update` from widening a `--sync`-projected `team-builder.yaml` back to unscoped `developer`.
+- **Shared `.agentteams` control-plane protection across `write_policy_frameworks` (`analyze.py`).** When `brief.write_policy == "orchestrator-only"` is active on sibling frameworks via `write_policy_frameworks`, native renders of excluded frameworks (e.g., Goose or Claude when `write_policy_frameworks: ["codex"]`) now set `control_plane_protect: True`, keeping `.goose/sandbox.sb` (`/.agentteams`, `/.goose/recipes`) and Claude `denyWrite`/`Edit` rules aligned with `--sync` (fail-closed).
+- **Unfenced merge hardening preservation (`_hardening_merge.py`, `emit.py`, `frameworks/goose_recipe_merge.py`).** `--update --merge` now union-preserves project-added `permissions.deny` / `sandbox.filesystem.denyWrite` entries in `.claude/settings.hooks.example.json` and missing `WORKSPACE_ROOT` write-deny subpaths in `.goose/sandbox.sb` (with operator notices), and `reconcile_extensions` refuses to silently widen scoped `available_tools` to unscoped grants or drop `agentteams_readfs`.
+- **Codex role-gate warning & cross-surface glob preservation (`frameworks/codex.py`, `frameworks/_agents_dir_rewrite.py`).** `_READING_UNDER_ROLE_GATE` retains the explicit `sandbox_mode` non-enforcement warning, and `_OTHER_SURFACE_RE` preserves standalone `.github/agents/*.agent.md` globs from being rewritten to `.codex/agents/*.agent.md`.
+- **`--doctor` hardening regression checks (`doctor.py`).** Added a `Hardening regressions` section flagging missing `.goose/sandbox.sb` control-plane denies, missing `.claude/settings.hooks.example.json` `deny`/`denyWrite` entries, and widened `.goose/recipes/team-builder.yaml` tool grants.
+
+### Fixed (F9 per-fence `--shrink-policy=halt`, retrieval reference preservation, & S-10 worktree docs)
+
+- **F9-A — Per-fence hold-back under `--shrink-policy=halt` (`agentteams/fences.py`, `agentteams/emit.py`, `build_team.py`, `agentteams/cli/parser.py`, `agentteams/cli/exit_codes.py`, `docs_src/cli-reference.md`, `agentteams.1`):** Added `MergeResult.shrink_halted` (kept distinct from `sections_preserved` so `update.report.md` never reports halted fences as `preserved`); `_merge_fenced_content` now holds back unreleased shrinking fences and whole-body `content` migrations while still updating non-halting fences in the same file; `_shrink_notice_lines` writes `.lost.<sid>.md.agentteams-bak` sidecars only for replaced shrinking fences in partially-halted files; `emit.py` skips tail transforms and writes on full halt, never adds halted files to `result.unchanged`, emits content-bound `--shrink-allow <rel>:<sid>@<digest>` hints, and aligns dry-run parity; `build_team.py:_write_run_log` carries forward `file_hashes`, `front_matter_baseline`, `fence_baseline`, and `prompt_root_hashes` for `result.shrink_blocked` files.
+- **F9-B — Brief-derived retrieval reference preservation (`agentteams/_retrieval_carry.py`, `agentteams/user_regions.py`, `agentteams/templates/universal/retrieval-integration.reference.template.md`, `retrieval-trigger-contract.reference.template.md`):** Kept the `content` fence ID (with explicit `SECTION MANIFEST` and markers) and added an unfenced `## Project-Specific Retrieval Notes` (`USER-EDITABLE` with `LIMITS` wording) section carried across `--overwrite` via `user_regions.CARRIED_HEADINGS`. On `--update --merge`, `carry_retrieval_edits` carries nothing when `fence_baseline.is_unedited` is true (including under `--no-backup`), carries added non-template/non-fresh paragraphs when `fence_baseline` proves user edits, and carries only non-canonical sections when no baseline exists — gated by `scan.scan_content(..., "retrieval-reference")` (refusing carry and saving the old body to `.lost.content` on high-severity findings).
+- **S-10 linked-worktree documentation (`docs_src/cli-reference.md`, `agentteams.1`):** Documented under `--update`, `--check`, and `--verify-toolchain-group` that governed workspaces carrying `.agentteams/toolchain-group.json` invoke `s10_exempt_gate` → `toolchain_group.read_document` → `trust_root_base.read_committed` (`generate.py:252-253`), refusing linked git worktrees (`.git` file) and causing false S-10 drift/notices unless run from a full clone.
 
 ## [1.6.0] - 2026-12-15
 
@@ -194,7 +205,6 @@ Security patch release on the `release/1.5` line (GHSA-56wg-549p-hvwm).
 Adds the two hotfixes that went to main after 1.5.3 (#743, #747), which 1.5.4 lacked, and #749.
 
 ### added
-
 
 - **Android Studio IDE overlay (`--ide android-studio`) and `--doctor` checks (#749).** Emits inert configuration
   examples under `.android-studio/` (`mcp.agentteams.example.json` with `trust: false`, explicit `includeTools`,

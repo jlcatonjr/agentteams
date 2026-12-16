@@ -721,6 +721,9 @@ def _write_run_log(manifest: dict, result: emit.EmitResult, output_dir: Path, te
     # P01/P20 populate sandbox_state, P12/P13 sandbox_exceptions), so every other build-log stays 1.5 and byte-identical.
     # The next render's previous_sandbox_state() reads them back.
     _sandbox = {k: manifest[k] for k in ("sandbox_state", "sandbox_exceptions") if isinstance(manifest.get(k), dict)}
+    all_files = list(dict.fromkeys(
+        result.written + result.merged + result.unchanged + list(getattr(result, "shrink_blocked", []) or [])
+    ))
     log = {
         "schema_version": "1.6" if _sandbox else "1.5",
         # v1.5 addition — render provenance so a freshness scan can tell WHICH
@@ -747,20 +750,15 @@ def _write_run_log(manifest: dict, result: emit.EmitResult, output_dir: Path, te
         "manifest_fingerprint": _drift.compute_manifest_fingerprint(manifest),
         "fingerprint_algo_version": _drift.FINGERPRINT_ALGO_VERSION,
         # v1.3 addition — per-file hashes for user-customization detection.
-        # Include `unchanged` so the baseline covers the FULL output set, not just
-        # this run's write-set — otherwise an incremental --update (which writes
-        # few files) would leave `--verify-integrity` checking almost nothing.
-        "file_hashes": _compute_file_hashes(
-            result.written + result.merged + result.unchanged, output_dir
-        ),
+        # Include `unchanged` and `shrink_blocked` so the baseline covers the FULL output set.
+        "file_hashes": _compute_file_hashes(all_files, output_dir),
         # v1.4 addition — the front matter AS EMITTED, per file. `file_hashes` answers "has this
         # file changed at all"; a three-way front-matter merge needs "was THIS KEY the value we
         # wrote". Without it, applying a template's front-matter change cannot distinguish a
         # deliberate project choice from an untouched default, which is why an earlier
         # `--sync-front-matter` design was withdrawn. See fences._merge_front_matter.
         "front_matter_baseline": _compute_front_matter_baseline(
-            result.written + result.merged + result.unchanged, output_dir,
-            template=_template_fm, previous=_previous_baseline,
+            all_files, output_dir, template=_template_fm, previous=_previous_baseline,
         ),
         # Version 2 (2026-10-11): the baseline records what agentteams AUTHORED, not what was written —
         # see agentteams/front_matter_baseline.py for the handoff loss the as-written baseline caused.
@@ -768,8 +766,7 @@ def _write_run_log(manifest: dict, result: emit.EmitResult, output_dir: Path, te
         # 2026-11-01: per-fence digest of the block agentteams AUTHORED (never as written), so a merge can release
         # an unedited fence from shrink-preserve — see agentteams/fence_baseline.py. Absent = unknown = preserve.
         **({_fence_baseline.BUILD_LOG_KEY: _fence_baseline.compute(
-            result.written + result.merged + result.unchanged, output_dir,
-            _template_fences, _previous_fences)} if _template_fences is not None else {}),
+            all_files, output_dir, _template_fences, _previous_fences)} if _template_fences is not None else {}),
         # Under the switch only, so every other team's build-log is unchanged. --convert-from and --bridge-from read
         # it to refuse writing agents the policy doesn't cover (interop_write_policy.refuse_outside_interop).
         **({"write_policy": manifest["write_policy"]} if manifest.get("write_policy") else {}),
@@ -780,7 +777,7 @@ def _write_run_log(manifest: dict, result: emit.EmitResult, output_dir: Path, te
     }
     from agentteams import prompt_roots  # #8 phase 1: per-fence prompt-root hashes (detection only)
 
-    prompt_roots.add_to_build_log(log, output_dir, result.written + result.merged + result.unchanged)
+    prompt_roots.add_to_build_log(log, output_dir, all_files)
     log_path = output_dir / "references" / "build-log.json"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     log_path.write_text(json.dumps(log, indent=2), encoding="utf-8")

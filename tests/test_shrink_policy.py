@@ -391,7 +391,7 @@ def test_halt_writes_no_sidecar_and_says_the_file_was_kept(tmp_path):
     assert target.read_bytes() == before
     assert not list(backup.rglob("*.lost.*")), "nothing was replaced, so nothing may claim to be recovered"
     lines = [n for n in result.notices if n.startswith("demo.agent.md:")]
-    assert lines and all("not written: --shrink-policy=halt refused this file" in n for n in lines)
+    assert lines and all("held back: --shrink-policy=halt kept this fence's current body" in n for n in lines)
     assert not any("recovery:" in n for n in lines)
 
 
@@ -421,7 +421,7 @@ def test_a_real_run_that_halted_exits_non_zero(tmp_path, capsys):
                            shrink_policy="halt")
     assert result.success and result.shrink_blocked
     assert _finalize_exit_code(result, _args()) == 1
-    assert "refused to write 1 file(s)" in capsys.readouterr().err and str(target) in result.shrink_blocked
+    assert "held back shrinking fence(s) in 1 file(s)" in capsys.readouterr().err and str(target) in result.shrink_blocked
     assert _finalize_exit_code(result, _args(dry_run=True)) == 0
     clean = emit.emit_all([("demo.agent.md", NEW_RENDER)], output_dir=tmp_path, merge=True, yes=True,
                           shrink_policy="warn")
@@ -429,13 +429,294 @@ def test_a_real_run_that_halted_exits_non_zero(tmp_path, capsys):
 
 
 def test_dry_run_halt_preview_says_the_real_run_refuses_without_a_sidecar(tmp_path):
-    """The preview must match the real run: refused, no sidecar, exit 1 (not 'preserved in a sidecar')."""
+    """The preview must match the real run: held back, no sidecar, exit 1 (not 'preserved in a sidecar')."""
     _setup(tmp_path)
     result = emit.emit_all([("demo.agent.md", NEW_RENDER)], output_dir=tmp_path, merge=True, yes=True,
                            dry_run=True, shrink_policy="halt")
     lines = [n for n in result.notices if "demo.agent.md" in n and "real run" in n]
-    assert lines and all("refuse this file's write" in n and "no .lost sidecar" in n for n in lines)
+    assert lines and all("hold back this fence" in n and "no .lost sidecar" in n for n in lines)
     assert not any("preserved in a .lost" in n for n in lines)
+
+
+def test_halt_holds_back_shrinking_fence_and_updates_non_halting_fence(tmp_path):
+    """F9-A: under halt, a shrinking fence is held back while non-halting fences update; exit stays 1."""
+    from agentteams import update_report
+    from agentteams.cli.exit_codes import _finalize_exit_code
+
+    existing = (
+        "# Demo\n\n"
+        "<!-- AGENTTEAMS:BEGIN rich v=1 -->\n"
+        "- keep `CVE-2024-AAAA`\n- keep `CVE-2024-BBBB`\n"
+        "- keep `CVE-2024-CCCC`\n- keep `CVE-2024-DDDD`\n"
+        "<!-- AGENTTEAMS:END rich -->\n\n"
+        "<!-- AGENTTEAMS:BEGIN plain v=1 -->\n"
+        "old plain body\n"
+        "<!-- AGENTTEAMS:END plain -->\n"
+    )
+    new_render = (
+        "# Demo\n\n"
+        "<!-- AGENTTEAMS:BEGIN rich v=1 -->\n"
+        "- only one\n"
+        "<!-- AGENTTEAMS:END rich -->\n\n"
+        "<!-- AGENTTEAMS:BEGIN plain v=1 -->\n"
+        "new improved plain body with more detail and guidance\n"
+        "<!-- AGENTTEAMS:END plain -->\n"
+    )
+    target = tmp_path / "demo.agent.md"
+    target.write_text(existing, encoding="utf-8")
+    backup = tmp_path / "bak"
+    backup.mkdir()
+
+    dry = emit.emit_all(
+        [("demo.agent.md", new_render)],
+        output_dir=tmp_path,
+        merge=True,
+        yes=True,
+        dry_run=True,
+        shrink_policy="halt",
+        backup_path=backup,
+    )
+    assert str(target) in dry.shrink_blocked
+    assert dry.dry_run_report is not None
+    entry = dry.dry_run_report.entries[0]
+    assert entry.action == "MERGE"
+    assert {"fence_id": "rich", "action": "halted"} in entry.fence_actions
+    assert {"fence_id": "plain", "action": "replaced"} in entry.fence_actions
+
+    result = emit.emit_all(
+        [("demo.agent.md", new_render)],
+        output_dir=tmp_path,
+        merge=True,
+        yes=True,
+        shrink_policy="halt",
+        backup_path=backup,
+    )
+    body = target.read_text(encoding="utf-8")
+    assert "CVE-2024-AAAA" in body and "CVE-2024-DDDD" in body
+    assert "new improved plain body" in body and "old plain body" not in body
+    assert result.shrink_blocked == [str(target)]
+    assert str(target) in result.merged
+    assert str(target) not in result.unchanged
+    assert result.sections_preserved == []
+    assert not list(backup.rglob("*.lost.rich.*"))
+    assert "PASS: preserved" not in update_report.build_report(result)
+    assert _finalize_exit_code(result, _args()) == 1
+
+
+def test_halt_partial_writes_sidecar_only_for_replaced_fence(tmp_path):
+    """Security Condition 2: replaced shrinking fences write .lost sidecars; halted fences do not."""
+    from agentteams import shrink_allow
+
+    halted_block = (
+        "<!-- AGENTTEAMS:BEGIN sec_a v=1 -->\n"
+        "- keep `a1.py`\n- keep `a2.py`\n- keep `a3.py`\n"
+        "<!-- AGENTTEAMS:END sec_a -->\n"
+    )
+    released_block = (
+        "<!-- AGENTTEAMS:BEGIN sec_b v=1 -->\n"
+        "- keep `b1.py`\n- keep `b2.py`\n- keep `b3.py`\n"
+        "<!-- AGENTTEAMS:END sec_b -->\n"
+    )
+    existing = f"# Demo\n\n{halted_block}\n{released_block}"
+    new_render = (
+        "# Demo\n\n"
+        "<!-- AGENTTEAMS:BEGIN sec_a v=1 -->\n- one\n<!-- AGENTTEAMS:END sec_a -->\n\n"
+        "<!-- AGENTTEAMS:BEGIN sec_b v=1 -->\n- one\n<!-- AGENTTEAMS:END sec_b -->\n"
+    )
+    target = tmp_path / "demo.agent.md"
+    target.write_text(existing, encoding="utf-8")
+    backup = tmp_path / "bak"
+    backup.mkdir()
+    allow_key = shrink_allow.key("demo.agent.md", "sec_b", released_block)
+
+    result = emit.emit_all(
+        [("demo.agent.md", new_render)],
+        output_dir=tmp_path,
+        merge=True,
+        yes=True,
+        shrink_policy="halt",
+        backup_path=backup,
+        shrink_allow=frozenset({allow_key}),
+    )
+    body = target.read_text(encoding="utf-8")
+    assert "`a1.py`" in body
+    assert "`b1.py`" not in body
+    assert result.shrink_blocked == [str(target)]
+    assert str(target) not in result.unchanged
+    assert list(backup.rglob("*.lost.sec_b.*"))
+    assert not list(backup.rglob("*.lost.sec_a.*"))
+
+
+def test_halt_whole_body_migration_holds_content_without_duplicate_fences(tmp_path):
+    """Whole-body migration under halt refuses cleanly, keeps content intact, and does not duplicate."""
+    from agentteams import fences, shrink_allow
+
+    existing = (
+        "---\nname: Demo\ndescription: Demo\ntools: ['read']\n---\n"
+        "<!-- AGENTTEAMS:BEGIN content v=1 -->\n"
+        "# Demo\n\n## Invariant Core\n\n- keep `x.py`\n"
+        "<!-- AGENTTEAMS:END content -->\n"
+    )
+    new_render = (
+        "---\nname: Demo\ndescription: Demo\ntools: ['read', 'search']\n---\n"
+        "# Demo\n\n"
+        "<!-- AGENTTEAMS:BEGIN invariant_core v=1 -->\n"
+        "## Invariant Core\n\n- updated\n"
+        "<!-- AGENTTEAMS:END invariant_core -->\n"
+    )
+    mr = fences._merge_fenced_content(new_render, existing, halt_on_shrink=True, rel_path="demo.agent.md")
+    assert mr.shrink_halted == ["content"]
+    assert mr.sections_preserved == []
+    assert mr.lost_fence_bodies == {}
+    assert mr.merged_content == existing
+    assert any(n.startswith("fence 'content':") for n in mr.shrink_notices)
+    assert "invariant_core" not in mr.merged_content
+
+    target = tmp_path / "demo.agent.md"
+    target.write_text(existing, encoding="utf-8")
+    backup = tmp_path / "bak"
+    backup.mkdir()
+
+    dry = emit.emit_all(
+        [("demo.agent.md", new_render)],
+        output_dir=tmp_path,
+        merge=True,
+        yes=True,
+        dry_run=True,
+        shrink_policy="halt",
+        backup_path=backup,
+    )
+    assert str(target) in dry.shrink_blocked
+    assert dry.dry_run_report is not None
+    assert dry.dry_run_report.entries[0].action == "UNCHANGED"
+
+    res = emit.emit_all(
+        [("demo.agent.md", new_render)],
+        output_dir=tmp_path,
+        merge=True,
+        yes=True,
+        shrink_policy="halt",
+        backup_path=backup,
+    )
+    assert target.read_text(encoding="utf-8") == existing
+    assert res.shrink_blocked == [str(target)]
+    assert str(target) not in res.unchanged
+    assert not list(backup.rglob("*.lost.*"))
+
+    regions = fences._extract_fenced_regions(existing)
+    assert isinstance(regions, dict)
+    allow_key = shrink_allow.key("demo.agent.md", "content", regions["content"])
+    released = emit.emit_all(
+        [("demo.agent.md", new_render)],
+        output_dir=tmp_path,
+        merge=True,
+        yes=True,
+        shrink_policy="halt",
+        backup_path=backup,
+        shrink_allow=frozenset({allow_key}),
+    )
+    assert released.shrink_blocked == []
+    assert "invariant_core" in target.read_text(encoding="utf-8")
+
+
+def test_write_run_log_carries_forward_baseline_for_shrink_blocked(tmp_path):
+    """Halted files in result.shrink_blocked carry forward fence_baseline and file_hashes in build-log.json."""
+    import json
+    import build_team
+    from agentteams import fence_baseline as fb
+
+    out = tmp_path / ".github" / "agents"
+    (out / "references").mkdir(parents=True)
+    halted_file = out / "demo.agent.md"
+    block = "<!-- AGENTTEAMS:BEGIN sec v=1 -->\nold body\n<!-- AGENTTEAMS:END sec -->\n"
+    halted_file.write_text(f"---\nname: Demo\n---\n{block}", encoding="utf-8")
+
+    prior_digest = fb.digest(block)
+    prior_log = {
+        fb.BUILD_LOG_KEY: {"demo.agent.md": {"sec": prior_digest}},
+        "front_matter_baseline": {"demo.agent.md": {"name": "Demo"}},
+        "front_matter_baseline_version": 2,
+    }
+    (out / "references" / "build-log.json").write_text(json.dumps(prior_log), encoding="utf-8")
+
+    manifest = {
+        "project_name": "Demo",
+        "framework": "copilot-vscode",
+        "project_type": "software",
+        "selected_archetypes": [],
+        "components": [],
+    }
+    res = emit.EmitResult(
+        merged=[str(halted_file)],
+        shrink_blocked=[str(halted_file)],
+        template_front_matter={"demo.agent.md": {"name": "Demo"}},
+        template_fence_digests={"demo.agent.md": {"sec": "new_template_digest"}},
+    )
+    build_team._write_run_log(manifest, res, out)
+    new_log = json.loads((out / "references" / "build-log.json").read_text(encoding="utf-8"))
+    assert "demo.agent.md" in new_log["file_hashes"]
+    assert new_log[fb.BUILD_LOG_KEY]["demo.agent.md"]["sec"] == prior_digest
+    assert new_log["front_matter_baseline"]["demo.agent.md"]["name"] == "Demo"
+
+
+def test_full_halt_still_emits_advisories_and_anchorless_notice_has_no_lost_suffix(tmp_path):
+    """Wave 3: full halt surfaces front_matter_drift/deleted_constraint_notices; anchorless-append has no .lost suffix."""
+    existing = (
+        "---\nname: Demo\ntools: ['read']\n---\n"
+        "<!-- AGENTTEAMS:BEGIN sec v=1 -->\n"
+        "- keep `a.py`\n- keep `b.py`\n- keep `c.py`\n"
+        "<!-- AGENTTEAMS:END sec -->\n\n"
+        "Unfenced note.\n"
+    )
+    new_render = (
+        "---\nname: Demo\ntools: ['read', 'search']\n---\n"
+        "<!-- AGENTTEAMS:BEGIN sec v=1 -->\n- one\n<!-- AGENTTEAMS:END sec -->\n\n"
+        "1. **Must never skip verification.**\n"
+    )
+    target = tmp_path / "demo.agent.md"
+    target.write_text(existing, encoding="utf-8")
+
+    dry_halt = emit.emit_all(
+        [("demo.agent.md", new_render)],
+        output_dir=tmp_path,
+        merge=True,
+        yes=True,
+        dry_run=True,
+        shrink_policy="halt",
+    )
+    assert any("front matter:" in n for n in dry_halt.notices)
+    assert any("Must never skip verification." in n or "deleted" in n.lower() for n in dry_halt.notices)
+
+    real_halt = emit.emit_all(
+        [("demo.agent.md", new_render)],
+        output_dir=tmp_path,
+        merge=True,
+        yes=True,
+        shrink_policy="halt",
+    )
+    assert target.read_text(encoding="utf-8") == existing
+    assert any("front matter:" in n for n in real_halt.notices)
+    assert any("Must never skip verification." in n or "deleted" in n.lower() for n in real_halt.notices)
+
+    # Anchorless-append notice in dry-run must NOT claim a .lost sidecar.
+    anchorless_existing = (
+        "<!-- AGENTTEAMS:BEGIN existing_only v=1 -->\nbody\n<!-- AGENTTEAMS:END existing_only -->\n"
+    )
+    anchorless_render = (
+        "<!-- AGENTTEAMS:BEGIN brand_new v=1 -->\nnew\n<!-- AGENTTEAMS:END brand_new -->\n"
+    )
+    anchor_target = tmp_path / "anchor.agent.md"
+    anchor_target.write_text(anchorless_existing, encoding="utf-8")
+    dry_anchor = emit.emit_all(
+        [("anchor.agent.md", anchorless_render)],
+        output_dir=tmp_path,
+        merge=True,
+        yes=True,
+        dry_run=True,
+        shrink_policy="warn",
+    )
+    append_notices = [n for n in dry_anchor.notices if "no anchoring section found" in n]
+    assert append_notices and not any(".lost." in n for n in append_notices)
 
 
 def test_daily_maintenance_runs_steps_2_to_4_after_a_halt_and_exits_non_zero(tmp_path):
