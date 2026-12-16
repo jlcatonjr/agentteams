@@ -34,7 +34,7 @@
     "agentteams/cli/decision_log.py": "c92b2f42de0b659e1ca3d312290e9ed146cc5e5e66830d319389a07031b4e7dd",
     "agentteams/cli/decision_text.py": "174d40806dc6e5a3bd62644e49c5b9ec3c8cadbae6fb832d7cecb4cddf707ed3",
     "agentteams/cli/decision_uses.py": "939365f75146731dd293cbb5538119056832ddf3812a90eff61883cfa5a384d1",
-    "agentteams/cli/dev_merge.py": "6fa92ad40a2d9b4811062edf12164d09fdb96a6b30911e92e35be14d8d148818",
+    "agentteams/cli/dev_merge.py": "f43034fa897a102700a8e578dfd6de8677cc74537077882a940a0a45ca898698",
     "agentteams/cli/dev_merge_commands.py": "953af59b4b4c5e8d354063afea3bb91e3ccac64c6841e97a0bbfa67087666c41",
     "agentteams/cli/dev_merge_release.py": "d11b05c9e6dbc71851ac04cc12095852b7dbb7c9fb6729bc994d722a30c818c3",
     "agentteams/cli/effect_classifier.py": "58a7451e50bf0ff398be7b4f84e8341c261f75dfc87612b53c1f70b6246beee7",

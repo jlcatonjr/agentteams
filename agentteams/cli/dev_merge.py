@@ -78,11 +78,12 @@ _NEVER_BRANCHES = frozenset({"main", "master", "head"})
 #: files). Any governance target (``governance_targets.target_is_governance_root``) is refused too.
 SENSITIVE_PREFIXES: tuple[str, ...] = (
     ".github/agents/", ".github/workflows/", ".github/actions/", ".github/hooks/", ".claude/", ".agentteams/",
-    ".codex/", ".goose/", ".grok/", ".vscode/", ".githooks/",
+    ".codex/", ".goose/", ".grok/", ".agents/", ".agentteams-wasm/", ".gemini/", ".vscode/", ".githooks/",
 )
 #: Exact paths (case-insensitive) a pull request merged without the prompt may not touch: agent and CI surfaces.
 SENSITIVE_FILES: frozenset[str] = frozenset({
-    ".github/codeowners", "codeowners", "docs/codeowners", "agents.md", "claude.md", ".goosehints",
+    ".github/codeowners", "codeowners", "docs/codeowners", "agents.md", "agents.override.md", "claude.md",
+    "gemini.md", ".goosehints", ".mcp.json",
     ".pre-commit-config.yaml", ".github/dependabot.yml",
 })
 #: Merge flags the verb never passes (the release model and C-5: branch deletion is destructive).

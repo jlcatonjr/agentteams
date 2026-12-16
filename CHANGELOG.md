@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (`--merge-pr` could merge Antigravity agent files without the operator prompt)
+
+- Under a signed integration-branch merge authorization, `--merge-pr` refuses a pull request that touches agent or
+  control files. Its list omitted `.agents/`, so Antigravity agents, rules, skills, hooks and MCP configuration did not
+  send the merge back to the operator. It now covers `.agents/`, `.agentteams-wasm/`, `.gemini/`, `GEMINI.md`,
+  `AGENTS.override.md` and `.mcp.json`. The other conditions, including a recorded `@security` PASS, always applied.
+
 ### Added / Fixed (resilient coord-daemon wakeup, host-wide Antigravity runtime, and headless fallback — #788)
 
 - **Host-wide Antigravity runtime & project anchoring (`agentteams/_coord_runtime.py`, `agentteams/coord_agy_hook.py`, `agentteams/mcp_servers/coord.py`, `agentteams/_coord_stale_watchdog.py`):** Publishes `0o600` `.agy-runtime.json` (`ls_address` + ephemeral `csrf_token`, cleared on port change) and `team-projects.json` (`project_id`) so `launchd` wakeups survive reboots and workspace restarts.
