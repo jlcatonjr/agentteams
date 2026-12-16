@@ -85,6 +85,7 @@ This reference defines the **supported public API surface** (documented modules 
 | [`surface-matrix`](surface-matrix.md) | Which agents exist on which provider, their declared tools, notes and skills parity |
 | [`doctor`](doctor.md) | `--doctor`: one read-only report on whether the project's providers agree |
 | [`orphan_fences`](orphan-fences.md) | `--prune-orphan-fences` and the `--doctor` warning for co-owner fences in `AGENTS.md` whose surface is gone |
+| [`agents_md_order`](agents-md-order.md) | `--reorder-agents-md`: the governance sections of an existing `AGENTS.md` first, within Antigravity's read limit |
 | [`ide_android_studio`](ide-android-studio.md) | `--ide android-studio`: inert Android Studio IDE overlay emitter (MCP, `.aiexclude`, and B3 fallback docs) |
 | [`ide_overlays`](ide-overlays.md) | `--ide <target>`: generalized inert multi-IDE overlay registry (`android-studio`, `positron`, `codex`, `claude`, `goose`, `grok`) |
 | [`hygiene_rules`](hygiene-rules.md) | Project code-hygiene rules in the `CH-P` namespace: merge migration and the `--doctor` id checks |

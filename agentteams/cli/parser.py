@@ -294,6 +294,25 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--reorder-agents-md",
+        action="store_true",
+        dest="reorder_agents_md",
+        help=(
+            "Move the seven generator-owned governance sections of the project's root AGENTS.md to the top, after "
+            "its notice and title, in the template's order, so Antigravity reads them within its first 24,000 bytes. "
+            "No section's text changes. Lists every section still past the limit; refuses, writing nothing, malformed "
+            "or code-block fences, a file agentteams did not generate, and governance or project rules that would end "
+            "past the limit. Backs the file up first and prints the diff. With --dry-run it writes nothing. Uses "
+            "--project (else the working directory)."
+        ),
+    )
+    parser.add_argument(
+        "--accept-truncated-project-rules",
+        action="store_true",
+        dest="accept_truncated_project_rules",
+        help="With --reorder-agents-md: write even when the project's own rules would end past the 24,000-byte limit.",
+    )
+    parser.add_argument(
         "--ide",
         choices=("android-studio", "positron", "codex", "claude", "goose", "grok"),
         default=None,
