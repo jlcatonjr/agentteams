@@ -648,12 +648,12 @@ def strip_codex_notice(text: str) -> str:
 def _in_team(handoffs: list[dict[str, Any]], manifest: dict[str, Any]) -> list[dict[str, Any]]:
     """Drop handoffs to agents that are not on this team's roster.
 
-    Delegates to :func:`copilot_vscode.filter_handoffs_to_team` so Codex custom agents and
+    Delegates to :func:`copilot_vscode._filter_handoffs_to_team` so Codex custom agents and
     manifest-delivery ``references/runtime-handoffs.json`` share one roster filter.
     """
-    from .copilot_vscode import filter_handoffs_to_team
+    from .copilot_vscode import _filter_handoffs_to_team
 
-    return filter_handoffs_to_team(handoffs, manifest)
+    return _filter_handoffs_to_team(handoffs, manifest)
 
 
 #: Where the write-policy block goes for an AGENTS.md Codex may not write (relative to ``.codex/agents``).

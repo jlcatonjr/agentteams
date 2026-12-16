@@ -146,11 +146,11 @@ def _get_team_slugs(manifest: dict[str, Any]) -> frozenset[str]:
 
 
 #: Manifest keys carrying roster membership; when none are populated (e.g. a direct render),
-#: :func:`filter_handoffs_to_team` leaves extracted handoffs unfiltered.
+#: :func:`_filter_handoffs_to_team` leaves extracted handoffs unfiltered.
 _ROSTER_KEYS: tuple[str, ...] = ("output_files", "agent_slug_list", "existing_agent_slugs", "adopted_agents")
 
 
-def filter_handoffs_to_team(handoffs: list[dict[str, Any]], manifest: dict[str, Any]) -> list[dict[str, Any]]:
+def _filter_handoffs_to_team(handoffs: list[dict[str, Any]], manifest: dict[str, Any]) -> list[dict[str, Any]]:
     """Drop extracted handoffs targeting agents absent from this team's roster.
 
     Uses the same four-source union as :func:`_get_team_slugs` (D1: deployed teammates on disk
