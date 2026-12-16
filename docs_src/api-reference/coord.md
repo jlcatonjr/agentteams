@@ -96,17 +96,17 @@ Write and fsync a `0o600` JSON envelope in `<bus_dir>/<recipient>/tmp/`, dedupli
 
 Decrypt an encrypted Maildir bus envelope, verify canonical header binding and optional/required `ML-DSA-87` sender signatures, and return decrypted `subject`/`body` with the Constitutional C-4 inert-data notice.
 
-### `claim_message(bus_dir, *, team, lease_seconds=300, agent=None, claimed_by_agent="", instance_id="", now=None)`
+### `claim_message(bus_dir, *, team, lease_seconds=300, agent=None)`
 
-Atomically claim the highest-priority eligible envelope from `<bus_dir>/<team>/new/` into `cur/` via `os.replace()` and record `claimed_at`, `lease_seconds`, `attempt`, and (when identity is supplied) `claimed_by` (`{"agent": ..., "instance_id": ...}`) ownership metadata.
+Atomically claim the highest-priority eligible envelope from `<bus_dir>/<team>/new/` into `cur/` via `os.replace()` and record `claimed_at`, `lease_seconds`, and `attempt` (with `_coord_bus.claim_message` also accepting `claimed_by_agent`, `instance_id`, and `now` for two-level `claimed_by` ownership metadata).
 
 ### `reclaim_expired(bus_dir, *, team, max_attempts=3, now=None)`
 
 Return expired `cur/` leases to `new/` for retry, or stamp `dlq_reason` and move them to `dlq/` once `attempt >= max_attempts` (emitting a loop-proof `dlq-bounce` except for non-routable system senders such as `coord-watchdog`).
 
-### `ack_message(bus_dir, *, team, msg_id, receipt_dir=None, outcome="closed", notify_sender=None, reply_body="", encryption=None, agent="", instance_id="", force=False)`
+### `ack_message(bus_dir, *, team, msg_id, receipt_dir=None, outcome="closed", notify_sender=None, reply_body="")`
 
-Move a claimed message from `cur/` to `done/` (verifying `claimed_by` lease ownership unless `force=True`) and optionally emit a durable Markdown receipt under `<receipt_dir>/archive/<week>/`. When `notify_sender=True` and `outcome` is terminal or blocked (`resolved-pending-merge`, `closed`, `blocked`), automatically enqueues a `0600` completion reply back to the original `sender` (preserving `handoff_id`, swapping `from_agent`/`to_agent` and `from_instance`/`to_instance`, setting `in_reply_to=<msg_id>` and `is_ack_reply=True`, and suppressing auto-replies to `is_ack_reply=True` envelopes, `dlq-bounce`, self-addressed messages, or non-routable system senders like `coord-watchdog`). CLI flags: `--no-notify-sender`, `--reply-body`.
+Move a claimed message from `cur/` to `done/` (with `_coord_bus.ack_message` also accepting `encryption`, `agent`, `instance_id`, and `force` to verify `claimed_by` lease ownership) and optionally emit a durable Markdown receipt under `<receipt_dir>/archive/<week>/`. When `notify_sender=True` and `outcome` is terminal or blocked (`resolved-pending-merge`, `closed`, `blocked`), automatically enqueues a `0600` completion reply back to the original `sender` (preserving `handoff_id`, swapping `from_agent`/`to_agent` and `from_instance`/`to_instance`, setting `in_reply_to=<msg_id>` and `is_ack_reply=True`, and suppressing auto-replies to `is_ack_reply=True` envelopes, `dlq-bounce`, self-addressed messages, or non-routable system senders like `coord-watchdog`). CLI flags: `--no-notify-sender`, `--reply-body`.
 
 ### Two-Level Agent Identity (`agentteams._coord_identity` & `agentteams.mcp_servers.coord`)
 
