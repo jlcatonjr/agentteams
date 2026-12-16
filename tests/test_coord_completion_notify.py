@@ -475,3 +475,30 @@ def test_stale_watchdog_pings_only_for_blocked_ack_replies(tmp_path: Path, statu
     later = dt.datetime.now(dt.UTC).timestamp() + 4 * 3600
     res = _coord_stale_watchdog.sweep_stale_sessions(bus, {"assigner-team": tmp_path}, dry_run=False, now=later)
     assert len(res) == pings
+
+
+def test_senders_cannot_use_the_reserved_ack_reply_key(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    bus = tmp_path / "bus"
+    cfg = coord_mcp.CoordServerConfig(bus_dir=bus, pinned_team=WORKER, allowed_teams=frozenset({WORKER, SENDER}))
+    with pytest.raises(ToolError, match="reserved"):
+        coord_mcp.dispatch_tool(
+            "coord_enqueue", {"recipient": SENDER, "subject": "s", "body": "b", "idempotency_key": "ack-reply:x"}, tmp_path, cfg
+        )
+    rc = coord.main(["enqueue", "--bus-dir", str(bus), "--to", SENDER, "--from", WORKER,
+                     "--subject", "s", "--body", "b", "--idempotency-key", "ack-reply:x"])
+    assert rc != 0 and "reserved" in capsys.readouterr().err
+    assert not (bus / SENDER / "new").exists() or _inbox(bus, SENDER) == []
+
+
+def test_outbox_delivers_a_reserved_key_message_as_an_ordinary_task(tmp_path: Path) -> None:
+    bus, outbox = tmp_path / "bus", tmp_path / "repo" / ".agentteams" / "outbox"
+    outbox.mkdir(parents=True)
+    (outbox / "m.json").write_text(
+        json.dumps({"to": SENDER, "subject": "s", "body": "b", "idempotency_key": "ack-reply:x"}), encoding="utf-8"
+    )
+    raw = (outbox / "m.json").read_text(encoding="utf-8")
+    for _ in range(2):  # a file drained twice is still delivered once
+        (outbox / "m.json").write_text(raw, encoding="utf-8")
+        coord_daemon.drain_workspace_outbox(bus, team=WORKER, workspace_root=tmp_path / "repo")
+    (env,) = _inbox(bus, SENDER)
+    assert not _coord_bus.is_ack_reply_envelope(env)

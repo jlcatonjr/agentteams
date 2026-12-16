@@ -606,6 +606,10 @@ def _dispatch_inner(
         handoff_id = _opt_str(arguments, "handoff_id", max_len=MAX_META_STR_CHARS)
         directive_id = _opt_str(arguments, "directive_id", max_len=MAX_META_STR_CHARS)
         idempotency_key = _opt_str(arguments, "idempotency_key", max_len=MAX_META_STR_CHARS)
+        try:
+            _coord_bus.check_sender_key(idempotency_key)
+        except ValueError as exc:
+            raise ToolError(str(exc)) from None
         correlation_id = _opt_str(arguments, "correlation_id", max_len=121)
         in_reply_to = _opt_str(arguments, "in_reply_to", max_len=121)
         message_type = _opt_str(arguments, "message_type", max_len=32)

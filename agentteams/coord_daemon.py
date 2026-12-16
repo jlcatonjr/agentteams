@@ -434,6 +434,9 @@ def drain_workspace_outbox(
         if dry_run:
             drained.append({"file": item.name, "sender": team, "to": recipient, "dry_run": True})
             continue
+        key = str(payload.get("idempotency_key") or "")
+        if key.strip().startswith(_coord_bus.ACK_REPLY_KEY_PREFIX):
+            key = f"outbox:{key.strip()}"  # the prefix is reserved for ack replies; renaming keeps deduplication
         enq = _coord_backend.get_backend(bus_dir, team).enqueue(  # C1: sender is the bound team
             recipient=recipient,
             subject=subject,
@@ -441,7 +444,7 @@ def drain_workspace_outbox(
             handoff_id=str(payload.get("handoff_id") or ""),
             status=str(payload.get("status") or "open"),
             directive_id=str(payload.get("directive_id") or ""),
-            idempotency_key=str(payload.get("idempotency_key") or ""),
+            idempotency_key=key,
             to_agent=str(payload.get("to_agent") or ""),
             from_agent=str(payload.get("from_agent") or ""),
         )

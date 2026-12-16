@@ -828,6 +828,13 @@ def is_ack_reply_envelope(envelope: dict[str, Any]) -> bool:
     return str(envelope.get("idempotency_key") or "").startswith(ACK_REPLY_KEY_PREFIX)
 
 
+def check_sender_key(key: str) -> str:
+    """Return *key*, or raise ``ValueError`` when a sender picks the prefix reserved for automatic ack replies."""
+    if key.strip().startswith(ACK_REPLY_KEY_PREFIX):
+        raise ValueError(f"idempotency_key must not start with {ACK_REPLY_KEY_PREFIX!r} (reserved for ack replies)")
+    return key
+
+
 def ack_reply_failure(exc: Exception) -> str:
     """Return the ``reply.reason`` for a completion reply that could not be sent (no path or message text)."""
     return f"reply could not be sent ({type(exc).__name__}); notify the sender another way"
