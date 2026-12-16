@@ -1,0 +1,8 @@
+{
+  "patch_id": "76df676c5f64dc5830684c2fd9fa14ce12529a16",
+  "commit": "4b25f84902e8c6c0e19cc03ae0076acbbe123637",
+  "subject": "feat(frameworks): retire runtime-handoffs.json for claude, copilot-cli and antigravity",
+  "impact": "2 modules added, 15 symbols added, 1 symbols removed",
+  "note": "New modules handoff_sidecar (page added) and cli/retire_handoff_sidecar (row in cli.md). merge_sidecar_handoffs moved from interop_helpers to handoff_sidecar; its only caller, interop.py, is updated. handoff_delivery_mode() is now none for claude, copilot-cli and antigravity; frameworks, interop, convert, CLI reference and inventory pages updated.",
+  "recorded_at": "2026-12-16T22:43:07Z"
+}
