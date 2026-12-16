@@ -145,6 +145,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `wait_for_change()` wakes through `select.kqueue` (`EVFILT_VNODE` on `new/` and the watermark) on macOS; the
   250 ms poll stays as the fallback, and Linux keeps the poll (operator decision).
 
+### Fixed (coord: a message claimed for a named agent can be acked, renewed and nacked again)
+
+- On a coord MCP server with no `--agent`, `coord_claim(agent="reviewer")` stamped the claim with `reviewer`, while
+  `coord_ack`, `coord_renew_lease` and `coord_nack` identified the caller as `orchestrator` and were refused. The same
+  instance id now proves ownership (`_coord_identity.check_claim_owner`). Another instance is still refused, and agents
+  are still compared when either side has no instance id.
+
 ## [1.6.1] - 2026-12-16
 
 Patch release on the `release/1.6` line: backports #760 (Goose re-render widening and hardening preservation) and #773 (F9 per-fence `--shrink-policy=halt` hold-back and retrieval-reference preservation) from dev.
