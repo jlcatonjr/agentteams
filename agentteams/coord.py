@@ -822,6 +822,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_hc.add_argument("--dir", type=Path, default=None, help="Coordination root directory")
     p_hc.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Maildir bus directory")
     p_hc.add_argument("--workspace", type=Path, default=None, help="Optional workspace root for directive verification")
+    p_hc.add_argument("--agent", default=None, help="Optional agent role slug filter (or AGENTTEAMS_AGENT_ID)")
+    p_hc.add_argument("--provider", default="", help="Optional provider name for active-sessions.json heartbeat")
     p_hc.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
     p_hc.add_argument(
         "--format",
@@ -931,7 +933,10 @@ def main(argv: list[str] | None = None) -> int:
             if not team_id:
                 res = {"team": None, "count": 0, "items": [], "notice": advisory or ""}
             else:
-                res = hook_check(args.dir, team=team_id, bus_dir=args.bus_dir, workspace_root=args.workspace)
+                res = hook_check(
+                    args.dir, team=team_id, bus_dir=args.bus_dir, workspace_root=args.workspace,
+                    agent=args.agent, provider=args.provider,
+                )
             if args.as_json or args.output_format == "json":
                 print(json.dumps(res, indent=2, ensure_ascii=False))
             elif args.output_format == "antigravity":

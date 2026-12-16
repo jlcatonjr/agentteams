@@ -35,7 +35,7 @@ import time
 from pathlib import Path
 from typing import Any, TextIO
 
-from agentteams import _coord_bus, _coord_dispatch, _coord_threads, coord
+from agentteams import _coord_bus, _coord_dispatch, _coord_identity, _coord_threads, coord
 from agentteams._coord_team_discovery import discover_team_id, load_team_roots_file
 from agentteams.mcp_servers._coord_tools import (
     ALLOWED_POINTER_SUBDIRS,
@@ -55,6 +55,7 @@ from agentteams.mcp_servers._coord_tools import (
     SERVER_NAME,
     _TOOL_ALLOWED_KEYS,
     _check_allowed_keys,
+    _log_server_error,
     _opt_bool,
     _opt_str,
     _tool_defs,
@@ -304,6 +305,8 @@ class CoordServerConfig:
     __slots__ = (
         "bus_dir",
         "pinned_team",
+        "pinned_agent",
+        "instance_id",
         "multi_team",
         "allowed_teams",
         "team_roots",
@@ -319,6 +322,8 @@ class CoordServerConfig:
         *,
         bus_dir: Path | None = None,
         pinned_team: str | None = None,
+        pinned_agent: str | None = None,
+        instance_id: str | None = None,
         multi_team: bool = False,
         allowed_teams: frozenset[str] | None = None,
         team_roots: dict[str, Path] | None = None,
@@ -333,6 +338,11 @@ class CoordServerConfig:
         self.home_dir = (home_dir or Path.home()).expanduser()
         self.bus_dir = (bus_dir or (self.home_dir / ".agentteams" / "bus")).expanduser()
         self.pinned_team = _validate_slug(pinned_team, "team") if pinned_team else None
+        ident = _coord_identity.resolve_agent_identity(
+            pinned_agent=pinned_agent, instance_id=instance_id, mint_instance=True
+        )
+        self.pinned_agent = ident.role or None
+        self.instance_id = ident.instance_id
         self.multi_team = bool(multi_team)
         self.team_roots: dict[str, Path] = dict(team_roots) if team_roots else {}
         if allowed_teams is not None:
@@ -504,7 +514,7 @@ def _dispatch_inner(
     if name == "coord_inbox":
         team = _resolve_team(arguments, cfg, root, "team")
         raw_agent = arguments.get("agent")
-        agent_filter = _validate_slug(raw_agent, "agent") if raw_agent is not None else None
+        agent_filter = _validate_slug(raw_agent, "agent") if raw_agent is not None else cfg.pinned_agent
         include_local = _opt_bool(arguments, "include_local", False)
         do_verify = _opt_bool(arguments, "verify_authority", False)
         team_root = _root_for_team(root, cfg, team)
@@ -566,6 +576,8 @@ def _dispatch_inner(
                     )
         return {
             "team": team,
+            **({"agent": agent_filter} if agent_filter else {}),
+            "instance_id": cfg.instance_id,
             "mode": "multi-team" if cfg.multi_team else "pinned",
             "count": len(items),
             "content_authority": "tier-6-inert",
@@ -578,7 +590,7 @@ def _dispatch_inner(
         raw_to_agent = arguments.get("to_agent")
         raw_from_agent = arguments.get("from_agent")
         to_agent = _validate_slug(raw_to_agent, "to_agent") if raw_to_agent is not None else ""
-        from_agent = _validate_slug(raw_from_agent, "from_agent") if raw_from_agent is not None else ""
+        from_agent = _validate_slug(raw_from_agent, "from_agent") if raw_from_agent is not None else (cfg.pinned_agent or "")
         if cfg.allowed_teams is not None and recipient not in cfg.allowed_teams:
             raise ToolError(f"recipient {recipient!r} is outside --allowed-teams")
         subject = arguments.get("subject")
@@ -615,6 +627,7 @@ def _dispatch_inner(
                 artifacts=artifacts,
                 to_agent=to_agent,
                 from_agent=from_agent,
+                from_instance=cfg.instance_id,
                 in_reply_to=in_reply_to,
                 correlation_id=correlation_id,
                 message_type=message_type,
@@ -631,6 +644,7 @@ def _dispatch_inner(
             "to": recipient,
             **({"to_agent": to_agent} if to_agent else {}),
             **({"from_agent": from_agent} if from_agent else {}),
+            "from_instance": cfg.instance_id,
             "status": status,
             "handoff_id": handoff_id,
             **({k: env[k] for k in ("correlation_id", "in_reply_to", "message_type", "priority", "expires_at") if env.get(k)}),
@@ -641,7 +655,7 @@ def _dispatch_inner(
     if name == "coord_claim":
         team = _resolve_team(arguments, cfg, root, "team")
         raw_agent = arguments.get("agent")
-        agent_filter = _validate_slug(raw_agent, "agent") if raw_agent is not None else None
+        agent_filter = _validate_slug(raw_agent, "agent") if raw_agent is not None else cfg.pinned_agent
         lease_seconds = arguments.get("lease_seconds", 300)
         if not isinstance(lease_seconds, int) or isinstance(lease_seconds, bool):
             raise ToolError("lease_seconds must be an integer")
@@ -650,7 +664,7 @@ def _dispatch_inner(
         _ensure_bus_safe(cfg.bus_dir, team)
         try:
             claimed = _coord_bus.claim_message(
-                cfg.bus_dir, team=team, lease_seconds=lease_seconds, agent=agent_filter
+                cfg.bus_dir, team=team, lease_seconds=lease_seconds, agent=agent_filter, instance_id=cfg.instance_id
             )
         except (OSError, ValueError) as exc:
             raise ToolError(str(exc)) from None
@@ -667,9 +681,13 @@ def _dispatch_inner(
         team = _resolve_team(arguments, cfg, root, "team")
         msg_id = _validate_msg_id(arguments.get("msg_id"))
         extend_seconds = arguments.get("extend_seconds", 300)
+        force = _opt_bool(arguments, "force", False)
         _ensure_bus_safe(cfg.bus_dir, team)
         try:
-            return _coord_bus.renew_lease(cfg.bus_dir, team=team, msg_id=msg_id, extend_seconds=extend_seconds)
+            return _coord_bus.renew_lease(
+                cfg.bus_dir, team=team, msg_id=msg_id, extend_seconds=extend_seconds,
+                agent=cfg.pinned_agent or "", instance_id=cfg.instance_id, force=force,
+            )
         except (FileNotFoundError, OSError, ValueError) as exc:
             raise ToolError(str(exc)) from None
 
@@ -679,15 +697,13 @@ def _dispatch_inner(
         reason = _opt_str(arguments, "reason", max_len=_coord_bus.MAX_NACK_REASON_CHARS)
         retry_after_seconds = arguments.get("retry_after_seconds", 0)
         permanent = _opt_bool(arguments, "permanent", False)
+        force = _opt_bool(arguments, "force", False)
         _ensure_bus_safe(cfg.bus_dir, team)
         try:
             return _coord_bus.nack_message(
-                cfg.bus_dir,
-                team=team,
-                msg_id=msg_id,
-                reason=reason,
-                retry_after_seconds=retry_after_seconds,
-                permanent=permanent,
+                cfg.bus_dir, team=team, msg_id=msg_id, reason=reason,
+                retry_after_seconds=retry_after_seconds, permanent=permanent,
+                agent=cfg.pinned_agent or "", instance_id=cfg.instance_id, force=force,
             )
         except (FileNotFoundError, OSError, ValueError) as exc:
             raise ToolError(str(exc)) from None
@@ -728,13 +744,10 @@ def _dispatch_inner(
 
         try:
             res = _coord_bus.ack_message(
-                cfg.bus_dir,
-                team=team,
-                msg_id=msg_id,
-                receipt_dir=receipt_dir,
-                outcome=outcome,
-                notify_sender=notify_sender,
-                reply_body=reply_body,
+                cfg.bus_dir, team=team, msg_id=msg_id, receipt_dir=receipt_dir, outcome=outcome,
+                notify_sender=notify_sender, reply_body=reply_body,
+                agent=cfg.pinned_agent or "", instance_id=cfg.instance_id,
+                force=_opt_bool(arguments, "force", False),
             )
         except (OSError, ValueError) as exc:
             raise ToolError(str(exc)) from None
@@ -848,6 +861,7 @@ def _config_from_env(*, force_read_only: bool = False) -> CoordServerConfig:
     return CoordServerConfig(
         bus_dir=Path(bus_env).expanduser() if bus_env else None,
         pinned_team=team_env if team_env else None,
+        pinned_agent=os.environ.get("AGENTTEAMS_AGENT_ID") or None,
         multi_team=os.environ.get("AGENTTEAMS_COORD_MULTI_TEAM") == "1",
         allowed_teams=_parse_allowed_teams(allowed_env),
         team_roots=_load_team_roots(Path(roots_env)) if roots_env else None,
@@ -888,33 +902,6 @@ def serve_stdio(
     return serve(server_name, tools, _handler, effective_root, stdin=stdin, stdout=stdout)
 
 
-def _log_server_error(bus_dir: Path | None, message: str) -> None:
-    """Append a timestamped error line to ``0o600`` ``O_NOFOLLOW`` ``mcp-server.err.log`` (SH-3)."""
-    target_dir = (bus_dir or (Path.home() / ".agentteams" / "bus")).expanduser()
-    if target_dir.is_symlink():
-        return
-    try:
-        target_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    except OSError:
-        return
-    log_path = target_dir / "mcp-server.err.log"
-    if log_path.is_symlink():
-        return
-    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
-    ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    line = f"[{ts}] [{SERVER_NAME}] {message}\n".encode("utf-8", errors="replace")
-    try:
-        fd = os.open(str(log_path), flags, 0o600)
-    except OSError:
-        return
-    try:
-        if os.name == "posix":
-            os.fchmod(fd, 0o600)
-        os.write(fd, line)
-    finally:
-        os.close(fd)
-
-
 def run_mcp_server(root: Path, *, read_only: bool = False) -> int:
     """Launch from ``agentteams --serve-mcp coord`` or ``coord-read`` honoring ``AGENTTEAMS_COORD_*`` env vars."""
     try:
@@ -938,6 +925,7 @@ def main(argv: list[str] | None = None) -> int:
     mode_grp = ap.add_mutually_exclusive_group()
     mode_grp.add_argument("--team", default=None, help="Pin sender & consumer team_id (recommended anti-spoofing mode)")
     mode_grp.add_argument("--multi-team", action="store_true", help="Allow multi-team calls (for global Antigravity mcp_config.json)")
+    ap.add_argument("--agent", default=None, help="Pin default agent role slug (or AGENTTEAMS_AGENT_ID env)")
     ap.add_argument("--allowed-teams", default=None, help="Optional comma-separated allowlist of team slugs in --multi-team mode")
     ap.add_argument("--team-roots-file", type=Path, default=None, help="Path to 0o600 teams.json mapping team_id -> canonical workspace root")
     ap.add_argument("--read-only", action="store_true", help="Expose only read-only inbox/wait/verify/pointer tools")
@@ -952,6 +940,7 @@ def main(argv: list[str] | None = None) -> int:
         cfg = CoordServerConfig(
             bus_dir=args.bus_dir,
             pinned_team=args.team,
+            pinned_agent=args.agent,
             multi_team=args.multi_team,
             allowed_teams=allowed,
             team_roots=team_roots,
