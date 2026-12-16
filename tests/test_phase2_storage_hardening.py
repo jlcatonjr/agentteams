@@ -358,7 +358,8 @@ def test_f5_encrypted_envelope_requires_verifiable_ciphertext(tmp_path: Path, en
 
 def test_f5_encrypted_subject_is_never_stored_in_clear(tmp_path: Path) -> None:
     db = tmp_path / "bus.db"
-    _bus_db.enqueue_bus_db(db, recipient="alpha", sender="beta", subject="Q3 layoffs", body="", encryption=_ct())
+    _bus_db.enqueue_bus_db(db, recipient="alpha", sender="beta", subject="Q3 layoffs", body="", encryption=_ct(),
+                            msg_id="m1", ts="2026-12-15T10:00:00Z")
     raw = sqlite3.connect(db).execute("SELECT subject, body FROM bus_messages").fetchone()
     assert raw == (_bus_db.ENCRYPTED_SUBJECT, "")
     assert b"Q3 layoffs" not in db.read_bytes()
