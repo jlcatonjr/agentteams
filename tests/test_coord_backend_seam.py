@@ -305,7 +305,7 @@ def test_watermark_is_written_after_commit(tmp_path: Path, monkeypatch: pytest.M
     seen: list[tuple[str, int]] = []
     real = _bus_db.write_notify_watermark
 
-    def spy(notify_dir: Path, *, team: str, pending: int, seq: int, latest_id: str = "") -> Path:
+    def spy(notify_dir: Path, *, team: str, pending: int, seq: int) -> Path:
         other = sqlite3.connect(str(db))  # a second connection sees only committed rows
         try:
             committed = other.execute(
@@ -315,7 +315,7 @@ def test_watermark_is_written_after_commit(tmp_path: Path, monkeypatch: pytest.M
             other.close()
         seen.append((team, committed))
         assert committed == pending, "watermark written before its transaction committed"
-        return real(notify_dir, team=team, pending=pending, seq=seq, latest_id=latest_id)
+        return real(notify_dir, team=team, pending=pending, seq=seq)
 
     monkeypatch.setattr(_bus_db, "write_notify_watermark", spy)
     beta = BusDbBackend(db, "beta", notify_dir=tmp_path / "notify")

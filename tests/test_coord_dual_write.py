@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import sqlite3
+import threading
 import time
 from pathlib import Path
 
@@ -301,8 +302,8 @@ def test_c8_open_bus_db_opens_outside_exclusive(tmp_path: Path, monkeypatch: pyt
 
 def test_watermark_writes_0600_in_a_0700_folder(tmp_path: Path) -> None:
     notify = _private(tmp_path / "a") / "notify"
-    target = _bus_db.write_notify_watermark(notify, team="alpha", pending=2, seq=7, latest_id="m-1")
-    assert json.loads(target.read_text(encoding="utf-8")) == {"pending": 2, "seq": 7, "latest_id": "m-1"}
+    target = _bus_db.write_notify_watermark(notify, team="alpha", pending=2, seq=7)
+    assert json.loads(target.read_text(encoding="utf-8")) == {"pending": 2, "seq": 7}
     assert oct(target.stat().st_mode & 0o777) == "0o600" and oct(notify.stat().st_mode & 0o777) == "0o700"
     assert [p.name for p in notify.iterdir()] == ["alpha.json"]
 
@@ -311,8 +312,8 @@ def test_watermark_refuses_a_symlinked_temp_file(tmp_path: Path) -> None:
     notify = _private(tmp_path / "a" / "notify")
     victim = tmp_path / "victim.txt"
     victim.write_text("keep", encoding="utf-8")
-    (notify / f".alpha.json.tmp.{os.getpid()}").symlink_to(victim)
-    with pytest.raises(ValueError, match="pre-existing watermark temp file"):
+    (notify / f".alpha.json.tmp.{os.getpid()}.{threading.get_ident()}").symlink_to(victim)
+    with pytest.raises(ValueError, match="pre-existing notify temp file"):
         _bus_db.write_notify_watermark(notify, team="alpha", pending=1, seq=1)
     assert victim.read_text(encoding="utf-8") == "keep"
     assert not (notify / "alpha.json").exists()

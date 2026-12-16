@@ -108,6 +108,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `agentteams/_local_db.py` is pinned in the integrity manifest, with its seven verifiers in
   `references/redteam-verifiers.csv`.
 
+### Added — coord notify watermark and macOS kernel wake (Phase 2 PR-4)
+
+- Both coord backends (Maildir and the `dual` mirror) rewrite `~/.agentteams/bus/.notify/<team>.json` after every
+  enqueue, claim, ack, nack, expire, reclaim and quarantine: after the Maildir rename, and in `dual` mode after the
+  `bus.db` commit. It holds counts and an id only, never a subject (C2). A failed rewrite never fails the operation;
+  the stale watermark is deleted so hooks fall back to the full check.
+- One hardened writer for the notify folder: `_bus_db.write_notify_file` (C3 walk, `O_EXCL|O_NOFOLLOW`, `0600`).
+  `write_notify_watermark` now uses it, and its temp name adds the thread id so two threads never collide.
+- Every generated coord hook (Claude, Copilot, Codex, Antigravity examples, and the `--enable-coord` installs) starts
+  with a POSIX-sh guard that exits without starting Python when the watermark shows nothing pending, its `seq`
+  matches the `<team>.hook-seen` stamp `hook-check` writes, and no coordination or `new/` file is newer. Anything
+  missing or invalid runs the full check (fail open).
+- `wait_for_change()` wakes through `select.kqueue` (`EVFILT_VNODE` on `new/` and the watermark) on macOS; the
+  250 ms poll stays as the fallback, and Linux keeps the poll (operator decision).
+
 ## [1.6.0] - 2026-12-15
 
 ### Added (coord Protocol v2 Phase A, persistent task-owner sessions, 3h/5m stale-session watchdog & post-production validator)
