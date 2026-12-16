@@ -165,8 +165,15 @@ def write_notify_watermark(
 
 
 def _refresh_watermark(conn: sqlite3.Connection, notify_dir: Path | None, team: str) -> None:
+    """Commit *conn*, then rewrite *team*'s watermark from the committed rows.
+
+    The commit comes first so a hook that wakes on the watermark never finds a message that a
+    rolled-back transaction removed again. Call it once, after the last write of the operation.
+    """
     if notify_dir is None:
         return
+    if conn.in_transaction:
+        conn.commit()
     row = conn.execute(
         "SELECT COUNT(*) AS cnt, MAX(rowid) AS seq FROM bus_messages WHERE recipient = ? AND state = 'new'",
         (team,),
@@ -719,9 +726,9 @@ def expire_bus_db(
             bounce = _dlq_bounce(conn, row, team=clean_team, reason="ttl-expired")
             if bounce:
                 bounced.append(bounce)
-                _refresh_watermark(conn, notify_dir, bounce["bounced_to"])
-        if rows:
-            _refresh_watermark(conn, notify_dir, clean_team)
+        # Every watermark is written after the one commit that dead-letters and bounces.
+        for target in sorted({b["bounced_to"] for b in bounced} | ({clean_team} if rows else set())):
+            _refresh_watermark(conn, notify_dir, target)
     return {"expired": [str(r["id"]) for r in rows], "bounced": bounced}
 
 
@@ -815,7 +822,9 @@ def drain_maildir_to_bus_db(
     done_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     drained = 0
     skipped = 0
-    for msg_file in sorted(new_dir.glob("*.json")):
+    from agentteams._coord_backend import MaildirBackend  # lazy: the backend imports this module
+
+    for msg_file in MaildirBackend.list_envelope_paths(new_dir, include_symlinks=True):
         if msg_file.is_symlink() or not msg_file.is_file():
             skipped += 1
             continue

@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from agentteams import _coord_bus, _coord_threads
+from agentteams._coord_backend import MaildirBackend, get_backend
 
 _LOG = logging.getLogger(__name__)
 
@@ -221,10 +222,8 @@ def _deliver_stale_ping(
 
     # Cross-provider fallback (Claude Code, Codex, Goose, Copilot, or Antigravity without LS):
     # enqueue a C-4-safe reminder envelope so turn-boundary hooks / coord_inbox / runners deliver it.
-    msg_path = _coord_bus.enqueue_message(
-        bus_dir,
+    reminder = get_backend(bus_dir, "coord-watchdog").enqueue(  # C1: the watchdog is the bound sender
         recipient=team,
-        sender="coord-watchdog",
         subject=f"[stale-session] Check & closeout: {target_id}",
         body=prompt,
         handoff_id=thread_key,
@@ -240,7 +239,7 @@ def _deliver_stale_ping(
         "target_id": target_id,
         "provider": provider,
         "delivery": "bus-reminder",
-        "reminder_msg_id": msg_path.stem,
+        "reminder_msg_id": str(reminder["id"]),
         "pinged": True,
     }
 
@@ -354,12 +353,8 @@ def sweep_stale_sessions(
 
         # 3. Aging messages across new/ and cur/ (all providers)
         for bucket in ("new", "cur"):
-            bdir = bus_dir / team / bucket
-            if not bdir.is_dir() or bdir.is_symlink():
-                continue
-            for mpath in sorted(bdir.glob("*.json")):
-                if mpath.is_symlink():
-                    continue
+            bdir = MaildirBackend.bucket_dir(bus_dir, team, bucket)
+            for mpath in MaildirBackend.list_envelope_paths(bdir):
                 try:
                     env = _coord_bus._read_bus_json(mpath)
                 except (OSError, ValueError) as exc:
