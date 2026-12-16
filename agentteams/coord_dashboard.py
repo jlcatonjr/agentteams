@@ -31,6 +31,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from agentteams import _coord_bus, coord_daemon
+from agentteams._coord_backend import MaildirBackend
 from agentteams._coord_team_discovery import default_teams_file, load_team_roots_file
 from agentteams._ide_launcher import (
     IDE_REGISTRY,
@@ -172,14 +173,13 @@ def collect_snapshot(
     rows: list[dict[str, Any]] = []
     totals = {"teams": 0, "mapped": 0, "new": 0, "cur": 0, "done": 0, "dlq": 0, "quarantine": 0, "stale": 0}
     for team in sorted(team_names):
-        tdir = bdir / team
         counts: dict[str, int] = {}
         oldest_new: float | None = None
         oldest_task: float | None = None
         for sub in ("new", "cur", "done", "dlq", "quarantine"):
-            sdir = tdir / sub
+            sdir = MaildirBackend.bucket_dir(bdir, team, sub)
             if sdir.is_dir() and not sdir.is_symlink():
-                files = [p for p in sdir.iterdir() if p.is_file() and not p.name.startswith(".")]
+                files = MaildirBackend.list_bucket_entries(sdir)
                 counts[sub] = len(files)
                 if sub == "new" and files:
                     oldest_new = max(_envelope_age_seconds(p, now_ts) for p in files)

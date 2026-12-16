@@ -159,4 +159,9 @@ def preserve_unfenced_hardening(
         return _preserve_claude_settings_hardening(rel_path, existing_text, fresh_text)
     if name == "sandbox.sb":
         return _preserve_goose_sandbox_hardening(rel_path, existing_text, fresh_text)
+    if rel_path.endswith(".yaml"):
+        from agentteams.frameworks.goose_recipe_merge import preserve_goose_recipe_grants
+
+        merged_text, notices = preserve_goose_recipe_grants(existing_text, fresh_text)
+        return merged_text, [f"{rel_path}: {n}" for n in notices]
     return fresh_text, []

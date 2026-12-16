@@ -10,6 +10,7 @@ Never stores cross-repo bus envelopes or PQ-HPKE decrypted peer content.
 File-safety rules (shared with :mod:`agentteams._bus_db` through :func:`secure_connect`
 and :func:`secure_connect_readonly`), all fail closed:
 
+- C3: every ancestor folder up to ``$HOME`` (or ``/``) is checked by :func:`verify_ancestors`.
 - The parent directory, the database and its ``-wal`` / ``-shm`` / ``-journal`` sidecars are
   checked with ``lstat`` and then re-checked through an ``O_NOFOLLOW`` descriptor: a symlink,
   a non-regular file, a hard-linked file or a file owned by another user is refused.
@@ -117,14 +118,75 @@ def _check_owned(st: os.stat_result, path: Path) -> None:
         raise UnsafeDatabasePathError(f"refusing path owned by another user: {path}")
 
 
+def _ancestor_stop(path: Path) -> Path:
+    """Return the highest folder :func:`verify_ancestors` checks: ``$HOME`` when *path* is under it, else ``/``."""
+    home = Path(os.path.abspath(os.path.expanduser("~")))
+    if path == home or home in path.parents:
+        return home
+    return Path(path.anchor or "/")
+
+
+def verify_ancestors(path: Path) -> None:
+    """C3: refuse a database path whose ancestor folders could be swapped by someone else.
+
+    Walks every existing ancestor of *path* (the folder itself included) up to ``$HOME``, or to
+    the filesystem root when *path* is outside ``$HOME``. Each one is checked with ``lstat`` and
+    re-checked through an ``O_NOFOLLOW | O_DIRECTORY`` descriptor: it must not be a symlink, must
+    be a directory, must be owned by this user (or by root, for system folders such as ``/``), and
+    must not be group- or world-writable. The one exception is a root-owned sticky folder (``/tmp``),
+    where only the owner of an entry may rename or remove it. ``resolve()`` is never used, so a
+    symlink anywhere on the path is refused rather than followed. Fails closed.
+
+    Args:
+        path: Folder to check (normally the database's parent). Made absolute without resolving.
+
+    Returns:
+        None.
+
+    Raises:
+        UnsafeDatabasePathError: If any existing ancestor fails a check.
+    """
+    _require_posix()
+    current = Path(os.path.abspath(path))
+    stop = _ancestor_stop(current)
+    uid = os.getuid()
+    while True:
+        try:
+            pre = os.lstat(current)
+        except FileNotFoundError:
+            pre = None  # not created yet: its existing ancestors are still checked
+        if pre is not None:
+            if stat.S_ISLNK(pre.st_mode):
+                raise UnsafeDatabasePathError(f"refusing symlinked ancestor folder: {current}")
+            if not stat.S_ISDIR(pre.st_mode):
+                raise UnsafeDatabasePathError(f"ancestor is not a directory: {current}")
+            fd = os.open(current, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                st = os.fstat(fd)
+            finally:
+                os.close(fd)
+            if (st.st_dev, st.st_ino) != (pre.st_dev, pre.st_ino):
+                raise UnsafeDatabasePathError(f"ancestor folder changed during check: {current}")
+            if st.st_uid not in (uid, 0):
+                raise UnsafeDatabasePathError(f"refusing ancestor folder owned by another user: {current}")
+            sticky_root = st.st_uid == 0 and bool(st.st_mode & stat.S_ISVTX)
+            if stat.S_IMODE(st.st_mode) & 0o022 and not sticky_root:
+                raise UnsafeDatabasePathError(f"ancestor folder is group/world-writable: {current}")
+        if current == stop or current.parent == current:
+            return
+        current = current.parent
+
+
 def _verify_parent(parent: Path, *, create: bool) -> bool:
     """Verify (and when *create*, make and tighten) the parent directory; ``False`` if absent."""
+    verify_ancestors(parent.parent)  # C3: before anything is created under them
     try:
         pre = os.lstat(parent)
     except FileNotFoundError:
         if not create:
             return False
         parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        verify_ancestors(parent.parent)
         pre = os.lstat(parent)
     if stat.S_ISLNK(pre.st_mode):
         raise UnsafeDatabasePathError(f"refusing symlink parent directory: {parent}")
@@ -660,4 +722,5 @@ __all__ = [
     "secure_connect_readonly",
     "table_exists",
     "upsert_fts_doc",
+    "verify_ancestors",
 ]

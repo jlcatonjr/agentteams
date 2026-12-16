@@ -67,6 +67,8 @@ def test_bus_db_enqueue_claim_ack_watermark_and_pq_hpke_redaction(tmp_path: Path
         subject="Encrypted handoff",
         body="",
         idempotency_key="idem-1",
+        msg_id="m-enc-1",
+        ts="2026-12-15T10:00:00Z",
         encryption={
             "alg": "PQ-HPKE",
             "ciphertext_b64": base64.b64encode(ct).decode("ascii"),

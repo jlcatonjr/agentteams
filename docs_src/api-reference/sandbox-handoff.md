@@ -11,10 +11,12 @@ sub-protocol.
 python -m agentteams.sandbox_handoff detect [--json]
 python -m agentteams.sandbox_handoff write SPEC.json [--root DIR] [--week YYYY-Www] [--overwrite] [--json]
 python -m agentteams.sandbox_handoff status SCRIPT_OR_LOG [--json]
+python -m agentteams.sandbox_handoff check PATH [PATH ...]
 ```
 
 `write` prints the script path, the log path, the script's SHA-256 and the complete command. `status` exits 0
-only when the handoff reports `ok`.
+only when the handoff reports `ok`. `check` delegates to [`operator_script_check`](operator-script-check.md) to verify
+any generated or hand-authored operator script before `@security` review.
 
 ## The spec
 
@@ -57,10 +59,12 @@ globs such as `AGENTS.m?`, or a symlink that already points at a trust root.
 The script:
 
 - starts with a header the operator reads before anything else;
-- sets `set -euo pipefail`, uses an absolute `cd`, and checks that each required tool is present;
+- sets `set -euo pipefail`, immediately followed by the standalone export line `export GIT_PAGER=cat PAGER=cat GH_PAGER=cat GIT_EDITOR=true EDITOR=true VISUAL=true GH_PROMPT_DISABLED=1`, uses an absolute `cd`, and checks that each required tool is present;
 - echoes every command before running it, and runs the `verify` commands after the steps;
 - exits 64 when a sandbox marker (`SANDBOX_RUNTIME`, `CODEX_SANDBOX`) is set, unless
   `AGENTTEAMS_HANDOFF_ALLOW_SANDBOX=1`.
+
+Generated handoff scripts and hand-authored operator scripts can both be verified statically with [`operator_script_check`](operator-script-check.md) (`python -m agentteams.sandbox_handoff check`).
 
 Output is appended to `<slug>.handoff.log`, together with the script's own SHA-256 and a final
 `HANDOFF-RESULT: ok` or `HANDOFF-RESULT: failed rc=<n> step=<k>` line.

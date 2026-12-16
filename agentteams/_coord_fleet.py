@@ -12,6 +12,7 @@ from agentteams._coord_team_discovery import (
     load_team_roots_file,
     validate_team_slug,
 )
+from agentteams._coord_backend import MaildirBackend
 from agentteams.coord_daemon import read_heartbeat
 
 
@@ -29,16 +30,12 @@ def watch_inbox(
     soon as ``new/`` is non-empty (or on timeout).
     """
     clean_team = validate_team_slug(team, "team")
-    new_dir = bus_dir / clean_team / "new"
+    new_dir = MaildirBackend.bucket_dir(bus_dir, clean_team, "new")
     deadline = None if timeout_seconds <= 0 else (time.monotonic() + float(timeout_seconds))
     sleep_s = max(0.05, float(poll_interval))
 
     while True:
-        pending = (
-            [p for p in sorted(new_dir.glob("*.json")) if not p.is_symlink()]
-            if (new_dir.is_dir() and not new_dir.is_symlink())
-            else []
-        )
+        pending = MaildirBackend.list_envelope_paths(new_dir)
         if pending:
             return {
                 "changed": True,
@@ -91,27 +88,10 @@ def fleet_status(
     all_teams = sorted(bus_teams | set(team_roots.keys()))
     rows: list[dict[str, Any]] = []
     for team in all_teams:
-        tdir = bus_dir / team
-        new_files = (
-            [p for p in sorted((tdir / "new").glob("*.json")) if not p.is_symlink()]
-            if (tdir / "new").is_dir()
-            else []
-        )
-        cur_files = (
-            [p for p in sorted((tdir / "cur").glob("*.json")) if not p.is_symlink()]
-            if (tdir / "cur").is_dir()
-            else []
-        )
-        dlq_files = (
-            [p for p in sorted((tdir / "dlq").glob("*.json")) if not p.is_symlink()]
-            if (tdir / "dlq").is_dir()
-            else []
-        )
-        quar_files = (
-            [p for p in sorted((tdir / "quarantine").glob("*.json")) if not p.is_symlink()]
-            if (tdir / "quarantine").is_dir()
-            else []
-        )
+        new_files = MaildirBackend.list_envelope_paths(MaildirBackend.bucket_dir(bus_dir, team, "new"))
+        cur_files = MaildirBackend.list_envelope_paths(MaildirBackend.bucket_dir(bus_dir, team, "cur"))
+        dlq_files = MaildirBackend.list_envelope_paths(MaildirBackend.bucket_dir(bus_dir, team, "dlq"))
+        quar_files = MaildirBackend.list_envelope_paths(MaildirBackend.bucket_dir(bus_dir, team, "quarantine"))
         oldest_age: float | None = None
         if new_files:
             mtimes = [p.stat().st_mtime for p in new_files if p.exists()]
