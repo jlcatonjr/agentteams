@@ -19,19 +19,22 @@ import datetime as _dt
 import json
 import logging
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any, Callable
 
-from agentteams import _coord_bus, _coord_threads
+from agentteams import _coord_bus, _coord_fallback_runner, _coord_stale_triage, _coord_threads
 from agentteams._coord_backend import MaildirBackend, get_backend
 
 _LOG = logging.getLogger(__name__)
 
 DEFAULT_STALE_SESSION_SECONDS = 3 * 3600.0  # 3 hours
 DEFAULT_STALE_SWEEP_INTERVAL_SECONDS = 5 * 60.0  # 5 minutes
+DEFAULT_STALE_WAKEUP_COOLDOWN_SECONDS = 12 * 3600.0  # 12 hours per stalled item
 STALE_WATCHDOG_STATE_FILENAME = ".stale-watchdog.json"
 ACTIVE_SESSIONS_FILENAME = "active-sessions.json"
+_SAFE_CONV_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
 
 
 def _state_path(bus_dir: Path) -> Path:
@@ -433,6 +436,175 @@ def sweep_stale_sessions(
     return results
 
 
+def find_antigravity_transcript(conversation_id: str, *, brain_dir: Path | None = None) -> str:
+    """Return a ``~/``-normalized path to a conversation's ``transcript.jsonl`` if present, else ``""``."""
+    cid = (conversation_id or "").strip()
+    if not cid or ".." in cid or "/" in cid or "\\" in cid or not _SAFE_CONV_ID_RE.fullmatch(cid):
+        return ""
+    base = (brain_dir or (Path.home() / ".gemini" / "antigravity" / "brain")).expanduser()
+    if base.is_symlink() or not base.is_dir():
+        return ""
+    candidate = base / cid / ".system_generated" / "logs" / "transcript.jsonl"
+    if candidate.is_symlink() or not candidate.is_file():
+        return ""
+    try:
+        rel = candidate.resolve().relative_to(Path.home().resolve())
+        return f"~/{rel.as_posix()}"
+    except ValueError:
+        return str(candidate)
+
+
+def build_context_anchored_stale_prompt(
+    team: str,
+    *,
+    item: dict[str, Any],
+    stale_hours: float = 3.0,
+) -> str:
+    """Return a C-4-safe stale-work prompt anchored to verified durable repo/bus/transcript metadata."""
+    hrs = f"{stale_hours:g}"
+    kind = str(item.get("kind") or "stalled_work")
+    severity = str(item.get("severity") or "medium")
+    anchors: list[str] = []
+    if item.get("workspace_rel"):
+        anchors.append(f"- workspace: {item['workspace_rel']}")
+    if item.get("branch"):
+        anchors.append(f"- branch: {item['branch']}")
+    if item.get("dirty_count"):
+        anchors.append(f"- dirty_files: {item['dirty_count']}")
+    if item.get("pr_number"):
+        pr_url = f" ({item['pr_url']})" if item.get("pr_url") else ""
+        anchors.append(f"- conflicting_pr: #{item['pr_number']}{pr_url}")
+    if item.get("thread_key"):
+        anchors.append(f"- thread_key: {item['thread_key']}")
+    if item.get("msg_id"):
+        anchors.append(f"- pending_msg_id: {item['msg_id']} (bucket: {item.get('bucket') or 'new'})")
+    if item.get("transcript_path"):
+        anchors.append(f"- prior_transcript: {item['transcript_path']}")
+    anchor_block = "\n".join(anchors) if anchors else "- (no additional durable anchors)"
+    return (
+        f"Stale-work triage for team {team} (kind: {kind}, severity: {severity}, inactive >= {hrs}h):\n"
+        f"Durable anchors:\n{anchor_block}\n"
+        "Instructions:\n"
+        "1) Investigate to update your understanding of the current context using the durable anchors above.\n"
+        "2) Check the agentteams-coord message bus (coord_inbox / coord_claim) for pending messages on this thread.\n"
+        "3) Recommend concise next steps according to your findings, or close out and retire the thread (coord_ack) if work is complete."
+    )
+
+
+def run_three_stage_stale_triage(
+    bus_dir: Path,
+    team_roots: dict[str, Path],
+    *,
+    stale_after_seconds: float = DEFAULT_STALE_SESSION_SECONDS,
+    wakeup_cooldown_seconds: float = DEFAULT_STALE_WAKEUP_COOLDOWN_SECONDS,
+    auto_retire: bool = True,
+    archive_conversations: bool = False,
+    check_prs: bool = False,
+    dry_run: bool = True,
+    fallback_runner: list[str] | None = None,
+    fallback_max_concurrent: int = _coord_fallback_runner.DEFAULT_FALLBACK_MAX_CONCURRENT,
+    fallback_popen: Callable[..., Any] | None = None,
+    http_post: Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
+    brain_dir: Path | None = None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Execute Stage 1 deterministic triage, Stage 2 digest refresh, and Stage 3 targeted context-anchored wakeups."""
+    current_ts = time.time() if now is None else float(now)
+    digest = _coord_stale_triage.run_deterministic_triage(
+        bus_dir,
+        team_roots,
+        stale_after_seconds=stale_after_seconds,
+        auto_retire=auto_retire,
+        archive_conversations=archive_conversations,
+        check_prs=check_prs,
+        dry_run=dry_run,
+        write_digest=not dry_run,
+        http_post=http_post,
+        now=current_ts,
+    )
+    state = _read_watchdog_state(bus_dir)
+    last_pings: dict[str, float] = state["last_ping_ts"]
+    stale_hours = round(stale_after_seconds / 3600.0, 2)
+    wakeups: list[dict[str, Any]] = []
+    state_dirty = False
+
+    for item in digest.get("stalled_items", []):
+        team = str(item.get("team") or "").strip()
+        if not team:
+            continue
+        kind = str(item.get("kind") or "stalled")
+        anchor_id = str(item.get("msg_id") or item.get("thread_key") or item.get("pr_number") or item.get("branch") or "repo")
+        ping_key = f"triage:{team}:{kind}:{anchor_id}"
+        last_ts = float(last_pings.get(ping_key, 0.0))
+        if last_ts > 0.0 and (current_ts - last_ts) < wakeup_cooldown_seconds:
+            continue
+        enriched = dict(item)
+        conv_id = str(item.get("conversation_id") or "").strip()
+        if conv_id:
+            tpath = find_antigravity_transcript(conv_id, brain_dir=brain_dir)
+            if tpath:
+                enriched["transcript_path"] = tpath
+        prompt = build_context_anchored_stale_prompt(team, item=enriched, stale_hours=stale_hours)
+        ws = team_roots.get(team)
+        if dry_run:
+            wakeups.append(
+                {
+                    "team": team,
+                    "action": "stale-triage-wakeup",
+                    "kind": kind,
+                    "anchor": anchor_id,
+                    "pinged": False,
+                    "dry_run": True,
+                    "prompt": prompt,
+                }
+            )
+            continue
+        resolved_cmd = _coord_fallback_runner.resolve_fallback_runner(fallback_runner) if fallback_runner else None
+        if resolved_cmd and ws is not None and ws.is_dir():
+            fb = _coord_fallback_runner.spawn_headless_fallback(
+                bus_dir,
+                team=team,
+                workspace_root=ws,
+                msg_id=f"stale-{kind}-{anchor_id}",
+                prompt=prompt,
+                runner_cmd=resolved_cmd,
+                to_agent=str(item.get("to_agent") or "orchestrator"),
+                dry_run=False,
+                max_concurrent=fallback_max_concurrent,
+                popen_fn=fallback_popen,
+                now=current_ts,
+            )
+            if fb.get("woken"):
+                last_pings[ping_key] = current_ts
+                state_dirty = True
+            wakeups.append({"kind": kind, "anchor": anchor_id, **fb})
+        else:
+            res = _deliver_stale_ping(
+                bus_dir,
+                team=team,
+                target_id=f"{kind}:{anchor_id}",
+                provider="antigravity",
+                prompt=prompt,
+                conversation_id=conv_id,
+                to_agent=str(item.get("to_agent") or ""),
+                thread_key=str(item.get("thread_key") or ""),
+                dry_run=False,
+                http_post=http_post,
+                current_ts=current_ts,
+            )
+            if res.get("pinged") or res.get("deduped"):
+                last_pings[ping_key] = current_ts
+                state_dirty = True
+            wakeups.append({"kind": kind, "anchor": anchor_id, **res})
+
+    if not dry_run and (state_dirty or state["last_sweep_ts"] == 0.0):
+        state["last_sweep_ts"] = current_ts
+        state["last_ping_ts"] = last_pings
+        _write_watchdog_state(bus_dir, state)
+
+    return {"digest": digest, "wakeups": wakeups}
+
+
 def maybe_run_stale_sweep(
     bus_dir: Path,
     team_roots: dict[str, Path],
@@ -440,15 +612,36 @@ def maybe_run_stale_sweep(
     stale_after_seconds: float = DEFAULT_STALE_SESSION_SECONDS,
     sweep_interval_seconds: float = DEFAULT_STALE_SWEEP_INTERVAL_SECONDS,
     dry_run: bool = True,
+    triage_mode: bool = False,
+    archive_conversations: bool = False,
+    fallback_runner: list[str] | None = None,
+    fallback_max_concurrent: int = _coord_fallback_runner.DEFAULT_FALLBACK_MAX_CONCURRENT,
+    fallback_popen: Callable[..., Any] | None = None,
     http_post: Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
     now: float | None = None,
 ) -> list[dict[str, Any]]:
-    """Run :func:`sweep_stale_sessions` at most once every *sweep_interval_seconds* (default 5 minutes)."""
+    """Run stale-session sweep (or 3-stage deterministic triage when *triage_mode=True*) every *sweep_interval_seconds*."""
     current_ts = time.time() if now is None else float(now)
     state = _read_watchdog_state(bus_dir)
     last_sweep = float(state.get("last_sweep_ts") or 0.0)
     if last_sweep > 0.0 and (current_ts - last_sweep) < sweep_interval_seconds:
         return []
+    if triage_mode:
+        out = run_three_stage_stale_triage(
+            bus_dir,
+            team_roots,
+            stale_after_seconds=stale_after_seconds,
+            auto_retire=True,
+            archive_conversations=archive_conversations,
+            check_prs=False,
+            dry_run=dry_run,
+            fallback_runner=fallback_runner,
+            fallback_max_concurrent=fallback_max_concurrent,
+            fallback_popen=fallback_popen,
+            http_post=http_post,
+            now=current_ts,
+        )
+        return list(out.get("wakeups") or [])
     res = sweep_stale_sessions(
         bus_dir,
         team_roots,
