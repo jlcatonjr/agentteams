@@ -115,6 +115,7 @@ class DualBackend(MaildirBackend):
         super().__init__(bus_dir, team)
         self.db_path = Path(db_path) if db_path is not None else default_bus_db_path(self.bus_dir)
         self.mirror_failures = 0
+        self._notify_queue: list[str] = []
 
     # -- the mirror -----------------------------------------------------------------------------
 
@@ -141,16 +142,32 @@ class DualBackend(MaildirBackend):
         verify_ancestors(self.db_path.parent)  # C3, at the seam
         _bus_db_ops.mirror_envelope(self.db_path, env, state=state)
 
+    def _notify(self, *teams: str) -> None:
+        """Hold the watermark refresh until the mirror has committed (see :meth:`_flush_notify`)."""
+        self._notify_queue.extend(teams)
+
+    def _flush_notify(self) -> None:
+        """Refresh the held watermarks: after the Maildir rename *and* the ``bus.db`` commit."""
+        teams, self._notify_queue = self._notify_queue, []
+        if teams:
+            MaildirBackend._notify(self, *teams)
+
     def _mirror(self, op: str, items: Iterable[tuple[str, str, str]]) -> None:
-        """Mirror each ``(team, msg_id, role)``; *role* says whether the bound team sent or received it."""
-        for team, msg_id, role in items:
-            if not msg_id:
-                continue
-            try:
-                self._mirror_one(op, team, msg_id, role)
-            except _MIRROR_ERRORS as exc:
-                self.mirror_failures += 1
-                _count_failure(op, f"{team}/{msg_id}", exc)
+        """Mirror each ``(team, msg_id, role)``; *role* says whether the bound team sent or received it.
+
+        The held watermark refresh runs afterwards, whatever the mirror did.
+        """
+        try:
+            for team, msg_id, role in items:
+                if not msg_id:
+                    continue
+                try:
+                    self._mirror_one(op, team, msg_id, role)
+                except _MIRROR_ERRORS as exc:
+                    self.mirror_failures += 1
+                    _count_failure(op, f"{team}/{msg_id}", exc)
+        finally:
+            self._flush_notify()
 
     def _bounce_item(self, msg_id: str) -> tuple[str, str, str] | None:
         """Find the dlq-bounce a dead-lettered id produced; reads only, never creates a folder.
@@ -226,6 +243,7 @@ class DualBackend(MaildirBackend):
         except _MIRROR_ERRORS as exc:
             self.mirror_failures += 1
             _count_failure("quarantine", f"{self.team}/{dest.stem}", exc)
+        self._flush_notify()
         return dest
 
     def ack(self, *, msg_id: str, outcome: str = "closed", **options: Any) -> dict[str, Any]:

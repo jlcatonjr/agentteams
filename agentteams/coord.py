@@ -933,7 +933,7 @@ def main(argv: list[str] | None = None) -> int:
             if not team_id:
                 res = {"team": None, "count": 0, "items": [], "notice": advisory or ""}
             else:
-                res = hook_check(args.dir, team=team_id, bus_dir=args.bus_dir, workspace_root=args.workspace, agent=args.agent, provider=args.provider)
+                res = hook_check(args.dir, team=team_id, bus_dir=args.bus_dir, workspace_root=args.workspace, agent=args.agent, provider=args.provider, record_seen=True)
             if args.as_json or args.output_format == "json":
                 print(json.dumps(res, indent=2, ensure_ascii=False))
             elif args.output_format == "antigravity":

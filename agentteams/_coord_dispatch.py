@@ -22,6 +22,10 @@ except ImportError:  # Windows
 from agentteams._coord_team_discovery import find_brief_dict
 from agentteams.atomicio import replace_no_follow
 
+_LOG = logging.getLogger(__name__)
+#: Longest kernel-watched wait between full re-checks when every watched path is registered.
+_WATCH_CAP_SECONDS = 5.0
+
 
 def _extract_directive_id(source: Path | dict[str, Any]) -> tuple[str, dict[str, Any]]:
     from agentteams import coord
@@ -149,6 +153,21 @@ def _resolve_coord_dir(coord_dir: Path | None, workspace_root: Path | None) -> P
     return candidate if candidate.is_dir() else None
 
 
+def _watermark_seq(bus_dir: Path, team: str) -> int | None:
+    """Return the watermark ``seq`` for the hook stamp, writing a first watermark when none exists."""
+    from agentteams import _coord_notify
+
+    try:
+        mark = _coord_notify.read_watermark(bus_dir, team)
+        if mark is None:
+            _coord_notify.refresh_maildir_watermark(bus_dir, team)
+            mark = _coord_notify.read_watermark(bus_dir, team)
+    except (OSError, ValueError) as exc:
+        _LOG.debug("no notify watermark for %s: %s", team, exc)
+        return None
+    return None if mark is None else int(mark["seq"])
+
+
 def hook_check(
     coord_dir: Path | None,
     *,
@@ -157,8 +176,14 @@ def hook_check(
     workspace_root: Path | None = None,
     agent: str | None = None,
     provider: str = "",
+    record_seen: bool = False,
 ) -> dict[str, Any]:
-    """Read-only, fail-open turn-boundary inbox check for SessionStart / UserPromptSubmit hooks."""
+    """Fail-open turn-boundary inbox check for SessionStart / UserPromptSubmit hooks.
+
+    Reads the inbox, optionally filters by *agent* (or ``AGENTTEAMS_AGENT_ID``), records a
+    cross-provider session heartbeat in ``active-sessions.json`` when *provider* is present,
+    and with *record_seen* writes the ``<team>.hook-seen`` stamp when nothing is pending.
+    """
     from agentteams import _coord_identity, coord
 
     resolved_agent = agent if agent is not None else (os.environ.get("AGENTTEAMS_AGENT_ID") or "").strip() or None
@@ -175,12 +200,21 @@ def hook_check(
                 agent_role=resolved_agent or "",
             )
         except (OSError, ValueError) as exc:
-            logging.getLogger(__name__).debug("skipping active-sessions.json heartbeat for %s: %s", team, exc)
+            _LOG.debug("skipping active-sessions.json heartbeat for %s: %s", team, exc)
 
+    started = time.time()
+    seen_seq = _watermark_seq(bus_dir, team) if record_seen and bus_dir is not None else None
     effective_coord_dir = _resolve_coord_dir(coord_dir, workspace_root)
     items = coord.list_inbox(
         effective_coord_dir, team=team, include_terminal=False, bus_dir=bus_dir, agent=resolved_agent
     )
+    if not items and seen_seq is not None and bus_dir is not None:
+        try:
+            from agentteams._coord_notify import mark_hook_seen
+
+            mark_hook_seen(bus_dir, team, seen_seq, started_at=started)
+        except (OSError, ValueError) as exc:
+            _LOG.debug("hook-seen stamp not written for %s: %s", team, exc)
     if workspace_root is not None:
         from agentteams import _coord_bus
 
@@ -410,8 +444,30 @@ def wait_for_change(
     timeout_seconds: float = 120.0,
     poll_interval: float = 0.25,
 ) -> dict[str, Any]:
-    """Block in Python (0 LLM tokens) using ``st_mtime_ns`` fast-path until an update arrives."""
-    from agentteams import coord
+    """Block in Python (0 LLM tokens) until an update arrives.
+
+    Checks with an ``st_mtime_ns`` fast path every *poll_interval* seconds. On macOS (wherever
+    ``select.kqueue`` exists) the bus wait also registers ``EVFILT_VNODE`` on the team's ``new/``
+    folder, the notify folder and its watermark, so an enqueue wakes it at once; a bus-only wait
+    whose paths all registered then re-checks every 5 s instead of every poll. Linux keeps the poll.
+
+    Args:
+        handoff_path: Handoff Markdown file to watch.
+        coord_dir: Coordination folder to watch.
+        bus_dir: Maildir bus root to watch (with *team*).
+        team: Team whose inbox is watched.
+        since_seq: For *handoff_path*: return once ``last_seq`` exceeds it.
+        since_sha256: For *handoff_path*: return once the digest differs.
+        timeout_seconds: Seconds before giving up.
+        poll_interval: Seconds between checks without a kernel watch.
+
+    Returns:
+        ``{"changed": True, ...}`` with the new state or items, or ``{"changed": False, "timeout": True}``.
+
+    Raises:
+        ValueError: If no path to watch is given.
+    """
+    from agentteams import _coord_notify, coord
 
     if handoff_path is None and coord_dir is None and bus_dir is None:
         raise ValueError("Provide handoff_path, coord_dir, or bus_dir to wait_for_change().")
@@ -422,43 +478,51 @@ def wait_for_change(
     last_file_mtime: tuple[int, int] | None = None
     cached_md_mtime: int | None = None
     cached_ev_path: Path | None = None
+    watch_paths: list[Path] = []
+    if bus_dir is not None and team is not None and handoff_path is None:
+        watch_paths = [bus_dir / team / "new", _coord_notify.notify_dir_for(bus_dir),
+                       _coord_notify.watermark_path(bus_dir, team)]
+    bus_only = coord_dir is None and handoff_path is None
 
     while True:
-        if handoff_path is not None and handoff_path.is_file():
-            md_mtime = handoff_path.stat().st_mtime_ns
-            if cached_ev_path is not None and md_mtime == cached_md_mtime:
-                ev_mtime = cached_ev_path.stat().st_mtime_ns if cached_ev_path.is_file() else -1
-                cur_mtime = (md_mtime, ev_mtime)
-            else:
-                cur_mtime = None
-            if cur_mtime is None or cur_mtime != last_file_mtime:
-                state = coord.handoff_status(handoff_path)
-                cached_ev_path = Path(state["events_path"])
-                cached_md_mtime = md_mtime
-                ev_mtime = cached_ev_path.stat().st_mtime_ns if cached_ev_path.is_file() else -1
-                last_file_mtime = (md_mtime, ev_mtime)
-                if state["terminal"]:
-                    return {"changed": True, **state}
-                if since_seq is not None and state["last_seq"] > since_seq:
-                    return {"changed": True, **state}
-                if since_sha256 is not None and state["sha256"] != since_sha256:
-                    return {"changed": True, **state}
-        elif coord_dir is not None or bus_dir is not None:
-            cur_snap = _inbox_dir_snapshot(coord_dir, bus_dir, team)
-            if cur_snap != last_snap:
-                last_snap = cur_snap
-                current = coord.list_inbox(coord_dir, team=team, include_terminal=False, bus_dir=bus_dir)
-                current_ids = {f"{item['source']}:{item['id']}:{item['last_seq'] if 'last_seq' in item else item['status']}" for item in current}
-                if baseline_ids is None:
-                    if current:
+        with _coord_notify.VnodeWatch(watch_paths) as watch:  # registered before the check: no lost wake
+            if handoff_path is not None and handoff_path.is_file():
+                md_mtime = handoff_path.stat().st_mtime_ns
+                if cached_ev_path is not None and md_mtime == cached_md_mtime:
+                    ev_mtime = cached_ev_path.stat().st_mtime_ns if cached_ev_path.is_file() else -1
+                    cur_mtime = (md_mtime, ev_mtime)
+                else:
+                    cur_mtime = None
+                if cur_mtime is None or cur_mtime != last_file_mtime:
+                    state = coord.handoff_status(handoff_path)
+                    cached_ev_path = Path(state["events_path"])
+                    cached_md_mtime = md_mtime
+                    ev_mtime = cached_ev_path.stat().st_mtime_ns if cached_ev_path.is_file() else -1
+                    last_file_mtime = (md_mtime, ev_mtime)
+                    if state["terminal"]:
+                        return {"changed": True, **state}
+                    if since_seq is not None and state["last_seq"] > since_seq:
+                        return {"changed": True, **state}
+                    if since_sha256 is not None and state["sha256"] != since_sha256:
+                        return {"changed": True, **state}
+            elif coord_dir is not None or bus_dir is not None:
+                cur_snap = _inbox_dir_snapshot(coord_dir, bus_dir, team)
+                if cur_snap != last_snap:
+                    last_snap = cur_snap
+                    current = coord.list_inbox(coord_dir, team=team, include_terminal=False, bus_dir=bus_dir)
+                    current_ids = {f"{item['source']}:{item['id']}:{item['last_seq'] if 'last_seq' in item else item['status']}" for item in current}
+                    if baseline_ids is None:
+                        if current:
+                            return {"changed": True, "items": current}
+                        baseline_ids = current_ids
+                    elif current_ids != baseline_ids and current:
                         return {"changed": True, "items": current}
-                    baseline_ids = current_ids
-                elif current_ids != baseline_ids and current:
-                    return {"changed": True, "items": current}
 
-        if time.monotonic() >= deadline:
-            return {"changed": False, "timeout": True}
-        time.sleep(min(poll_interval, max(0.01, deadline - time.monotonic())))
+            if time.monotonic() >= deadline:
+                return {"changed": False, "timeout": True}
+            remaining = max(0.01, deadline - time.monotonic())
+            cap = _WATCH_CAP_SECONDS if (bus_only and watch.complete) else poll_interval
+            watch.wait(min(max(poll_interval, cap), remaining))
 
 
 @contextlib.contextmanager

@@ -130,7 +130,9 @@ def _inert_hooks_example(
     coord_dir: str = "references/cross-orchestrator-requests",
 ) -> str:
     """Return the inert ``.agents/hooks.agentteams.example.json`` payload."""
-    coord_cmd = (
+    from agentteams.frameworks._coord_hook_emit import watermark_guard
+
+    coord_cmd = watermark_guard(team_id, coord_dir) + (
         f"python3 -m agentteams.coord hook-check --team {team_id} "
         f"--dir {coord_dir} --workspace . --format antigravity"
     )
