@@ -24,9 +24,26 @@ _FORBIDDEN_FLAGS: tuple[str, ...] = (
     "--dangerously-skip-permissions",
     "--allow-dangerously-skip-permissions",
 )
+CLAUDE_COORD_ALLOWED_TOOLS = ",".join(
+    (
+        "mcp__agentteams-coord__coord_inbox",
+        "mcp__agentteams-coord__coord_claim",
+        "mcp__agentteams-coord__coord_read_pointer",
+        "mcp__agentteams-coord__coord_verify_authority",
+        "mcp__agentteams-coord__coord_renew_lease",
+        "mcp__agentteams-coord__coord_enqueue",
+        "mcp__agentteams-coord__coord_ack",
+        "mcp__agentteams-coord__coord_nack",
+        "mcp__agentteams-coord__coord_wait",
+        "Read",
+        "Glob",
+        "Grep",
+    )
+)
 _MAX_STATE_BYTES = 128 * 1024
 
 __all__ = [
+    "CLAUDE_COORD_ALLOWED_TOOLS",
     "DEFAULT_FALLBACK_MAX_CONCURRENT",
     "FALLBACK_LOCK_FILENAME",
     "FALLBACK_ACTIVE_FILENAME",
@@ -72,7 +89,7 @@ def resolve_fallback_runner(
     if len(configured) == 1 and configured[0].strip().lower() == "auto":
         claude_bin = shutil.which("claude", path=search_path)
         if claude_bin:
-            return [claude_bin, "-p"]
+            return [claude_bin, "-p", "--allowedTools", CLAUDE_COORD_ALLOWED_TOOLS]
         codex_bin = shutil.which("codex", path=search_path)
         return [codex_bin, "exec"] if codex_bin else None
 
