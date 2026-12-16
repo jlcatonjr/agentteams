@@ -3,7 +3,7 @@
 **Where it lives.** One notify folder per bus: ``<bus_dir>/.notify/`` (so ``~/.agentteams/bus/.notify/``
 by default). The leading dot keeps it out of every bus-team listing. It holds, per team:
 
-- ``<team>.json``: the watermark ``{"pending":N,"seq":N,"latest_id":"..."}``. Counts and an id
+- ``<team>.json``: the watermark ``{"pending":N,"seq":N}``. Counts
   only, never a subject (C2). Rewritten after every write that changes the team's ``new/``
   bucket (enqueue, claim, ack, nack, expire, reclaim, quarantine), always *after* the Maildir
   rename (and, in ``dual`` mode, after the ``bus.db`` mirror commit).
@@ -88,7 +88,7 @@ def read_watermark(bus_dir: Path, team: str) -> dict[str, Any] | None:
         team: Team slug.
 
     Returns:
-        ``{"pending": int, "seq": int, "latest_id": str}``, or None.
+        ``{"pending": int, "seq": int}``, or None.
 
     Raises:
         ValueError: If *team* is not a valid slug.
@@ -108,10 +108,10 @@ def read_watermark(bus_dir: Path, team: str) -> dict[str, Any] | None:
         return None
     if not isinstance(data, dict):
         return None
-    pending, seq, latest = data.get("pending"), data.get("seq"), data.get("latest_id", "")
-    if type(pending) is not int or type(seq) is not int or not isinstance(latest, str) or pending < 0 or seq < 0:
+    pending, seq = data.get("pending"), data.get("seq")
+    if type(pending) is not int or type(seq) is not int or pending < 0 or seq < 0:
         return None
-    return {"pending": pending, "seq": seq, "latest_id": latest}
+    return {"pending": pending, "seq": seq}
 
 
 @contextlib.contextmanager
@@ -158,12 +158,8 @@ def refresh_maildir_watermark(bus_dir: Path, team: str) -> Path:
     with _team_lock(notify_dir, clean):
         prev = read_watermark(bus_dir, clean)
         seq = max((prev["seq"] + 1) if prev else 0, time.time_ns() // 1_000_000)
-        newest: tuple[int, str] = (-1, "")
         paths = MaildirBackend.list_envelope_paths(MaildirBackend.bucket_dir(bus_dir, clean, "new"))
-        for path in paths:
-            with contextlib.suppress(OSError):  # gone since the listing: it is no longer pending
-                newest = max(newest, (os.lstat(path).st_mtime_ns, path.stem))
-        return write_notify_watermark(notify_dir, team=clean, pending=len(paths), seq=seq, latest_id=newest[1])
+        return write_notify_watermark(notify_dir, team=clean, pending=len(paths), seq=seq)
 
 
 def refresh_quietly(bus_dir: Path, teams: Iterable[str]) -> None:

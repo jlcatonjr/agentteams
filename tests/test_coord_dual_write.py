@@ -302,8 +302,8 @@ def test_c8_open_bus_db_opens_outside_exclusive(tmp_path: Path, monkeypatch: pyt
 
 def test_watermark_writes_0600_in_a_0700_folder(tmp_path: Path) -> None:
     notify = _private(tmp_path / "a") / "notify"
-    target = _bus_db.write_notify_watermark(notify, team="alpha", pending=2, seq=7, latest_id="m-1")
-    assert json.loads(target.read_text(encoding="utf-8")) == {"pending": 2, "seq": 7, "latest_id": "m-1"}
+    target = _bus_db.write_notify_watermark(notify, team="alpha", pending=2, seq=7)
+    assert json.loads(target.read_text(encoding="utf-8")) == {"pending": 2, "seq": 7}
     assert oct(target.stat().st_mode & 0o777) == "0o600" and oct(notify.stat().st_mode & 0o777) == "0o700"
     assert [p.name for p in notify.iterdir()] == ["alpha.json"]
 

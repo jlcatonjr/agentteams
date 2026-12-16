@@ -155,7 +155,6 @@ def write_notify_watermark(
     team: str,
     pending: int,
     seq: int,
-    latest_id: str = "",
 ) -> Path:
     """Atomically write the 1-line JSON watermark ``<notify_dir>/<team>.json`` for ``<1 ms`` hooks.
 
@@ -168,11 +167,10 @@ def write_notify_watermark(
         team: Team slug (the file name).
         pending: Pending ``new`` message count.
         seq: Highest row sequence.
-        latest_id: Newest pending message id.
 
-    The line is ``{"pending":N,"seq":N,"latest_id":"..."}`` with exactly that key order and no
+    The line is ``{"pending":N,"seq":N}`` with exactly that key order and no
     spaces: the generated hook guards (``agentteams/frameworks/_coord_hook_emit.py``) match it with
-    ``grep``/``sed``. Counts only, never a subject (C2).
+    ``grep``/``sed``. Counts only, never a message id or subject (C2).
 
     Returns:
         The watermark path.
@@ -182,7 +180,7 @@ def write_notify_watermark(
         ValueError: If *team* is invalid, or the watermark or its temp name is already taken.
         OSError: If the file cannot be written.
     """
-    line = json.dumps({"pending": int(pending), "seq": int(seq), "latest_id": latest_id}, separators=(",", ":")) + "\n"
+    line = json.dumps({"pending": int(pending), "seq": int(seq)}, separators=(",", ":")) + "\n"
     return write_notify_file(notify_dir, f"{validate_team_slug(team, 'team')}.json", line)
 
 
@@ -244,16 +242,11 @@ def _refresh_watermark(conn: sqlite3.Connection, notify_dir: Path | None, team: 
         "SELECT COUNT(*) AS cnt, MAX(rowid) AS seq FROM bus_messages WHERE recipient = ? AND state = 'new'",
         (team,),
     ).fetchone()
-    latest = conn.execute(
-        "SELECT id FROM bus_messages WHERE recipient = ? AND state = 'new' ORDER BY created_at DESC LIMIT 1",
-        (team,),
-    ).fetchone()
     write_notify_watermark(
         notify_dir,
         team=team,
         pending=int(row["cnt"] or 0),
         seq=int(row["seq"] or 0),
-        latest_id=str(latest["id"]) if latest else "",
     )
 
 

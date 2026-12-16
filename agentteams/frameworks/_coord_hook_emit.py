@@ -43,7 +43,7 @@ def watermark_guard(team_id: str, coord_dir: str) -> str:
     return (
         f'B="$HOME/.agentteams/bus"; W="$B/.notify/{team_id}.json"; S="$B/.notify/{team_id}.hook-seen"; '
         "if [ -f \"$W\" ] && [ -f \"$S\" ]; then "
-        "Q=$(sed -n 's/^{\"pending\":0,\"seq\":\\([0-9][0-9]*\\),.*/\\1/p' \"$W\" 2>/dev/null); "
+        "Q=$(sed -n 's/^{\"pending\":0,\"seq\":\\([0-9][0-9]*\\)[,}].*/\\1/p' \"$W\" 2>/dev/null); "
         "if [ -n \"$Q\" ] && [ \"$Q\" = \"$(cat \"$S\" 2>/dev/null)\" ] "
         f'&& [ -z "$(find "{coord_dir}" "$B/{team_id}/new" -newer "$S" 2>/dev/null | head -n 1)" ]; '
         "then exit 0; fi; fi; "

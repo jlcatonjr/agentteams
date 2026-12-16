@@ -56,9 +56,9 @@ def test_watermark_tracks_every_write_and_carries_no_subject(
     alpha = _coord_backend.get_backend(bus, "alpha")
     env = beta.enqueue(recipient="alpha", subject=SECRET, body=SECRET)
     first = _mark(bus, "alpha")
-    assert first["pending"] == 1 and first["latest_id"] == env["id"]
+    assert first["pending"] == 1 and "latest_id" not in first
     raw = _coord_notify.watermark_path(bus, "alpha").read_text(encoding="utf-8")
-    assert SECRET not in raw and set(json.loads(raw)) == {"pending", "seq", "latest_id"}
+    assert SECRET not in raw and set(json.loads(raw)) == {"pending", "seq"} and env["id"] not in raw
     assert raw.startswith('{"pending":1,"seq":')  # the hook guard's grep/sed depend on this shape
     assert oct(_coord_notify.watermark_path(bus, "alpha").stat().st_mode & 0o777) == "0o600"
 
@@ -145,7 +145,7 @@ def test_read_watermark_rejects_symlinks_and_garbage(bus: Path, tmp_path: Path) 
     assert _coord_notify.read_watermark(bus, "alpha") is None
     target.unlink()
     real = tmp_path / "real.json"
-    real.write_text('{"pending":0,"seq":1,"latest_id":""}', encoding="utf-8")
+    real.write_text('{"pending":0,"seq":1}', encoding="utf-8")
     target.symlink_to(real)
     assert _coord_notify.read_watermark(bus, "alpha") is None
 
@@ -216,8 +216,8 @@ def test_hook_guard_catches_a_handoff_file_and_a_direct_maildir_write(bus: Path,
     assert _run_guard(home, "alpha", coord_dir).stdout.strip() == "FULL-CHECK"
 
 
-@pytest.mark.parametrize("content", ["", "garbage", '{"pending":0}', '{"seq":5,"pending":0,"latest_id":""}',
-                                     '{"pending":1,"seq":5,"latest_id":""}'])
+@pytest.mark.parametrize("content", ["", "garbage", '{"pending":0}', '{"seq":5,"pending":0}',
+                                     '{"pending":1,"seq":5}'])
 def test_hook_guard_fails_open_on_an_invalid_watermark(bus: Path, hook_env: tuple[Path, Path], content: str) -> None:
     home, coord_dir = hook_env
     time.sleep(0.05)
