@@ -5,7 +5,7 @@ SECTION MANIFEST
 | sandbox_handoff | FENCED      |
 -->
 
-<!-- AGENTTEAMS:BEGIN sandbox_handoff v=6 -->
+<!-- AGENTTEAMS:BEGIN sandbox_handoff v=7 -->
 # Sandbox Operator Handoff Reference — WebAppBackend
 
 How an agent running inside an OS sandbox finishes work the sandbox refuses: it writes a reviewable
@@ -155,8 +155,12 @@ python -m agentteams.sandbox_handoff status tmp/by-week/YYYY-Www/push-feat-x.han
 
 Commands are written verbatim; quote them as you would in a terminal. Prefer idempotent commands
 (`git push -u` over `git push --force`, `mkdir -p`, `gh pr view || gh pr create`) so a re-run after a
-partial failure is safe. Under `set -e`, a command negated with `!` never stops the script — write a
-guard as `if <cmd>; then echo '<why>' >&2; exit 1; fi` instead.
+partial failure is safe. Under `set -e`, a command negated with `!` stops the script only as the last
+command of a step — write a guard as `if <cmd>; then echo '<why>' >&2; exit 1; fi` instead. `write`
+refuses an `a && b` list that another command follows in the same step, because bash ignores its
+failure: give it its own step, add `|| exit 1`, or make it an `if` condition. It does not look at
+lists inside an `if` body, a loop, `case`, `{ }` or a function, so keep checks out of those. Never end a step early with `exit 0`: it
+skips the remaining steps and `verify`, so the result is `failed rc=66`.
 
 **Verify outcomes, not exit codes.** Four checks a first run of this protocol showed are needed:
 
