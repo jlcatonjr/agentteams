@@ -109,3 +109,63 @@ def test_sidecar_handoffs_survive_round_trip(tmp_path: Path, framework: str):
     assert "worker" in targets, (
         f"{framework}: handoff to 'worker' missing after round trip: {orch['handoffs']}"
     )
+
+
+@pytest.mark.parametrize("framework", ("claude", "grok", "antigravity", "agents-md", "copilot-cli"))
+def test_runtime_handoffs_filters_absent_roster_targets(framework: str):
+    """Manifest-delivery runtime-handoffs.json drops conditional targets not in the active roster."""
+    from agentteams import analyze
+    from agentteams.cli.render_pipeline import _build_final_rendered
+    from agentteams.frameworks.registry import FRAMEWORKS
+
+    description = {
+        "project_name": "RosterFilterDemo",
+        "project_goal": "Verify runtime-handoffs.json excludes absent conditional teammates.",
+        "project_type": "software-development",
+        "primary_output_dir": "src/",
+        "components": [{"name": "core", "slug": "core", "description": "Core module"}],
+    }
+    manifest = analyze.build_manifest(description, framework=framework)
+    assert "style-guardian" not in manifest["agent_slug_list"]
+
+    adapter = FRAMEWORKS[framework]()
+    rendered = dict(_build_final_rendered(manifest, adapter, manifest["project_name"]))
+    assert "references/runtime-handoffs.json" in rendered
+    sidecar = json.loads(rendered["references/runtime-handoffs.json"])
+    all_targets = {
+        h["agent"]
+        for entry in sidecar["agents"]
+        for h in entry["handoffs"]
+    }
+    assert "style-guardian" not in all_targets, (
+        f"{framework}: style-guardian leaked into runtime-handoffs.json: {sorted(all_targets)}"
+    )
+    assert all_targets, f"{framework}: expected at least one in-roster handoff target"
+
+
+def test_runtime_handoffs_preserves_existing_agent_slugs_until_pruned():
+    """Rule D1: a teammate still on disk (existing_agent_slugs) stays in runtime-handoffs.json."""
+    from agentteams import analyze
+    from agentteams.cli.render_pipeline import _build_final_rendered
+    from agentteams.frameworks.registry import FRAMEWORKS
+
+    description = {
+        "project_name": "RosterFilterDiskDemo",
+        "project_goal": "Verify existing_agent_slugs preserves deployed teammates until pruned.",
+        "project_type": "software-development",
+        "primary_output_dir": "src/",
+        "components": [{"name": "core", "slug": "core", "description": "Core module"}],
+    }
+    manifest = analyze.build_manifest(description, framework="claude")
+    assert "style-guardian" not in manifest["agent_slug_list"]
+    manifest["existing_agent_slugs"] = ["style-guardian"]
+
+    adapter = FRAMEWORKS["claude"]()
+    rendered = dict(_build_final_rendered(manifest, adapter, manifest["project_name"]))
+    sidecar = json.loads(rendered["references/runtime-handoffs.json"])
+    all_targets = {
+        h["agent"]
+        for entry in sidecar["agents"]
+        for h in entry["handoffs"]
+    }
+    assert "style-guardian" in all_targets

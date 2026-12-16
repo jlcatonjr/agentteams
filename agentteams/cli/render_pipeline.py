@@ -213,7 +213,9 @@ def _build_final_rendered(
             # WASM plan P14: the run_wasm / native-exec section, read from the tools before and after the narrowing.
             content = _wasm_policy.apply(content, slug, manifest, adapter.framework_id, before=pre_wasm)
             if adapter.handoff_delivery_mode() == "manifest":
-                handoffs = adapter.extract_handoffs(content)
+                from agentteams.frameworks.copilot_vscode import filter_handoffs_to_team
+
+                handoffs = filter_handoffs_to_team(adapter.extract_handoffs(content), manifest)
                 if handoffs:
                     runtime_handoff_agents.append({"agent": slug, "handoffs": handoffs})
             content = adapter.render_agent_file(content, slug, manifest)
