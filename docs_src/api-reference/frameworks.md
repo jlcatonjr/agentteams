@@ -214,6 +214,17 @@ Merge this framework's CAI `framework_extensions` bucket into the import manifes
 
 ---
 
+### Short sections in `AGENTS.md`
+
+> *Source: `agentteams/frameworks/_agents_md_slim.py`* (integrity-pinned)
+
+Codex reads at most 32,768 bytes of `AGENTS.md`, so every adapter that owns the file writes two sections in short form. `CLAUDE.md` and `copilot-instructions.md` keep the full text.
+
+- **`dev_merge_rule`:** without `.agentteams/dev-merge-authorization.json`, the section says the authorization is not in force. After signing that file, run `--update --merge` to restore the full rule. If the file exists but does not verify, the full rule stays. `--merge-pr` reads the signed file, not this section.
+- **`agent_team`:** handles only; `@orchestrator` keeps its line. `--update --merge` keeps an edited list, and the old list in a team with no fence baseline. `--sync` also keeps a longer list already on disk until a native update of that framework shortens it.
+
+Text whose fences do not parse is written unshortened. A first `--sync-init` or a one-off interop from an `AGENTS.md` framework has no source for the descriptions, so its target also lists handles only.
+
 ## `CopilotVSCodeAdapter`
 
 > *Source: `agentteams/frameworks/copilot_vscode.py`*
@@ -326,7 +337,7 @@ Adapter for the cross-tool `AGENTS.md` standard.
 - **Handoffs:** Inline handoffs removed from the body; routing preserved in `references/runtime-handoffs.json` (`handoff_delivery_mode()` is `'manifest'`)
 - **Agents dir:** `<project>/.agents/`
 
-`AGENTS.md` is an emerging cross-tool standard (Agentic AI Foundation / Linux Foundation, formed Dec 2025) read by many AI coding tools (Continue, Cursor, Cline, OpenAI Codex, Zed, Aider, Gemini CLI, Jules, and more). `--framework agents-md` emits one well-formed, framework-neutral `AGENTS.md` — the team brief: overview, conventions, agent roster + orchestrator routing — as the canonical entry those tools consume, plus the full per-specialist team under `.agents/` for humans and agentteams' own tooling. The standard consumers read only `AGENTS.md`; `.agents/<slug>.md` files are detail files for humans/version-control, so `AGENTS.md` is kept self-sufficient rather than a directory of pointers.
+`AGENTS.md` is an emerging cross-tool standard (Agentic AI Foundation / Linux Foundation, formed Dec 2025) read by many AI coding tools (Continue, Cursor, Cline, OpenAI Codex, Zed, Aider, Gemini CLI, Jules, and more). `--framework agents-md` emits one well-formed, framework-neutral `AGENTS.md` — the team brief: overview, conventions, agent roster + orchestrator routing — as the canonical entry those tools consume, plus the full per-specialist team under `.agents/` for humans and agentteams' own tooling. The standard consumers read only `AGENTS.md`; `.agents/<slug>.md` files are detail files for humans/version-control, so `AGENTS.md` carries its rules and routing itself. It lists agents by handle only; see [Short sections in `AGENTS.md`](#short-sections-in-agentsmd).
 
 **Current behavior notes:**
 
