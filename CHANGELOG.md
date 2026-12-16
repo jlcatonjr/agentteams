@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (`--ide` overlays no longer write through a hard link)
+
+- Every `--ide` target wrote its example files with a plain write, so a destination that was a hard link (for example `.codex/IDE-README.md` linked to `.codex/config.toml`) overwrote the linked live file. Files are now written to a temporary file and renamed into place (`ide_android_studio.write_replacing`), each directory on the way must be a real directory, and a permission error exits 2 instead of a traceback.
+
 ### fixed (vulnscan: launchd jobs and install guard on the isolated venv)
 
 - **`scripts/vulnscan-remediation/vulnscan-deploy.sh`, `vulnscan-install-guard.sh`.** Closes items 3–4 of 2026-W50-agentteams-vulnscan-venv-isolation. The daily and catch-up plists bake the interpreter that ran `schedule install`, so jobs installed from the interactive CLI kept running the shared `~/.local/pipx/venvs/agentteams`. `--with-scripts` now re-installs them (`schedule install --apply`) from `~/.local/pipx/venvs/agentteams-vulnscan`; without it the deploy warns about each stale plist or installed runner script. The install guard refuses a job whose `PY` is not the isolated venv's interpreter (`AGENTTEAMS_VULNSCAN_VENV` override). Default path documented in the walkthrough; regression tests in `tests/test_vulnscan_venv_isolation.py`.
