@@ -18,6 +18,7 @@ from typing import Any, Callable
 from agentteams import emit, render, vscode_tasks
 from agentteams._archetype_placeholders import ARCHETYPE_PLACEHOLDERS, named_archetype_keys
 from agentteams.placeholder_scan import MANUAL_TOKEN_RE, complete_setup_required
+from agentteams.frameworks._agents_md_slim import slim_rendered_agents_md
 from agentteams.frameworks.agents_md import AgentsMdAdapter
 from agentteams.frameworks.base import FrameworkAdapter
 from agentteams.frameworks.claude import ClaudeAdapter
@@ -297,6 +298,9 @@ def _build_final_rendered(
         "references/pipeline-handoffs.svg",
         _graph.generate_graph_handoff_svg(graph_file_map, project_name=project_name),
     ))
+    root_dir = output_dir or filled_from
+    if root_dir is not None:  # here, not at the write, so --check and --update compare the text that is written
+        final = slim_rendered_agents_md(final, root_dir)
     # IM item 13b (G-17-3): the checklist lists every {MANUAL:} token the run leaves open, not only the brief's.
     return complete_setup_required(manifest, final, effective=_with_filled_values(filled_from))
 

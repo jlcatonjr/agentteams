@@ -107,6 +107,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
                                        # .grok/config.toml; a silent edit drops a deny or wires an unvetted server
     "agentteams/frameworks/_agents_md_ownership.py",  # who may modify the shared AGENTS.md; a silent edit
                                                        # lets a render overwrite hand-written instructions
+    "agentteams/frameworks/_agents_md_slim.py",  # swaps the dev-merge rule for a "not in force" notice in AGENTS.md; a
+                                                  # silent edit could put a grant there instead
     "agentteams/orphan_fences.py",  # gathers the rendered-framework evidence the pinned fence-removal refusal
                                     # relies on; a silent edit hides a trace and exposes a live fence
     # The standing red-team audit's phase-6 checks. These are controls, not reporters: a
