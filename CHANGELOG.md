@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (coord: `bus.db` schema v2, no wiring — Phase 2 PR-1)
+
+- **`agentteams/_bus_db.py`, new `agentteams/_bus_db_schema.py`.** PR-1 of `references/plans/2026-12-15-coord-hub-phase2-design.plan.md`. `bus_messages` gains the Protocol v2 columns (`correlation_id`, `in_reply_to`, `message_type`, `priority`, `expires_at`, `not_before`, `is_ack_reply`, `artifacts`, plus `enc_version`, `to_agent`, `from_agent` and the lease/nack/dlq bookkeeping columns), state `dlq`, indexes on `not_before` and `expires_at`, and `user_version = 2`. A 1.5.x database is migrated in place inside one `BEGIN IMMEDIATE` transaction (the `_migrate_idem_scope` pattern). `validate_encrypted_envelope` accepts `enc_version` 1 and 2 and refuses a v1 block whose envelope sets v2 routing fields (they would sit outside the AAD); AAD-bound `id`/`ts`/`expires_at` are stored verbatim. New `nack_bus_db`, `renew_lease_bus_db` and `expire_bus_db` follow `_coord_bus` semantics (loop-proof `dlq-bounce` in the same transaction); claims honour `not_before`, `expires_at` and priority. The Maildir drain carries the v2 fields. Nothing imports `_bus_db` yet. Tests: `tests/test_bus_db_v2.py`, including a Maildir/`bus.db` envelope-key parity test and a 1.5.x upgrade test.
+
 ### fixed (vulnscan: launchd jobs and install guard on the isolated venv)
 
 - **`scripts/vulnscan-remediation/vulnscan-deploy.sh`, `vulnscan-install-guard.sh`.** Closes items 3–4 of 2026-W50-agentteams-vulnscan-venv-isolation. The daily and catch-up plists bake the interpreter that ran `schedule install`, so jobs installed from the interactive CLI kept running the shared `~/.local/pipx/venvs/agentteams`. `--with-scripts` now re-installs them (`schedule install --apply`) from `~/.local/pipx/venvs/agentteams-vulnscan`; without it the deploy warns about each stale plist or installed runner script. The install guard refuses a job whose `PY` is not the isolated venv's interpreter (`AGENTTEAMS_VULNSCAN_VENV` override). Default path documented in the walkthrough; regression tests in `tests/test_vulnscan_venv_isolation.py`.
