@@ -37,9 +37,10 @@ def _finalize_exit_code(result: emit.EmitResult, args: argparse.Namespace) -> in
     if not result.success:
         return 1
     if not getattr(args, "dry_run", False) and getattr(result, "shrink_blocked", None):
-        print(f"\nExit 1: --shrink-policy=halt refused to write {len(result.shrink_blocked)} file(s), which keep "
-              "their current bodies: " + ", ".join(result.shrink_blocked) + ". Review the shrink notices, then "
-              "re-run once with --shrink-policy=warn or allow.", file=sys.stderr)
+        print(f"\nExit 1: --shrink-policy=halt held back shrinking fence(s) in {len(result.shrink_blocked)} file(s) "
+              "(kept those fences' current bodies; non-halting fences still updated): "
+              + ", ".join(result.shrink_blocked) + ". Review the shrink notices, then "
+              "release with --shrink-allow or re-run once with --shrink-policy=warn or allow.", file=sys.stderr)
         return 1
     if getattr(args, "fail_on_legacy_skip", False) and result.skipped_legacy:
         print(

@@ -107,6 +107,8 @@ class MergeResult:
     #: Sections whose shrink suppression was lifted because the on-disk block is byte-identical to a render
     #: agentteams recorded authoring (:mod:`agentteams.fence_baseline`): nobody's edit, so nothing to preserve.
     shrink_unedited: list[str] = field(default_factory=list)
+    #: Sections held back under ``--shrink-policy=halt`` (kept distinct from ``sections_preserved``).
+    shrink_halted: list[str] = field(default_factory=list)
     #: Sections kept on shrink: sid -> (on-disk region kept, template region suppressed). Feeds
     #: the ``AGENTTEAMS_SHRINK_REPORT`` review (:mod:`agentteams.shrink_allow`).
     shrink_pinned: dict[str, tuple[str, str]] = field(default_factory=dict)
@@ -321,6 +323,9 @@ _TEMPLATE_AUTHORITATIVE_FENCES: frozenset[str] = frozenset([
     # template retirement here (a source line the template no longer cites) must reach every team
     # rather than be pinned by preserve-on-shrink.
     "infra_security_model",
+    # ux-auditor C-4, S-1, and S-8 content/privacy rules; projects extend `project_conventions`
+    # outside fences, so preserve-on-shrink must never pin a tampered copy.
+    "content_privacy",
 ])
 
 
@@ -334,8 +339,10 @@ _TEMPLATE_AUTHORITATIVE_FENCES: frozenset[str] = frozenset([
 #: on was the one fence the shrink-preserve fix did not cover.
 #:
 #: Membership applies the criterion already stated for `_TEMPLATE_AUTHORITATIVE_FENCES`: a file
-#: belongs here only when the project has **no legitimate reason to extend its body**. Exactly
-#: one of the 24 reference files in a generated team meets that today. The others that share
+#: belongs here only when the project has **no legitimate reason to extend its body**. Two
+#: reference files in a generated team meet that today (`instruction-authority.reference.md` and
+#: `experiential-ux.reference.md`, which reserves project extensions to its unfenced
+#: `## Project-Specific Notes` footer). The others that share
 #: the `content` fence — the code-hygiene rules, the retrospective procedure — are files a
 #: project may reasonably add to, so blanket-listing the `content` section id would trade one
 #: defect for a worse one. Add entries deliberately, one at a time, and say why here.
@@ -344,6 +351,9 @@ _CONSTITUTIONAL_FILES: frozenset[str] = frozenset([
     # and restored on every `--update --merge`; before this entry that claim was false under
     # the preserve policy.
     "instruction-authority.reference.md",
+    # Experiential-UX reference: its `content` fence states the catalogue and non-relaxation rule;
+    # project extensions belong in the unfenced `## Project-Specific Notes` footer.
+    "experiential-ux.reference.md",
 ])
 
 
@@ -1031,11 +1041,9 @@ def _merge_fenced_content(
             (:mod:`agentteams.fence_baseline`), or None. A shrinking fence whose on-disk block matches its
             recorded digest is unedited since generation and takes the replace path (old body to the
             ``.lost`` sidecar) instead of being preserved. None or a mismatch keeps today's behaviour.
-        halt_on_shrink: True under ``--shrink-policy=halt``. The only effect here: a *template-authoritative*
-            fence whose on-disk block matches its recorded digest is marked ``shrink_unedited``, so the caller
-            does not halt on it (F9). Halting on such a fence protects nothing: no hand edit or tampering exists
-            to keep, and the template body would replace it under every other policy anyway. An edited or
-            unrecorded authoritative fence still halts, which keeps the tamper signal.
+        halt_on_shrink: True under ``--shrink-policy=halt``. Holds back any shrinking fence that is neither
+            ``--shrink-allow``-released nor an unedited template-authoritative fence (:mod:`agentteams.fence_baseline`),
+            recording it in ``shrink_halted`` while allowing non-halting fences in the same file to update (F9-A).
 
     Returns:
         MergeResult describing what changed.  ``merged_content`` is empty on
@@ -1052,6 +1060,25 @@ def _merge_fenced_content(
     _new_probe = _extract_fenced_regions(new_rendered)
     if (isinstance(_existing_probe, dict) and isinstance(_new_probe, dict)
             and _is_whole_body_migration(_existing_probe, _new_probe)):
+        content_block = _existing_probe.get(_WHOLE_BODY_FENCE, "")
+        content_key = _shrink_key(rel_path, _WHOLE_BODY_FENCE, content_block)
+        overridden = bool(shrink_allow and content_key in shrink_allow)
+        unedited_auth = bool(
+            not overridden
+            and fence_baseline
+            and _is_template_authoritative(_WHOLE_BODY_FENCE, rel_path, brief_derived_files)
+            and _fence_baseline.is_unedited(fence_baseline, _WHOLE_BODY_FENCE, content_block)
+        )
+        if halt_on_shrink and not overridden and not unedited_auth:
+            result.merged_content = existing_on_disk
+            result.shrink_halted.append(_WHOLE_BODY_FENCE)
+            result.shrink_notices.append(
+                f"fence '{_WHOLE_BODY_FENCE}': whole-body migration to named sections would replace the legacy "
+                f"'{_WHOLE_BODY_FENCE}' fence; held back under --shrink-policy=halt "
+                f"(to release after review: --shrink-allow {content_key})"
+            )
+            return result
+
         # Structural migration: retire the stale `content` block, then merge ordinarily, so every
         # other fence, the front matter and the twin pass behave exactly as in any merge. Merge
         # Semantics rule 5 holds: only the `content` block is rewritten. "Everything inside it was
@@ -1061,7 +1088,7 @@ def _merge_fenced_content(
 
         mig = _wbm.migrate(
             new_rendered, existing_on_disk, _existing_probe,
-            bridge_blocks=_bridge_blocks_in(_existing_probe.get(_WHOLE_BODY_FENCE, ""), rel_path),
+            bridge_blocks=_bridge_blocks_in(content_block, rel_path),
             twin_source=twin_source, allow_drop=twin_drop,
         )
         if mig is not None:
@@ -1083,9 +1110,10 @@ def _merge_fenced_content(
             # The migration replaces the reviewed `content` body, so it is a shrink the guard can release with
             # the same content-bound entry as any other section (`--shrink-allow FILE:content@<digest>`);
             # without this, --shrink-policy=halt pinned a layout split with no way past it (2026-11-06).
-            content_key = _shrink_key(rel_path, _WHOLE_BODY_FENCE, _existing_probe.get(_WHOLE_BODY_FENCE, ""))
-            if shrink_allow and content_key in shrink_allow:
+            if overridden:
                 inner.shrink_overridden.append(_WHOLE_BODY_FENCE)
+            elif unedited_auth:
+                inner.shrink_unedited.append(_WHOLE_BODY_FENCE)
             else:
                 notice += f" To release it under --shrink-policy=halt after review: --shrink-allow {content_key}"
             inner.shrink_notices.insert(0, notice)
@@ -1241,6 +1269,14 @@ def _merge_fenced_content(
                         output_lines.append(existing_regions[sid])
                         result.sections_preserved.append(sid)
                         result.shrink_pinned[sid] = (existing_regions[sid], new_regions[sid])
+                        result.shrink_notices.append(notice)
+                    elif notice and halt_on_shrink and not released:
+                        # Per-fence hold-back under --shrink-policy=halt: hold
+                        # this fence's existing body (distinct from
+                        # sections_preserved) while allowing non-halting fences
+                        # in the same file to update.
+                        output_lines.append(existing_regions[sid])
+                        result.shrink_halted.append(sid)
                         result.shrink_notices.append(notice)
                     else:
                         output_lines.append(new_regions[sid])
@@ -1421,20 +1457,36 @@ def _shrink_notice_lines(
     Returns:
         One notice line per shrink notice; empty under ``allow``.
     """
-    if halted:
-        return [f"{rel_path}: {n} — not written: --shrink-policy=halt refused this file, which keeps its current "
-                "body (nothing replaced, no sidecar)" for n in merge_result.shrink_notices]
     # A structural migration is reported and its old body saved even under ``allow``: what it replaces
     # is a whole fence's worth of text, not one shrinking section the operator chose to let go.
     if not merge_result.shrink_notices or (shrink_policy == "allow" and not merge_result.migrated):
         return []
+    halted_sids = set(merge_result.shrink_halted)
+    if halted and not halted_sids:
+        released_sids = {*merge_result.shrink_overridden, *merge_result.shrink_unedited}
+        halted_sids = {
+            sid for n in merge_result.shrink_notices
+            if (sid := _shrink_notice_sid(n)) and sid not in released_sids
+        }
+    # Security Condition 2: never write a .lost sidecar for a halted fence, and never drop
+    # a .lost sidecar for a replaced shrinking fence in a partially-halted file.
+    bodies_to_save = {
+        sid: body for sid, body in merge_result.lost_fence_bodies.items()
+        if sid not in halted_sids
+    }
     sidecar_paths: dict[str, str] = {}
-    if backup_path is not None and merge_result.lost_fence_bodies:
-        sidecar_paths = _write_lost_fence_sidecars(backup_path, rel_path, merge_result.lost_fence_bodies)
+    if backup_path is not None and bodies_to_save:
+        sidecar_paths = _write_lost_fence_sidecars(backup_path, rel_path, bodies_to_save)
     lines: list[str] = []
     for notice in merge_result.shrink_notices:
         sid = _shrink_notice_sid(notice)
-        if shrink_policy == "preserve" and sid not in merge_result.lost_fence_bodies:
+        if sid in halted_sids or (halted and sid is None):
+            lines.append(
+                f"{rel_path}: {notice} — held back: --shrink-policy=halt kept this fence's current "
+                "body (not replaced, no .lost sidecar)"
+            )
+            continue
+        if shrink_policy == "preserve" and sid not in bodies_to_save:
             lines.append(
                 f"{rel_path}: {notice} — retained existing enriched body "
                 f"(template update suppressed; use --shrink-policy=allow to force)"
@@ -1453,7 +1505,7 @@ def _shrink_notice_lines(
         sidecar = sidecar_paths.get(sid) if sid else None
         if sidecar:
             line += f" — recovery: {sidecar}"
-        elif backup_path is None and sid in merge_result.lost_fence_bodies:
+        elif backup_path is None and sid in bodies_to_save:
             line += " — no backup dir (--no-backup): the prior body was not saved"
         lines.append(line)
     return lines

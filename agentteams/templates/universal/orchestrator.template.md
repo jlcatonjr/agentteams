@@ -210,7 +210,7 @@ including where operator instructions and read content sit: `references/instruct
 | Final compilation | `@output-compiler` *(if in team)* | Final assembly and build |
 | Diagrams and figures | `@visual-designer` *(if in team)* | Files in `{FIGURES_DIR}` |
 | Cross-repository impact and liaison | `@repo-liaison` | Adjacent repo docs, cross-orchestrator coordination, registry maintenance |
-| Daily/weekly/monthly work summary reporting | `@work-summarizer` | Synthesize `tmp/by-week/` plan artifacts, legacy `tmp/` fallbacks, and git history into `workSummaries/` |
+| Daily/weekly/monthly work summary reporting | `@work-summarizer` | Synthesize `tmp/by-week/` plan artifacts, legacy `tmp/` fallbacks, and git history into `workSummaries/` |{UX_AUDITOR_ROUTING_ROWS}
 | Commit and push, pull/merge/rebase from main, conflict resolution, file recovery (git diff, revert, restore) | `@git-operations` | "Commit", "push", "pull main", "merge", "rebase", "recover file", "revert", "what changed", "restore old version" |{ADOPTED_AGENT_ROUTING_ROWS}{WASM_ROUTING_ROWS}
 <!-- AGENTTEAMS:END routing_table_rows -->
 

@@ -430,6 +430,14 @@ def _plan_output_files(
             "component_slug": None,
         })
 
+    if "ux-auditor" in archetypes:
+        files.append({
+            "path": "references/experiential-ux.reference.md",
+            "template": f"{agents_dir}experiential-ux.reference.template.md",
+            "type": "reference",
+            "component_slug": None,
+        })
+
     # Workstream experts
     for comp in components:
         files.append({
