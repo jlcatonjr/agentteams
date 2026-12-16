@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The agent list gives handles only; `@orchestrator` keeps its line. An edited list is kept as before.
   - Goose's `AGENTS.md` no longer carries the template's SECTION MANIFEST comment; `--update --merge` drops a deployed copy.
 
+### Fixed (Antigravity `.agents/agents` recognized in S-10 toolchain-group lookup and HALT scan)
+
+- **Antigravity governance lookup and C-2 HALT union (`agentteams/cli/s10_exempt_gate.py`, `references/enforcement-integrity.json`):** Added `.agents/agents` to `_OTHER_TEAM_DIRS` so `_project_root_of`, `governance_team_dir`, `_signed_group`, and `_surface_dirs` resolve `<project>/.github/agents` for Antigravity renders and bind HALTs recorded in `.agents/agents` across all surfaces. Regression tests in `tests/test_s10_exempt_gate.py`.
+
 ### fixed (`--ide` overlays no longer write through a hard link)
 
 - Every `--ide` target wrote its example files with a plain write, so a destination that was a hard link (for example `.codex/IDE-README.md` linked to `.codex/config.toml`) overwrote the linked live file. Files are now written to a temporary file and renamed into place (`ide_android_studio.write_replacing`), each directory on the way must be a real directory, and a permission error exits 2 instead of a traceback.
