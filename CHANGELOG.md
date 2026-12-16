@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (Codex and Grok updates failed beside an older Goose-owned `AGENTS.md`)
+
+- The check that every authorization section ends within Antigravity's 24,000-byte read limit also failed
+  `--framework codex` and `--framework grok` updates when another framework owned an `AGENTS.md` deployed before those
+  sections moved to the top. Those targets only add their own block, so they could never fix the order.
+- A section that already ends past the limit on disk, and ends no later in the render, no longer stops the run. It is
+  named in the size warning instead, with the remedy: move the governance sections up together, `constitutional_core`
+  first, markers included, to just below the generated notice. New files, sections that newly pass the limit or move
+  further down, any stray, duplicated or unclosed section marker, and a symlinked or unreadable `AGENTS.md` still fail
+  before anything is written.
+
 ### Added / Fixed (resilient coord-daemon wakeup, host-wide Antigravity runtime, and headless fallback — #788)
 
 - **Host-wide Antigravity runtime & project anchoring (`agentteams/_coord_runtime.py`, `agentteams/coord_agy_hook.py`, `agentteams/mcp_servers/coord.py`, `agentteams/_coord_stale_watchdog.py`):** Publishes `0o600` `.agy-runtime.json` (`ls_address` + ephemeral `csrf_token`, cleared on port change) and `team-projects.json` (`project_id`) so `launchd` wakeups survive reboots and workspace restarts.
