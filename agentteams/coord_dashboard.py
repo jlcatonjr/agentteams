@@ -188,13 +188,14 @@ def render_html(
 ) -> str:
     """Render the Fleet Queue Dashboard HTML with clickable TEAM buttons and IDE selector."""
     resolved_url = server_url if server_url is not None else ("http://" + DEFAULT_HOST + ":" + str(DEFAULT_PORT) + "/")
-    meta = f'<meta http-equiv="refresh" content="{int(refresh_sec)}">' if refresh_sec > 0 else ""
+    meta = f'<noscript><meta http-equiv="refresh" content="{int(refresh_sec)}"></noscript>' if refresh_sec > 0 else ""
     totals = snap["totals"]
     daemon = snap.get("daemon") or {}
     d_status = str(daemon.get("status") or "stopped").upper()
     d_pid = daemon.get("pid")
     d_age = daemon.get("age_seconds")
-    daemon_text = f"{d_status}" + (f" · pid {d_pid} · {d_age}s ago" if d_pid else "")
+    d_cls = "badge-live" if d_status == "ALIVE" else ("badge-warn" if d_status == "STALE" else "badge-err")
+    daemon_detail = f" · pid {d_pid} · {d_age}s ago" if d_pid else ""
 
     ide_options = ['<option value="auto">Auto (Active / Last Used)</option>']
     for slug in IDE_SLUGS:
@@ -246,62 +247,135 @@ def render_html(
 <style>
   :root {{ --bg:#0d1117; --panel:#161b22; --border:#30363d; --text:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --ok:#3fb950; --warn:#d29922; --err:#f85149; }}
   * {{ box-sizing:border-box; }}
-  body {{ margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); padding:24px; }}
-  header {{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px; }}
+  body {{ margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); padding:20px 24px; }}
+  header {{ display:flex; flex-direction:column; gap:10px; margin-bottom:16px; border-bottom:1px solid var(--border); padding-bottom:12px; }}
+  .hdr-top {{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }}
   h1 {{ margin:0; font-size:20px; }}
   .meta {{ color:var(--muted); font-size:13px; }}
+  .tabs {{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; }}
+  .tab-btn {{ background:transparent; border:1px solid var(--border); color:var(--muted); padding:6px 14px; min-height:32px; border-radius:8px; font-size:13px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:8px; }}
+  .tab-btn:hover {{ color:var(--text); border-color:var(--accent); }}
+  .tab-btn[aria-selected="true"] {{ background:rgba(88,166,255,.14); border-color:var(--accent); color:var(--text); }}
+  .tab-count {{ background:var(--panel); border:1px solid var(--border); color:var(--muted); padding:1px 7px; border-radius:999px; font-size:11px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }}
+  .tab-btn[aria-selected="true"] .tab-count {{ border-color:var(--accent); color:var(--accent); }}
   .controls {{ display:flex; gap:10px; margin-bottom:14px; flex-wrap:wrap; align-items:center; }}
-  input[type=search], select, .ctrl-btn {{ background:var(--panel); border:1px solid var(--border); color:var(--text); padding:7px 12px; border-radius:8px; font-size:13px; }}
+  input[type=search], select, .ctrl-btn {{ background:var(--panel); border:1px solid var(--border); color:var(--text); padding:6px 12px; min-height:32px; border-radius:8px; font-size:13px; }}
   .ctrl-btn {{ cursor:pointer; }}
-  .ctrl-btn.active {{ border-color:var(--accent); color:var(--accent); }}
+  .ctrl-btn.active {{ border-color:var(--accent); color:var(--accent); background:rgba(88,166,255,.10); }}
+  button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {{ outline:2px solid var(--accent); outline-offset:2px; }}
   .status-msg {{ color:var(--muted); font-size:12px; margin-left:auto; }}
+  .view-panel[hidden] {{ display:none; }}
   table {{ width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--border); border-radius:10px; overflow:hidden; font-size:13px; }}
   th, td {{ padding:10px 12px; border-bottom:1px solid var(--border); text-align:left; }}
   th {{ color:var(--muted); font-size:12px; text-transform:uppercase; }}
-  .team-btn {{ background:transparent; border:1px solid var(--border); color:var(--accent); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-weight:600; padding:4px 10px; border-radius:6px; cursor:pointer; }}
+  .team-btn {{ background:transparent; border:1px solid var(--border); color:var(--accent); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-weight:600; padding:4px 10px; min-height:28px; border-radius:6px; cursor:pointer; }}
   .team-btn:hover {{ border-color:var(--accent); background:rgba(88,166,255,.12); }}
   .muted {{ color:var(--muted); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }}
-  .badge-warn {{ background:rgba(210,153,34,.2); color:var(--warn); padding:2px 8px; border-radius:999px; font-weight:700; }}
-  .badge-err {{ background:rgba(248,81,73,.2); color:var(--err); padding:2px 8px; border-radius:999px; font-weight:700; }}
+  .badge-live {{ background:rgba(63,185,80,.18); color:var(--ok); padding:2px 8px; border-radius:999px; font-weight:700; font-size:11px; }}
+  .badge-warn {{ background:rgba(210,153,34,.2); color:var(--warn); padding:2px 8px; border-radius:999px; font-weight:700; font-size:12px; }}
+  .badge-err {{ background:rgba(248,81,73,.2); color:var(--err); padding:2px 8px; border-radius:999px; font-weight:700; font-size:12px; }}
   .badge-ok {{ color:var(--muted); }}
   .digest-panel {{ margin-top:20px; background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px 16px; }}
   .digest-hdr {{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; }}
   .digest-hdr h2 {{ margin:0; font-size:15px; }}
+  .link-btn {{ background:none; border:none; color:var(--accent); cursor:pointer; padding:2px 4px; font-size:13px; text-decoration:underline; }}
 </style>
 </head>
 <body>
 <header>
-  <h1>agentteams-coord Fleet Queue Dashboard</h1>
-  <div class="meta">Updated: {html.escape(str(snap['generated_at']))} · Daemon: {html.escape(daemon_text)} · Teams: {totals['teams']} (mapped: {totals['mapped']}) · NEW: {totals['new']} · CUR: {totals['cur']} · DONE: {totals['done']} · DLQ: {totals['dlq']}</div>
-</header>
-<div class="controls">
-  <input id="q" type="search" placeholder="Filter teams..." oninput="applyFilter()">
-  <button id="btnActive" class="ctrl-btn" onclick="toggleActive()">Active queues only</button>
-  <label for="ideSelect" class="meta">Target IDE:</label>
-  <select id="ideSelect" aria-label="Target IDE">
-    {"".join(ide_options)}
-  </select>
-  <span id="focusStatus" class="status-msg"></span>
-</div>
-<table>
-  <thead>
-    <tr><th>Team</th><th>New</th><th>Oldest</th><th>Cur</th><th>Done</th><th>DLQ</th><th>Quar</th></tr>
-  </thead>
-  <tbody id="rows">
-    {"".join(trs)}
-  </tbody>
-</table>
-<section id="staleDigestPanel" class="digest-panel">
-  <div class="digest-hdr">
-    <h2>Stale-Work Digest</h2>
-    <span id="staleDigestMeta" class="meta">Loading stale-work digest...</span>
+  <div class="hdr-top">
+    <h1>agentteams-coord Fleet Queue Dashboard</h1>
+    <div class="meta">
+      <span id="hdrUpdated">Updated: {html.escape(str(snap['generated_at']))}</span> ·
+      Daemon: <span id="hdrDaemon" class="{d_cls}">{html.escape(d_status)}</span><span id="hdrDaemonDetail">{html.escape(daemon_detail)}</span> ·
+      <span id="hdrTotals">Teams: {totals['teams']} (mapped: {totals['mapped']}) · NEW: {totals['new']} · CUR: {totals['cur']} · DONE: {totals['done']} · DLQ: {totals['dlq']}</span>
+    </div>
   </div>
-  <div id="staleDigestBody" class="meta"></div>
+  <nav class="tabs" role="tablist" aria-label="Dashboard views">
+    <button id="tabQueues" class="tab-btn" role="tab" tabindex="0" aria-selected="true" aria-controls="viewQueues" onclick="selectTab('queues')">Fleet Queues <span id="queuesTabCount" class="tab-count">{totals['new'] + totals['cur']}</span></button>
+    <button id="tabDirty" class="tab-btn" role="tab" tabindex="-1" aria-selected="false" aria-controls="viewDirty" onclick="selectTab('dirty')">Dirty Worktrees <span id="dirtyTabCount" class="tab-count">0</span></button>
+    <div style="margin-left:auto; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <label for="ideSelect" class="meta">Target IDE:</label>
+      <select id="ideSelect" aria-label="Target IDE">
+        {"".join(ide_options)}
+      </select>
+      <button id="btnRefreshNow" class="ctrl-btn" onclick="refreshNow()" title="Refresh fleet queues and stale digest now">Refresh now</button>
+      <button id="btnRefresh" class="ctrl-btn" aria-pressed="false" onclick="toggleAutoRefresh()">Pause refresh</button>
+    </div>
+  </nav>
+</header>
+<div id="focusStatus" class="status-msg" role="status" aria-live="polite" style="margin-bottom:8px;"></div>
+<main>
+<section id="viewQueues" class="view-panel" role="tabpanel" aria-labelledby="tabQueues">
+  <div class="controls">
+    <input id="q" type="search" placeholder="Filter teams..." aria-label="Filter teams" oninput="applyFilter()">
+    <button id="btnActive" class="ctrl-btn" aria-pressed="false" onclick="toggleActive()">Active queues only</button>
+    <span id="queueFilterEmpty" class="meta" hidden>No teams match filter. <button class="link-btn" onclick="clearQueueFilter()">Clear filter</button></span>
+  </div>
+  <table>
+    <thead>
+      <tr><th>Team</th><th>New</th><th>Oldest</th><th>Cur</th><th>Done</th><th>DLQ</th><th>Quar</th></tr>
+    </thead>
+    <tbody id="rows">
+      {"".join(trs)}
+    </tbody>
+  </table>
+  <section id="staleDigestPanel" class="digest-panel">
+    <div class="digest-hdr">
+      <h2>Stale-Work Digest</h2>
+      <span id="staleDigestMeta" class="meta">Loading stale-work digest...</span>
+    </div>
+    <div id="staleDigestBody" class="meta"></div>
+  </section>
 </section>
+<section id="viewDirty" class="view-panel" role="tabpanel" aria-labelledby="tabDirty" hidden>
+  <div class="controls">
+    <input id="dirtyQ" type="search" placeholder="Filter dirty worktrees or branches..." aria-label="Filter dirty worktrees" oninput="applyDirtyFilter()">
+    <span id="dirtyFilterEmpty" class="meta" hidden>No dirty worktrees match filter. <button class="link-btn" onclick="clearDirtyFilter()">Clear filter</button></span>
+    <span id="dirtyMeta" class="meta">Loading dirty worktrees...</span>
+  </div>
+  <div id="dirtyBody" class="meta"></div>
+</section>
+</main>
 <script>
 const SERVER_URL = {json.dumps(resolved_url)};
 const CSRF_TOKEN = {json.dumps(csrf_token)};
+const REFRESH_SEC = {int(refresh_sec)};
 let onlyActive = false;
+let autoRefreshPaused = false;
+let activeTab = "queues";
+let lastDirtyItems = [];
+function selectTab(tab, pushHash) {{
+  activeTab = (tab === "dirty") ? "dirty" : "queues";
+  const qBtn = document.getElementById("tabQueues");
+  const dBtn = document.getElementById("tabDirty");
+  const qView = document.getElementById("viewQueues");
+  const dView = document.getElementById("viewDirty");
+  if (qBtn) {{ qBtn.setAttribute("aria-selected", activeTab === "queues" ? "true" : "false"); qBtn.tabIndex = activeTab === "queues" ? 0 : -1; }}
+  if (dBtn) {{ dBtn.setAttribute("aria-selected", activeTab === "dirty" ? "true" : "false"); dBtn.tabIndex = activeTab === "dirty" ? 0 : -1; }}
+  if (qView) qView.hidden = activeTab !== "queues";
+  if (dView) dView.hidden = activeTab !== "dirty";
+  const targetHash = "#" + (activeTab === "dirty" ? "dirty-worktrees" : "queues");
+  if (pushHash !== false && window.location.hash !== targetHash) {{
+    history.pushState(null, "", targetHash);
+  }}
+}}
+function refreshNow() {{
+  const st = document.getElementById("focusStatus");
+  if (st) st.textContent = "Refreshing dashboard...";
+  refreshSnapshot();
+  loadStaleDigest();
+  setTimeout(() => {{ if (st && st.textContent === "Refreshing dashboard...") st.textContent = "Dashboard refreshed."; }}, 400);
+}}
+function toggleAutoRefresh() {{
+  autoRefreshPaused = !autoRefreshPaused;
+  const btn = document.getElementById("btnRefresh");
+  if (btn) {{
+    btn.classList.toggle("active", autoRefreshPaused);
+    btn.setAttribute("aria-pressed", autoRefreshPaused ? "true" : "false");
+    btn.textContent = autoRefreshPaused ? "Resume refresh" : "Pause refresh";
+  }}
+}}
 function focusTeam(team) {{
   const ideEl = document.getElementById("ideSelect");
   const ide = ideEl ? ideEl.value : "auto";
@@ -317,24 +391,55 @@ function focusTeam(team) {{
   }})
   .then(r => r.json())
   .then(d => {{
-    if (st) st.textContent = d.ok ? ("Opened " + team + " (" + d.ide + " / " + d.action + ")") : ("Failed: " + (d.error || d.action));
+    if (st) st.textContent = d.ok ? ("Opened " + team + " (" + d.ide + " / " + d.action + ")") : ("Could not focus " + team + ": " + (d.error || d.action) + ". Check Target IDE or ~/.agentteams/teams.json.");
   }})
   .catch(() => {{
-    if (st) st.textContent = "Request failed";
+    if (st) st.textContent = "Focus request failed for " + team + ". Confirm the dashboard server is running and retry.";
   }});
 }}
 function toggleActive() {{
   onlyActive = !onlyActive;
-  document.getElementById("btnActive").classList.toggle("active", onlyActive);
+  const btn = document.getElementById("btnActive");
+  if (btn) {{
+    btn.classList.toggle("active", onlyActive);
+    btn.setAttribute("aria-pressed", onlyActive ? "true" : "false");
+  }}
   applyFilter();
+}}
+function clearQueueFilter() {{
+  const qEl = document.getElementById("q");
+  if (qEl) qEl.value = "";
+  if (onlyActive) toggleActive(); else applyFilter();
 }}
 function applyFilter() {{
   const q = (document.getElementById("q").value || "").toLowerCase();
+  let visible = 0;
   for (const tr of document.querySelectorAll("#rows tr")) {{
     const matchText = tr.dataset.team.includes(q);
     const matchActive = !onlyActive || tr.dataset.active === "1";
-    tr.style.display = (matchText && matchActive) ? "" : "none";
+    const show = matchText && matchActive;
+    tr.style.display = show ? "" : "none";
+    if (show) visible++;
   }}
+  const emptyEl = document.getElementById("queueFilterEmpty");
+  if (emptyEl) emptyEl.hidden = !(visible === 0 && (q || onlyActive));
+}}
+function clearDirtyFilter() {{
+  const dqEl = document.getElementById("dirtyQ");
+  if (dqEl) dqEl.value = "";
+  applyDirtyFilter();
+}}
+function applyDirtyFilter() {{
+  const q = ((document.getElementById("dirtyQ") || {{}}).value || "").toLowerCase();
+  let visible = 0;
+  for (const tr of document.querySelectorAll("#dirtyRows tr")) {{
+    const hay = (tr.dataset.hay || "").toLowerCase();
+    const show = hay.includes(q);
+    tr.style.display = show ? "" : "none";
+    if (show) visible++;
+  }}
+  const emptyEl = document.getElementById("dirtyFilterEmpty");
+  if (emptyEl) emptyEl.hidden = !(visible === 0 && q && lastDirtyItems.length > 0);
 }}
 function escHtml(val) {{
   return String(val == null ? "" : val)
@@ -347,12 +452,40 @@ function escHtml(val) {{
 function fmtDigestAge(it) {{
   if (typeof it.age === "string" && it.age.trim()) return it.age.trim();
   const secs = typeof it.age_seconds === "number" ? it.age_seconds : (typeof it.age_hours === "number" ? it.age_hours * 3600 : null);
-  if (secs === null || secs < 0) return "-";
+  if (secs === null || secs <= 0) return "—";
   const s = Math.floor(secs);
   if (s < 60) return s + "s";
   if (s < 3600) return Math.floor(s / 60) + "m" + String(s % 60).padStart(2, "0") + "s";
   if (s < 86400) return Math.floor(s / 3600) + "h" + String(Math.floor((s % 3600) / 60)).padStart(2, "0") + "m";
   return Math.floor(s / 86400) + "d" + String(Math.floor((s % 86400) / 3600)).padStart(2, "0") + "h";
+}}
+function renderDirtyWorktrees(dirtyItems) {{
+  lastDirtyItems = dirtyItems;
+  const countEl = document.getElementById("dirtyTabCount");
+  const metaEl = document.getElementById("dirtyMeta");
+  const bodyEl = document.getElementById("dirtyBody");
+  if (countEl) countEl.textContent = String(dirtyItems.length);
+  if (metaEl) metaEl.textContent = dirtyItems.length ? (dirtyItems.length + " repositories with uncommitted changes (click a team to open in Target IDE)") : "All scanned repositories have clean worktrees.";
+  if (!bodyEl) return;
+  if (!dirtyItems.length) {{
+    bodyEl.textContent = "No dirty worktrees detected.";
+    return;
+  }}
+  const sorted = dirtyItems.slice().sort((a, b) => (Number(b.dirty_count || 0) - Number(a.dirty_count || 0)) || String(a.team || "").localeCompare(String(b.team || "")));
+  const rows = sorted.map(it => {{
+    const team = String(it.team || "unknown");
+    const branch = String(it.branch || it.anchor || "—");
+    const cnt = Number(it.dirty_count || 0);
+    const cntHtml = cnt >= 10 ? ("<span class=\\"badge-warn\\">" + cnt + " files</span>") : ("<span class=\\"badge-ok\\">" + (cnt > 0 ? (cnt + " file" + (cnt === 1 ? "" : "s")) : "modified") + "</span>");
+    const ws = String(it.workspace_rel || it.path || "—");
+    const hay = escHtml((team + " " + branch + " " + ws).toLowerCase());
+    return "<tr data-hay=\\"" + hay + "\\"><td><button class=\\"team-btn\\" data-team=\\"" + escHtml(team) + "\\" onclick=\\"focusTeam(this.dataset.team)\\">" + escHtml(team) + "</button></td>"
+      + "<td class=\\"muted\\">" + escHtml(branch) + "</td>"
+      + "<td>" + cntHtml + "</td>"
+      + "<td class=\\"muted\\">" + escHtml(ws) + "</td></tr>";
+  }}).join("");
+  bodyEl.innerHTML = "<table><thead><tr><th>Team</th><th>Branch</th><th>Modified</th><th>Workspace</th></tr></thead><tbody id=\\"dirtyRows\\">" + rows + "</tbody></table>";
+  applyDirtyFilter();
 }}
 function loadStaleDigest() {{
   const metaEl = document.getElementById("staleDigestMeta");
@@ -362,22 +495,25 @@ function loadStaleDigest() {{
     .then(r => r.json())
     .then(d => {{
       const items = Array.isArray(d.stalled_items) ? d.stalled_items : [];
+      const dirtyItems = items.filter(it => String(it.kind || "").toLowerCase() === "dirty_worktree");
+      const queueStalls = items.filter(it => String(it.kind || "").toLowerCase() !== "dirty_worktree");
+      renderDirtyWorktrees(dirtyItems);
       const scanned = Number(d.teams_scanned || 0);
-      const stalled = Number(d.stalled_count != null ? d.stalled_count : items.length);
       const retired = Number(d.retired_count || 0);
-      metaEl.textContent = "Teams scanned: " + scanned + " · Stalled: " + stalled + " · Auto-retired threads: " + retired;
-      if (!items.length) {{
-        bodyEl.textContent = "No genuinely stalled work items detected.";
+      metaEl.textContent = "Teams scanned: " + scanned + " · Bus/PR stalls: " + queueStalls.length + " · Dirty worktrees: " + dirtyItems.length + " · Auto-retired threads: " + retired;
+      if (!queueStalls.length) {{
+        bodyEl.innerHTML = "No stalled bus messages or conflicting PRs." + (dirtyItems.length ? (" <button class=\\"link-btn\\" onclick=\\"selectTab('dirty')\\">View " + dirtyItems.length + " dirty worktree" + (dirtyItems.length === 1 ? "" : "s") + " &rarr;</button>") : "");
         return;
       }}
       const sevRank = {{ critical: 0, high: 1, medium: 2, low: 3, info: 4 }};
-      const ranked = items.slice().sort((a, b) => (sevRank[String(a.severity || "medium").toLowerCase()] ?? 5) - (sevRank[String(b.severity || "medium").toLowerCase()] ?? 5));
+      const ranked = queueStalls.slice().sort((a, b) => (sevRank[String(a.severity || "medium").toLowerCase()] ?? 5) - (sevRank[String(b.severity || "medium").toLowerCase()] ?? 5));
       const rows = ranked.map(it => {{
         const sev = String(it.severity || "medium").toLowerCase();
         const cls = (sev === "critical" || sev === "high") ? "badge-err" : (sev === "medium" ? "badge-warn" : "badge-ok");
-        const anchor = it.anchor || it.branch || it.thread_key || it.path || "-";
+        const anchor = it.anchor || it.branch || it.thread_key || it.path || "—";
+        const team = String(it.team || "unknown");
         return "<tr><td><span class=\\"" + cls + "\\">" + escHtml(sev.toUpperCase()) + "</span></td>"
-          + "<td>" + escHtml(it.team || "unknown") + "</td>"
+          + "<td><button class=\\"team-btn\\" data-team=\\"" + escHtml(team) + "\\" onclick=\\"focusTeam(this.dataset.team)\\">" + escHtml(team) + "</button></td>"
           + "<td>" + escHtml(it.kind || "work") + "</td>"
           + "<td class=\\"muted\\">" + escHtml(anchor) + "</td>"
           + "<td>" + escHtml(fmtDigestAge(it)) + "</td></tr>";
@@ -388,7 +524,63 @@ function loadStaleDigest() {{
       metaEl.textContent = "Stale-work digest unavailable";
     }});
 }}
+function refreshSnapshot() {{
+  fetch(SERVER_URL + "api/snapshot", {{ cache: "no-store" }})
+    .then(r => r.json())
+    .then(snap => {{
+      const uEl = document.getElementById("hdrUpdated");
+      if (uEl) uEl.textContent = "Updated: " + String(snap.generated_at || "");
+      const d = snap.daemon || {{}};
+      const st = String(d.status || "stopped").toUpperCase();
+      const dEl = document.getElementById("hdrDaemon");
+      if (dEl) {{
+        dEl.textContent = st;
+        dEl.className = st === "ALIVE" ? "badge-live" : (st === "STALE" ? "badge-warn" : "badge-err");
+      }}
+      const ddEl = document.getElementById("hdrDaemonDetail");
+      if (ddEl) ddEl.textContent = d.pid ? (" · pid " + d.pid + " · " + d.age_seconds + "s ago") : "";
+      const t = snap.totals || {{}};
+      const qCnt = document.getElementById("queuesTabCount");
+      if (qCnt) qCnt.textContent = String((t.new || 0) + (t.cur || 0));
+      const tEl = document.getElementById("hdrTotals");
+      if (tEl) tEl.innerHTML = "Teams: " + (t.teams || 0) + " (mapped: " + (t.mapped || 0) + ") · NEW: " + (t.new || 0) + " · CUR: " + (t.cur || 0) + " · DONE: " + (t.done || 0) + " · DLQ: " + (t.dlq || 0) + ((t.stale || 0) ? (" · <span class=\\"badge-err\\">STALE: " + t.stale + "</span>") : "");
+      const tbody = document.getElementById("rows");
+      if (tbody && Array.isArray(snap.teams)) {{
+        tbody.innerHTML = snap.teams.map(row => {{
+          const team = String(row.team || "");
+          const act = (row.new > 0 || row.cur > 0) ? "1" : "0";
+          const btn = row.mapped ? ("<button class=\\"team-btn\\" data-team=\\"" + escHtml(team) + "\\" onclick=\\"focusTeam(this.dataset.team)\\">" + escHtml(team) + "</button>") : ("<span class=\\"muted\\">" + escHtml(team) + "</span>");
+          const nCls = row.new > 0 ? "badge-warn" : "badge-ok";
+          const sBadge = row.stale ? " <span class=\\"badge-err\\">STALE</span>" : "";
+          const dCls = row.dlq > 0 ? "badge-err" : "badge-ok";
+          return "<tr data-team=\\"" + escHtml(team.toLowerCase()) + "\\" data-active=\\"" + act + "\\"><td>" + btn + "</td><td><span class=\\"" + nCls + "\\">" + row.new + "</span></td><td>" + escHtml(row.oldest_new) + sBadge + "</td><td>" + row.cur + "</td><td>" + row.done + "</td><td><span class=\\"" + dCls + "\\">" + row.dlq + "</span></td><td>" + row.quarantine + "</td></tr>";
+        }}).join("");
+        applyFilter();
+      }}
+    }})
+    .catch(() => {{}});
+}}
+document.querySelector(".tabs").addEventListener("keydown", (e) => {{
+  if (e.key === "ArrowRight" || e.key === "ArrowLeft") {{
+    e.preventDefault();
+    const next = activeTab === "queues" ? "dirty" : "queues";
+    selectTab(next);
+    document.getElementById(next === "dirty" ? "tabDirty" : "tabQueues").focus();
+  }}
+}});
+window.addEventListener("hashchange", () => {{
+  selectTab(window.location.hash === "#dirty-worktrees" ? "dirty" : "queues", false);
+}});
+if (window.location.hash === "#dirty-worktrees") selectTab("dirty", false);
 loadStaleDigest();
+if (REFRESH_SEC > 0) {{
+  setInterval(() => {{
+    if (!autoRefreshPaused) {{
+      refreshSnapshot();
+      loadStaleDigest();
+    }}
+  }}, REFRESH_SEC * 1000);
+}}
 </script>
 </body>
 </html>
