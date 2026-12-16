@@ -1,8 +1,0 @@
-{
-  "patch_id": "70995b5b42ae712e922b15c2b2c34b5a54134c35",
-  "commit": "62be479cd53e0599bb38bdc07078a270d2b3d691",
-  "subject": "feat(coord): bus.db schema v2, no wiring (Phase 2 PR-1)",
-  "impact": "1 modules added, 5 symbols added, 1 symbols removed, 3 symbols changed",
-  "note": "Reviewed _coord_runtime, _coord_fallback_runner, and coord_daemon --fallback-runner; docs_src/api-reference/coord-daemon.md updated and 319 tests pass.",
-  "recorded_at": "2026-12-16T16:49:27Z"
-}

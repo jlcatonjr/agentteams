@@ -21,7 +21,7 @@ python -m agentteams.coord enqueue --bus-dir BUS --from SENDER --to TARGET --sub
 python -m agentteams.coord claim --bus-dir BUS --team TEAM
 python -m agentteams.coord ack --bus-dir BUS --team TEAM --id MSG_ID [--receipt-dir DIR] [--outcome STATUS]
 python -m agentteams.coord verify-authority PATH --workspace ROOT
-python -m agentteams.coord hook-check --team TEAM [--dir DIR] [--bus-dir BUS] [--workspace ROOT] [--agent AGENT] [--provider PROVIDER] [--json] [--format text|json|antigravity]
+python -m agentteams.coord hook-check --team TEAM [--dir DIR] [--bus-dir BUS] [--workspace ROOT] [--json] [--format text|json|antigravity]
 python -m agentteams.coord dispatch --team TEAM --workspace ROOT [--bus-dir BUS] [--runner-cmd CMD ...] [--execute]
 python -m agentteams.coord reclaim --bus-dir BUS --team TEAM [--max-attempts 3]
 python -m agentteams.coord repair --dir DIR [--log-csv CSV]
@@ -91,19 +91,15 @@ Decrypt an encrypted Maildir bus envelope, verify canonical header binding and o
 
 ### `claim_message(bus_dir, *, team, lease_seconds=300, agent=None)`
 
-Atomically claim the highest-priority eligible envelope from `<bus_dir>/<team>/new/` into `cur/` via `os.replace()` and record `claimed_at`, `lease_seconds`, and `attempt` (with `_coord_bus.claim_message` also accepting `claimed_by_agent`, `instance_id`, and `now` for two-level `claimed_by` ownership metadata).
+Atomically claim the oldest envelope from `<bus_dir>/<team>/new/` into `cur/` via `os.replace()` and record `claimed_at`, `lease_seconds`, and `attempt` lease metadata.
 
 ### `reclaim_expired(bus_dir, *, team, max_attempts=3, now=None)`
 
-Return expired `cur/` leases to `new/` for retry, or stamp `dlq_reason` and move them to `dlq/` once `attempt >= max_attempts` (emitting a loop-proof `dlq-bounce` except for non-routable system senders such as `coord-watchdog`).
+Return expired `cur/` leases to `new/` for retry, or move them to `dlq/` once `attempt >= max_attempts`.
 
 ### `ack_message(bus_dir, *, team, msg_id, receipt_dir=None, outcome="closed", notify_sender=True, reply_body="")`
 
-Move a claimed message from `cur/` to `done/` (with `_coord_bus.ack_message` also accepting `encryption`, `agent`, `instance_id`, and `force` to verify `claimed_by` lease ownership) and optionally emit a durable Markdown receipt under `<receipt_dir>/archive/<week>/`. When `notify_sender=True` and `outcome` is terminal or blocked (`resolved-pending-merge`, `closed`, `blocked`), automatically enqueues a `0600` completion reply back to the original `sender` (preserving `handoff_id`, swapping `from_agent`/`to_agent` and `from_instance`/`to_instance`, setting `in_reply_to=<msg_id>` and `is_ack_reply=True`, and suppressing auto-replies to `is_ack_reply=True` envelopes, `dlq-bounce`, self-addressed messages, or non-routable system senders like `coord-watchdog`). CLI flags: `--no-notify-sender`, `--reply-body`.
-
-### Two-Level Agent Identity (`agentteams._coord_identity` & `agentteams.mcp_servers.coord`)
-
-`agentteams.mcp_servers.coord` accepts `--agent <slug>` (or `AGENTTEAMS_AGENT_ID`) and resolves a per-session `instance_id` (from `ANTIGRAVITY_CONVERSATION_ID`, `CLAUDE_SESSION_ID`, `CODEX_SESSION_ID`, `COPILOT_SESSION_ID`, `GOOSE_SESSION_ID`, `AGENTTEAMS_INSTANCE_ID`, or a process-scoped `inst-<uuid8>`). Every MCP `coord_enqueue` defaults `from_agent` to `pinned_agent` or `DEFAULT_AGENT_ROLE` (`"orchestrator"`) alongside `from_instance`; `coord_claim` stamps `claimed_by` (`agent` + `instance_id`); `coord_inbox` and `coord_claim` return the resolved `agent` and `instance_id`; `coord_renew_lease`, `coord_nack`, and `coord_ack` verify claim ownership unless `force=True`.
+Move a claimed message from `cur/` to `done/` and optionally emit a durable Markdown receipt under `<receipt_dir>/archive/<week>/`. When `notify_sender=True` and `outcome` is terminal or blocked (`resolved-pending-merge`, `closed`, `blocked`), automatically enqueues a `0600` completion reply back to the original `sender` (preserving `handoff_id`, setting `in_reply_to=<msg_id>` and `is_ack_reply=True`, and suppressing auto-replies to `is_ack_reply=True` envelopes or self-addressed messages). CLI flags: `--no-notify-sender`, `--reply-body`.
 
 ### `wait_for_change(*, handoff_path=None, coord_dir=None, bus_dir=None, team=None, since_seq=None, since_sha256=None, timeout_seconds=120.0, poll_interval=0.25)`
 
@@ -113,9 +109,9 @@ Block locally in Python (0 LLM tokens while idle) until `handoff_path` advances 
 
 Verify whether a handoff file or Maildir envelope carries a valid signed management directive (`directive_id`) against `references/management-directives.log.csv` and `references/authorized-managers.txt` (fail-closed to `tier-6-inert`).
 
-### `hook_check(coord_dir, *, team, bus_dir=None, workspace_root=None, agent=None, provider="")`
+### `hook_check(coord_dir, *, team, bus_dir=None, workspace_root=None)`
 
-Fail-open turn-boundary inbox check for `SessionStart` / `UserPromptSubmit` hooks; emits an empty notice (`""`) when the inbox is empty, optionally filters by `agent` (or `AGENTTEAMS_AGENT_ID`), and records a cross-provider session heartbeat in `active-sessions.json` when `provider` (or a host session env var) is present.
+Read-only, fail-open turn-boundary inbox check for `SessionStart` / `UserPromptSubmit` hooks; emits an empty notice (`""`) when the inbox is empty.
 
 ### `dispatch_next(bus_dir, *, team, workspace_root, runner_cmd=None, dry_run=True, require_directive=True, key=None)`
 

@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import time
-from pathlib import Path
 from typing import Any
 
 from agentteams import _coord_bus, coord
@@ -61,9 +58,9 @@ _TOOL_ALLOWED_KEYS: dict[str, frozenset[str]] = {
         }
     ),
     "coord_claim": frozenset({"team", "agent", "lease_seconds"}),
-    "coord_renew_lease": frozenset({"team", "msg_id", "extend_seconds", "force"}),
-    "coord_nack": frozenset({"team", "msg_id", "reason", "retry_after_seconds", "permanent", "force"}),
-    "coord_ack": frozenset({"team", "msg_id", "outcome", "write_receipt", "notify_sender", "reply_body", "force"}),
+    "coord_renew_lease": frozenset({"team", "msg_id", "extend_seconds"}),
+    "coord_nack": frozenset({"team", "msg_id", "reason", "retry_after_seconds", "permanent"}),
+    "coord_ack": frozenset({"team", "msg_id", "outcome", "write_receipt", "notify_sender", "reply_body"}),
     "coord_reclaim": frozenset({"team", "max_attempts"}),
 }
 
@@ -219,7 +216,6 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                                 "minimum": MIN_LEASE_SECONDS,
                                 "maximum": MAX_LEASE_SECONDS,
                             },
-                            "force": {"type": "boolean", "default": False},
                         },
                     },
                 },
@@ -243,7 +239,6 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                                 "maximum": _coord_bus.MAX_NACK_DELAY_SECONDS,
                             },
                             "permanent": {"type": "boolean", "default": False},
-                            "force": {"type": "boolean", "default": False},
                         },
                     },
                 },
@@ -264,7 +259,6 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                             "write_receipt": {"type": "boolean", "default": False},
                             "notify_sender": {"type": "boolean", "default": True},
                             "reply_body": {"type": "string", "maxLength": MAX_BODY_CHARS},
-                            "force": {"type": "boolean", "default": False},
                         },
                     },
                 },
@@ -316,30 +310,3 @@ def _opt_str(arguments: dict[str, Any], key: str, *, max_len: int) -> str:
     if len(val) > max_len:
         raise ToolError(f"{key} exceeds maxLength {max_len}")
     return val.strip()
-
-
-def _log_server_error(bus_dir: Path | None, message: str) -> None:
-    """Append a timestamped error line to ``0o600`` ``O_NOFOLLOW`` ``mcp-server.err.log`` (SH-3)."""
-    target_dir = (bus_dir or (Path.home() / ".agentteams" / "bus")).expanduser()
-    if target_dir.is_symlink():
-        return
-    try:
-        target_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    except OSError:
-        return
-    log_path = target_dir / "mcp-server.err.log"
-    if log_path.is_symlink():
-        return
-    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
-    ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    line = f"[{ts}] [{SERVER_NAME}] {message}\n".encode("utf-8", errors="replace")
-    try:
-        fd = os.open(str(log_path), flags, 0o600)
-    except OSError:
-        return
-    try:
-        if os.name == "posix":
-            os.fchmod(fd, 0o600)
-        os.write(fd, line)
-    finally:
-        os.close(fd)

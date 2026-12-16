@@ -1,8 +1,0 @@
-{
-  "patch_id": "c15c5d1f67000890947c2f3605317f1682b7073e",
-  "commit": "a29d92a8d5db68cc6ba208e720a79bb121d56c95",
-  "subject": "feat(coord): dual-write backend, --backend-diff, bus.db C8/watermark hardening (Phase 2 PR-3)",
-  "impact": "2 modules added, 29 symbols added, 1 cli added",
-  "note": "Reviewed _coord_runtime, _coord_fallback_runner, and coord_daemon --fallback-runner; docs_src/api-reference/coord-daemon.md updated and 319 tests pass.",
-  "recorded_at": "2026-12-16T16:49:27Z"
-}

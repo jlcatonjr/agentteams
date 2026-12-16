@@ -206,12 +206,11 @@ def build_persistent_wakeup_prompt(
         if clean_agent and ".." not in clean_agent and _AGENT_SLUG_RE.fullmatch(clean_agent)
         else ""
     )
-    agent_hint = f" (pass agent='{clean_agent}' / from_agent='{clean_agent}')" if agent_clause else ""
     clean_thread = thread_key.strip()
     if clean_thread and _SAFE_KEY_RE.fullmatch(clean_thread):
         return (
             f"Pending unclaimed agentteams-coord message {msg_id} for {team}{agent_clause} "
-            f"(thread: {clean_thread}). Inspect via coord_inbox / coord_claim{agent_hint}. "
+            f"(thread: {clean_thread}). Inspect via coord_inbox / coord_claim. "
             f"Act as the persistent end-to-end handler for thread {clean_thread}: renew leases via "
             f"coord_renew_lease during long work, and between turns stay active via "
             f"coord_wait(team='{team}', correlation_id='{clean_thread}') so follow-up messages "
@@ -219,7 +218,7 @@ def build_persistent_wakeup_prompt(
         )
     return (
         f"Pending unclaimed agentteams-coord message {msg_id} for {team}{agent_clause}. "
-        f"Inspect via coord_inbox / coord_claim{agent_hint}."
+        f"Inspect via coord_inbox / coord_claim."
     )
 
 
