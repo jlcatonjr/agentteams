@@ -323,6 +323,7 @@ nav:
               - script-census-check: api-reference/script-census-check.md
               - doc-overlap: api-reference/doc-overlap.md
               - sandbox_handoff: api-reference/sandbox-handoff.md
+              - operator-script-check: api-reference/operator-script-check.md
               - feature-inventory: api-reference/feature-inventory.md
               - front-matter-reconcile: api-reference/front-matter-reconcile.md
               - front-matter-widening: api-reference/front-matter-widening.md
