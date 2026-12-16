@@ -584,11 +584,11 @@ function refreshSnapshot() {{
       const uEl = document.getElementById("hdrUpdated");
       if (uEl) uEl.textContent = "Updated: " + String(snap.generated_at || "");
       const d = snap.daemon || {{}};
-      const st = String(d.status || "stopped").toUpperCase();
+      const st = String(d.status || "stopped").toLowerCase();
       const dEl = document.getElementById("hdrDaemon");
       if (dEl) {{
-        dEl.textContent = st;
-        dEl.className = st === "ALIVE" ? "badge-live" : (st === "STALE" ? "badge-warn" : "badge-err");
+        dEl.textContent = st.toUpperCase();
+        dEl.className = st === "alive" ? "badge-live" : (st === "stale" ? "badge-warn" : "badge-err");
       }}
       const ddEl = document.getElementById("hdrDaemonDetail");
       if (ddEl) ddEl.textContent = d.pid ? (" · pid " + d.pid + " · " + d.age_seconds + "s ago") : "";
@@ -596,7 +596,8 @@ function refreshSnapshot() {{
       const qCnt = document.getElementById("queuesTabCount");
       if (qCnt) qCnt.textContent = String((t.new || 0) + (t.cur || 0));
       const tEl = document.getElementById("hdrTotals");
-      if (tEl) tEl.innerHTML = "Teams: " + (t.teams || 0) + " (mapped: " + (t.mapped || 0) + ") · NEW: " + (t.new || 0) + " · CUR: " + (t.cur || 0) + " · DONE: " + (t.done || 0) + " · DLQ: " + (t.dlq || 0) + ((t.stale || 0) ? (" · <span class=\\"badge-err\\">STALE: " + t.stale + "</span>") : "");
+      const staleLabel = "stale".toUpperCase();
+      if (tEl) tEl.innerHTML = "Teams: " + (t.teams || 0) + " (mapped: " + (t.mapped || 0) + ") · NEW: " + (t.new || 0) + " · CUR: " + (t.cur || 0) + " · DONE: " + (t.done || 0) + " · DLQ: " + (t.dlq || 0) + ((t.stale || 0) ? (" · <span class=\\"badge-err\\">" + staleLabel + ": " + t.stale + "</span>") : "");
       const tbody = document.getElementById("rows");
       if (tbody && Array.isArray(snap.teams)) {{
         tbody.innerHTML = snap.teams.map(row => {{
@@ -604,7 +605,7 @@ function refreshSnapshot() {{
           const act = (row.new > 0 || row.cur > 0) ? "1" : "0";
           const btn = row.mapped ? ("<button class=\\"team-btn\\" data-team=\\"" + escHtml(team) + "\\" onclick=\\"focusTeam(this.dataset.team)\\">" + escHtml(team) + "</button>") : ("<span class=\\"muted\\">" + escHtml(team) + "</span>");
           const nCls = row.new > 0 ? "badge-warn" : "badge-ok";
-          const sBadge = row.stale ? " <span class=\\"badge-err\\">STALE</span>" : "";
+          const sBadge = row.stale ? (" <span class=\\"badge-err\\">" + staleLabel + "</span>") : "";
           const dCls = row.dlq > 0 ? "badge-err" : "badge-ok";
           return "<tr data-team=\\"" + escHtml(team.toLowerCase()) + "\\" data-active=\\"" + act + "\\"><td>" + btn + "</td><td><span class=\\"" + nCls + "\\">" + row.new + "</span></td><td>" + escHtml(row.oldest_new) + sBadge + "</td><td>" + row.cur + "</td><td>" + row.done + "</td><td><span class=\\"" + dCls + "\\">" + row.dlq + "</span></td><td>" + row.quarantine + "</td></tr>";
         }}).join("");
