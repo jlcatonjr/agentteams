@@ -114,13 +114,43 @@ Move a claimed message from `cur/` to `done/` and optionally emit a durable Mark
 
 Block locally in Python (0 LLM tokens while idle) until `handoff_path` advances past `since_seq` / `since_sha256` / enters a terminal status, or an inbox/bus item arrives. Returns `{"changed": False, "timeout": True}` on timeout.
 
+**Kernel wake (macOS).** Where `select.kqueue` exists, a bus wait registers `EVFILT_VNODE` on the team's `new/`
+folder, the notify folder and the team's watermark before each check, so an enqueue wakes it at once instead of at
+the next poll. When every one of those paths registered and the wait watches the bus only, it re-checks every 5 s
+as a safety net; otherwise it still re-checks every `poll_interval`. Every descriptor and the kqueue are closed after
+each round. Linux and every other platform keep the `poll_interval` poll (operator decision, no inotify).
+
 ### `verify_handoff_authority(source, workspace_root, *, key=None)`
 
 Verify whether a handoff file or Maildir envelope carries a valid signed management directive (`directive_id`) against `references/management-directives.log.csv` and `references/authorized-managers.txt` (fail-closed to `tier-6-inert`).
 
 ### `hook_check(coord_dir, *, team, bus_dir=None, workspace_root=None)`
 
-Read-only, fail-open turn-boundary inbox check for `SessionStart` / `UserPromptSubmit` hooks; emits an empty notice (`""`) when the inbox is empty.
+Fail-open turn-boundary inbox check for `SessionStart` / `UserPromptSubmit` hooks; emits an empty notice (`""`) when the inbox is empty. It only reads the inbox. Called with `record_seen=True` (the `hook-check` command does this), an empty result also writes the `<team>.hook-seen` stamp described below; a stamp failure is logged and changes nothing.
+
+#### Notify watermark and the hook guard
+
+Each bus has one notify folder, `<bus_dir>/.notify/` (by default `~/.agentteams/bus/.notify/`, `0700`; the leading
+dot keeps it out of every team listing). It holds, per team:
+
+- `<team>.json`, the watermark: one line, `{"pending":N,"seq":N}`, in that key order. It carries
+  counts only, never a message id or subject (C2). Both backends rewrite it after every enqueue, claim, ack (for
+  the acking team and the reply's recipient), nack, expire, reclaim and quarantine, always after the Maildir rename;
+  in `dual` mode, after the `bus.db` mirror has committed too. `seq` grows on every write. If a rewrite fails, the
+  operation still succeeds and the old watermark is deleted, so hooks fall back to the full check.
+- `<team>.hook-seen`: the `seq` the last `hook-check` that found nothing pending had read before it started.
+
+Both files are written by one hardened writer, `agentteams._bus_db.write_notify_file` (C3 ancestor walk, `O_EXCL |
+O_NOFOLLOW` temp file at `0600`). `agentteams/_coord_notify.py` holds the helpers (`notify_dir_for`,
+`read_watermark`, `refresh_maildir_watermark`, `mark_hook_seen`, `VnodeWatch`).
+
+Every generated coordination hook (the Claude, Copilot, Codex and Antigravity examples, and the hooks
+`agentteams --enable-coord` installs) starts with a POSIX-sh guard. It exits with no output, without starting
+Python, only when the watermark says `pending` is 0, its `seq` matches the stamp, and nothing in the coordination
+folder or the team's `new/` folder is newer than the stamp. A missing or invalid watermark, a missing stamp, a
+changed `seq` or any newer file runs the full `hook-check`, as before. The guard watches the coordination folder
+resolved when the hook was generated; re-run `--enable-coord` after changing `coordination_dir`. The Antigravity
+`coord_agy_hook` module is unchanged: it registers the active session on every turn, so it always runs.
 
 ### `dispatch_next(bus_dir, *, team, workspace_root, runner_cmd=None, dry_run=True, require_directive=True, key=None)`
 

@@ -157,6 +157,12 @@ def write_ack_receipt(receipt_dir: Path, payload: dict[str, Any], *, msg_id: str
     return receipt_path
 
 
+def _coord_log() -> Any:
+    from agentteams import _coord_bus
+
+    return _coord_bus._LOG
+
+
 def _priority_key(envelope: dict[str, Any]) -> tuple[int, str, str]:
     from agentteams import _coord_bus
 
@@ -395,6 +401,29 @@ class MaildirBackend(_WaitMixin):
         pairs.sort(key=lambda item: _coord_bus.priority_sort_key(item[0], item[1]))
         return pairs
 
+    # -- the notify watermark (PR-4) ------------------------------------------------------------
+
+    def _notify(self, *teams: str) -> None:
+        """Rewrite the watermark of each team whose ``new/`` bucket the operation changed.
+
+        Runs after the Maildir rename. Counts only (C2); a failure is logged, never raised.
+        """
+        from agentteams._coord_notify import refresh_quietly
+
+        refresh_quietly(self.bus_dir, teams)
+
+    def _dead_letter_senders(self, ids: list[str]) -> list[str]:
+        """Return the senders of dead-lettered *ids*: the teams their bounces went to."""
+        senders = []
+        for msg_id in ids:
+            try:
+                env = self.get(msg_id, "dlq")
+            except (OSError, ValueError) as exc:
+                _coord_log().debug("no bounce sender for %s: %s", msg_id, exc)
+                continue
+            senders.append(str((env or {}).get("from") or ""))
+        return senders
+
     # -- the protocol ---------------------------------------------------------------------------
 
     def enqueue(self, *, recipient: str, subject: str, body: str, **fields: Any) -> dict[str, Any]:
@@ -419,27 +448,37 @@ class MaildirBackend(_WaitMixin):
         path = _coord_bus.enqueue_message(
             self.bus_dir, recipient=recipient, sender=self.team, subject=subject, body=body, **fields
         )
-        return {**_coord_bus._read_bus_json(path), "path": str(path)}
+        env = {**_coord_bus._read_bus_json(path), "path": str(path)}
+        self._notify(str(env.get("to") or recipient))
+        return env
 
     def claim(self, *, lease_seconds: int = 300, agent: str | None = None,
               now: _dt.datetime | None = None) -> dict[str, Any] | None:
         """Claim the highest-priority eligible ``new/`` envelope (see ``_coord_bus.claim_message``)."""
         from agentteams import _coord_bus
 
-        return _coord_bus.claim_message(self.bus_dir, team=self.team, lease_seconds=lease_seconds, agent=agent, now=now)
+        res = _coord_bus.claim_message(self.bus_dir, team=self.team, lease_seconds=lease_seconds, agent=agent, now=now)
+        if res is not None:
+            self._notify(self.team)
+        return res
 
     def claim_specific(self, msg_path: Path, *, lease_seconds: int = 300) -> dict[str, Any] | None:
         """Claim one ``new/`` envelope by path (see ``_coord_bus.claim_specific_message``)."""
         from agentteams import _coord_bus
 
-        return _coord_bus.claim_specific_message(self.bus_dir, team=self.team, msg_path=msg_path,
-                                                 lease_seconds=lease_seconds)
+        res = _coord_bus.claim_specific_message(self.bus_dir, team=self.team, msg_path=msg_path,
+                                                lease_seconds=lease_seconds)
+        if res is not None:
+            self._notify(self.team)
+        return res
 
     def quarantine(self, msg_path: Path) -> Path:
         """Move an unverified ``new/`` envelope to ``quarantine/`` (see ``_coord_bus.quarantine_message``)."""
         from agentteams import _coord_bus
 
-        return _coord_bus.quarantine_message(self.bus_dir, team=self.team, msg_path=msg_path)
+        dest = _coord_bus.quarantine_message(self.bus_dir, team=self.team, msg_path=msg_path)
+        self._notify(self.team)
+        return dest
 
     def get(self, msg_id: str, bucket: str) -> dict[str, Any] | None:
         """Return ``<bucket>/<msg_id>.json`` for the bound team, or None when absent.
@@ -462,15 +501,20 @@ class MaildirBackend(_WaitMixin):
         """Ack ``cur/`` -> ``done/`` (see ``_coord_bus.ack_message`` for *options*)."""
         from agentteams import _coord_bus
 
-        return _coord_bus.ack_message(self.bus_dir, team=self.team, msg_id=msg_id, outcome=outcome, **options)
+        res = _coord_bus.ack_message(self.bus_dir, team=self.team, msg_id=msg_id, outcome=outcome, **options)
+        reply = res.get("reply") or {}
+        self._notify(self.team, str(reply.get("to") or "") if reply.get("notified") else "")
+        return res
 
     def nack(self, *, msg_id: str, reason: str, retry_after_seconds: int = 0, permanent: bool = False,
              now: _dt.datetime | None = None) -> dict[str, Any]:
         """NACK a claimed envelope (see ``_coord_bus.nack_message``)."""
         from agentteams import _coord_bus
 
-        return _coord_bus.nack_message(self.bus_dir, team=self.team, msg_id=msg_id, reason=reason,
-                                       retry_after_seconds=retry_after_seconds, permanent=permanent, now=now)
+        res = _coord_bus.nack_message(self.bus_dir, team=self.team, msg_id=msg_id, reason=reason,
+                                      retry_after_seconds=retry_after_seconds, permanent=permanent, now=now)
+        self._notify(self.team, str(res.get("bounced_to") or ""))
+        return res
 
     def renew(self, *, msg_id: str, extend_seconds: int = 300, now: _dt.datetime | None = None) -> dict[str, Any]:
         """Extend a lease (see ``_coord_bus.renew_lease``)."""
@@ -482,13 +526,20 @@ class MaildirBackend(_WaitMixin):
         """Dead-letter past-TTL ``new/`` envelopes (see ``_coord_bus.expire_new_messages``)."""
         from agentteams import _coord_bus
 
-        return _coord_bus.expire_new_messages(self.bus_dir, team=self.team, now=now)
+        res = _coord_bus.expire_new_messages(self.bus_dir, team=self.team, now=now)
+        if res.get("expired") or res.get("bounced"):
+            self._notify(self.team, *(str(b.get("bounced_to") or "") for b in res.get("bounced") or []))
+        return res
 
     def reclaim(self, *, max_attempts: int = 3, now: _dt.datetime | None = None) -> dict[str, Any]:
         """Reclaim expired leases (see ``_coord_bus.reclaim_expired``)."""
         from agentteams import _coord_bus
 
-        return _coord_bus.reclaim_expired(self.bus_dir, team=self.team, max_attempts=max_attempts, now=now)
+        res = _coord_bus.reclaim_expired(self.bus_dir, team=self.team, max_attempts=max_attempts, now=now)
+        dead = [str(i) for i in res.get("dead_lettered") or []]
+        if res.get("reclaimed") or dead:
+            self._notify(self.team, *self._dead_letter_senders(dead))
+        return res
 
     def inbox(self) -> list[dict[str, Any]]:
         """Return every readable ``new/`` envelope in file-name order."""
