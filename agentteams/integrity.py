@@ -672,6 +672,10 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     # fingerprints, PEM public-key bodies); an unpinned edit could
     # widen it into a blanket credential exemption.
     "agentteams/_scan_public_hashes.py",
+    # SQLite store safety (2026-12-16, Phase 2 PR-3, operator decision). _local_db decides whether a local.db or
+    # bus.db path is safe to open: the C3 ancestor walk (verify_ancestors), owner, symlink, hard-link and mode
+    # checks, and the schema allowlist. An unpinned edit could let a swapped folder or a planted trigger through.
+    "agentteams/_local_db.py",
     "agentteams/integrity.py",           # self, so removing an entry is itself detectable
 )
 

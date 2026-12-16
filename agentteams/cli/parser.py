@@ -1549,6 +1549,15 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Tier A 0-token Maildir watcher for TEAM; exits 0 when new/ is non-empty.",
     )
     parser.add_argument(
+        "--coord-backend-diff",
+        action="store_true",
+        dest="coord_backend_diff",
+        default=False,
+        help="Compare the Maildir bus with its bus.db mirror (AGENTTEAMS_COORD_BACKEND=dual) by message id, "
+        "state and v2 fields; --team-id ID limits it to one team, --json prints JSON. Exits 0 when they "
+        "match, 1 naming each differing id, 2 when the comparison cannot run.",
+    )
+    parser.add_argument(
         "--multi-team",
         action="store_true",
         dest="multi_team",

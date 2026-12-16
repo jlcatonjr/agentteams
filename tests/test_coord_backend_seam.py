@@ -1,4 +1,4 @@
-"""Coordination backend seam (Phase 2 PR-2): selection, contract parity, C1/C3/C8, watermark order."""
+"""Coordination backend seam (Phase 2 PR-2, PR-3): selection, contract parity, C1/C3/C8, watermark order."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import pytest
 
 from agentteams import _bus_db, _coord_backend, _local_db
 from agentteams._coord_backend import BusDbBackend, CoordBackend, MaildirBackend
+from agentteams._coord_dual import DualBackend
 
 REPO = Path(__file__).resolve().parents[1]
 _NOW = _dt.datetime(2026, 12, 15, 12, 0, 0, tzinfo=_dt.timezone.utc)
@@ -20,7 +21,7 @@ _PAST = "2026-12-01T00:00:00Z"
 
 
 # ---------------------------------------------------------------------------
-# Selection: maildir by default, dual / bus-db refused until PR-3 / PR-5
+# Selection: maildir by default, dual selectable (PR-3), bus-db refused until PR-5
 # ---------------------------------------------------------------------------
 
 
@@ -30,10 +31,23 @@ def test_default_backend_is_maildir(tmp_path: Path) -> None:
     assert _coord_backend.selected_backend_name({"AGENTTEAMS_COORD_BACKEND": "maildir"}) == "maildir"
 
 
-@pytest.mark.parametrize("value", ["dual", "bus-db", " BUS-DB "])
-def test_dual_and_bus_db_are_refused_until_enabled(tmp_path: Path, value: str) -> None:
-    with pytest.raises(_coord_backend.BackendNotEnabledError, match="not enabled until PR-3/PR-5"):
+@pytest.mark.parametrize("value", ["dual", " DUAL "])
+def test_dual_is_selectable(tmp_path: Path, value: str) -> None:
+    backend = _coord_backend.get_backend(tmp_path / "bus", "alpha", environ={"AGENTTEAMS_COORD_BACKEND": value})
+    assert isinstance(backend, DualBackend) and backend.name == "dual"
+    assert backend.db_path == tmp_path / "bus.db"
+
+
+@pytest.mark.parametrize("value", ["bus-db", " BUS-DB "])
+def test_bus_db_is_refused_until_enabled(tmp_path: Path, value: str) -> None:
+    with pytest.raises(_coord_backend.BackendNotEnabledError, match="not enabled until PR-5"):
         _coord_backend.get_backend(tmp_path, "alpha", environ={"AGENTTEAMS_COORD_BACKEND": value})
+
+
+def test_c8_dual_is_refused_under_exclusive(tmp_path: Path) -> None:
+    env = {"AGENTTEAMS_COORD_BACKEND": "dual", "AGENTTEAMS_COORD_EXCLUSIVE": "1"}
+    with pytest.raises(_coord_backend.ExclusiveProfileError, match="C8"):
+        _coord_backend.get_backend(tmp_path / "bus", "alpha", environ=env)
 
 
 def test_unknown_backend_is_refused() -> None:
@@ -47,7 +61,7 @@ def test_mcp_tool_reports_the_refusal(tmp_path: Path, monkeypatch: pytest.Monkey
 
     monkeypatch.setenv("AGENTTEAMS_COORD_BACKEND", "bus-db")
     cfg = coord_mcp.CoordServerConfig(bus_dir=tmp_path / "bus", pinned_team="alpha", home_dir=tmp_path)
-    with pytest.raises(_stdio.ToolError, match="not enabled until PR-3/PR-5"):
+    with pytest.raises(_stdio.ToolError, match="not enabled until PR-5"):
         coord_mcp.dispatch_tool("coord_claim", {}, None, cfg)
 
 
@@ -58,14 +72,35 @@ def test_mcp_tool_reports_the_refusal(tmp_path: Path, monkeypatch: pytest.Monkey
 Factory = Callable[[str], CoordBackend]
 
 
-@pytest.fixture(params=["maildir", "bus-db"])
+@pytest.fixture(params=["maildir", "bus-db", "dual"])
 def make(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Factory:
     monkeypatch.delenv("AGENTTEAMS_COORD_EXCLUSIVE", raising=False)
     store = tmp_path / "store"
     store.mkdir(mode=0o700)
     if request.param == "maildir":
         return lambda team: MaildirBackend(store / "bus", team)
+    if request.param == "dual":
+        created: list[DualBackend] = []
+        request.addfinalizer(lambda: _assert_dual_clean(store, created))
+        monkeypatch.setenv("AGENTTEAMS_COORD_BACKEND", "dual")
+
+        def dual(team: str) -> CoordBackend:
+            backend = _coord_backend.get_backend(store / "bus", team)
+            assert isinstance(backend, DualBackend)
+            created.append(backend)
+            return backend
+
+        return dual
     return lambda team: BusDbBackend(store / "bus.db", team, notify_dir=store / "notify")
+
+
+def _assert_dual_clean(store: Path, backends: list[DualBackend]) -> None:
+    """After every dual contract test: no mirror failed, and bus.db matches Maildir exactly."""
+    from agentteams import _coord_dual
+
+    assert sum(b.mirror_failures for b in backends) == 0
+    report = _coord_dual.backend_diff(store / "bus")
+    assert report["match"], report["differences"]
 
 
 def test_backends_satisfy_the_protocol(make: Factory) -> None:
@@ -193,11 +228,45 @@ def test_correlation_wait(make: Factory) -> None:
 
 def test_bus_db_reports_unported_operations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AGENTTEAMS_COORD_EXCLUSIVE", raising=False)
-    backend = BusDbBackend(tmp_path / "bus.db", "alpha")
-    with pytest.raises(NotImplementedError):
-        backend.reclaim()
-    with pytest.raises(NotImplementedError):
-        backend.claim(agent="worker")
+    BusDbBackend(tmp_path / "bus.db", "beta").enqueue(recipient="alpha", subject="s", body="b")
+    alpha = BusDbBackend(tmp_path / "bus.db", "alpha")
+    claimed = alpha.claim(lease_seconds=60)
+    assert claimed is not None
+    with pytest.raises(NotImplementedError, match="encryption"):
+        alpha.ack(msg_id=claimed["id"], encryption={"mode": "required"})
+
+
+def test_claim_agent_filter(make: Factory) -> None:
+    beta = make("beta")
+    mine = beta.enqueue(recipient="alpha", subject="mine", body="b", to_agent="worker")
+    beta.enqueue(recipient="alpha", subject="other", body="b", to_agent="reviewer", priority="urgent")
+    claimed = make("alpha").claim(lease_seconds=60, agent="worker")
+    assert claimed is not None and claimed["id"] == mine["id"]
+
+
+def test_reclaim_returns_expired_leases_and_dead_letters(make: Factory) -> None:
+    beta = make("beta")
+    first = beta.enqueue(recipient="alpha", subject="one", body="b")
+    alpha = make("alpha")
+    claimed = alpha.claim(lease_seconds=60)
+    assert claimed is not None and claimed["id"] == first["id"]
+    later = _dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(hours=1)
+    assert alpha.reclaim(max_attempts=3, now=later) == {"reclaimed": [first["id"]], "dead_lettered": []}
+    assert [e["id"] for e in alpha.inbox()] == [first["id"]]
+    assert alpha.claim(lease_seconds=60) is not None
+    res = alpha.reclaim(max_attempts=2, now=later + _dt.timedelta(hours=1))
+    assert res == {"reclaimed": [], "dead_lettered": [first["id"]]}
+    assert alpha.get(first["id"], "dlq") is not None
+    assert [b["message_type"] for b in beta.inbox()] == ["dlq-bounce"]
+
+
+def test_ack_writes_a_receipt(make: Factory, tmp_path: Path) -> None:
+    env = make("beta").enqueue(recipient="alpha", subject="receipt me", body="done body")
+    alpha = make("alpha")
+    alpha.claim(lease_seconds=60)
+    res = alpha.ack(msg_id=env["id"], outcome="closed", receipt_dir=tmp_path / "receipts")
+    receipt = Path(res["receipt_path"])
+    assert receipt.is_file() and "receipt me" in receipt.read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
