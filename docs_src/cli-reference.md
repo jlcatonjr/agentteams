@@ -360,6 +360,8 @@ A backup of the output directory is created automatically before any writes. By 
 
 On a successful (non-dry-run) `--update`, AgentTeams writes a delivery receipt to `references/delivery-receipt.json` (schema: `agentteams/schemas/delivery-receipt.schema.json`) recording the project name, framework, manifest fingerprint, and fingerprint algorithm version of the delivered build. When no material drift is detected but the build-log baseline is stale (for example after a `FINGERPRINT_ALGO_VERSION` bump), the baseline is healed in place: the build-log is rewritten first, the delivery receipt is then written against the healed baseline (heal-first-attest-second), and `--update` prints `✓  Healed build-log baseline (no material drift; fingerprint refreshed).` after both writes complete. Receipt write failures warn on stderr but do not fail the run.
 
+**Linked git worktrees in governed workspaces:** if the repository carries `.agentteams/toolchain-group.json`, `--update` (including `--update --merge --dry-run`) invokes `s10_exempt_gate` → `toolchain_group.read_document` → `trust_root_base.read_committed` (`agentteams/cli/generate.py`), which refuses linked worktrees (where `.git` is a file rather than a directory) and drops the toolchain-group exemption for that run. Run `--update` and `--update --merge --dry-run` from a full clone rather than a linked worktree to avoid false Rule S-10 drift/notices.
+
 ### `--prune`
 
 Used with `--update`: also delete agent files that are no longer part of the team taxonomy.
@@ -503,6 +505,8 @@ carried in, as `--update` keeps them.
 On a copilot-vscode or copilot-cli team it also measures each agent body on disk against GitHub's 30,000-character limit. It exits `1` when an agent's `## Project-Specific Notes` hold operator text and start past the limit, where a truncation removes them first; move the region to just before the body's first fence. A body over the limit with no operator notes past it is reported as an advisory only, because the generated orchestrator and security bodies exceed the limit from the templates alone.
 
 When the structural diff reports a manifest-promotion event (manifest fingerprint changed, fingerprint unavailable, or `fingerprint_algo_version` bumped), `--check` runs the full render pipeline in memory and reconciles each promoted file against its on-disk content; fingerprint-only promotions whose rendered output matches disk byte-for-byte are demoted back to unchanged. `--check` and `--update --dry-run` report the same `has_changes` set for the same inputs.
+
+In governed workspaces carrying `.agentteams/toolchain-group.json`, `--check` also invokes `s10_exempt_gate` → `toolchain_group.read_document` → `trust_root_base.read_committed` (`agentteams/cli/generate.py`), so running `--check` from a linked git worktree (`.git` file) refuses the toolchain-group exemption and produces false Rule S-10 drift/notices; run `--check` from a full clone.
 
 ### `--strict-prompt-roots`
 
@@ -982,15 +986,22 @@ the on-disk fence body relative to the freshly rendered content.
   `tmp/daily-pipeline/shrink-events/<date>.md` (gitignored) with
   the backup directory path so the operator can recover lost
   content.
-- `halt`: log the notice, refuse the write, and list the blocked
-  file in `EmitResult.shrink_blocked` and on stderr. The file is
-  left untouched and no `.lost` sidecar is written (nothing was
-  replaced); each notice says `not written`. A real run with any
-  blocked file exits 1; a `--dry-run` only previews and exits 0. Used by the self-team daily
-  script (`scripts/run_daily_security_maintenance.sh`) to enforce
-  strict fence preservation. Recovery: re-run once with
-  `--shrink-policy=allow` (or `warn`), commit the resulting state,
-  then halt enforcement resumes on the next cycle.
+- `halt`: log the notice, hold back each shrinking/unreleased fence (leaving its
+  current body intact with no `.lost` sidecar for that fence; non-halting
+  fences in the same file still update, and any replaced shrinking fence in a
+  partially-halted file still writes its `.lost.<sid>.md.agentteams-bak`
+  sidecar), and list the file in `EmitResult.shrink_blocked` and on stderr
+  with `--shrink-allow <rel>:<sid>@<digest>` hints. When all changed fences in
+  a file (or a whole-body migration) are halted, the file is not written; each
+  held-back notice says `held back`. Unedited template-/brief-authoritative
+  fences with a recorded `fence_baseline` (for example, `github_management:
+  true -> false`) are released automatically with a `.lost` sidecar. A real run
+  with any blocked file exits 1; a `--dry-run` only previews and exits 0. Used
+  by the self-team daily script (`scripts/run_daily_security_maintenance.sh`) to
+  enforce strict fence preservation. Recovery: grant `--shrink-allow
+  <rel>:<sid>@<digest>` after review, or re-run once with `--shrink-policy=allow`
+  (or `warn`), commit the resulting state, then halt enforcement resumes on the
+  next cycle.
 - `allow`: suppress notices and write the smaller content silently.
   Intended only for that one-time recovery sequence after a
   legitimate upstream-driven shrink (e.g., a retired CVE feed
@@ -1147,7 +1158,7 @@ Search for newly disclosed AI-adversary techniques and write candidate strings �
 triage only** — to `references/redteam-freshness-candidates.md`.
 
 **Operator command, not part of the standing audit or any cycle phase.** Requires
-`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.6.0"` (never from PyPI); without it, exits `2` with a clear message. Uses
+`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.6.1"` (never from PyPI); without it, exits `2` with a clear message. Uses
 `agentteams.research.search` (a small, fixed, declared query set — never open-ended) but not
 `agentteams.research.verify`'s automated corroboration, which needs a caller-supplied LLM chat
 function this command has no plumbing for. Results are raw search output, never claimed as
@@ -1559,6 +1570,8 @@ to check in the review: `references/authorized-verify-keys/README.md` ("Retiring
 ### `--verify-toolchain-group`
 
 Read-only. Verify this workspace's `.agentteams/toolchain-group.json` against `--output`'s governed team dir: the signature, the workspace binding (`repo:` from the git `origin`, which must be a github.com URL, and `team:` from `--team-id`, else the brief's `team_id`, else its slugified `project_name`; the brief is `--description`, else the project's own brief as fleet discovery finds it), HALTs on `s10-toolchain-group` and on any `s10-cooldown-exempt` action, the signed `derives_from` lineage (each parent an authentic authorizing decision in the governed log, its chain recorded and acyclic, and no unretracted HALT on it or any ancestor), and the recorded `sequence`. Prints the group a render would use. **Exit code:** `0` when it verifies and at least one member remains; `1` otherwise, including an ungoverned workspace (a render never applies the group there) and a group whose every member a HALT drops.
+
+**Full-clone requirement (linked worktrees refused):** `toolchain_group.read_document` reads `.agentteams/toolchain-group.json` via `trust_root_base.read_committed`, which rejects repositories whose `.git` entry is a file rather than a directory (linked worktrees, submodules, or redirected gitdirs). Because `--update`, `--update --merge --dry-run`, and `--check` also invoke `s10_exempt_gate` → `toolchain_group.read_document` (`agentteams/cli/generate.py`), running any of those commands from a linked worktree in a governed workspace carrying `.agentteams/toolchain-group.json` refuses the toolchain-group exemption and emits false Rule S-10 drift/notices; always run them from a full clone.
 
 ### `--verify-toolchain-pin`
 
