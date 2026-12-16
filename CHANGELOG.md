@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (Goose recipe merge non-widening and `--doctor` grant checks)
+
+- **Non-widening Goose recipe merge (`agentteams/frameworks/goose_recipe_merge.py`, `agentteams/_hardening_merge.py`):** `reconcile_extensions` (fenced recipes) and `preserve_goose_recipe_grants` (unfenced overwrite-merge recipes) now refuse on `--update --merge` to add any extension or tool that the base recipe lacked, or to apply grants exceeding the recipe's `# agentteams-declared-tools:` marker, while preserving legitimate narrowings of unscoped `developer` recipes (such as `baseAgent` where `edit, execute, read, search, todo` are already declared) and updating `# agentteams-declared-tools:` only on legacy upgrades or strict narrowings. Prevents a read-only `team-builder.yaml` (`read, search` + `agentteams_readfs`) or any other Goose agent recipe from gaining `developer` (`write`, `edit`, `shell`, `tree`), `summon`, or extra tools during `--update --merge`.
+- **Expanded `--doctor` Goose recipe grant checks (`agentteams/doctor.py`):** `_hardening_regressions` (`_goose_recipe_grant_lines`) now checks all `.goose/recipes/*.yaml` recipes against `# agentteams-declared-tools:` (via `_goose_exceeded` and `agentteams_readfs` allowlist checks) as well as fail-open or unscoped `developer` grants, catching scoped widenings such as `developer` with `shell` on a `read, search` recipe.
+
 ### Added / Changed (operator scripts: non-interactive pager/editor exports & static checker)
 
 - **Generated handoff scripts emit non-interactive exports (`agentteams/sandbox_handoff.py` `render_script`):** Every generated `.handoff.sh` script now emits `export GIT_PAGER=cat PAGER=cat GH_PAGER=cat GIT_EDITOR=true EDITOR=true VISUAL=true GH_PROMPT_DISABLED=1` on a standalone line immediately after `set -euo pipefail` (avoiding single-line `GIT_EDITOR=true git ...`).

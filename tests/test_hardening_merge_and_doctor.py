@@ -264,3 +264,274 @@ def test_doctor_hardening_regressions_warns_on_malformed_and_nondict_claude_sett
         lines, fails = _hardening_regressions(tmp_path, brief)
         assert fails == 0
         assert any("has invalid hardening structure" in ln for ln in lines)
+
+
+_READFS_BLOCK = (
+    "  - type: stdio\n"
+    '    name: "agentteams_readfs"\n'
+    '    cmd: "python3"\n'
+    "    args:\n"
+    '      - "-I"\n'
+    '      - "-S"\n'
+    '      - "scripts/goose-readfs-mcp.py"\n'
+    '      - "--root"\n'
+    '      - "."\n'
+    "    timeout: 300\n"
+    "    available_tools: [read_file, list_dir, find, grep, stat]\n"
+)
+
+
+def _recipe(declared: str | None, extensions_yaml: str, *, fenced: bool = True) -> str:
+    body = (
+        "  <!-- AGENTTEAMS:BEGIN content v=1 -->\n  Read-only builder.\n  <!-- AGENTTEAMS:END content -->\n"
+        if fenced
+        else "  Read-only builder.\n"
+    )
+    marker = f"# agentteams-declared-tools: {declared}\n" if declared is not None else ""
+    return (
+        'version: "1.0.0"\n'
+        'title: "Team Builder"\n'
+        'description: "Builder"\n'
+        f"instructions: |\n{body}"
+        f"{marker}{extensions_yaml}"
+    )
+
+
+def test_reconcile_extensions_refuses_readonly_builder_widening_mathagents_shape(tmp_path: Path):
+    """mathAgents regression: read-only team-builder must not gain developer/shell on --update --merge."""
+    from agentteams import analyze
+    from agentteams.frameworks.goose import GooseAdapter
+    from agentteams.frameworks.goose_recipe_read import recipe_extension_grants
+    from agentteams.frameworks.goose_tool_scoping import declared_from_marker
+
+    brief = {
+        "project_name": "mathAgents",
+        "project_goal": "Formal mathematical proofs with orchestrator-only write policy",
+        "privilege_profile": "confined",
+        "goose_tool_scoping": "grant",
+        "write_policy": "orchestrator-only",
+        "write_policy_frameworks": ["claude", "codex"],
+        "components": [{"slug": "proofs", "name": "Proofs", "description": "Proof dossiers"}],
+    }
+    tpl = (
+        Path(__file__).resolve().parents[1]
+        / "agentteams"
+        / "templates"
+        / "builder"
+        / "team-builder-goose.template.md"
+    ).read_text(encoding="utf-8")
+    fresh = GooseAdapter().render_builder_file(tpl, analyze.build_manifest(brief, framework="goose"))
+
+    on_disk = _recipe("read, search", f"extensions:\n{_READFS_BLOCK}", fenced=True)
+    recipes = tmp_path / ".goose" / "recipes"
+    recipes.mkdir(parents=True)
+    target = recipes / "team-builder.yaml"
+    target.write_text(on_disk, encoding="utf-8")
+
+    res = emit.emit_all([("team-builder.yaml", fresh)], output_dir=recipes, merge=True, yes=True)
+    out = target.read_text(encoding="utf-8")
+    assert declared_from_marker(out) == {"read", "search"}
+    assert [g["name"] for g in (recipe_extension_grants(out) or [])] == ["agentteams_readfs"]
+    assert "developer" not in out
+    assert any("refused to widen" in n or "refused to add extension" in n for n in res.notices)
+
+
+def test_unfenced_goose_recipe_merge_refuses_widening(tmp_path: Path):
+    """Even unfenced Goose recipes taking the overwrite-merge path must not widen grants."""
+    from agentteams.frameworks.goose_recipe_read import recipe_extension_grants
+    from agentteams.frameworks.goose_tool_scoping import declared_from_marker
+
+    on_disk = _recipe("read, search", f"extensions:\n{_READFS_BLOCK}", fenced=False)
+    fresh = _recipe(
+        "edit, execute, read, search, todo",
+        "extensions:\n"
+        "  - type: builtin\n"
+        "    name: developer\n"
+        "    available_tools: [write, edit, shell, tree]\n"
+        "  - type: platform\n"
+        "    name: analyze\n"
+        "    available_tools: [__none__]\n"
+        f"{_READFS_BLOCK}",
+        fenced=False,
+    ).replace("Read-only builder.", "Updated instructions.")
+
+    recipes = tmp_path / ".goose" / "recipes"
+    recipes.mkdir(parents=True)
+    target = recipes / "team-builder.yaml"
+    target.write_text(on_disk, encoding="utf-8")
+
+    res = emit.emit_all([("team-builder.yaml", fresh)], output_dir=recipes, merge=True, yes=True)
+    out = target.read_text(encoding="utf-8")
+    assert "Updated instructions." in out
+    assert declared_from_marker(out) == {"read", "search"}
+    assert [g["name"] for g in (recipe_extension_grants(out) or [])] == ["agentteams_readfs"]
+    assert "developer" not in out
+    assert any("refused" in n for n in res.notices)
+
+
+def test_reconcile_extensions_allows_baseagent_narrowing_from_unscoped_developer():
+    """baseAgent contrast: declared edit/execute/read/search/todo scoping an unscoped developer is allowed."""
+    from agentteams.frameworks.goose_recipe_read import recipe_extension_grants
+    from agentteams.frameworks.goose_tool_scoping import declared_from_marker
+
+    on_disk = _recipe(
+        "edit, execute, read, search, todo",
+        "extensions:\n  - type: builtin\n    name: developer\n    bundled: true\n    timeout: 300\n",
+    )
+    fresh = _recipe(
+        "edit, execute, read, search, todo",
+        "extensions:\n"
+        "  - type: builtin\n"
+        "    name: developer\n"
+        "    available_tools: [write, edit, shell, tree]\n"
+        "  - type: platform\n"
+        "    name: analyze\n"
+        "    available_tools: [__none__]\n"
+        f"{_READFS_BLOCK}",
+    )
+    out, notices = reconcile_extensions(fresh, on_disk)
+    grants = {g["name"]: g["available_tools"] for g in (recipe_extension_grants(out) or [])}
+    assert declared_from_marker(out) == {"edit", "execute", "read", "search", "todo"}
+    assert grants == {
+        "developer": ["write", "edit", "shell", "tree"],
+        "analyze": ["__none__"],
+        "agentteams_readfs": ["read_file", "list_dir", "find", "grep", "stat"],
+    }
+    assert any("aligned with the template" in n for n in notices)
+
+
+def test_reconcile_extensions_refuses_widening_other_recipes():
+    """Any Goose agent recipe refuses added extensions, added tools, or fail-open extensions on merge."""
+    cases = [
+        # Adding summon to a read-only agent
+        (
+            _recipe("read, search", f"extensions:\n{_READFS_BLOCK}"),
+            _recipe(
+                "read, search, agent",
+                f"extensions:\n  - type: platform\n    name: summon\n    available_tools: [load]\n{_READFS_BLOCK}",
+            ),
+        ),
+        # Adding shell to a writer without execute
+        (
+            _recipe(
+                "edit, read, search",
+                "extensions:\n  - type: builtin\n    name: developer\n    available_tools: [write, edit, tree]\n"
+                f"  - type: platform\n    name: analyze\n    available_tools: [__none__]\n{_READFS_BLOCK}",
+            ),
+            _recipe(
+                "edit, execute, read, search",
+                "extensions:\n  - type: builtin\n    name: developer\n    available_tools: [write, edit, shell, tree]\n"
+                f"  - type: platform\n    name: analyze\n    available_tools: [__none__]\n{_READFS_BLOCK}",
+            ),
+        ),
+        # Adding delegate to summon when base had only load
+        (
+            _recipe("agent", "extensions:\n  - type: platform\n    name: summon\n    available_tools: [load]\n"),
+            _recipe(
+                "agent",
+                "extensions:\n  - type: platform\n    name: summon\n    available_tools: [delegate, load]\n",
+            ),
+        ),
+        # Adding agentteams_readfs to an empty extensions: [] recipe
+        (
+            _recipe("none", "extensions: []\n"),
+            _recipe("read", f"extensions:\n{_READFS_BLOCK}"),
+        ),
+        # Replacing parsed extensions with fail-open null
+        (
+            _recipe("read, search", f"extensions:\n{_READFS_BLOCK}"),
+            _recipe("read, search", "extensions: null\n"),
+        ),
+    ]
+    for on_disk, fresh in cases:
+        out, notices = reconcile_extensions(fresh, on_disk)
+        assert out == on_disk
+        assert any("refused" in n for n in notices)
+
+
+def test_reconcile_extensions_allows_strict_narrowing_and_updates_declared_marker():
+    from agentteams.frameworks.goose_recipe_read import recipe_extension_grants
+    from agentteams.frameworks.goose_tool_scoping import declared_from_marker
+
+    on_disk = _recipe(
+        "edit, execute, read, search",
+        "extensions:\n  - type: builtin\n    name: developer\n    available_tools: [write, edit, shell, tree]\n"
+        f"  - type: platform\n    name: analyze\n    available_tools: [__none__]\n{_READFS_BLOCK}",
+    )
+    fresh = _recipe(
+        "edit, read, search",
+        "extensions:\n  - type: builtin\n    name: developer\n    available_tools: [write, edit, tree]\n"
+        f"  - type: platform\n    name: analyze\n    available_tools: [__none__]\n{_READFS_BLOCK}",
+    )
+    out, notices = reconcile_extensions(fresh, on_disk)
+    grants = {g["name"]: g["available_tools"] for g in (recipe_extension_grants(out) or [])}
+    assert grants["developer"] == ["write", "edit", "tree"]
+    assert declared_from_marker(out) == {"edit", "read", "search"}
+    assert any("aligned with the template" in n for n in notices)
+
+
+def test_doctor_hardening_regressions_flags_scoped_widening_on_builder_and_other_recipes(tmp_path: Path):
+    brief = {"goose_tool_scoping": "grant"}
+    recipes = tmp_path / ".goose" / "recipes"
+    recipes.mkdir(parents=True)
+
+    # mathAgents-style scoped widening on team-builder.yaml (developer with shell under declared read, search)
+    (recipes / "team-builder.yaml").write_text(
+        _recipe(
+            "read, search",
+            "extensions:\n  - type: builtin\n    name: developer\n    available_tools: [write, edit, shell, tree]\n"
+            f"  - type: platform\n    name: analyze\n    available_tools: [__none__]\n{_READFS_BLOCK}",
+        ),
+        encoding="utf-8",
+    )
+    # Other agent recipe widened beyond its declared tools
+    (recipes / "adversarial.yaml").write_text(
+        _recipe(
+            "read, search",
+            f"extensions:\n  - type: platform\n    name: summon\n    available_tools: [delegate, load]\n{_READFS_BLOCK}",
+        ),
+        encoding="utf-8",
+    )
+    # Valid baseAgent-style narrowed recipe + unmarked bridge-orchestrator must stay clean
+    (recipes / "primary-producer.yaml").write_text(
+        _recipe(
+            "edit, execute, read, search, todo",
+            "extensions:\n  - type: builtin\n    name: developer\n    available_tools: [write, edit, shell, tree]\n"
+            f"  - type: platform\n    name: analyze\n    available_tools: [__none__]\n{_READFS_BLOCK}",
+        ),
+        encoding="utf-8",
+    )
+    (recipes / "bridge-orchestrator.yaml").write_text(
+        'version: "1.0.0"\ntitle: "Bridge"\ninstructions: |\n  hi\nextensions:\n  - type: builtin\n    name: developer\n',
+        encoding="utf-8",
+    )
+
+    lines, fails = _hardening_regressions(tmp_path, brief)
+    assert fails == 0
+    joined = "\n".join(lines)
+    assert ".goose/recipes/team-builder.yaml has widened tool grants" in joined
+    assert "developer" in joined
+    assert ".goose/recipes/adversarial.yaml has widened tool grants" in joined
+    assert "summon" in joined
+    assert "primary-producer.yaml" not in joined
+    assert "bridge-orchestrator.yaml" not in joined
+
+
+def test_unfenced_goose_recipe_merge_refuses_fail_open_missing_extensions_and_widened_marker(tmp_path: Path):
+    """Unfenced merge keeps on-disk extensions if fresh drops extensions: or widens only the marker."""
+    from agentteams.frameworks.goose_recipe_merge import preserve_goose_recipe_grants
+    from agentteams.frameworks.goose_recipe_read import recipe_extension_grants
+    from agentteams.frameworks.goose_tool_scoping import declared_from_marker
+
+    existing = _recipe("read, search", f"extensions:\n{_READFS_BLOCK}", fenced=False)
+    fresh_missing_ext = _recipe("read, search", "", fenced=False).replace("Read-only builder.", "New text.")
+    out_missing, notices_missing = preserve_goose_recipe_grants(existing, fresh_missing_ext)
+    assert "New text." in out_missing
+    assert [g["name"] for g in (recipe_extension_grants(out_missing) or [])] == ["agentteams_readfs"]
+    assert declared_from_marker(out_missing) == {"read", "search"}
+    assert any("refused" in n for n in notices_missing)
+
+    fresh_wider_marker = _recipe("edit, execute, read, search", f"extensions:\n{_READFS_BLOCK}", fenced=False)
+    out_marker, notices_marker = preserve_goose_recipe_grants(existing, fresh_wider_marker)
+    assert declared_from_marker(out_marker) == {"read", "search"}
+    assert any("kept declared tools" in n for n in notices_marker)
