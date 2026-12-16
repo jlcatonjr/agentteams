@@ -6,6 +6,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (Goose recipe merge non-widening and `--doctor` grant checks)
+
+- **Non-widening Goose recipe merge (`agentteams/frameworks/goose_recipe_merge.py`, `agentteams/_hardening_merge.py`):** `reconcile_extensions` (fenced recipes) and `preserve_goose_recipe_grants` (unfenced overwrite-merge recipes) now refuse on `--update --merge` to add any extension or tool that the base recipe lacked, or to apply grants exceeding the recipe's `# agentteams-declared-tools:` marker, while preserving legitimate narrowings of unscoped `developer` recipes (such as `baseAgent` where `edit, execute, read, search, todo` are already declared) and updating `# agentteams-declared-tools:` only on legacy upgrades or strict narrowings. Prevents a read-only `team-builder.yaml` (`read, search` + `agentteams_readfs`) or any other Goose agent recipe from gaining `developer` (`write`, `edit`, `shell`, `tree`), `summon`, or extra tools during `--update --merge`.
+- **Expanded `--doctor` Goose recipe grant checks (`agentteams/doctor.py`):** `_hardening_regressions` (`_goose_recipe_grant_lines`) now checks all `.goose/recipes/*.yaml` recipes against `# agentteams-declared-tools:` (via `_goose_exceeded` and `agentteams_readfs` allowlist checks) as well as fail-open or unscoped `developer` grants, catching scoped widenings such as `developer` with `shell` on a `read, search` recipe.
+
+### Added / Changed (operator scripts: non-interactive pager/editor exports & static checker)
+
+- **Generated handoff scripts emit non-interactive exports (`agentteams/sandbox_handoff.py` `render_script`):** Every generated `.handoff.sh` script now emits `export GIT_PAGER=cat PAGER=cat GH_PAGER=cat GIT_EDITOR=true EDITOR=true VISUAL=true GH_PROMPT_DISABLED=1` on a standalone line immediately after `set -euo pipefail` (avoiding single-line `GIT_EDITOR=true git ...`).
+- **Static operator-script checker (`agentteams/operator_script_check.py`, `python -m agentteams.sandbox_handoff check`):** Added `operator_script_check` (`RULES`, `ScriptFinding`, `check_text`, `check_path`, `main`) and the `sandbox_handoff check` subcommand to verify `PROMPTS`, `PAGER`, `EDITOR`, and `VIEWER` rules across generated and hand-authored operator scripts, with explicit `# operator-script-check: allow <RULE> <reason>` support (`ALLOWED`, never silent) and exit codes `0` / `1` / `2`.
+- **Widened operator-script protocol and documentation (`sandbox-handoff.reference.template.md`, `agent-updater.template.md`, `docs_src/api-reference/operator-script-check.md`, `docs_src/api-reference/sandbox-handoff.md`, `docs_src/api-reference/index.md`, `mkdocs.yml`, `docs_src/cli-reference.md`, `docs_src/update-lifecycle-guide.md`):** Widened the single-upfront-approval and no-viewer/no-editor contract from wave scripts to all operator scripts (five rules in `sandbox-handoff.reference.template.md`, `WARN`/`REVIEW`/`FAIL`/`ERROR` held-target tokens in `agent-updater.template.md`), and documented the new helper CLI and API page.
+- **Tracked release follow-up:** Notify `infrastructure-management` on `agentteams-coord` (`2026-W51-agentteams-operator-script-no-viewer`) once this change ships in a release.
+
+### fixed (sandbox handoff: a failed check inside an `&&` list now aborts the step)
+
+- **`agentteams/sandbox_handoff.py`.** `set -e` ignores a failure in a non-final element of an `a && b` list, so a step such as `test -f x && echo ok` could fail and the script still reported `HANDOFF-RESULT: ok` and ran later steps. Each rendered step is now followed by an explicit status check that exits with the step's status. Regression test `test_failed_check_inside_and_list_aborts_the_handoff`.
+
 ### fixed (vulnscan: launchd jobs and install guard on the isolated venv)
 
 - **`scripts/vulnscan-remediation/vulnscan-deploy.sh`, `vulnscan-install-guard.sh`.** Closes items 3–4 of 2026-W50-agentteams-vulnscan-venv-isolation. The daily and catch-up plists bake the interpreter that ran `schedule install`, so jobs installed from the interactive CLI kept running the shared `~/.local/pipx/venvs/agentteams`. `--with-scripts` now re-installs them (`schedule install --apply`) from `~/.local/pipx/venvs/agentteams-vulnscan`; without it the deploy warns about each stale plist or installed runner script. The install guard refuses a job whose `PY` is not the isolated venv's interpreter (`AGENTTEAMS_VULNSCAN_VENV` override). Default path documented in the walkthrough; regression tests in `tests/test_vulnscan_venv_isolation.py`.
@@ -51,6 +67,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unreadable oversized file passed the size check.
 - `budget.agents_md_budget_warning` raises `TypeError` when `text` is not a string, and its docstring now says
   that an authorization fence ending past the budget fails generation (#764).
+
+### Fixed (F9 per-fence `--shrink-policy=halt`, retrieval reference preservation, & S-10 worktree docs)
+
+- **F9-A — Per-fence hold-back under `--shrink-policy=halt` (`agentteams/fences.py`, `agentteams/emit.py`, `build_team.py`, `agentteams/cli/parser.py`, `agentteams/cli/exit_codes.py`, `docs_src/cli-reference.md`, `agentteams.1`):** Added `MergeResult.shrink_halted` (kept distinct from `sections_preserved` so `update.report.md` never reports halted fences as `preserved`); `_merge_fenced_content` now holds back unreleased shrinking fences and whole-body `content` migrations while still updating non-halting fences in the same file; `_shrink_notice_lines` writes `.lost.<sid>.md.agentteams-bak` sidecars only for replaced shrinking fences in partially-halted files; `emit.py` skips tail transforms and writes on full halt, never adds halted files to `result.unchanged`, emits content-bound `--shrink-allow <rel>:<sid>@<digest>` hints, and aligns dry-run parity; `build_team.py:_write_run_log` carries forward `file_hashes`, `front_matter_baseline`, `fence_baseline`, and `prompt_root_hashes` for `result.shrink_blocked` files.
+- **F9-B — Brief-derived retrieval reference preservation (`agentteams/_retrieval_carry.py`, `agentteams/user_regions.py`, `agentteams/templates/universal/retrieval-integration.reference.template.md`, `retrieval-trigger-contract.reference.template.md`):** Kept the `content` fence ID (with explicit `SECTION MANIFEST` and markers) and added an unfenced `## Project-Specific Retrieval Notes` (`USER-EDITABLE` with `LIMITS` wording) section carried across `--overwrite` via `user_regions.CARRIED_HEADINGS`. On `--update --merge`, `carry_retrieval_edits` carries nothing when `fence_baseline.is_unedited` is true (including under `--no-backup`), carries added non-template/non-fresh paragraphs when `fence_baseline` proves user edits, and carries only non-canonical sections when no baseline exists — gated by `scan.scan_content(..., "retrieval-reference")` (refusing carry and saving the old body to `.lost.content` on high-severity findings).
+- **S-10 linked-worktree documentation (`docs_src/cli-reference.md`, `agentteams.1`):** Documented under `--update`, `--check`, and `--verify-toolchain-group` that governed workspaces carrying `.agentteams/toolchain-group.json` invoke `s10_exempt_gate` → `toolchain_group.read_document` → `trust_root_base.read_committed` (`generate.py:252-253`), refusing linked git worktrees (`.git` file) and causing false S-10 drift/notices unless run from a full clone.
+
+### added (coord: `bus.db` schema v2, no wiring — Phase 2 PR-1)
+
+- **`agentteams/_bus_db.py`, new `agentteams/_bus_db_schema.py`.** PR-1 of `references/plans/2026-12-15-coord-hub-phase2-design.plan.md`. `bus_messages` gains the Protocol v2 columns (`correlation_id`, `in_reply_to`, `message_type`, `priority`, `expires_at`, `not_before`, `is_ack_reply`, `artifacts`, plus `enc_version`, `to_agent`, `from_agent` and the lease/nack/dlq bookkeeping columns), state `dlq`, indexes on `not_before` and `expires_at`, and `user_version = 2`. A 1.5.x database is migrated in place inside one `BEGIN IMMEDIATE` transaction (the `_migrate_idem_scope` pattern). `validate_encrypted_envelope` accepts `enc_version` 1 and 2 and refuses a v1 block whose envelope sets v2 routing fields (they would sit outside the AAD); AAD-bound `id`/`ts`/`expires_at` are stored verbatim. New `nack_bus_db`, `renew_lease_bus_db` and `expire_bus_db` follow `_coord_bus` semantics (loop-proof `dlq-bounce` in the same transaction); claims honour `not_before`, `expires_at` and priority. The Maildir drain carries the v2 fields. Nothing imports `_bus_db` yet. Tests: `tests/test_bus_db_v2.py`, including a Maildir/`bus.db` envelope-key parity test and a 1.5.x upgrade test.
+
+### changed (coord: storage backend seam, no behaviour change — Phase 2 PR-2)
+
+- **New `agentteams/_coord_backend.py`.** PR-2 of `references/plans/2026-12-15-coord-hub-phase2-design.plan.md`. One `CoordBackend` protocol (enqueue, claim, get, ack, nack, renew, expire, reclaim, inbox, eligible, correlation wait) bound to one team, with `MaildirBackend` (wraps `_coord_bus`) and `BusDbBackend` (wraps `_bus_db`). The MCP server, the `coord` CLI wrappers, the daemon, threads, stale watchdog, dashboard, fleet, dispatch and the `bus.db` drain now reach the bus through it; only `MaildirBackend` lists a Maildir bucket (a grep test enforces it). `AGENTTEAMS_COORD_BACKEND=maildir|dual|bus-db` selects the backend; the default is `maildir`, and `dual` / `bus-db` are refused ("not enabled until PR-3/PR-5"). The ack receipt writer moved to `write_ack_receipt`, so `_coord_bus.py` shrinks from 974 to 935 lines.
+- **Security conditions for wiring.** C1: a backend's sender is its bound team; a `sender` argument is refused. C3: `_local_db.verify_ancestors` checks every ancestor folder up to `$HOME` (or `/`) through `O_NOFOLLOW`: no symlink, owned by the user (or root), not group/world-writable (a root sticky `/tmp` excepted); fails closed. C8: `BusDbBackend` refuses to construct under `AGENTTEAMS_COORD_EXCLUSIVE=1`, using the same check the MCP server now shares (`is_exclusive_profile`). The `bus.db` notify watermark is written only after its transaction commits. Tests: `tests/test_coord_backend_seam.py`, including a contract suite run on both backends.
+
+### Added — coordination dual-write (Phase 2 PR-3)
+
+- `AGENTTEAMS_COORD_BACKEND=dual` is now selectable (`bus-db` still refuses until PR-5). Maildir stays the source of
+  truth: every write goes to Maildir first and the resulting envelope state is mirrored to `~/.agentteams/bus.db`;
+  all reads come from Maildir. A mirror failure is logged and counted, never fails the Maildir operation, and is
+  repaired by the next mirror of the same id. C1 (sender/recipient is the bound team) and C3 (ancestor walk) are
+  enforced at the seam on the mirror path; `dual` is refused under the `exclusive` profile (C8).
+- `agentteams --coord-backend-diff [--team-id T] [--json]` and `python -m agentteams.coord backend-diff` compare
+  Maildir with `bus.db` by id, state and v2 fields; exit 0 on a match, 1 naming each differing id.
+- The daemon's reclaim tick purges old `done` rows from `bus.db` in `dual` mode.
+- `BusDbBackend` gains lease reclaim, the `agent` claim filter and clock override, and ack receipts
+  (`agentteams/_bus_db_ops.py`). Encrypted ack replies on `bus.db` remain unsupported until PR-5.
+
+### Security — `bus.db` hardening (PR-2 @security gate)
+
+- `open_bus_db` / `open_bus_db_readonly` refuse under the `exclusive` profile themselves (C8), whatever the caller.
+- `write_notify_watermark` walks its folder's ancestors (C3) and creates its temp file
+  `O_CREAT|O_EXCL|O_NOFOLLOW` at `0o600`, refusing a planted symlink.
+- `agentteams/_local_db.py` is pinned in the integrity manifest, with its seven verifiers in
+  `references/redteam-verifiers.csv`.
 
 ## [1.6.0] - 2026-12-15
 

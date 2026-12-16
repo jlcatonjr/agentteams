@@ -233,14 +233,11 @@ def find_eligible_new_messages(
 ) -> list[Path]:
     """Return eligible ``new/`` envelopes (skipping future ``not_before`` and expired TTL, optionally filtered by ``correlation_id``)."""
     from agentteams import _coord_bus
+    from agentteams._coord_backend import MaildirBackend
 
-    if not new_dir.is_dir():
-        return []
     ref_now = now if now is not None else _dt.datetime.now(_dt.timezone.utc)
     matching: list[tuple[tuple[int, str, str], Path]] = []
-    for p in sorted(new_dir.glob("*.json")):
-        if p.is_symlink():
-            continue
+    for p in MaildirBackend.list_envelope_paths(new_dir):
         try:
             env = read_envelope(p)
         except error_types as exc:

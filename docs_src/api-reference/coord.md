@@ -25,7 +25,14 @@ python -m agentteams.coord hook-check --team TEAM [--dir DIR] [--bus-dir BUS] [-
 python -m agentteams.coord dispatch --team TEAM --workspace ROOT [--bus-dir BUS] [--runner-cmd CMD ...] [--execute]
 python -m agentteams.coord reclaim --bus-dir BUS --team TEAM [--max-attempts 3]
 python -m agentteams.coord repair --dir DIR [--log-csv CSV]
+python -m agentteams.coord backend-diff [--bus-dir BUS] [--team TEAM] [--json]
 ```
+
+`backend-diff` (also `agentteams --coord-backend-diff [--team-id TEAM] [--json]`) compares the Maildir bus with
+its `bus.db` mirror by message id, state and every Protocol v2 field, read-only on both sides. It exits 0 when they
+match, 1 when they differ (each differing id is named, as `missing-in-bus-db`, `missing-in-maildir` or `mismatch`
+with the differing fields), and 2 when the comparison cannot run (for example under the `exclusive` profile). A
+`done` message that `bus.db` no longer holds is counted as `purged_done`, not as a difference.
 
 ## Public API
 
@@ -144,6 +151,23 @@ Validate arguments against the tool allowlist, enforce `--read-only` and team pi
 ### `call(name, arguments, root)`
 
 Module-level tool handler for `agentteams --serve-mcp coord`, reading `AGENTTEAMS_COORD_*` environment variables into a `CoordServerConfig`.
+
+#### Storage backend (`AGENTTEAMS_COORD_BACKEND`)
+
+Every tool reaches the bus through the storage seam in `agentteams/_coord_backend.py`. The backend is chosen by
+`AGENTTEAMS_COORD_BACKEND=maildir|dual|bus-db`; the default is `maildir`.
+
+- `dual` (`agentteams/_coord_dual.py`) keeps Maildir the source of truth. Every write (enqueue, claim, ack and its
+  reply, nack, renew, expire, reclaim, dead-letter bounces, quarantine) goes to Maildir first; the resulting state of
+  each envelope is then mirrored to `bus.db` beside the bus (`~/.agentteams/bus.db`). All reads come from Maildir. A
+  mirror failure is logged and counted and never fails the Maildir operation, and the next mirror of the same id
+  repairs it. On the mirror path an envelope the bound team wrote must carry it as `from` and one it received must
+  carry it as `to` (C1), and the `bus.db` folder's ancestors are checked up to `$HOME` (C3). The daemon's reclaim
+  tick also purges old `done` rows from `bus.db`. Rollback: set `AGENTTEAMS_COORD_BACKEND=maildir` and delete `bus.db`.
+- `bus-db` is refused with "not enabled until PR-5" until the opt-in `bus.db` primary lands.
+
+The sender of every envelope is the server's bound team, never a tool argument. Under the `exclusive` profile
+(`AGENTTEAMS_COORD_EXCLUSIVE=1`) there is no `bus.db` (C8): `dual` is refused, and `open_bus_db` itself refuses.
 
 ### `call_read_only(name, arguments, root)`
 

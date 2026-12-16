@@ -37,7 +37,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from agentteams import _coord_bus, _coord_crypto, _coord_dispatch
+from agentteams import _coord_backend, _coord_bus, _coord_crypto, _coord_dispatch, _coord_dual
 from agentteams.atomicio import replace_no_follow
 from agentteams.sandbox_handoff import iso_week
 
@@ -643,9 +643,9 @@ def list_inbox(
             })
 
     if bus_dir is not None and team is not None:
-        new_dir = bus_dir / team / "new"
+        new_dir = _coord_backend.MaildirBackend.bucket_dir(bus_dir, team, "new")
         if new_dir.is_dir():
-            for msg_path in sorted(new_dir.glob("*.json")):
+            for msg_path in _coord_backend.MaildirBackend.list_envelope_paths(new_dir, include_symlinks=True):
                 payload = _coord_bus._read_bus_json(msg_path)
                 to_agent = str(payload.get("to_agent") or "").strip()
                 if clean_agent is not None and to_agent and to_agent != clean_agent:
@@ -671,7 +671,7 @@ C4_DECRYPTED_NOTICE = _coord_crypto.C4_DECRYPTED_NOTICE
 
 def claim_message(bus_dir: Path, *, team: str, lease_seconds: int = 300, agent: str | None = None) -> dict[str, Any] | None:
     """Atomically claim the oldest ``new/`` envelope into ``cur/`` with lease metadata."""
-    return _coord_bus.claim_message(bus_dir, team=team, lease_seconds=lease_seconds, agent=agent)
+    return _coord_backend.get_backend(bus_dir, team).claim(lease_seconds=lease_seconds, agent=agent)
 
 
 def reclaim_expired(
@@ -682,7 +682,7 @@ def reclaim_expired(
     now: _dt.datetime | None = None,
 ) -> dict[str, Any]:
     """Reclaim expired ``cur/`` leases back to ``new/``, or move to ``dlq/`` after *max_attempts*."""
-    return _coord_bus.reclaim_expired(bus_dir, team=team, max_attempts=max_attempts, now=now)
+    return _coord_backend.get_backend(bus_dir, team).reclaim(max_attempts=max_attempts, now=now)
 
 
 def ack_message(
@@ -696,8 +696,8 @@ def ack_message(
     reply_body: str = "",
 ) -> dict[str, Any]:
     """Ack ``cur/`` -> ``done/``, reply to the sender on completion outcomes, optionally write a receipt."""
-    return _coord_bus.ack_message(bus_dir, team=team, msg_id=msg_id, receipt_dir=receipt_dir, outcome=outcome,
-                                  notify_sender=notify_sender, reply_body=reply_body)
+    return _coord_backend.get_backend(bus_dir, team).ack(msg_id=msg_id, receipt_dir=receipt_dir, outcome=outcome,
+                                                         notify_sender=notify_sender, reply_body=reply_body)
 
 
 wait_for_change = _coord_dispatch.wait_for_change
@@ -835,6 +835,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
     register_fleet_subparsers(sub, DEFAULT_BUS_DIR)
 
+    p_bd = sub.add_parser("backend-diff", help="Compare Maildir with bus.db (dual mode); exit 1 on a difference")
+    p_bd.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Maildir bus directory")
+    p_bd.add_argument("--team", default=None, help="Compare only this team_id")
+    p_bd.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
+
     p_disp = sub.add_parser("dispatch", help="Opt-in Maildir dispatcher for sleeping repos (fail-closed)")
     p_disp.add_argument("--team", required=True, help="Recipient team_id")
     p_disp.add_argument("--workspace", required=True, type=Path, help="Target workspace root")
@@ -898,12 +903,12 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(res, indent=2, ensure_ascii=False))
             return 0 if res.get("changed") else 2
         elif args.command == "enqueue":
-            new_path = enqueue_message(
-                args.bus_dir, recipient=args.recipient, sender=args.sender, subject=args.subject, body=args.body,
+            env = _coord_backend.get_backend(args.bus_dir, args.sender).enqueue(  # C1: --from is the bound team
+                recipient=args.recipient, subject=args.subject, body=args.body,
                 handoff_id=args.handoff_id, status=args.status, directive_id=args.directive_id,
                 idempotency_key=args.idempotency_key, to_agent=args.to_agent, from_agent=args.from_agent,
             )
-            res = {"enqueued_path": str(new_path)}
+            res = {"enqueued_path": str(env["path"])}
         elif args.command == "claim":
             res = claim_message(args.bus_dir, team=args.team, lease_seconds=args.lease_seconds, agent=args.agent)
         elif args.command == "reclaim":
@@ -912,10 +917,7 @@ def main(argv: list[str] | None = None) -> int:
             res = repair_handoff(args.dir, log_csv=args.log_csv)
         elif args.command == "ack":
             res = ack_message(
-                args.bus_dir,
-                team=args.team,
-                msg_id=args.msg_id,
-                receipt_dir=args.receipt_dir,
+                args.bus_dir, team=args.team, msg_id=args.msg_id, receipt_dir=args.receipt_dir,
                 outcome=args.outcome, notify_sender=args.notify_sender, reply_body=args.reply_body,
             )
         elif args.command == "verify-authority":
@@ -924,19 +926,14 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "hook-check":
             from agentteams._coord_team_discovery import discover_team_id
 
-            team_id = args.team
-            advisory = None
+            team_id, advisory = args.team, None
             if not team_id:
                 disc = discover_team_id(args.workspace or Path.cwd())
-                team_id = disc.team_id
-                advisory = disc.advisory
+                team_id, advisory = disc.team_id, disc.advisory
             if not team_id:
                 res = {"team": None, "count": 0, "items": [], "notice": advisory or ""}
             else:
-                res = hook_check(
-                    args.dir, team=team_id, bus_dir=args.bus_dir, workspace_root=args.workspace,
-                    agent=args.agent, provider=args.provider,
-                )
+                res = hook_check(args.dir, team=team_id, bus_dir=args.bus_dir, workspace_root=args.workspace, agent=args.agent, provider=args.provider)
             if args.as_json or args.output_format == "json":
                 print(json.dumps(res, indent=2, ensure_ascii=False))
             elif args.output_format == "antigravity":
@@ -947,6 +944,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         elif args.command in ("watch", "fleet-status"):
             return int(dispatch_fleet_command(args) or 0)
+        elif args.command == "backend-diff":
+            return _coord_dual.run_backend_diff_cli(args.bus_dir, team=args.team, as_json=args.as_json)
         elif args.command == "dispatch":
             res = dispatch_next(
                 args.bus_dir,

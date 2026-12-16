@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from agentteams import _coord_bus, _coord_threads
+from agentteams._coord_backend import MaildirBackend, get_backend
 
 _LOG = logging.getLogger(__name__)
 
@@ -146,17 +147,7 @@ def _read_provider_sessions(bus_dir: Path, team: str) -> list[dict[str, Any]]:
 
 def _has_open_watchdog_reminder(bus_dir: Path, team: str, subject: str) -> bool:
     """Return True if ``<bus_dir>/<team>/new/`` already holds an unclaimed ``coord-watchdog`` reminder for *subject*."""
-    new_dir = bus_dir / team / "new"
-    if not new_dir.is_dir() or new_dir.is_symlink():
-        return False
-    for path in sorted(new_dir.glob("*.json")):
-        if path.is_symlink():
-            continue
-        try:
-            env = _coord_bus._read_bus_json(path)
-        except (OSError, ValueError) as exc:
-            _LOG.debug("skipping unreadable envelope during watchdog dedup %s: %s", path, exc)
-            continue
+    for _path, env in MaildirBackend(bus_dir, team).read_bucket("new"):
         if str(env.get("from") or "") == "coord-watchdog" and str(env.get("subject") or "") == subject:
             return True
     return False
@@ -251,10 +242,8 @@ def _deliver_stale_ping(
             "pinged": False,
             "deduped": True,
         }
-    msg_path = _coord_bus.enqueue_message(
-        bus_dir,
+    reminder = get_backend(bus_dir, "coord-watchdog").enqueue(  # C1: the watchdog is the bound sender
         recipient=team,
-        sender="coord-watchdog",
         subject=reminder_subject,
         body=prompt,
         handoff_id=thread_key,
@@ -270,7 +259,7 @@ def _deliver_stale_ping(
         "target_id": target_id,
         "provider": provider,
         "delivery": "bus-reminder",
-        "reminder_msg_id": msg_path.stem,
+        "reminder_msg_id": str(reminder["id"]),
         "pinged": True,
     }
 
@@ -384,12 +373,8 @@ def sweep_stale_sessions(
 
         # 3. Aging messages across new/ and cur/ (all providers)
         for bucket in ("new", "cur"):
-            bdir = bus_dir / team / bucket
-            if not bdir.is_dir() or bdir.is_symlink():
-                continue
-            for mpath in sorted(bdir.glob("*.json")):
-                if mpath.is_symlink():
-                    continue
+            bdir = MaildirBackend.bucket_dir(bus_dir, team, bucket)
+            for mpath in MaildirBackend.list_envelope_paths(bdir):
                 try:
                     env = _coord_bus._read_bus_json(mpath)
                 except (OSError, ValueError) as exc:

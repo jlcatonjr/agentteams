@@ -25,7 +25,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
-from agentteams import _coord_bus, _coord_dispatch, _coord_stale_watchdog, _coord_threads
+from agentteams import _coord_backend, _coord_bus, _coord_dispatch, _coord_stale_watchdog, _coord_threads
+from agentteams._coord_backend import MaildirBackend
 from agentteams._coord_team_discovery import default_teams_file, load_team_roots_file
 
 _LOG = logging.getLogger(__name__)
@@ -433,10 +434,8 @@ def drain_workspace_outbox(
         if dry_run:
             drained.append({"file": item.name, "sender": team, "to": recipient, "dry_run": True})
             continue
-        enq_path = _coord_bus.enqueue_message(
-            bus_dir,
+        enq = _coord_backend.get_backend(bus_dir, team).enqueue(  # C1: sender is the bound team
             recipient=recipient,
-            sender=team,
             subject=subject,
             body=body,
             handoff_id=str(payload.get("handoff_id") or ""),
@@ -448,7 +447,7 @@ def drain_workspace_outbox(
         )
         sent_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.replace(str(item), str(sent_dir / item.name))
-        drained.append({"file": item.name, "sender": team, "to": recipient, "enqueued": str(enq_path)})
+        drained.append({"file": item.name, "sender": team, "to": recipient, "enqueued": str(enq["path"])})
     return drained
 
 
@@ -474,11 +473,18 @@ def poll_once(
     current_ts = time.time() if now is None else now
     turn_counts = _read_turn_state(bus_dir)
     results: list[dict[str, Any]] = []
+    if not dry_run:  # PR-3: in dual mode the reclaim tick also purges old done rows from bus.db
+        from agentteams._coord_dual import purge_tick
+
+        purged = purge_tick(bus_dir, now=current_ts)
+        if purged:
+            results.append({"team": "", "action": "purge-done-bus-db", "purged": purged})
 
     for team, root in sorted(team_roots.items()):
         # SH-2: periodic expired lease reclaim + TTL expiry (P2/P3)
-        if not dry_run and ((bus_dir / team / "cur").is_dir() or (bus_dir / team / "new").is_dir()):
-            reclaimed = _coord_bus.reclaim_expired(bus_dir, team=team, max_attempts=max_auto_turns)
+        backend = _coord_backend.get_backend(bus_dir, team)
+        if not dry_run and any(MaildirBackend.bucket_dir(bus_dir, team, b).is_dir() for b in ("cur", "new")):
+            reclaimed = backend.reclaim(max_attempts=max_auto_turns)
             if reclaimed.get("reclaimed") or reclaimed.get("dead_lettered"):
                 results.append({"team": team, "action": "reclaim", **reclaimed})
 
@@ -488,24 +494,10 @@ def poll_once(
             if outbox_res:
                 results.append({"team": team, "action": "outbox-drain", "items": outbox_res})
 
-        new_dir = bus_dir / team / "new"
-        if not new_dir.is_dir() or new_dir.is_symlink():
-            continue
         ref_now_dt = _dt.datetime.fromtimestamp(current_ts, tz=_dt.timezone.utc)
-        raw_candidates = sorted(p for p in new_dir.glob("*.json") if not p.is_symlink())
-        eligible_pairs: list[tuple[Path, dict[str, Any]]] = []
-        for cand in raw_candidates:
-            try:
-                cand_env = _coord_bus._read_bus_json(cand)
-            except (OSError, ValueError) as exc:
-                _LOG.debug("skipping unreadable envelope %s: %s", cand, exc)
-                continue
-            if _coord_bus.is_not_before_future(cand_env, ref_now_dt) or _coord_bus.is_expired(cand_env, ref_now_dt):
-                continue
-            eligible_pairs.append((cand, cand_env))
+        eligible_pairs = backend.eligible_paths(now=ref_now_dt)
         if not eligible_pairs:
             continue
-        eligible_pairs.sort(key=lambda item: _coord_bus.priority_sort_key(item[0], item[1]))
         candidates = [p for p, _ in eligible_pairs]
         env_by_path = {p: e for p, e in eligible_pairs}
 

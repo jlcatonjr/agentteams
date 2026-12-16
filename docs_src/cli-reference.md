@@ -360,6 +360,8 @@ A backup of the output directory is created automatically before any writes. By 
 
 On a successful (non-dry-run) `--update`, AgentTeams writes a delivery receipt to `references/delivery-receipt.json` (schema: `agentteams/schemas/delivery-receipt.schema.json`) recording the project name, framework, manifest fingerprint, and fingerprint algorithm version of the delivered build. When no material drift is detected but the build-log baseline is stale (for example after a `FINGERPRINT_ALGO_VERSION` bump), the baseline is healed in place: the build-log is rewritten first, the delivery receipt is then written against the healed baseline (heal-first-attest-second), and `--update` prints `✓  Healed build-log baseline (no material drift; fingerprint refreshed).` after both writes complete. Receipt write failures warn on stderr but do not fail the run.
 
+**Linked git worktrees in governed workspaces:** if the repository carries `.agentteams/toolchain-group.json`, `--update` (including `--update --merge --dry-run`) invokes `s10_exempt_gate` → `toolchain_group.read_document` → `trust_root_base.read_committed` (`agentteams/cli/generate.py`), which refuses linked worktrees (where `.git` is a file rather than a directory) and drops the toolchain-group exemption for that run. Run `--update` and `--update --merge --dry-run` from a full clone rather than a linked worktree to avoid false Rule S-10 drift/notices.
+
 ### `--prune`
 
 Used with `--update`: also delete agent files that are no longer part of the team taxonomy.
@@ -503,6 +505,8 @@ carried in, as `--update` keeps them.
 On a copilot-vscode or copilot-cli team it also measures each agent body on disk against GitHub's 30,000-character limit. It exits `1` when an agent's `## Project-Specific Notes` hold operator text and start past the limit, where a truncation removes them first; move the region to just before the body's first fence. A body over the limit with no operator notes past it is reported as an advisory only, because the generated orchestrator and security bodies exceed the limit from the templates alone.
 
 When the structural diff reports a manifest-promotion event (manifest fingerprint changed, fingerprint unavailable, or `fingerprint_algo_version` bumped), `--check` runs the full render pipeline in memory and reconciles each promoted file against its on-disk content; fingerprint-only promotions whose rendered output matches disk byte-for-byte are demoted back to unchanged. `--check` and `--update --dry-run` report the same `has_changes` set for the same inputs.
+
+In governed workspaces carrying `.agentteams/toolchain-group.json`, `--check` also invokes `s10_exempt_gate` → `toolchain_group.read_document` → `trust_root_base.read_committed` (`agentteams/cli/generate.py`), so running `--check` from a linked git worktree (`.git` file) refuses the toolchain-group exemption and produces false Rule S-10 drift/notices; run `--check` from a full clone.
 
 ### `--strict-prompt-roots`
 
@@ -982,15 +986,22 @@ the on-disk fence body relative to the freshly rendered content.
   `tmp/daily-pipeline/shrink-events/<date>.md` (gitignored) with
   the backup directory path so the operator can recover lost
   content.
-- `halt`: log the notice, refuse the write, and list the blocked
-  file in `EmitResult.shrink_blocked` and on stderr. The file is
-  left untouched and no `.lost` sidecar is written (nothing was
-  replaced); each notice says `not written`. A real run with any
-  blocked file exits 1; a `--dry-run` only previews and exits 0. Used by the self-team daily
-  script (`scripts/run_daily_security_maintenance.sh`) to enforce
-  strict fence preservation. Recovery: re-run once with
-  `--shrink-policy=allow` (or `warn`), commit the resulting state,
-  then halt enforcement resumes on the next cycle.
+- `halt`: log the notice, hold back each shrinking/unreleased fence (leaving its
+  current body intact with no `.lost` sidecar for that fence; non-halting
+  fences in the same file still update, and any replaced shrinking fence in a
+  partially-halted file still writes its `.lost.<sid>.md.agentteams-bak`
+  sidecar), and list the file in `EmitResult.shrink_blocked` and on stderr
+  with `--shrink-allow <rel>:<sid>@<digest>` hints. When all changed fences in
+  a file (or a whole-body migration) are halted, the file is not written; each
+  held-back notice says `held back`. Unedited template-/brief-authoritative
+  fences with a recorded `fence_baseline` (for example, `github_management:
+  true -> false`) are released automatically with a `.lost` sidecar. A real run
+  with any blocked file exits 1; a `--dry-run` only previews and exits 0. Used
+  by the self-team daily script (`scripts/run_daily_security_maintenance.sh`) to
+  enforce strict fence preservation. Recovery: grant `--shrink-allow
+  <rel>:<sid>@<digest>` after review, or re-run once with `--shrink-policy=allow`
+  (or `warn`), commit the resulting state, then halt enforcement resumes on the
+  next cycle.
 - `allow`: suppress notices and write the smaller content silently.
   Intended only for that one-time recovery sequence after a
   legitimate upstream-driven shrink (e.g., a retired CVE feed
@@ -1560,6 +1571,8 @@ to check in the review: `references/authorized-verify-keys/README.md` ("Retiring
 
 Read-only. Verify this workspace's `.agentteams/toolchain-group.json` against `--output`'s governed team dir: the signature, the workspace binding (`repo:` from the git `origin`, which must be a github.com URL, and `team:` from `--team-id`, else the brief's `team_id`, else its slugified `project_name`; the brief is `--description`, else the project's own brief as fleet discovery finds it), HALTs on `s10-toolchain-group` and on any `s10-cooldown-exempt` action, the signed `derives_from` lineage (each parent an authentic authorizing decision in the governed log, its chain recorded and acyclic, and no unretracted HALT on it or any ancestor), and the recorded `sequence`. Prints the group a render would use. **Exit code:** `0` when it verifies and at least one member remains; `1` otherwise, including an ungoverned workspace (a render never applies the group there) and a group whose every member a HALT drops.
 
+**Full-clone requirement (linked worktrees refused):** `toolchain_group.read_document` reads `.agentteams/toolchain-group.json` via `trust_root_base.read_committed`, which rejects repositories whose `.git` entry is a file rather than a directory (linked worktrees, submodules, or redirected gitdirs). Because `--update`, `--update --merge --dry-run`, and `--check` also invoke `s10_exempt_gate` → `toolchain_group.read_document` (`agentteams/cli/generate.py`), running any of those commands from a linked worktree in a governed workspace carrying `.agentteams/toolchain-group.json` refuses the toolchain-group exemption and emits false Rule S-10 drift/notices; always run them from a full clone.
+
 ### `--verify-toolchain-pin`
 
 Read-only, fail-closed in every tier: Rule S-9's signed-tag check. It checks every `NAME=owner/repo@SHA` line in the lockfile that pins a first-party repository. Each of these sources **adds** repositories, and none removes one:
@@ -1852,7 +1865,7 @@ Statuses per `(workspace, target)`: `OK` (only fenced/generated regeneration), `
 
 **Safety:** fleet mode is non-destructive by construction. It is **merge-only** — `--overwrite`, `--prune`, `--migrate`, `--bridge-refresh`, and `--shrink-policy=allow` are rejected, and `.claude/` is only ever **bridge-merged**, never bridge-refreshed. Descriptor resolution prefers `.agentteams/brief.json` (then the root `brief.json`) over the thin `_build-description.json` stub. A brief with no `selected_archetypes` takes the stub's roster when it is loaded, so a fleet re-render keeps the agents the stub records (`agentteams/descriptor_union.py`, IM item 12).
 
-**Wave operator scripts:** multi-repository / mass-update operator scripts that orchestrate render, commit, push, and PR creation across a wave default to a **single upfront operator confirmation** for the entire wave rather than per-repository or per-phase prompts. Preserve all guardrails unchanged: agent-session refusal, interactive TTY, fail-closed input/SHA-256/CLI version verification before the confirmation prompt, holding `WARN`/`REVIEW`/`FAIL` targets for review rather than committing them blindly, and separate live operator approval per merge into `main` or `release/*`.
+**Operator scripts:** every operator-run shell script (handoff scripts, wave/batch update scripts, and standalone operator scripts) obeys the same non-interactive and single-approval contract: at most one upfront approval (running a non-destructive `sandbox_handoff` script with `confirm: false` is itself approval; prompting scripts ask a single upfront confirmation after fail-closed input, SHA-256, and CLI version verification), emit `export GIT_PAGER=cat PAGER=cat GH_PAGER=cat GIT_EDITOR=true EDITOR=true VISUAL=true GH_PROMPT_DISABLED=1` on its own standalone line right after `set -euo pipefail` (avoiding single-line `GIT_EDITOR=true git ...`), use `git --no-pager` for shown git output, pass `git commit -m` (or `-F`/`--no-edit`), pass every `gh` option on the command line, direct long output to a log, and verify the script with `python -m agentteams.sandbox_handoff check` (or `python -m agentteams.operator_script_check`) before `@security` review. Preserve all guardrails unchanged: agent-session refusal, interactive TTY for prompts, holding `WARN`/`REVIEW`/`FAIL`/`ERROR` targets for review rather than committing them blindly, and separate live operator approval per merge into `main` or `release/*`.
 
 ### `--fleet DIR`
 
@@ -2666,6 +2679,31 @@ python -m agentteams.doc_overlap --extract NAME PAGE [PAGE ...] [--yes]
 - Exit status: 0 clean, 1 new repetition under `--check`, 2 a refused or invalid request.
 - API and the rules for a refusal: [`doc_overlap`](api-reference/doc-overlap.md).
 
+## Operator Script Helpers
+
+Two module CLIs generate and statically validate operator-run shell scripts. Both have their own exit codes;
+the table under **Exit Codes** is for the `agentteams` CLI.
+
+```
+python -m agentteams.sandbox_handoff detect [--json]
+python -m agentteams.sandbox_handoff write SPEC.json [--root DIR] [--week YYYY-Www] [--overwrite] [--json]
+python -m agentteams.sandbox_handoff status SCRIPT_OR_LOG [--json]
+python -m agentteams.sandbox_handoff check PATH [PATH ...]
+python -m agentteams.operator_script_check FILE_OR_DIR [FILE_OR_DIR ...]
+```
+
+- **`sandbox_handoff`** detects sandbox markers (`detect`), renders and hash-signs reviewable handoff scripts
+  with the standalone non-interactive export block (`write`), reads execution outcomes (`status`), and
+  delegates script verification to `operator_script_check` (`check`).
+- **`operator_script_check`** statically checks generated or hand-authored operator scripts for `PROMPTS`
+  (at most one upfront prompt; flags interactive `git commit`), `PAGER`, `EDITOR`, and `VIEWER`
+  violations without executing them.
+- Exit status (`operator_script_check` / `sandbox_handoff check`): 0 when all scripts pass (or all findings
+  carry `# operator-script-check: allow <RULE> <reason>`), 1 on unallowed findings, 2 when arguments are
+  missing or a target cannot be resolved/read.
+- API: [`sandbox_handoff`](api-reference/sandbox-handoff.md) and
+  [`operator_script_check`](api-reference/operator-script-check.md).
+
 ## Exit Codes
 
 | Code | Meaning |
@@ -2694,6 +2732,10 @@ With `--enable-coord`: backfill an explicit `"team_id"` into the repository's br
 ### `--coord-status`
 
 Display a single-table fleet dashboard across `~/.agentteams/bus/*/` showing `new/` count and oldest age, `cur/` active leases, `dlq/` count, descriptor `team_id` health, and `coord-daemon` heartbeat status.
+
+### `--coord-backend-diff`
+
+Compare the Maildir bus (`~/.agentteams/bus/`) with its `bus.db` mirror, written when `AGENTTEAMS_COORD_BACKEND=dual`, by message id, state and every Protocol v2 field. Read-only: `bus.db` is opened `mode=ro` and never created. `--team-id ID` limits it to one team; `--json` prints the report as JSON. Exits `0` when they match, `1` when they differ (each differing id is named, with `missing-in-bus-db`, `missing-in-maildir` or `mismatch` and the fields that differ), and `2` when the comparison cannot run, for example under the `exclusive` profile. A `done` message that the purge removed from `bus.db` is counted as `purged_done`, not as a difference. Same as `python -m agentteams.coord backend-diff` ([`coord`](api-reference/coord.md)).
 
 ### `--coord-dashboard`
 

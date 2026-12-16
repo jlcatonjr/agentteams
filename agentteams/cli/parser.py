@@ -1139,9 +1139,10 @@ def _build_parser() -> argparse.ArgumentParser:
             "template change reaches an enriched fence; content added UNDER an "
             "existing heading (e.g. a new bold block inside a kept section) is not "
             "spliced and falls back to preserve; 'warn' writes the smaller "
-            "body and saves a .lost.<sid>.md.agentteams-bak recovery sidecar; 'halt' refuses the "
-            "whole-file write, lists the blocked file, writes no sidecar, and exits 1 on a real run; "
-            "'allow' writes silently. "
+            "body and saves a .lost.<sid>.md.agentteams-bak recovery sidecar; 'halt' holds back each "
+            "shrinking/unreleased fence (keeping its current body with no .lost sidecar for it) while "
+            "still updating non-halting fences in the file, records the file in shrink_blocked, and "
+            "exits 1 on a real run; 'allow' writes silently. "
             "Plan: references/plans/T2-D5-shrink-policy-2026-05-25.plan.md"
         ),
     )
@@ -1546,6 +1547,15 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="coord_watch",
         default=None,
         help="Tier A 0-token Maildir watcher for TEAM; exits 0 when new/ is non-empty.",
+    )
+    parser.add_argument(
+        "--coord-backend-diff",
+        action="store_true",
+        dest="coord_backend_diff",
+        default=False,
+        help="Compare the Maildir bus with its bus.db mirror (AGENTTEAMS_COORD_BACKEND=dual) by message id, "
+        "state and v2 fields; --team-id ID limits it to one team, --json prints JSON. Exits 0 when they "
+        "match, 1 naming each differing id, 2 when the comparison cannot run.",
     )
     parser.add_argument(
         "--multi-team",
