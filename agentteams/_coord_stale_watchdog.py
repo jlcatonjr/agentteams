@@ -145,6 +145,14 @@ def _read_provider_sessions(bus_dir: Path, team: str) -> list[dict[str, Any]]:
     return sessions
 
 
+def _has_open_watchdog_reminder(bus_dir: Path, team: str, subject: str) -> bool:
+    """Return True if ``<bus_dir>/<team>/new/`` already holds an unclaimed ``coord-watchdog`` reminder for *subject*."""
+    for _path, env in MaildirBackend(bus_dir, team).read_bucket("new"):
+        if str(env.get("from") or "") == "coord-watchdog" and str(env.get("subject") or "") == subject:
+            return True
+    return False
+
+
 def _deliver_stale_ping(
     bus_dir: Path,
     *,
@@ -222,9 +230,21 @@ def _deliver_stale_ping(
 
     # Cross-provider fallback (Claude Code, Codex, Goose, Copilot, or Antigravity without LS):
     # enqueue a C-4-safe reminder envelope so turn-boundary hooks / coord_inbox / runners deliver it.
+    # Deduplicate per (team, target_id) while an unclaimed reminder is already waiting in new/.
+    reminder_subject = f"[stale-session] Check & closeout: {target_id}"
+    if _has_open_watchdog_reminder(bus_dir, team, reminder_subject):
+        return {
+            "team": team,
+            "action": "stale-ping-dedup",
+            "target_id": target_id,
+            "provider": provider,
+            "delivery": "bus-reminder",
+            "pinged": False,
+            "deduped": True,
+        }
     reminder = get_backend(bus_dir, "coord-watchdog").enqueue(  # C1: the watchdog is the bound sender
         recipient=team,
-        subject=f"[stale-session] Check & closeout: {target_id}",
+        subject=reminder_subject,
         body=prompt,
         handoff_id=thread_key,
         correlation_id=thread_key,
@@ -309,7 +329,7 @@ def sweep_stale_sessions(
                 http_post=http_post,
                 current_ts=current_ts,
             )
-            if res.get("pinged"):
+            if res.get("pinged") or res.get("deduped"):
                 last_pings[ping_key] = current_ts
                 _coord_threads.touch_thread_heartbeat(bus_dir, team=team, thread_key=tkey, now=current_ts)
                 state_dirty = True
@@ -346,7 +366,7 @@ def sweep_stale_sessions(
                 http_post=http_post,
                 current_ts=current_ts,
             )
-            if res.get("pinged"):
+            if res.get("pinged") or res.get("deduped"):
                 last_pings[ping_key] = current_ts
                 state_dirty = True
             results.append(res)
@@ -392,7 +412,7 @@ def sweep_stale_sessions(
                     http_post=http_post,
                     current_ts=current_ts,
                 )
-                if res.get("pinged"):
+                if res.get("pinged") or res.get("deduped"):
                     last_pings[ping_key] = current_ts
                     state_dirty = True
                 results.append(res)

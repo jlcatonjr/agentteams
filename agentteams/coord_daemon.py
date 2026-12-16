@@ -35,6 +35,8 @@ DEFAULT_GRACE_SECONDS = 30.0
 DEFAULT_POLL_INTERVAL = 5.0
 DEFAULT_MAX_AUTO_TURNS = 3
 DEFAULT_WAKEUP_COOLDOWN_SECONDS = 60.0
+DEFAULT_WAKEUP_RETRY_SECONDS = 900.0
+DEFAULT_MAX_WAKEUP_ATTEMPTS = 3
 HEARTBEAT_FILENAME = ".daemon-heartbeat.json"
 TURN_STATE_FILENAME = ".daemon-turns.json"
 WAKEUP_STATE_FILENAME = "wakeups.json"
@@ -120,6 +122,31 @@ def _default_http_post(url: str, headers: dict[str, str], payload: dict[str, Any
         return 0, {"error": str(exc)}
 
 
+def _wakeup_entry_meta(raw: Any) -> tuple[float, int]:
+    """Normalize a ``wakeups.json['msg_ids'][msg_id]`` entry (legacy float or dict) to ``(last_ts, attempts)``."""
+    if isinstance(raw, dict):
+        return float(raw.get("last_ts") or 0.0), int(raw.get("attempts") or 1)
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return float(raw), 1
+    return 0.0, 0
+
+
+def _is_wakeup_suppressed(
+    raw: Any,
+    *,
+    now: float,
+    retry_seconds: float,
+    max_attempts: int,
+) -> bool:
+    """Return True when *msg_id* should stay suppressed (either within retry window or attempts exhausted)."""
+    last_ts, attempts = _wakeup_entry_meta(raw)
+    if attempts <= 0:
+        return False
+    if attempts >= max_attempts:
+        return True
+    return (now - last_ts) < retry_seconds
+
+
 def dispatch_idle_session_wakeup(
     bus_dir: Path,
     *,
@@ -129,6 +156,8 @@ def dispatch_idle_session_wakeup(
     thread_key: str = "",
     dry_run: bool = True,
     cooldown_seconds: float = DEFAULT_WAKEUP_COOLDOWN_SECONDS,
+    wakeup_retry_seconds: float = DEFAULT_WAKEUP_RETRY_SECONDS,
+    max_wakeup_attempts: int = DEFAULT_MAX_WAKEUP_ATTEMPTS,
     ls_address: str | None = None,
     csrf_token: str | None = None,
     http_post: Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
@@ -143,7 +172,13 @@ def dispatch_idle_session_wakeup(
     """
     current_ts = time.time() if now is None else now
     state = _read_wakeup_state(bus_dir)
-    if msg_id in state["msg_ids"]:
+    prev_entry = state["msg_ids"].get(msg_id)
+    if prev_entry is not None and _is_wakeup_suppressed(
+        prev_entry,
+        now=current_ts,
+        retry_seconds=wakeup_retry_seconds,
+        max_attempts=max_wakeup_attempts,
+    ):
         return {
             "team": team,
             "action": "wakeup-dedup",
@@ -205,6 +240,14 @@ def dispatch_idle_session_wakeup(
             "woken": False,
             "reason": "missing ANTIGRAVITY_LS_ADDRESS",
         }
+    if not session and ls_address is None:
+        return {
+            "team": team,
+            "action": "idle-wakeup-no-session",
+            "message_id": msg_id,
+            "woken": False,
+            "reason": "no active-session.json registered for team; refusing unanchored wakeup",
+        }
 
     poster = http_post or _default_http_post
     headers = {
@@ -244,7 +287,8 @@ def dispatch_idle_session_wakeup(
     woken = 200 <= status < 300
     created_conv_id = str((resp.get("conversation") or resp).get("id") or "").strip() if woken else ""
     if woken:
-        state["msg_ids"][msg_id] = current_ts
+        _, prev_attempts = _wakeup_entry_meta(prev_entry)
+        state["msg_ids"][msg_id] = {"last_ts": current_ts, "attempts": prev_attempts + 1}
         state["team_last_ts"][team] = current_ts
         _write_json_0600(_wakeup_state_path(bus_dir), state)
         if clean_thread:
@@ -489,7 +533,12 @@ def poll_once(
             selected_head = head
             selected_env = envelope
             selected_id = str(selected_env.get("id") or selected_head.stem)
-            if selected_id in woken_ids:
+            if selected_id in woken_ids and _is_wakeup_suppressed(
+                woken_ids[selected_id],
+                now=current_ts,
+                retry_seconds=DEFAULT_WAKEUP_RETRY_SECONDS,
+                max_attempts=DEFAULT_MAX_WAKEUP_ATTEMPTS,
+            ):
                 for cand in candidates[1:]:
                     if not cand.exists():
                         continue
@@ -497,7 +546,12 @@ def poll_once(
                     if str(cand_env.get("directive_id") or "").strip():
                         continue
                     cand_id = str(cand_env.get("id") or cand.stem)
-                    if cand_id in woken_ids:
+                    if cand_id in woken_ids and _is_wakeup_suppressed(
+                        woken_ids[cand_id],
+                        now=current_ts,
+                        retry_seconds=DEFAULT_WAKEUP_RETRY_SECONDS,
+                        max_attempts=DEFAULT_MAX_WAKEUP_ATTEMPTS,
+                    ):
                         continue
                     cand_age = max(0.0, current_ts - cand.stat().st_mtime)
                     if cand_age < grace_seconds:

@@ -215,9 +215,13 @@ class DualBackend(MaildirBackend):
         return res
 
     def claim(self, *, lease_seconds: int = 300, agent: str | None = None,
+              claimed_by_agent: str = "", instance_id: str = "",
               now: _dt.datetime | None = None) -> dict[str, Any] | None:
         """Claim from Maildir, then mirror the claimed envelope."""
-        res = super().claim(lease_seconds=lease_seconds, agent=agent, now=now)
+        res = super().claim(
+            lease_seconds=lease_seconds, agent=agent,
+            claimed_by_agent=claimed_by_agent, instance_id=instance_id, now=now,
+        )
         if res is not None:
             self._mirror("claim", [(self.team, str(res.get("id") or ""), "recipient")])
         return res
@@ -253,19 +257,26 @@ class DualBackend(MaildirBackend):
         return res
 
     def nack(self, *, msg_id: str, reason: str, retry_after_seconds: int = 0, permanent: bool = False,
+             agent: str = "", instance_id: str = "", force: bool = False,
              now: _dt.datetime | None = None) -> dict[str, Any]:
         """NACK in Maildir, then mirror the envelope and any dlq-bounce."""
-        res = super().nack(msg_id=msg_id, reason=reason, retry_after_seconds=retry_after_seconds,
-                           permanent=permanent, now=now)
+        res = super().nack(
+            msg_id=msg_id, reason=reason, retry_after_seconds=retry_after_seconds,
+            permanent=permanent, agent=agent, instance_id=instance_id, force=force, now=now,
+        )
         items = [(self.team, str(res.get("id") or msg_id), "recipient")]
         if res.get("bounced_to"):
             items.append((str(res["bounced_to"]), str(res.get("bounce_msg_id") or ""), "sender"))
         self._mirror("nack", items)
         return res
 
-    def renew(self, *, msg_id: str, extend_seconds: int = 300, now: _dt.datetime | None = None) -> dict[str, Any]:
+    def renew(self, *, msg_id: str, extend_seconds: int = 300, agent: str = "", instance_id: str = "",
+              force: bool = False, now: _dt.datetime | None = None) -> dict[str, Any]:
         """Renew the lease in Maildir, then mirror it."""
-        res = super().renew(msg_id=msg_id, extend_seconds=extend_seconds, now=now)
+        res = super().renew(
+            msg_id=msg_id, extend_seconds=extend_seconds,
+            agent=agent, instance_id=instance_id, force=force, now=now,
+        )
         self._mirror("renew", [(self.team, str(res.get("id") or msg_id), "recipient")])
         return res
 
