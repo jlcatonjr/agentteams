@@ -503,8 +503,69 @@ def _android_studio(root: Path, *, platform_name: str | None = None) -> tuple[li
     return lines, 0
 
 
+def _goose_recipe_grant_lines(root: Path, brief: dict, *, grant_expected: bool) -> list[str]:
+    """Flag Goose recipes on disk whose grants exceed ``# agentteams-declared-tools:`` or are fail-open."""
+    recipes_dir = root / ".goose" / "recipes"
+    if not (recipes_dir.is_dir() and not recipes_dir.is_symlink()):
+        return []
+
+    from agentteams.audit import _goose_operator_extensions
+    from agentteams.audit_agent_contract import _GOOSE_UNSCOPED_RECIPES
+    from agentteams.frameworks.goose_recipe_merge import goose_declared_exceeded
+    from agentteams.frameworks.goose_recipe_read import UNPARSED, recipe_extension_grants
+    from agentteams.frameworks.goose_tool_scoping import READFS_NAME, declared_from_marker
+
+    lines: list[str] = []
+    operator_extensions = _goose_operator_extensions(brief)
+    for path in sorted(recipes_dir.glob("*.yaml")):
+        if not path.is_file() or path.is_symlink():
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if not re.search(r"^version:\s", text, re.MULTILINE):
+            continue
+        declared = declared_from_marker(text)
+        ext_list = recipe_extension_grants(text)
+        problems: list[str] = []
+        if declared is not None:
+            if ext_list is None:
+                problems.append("extensions is missing, empty, or null (fail-open)")
+            else:
+                problems.extend(
+                    goose_declared_exceeded(ext_list, declared, operator_extensions.get(path.stem, frozenset()))
+                )
+        elif grant_expected:
+            if path.name == "team-builder.yaml":
+                if ext_list is None:
+                    problems.append("extensions is missing, empty, or null (fail-open)")
+                else:
+                    grants = {
+                        item["name"]: item.get("available_tools")
+                        for item in ext_list
+                        if isinstance(item, dict) and item.get("name")
+                    }
+                    if ("developer" in grants and grants["developer"] is None) or UNPARSED in grants:
+                        problems.append("developer is unscoped (missing available_tools)")
+                    if READFS_NAME not in grants:
+                        problems.append("agentteams_readfs extension is missing")
+            elif path.name not in _GOOSE_UNSCOPED_RECIPES:
+                if ext_list is None:
+                    problems.append("extensions is missing, empty, or null (fail-open)")
+                elif any(
+                    isinstance(item, dict)
+                    and item.get("name") in ("developer", UNPARSED)
+                    and item.get("available_tools") is None
+                    for item in ext_list
+                ):
+                    problems.append("developer is unscoped (missing available_tools)")
+        if problems:
+            lines.append(
+                f"  !  WARN .goose/recipes/{path.name} has widened tool grants ({'; '.join(problems)})"
+            )
+    return lines
+
+
 def _hardening_regressions(root: Path, brief: dict) -> tuple[list[str], int]:
-    """Flag lost control-plane denies or widened Goose team-builder tool grants on disk."""
+    """Flag lost control-plane denies or widened Goose recipe tool grants on disk."""
     lines: list[str] = []
     cpp_expected = (
         brief.get("write_policy") == "orchestrator-only"
@@ -576,26 +637,7 @@ def _hardening_regressions(root: Path, brief: dict) -> tuple[list[str], int]:
         brief.get("goose_tool_scoping") == "grant"
         or brief.get("write_policy") == "orchestrator-only"
     )
-    if grant_expected:
-        tb = root / ".goose" / "recipes" / "team-builder.yaml"
-        if tb.is_file() and not tb.is_symlink():
-            from agentteams.frameworks.goose_recipe_read import recipe_extension_grants
-
-            grants = {
-                item["name"]: item.get("available_tools")
-                for item in (recipe_extension_grants(tb.read_text(encoding="utf-8", errors="replace")) or [])
-                if isinstance(item, dict) and item.get("name")
-            }
-            problems: list[str] = []
-            if "developer" in grants and grants["developer"] is None:
-                problems.append("developer is unscoped (missing available_tools)")
-            if "agentteams_readfs" not in grants:
-                problems.append("agentteams_readfs extension is missing")
-            if problems:
-                lines.append(
-                    f"  !  WARN .goose/recipes/team-builder.yaml has widened tool grants "
-                    f"({'; '.join(problems)})"
-                )
+    lines.extend(_goose_recipe_grant_lines(root, brief, grant_expected=grant_expected))
     return lines, 0
 
 

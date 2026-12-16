@@ -1,0 +1,8 @@
+{
+  "patch_id": "ad631109c697f9a35a54d596e2a71d534c765fbf",
+  "commit": "820a89d1ac93bd6d7e50e882336a223ab31d4897",
+  "subject": "fix(goose,doctor): refuse widening Goose recipe grants on merge and flag scoped widening",
+  "impact": "2 symbols added, 1 symbols changed",
+  "note": "Reviewed: added goose_declared_exceeded and preserve_goose_recipe_grants to agentteams.frameworks.goose_recipe_merge.__all__; callers in agentteams/_hardening_merge.py and agentteams/doctor.py verified and covered by tests/test_hardening_merge_and_doctor.py",
+  "recorded_at": "2026-12-16T13:50:48Z"
+}
