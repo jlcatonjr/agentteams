@@ -25,7 +25,15 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
-from agentteams import _coord_backend, _coord_bus, _coord_dispatch, _coord_stale_watchdog, _coord_threads
+from agentteams import (
+    _coord_backend,
+    _coord_bus,
+    _coord_dispatch,
+    _coord_fallback_runner,
+    _coord_runtime,
+    _coord_stale_watchdog,
+    _coord_threads,
+)
 from agentteams._coord_backend import MaildirBackend
 from agentteams._coord_team_discovery import default_teams_file, load_team_roots_file
 
@@ -37,6 +45,8 @@ DEFAULT_MAX_AUTO_TURNS = 3
 DEFAULT_WAKEUP_COOLDOWN_SECONDS = 60.0
 DEFAULT_WAKEUP_RETRY_SECONDS = 900.0
 DEFAULT_MAX_WAKEUP_ATTEMPTS = 3
+DEFAULT_ERROR_BACKOFF_BASE_SECONDS = 30.0
+DEFAULT_ERROR_BACKOFF_MAX_SECONDS = 900.0
 HEARTBEAT_FILENAME = ".daemon-heartbeat.json"
 TURN_STATE_FILENAME = ".daemon-turns.json"
 WAKEUP_STATE_FILENAME = "wakeups.json"
@@ -93,19 +103,47 @@ def read_active_session(bus_dir: Path, team: str) -> dict[str, Any] | None:
 def _read_wakeup_state(bus_dir: Path) -> dict[str, Any]:
     path = _wakeup_state_path(bus_dir)
     if not path.is_file() or path.is_symlink():
-        return {"msg_ids": {}, "team_last_ts": {}}
+        return {"msg_ids": {}, "team_last_ts": {}, "error_backoff": {}}
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(raw, dict):
             msg_ids = raw.get("msg_ids")
             team_last_ts = raw.get("team_last_ts")
+            err_backoff = raw.get("error_backoff")
             return {
                 "msg_ids": msg_ids if isinstance(msg_ids, dict) else {},
                 "team_last_ts": team_last_ts if isinstance(team_last_ts, dict) else {},
+                "error_backoff": err_backoff if isinstance(err_backoff, dict) else {},
             }
     except (OSError, ValueError) as exc:
         _LOG.debug("unreadable wakeup state %s: %s", path, exc)
-    return {"msg_ids": {}, "team_last_ts": {}}
+    return {"msg_ids": {}, "team_last_ts": {}, "error_backoff": {}}
+
+
+def _error_backoff_remaining(state: dict[str, Any], msg_id: str, *, now: float) -> float:
+    entry = (state.get("error_backoff") or {}).get(msg_id)
+    if not isinstance(entry, dict):
+        return 0.0
+    next_ts = float(entry.get("next_ts") or 0.0)
+    return max(0.0, next_ts - now)
+
+
+def _record_error_backoff(
+    bus_dir: Path,
+    state: dict[str, Any],
+    msg_id: str,
+    *,
+    now: float,
+    base_seconds: float = DEFAULT_ERROR_BACKOFF_BASE_SECONDS,
+    max_seconds: float = DEFAULT_ERROR_BACKOFF_MAX_SECONDS,
+) -> float:
+    err_map = state.setdefault("error_backoff", {})
+    prev = err_map.get(msg_id)
+    count = int(prev.get("count", 0)) if isinstance(prev, dict) else 0
+    delay = min(max_seconds, base_seconds * (2 ** min(count, 5)))
+    err_map[msg_id] = {"count": count + 1, "last_ts": now, "next_ts": now + delay}
+    _write_json_0600(_wakeup_state_path(bus_dir), state)
+    return delay
 
 
 def _default_http_post(url: str, headers: dict[str, str], payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -161,14 +199,18 @@ def dispatch_idle_session_wakeup(
     ls_address: str | None = None,
     csrf_token: str | None = None,
     http_post: Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
+    workspace_root: Path | None = None,
+    fallback_runner: list[str] | None = None,
+    fallback_max_concurrent: int = _coord_fallback_runner.DEFAULT_FALLBACK_MAX_CONCURRENT,
+    fallback_popen: Callable[..., Any] | None = None,
     now: float | None = None,
 ) -> dict[str, Any]:
-    """Trigger a C-4-safe idle-session wakeup via Antigravity ``ConversationService``.
+    """Trigger a C-4-safe idle-session wakeup via Antigravity ``ConversationService`` (or headless fallback).
 
-    Enforces 1-wakeup-per-``msg_id`` deduplication, per-team cooldown in ``0o600``
-    ``wakeups.json``, and persistent task-owner routing via ``active-threads.json`` (P5)
-    so follow-up messages on an active thread route to the existing persistent session
-    instead of spawning duplicate conversations. Never inlines message subject or body.
+    Enforces 1-wakeup-per-``msg_id`` deduplication, per-team cooldown and error backoff in
+    ``0o600`` ``wakeups.json``, host-wide runtime endpoint resolution via ``.agy-runtime.json``,
+    and persistent task-owner routing via ``active-threads.json`` (P5). Never inlines message
+    subject or body.
     """
     current_ts = time.time() if now is None else now
     state = _read_wakeup_state(bus_dir)
@@ -184,6 +226,15 @@ def dispatch_idle_session_wakeup(
             "action": "wakeup-dedup",
             "message_id": msg_id,
             "woken": False,
+        }
+    backoff_rem = _error_backoff_remaining(state, msg_id, now=current_ts)
+    if backoff_rem > 0.0:
+        return {
+            "team": team,
+            "action": "wakeup-error-backoff",
+            "message_id": msg_id,
+            "woken": False,
+            "retry_in_seconds": round(backoff_rem, 2),
         }
     clean_thread = thread_key.strip()
     if clean_thread:
@@ -210,10 +261,15 @@ def dispatch_idle_session_wakeup(
         }
 
     session = read_active_session(bus_dir, team) or {}
-    resolved_ls = (ls_address or str(session.get("ls_address") or "") or os.environ.get("ANTIGRAVITY_LS_ADDRESS", "")).strip()
-    resolved_csrf = (csrf_token if csrf_token is not None else os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "")).strip()
+    resolved_ls, resolved_csrf, project_id = _coord_runtime.resolve_wakeup_endpoint(
+        bus_dir,
+        team=team,
+        session=session,
+        ls_address=ls_address,
+        csrf_token=csrf_token,
+        now=current_ts,
+    )
     conv_id = str(session.get("conversation_id") or "").strip()
-    project_id = str(session.get("project_id") or "").strip()
     prompt = (
         _coord_threads.build_persistent_wakeup_prompt(msg_id, team, to_agent=to_agent, thread_key=clean_thread)
         if clean_thread
@@ -229,10 +285,42 @@ def dispatch_idle_session_wakeup(
             "dry_run": True,
             "conversation_id": conv_id,
             "ls_address": resolved_ls,
+            "project_id": project_id,
             "prompt": prompt,
         }
 
+    def _try_fallback(reason: str, *, http_status: int = 0) -> dict[str, Any] | None:
+        if not fallback_runner or workspace_root is None:
+            return None
+        resolved_cmd = _coord_fallback_runner.resolve_fallback_runner(fallback_runner)
+        if not resolved_cmd:
+            return None
+        fb = _coord_fallback_runner.spawn_headless_fallback(
+            bus_dir,
+            team=team,
+            workspace_root=workspace_root,
+            msg_id=msg_id,
+            prompt=prompt,
+            runner_cmd=resolved_cmd,
+            to_agent=to_agent,
+            dry_run=dry_run,
+            max_concurrent=fallback_max_concurrent,
+            popen_fn=fallback_popen,
+            now=current_ts,
+        )
+        if fb.get("woken"):
+            _, prev_attempts = _wakeup_entry_meta(prev_entry)
+            state["msg_ids"][msg_id] = {"last_ts": current_ts, "attempts": prev_attempts + 1}
+            state["team_last_ts"][team] = current_ts
+            state.get("error_backoff", {}).pop(msg_id, None)
+            _write_json_0600(_wakeup_state_path(bus_dir), state)
+        return {**fb, "fallback_reason": reason, **({"http_status": http_status} if http_status else {})}
+
     if not resolved_ls:
+        fb_res = _try_fallback("missing ANTIGRAVITY_LS_ADDRESS")
+        if fb_res is not None:
+            return fb_res
+        _record_error_backoff(bus_dir, state, msg_id, now=current_ts)
         return {
             "team": team,
             "action": "idle-wakeup-error",
@@ -240,7 +328,10 @@ def dispatch_idle_session_wakeup(
             "woken": False,
             "reason": "missing ANTIGRAVITY_LS_ADDRESS",
         }
-    if not session and ls_address is None:
+    if not session and ls_address is None and not project_id:
+        fb_res = _try_fallback("no active-session.json registered for team")
+        if fb_res is not None:
+            return fb_res
         return {
             "team": team,
             "action": "idle-wakeup-no-session",
@@ -248,6 +339,10 @@ def dispatch_idle_session_wakeup(
             "woken": False,
             "reason": "no active-session.json registered for team; refusing unanchored wakeup",
         }
+    if not project_id and fallback_runner and workspace_root is not None:
+        fb_res = _try_fallback("missing project_id for Antigravity workspace anchoring")
+        if fb_res is not None:
+            return fb_res
 
     poster = http_post or _default_http_post
     headers = {
@@ -290,6 +385,7 @@ def dispatch_idle_session_wakeup(
         _, prev_attempts = _wakeup_entry_meta(prev_entry)
         state["msg_ids"][msg_id] = {"last_ts": current_ts, "attempts": prev_attempts + 1}
         state["team_last_ts"][team] = current_ts
+        state.get("error_backoff", {}).pop(msg_id, None)
         _write_json_0600(_wakeup_state_path(bus_dir), state)
         if clean_thread:
             _coord_threads.register_thread_session(
@@ -301,6 +397,11 @@ def dispatch_idle_session_wakeup(
                 initial_msg_id=msg_id,
                 now=current_ts,
             )
+    else:
+        fb_res = _try_fallback(f"antigravity http_status={status}", http_status=status)
+        if fb_res is not None:
+            return fb_res
+        _record_error_backoff(bus_dir, state, msg_id, now=current_ts)
     return {
         "team": team,
         "action": "idle-wakeup" if woken else "idle-wakeup-error",
@@ -464,6 +565,9 @@ def poll_once(
     idle_wakeup: bool = False,
     wakeup_cooldown_seconds: float = DEFAULT_WAKEUP_COOLDOWN_SECONDS,
     wakeup_http_post: Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
+    fallback_runner: list[str] | None = None,
+    fallback_max_concurrent: int = _coord_fallback_runner.DEFAULT_FALLBACK_MAX_CONCURRENT,
+    fallback_popen: Callable[..., Any] | None = None,
     stale_watchdog: bool = False,
     stale_session_seconds: float = _coord_stale_watchdog.DEFAULT_STALE_SESSION_SECONDS,
     stale_sweep_interval_seconds: float = _coord_stale_watchdog.DEFAULT_STALE_SWEEP_INTERVAL_SECONDS,
@@ -569,6 +673,10 @@ def poll_once(
                 dry_run=dry_run,
                 cooldown_seconds=wakeup_cooldown_seconds,
                 http_post=wakeup_http_post,
+                workspace_root=root,
+                fallback_runner=fallback_runner,
+                fallback_max_concurrent=fallback_max_concurrent,
+                fallback_popen=fallback_popen,
                 now=current_ts,
             )
             results.append(w_res)
@@ -638,6 +746,7 @@ def generate_launchd_plist(
     grace_seconds: float = DEFAULT_GRACE_SECONDS,
     poll_interval: float = DEFAULT_POLL_INTERVAL,
     idle_wakeup: bool = False,
+    fallback_runner: list[str] | None = None,
     stale_watchdog: bool = True,
     execute: bool = False,
 ) -> str:
@@ -648,6 +757,10 @@ def generate_launchd_plist(
     extra_args = ""
     if idle_wakeup:
         extra_args += "\n    <string>--idle-wakeup</string>"
+    if fallback_runner:
+        extra_args += "\n    <string>--fallback-runner</string>"
+        for tok in fallback_runner:
+            extra_args += f"\n    <string>{tok}</string>"
     if stale_watchdog:
         extra_args += "\n    <string>--stale-watchdog</string>"
     if execute:
@@ -709,6 +822,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Wake idle Antigravity sessions via ConversationService when unsigned peer messages exceed --grace-seconds",
     )
     ap.add_argument(
+        "--fallback-runner",
+        nargs="+",
+        default=None,
+        help="Headless fallback runner when Antigravity wakeup is unavailable (e.g. 'auto' or 'claude -p')",
+    )
+    ap.add_argument(
         "--wakeup-cooldown",
         type=float,
         default=DEFAULT_WAKEUP_COOLDOWN_SECONDS,
@@ -745,6 +864,7 @@ def main(argv: list[str] | None = None) -> int:
                 grace_seconds=args.grace_seconds,
                 poll_interval=args.poll_interval,
                 idle_wakeup=args.idle_wakeup,
+                fallback_runner=args.fallback_runner,
                 stale_watchdog=args.stale_watchdog or True,
                 execute=args.execute,
             )
@@ -766,6 +886,7 @@ def main(argv: list[str] | None = None) -> int:
             quarantine_unsigned=args.quarantine_unsigned,
             idle_wakeup=args.idle_wakeup,
             wakeup_cooldown_seconds=args.wakeup_cooldown,
+            fallback_runner=args.fallback_runner,
             stale_watchdog=args.stale_watchdog,
             stale_session_seconds=max(60.0, args.stale_hours * 3600.0),
             stale_sweep_interval_seconds=max(10.0, args.stale_check_interval),

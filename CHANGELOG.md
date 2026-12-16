@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added / Fixed (resilient coord-daemon wakeup, host-wide Antigravity runtime, and headless fallback — #788)
+
+- **Host-wide Antigravity runtime & project anchoring (`agentteams/_coord_runtime.py`, `agentteams/coord_agy_hook.py`, `agentteams/mcp_servers/coord.py`, `agentteams/_coord_stale_watchdog.py`):** Publishes `0o600` `.agy-runtime.json` (`ls_address` + ephemeral `csrf_token`, cleared on port change) and `team-projects.json` (`project_id`) so `launchd` wakeups survive reboots and workspace restarts.
+- **Provider-agnostic headless fallback runner & error backoff (`agentteams/_coord_fallback_runner.py`, `agentteams/coord_daemon.py`):** Adds `--fallback-runner auto` (least-privilege `--allowedTools` for `mcp__agentteams-coord__*` + `Read,Glob,Grep`, per-team single-flight PID lock, global `max_concurrent=2` cap, C-4 static prompts) and exponential `wakeups.json` error backoff (`30s`–`900s`).
+
 ### Added / Fixed (coordination bus reliability, two-level agent identity, and template integration — #787)
 
 - **Bus reliability & watchdog loop prevention (`agentteams/_coord_stale_watchdog.py`, `agentteams/coord_daemon.py`):** Deduplicates unclaimed `coord-watchdog` reminders per `(team, target_id)`, blocks unanchored idle-session wakeups (`idle-wakeup-no-session`), bounds wakeup retries (`wakeup_retry_seconds=900.0`, `max_wakeup_attempts=3`), and logs daemon wakeup/dispatch errors to `stderr`.
