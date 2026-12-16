@@ -333,7 +333,8 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="hydrate_local_db",
         help=(
             "(Re)build .agentteams/local.db, a disposable SQLite full-text copy of the memory "
-            "index's git-tracked sources, and exit. --query-index and the recall MCP server use it "
+            "index's sources (gitignored work summaries included), and exit. Refuses unless git ignores "
+            ".agentteams/local.db*. --query-index and the recall MCP server use it "
             "while it matches the sources, and references/memory-index.json otherwise. POSIX only. "
             "With --dry-run it writes nothing."
         ),

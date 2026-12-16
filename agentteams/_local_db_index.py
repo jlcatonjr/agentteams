@@ -1,22 +1,27 @@
 """_local_db_index.py — the memory-index search through ``local.db`` (Phase 2 PR-6).
 
-:func:`hydrate` fills ``<project>/.agentteams/local.db`` from the memory index's own source files, keeping
-only those git tracks, and :func:`search` answers a lexical query from it. ``local.db`` is disposable: the
-committed ``references/memory-index.json`` stays the fallback for every case this module cannot answer.
+:func:`hydrate` fills ``<project>/.agentteams/local.db`` from the memory index's own source files, and
+:func:`search` answers a lexical query from it. Some sources (``workSummaries/``) are gitignored, so the
+database can hold text git does not: it must itself be ignored, and hydration refuses when git does not confirm
+that (:func:`verify_git_ignored`). ``references/memory-index.json`` stays the fallback for every case this
+module cannot answer.
 
 **Writers and readers are separate (C4).** Only :func:`hydrate` writes. :func:`search` opens the database
 ``mode=ro`` and never creates, hydrates or repairs anything. Hydration leaves the file in rollback-journal
 mode, because reading a WAL database makes SQLite create ``-wal``/``-shm`` files; a WAL database without
 them is not read at all.
 
+**The database only ranks.** A hit's title, snippet and paragraphs are extracted from its source file during
+the query, from the same bytes whose hash is compared, and its path must be a current source. Rows planted in
+the database can change the order and the scores of the hits, never their text.
+
 **Staleness is checked on every query, by content.** The set of current source paths must equal the set
 recorded at hydration, and each file's SHA-256 must equal the recorded one. Timestamps are not used. Any
-difference (a source edited, added, removed or newly excluded) gives a reason instead of hits, and the
-caller uses the JSON index. A source git does not track is never hydrated, so it counts as missing too:
-the JSON index may hold it, and dropping it silently would lose results.
+difference gives a reason instead of hits, and the caller uses the JSON index. A reason never quotes the
+database's text.
 
-**C6.** A file holding an encrypted envelope is recorded by hash only; none of its text is indexed.
-Hits are Tier-6 read content, like every memory-index hit (C-4).
+**C6.** A file holding an encrypted envelope is recorded by hash only; none of its text is indexed or
+returned. Hits are Tier-6 read content, like every memory-index hit (C-4).
 """
 
 from __future__ import annotations
@@ -32,18 +37,22 @@ import subprocess
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from agentteams import memory_index as mi
 from agentteams._local_db import (
-    DEFAULT_LOCAL_DB_REL, SIDECAR_SUFFIXES, UnsafeDatabasePathError, build_fts_match_query, open_local_db,
-    open_local_db_readonly, table_exists, verify_ancestors,
+    DEFAULT_LOCAL_DB_REL, QUARANTINE_SUFFIX, SIDECAR_SUFFIXES, UnsafeDatabasePathError, build_fts_match_query,
+    header_is_damaged, open_local_db, open_local_db_readonly, purge_quarantine, quarantine_database, table_exists,
+    verify_ancestors,
 )
 
 #: Bumped when the hydrated rows change meaning; any other recorded value is stale.
-LOCAL_INDEX_FORMAT = "fts5-memory-v1"
-#: Seconds allowed for the one ``git ls-files`` call of a hydration.
+LOCAL_INDEX_FORMAT = "fts5-memory-v2"
+#: Covers the database, its sidecars and the quarantine files.
+GITIGNORE_PATTERN = ".agentteams/local.db*"
+#: Seconds allowed for a hydration's ``git ls-files`` call.
 _GIT_TIMEOUT_S = 30
 #: Documents FTS5 ranks first that are then rescored (more when *k* is larger).
 _MIN_CANDIDATES = 20
@@ -62,15 +71,15 @@ class HydrateResult:
         db_path: The database written.
         indexed: Documents in the full-text index.
         encrypted: Files recorded by hash only because they hold encrypted content (C6).
-        untracked: Project-relative sources left out because git does not track them.
-        recreated: True when a corrupt database was deleted and built again.
+        quarantined: Where a corrupt database was set aside, or ``None``.
+        purged: True when quarantine files were deleted because a source was removed or excluded.
     """
 
     db_path: Path
     indexed: int
     encrypted: int
-    untracked: tuple[str, ...]
-    recreated: bool
+    quarantined: Path | None
+    purged: bool
 
 
 @dataclass(frozen=True)
@@ -100,137 +109,190 @@ def local_db_path(root: Path) -> Path:
     return Path(os.path.abspath(root)) / DEFAULT_LOCAL_DB_REL
 
 
-def _tracked_files(root: Path) -> set[str]:
-    """Project-relative paths of the files git tracks under *root*; raises ``RuntimeError`` without an answer."""
-    from agentteams.git_exec import run_git, scrubbed_env
+def collect_sources(manifest: dict[str, Any], output_dir: Path) -> list[Path]:
+    """The memory index's sources, as ``--refresh-index`` collects them, less unsafe symlinks.
 
-    try:
-        proc = run_git(root, "ls-files", "-z", hardened=True, env=scrubbed_env(), timeout=_GIT_TIMEOUT_S, text=False)
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise RuntimeError(f"could not run git ({type(exc).__name__})") from exc
-    if proc.returncode != 0:
-        detail = proc.stderr.decode("utf-8", "replace").strip().splitlines()
-        raise RuntimeError(f"git ls-files failed: {detail[0] if detail else f'exit {proc.returncode}'}")
-    return {os.fsdecode(rel) for rel in proc.stdout.split(b"\0") if rel}
+    The path filters (gitignore, ``memory_index_exclude``) see a symlink's own name. Here its target must also
+    stay inside the project and pass the exclude list; :func:`agentteams.memory_index_surfaces.drop_gitignored`
+    has already put the target through the ignore rules. Hydration and queries both use this list.
 
+    Args:
+        manifest: The team manifest, or a mapping with its ``memory_index_*`` keys and ``existing_project_path``.
+        output_dir: The team's agents directory.
 
-def _split_tracked(root: Path, sources: Iterable[Path]) -> tuple[list[tuple[str, Path]], list[str]]:
-    """``(tracked (stored path, file) pairs, untracked stored paths)``; a symlink's target must be tracked as well."""
-    tracked = _tracked_files(root)
-    real_root = Path(os.path.realpath(root))
-    kept: list[tuple[str, Path]] = []
-    left_out: list[str] = []
-    for path in dict.fromkeys(sources):
-        rel = mi.store_path(path, root)
+    Returns:
+        The source files, in index order, without repeats.
+    """
+    from agentteams.cli.artifacts import _memory_index_root, _memory_index_sources
+
+    real_root = Path(os.path.realpath(_memory_index_root(manifest, output_dir)))
+    exclude = manifest.get("memory_index_exclude")
+    kept = []
+    for path in dict.fromkeys(_memory_index_sources(manifest, output_dir)):
         target = Path(os.path.realpath(path))
-        ok = rel in tracked and target.is_relative_to(real_root) and str(target.relative_to(real_root)) in tracked
-        if ok:
-            kept.append((rel, path))
-        else:
-            left_out.append(rel)
-    return kept, left_out
+        if target.is_relative_to(real_root) and (
+                not isinstance(exclude, list) or mi.apply_memory_index_exclude([target], real_root, exclude)):
+            kept.append(path)
+    return kept
 
 
-def _store(conn: sqlite3.Connection, sources: list[tuple[str, Path]], now: float) -> tuple[int, int]:
+def verify_git_ignored(root: Path) -> None:
+    """Refuse unless git confirms every file a hydration may leave behind is ignored and untracked.
+
+    The database holds text from sources git does not track, so it must not be committable. No answer is a
+    refusal.
+
+    Args:
+        root: The project root.
+
+    Raises:
+        RuntimeError: If git does not answer, the folder is not in a repository, or any name (the database, its
+            sidecars, the quarantine files) is tracked or not ignored.
+    """
+    from agentteams.git_exec import run_git, scrubbed_env
+    from agentteams.memory_index_surfaces import _git_ignored
+
+    db = DEFAULT_LOCAL_DB_REL.as_posix()
+    names = [base + suffix for base in (db, db + QUARANTINE_SUFFIX) for suffix in ("", *SIDECAR_SUFFIXES)]
+    advice = f"add `{GITIGNORE_PATTERN}` to .gitignore"
+    ignored, problem, not_a_repo = _git_ignored(root, names)
+    if not_a_repo:
+        raise RuntimeError("this folder is not in a git repository, so git cannot confirm that local.db is "
+                           f"ignored; run `git init` and {advice}")
+    if problem:
+        raise RuntimeError(f"git did not confirm that local.db is ignored ({problem}); {advice}")
+    try:
+        proc = run_git(root, "ls-files", "-z", "--", *names, hardened=True, env=scrubbed_env(),
+                       timeout=_GIT_TIMEOUT_S, text=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError(f"git did not confirm that local.db is untracked ({type(exc).__name__})") from exc
+    if proc.returncode != 0:
+        raise RuntimeError(f"git did not confirm that local.db is untracked (exit {proc.returncode})")
+    if tracked := [os.fsdecode(n) for n in proc.stdout.split(b"\0") if n]:
+        raise RuntimeError(f"git tracks {tracked[0]}; run `git rm --cached {tracked[0]}` and {advice}")
+    if exposed := [n for n in names if n not in ignored]:
+        raise RuntimeError(f"git does not ignore {exposed[0]}; {advice}")
+
+
+def _read(path: Path) -> tuple[str, str | None]:
+    """``(SHA-256 of the bytes, their text)`` from one read; ``("", None)`` when unreadable, no text when not UTF-8."""
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        _LOG.debug("local.db: %s is unreadable: %s", path, exc)
+        return "", None
+    digest = hashlib.sha256(raw).hexdigest()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        _LOG.debug("local.db: %s is not UTF-8: %s", path, exc)
+        return digest, None
+    return digest, text.replace("\r\n", "\n").replace("\r", "\n")  # as read_text does for the JSON index
+
+
+def _document(rel: str, path: Path, text: str | None, doc_id: int) -> tuple[str, dict[str, Any] | None]:
+    """``(status, document)`` for one source, by the JSON index's own extraction; encrypted text gives no document."""
+    if text is None:
+        return _EMPTY, None
+    if _ENCRYPTED_RE.search(text):
+        return _ENCRYPTED, None
+    built = mi._index_document(doc_id, rel, path.name, text, jsonl=mi._is_jsonl(path.name), source_mtime=0.0)
+    return (_INDEXED, built[0]) if built else (_EMPTY, None)
+
+
+def _store(conn: sqlite3.Connection, root: Path, sources: list[Path], now: float) -> tuple[int, int]:
     """Replace every hydrated row in the open transaction; return ``(indexed, encrypted)``."""
     for table in ("fts_corpus", "fts_docs", "fts_sources", "fts_meta"):
         conn.execute(f"DELETE FROM {table}")
     doc_id = encrypted = 0
-    for rel, path in sources:
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as exc:
-            _LOG.warning("local.db: %s is unreadable (%s); its text is not indexed", rel, type(exc).__name__)
-            _add_source(conn, rel, None, "", _EMPTY)
+    for path in sources:
+        rel = mi.store_path(path, root)
+        digest, text = _read(path)
+        if text is None:
+            _LOG.warning("local.db: %s cannot be read as UTF-8; its text is not indexed", rel)
+        status, doc = _document(rel, path, text, doc_id)
+        encrypted += status == _ENCRYPTED
+        conn.execute("INSERT INTO fts_sources (rel_path, doc_id, source_hash, status, length) VALUES (?, ?, ?, ?, ?)",
+                     (rel, doc_id if doc else None, digest, status, doc["length"] if doc else 0))
+        if doc is None or text is None:
             continue
-        text_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()  # of the text read here, not a second read
-        if _ENCRYPTED_RE.search(text):
-            encrypted += 1
-            _add_source(conn, rel, None, text_hash, _ENCRYPTED)
-            continue
-        jsonl = mi._is_jsonl(path.name)
-        built = mi._index_document(doc_id, rel, path.name, text, jsonl=jsonl, source_mtime=0.0)
-        if built is None:
-            _add_source(conn, rel, None, text_hash, _EMPTY)
-        else:
-            doc = built[0]
-            body = "\n".join(mi._record_texts(text)) if jsonl else text
-            _add_source(conn, rel, doc_id, text_hash, _INDEXED, doc)
-            # The body is stored once, in fts_corpus; fts_docs keeps the catalogue row export_memory_json lists.
-            conn.execute("INSERT INTO fts_docs (doc_id, rel_path, title, updated_at) VALUES (?, ?, ?, ?)",
-                         (str(doc_id), rel, doc["title"], now))
-            conn.execute("INSERT INTO fts_corpus (rowid, doc_id, rel_path, title, body) VALUES (?, ?, ?, ?, ?)",
-                         (doc_id, str(doc_id), rel, doc["title"], body))
-            doc_id += 1
+        body = "\n".join(mi._record_texts(text)) if mi._is_jsonl(path.name) else text
+        # The body is stored once, in fts_corpus; fts_docs keeps the catalogue row export_memory_json lists.
+        conn.execute("INSERT INTO fts_docs (doc_id, rel_path, title, updated_at) VALUES (?, ?, ?, ?)",
+                     (str(doc_id), rel, doc["title"], now))
+        conn.execute("INSERT INTO fts_corpus (rowid, doc_id, rel_path, title, body) VALUES (?, ?, ?, ?, ?)",
+                     (doc_id, str(doc_id), rel, doc["title"], body))
+        doc_id += 1
     conn.execute("INSERT INTO fts_corpus (fts_corpus) VALUES ('optimize')")
     conn.executemany("INSERT INTO fts_meta (key, value) VALUES (?, ?)", [
         ("format", LOCAL_INDEX_FORMAT), ("hydrated_at", mi._utc_now_iso()), ("documents", str(doc_id))])
     return doc_id, encrypted
 
 
-def _add_source(conn: sqlite3.Connection, rel: str, doc_id: int | None, source_hash: str, status: str,
-                doc: dict[str, Any] | None = None) -> None:
-    doc = doc or {}
-    conn.execute(
-        "INSERT INTO fts_sources (rel_path, doc_id, source_hash, status, length, snippet, paragraphs_json) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (rel, doc_id, source_hash, status, doc.get("length", 0), doc.get("snippet", ""),
-         json.dumps(doc.get("paragraphs", []))))
-
-
 def _is_corrupt(exc: sqlite3.Error) -> bool:
     return str(getattr(exc, "sqlite_errorname", "")).startswith(("SQLITE_CORRUPT", "SQLITE_NOTADB"))
 
 
-def _write(db_path: Path, sources: list[tuple[str, Path]]) -> tuple[int, int]:
-    """One hydration in one transaction, so a reader sees the old rows or the new ones, never a mix."""
+def _write(db_path: Path, root: Path, sources: list[Path], previous: set[str]) -> tuple[int, int, bool]:
+    """One hydration in one transaction, so a reader sees the old rows or the new ones, never a mix.
+
+    *previous* collects the paths recorded by earlier hydrations (kept by the caller across a rebuild). When
+    one of them is no longer a source, the quarantine is deleted before the commit: if that fails, nothing is
+    committed and the next run sees the loss again. Returns ``(indexed, encrypted, purged)``.
+    """
     with open_local_db(db_path) as conn:
         conn.execute("PRAGMA secure_delete=ON;")  # a source excluded since the last run leaves no text behind
         conn.execute("BEGIN IMMEDIATE")
-        counts = _store(conn, sources, time.time())
+        previous.update(str(r[0]) for r in conn.execute("SELECT rel_path FROM fts_sources"))
+        indexed, encrypted = _store(conn, root, sources, time.time())
+        lost = previous - {mi.store_path(p, root) for p in sources}
+        purged = purge_quarantine(db_path) if lost else False
         conn.commit()
         conn.execute("PRAGMA journal_mode=DELETE;")  # a later read then creates no -wal / -shm
-    return counts
+    return indexed, encrypted, purged
 
 
 def hydrate(root: Path, sources: Iterable[Path]) -> HydrateResult:
-    """Build or rebuild ``local.db`` from the git-tracked files among *sources*. The only writer here.
+    """Build or rebuild ``local.db`` from *sources*. The only writer here.
 
-    Every hydrated row is replaced in one transaction; other tables (handoff cards) are kept. Running it
-    again on unchanged sources gives the same index. A database SQLite reports as corrupt is deleted and
-    built again. The path checks of :func:`agentteams._local_db.secure_connect` run first, and they set
-    ``.agentteams/`` to mode ``0700``.
+    Nothing is touched until git confirms that the database, its sidecars and the quarantine files are ignored
+    and untracked. Every hydrated row is then replaced in one transaction; other tables (handoff cards) are
+    kept. Running it again on unchanged sources gives the same index. A corrupt database is set aside as
+    ``local.db.corrupt`` with its sidecars, since it may hold handoff cards, and a new one is built. When a
+    source recorded by the last hydration is gone from *sources*, the quarantine is deleted too, so that no
+    text of an excluded or removed source stays. ``.agentteams/`` is set to mode ``0700``.
 
     Args:
         root: The project root.
-        sources: The memory index's source files (absolute, under *root*).
+        sources: The memory index's source files, from :func:`collect_sources`.
 
     Returns:
-        What was stored and what was left out.
+        What was stored, and what happened to a corrupt database and the quarantine.
 
     Raises:
-        RuntimeError: If git cannot say which files are tracked.
+        RuntimeError: If git does not confirm that the files are ignored and untracked.
         UnsafeDatabasePathError: If a path, owner, mode or schema check fails, or on a non-POSIX platform.
-        OSError: If the database cannot be created or written.
+        OSError: If the database cannot be created, written or set aside.
         sqlite3.Error: If SQLite rejects the write (for example no FTS5, or a lock held too long).
     """
     db_path = local_db_path(root)
-    kept, left_out = _split_tracked(root, sources)
-    recreated = False
+    verify_ancestors(db_path.parent)  # C3; reads only
+    verify_git_ignored(root)
+    unique = list(dict.fromkeys(sources))
+    previous: set[str] = set()
+    quarantined = quarantine_database(db_path) if header_is_damaged(db_path) else None
     try:
-        indexed, encrypted = _write(db_path, kept)
+        indexed, encrypted, purged = _write(db_path, root, unique, previous)
     except sqlite3.DatabaseError as exc:
         if not _is_corrupt(exc):
             raise
-        recreated = True  # disposable, and the failed open already verified the path and every sidecar
-        for suffix in ("", *SIDECAR_SUFFIXES):
-            db_path.with_name(db_path.name + suffix).unlink(missing_ok=True)
-        indexed, encrypted = _write(db_path, kept)
-    return HydrateResult(db_path, indexed, encrypted, tuple(left_out), recreated)
+        quarantined = quarantine_database(db_path)
+        indexed, encrypted, purged = _write(db_path, root, unique, previous)
+    return HydrateResult(db_path, indexed, encrypted, None if purged else quarantined, purged)
 
 
-def _stale_reason(conn: sqlite3.Connection, root: Path, sources: Iterable[Path]) -> str | None:
-    """Why the hydrated rows do not describe the current *sources* exactly, or ``None`` when they do."""
+def _stale_reason(conn: sqlite3.Connection, current: dict[str, Path]) -> str | None:
+    """Why the hydrated rows do not describe the *current* sources exactly, or ``None`` when they do."""
     if not table_exists(conn, "fts_meta") or not table_exists(conn, "fts_sources"):
         return "it has not been hydrated"
     found = conn.execute("SELECT value FROM fts_meta WHERE key = 'format'").fetchone()
@@ -239,13 +301,12 @@ def _stale_reason(conn: sqlite3.Connection, root: Path, sources: Iterable[Path])
     if found["value"] != LOCAL_INDEX_FORMAT:
         return "its format is not the current one"
     recorded = {r["rel_path"]: r["source_hash"] for r in conn.execute("SELECT rel_path, source_hash FROM fts_sources")}
-    current = {mi.store_path(p, root): p for p in sources}
     if missing := sorted(current.keys() - recorded.keys()):
-        return f"it does not hold {len(missing)} source file(s) (new, or not tracked by git), such as {missing[0]}"
-    if gone := sorted(recorded.keys() - current.keys()):
-        return f"{len(gone)} file(s) it holds are no longer sources, such as {gone[0]}"
+        return f"it does not hold {len(missing)} source file(s), such as {missing[0]}"
+    if gone := recorded.keys() - current.keys():
+        return f"{len(gone)} file(s) it holds are no longer sources"  # not named: that text is the database's
     for rel, path in current.items():
-        if mi._source_text_hash(path) != recorded[rel]:
+        if _read(path)[0] != recorded[rel]:
             return f"{rel} changed"
     return None
 
@@ -289,7 +350,23 @@ def _rescore(conn: sqlite3.Connection, terms: list[str],
     return scores, idf
 
 
-def _ranked(conn: sqlite3.Connection, query: str, k: int) -> list[dict[str, Any]]:
+def _source_document(conn: sqlite3.Connection, current: dict[str, Path], rowid: int) -> dict[str, Any]:
+    """The text of one hit, read from its source file now; ``ValueError`` when it is not the file that was hydrated."""
+    row = conn.execute("SELECT rel_path, source_hash FROM fts_sources WHERE doc_id = ?", (rowid,)).fetchone()
+    path = current.get(row["rel_path"]) if row is not None else None
+    if path is None:
+        raise ValueError("stale: a document it ranks is not a current source")
+    rel = row["rel_path"]  # equal to a current source's own path
+    digest, text = _read(path)
+    if digest != row["source_hash"]:
+        raise ValueError(f"stale: {rel} changed")
+    _status, doc = _document(rel, path, text, rowid)
+    if doc is None:
+        raise ValueError(f"stale: {rel} has no text to show")
+    return doc
+
+
+def _ranked(conn: sqlite3.Connection, current: dict[str, Path], query: str, k: int) -> list[dict[str, Any]]:
     build_fts_match_query(query)  # C5: the caps apply to the query as given
     terms = _query_terms(query)
     match = build_fts_match_query(" ".join(terms), match_any=True)
@@ -302,11 +379,7 @@ def _ranked(conn: sqlite3.Connection, query: str, k: int) -> list[dict[str, Any]
         return []
     scores, idf = _rescore(conn, terms, rowids)
     ranked = sorted(scores.items(), key=lambda item: (-item[1], item[0]))[:k]
-    documents = {}
-    for rowid, _score in ranked:
-        row = conn.execute("SELECT s.rel_path, d.title, s.snippet, s.paragraphs_json FROM fts_docs d "
-                           "JOIN fts_sources s ON s.rel_path = d.rel_path WHERE s.doc_id = ?", (rowid,)).fetchone()
-        documents[rowid] = {"path": row[0], "title": row[1], "snippet": row[2], "paragraphs": json.loads(row[3])}
+    documents = {rowid: _source_document(conn, current, rowid) for rowid, _score in ranked}
     words = {word: idf[term] for term in terms for word in mi._with_parts(mi._tokenize(term))}
     # The JSON index's own formatter, so a hit has the same fields, snippet choice and confidence labels.
     return mi._ranked_hits({"documents": documents}, ranked, q_terms=list(words), idf_map=words, strategy="lexical")
@@ -351,18 +424,21 @@ def search(root: Path, sources: Callable[[], Iterable[Path]], query: str, *, k: 
             if conn is None:
                 return SearchResult(None)
             conn.execute("BEGIN")  # one snapshot for the staleness check and the query
-            reason = _stale_reason(conn, root, sources())
+            current = {mi.store_path(p, root): p for p in sources()}
+            reason = _stale_reason(conn, current)
             if reason:
                 return SearchResult(None, f"stale: {reason}")
-            hits = _ranked(conn, query, k)
+            hits = _ranked(conn, current, query, k)
             stamp = conn.execute("SELECT value FROM fts_meta WHERE key = 'hydrated_at'").fetchone()
-            return SearchResult(hits, None, str(stamp["value"]) if stamp else None)
+            # Parsed and formatted again, so only a timestamp can come out of this row.
+            built = datetime.fromisoformat(stamp["value"]).isoformat().replace("+00:00", "Z")
+            return SearchResult(hits, None, built)
     except UnsafeDatabasePathError as exc:
         return SearchResult(None, f"unsafe or unsupported: {exc}")
     except sqlite3.Error as exc:
         return SearchResult(None, f"unreadable: {exc}")
-    except (OSError, ValueError, TypeError, KeyError) as exc:
-        return SearchResult(None, f"{exc}")
+    except (OSError, ValueError, TypeError, KeyError, ArithmeticError, AttributeError, RecursionError) as exc:
+        return SearchResult(None, f"{exc}" or type(exc).__name__)
 
 
 def project_sources(root: Path) -> list[Path]:
@@ -381,7 +457,6 @@ def project_sources(root: Path) -> list[Path]:
         OSError: If the brief cannot be read.
         ValueError: If it is not a JSON object.
     """
-    from agentteams.cli.artifacts import _memory_index_sources
     from agentteams.memory_index_surfaces import resolve_brief
 
     brief = resolve_brief(root)
@@ -389,8 +464,8 @@ def project_sources(root: Path) -> list[Path]:
     if not isinstance(data, dict):
         raise ValueError(f"the brief {brief} is not a JSON object")
     manifest = {key: value for key, value in data.items() if key.startswith("memory_index_")}
-    return _memory_index_sources({**manifest, "existing_project_path": str(root)}, root)
+    return collect_sources({**manifest, "existing_project_path": str(root)}, root)
 
 
-__all__ = ["LOCAL_INDEX_FORMAT", "HydrateResult", "SearchResult", "hydrate", "local_db_path", "project_sources",
-           "search"]
+__all__ = ["GITIGNORE_PATTERN", "LOCAL_INDEX_FORMAT", "HydrateResult", "SearchResult", "collect_sources", "hydrate",
+           "local_db_path", "project_sources", "verify_git_ignored", "search"]

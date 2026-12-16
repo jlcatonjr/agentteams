@@ -17,58 +17,48 @@ _LEXICAL = "lexical"
 
 
 def run_hydrate_local_db(manifest: dict[str, Any], output_dir: Path, *, dry_run: bool = False) -> int:
-    """``--hydrate-local-db``: (re)build ``.agentteams/local.db`` from the project's git-tracked index sources.
+    """``--hydrate-local-db``: (re)build ``.agentteams/local.db`` from the project's memory-index sources.
 
     Args:
         manifest: The team manifest (the ``memory_index_*`` keys choose the sources).
         output_dir: The team's agents directory.
-        dry_run: Say what would be built, and write nothing.
+        dry_run: Say what would be built (or why it would be refused), and write nothing.
 
     Returns:
-        ``0`` when the database was built (or on a dry run), ``1`` when it could not be.
+        ``0`` when the database was built (or could be, on a dry run), ``1`` when it could not be.
     """
-    from agentteams.cli.artifacts import _memory_index_root, _memory_index_sources
+    from agentteams.cli.artifacts import _memory_index_root
 
     root = _memory_index_root(manifest, output_dir)
-    sources = _memory_index_sources(manifest, output_dir)
     try:
         import sqlite3
 
-        from agentteams._local_db_index import hydrate, local_db_path
+        from agentteams import _local_db_index as index
     except ImportError as exc:
         print(f"  ✗  local.db needs Python's sqlite3 module ({exc}); queries keep using memory-index.json.",
               file=sys.stderr)
         return 1
-    if dry_run:
-        print(f"  [DRY RUN] would rebuild {local_db_path(root)} from the git-tracked files among "
-              f"{len(sources)} memory-index source(s).")
-        return 0
     try:
-        result = hydrate(root, sources)
+        if dry_run:
+            index.verify_git_ignored(root)
+            print(f"  [DRY RUN] would rebuild {index.local_db_path(root)} from "
+                  f"{len(index.collect_sources(manifest, output_dir))} memory-index source(s).")
+            return 0
+        result = index.hydrate(root, index.collect_sources(manifest, output_dir))
     except (OSError, RuntimeError, ValueError, sqlite3.Error) as exc:
         print(f"  ✗  local.db was not built: {exc}. Queries keep using memory-index.json.", file=sys.stderr)
         return 1
-    if result.recreated:
-        print("  !  The previous local.db was corrupt; it was deleted and built again.", file=sys.stderr)
+    if result.quarantined:
+        print(f"  !  The previous local.db was corrupt. It was set aside as {result.quarantined}, in case handoff "
+              "cards can be recovered from it, and a new one was built. It may still hold the text of sources "
+              "removed or excluded since it was built; delete it when you no longer need it.", file=sys.stderr)
+    if result.purged:
+        print("  !  A source was removed or excluded since the last hydration, so the quarantined copy "
+              "(local.db.corrupt) and its sidecars were deleted.", file=sys.stderr)
     print(f"  ✓  Hydrated {result.db_path}: {result.indexed} document(s) indexed.")
     if result.encrypted:
         print(f"     {result.encrypted} file(s) hold encrypted content, so none of their text was indexed.")
-    if result.untracked:
-        print(f"  !  {len(result.untracked)} memory-index source(s) are not tracked by git, so local.db leaves them "
-              f"out (such as {result.untracked[0]}). While they exist, queries keep using memory-index.json, "
-              "so that no result is lost.", file=sys.stderr)
-    if not _ignored(root, result.db_path):
-        print("  ℹ  git does not ignore this file; add `.agentteams/local.db*` to .gitignore.", file=sys.stderr)
     return 0
-
-
-def _ignored(root: Path, db_path: Path) -> bool:
-    """Whether git ignores *db_path* (True when git gives no answer: there is then nothing useful to advise)."""
-    from agentteams.memory_index_surfaces import _git_ignored
-
-    rel = Path(os.path.relpath(db_path, os.path.abspath(root))).as_posix()
-    ignored, problem, not_a_repo = _git_ignored(root, [rel])
-    return bool(problem) or not_a_repo or rel in ignored
 
 
 def query_local_db(manifest: dict[str, Any], output_dir: Path, query: str, k: int,
@@ -87,7 +77,7 @@ def query_local_db(manifest: dict[str, Any], output_dir: Path, query: str, k: in
     Returns:
         The hits (possibly none), or ``None``.
     """
-    from agentteams.cli.artifacts import _memory_index_root, _memory_index_sources
+    from agentteams.cli.artifacts import _memory_index_root
 
     if strategy != _LEXICAL:
         return None
@@ -95,11 +85,11 @@ def query_local_db(manifest: dict[str, Any], output_dir: Path, query: str, k: in
     if not os.path.lexists(root / ".agentteams" / "local.db"):
         return None
     try:
-        from agentteams._local_db_index import search
+        from agentteams._local_db_index import collect_sources, search
     except ImportError as exc:
         print(f"  ℹ  local.db not used ({exc}); querying memory-index.json.", file=sys.stderr)
         return None
-    result = search(root, lambda: _memory_index_sources(manifest, output_dir), query, k=k)
+    result = search(root, lambda: collect_sources(manifest, output_dir), query, k=k)
     if result.reason:
         print(f"  ℹ  local.db not used ({result.reason}); querying memory-index.json. "
               "`agentteams --hydrate-local-db` rebuilds it.", file=sys.stderr)

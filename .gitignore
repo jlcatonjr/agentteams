@@ -273,5 +273,6 @@ references/feature-audit-handoff.reference.md
 # .agentteams-wasm-probe-<hex>/ dir in the project root, removed after the probe; never commit a leftover.
 .agentteams-wasm-probe-*
 
-# Workspace-local SQLite search copy (agentteams --hydrate-local-db); rebuilt from git
+# Workspace-local SQLite search copy (agentteams --hydrate-local-db), its sidecars and quarantine
+# (local.db.corrupt*). Holds text of gitignored sources: never commit it
 .agentteams/local.db*

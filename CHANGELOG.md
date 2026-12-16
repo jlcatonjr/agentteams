@@ -126,13 +126,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added — memory-index search through `local.db` (Phase 2 PR-6)
 
 - `agentteams --hydrate-local-db` builds `.agentteams/local.db`, a disposable SQLite FTS5 copy of the memory index's
-  git-tracked sources. It is the only writer of that index; `--dry-run` writes nothing. New module
-  `agentteams/_local_db_index.py`; new `local.db` tables `fts_sources` and `fts_meta`.
+  sources, gitignored `workSummaries/` included. It is the only writer of that index; `--dry-run` writes nothing. New
+  module `agentteams/_local_db_index.py` (pinned in the integrity manifest); new tables `fts_sources` and `fts_meta`.
 - A lexical `--query-index` and the recall MCP server's `query_index` use `local.db` while it is current, and
   `memory-index.json` otherwise. With no `local.db`, behaviour is unchanged. `vector` queries always use the JSON index,
   and `memory-index.json` is still committed by default.
 - **Staleness is by content.** Each query compares the current source list and every file's SHA-256 with those recorded
-  at hydration. Any difference, including a source git does not track, falls back to JSON with the reason on stderr.
+  at hydration. Any difference falls back to JSON with the reason on stderr.
+- **The database only ranks.** A hit's title and snippets are extracted from its source file, from the same bytes that
+  are hashed, so a planted `local.db` cannot supply text.
+- **Never committable.** Hydration writes nothing unless git confirms that the database, its sidecars and the quarantine
+  files are ignored and untracked (`.agentteams/local.db*`). No answer from git is a refusal.
+- **Corrupt databases are kept.** One is renamed to `local.db.corrupt` with its sidecars, since it may hold handoff
+  cards. When a source is removed or excluded, the next hydration deletes the quarantine with that source's text.
 - **Security conditions.** C3: ancestor folders are checked before the file is touched. C4: queries open `mode=ro` and
   create nothing, WAL sidecars included. C5: every term is quoted, at most 512 characters and 32 terms. C6: a file with
   an encrypted body or envelope is recorded by hash only. C9: non-POSIX hosts use the JSON index.
