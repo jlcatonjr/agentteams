@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added / Fixed (resilient coord-daemon wakeup, host-wide Antigravity runtime, and headless fallback — #788)
+
+- **Host-wide Antigravity runtime & project anchoring (`agentteams/_coord_runtime.py`, `agentteams/coord_agy_hook.py`, `agentteams/mcp_servers/coord.py`, `agentteams/_coord_stale_watchdog.py`):** Publishes `0o600` `.agy-runtime.json` (`ls_address` + ephemeral `csrf_token`, cleared on port change) and `team-projects.json` (`project_id`) so `launchd` wakeups survive reboots and workspace restarts.
+- **Provider-agnostic headless fallback runner & error backoff (`agentteams/_coord_fallback_runner.py`, `agentteams/coord_daemon.py`):** Adds `--fallback-runner auto` (least-privilege `--allowedTools` for `mcp__agentteams-coord__*` + `Read,Glob,Grep`, per-team single-flight PID lock, global `max_concurrent=2` cap, C-4 static prompts) and exponential `wakeups.json` error backoff (`30s`–`900s`).
+
 ### Fixed (Goose recipe merge non-widening and `--doctor` grant checks)
 
 - **Non-widening Goose recipe merge (`agentteams/frameworks/goose_recipe_merge.py`, `agentteams/_hardening_merge.py`):** `reconcile_extensions` (fenced recipes) and `preserve_goose_recipe_grants` (unfenced overwrite-merge recipes) now refuse on `--update --merge` to add any extension or tool that the base recipe lacked, or to apply grants exceeding the recipe's `# agentteams-declared-tools:` marker, while preserving legitimate narrowings of unscoped `developer` recipes (such as `baseAgent` where `edit, execute, read, search, todo` are already declared) and updating `# agentteams-declared-tools:` only on legacy upgrades or strict narrowings. Prevents a read-only `team-builder.yaml` (`read, search` + `agentteams_readfs`) or any other Goose agent recipe from gaining `developer` (`write`, `edit`, `shell`, `tree`), `summon`, or extra tools during `--update --merge`.
