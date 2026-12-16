@@ -1,0 +1,483 @@
+"""Phase 2 PR-6: ``--query-index`` and the recall MCP server through ``local.db``, with the JSON fallback."""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from agentteams import _local_db, _local_db_index as ldi, memory_index as mi
+from agentteams.cli import local_db_commands
+from agentteams.cli.app import main
+from agentteams.cli.artifacts import _memory_index_sources, _run_query_index, _write_memory_index
+from agentteams.mcp_servers import recall
+
+pytestmark = pytest.mark.skipif(os.name != "posix", reason="local.db is POSIX only")
+
+DOCS = {
+    "README.md": "# Widget project\n\nThe widget project builds small widgets for the assembly line and ships them weekly.\n",
+    "CHANGELOG.md": "# Changelog\n\nThe flux capacitor calibration was changed so that every widget passes inspection.\n",
+    "docs_src/guide.md": "# Operator guide\n\nOperators calibrate the flux capacitor before the first shift of every week.\n",
+    "docs_src/other.md": "# Unrelated\n\nA note about lunch menus and parking spaces for the visiting auditors this month.\n",
+}
+
+
+def _git(root: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                   check=True, capture_output=True)
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    root = tmp_path / "proj"
+    for rel, text in DOCS.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    for folder in (root, root / "docs_src"):
+        os.chmod(folder, 0o755)
+    _git(root, "init", "-q")
+    _git(root, "add", ".")
+    _git(root, "commit", "-q", "-m", "seed")
+    return root
+
+
+def _out(root: Path) -> Path:
+    return root / ".github" / "agents"
+
+
+def _manifest(root: Path, **extra: object) -> dict:
+    return {"existing_project_path": str(root), "project_name": "P", "framework": "copilot-vscode", **extra}
+
+
+def _sources(root: Path) -> list[Path]:
+    return _memory_index_sources(_manifest(root), _out(root))
+
+
+def _hydrate(root: Path) -> ldi.HydrateResult:
+    return ldi.hydrate(root, _sources(root))
+
+
+def _search(root: Path, query: str = "flux capacitor", **kw: int) -> ldi.SearchResult:
+    return ldi.search(root, lambda: _sources(root), query, **kw)
+
+
+def _json_index(root: Path) -> None:
+    _write_memory_index(_manifest(root), _out(root), report=False)
+
+
+def _tree(root: Path) -> dict[str, tuple[int, int, int]]:
+    return {str(p.relative_to(root)): (p.lstat().st_mode, p.lstat().st_size, p.lstat().st_mtime_ns)
+            for p in root.rglob("*") if ".git" not in p.relative_to(root).parts[:1]}
+
+
+def _rows(root: Path, sql: str) -> list[tuple]:
+    conn = sqlite3.connect(ldi.local_db_path(root))
+    try:
+        return [tuple(r) for r in conn.execute(sql).fetchall()]
+    finally:
+        conn.close()
+
+
+# Same shape ----------------------------------------------------------------------------------
+
+
+def test_fts_and_json_hits_have_the_same_shape(project: Path) -> None:
+    _hydrate(project)
+    fts = _search(project).hits
+    index = mi.build_memory_index(_sources(project), root=project)
+    plain = mi.query_index(index, "flux capacitor")
+    assert fts and plain
+    for a, b in zip(fts, plain, strict=True):
+        assert list(a) == list(b)
+        assert [type(v) for v in a.values()] == [type(v) for v in b.values()]
+    assert {h["path"] for h in fts} == {h["path"] for h in plain} == {"CHANGELOG.md", "docs_src/guide.md"}
+    assert {h["doc_id"]: h["path"] for h in fts} == {h["doc_id"]: h["path"] for h in plain}
+    assert all(h["confidence"] in ("reliable", "candidate", "weak") and h["score"] > 0 for h in fts)
+
+
+def test_scores_are_on_the_json_index_scale(project: Path) -> None:
+    """The confidence thresholds were set for the JSON scale, so a plain query must score the same here."""
+    _hydrate(project)
+    index = mi.build_memory_index(_sources(project), root=project)
+    fts = {h["path"]: h for h in _search(project, "lunch menus").hits or []}
+    plain = {h["path"]: h for h in mi.query_index(index, "lunch menus")}
+    assert fts.keys() == plain.keys() == {"docs_src/other.md"}
+    assert fts["docs_src/other.md"]["score"] == pytest.approx(plain["docs_src/other.md"]["score"], rel=0.01)
+
+
+def test_k_limits_the_hits_and_the_best_comes_first(project: Path) -> None:
+    _hydrate(project)
+    hits = _search(project, "flux capacitor operators", k=5).hits or []
+    assert hits[0]["path"] == "docs_src/guide.md"
+    assert [h["score"] for h in hits] == sorted((h["score"] for h in hits), reverse=True)
+    assert len(_search(project, "flux capacitor operators", k=1).hits or []) == 1
+
+
+# Fallback reasons ----------------------------------------------------------------------------
+
+
+def test_absent_database_gives_no_hits_no_reason_and_creates_nothing(project: Path) -> None:
+    before = _tree(project)
+
+    def boom() -> list[Path]:
+        raise AssertionError("sources must not be read when there is no local.db")
+
+    assert ldi.search(project, boom, "flux") == ldi.SearchResult(None)
+    assert _tree(project) == before
+    assert not (project / ".agentteams").exists()
+
+
+def _edit(root: Path) -> None:
+    path = root / "docs_src" / "guide.md"
+    st = path.stat()
+    path.write_text(path.read_text(encoding="utf-8").replace("flux", "flax"), encoding="utf-8")
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))  # same size, same mtime: only the content differs
+
+
+def _add(root: Path) -> None:
+    (root / "docs_src" / "new.md").write_text("# New\n\nA new flux capacitor page that nobody has hydrated so far.\n")
+
+
+def _remove(root: Path) -> None:
+    (root / "docs_src" / "other.md").unlink()
+
+
+@pytest.mark.parametrize("change, text", [
+    (_edit, "docs_src/guide.md changed"), (_add, "docs_src/new.md"), (_remove, "docs_src/other.md")])
+def test_stale_database_is_not_used(project: Path, change, text: str) -> None:
+    _hydrate(project)
+    change(project)
+    result = _search(project)
+    assert result.hits is None
+    assert result.reason and result.reason.startswith("stale") and text in result.reason
+
+
+def test_an_exclude_added_after_hydration_is_stale(project: Path) -> None:
+    _hydrate(project)
+    manifest = _manifest(project, memory_index_exclude=["docs_src/guide.md"])
+    result = ldi.search(project, lambda: _memory_index_sources(manifest, _out(project)), "flux")
+    assert result.hits is None and "docs_src/guide.md" in (result.reason or "")
+
+
+def test_a_database_never_hydrated_or_of_another_format_is_not_used(project: Path) -> None:
+    db = ldi.local_db_path(project)
+    with _local_db.open_local_db(db) as conn:
+        conn.commit()
+        conn.execute("PRAGMA journal_mode=DELETE")
+    assert "not been hydrated" in (_search(project).reason or "")
+    _hydrate(project)
+    conn = sqlite3.connect(db)
+    with conn:
+        conn.execute("UPDATE fts_meta SET value = 'old' WHERE key = 'format'")
+    conn.close()
+    assert "format" in (_search(project).reason or "")
+
+
+def test_corrupt_database_is_a_reason_and_hydration_rebuilds_it(project: Path) -> None:
+    _hydrate(project)
+    db = ldi.local_db_path(project)
+    db.write_bytes(b"this is not a database at all" * 100)
+    result = _search(project)
+    assert result.hits is None and (result.reason or "").startswith("unreadable")
+    assert db.read_bytes().startswith(b"this is not")  # a query repairs nothing
+    assert _hydrate(project).recreated is True
+    assert _search(project).hits
+
+
+def test_damaged_rows_are_a_reason_not_an_error(project: Path) -> None:
+    _hydrate(project)
+    conn = sqlite3.connect(ldi.local_db_path(project))
+    with conn:
+        conn.execute("UPDATE fts_sources SET paragraphs_json = '{not json'")
+    conn.close()
+    result = _search(project)
+    assert result.hits is None and result.reason
+
+
+def test_non_posix_uses_the_json_index(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _hydrate(project)
+
+    def refuse() -> None:
+        raise _local_db.UnsafeDatabasePathError("cannot verify database ownership or symlinks on this platform")
+
+    monkeypatch.setattr(_local_db, "_require_posix", refuse)  # os.name itself cannot change under pathlib
+    result = _search(project)
+    assert result.hits is None and "unsupported" in (result.reason or "")
+    with pytest.raises(_local_db.UnsafeDatabasePathError):
+        _hydrate(project)
+
+
+def test_fts5_missing_is_a_reason(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _hydrate(project)
+
+    def no_fts5(*_a: object) -> None:
+        raise sqlite3.OperationalError("no such module: fts5")
+
+    monkeypatch.setattr(ldi, "_ranked", no_fts5)
+    assert "fts5" in (_search(project).reason or "")
+
+
+# C3: unsafe paths ----------------------------------------------------------------------------
+
+
+def test_symlinked_agentteams_folder_is_refused(project: Path, tmp_path: Path) -> None:
+    _hydrate(project)
+    (project / ".agentteams").rename(tmp_path / "elsewhere")
+    (project / ".agentteams").symlink_to(tmp_path / "elsewhere")
+    assert (_search(project).reason or "").startswith("unsafe")
+    with pytest.raises(_local_db.UnsafeDatabasePathError, match="symlink"):
+        _hydrate(project)
+
+
+def test_project_reached_through_a_symlinked_ancestor_is_refused(project: Path, tmp_path: Path) -> None:
+    _hydrate(project)
+    (tmp_path / "link").symlink_to(tmp_path / "proj")
+    result = _search(tmp_path / "link")
+    assert result.hits is None and "symlinked ancestor" in (result.reason or "")
+    with pytest.raises(_local_db.UnsafeDatabasePathError, match="symlink"):
+        _hydrate(tmp_path / "link")
+
+
+def test_group_writable_ancestor_is_refused(project: Path) -> None:
+    _hydrate(project)
+    os.chmod(project, 0o775)
+    assert "group/world-writable" in (_search(project).reason or "")
+    with pytest.raises(_local_db.UnsafeDatabasePathError, match="group/world-writable"):
+        _hydrate(project)
+
+
+def test_symlinked_database_is_refused(project: Path, tmp_path: Path) -> None:
+    _hydrate(project)
+    db = ldi.local_db_path(project)
+    db.rename(tmp_path / "moved.db")
+    db.symlink_to(tmp_path / "moved.db")
+    assert _search(project).hits is None and _search(project).reason
+
+
+# C4: a query creates nothing -----------------------------------------------------------------
+
+
+def test_a_query_changes_no_file(project: Path) -> None:
+    _hydrate(project)
+    before = _tree(project)
+    assert _search(project).hits
+    assert _tree(project) == before
+    assert sorted(p.name for p in (project / ".agentteams").iterdir()) == ["local.db"]  # no -wal, -shm, -journal
+
+
+def test_a_wal_database_without_sidecars_is_not_read(project: Path) -> None:
+    """SQLite would create ``-wal``/``-shm`` to read it, so the query falls back instead."""
+    _hydrate(project)
+    _local_db.put_handoff_card(ldi.local_db_path(project), card_id="c", from_agent="a", to_agent="b", summary="s")
+    before = _tree(project)
+    result = _search(project)
+    assert result.hits is None and "WAL" in (result.reason or "")
+    assert _tree(project) == before
+
+
+# C5: literal queries and limits --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("query", [
+    "title:flux", "flux*", "(flux", 'flux" OR "lunch', "NEAR(flux lunch, 2)", "flux ) --", "^flux", "-flux", "{title}:flux"])
+def test_fts_operators_are_literal(project: Path, query: str) -> None:
+    _hydrate(project)
+    result = _search(project, query)
+    assert result.reason is None and result.hits is not None, result.reason
+
+
+def test_operators_do_not_act(project: Path) -> None:
+    _hydrate(project)
+    assert _search(project, "lun*").hits == []  # no prefix search
+    assert _search(project, "title:flux").hits == []  # no column filter: the two words side by side match nothing
+    paths = {h["path"] for h in _search(project, "flux NOT operators").hits or []}
+    assert "docs_src/guide.md" in paths  # NOT is a stopword here, never an exclusion
+    assert _search(project, "the and of").hits == []
+    assert _search(project, "").hits == []
+
+
+def test_match_any_still_quotes_every_term() -> None:
+    assert _local_db.build_fts_match_query('a "b" OR', match_any=True) == '"a" OR """b""" OR "OR"'
+    assert _local_db.build_fts_match_query("a b") == '"a" "b"'
+
+
+@pytest.mark.parametrize("query", ["x" * 513, " ".join(["flux"] * 33)])
+def test_over_the_limits_falls_back(project: Path, query: str) -> None:
+    _hydrate(project)
+    result = _search(project, query)
+    assert result.hits is None and "exceeds" in (result.reason or "")
+
+
+def test_at_the_limits_is_answered(project: Path) -> None:
+    _hydrate(project)
+    assert _search(project, " ".join(["flux"] * 32)).hits
+    assert _search(project, "flux " + "x" * 507).hits
+
+
+# Hydration -----------------------------------------------------------------------------------
+
+
+def test_hydration_is_idempotent_and_private(project: Path) -> None:
+    first = _hydrate(project)
+    queries = ("SELECT * FROM fts_sources ORDER BY rel_path", "SELECT rowid, * FROM fts_corpus ORDER BY rowid",
+               "SELECT doc_id, rel_path, title FROM fts_docs ORDER BY doc_id")
+    before = [_rows(project, q) for q in queries]
+    hits = _search(project).hits
+    assert _hydrate(project) == first
+    assert [_rows(project, q) for q in queries] == before
+    assert _search(project).hits == hits
+    assert first.indexed == len(DOCS) and not first.recreated
+    assert stat.S_IMODE(ldi.local_db_path(project).stat().st_mode) == 0o600
+
+
+def test_hydration_follows_changes_and_leaves_no_old_text(project: Path) -> None:
+    _hydrate(project)
+    (project / "docs_src" / "other.md").write_text("# Unrelated\n\nNothing about food here, only a short note on chairs.\n")
+    _hydrate(project)
+    assert _search(project, "lunch").hits == []
+    assert b"lunch menus" not in ldi.local_db_path(project).read_bytes()
+
+
+def test_hydration_keeps_handoff_cards(project: Path) -> None:
+    db = ldi.local_db_path(project)
+    _local_db.put_handoff_card(db, card_id="c1", from_agent="a", to_agent="b", summary="keep me")
+    _hydrate(project)
+    assert [c["card_id"] for c in _local_db.list_handoff_cards(db)] == ["c1"]
+
+
+def test_untracked_sources_are_left_out_and_queries_fall_back(project: Path) -> None:
+    ws = project / "workSummaries"
+    ws.mkdir()
+    (ws / "day.md").write_text("# Day\n\nAn untracked summary that mentions the flux capacitor and a private remark.\n")
+    result = _hydrate(project)
+    assert result.untracked == ("workSummaries/day.md",)
+    assert b"private remark" not in ldi.local_db_path(project).read_bytes()
+    assert "workSummaries/day.md" in (_search(project).reason or "")
+
+
+def test_outside_a_repository_hydration_refuses(tmp_path: Path) -> None:
+    (tmp_path / "README.md").write_text(DOCS["README.md"])
+    with pytest.raises(RuntimeError, match="git ls-files"):
+        _hydrate(tmp_path)
+    assert not (tmp_path / ".agentteams").exists()
+
+
+@pytest.mark.parametrize("secret", [
+    "<!-- AGENTTEAMS-ENC:BEGIN v=1 -->\n```json\n{}\n```\n<!-- AGENTTEAMS-ENC:END -->",
+    '{"enc_version": 2, "ciphertext_b64": "c2VjcmV0"}'])
+def test_encrypted_content_is_never_indexed(project: Path, secret: str) -> None:
+    """C6: the file counts as current, but none of its text, ciphertext included, reaches the database."""
+    (project / "docs_src" / "enc.md").write_text(f"# Request zanzibar\n\nRouting zanzibar header text.\n\n{secret}\n")
+    _git(project, "add", ".")
+    result = _hydrate(project)
+    assert result.encrypted == 1 and result.indexed == len(DOCS)
+    assert _search(project, "zanzibar").hits == []
+    assert b"zanzibar" not in ldi.local_db_path(project).read_bytes()
+
+
+# CLI -----------------------------------------------------------------------------------------
+
+
+def test_cli_query_is_unchanged_without_a_local_db(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _json_index(project)
+    capsys.readouterr()
+    assert _run_query_index(_manifest(project), _out(project), "flux capacitor", 5) == 0
+    out, err = capsys.readouterr()
+    assert "docs_src/guide.md" in out and err == ""
+    assert not (project / ".agentteams").exists()
+
+
+def test_cli_query_uses_local_db_then_falls_back_when_stale(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    manifest, out_dir = _manifest(project), _out(project)
+    assert local_db_commands.run_hydrate_local_db(manifest, out_dir) == 0
+    capsys.readouterr()
+    assert _run_query_index(manifest, out_dir, "flux capacitor", 5) == 0  # there is no memory-index.json at all
+    out, err = capsys.readouterr()
+    assert "docs_src/guide.md" in out and err == ""
+    assert _run_query_index(manifest, out_dir, "zzzunknown", 5) == 1
+    _json_index(project)
+    _edit(project)
+    capsys.readouterr()
+    assert _run_query_index(manifest, out_dir, "flux capacitor", 5) == 0
+    out, err = capsys.readouterr()
+    assert "local.db not used (stale: docs_src/guide.md changed)" in err and "Query: 'flux capacitor'" in out
+
+
+def test_vector_strategy_always_uses_the_json_index(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _hydrate(project)
+    assert local_db_commands.query_local_db(_manifest(project), _out(project), "flux", 5, "vector") is None
+    assert capsys.readouterr().err == ""
+
+
+def test_hydrate_command_end_to_end(project: Path, monkeypatch: pytest.MonkeyPatch,
+                                    capsys: pytest.CaptureFixture[str]) -> None:
+    (project / "brief.json").write_text(json.dumps({
+        "project_name": "Widgets", "project_goal": "Build widgets", "existing_project_path": ".",
+        "deliverables": ["widgets"], "output_format": "Markdown"}))
+    monkeypatch.chdir(project)
+    db = ldi.local_db_path(project)
+    assert main(["--hydrate-local-db", "--dry-run", "--no-scan"]) == 0
+    assert "would rebuild" in capsys.readouterr().out and not db.exists()
+    assert main(["--hydrate-local-db", "--no-scan"]) == 0
+    out, err = capsys.readouterr()
+    assert f"{len(DOCS)} document(s) indexed" in out and ".gitignore" in err and db.exists()
+    assert main(["--query-index", "flux capacitor", "--no-scan"]) == 0
+    assert "docs_src/guide.md" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("other", [["--query-index", "x"], ["--refresh-index"], ["--update"], ["--query-code", "x"],
+                                   ["--restore-backup", "t"], ["--fleet", ".", "--update", "--merge"]])
+def test_hydrate_refuses_other_modes(other: list[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["--hydrate-local-db", *other])
+    assert exc.value.code == 2
+
+
+def test_hydrate_never_swaps_in_another_brief(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(project)
+    assert main(["--hydrate-local-db", "--description", "mistyped.json"]) != 0
+    assert not (project / ".agentteams").exists()
+
+
+# MCP -----------------------------------------------------------------------------------------
+
+
+def test_mcp_answers_have_the_same_shape_from_either_store(project: Path) -> None:
+    _json_index(project)
+    plain = recall.call("query_index", {"query": "flux capacitor"}, project)
+    _hydrate(project)
+    before = _tree(project)
+    fts = recall.call("query_index", {"query": "flux capacitor"}, project)
+    assert _tree(project) == before
+    assert list(fts) == list(plain)
+    assert (plain["may_be_stale"], fts["may_be_stale"]) == (True, False)
+    assert [list(h) for h in fts["hits"]] == [list(h) for h in plain["hits"]]
+    assert {h["path"] for h in fts["hits"]} == {h["path"] for h in plain["hits"]}
+
+
+def test_mcp_falls_back_when_stale_and_honours_the_brief(project: Path, caplog: pytest.LogCaptureFixture) -> None:
+    _json_index(project)
+    _hydrate(project)
+    (project / "brief.json").write_text(json.dumps({"memory_index_exclude": ["docs_src/guide.md"]}))
+    assert recall.call("query_index", {"query": "flux"}, project)["may_be_stale"] is True
+    assert "local.db not used (stale" in caplog.text
+
+
+def test_mcp_survives_a_brief_that_is_not_an_object(project: Path) -> None:
+    _json_index(project)
+    _hydrate(project)
+    (project / "brief.json").write_text("[]")
+    assert recall.call("query_index", {"query": "flux"}, project)["may_be_stale"] is True
+
+
+def test_mcp_query_without_a_local_db_creates_nothing(project: Path) -> None:
+    _json_index(project)
+    before = _tree(project)
+    assert recall.call("query_index", {"query": "flux"}, project)["may_be_stale"] is True
+    assert _tree(project) == before

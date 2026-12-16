@@ -150,6 +150,7 @@ def _validate_option_combinations(parser: argparse.ArgumentParser, args: argpars
             ("bridge_from", "--bridge-from"),
             ("bridge_refresh", "--bridge-refresh"), ("convert_from", "--convert-from"),
             ("interop_from", "--interop-from"), ("refresh_index", "--refresh-index"),
+            ("hydrate_local_db", "--hydrate-local-db"),
             ("query_index", "--query-index"), ("list_backups", "--list-backups"),
             ("restore_backup", "--restore-backup"), ("description", "--description"),
             ("project", "--project"), ("output", "--output"),
@@ -356,6 +357,20 @@ def _validate_option_combinations(parser: argparse.ArgumentParser, args: argpars
     if args.refresh_index and args.query_index:
         parser.error("--refresh-index and --query-index are mutually exclusive")
 
+    if getattr(args, "hydrate_local_db", False):
+        # A standalone write of one disposable file: nothing that renders, reads or rebuilds beside it.
+        for attr, flag in (
+            ("refresh_index", "--refresh-index"), ("query_index", "--query-index"),
+            ("refresh_code_index", "--refresh-code-index"), ("query_code", "--query-code"),
+            ("update", "--update"), ("overwrite", "--overwrite"), ("prune", "--prune"), ("check", "--check"),
+            ("scan_security", "--scan-security"), ("post_audit", "--post-audit"),
+            ("auto_correct", "--auto-correct"), ("enrich", "--enrich"), ("migrate", "--migrate"),
+            ("revert_migration", "--revert-migration"), ("list_backups", "--list-backups"),
+            ("restore_backup", "--restore-backup"), ("absorb_from", "--absorb-from"),
+        ):
+            if getattr(args, attr, None) not in (None, False):
+                parser.error(f"{flag} cannot be used with --hydrate-local-db")
+
     if args.refresh_index:
         refresh_incompatible = [
             ("update", "--update"),
@@ -421,6 +436,7 @@ def _validate_option_combinations(parser: argparse.ArgumentParser, args: argpars
         ("prune", "--prune"),
         ("check", "--check"),
         ("refresh_index", "--refresh-index"),
+        ("hydrate_local_db", "--hydrate-local-db"),
         ("query_index", "--query-index"),
         ("scan_security", "--scan-security"),
         ("post_audit", "--post-audit"),
@@ -442,6 +458,7 @@ def _validate_option_combinations(parser: argparse.ArgumentParser, args: argpars
         ("prune", "--prune"),
         ("check", "--check"),
         ("refresh_index", "--refresh-index"),
+        ("hydrate_local_db", "--hydrate-local-db"),
         ("query_index", "--query-index"),
         ("scan_security", "--scan-security"),
         ("post_audit", "--post-audit"),
@@ -463,6 +480,7 @@ def _validate_option_combinations(parser: argparse.ArgumentParser, args: argpars
         ("prune", "--prune"),
         ("check", "--check"),
         ("refresh_index", "--refresh-index"),
+        ("hydrate_local_db", "--hydrate-local-db"),
         ("query_index", "--query-index"),
         ("scan_security", "--scan-security"),
         ("post_audit", "--post-audit"),

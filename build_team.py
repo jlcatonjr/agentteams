@@ -26,6 +26,7 @@ Options:
     --prune               Used with --update: also delete agents removed from the taxonomy.
     --check               Check for template drift and structural changes (exit code 1 if found)
     --refresh-index       Rebuild references/memory-index.json only
+    --hydrate-local-db    (Re)build .agentteams/local.db, the SQLite search copy of the memory index
     --query-index TEXT    Query references/memory-index.json and print ranked hits
     --query-k N           Number of ranked results returned by --query-index (default: 5)
     --query-strategy STR  Strategy for --query-index: 'lexical' (BM25, default) or 'vector'

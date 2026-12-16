@@ -123,6 +123,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `wait_for_change()` wakes through `select.kqueue` (`EVFILT_VNODE` on `new/` and the watermark) on macOS; the
   250 ms poll stays as the fallback, and Linux keeps the poll (operator decision).
 
+### Added — memory-index search through `local.db` (Phase 2 PR-6)
+
+- `agentteams --hydrate-local-db` builds `.agentteams/local.db`, a disposable SQLite FTS5 copy of the memory index's
+  git-tracked sources. It is the only writer of that index; `--dry-run` writes nothing. New module
+  `agentteams/_local_db_index.py`; new `local.db` tables `fts_sources` and `fts_meta`.
+- A lexical `--query-index` and the recall MCP server's `query_index` use `local.db` while it is current, and
+  `memory-index.json` otherwise. With no `local.db`, behaviour is unchanged. `vector` queries always use the JSON index,
+  and `memory-index.json` is still committed by default.
+- **Staleness is by content.** Each query compares the current source list and every file's SHA-256 with those recorded
+  at hydration. Any difference, including a source git does not track, falls back to JSON with the reason on stderr.
+- **Security conditions.** C3: ancestor folders are checked before the file is touched. C4: queries open `mode=ro` and
+  create nothing, WAL sidecars included. C5: every term is quoted, at most 512 characters and 32 terms. C6: a file with
+  an encrypted body or envelope is recorded by hash only. C9: non-POSIX hosts use the JSON index.
+- Hydrating sets `.agentteams/` to mode `0700`.
+
 ## [1.6.1] - 2026-12-16
 
 Patch release on the `release/1.6` line: backports #760 (Goose re-render widening and hardening preservation) and #773 (F9 per-fence `--shrink-policy=halt` hold-back and retrieval-reference preservation) from dev.

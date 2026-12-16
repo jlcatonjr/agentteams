@@ -1,7 +1,8 @@
 """_local_db.py — Workspace-local SQLite (WAL + FTS5) store for ``v1.5.0`` Phase 2.
 
 Stores strictly this repository's:
-- ``fts_corpus`` (BM25 full-text search over local docs/memories)
+- ``fts_corpus`` (BM25 full-text search over local docs/memories), with ``fts_docs``,
+  ``fts_sources`` and ``fts_meta`` (written by :mod:`agentteams._local_db_index`)
 - ``handoff_cards`` (compact ~150-token structured intra-team handoff cards)
 - ``conversation_entries`` (local session pointers)
 
@@ -70,6 +71,21 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fts_corpus USING fts5(
     tokenize='porter unicode61'
 );
 
+CREATE TABLE IF NOT EXISTS fts_sources (
+    rel_path TEXT PRIMARY KEY,
+    doc_id INTEGER,
+    source_hash TEXT NOT NULL,
+    status TEXT NOT NULL,
+    length INTEGER NOT NULL DEFAULT 0,
+    snippet TEXT NOT NULL DEFAULT '',
+    paragraphs_json TEXT NOT NULL DEFAULT '[]'
+);
+
+CREATE TABLE IF NOT EXISTS fts_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS handoff_cards (
     card_id TEXT PRIMARY KEY,
     from_agent TEXT NOT NULL,
@@ -97,6 +113,8 @@ _LOG = logging.getLogger(__name__)
 _LOCAL_ALLOWED_OBJECTS: Mapping[str, str] = {
     "fts_docs": "table",
     "fts_corpus": "virtual:fts5",
+    "fts_sources": "table",
+    "fts_meta": "table",
     "handoff_cards": "table",
     "conversation_entries": "table",
 }
@@ -528,7 +546,7 @@ def upsert_fts_doc(
         )
 
 
-def build_fts_match_query(query: str) -> str:
+def build_fts_match_query(query: str, *, match_any: bool = False) -> str:
     """Turn free text into an FTS5 ``MATCH`` expression of quoted phrases (implicit AND).
 
     Every whitespace-separated term is wrapped in double quotes (inner quotes doubled), so
@@ -537,6 +555,7 @@ def build_fts_match_query(query: str) -> str:
 
     Args:
         query: Free-text query.
+        match_any: Join the phrases with ``OR``, so a document matching any term is a hit.
 
     Returns:
         The MATCH expression, or ``""`` when the query has no terms.
@@ -554,7 +573,7 @@ def build_fts_match_query(query: str) -> str:
     terms = cleaned.split()
     if len(terms) > MAX_FTS_TERMS:
         raise ValueError(f"query exceeds {MAX_FTS_TERMS} terms")
-    return " ".join('"' + term.replace('"', '""') + '"' for term in terms)
+    return (" OR " if match_any else " ").join('"' + term.replace('"', '""') + '"' for term in terms)
 
 
 def search_fts(db_path: Path, query: str, *, limit: int = 10) -> list[dict[str, Any]]:
