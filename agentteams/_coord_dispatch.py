@@ -128,6 +128,7 @@ def verify_handoff_authority(
         "directive_id": directive_id,
         "manager_team": matched.get("manager_team", ""),
         "task_scope": matched.get("task_scope", ""),
+        "max_uses": matched.get("max_uses", ""),
         "reason": "ok",
     }
 
