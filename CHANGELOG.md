@@ -17,6 +17,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   further down, any stray, duplicated or unclosed section marker, and a symlinked or unreadable `AGENTS.md` still fail
   before anything is written.
 
+### Added / Fixed (resilient coord-daemon wakeup, host-wide Antigravity runtime, and headless fallback — #788)
+
+- **Host-wide Antigravity runtime & project anchoring (`agentteams/_coord_runtime.py`, `agentteams/coord_agy_hook.py`, `agentteams/mcp_servers/coord.py`, `agentteams/_coord_stale_watchdog.py`):** Publishes `0o600` `.agy-runtime.json` (`ls_address` + ephemeral `csrf_token`, cleared on port change) and `team-projects.json` (`project_id`) so `launchd` wakeups survive reboots and workspace restarts.
+- **Provider-agnostic headless fallback runner & error backoff (`agentteams/_coord_fallback_runner.py`, `agentteams/coord_daemon.py`):** Adds `--fallback-runner auto` (least-privilege `--allowedTools` for `mcp__agentteams-coord__*` + `Read,Glob,Grep`, per-team single-flight PID lock, global `max_concurrent=2` cap, C-4 static prompts) and exponential `wakeups.json` error backoff (`30s`–`900s`).
+
+### Added / Fixed (coordination bus reliability, two-level agent identity, and template integration — #787)
+
+- **Bus reliability & watchdog loop prevention (`agentteams/_coord_stale_watchdog.py`, `agentteams/coord_daemon.py`):** Deduplicates unclaimed `coord-watchdog` reminders per `(team, target_id)`, blocks unanchored idle-session wakeups (`idle-wakeup-no-session`), bounds wakeup retries (`wakeup_retry_seconds=900.0`, `max_wakeup_attempts=3`), and logs daemon wakeup/dispatch errors to `stderr`.
+- **Two-level agent messaging identity (`agentteams/_coord_identity.py`, `agentteams/_coord_bus.py`, `agentteams/mcp_servers/coord.py`, `agentteams/_bus_db_schema.py`):** Guarantees default `from_agent` / `from_instance` stamping on outbound envelopes, stamps `claimed_by_agent` / `claimed_by_instance` on claim with lease-owner checks on `ack` / `nack` / `renew`, adds `from_instance` / `to_instance` parity columns to `bus.db` schema v2, and records cross-provider session heartbeats (`active-sessions.json`) in `hook_check`.
+- **Template & workflow integration (`orchestrator.template.md`, `repo-liaison.template.md`, `cross-agent-coordination.reference.template.md`):** Integrates explicit agent messaging identity (`from_agent`, `to_agent`, `agent`) and `coord_enqueue` / `coord_claim` / `coord_ack` protocols across orchestrator and repo-liaison templates.
+
 ### changed (root `AGENTS.md` is shorter, to fit Codex's 32 KiB read limit)
 
 - **`AGENTS.md` only (`frameworks/_agents_md_slim.py`); native renders of `CLAUDE.md` and

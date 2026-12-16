@@ -1,0 +1,8 @@
+{
+  "patch_id": "da0e3a96fc8f7f4b3df3e5dc5729aede551b3d2a",
+  "commit": "abe37adb5b0d9c46781ed9883ab62e075b9c2fd6",
+  "subject": "feat(coord): guarantee default from_agent/from_instance, inject agent messaging identity, and update API docs",
+  "impact": "2 symbols changed",
+  "note": "Reviewed and updated docs_src/api-reference/coord.md and docs_src/api-reference/coord-daemon.md for _coord_identity, guaranteed from_agent/from_instance, claimed_by ownership, watchdog dedup, and bounded wakeup retry",
+  "recorded_at": "2026-12-16T15:15:04Z"
+}

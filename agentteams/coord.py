@@ -822,6 +822,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_hc.add_argument("--dir", type=Path, default=None, help="Coordination root directory")
     p_hc.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Maildir bus directory")
     p_hc.add_argument("--workspace", type=Path, default=None, help="Optional workspace root for directive verification")
+    p_hc.add_argument("--agent", default=None, help="Optional agent role slug filter (or AGENTTEAMS_AGENT_ID)")
+    p_hc.add_argument("--provider", default="", help="Optional provider name for active-sessions.json heartbeat")
     p_hc.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
     p_hc.add_argument(
         "--format",
@@ -915,10 +917,7 @@ def main(argv: list[str] | None = None) -> int:
             res = repair_handoff(args.dir, log_csv=args.log_csv)
         elif args.command == "ack":
             res = ack_message(
-                args.bus_dir,
-                team=args.team,
-                msg_id=args.msg_id,
-                receipt_dir=args.receipt_dir,
+                args.bus_dir, team=args.team, msg_id=args.msg_id, receipt_dir=args.receipt_dir,
                 outcome=args.outcome, notify_sender=args.notify_sender, reply_body=args.reply_body,
             )
         elif args.command == "verify-authority":
@@ -927,16 +926,14 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "hook-check":
             from agentteams._coord_team_discovery import discover_team_id
 
-            team_id = args.team
-            advisory = None
+            team_id, advisory = args.team, None
             if not team_id:
                 disc = discover_team_id(args.workspace or Path.cwd())
-                team_id = disc.team_id
-                advisory = disc.advisory
+                team_id, advisory = disc.team_id, disc.advisory
             if not team_id:
                 res = {"team": None, "count": 0, "items": [], "notice": advisory or ""}
             else:
-                res = hook_check(args.dir, team=team_id, bus_dir=args.bus_dir, workspace_root=args.workspace, record_seen=True)
+                res = hook_check(args.dir, team=team_id, bus_dir=args.bus_dir, workspace_root=args.workspace, agent=args.agent, provider=args.provider, record_seen=True)
             if args.as_json or args.output_format == "json":
                 print(json.dumps(res, indent=2, ensure_ascii=False))
             elif args.output_format == "antigravity":
