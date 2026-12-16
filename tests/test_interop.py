@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+import builtins
 import itertools
 import re
 
 import pytest
+import yaml
 
 from agentteams.interop import detect_framework, export_to_cai, import_from_cai, run_interop
 from agentteams.interop import _strip_framework_wrappers, _frontmatter_value
@@ -912,3 +914,127 @@ def test_agents_md_instructions_classified_not_agent(tmp_path: Path):
     assert cai["instructions_binding"]["source_name"] == "AGENTS.md"
     slugs = {a["slug"] for a in cai["agents"]}
     assert slugs == {"orchestrator", "worker"}
+
+
+# ---------------------------------------------------------------------------
+# YAML scalar unquoting, frontmatter extraction, and skill round-trip tests
+# ---------------------------------------------------------------------------
+
+def test_unquote_yaml_scalar_and_frontmatter_value_edge_cases() -> None:
+    """unquote_yaml_scalar and _frontmatter_value handle quotes, escapes, and empty values."""
+    from agentteams.yaml_frontmatter import unquote_yaml_scalar
+
+    # Double-quoted with \" and \\
+    assert unquote_yaml_scalar(r'"Say \"hi\" at C:\\temp"') == 'Say "hi" at C:\\temp'
+    # Single-quoted with doubled ''
+    assert unquote_yaml_scalar("'it''s working'") == "it's working"
+    # Unquoted scalars (including colons, booleans, numbers)
+    assert unquote_yaml_scalar("  Foo: bar  ") == "Foo: bar"
+    assert unquote_yaml_scalar("true") == "true"
+    assert unquote_yaml_scalar("123") == "123"
+    # Nested quote styles
+    assert unquote_yaml_scalar('"\'mixed\'"') == "'mixed'"
+    assert unquote_yaml_scalar("'\"mixed\"'") == '"mixed"'
+    # Malformed double-quoted scalar falls back to outer-quote stripping
+    assert unquote_yaml_scalar(r'"bad \q escape"') == r"bad \q escape"
+
+    # Empty key must not bleed across newline into the following key
+    empty_key_doc = "---\ndescription:\nname: leaked\n---\n# Body\n"
+    assert _frontmatter_value(empty_key_doc, "description") == ""
+    assert _frontmatter_value(empty_key_doc, "name") == "leaked"
+
+    # _frontmatter_value delegates decoding to unquote_yaml_scalar
+    escaped_doc = '---\nname: tech-support-intake\ndescription: "Intake \\"v1\\" path C:\\\\logs"\n---\n# Body\n'
+    assert _frontmatter_value(escaped_doc, "description") == 'Intake "v1" path C:\\logs'
+
+
+def test_multi_cycle_skill_roundtrip_idempotent_quotes_and_backslashes(tmp_path: Path) -> None:
+    """Repeated export/import cycles on skills with quotes and backslashes do not double backslashes."""
+    from agentteams.yaml_frontmatter import parse_yaml_front_matter
+
+    original_desc = 'Intake: parse "error" codes and paths like C:\\var\\log\\app'
+    src = tmp_path / "src"
+    claude_agents = src / ".claude" / "agents"
+    claude_skills = src / ".claude" / "skills" / "tech-support-intake"
+    claude_agents.mkdir(parents=True)
+    claude_skills.mkdir(parents=True)
+    (src / "CLAUDE.md").write_text("# Instructions\n", encoding="utf-8")
+    (claude_agents / "orchestrator.md").write_text(
+        "---\nname: orchestrator\ndescription: Coordinates\ntools: Read\n---\n# Orchestrator\n",
+        encoding="utf-8",
+    )
+    (claude_skills / "SKILL.md").write_text(
+        f"---\nname: tech-support-intake\ndescription: {yaml.safe_dump(original_desc).strip()}\n---\n"
+        "# Tech Support Intake\n\nGather diagnostic info.\n",
+        encoding="utf-8",
+    )
+
+    # Cycle 1: Claude -> CAI -> Antigravity
+    cai1 = export_to_cai(claude_agents, "claude")
+    ag_dir = tmp_path / "dst" / ".agents" / "agents"
+    res1 = import_from_cai(cai1, "antigravity", ag_dir, overwrite=True)
+    assert res1.errors == []
+
+    ag_skill = tmp_path / "dst" / ".agents" / "skills" / "tech-support-intake" / "SKILL.md"
+    cycle1_text = ag_skill.read_text(encoding="utf-8")
+    y1, _ = parse_yaml_front_matter(cycle1_text)
+    assert y1 is not None
+    assert yaml.safe_load(y1)["description"] == original_desc
+
+    # Cycle 2: Antigravity -> CAI -> Antigravity
+    cai2 = export_to_cai(ag_dir, "antigravity")
+    assert cai2["skills"][0]["front_matter"]["description"] == original_desc
+    res2 = import_from_cai(cai2, "antigravity", ag_dir, overwrite=True)
+    assert res2.errors == []
+
+    cycle2_text = ag_skill.read_text(encoding="utf-8")
+    assert cycle2_text == cycle1_text
+    y2, _ = parse_yaml_front_matter(cycle2_text)
+    assert y2 is not None
+    assert yaml.safe_load(y2)["description"] == original_desc
+
+
+def test_skill_interop_and_unquote_without_pyyaml(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """unquote_yaml_scalar and skill export/import work with pure stdlib when PyYAML is absent."""
+    from agentteams.yaml_frontmatter import unquote_yaml_scalar
+
+    src = tmp_path / "src"
+    claude_agents = src / ".claude" / "agents"
+    claude_skills = src / ".claude" / "skills" / "tech-support-intake"
+    claude_agents.mkdir(parents=True)
+    claude_skills.mkdir(parents=True)
+    (src / "CLAUDE.md").write_text("# Instructions\n", encoding="utf-8")
+    (claude_agents / "orchestrator.md").write_text(
+        "---\nname: orchestrator\ndescription: Coordinates\ntools: Read\n---\n# Orchestrator\n",
+        encoding="utf-8",
+    )
+    (claude_skills / "SKILL.md").write_text(
+        '---\nname: tech-support-intake\ndescription: "Triage \\"urgent\\" C:\\\\tickets"\n---\n'
+        "# Tech Support Intake\n\nCheck queue.\n",
+        encoding="utf-8",
+    )
+
+    real_import = builtins.__import__
+
+    def refuse_yaml(name, *args, **kwargs):
+        if name == "yaml" or name.startswith("yaml."):
+            raise ImportError("simulated PyYAML absence")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", refuse_yaml)
+
+    assert unquote_yaml_scalar(r'"a \"b\" \\c"') == 'a "b" \\c'
+    assert unquote_yaml_scalar("'it''s'") == "it's"
+
+    cai = export_to_cai(claude_agents, "claude")
+    assert cai["skills"][0]["front_matter"]["description"] == 'Triage "urgent" C:\\tickets'
+
+    ag_dir = tmp_path / "dst" / ".agents" / "agents"
+    res = import_from_cai(cai, "antigravity", ag_dir, overwrite=True)
+    assert res.errors == []
+
+    skill_text = (tmp_path / "dst" / ".agents" / "skills" / "tech-support-intake" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    assert skill_text.startswith("---\nname: tech-support-intake\n")
+    assert _frontmatter_value(skill_text, "description") == 'Triage "urgent" C:\\tickets'

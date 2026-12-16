@@ -1,6 +1,7 @@
 ---
 name: team-builder
 description: Constructs a complete agent team for any project, emitted as Goose recipes.
+tools: ['read', 'edit', 'search', 'execute', 'todo']
 ---
 
 # Team Builder — Agent Teams Module (Goose)

@@ -542,6 +542,8 @@ def _block(steps: tuple[HandoffStep, ...], start: int, total: int) -> list[str]:
         lines.append(f"step {i} {total} {shlex.quote(s.title)}")
         lines.append(f"show {shlex.quote(s.run)}")
         lines.append(s.run)
+        # errexit ignores a failure in a non-final element of an ``a && b`` list, so check the step's status.
+        lines.append('_hs_rc=$?; [ "$_hs_rc" -eq 0 ] || exit "$_hs_rc"')
         lines.append("")
     return lines
 
