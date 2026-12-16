@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Rule S-10 gate did not recognise `.agents/agents`, so an Antigravity team in a governed project ignored the
   operator-signed `.agentteams/toolchain-group.json` and rendered "none for this project". It now authorizes against the
   canonical `.github/agents`, as every other framework does, and a HALT recorded in `.agents/agents` binds every team.
+- The verbs that share this lookup (`--merge-pr`, managed merge and the `--verify-*` authorization verbs) now accept
+  `--output .agents/agents` too. Signed exemption rows recorded only in `.agents/agents` no longer count once
+  `.github/agents` is governed, as for every other framework: record them in the canonical log.
 
 ### changed (root `AGENTS.md` is shorter, to fit Codex's 32 KiB read limit)
 
