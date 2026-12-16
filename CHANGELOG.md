@@ -6,6 +6,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-16
+
+Patch release on the `release/1.6` line: backports #787 (coordination bus reliability, two-level agent messaging identity, and template integration), #788 (resilient host-wide Antigravity runtime, error backoff, and provider-agnostic headless fallback runner), and #789 (3-stage deterministic stale-work triage, management digest, and context-anchored wakeup) from dev.
+
+### Added / Fixed (coordination bus reliability, two-level agent identity, and template integration — #787)
+
+- **Bus reliability & watchdog loop prevention (`agentteams/_coord_stale_watchdog.py`, `agentteams/coord_daemon.py`):** Deduplicates unclaimed `coord-watchdog` reminders per `(team, target_id)`, blocks unanchored idle-session wakeups (`idle-wakeup-no-session`), bounds wakeup retries (`wakeup_retry_seconds=900.0`, `max_wakeup_attempts=3`), and logs daemon wakeup/dispatch errors to `stderr`.
+- **Two-level agent messaging identity (`agentteams/_coord_identity.py`, `agentteams/_coord_bus.py`, `agentteams/mcp_servers/coord.py`):** Guarantees default `from_agent` / `from_instance` stamping on outbound envelopes, stamps `claimed_by_agent` / `claimed_by_instance` on claim with lease-owner checks on `ack` / `nack` / `renew`, and records cross-provider session heartbeats (`active-sessions.json`) in `hook_check`.
+- **Template & workflow integration (`orchestrator.template.md`, `repo-liaison.template.md`, `cross-agent-coordination.reference.template.md`):** Integrates explicit agent messaging identity (`from_agent`, `to_agent`, `agent`) and `coord_enqueue` / `coord_claim` / `coord_ack` protocols across orchestrator and repo-liaison templates.
+
+### Added / Fixed (resilient coord-daemon wakeup, host-wide Antigravity runtime, and headless fallback — #788)
+
+- **Host-wide Antigravity runtime & project anchoring (`agentteams/_coord_runtime.py`, `agentteams/coord_agy_hook.py`, `agentteams/mcp_servers/coord.py`, `agentteams/_coord_stale_watchdog.py`):** Publishes `0o600` `.agy-runtime.json` (`ls_address` + ephemeral `csrf_token`, cleared on port change) and `team-projects.json` (`project_id`) so `launchd` wakeups survive reboots and workspace restarts.
+- **Provider-agnostic headless fallback runner & error backoff (`agentteams/_coord_fallback_runner.py`, `agentteams/coord_daemon.py`):** Adds `--fallback-runner auto` (least-privilege `--allowedTools` for `mcp__agentteams-coord__*` + `Read,Glob,Grep`, per-team single-flight PID lock, global `max_concurrent=2` cap, C-4 static prompts) and exponential `wakeups.json` error backoff (`30s`–`900s`).
+
+### Added (3-stage deterministic stale-work triage, management digest, and context-anchored wakeup — #789)
+
+- **Stage 1 deterministic filter & auto-retirement (`agentteams/_coord_stale_triage.py`):** Zero-token inspection of `git` worktrees, optional open/conflicting PRs (`gh pr list`), and Maildir `new/`/`cur/`; auto-retires stale `active-threads.json` entries with no pending bus messages, supports Antigravity `UpdateConversation(archived=true)` archiving, and writes `0o600` `.stale-digest.json`.
+- **Stage 2 management digest & dashboard (`agentteams/_coord_stale_digest.py`, `agentteams/coord_dashboard.py`):** Exposes `GET /api/stale-digest`, renders the XSS-safe **Stale-Work Digest** panel, and exports OPSEC-clean (`~/`) Markdown digests.
+- **Stage 3 context-anchored wakeup (`agentteams/_coord_stale_watchdog.py`, `agentteams/coord_daemon.py`):** Adds `find_antigravity_transcript`, `build_context_anchored_stale_prompt`, `run_three_stage_stale_triage`, and `--stale-triage` CLI/plist support with 12-hour per-item cooldowns.
+
 ## [1.6.1] - 2026-12-16
 
 Patch release on the `release/1.6` line: backports #760 (Goose re-render widening and hardening preservation) and #773 (F9 per-fence `--shrink-policy=halt` hold-back and retrieval-reference preservation) from dev.
