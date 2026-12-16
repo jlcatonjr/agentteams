@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as _dt
 import json
 import logging
 import os
@@ -334,3 +335,87 @@ def test_watermark_refuses_a_symlinked_notify_dir(tmp_path: Path) -> None:
     with pytest.raises(_local_db.UnsafeDatabasePathError, match="symlink"):
         _bus_db.write_notify_watermark(tmp_path / "notify", team="alpha", pending=1, seq=1)
     assert list(real.iterdir()) == []
+
+
+# ---------------------------------------------------------------------------
+# @security CONDITIONAL PASS on #783: bounce lookup and malformed envelopes
+# ---------------------------------------------------------------------------
+
+
+def _dead_letter_with_sender(store: Path, sender: object) -> tuple[DualBackend, str]:
+    """Put a message in alpha's dlq/ whose ``from`` is *sender* (written by hand, as a hostile peer could)."""
+    env = _dual(store, "beta").enqueue(recipient="alpha", subject="s", body="b")
+    alpha = _dual(store, "alpha")
+    alpha.claim(lease_seconds=60)
+    cur = store / "bus" / "alpha" / "cur" / f"{env['id']}.json"
+    data = json.loads(cur.read_text(encoding="utf-8"))
+    data["from"] = sender
+    data["attempt"] = 9
+    cur.write_text(json.dumps(data), encoding="utf-8")
+    return alpha, str(env["id"])
+
+
+@pytest.mark.parametrize("sender", ["../../escape", "../outside", "Bad Slug"])
+def test_reclaim_refuses_a_traversal_sender_and_creates_nothing(store: Path, sender: str) -> None:
+    alpha, msg_id = _dead_letter_with_sender(store, sender)
+    before = sorted(p.relative_to(store.parent) for p in store.parent.rglob("*") if p.is_dir())
+    later = _dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(hours=1)
+    res = alpha.reclaim(max_attempts=3, now=later)  # Maildir result stands; never raises
+    assert msg_id in res["dead_lettered"]
+    after = sorted(p.relative_to(store.parent) for p in store.parent.rglob("*") if p.is_dir())
+    assert after == before
+    assert not (store.parent / "escape").exists() and not (store / "outside").exists()
+    assert alpha.mirror_failures >= 1
+
+
+def test_reclaim_survives_a_bounce_lookup_error(store: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    alpha, msg_id = _dead_letter_with_sender(store, "beta")
+
+    def boom(self: DualBackend, _msg_id: str) -> None:
+        raise OSError("lookup failed")
+
+    monkeypatch.setattr(DualBackend, "_bounce_item", boom)
+    before = _coord_dual.mirror_failures().get("reclaim", 0)
+    later = _dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(hours=1)
+    res = alpha.reclaim(max_attempts=3, now=later)
+    assert res["dead_lettered"] == [msg_id]
+    assert alpha.get(msg_id, "dlq") is not None
+    assert _coord_dual.mirror_failures()["reclaim"] == before + 1
+
+
+def test_reclaim_mirrors_the_real_bounce(store: Path) -> None:
+    alpha, msg_id = _dead_letter_with_sender(store, "beta")
+    later = _dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(hours=1)
+    alpha.reclaim(max_attempts=3, now=later)
+    assert alpha.mirror_failures == 0
+    assert _coord_dual.backend_diff(store / "bus")["match"]
+
+
+@pytest.mark.parametrize("field,value", [("correlation_id", {"x": 1}), ("in_reply_to", ["a"]), ("attempt", [1])])
+def test_non_string_fields_become_invalid_envelope(field: str, value: object) -> None:
+    from agentteams import _bus_db_ops
+
+    env = {"id": "20261216T000000Z-abcdef01", "ts": "2026-12-16T00:00:00Z", "from": "beta", "to": "alpha",
+           "subject": "s", "body": "b", field: value}
+    with pytest.raises(_bus_db.InvalidEnvelopeError):
+        _bus_db_ops.envelope_to_row(env, state="new")
+
+
+def test_a_malformed_envelope_is_counted_not_raised(store: Path) -> None:
+    env = _dual(store, "beta").enqueue(recipient="alpha", subject="s", body="b")
+    path = Path(env["path"])
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["correlation_id"] = {"x": 1}
+    path.write_text(json.dumps(data), encoding="utf-8")
+    beta = _dual(store, "beta")
+    beta._mirror("enqueue", [("alpha", env["id"], "sender")])  # TypeError at the source -> counted
+    assert beta.mirror_failures == 1
+
+
+def test_quarantine_deletes_only_a_pending_row(store: Path) -> None:
+    from agentteams import _bus_db_ops
+
+    env = _dual(store, "beta").enqueue(recipient="alpha", subject="s", body="b")
+    _dual(store, "alpha").claim(lease_seconds=60)
+    assert _bus_db_ops.delete_mirrored(store / "bus.db", team="alpha", msg_id=env["id"]) == 0
+    assert env["id"] in {r["id"] for r in _rows(store)}

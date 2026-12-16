@@ -38,7 +38,7 @@ from agentteams._coord_backend import (
 _LOG = logging.getLogger(__name__)
 _STATES: tuple[str, ...] = ("new", "cur", "done", "dlq")
 #: Errors a mirror may raise. They are logged and counted; the Maildir result stands.
-_MIRROR_ERRORS: tuple[type[BaseException], ...] = (OSError, ValueError, sqlite3.Error)
+_MIRROR_ERRORS: tuple[type[BaseException], ...] = (OSError, ValueError, TypeError, AttributeError, sqlite3.Error)
 _FAILURES: collections.Counter[str] = collections.Counter()
 _FAILURES_LOCK = threading.Lock()
 
@@ -152,23 +152,42 @@ class DualBackend(MaildirBackend):
                 self.mirror_failures += 1
                 _count_failure(op, f"{team}/{msg_id}", exc)
 
-    def _bounce_items(self, dead: Iterable[str]) -> list[tuple[str, str, str]]:
-        """Find the dlq-bounce each dead-lettered id produced (``_coord_bus`` keys them by id)."""
-        from agentteams import _coord_bus
+    def _bounce_item(self, msg_id: str) -> tuple[str, str, str] | None:
+        """Find the dlq-bounce a dead-lettered id produced; reads only, never creates a folder.
 
+        The sender comes from the dead-lettered envelope, so it is validated as a team slug before
+        it is joined into any path (CWE-22).
+        """
+        from agentteams._coord_team_discovery import validate_team_slug
+
+        env = self.get(msg_id, "dlq")
+        raw = (env or {}).get("from")
+        if not raw:
+            return None
+        sender = validate_team_slug(str(raw), "sender")
+        if sender == self.team or (self.bus_dir / sender).is_symlink() or not (self.bus_dir / sender).is_dir():
+            return None
+        key = f"dlq-bounce:{self.team}:{msg_id}"
+        reader = MaildirBackend(self.bus_dir, sender)
+        for state in _STATES:
+            for _path, bounce in reader.read_bucket(state):
+                if bounce.get("idempotency_key") == key and bounce.get("id"):
+                    return (sender, str(bounce["id"]), "sender")
+        return None
+
+    def _mirror_bounces(self, op: str, dead: Iterable[str]) -> None:
+        """Mirror the bounce of each dead-lettered id; a lookup failure is logged and counted, never raised."""
         items: list[tuple[str, str, str]] = []
         for msg_id in dead:
-            env = self.get(msg_id, "dlq")
-            sender = str((env or {}).get("from") or "")
-            if not sender or sender == self.team or (self.bus_dir / sender).is_symlink():
+            try:
+                found = self._bounce_item(msg_id)
+            except _MIRROR_ERRORS as exc:
+                self.mirror_failures += 1
+                _count_failure(op, f"{self.team}/{msg_id} bounce lookup", exc)
                 continue
-            if not (self.bus_dir / sender).is_dir():
-                continue
-            hit = _coord_bus._find_by_idempotency_key(
-                _coord_bus._ensure_maildir(self.bus_dir / sender), f"dlq-bounce:{self.team}:{msg_id}")
-            if hit is not None:
-                items.append((sender, hit.stem, "sender"))
-        return items
+            if found is not None:
+                items.append(found)
+        self._mirror(op, items)
 
     # -- writes: Maildir first, then the mirror ---------------------------------------------------
 
@@ -245,7 +264,8 @@ class DualBackend(MaildirBackend):
         res = super().reclaim(max_attempts=max_attempts, now=now)
         dead = [str(i) for i in res.get("dead_lettered") or []]
         items = [(self.team, str(i), "recipient") for i in [*(res.get("reclaimed") or []), *dead]]
-        self._mirror("reclaim", items + self._bounce_items(dead))
+        self._mirror("reclaim", items)
+        self._mirror_bounces("reclaim", dead)
         return res
 
 

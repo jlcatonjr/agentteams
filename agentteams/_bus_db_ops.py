@@ -56,27 +56,30 @@ def envelope_to_row(envelope: Mapping[str, Any], *, state: str) -> dict[str, Any
     """
     if state not in BUS_STATES:
         raise ValueError(f"state must be one of: {', '.join(BUS_STATES)}")
-    row = _bus_db._prepare_row(
-        recipient=str(envelope.get("to") or ""), sender=str(envelope.get("from") or ""),
-        subject=str(envelope.get("subject") or ""), body=str(envelope.get("body") or ""),
-        msg_id=str(envelope.get("id") or ""), encryption=envelope.get("encryption"),
-        enc_version=envelope.get("enc_version"), v2={k: envelope.get(k) for k in _V2_KEYS},
-        handoff_id=str(envelope.get("handoff_id") or ""), status=str(envelope.get("status") or "open"),
-        directive_id=str(envelope.get("directive_id") or ""), idempotency_key=envelope.get("idempotency_key"),
-    )
-    claimed = str(envelope.get("claimed_at") or "") or None
-    lease = int(envelope.get("lease_seconds") or 0) or None
-    claimed_epoch = _epoch(claimed) if claimed else None
-    created = _epoch(str(envelope.get("ts") or ""))
-    row.update(
-        state=state, attempt=int(envelope.get("attempt") or 0), claimed_at=claimed, lease_seconds=lease,
-        lease_expires_at=claimed_epoch + lease if state == "cur" and claimed_epoch is not None and lease else None,
-        lease_renewals=int(envelope.get("lease_renewals") or 0),
-        last_nack_reason=str(envelope.get("last_nack_reason") or ""),
-        last_nack_at=str(envelope.get("last_nack_at") or "") or None,
-        dlq_reason=str(envelope.get("dlq_reason") or ""),
-        created_at=created if created is not None else row["created_at"],
-    )
+    try:  # non-string or malformed fields become InvalidEnvelopeError, never a stray TypeError
+        row = _bus_db._prepare_row(
+            recipient=str(envelope.get("to") or ""), sender=str(envelope.get("from") or ""),
+            subject=str(envelope.get("subject") or ""), body=str(envelope.get("body") or ""),
+            msg_id=str(envelope.get("id") or ""), encryption=envelope.get("encryption"),
+            enc_version=envelope.get("enc_version"), v2={k: envelope.get(k) for k in _V2_KEYS},
+            handoff_id=str(envelope.get("handoff_id") or ""), status=str(envelope.get("status") or "open"),
+            directive_id=str(envelope.get("directive_id") or ""), idempotency_key=envelope.get("idempotency_key"),
+        )
+        claimed = str(envelope.get("claimed_at") or "") or None
+        lease = int(envelope.get("lease_seconds") or 0) or None
+        claimed_epoch = _epoch(claimed) if claimed else None
+        created = _epoch(str(envelope.get("ts") or ""))
+        row.update(
+            state=state, attempt=int(envelope.get("attempt") or 0), claimed_at=claimed, lease_seconds=lease,
+            lease_expires_at=claimed_epoch + lease if state == "cur" and claimed_epoch is not None and lease else None,
+            lease_renewals=int(envelope.get("lease_renewals") or 0),
+            last_nack_reason=str(envelope.get("last_nack_reason") or ""),
+            last_nack_at=str(envelope.get("last_nack_at") or "") or None,
+            dlq_reason=str(envelope.get("dlq_reason") or ""),
+            created_at=created if created is not None else row["created_at"],
+        )
+    except (TypeError, AttributeError) as exc:
+        raise _bus_db.InvalidEnvelopeError(f"malformed envelope field: {exc}") from exc
     return row
 
 
@@ -126,7 +129,7 @@ def mirror_envelope(db_path: Path, envelope: Mapping[str, Any], *, state: str) -
 
 
 def delete_mirrored(db_path: Path, *, team: str, msg_id: str) -> int:
-    """Delete *team*'s row *msg_id* (a message Maildir quarantined, so no longer delivered).
+    """Delete *team*'s pending (``new``) row *msg_id*: a message Maildir quarantined from ``new/``.
 
     Args:
         db_path: Path to ``bus.db``.
@@ -143,7 +146,7 @@ def delete_mirrored(db_path: Path, *, team: str, msg_id: str) -> int:
     clean_team = validate_team_slug(team, "team")
     clean_id = _validate_msg_id(msg_id)
     with _bus_db.open_bus_db(db_path) as conn:
-        cur = conn.execute("DELETE FROM bus_messages WHERE id = ? AND recipient = ?", (clean_id, clean_team))
+        cur = conn.execute("DELETE FROM bus_messages WHERE id = ? AND recipient = ? AND state = 'new'", (clean_id, clean_team))
         return int(cur.rowcount)
 
 
