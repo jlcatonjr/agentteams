@@ -215,6 +215,51 @@ WELL_KNOWN_TOOL_DOCS: dict[str, str] = {
     "terraform": "https://developer.hashicorp.com/terraform/docs",
     "make": "https://www.gnu.org/software/make/manual/",
     "gnumake": "https://www.gnu.org/software/make/manual/",
+    "pandoc": "https://pandoc.org/MANUAL.html",
+    "doctl": "https://docs.digitalocean.com/reference/doctl/",
+    "agentteams": "https://jlcatonjr.github.io/agentteams/",
+    "researchteam": "https://github.com/jlcatonjr/researchteam",
+}
+
+# Built-in metadata for common CLI tools named in project briefs (`tools[]`). Kept separate from
+# `TOOL_METADATA_CATALOG` for the same reason as `WELL_KNOWN_TOOL_DOCS`: `enrich` looks up Python
+# imports in `TOOL_METADATA_CATALOG`.
+WELL_KNOWN_CLI_TOOL_METADATA: dict[str, dict[str, str]] = {
+    "git": {
+        "docs_url": "https://git-scm.com/docs",
+        "api_surface": "git status, git diff, git log, git branch, git switch, git worktree, git add, git commit, git merge, git rebase",
+        "common_patterns": "Use `git status --porcelain=v1` and `git worktree list` before mutating branches; prefer `git switch` over `git checkout`; never rewrite shared history with force-push.",
+    },
+    "gh": {
+        "docs_url": "https://cli.github.com/manual/",
+        "api_surface": "gh pr list/view/create/checks/merge, gh issue list/view, gh run list/view, gh api, gh auth status",
+        "common_patterns": "Prefer `--json <fields>` with `--jq` for deterministic scripting; verify `gh auth status` before API calls; pass explicit `--repo owner/name` in multi-repo automation.",
+    },
+    "githubcli": {
+        "docs_url": "https://cli.github.com/manual/",
+        "api_surface": "gh pr list/view/create/checks/merge, gh issue list/view, gh run list/view, gh api, gh auth status",
+        "common_patterns": "Prefer `--json <fields>` with `--jq` for deterministic scripting; verify `gh auth status` before API calls; pass explicit `--repo owner/name` in multi-repo automation.",
+    },
+    "pandoc": {
+        "docs_url": "https://pandoc.org/MANUAL.html",
+        "api_surface": "pandoc INPUT -f FORMAT -t FORMAT -o OUTPUT, --standalone, --toc, --citeproc, --bibliography, --template, --lua-filter",
+        "common_patterns": "Pin explicit `--from` and `--to` formats (e.g. `gfm` or `markdown`); use `--citeproc --bibliography=...` for citations; run inside clean build dirs to avoid stray asset paths.",
+    },
+    "doctl": {
+        "docs_url": "https://docs.digitalocean.com/reference/doctl/",
+        "api_surface": "doctl account get, doctl compute droplet list/create, doctl kubernetes cluster, doctl apps, doctl databases, doctl projects, doctl auth list",
+        "common_patterns": "Pass `--output json` for structured parsing; verify active context with `doctl auth list`; never embed DigitalOcean API tokens in committed files or logs.",
+    },
+    "agentteams": {
+        "docs_url": "https://jlcatonjr.github.io/agentteams/",
+        "api_surface": "agentteams --description <brief> --project <dir> --framework <fw> [--update|--merge] [--dry-run|--check|--audit|--fleet-plan]",
+        "common_patterns": "Always preview with `--dry-run` before applying `--update --merge`; use `--check` to verify drift without writing; run `--merge-pr` only from the pinned signer install.",
+    },
+    "researchteam": {
+        "docs_url": "https://github.com/jlcatonjr/researchteam",
+        "api_surface": "researchteam CLI (Layer-2 scholarly research scaffold, update, and methodology-coverage checks)",
+        "common_patterns": "Run `--dry-run` before applying Layer-2 updates; keep `brief.json` Layer-2 keys (`layer2_profile`, `methodology_coverage`, `researchteam_notes`) aligned with `agentteams`.",
+    },
 }
 
 
@@ -230,7 +275,20 @@ def well_known_docs_url(name: str) -> str:
     Raises:
         Nothing.
     """
-    return WELL_KNOWN_TOOL_DOCS.get(normalize_tool_key(name), "")
+    key = normalize_tool_key(name)
+    if key in WELL_KNOWN_CLI_TOOL_METADATA and WELL_KNOWN_CLI_TOOL_METADATA[key].get("docs_url"):
+        return WELL_KNOWN_CLI_TOOL_METADATA[key]["docs_url"]
+    return WELL_KNOWN_TOOL_DOCS.get(key, "")
+
+
+def well_known_tool_metadata(name: str) -> dict[str, str]:
+    """Return ``{docs_url, api_surface, common_patterns}`` for a well-known CLI tool, or ``{}``."""
+    key = normalize_tool_key(name)
+    if key in WELL_KNOWN_CLI_TOOL_METADATA:
+        return dict(WELL_KNOWN_CLI_TOOL_METADATA[key])
+    if key in WELL_KNOWN_TOOL_DOCS:
+        return {"docs_url": WELL_KNOWN_TOOL_DOCS[key], "api_surface": "", "common_patterns": ""}
+    return {}
 
 
 def get_tool_metadata(name: str) -> dict[str, str]:

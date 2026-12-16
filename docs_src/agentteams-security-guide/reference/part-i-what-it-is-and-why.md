@@ -127,7 +127,7 @@ states what it *buys* and what it *cannot*:
 
 These ceilings are facts, not caveats — they ship in every edition unsoftened.
 
-**Source.** `SECURITY.md` §threat-model; `agentteams/cli/security_gate.py:1-10`;
+**Source.** `SECURITY.md` §threat-model; `agentteams/cli/security_gate.py` (module docstring);
 `agentteams/templates/universal/hooks/constitutional-gate.py:1-49`;
 `agentteams/templates/universal/security-infrastructure-layers.reference.template.md:31-44`.
 

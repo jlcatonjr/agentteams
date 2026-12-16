@@ -467,6 +467,50 @@ def refine_manifest_promotion(
     report.drifted_files = survivors
 
 
+def needs_content_comparison(report: StructuralDiffReport) -> bool:
+    """Whether ``--check`` must render the team and compare it with disk.
+
+    Args:
+        report: The structural diff of this run.
+
+    Returns:
+        True when files were promoted for a manifest reason (they may be demoted), or when the
+        fingerprint matched and unchanged files remain to be compared (:func:`flag_content_mismatches`).
+    """
+    if report.manifest_changed:
+        return any(e.get("_reason") in _MANIFEST_PROMOTION_REASONS for e in report.drifted_files)
+    return bool(report.unchanged_files)
+
+
+def flag_content_mismatches(
+    report: StructuralDiffReport,
+    content_matches: Callable[[str], bool],
+    exempt_paths: set[str],
+) -> None:
+    """Move an unchanged file to drifted when its rendered content differs from disk.
+
+    The fingerprint used to differ on every run (clock-dependent values, the disk roster), so the
+    promotion comparison always ran, and it alone caught an edit inside a generated region:
+    template hashes do not read the output files. With a stable fingerprint the comparison has to
+    be asked for, or ``--check`` would pass a tampered file. A no-op when the manifest changed
+    (:func:`refine_manifest_promotion` has compared those files already).
+
+    Args:
+        report: The structural diff; edited in place.
+        content_matches: Does a path's rendered content match disk?
+        exempt_paths: Live-refresh files, whose values move on every render.
+    """
+    if report.manifest_changed:
+        return
+    kept: list[dict[str, Any]] = []
+    for entry in report.unchanged_files:
+        if entry["path"] in exempt_paths or content_matches(entry["path"]):
+            kept.append(entry)
+        else:
+            report.drifted_files.append({**entry, "_reason": "differs from the rendered team"})
+    report.unchanged_files = kept
+
+
 def print_structural_diff_report(report: StructuralDiffReport) -> None:
     """Print a human-readable structural diff report to stdout.
 
@@ -513,7 +557,25 @@ _VOLATILE_AUTO_RESOLVED_PLACEHOLDERS: frozenset[str] = frozenset([
     "SECURITY_PREVENTION_PLAYBOOK",
     "SECURITY_OSV_PACKAGES_SUMMARY",
     "SECURITY_VULNERABILITY_WATCH_JSON",
+    # A SHA-256 of the intel-bearing placeholders, most of them listed above, so it changes on every
+    # run that refreshes them (the watch JSON carries its own generation time). Each of its inputs is
+    # either excluded here or fingerprinted in its own right, so leaving the digest out hides nothing;
+    # ``tests/test_round4_im_defects.py`` keeps that true.
+    "SECURITY_DATA_PAYLOAD_DIGEST",
+    # The snapshot's age and the fresh/stale verdict taken from it: functions of the clock and of
+    # SECURITY_DATA_GENERATED_AT (above). No template renders either; the freshness gate reads them
+    # from the placeholders, never from this fingerprint.
+    "SECURITY_DATA_AGE_HOURS",
+    "SECURITY_DATA_FRESHNESS_STATUS",
 ])
+
+#: Manifest keys read from the output folder, not from the brief. ``existing_agent_slugs`` is set
+#: by ``--update`` and ``--check`` only (the agent files already on disk), so a build log written
+#: by generate never held it and one written by ``--update`` always did: ``--check`` then failed
+#: after every update. Rule-12 trade-off, named: an agent file added or removed by hand no longer
+#: forces a whole-team re-render by itself. A file whose render differs from disk is still written
+#: by ``--update`` (it compares every rendered file with disk) and a deleted one is still restored.
+_DISK_DERIVED_MANIFEST_KEYS: frozenset[str] = frozenset(["existing_agent_slugs"])
 
 
 # Version of the manifest-fingerprint algorithm. Bump only when
@@ -522,7 +584,7 @@ _VOLATILE_AUTO_RESOLVED_PLACEHOLDERS: frozenset[str] = frozenset([
 # the next ``--update`` for any consumer repo with a build-log produced by a
 # prior algo version (see ``compute_structural_diff``). A pinned unit test
 # asserts this value to force PR review of bumps.
-FINGERPRINT_ALGO_VERSION: int = 1
+FINGERPRINT_ALGO_VERSION: int = 2
 
 
 def _build_template_output_map(build_log: dict[str, Any]) -> dict[str, str]:
@@ -578,7 +640,7 @@ def compute_manifest_fingerprint(manifest: dict[str, Any]) -> str:
         if isinstance(value, dict):
             cleaned: dict[str, Any] = {}
             for key, val in value.items():
-                if str(key).startswith("_"):
+                if str(key).startswith("_") or key in _DISK_DERIVED_MANIFEST_KEYS:
                     continue
                 if key == "auto_resolved_placeholders" and isinstance(val, dict):
                     cleaned[key] = {

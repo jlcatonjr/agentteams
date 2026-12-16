@@ -247,6 +247,8 @@ Every `agent.*` key is checked at load too (`agent_run.validate_agent`), not onl
 | `unscored_as` | `"high"` | What an advisory with neither a CVSS vector nor a severity label counts as: `critical`, `high`, `moderate` or `low` ([Severity](#severity)). Such findings are marked UNSCORED and listed separately |
 | `include_dev` | `false` | Dev-only dependencies count toward `fail_on` |
 | `unpinned_ranges` | `false` | Also check the ranges of Python requirements without exact pins, sending their names (no versions) to OSV ([Unpinned Python requirements](#unpinned-python-requirements)) |
+| `check_kev` | `false` | Enrich findings with the CISA Known Exploited Vulnerabilities (KEV) catalog; matching findings are escalated to CRITICAL and void signed `known` entries |
+| `check_epss` | `false` | Enrich findings with FIRST EPSS 30-day exploitation probability scores |
 | `cooldown_days` | `0` | Ignored: every fix release the scanner adopts remediates a vulnerability the scan detected, which Rule S-10's remediation carve-out exempts from the release cooldown. A configured value prints a note; remove the key |
 | `local_runtimes` | `true` | Check the runtimes in `runtimes.PRODUCTS` found on this machine |
 | `fix_mode` | `"plan"` | `plan` writes a fix plan per git repository with fixable findings, `fixplan-<name>-<8 hex of its path>.md`, naming the repository as the `stage-fix` target (a `repo_roots` folder holding several repositories gets one plan each; a nested repository is left out of its parent's plan; a nested clone whose `origin` owner differs from the enclosing repository's, such as a local checkout of a third-party tool, gets a plan with no target that says to update or remove it locally, since a PR would go to the upstream project; see `daily.foreign_clone`); `apply-worktree` stages fixes in a worktree per repo (without agents), off `origin/HEAD` (nothing is staged without it), with no release-age cooldown (`executor.REMEDIATION_COOLDOWN_DAYS` is 0: Rule S-10's remediation carve-out). The result must pass [`validate_diff`](#validate_diffwt-base-majorfalse) or the worktree is removed; a same-day worktree is reused only when it is a worktree of that repository on its `vulnscan/<date>` branch with no other commits or changes |
@@ -520,6 +522,7 @@ needs no config).
 | `daily [--catch-up]` | One full run (scan; with agent mode, the agent run and publishing). `--catch-up` runs it only when the last completed run is older than `stale_after_hours` or there is none, after a `run-stale` / `run-missing` notification; otherwise it exits 0 without output (`daily.catch_up`) |
 | `schedule install\|remove\|status [--apply] [--hour H] [--minute M]` | Manage the daily job (launchd on macOS, else a systemd user timer, else cron). Dry run without `--apply`. On macOS, `install` also installs the catch-up agent `io.agentteams.vulnscan.catchup` (`daily --catch-up` at login and every 6 hours), so a run missed while the Mac was powered off is caught up; systemd's `Persistent=true` does the same on Linux; cron does not catch up (add an `@reboot` line running `daily --catch-up` yourself) |
 | `scan`, `inventory`, `runtimes`: `--unscored-as critical\|high\|moderate\|low` | What an unscored advisory counts as for `--fail-on` (default `high`; `daily` uses the config's `unscored_as`) |
+| `scan`, `inventory`, `runtimes`: `--kev`, `--epss` | Enrich findings with CISA KEV active-exploitation status (`--kev`; escalates matches to CRITICAL and voids signed `known` entries) and FIRST EPSS 30-day exploitation probability scores (`--epss`) |
 | `server-kit [DEST]` | Export the server scripts (keeps an existing `hosts.conf` / `apps.conf`) |
 | `grant sign\|list\|revoke` | Standing remediation grants ([Grants](#grants)); `sign --from-registry` proposes the enrolled `remediate` projects and asks per owner ([Grants from the registry](#grants-from-the-registry)) |
 | `act OP TARGET [--rationale R]` | Run one grant-covered action yourself, through the executor (`OP`: `stage-fix`, `stage-major`, `stage-image`, `stage-cargo`, `open-pr`, `close-superseded`, `server-audit` or `server-dryrun`) |
@@ -1518,6 +1521,22 @@ product with a security feed can be `security-release-missing`, and only such a 
 raised to HIGH when its security data is unavailable. The others are judged on end of life and latest patch
 only, and their detail says "no upstream security-release feed; judged on end-of-life and latest patch
 only".
+
+### `agentteams.vulnscan.actions`
+
+GitHub Actions workflow scanning (`.github/workflows/*.yml` and `.yaml`) using a bounded stdlib line reader:
+
+- `is_workflow(path)` — returns True for `.github/workflows/*.yml` / `.yaml`.
+- `refs(path)` — extracts external `uses: owner/repo[@ref]` references, skipping local (`./`) and container (`docker://`) actions and noting expressions or missing `@ref`.
+- `scan_workflow(path, rel, target, report)` — emits `Dep("GitHub Actions", ...)` entries for OSV querying (catching `GHSA-*` and `MAL-*` advisories) and records a `LOW` `action` finding for mutable non-40-char-SHA refs.
+
+### `agentteams.vulnscan.kev`
+
+Active-exploitation enrichment over HTTPS (`www.cisa.gov` and `api.first.org`):
+
+- `fetch_kev()` — fetches and caches the CISA Known Exploited Vulnerabilities (KEV) JSON catalog.
+- `fetch_epss(cves)` — queries FIRST EPSS in batches of 100 and returns `{cve: (probability, percentile)}`.
+- `enrich_report(report, *, check_kev=True, check_epss=False)` — resolves CVE IDs (direct IDs plus OSV `aliases`/`upstream`), marks matching findings `kev=True` at `CRITICAL` (rank 4), populates `finding.epss`, and records `feed_errors` (fail closed) on feed failure.
 
 ### `agentteams.vulnscan.images`
 
@@ -2590,11 +2609,21 @@ add a value, never widen what the executor does). `grants_dir()` is `<config>/vu
 
 Whether the grant's scope includes `op` on `target` (use counts are the ledger's).
 
-#### `verify_key(key_id)`
+#### `verify_key(key_id, signature, *, project_root=None)`
 
-The public key PEM from `~/.config/agentteams/verify-keys/<key-id>.pub.pem`, refused when the
-directory fails [`dir_problem`](#dir_problemdirectory), or the file is a symlink, not a regular file,
-not yours, or group- or world-writable. Raises `GrantError`.
+The public key PEM from `~/.config/agentteams/verify-keys/<key-id>.pub.pem` for verifying `signature`,
+loaded through [`user_verify_keys`](user-verify-keys.md). It is refused when the directory fails
+[`dir_problem`](#dir_problemdirectory), when the file is a symlink, not a regular file, not yours, or group- or
+world-writable, or when the key is retired and `signature` is not in its retirement snapshot. Retirement records are
+looked up in the user store and in the team stores of `project_root` (else the git root above the current directory)
+and of [`operator_project_roots`](#operator_project_roots), never in a directory a grant names. Raises `GrantError`.
+
+#### `operator_project_roots()`
+
+The project roots the operator enrolled, read only from the operator's own files: the vulnscan project registry
+(`fix_checkout`, `checkouts`), the daily config's `repo_roots` (each entry, or each repository directly inside it), and
+the git roots above the config's `governance_dir` and `agent.team_dir`. A missing file adds nothing; one that exists
+but cannot be read or is malformed raises `GrantError` (fail-closed).
 
 #### `dir_problem(directory)`
 

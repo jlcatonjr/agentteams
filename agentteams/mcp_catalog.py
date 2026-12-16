@@ -40,6 +40,10 @@ GITHUB_IDS = frozenset({"github-read", "github-write"})
 ROLE_GROUPS = {"@workstream-experts": "workstream_expert_slugs"}
 #: Withheld under the switch until P5 (signed per-agent grants) lands.
 _WITHHELD_UNDER_SWITCH = GITHUB_IDS
+#: First-party cross-repo bus MCP servers: allowed as an explicit ``mcp_catalog`` opt-in even under
+#: ``write_policy: "orchestrator-only"`` (solving workspace-sandbox confinement on ``~/.agentteams/bus``),
+#: but ALWAYS withheld fail-closed under ``privilege_profile: "exclusive"``.
+_SANDBOX_BRIDGE_OPT_INS = frozenset({"agentteams-coord", "agentteams-coord-read"})
 
 
 def load_catalog() -> dict[str, dict[str, Any]]:
@@ -173,6 +177,7 @@ def expand(manifest: dict[str, Any], framework_id: str) -> list[str]:
     chosen = [i for i in chosen if i not in excludes]
 
     switch = manifest.get("write_policy") == "orchestrator-only"
+    exclusive = manifest.get("privilege_profile") == "exclusive"
     roster = set(manifest.get("agent_slug_list") or [])
     declared = {s.get("server_id") for s in manifest.get("mcp_servers") or [] if isinstance(s, dict)}
     added: list[dict[str, Any]] = []
@@ -181,7 +186,12 @@ def expand(manifest: dict[str, Any], framework_id: str) -> list[str]:
         if sid in declared:
             notices.append(f"{sid}: the brief declares its own server with this id; the catalogue copy is skipped.")
             continue
-        if switch:
+        if exclusive and sid in _SANDBOX_BRIDGE_OPT_INS:
+            notices.append(
+                f"{sid}: privilege_profile 'exclusive' — withheld fail-closed (cross-repo bus access is disabled)."
+            )
+            continue
+        if switch and not (sid in _SANDBOX_BRIDGE_OPT_INS and sid in opt_ins):
             why = ("withheld until P5 (signed per-agent grants)" if sid in _WITHHELD_UNDER_SWITCH
                    else "not emitted (the orchestrator uses the CLI and git directly)")
             notices.append(f"{sid}: write_policy orchestrator-only — {why}.")

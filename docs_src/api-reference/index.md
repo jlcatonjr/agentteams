@@ -84,6 +84,9 @@ This reference defines the **supported public API surface** (documented modules 
 | [`carveouts`](carveouts.md) | Operator-signed, workspace-scoped carve-outs: one signed, committed registry, machine-checked bounds, rendered into every entry file |
 | [`surface-matrix`](surface-matrix.md) | Which agents exist on which provider, their declared tools, notes and skills parity |
 | [`doctor`](doctor.md) | `--doctor`: one read-only report on whether the project's providers agree |
+| [`orphan_fences`](orphan-fences.md) | `--prune-orphan-fences` and the `--doctor` warning for co-owner fences in `AGENTS.md` whose surface is gone |
+| [`ide_android_studio`](ide-android-studio.md) | `--ide android-studio`: inert Android Studio IDE overlay emitter (MCP, `.aiexclude`, and B3 fallback docs) |
+| [`ide_overlays`](ide-overlays.md) | `--ide <target>`: generalized inert multi-IDE overlay registry (`android-studio`, `positron`, `codex`, `claude`, `goose`, `grok`) |
 | [`hygiene_rules`](hygiene-rules.md) | Project code-hygiene rules in the `CH-P` namespace: merge migration and the `--doctor` id checks |
 | [`fence-inject`](fence-inject.md) | Inject and extract fenced-region content from agent files |
 | [`code-index`](code-index.md) | Code & API index over repository scripts and the external APIs they use (gitignored local cache) |
@@ -114,6 +117,11 @@ This reference defines the **supported public API surface** (documented modules 
 | [`plan_scan`](plan-scan.md) | Pre-commit scan of staged `plans/` files; a secret or a home-directory path refuses the commit |
 | [`plan_steps_todo`](plan-steps-todo.md) | TodoWrite projection of plan `.steps.csv` (CSV is canonical; TodoWrite is the projection) |
 | [`liaison_logs`](liaison-logs.md) | Cross-repository coordination logs and artifacts |
+| [`coord`](coord.md) | Structured file-backed cross-agent & cross-repo handoffs, Maildir bus, and zero-token reactive watcher |
+| [`coord_agy_hook`](coord-agy-hook.md) | First-party Antigravity turn-boundary hook with multi-path `team_id` discovery and advisory warnings |
+| [`coord_daemon`](coord-daemon.md) | Tier B unattended Maildir wakeup daemon with grace window, loop guard, heartbeat, and `launchd` plist |
+| [`coord_dashboard`](coord-dashboard.md) | `--coord-dashboard`: loopback-only Fleet Queue Dashboard HTTP server with hardened active/last-used IDE launcher |
+| [`hook_guard`](hook-guard.md) | Fail-closed Antigravity `PreToolUse` / `PostToolUse` constitutional guard shim (`R1`) |
 | [`mcp_need`](mcp-need.md) | Agent MCP-need protocol under the orchestrator-only switch: the procedure reference and the need register |
 | [`mcp_catalog`](mcp-catalog.md) | The catalogue of foundational MCP servers (`agentteams/templates/mcp/`) and its expansion into `mcp_servers` |
 | [`governance_logs`](governance-logs.md) | Well-formedness check (`--verify-integrity`) and the validated, append-only `append_row` for the governance CSV logs |
@@ -121,6 +129,7 @@ This reference defines the **supported public API surface** (documented modules 
 | [`mcp_servers`](mcp-servers.md) | `--serve-mcp`: the first-party read-only servers `recall` and `gitread` |
 | [`mcp_need_report`](mcp-need-report.md) | `--mcp-need-report`: read-only per-agent summary of the runner ledger and the need register (protocol phase N3) |
 | [`control_plane_io`](control-plane-io.md) | Write-if-absent sandbox roster stubs and the in-sandbox write preflight |
+| [`control_plane_field`](control-plane-field.md) | The opt-in brief field `control_plane_protect`: validation, manifest entry and `--doctor` notices |
 | [`signing_switch`](signing-switch.md) | The one writer of `references/agent-privilege.json`: an owned switch tracks the description, an unclear one is kept, a relax is a fleet REVIEW |
 | [`projection_marker`](projection-marker.md) | The `origin: "interop"` team marker an interop / multi_sync projection writes, control plane first |
 | [`team_dir_advisories`](team-dir-advisories.md) | Generation-time advisories for planted team markers and planted Codex config keys (detection only) |
@@ -133,6 +142,7 @@ This reference defines the **supported public API surface** (documented modules 
 | [`script_census_rules`](script-census-rules.md) | Families and repeated fragments among inventoried scripts, by rules the repository writes; slow patterns are stopped |
 | [`doc_overlap`](doc-overlap.md) | Repeated passages across Markdown files: detect, move to a docs-site snippet, and hold a baseline |
 | [`sandbox_handoff`](sandbox-handoff.md) | Operator handoff scripts: the reviewable `.sh` plus hash-checked command a sandboxed agent gives the operator for work the sandbox refuses |
+| [`operator_script_check`](operator-script-check.md) | Static checker for operator shell scripts: verifies single upfront approval (`PROMPTS`), non-interactive pager/editor exports (`PAGER`, `EDITOR`), and absence of interactive viewers (`VIEWER`) |
 | [`feature_inventory`](feature-inventory.md) | Generated inventory of the shipped feature surface |
 | [`front_matter_reconcile`](front-matter-reconcile.md) | Report (and optionally apply) template-vs-deployed YAML front-matter divergence |
 | [`front_matter_widening`](front-matter-widening.md) | Whether a reconcile change widens a capability grant, read strictly |
@@ -167,6 +177,7 @@ This reference defines the **supported public API surface** (documented modules 
 | [`wasm_policy`](wasm-policy.md) | Render-time WASM sandbox text for generated agents: `run_wasm` usage, grants, native-exec status, `@security` and routing rows (WASM P14) |
 | [`proposal_policy`](proposal-policy.md) | Orchestrator-only-writes pilot: the registered policy (brief validation and lint), re-exported by `proposals` |
 | [`mcp_direct_grants`](mcp-direct-grants.md) | Operator-signed direct-write grants: the only way an agent's MCP writes skip the orchestrator's approval (R5) |
+| [`user_verify_keys`](user-verify-keys.md) | The one loader of user-store verify keys: custody, and key retirement by key bytes |
 | [`interop_write_policy`](interop-write-policy.md) | `--interop-from --description`: an import carries the brief's `write_policy` and `mcp_grants`, so adopted bespoke agents get the runner (M6) |
 | [`interop_grant_check`](interop-grant-check.md) | `--interop-from` per-agent checks: a projection never widens a source grant, refuses a narrow grant on a surface that can't enforce it (unless `--interop-allow-cooperative`), and refuses an oversized Copilot body |
 | [`runner_mcp`](runner-mcp.md) | The `agentteams_runner` MCP server: how granted agents write and execute through the runner (R4) |

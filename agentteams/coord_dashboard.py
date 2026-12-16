@@ -1,0 +1,637 @@
+"""coord_dashboard.py — First-party local web dashboard for ``agentteams-coord``.
+
+Serves the Fleet Queue Dashboard over loopback HTTP (``http://127.0.0.1:8765/``)
+with clickable ``TEAM`` buttons that focus or open any registered fleet repository
+in the operator's currently active or last-used allowlisted IDE via ``POST /api/focus``.
+
+Security invariants (``SEC-IM-MULTI-IDE-2026-12-14``):
+- Loopback bind only (``127.0.0.1`` / ``localhost``).
+- ``POST /api/focus`` requires allowlisted ``Host`` and ``Origin`` headers, a
+  per-session random ``X-Coord-CSRF`` token (verified via ``hmac.compare_digest``),
+  ``Content-Type: application/json``, canonical ``os.path.realpath`` equality against
+  ``teams.json``, and an allowlisted ``ide`` slug (or ``"auto"`` / ``null``).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hmac
+import html
+import json
+import logging
+import os
+import secrets
+import signal
+import time
+import webbrowser
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+from agentteams import _coord_bus, coord_daemon
+from agentteams._coord_backend import MaildirBackend
+from agentteams._coord_team_discovery import default_teams_file, load_team_roots_file
+from agentteams._ide_launcher import (
+    IDE_REGISTRY,
+    IDE_SLUGS,
+    focus_or_open_workspace as _launcher_focus_or_open,
+    validate_ide_override,
+    validate_repo_path_chars,
+)
+
+_LOG = logging.getLogger(__name__)
+
+DEFAULT_BUS_DIR = Path.home() / ".agentteams" / "bus"
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8765
+DEFAULT_REFRESH_SECONDS = 15
+#: An unclaimed ``new/`` envelope older than this is flagged ``STALE`` (15 minutes).
+DEFAULT_STALE_SECONDS = 900.0
+#: Name released in 1.6.0 for the same default.
+STALE_NEW_THRESHOLD_SECONDS: float = DEFAULT_STALE_SECONDS
+PID_FILENAME = ".coord-dashboard.pid"
+MAX_FOCUS_BODY_BYTES = 4096
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost"})
+
+
+def _stop_existing_dashboard(bus_dir: Path) -> None:
+    """Stop any previously running coord_dashboard instance recorded in PID_FILENAME."""
+    pfile = bus_dir / PID_FILENAME
+    if not pfile.is_file() or pfile.is_symlink():
+        return
+    try:
+        old_pid = int(pfile.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError) as exc:
+        _LOG.debug("unreadable dashboard pid file %s: %s", pfile, exc)
+        return
+    if old_pid <= 0 or old_pid == os.getpid():
+        return
+    try:
+        os.kill(old_pid, signal.SIGTERM)
+    except OSError as exc:
+        _LOG.debug("previous dashboard pid %d not running: %s", old_pid, exc)
+        return
+    deadline = time.time() + 3.0
+    while time.time() < deadline:
+        try:
+            os.kill(old_pid, 0)
+            time.sleep(0.1)
+        except OSError:
+            break
+
+
+def _write_dashboard_pid(bus_dir: Path) -> Path:
+    bus_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    pfile = bus_dir / PID_FILENAME
+    if pfile.is_symlink():
+        raise ValueError(f"refusing symlink: {pfile}")
+    pfile.write_text(f"{os.getpid()}\n", encoding="utf-8")
+    if os.name == "posix":
+        os.chmod(pfile, 0o600)
+    return pfile
+
+
+def _fmt_age(seconds: float | None) -> str:
+    if seconds is None or seconds < 0:
+        return "-"
+    s = int(seconds)
+    if s < 60:
+        return f"{s}s"
+    if s < 3600:
+        return f"{s // 60}m{s % 60:02d}s"
+    if s < 86400:
+        return f"{s // 3600}h{(s % 3600) // 60:02d}m"
+    return f"{s // 86400}d{(s % 86400) // 3600:02d}h"
+
+
+def _envelope_age_seconds(path: Path, now: float) -> float:
+    """Return how long ago the envelope at *path* was enqueued.
+
+    The message id leads with its enqueue time (``YYYYmmddTHHMMSSZ-<hex>``), which is
+    preferred over the file mtime: a claim that expires and is reclaimed rewrites the
+    file, so the mtime would make a long-unhandled message look fresh.
+    """
+    try:
+        enqueued = datetime.strptime(path.name[:16], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        enqueued = path.stat().st_mtime
+    return max(0.0, now - enqueued)
+
+
+def _is_unclaimed_task(path: Path) -> bool:
+    """Return False for an automatic ack reply, which reports on work rather than asking for it.
+
+    An envelope that cannot be read counts as a task, so a broken file still surfaces.
+    """
+    try:
+        return not _coord_bus.is_ack_reply_envelope(_coord_bus._read_bus_json(path))
+    except (OSError, ValueError):
+        return True
+
+
+def collect_snapshot(
+    bus_dir: Path | None = None,
+    teams_file: Path | None = None,
+    *,
+    stale_after_seconds: float = DEFAULT_STALE_SECONDS,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Collect a read-only snapshot of all Maildir queues and daemon heartbeat.
+
+    Args:
+        bus_dir: Bus root directory (default ``~/.agentteams/bus``).
+        teams_file: Team-to-repository map (default fleet ``teams.json``).
+        stale_after_seconds: A team whose oldest unclaimed ``new/`` envelope is older
+            than this is marked ``stale``. ``0`` or less turns the check off. Automatic
+            ack replies waiting in ``new/`` do not count: they report finished work.
+
+    Returns:
+        Dict with ``generated_at``, ``daemon``, ``stale_after_seconds``, ``totals``
+        (including ``stale``) and one row per team (including ``oldest_new_seconds``
+        and ``stale``).
+    """
+    bdir = (bus_dir or DEFAULT_BUS_DIR).expanduser()
+    tfile = (teams_file or default_teams_file()).expanduser()
+    now_ts = time.time() if now is None else now
+
+    teams_map: dict[str, str] = {}
+    if tfile.is_file() and not tfile.is_symlink():
+        try:
+            loaded = load_team_roots_file(tfile, require_mode_0600=False)
+            teams_map = {k: str(v) for k, v in loaded.items()}
+        except (OSError, ValueError) as exc:
+            _LOG.debug("unreadable teams file %s: %s", tfile, exc)
+
+    team_names = set(teams_map.keys())
+    if bdir.is_dir() and not bdir.is_symlink():
+        for entry in bdir.iterdir():
+            if entry.is_dir() and not entry.name.startswith("."):
+                team_names.add(entry.name)
+
+    rows: list[dict[str, Any]] = []
+    totals = {"teams": 0, "mapped": 0, "new": 0, "cur": 0, "done": 0, "dlq": 0, "quarantine": 0, "stale": 0}
+    for team in sorted(team_names):
+        counts: dict[str, int] = {}
+        oldest_new: float | None = None
+        oldest_task: float | None = None
+        for sub in ("new", "cur", "done", "dlq", "quarantine"):
+            sdir = MaildirBackend.bucket_dir(bdir, team, sub)
+            if sdir.is_dir() and not sdir.is_symlink():
+                files = MaildirBackend.list_bucket_entries(sdir)
+                counts[sub] = len(files)
+                if sub == "new" and files:
+                    oldest_new = max(_envelope_age_seconds(p, now_ts) for p in files)
+                    task_ages = [_envelope_age_seconds(p, now_ts) for p in files if _is_unclaimed_task(p)]
+                    oldest_task = max(task_ages) if task_ages else None
+            else:
+                counts[sub] = 0
+
+        repo_path = teams_map.get(team, "")
+        mapped = bool(repo_path)
+        totals["teams"] += 1
+        if mapped:
+            totals["mapped"] += 1
+        for k in ("new", "cur", "done", "dlq", "quarantine"):
+            totals[k] += counts[k]
+        stale = stale_after_seconds > 0 and oldest_task is not None and oldest_task > stale_after_seconds
+        if stale:
+            totals["stale"] += 1
+        rows.append(
+            {
+                "team": team,
+                "repo_path": repo_path,
+                "mapped": mapped,
+                "new": counts["new"],
+                "oldest_new": _fmt_age(oldest_new),
+                "oldest_new_seconds": None if oldest_new is None else int(oldest_new),
+                "oldest_task_seconds": None if oldest_task is None else int(oldest_task),
+                "stale": stale,
+                "stale_new": stale,
+                "cur": counts["cur"],
+                "done": counts["done"],
+                "dlq": counts["dlq"],
+                "quarantine": counts["quarantine"],
+            }
+        )
+
+    daemon = coord_daemon.read_heartbeat(bdir)
+    return {
+        "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "daemon": daemon,
+        "stale_after_seconds": stale_after_seconds,
+        "totals": totals,
+        "teams": rows,
+    }
+
+
+def render_html(
+    snap: dict[str, Any],
+    *,
+    refresh_sec: int = DEFAULT_REFRESH_SECONDS,
+    server_url: str | None = None,
+    csrf_token: str = "",
+) -> str:
+    """Render the Fleet Queue Dashboard HTML with clickable TEAM buttons and IDE selector."""
+    resolved_url = server_url if server_url is not None else ("http://" + DEFAULT_HOST + ":" + str(DEFAULT_PORT) + "/")
+    meta = f'<meta http-equiv="refresh" content="{int(refresh_sec)}">' if refresh_sec > 0 else ""
+    totals = snap["totals"]
+    daemon = snap.get("daemon") or {}
+    d_status = str(daemon.get("status") or "stopped").upper()
+    d_pid = daemon.get("pid")
+    d_age = daemon.get("age_seconds")
+    daemon_text = f"{d_status}" + (f" · pid {d_pid} · {d_age}s ago" if d_pid else "")
+
+    ide_options = ['<option value="auto">Auto (Active / Last Used)</option>']
+    for slug in IDE_SLUGS:
+        spec = IDE_REGISTRY[slug]
+        ide_options.append(
+            f'<option value="{html.escape(slug, quote=True)}">{html.escape(spec.display_name)}</option>'
+        )
+
+    stale_limit = _fmt_age(float(snap.get("stale_after_seconds") or DEFAULT_STALE_SECONDS))
+    stale_total = int(totals.get("stale") or 0)
+    stale_summary = (
+        f' · <span class="badge-err">STALE: {stale_total}</span>' if stale_total else ""
+    )
+
+    trs: list[str] = []
+    for row in snap["teams"]:
+        team = str(row["team"])
+        esc_team = html.escape(team, quote=True)
+        active = "1" if (row["new"] > 0 or row["cur"] > 0) else "0"
+        if row["mapped"]:
+            team_cell = (
+                f'<button class="team-btn" data-team="{esc_team}" '
+                f'onclick="focusTeam(this.dataset.team)" '
+                f'title="Focus existing workspace for {esc_team} (or open in active/last-used IDE)">'
+                f"{html.escape(team)}</button>"
+            )
+        else:
+            team_cell = f'<span class="muted">{html.escape(team)}</span>'
+        new_cls = "badge-warn" if row["new"] > 0 else "badge-ok"
+        stale_badge = (
+            f' <span class="badge-err" title="Unclaimed task for more than {html.escape(stale_limit, quote=True)}">STALE</span>'
+            if row.get("stale")
+            else ""
+        )
+        dlq_cls = "badge-err" if row["dlq"] > 0 else "badge-ok"
+        trs.append(
+            f'<tr data-team="{html.escape(team.lower(), quote=True)}" data-active="{active}">'
+            f"<td>{team_cell}</td>"
+            f'<td><span class="{new_cls}">{row["new"]}</span></td>'
+            f"<td>{html.escape(str(row['oldest_new']))}{stale_badge}</td>"
+            f"<td>{row['cur']}</td>"
+            f"<td>{row['done']}</td>"
+            f'<td><span class="{dlq_cls}">{row["dlq"]}</span></td>'
+            f"<td>{row['quarantine']}</td>"
+            "</tr>"
+        )
+
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{meta}
+<title>agentteams-coord Fleet Queue Dashboard</title>
+<style>
+  :root {{ --bg:#0d1117; --panel:#161b22; --border:#30363d; --text:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --ok:#3fb950; --warn:#d29922; --err:#f85149; }}
+  * {{ box-sizing:border-box; }}
+  body {{ margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); padding:24px; }}
+  header {{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px; }}
+  h1 {{ margin:0; font-size:20px; }}
+  .meta {{ color:var(--muted); font-size:13px; }}
+  .controls {{ display:flex; gap:10px; margin-bottom:14px; flex-wrap:wrap; align-items:center; }}
+  input[type=search], select, .ctrl-btn {{ background:var(--panel); border:1px solid var(--border); color:var(--text); padding:7px 12px; border-radius:8px; font-size:13px; }}
+  .ctrl-btn {{ cursor:pointer; }}
+  .ctrl-btn.active {{ border-color:var(--accent); color:var(--accent); }}
+  .status-msg {{ color:var(--muted); font-size:12px; margin-left:auto; }}
+  table {{ width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--border); border-radius:10px; overflow:hidden; font-size:13px; }}
+  th, td {{ padding:10px 12px; border-bottom:1px solid var(--border); text-align:left; }}
+  th {{ color:var(--muted); font-size:12px; text-transform:uppercase; }}
+  .team-btn {{ background:transparent; border:1px solid var(--border); color:var(--accent); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-weight:600; padding:4px 10px; border-radius:6px; cursor:pointer; }}
+  .team-btn:hover {{ border-color:var(--accent); background:rgba(88,166,255,.12); }}
+  .muted {{ color:var(--muted); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }}
+  .badge-warn {{ background:rgba(210,153,34,.2); color:var(--warn); padding:2px 8px; border-radius:999px; font-weight:700; }}
+  .badge-err {{ background:rgba(248,81,73,.2); color:var(--err); padding:2px 8px; border-radius:999px; font-weight:700; }}
+  .badge-ok {{ color:var(--muted); }}
+</style>
+</head>
+<body>
+<header>
+  <h1>agentteams-coord Fleet Queue Dashboard</h1>
+  <div class="meta">Updated: {html.escape(str(snap['generated_at']))} · Daemon: {html.escape(daemon_text)} · Teams: {totals['teams']} (mapped: {totals['mapped']}) · NEW: {totals['new']} · CUR: {totals['cur']} · DONE: {totals['done']} · DLQ: {totals['dlq']}{stale_summary}</div>
+</header>
+<div class="controls">
+  <input id="q" type="search" placeholder="Filter teams..." oninput="applyFilter()">
+  <button id="btnActive" class="ctrl-btn" onclick="toggleActive()">Active queues only</button>
+  <label for="ideSelect" class="meta">Target IDE:</label>
+  <select id="ideSelect" aria-label="Target IDE">
+    {"".join(ide_options)}
+  </select>
+  <span id="focusStatus" class="status-msg"></span>
+</div>
+<table>
+  <thead>
+    <tr><th>Team</th><th>New</th><th>Oldest</th><th>Cur</th><th>Done</th><th>DLQ</th><th>Quar</th></tr>
+  </thead>
+  <tbody id="rows">
+    {"".join(trs)}
+  </tbody>
+</table>
+<script>
+const SERVER_URL = {json.dumps(resolved_url)};
+const CSRF_TOKEN = {json.dumps(csrf_token)};
+let onlyActive = false;
+function focusTeam(team) {{
+  const ideEl = document.getElementById("ideSelect");
+  const ide = ideEl ? ideEl.value : "auto";
+  const st = document.getElementById("focusStatus");
+  if (st) st.textContent = "Focusing " + team + "...";
+  fetch(SERVER_URL + "api/focus", {{
+    method: "POST",
+    headers: {{
+      "Content-Type": "application/json",
+      "X-Coord-CSRF": CSRF_TOKEN
+    }},
+    body: JSON.stringify({{ team: team, ide: ide }})
+  }})
+  .then(r => r.json())
+  .then(d => {{
+    if (st) st.textContent = d.ok ? ("Opened " + team + " (" + d.ide + " / " + d.action + ")") : ("Failed: " + (d.error || d.action));
+  }})
+  .catch(() => {{
+    if (st) st.textContent = "Request failed";
+  }});
+}}
+function toggleActive() {{
+  onlyActive = !onlyActive;
+  document.getElementById("btnActive").classList.toggle("active", onlyActive);
+  applyFilter();
+}}
+function applyFilter() {{
+  const q = (document.getElementById("q").value || "").toLowerCase();
+  for (const tr of document.querySelectorAll("#rows tr")) {{
+    const matchText = tr.dataset.team.includes(q);
+    const matchActive = !onlyActive || tr.dataset.active === "1";
+    tr.style.display = (matchText && matchActive) ? "" : "none";
+  }}
+}}
+</script>
+</body>
+</html>
+"""
+
+
+def focus_or_open_workspace(
+    repo_path: Path,
+    *,
+    bus_dir: Path | None = None,
+    ide_override: str | None = None,
+) -> dict[str, Any]:
+    """Focus an existing window for *repo_path* or open it in the resolved allowlisted IDE."""
+    bdir = (bus_dir or DEFAULT_BUS_DIR).expanduser()
+    return _launcher_focus_or_open(repo_path, bus_dir=bdir, ide_override=ide_override)
+
+
+def validate_focus_request(
+    *,
+    host_header: str | None,
+    origin_header: str | None,
+    csrf_header: str | None,
+    content_type: str | None,
+    expected_csrf: str,
+    port: int,
+    raw_body: bytes,
+    team_roots: dict[str, Path],
+) -> tuple[int, dict[str, Any]]:
+    """Validate ``POST /api/focus`` headers, CSRF token, body, and canonical team root.
+
+    Returns ``(200, {"team": ..., "repo_path": Path(...), "ide": ...})`` on success,
+    or ``(status_code, {"ok": False, "error": ...})`` on any refusal.
+    """
+    allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    if (host_header or "").strip().lower() not in allowed_hosts:
+        return 403, {"ok": False, "error": "forbidden host"}
+
+    allowed_origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+    if (origin_header or "").strip().lower() not in allowed_origins:
+        return 403, {"ok": False, "error": "forbidden origin"}
+
+    supplied_csrf = (csrf_header or "").strip()
+    if not expected_csrf or not supplied_csrf or not hmac.compare_digest(supplied_csrf, expected_csrf):
+        return 403, {"ok": False, "error": "invalid CSRF token"}
+
+    ctype = (content_type or "").split(";", 1)[0].strip().lower()
+    if ctype != "application/json":
+        return 415, {"ok": False, "error": "Content-Type must be application/json"}
+
+    if len(raw_body) > MAX_FOCUS_BODY_BYTES:
+        return 413, {"ok": False, "error": "request body too large"}
+
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return 400, {"ok": False, "error": "invalid JSON body"}
+    if not isinstance(payload, dict):
+        return 400, {"ok": False, "error": "JSON body must be an object"}
+
+    team = payload.get("team")
+    if not isinstance(team, str) or not team.strip():
+        return 400, {"ok": False, "error": "missing team"}
+    team = team.strip()
+
+    try:
+        ide_override = validate_ide_override(payload.get("ide"))
+    except ValueError as exc:
+        return 400, {"ok": False, "error": str(exc)}
+
+    registered_root = team_roots.get(team)
+    if registered_root is None:
+        return 404, {"ok": False, "error": "unknown team"}
+
+    try:
+        canonical_registered = validate_repo_path_chars(os.path.realpath(str(registered_root)))
+    except ValueError as exc:
+        return 403, {"ok": False, "error": str(exc)}
+
+    caller_repo = payload.get("repo_path")
+    if caller_repo is not None:
+        try:
+            canonical_caller = validate_repo_path_chars(os.path.realpath(str(caller_repo)))
+        except ValueError as exc:
+            return 403, {"ok": False, "error": str(exc)}
+        if canonical_caller != canonical_registered:
+            return 403, {"ok": False, "error": "repo_path does not match registered fleet root"}
+
+    return 200, {"team": team, "repo_path": Path(canonical_registered), "ide": ide_override}
+
+
+class _ReusableThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+
+
+def create_dashboard_server(
+    *,
+    bus_dir: Path | None = None,
+    teams_file: Path | None = None,
+    host: str = DEFAULT_HOST,
+    port: int = DEFAULT_PORT,
+    refresh_sec: int = DEFAULT_REFRESH_SECONDS,
+    csrf_token: str | None = None,
+    focus_fn: Any = None,
+    stale_after_seconds: float = DEFAULT_STALE_SECONDS,
+) -> tuple[_ReusableThreadingHTTPServer, str]:
+    """Build a loopback-only HTTP server and return ``(httpd, csrf_token)``."""
+    if host not in LOOPBACK_HOSTS:
+        raise ValueError(f"coord_dashboard must bind loopback only (127.0.0.1/localhost), got {host!r}")
+    bdir = (bus_dir or DEFAULT_BUS_DIR).expanduser()
+    tfile = (teams_file or default_teams_file()).expanduser()
+    token = csrf_token if csrf_token is not None else secrets.token_urlsafe(32)
+    launcher = focus_fn or (lambda repo, ide: focus_or_open_workspace(repo, bus_dir=bdir, ide_override=ide))
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+        def _server_url(self) -> str:
+            actual_port = self.server.server_address[1]
+            return f"http://{host}:{actual_port}/"
+
+        def do_GET(self) -> None:
+            parsed = urlparse(self.path)
+            snap = collect_snapshot(bdir, tfile, stale_after_seconds=stale_after_seconds)
+            if parsed.path == "/api/snapshot":
+                body = json.dumps(snap, indent=2).encode("utf-8")
+                ctype = "application/json; charset=utf-8"
+            else:
+                body = render_html(
+                    snap,
+                    refresh_sec=refresh_sec,
+                    server_url=self._server_url(),
+                    csrf_token=token,
+                ).encode("utf-8")
+                ctype = "text/html; charset=utf-8"
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self) -> None:
+            parsed = urlparse(self.path)
+            if parsed.path != "/api/focus":
+                self.send_error(404)
+                return
+            try:
+                content_len = int(self.headers.get("Content-Length") or "0")
+            except ValueError:
+                content_len = -1
+            if content_len < 0 or content_len > MAX_FOCUS_BODY_BYTES:
+                body = json.dumps({"ok": False, "error": "invalid or oversized Content-Length"}).encode("utf-8")
+                self.send_response(413 if content_len > MAX_FOCUS_BODY_BYTES else 400)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
+            raw_body = self.rfile.read(content_len) if content_len > 0 else b""
+            roots = load_team_roots_file(tfile, require_mode_0600=False) if tfile.is_file() else {}
+            actual_port = int(self.server.server_address[1])
+            status, result = validate_focus_request(
+                host_header=self.headers.get("Host"),
+                origin_header=self.headers.get("Origin"),
+                csrf_header=self.headers.get("X-Coord-CSRF"),
+                content_type=self.headers.get("Content-Type"),
+                expected_csrf=token,
+                port=actual_port,
+                raw_body=raw_body,
+                team_roots=roots,
+            )
+            if status != 200:
+                body = json.dumps(result).encode("utf-8")
+                self.send_response(status)
+            else:
+                outcome = launcher(result["repo_path"], result["ide"])
+                body = json.dumps(outcome).encode("utf-8")
+                self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    httpd = _ReusableThreadingHTTPServer((host, port), Handler)
+    return httpd, token
+
+
+def serve_dashboard(
+    *,
+    bus_dir: Path | None = None,
+    teams_file: Path | None = None,
+    host: str = DEFAULT_HOST,
+    port: int = DEFAULT_PORT,
+    refresh_sec: int = DEFAULT_REFRESH_SECONDS,
+    open_browser: bool = True,
+    stale_after_seconds: float = DEFAULT_STALE_SECONDS,
+) -> int:
+    """Run the local Fleet Queue Dashboard HTTP server on ``http://<host>:<port>/``."""
+    bdir = (bus_dir or DEFAULT_BUS_DIR).expanduser()
+    _stop_existing_dashboard(bdir)
+    httpd, _ = create_dashboard_server(
+        bus_dir=bdir,
+        teams_file=teams_file,
+        host=host,
+        port=port,
+        refresh_sec=refresh_sec,
+        stale_after_seconds=stale_after_seconds,
+    )
+    actual_port = httpd.server_address[1]
+    server_url = f"http://{host}:{actual_port}/"
+    _write_dashboard_pid(bdir)
+    print(f"agentteams-coord Fleet Queue Dashboard serving at {server_url} (Ctrl+C to stop)")
+    if open_browser:
+        webbrowser.open(server_url)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        httpd.server_close()
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="python3 -m agentteams.coord_dashboard",
+        description="Serve the agentteams-coord Fleet Queue Dashboard over local HTTP.",
+    )
+    ap.add_argument("--bus-dir", type=Path, default=None)
+    ap.add_argument("--teams-file", type=Path, default=None)
+    ap.add_argument("--host", default=DEFAULT_HOST)
+    ap.add_argument("--port", type=int, default=DEFAULT_PORT)
+    ap.add_argument("--refresh", type=int, default=DEFAULT_REFRESH_SECONDS)
+    ap.add_argument(
+        "--stale-minutes",
+        type=float,
+        default=DEFAULT_STALE_SECONDS / 60,
+        help="Flag a team STALE when its oldest unclaimed message is older than this (default 15; 0 disables)",
+    )
+    ap.add_argument("--no-open", action="store_true", help="Do not open the dashboard URL in the browser")
+    args = ap.parse_args(argv)
+    return serve_dashboard(
+        bus_dir=args.bus_dir,
+        teams_file=args.teams_file,
+        host=args.host,
+        port=args.port,
+        refresh_sec=args.refresh,
+        open_browser=not args.no_open,
+        stale_after_seconds=args.stale_minutes * 60,
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

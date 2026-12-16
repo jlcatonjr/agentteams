@@ -50,7 +50,7 @@ BRANCH = "reports"
 FIELDS = ("grant_id", "issued", "expires", "ops_repo", "remote_url", "node_id", "owner_id", "governance_dir",
           "max_uses", "key_id")
 _ID_RE = re.compile(r"^vp-[0-9a-f]{16}$")
-_KEY_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_KEY_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")  # shape only: user_verify_keys.KEY_ID_RE governs key loads
 _NODE_ID_RE = re.compile(r"^[A-Za-z0-9_=-]{1,128}$")
 _NWO_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
@@ -247,7 +247,7 @@ def verify(record: dict[str, Any], *, now: datetime | None = None) -> None:
     if not issued <= now < expires:
         raise PublishError(f"not valid now (valid {record['issued']} .. {record['expires']})")
     try:
-        ok = ed25519_verify(grant.verify_key(str(record["key_id"])), signed_values(record),
+        ok = ed25519_verify(grant.verify_key(str(record["key_id"]), str(record["signature"])), signed_values(record),
                             str(record["signature"]))
     except RuntimeError as exc:
         raise PublishError(f"cannot verify: {exc}") from exc

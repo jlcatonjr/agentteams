@@ -26,7 +26,7 @@ agentteams [--description PATH] [--project PATH] [--framework NAME]
            [--scan-security] [--check-budget] [--self] [--allow-external-self-output]
            [--post-audit] [--auto-correct] [--enrich]
            [--strict-manual-placeholders] [--no-strict-manual-placeholders]
-           [--no-backup] [--shrink-allow FILE:FENCE@DIGEST] [--shrink-policy {preserve,warn,halt,allow}]
+           [--no-backup] [--shrink-allow FILE:FENCE@DIGEST] [--shrink-policy {preserve,additive,warn,halt,allow}]
            [--list-backups] [--restore-backup TIMESTAMP]
            [--add-fence-markers PATH] [--in-place]
            [--prune-backups [KEEP]] [--keep-within-days DAYS] [--backup-mirror DIR]
@@ -360,6 +360,8 @@ A backup of the output directory is created automatically before any writes. By 
 
 On a successful (non-dry-run) `--update`, AgentTeams writes a delivery receipt to `references/delivery-receipt.json` (schema: `agentteams/schemas/delivery-receipt.schema.json`) recording the project name, framework, manifest fingerprint, and fingerprint algorithm version of the delivered build. When no material drift is detected but the build-log baseline is stale (for example after a `FINGERPRINT_ALGO_VERSION` bump), the baseline is healed in place: the build-log is rewritten first, the delivery receipt is then written against the healed baseline (heal-first-attest-second), and `--update` prints `✓  Healed build-log baseline (no material drift; fingerprint refreshed).` after both writes complete. Receipt write failures warn on stderr but do not fail the run.
 
+**Linked git worktrees in governed workspaces:** if the repository carries `.agentteams/toolchain-group.json`, `--update` (including `--update --merge --dry-run`) invokes `s10_exempt_gate` → `toolchain_group.read_document` → `trust_root_base.read_committed` (`agentteams/cli/generate.py`), which refuses linked worktrees (where `.git` is a file rather than a directory) and drops the toolchain-group exemption for that run. Run `--update` and `--update --merge --dry-run` from a full clone rather than a linked worktree to avoid false Rule S-10 drift/notices.
+
 ### `--prune`
 
 Used with `--update`: also delete agent files that are no longer part of the team taxonomy.
@@ -476,6 +478,10 @@ repository's own log, not the team log being migrated (the migration revokes it)
 Example: `agentteams --self --framework copilot-vscode --migrate-decision-log --dry-run`, then the same with
 `--yes`.
 
+### `--include-prev-digest`
+
+With `--migrate-decision-log`: also append the `prev_digest` column (padded empty on existing rows so signed payloads stay unchanged) for ledgers that require the full 24-column hash-chained schema (such as `researchteam` survey ledgers). Refused without `--migrate-decision-log`.
+
 ### `--materialize-native`
 
 Used with `--update` against a **bridge** target (a `.claude/`, `.github/`, etc. that bridges to a canonical framework maintained elsewhere): opt in to generating a full **native** team over the bridge. Without this flag, `--update` on a detected bridge **fails closed** with guidance (use `--bridge-merge` to refresh the bridge, or this flag to materialize a native team) rather than silently writing a full native team (D3). Bridge detection is positive and structured — a `references/bridges/<source>-to-<framework>/bridge-manifest.json` for the target framework, or an `AGENTTEAMS-BRIDGE` HTML-comment fence in a framework **entry file** — never a substring match on agent bodies and never absent-build-log (a first-generation native team legitimately has no build-log).
@@ -500,6 +506,8 @@ On a copilot-vscode or copilot-cli team it also measures each agent body on disk
 
 When the structural diff reports a manifest-promotion event (manifest fingerprint changed, fingerprint unavailable, or `fingerprint_algo_version` bumped), `--check` runs the full render pipeline in memory and reconciles each promoted file against its on-disk content; fingerprint-only promotions whose rendered output matches disk byte-for-byte are demoted back to unchanged. `--check` and `--update --dry-run` report the same `has_changes` set for the same inputs.
 
+In governed workspaces carrying `.agentteams/toolchain-group.json`, `--check` also invokes `s10_exempt_gate` → `toolchain_group.read_document` → `trust_root_base.read_committed` (`agentteams/cli/generate.py`), so running `--check` from a linked git worktree (`.git` file) refuses the toolchain-group exemption and produces false Rule S-10 drift/notices; run `--check` from a full clone.
+
 ### `--strict-prompt-roots`
 
 With `--check`, also exit `1` when a prompt root changed since the last build. Prompt roots are the
@@ -515,6 +523,10 @@ This is detection only: the build-log is agent-writable, and a fresh generate or
 re-baselines (it prints a `PROMPT-ROOT RE-BASELINE` notice first when it re-records over a detected
 change). See [`prompt_roots`](api-reference/prompt-roots.md).
 
+### `--ide`
+
+Emit inert IDE-specific overlay examples under the project root ([`ide_overlays`](ide-overlays-guide.md) / [`ide_android_studio`](api-reference/ide-android-studio.md)). Supports `android-studio`, `positron`, `codex`, `claude`, `goose`, and `grok`, writing inert `*.agentteams.example*` files under `.<ide>/` without modifying live IDE profiles or active repository configs. Uses `--project` (else the working directory) and optional `--team-id` / `--dry-run`.
+
 ### `--doctor`
 
 Report whether the project's providers agree, and write nothing ([`doctor`](api-reference/doctor.md)). Uses `--project`,
@@ -525,7 +537,9 @@ else the working directory, and the brief found there. The report covers:
 - **Copilot body limit (FAIL):** operator notes past 30,000 characters.
 - **Agents (INFO):** agents missing on some surface (the full list is in `references/agent-surface-matrix.md`, written on
   every generate and `--update`), and notes that differ by surface.
-- **Shared AGENTS.md (WARN):** a root `AGENTS.md` whose `constitutional_core` is older than the other entry files'.
+- **Shared AGENTS.md (WARN):** a root `AGENTS.md` whose `constitutional_core` is older than the other entry files';
+  and orphaned co-owner fences (a `grok_runtime`, `antigravity_runtime` or `codex_write_policy` block whose
+  framework is no longer rendered here), with the `--prune-orphan-fences` command that removes them.
 - **Backup stubs (WARN):** a backed-up agent file under any runtime dir's `.agentteams-backups/` (`.claude/agents`,
   `.goose/recipes`, `.codex/agents`, `.grok/agents`) that the runtime would still load as a live agent: a copy made
   before 2026-10-12. The next `--update --merge` or `--bridge-merge` that takes a backup renames it inert.
@@ -547,6 +561,28 @@ else the working directory, and the brief found there. The report covers:
   `--update` prints one `NOTE` line when the gate is not wired.
 
 Exits `1` when any FAIL is reported.
+
+### `--prune-orphan-fences FENCE_ID [FENCE_ID ...]`
+
+Remove the named co-owner fences from the project's root `AGENTS.md` (`--project`, else the working directory)
+([`orphan_fences`](api-reference/orphan-fences.md)). A co-owner fence is a block another target keeps in an
+`AGENTS.md` it does not own: `grok_runtime` (grok), `antigravity_runtime` (antigravity), `codex_write_policy`
+(codex). It is orphaned only when no trace of its framework is left: not in the sync pin, not in any
+`references/build-log.json`, and neither its agents dir nor its top-level dir exists (`.grok/agents` or `.grok/`,
+`.agents/agents` or `.agents/`, `.codex/agents` or `.codex/`). Any trace keeps the fence. `--doctor` lists them.
+`codex_write_policy` is never removed by this flag (no flag an agent can pass proves operator intent); `--doctor`
+still reports it, with a "remove by hand" hint: back `AGENTS.md` up and delete the block yourself.
+
+- Removes only the named fences, each with its own line ending and at most one separating blank line; every other
+  byte is unchanged.
+- Refuses (exit `1`, nothing written) a fence whose framework is still rendered, `codex_write_policy` (always),
+  an unknown or non-co-owner id, a duplicated or unbalanced fence, a fence holding another fence's marker,
+  a fence inside a Markdown fenced code block (CommonMark: closed only by the opener's character, at least as long), a fence sharing a line with other text, a symlinked `AGENTS.md`, and a file
+  that is missing, not regular, or not UTF-8. One bad id refuses the whole request.
+- Keeps the file's permission bits (set on the temp file before the rename).
+- Backs `AGENTS.md` up to `.agentteams-backups/<timestamp>/` first (`--restore-backup` applies), then prints a
+  unified diff. With `--dry-run` it prints the diff and writes nothing.
+- A named fence already absent is nothing to do (exit `0`), so a second run is a no-op.
 
 ### `--sync-project-rules`
 
@@ -950,13 +986,22 @@ the on-disk fence body relative to the freshly rendered content.
   `tmp/daily-pipeline/shrink-events/<date>.md` (gitignored) with
   the backup directory path so the operator can recover lost
   content.
-- `halt`: log the notice, refuse the write, and list the blocked
-  file in `EmitResult.shrink_blocked` and on stderr. Returns the
-  emit step with the file untouched. Used by the self-team daily
-  script (`scripts/run_daily_security_maintenance.sh`) to enforce
-  strict fence preservation. Recovery: re-run once with
-  `--shrink-policy=allow` (or `warn`), commit the resulting state,
-  then halt enforcement resumes on the next cycle.
+- `halt`: log the notice, hold back each shrinking/unreleased fence (leaving its
+  current body intact with no `.lost` sidecar for that fence; non-halting
+  fences in the same file still update, and any replaced shrinking fence in a
+  partially-halted file still writes its `.lost.<sid>.md.agentteams-bak`
+  sidecar), and list the file in `EmitResult.shrink_blocked` and on stderr
+  with `--shrink-allow <rel>:<sid>@<digest>` hints. When all changed fences in
+  a file (or a whole-body migration) are halted, the file is not written; each
+  held-back notice says `held back`. Unedited template-/brief-authoritative
+  fences with a recorded `fence_baseline` (for example, `github_management:
+  true -> false`) are released automatically with a `.lost` sidecar. A real run
+  with any blocked file exits 1; a `--dry-run` only previews and exits 0. Used
+  by the self-team daily script (`scripts/run_daily_security_maintenance.sh`) to
+  enforce strict fence preservation. Recovery: grant `--shrink-allow
+  <rel>:<sid>@<digest>` after review, or re-run once with `--shrink-policy=allow`
+  (or `warn`), commit the resulting state, then halt enforcement resumes on the
+  next cycle.
 - `allow`: suppress notices and write the smaller content silently.
   Intended only for that one-time recovery sequence after a
   legitimate upstream-driven shrink (e.g., a retired CVE feed
@@ -1113,7 +1158,7 @@ Search for newly disclosed AI-adversary techniques and write candidate strings �
 triage only** — to `references/redteam-freshness-candidates.md`.
 
 **Operator command, not part of the standing audit or any cycle phase.** Requires
-`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.3.3"` (never from PyPI); without it, exits `2` with a clear message. Uses
+`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.6.1"` (never from PyPI); without it, exits `2` with a clear message. Uses
 `agentteams.research.search` (a small, fixed, declared query set — never open-ended) but not
 `agentteams.research.verify`'s automated corroboration, which needs a caller-supplied LLM chat
 function this command has no plumbing for. Results are raw search output, never claimed as
@@ -1514,14 +1559,19 @@ read, signing, then verification of each record before anything is written. Afte
 the project (and under any other file name holding the same key), a signature under `OLD` verifies only when every
 record retiring that key lists its digest, and new signing under `OLD` is refused. A record that does not verify, or
 whose binding is not its store's, refuses every signature under `OLD`; a symbolic link at a generated team dir path
-refuses every Ed25519 verify of the project. The user-level `~/.config/agentteams/verify-keys/` is not covered: remove
-the old key there. `--verify-integrity` reports the records of every store and warns when one is missing on disk or
+refuses every Ed25519 verify of the project. The user-level `~/.config/agentteams/verify-keys/` is covered too: when it holds
+`OLD.pub.pem` (and `NEW.pub.pem`), the verified record and every record re-signed in the run are copied there as
+`<id>.retired.json`, and its single loader (`agentteams.user_verify_keys`) applies them; keep `OLD.pub.pem` there, since a
+record without its key file refuses every verify from that store. Re-running the command for a key already retired copies
+its records without signing anything (the upgrade step for keys retired before this was added). `--verify-integrity` reports the records of every store and warns when one is missing on disk or
 its own `.pub.pem` is. Procedure and what
 to check in the review: `references/authorized-verify-keys/README.md` ("Retiring a key").
 
 ### `--verify-toolchain-group`
 
 Read-only. Verify this workspace's `.agentteams/toolchain-group.json` against `--output`'s governed team dir: the signature, the workspace binding (`repo:` from the git `origin`, which must be a github.com URL, and `team:` from `--team-id`, else the brief's `team_id`, else its slugified `project_name`; the brief is `--description`, else the project's own brief as fleet discovery finds it), HALTs on `s10-toolchain-group` and on any `s10-cooldown-exempt` action, the signed `derives_from` lineage (each parent an authentic authorizing decision in the governed log, its chain recorded and acyclic, and no unretracted HALT on it or any ancestor), and the recorded `sequence`. Prints the group a render would use. **Exit code:** `0` when it verifies and at least one member remains; `1` otherwise, including an ungoverned workspace (a render never applies the group there) and a group whose every member a HALT drops.
+
+**Full-clone requirement (linked worktrees refused):** `toolchain_group.read_document` reads `.agentteams/toolchain-group.json` via `trust_root_base.read_committed`, which rejects repositories whose `.git` entry is a file rather than a directory (linked worktrees, submodules, or redirected gitdirs). Because `--update`, `--update --merge --dry-run`, and `--check` also invoke `s10_exempt_gate` → `toolchain_group.read_document` (`agentteams/cli/generate.py`), running any of those commands from a linked worktree in a governed workspace carrying `.agentteams/toolchain-group.json` refuses the toolchain-group exemption and emits false Rule S-10 drift/notices; always run them from a full clone.
 
 ### `--verify-toolchain-pin`
 
@@ -1814,6 +1864,8 @@ How it works, per discovered workspace:
 Statuses per `(workspace, target)`: `OK` (only fenced/generated regeneration), `REVIEW` (shrink Notice or USER-EDITABLE deletion — inspect the diff), `FAIL` (the update exited non-zero: it raised, a gate refused it, or the merge errored), `SKIP` (ambiguous `.claude` with no bridge signal and no descriptor), `WOULD-UPDATE` (dry-run).
 
 **Safety:** fleet mode is non-destructive by construction. It is **merge-only** — `--overwrite`, `--prune`, `--migrate`, `--bridge-refresh`, and `--shrink-policy=allow` are rejected, and `.claude/` is only ever **bridge-merged**, never bridge-refreshed. Descriptor resolution prefers `.agentteams/brief.json` (then the root `brief.json`) over the thin `_build-description.json` stub. A brief with no `selected_archetypes` takes the stub's roster when it is loaded, so a fleet re-render keeps the agents the stub records (`agentteams/descriptor_union.py`, IM item 12).
+
+**Operator scripts:** every operator-run shell script (handoff scripts, wave/batch update scripts, and standalone operator scripts) obeys the same non-interactive and single-approval contract: at most one upfront approval (running a non-destructive `sandbox_handoff` script with `confirm: false` is itself approval; prompting scripts ask a single upfront confirmation after fail-closed input, SHA-256, and CLI version verification), emit `export GIT_PAGER=cat PAGER=cat GH_PAGER=cat GIT_EDITOR=true EDITOR=true VISUAL=true GH_PROMPT_DISABLED=1` on its own standalone line right after `set -euo pipefail` (avoiding single-line `GIT_EDITOR=true git ...`), use `git --no-pager` for shown git output, pass `git commit -m` (or `-F`/`--no-edit`), pass every `gh` option on the command line, direct long output to a log, and verify the script with `python -m agentteams.sandbox_handoff check` (or `python -m agentteams.operator_script_check`) before `@security` review. Preserve all guardrails unchanged: agent-session refusal, interactive TTY for prompts, holding `WARN`/`REVIEW`/`FAIL`/`ERROR` targets for review rather than committing them blindly, and separate live operator approval per merge into `main` or `release/*`.
 
 ### `--fleet DIR`
 
@@ -2627,6 +2679,31 @@ python -m agentteams.doc_overlap --extract NAME PAGE [PAGE ...] [--yes]
 - Exit status: 0 clean, 1 new repetition under `--check`, 2 a refused or invalid request.
 - API and the rules for a refusal: [`doc_overlap`](api-reference/doc-overlap.md).
 
+## Operator Script Helpers
+
+Two module CLIs generate and statically validate operator-run shell scripts. Both have their own exit codes;
+the table under **Exit Codes** is for the `agentteams` CLI.
+
+```
+python -m agentteams.sandbox_handoff detect [--json]
+python -m agentteams.sandbox_handoff write SPEC.json [--root DIR] [--week YYYY-Www] [--overwrite] [--json]
+python -m agentteams.sandbox_handoff status SCRIPT_OR_LOG [--json]
+python -m agentteams.sandbox_handoff check PATH [PATH ...]
+python -m agentteams.operator_script_check FILE_OR_DIR [FILE_OR_DIR ...]
+```
+
+- **`sandbox_handoff`** detects sandbox markers (`detect`), renders and hash-signs reviewable handoff scripts
+  with the standalone non-interactive export block (`write`), reads execution outcomes (`status`), and
+  delegates script verification to `operator_script_check` (`check`).
+- **`operator_script_check`** statically checks generated or hand-authored operator scripts for `PROMPTS`
+  (at most one upfront prompt; flags interactive `git commit`), `PAGER`, `EDITOR`, and `VIEWER`
+  violations without executing them.
+- Exit status (`operator_script_check` / `sandbox_handoff check`): 0 when all scripts pass (or all findings
+  carry `# operator-script-check: allow <RULE> <reason>`), 1 on unallowed findings, 2 when arguments are
+  missing or a target cannot be resolved/read.
+- API: [`sandbox_handoff`](api-reference/sandbox-handoff.md) and
+  [`operator_script_check`](api-reference/operator-script-check.md).
+
 ## Exit Codes
 
 | Code | Meaning |
@@ -2635,3 +2712,55 @@ python -m agentteams.doc_overlap --extract NAME PAGE [PAGE ...] [--yes]
 | `1` | Error (validation failure, file not found, drift detected with `--check`, security issues with `--scan-security`, or a Tier-1 blocking finding with `--stale-check`) |
 | `2` | Baseline drift detected (with `--check-baseline`) |
 | `3` | Remediation attempted but unresolved (with `--stale-check --stale-remediate`) |
+
+### `--enable-coord`
+
+Idempotently provision `agentteams-coord` across `--project` (or `--enable-coord-repos`): maintains `0o600` `O_NOFOLLOW` `~/.agentteams/teams.json`, merges active Claude/Copilot/Antigravity hooks, ensures `trigger: always_on` on `~/.gemini/config/rules/agentteams-coord.md`, and emits per-workspace `.mcp.json` with the portable `agentteams --serve-mcp coord --project .` entry and `AGENTTEAMS_COORD_TEAM` pinned in `env` (no interpreter or home path, so the file can be committed; an older absolute-interpreter entry is replaced in place). When the repository has an `.agents/` directory it also merges a live `agentteams-coord` entry into Antigravity's workspace MCP config, `.agents/mcp_config.json` (`agentteams --serve-mcp coord --project .` with `AGENTTEAMS_COORD_TEAM=<slug>`; no interpreter or home path, so the file can be committed). Other servers in that file are kept, symlinks are refused, and `--dry-run` writes nothing. The Antigravity plugin bundle is not emitted yet (deferred).
+
+### `--enable-coord-repos`
+
+With `--enable-coord`: list of repository root directories to provision in one pass.
+
+### `--team-roots-file`
+
+Path to a `0o600` `O_NOFOLLOW` `teams.json` file mapping `team_id` to canonical workspace root path (used by `--enable-coord`, `--coord-status`, and `agentteams-coord` `--multi-team` mode).
+
+### `--backfill-team-id`
+
+With `--enable-coord`: backfill an explicit `"team_id"` into the repository's brief descriptor when missing (never inferred from `.git/config`).
+
+### `--coord-status`
+
+Display a single-table fleet dashboard across `~/.agentteams/bus/*/` showing `new/` count and oldest age, `cur/` active leases, `dlq/` count, descriptor `team_id` health, and `coord-daemon` heartbeat status.
+
+### `--coord-backend-diff`
+
+Compare the Maildir bus (`~/.agentteams/bus/`) with its `bus.db` mirror, written when `AGENTTEAMS_COORD_BACKEND=dual`, by message id, state and every Protocol v2 field. Read-only: `bus.db` is opened `mode=ro` and never created. `--team-id ID` limits it to one team; `--json` prints the report as JSON. Exits `0` when they match, `1` when they differ (each differing id is named, with `missing-in-bus-db`, `missing-in-maildir` or `mismatch` and the fields that differ), and `2` when the comparison cannot run, for example under the `exclusive` profile. A `done` message that the purge removed from `bus.db` is counted as `purged_done`, not as a difference. Same as `python -m agentteams.coord backend-diff` ([`coord`](api-reference/coord.md)).
+
+### `--coord-dashboard`
+
+Start the local loopback-only `agentteams-coord` Fleet Queue Dashboard HTTP server ([`coord_dashboard`](api-reference/coord-dashboard.md)) with active/last-used allowlisted IDE workspace focusing and open it in the default browser.
+
+### `--coord-dashboard-port`
+
+Port for `--coord-dashboard` (default `8765`).
+
+### `--coord-dashboard-no-open`
+
+With `--coord-dashboard`: do not auto-open the dashboard URL in the browser.
+
+### `--coord-watch`
+
+Tier A 0-token Maildir watcher for a given `TEAM`; polls `~/.agentteams/bus/<team>/new/` in Python and exits `0` as soon as `new/` is non-empty (or `124` on timeout).
+
+### `--multi-team`
+
+With `--serve-mcp coord` / `coord-read`: enable multi-team mode (forwards `AGENTTEAMS_COORD_MULTI_TEAM=1`).
+
+### `--allowed-teams`
+
+With `--serve-mcp coord` / `coord-read --multi-team`: comma-separated allowlist of canonical team slugs (forwards `AGENTTEAMS_COORD_ALLOWED_TEAMS`).
+
+### `--allow-peer-pointers`
+
+With `--serve-mcp coord` / `coord-read`: enable the SHA-256-pinned `coord_read_pointer` tool (forwards `AGENTTEAMS_COORD_ALLOW_POINTERS=1`).

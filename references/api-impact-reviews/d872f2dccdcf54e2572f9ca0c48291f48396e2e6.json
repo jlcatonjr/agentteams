@@ -1,0 +1,8 @@
+{
+  "patch_id": "d872f2dccdcf54e2572f9ca0c48291f48396e2e6",
+  "commit": "302f479d9daec10b89df6130143f9b94d537fd82",
+  "subject": "feat(agents-md): orphaned co-owner fence diagnostic and prune; AGENTS.md size warning and smaller fixed part",
+  "impact": "1 modules added, 11 symbols added, 1 symbols changed, 1 cli added",
+  "note": "v1.6.0 release-prep review: all 20 API-affecting commits since v1.5.6 (coord R1-R5, multi-IDE overlays/dashboard, coord_ack completion notify, decision-log --include-prev-digest, Protocol v2 Phase A P1-P3, persistent task-owner routing P5, 3h/5m stale-session watchdog, and post-production validator) are additive/backward-compatible and verified by pytest + post-production validation.",
+  "recorded_at": "2026-12-15T15:29:17Z"
+}

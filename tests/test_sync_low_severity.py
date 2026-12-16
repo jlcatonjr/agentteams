@@ -148,7 +148,7 @@ def test_the_fences_a_release_writes_from_code_are_exactly_these() -> None:
     package = Path(agentteams.__file__).parent
     found = {(m["sid"], int(m["v"])) for p in package.rglob("*.py")
              for m in _VERSIONED_BEGIN_RE.finditer(p.read_text(encoding="utf-8"))}
-    assert found == {("write_policy", 1), ("goose_operational_notes", 1), ("content", 1)}
+    assert found == {("write_policy", 1), ("goose_operational_notes", 1), ("content", 1), ("ux_brief", 1)}
 
 
 #: Every fence a release builds by f-string, so ``template_fence_versions`` cannot see its ``v=`` (row 662 (3)).
@@ -159,9 +159,10 @@ _F_STRING_FENCES = {
     ("fence_inject.py", "fence_id", None, 1),  # content / content_N, chosen at runtime
     ("wasm_policy.py", "FENCE_ID", "wasm_sandbox", 1),
     ("frameworks/codex.py", "_TRANSLATION_FENCE_ID", "codex_translation", 1),
-    ("frameworks/grok.py", "GROK_FENCE_ID", "grok_runtime", 2),
+    ("frameworks/grok.py", "GROK_FENCE_ID", "grok_runtime", 3),
     ("frameworks/_agents_md_rules.py", "SECTION_ID", "constitutional_rules_baseline", 1),
     ("frameworks/_agents_md_ownership.py", "sid", "codex_write_policy", 1),  # sid = CODEX_WRITE_POLICY_FENCE_ID
+    ("frameworks/antigravity.py", "ANTIGRAVITY_FENCE_ID", "antigravity_runtime", 2),
 }
 
 
@@ -184,6 +185,7 @@ def test_the_listed_f_string_fence_ids_are_what_the_code_emits() -> None:
     assert _agents_md_ownership.GROK_FENCE_ID == "grok_runtime"
     assert _agents_md_rules.SECTION_ID == "constitutional_rules_baseline"
     assert _agents_md_ownership.CODEX_WRITE_POLICY_FENCE_ID == "codex_write_policy"
+    assert _agents_md_ownership.ANTIGRAVITY_FENCE_ID == "antigravity_runtime"
 
 
 def test_a_fence_less_hub_refreshes_from_a_fenced_pin(tmp_path: Path) -> None:

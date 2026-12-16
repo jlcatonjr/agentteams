@@ -28,6 +28,7 @@ FROZEN_SURFACE_PATHS: dict[str, tuple[str, ...]] = {
     "copilot-vscode": (".github/agents/",),
     "copilot-cli": (".github/agents/",),
     "grok": (".grok/",),
+    "antigravity": (".agents/agents/",),
     "wasm": (".agentteams-wasm/",),
 }
 

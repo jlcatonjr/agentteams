@@ -3,10 +3,10 @@
 
 > **Auto-generated.** Regenerated on every commit that touches the `agentteams` package. Do not edit manually — changes will be overwritten.
 
-- Modules mapped: **547**
+- Modules mapped: **612**
 - Packages: **15**
-- Internal import edges: **2118**
-- Distinct external dependencies: **11**
+- Internal import edges: **2435**
+- Distinct external dependencies: **12**
 
 ---
 
@@ -22,20 +22,20 @@ Inter-package import dependencies (module-level detail in the tables below).
 
 | Package | Modules | Depends on |
 | --- | --- | --- |
-| `agentteams` | 228 | `agentteams.cli`, `agentteams.enrich`, `agentteams.frameworks`, `agentteams.mcp_servers`, `agentteams.model_providers`, `agentteams.redteam`, `agentteams.research`, `agentteams.vulnscan`, `agentteams.wasm_agent` |
-| `agentteams.cli` | 82 | `agentteams`, `agentteams.frameworks`, `agentteams.redteam`, `agentteams.vulnscan`, `agentteams.wasm_agent` |
-| `agentteams.collab_watch` | 22 | `agentteams`, `agentteams.cli` |
+| `agentteams` | 262 | `agentteams.cli`, `agentteams.enrich`, `agentteams.frameworks`, `agentteams.mcp_servers`, `agentteams.model_providers`, `agentteams.redteam`, `agentteams.research`, `agentteams.vulnscan`, `agentteams.wasm_agent` |
+| `agentteams.cli` | 91 | `agentteams`, `agentteams.frameworks`, `agentteams.redteam`, `agentteams.vulnscan`, `agentteams.wasm_agent` |
+| `agentteams.collab_watch` | 35 | `agentteams`, `agentteams.cli` |
 | `agentteams.data` | 8 | — |
 | `agentteams.data.vulnscan_tools` | 2 | — |
 | `agentteams.data.wasm_probes` | 1 | — |
 | `agentteams.enrich` | 6 | `agentteams`, `agentteams.frameworks` |
 | `agentteams.eval_adapters` | 2 | — |
-| `agentteams.frameworks` | 45 | `agentteams`, `agentteams.cli`, `agentteams.wasm_agent` |
-| `agentteams.mcp_servers` | 3 | `agentteams`, `agentteams.cli` |
+| `agentteams.frameworks` | 49 | `agentteams`, `agentteams.cli`, `agentteams.wasm_agent` |
+| `agentteams.mcp_servers` | 6 | `agentteams`, `agentteams.cli` |
 | `agentteams.model_providers` | 8 | `agentteams`, `agentteams.vulnscan` |
 | `agentteams.redteam` | 21 | `agentteams`, `agentteams.frameworks`, `agentteams.research` |
 | `agentteams.research` | 11 | `agentteams` |
-| `agentteams.vulnscan` | 95 | `agentteams`, `agentteams.cli`, `agentteams.frameworks` |
+| `agentteams.vulnscan` | 97 | `agentteams`, `agentteams.cli`, `agentteams.frameworks` |
 | `agentteams.wasm_agent` | 13 | `agentteams`, `agentteams.frameworks`, `agentteams.vulnscan` |
 
 ---
@@ -52,13 +52,24 @@ Every module, coloured by package (full adjacency in the table below).
 
 | Module | Imports (internal) | Imported by |
 | --- | --- | --- |
-| `agentteams` | — | `agentteams.backup`, `agentteams.capability_hints`, `agentteams.cli.artifacts`, `agentteams.cli.generate_helpers`, `agentteams.cli.operator_signing`, `agentteams.cli.parser`, `agentteams.cli.signer_location`, `agentteams.collab_watch.cli`, `agentteams.collab_watch.install`, `agentteams.git_hooks`, `agentteams.projection_marker`, `agentteams.sandbox_projection`, `agentteams.source_provenance`, `agentteams.vulnscan.executor_guard`, `agentteams.wasm_agent.launch`, `agentteams.wasm_session` |
+| `agentteams` | — | `agentteams.backup`, `agentteams.capability_hints`, `agentteams.cli.artifacts`, `agentteams.cli.generate_helpers`, `agentteams.cli.operator_signing`, `agentteams.cli.parser`, `agentteams.cli.signer_location`, `agentteams.collab_watch.cli`, `agentteams.collab_watch.install`, `agentteams.collab_watch.review_child`, `agentteams.git_hooks`, `agentteams.projection_marker`, `agentteams.sandbox_projection`, `agentteams.source_provenance`, `agentteams.vulnscan.executor_guard`, `agentteams.wasm_agent.launch`, `agentteams.wasm_session` |
 | `agentteams._api_impact_categories` | `agentteams._api_surface`, `agentteams.api_impact` | `agentteams.api_impact` |
 | `agentteams._api_impact_checklist` | — | `agentteams.api_impact` |
-| `agentteams._api_impact_range` | — | `agentteams.api_impact` |
+| `agentteams._api_impact_range` | — | `agentteams.api_impact`, `agentteams.knowledge_refresh` |
 | `agentteams._api_surface` | — | `agentteams._api_impact_categories`, `agentteams.api_impact` |
 | `agentteams._archetype_placeholders` | — | `agentteams.cli.render_pipeline`, `agentteams.enrich._fills` |
+| `agentteams._bus_db` | `agentteams._bus_db_schema`, `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_team_discovery`, `agentteams._local_db`, `agentteams.coord` | `agentteams._coord_backend` |
+| `agentteams._bus_db_schema` | — | `agentteams._bus_db` |
 | `agentteams._bwrap_survivors` | `agentteams._sandbox_profiles` | `agentteams.confinement` |
+| `agentteams._coord_backend` | `agentteams._bus_db`, `agentteams._coord_bus`, `agentteams._coord_team_discovery`, `agentteams.atomicio`, `agentteams.coord`, `agentteams.sandbox_handoff` | `agentteams._bus_db`, `agentteams._coord_bus`, `agentteams._coord_dispatch`, `agentteams._coord_fleet`, `agentteams._coord_postprod_validate`, `agentteams._coord_stale_watchdog`, `agentteams._coord_threads`, `agentteams.coord`, `agentteams.coord_daemon`, `agentteams.coord_dashboard`, `agentteams.mcp_servers.coord` |
+| `agentteams._coord_bus` | `agentteams._coord_backend`, `agentteams._coord_crypto`, `agentteams.atomicio`, `agentteams.coord` | `agentteams._bus_db`, `agentteams._coord_backend`, `agentteams._coord_dispatch`, `agentteams._coord_postprod_validate`, `agentteams._coord_stale_watchdog`, `agentteams._coord_threads`, `agentteams.coord`, `agentteams.coord_daemon`, `agentteams.coord_dashboard`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers.coord` |
+| `agentteams._coord_crypto` | `agentteams.atomicio`, `agentteams.coord` | `agentteams._coord_bus`, `agentteams._coord_dispatch`, `agentteams._coord_postprod_validate`, `agentteams.coord` |
+| `agentteams._coord_dispatch` | `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_crypto`, `agentteams._coord_team_discovery`, `agentteams.atomicio`, `agentteams.cli.management_directives`, `agentteams.coord` | `agentteams.coord`, `agentteams.coord_agy_hook`, `agentteams.coord_daemon`, `agentteams.mcp_servers.coord` |
+| `agentteams._coord_fleet` | `agentteams._coord_backend`, `agentteams._coord_team_discovery`, `agentteams.coord_daemon` | `agentteams.coord` |
+| `agentteams._coord_postprod_validate` | `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_crypto`, `agentteams._coord_stale_watchdog`, `agentteams._coord_threads`, `agentteams.coord_daemon`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers.coord` | — |
+| `agentteams._coord_stale_watchdog` | `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_threads`, `agentteams.coord_daemon` | `agentteams._coord_postprod_validate`, `agentteams.coord_daemon` |
+| `agentteams._coord_team_discovery` | — | `agentteams._bus_db`, `agentteams._coord_backend`, `agentteams._coord_dispatch`, `agentteams._coord_fleet`, `agentteams.cli.enable_coord`, `agentteams.coord`, `agentteams.coord_agy_hook`, `agentteams.coord_daemon`, `agentteams.coord_dashboard`, `agentteams.mcp_servers.coord` |
+| `agentteams._coord_threads` | `agentteams._coord_backend`, `agentteams._coord_bus` | `agentteams._coord_postprod_validate`, `agentteams._coord_stale_watchdog`, `agentteams.coord_daemon`, `agentteams.mcp_servers.coord` |
 | `agentteams._emit_build_state` | `agentteams.drift` | `agentteams.emit` |
 | `agentteams._fleet_bridge` | `agentteams.fences` | `agentteams.fleet` |
 | `agentteams._fleet_fences` | `agentteams.fences` | `agentteams.fleet` |
@@ -68,32 +79,38 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams._fleet_shrink_grants` | — | `agentteams._fleet_report`, `agentteams.fleet` |
 | `agentteams._fleet_snapshot` | `agentteams.git_exec`, `agentteams.scan` | `agentteams._fleet_report`, `agentteams.fleet` |
 | `agentteams._fleet_twin_acks` | `agentteams.atomicio`, `agentteams.fence_twins`, `agentteams.fleet`, `agentteams.git_exec` | `agentteams.fleet` |
-| `agentteams._hook_python` | — | `agentteams.api_impact`, `agentteams.git_hooks` |
+| `agentteams._hardening_merge` | `agentteams.frameworks.goose_recipe_merge` | `agentteams.emit` |
+| `agentteams._hook_python` | — | `agentteams.api_impact`, `agentteams.git_hooks`, `agentteams.knowledge_hooks` |
+| `agentteams._ide_launcher` | — | `agentteams.coord_dashboard` |
 | `agentteams._ingest_authority` | — | `agentteams.ingest` |
 | `agentteams._interop_grok` | `agentteams.capability_map`, `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks.base`, `agentteams.frameworks.grok`, `agentteams.interop`, `agentteams.interop_helpers` | `agentteams.interop` |
+| `agentteams._local_db` | — | `agentteams._bus_db` |
 | `agentteams._makefile_screen` | — | `agentteams.vscode_tasks` |
-| `agentteams._sandbox_profiles` | — | `agentteams._bwrap_survivors`, `agentteams.cli.os_sandbox_switch`, `agentteams.cli.wasm_sandbox_switch`, `agentteams.confinement`, `agentteams.frameworks._wasm_team_docs`, `agentteams.runner_wasm`, `agentteams.sandbox_state`, `agentteams.wasm_agent.launch`, `agentteams.wasm_agent.team`, `agentteams.wasm_config`, `agentteams.wasm_session` |
+| `agentteams._retrieval_carry` | `agentteams.fence_baseline`, `agentteams.fences`, `agentteams.project_text_carry`, `agentteams.scan`, `agentteams.user_regions` | `agentteams.emit` |
+| `agentteams._sandbox_profiles` | — | `agentteams._bwrap_survivors`, `agentteams.cli.os_sandbox_switch`, `agentteams.cli.wasm_sandbox_switch`, `agentteams.collab_watch.review_child`, `agentteams.collab_watch.review_gate`, `agentteams.confinement`, `agentteams.frameworks._wasm_team_docs`, `agentteams.runner_wasm`, `agentteams.sandbox_state`, `agentteams.wasm_agent.launch`, `agentteams.wasm_agent.team`, `agentteams.wasm_config`, `agentteams.wasm_session` |
 | `agentteams._scan_public_hashes` | — | `agentteams.scan` |
-| `agentteams._term_text` | — | `agentteams.term_index` |
+| `agentteams._schema_redos` | — | — |
+| `agentteams._term_text` | — | `agentteams.term_governance`, `agentteams.term_index` |
 | `agentteams._utils` | — | `agentteams.analyze`, `agentteams.analyze_tools`, `agentteams.branch_cleanup`, `agentteams.carveouts`, `agentteams.cli.key_retirement`, `agentteams.ingest` |
+| `agentteams._ux_auditor` | — | `agentteams.analyze` |
 | `agentteams._wasm_archive` | `agentteams.wasm_pins` | `agentteams._wasm_pin_update`, `agentteams.wasm_runtime` |
-| `agentteams._wasm_pin_update` | `agentteams._wasm_archive`, `agentteams.cli.security_gate`, `agentteams.git_exec`, `agentteams.wasm_pins`, `agentteams.wasm_runtime` | `agentteams.wasm_runtime` |
+| `agentteams._wasm_pin_update` | `agentteams._wasm_archive`, `agentteams.cli.security_gate`, `agentteams.git_exec`, `agentteams.wasm_pins`, `agentteams.wasm_runtime` | `agentteams.collab_watch.providers`, `agentteams.wasm_runtime` |
 | `agentteams._wasm_session_bench` | `agentteams.wasm_exec`, `agentteams.wasm_session` | `agentteams.wasm_session` |
-| `agentteams.adopted_agents` | `agentteams.yaml_frontmatter` | `agentteams.analyze`, `agentteams.cli.adopt_only`, `agentteams.cli.adopt_step` |
+| `agentteams.adopted_agents` | `agentteams.manifest_format`, `agentteams.yaml_frontmatter` | `agentteams.analyze`, `agentteams.cli.adopt_only`, `agentteams.cli.adopt_step` |
 | `agentteams.advisory` | — | — |
-| `agentteams.agent_doc_sync` | `agentteams.learned_blocks`, `agentteams.scan` | `agentteams.cli.agent_doc_sync_switch` |
+| `agentteams.agent_doc_sync` | `agentteams.learned_blocks`, `agentteams.scan` | `agentteams.cli.agent_doc_sync_switch`, `agentteams.knowledge_refresh` |
 | `agentteams.agent_refactor_codes` | — | `agentteams.analyze` |
-| `agentteams.agent_runtime` | `agentteams.write_policy` | `agentteams.analyze`, `agentteams.doctor`, `agentteams.emit_report`, `agentteams.frameworks._claude_model`, `agentteams.frameworks._claude_wiring_check`, `agentteams.frameworks.copilot_vscode`, `agentteams.ingest` |
+| `agentteams.agent_runtime` | `agentteams.write_policy` | `agentteams.analyze`, `agentteams.doctor`, `agentteams.emit_report`, `agentteams.frameworks._claude_model`, `agentteams.frameworks._claude_wiring_check`, `agentteams.frameworks.codex`, `agentteams.frameworks.copilot_vscode`, `agentteams.frameworks.structural_merge`, `agentteams.ingest`, `agentteams.interop_helpers` |
 | `agentteams.ai_bad_habits` | — | `agentteams.cli.generate` |
-| `agentteams.analyze` | `agentteams._utils`, `agentteams.adopted_agents`, `agentteams.agent_refactor_codes`, `agentteams.agent_runtime`, `agentteams.analyze_tools`, `agentteams.branch_model`, `agentteams.frameworks._goose_egress`, `agentteams.frameworks.canonical_paths`, `agentteams.github_management`, `agentteams.host_features`, `agentteams.manifest_format`, `agentteams.mcp_catalog`, `agentteams.mcp_detect`, `agentteams.mcp_emit`, `agentteams.output_plan`, `agentteams.plan_paths`, `agentteams.recipe_fields`, `agentteams.sandbox_state`, `agentteams.tool_metadata_catalog`, `agentteams.wasm_agent.team`, `agentteams.wasm_policy`, `agentteams.write_policy` | `agentteams.cli.adopt_step`, `agentteams.cli.generate`, `agentteams.cli.toolchain_group_commands`, `agentteams.output_plan`, `agentteams.rank_conformance` |
+| `agentteams.analyze` | `agentteams._utils`, `agentteams._ux_auditor`, `agentteams.adopted_agents`, `agentteams.agent_refactor_codes`, `agentteams.agent_runtime`, `agentteams.analyze_tools`, `agentteams.branch_model`, `agentteams.control_plane_field`, `agentteams.coord`, `agentteams.frameworks._goose_egress`, `agentteams.frameworks.canonical_paths`, `agentteams.frameworks.registry`, `agentteams.github_management`, `agentteams.host_features`, `agentteams.manifest_format`, `agentteams.mcp_catalog`, `agentteams.mcp_detect`, `agentteams.mcp_emit`, `agentteams.output_plan`, `agentteams.plan_paths`, `agentteams.recipe_fields`, `agentteams.sandbox_state`, `agentteams.tool_metadata_catalog`, `agentteams.wasm_agent.team`, `agentteams.wasm_policy`, `agentteams.write_policy` | `agentteams.cli.adopt_step`, `agentteams.cli.generate`, `agentteams.cli.toolchain_group_commands`, `agentteams.output_plan`, `agentteams.rank_conformance` |
 | `agentteams.analyze_tools` | `agentteams._utils`, `agentteams.tool_metadata_catalog` | `agentteams.analyze` |
 | `agentteams.api_impact` | `agentteams._api_impact_categories`, `agentteams._api_impact_checklist`, `agentteams._api_impact_range`, `agentteams._api_surface`, `agentteams._hook_python`, `agentteams.ref_branch` | `agentteams._api_impact_categories`, `agentteams.script_census_rules` |
 | `agentteams.architecture` | `agentteams.backup`, `agentteams.svg_render` | `agentteams.git_hooks` |
-| `agentteams.atomicio` | — | `agentteams._fleet_twin_acks`, `agentteams.backup`, `agentteams.canonical`, `agentteams.cli.adopt_merge_gate`, `agentteams.cli.adopt_only`, `agentteams.cli.artifacts`, `agentteams.cli.decision_log_migrate`, `agentteams.cli.exception_registry`, `agentteams.cli.grants`, `agentteams.cli.key_retirement`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.management_directives`, `agentteams.cli.mcp_grant_commands`, `agentteams.cli.schema_cache`, `agentteams.cli.security_gate`, `agentteams.cli.signed_ledger`, `agentteams.cli.wasm_agent_commands`, `agentteams.codex_mcp_emit`, `agentteams.collab_watch.cli`, `agentteams.collab_watch.config`, `agentteams.collab_watch.drafts`, `agentteams.collab_watch.install`, `agentteams.collab_watch.outputs`, `agentteams.collab_watch.snapshot`, `agentteams.collab_watch.state`, `agentteams.confinement`, `agentteams.emit`, `agentteams.enrich._enrich`, `agentteams.fence_inject`, `agentteams.fences`, `agentteams.gitdirs`, `agentteams.hooks_emit`, `agentteams.interop_write_policy`, `agentteams.launcher_lineage`, `agentteams.liaison_logs`, `agentteams.mcp_emit`, `agentteams.memory_index_store`, `agentteams.model_providers._stub`, `agentteams.plan_header`, `agentteams.plan_steps_todo`, `agentteams.proposal_runner`, `agentteams.proposal_staging`, `agentteams.proposals`, `agentteams.redteam.findings_ledger`, `agentteams.redteam.stage_markers`, `agentteams.sandbox_handoff`, `agentteams.sandbox_projection`, `agentteams.schedule_emit`, `agentteams.script_census_check`, `agentteams.signing_switch`, `agentteams.sync_baseline`, `agentteams.sync_pin`, `agentteams.team_package`, `agentteams.update_lock`, `agentteams.vulnscan.npm_ops`, `agentteams.vulnscan.scan_mirror`, `agentteams.vulnscan.subproc_confine_ssh`, `agentteams.wasm_agent.team`, `agentteams.wasm_agent.transcript` |
-| `agentteams.audit` | `agentteams.audit_agent_contract`, `agentteams.audit_types`, `agentteams.backup`, `agentteams.frameworks.format_spec`, `agentteams.frameworks.goose`, `agentteams.frameworks.goose_tool_scoping`, `agentteams.living_doc`, `agentteams.placeholder_scan` | `agentteams.cli.generate`, `agentteams.cli.write_policy_warning` |
-| `agentteams.audit_agent_contract` | `agentteams.audit_types`, `agentteams.frameworks.goose_recipe_read`, `agentteams.frameworks.goose_recipe_validate`, `agentteams.frameworks.goose_tool_scoping`, `agentteams.front_matter_merge`, `agentteams.runner_mcp`, `agentteams.write_policy` | `agentteams.audit`, `agentteams.cli.write_policy_warning`, `agentteams.interop_write_policy` |
+| `agentteams.atomicio` | — | `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_crypto`, `agentteams._coord_dispatch`, `agentteams._fleet_twin_acks`, `agentteams.backup`, `agentteams.canonical`, `agentteams.cli.adopt_merge_gate`, `agentteams.cli.adopt_only`, `agentteams.cli.artifacts`, `agentteams.cli.decision_log_migrate`, `agentteams.cli.exception_registry`, `agentteams.cli.grants`, `agentteams.cli.key_retirement`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.management_directives`, `agentteams.cli.mcp_grant_commands`, `agentteams.cli.schema_cache`, `agentteams.cli.security_gate`, `agentteams.cli.signed_ledger`, `agentteams.cli.wasm_agent_commands`, `agentteams.codex_mcp_emit`, `agentteams.collab_watch.cli`, `agentteams.collab_watch.config`, `agentteams.collab_watch.drafts`, `agentteams.collab_watch.install`, `agentteams.collab_watch.outputs`, `agentteams.collab_watch.publish`, `agentteams.collab_watch.review_gate`, `agentteams.collab_watch.snapshot`, `agentteams.collab_watch.state`, `agentteams.confinement`, `agentteams.coord`, `agentteams.emit`, `agentteams.enrich._enrich`, `agentteams.fence_inject`, `agentteams.fences`, `agentteams.gitdirs`, `agentteams.hooks_emit`, `agentteams.interop_write_policy`, `agentteams.launcher_lineage`, `agentteams.liaison_logs`, `agentteams.mcp_emit`, `agentteams.memory_index_store`, `agentteams.model_providers._stub`, `agentteams.orphan_fences`, `agentteams.plan_header`, `agentteams.plan_steps_todo`, `agentteams.proposal_runner`, `agentteams.proposal_staging`, `agentteams.proposals`, `agentteams.redteam.findings_ledger`, `agentteams.redteam.stage_markers`, `agentteams.sandbox_handoff`, `agentteams.sandbox_projection`, `agentteams.schedule_emit`, `agentteams.script_census_check`, `agentteams.signing_switch`, `agentteams.sync_baseline`, `agentteams.sync_pin`, `agentteams.team_package`, `agentteams.update_lock`, `agentteams.user_verify_keys`, `agentteams.vulnscan.npm_ops`, `agentteams.vulnscan.scan_mirror`, `agentteams.vulnscan.subproc_confine_ssh`, `agentteams.wasm_agent.team`, `agentteams.wasm_agent.transcript` |
+| `agentteams.audit` | `agentteams.audit_agent_contract`, `agentteams.audit_types`, `agentteams.backup`, `agentteams.frameworks.format_spec`, `agentteams.frameworks.goose`, `agentteams.frameworks.goose_tool_scoping`, `agentteams.living_doc`, `agentteams.placeholder_scan` | `agentteams.cli.generate`, `agentteams.cli.write_policy_warning`, `agentteams.doctor` |
+| `agentteams.audit_agent_contract` | `agentteams.audit_types`, `agentteams.frameworks.goose_recipe_read`, `agentteams.frameworks.goose_recipe_validate`, `agentteams.frameworks.goose_tool_scoping`, `agentteams.front_matter_merge`, `agentteams.runner_mcp`, `agentteams.write_policy` | `agentteams.audit`, `agentteams.cli.write_policy_warning`, `agentteams.doctor`, `agentteams.frameworks.goose_recipe_merge`, `agentteams.interop_write_policy` |
 | `agentteams.audit_types` | `agentteams.frameworks.registry` | `agentteams.audit`, `agentteams.audit_agent_contract`, `agentteams.cli.standalone_modes`, `agentteams.cli.write_policy_warning`, `agentteams.rank_conformance` |
-| `agentteams.backup` | `agentteams`, `agentteams.atomicio`, `agentteams.frameworks.registry`, `agentteams.git_exec`, `agentteams.liaison_logs`, `agentteams.prompt_roots` | `agentteams.architecture`, `agentteams.audit`, `agentteams.bridge`, `agentteams.canonical`, `agentteams.cli.adopt_merge_gate`, `agentteams.cli.adopt_only`, `agentteams.cli.artifacts`, `agentteams.cli.code_index_artifacts`, `agentteams.cli.commands`, `agentteams.cli.decision_log_migrate`, `agentteams.cli.generate_helpers`, `agentteams.cli.output_target`, `agentteams.cli.render_pipeline`, `agentteams.doctor`, `agentteams.emit`, `agentteams.fence_inject`, `agentteams.fences`, `agentteams.fleet`, `agentteams.governance_log_repair`, `agentteams.ingest`, `agentteams.interop`, `agentteams.interop_helpers`, `agentteams.multi_sync`, `agentteams.runner_mcp`, `agentteams.script_census`, `agentteams.stale_detector`, `agentteams.stale_remediate`, `agentteams.sync_hub_refresh`, `agentteams.sync_roster` |
+| `agentteams.backup` | `agentteams`, `agentteams.atomicio`, `agentteams.frameworks.registry`, `agentteams.git_exec`, `agentteams.liaison_logs`, `agentteams.prompt_roots` | `agentteams.architecture`, `agentteams.audit`, `agentteams.bridge`, `agentteams.canonical`, `agentteams.cli.adopt_merge_gate`, `agentteams.cli.adopt_only`, `agentteams.cli.artifacts`, `agentteams.cli.code_index_artifacts`, `agentteams.cli.commands`, `agentteams.cli.decision_log_migrate`, `agentteams.cli.generate_helpers`, `agentteams.cli.output_target`, `agentteams.cli.render_pipeline`, `agentteams.doctor`, `agentteams.emit`, `agentteams.fence_inject`, `agentteams.fences`, `agentteams.fleet`, `agentteams.governance_log_repair`, `agentteams.ingest`, `agentteams.interop`, `agentteams.interop_helpers`, `agentteams.multi_sync`, `agentteams.orphan_fences`, `agentteams.runner_mcp`, `agentteams.script_census`, `agentteams.stale_detector`, `agentteams.stale_remediate`, `agentteams.sync_hub_refresh`, `agentteams.sync_roster` |
 | `agentteams.baseline` | — | `agentteams.cli.app` |
 | `agentteams.behavioral_drift` | `agentteams.handoff_payloads` | — |
 | `agentteams.branch_cleanup` | `agentteams._utils`, `agentteams.branch_inventory`, `agentteams.cli.grants`, `agentteams.cli.security_gate` | `agentteams.cli.branch_switch` |
@@ -107,12 +124,12 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.bridge_subagents` | `agentteams.frameworks._claude_model`, `agentteams.frameworks.claude` | `agentteams.bridge`, `agentteams.bridge_subagents_goose` |
 | `agentteams.bridge_subagents_goose` | `agentteams.bridge_subagents`, `agentteams.frameworks.goose` | `agentteams.bridge`, `agentteams.frameworks.goose`, `agentteams.orphan_advisory` |
 | `agentteams.brief_schema` | — | `agentteams.fleet`, `agentteams.ingest` |
-| `agentteams.budget` | — | `agentteams.cli.standalone_modes` |
+| `agentteams.budget` | `agentteams.rules_projection` | `agentteams.cli.standalone_modes`, `agentteams.doctor`, `agentteams.emit` |
 | `agentteams.canonical` | `agentteams.atomicio`, `agentteams.backup`, `agentteams.interop`, `agentteams.slugs`, `agentteams.yaml_frontmatter` | `agentteams.bridge`, `agentteams.bridge_pair_docs`, `agentteams.bridge_sources`, `agentteams.cli.commands`, `agentteams.interop`, `agentteams.interop_helpers`, `agentteams.multi_sync`, `agentteams.sync_hub_refresh`, `agentteams.team_package` |
 | `agentteams.capability_hints` | `agentteams` | `agentteams.bridge`, `agentteams.cli.commands`, `agentteams.cli.parser`, `agentteams.cli.signed_ledger`, `agentteams.frameworks.goose_docs` |
-| `agentteams.capability_map` | `agentteams.frameworks._grok_tool_scoping`, `agentteams.yaml_frontmatter` | `agentteams._interop_grok`, `agentteams.cli.adopt_only`, `agentteams.frameworks.codex`, `agentteams.frameworks.goose`, `agentteams.frameworks.grok`, `agentteams.interop`, `agentteams.interop_grant_check`, `agentteams.interop_helpers`, `agentteams.rank_conformance`, `agentteams.wasm_config` |
+| `agentteams.capability_map` | `agentteams.frameworks._grok_tool_scoping`, `agentteams.yaml_frontmatter` | `agentteams._interop_grok`, `agentteams.cli.adopt_only`, `agentteams.frameworks.antigravity`, `agentteams.frameworks.codex`, `agentteams.frameworks.goose`, `agentteams.frameworks.grok`, `agentteams.interop`, `agentteams.interop_grant_check`, `agentteams.interop_helpers`, `agentteams.rank_conformance`, `agentteams.wasm_config` |
 | `agentteams.carveout_checks` | `agentteams.carveouts`, `agentteams.cli.clearance_binding`, `agentteams.cli.decision_log`, `agentteams.cli.exception_registry` | `agentteams.carveouts`, `agentteams.cli.carveout_commands`, `agentteams.cli.exception_registry` |
-| `agentteams.carveouts` | `agentteams._utils`, `agentteams.branch_inventory`, `agentteams.carveout_checks`, `agentteams.cli.decision_log`, `agentteams.cli.effect_classifier`, `agentteams.cli.governance_targets`, `agentteams.cli.signed_ledger`, `agentteams.memory_index_surfaces`, `agentteams.rules_projection`, `agentteams.user_regions` | `agentteams.carveout_checks`, `agentteams.cli.carveout_commands`, `agentteams.cli.clearance_binding`, `agentteams.cli.exception_registry`, `agentteams.cli.key_retirement`, `agentteams.cli.key_retirement_verb` |
+| `agentteams.carveouts` | `agentteams._utils`, `agentteams.branch_inventory`, `agentteams.carveout_checks`, `agentteams.cli.decision_log`, `agentteams.cli.effect_classifier`, `agentteams.cli.governance_targets`, `agentteams.cli.signed_ledger`, `agentteams.memory_index_surfaces`, `agentteams.rules_projection`, `agentteams.user_regions` | `agentteams.carveout_checks`, `agentteams.cli.carveout_commands`, `agentteams.cli.clearance_binding`, `agentteams.cli.exception_registry`, `agentteams.cli.key_retirement`, `agentteams.cli.key_retirement_verb`, `agentteams.user_verify_keys` |
 | `agentteams.cli` | — | — |
 | `agentteams.cli.action_ids` | `agentteams.cli.decision_chain`, `agentteams.cli.decision_log`, `agentteams.cli.sandbox_effects` | `agentteams.cli.commands`, `agentteams.cli.decision_log`, `agentteams.cli.decision_log_migrate`, `agentteams.cli.exception_registry`, `agentteams.cli.open_halts`, `agentteams.cli.s10_deprecation_gate`, `agentteams.cli.security_gate` |
 | `agentteams.cli.adopt_merge_gate` | `agentteams.atomicio`, `agentteams.backup`, `agentteams.cli.decision_log`, `agentteams.cli.exception_registry`, `agentteams.cli.security_gate`, `agentteams.slugs` | `agentteams.cli.adopt_only`, `agentteams.cli.adopt_step`, `agentteams.orphan_advisory` |
@@ -120,30 +137,32 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.cli.adopt_step` | `agentteams.adopted_agents`, `agentteams.analyze`, `agentteams.cli.adopt_merge_gate`, `agentteams.cli.json_mode`, `agentteams.cli.routing_at_risk`, `agentteams.emit` | `agentteams.cli.generate` |
 | `agentteams.cli.agent_doc_sync_switch` | `agentteams.agent_doc_sync` | `agentteams.cli.app`, `agentteams.cli.parser`, `agentteams.cli.parser_validate` |
 | `agentteams.cli.agent_runtime_switch` | — | `agentteams.cli.generate`, `agentteams.cli.parser` |
-| `agentteams.cli.app` | `agentteams.baseline`, `agentteams.cli.adopt_only`, `agentteams.cli.agent_doc_sync_switch`, `agentteams.cli.artifacts`, `agentteams.cli.branch_switch`, `agentteams.cli.carveout_commands`, `agentteams.cli.commands`, `agentteams.cli.decision_log_migrate`, `agentteams.cli.dev_merge_commands`, `agentteams.cli.generate`, `agentteams.cli.goose_switch`, `agentteams.cli.json_mode`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.mcp_grant_commands`, `agentteams.cli.package_switch`, `agentteams.cli.parser`, `agentteams.cli.post_build`, `agentteams.cli.proposal_commands`, `agentteams.cli.recipe_check`, `agentteams.cli.render_pipeline`, `agentteams.cli.signed_ledger`, `agentteams.cli.sync_switch`, `agentteams.cli.term_check`, `agentteams.cli.toolchain_group_commands`, `agentteams.cli.wasm_agent_commands`, `agentteams.cli.wasm_commands`, `agentteams.doctor`, `agentteams.fence_inject`, `agentteams.fleet`, `agentteams.frameworks.goose`, `agentteams.frameworks.registry`, `agentteams.git_hooks`, `agentteams.host_features`, `agentteams.ingest`, `agentteams.interop_write_policy`, `agentteams.mcp_need_report`, `agentteams.mcp_servers`, `agentteams.memory_index_surfaces`, `agentteams.signing_switch`, `agentteams.vulnscan.project_policy` | — |
+| `agentteams.cli.app` | `agentteams.baseline`, `agentteams.cli.adopt_only`, `agentteams.cli.agent_doc_sync_switch`, `agentteams.cli.artifacts`, `agentteams.cli.branch_switch`, `agentteams.cli.carveout_commands`, `agentteams.cli.commands`, `agentteams.cli.decision_log_migrate`, `agentteams.cli.dev_merge_commands`, `agentteams.cli.enable_coord`, `agentteams.cli.generate`, `agentteams.cli.goose_switch`, `agentteams.cli.json_mode`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.knowledge_switch`, `agentteams.cli.managed_merge_commands`, `agentteams.cli.mcp_grant_commands`, `agentteams.cli.package_switch`, `agentteams.cli.parser`, `agentteams.cli.post_build`, `agentteams.cli.proposal_commands`, `agentteams.cli.recipe_check`, `agentteams.cli.render_pipeline`, `agentteams.cli.signed_ledger`, `agentteams.cli.sync_switch`, `agentteams.cli.term_check`, `agentteams.cli.toolchain_group_commands`, `agentteams.cli.wasm_agent_commands`, `agentteams.cli.wasm_commands`, `agentteams.coord`, `agentteams.coord_dashboard`, `agentteams.doctor`, `agentteams.fence_inject`, `agentteams.fleet`, `agentteams.frameworks.goose`, `agentteams.frameworks.registry`, `agentteams.git_hooks`, `agentteams.host_features`, `agentteams.ide_overlays`, `agentteams.ingest`, `agentteams.interop_write_policy`, `agentteams.mcp_need_report`, `agentteams.mcp_servers`, `agentteams.memory_index_surfaces`, `agentteams.orphan_fences`, `agentteams.signing_switch`, `agentteams.vulnscan.project_policy` | — |
 | `agentteams.cli.artifacts` | `agentteams`, `agentteams.atomicio`, `agentteams.backup`, `agentteams.cli.code_index_artifacts`, `agentteams.cli.grants`, `agentteams.cli.management_directives`, `agentteams.cli.os_sandbox_switch`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.schema_cache`, `agentteams.cli.wasm_sandbox_switch`, `agentteams.cli.write_root_policy`, `agentteams.codex_mcp_emit`, `agentteams.drift`, `agentteams.errors`, `agentteams.eval_suite`, `agentteams.fences`, `agentteams.framework_conformance`, `agentteams.frameworks._wasm_wiring`, `agentteams.frameworks.claude`, `agentteams.front_matter_baseline`, `agentteams.gate_policy`, `agentteams.grok_config_emit`, `agentteams.host_features`, `agentteams.mcp_catalog`, `agentteams.mcp_emit`, `agentteams.memory_index`, `agentteams.memory_index_incremental`, `agentteams.memory_index_query_log`, `agentteams.memory_index_store`, `agentteams.memory_index_surfaces`, `agentteams.model_routing`, `agentteams.plan_paths`, `agentteams.sandbox_projection`, `agentteams.sandbox_state`, `agentteams.signing_switch`, `agentteams.wasm_mcp`, `agentteams.write_policy` | `agentteams.cli.app`, `agentteams.cli.generate`, `agentteams.cli.generate_helpers`, `agentteams.cli.post_build`, `agentteams.cli.standalone_modes`, `agentteams.fence_baseline`, `agentteams.git_hooks` |
 | `agentteams.cli.backup_switch` | `agentteams.emit` | `agentteams.cli.parser` |
 | `agentteams.cli.branch_switch` | `agentteams.branch_cleanup`, `agentteams.branch_inventory` | `agentteams.cli.app`, `agentteams.cli.parser`, `agentteams.cli.parser_validate` |
 | `agentteams.cli.carveout_commands` | `agentteams.carveout_checks`, `agentteams.carveouts`, `agentteams.cli.clearance_binding`, `agentteams.cli.operator_signing`, `agentteams.cli.signed_ledger`, `agentteams.memory_index_surfaces` | `agentteams.cli.app`, `agentteams.cli.post_build` |
-| `agentteams.cli.clearance_binding` | `agentteams.carveouts`, `agentteams.cli.decision_log`, `agentteams.cli.security_gate` | `agentteams.carveout_checks`, `agentteams.cli.carveout_commands`, `agentteams.cli.decision_log`, `agentteams.cli.gates_only`, `agentteams.cli.key_retirement`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.sign_decision_refusals`, `agentteams.cli.toolchain_group` |
+| `agentteams.cli.clearance_binding` | `agentteams.carveouts`, `agentteams.cli.decision_log`, `agentteams.cli.security_gate` | `agentteams.carveout_checks`, `agentteams.cli.carveout_commands`, `agentteams.cli.decision_log`, `agentteams.cli.gates_only`, `agentteams.cli.key_retirement`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.sign_decision_refusals`, `agentteams.cli.toolchain_group`, `agentteams.user_verify_keys` |
 | `agentteams.cli.code_index_artifacts` | `agentteams.backup`, `agentteams.cli.schema_cache`, `agentteams.code_index`, `agentteams.code_sources`, `agentteams.errors`, `agentteams.memory_index` | `agentteams.cli.artifacts` |
-| `agentteams.cli.collab_send_gate` | `agentteams.cli.decision_log`, `agentteams.cli.effect_classifier`, `agentteams.cli.exception_registry`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.security_gate` | `agentteams.collab_watch.send` |
+| `agentteams.cli.collab_send_gate` | `agentteams.cli.decision_log`, `agentteams.cli.effect_classifier`, `agentteams.cli.exception_registry`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.security_gate` | `agentteams.collab_watch.publish`, `agentteams.collab_watch.respond`, `agentteams.collab_watch.respond_install`, `agentteams.collab_watch.reviewer`, `agentteams.collab_watch.send` |
 | `agentteams.cli.commands` | `agentteams.backup`, `agentteams.bridge`, `agentteams.canonical`, `agentteams.capability_hints`, `agentteams.cli.action_ids`, `agentteams.cli.commands_output`, `agentteams.cli.decision_chain`, `agentteams.cli.decision_text`, `agentteams.cli.exception_registry`, `agentteams.cli.grant_commands`, `agentteams.cli.key_retirement`, `agentteams.cli.management_directives`, `agentteams.cli.operator_signing`, `agentteams.cli.render_pipeline`, `agentteams.cli.security_gate`, `agentteams.convert`, `agentteams.drift`, `agentteams.emit`, `agentteams.framework_freshness`, `agentteams.frameworks.registry`, `agentteams.governance_logs`, `agentteams.integrity`, `agentteams.interop`, `agentteams.redteam.cycle`, `agentteams.redteam.freshness`, `agentteams.research`, `agentteams.sandbox_projection`, `agentteams.security_refs`, `agentteams.stale_detector`, `agentteams.stale_remediate`, `agentteams.sync_baseline`, `agentteams.sync_classifier` | `agentteams.cli.app`, `agentteams.stale_remediate` |
-| `agentteams.cli.commands_output` | — | `agentteams.cli.commands`, `agentteams.cli.dev_merge_commands`, `agentteams.cli.grant_commands`, `agentteams.cli.toolchain_group_commands` |
-| `agentteams.cli.decision_authors` | — | `agentteams.cli.decision_log` |
-| `agentteams.cli.decision_chain` | `agentteams.cli.decision_log` | `agentteams.cli.action_ids`, `agentteams.cli.commands`, `agentteams.cli.decision_log`, `agentteams.cli.operator_signing`, `agentteams.governance_logs`, `agentteams.interop_grant_check` |
-| `agentteams.cli.decision_expiry` | — | `agentteams.cli.decision_log`, `agentteams.cli.exception_registry`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.security_gate`, `agentteams.cli.sign_decision_refusals`, `agentteams.cli.toolchain_group`, `agentteams.vulnscan.known_report` |
+| `agentteams.cli.commands_output` | — | `agentteams.cli.commands`, `agentteams.cli.dev_merge_commands`, `agentteams.cli.grant_commands`, `agentteams.cli.managed_merge_commands`, `agentteams.cli.toolchain_group_commands` |
+| `agentteams.cli.decision_authors` | — | `agentteams.cli.decision_log`, `agentteams.cli.decision_uses`, `agentteams.cli.managed_merge` |
+| `agentteams.cli.decision_chain` | `agentteams.cli.decision_log`, `agentteams.cli.decision_uses` | `agentteams.cli.action_ids`, `agentteams.cli.commands`, `agentteams.cli.decision_log`, `agentteams.cli.decision_uses`, `agentteams.cli.operator_signing`, `agentteams.cli.waiver_anchor`, `agentteams.governance_logs`, `agentteams.interop_grant_check` |
+| `agentteams.cli.decision_expiry` | — | `agentteams.cli.decision_log`, `agentteams.cli.exception_registry`, `agentteams.cli.managed_merge`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.security_gate`, `agentteams.cli.sign_decision_refusals`, `agentteams.cli.toolchain_group`, `agentteams.vulnscan.known_report` |
 | `agentteams.cli.decision_lineage` | — | `agentteams.cli.decision_log`, `agentteams.cli.open_halts`, `agentteams.cli.toolchain_group` |
-| `agentteams.cli.decision_log` | `agentteams.cli.action_ids`, `agentteams.cli.clearance_binding`, `agentteams.cli.decision_authors`, `agentteams.cli.decision_chain`, `agentteams.cli.decision_expiry`, `agentteams.cli.decision_lineage`, `agentteams.cli.decision_text`, `agentteams.cli.effect_classifier`, `agentteams.cli.gates_only`, `agentteams.cli.grants`, `agentteams.cli.key_retirement`, `agentteams.cli.signed_ledger`, `agentteams.governance_logs`, `agentteams.signing_switch` | `agentteams.carveout_checks`, `agentteams.carveouts`, `agentteams.cli.action_ids`, `agentteams.cli.adopt_merge_gate`, `agentteams.cli.clearance_binding`, `agentteams.cli.collab_send_gate`, `agentteams.cli.decision_chain`, `agentteams.cli.decision_log_migrate`, `agentteams.cli.decision_text`, `agentteams.cli.dev_merge`, `agentteams.cli.exception_registry`, `agentteams.cli.grants`, `agentteams.cli.key_retirement`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.open_halts`, `agentteams.cli.operator_signing`, `agentteams.cli.reconcile_apply_gate`, `agentteams.cli.s10_deprecation_gate`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.security_gate`, `agentteams.cli.sign_decision_refusals`, `agentteams.cli.toolchain_group`, `agentteams.cli.toolchain_group_commands`, `agentteams.cli.wasm_agent_commands`, `agentteams.governance_logs`, `agentteams.interop_grant_check`, `agentteams.signing_switch`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.known_report`, `agentteams.vulnscan.operator_cli`, `agentteams.vulnscan.publish` |
-| `agentteams.cli.decision_log_migrate` | `agentteams.atomicio`, `agentteams.backup`, `agentteams.cli.action_ids`, `agentteams.cli.decision_log`, `agentteams.cli.json_mode`, `agentteams.cli.output_target`, `agentteams.frameworks.registry`, `agentteams.governance_log_repair`, `agentteams.ingest` | `agentteams.cli.app`, `agentteams.governance_log_repair`, `agentteams.governance_logs` |
+| `agentteams.cli.decision_log` | `agentteams.cli.action_ids`, `agentteams.cli.clearance_binding`, `agentteams.cli.decision_authors`, `agentteams.cli.decision_chain`, `agentteams.cli.decision_expiry`, `agentteams.cli.decision_lineage`, `agentteams.cli.decision_text`, `agentteams.cli.decision_uses`, `agentteams.cli.effect_classifier`, `agentteams.cli.gates_only`, `agentteams.cli.grants`, `agentteams.cli.key_retirement`, `agentteams.cli.signed_ledger`, `agentteams.governance_logs`, `agentteams.signing_switch` | `agentteams.carveout_checks`, `agentteams.carveouts`, `agentteams.cli.action_ids`, `agentteams.cli.adopt_merge_gate`, `agentteams.cli.clearance_binding`, `agentteams.cli.collab_send_gate`, `agentteams.cli.decision_chain`, `agentteams.cli.decision_log_migrate`, `agentteams.cli.decision_text`, `agentteams.cli.decision_uses`, `agentteams.cli.exception_registry`, `agentteams.cli.grants`, `agentteams.cli.key_retirement`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.managed_merge`, `agentteams.cli.open_halts`, `agentteams.cli.operator_signing`, `agentteams.cli.reconcile_apply_gate`, `agentteams.cli.s10_deprecation_gate`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.security_gate`, `agentteams.cli.sign_decision_refusals`, `agentteams.cli.signed_authorization`, `agentteams.cli.toolchain_group`, `agentteams.cli.toolchain_group_commands`, `agentteams.cli.wasm_agent_commands`, `agentteams.collab_watch.respond`, `agentteams.collab_watch.respond_install`, `agentteams.governance_logs`, `agentteams.interop_grant_check`, `agentteams.signing_switch`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.known_report`, `agentteams.vulnscan.operator_cli`, `agentteams.vulnscan.publish` |
+| `agentteams.cli.decision_log_migrate` | `agentteams.atomicio`, `agentteams.backup`, `agentteams.cli.action_ids`, `agentteams.cli.decision_log`, `agentteams.cli.decision_uses`, `agentteams.cli.json_mode`, `agentteams.cli.output_target`, `agentteams.frameworks.registry`, `agentteams.governance_log_repair`, `agentteams.ingest` | `agentteams.cli.app`, `agentteams.governance_log_repair`, `agentteams.governance_logs` |
 | `agentteams.cli.decision_text` | `agentteams.cli.decision_log` | `agentteams.cli.commands`, `agentteams.cli.decision_log`, `agentteams.cli.operator_signing` |
-| `agentteams.cli.dev_merge` | `agentteams.branch_model`, `agentteams.cli.decision_log`, `agentteams.cli.dev_merge_release`, `agentteams.cli.exception_registry`, `agentteams.cli.governance_targets`, `agentteams.cli.operator_signing`, `agentteams.cli.security_gate`, `agentteams.cli.signed_ledger`, `agentteams.cli.toolchain_group`, `agentteams.integrity`, `agentteams.manifest_format`, `agentteams.update_lock` | `agentteams.cli.dev_merge_commands`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.operator_signing`, `agentteams.collab_watch.cli`, `agentteams.collab_watch.outputs` |
+| `agentteams.cli.decision_uses` | `agentteams.cli.decision_authors`, `agentteams.cli.decision_chain`, `agentteams.cli.decision_log`, `agentteams.governance_logs` | `agentteams.cli.decision_chain`, `agentteams.cli.decision_log`, `agentteams.cli.decision_log_migrate`, `agentteams.cli.s10_deprecation_gate`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.security_gate` |
+| `agentteams.cli.dev_merge` | `agentteams.branch_model`, `agentteams.cli.dev_merge_release`, `agentteams.cli.exception_registry`, `agentteams.cli.governance_targets`, `agentteams.cli.security_gate`, `agentteams.cli.signed_authorization`, `agentteams.cli.toolchain_group`, `agentteams.integrity`, `agentteams.manifest_format` | `agentteams.cli.dev_merge_commands`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.managed_merge`, `agentteams.cli.operator_signing`, `agentteams.collab_watch.cli`, `agentteams.collab_watch.outputs`, `agentteams.collab_watch.respond` |
 | `agentteams.cli.dev_merge_commands` | `agentteams.branch_model`, `agentteams.cli.commands_output`, `agentteams.cli.dev_merge`, `agentteams.cli.toolchain_group_commands` | `agentteams.cli.app`, `agentteams.cli.merge_pr_main` |
 | `agentteams.cli.dev_merge_release` | — | `agentteams.cli.dev_merge` |
-| `agentteams.cli.dev_merge_switch` | — | `agentteams.cli.parser` |
+| `agentteams.cli.dev_merge_switch` | — | `agentteams.cli.merge_authorization_switch` |
 | `agentteams.cli.effect_classifier` | `agentteams.cli.frozen_surfaces`, `agentteams.cli.governance_targets`, `agentteams.cli.management_directives`, `agentteams.cli.sandbox_effects` | `agentteams.carveouts`, `agentteams.cli.collab_send_gate`, `agentteams.cli.decision_log`, `agentteams.cli.exception_registry`, `agentteams.cli.operator_signing`, `agentteams.cli.s10_deprecation_gate`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.vulnscan.known` |
+| `agentteams.cli.enable_coord` | `agentteams._coord_team_discovery` | `agentteams.cli.app` |
 | `agentteams.cli.entry` | `agentteams.cli.merge_pr_main` | — |
-| `agentteams.cli.exception_registry` | `agentteams.atomicio`, `agentteams.carveout_checks`, `agentteams.carveouts`, `agentteams.cli.action_ids`, `agentteams.cli.decision_expiry`, `agentteams.cli.decision_log`, `agentteams.cli.effect_classifier`, `agentteams.cli.signed_ledger` | `agentteams.carveout_checks`, `agentteams.cli.adopt_merge_gate`, `agentteams.cli.collab_send_gate`, `agentteams.cli.commands`, `agentteams.cli.dev_merge`, `agentteams.cli.reconcile_apply_gate`, `agentteams.cli.s10_deprecation_gate`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.sign_decision_refusals`, `agentteams.cli.toolchain_group` |
+| `agentteams.cli.exception_registry` | `agentteams.atomicio`, `agentteams.carveout_checks`, `agentteams.carveouts`, `agentteams.cli.action_ids`, `agentteams.cli.decision_expiry`, `agentteams.cli.decision_log`, `agentteams.cli.effect_classifier`, `agentteams.cli.signed_ledger` | `agentteams.carveout_checks`, `agentteams.cli.adopt_merge_gate`, `agentteams.cli.collab_send_gate`, `agentteams.cli.commands`, `agentteams.cli.dev_merge`, `agentteams.cli.reconcile_apply_gate`, `agentteams.cli.s10_deprecation_gate`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.sign_decision_refusals`, `agentteams.cli.signed_authorization`, `agentteams.cli.toolchain_group` |
 | `agentteams.cli.exit_codes` | `agentteams.emit` | `agentteams.cli.generate` |
 | `agentteams.cli.fleet_switch` | — | `agentteams.cli.parser` |
 | `agentteams.cli.frozen_render` | `agentteams.cli.frozen_surfaces`, `agentteams.cli.post_build` | `agentteams.cli.generate`, `agentteams.cli.generate_helpers`, `agentteams.cli.routing_at_risk` |
@@ -152,23 +171,27 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.cli.generate` | `agentteams.ai_bad_habits`, `agentteams.analyze`, `agentteams.audit`, `agentteams.cli.adopt_step`, `agentteams.cli.agent_runtime_switch`, `agentteams.cli.artifacts`, `agentteams.cli.exit_codes`, `agentteams.cli.frozen_render`, `agentteams.cli.generate_helpers`, `agentteams.cli.json_mode`, `agentteams.cli.output_target`, `agentteams.cli.post_build`, `agentteams.cli.post_emit_checks`, `agentteams.cli.render_pipeline`, `agentteams.cli.routing_at_risk`, `agentteams.cli.s10_deprecation_gate`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.security_gate`, `agentteams.cli.standalone_modes`, `agentteams.cli.update_notices`, `agentteams.cli.write_policy_warning`, `agentteams.descriptor_union`, `agentteams.drift`, `agentteams.emit`, `agentteams.enrich`, `agentteams.errors`, `agentteams.fences`, `agentteams.framework_research`, `agentteams.frameworks.goose_tool_scoping`, `agentteams.frameworks.registry`, `agentteams.front_matter_reconcile`, `agentteams.git_hooks`, `agentteams.github_management`, `agentteams.graph`, `agentteams.ingest`, `agentteams.liaison_logs`, `agentteams.mcp_need`, `agentteams.render`, `agentteams.security_refs`, `agentteams.shrink_allow`, `agentteams.template_pins`, `agentteams.update_lock`, `agentteams.update_report`, `agentteams.vulnscan.project_policy`, `agentteams.wasm_config`, `agentteams.write_policy` | `agentteams.cli.app` |
 | `agentteams.cli.generate_helpers` | `agentteams`, `agentteams.backup`, `agentteams.cli.artifacts`, `agentteams.cli.frozen_render`, `agentteams.cli.management_directives`, `agentteams.cli.post_build`, `agentteams.cli.render_pipeline`, `agentteams.control_plane_io`, `agentteams.copilot_body_limit`, `agentteams.drift`, `agentteams.emit`, `agentteams.frameworks._claude_wiring_check`, `agentteams.frameworks._goose_sandbox_emit`, `agentteams.frameworks._linux_sandbox_emit`, `agentteams.frameworks._prompt_root_protect`, `agentteams.frameworks._sandbox_emit`, `agentteams.frameworks._write_roots`, `agentteams.frameworks.claude`, `agentteams.frameworks.goose_tool_scoping`, `agentteams.frameworks.wasm`, `agentteams.front_matter_reconcile`, `agentteams.integrity`, `agentteams.projection_marker`, `agentteams.prompt_roots`, `agentteams.signing_switch`, `agentteams.team_dir_advisories` | `agentteams.cli.generate`, `agentteams.cli.standalone_modes` |
 | `agentteams.cli.goose_switch` | `agentteams.goose_config` | `agentteams.cli.app`, `agentteams.cli.parser` |
-| `agentteams.cli.governance_targets` | — | `agentteams.carveouts`, `agentteams.cli.dev_merge`, `agentteams.cli.effect_classifier`, `agentteams.cli.management_directives`, `agentteams.cli.toolchain_group`, `agentteams.sandbox_handoff`, `agentteams.vulnscan.known`, `agentteams.wasm_config` |
+| `agentteams.cli.governance_targets` | — | `agentteams.carveouts`, `agentteams.cli.dev_merge`, `agentteams.cli.effect_classifier`, `agentteams.cli.management_directives`, `agentteams.cli.signed_authorization`, `agentteams.cli.toolchain_group`, `agentteams.sandbox_handoff`, `agentteams.vulnscan.known`, `agentteams.wasm_config` |
 | `agentteams.cli.grant_commands` | `agentteams.cli.commands_output`, `agentteams.cli.grants`, `agentteams.cli.operator_signing`, `agentteams.frameworks.registry` | `agentteams.cli.commands` |
 | `agentteams.cli.grants` | `agentteams.atomicio`, `agentteams.cli.decision_log`, `agentteams.cli.signed_ledger` | `agentteams.branch_cleanup`, `agentteams.cli.artifacts`, `agentteams.cli.decision_log`, `agentteams.cli.grant_commands`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.operator_signing` |
 | `agentteams.cli.itest_tripwire` | — | `agentteams.cli.standalone_modes` |
 | `agentteams.cli.json_mode` | — | `agentteams.cli.adopt_only`, `agentteams.cli.adopt_step`, `agentteams.cli.app`, `agentteams.cli.decision_log_migrate`, `agentteams.cli.generate` |
-| `agentteams.cli.key_retirement` | `agentteams._utils`, `agentteams.atomicio`, `agentteams.carveouts`, `agentteams.cli.clearance_binding`, `agentteams.cli.decision_log`, `agentteams.cli.signed_ledger`, `agentteams.git_exec` | `agentteams.cli.commands`, `agentteams.cli.decision_log`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.operator_signing` |
-| `agentteams.cli.key_retirement_verb` | `agentteams.atomicio`, `agentteams.carveouts`, `agentteams.cli.clearance_binding`, `agentteams.cli.decision_log`, `agentteams.cli.dev_merge`, `agentteams.cli.grants`, `agentteams.cli.key_retirement`, `agentteams.cli.operator_signing`, `agentteams.cli.sign_decision_refusals`, `agentteams.cli.signed_ledger`, `agentteams.cli.toolchain_group` | `agentteams.cli.app`, `agentteams.cli.parser` |
-| `agentteams.cli.management_directives` | `agentteams.atomicio`, `agentteams.cli.frozen_surfaces`, `agentteams.cli.governance_targets`, `agentteams.cli.sandbox_effects`, `agentteams.cli.signed_ledger` | `agentteams.cli.artifacts`, `agentteams.cli.commands`, `agentteams.cli.effect_classifier`, `agentteams.cli.generate_helpers`, `agentteams.vulnscan.handoff` |
-| `agentteams.cli.mcp_grant_commands` | `agentteams.atomicio`, `agentteams.cli.operator_signing`, `agentteams.ingest`, `agentteams.mcp_direct_grants`, `agentteams.proposal_policy` | `agentteams.cli.app` |
+| `agentteams.cli.key_retirement` | `agentteams._utils`, `agentteams.atomicio`, `agentteams.carveouts`, `agentteams.cli.clearance_binding`, `agentteams.cli.decision_log`, `agentteams.cli.signed_ledger`, `agentteams.git_exec` | `agentteams.cli.commands`, `agentteams.cli.decision_log`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.operator_signing`, `agentteams.user_verify_keys` |
+| `agentteams.cli.key_retirement_verb` | `agentteams.atomicio`, `agentteams.carveouts`, `agentteams.cli.clearance_binding`, `agentteams.cli.decision_log`, `agentteams.cli.dev_merge`, `agentteams.cli.grants`, `agentteams.cli.key_retirement`, `agentteams.cli.operator_signing`, `agentteams.cli.sign_decision_refusals`, `agentteams.cli.signed_ledger`, `agentteams.cli.toolchain_group`, `agentteams.user_verify_keys` | `agentteams.cli.app`, `agentteams.cli.parser` |
+| `agentteams.cli.knowledge_switch` | `agentteams.knowledge_refresh`, `agentteams.knowledge_report`, `agentteams.knowledge_session` | `agentteams.cli.app`, `agentteams.cli.parser`, `agentteams.cli.parser_validate` |
+| `agentteams.cli.managed_merge` | `agentteams.cli.decision_authors`, `agentteams.cli.decision_expiry`, `agentteams.cli.decision_log`, `agentteams.cli.dev_merge`, `agentteams.cli.security_gate`, `agentteams.cli.signed_authorization`, `agentteams.cli.toolchain_group`, `agentteams.manifest_format` | `agentteams.cli.managed_merge_commands`, `agentteams.cli.operator_signing` |
+| `agentteams.cli.managed_merge_commands` | `agentteams.cli.commands_output`, `agentteams.cli.managed_merge`, `agentteams.cli.toolchain_group_commands` | `agentteams.cli.app` |
+| `agentteams.cli.management_directives` | `agentteams.atomicio`, `agentteams.cli.frozen_surfaces`, `agentteams.cli.governance_targets`, `agentteams.cli.sandbox_effects`, `agentteams.cli.signed_ledger` | `agentteams._coord_dispatch`, `agentteams.cli.artifacts`, `agentteams.cli.commands`, `agentteams.cli.effect_classifier`, `agentteams.cli.generate_helpers`, `agentteams.vulnscan.handoff` |
+| `agentteams.cli.mcp_grant_commands` | `agentteams.atomicio`, `agentteams.cli.operator_signing`, `agentteams.ingest`, `agentteams.mcp_direct_grants`, `agentteams.proposal_policy`, `agentteams.user_verify_keys` | `agentteams.cli.app` |
+| `agentteams.cli.merge_authorization_switch` | `agentteams.cli.dev_merge_switch` | `agentteams.cli.parser` |
 | `agentteams.cli.merge_pr_main` | `agentteams.cli.dev_merge_commands` | `agentteams.cli.entry` |
 | `agentteams.cli.open_halts` | `agentteams.cli.action_ids`, `agentteams.cli.decision_lineage`, `agentteams.cli.decision_log` | — |
-| `agentteams.cli.operator_signing` | `agentteams`, `agentteams.cli.decision_chain`, `agentteams.cli.decision_log`, `agentteams.cli.decision_text`, `agentteams.cli.dev_merge`, `agentteams.cli.effect_classifier`, `agentteams.cli.grants`, `agentteams.cli.key_retirement`, `agentteams.cli.sign_decision_refusals`, `agentteams.cli.signed_ledger`, `agentteams.cli.signer_location`, `agentteams.cli.toolchain_group`, `agentteams.frameworks._sandbox_emit`, `agentteams.git_exec`, `agentteams.integrity`, `agentteams.mcp_direct_grants` | `agentteams.cli.carveout_commands`, `agentteams.cli.commands`, `agentteams.cli.dev_merge`, `agentteams.cli.grant_commands`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.mcp_grant_commands`, `agentteams.cli.toolchain_group`, `agentteams.vulnscan.grant` |
+| `agentteams.cli.operator_signing` | `agentteams`, `agentteams.cli.decision_chain`, `agentteams.cli.decision_log`, `agentteams.cli.decision_text`, `agentteams.cli.dev_merge`, `agentteams.cli.effect_classifier`, `agentteams.cli.grants`, `agentteams.cli.key_retirement`, `agentteams.cli.managed_merge`, `agentteams.cli.sign_decision_refusals`, `agentteams.cli.signed_ledger`, `agentteams.cli.signer_location`, `agentteams.cli.toolchain_group`, `agentteams.frameworks._sandbox_emit`, `agentteams.git_exec`, `agentteams.integrity`, `agentteams.mcp_direct_grants` | `agentteams.cli.carveout_commands`, `agentteams.cli.commands`, `agentteams.cli.grant_commands`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.mcp_grant_commands`, `agentteams.cli.signed_authorization`, `agentteams.cli.toolchain_group`, `agentteams.vulnscan.grant` |
 | `agentteams.cli.os_sandbox_switch` | `agentteams._sandbox_profiles`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.write_root_policy`, `agentteams.frameworks._control_plane_protect`, `agentteams.frameworks.claude`, `agentteams.gate_policy`, `agentteams.host_features`, `agentteams.runner_wasm`, `agentteams.sandbox_state`, `agentteams.signing_switch`, `agentteams.wasm_config`, `agentteams.wasm_enforcement` | `agentteams.cli.artifacts`, `agentteams.multi_sync` |
 | `agentteams.cli.output_target` | `agentteams.backup`, `agentteams.drift` | `agentteams.cli.adopt_only`, `agentteams.cli.decision_log_migrate`, `agentteams.cli.generate` |
 | `agentteams.cli.package_switch` | `agentteams.cli.security_gate`, `agentteams.security_refs`, `agentteams.team_package` | `agentteams.cli.app`, `agentteams.cli.parser` |
-| `agentteams.cli.parser` | `agentteams`, `agentteams.capability_hints`, `agentteams.cli.agent_doc_sync_switch`, `agentteams.cli.agent_runtime_switch`, `agentteams.cli.backup_switch`, `agentteams.cli.branch_switch`, `agentteams.cli.dev_merge_switch`, `agentteams.cli.fleet_switch`, `agentteams.cli.goose_switch`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.package_switch`, `agentteams.cli.parser_validate`, `agentteams.cli.sync_switch`, `agentteams.emit`, `agentteams.frameworks.registry`, `agentteams.mcp_servers`, `agentteams.source_provenance` | `agentteams.cli.app`, `agentteams.update_lock` |
-| `agentteams.cli.parser_validate` | `agentteams.cli.agent_doc_sync_switch`, `agentteams.cli.branch_switch`, `agentteams.cli.routing_at_risk` | `agentteams.cli.parser` |
+| `agentteams.cli.parser` | `agentteams`, `agentteams.capability_hints`, `agentteams.cli.agent_doc_sync_switch`, `agentteams.cli.agent_runtime_switch`, `agentteams.cli.backup_switch`, `agentteams.cli.branch_switch`, `agentteams.cli.fleet_switch`, `agentteams.cli.goose_switch`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.knowledge_switch`, `agentteams.cli.merge_authorization_switch`, `agentteams.cli.package_switch`, `agentteams.cli.parser_validate`, `agentteams.cli.sync_switch`, `agentteams.emit`, `agentteams.frameworks.registry`, `agentteams.mcp_servers`, `agentteams.source_provenance` | `agentteams.cli.app`, `agentteams.update_lock` |
+| `agentteams.cli.parser_validate` | `agentteams.cli.agent_doc_sync_switch`, `agentteams.cli.branch_switch`, `agentteams.cli.knowledge_switch`, `agentteams.cli.routing_at_risk` | `agentteams.cli.parser` |
 | `agentteams.cli.post_build` | `agentteams.cli.artifacts`, `agentteams.cli.carveout_commands`, `agentteams.memory_index_surfaces`, `agentteams.prompt_roots`, `agentteams.rules_projection`, `agentteams.surface_matrix` | `agentteams.cli.app`, `agentteams.cli.frozen_render`, `agentteams.cli.generate`, `agentteams.cli.generate_helpers` |
 | `agentteams.cli.post_emit_checks` | `agentteams.emit`, `agentteams.scan` | `agentteams.cli.generate` |
 | `agentteams.cli.proposal_commands` | `agentteams.confinement`, `agentteams.ingest`, `agentteams.proposal_policy`, `agentteams.proposal_runner`, `agentteams.proposals`, `agentteams.runner_wasm` | `agentteams.cli.app` |
@@ -176,21 +199,24 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.cli.reconcile_apply_gate` | `agentteams.cli.decision_log`, `agentteams.cli.exception_registry`, `agentteams.cli.security_gate` | `agentteams.front_matter_reconcile` |
 | `agentteams.cli.render_pipeline` | `agentteams._archetype_placeholders`, `agentteams.backup`, `agentteams.branch_model`, `agentteams.emit`, `agentteams.fence_twin_acks`, `agentteams.fence_twins`, `agentteams.frameworks.agents_md`, `agentteams.frameworks.base`, `agentteams.frameworks.claude`, `agentteams.frameworks.copilot_cli`, `agentteams.frameworks.copilot_vscode`, `agentteams.frameworks.goose`, `agentteams.graph`, `agentteams.mcp_need`, `agentteams.placeholder_scan`, `agentteams.render`, `agentteams.user_regions`, `agentteams.vscode_tasks`, `agentteams.wasm_enforcement`, `agentteams.wasm_policy`, `agentteams.write_policy` | `agentteams.cli.app`, `agentteams.cli.commands`, `agentteams.cli.generate`, `agentteams.cli.generate_helpers`, `agentteams.wasm_enforcement` |
 | `agentteams.cli.routing_at_risk` | `agentteams.cli.frozen_render`, `agentteams.cli.security_gate`, `agentteams.emit`, `agentteams.update_report`, `agentteams.user_regions` | `agentteams.cli.adopt_step`, `agentteams.cli.generate`, `agentteams.cli.parser_validate`, `agentteams.cli.update_notices` |
-| `agentteams.cli.s10_deprecation_gate` | `agentteams.cli.action_ids`, `agentteams.cli.decision_log`, `agentteams.cli.effect_classifier`, `agentteams.cli.exception_registry`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.security_gate`, `agentteams.cli.toolchain_group`, `agentteams.manifest_format` | `agentteams.cli.generate` |
+| `agentteams.cli.s10_deprecation_gate` | `agentteams.cli.action_ids`, `agentteams.cli.decision_log`, `agentteams.cli.decision_uses`, `agentteams.cli.effect_classifier`, `agentteams.cli.exception_registry`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.security_gate`, `agentteams.cli.toolchain_group`, `agentteams.manifest_format` | `agentteams.cli.generate` |
 | `agentteams.cli.s10_exempt_gate` | `agentteams.cli.clearance_binding`, `agentteams.cli.decision_log`, `agentteams.cli.effect_classifier`, `agentteams.cli.exception_registry`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.security_gate`, `agentteams.cli.toolchain_group`, `agentteams.frameworks._sandbox_emit`, `agentteams.manifest_format`, `agentteams.prompt_roots` | `agentteams.cli.generate`, `agentteams.cli.s10_deprecation_gate`, `agentteams.cli.toolchain_group_commands` |
 | `agentteams.cli.sandbox_effects` | `agentteams.sandbox_tokens` | `agentteams.cli.action_ids`, `agentteams.cli.effect_classifier`, `agentteams.cli.management_directives`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.wasm_agent_commands`, `agentteams.cli.write_root_policy`, `agentteams.frameworks._control_plane_protect`, `agentteams.runner_wasm`, `agentteams.wasm_config`, `agentteams.wasm_policy` |
-| `agentteams.cli.sandbox_relaxation_gate` | `agentteams.cli.decision_expiry`, `agentteams.cli.decision_log`, `agentteams.cli.effect_classifier`, `agentteams.cli.exception_registry`, `agentteams.cli.sandbox_effects`, `agentteams.cli.security_gate`, `agentteams.frameworks.registry`, `agentteams.gate_policy`, `agentteams.sandbox_state` | `agentteams.cli.artifacts`, `agentteams.cli.collab_send_gate`, `agentteams.cli.os_sandbox_switch`, `agentteams.cli.s10_deprecation_gate`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.wasm_agent_commands`, `agentteams.cli.write_root_policy`, `agentteams.multi_sync`, `agentteams.runner_wasm` |
+| `agentteams.cli.sandbox_relaxation_gate` | `agentteams.cli.decision_expiry`, `agentteams.cli.decision_log`, `agentteams.cli.decision_uses`, `agentteams.cli.effect_classifier`, `agentteams.cli.exception_registry`, `agentteams.cli.sandbox_effects`, `agentteams.cli.security_gate`, `agentteams.frameworks.registry`, `agentteams.gate_policy`, `agentteams.sandbox_state` | `agentteams.cli.artifacts`, `agentteams.cli.collab_send_gate`, `agentteams.cli.os_sandbox_switch`, `agentteams.cli.s10_deprecation_gate`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.wasm_agent_commands`, `agentteams.cli.write_root_policy`, `agentteams.multi_sync`, `agentteams.runner_wasm` |
 | `agentteams.cli.schema_cache` | `agentteams.atomicio` | `agentteams.cli.artifacts`, `agentteams.cli.code_index_artifacts`, `agentteams.mcp_servers.recall`, `agentteams.security_refs` |
-| `agentteams.cli.security_gate` | `agentteams.atomicio`, `agentteams.cli.action_ids`, `agentteams.cli.decision_expiry`, `agentteams.cli.decision_log`, `agentteams.cli.gates_only`, `agentteams.cli.signed_ledger` | `agentteams._wasm_pin_update`, `agentteams.branch_cleanup`, `agentteams.cli.adopt_merge_gate`, `agentteams.cli.clearance_binding`, `agentteams.cli.collab_send_gate`, `agentteams.cli.commands`, `agentteams.cli.dev_merge`, `agentteams.cli.generate`, `agentteams.cli.package_switch`, `agentteams.cli.reconcile_apply_gate`, `agentteams.cli.routing_at_risk`, `agentteams.cli.s10_deprecation_gate`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.standalone_modes`, `agentteams.cli.toolchain_group`, `agentteams.security_refs`, `agentteams.vulnscan.server_apply` |
+| `agentteams.cli.security_gate` | `agentteams.atomicio`, `agentteams.cli.action_ids`, `agentteams.cli.decision_expiry`, `agentteams.cli.decision_log`, `agentteams.cli.decision_uses`, `agentteams.cli.gates_only`, `agentteams.cli.signed_ledger`, `agentteams.cli.waiver_anchor` | `agentteams._wasm_pin_update`, `agentteams.branch_cleanup`, `agentteams.cli.adopt_merge_gate`, `agentteams.cli.clearance_binding`, `agentteams.cli.collab_send_gate`, `agentteams.cli.commands`, `agentteams.cli.dev_merge`, `agentteams.cli.generate`, `agentteams.cli.managed_merge`, `agentteams.cli.package_switch`, `agentteams.cli.reconcile_apply_gate`, `agentteams.cli.routing_at_risk`, `agentteams.cli.s10_deprecation_gate`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.standalone_modes`, `agentteams.cli.toolchain_group`, `agentteams.cli.waiver_anchor`, `agentteams.security_refs`, `agentteams.vulnscan.server_apply` |
 | `agentteams.cli.sign_decision_refusals` | `agentteams.cli.clearance_binding`, `agentteams.cli.decision_expiry`, `agentteams.cli.decision_log`, `agentteams.cli.exception_registry` | `agentteams.cli.key_retirement_verb`, `agentteams.cli.operator_signing` |
-| `agentteams.cli.signed_ledger` | `agentteams.atomicio`, `agentteams.capability_hints`, `agentteams.cli.signer_location` | `agentteams.carveouts`, `agentteams.cli.app`, `agentteams.cli.carveout_commands`, `agentteams.cli.decision_log`, `agentteams.cli.dev_merge`, `agentteams.cli.exception_registry`, `agentteams.cli.gates_only`, `agentteams.cli.grants`, `agentteams.cli.key_retirement`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.management_directives`, `agentteams.cli.operator_signing`, `agentteams.cli.security_gate`, `agentteams.cli.toolchain_group`, `agentteams.mcp_direct_grants`, `agentteams.proposals`, `agentteams.vulnscan.escalations`, `agentteams.vulnscan.executor_guard`, `agentteams.vulnscan.grant`, `agentteams.vulnscan.known`, `agentteams.vulnscan.publish` |
+| `agentteams.cli.signed_authorization` | `agentteams.cli.decision_log`, `agentteams.cli.exception_registry`, `agentteams.cli.governance_targets`, `agentteams.cli.operator_signing`, `agentteams.cli.signed_ledger`, `agentteams.cli.toolchain_group`, `agentteams.cli.trust_root_base`, `agentteams.update_lock` | `agentteams.cli.dev_merge`, `agentteams.cli.managed_merge`, `agentteams.cli.toolchain_group` |
+| `agentteams.cli.signed_ledger` | `agentteams.atomicio`, `agentteams.capability_hints`, `agentteams.cli.signer_location` | `agentteams.carveouts`, `agentteams.cli.app`, `agentteams.cli.carveout_commands`, `agentteams.cli.decision_log`, `agentteams.cli.exception_registry`, `agentteams.cli.gates_only`, `agentteams.cli.grants`, `agentteams.cli.key_retirement`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.management_directives`, `agentteams.cli.operator_signing`, `agentteams.cli.security_gate`, `agentteams.cli.signed_authorization`, `agentteams.cli.toolchain_group`, `agentteams.mcp_direct_grants`, `agentteams.proposals`, `agentteams.user_verify_keys`, `agentteams.vulnscan.escalations`, `agentteams.vulnscan.executor_guard`, `agentteams.vulnscan.grant`, `agentteams.vulnscan.known`, `agentteams.vulnscan.publish` |
 | `agentteams.cli.signer_location` | `agentteams`, `agentteams.git_exec` | `agentteams.cli.operator_signing`, `agentteams.cli.signed_ledger` |
 | `agentteams.cli.standalone_modes` | `agentteams.audit_types`, `agentteams.budget`, `agentteams.cli.adopt_only`, `agentteams.cli.artifacts`, `agentteams.cli.generate_helpers`, `agentteams.cli.itest_tripwire`, `agentteams.cli.security_gate`, `agentteams.confinement`, `agentteams.emit`, `agentteams.frameworks._claude_egress_check`, `agentteams.frameworks._claude_wiring_check`, `agentteams.frameworks._goose_sandbox_emit`, `agentteams.frameworks._grok_sandbox_emit`, `agentteams.frameworks._sandbox_emit`, `agentteams.frameworks._wasm_wiring`, `agentteams.frameworks._write_roots`, `agentteams.frameworks.claude`, `agentteams.frameworks.goose_tool_scoping`, `agentteams.gate_policy`, `agentteams.proposal_policy`, `agentteams.rank_conformance`, `agentteams.runner_mcp`, `agentteams.sandbox_projection`, `agentteams.sandbox_state`, `agentteams.scan`, `agentteams.template_pins`, `agentteams.wasm_config`, `agentteams.wasm_enforcement`, `agentteams.write_policy` | `agentteams.cli.generate` |
 | `agentteams.cli.sync_switch` | `agentteams.multi_sync`, `agentteams.sync_hub_refresh` | `agentteams.cli.app`, `agentteams.cli.parser` |
 | `agentteams.cli.term_check` | `agentteams.term_index`, `agentteams.unfenced` | `agentteams.cli.app`, `agentteams.hooks_emit` |
-| `agentteams.cli.toolchain_group` | `agentteams.cli.clearance_binding`, `agentteams.cli.decision_expiry`, `agentteams.cli.decision_lineage`, `agentteams.cli.decision_log`, `agentteams.cli.exception_registry`, `agentteams.cli.governance_targets`, `agentteams.cli.operator_signing`, `agentteams.cli.security_gate`, `agentteams.cli.signed_ledger`, `agentteams.manifest_format` | `agentteams.cli.dev_merge`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.operator_signing`, `agentteams.cli.s10_deprecation_gate`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.toolchain_group_commands` |
-| `agentteams.cli.toolchain_group_commands` | `agentteams.analyze`, `agentteams.cli.commands_output`, `agentteams.cli.decision_log`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.toolchain_group`, `agentteams.memory_index_surfaces` | `agentteams.cli.app`, `agentteams.cli.dev_merge_commands` |
+| `agentteams.cli.toolchain_group` | `agentteams.cli.clearance_binding`, `agentteams.cli.decision_expiry`, `agentteams.cli.decision_lineage`, `agentteams.cli.decision_log`, `agentteams.cli.exception_registry`, `agentteams.cli.governance_targets`, `agentteams.cli.operator_signing`, `agentteams.cli.security_gate`, `agentteams.cli.signed_authorization`, `agentteams.cli.signed_ledger`, `agentteams.manifest_format` | `agentteams.cli.dev_merge`, `agentteams.cli.key_retirement_verb`, `agentteams.cli.managed_merge`, `agentteams.cli.operator_signing`, `agentteams.cli.s10_deprecation_gate`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.signed_authorization`, `agentteams.cli.toolchain_group_commands` |
+| `agentteams.cli.toolchain_group_commands` | `agentteams.analyze`, `agentteams.cli.commands_output`, `agentteams.cli.decision_log`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.toolchain_group`, `agentteams.memory_index_surfaces` | `agentteams.cli.app`, `agentteams.cli.dev_merge_commands`, `agentteams.cli.managed_merge_commands` |
+| `agentteams.cli.trust_root_base` | `agentteams.git_exec`, `agentteams.ref_branch` | `agentteams.cli.signed_authorization` |
 | `agentteams.cli.update_notices` | `agentteams.cli.routing_at_risk`, `agentteams.drift`, `agentteams.fence_baseline` | `agentteams.cli.generate` |
+| `agentteams.cli.waiver_anchor` | `agentteams.cli.decision_chain`, `agentteams.cli.security_gate` | `agentteams.cli.security_gate` |
 | `agentteams.cli.wasm_agent_commands` | `agentteams.atomicio`, `agentteams.cli.decision_log`, `agentteams.cli.sandbox_effects`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.sandbox_state`, `agentteams.wasm_agent.delegation`, `agentteams.wasm_agent.launch`, `agentteams.wasm_agent.team`, `agentteams.wasm_agent.transcript`, `agentteams.wasm_exec`, `agentteams.wasm_runtime` | `agentteams.cli.app` |
 | `agentteams.cli.wasm_commands` | `agentteams.wasm_runtime` | `agentteams.cli.app` |
 | `agentteams.cli.wasm_sandbox_switch` | `agentteams._sandbox_profiles`, `agentteams.frameworks._wasm_wiring`, `agentteams.sandbox_projection`, `agentteams.sandbox_state`, `agentteams.wasm_config`, `agentteams.wasm_enforcement`, `agentteams.wasm_exec` | `agentteams.cli.artifacts` |
@@ -201,30 +227,48 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.codex_mcp_emit` | `agentteams.atomicio`, `agentteams.mcp_emit`, `agentteams.team_dir_advisories`, `agentteams.toml_write`, `agentteams.wasm_mcp` | `agentteams.cli.artifacts`, `agentteams.frameworks._wasm_wiring`, `agentteams.grok_config_emit`, `agentteams.mcp_catalog`, `agentteams.sandbox_state` |
 | `agentteams.collab_watch` | — | — |
 | `agentteams.collab_watch.__main__` | `agentteams.collab_watch.cli` | — |
-| `agentteams.collab_watch.activity` | `agentteams.collab_watch.budget`, `agentteams.collab_watch.config`, `agentteams.collab_watch.fetch`, `agentteams.collab_watch.sanitize` | `agentteams.collab_watch.poll` |
+| `agentteams.collab_watch.activity` | `agentteams.collab_watch.budget`, `agentteams.collab_watch.config`, `agentteams.collab_watch.fetch`, `agentteams.collab_watch.sanitize` | `agentteams.collab_watch.poll`, `agentteams.collab_watch.publish` |
 | `agentteams.collab_watch.blockers` | `agentteams.collab_watch.budget`, `agentteams.collab_watch.fetch` | `agentteams.collab_watch.poll` |
-| `agentteams.collab_watch.budget` | `agentteams.collab_watch.clock` | `agentteams.collab_watch.activity`, `agentteams.collab_watch.blockers`, `agentteams.collab_watch.fetch`, `agentteams.collab_watch.install`, `agentteams.collab_watch.outputs`, `agentteams.collab_watch.poll`, `agentteams.collab_watch.proc`, `agentteams.collab_watch.send`, `agentteams.collab_watch.writes` |
-| `agentteams.collab_watch.cli` | `agentteams`, `agentteams.atomicio`, `agentteams.cli.dev_merge`, `agentteams.collab_watch.clock`, `agentteams.collab_watch.config`, `agentteams.collab_watch.drafts`, `agentteams.collab_watch.fetch`, `agentteams.collab_watch.health`, `agentteams.collab_watch.install`, `agentteams.collab_watch.outputs`, `agentteams.collab_watch.poll`, `agentteams.collab_watch.send`, `agentteams.collab_watch.snapshot`, `agentteams.collab_watch.state` | `agentteams.collab_watch.__main__` |
-| `agentteams.collab_watch.clock` | — | `agentteams.collab_watch.budget`, `agentteams.collab_watch.cli`, `agentteams.collab_watch.drafts`, `agentteams.collab_watch.health`, `agentteams.collab_watch.poll` |
-| `agentteams.collab_watch.config` | `agentteams.atomicio`, `agentteams.gitdirs`, `agentteams.scan` | `agentteams.collab_watch.activity`, `agentteams.collab_watch.cli`, `agentteams.collab_watch.drafts`, `agentteams.collab_watch.fetch`, `agentteams.collab_watch.install`, `agentteams.collab_watch.outputs`, `agentteams.collab_watch.pins`, `agentteams.collab_watch.send`, `agentteams.collab_watch.writes` |
-| `agentteams.collab_watch.drafts` | `agentteams.atomicio`, `agentteams.collab_watch.clock`, `agentteams.collab_watch.config`, `agentteams.collab_watch.sanitize`, `agentteams.collab_watch.state`, `agentteams.scan` | `agentteams.collab_watch.cli`, `agentteams.collab_watch.send` |
-| `agentteams.collab_watch.fetch` | `agentteams.collab_watch.budget`, `agentteams.collab_watch.config`, `agentteams.collab_watch.proc`, `agentteams.collab_watch.sanitize` | `agentteams.collab_watch.activity`, `agentteams.collab_watch.blockers`, `agentteams.collab_watch.cli`, `agentteams.collab_watch.outputs`, `agentteams.collab_watch.poll`, `agentteams.collab_watch.send`, `agentteams.collab_watch.writes` |
+| `agentteams.collab_watch.budget` | `agentteams.collab_watch.clock` | `agentteams.collab_watch.activity`, `agentteams.collab_watch.blockers`, `agentteams.collab_watch.fetch`, `agentteams.collab_watch.install`, `agentteams.collab_watch.keystore`, `agentteams.collab_watch.outputs`, `agentteams.collab_watch.poll`, `agentteams.collab_watch.proc`, `agentteams.collab_watch.publish`, `agentteams.collab_watch.publish_git`, `agentteams.collab_watch.respond`, `agentteams.collab_watch.respond_install`, `agentteams.collab_watch.review_gate`, `agentteams.collab_watch.reviewer`, `agentteams.collab_watch.selftest`, `agentteams.collab_watch.send`, `agentteams.collab_watch.workspace`, `agentteams.collab_watch.writes` |
+| `agentteams.collab_watch.cli` | `agentteams`, `agentteams.atomicio`, `agentteams.cli.dev_merge`, `agentteams.collab_watch.clock`, `agentteams.collab_watch.config`, `agentteams.collab_watch.drafts`, `agentteams.collab_watch.fetch`, `agentteams.collab_watch.health`, `agentteams.collab_watch.install`, `agentteams.collab_watch.outputs`, `agentteams.collab_watch.poll`, `agentteams.collab_watch.publish`, `agentteams.collab_watch.respond`, `agentteams.collab_watch.review_gate`, `agentteams.collab_watch.reviewer`, `agentteams.collab_watch.selftest`, `agentteams.collab_watch.send`, `agentteams.collab_watch.snapshot`, `agentteams.collab_watch.state` | `agentteams.collab_watch.__main__` |
+| `agentteams.collab_watch.clock` | — | `agentteams.collab_watch.budget`, `agentteams.collab_watch.cli`, `agentteams.collab_watch.drafts`, `agentteams.collab_watch.health`, `agentteams.collab_watch.poll`, `agentteams.collab_watch.publish`, `agentteams.collab_watch.respond` |
+| `agentteams.collab_watch.config` | `agentteams.atomicio`, `agentteams.collab_watch.providers`, `agentteams.gitdirs`, `agentteams.scan` | `agentteams.collab_watch.activity`, `agentteams.collab_watch.cli`, `agentteams.collab_watch.drafts`, `agentteams.collab_watch.fetch`, `agentteams.collab_watch.install`, `agentteams.collab_watch.outputs`, `agentteams.collab_watch.pins`, `agentteams.collab_watch.publish_git`, `agentteams.collab_watch.respond`, `agentteams.collab_watch.respond_install`, `agentteams.collab_watch.send`, `agentteams.collab_watch.writes` |
+| `agentteams.collab_watch.drafts` | `agentteams.atomicio`, `agentteams.collab_watch.clock`, `agentteams.collab_watch.config`, `agentteams.collab_watch.sanitize`, `agentteams.collab_watch.state`, `agentteams.scan` | `agentteams.collab_watch.cli`, `agentteams.collab_watch.publish`, `agentteams.collab_watch.send` |
+| `agentteams.collab_watch.fetch` | `agentteams.collab_watch.budget`, `agentteams.collab_watch.config`, `agentteams.collab_watch.proc`, `agentteams.collab_watch.sanitize` | `agentteams.collab_watch.activity`, `agentteams.collab_watch.blockers`, `agentteams.collab_watch.cli`, `agentteams.collab_watch.outputs`, `agentteams.collab_watch.poll`, `agentteams.collab_watch.publish`, `agentteams.collab_watch.send`, `agentteams.collab_watch.writes` |
 | `agentteams.collab_watch.health` | `agentteams.collab_watch.clock` | `agentteams.collab_watch.cli` |
-| `agentteams.collab_watch.install` | `agentteams`, `agentteams.atomicio`, `agentteams.collab_watch.budget`, `agentteams.collab_watch.config`, `agentteams.collab_watch.pins`, `agentteams.collab_watch.proc`, `agentteams.collab_watch.sanitize`, `agentteams.collab_watch.snapshot`, `agentteams.collab_watch.state`, `agentteams.collab_watch.terminal`, `agentteams.collab_watch.units` | `agentteams.collab_watch.cli` |
+| `agentteams.collab_watch.install` | `agentteams`, `agentteams.atomicio`, `agentteams.collab_watch.budget`, `agentteams.collab_watch.config`, `agentteams.collab_watch.pins`, `agentteams.collab_watch.proc`, `agentteams.collab_watch.respond_install`, `agentteams.collab_watch.review_install`, `agentteams.collab_watch.sanitize`, `agentteams.collab_watch.snapshot`, `agentteams.collab_watch.state`, `agentteams.collab_watch.terminal`, `agentteams.collab_watch.units`, `agentteams.collab_watch.wheel_record` | `agentteams.collab_watch.cli` |
+| `agentteams.collab_watch.keystore` | `agentteams.collab_watch.budget`, `agentteams.collab_watch.pins`, `agentteams.collab_watch.proc`, `agentteams.collab_watch.providers`, `agentteams.collab_watch.terminal` | `agentteams.collab_watch.review_gate`, `agentteams.collab_watch.review_install`, `agentteams.collab_watch.selftest` |
 | `agentteams.collab_watch.outputs` | `agentteams.atomicio`, `agentteams.cli.dev_merge`, `agentteams.collab_watch.budget`, `agentteams.collab_watch.config`, `agentteams.collab_watch.fetch`, `agentteams.collab_watch.sanitize`, `agentteams.collab_watch.state`, `agentteams.collab_watch.writes` | `agentteams.collab_watch.cli`, `agentteams.collab_watch.poll` |
-| `agentteams.collab_watch.pins` | `agentteams.collab_watch.config`, `agentteams.collab_watch.proc`, `agentteams.collab_watch.sanitize`, `agentteams.scan` | `agentteams.collab_watch.install` |
-| `agentteams.collab_watch.poll` | `agentteams.collab_watch.activity`, `agentteams.collab_watch.blockers`, `agentteams.collab_watch.budget`, `agentteams.collab_watch.clock`, `agentteams.collab_watch.fetch`, `agentteams.collab_watch.outputs`, `agentteams.collab_watch.sanitize`, `agentteams.collab_watch.state` | `agentteams.collab_watch.cli` |
-| `agentteams.collab_watch.proc` | `agentteams.collab_watch.budget`, `agentteams.collab_watch.sanitize`, `agentteams.scan` | `agentteams.collab_watch.fetch`, `agentteams.collab_watch.install`, `agentteams.collab_watch.pins`, `agentteams.collab_watch.send`, `agentteams.collab_watch.snapshot`, `agentteams.collab_watch.writes` |
-| `agentteams.collab_watch.sanitize` | — | `agentteams.collab_watch.activity`, `agentteams.collab_watch.drafts`, `agentteams.collab_watch.fetch`, `agentteams.collab_watch.install`, `agentteams.collab_watch.outputs`, `agentteams.collab_watch.pins`, `agentteams.collab_watch.poll`, `agentteams.collab_watch.proc`, `agentteams.collab_watch.send` |
+| `agentteams.collab_watch.pins` | `agentteams.collab_watch.config`, `agentteams.collab_watch.proc`, `agentteams.collab_watch.sanitize`, `agentteams.scan` | `agentteams.collab_watch.install`, `agentteams.collab_watch.keystore`, `agentteams.collab_watch.publish_git`, `agentteams.collab_watch.respond_install`, `agentteams.collab_watch.review_install`, `agentteams.collab_watch.workspace` |
+| `agentteams.collab_watch.poll` | `agentteams.collab_watch.activity`, `agentteams.collab_watch.blockers`, `agentteams.collab_watch.budget`, `agentteams.collab_watch.clock`, `agentteams.collab_watch.fetch`, `agentteams.collab_watch.outputs`, `agentteams.collab_watch.respond`, `agentteams.collab_watch.sanitize`, `agentteams.collab_watch.state` | `agentteams.collab_watch.cli` |
+| `agentteams.collab_watch.proc` | `agentteams.collab_watch.budget`, `agentteams.collab_watch.sanitize`, `agentteams.scan` | `agentteams.collab_watch.fetch`, `agentteams.collab_watch.install`, `agentteams.collab_watch.keystore`, `agentteams.collab_watch.pins`, `agentteams.collab_watch.publish`, `agentteams.collab_watch.publish_git`, `agentteams.collab_watch.respond`, `agentteams.collab_watch.respond_install`, `agentteams.collab_watch.review_child`, `agentteams.collab_watch.review_gate`, `agentteams.collab_watch.review_install`, `agentteams.collab_watch.selftest`, `agentteams.collab_watch.send`, `agentteams.collab_watch.snapshot`, `agentteams.collab_watch.workspace`, `agentteams.collab_watch.writes` |
+| `agentteams.collab_watch.providers` | `agentteams._wasm_pin_update` | `agentteams.collab_watch.config`, `agentteams.collab_watch.keystore`, `agentteams.collab_watch.review_child`, `agentteams.collab_watch.review_gate`, `agentteams.collab_watch.review_install`, `agentteams.collab_watch.reviewer`, `agentteams.collab_watch.selftest` |
+| `agentteams.collab_watch.publish` | `agentteams.atomicio`, `agentteams.cli.collab_send_gate`, `agentteams.collab_watch.activity`, `agentteams.collab_watch.budget`, `agentteams.collab_watch.clock`, `agentteams.collab_watch.drafts`, `agentteams.collab_watch.fetch`, `agentteams.collab_watch.proc`, `agentteams.collab_watch.publish_git`, `agentteams.collab_watch.sanitize`, `agentteams.collab_watch.state`, `agentteams.collab_watch.terminal`, `agentteams.collab_watch.workspace`, `agentteams.collab_watch.writes`, `agentteams.user_verify_keys` | `agentteams.collab_watch.cli`, `agentteams.collab_watch.respond` |
+| `agentteams.collab_watch.publish_git` | `agentteams.collab_watch.budget`, `agentteams.collab_watch.config`, `agentteams.collab_watch.pins`, `agentteams.collab_watch.proc`, `agentteams.collab_watch.sanitize`, `agentteams.collab_watch.workspace`, `agentteams.scan` | `agentteams.collab_watch.publish` |
+| `agentteams.collab_watch.respond` | `agentteams.cli.collab_send_gate`, `agentteams.cli.decision_log`, `agentteams.cli.dev_merge`, `agentteams.collab_watch.budget`, `agentteams.collab_watch.clock`, `agentteams.collab_watch.config`, `agentteams.collab_watch.proc`, `agentteams.collab_watch.publish`, `agentteams.collab_watch.state`, `agentteams.collab_watch.workspace` | `agentteams.collab_watch.cli`, `agentteams.collab_watch.poll`, `agentteams.collab_watch.respond_install` |
+| `agentteams.collab_watch.respond_install` | `agentteams.cli.collab_send_gate`, `agentteams.cli.decision_log`, `agentteams.collab_watch.budget`, `agentteams.collab_watch.config`, `agentteams.collab_watch.pins`, `agentteams.collab_watch.proc`, `agentteams.collab_watch.respond` | `agentteams.collab_watch.install` |
+| `agentteams.collab_watch.review_child` | `agentteams`, `agentteams._sandbox_profiles`, `agentteams.collab_watch.proc`, `agentteams.collab_watch.providers`, `agentteams.ollama_filter` | `agentteams.collab_watch.review_gate`, `agentteams.collab_watch.reviewer`, `agentteams.collab_watch.selftest` |
+| `agentteams.collab_watch.review_gate` | `agentteams._sandbox_profiles`, `agentteams.atomicio`, `agentteams.collab_watch.budget`, `agentteams.collab_watch.keystore`, `agentteams.collab_watch.proc`, `agentteams.collab_watch.providers`, `agentteams.collab_watch.review_child`, `agentteams.collab_watch.sanitize` | `agentteams.collab_watch.cli`, `agentteams.collab_watch.reviewer`, `agentteams.collab_watch.selftest` |
+| `agentteams.collab_watch.review_install` | `agentteams.collab_watch.keystore`, `agentteams.collab_watch.pins`, `agentteams.collab_watch.proc`, `agentteams.collab_watch.providers` | `agentteams.collab_watch.install` |
+| `agentteams.collab_watch.reviewer` | `agentteams.cli.collab_send_gate`, `agentteams.collab_watch.budget`, `agentteams.collab_watch.providers`, `agentteams.collab_watch.review_child`, `agentteams.collab_watch.review_gate`, `agentteams.collab_watch.sanitize`, `agentteams.collab_watch.state`, `agentteams.scan` | `agentteams.collab_watch.cli`, `agentteams.collab_watch.selftest` |
+| `agentteams.collab_watch.sanitize` | — | `agentteams.collab_watch.activity`, `agentteams.collab_watch.drafts`, `agentteams.collab_watch.fetch`, `agentteams.collab_watch.install`, `agentteams.collab_watch.outputs`, `agentteams.collab_watch.pins`, `agentteams.collab_watch.poll`, `agentteams.collab_watch.proc`, `agentteams.collab_watch.publish`, `agentteams.collab_watch.publish_git`, `agentteams.collab_watch.review_gate`, `agentteams.collab_watch.reviewer`, `agentteams.collab_watch.send` |
+| `agentteams.collab_watch.selftest` | `agentteams.collab_watch.budget`, `agentteams.collab_watch.keystore`, `agentteams.collab_watch.proc`, `agentteams.collab_watch.providers`, `agentteams.collab_watch.review_child`, `agentteams.collab_watch.review_gate`, `agentteams.collab_watch.reviewer`, `agentteams.collab_watch.state` | `agentteams.collab_watch.cli` |
 | `agentteams.collab_watch.send` | `agentteams.cli.collab_send_gate`, `agentteams.collab_watch.budget`, `agentteams.collab_watch.config`, `agentteams.collab_watch.drafts`, `agentteams.collab_watch.fetch`, `agentteams.collab_watch.proc`, `agentteams.collab_watch.sanitize`, `agentteams.collab_watch.terminal`, `agentteams.collab_watch.writes` | `agentteams.collab_watch.cli` |
-| `agentteams.collab_watch.snapshot` | `agentteams.atomicio`, `agentteams.collab_watch.proc`, `agentteams.gitdirs` | `agentteams.collab_watch.cli`, `agentteams.collab_watch.install` |
-| `agentteams.collab_watch.state` | `agentteams.atomicio`, `agentteams.gitdirs` | `agentteams.collab_watch.cli`, `agentteams.collab_watch.drafts`, `agentteams.collab_watch.install`, `agentteams.collab_watch.outputs`, `agentteams.collab_watch.poll` |
-| `agentteams.collab_watch.terminal` | `agentteams.update_lock` | `agentteams.collab_watch.install`, `agentteams.collab_watch.send` |
+| `agentteams.collab_watch.snapshot` | `agentteams.atomicio`, `agentteams.collab_watch.proc`, `agentteams.gitdirs` | `agentteams.collab_watch.cli`, `agentteams.collab_watch.install`, `agentteams.collab_watch.wheel_record` |
+| `agentteams.collab_watch.state` | `agentteams.atomicio`, `agentteams.gitdirs` | `agentteams.collab_watch.cli`, `agentteams.collab_watch.drafts`, `agentteams.collab_watch.install`, `agentteams.collab_watch.outputs`, `agentteams.collab_watch.poll`, `agentteams.collab_watch.publish`, `agentteams.collab_watch.respond`, `agentteams.collab_watch.reviewer`, `agentteams.collab_watch.selftest` |
+| `agentteams.collab_watch.terminal` | `agentteams.update_lock` | `agentteams.collab_watch.install`, `agentteams.collab_watch.keystore`, `agentteams.collab_watch.publish`, `agentteams.collab_watch.send` |
 | `agentteams.collab_watch.units` | — | `agentteams.collab_watch.install` |
-| `agentteams.collab_watch.writes` | `agentteams.collab_watch.budget`, `agentteams.collab_watch.config`, `agentteams.collab_watch.fetch`, `agentteams.collab_watch.proc` | `agentteams.collab_watch.outputs`, `agentteams.collab_watch.send` |
+| `agentteams.collab_watch.wheel_record` | `agentteams.collab_watch.snapshot` | `agentteams.collab_watch.install` |
+| `agentteams.collab_watch.workspace` | `agentteams.collab_watch.budget`, `agentteams.collab_watch.pins`, `agentteams.collab_watch.proc` | `agentteams.collab_watch.publish`, `agentteams.collab_watch.publish_git`, `agentteams.collab_watch.respond` |
+| `agentteams.collab_watch.writes` | `agentteams.collab_watch.budget`, `agentteams.collab_watch.config`, `agentteams.collab_watch.fetch`, `agentteams.collab_watch.proc` | `agentteams.collab_watch.outputs`, `agentteams.collab_watch.publish`, `agentteams.collab_watch.send` |
 | `agentteams.confinement` | `agentteams._bwrap_survivors`, `agentteams._sandbox_profiles`, `agentteams.atomicio`, `agentteams.frameworks._sandbox_emit`, `agentteams.runner_wasm` | `agentteams.cli.proposal_commands`, `agentteams.cli.standalone_modes`, `agentteams.mcp_direct_grants`, `agentteams.memory_index_surfaces`, `agentteams.proposal_policy`, `agentteams.proposal_runner`, `agentteams.proposals`, `agentteams.runner_wasm`, `agentteams.surface_matrix` |
+| `agentteams.control_plane_field` | `agentteams.host_features`, `agentteams.sandbox_state` | `agentteams.analyze`, `agentteams.doctor`, `agentteams.multi_sync` |
 | `agentteams.control_plane_io` | `agentteams.frameworks._sandbox_emit`, `agentteams.sandbox_state` | `agentteams.cli.generate_helpers`, `agentteams.multi_sync`, `agentteams.projection_marker` |
 | `agentteams.convert` | `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks.base`, `agentteams.frameworks.registry`, `agentteams.interop_grant_check`, `agentteams.interop_helpers`, `agentteams.interop_write_policy`, `agentteams.wasm_enforcement` | `agentteams.cli.commands` |
+| `agentteams.coord` | `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_crypto`, `agentteams._coord_dispatch`, `agentteams._coord_fleet`, `agentteams._coord_team_discovery`, `agentteams.atomicio`, `agentteams.sandbox_handoff` | `agentteams._bus_db`, `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_crypto`, `agentteams._coord_dispatch`, `agentteams.analyze`, `agentteams.cli.app`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers.coord` |
+| `agentteams.coord_agy_hook` | `agentteams._coord_dispatch`, `agentteams._coord_team_discovery` | — |
+| `agentteams.coord_daemon` | `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_dispatch`, `agentteams._coord_stale_watchdog`, `agentteams._coord_team_discovery`, `agentteams._coord_threads` | `agentteams._coord_fleet`, `agentteams._coord_postprod_validate`, `agentteams._coord_stale_watchdog`, `agentteams.coord_dashboard` |
+| `agentteams.coord_dashboard` | `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_team_discovery`, `agentteams._ide_launcher`, `agentteams.coord_daemon` | `agentteams.cli.app` |
 | `agentteams.copilot_body_limit` | `agentteams.frameworks.copilot_vscode`, `agentteams.user_regions`, `agentteams.yaml_frontmatter` | `agentteams.cli.generate_helpers`, `agentteams.doctor` |
 | `agentteams.data.agentteams-runner-mcp` | — | — |
 | `agentteams.data.agentteams-wasm-mcp` | — | — |
@@ -239,9 +283,9 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.data.wasm_probes.probe` | — | — |
 | `agentteams.descriptor_union` | — | `agentteams.cli.generate` |
 | `agentteams.doc_overlap` | — | — |
-| `agentteams.doctor` | `agentteams.agent_runtime`, `agentteams.backup`, `agentteams.copilot_body_limit`, `agentteams.frameworks._claude_model`, `agentteams.frameworks._claude_wiring_check`, `agentteams.frameworks.registry`, `agentteams.hygiene_rules`, `agentteams.memory_index_surfaces`, `agentteams.prompt_roots`, `agentteams.rules_projection`, `agentteams.signing_switch`, `agentteams.source_provenance`, `agentteams.surface_matrix`, `agentteams.yaml_frontmatter` | `agentteams.cli.app` |
-| `agentteams.drift` | `agentteams.emit`, `agentteams.frameworks.claude`, `agentteams.frameworks.format_spec`, `agentteams.frameworks.registry` | `agentteams._emit_build_state`, `agentteams.cli.artifacts`, `agentteams.cli.commands`, `agentteams.cli.generate`, `agentteams.cli.generate_helpers`, `agentteams.cli.output_target`, `agentteams.cli.update_notices`, `agentteams.fence_baseline`, `agentteams.framework_freshness`, `agentteams.front_matter_baseline`, `agentteams.signing_switch`, `agentteams.stale_detector` |
-| `agentteams.emit` | `agentteams._emit_build_state`, `agentteams.atomicio`, `agentteams.backup`, `agentteams.emit_report`, `agentteams.fence_baseline`, `agentteams.fence_inject`, `agentteams.fence_twins`, `agentteams.fences`, `agentteams.frameworks.codex`, `agentteams.frameworks.structural_merge`, `agentteams.front_matter_baseline`, `agentteams.front_matter_merge`, `agentteams.learned_blocks`, `agentteams.project_notes`, `agentteams.project_text_carry`, `agentteams.shrink_allow`, `agentteams.stale_surface_paths`, `agentteams.user_regions` | `agentteams.cli.adopt_step`, `agentteams.cli.backup_switch`, `agentteams.cli.commands`, `agentteams.cli.exit_codes`, `agentteams.cli.generate`, `agentteams.cli.generate_helpers`, `agentteams.cli.parser`, `agentteams.cli.post_emit_checks`, `agentteams.cli.render_pipeline`, `agentteams.cli.routing_at_risk`, `agentteams.cli.standalone_modes`, `agentteams.drift`, `agentteams.emit_report`, `agentteams.fence_inject`, `agentteams.git_hooks` |
+| `agentteams.doctor` | `agentteams.agent_runtime`, `agentteams.audit`, `agentteams.audit_agent_contract`, `agentteams.backup`, `agentteams.budget`, `agentteams.control_plane_field`, `agentteams.copilot_body_limit`, `agentteams.frameworks._claude_model`, `agentteams.frameworks._claude_wiring_check`, `agentteams.frameworks.goose_recipe_merge`, `agentteams.frameworks.goose_recipe_read`, `agentteams.frameworks.goose_tool_scoping`, `agentteams.frameworks.registry`, `agentteams.hygiene_rules`, `agentteams.memory_index_surfaces`, `agentteams.orphan_fences`, `agentteams.prompt_roots`, `agentteams.rules_projection`, `agentteams.signing_switch`, `agentteams.source_provenance`, `agentteams.surface_matrix`, `agentteams.yaml_frontmatter` | `agentteams.cli.app` |
+| `agentteams.drift` | `agentteams.emit`, `agentteams.frameworks.claude`, `agentteams.frameworks.format_spec`, `agentteams.frameworks.registry` | `agentteams._emit_build_state`, `agentteams.cli.artifacts`, `agentteams.cli.commands`, `agentteams.cli.generate`, `agentteams.cli.generate_helpers`, `agentteams.cli.output_target`, `agentteams.cli.update_notices`, `agentteams.fence_baseline`, `agentteams.framework_freshness`, `agentteams.front_matter_baseline`, `agentteams.knowledge_refresh`, `agentteams.signing_switch`, `agentteams.stale_detector` |
+| `agentteams.emit` | `agentteams._emit_build_state`, `agentteams._hardening_merge`, `agentteams._retrieval_carry`, `agentteams.atomicio`, `agentteams.backup`, `agentteams.budget`, `agentteams.emit_report`, `agentteams.fence_baseline`, `agentteams.fence_inject`, `agentteams.fence_twins`, `agentteams.fences`, `agentteams.frameworks.codex`, `agentteams.frameworks.structural_merge`, `agentteams.front_matter_baseline`, `agentteams.front_matter_merge`, `agentteams.learned_blocks`, `agentteams.project_notes`, `agentteams.project_text_carry`, `agentteams.shrink_allow`, `agentteams.stale_surface_paths`, `agentteams.user_regions` | `agentteams.cli.adopt_step`, `agentteams.cli.backup_switch`, `agentteams.cli.commands`, `agentteams.cli.exit_codes`, `agentteams.cli.generate`, `agentteams.cli.generate_helpers`, `agentteams.cli.parser`, `agentteams.cli.post_emit_checks`, `agentteams.cli.render_pipeline`, `agentteams.cli.routing_at_risk`, `agentteams.cli.standalone_modes`, `agentteams.drift`, `agentteams.emit_report`, `agentteams.fence_inject`, `agentteams.git_hooks` |
 | `agentteams.emit_report` | `agentteams.agent_runtime`, `agentteams.emit`, `agentteams.front_matter_merge`, `agentteams.placeholder_scan` | `agentteams.emit` |
 | `agentteams.enrich` | `agentteams.enrich._audit`, `agentteams.enrich._enrich`, `agentteams.enrich._models`, `agentteams.enrich._tools` | `agentteams.cli.generate` |
 | `agentteams.enrich._audit` | `agentteams.enrich._fills`, `agentteams.enrich._models`, `agentteams.enrich._tools`, `agentteams.placeholder_scan`, `agentteams.tool_metadata_catalog` | `agentteams.enrich` |
@@ -257,18 +301,19 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.eval_adapters.openai_evals` | — | — |
 | `agentteams.eval_suite` | `agentteams.redteam.workflow_spec` | `agentteams.cli.artifacts` |
 | `agentteams.feature_audit` | — | — |
-| `agentteams.fence_baseline` | `agentteams.cli.artifacts`, `agentteams.drift`, `agentteams.fences` | `agentteams.cli.update_notices`, `agentteams.emit`, `agentteams.fences`, `agentteams.project_text_carry` |
+| `agentteams.fence_baseline` | `agentteams.cli.artifacts`, `agentteams.drift`, `agentteams.fences` | `agentteams._retrieval_carry`, `agentteams.cli.update_notices`, `agentteams.emit`, `agentteams.fences`, `agentteams.project_text_carry` |
 | `agentteams.fence_inject` | `agentteams.atomicio`, `agentteams.backup`, `agentteams.emit`, `agentteams.fences`, `agentteams.frameworks.codex` | `agentteams.cli.app`, `agentteams.emit` |
 | `agentteams.fence_twin_acks` | — | `agentteams.cli.render_pipeline`, `agentteams.fence_twins` |
 | `agentteams.fence_twins` | `agentteams.fence_twin_acks`, `agentteams.fences`, `agentteams.frameworks.goose_recipe_merge`, `agentteams.unfenced`, `agentteams.user_regions` | `agentteams._fleet_twin_acks`, `agentteams.cli.render_pipeline`, `agentteams.emit`, `agentteams.fences`, `agentteams.fleet`, `agentteams.whole_body_migration` |
-| `agentteams.fences` | `agentteams.atomicio`, `agentteams.backup`, `agentteams.fence_baseline`, `agentteams.fence_twins`, `agentteams.frameworks.goose_recipe_merge`, `agentteams.front_matter_merge`, `agentteams.shrink_allow`, `agentteams.unfenced`, `agentteams.whole_body_migration` | `agentteams._fleet_bridge`, `agentteams._fleet_fences`, `agentteams.cli.artifacts`, `agentteams.cli.generate`, `agentteams.emit`, `agentteams.fence_baseline`, `agentteams.fence_inject`, `agentteams.fence_twins`, `agentteams.fleet`, `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks.codex`, `agentteams.hygiene_rules`, `agentteams.interop`, `agentteams.interop_helpers`, `agentteams.learned_blocks`, `agentteams.project_notes`, `agentteams.project_text_carry`, `agentteams.prompt_roots`, `agentteams.shrink_allow`, `agentteams.sync_hub_refresh`, `agentteams.whole_body_migration` |
+| `agentteams.fences` | `agentteams.atomicio`, `agentteams.backup`, `agentteams.fence_baseline`, `agentteams.fence_twins`, `agentteams.frameworks.goose_recipe_merge`, `agentteams.front_matter_merge`, `agentteams.shrink_allow`, `agentteams.unfenced`, `agentteams.whole_body_migration` | `agentteams._fleet_bridge`, `agentteams._fleet_fences`, `agentteams._retrieval_carry`, `agentteams.cli.artifacts`, `agentteams.cli.generate`, `agentteams.emit`, `agentteams.fence_baseline`, `agentteams.fence_inject`, `agentteams.fence_twins`, `agentteams.fleet`, `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks.codex`, `agentteams.hygiene_rules`, `agentteams.interop`, `agentteams.interop_helpers`, `agentteams.learned_blocks`, `agentteams.project_notes`, `agentteams.project_text_carry`, `agentteams.prompt_roots`, `agentteams.shrink_allow`, `agentteams.sync_hub_refresh`, `agentteams.whole_body_migration` |
 | `agentteams.fleet` | `agentteams._fleet_bridge`, `agentteams._fleet_fences`, `agentteams._fleet_grok`, `agentteams._fleet_locks`, `agentteams._fleet_report`, `agentteams._fleet_shrink_grants`, `agentteams._fleet_snapshot`, `agentteams._fleet_twin_acks`, `agentteams.backup`, `agentteams.brief_schema`, `agentteams.fence_twins`, `agentteams.fences`, `agentteams.front_matter_baseline`, `agentteams.git_exec`, `agentteams.projection_marker`, `agentteams.signing_switch`, `agentteams.vulnscan.project_policy`, `agentteams.whole_body_migration` | `agentteams._fleet_twin_acks`, `agentteams.cli.adopt_only`, `agentteams.cli.app`, `agentteams.memory_index_surfaces`, `agentteams.redteam.realcopy`, `agentteams.stale_detector`, `agentteams.stale_remediate`, `agentteams.vulnscan.project_policy`, `agentteams.vulnscan.registry` |
 | `agentteams.framework_conformance` | `agentteams.framework_research` | `agentteams.cli.artifacts` |
 | `agentteams.framework_freshness` | `agentteams.drift` | `agentteams.cli.commands` |
 | `agentteams.framework_research` | `agentteams.frameworks.format_spec` | `agentteams.cli.generate`, `agentteams.framework_conformance` |
 | `agentteams.frameworks` | — | — |
-| `agentteams.frameworks._agents_md_ownership` | `agentteams.fences` | `agentteams._fleet_grok`, `agentteams._interop_grok`, `agentteams.convert`, `agentteams.frameworks.agents_md`, `agentteams.frameworks.codex`, `agentteams.frameworks.goose`, `agentteams.frameworks.grok`, `agentteams.grok_config_emit`, `agentteams.interop`, `agentteams.interop_helpers` |
-| `agentteams.frameworks._agents_md_rules` | `agentteams.render` | `agentteams.frameworks.agents_md`, `agentteams.frameworks.codex`, `agentteams.frameworks.goose`, `agentteams.frameworks.grok`, `agentteams.frameworks.structural_merge`, `agentteams.frameworks.wasm` |
+| `agentteams.frameworks._agents_dir_rewrite` | — | `agentteams.frameworks.agents_md`, `agentteams.frameworks.codex`, `agentteams.frameworks.wasm` |
+| `agentteams.frameworks._agents_md_ownership` | `agentteams.fences` | `agentteams._fleet_grok`, `agentteams._interop_grok`, `agentteams.convert`, `agentteams.frameworks.agents_md`, `agentteams.frameworks.antigravity`, `agentteams.frameworks.codex`, `agentteams.frameworks.goose`, `agentteams.frameworks.grok`, `agentteams.grok_config_emit`, `agentteams.interop`, `agentteams.interop_helpers`, `agentteams.orphan_fences` |
+| `agentteams.frameworks._agents_md_rules` | `agentteams.render` | `agentteams.frameworks.agents_md`, `agentteams.frameworks.antigravity`, `agentteams.frameworks.codex`, `agentteams.frameworks.goose`, `agentteams.frameworks.grok`, `agentteams.frameworks.structural_merge`, `agentteams.frameworks.wasm` |
 | `agentteams.frameworks._claude_egress_check` | — | `agentteams.cli.standalone_modes`, `agentteams.frameworks._claude_wiring_check` |
 | `agentteams.frameworks._claude_model` | `agentteams.agent_runtime`, `agentteams.write_policy`, `agentteams.yaml_frontmatter` | `agentteams.bridge_subagents`, `agentteams.doctor`, `agentteams.frameworks._claude_wiring_check`, `agentteams.frameworks.claude` |
 | `agentteams.frameworks._claude_wiring_check` | `agentteams.agent_runtime`, `agentteams.frameworks._claude_egress_check`, `agentteams.frameworks._claude_model` | `agentteams.cli.generate_helpers`, `agentteams.cli.standalone_modes`, `agentteams.doctor`, `agentteams.frameworks.claude` |
@@ -276,11 +321,13 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.frameworks._codex_sandbox_emit` | `agentteams.frameworks._codex_role_gate_emit`, `agentteams.frameworks._codex_wasm_gate`, `agentteams.frameworks._control_plane_protect`, `agentteams.frameworks._goose_sandbox_emit`, `agentteams.frameworks._write_roots`, `agentteams.frameworks.goose_tool_scoping`, `agentteams.sandbox_state` | `agentteams.frameworks._codex_role_gate_emit`, `agentteams.frameworks._codex_wasm_gate`, `agentteams.frameworks._grok_sandbox_emit`, `agentteams.frameworks.codex`, `agentteams.interop_write_policy`, `agentteams.wasm_enforcement` |
 | `agentteams.frameworks._codex_wasm_gate` | `agentteams.frameworks._codex_role_gate_emit`, `agentteams.frameworks._codex_sandbox_emit`, `agentteams.slugs`, `agentteams.wasm_config`, `agentteams.wasm_enforcement`, `agentteams.write_policy` | `agentteams.frameworks._codex_sandbox_emit`, `agentteams.wasm_enforcement` |
 | `agentteams.frameworks._control_plane_protect` | `agentteams.cli.sandbox_effects`, `agentteams.gate_policy`, `agentteams.wasm_config` | `agentteams.cli.os_sandbox_switch`, `agentteams.frameworks._codex_sandbox_emit`, `agentteams.frameworks._goose_sandbox_emit`, `agentteams.frameworks._sandbox_emit`, `agentteams.frameworks.claude`, `agentteams.multi_sync`, `agentteams.wasm_enforcement`, `agentteams.wasm_mcp` |
-| `agentteams.frameworks._gate_firing_hook_emit` | `agentteams.frameworks.claude` | `agentteams.frameworks.claude` |
-| `agentteams.frameworks._goose_egress` | — | `agentteams.analyze`, `agentteams.frameworks._goose_sandbox_emit` |
+| `agentteams.frameworks._coord_hook_emit` | — | `agentteams.frameworks._knowledge_hook_emit`, `agentteams.frameworks.base` |
+| `agentteams.frameworks._gate_firing_hook_emit` | `agentteams.frameworks.claude` | `agentteams.frameworks._knowledge_hook_emit` |
+| `agentteams.frameworks._goose_egress` | — | `agentteams.analyze`, `agentteams.frameworks._goose_sandbox_emit`, `agentteams.multi_sync` |
 | `agentteams.frameworks._goose_sandbox_emit` | `agentteams.frameworks._control_plane_protect`, `agentteams.frameworks._goose_egress`, `agentteams.frameworks._linux_sandbox_emit`, `agentteams.frameworks._sandbox_drift`, `agentteams.frameworks._sandbox_emit`, `agentteams.frameworks._write_roots`, `agentteams.host_features`, `agentteams.sandbox_state` | `agentteams.cli.generate_helpers`, `agentteams.cli.standalone_modes`, `agentteams.frameworks._codex_sandbox_emit`, `agentteams.frameworks._grok_sandbox_emit`, `agentteams.frameworks.goose` |
 | `agentteams.frameworks._grok_sandbox_emit` | `agentteams.frameworks._codex_sandbox_emit`, `agentteams.frameworks._goose_sandbox_emit`, `agentteams.frameworks._write_roots`, `agentteams.frameworks.claude`, `agentteams.grok_config_emit`, `agentteams.sandbox_state` | `agentteams.cli.standalone_modes`, `agentteams.frameworks.grok` |
 | `agentteams.frameworks._grok_tool_scoping` | — | `agentteams.capability_map`, `agentteams.frameworks.grok`, `agentteams.interop_helpers` |
+| `agentteams.frameworks._knowledge_hook_emit` | `agentteams.frameworks._coord_hook_emit`, `agentteams.frameworks._gate_firing_hook_emit`, `agentteams.frameworks.claude` | `agentteams.frameworks.base`, `agentteams.frameworks.claude` |
 | `agentteams.frameworks._linux_sandbox_emit` | `agentteams.host_features`, `agentteams.sandbox_state` | `agentteams.cli.generate_helpers`, `agentteams.frameworks._goose_sandbox_emit`, `agentteams.frameworks.base`, `agentteams.frameworks.codex`, `agentteams.launcher_lineage` |
 | `agentteams.frameworks._prompt_root_protect` | — | `agentteams.cli.generate_helpers`, `agentteams.cli.write_root_policy`, `agentteams.frameworks._sandbox_emit`, `agentteams.frameworks.claude` |
 | `agentteams.frameworks._sandbox_drift` | `agentteams.sandbox_state` | `agentteams.frameworks._goose_sandbox_emit`, `agentteams.frameworks.claude`, `agentteams.wasm_enforcement`, `agentteams.wasm_mcp` |
@@ -291,75 +338,87 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.frameworks._wasm_wiring` | `agentteams.codex_mcp_emit`, `agentteams.frameworks._sandbox_emit`, `agentteams.frameworks.goose_tool_scoping`, `agentteams.sandbox_state`, `agentteams.wasm_config`, `agentteams.wasm_mcp` | `agentteams.cli.artifacts`, `agentteams.cli.standalone_modes`, `agentteams.cli.wasm_sandbox_switch`, `agentteams.frameworks.base`, `agentteams.frameworks.claude`, `agentteams.frameworks.goose_recipe_grants`, `agentteams.wasm_enforcement`, `agentteams.wasm_mcp`, `agentteams.wasm_policy` |
 | `agentteams.frameworks._work_summary_hook_emit` | `agentteams.frameworks.claude` | `agentteams.frameworks.claude` |
 | `agentteams.frameworks._write_roots` | — | `agentteams.cli.generate_helpers`, `agentteams.cli.standalone_modes`, `agentteams.cli.write_root_policy`, `agentteams.frameworks._codex_sandbox_emit`, `agentteams.frameworks._goose_sandbox_emit`, `agentteams.frameworks._grok_sandbox_emit`, `agentteams.frameworks._sandbox_emit`, `agentteams.frameworks._wasm_team_docs`, `agentteams.frameworks.claude`, `agentteams.frameworks.goose_tool_scoping`, `agentteams.gate_policy`, `agentteams.multi_sync`, `agentteams.proposal_policy`, `agentteams.proposals`, `agentteams.sandbox_state`, `agentteams.vulnscan.team_dir`, `agentteams.wasm_config`, `agentteams.wasm_enforcement` |
-| `agentteams.frameworks.agents_md` | `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks._agents_md_rules`, `agentteams.frameworks.base`, `agentteams.yaml_frontmatter` | `agentteams.cli.render_pipeline`, `agentteams.frameworks.codex`, `agentteams.frameworks.grok`, `agentteams.frameworks.registry`, `agentteams.frameworks.wasm` |
-| `agentteams.frameworks.base` | `agentteams.frameworks._linux_sandbox_emit`, `agentteams.frameworks._sandbox_emit`, `agentteams.frameworks._wasm_wiring`, `agentteams.yaml_frontmatter` | `agentteams._interop_grok`, `agentteams.cli.render_pipeline`, `agentteams.convert`, `agentteams.frameworks.agents_md`, `agentteams.frameworks.claude`, `agentteams.frameworks.copilot_cli`, `agentteams.frameworks.copilot_vscode`, `agentteams.frameworks.goose`, `agentteams.frameworks.goose_recipe_emit`, `agentteams.frameworks.grok`, `agentteams.frameworks.registry`, `agentteams.frameworks.wasm`, `agentteams.interop`, `agentteams.output_plan` |
+| `agentteams.frameworks.agents_md` | `agentteams.frameworks._agents_dir_rewrite`, `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks._agents_md_rules`, `agentteams.frameworks.base`, `agentteams.yaml_frontmatter` | `agentteams.cli.render_pipeline`, `agentteams.frameworks.antigravity`, `agentteams.frameworks.codex`, `agentteams.frameworks.grok`, `agentteams.frameworks.registry`, `agentteams.frameworks.wasm` |
+| `agentteams.frameworks.antigravity` | `agentteams.capability_map`, `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks._agents_md_rules`, `agentteams.frameworks.agents_md`, `agentteams.frameworks.base`, `agentteams.frameworks.claude`, `agentteams.frameworks.format_spec`, `agentteams.yaml_frontmatter` | `agentteams.frameworks.registry` |
+| `agentteams.frameworks.base` | `agentteams.frameworks._coord_hook_emit`, `agentteams.frameworks._knowledge_hook_emit`, `agentteams.frameworks._linux_sandbox_emit`, `agentteams.frameworks._sandbox_emit`, `agentteams.frameworks._wasm_wiring`, `agentteams.yaml_frontmatter` | `agentteams._interop_grok`, `agentteams.cli.render_pipeline`, `agentteams.convert`, `agentteams.frameworks.agents_md`, `agentteams.frameworks.antigravity`, `agentteams.frameworks.claude`, `agentteams.frameworks.copilot_cli`, `agentteams.frameworks.copilot_vscode`, `agentteams.frameworks.goose`, `agentteams.frameworks.goose_recipe_emit`, `agentteams.frameworks.grok`, `agentteams.frameworks.registry`, `agentteams.frameworks.wasm`, `agentteams.interop`, `agentteams.output_plan` |
 | `agentteams.frameworks.canonical_paths` | `agentteams.frameworks.format_spec`, `agentteams.frameworks.registry` | `agentteams.analyze` |
-| `agentteams.frameworks.claude` | `agentteams.frameworks._claude_model`, `agentteams.frameworks._claude_wiring_check`, `agentteams.frameworks._control_plane_protect`, `agentteams.frameworks._gate_firing_hook_emit`, `agentteams.frameworks._prompt_root_protect`, `agentteams.frameworks._sandbox_drift`, `agentteams.frameworks._sandbox_emit`, `agentteams.frameworks._wasm_wiring`, `agentteams.frameworks._work_summary_hook_emit`, `agentteams.frameworks._write_roots`, `agentteams.frameworks.base`, `agentteams.gate_policy`, `agentteams.runner_mcp`, `agentteams.sandbox_state`, `agentteams.wasm_enforcement`, `agentteams.wasm_mcp`, `agentteams.write_policy`, `agentteams.yaml_frontmatter` | `agentteams.bridge_subagents`, `agentteams.cli.artifacts`, `agentteams.cli.generate_helpers`, `agentteams.cli.os_sandbox_switch`, `agentteams.cli.render_pipeline`, `agentteams.cli.standalone_modes`, `agentteams.drift`, `agentteams.frameworks._gate_firing_hook_emit`, `agentteams.frameworks._grok_sandbox_emit`, `agentteams.frameworks._work_summary_hook_emit`, `agentteams.frameworks.grok`, `agentteams.frameworks.registry`, `agentteams.multi_sync`, `agentteams.wasm_enforcement` |
-| `agentteams.frameworks.codex` | `agentteams.capability_map`, `agentteams.fences`, `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks._agents_md_rules`, `agentteams.frameworks._codex_role_gate_emit`, `agentteams.frameworks._codex_sandbox_emit`, `agentteams.frameworks._linux_sandbox_emit`, `agentteams.frameworks.agents_md`, `agentteams.frameworks.copilot_vscode`, `agentteams.yaml_frontmatter` | `agentteams.emit`, `agentteams.fence_inject`, `agentteams.frameworks.registry`, `agentteams.learned_blocks` |
+| `agentteams.frameworks.claude` | `agentteams.frameworks._claude_model`, `agentteams.frameworks._claude_wiring_check`, `agentteams.frameworks._control_plane_protect`, `agentteams.frameworks._knowledge_hook_emit`, `agentteams.frameworks._prompt_root_protect`, `agentteams.frameworks._sandbox_drift`, `agentteams.frameworks._sandbox_emit`, `agentteams.frameworks._wasm_wiring`, `agentteams.frameworks._work_summary_hook_emit`, `agentteams.frameworks._write_roots`, `agentteams.frameworks.base`, `agentteams.gate_policy`, `agentteams.runner_mcp`, `agentteams.sandbox_state`, `agentteams.wasm_enforcement`, `agentteams.wasm_mcp`, `agentteams.write_policy`, `agentteams.yaml_frontmatter` | `agentteams.bridge_subagents`, `agentteams.cli.artifacts`, `agentteams.cli.generate_helpers`, `agentteams.cli.os_sandbox_switch`, `agentteams.cli.render_pipeline`, `agentteams.cli.standalone_modes`, `agentteams.drift`, `agentteams.frameworks._gate_firing_hook_emit`, `agentteams.frameworks._grok_sandbox_emit`, `agentteams.frameworks._knowledge_hook_emit`, `agentteams.frameworks._work_summary_hook_emit`, `agentteams.frameworks.antigravity`, `agentteams.frameworks.grok`, `agentteams.frameworks.registry`, `agentteams.multi_sync`, `agentteams.wasm_enforcement` |
+| `agentteams.frameworks.codex` | `agentteams.agent_runtime`, `agentteams.capability_map`, `agentteams.fences`, `agentteams.frameworks._agents_dir_rewrite`, `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks._agents_md_rules`, `agentteams.frameworks._codex_role_gate_emit`, `agentteams.frameworks._codex_sandbox_emit`, `agentteams.frameworks._linux_sandbox_emit`, `agentteams.frameworks.agents_md`, `agentteams.frameworks.copilot_vscode`, `agentteams.yaml_frontmatter` | `agentteams.emit`, `agentteams.fence_inject`, `agentteams.frameworks.registry`, `agentteams.learned_blocks` |
 | `agentteams.frameworks.copilot_cli` | `agentteams.frameworks.base`, `agentteams.frameworks.copilot_vscode`, `agentteams.yaml_frontmatter` | `agentteams.cli.render_pipeline`, `agentteams.frameworks.registry` |
 | `agentteams.frameworks.copilot_vscode` | `agentteams.agent_runtime`, `agentteams.frameworks.base`, `agentteams.frameworks.format_spec`, `agentteams.slugs`, `agentteams.yaml_frontmatter` | `agentteams.cli.render_pipeline`, `agentteams.copilot_body_limit`, `agentteams.frameworks.codex`, `agentteams.frameworks.copilot_cli`, `agentteams.frameworks.registry`, `agentteams.interop_grant_check` |
-| `agentteams.frameworks.format_spec` | — | `agentteams.audit`, `agentteams.drift`, `agentteams.framework_research`, `agentteams.frameworks.canonical_paths`, `agentteams.frameworks.copilot_vscode`, `agentteams.frameworks.grok`, `agentteams.interop_helpers`, `agentteams.output_plan` |
+| `agentteams.frameworks.format_spec` | — | `agentteams.audit`, `agentteams.drift`, `agentteams.framework_research`, `agentteams.frameworks.antigravity`, `agentteams.frameworks.canonical_paths`, `agentteams.frameworks.copilot_vscode`, `agentteams.frameworks.grok`, `agentteams.interop_helpers`, `agentteams.output_plan` |
 | `agentteams.frameworks.goose` | `agentteams.bridge_subagents_goose`, `agentteams.capability_map`, `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks._agents_md_rules`, `agentteams.frameworks._goose_sandbox_emit`, `agentteams.frameworks.base`, `agentteams.frameworks.goose_coordination`, `agentteams.frameworks.goose_docs`, `agentteams.frameworks.goose_recipe_emit`, `agentteams.frameworks.goose_recipe_grants`, `agentteams.frameworks.goose_recipe_read`, `agentteams.frameworks.goose_recipe_validate`, `agentteams.frameworks.goose_tool_scoping`, `agentteams.runner_mcp`, `agentteams.write_policy` | `agentteams.audit`, `agentteams.bridge`, `agentteams.bridge_subagents_goose`, `agentteams.cli.app`, `agentteams.cli.recipe_check`, `agentteams.cli.render_pipeline`, `agentteams.frameworks.goose_coordination`, `agentteams.frameworks.registry`, `agentteams.mcp_catalog` |
 | `agentteams.frameworks.goose_coordination` | `agentteams.frameworks.goose` | `agentteams.frameworks.goose`, `agentteams.frameworks.goose_recipe_grants` |
 | `agentteams.frameworks.goose_docs` | `agentteams.capability_hints`, `agentteams.frameworks.goose_tool_scoping` | `agentteams.frameworks._codex_role_gate_emit`, `agentteams.frameworks.goose` |
 | `agentteams.frameworks.goose_recipe_emit` | `agentteams.frameworks.base`, `agentteams.frameworks.goose_recipe_merge`, `agentteams.yaml_frontmatter` | `agentteams.frameworks.goose`, `agentteams.frameworks.goose_recipe_grants`, `agentteams.frameworks.goose_tool_scoping`, `agentteams.vulnscan.agent_recipe` |
 | `agentteams.frameworks.goose_recipe_grants` | `agentteams.frameworks._wasm_wiring`, `agentteams.frameworks.goose_coordination`, `agentteams.frameworks.goose_recipe_emit`, `agentteams.frameworks.goose_tool_scoping`, `agentteams.runner_mcp`, `agentteams.wasm_enforcement`, `agentteams.wasm_mcp`, `agentteams.write_policy` | `agentteams.frameworks.goose` |
-| `agentteams.frameworks.goose_recipe_merge` | `agentteams.frameworks.goose_recipe_read`, `agentteams.frameworks.goose_recipe_validate` | `agentteams.fence_twins`, `agentteams.fences`, `agentteams.frameworks.goose_recipe_emit`, `agentteams.frameworks.structural_merge` |
-| `agentteams.frameworks.goose_recipe_read` | — | `agentteams.audit_agent_contract`, `agentteams.frameworks.goose`, `agentteams.frameworks.goose_recipe_merge`, `agentteams.frameworks.goose_recipe_validate`, `agentteams.frameworks.goose_tool_scoping`, `agentteams.interop_grant_check`, `agentteams.wasm_enforcement` |
+| `agentteams.frameworks.goose_recipe_merge` | `agentteams.audit_agent_contract`, `agentteams.frameworks.goose_recipe_read`, `agentteams.frameworks.goose_recipe_validate`, `agentteams.frameworks.goose_tool_scoping` | `agentteams._hardening_merge`, `agentteams.doctor`, `agentteams.fence_twins`, `agentteams.fences`, `agentteams.frameworks.goose_recipe_emit`, `agentteams.frameworks.structural_merge` |
+| `agentteams.frameworks.goose_recipe_read` | — | `agentteams.audit_agent_contract`, `agentteams.doctor`, `agentteams.frameworks.goose`, `agentteams.frameworks.goose_recipe_merge`, `agentteams.frameworks.goose_recipe_validate`, `agentteams.frameworks.goose_tool_scoping`, `agentteams.interop_grant_check`, `agentteams.wasm_enforcement` |
 | `agentteams.frameworks.goose_recipe_validate` | `agentteams.frameworks.goose_recipe_read` | `agentteams.audit_agent_contract`, `agentteams.frameworks.goose`, `agentteams.frameworks.goose_recipe_merge`, `agentteams.learned_blocks` |
-| `agentteams.frameworks.goose_tool_scoping` | `agentteams.frameworks._write_roots`, `agentteams.frameworks.goose_recipe_emit`, `agentteams.frameworks.goose_recipe_read` | `agentteams.audit`, `agentteams.audit_agent_contract`, `agentteams.cli.generate`, `agentteams.cli.generate_helpers`, `agentteams.cli.standalone_modes`, `agentteams.cli.write_policy_warning`, `agentteams.frameworks._codex_role_gate_emit`, `agentteams.frameworks._codex_sandbox_emit`, `agentteams.frameworks._wasm_wiring`, `agentteams.frameworks.goose`, `agentteams.frameworks.goose_docs`, `agentteams.frameworks.goose_recipe_grants`, `agentteams.interop_grant_check`, `agentteams.interop_write_policy`, `agentteams.proposal_runner`, `agentteams.wasm_enforcement` |
+| `agentteams.frameworks.goose_tool_scoping` | `agentteams.frameworks._write_roots`, `agentteams.frameworks.goose_recipe_emit`, `agentteams.frameworks.goose_recipe_read` | `agentteams.audit`, `agentteams.audit_agent_contract`, `agentteams.cli.generate`, `agentteams.cli.generate_helpers`, `agentteams.cli.standalone_modes`, `agentteams.cli.write_policy_warning`, `agentteams.doctor`, `agentteams.frameworks._codex_role_gate_emit`, `agentteams.frameworks._codex_sandbox_emit`, `agentteams.frameworks._wasm_wiring`, `agentteams.frameworks.goose`, `agentteams.frameworks.goose_docs`, `agentteams.frameworks.goose_recipe_grants`, `agentteams.frameworks.goose_recipe_merge`, `agentteams.interop_grant_check`, `agentteams.interop_write_policy`, `agentteams.proposal_runner`, `agentteams.wasm_enforcement` |
 | `agentteams.frameworks.grok` | `agentteams.capability_map`, `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks._agents_md_rules`, `agentteams.frameworks._grok_sandbox_emit`, `agentteams.frameworks._grok_tool_scoping`, `agentteams.frameworks.agents_md`, `agentteams.frameworks.base`, `agentteams.frameworks.claude`, `agentteams.frameworks.format_spec`, `agentteams.yaml_frontmatter` | `agentteams._interop_grok`, `agentteams.frameworks.registry`, `agentteams.interop` |
-| `agentteams.frameworks.registry` | `agentteams.frameworks.agents_md`, `agentteams.frameworks.base`, `agentteams.frameworks.claude`, `agentteams.frameworks.codex`, `agentteams.frameworks.copilot_cli`, `agentteams.frameworks.copilot_vscode`, `agentteams.frameworks.goose`, `agentteams.frameworks.grok`, `agentteams.frameworks.wasm` | `agentteams.audit_types`, `agentteams.backup`, `agentteams.cli.adopt_only`, `agentteams.cli.app`, `agentteams.cli.commands`, `agentteams.cli.decision_log_migrate`, `agentteams.cli.generate`, `agentteams.cli.grant_commands`, `agentteams.cli.parser`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.convert`, `agentteams.doctor`, `agentteams.drift`, `agentteams.enrich._fills`, `agentteams.frameworks.canonical_paths`, `agentteams.gate_catch_ledger`, `agentteams.interop`, `agentteams.interop_grant_check`, `agentteams.interop_helpers`, `agentteams.manifest_format`, `agentteams.memory_index_surfaces`, `agentteams.multi_sync`, `agentteams.output_plan`, `agentteams.project_text_carry`, `agentteams.redteam.instantiate`, `agentteams.redteam.sweep`, `agentteams.render`, `agentteams.runner_wasm`, `agentteams.stale_detector`, `agentteams.stale_surface_paths`, `agentteams.sync_hub_refresh` |
-| `agentteams.frameworks.structural_merge` | `agentteams.frameworks._agents_md_rules`, `agentteams.frameworks.goose_recipe_merge`, `agentteams.learned_blocks`, `agentteams.user_regions` | `agentteams.emit` |
-| `agentteams.frameworks.wasm` | `agentteams.frameworks._agents_md_rules`, `agentteams.frameworks._wasm_team_docs`, `agentteams.frameworks._wasm_tool_scoping`, `agentteams.frameworks.agents_md`, `agentteams.frameworks.base`, `agentteams.model_routing`, `agentteams.sandbox_state`, `agentteams.wasm_agent.team`, `agentteams.wasm_config`, `agentteams.yaml_frontmatter` | `agentteams.cli.generate_helpers`, `agentteams.frameworks.registry` |
+| `agentteams.frameworks.registry` | `agentteams.frameworks.agents_md`, `agentteams.frameworks.antigravity`, `agentteams.frameworks.base`, `agentteams.frameworks.claude`, `agentteams.frameworks.codex`, `agentteams.frameworks.copilot_cli`, `agentteams.frameworks.copilot_vscode`, `agentteams.frameworks.goose`, `agentteams.frameworks.grok`, `agentteams.frameworks.wasm` | `agentteams.analyze`, `agentteams.audit_types`, `agentteams.backup`, `agentteams.cli.adopt_only`, `agentteams.cli.app`, `agentteams.cli.commands`, `agentteams.cli.decision_log_migrate`, `agentteams.cli.generate`, `agentteams.cli.grant_commands`, `agentteams.cli.parser`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.convert`, `agentteams.doctor`, `agentteams.drift`, `agentteams.enrich._fills`, `agentteams.frameworks.canonical_paths`, `agentteams.gate_catch_ledger`, `agentteams.interop`, `agentteams.interop_grant_check`, `agentteams.interop_helpers`, `agentteams.manifest_format`, `agentteams.memory_index_surfaces`, `agentteams.multi_sync`, `agentteams.orphan_fences`, `agentteams.output_plan`, `agentteams.project_text_carry`, `agentteams.redteam.instantiate`, `agentteams.redteam.sweep`, `agentteams.render`, `agentteams.runner_wasm`, `agentteams.stale_detector`, `agentteams.stale_surface_paths`, `agentteams.sync_hub_refresh` |
+| `agentteams.frameworks.structural_merge` | `agentteams.agent_runtime`, `agentteams.frameworks._agents_md_rules`, `agentteams.frameworks.goose_recipe_merge`, `agentteams.learned_blocks`, `agentteams.user_regions` | `agentteams.emit` |
+| `agentteams.frameworks.wasm` | `agentteams.frameworks._agents_dir_rewrite`, `agentteams.frameworks._agents_md_rules`, `agentteams.frameworks._wasm_team_docs`, `agentteams.frameworks._wasm_tool_scoping`, `agentteams.frameworks.agents_md`, `agentteams.frameworks.base`, `agentteams.model_routing`, `agentteams.sandbox_state`, `agentteams.wasm_agent.team`, `agentteams.wasm_config`, `agentteams.yaml_frontmatter` | `agentteams.cli.generate_helpers`, `agentteams.frameworks.registry` |
 | `agentteams.front_matter_baseline` | `agentteams.drift`, `agentteams.front_matter_merge` | `agentteams.cli.artifacts`, `agentteams.emit`, `agentteams.fleet` |
 | `agentteams.front_matter_merge` | — | `agentteams.audit_agent_contract`, `agentteams.emit`, `agentteams.emit_report`, `agentteams.fences`, `agentteams.front_matter_baseline`, `agentteams.front_matter_reconcile`, `agentteams.front_matter_widening`, `agentteams.sync_classifier`, `agentteams.unfenced` |
 | `agentteams.front_matter_reconcile` | `agentteams.cli.reconcile_apply_gate`, `agentteams.front_matter_merge`, `agentteams.front_matter_widening`, `agentteams.yaml_frontmatter` | `agentteams.cli.generate`, `agentteams.cli.generate_helpers` |
 | `agentteams.front_matter_widening` | `agentteams.front_matter_merge` | `agentteams.front_matter_reconcile` |
 | `agentteams.gate_catch_ledger` | `agentteams.frameworks.registry`, `agentteams.liaison_logs`, `agentteams.plan_paths`, `agentteams.plan_steps` | — |
 | `agentteams.gate_policy` | `agentteams.frameworks._write_roots` | `agentteams.cli.artifacts`, `agentteams.cli.os_sandbox_switch`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.standalone_modes`, `agentteams.frameworks._control_plane_protect`, `agentteams.frameworks.claude`, `agentteams.sandbox_state` |
-| `agentteams.git_exec` | — | `agentteams._fleet_snapshot`, `agentteams._fleet_twin_acks`, `agentteams._wasm_pin_update`, `agentteams.backup`, `agentteams.cli.key_retirement`, `agentteams.cli.operator_signing`, `agentteams.cli.signer_location`, `agentteams.env_hygiene`, `agentteams.fleet`, `agentteams.integrity`, `agentteams.memory_index_surfaces`, `agentteams.multi_sync`, `agentteams.plan_scan`, `agentteams.proposals`, `agentteams.ref_branch`, `agentteams.research.cache`, `agentteams.script_census`, `agentteams.signing_switch`, `agentteams.source_provenance`, `agentteams.sync_roster`, `agentteams.vulnscan.known_report`, `agentteams.wasm_runtime` |
-| `agentteams.git_hooks` | `agentteams`, `agentteams._hook_python`, `agentteams.architecture`, `agentteams.cli.artifacts`, `agentteams.emit`, `agentteams.errors`, `agentteams.graph`, `agentteams.update_lock` | `agentteams.cli.app`, `agentteams.cli.generate` |
+| `agentteams.git_exec` | — | `agentteams._fleet_snapshot`, `agentteams._fleet_twin_acks`, `agentteams._wasm_pin_update`, `agentteams.backup`, `agentteams.cli.key_retirement`, `agentteams.cli.operator_signing`, `agentteams.cli.signer_location`, `agentteams.cli.trust_root_base`, `agentteams.env_hygiene`, `agentteams.fleet`, `agentteams.integrity`, `agentteams.knowledge_refresh`, `agentteams.memory_index_surfaces`, `agentteams.multi_sync`, `agentteams.plan_scan`, `agentteams.proposals`, `agentteams.ref_branch`, `agentteams.research.cache`, `agentteams.script_census`, `agentteams.signing_switch`, `agentteams.source_provenance`, `agentteams.sync_roster`, `agentteams.vulnscan.known_report`, `agentteams.wasm_runtime` |
+| `agentteams.git_hooks` | `agentteams`, `agentteams._hook_python`, `agentteams.architecture`, `agentteams.cli.artifacts`, `agentteams.emit`, `agentteams.errors`, `agentteams.graph`, `agentteams.knowledge_hooks`, `agentteams.update_lock` | `agentteams.cli.app`, `agentteams.cli.generate`, `agentteams.knowledge_hooks`, `agentteams.knowledge_refresh` |
 | `agentteams.gitdirs` | `agentteams.atomicio` | `agentteams.collab_watch.config`, `agentteams.collab_watch.snapshot`, `agentteams.collab_watch.state`, `agentteams.update_lock`, `agentteams.vulnscan.scan_mirror` |
 | `agentteams.github_management` | `agentteams.mcp_catalog`, `agentteams.release_required_checks` | `agentteams.analyze`, `agentteams.cli.generate` |
 | `agentteams.goose_config` | — | `agentteams.cli.goose_switch` |
 | `agentteams.governance_log_repair` | `agentteams.backup`, `agentteams.cli.decision_log_migrate`, `agentteams.governance_logs` | `agentteams.cli.decision_log_migrate`, `agentteams.governance_logs` |
-| `agentteams.governance_logs` | `agentteams.cli.decision_chain`, `agentteams.cli.decision_log`, `agentteams.cli.decision_log_migrate`, `agentteams.governance_log_repair` | `agentteams.cli.commands`, `agentteams.cli.decision_log`, `agentteams.governance_log_repair`, `agentteams.interop_grant_check` |
+| `agentteams.governance_logs` | `agentteams.cli.decision_chain`, `agentteams.cli.decision_log`, `agentteams.cli.decision_log_migrate`, `agentteams.governance_log_repair` | `agentteams.cli.commands`, `agentteams.cli.decision_log`, `agentteams.cli.decision_uses`, `agentteams.governance_log_repair`, `agentteams.interop_grant_check` |
 | `agentteams.graph` | `agentteams.graph_inputs`, `agentteams.svg_render` | `agentteams.cli.generate`, `agentteams.cli.render_pipeline`, `agentteams.git_hooks` |
 | `agentteams.graph_inputs` | `agentteams.yaml_frontmatter` | `agentteams.graph` |
 | `agentteams.grok_config_emit` | `agentteams.codex_mcp_emit`, `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks._sandbox_emit`, `agentteams.mcp_emit`, `agentteams.toml_write`, `agentteams.wasm_mcp` | `agentteams.cli.artifacts`, `agentteams.frameworks._grok_sandbox_emit`, `agentteams.mcp_catalog` |
 | `agentteams.handoff_payloads` | — | `agentteams.behavioral_drift`, `agentteams.script_census_rules` |
+| `agentteams.hook_guard` | — | — |
 | `agentteams.hooks_emit` | `agentteams.atomicio`, `agentteams.cli.term_check` | `agentteams.bridge` |
-| `agentteams.host_features` | — | `agentteams.analyze`, `agentteams.cli.app`, `agentteams.cli.artifacts`, `agentteams.cli.os_sandbox_switch`, `agentteams.frameworks._goose_sandbox_emit`, `agentteams.frameworks._linux_sandbox_emit`, `agentteams.multi_sync`, `agentteams.wasm_config` |
+| `agentteams.host_features` | — | `agentteams.analyze`, `agentteams.cli.app`, `agentteams.cli.artifacts`, `agentteams.cli.os_sandbox_switch`, `agentteams.control_plane_field`, `agentteams.frameworks._goose_sandbox_emit`, `agentteams.frameworks._linux_sandbox_emit`, `agentteams.multi_sync`, `agentteams.wasm_config` |
 | `agentteams.hygiene_rules` | `agentteams.fences`, `agentteams.scan` | `agentteams.doctor`, `agentteams.project_text_carry` |
+| `agentteams.ide_android_studio` | — | `agentteams.ide_overlays` |
+| `agentteams.ide_overlays` | `agentteams.ide_android_studio` | `agentteams.cli.app` |
 | `agentteams.ingest` | `agentteams._ingest_authority`, `agentteams._utils`, `agentteams.agent_runtime`, `agentteams.backup`, `agentteams.brief_schema`, `agentteams.tool_version_source` | `agentteams.cli.app`, `agentteams.cli.decision_log_migrate`, `agentteams.cli.generate`, `agentteams.cli.mcp_grant_commands`, `agentteams.cli.proposal_commands`, `agentteams.script_census` |
 | `agentteams.instructions_split` | — | `agentteams.bridge` |
 | `agentteams.integrity` | `agentteams.git_exec` | `agentteams.cli.commands`, `agentteams.cli.dev_merge`, `agentteams.cli.generate_helpers`, `agentteams.cli.operator_signing`, `agentteams.redteam.checks_static`, `agentteams.redteam.runner` |
 | `agentteams.interop` | `agentteams._interop_grok`, `agentteams.backup`, `agentteams.canonical`, `agentteams.capability_map`, `agentteams.fences`, `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks.base`, `agentteams.frameworks.grok`, `agentteams.frameworks.registry`, `agentteams.interop_grant_check`, `agentteams.interop_helpers`, `agentteams.interop_write_policy`, `agentteams.mcp_emit`, `agentteams.projection_marker`, `agentteams.wasm_enforcement`, `agentteams.write_policy`, `agentteams.yaml_frontmatter` | `agentteams._interop_grok`, `agentteams.bridge`, `agentteams.canonical`, `agentteams.cli.commands`, `agentteams.multi_sync`, `agentteams.sync_hub_refresh`, `agentteams.team_package` |
 | `agentteams.interop_grant_check` | `agentteams.capability_map`, `agentteams.cli.decision_chain`, `agentteams.cli.decision_log`, `agentteams.frameworks._codex_role_gate_emit`, `agentteams.frameworks.copilot_vscode`, `agentteams.frameworks.goose_recipe_read`, `agentteams.frameworks.goose_tool_scoping`, `agentteams.frameworks.registry`, `agentteams.governance_logs`, `agentteams.runner_mcp`, `agentteams.slugs`, `agentteams.write_policy`, `agentteams.yaml_frontmatter` | `agentteams.convert`, `agentteams.interop`, `agentteams.multi_sync` |
-| `agentteams.interop_helpers` | `agentteams.backup`, `agentteams.canonical`, `agentteams.capability_map`, `agentteams.fences`, `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks._grok_tool_scoping`, `agentteams.frameworks.format_spec`, `agentteams.frameworks.registry`, `agentteams.mcp_emit`, `agentteams.slugs`, `agentteams.yaml_frontmatter` | `agentteams._interop_grok`, `agentteams.convert`, `agentteams.interop`, `agentteams.multi_sync`, `agentteams.sync_hub_refresh` |
+| `agentteams.interop_helpers` | `agentteams.agent_runtime`, `agentteams.backup`, `agentteams.canonical`, `agentteams.capability_map`, `agentteams.fences`, `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks._grok_tool_scoping`, `agentteams.frameworks.format_spec`, `agentteams.frameworks.registry`, `agentteams.mcp_emit`, `agentteams.memory_index_surfaces`, `agentteams.projection_marker`, `agentteams.slugs`, `agentteams.yaml_frontmatter` | `agentteams._interop_grok`, `agentteams.convert`, `agentteams.interop`, `agentteams.multi_sync`, `agentteams.sync_hub_refresh` |
 | `agentteams.interop_write_policy` | `agentteams.atomicio`, `agentteams.audit_agent_contract`, `agentteams.frameworks._codex_role_gate_emit`, `agentteams.frameworks._codex_sandbox_emit`, `agentteams.frameworks.goose_tool_scoping`, `agentteams.proposal_policy`, `agentteams.runner_mcp`, `agentteams.write_policy` | `agentteams.bridge`, `agentteams.cli.app`, `agentteams.convert`, `agentteams.interop` |
+| `agentteams.knowledge_hooks` | `agentteams._hook_python`, `agentteams.git_hooks` | `agentteams.git_hooks` |
+| `agentteams.knowledge_refresh` | `agentteams._api_impact_range`, `agentteams.agent_doc_sync`, `agentteams.drift`, `agentteams.git_exec`, `agentteams.git_hooks`, `agentteams.knowledge_refs`, `agentteams.knowledge_report`, `agentteams.learned_blocks`, `agentteams.living_doc`, `agentteams.scan` | `agentteams.cli.knowledge_switch`, `agentteams.knowledge_report`, `agentteams.knowledge_session`, `agentteams.mcp_servers.knowledge`, `agentteams.stale_detector` |
+| `agentteams.knowledge_refs` | — | `agentteams.knowledge_refresh`, `agentteams.knowledge_report`, `agentteams.living_doc` |
+| `agentteams.knowledge_report` | `agentteams.knowledge_refresh`, `agentteams.knowledge_refs` | `agentteams.cli.knowledge_switch`, `agentteams.knowledge_refresh`, `agentteams.knowledge_session`, `agentteams.mcp_servers.knowledge` |
+| `agentteams.knowledge_session` | `agentteams.knowledge_refresh`, `agentteams.knowledge_report`, `agentteams.update_lock` | `agentteams.cli.knowledge_switch` |
 | `agentteams.launcher_lineage` | `agentteams.atomicio`, `agentteams.frameworks._linux_sandbox_emit` | `agentteams.vulnscan.handoff`, `agentteams.vulnscan.project_cli` |
-| `agentteams.learned_blocks` | `agentteams.fences`, `agentteams.frameworks.codex`, `agentteams.frameworks.goose_recipe_validate`, `agentteams.scan`, `agentteams.unfenced` | `agentteams.agent_doc_sync`, `agentteams.emit`, `agentteams.frameworks.structural_merge` |
+| `agentteams.learned_blocks` | `agentteams.fences`, `agentteams.frameworks.codex`, `agentteams.frameworks.goose_recipe_validate`, `agentteams.scan`, `agentteams.unfenced` | `agentteams.agent_doc_sync`, `agentteams.emit`, `agentteams.frameworks.structural_merge`, `agentteams.knowledge_refresh`, `agentteams.living_doc` |
 | `agentteams.liaison_logs` | `agentteams.atomicio`, `agentteams.mcp_need` | `agentteams.backup`, `agentteams.cli.generate`, `agentteams.gate_catch_ledger` |
-| `agentteams.living_doc` | — | `agentteams.audit` |
+| `agentteams.living_doc` | `agentteams.knowledge_refs`, `agentteams.learned_blocks` | `agentteams.audit`, `agentteams.knowledge_refresh` |
 | `agentteams.man` | — | — |
-| `agentteams.manifest_format` | `agentteams.frameworks.registry`, `agentteams.wasm_config` | `agentteams.analyze`, `agentteams.cli.dev_merge`, `agentteams.cli.s10_deprecation_gate`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.toolchain_group`, `agentteams.render` |
+| `agentteams.manifest_format` | `agentteams.frameworks.registry`, `agentteams.wasm_config` | `agentteams.adopted_agents`, `agentteams.analyze`, `agentteams.cli.dev_merge`, `agentteams.cli.managed_merge`, `agentteams.cli.s10_deprecation_gate`, `agentteams.cli.s10_exempt_gate`, `agentteams.cli.toolchain_group`, `agentteams.render` |
 | `agentteams.mcp_catalog` | `agentteams.codex_mcp_emit`, `agentteams.frameworks.goose`, `agentteams.grok_config_emit`, `agentteams.mcp_emit` | `agentteams.analyze`, `agentteams.cli.artifacts`, `agentteams.github_management` |
 | `agentteams.mcp_detect` | `agentteams.mcp_need`, `agentteams.slugs`, `agentteams.write_policy` | `agentteams.analyze` |
-| `agentteams.mcp_direct_grants` | `agentteams.cli.signed_ledger`, `agentteams.confinement`, `agentteams.frameworks._sandbox_emit`, `agentteams.proposal_policy`, `agentteams.proposals`, `agentteams.runner_mcp` | `agentteams.cli.mcp_grant_commands`, `agentteams.cli.operator_signing`, `agentteams.proposal_runner`, `agentteams.proposal_staging`, `agentteams.vulnscan.grant` |
+| `agentteams.mcp_direct_grants` | `agentteams.cli.signed_ledger`, `agentteams.confinement`, `agentteams.frameworks._sandbox_emit`, `agentteams.proposal_policy`, `agentteams.proposals`, `agentteams.runner_mcp`, `agentteams.user_verify_keys` | `agentteams.cli.mcp_grant_commands`, `agentteams.cli.operator_signing`, `agentteams.proposal_runner`, `agentteams.proposal_staging`, `agentteams.user_verify_keys` |
 | `agentteams.mcp_emit` | `agentteams.atomicio` | `agentteams.analyze`, `agentteams.cli.artifacts`, `agentteams.codex_mcp_emit`, `agentteams.grok_config_emit`, `agentteams.interop`, `agentteams.interop_helpers`, `agentteams.mcp_catalog` |
 | `agentteams.mcp_need` | — | `agentteams.cli.generate`, `agentteams.cli.render_pipeline`, `agentteams.liaison_logs`, `agentteams.mcp_detect`, `agentteams.mcp_need_report` |
 | `agentteams.mcp_need_report` | `agentteams.mcp_need` | `agentteams.cli.app` |
 | `agentteams.mcp_servers` | `agentteams.mcp_servers._stdio` | `agentteams.cli.app`, `agentteams.cli.parser` |
-| `agentteams.mcp_servers._stdio` | — | `agentteams.mcp_servers`, `agentteams.mcp_servers.gitread`, `agentteams.mcp_servers.recall` |
+| `agentteams.mcp_servers._coord_tools` | `agentteams._coord_bus`, `agentteams.coord`, `agentteams.mcp_servers._stdio` | `agentteams._coord_postprod_validate`, `agentteams.mcp_servers.coord` |
+| `agentteams.mcp_servers._stdio` | — | `agentteams.mcp_servers`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers.coord`, `agentteams.mcp_servers.gitread`, `agentteams.mcp_servers.knowledge`, `agentteams.mcp_servers.recall` |
+| `agentteams.mcp_servers.coord` | `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_dispatch`, `agentteams._coord_team_discovery`, `agentteams._coord_threads`, `agentteams.coord`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers._stdio` | `agentteams._coord_postprod_validate` |
 | `agentteams.mcp_servers.gitread` | `agentteams.mcp_servers._stdio` | — |
+| `agentteams.mcp_servers.knowledge` | `agentteams.knowledge_refresh`, `agentteams.knowledge_report`, `agentteams.mcp_servers._stdio` | — |
 | `agentteams.mcp_servers.recall` | `agentteams.cli.schema_cache`, `agentteams.code_index`, `agentteams.errors`, `agentteams.mcp_servers._stdio`, `agentteams.memory_index`, `agentteams.memory_index_store` | — |
 | `agentteams.memory_index` | — | `agentteams.cli.artifacts`, `agentteams.cli.code_index_artifacts`, `agentteams.mcp_servers.recall`, `agentteams.memory_index_incremental`, `agentteams.memory_index_surfaces`, `agentteams.research.briefing`, `agentteams.research.verify` |
 | `agentteams.memory_index_incremental` | `agentteams.memory_index` | `agentteams.cli.artifacts` |
 | `agentteams.memory_index_query_log` | `agentteams.scan` | `agentteams.cli.artifacts` |
 | `agentteams.memory_index_store` | `agentteams.atomicio`, `agentteams.errors` | `agentteams.cli.artifacts`, `agentteams.mcp_servers.recall` |
-| `agentteams.memory_index_surfaces` | `agentteams.cli.frozen_surfaces`, `agentteams.confinement`, `agentteams.fleet`, `agentteams.frameworks.registry`, `agentteams.git_exec`, `agentteams.memory_index` | `agentteams.branch_model`, `agentteams.carveouts`, `agentteams.cli.adopt_only`, `agentteams.cli.app`, `agentteams.cli.artifacts`, `agentteams.cli.carveout_commands`, `agentteams.cli.post_build`, `agentteams.cli.toolchain_group_commands`, `agentteams.doctor`, `agentteams.multi_sync` |
+| `agentteams.memory_index_surfaces` | `agentteams.cli.frozen_surfaces`, `agentteams.confinement`, `agentteams.fleet`, `agentteams.frameworks.registry`, `agentteams.git_exec`, `agentteams.memory_index` | `agentteams.branch_model`, `agentteams.carveouts`, `agentteams.cli.adopt_only`, `agentteams.cli.app`, `agentteams.cli.artifacts`, `agentteams.cli.carveout_commands`, `agentteams.cli.post_build`, `agentteams.cli.toolchain_group_commands`, `agentteams.doctor`, `agentteams.interop_helpers`, `agentteams.multi_sync` |
 | `agentteams.model_providers` | `agentteams.model_providers._anthropic`, `agentteams.model_providers._common`, `agentteams.model_providers._config`, `agentteams.model_providers._gemini`, `agentteams.model_providers._openai`, `agentteams.model_providers._stub`, `agentteams.model_providers._transport`, `agentteams.model_providers._validate` | `agentteams.frameworks._wasm_team_docs`, `agentteams.wasm_agent.host`, `agentteams.wasm_agent.launch`, `agentteams.wasm_agent.mediation`, `agentteams.wasm_agent.stage1`, `agentteams.wasm_agent.team`, `agentteams.wasm_agent.tools` |
 | `agentteams.model_providers._anthropic` | `agentteams.model_providers._common`, `agentteams.model_providers._config`, `agentteams.vulnscan.gateway_dialects` | `agentteams.model_providers`, `agentteams.model_providers._validate` |
 | `agentteams.model_providers._common` | `agentteams.vulnscan.gateway_dialects` | `agentteams.model_providers`, `agentteams.model_providers._anthropic`, `agentteams.model_providers._config`, `agentteams.model_providers._gemini`, `agentteams.model_providers._openai`, `agentteams.model_providers._stub`, `agentteams.model_providers._transport`, `agentteams.model_providers._validate` |
@@ -370,9 +429,11 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.model_providers._transport` | `agentteams.model_providers._common`, `agentteams.model_providers._config` | `agentteams.model_providers` |
 | `agentteams.model_providers._validate` | `agentteams.model_providers._anthropic`, `agentteams.model_providers._common`, `agentteams.model_providers._gemini` | `agentteams.model_providers` |
 | `agentteams.model_routing` | — | `agentteams.cli.artifacts`, `agentteams.frameworks.wasm` |
-| `agentteams.multi_sync` | `agentteams.backup`, `agentteams.canonical`, `agentteams.cli.os_sandbox_switch`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.write_root_policy`, `agentteams.control_plane_io`, `agentteams.frameworks._control_plane_protect`, `agentteams.frameworks._sandbox_emit`, `agentteams.frameworks._write_roots`, `agentteams.frameworks.claude`, `agentteams.frameworks.registry`, `agentteams.git_exec`, `agentteams.host_features`, `agentteams.interop`, `agentteams.interop_grant_check`, `agentteams.interop_helpers`, `agentteams.memory_index_surfaces`, `agentteams.projection_marker`, `agentteams.sandbox_projection`, `agentteams.sandbox_state`, `agentteams.sync_baseline`, `agentteams.sync_classifier`, `agentteams.sync_hub_refresh`, `agentteams.sync_pin`, `agentteams.sync_roster`, `agentteams.wasm_config` | `agentteams.cli.sync_switch`, `agentteams.stale_detector` |
-| `agentteams.ollama_filter` | — | — |
+| `agentteams.multi_sync` | `agentteams.backup`, `agentteams.canonical`, `agentteams.cli.os_sandbox_switch`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.write_root_policy`, `agentteams.control_plane_field`, `agentteams.control_plane_io`, `agentteams.frameworks._control_plane_protect`, `agentteams.frameworks._goose_egress`, `agentteams.frameworks._sandbox_emit`, `agentteams.frameworks._write_roots`, `agentteams.frameworks.claude`, `agentteams.frameworks.registry`, `agentteams.git_exec`, `agentteams.host_features`, `agentteams.interop`, `agentteams.interop_grant_check`, `agentteams.interop_helpers`, `agentteams.memory_index_surfaces`, `agentteams.sandbox_projection`, `agentteams.sandbox_state`, `agentteams.sync_baseline`, `agentteams.sync_classifier`, `agentteams.sync_hub_refresh`, `agentteams.sync_pin`, `agentteams.sync_roster`, `agentteams.wasm_config` | `agentteams.cli.sync_switch`, `agentteams.orphan_fences`, `agentteams.stale_detector` |
+| `agentteams.ollama_filter` | — | `agentteams.collab_watch.review_child` |
+| `agentteams.operator_script_check` | — | `agentteams.sandbox_handoff` |
 | `agentteams.orphan_advisory` | `agentteams.bridge_subagents_goose`, `agentteams.cli.adopt_merge_gate` | — |
+| `agentteams.orphan_fences` | `agentteams.atomicio`, `agentteams.backup`, `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks.registry`, `agentteams.multi_sync`, `agentteams.sync_pin` | `agentteams.cli.app`, `agentteams.doctor` |
 | `agentteams.output_plan` | `agentteams.analyze`, `agentteams.frameworks.base`, `agentteams.frameworks.format_spec`, `agentteams.frameworks.registry` | `agentteams.analyze` |
 | `agentteams.parallel_plan` | `agentteams.plan_priority`, `agentteams.plan_steps` | `agentteams.bridge`, `agentteams.plan_priority` |
 | `agentteams.placeholder_scan` | `agentteams.render` | `agentteams.audit`, `agentteams.cli.render_pipeline`, `agentteams.emit_report`, `agentteams.enrich._audit` |
@@ -384,8 +445,8 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.plan_steps_todo` | `agentteams.atomicio`, `agentteams.plan_steps` | `agentteams.bridge` |
 | `agentteams.pr_management` | — | — |
 | `agentteams.project_notes` | `agentteams.fences`, `agentteams.user_regions` | `agentteams.emit`, `agentteams.user_regions` |
-| `agentteams.project_text_carry` | `agentteams.fence_baseline`, `agentteams.fences`, `agentteams.frameworks.registry`, `agentteams.hygiene_rules`, `agentteams.scan`, `agentteams.unfenced` | `agentteams.emit` |
-| `agentteams.projection_marker` | `agentteams`, `agentteams.control_plane_io`, `agentteams.frameworks._sandbox_emit`, `agentteams.signing_switch` | `agentteams._fleet_grok`, `agentteams.bridge`, `agentteams.cli.generate_helpers`, `agentteams.fleet`, `agentteams.interop`, `agentteams.multi_sync` |
+| `agentteams.project_text_carry` | `agentteams.fence_baseline`, `agentteams.fences`, `agentteams.frameworks.registry`, `agentteams.hygiene_rules`, `agentteams.scan`, `agentteams.unfenced` | `agentteams._retrieval_carry`, `agentteams.emit` |
+| `agentteams.projection_marker` | `agentteams`, `agentteams.control_plane_io`, `agentteams.frameworks._sandbox_emit`, `agentteams.signing_switch` | `agentteams._fleet_grok`, `agentteams.bridge`, `agentteams.cli.generate_helpers`, `agentteams.fleet`, `agentteams.interop`, `agentteams.interop_helpers` |
 | `agentteams.prompt_roots` | `agentteams.fences` | `agentteams.backup`, `agentteams.cli.generate_helpers`, `agentteams.cli.post_build`, `agentteams.cli.s10_exempt_gate`, `agentteams.doctor` |
 | `agentteams.proposal_policy` | `agentteams.confinement`, `agentteams.frameworks._write_roots` | `agentteams.cli.mcp_grant_commands`, `agentteams.cli.proposal_commands`, `agentteams.cli.standalone_modes`, `agentteams.interop_write_policy`, `agentteams.mcp_direct_grants`, `agentteams.proposal_run`, `agentteams.proposal_staging`, `agentteams.proposals`, `agentteams.runner_wasm` |
 | `agentteams.proposal_run` | `agentteams.proposal_policy`, `agentteams.proposals`, `agentteams.runner_wasm` | `agentteams.proposals` |
@@ -417,7 +478,7 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.redteam.workflow_score` | `agentteams.redteam.stage_markers`, `agentteams.redteam.workflow_spec`, `agentteams.redteam.workflow_trace` | — |
 | `agentteams.redteam.workflow_spec` | `agentteams.unfenced` | `agentteams.eval_suite`, `agentteams.redteam.conformance_report`, `agentteams.redteam.workflow_score` |
 | `agentteams.redteam.workflow_trace` | `agentteams.plan_paths`, `agentteams.sandbox_handoff` | `agentteams.redteam.workflow_score` |
-| `agentteams.ref_branch` | `agentteams.git_exec` | `agentteams.api_impact` |
+| `agentteams.ref_branch` | `agentteams.git_exec` | `agentteams.api_impact`, `agentteams.cli.trust_root_base` |
 | `agentteams.release_required_checks` | `agentteams.branch_model` | `agentteams.github_management` |
 | `agentteams.remediate` | — | — |
 | `agentteams.render` | `agentteams.frameworks.registry`, `agentteams.manifest_format`, `agentteams.plan_paths`, `agentteams.tool_version_source` | `agentteams.cli.generate`, `agentteams.cli.render_pipeline`, `agentteams.frameworks._agents_md_rules`, `agentteams.placeholder_scan`, `agentteams.template_pins` |
@@ -433,14 +494,14 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.research.screen` | `agentteams.scan` | `agentteams.research`, `agentteams.research.briefing` |
 | `agentteams.research.search` | `agentteams.research.backends`, `agentteams.research.cache` | `agentteams.redteam.freshness`, `agentteams.research`, `agentteams.research.__main__`, `agentteams.research.briefing`, `agentteams.research.browser`, `agentteams.research.news`, `agentteams.research.reputable` |
 | `agentteams.research.verify` | `agentteams.memory_index` | `agentteams.research`, `agentteams.research.briefing` |
-| `agentteams.rules_projection` | `agentteams.cli.frozen_surfaces`, `agentteams.user_regions` | `agentteams.carveouts`, `agentteams.cli.post_build`, `agentteams.doctor` |
+| `agentteams.rules_projection` | `agentteams.cli.frozen_surfaces`, `agentteams.user_regions` | `agentteams.budget`, `agentteams.carveouts`, `agentteams.cli.post_build`, `agentteams.doctor` |
 | `agentteams.runner_mcp` | `agentteams.backup` | `agentteams.audit_agent_contract`, `agentteams.cli.standalone_modes`, `agentteams.frameworks.claude`, `agentteams.frameworks.goose`, `agentteams.frameworks.goose_recipe_grants`, `agentteams.interop_grant_check`, `agentteams.interop_write_policy`, `agentteams.mcp_direct_grants`, `agentteams.proposal_runner`, `agentteams.wasm_mcp` |
 | `agentteams.runner_wasm` | `agentteams._sandbox_profiles`, `agentteams.cli.sandbox_effects`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.confinement`, `agentteams.frameworks.registry`, `agentteams.proposal_policy`, `agentteams.sandbox_state`, `agentteams.wasm_config`, `agentteams.wasm_exec`, `agentteams.wasm_guests`, `agentteams.wasm_runtime` | `agentteams.cli.os_sandbox_switch`, `agentteams.cli.proposal_commands`, `agentteams.confinement`, `agentteams.proposal_run`, `agentteams.proposal_runner` |
-| `agentteams.sandbox_handoff` | `agentteams.atomicio`, `agentteams.cli.governance_targets`, `agentteams.scan`, `agentteams.slugs` | `agentteams.plan_header`, `agentteams.redteam.workflow_trace` |
+| `agentteams.sandbox_handoff` | `agentteams.atomicio`, `agentteams.cli.governance_targets`, `agentteams.operator_script_check`, `agentteams.scan`, `agentteams.slugs` | `agentteams._coord_backend`, `agentteams.coord`, `agentteams.plan_header`, `agentteams.redteam.workflow_trace` |
 | `agentteams.sandbox_projection` | `agentteams`, `agentteams.atomicio`, `agentteams.frameworks._sandbox_emit`, `agentteams.sandbox_state`, `agentteams.wasm_config` | `agentteams.cli.artifacts`, `agentteams.cli.commands`, `agentteams.cli.standalone_modes`, `agentteams.cli.wasm_sandbox_switch`, `agentteams.multi_sync` |
-| `agentteams.sandbox_state` | `agentteams._sandbox_profiles`, `agentteams.codex_mcp_emit`, `agentteams.frameworks._write_roots`, `agentteams.gate_policy`, `agentteams.sandbox_tokens`, `agentteams.signing_switch`, `agentteams.slugs`, `agentteams.wasm_config`, `agentteams.wasm_exec` | `agentteams.analyze`, `agentteams.cli.artifacts`, `agentteams.cli.os_sandbox_switch`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.standalone_modes`, `agentteams.cli.wasm_agent_commands`, `agentteams.cli.wasm_sandbox_switch`, `agentteams.cli.write_root_policy`, `agentteams.control_plane_io`, `agentteams.frameworks._codex_sandbox_emit`, `agentteams.frameworks._goose_sandbox_emit`, `agentteams.frameworks._grok_sandbox_emit`, `agentteams.frameworks._linux_sandbox_emit`, `agentteams.frameworks._sandbox_drift`, `agentteams.frameworks._sandbox_emit`, `agentteams.frameworks._wasm_team_docs`, `agentteams.frameworks._wasm_wiring`, `agentteams.frameworks.claude`, `agentteams.frameworks.wasm`, `agentteams.multi_sync`, `agentteams.runner_wasm`, `agentteams.sandbox_projection`, `agentteams.wasm_agent.team`, `agentteams.wasm_config`, `agentteams.wasm_enforcement`, `agentteams.wasm_mcp` |
+| `agentteams.sandbox_state` | `agentteams._sandbox_profiles`, `agentteams.codex_mcp_emit`, `agentteams.frameworks._write_roots`, `agentteams.gate_policy`, `agentteams.sandbox_tokens`, `agentteams.signing_switch`, `agentteams.slugs`, `agentteams.wasm_config`, `agentteams.wasm_exec` | `agentteams.analyze`, `agentteams.cli.artifacts`, `agentteams.cli.os_sandbox_switch`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.standalone_modes`, `agentteams.cli.wasm_agent_commands`, `agentteams.cli.wasm_sandbox_switch`, `agentteams.cli.write_root_policy`, `agentteams.control_plane_field`, `agentteams.control_plane_io`, `agentteams.frameworks._codex_sandbox_emit`, `agentteams.frameworks._goose_sandbox_emit`, `agentteams.frameworks._grok_sandbox_emit`, `agentteams.frameworks._linux_sandbox_emit`, `agentteams.frameworks._sandbox_drift`, `agentteams.frameworks._sandbox_emit`, `agentteams.frameworks._wasm_team_docs`, `agentteams.frameworks._wasm_wiring`, `agentteams.frameworks.claude`, `agentteams.frameworks.wasm`, `agentteams.multi_sync`, `agentteams.runner_wasm`, `agentteams.sandbox_projection`, `agentteams.wasm_agent.team`, `agentteams.wasm_config`, `agentteams.wasm_enforcement`, `agentteams.wasm_mcp` |
 | `agentteams.sandbox_tokens` | `agentteams.slugs` | `agentteams.cli.sandbox_effects`, `agentteams.sandbox_state`, `agentteams.wasm_agent.team` |
-| `agentteams.scan` | `agentteams._scan_public_hashes`, `agentteams.scan_operational` | `agentteams._fleet_snapshot`, `agentteams.agent_doc_sync`, `agentteams.cli.post_emit_checks`, `agentteams.cli.standalone_modes`, `agentteams.collab_watch.config`, `agentteams.collab_watch.drafts`, `agentteams.collab_watch.pins`, `agentteams.collab_watch.proc`, `agentteams.env_hygiene`, `agentteams.hygiene_rules`, `agentteams.learned_blocks`, `agentteams.memory_index_query_log`, `agentteams.plan_scan`, `agentteams.project_text_carry`, `agentteams.redteam.corpus`, `agentteams.research.screen`, `agentteams.sandbox_handoff`, `agentteams.script_census_check`, `agentteams.vulnscan.publish`, `agentteams.whole_body_migration` |
+| `agentteams.scan` | `agentteams._scan_public_hashes`, `agentteams.scan_operational` | `agentteams._fleet_snapshot`, `agentteams._retrieval_carry`, `agentteams.agent_doc_sync`, `agentteams.cli.post_emit_checks`, `agentteams.cli.standalone_modes`, `agentteams.collab_watch.config`, `agentteams.collab_watch.drafts`, `agentteams.collab_watch.pins`, `agentteams.collab_watch.proc`, `agentteams.collab_watch.publish_git`, `agentteams.collab_watch.reviewer`, `agentteams.env_hygiene`, `agentteams.hygiene_rules`, `agentteams.knowledge_refresh`, `agentteams.learned_blocks`, `agentteams.memory_index_query_log`, `agentteams.plan_scan`, `agentteams.project_text_carry`, `agentteams.redteam.corpus`, `agentteams.research.screen`, `agentteams.sandbox_handoff`, `agentteams.script_census_check`, `agentteams.vulnscan.publish`, `agentteams.whole_body_migration` |
 | `agentteams.scan_operational` | — | `agentteams.scan` |
 | `agentteams.schedule_emit` | `agentteams.atomicio` | `agentteams.bridge` |
 | `agentteams.script_census` | `agentteams.backup`, `agentteams.git_exec`, `agentteams.ingest`, `agentteams.script_census_check`, `agentteams.script_census_rules` | `agentteams.script_census_check`, `agentteams.script_census_rules` |
@@ -455,7 +516,7 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.signing_switch` | `agentteams.atomicio`, `agentteams.cli.decision_log`, `agentteams.drift`, `agentteams.frameworks._sandbox_emit`, `agentteams.git_exec` | `agentteams.cli.app`, `agentteams.cli.artifacts`, `agentteams.cli.decision_log`, `agentteams.cli.gates_only`, `agentteams.cli.generate_helpers`, `agentteams.cli.os_sandbox_switch`, `agentteams.doctor`, `agentteams.fleet`, `agentteams.projection_marker`, `agentteams.sandbox_state` |
 | `agentteams.slugs` | — | `agentteams.canonical`, `agentteams.cli.adopt_merge_gate`, `agentteams.cli.adopt_only`, `agentteams.frameworks._codex_wasm_gate`, `agentteams.frameworks.copilot_vscode`, `agentteams.interop_grant_check`, `agentteams.interop_helpers`, `agentteams.mcp_detect`, `agentteams.sandbox_handoff`, `agentteams.sandbox_state`, `agentteams.sandbox_tokens`, `agentteams.wasm_agent.team`, `agentteams.wasm_config` |
 | `agentteams.source_provenance` | `agentteams`, `agentteams.git_exec` | `agentteams.cli.parser`, `agentteams.doctor` |
-| `agentteams.stale_detector` | `agentteams.backup`, `agentteams.bridge`, `agentteams.drift`, `agentteams.fleet`, `agentteams.frameworks.registry`, `agentteams.multi_sync`, `agentteams.sync_pin` | `agentteams.cli.commands`, `agentteams.stale_remediate` |
+| `agentteams.stale_detector` | `agentteams.backup`, `agentteams.bridge`, `agentteams.drift`, `agentteams.fleet`, `agentteams.frameworks.registry`, `agentteams.knowledge_refresh`, `agentteams.multi_sync`, `agentteams.sync_pin` | `agentteams.cli.commands`, `agentteams.stale_remediate` |
 | `agentteams.stale_remediate` | `agentteams.backup`, `agentteams.cli.commands`, `agentteams.fleet`, `agentteams.stale_detector` | `agentteams.cli.commands` |
 | `agentteams.stale_surface_paths` | `agentteams.frameworks.registry`, `agentteams.unfenced`, `agentteams.user_regions` | `agentteams.emit` |
 | `agentteams.surface_matrix` | `agentteams.confinement`, `agentteams.user_regions` | `agentteams.cli.post_build`, `agentteams.doctor` |
@@ -463,23 +524,26 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.sync_baseline` | `agentteams.atomicio` | `agentteams.cli.commands`, `agentteams.multi_sync` |
 | `agentteams.sync_classifier` | `agentteams.front_matter_merge` | `agentteams.cli.commands`, `agentteams.multi_sync` |
 | `agentteams.sync_hub_refresh` | `agentteams.backup`, `agentteams.canonical`, `agentteams.fences`, `agentteams.frameworks.registry`, `agentteams.interop`, `agentteams.interop_helpers`, `agentteams.sync_pin` | `agentteams.cli.sync_switch`, `agentteams.multi_sync` |
-| `agentteams.sync_pin` | `agentteams.atomicio` | `agentteams.multi_sync`, `agentteams.stale_detector`, `agentteams.sync_hub_refresh` |
+| `agentteams.sync_pin` | `agentteams.atomicio` | `agentteams.multi_sync`, `agentteams.orphan_fences`, `agentteams.stale_detector`, `agentteams.sync_hub_refresh` |
 | `agentteams.sync_roster` | `agentteams.backup`, `agentteams.git_exec` | `agentteams.multi_sync` |
 | `agentteams.team_dir_advisories` | — | `agentteams.cli.generate_helpers`, `agentteams.codex_mcp_emit` |
 | `agentteams.team_package` | `agentteams.atomicio`, `agentteams.bridge`, `agentteams.canonical`, `agentteams.interop` | `agentteams.cli.package_switch` |
 | `agentteams.template_pins` | `agentteams.errors`, `agentteams.render` | `agentteams.cli.generate`, `agentteams.cli.standalone_modes` |
-| `agentteams.term_index` | `agentteams._term_text` | `agentteams.cli.term_check` |
+| `agentteams.term_governance` | `agentteams._term_text`, `agentteams.term_index`, `agentteams.unfenced` | — |
+| `agentteams.term_index` | `agentteams._term_text` | `agentteams.cli.term_check`, `agentteams.term_governance` |
 | `agentteams.toml_write` | — | `agentteams.codex_mcp_emit`, `agentteams.grok_config_emit` |
 | `agentteams.tool_metadata_catalog` | — | `agentteams.analyze`, `agentteams.analyze_tools`, `agentteams.enrich._audit`, `agentteams.enrich._notebooks`, `agentteams.enrich._tools` |
 | `agentteams.tool_version_source` | — | `agentteams.ingest`, `agentteams.render` |
-| `agentteams.unfenced` | `agentteams.front_matter_merge` | `agentteams.cli.term_check`, `agentteams.fence_twins`, `agentteams.fences`, `agentteams.learned_blocks`, `agentteams.project_text_carry`, `agentteams.redteam.workflow_spec`, `agentteams.stale_surface_paths`, `agentteams.whole_body_migration` |
-| `agentteams.update_lock` | `agentteams.atomicio`, `agentteams.cli.parser`, `agentteams.gitdirs` | `agentteams.cli.dev_merge`, `agentteams.cli.generate`, `agentteams.collab_watch.terminal`, `agentteams.git_hooks`, `agentteams.wasm_session` |
+| `agentteams.unfenced` | `agentteams.front_matter_merge` | `agentteams.cli.term_check`, `agentteams.fence_twins`, `agentteams.fences`, `agentteams.learned_blocks`, `agentteams.project_text_carry`, `agentteams.redteam.workflow_spec`, `agentteams.stale_surface_paths`, `agentteams.term_governance`, `agentteams.whole_body_migration` |
+| `agentteams.update_lock` | `agentteams.atomicio`, `agentteams.cli.parser`, `agentteams.gitdirs` | `agentteams.cli.generate`, `agentteams.cli.signed_authorization`, `agentteams.collab_watch.terminal`, `agentteams.git_hooks`, `agentteams.knowledge_session`, `agentteams.wasm_session` |
 | `agentteams.update_report` | — | `agentteams.cli.generate`, `agentteams.cli.routing_at_risk` |
-| `agentteams.user_regions` | `agentteams.project_notes` | `agentteams._fleet_report`, `agentteams.carveouts`, `agentteams.cli.render_pipeline`, `agentteams.cli.routing_at_risk`, `agentteams.copilot_body_limit`, `agentteams.emit`, `agentteams.fence_twins`, `agentteams.frameworks.structural_merge`, `agentteams.project_notes`, `agentteams.rules_projection`, `agentteams.stale_surface_paths`, `agentteams.surface_matrix`, `agentteams.whole_body_migration` |
+| `agentteams.user_regions` | `agentteams.project_notes` | `agentteams._fleet_report`, `agentteams._retrieval_carry`, `agentteams.carveouts`, `agentteams.cli.render_pipeline`, `agentteams.cli.routing_at_risk`, `agentteams.copilot_body_limit`, `agentteams.emit`, `agentteams.fence_twins`, `agentteams.frameworks.structural_merge`, `agentteams.project_notes`, `agentteams.rules_projection`, `agentteams.stale_surface_paths`, `agentteams.surface_matrix`, `agentteams.whole_body_migration` |
+| `agentteams.user_verify_keys` | `agentteams.atomicio`, `agentteams.carveouts`, `agentteams.cli.clearance_binding`, `agentteams.cli.key_retirement`, `agentteams.cli.signed_ledger`, `agentteams.mcp_direct_grants` | `agentteams.cli.key_retirement_verb`, `agentteams.cli.mcp_grant_commands`, `agentteams.collab_watch.publish`, `agentteams.mcp_direct_grants`, `agentteams.vulnscan.grant` |
 | `agentteams.vscode_tasks` | `agentteams._makefile_screen` | `agentteams.cli.render_pipeline` |
 | `agentteams.vulnscan` | — | `agentteams.vulnscan.report` |
-| `agentteams.vulnscan.__main__` | `agentteams.vulnscan.agent_run`, `agentteams.vulnscan.daily`, `agentteams.vulnscan.docker_readiness`, `agentteams.vulnscan.engine`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.fix`, `agentteams.vulnscan.grant`, `agentteams.vulnscan.handoff`, `agentteams.vulnscan.host_change`, `agentteams.vulnscan.known_cli`, `agentteams.vulnscan.operator_cli`, `agentteams.vulnscan.ops`, `agentteams.vulnscan.paths`, `agentteams.vulnscan.project_cli`, `agentteams.vulnscan.remediation_report`, `agentteams.vulnscan.report`, `agentteams.vulnscan.review`, `agentteams.vulnscan.schedule`, `agentteams.vulnscan.tools_image`, `agentteams.vulnscan.verify` | — |
-| `agentteams.vulnscan._http` | — | `agentteams.vulnscan.cargo_fix`, `agentteams.vulnscan.distro_verdict`, `agentteams.vulnscan.engine`, `agentteams.vulnscan.fix`, `agentteams.vulnscan.npm_ops`, `agentteams.vulnscan.osv`, `agentteams.vulnscan.runtimes`, `agentteams.vulnscan.writer_prs` |
+| `agentteams.vulnscan.__main__` | `agentteams.vulnscan.agent_run`, `agentteams.vulnscan.daily`, `agentteams.vulnscan.docker_readiness`, `agentteams.vulnscan.engine`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.fix`, `agentteams.vulnscan.grant`, `agentteams.vulnscan.handoff`, `agentteams.vulnscan.host_change`, `agentteams.vulnscan.kev`, `agentteams.vulnscan.known_cli`, `agentteams.vulnscan.operator_cli`, `agentteams.vulnscan.ops`, `agentteams.vulnscan.paths`, `agentteams.vulnscan.project_cli`, `agentteams.vulnscan.remediation_report`, `agentteams.vulnscan.report`, `agentteams.vulnscan.review`, `agentteams.vulnscan.schedule`, `agentteams.vulnscan.tools_image`, `agentteams.vulnscan.verify` | — |
+| `agentteams.vulnscan._http` | — | `agentteams.vulnscan.cargo_fix`, `agentteams.vulnscan.distro_verdict`, `agentteams.vulnscan.engine`, `agentteams.vulnscan.fix`, `agentteams.vulnscan.kev`, `agentteams.vulnscan.npm_ops`, `agentteams.vulnscan.osv`, `agentteams.vulnscan.runtimes`, `agentteams.vulnscan.writer_prs` |
+| `agentteams.vulnscan.actions` | `agentteams.vulnscan.manifests`, `agentteams.vulnscan.report` | `agentteams.vulnscan.engine` |
 | `agentteams.vulnscan.agent_driver_base` | — | `agentteams.vulnscan.agent_drivers`, `agentteams.vulnscan.agent_drivers_codex`, `agentteams.vulnscan.agent_drivers_copilot`, `agentteams.vulnscan.agent_recipe` |
 | `agentteams.vulnscan.agent_drivers` | `agentteams.vulnscan.agent_driver_base`, `agentteams.vulnscan.agent_drivers_codex`, `agentteams.vulnscan.agent_drivers_copilot`, `agentteams.vulnscan.agent_recipe`, `agentteams.vulnscan.agent_upstreams`, `agentteams.vulnscan.gateway_dialects`, `agentteams.vulnscan.selftest_probe` | `agentteams.vulnscan.agent_run`, `agentteams.vulnscan.agent_settings`, `agentteams.vulnscan.debrief` |
 | `agentteams.vulnscan.agent_drivers_codex` | `agentteams.vulnscan.agent_driver_base`, `agentteams.vulnscan.mcp` | `agentteams.vulnscan.agent_drivers`, `agentteams.vulnscan.selftest_cli` |
@@ -492,13 +556,13 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.vulnscan.checkout_freshness` | `agentteams.vulnscan.daily`, `agentteams.vulnscan.manifests`, `agentteams.vulnscan.publish`, `agentteams.vulnscan.report` | `agentteams.vulnscan.daily` |
 | `agentteams.vulnscan.coverage` | `agentteams.vulnscan.grant`, `agentteams.vulnscan.manifests`, `agentteams.vulnscan.project_policy`, `agentteams.vulnscan.registry`, `agentteams.vulnscan.report` | `agentteams.vulnscan.daily`, `agentteams.vulnscan.project_cli`, `agentteams.vulnscan.review`, `agentteams.vulnscan.verify` |
 | `agentteams.vulnscan.cvss` | — | `agentteams.vulnscan.osv` |
-| `agentteams.vulnscan.daily` | `agentteams.vulnscan.agent_run`, `agentteams.vulnscan.checkout_freshness`, `agentteams.vulnscan.coverage`, `agentteams.vulnscan.docker_readiness`, `agentteams.vulnscan.effectiveness`, `agentteams.vulnscan.engine`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.fix`, `agentteams.vulnscan.handoff`, `agentteams.vulnscan.infra_retry`, `agentteams.vulnscan.known_report`, `agentteams.vulnscan.manifests`, `agentteams.vulnscan.merge_digest`, `agentteams.vulnscan.notify`, `agentteams.vulnscan.osv`, `agentteams.vulnscan.paths`, `agentteams.vulnscan.publish`, `agentteams.vulnscan.registry`, `agentteams.vulnscan.remediation_status`, `agentteams.vulnscan.repo_alias`, `agentteams.vulnscan.report`, `agentteams.vulnscan.report_store`, `agentteams.vulnscan.review`, `agentteams.vulnscan.scan_mirror`, `agentteams.vulnscan.server_fixplan`, `agentteams.vulnscan.subproc_confine`, `agentteams.vulnscan.subproc_confine_ssh`, `agentteams.vulnscan.worktree_fixes` | `agentteams.vulnscan.__main__`, `agentteams.vulnscan.checkout_freshness`, `agentteams.vulnscan.docker_readiness`, `agentteams.vulnscan.infra_retry`, `agentteams.vulnscan.operator_cli`, `agentteams.vulnscan.project_cli`, `agentteams.vulnscan.retry_guard`, `agentteams.vulnscan.review`, `agentteams.vulnscan.verify`, `agentteams.vulnscan.worktree_fixes` |
+| `agentteams.vulnscan.daily` | `agentteams.vulnscan.agent_run`, `agentteams.vulnscan.checkout_freshness`, `agentteams.vulnscan.coverage`, `agentteams.vulnscan.docker_readiness`, `agentteams.vulnscan.effectiveness`, `agentteams.vulnscan.engine`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.fix`, `agentteams.vulnscan.handoff`, `agentteams.vulnscan.infra_retry`, `agentteams.vulnscan.kev`, `agentteams.vulnscan.known_report`, `agentteams.vulnscan.manifests`, `agentteams.vulnscan.merge_digest`, `agentteams.vulnscan.notify`, `agentteams.vulnscan.osv`, `agentteams.vulnscan.paths`, `agentteams.vulnscan.publish`, `agentteams.vulnscan.registry`, `agentteams.vulnscan.remediation_status`, `agentteams.vulnscan.repo_alias`, `agentteams.vulnscan.report`, `agentteams.vulnscan.report_store`, `agentteams.vulnscan.review`, `agentteams.vulnscan.scan_mirror`, `agentteams.vulnscan.server_fixplan`, `agentteams.vulnscan.subproc_confine`, `agentteams.vulnscan.subproc_confine_ssh`, `agentteams.vulnscan.worktree_fixes` | `agentteams.vulnscan.__main__`, `agentteams.vulnscan.checkout_freshness`, `agentteams.vulnscan.docker_readiness`, `agentteams.vulnscan.grant`, `agentteams.vulnscan.infra_retry`, `agentteams.vulnscan.operator_cli`, `agentteams.vulnscan.project_cli`, `agentteams.vulnscan.retry_guard`, `agentteams.vulnscan.review`, `agentteams.vulnscan.verify`, `agentteams.vulnscan.worktree_fixes` |
 | `agentteams.vulnscan.debrief` | `agentteams.vulnscan.agent_drivers`, `agentteams.vulnscan.agent_run`, `agentteams.vulnscan.agent_upstreams`, `agentteams.vulnscan.docker_mode`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.gateway_context`, `agentteams.vulnscan.paths` | `agentteams.vulnscan.agent_settings`, `agentteams.vulnscan.operator_cli` |
 | `agentteams.vulnscan.distro_verdict` | `agentteams.vulnscan._http`, `agentteams.vulnscan.osv`, `agentteams.vulnscan.report`, `agentteams.vulnscan.versions` | `agentteams.vulnscan.engine` |
 | `agentteams.vulnscan.docker_mode` | — | `agentteams.vulnscan.agent_run`, `agentteams.vulnscan.debrief` |
 | `agentteams.vulnscan.docker_readiness` | `agentteams.vulnscan.agent_run`, `agentteams.vulnscan.daily`, `agentteams.vulnscan.grant`, `agentteams.vulnscan.paths`, `agentteams.vulnscan.subproc_confine`, `agentteams.vulnscan.tools_image` | `agentteams.vulnscan.__main__`, `agentteams.vulnscan.agent_run`, `agentteams.vulnscan.daily`, `agentteams.vulnscan.executor_serve`, `agentteams.vulnscan.infra_retry`, `agentteams.vulnscan.remediation_status`, `agentteams.vulnscan.subproc_confine` |
 | `agentteams.vulnscan.effectiveness` | `agentteams.vulnscan.engine`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.ledger`, `agentteams.vulnscan.merge_digest`, `agentteams.vulnscan.notify`, `agentteams.vulnscan.ops`, `agentteams.vulnscan.osv`, `agentteams.vulnscan.paths`, `agentteams.vulnscan.publish`, `agentteams.vulnscan.report`, `agentteams.vulnscan.retry_guard` | `agentteams.vulnscan.daily`, `agentteams.vulnscan.verify` |
-| `agentteams.vulnscan.engine` | `agentteams.vulnscan._http`, `agentteams.vulnscan.distro_verdict`, `agentteams.vulnscan.images`, `agentteams.vulnscan.manifests`, `agentteams.vulnscan.offnpm_sources`, `agentteams.vulnscan.osv`, `agentteams.vulnscan.private_sources`, `agentteams.vulnscan.project_policy`, `agentteams.vulnscan.report`, `agentteams.vulnscan.runtimes`, `agentteams.vulnscan.specifiers`, `agentteams.vulnscan.versions` | `agentteams.vulnscan.__main__`, `agentteams.vulnscan.daily`, `agentteams.vulnscan.effectiveness`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.retry_guard`, `agentteams.vulnscan.runtime_patch`, `agentteams.vulnscan.scan_mirror`, `agentteams.vulnscan.server_apply` |
+| `agentteams.vulnscan.engine` | `agentteams.vulnscan._http`, `agentteams.vulnscan.actions`, `agentteams.vulnscan.distro_verdict`, `agentteams.vulnscan.images`, `agentteams.vulnscan.manifests`, `agentteams.vulnscan.offnpm_sources`, `agentteams.vulnscan.osv`, `agentteams.vulnscan.private_sources`, `agentteams.vulnscan.project_policy`, `agentteams.vulnscan.report`, `agentteams.vulnscan.runtimes`, `agentteams.vulnscan.specifiers`, `agentteams.vulnscan.versions` | `agentteams.vulnscan.__main__`, `agentteams.vulnscan.daily`, `agentteams.vulnscan.effectiveness`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.retry_guard`, `agentteams.vulnscan.runtime_patch`, `agentteams.vulnscan.scan_mirror`, `agentteams.vulnscan.server_apply` |
 | `agentteams.vulnscan.escalations` | `agentteams.cli.signed_ledger`, `agentteams.vulnscan.grant`, `agentteams.vulnscan.ledger` | `agentteams.vulnscan.executor`, `agentteams.vulnscan.executor_serve`, `agentteams.vulnscan.notify`, `agentteams.vulnscan.operator_cli`, `agentteams.vulnscan.remediation_status`, `agentteams.vulnscan.review`, `agentteams.vulnscan.runtime_patch`, `agentteams.vulnscan.server_apply` |
 | `agentteams.vulnscan.executor` | `agentteams.cli.decision_log`, `agentteams.vulnscan.cargo_fix`, `agentteams.vulnscan.engine`, `agentteams.vulnscan.escalations`, `agentteams.vulnscan.executor_env`, `agentteams.vulnscan.executor_guard`, `agentteams.vulnscan.executor_pr`, `agentteams.vulnscan.executor_serve`, `agentteams.vulnscan.executor_supersede`, `agentteams.vulnscan.fix`, `agentteams.vulnscan.grant`, `agentteams.vulnscan.grant_v2`, `agentteams.vulnscan.handoff`, `agentteams.vulnscan.handoff_lapse`, `agentteams.vulnscan.image_fix`, `agentteams.vulnscan.ledger`, `agentteams.vulnscan.manifests`, `agentteams.vulnscan.notify`, `agentteams.vulnscan.npm_major`, `agentteams.vulnscan.open_prs`, `agentteams.vulnscan.ops`, `agentteams.vulnscan.paths`, `agentteams.vulnscan.repo_alias`, `agentteams.vulnscan.report_store`, `agentteams.vulnscan.retry_guard`, `agentteams.vulnscan.runtime_patch`, `agentteams.vulnscan.server_apply`, `agentteams.vulnscan.subproc_confine`, `agentteams.vulnscan.subproc_confine_ssh`, `agentteams.vulnscan.writer_prs` | `agentteams.vulnscan.__main__`, `agentteams.vulnscan.agent_run`, `agentteams.vulnscan.daily`, `agentteams.vulnscan.debrief`, `agentteams.vulnscan.effectiveness`, `agentteams.vulnscan.executor_guard`, `agentteams.vulnscan.executor_serve`, `agentteams.vulnscan.executor_supersede`, `agentteams.vulnscan.fix`, `agentteams.vulnscan.handoff`, `agentteams.vulnscan.handoff_lapse`, `agentteams.vulnscan.notes`, `agentteams.vulnscan.operator_cli`, `agentteams.vulnscan.publish`, `agentteams.vulnscan.runtime_patch`, `agentteams.vulnscan.scan_mirror`, `agentteams.vulnscan.server_apply`, `agentteams.vulnscan.worktree_fixes` |
 | `agentteams.vulnscan.executor_env` | `agentteams.vulnscan.paths` | `agentteams.vulnscan.cargo_fix`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.executor_pr`, `agentteams.vulnscan.fix`, `agentteams.vulnscan.handoff_lapse`, `agentteams.vulnscan.host_change`, `agentteams.vulnscan.open_prs`, `agentteams.vulnscan.runtime_patch`, `agentteams.vulnscan.server_apply`, `agentteams.vulnscan.writer_prs` |
@@ -512,7 +576,7 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.vulnscan.gateway_dialects` | — | `agentteams.model_providers._anthropic`, `agentteams.model_providers._common`, `agentteams.vulnscan.agent_drivers`, `agentteams.vulnscan.agent_upstreams`, `agentteams.vulnscan.gateway`, `agentteams.vulnscan.gateway_dlp`, `agentteams.vulnscan.selftest_canary`, `agentteams.wasm_agent.mediation`, `agentteams.wasm_agent.team` |
 | `agentteams.vulnscan.gateway_dlp` | `agentteams.vulnscan.gateway_dialects` | `agentteams.vulnscan.gateway`, `agentteams.vulnscan.gateway_context`, `agentteams.wasm_agent.launch`, `agentteams.wasm_agent.mediation` |
 | `agentteams.vulnscan.gateway_peer` | — | `agentteams.vulnscan.gateway` |
-| `agentteams.vulnscan.grant` | `agentteams.cli.operator_signing`, `agentteams.cli.signed_ledger`, `agentteams.mcp_direct_grants`, `agentteams.vulnscan.executor_guard`, `agentteams.vulnscan.grant_v2`, `agentteams.vulnscan.ops`, `agentteams.vulnscan.paths`, `agentteams.vulnscan.registry` | `agentteams.vulnscan.__main__`, `agentteams.vulnscan.coverage`, `agentteams.vulnscan.docker_readiness`, `agentteams.vulnscan.escalations`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.executor_guard`, `agentteams.vulnscan.executor_serve`, `agentteams.vulnscan.known`, `agentteams.vulnscan.known_report`, `agentteams.vulnscan.operator_cli`, `agentteams.vulnscan.project_cli`, `agentteams.vulnscan.publish`, `agentteams.vulnscan.registry`, `agentteams.vulnscan.remediation_status`, `agentteams.vulnscan.review`, `agentteams.vulnscan.runtime_patch`, `agentteams.vulnscan.server_apply` |
+| `agentteams.vulnscan.grant` | `agentteams.cli.operator_signing`, `agentteams.cli.signed_ledger`, `agentteams.user_verify_keys`, `agentteams.vulnscan.daily`, `agentteams.vulnscan.executor_guard`, `agentteams.vulnscan.grant_v2`, `agentteams.vulnscan.ops`, `agentteams.vulnscan.paths`, `agentteams.vulnscan.registry` | `agentteams.vulnscan.__main__`, `agentteams.vulnscan.coverage`, `agentteams.vulnscan.docker_readiness`, `agentteams.vulnscan.escalations`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.executor_guard`, `agentteams.vulnscan.executor_serve`, `agentteams.vulnscan.known`, `agentteams.vulnscan.known_report`, `agentteams.vulnscan.operator_cli`, `agentteams.vulnscan.project_cli`, `agentteams.vulnscan.publish`, `agentteams.vulnscan.registry`, `agentteams.vulnscan.remediation_status`, `agentteams.vulnscan.review`, `agentteams.vulnscan.runtime_patch`, `agentteams.vulnscan.server_apply` |
 | `agentteams.vulnscan.grant_v2` | `agentteams.vulnscan.host_plan` | `agentteams.vulnscan.executor`, `agentteams.vulnscan.executor_serve`, `agentteams.vulnscan.grant`, `agentteams.vulnscan.runtime_patch`, `agentteams.vulnscan.server_apply` |
 | `agentteams.vulnscan.handoff` | `agentteams.cli.management_directives`, `agentteams.launcher_lineage`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.handoff_lapse`, `agentteams.vulnscan.handoff_stale`, `agentteams.vulnscan.ledger`, `agentteams.vulnscan.paths`, `agentteams.vulnscan.project_policy` | `agentteams.vulnscan.__main__`, `agentteams.vulnscan.daily`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.handoff_lapse`, `agentteams.vulnscan.handoff_stale` |
 | `agentteams.vulnscan.handoff_lapse` | `agentteams.vulnscan.executor`, `agentteams.vulnscan.executor_env`, `agentteams.vulnscan.handoff`, `agentteams.vulnscan.ledger`, `agentteams.vulnscan.open_prs`, `agentteams.vulnscan.retry_guard` | `agentteams.vulnscan.executor`, `agentteams.vulnscan.handoff` |
@@ -522,12 +586,13 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.vulnscan.image_fix` | `agentteams.vulnscan.fix`, `agentteams.vulnscan.images`, `agentteams.vulnscan.manifests`, `agentteams.vulnscan.npm_ops`, `agentteams.vulnscan.open_prs`, `agentteams.vulnscan.project_policy`, `agentteams.vulnscan.report`, `agentteams.vulnscan.retry_guard`, `agentteams.vulnscan.runtimes`, `agentteams.vulnscan.versions` | `agentteams.vulnscan.executor`, `agentteams.vulnscan.fix` |
 | `agentteams.vulnscan.images` | `agentteams.vulnscan.manifests`, `agentteams.vulnscan.report`, `agentteams.vulnscan.runtimes` | `agentteams.vulnscan.engine`, `agentteams.vulnscan.fix`, `agentteams.vulnscan.image_fix` |
 | `agentteams.vulnscan.infra_retry` | `agentteams.vulnscan.daily`, `agentteams.vulnscan.docker_readiness`, `agentteams.vulnscan.paths`, `agentteams.vulnscan.report` | `agentteams.vulnscan.daily` |
+| `agentteams.vulnscan.kev` | `agentteams.vulnscan._http`, `agentteams.vulnscan.osv`, `agentteams.vulnscan.report` | `agentteams.vulnscan.__main__`, `agentteams.vulnscan.daily` |
 | `agentteams.vulnscan.known` | `agentteams.cli.effect_classifier`, `agentteams.cli.governance_targets`, `agentteams.cli.signed_ledger`, `agentteams.vulnscan.grant`, `agentteams.vulnscan.paths`, `agentteams.vulnscan.report` | `agentteams.vulnscan.known_cli`, `agentteams.vulnscan.known_report` |
 | `agentteams.vulnscan.known_cli` | `agentteams.vulnscan.known`, `agentteams.vulnscan.known_report`, `agentteams.vulnscan.notes`, `agentteams.vulnscan.operator_cli`, `agentteams.vulnscan.paths`, `agentteams.vulnscan.report` | `agentteams.vulnscan.__main__` |
 | `agentteams.vulnscan.known_report` | `agentteams.cli.decision_expiry`, `agentteams.cli.decision_log`, `agentteams.git_exec`, `agentteams.vulnscan.grant`, `agentteams.vulnscan.known`, `agentteams.vulnscan.osv`, `agentteams.vulnscan.report` | `agentteams.vulnscan.daily`, `agentteams.vulnscan.known_cli` |
 | `agentteams.vulnscan.ledger` | `agentteams.vulnscan.paths` | `agentteams.vulnscan.agent_run`, `agentteams.vulnscan.effectiveness`, `agentteams.vulnscan.escalations`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.executor_guard`, `agentteams.vulnscan.executor_serve`, `agentteams.vulnscan.executor_supersede`, `agentteams.vulnscan.handoff`, `agentteams.vulnscan.handoff_lapse`, `agentteams.vulnscan.handoff_stale`, `agentteams.vulnscan.project_cli`, `agentteams.vulnscan.publish`, `agentteams.vulnscan.review`, `agentteams.vulnscan.runtime_patch`, `agentteams.vulnscan.server_apply`, `agentteams.vulnscan.verify`, `agentteams.vulnscan.writer_prs` |
 | `agentteams.vulnscan.lockfiles` | — | `agentteams.vulnscan.fix`, `agentteams.vulnscan.manifests` |
-| `agentteams.vulnscan.manifests` | `agentteams.vulnscan.lockfiles`, `agentteams.vulnscan.npm_major`, `agentteams.vulnscan.versions` | `agentteams.vulnscan.cargo_fix`, `agentteams.vulnscan.checkout_freshness`, `agentteams.vulnscan.coverage`, `agentteams.vulnscan.daily`, `agentteams.vulnscan.engine`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.executor_guard`, `agentteams.vulnscan.fix`, `agentteams.vulnscan.image_fix`, `agentteams.vulnscan.images`, `agentteams.vulnscan.npm_groups`, `agentteams.vulnscan.npm_kept`, `agentteams.vulnscan.npm_ops`, `agentteams.vulnscan.worktree_fixes`, `agentteams.vulnscan.writer_prs` |
+| `agentteams.vulnscan.manifests` | `agentteams.vulnscan.lockfiles`, `agentteams.vulnscan.npm_major`, `agentteams.vulnscan.versions` | `agentteams.vulnscan.actions`, `agentteams.vulnscan.cargo_fix`, `agentteams.vulnscan.checkout_freshness`, `agentteams.vulnscan.coverage`, `agentteams.vulnscan.daily`, `agentteams.vulnscan.engine`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.executor_guard`, `agentteams.vulnscan.fix`, `agentteams.vulnscan.image_fix`, `agentteams.vulnscan.images`, `agentteams.vulnscan.npm_groups`, `agentteams.vulnscan.npm_kept`, `agentteams.vulnscan.npm_ops`, `agentteams.vulnscan.worktree_fixes`, `agentteams.vulnscan.writer_prs` |
 | `agentteams.vulnscan.mcp` | `agentteams.vulnscan.ops`, `agentteams.vulnscan.repo_alias`, `agentteams.vulnscan.report_store` | `agentteams.vulnscan.agent_drivers_codex`, `agentteams.vulnscan.agent_drivers_copilot`, `agentteams.vulnscan.executor_guard`, `agentteams.vulnscan.selftest_canary` |
 | `agentteams.vulnscan.merge_digest` | — | `agentteams.vulnscan.daily`, `agentteams.vulnscan.effectiveness` |
 | `agentteams.vulnscan.notes` | `agentteams.vulnscan.executor`, `agentteams.vulnscan.paths` | `agentteams.vulnscan.agent_run`, `agentteams.vulnscan.known_cli`, `agentteams.vulnscan.operator_cli`, `agentteams.vulnscan.review` |
@@ -540,7 +605,7 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.vulnscan.open_prs` | `agentteams.vulnscan.executor_env` | `agentteams.vulnscan.executor`, `agentteams.vulnscan.handoff_lapse`, `agentteams.vulnscan.image_fix`, `agentteams.vulnscan.writer_prs` |
 | `agentteams.vulnscan.operator_cli` | `agentteams.cli.decision_log`, `agentteams.vulnscan.daily`, `agentteams.vulnscan.debrief`, `agentteams.vulnscan.escalations`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.grant`, `agentteams.vulnscan.notes`, `agentteams.vulnscan.paths`, `agentteams.vulnscan.publish` | `agentteams.vulnscan.__main__`, `agentteams.vulnscan.known_cli` |
 | `agentteams.vulnscan.ops` | — | `agentteams.vulnscan.__main__`, `agentteams.vulnscan.effectiveness`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.executor_guard`, `agentteams.vulnscan.executor_serve`, `agentteams.vulnscan.executor_supersede`, `agentteams.vulnscan.grant`, `agentteams.vulnscan.mcp`, `agentteams.vulnscan.project_cli`, `agentteams.vulnscan.retry_guard` |
-| `agentteams.vulnscan.osv` | `agentteams.vulnscan._http`, `agentteams.vulnscan.cvss`, `agentteams.vulnscan.specifiers`, `agentteams.vulnscan.versions` | `agentteams.vulnscan.cargo_fix`, `agentteams.vulnscan.daily`, `agentteams.vulnscan.distro_verdict`, `agentteams.vulnscan.effectiveness`, `agentteams.vulnscan.engine`, `agentteams.vulnscan.fix`, `agentteams.vulnscan.known_report`, `agentteams.vulnscan.npm_ops`, `agentteams.vulnscan.offnpm_sources`, `agentteams.vulnscan.project_cli`, `agentteams.vulnscan.report`, `agentteams.vulnscan.writer_prs` |
+| `agentteams.vulnscan.osv` | `agentteams.vulnscan._http`, `agentteams.vulnscan.cvss`, `agentteams.vulnscan.specifiers`, `agentteams.vulnscan.versions` | `agentteams.vulnscan.cargo_fix`, `agentteams.vulnscan.daily`, `agentteams.vulnscan.distro_verdict`, `agentteams.vulnscan.effectiveness`, `agentteams.vulnscan.engine`, `agentteams.vulnscan.fix`, `agentteams.vulnscan.kev`, `agentteams.vulnscan.known_report`, `agentteams.vulnscan.npm_ops`, `agentteams.vulnscan.offnpm_sources`, `agentteams.vulnscan.project_cli`, `agentteams.vulnscan.report`, `agentteams.vulnscan.runtimes`, `agentteams.vulnscan.writer_prs` |
 | `agentteams.vulnscan.paths` | — | `agentteams.vulnscan.__main__`, `agentteams.vulnscan.agent_run`, `agentteams.vulnscan.daily`, `agentteams.vulnscan.debrief`, `agentteams.vulnscan.docker_readiness`, `agentteams.vulnscan.effectiveness`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.executor_env`, `agentteams.vulnscan.gateway_context`, `agentteams.vulnscan.grant`, `agentteams.vulnscan.handoff`, `agentteams.vulnscan.host_change`, `agentteams.vulnscan.infra_retry`, `agentteams.vulnscan.known`, `agentteams.vulnscan.known_cli`, `agentteams.vulnscan.ledger`, `agentteams.vulnscan.notes`, `agentteams.vulnscan.operator_cli`, `agentteams.vulnscan.project_cli`, `agentteams.vulnscan.publish`, `agentteams.vulnscan.registry`, `agentteams.vulnscan.retry_guard`, `agentteams.vulnscan.review`, `agentteams.vulnscan.runtime_patch`, `agentteams.vulnscan.scan_mirror`, `agentteams.vulnscan.schedule`, `agentteams.vulnscan.server_apply`, `agentteams.vulnscan.subproc_confine`, `agentteams.vulnscan.subproc_confine_ssh`, `agentteams.vulnscan.team_dir`, `agentteams.vulnscan.tools_image`, `agentteams.vulnscan.verify` |
 | `agentteams.vulnscan.private_sources` | — | `agentteams.vulnscan.engine`, `agentteams.vulnscan.fix` |
 | `agentteams.vulnscan.project_cli` | `agentteams.launcher_lineage`, `agentteams.vulnscan.coverage`, `agentteams.vulnscan.daily`, `agentteams.vulnscan.grant`, `agentteams.vulnscan.ledger`, `agentteams.vulnscan.ops`, `agentteams.vulnscan.osv`, `agentteams.vulnscan.paths`, `agentteams.vulnscan.project_policy`, `agentteams.vulnscan.registry`, `agentteams.vulnscan.report` | `agentteams.vulnscan.__main__` |
@@ -550,13 +615,13 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.vulnscan.remediation_report` | — | `agentteams.vulnscan.__main__` |
 | `agentteams.vulnscan.remediation_status` | `agentteams.vulnscan.docker_readiness`, `agentteams.vulnscan.escalations`, `agentteams.vulnscan.grant`, `agentteams.vulnscan.notify`, `agentteams.vulnscan.schedule`, `agentteams.vulnscan.subproc_confine` | `agentteams.vulnscan.daily` |
 | `agentteams.vulnscan.repo_alias` | — | `agentteams.vulnscan.daily`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.executor_guard`, `agentteams.vulnscan.mcp` |
-| `agentteams.vulnscan.report` | `agentteams.vulnscan`, `agentteams.vulnscan.osv`, `agentteams.vulnscan.versions` | `agentteams.vulnscan.__main__`, `agentteams.vulnscan.checkout_freshness`, `agentteams.vulnscan.coverage`, `agentteams.vulnscan.daily`, `agentteams.vulnscan.distro_verdict`, `agentteams.vulnscan.effectiveness`, `agentteams.vulnscan.engine`, `agentteams.vulnscan.image_fix`, `agentteams.vulnscan.images`, `agentteams.vulnscan.infra_retry`, `agentteams.vulnscan.known`, `agentteams.vulnscan.known_cli`, `agentteams.vulnscan.known_report`, `agentteams.vulnscan.project_cli`, `agentteams.vulnscan.review`, `agentteams.vulnscan.scan_mirror`, `agentteams.vulnscan.server_fixplan`, `agentteams.vulnscan.verify` |
+| `agentteams.vulnscan.report` | `agentteams.vulnscan`, `agentteams.vulnscan.osv`, `agentteams.vulnscan.versions` | `agentteams.vulnscan.__main__`, `agentteams.vulnscan.actions`, `agentteams.vulnscan.checkout_freshness`, `agentteams.vulnscan.coverage`, `agentteams.vulnscan.daily`, `agentteams.vulnscan.distro_verdict`, `agentteams.vulnscan.effectiveness`, `agentteams.vulnscan.engine`, `agentteams.vulnscan.image_fix`, `agentteams.vulnscan.images`, `agentteams.vulnscan.infra_retry`, `agentteams.vulnscan.kev`, `agentteams.vulnscan.known`, `agentteams.vulnscan.known_cli`, `agentteams.vulnscan.known_report`, `agentteams.vulnscan.project_cli`, `agentteams.vulnscan.review`, `agentteams.vulnscan.scan_mirror`, `agentteams.vulnscan.server_fixplan`, `agentteams.vulnscan.verify` |
 | `agentteams.vulnscan.report_store` | `agentteams.vulnscan.agent_run` | `agentteams.vulnscan.agent_run`, `agentteams.vulnscan.daily`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.mcp`, `agentteams.vulnscan.review`, `agentteams.vulnscan.run_records` |
 | `agentteams.vulnscan.retry_guard` | `agentteams.vulnscan.daily`, `agentteams.vulnscan.engine`, `agentteams.vulnscan.ops`, `agentteams.vulnscan.paths` | `agentteams.vulnscan.effectiveness`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.executor_guard`, `agentteams.vulnscan.executor_serve`, `agentteams.vulnscan.handoff_lapse`, `agentteams.vulnscan.image_fix` |
 | `agentteams.vulnscan.review` | `agentteams.vulnscan.agent_settings`, `agentteams.vulnscan.coverage`, `agentteams.vulnscan.daily`, `agentteams.vulnscan.escalations`, `agentteams.vulnscan.gateway_context`, `agentteams.vulnscan.grant`, `agentteams.vulnscan.ledger`, `agentteams.vulnscan.notes`, `agentteams.vulnscan.paths`, `agentteams.vulnscan.publish`, `agentteams.vulnscan.report`, `agentteams.vulnscan.report_store`, `agentteams.vulnscan.run_records`, `agentteams.vulnscan.subproc_confine` | `agentteams.vulnscan.__main__`, `agentteams.vulnscan.daily` |
 | `agentteams.vulnscan.run_records` | `agentteams.vulnscan.report_store` | `agentteams.vulnscan.agent_run`, `agentteams.vulnscan.review` |
 | `agentteams.vulnscan.runtime_patch` | `agentteams.vulnscan.engine`, `agentteams.vulnscan.escalations`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.executor_env`, `agentteams.vulnscan.grant`, `agentteams.vulnscan.grant_v2`, `agentteams.vulnscan.host_plan`, `agentteams.vulnscan.ledger`, `agentteams.vulnscan.paths`, `agentteams.vulnscan.runtimes` | `agentteams.vulnscan.executor`, `agentteams.vulnscan.host_change` |
-| `agentteams.vulnscan.runtimes` | `agentteams.vulnscan._http`, `agentteams.vulnscan.versions` | `agentteams.vulnscan.engine`, `agentteams.vulnscan.image_fix`, `agentteams.vulnscan.images`, `agentteams.vulnscan.runtime_patch` |
+| `agentteams.vulnscan.runtimes` | `agentteams.vulnscan._http`, `agentteams.vulnscan.osv`, `agentteams.vulnscan.versions` | `agentteams.vulnscan.engine`, `agentteams.vulnscan.image_fix`, `agentteams.vulnscan.images`, `agentteams.vulnscan.runtime_patch` |
 | `agentteams.vulnscan.scan_mirror` | `agentteams.atomicio`, `agentteams.gitdirs`, `agentteams.vulnscan.engine`, `agentteams.vulnscan.executor`, `agentteams.vulnscan.fix`, `agentteams.vulnscan.paths`, `agentteams.vulnscan.report` | `agentteams.vulnscan.daily`, `agentteams.vulnscan.verify` |
 | `agentteams.vulnscan.schedule` | `agentteams.vulnscan.paths` | `agentteams.vulnscan.__main__`, `agentteams.vulnscan.remediation_status` |
 | `agentteams.vulnscan.selftest_canary` | `agentteams.vulnscan.gateway_dialects`, `agentteams.vulnscan.mcp` | `agentteams.vulnscan.selftest_cli` |
@@ -598,7 +663,7 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.wasm_session` | `agentteams`, `agentteams._sandbox_profiles`, `agentteams._wasm_session_bench`, `agentteams.update_lock`, `agentteams.wasm_exec`, `agentteams.wasm_runtime` | `agentteams._wasm_session_bench` |
 | `agentteams.whole_body_migration` | `agentteams.fence_twins`, `agentteams.fences`, `agentteams.scan`, `agentteams.unfenced`, `agentteams.user_regions` | `agentteams.fences`, `agentteams.fleet` |
 | `agentteams.write_policy` | — | `agentteams.agent_runtime`, `agentteams.analyze`, `agentteams.audit_agent_contract`, `agentteams.cli.artifacts`, `agentteams.cli.generate`, `agentteams.cli.render_pipeline`, `agentteams.cli.standalone_modes`, `agentteams.frameworks._claude_model`, `agentteams.frameworks._codex_role_gate_emit`, `agentteams.frameworks._codex_wasm_gate`, `agentteams.frameworks.claude`, `agentteams.frameworks.goose`, `agentteams.frameworks.goose_recipe_grants`, `agentteams.interop`, `agentteams.interop_grant_check`, `agentteams.interop_write_policy`, `agentteams.mcp_detect`, `agentteams.wasm_enforcement` |
-| `agentteams.yaml_frontmatter` | — | `agentteams.adopted_agents`, `agentteams.bridge_sources`, `agentteams.canonical`, `agentteams.capability_map`, `agentteams.cli.adopt_only`, `agentteams.copilot_body_limit`, `agentteams.doctor`, `agentteams.frameworks._claude_model`, `agentteams.frameworks.agents_md`, `agentteams.frameworks.base`, `agentteams.frameworks.claude`, `agentteams.frameworks.codex`, `agentteams.frameworks.copilot_cli`, `agentteams.frameworks.copilot_vscode`, `agentteams.frameworks.goose_recipe_emit`, `agentteams.frameworks.grok`, `agentteams.frameworks.wasm`, `agentteams.front_matter_reconcile`, `agentteams.graph_inputs`, `agentteams.interop`, `agentteams.interop_grant_check`, `agentteams.interop_helpers` |
+| `agentteams.yaml_frontmatter` | — | `agentteams.adopted_agents`, `agentteams.bridge_sources`, `agentteams.canonical`, `agentteams.capability_map`, `agentteams.cli.adopt_only`, `agentteams.copilot_body_limit`, `agentteams.doctor`, `agentteams.frameworks._claude_model`, `agentteams.frameworks.agents_md`, `agentteams.frameworks.antigravity`, `agentteams.frameworks.base`, `agentteams.frameworks.claude`, `agentteams.frameworks.codex`, `agentteams.frameworks.copilot_cli`, `agentteams.frameworks.copilot_vscode`, `agentteams.frameworks.goose_recipe_emit`, `agentteams.frameworks.grok`, `agentteams.frameworks.wasm`, `agentteams.front_matter_reconcile`, `agentteams.graph_inputs`, `agentteams.interop`, `agentteams.interop_grant_check`, `agentteams.interop_helpers` |
 
 ---
 
@@ -606,7 +671,7 @@ Every module, coloured by package (full adjacency in the table below).
 
 Third-party (non-stdlib) top-level packages imported by the mapped package:
 
-`PIL`, `cryptography`, `cv2`, `httpx`, `jsonschema`, `numpy`, `playwright`, `pypdf`, `pytesseract`, `referencing`, `yaml`
+`PIL`, `_term_text`, `cryptography`, `cv2`, `httpx`, `jsonschema`, `numpy`, `playwright`, `pypdf`, `pytesseract`, `referencing`, `yaml`
 
 **Repo-local (outside the mapped package):** `build_team`
 
@@ -807,12 +872,153 @@ digraph "agentteams architecture" {
       "external": [],
       "repo_local": []
     },
+    "agentteams._bus_db": {
+      "package": "agentteams",
+      "path": "agentteams/_bus_db.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._bus_db_schema",
+        "agentteams._coord_backend",
+        "agentteams._coord_bus",
+        "agentteams._coord_team_discovery",
+        "agentteams._local_db",
+        "agentteams.coord"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams._bus_db_schema": {
+      "package": "agentteams",
+      "path": "agentteams/_bus_db_schema.py",
+      "is_package": false,
+      "imports_internal": [],
+      "external": [],
+      "repo_local": []
+    },
     "agentteams._bwrap_survivors": {
       "package": "agentteams",
       "path": "agentteams/_bwrap_survivors.py",
       "is_package": false,
       "imports_internal": [
         "agentteams._sandbox_profiles"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams._coord_backend": {
+      "package": "agentteams",
+      "path": "agentteams/_coord_backend.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._bus_db",
+        "agentteams._coord_bus",
+        "agentteams._coord_team_discovery",
+        "agentteams.atomicio",
+        "agentteams.coord",
+        "agentteams.sandbox_handoff"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams._coord_bus": {
+      "package": "agentteams",
+      "path": "agentteams/_coord_bus.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._coord_backend",
+        "agentteams._coord_crypto",
+        "agentteams.atomicio",
+        "agentteams.coord"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams._coord_crypto": {
+      "package": "agentteams",
+      "path": "agentteams/_coord_crypto.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.atomicio",
+        "agentteams.coord"
+      ],
+      "external": [
+        "cryptography"
+      ],
+      "repo_local": []
+    },
+    "agentteams._coord_dispatch": {
+      "package": "agentteams",
+      "path": "agentteams/_coord_dispatch.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._coord_backend",
+        "agentteams._coord_bus",
+        "agentteams._coord_crypto",
+        "agentteams._coord_team_discovery",
+        "agentteams.atomicio",
+        "agentteams.cli.management_directives",
+        "agentteams.coord"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams._coord_fleet": {
+      "package": "agentteams",
+      "path": "agentteams/_coord_fleet.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._coord_backend",
+        "agentteams._coord_team_discovery",
+        "agentteams.coord_daemon"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams._coord_postprod_validate": {
+      "package": "agentteams",
+      "path": "agentteams/_coord_postprod_validate.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._coord_backend",
+        "agentteams._coord_bus",
+        "agentteams._coord_crypto",
+        "agentteams._coord_stale_watchdog",
+        "agentteams._coord_threads",
+        "agentteams.coord_daemon",
+        "agentteams.mcp_servers._coord_tools",
+        "agentteams.mcp_servers.coord"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams._coord_stale_watchdog": {
+      "package": "agentteams",
+      "path": "agentteams/_coord_stale_watchdog.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._coord_backend",
+        "agentteams._coord_bus",
+        "agentteams._coord_threads",
+        "agentteams.coord_daemon"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams._coord_team_discovery": {
+      "package": "agentteams",
+      "path": "agentteams/_coord_team_discovery.py",
+      "is_package": false,
+      "imports_internal": [],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams._coord_threads": {
+      "package": "agentteams",
+      "path": "agentteams/_coord_threads.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._coord_backend",
+        "agentteams._coord_bus"
       ],
       "external": [],
       "repo_local": []
@@ -911,9 +1117,27 @@ digraph "agentteams architecture" {
       "external": [],
       "repo_local": []
     },
+    "agentteams._hardening_merge": {
+      "package": "agentteams",
+      "path": "agentteams/_hardening_merge.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.frameworks.goose_recipe_merge"
+      ],
+      "external": [],
+      "repo_local": []
+    },
     "agentteams._hook_python": {
       "package": "agentteams",
       "path": "agentteams/_hook_python.py",
+      "is_package": false,
+      "imports_internal": [],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams._ide_launcher": {
+      "package": "agentteams",
+      "path": "agentteams/_ide_launcher.py",
       "is_package": false,
       "imports_internal": [],
       "external": [],
@@ -942,11 +1166,33 @@ digraph "agentteams architecture" {
       "external": [],
       "repo_local": []
     },
+    "agentteams._local_db": {
+      "package": "agentteams",
+      "path": "agentteams/_local_db.py",
+      "is_package": false,
+      "imports_internal": [],
+      "external": [],
+      "repo_local": []
+    },
     "agentteams._makefile_screen": {
       "package": "agentteams",
       "path": "agentteams/_makefile_screen.py",
       "is_package": false,
       "imports_internal": [],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams._retrieval_carry": {
+      "package": "agentteams",
+      "path": "agentteams/_retrieval_carry.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.fence_baseline",
+        "agentteams.fences",
+        "agentteams.project_text_carry",
+        "agentteams.scan",
+        "agentteams.user_regions"
+      ],
       "external": [],
       "repo_local": []
     },
@@ -966,6 +1212,14 @@ digraph "agentteams architecture" {
       "external": [],
       "repo_local": []
     },
+    "agentteams._schema_redos": {
+      "package": "agentteams",
+      "path": "agentteams/_schema_redos.py",
+      "is_package": false,
+      "imports_internal": [],
+      "external": [],
+      "repo_local": []
+    },
     "agentteams._term_text": {
       "package": "agentteams",
       "path": "agentteams/_term_text.py",
@@ -977,6 +1231,14 @@ digraph "agentteams architecture" {
     "agentteams._utils": {
       "package": "agentteams",
       "path": "agentteams/_utils.py",
+      "is_package": false,
+      "imports_internal": [],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams._ux_auditor": {
+      "package": "agentteams",
+      "path": "agentteams/_ux_auditor.py",
       "is_package": false,
       "imports_internal": [],
       "external": [],
@@ -1022,6 +1284,7 @@ digraph "agentteams architecture" {
       "path": "agentteams/adopted_agents.py",
       "is_package": false,
       "imports_internal": [
+        "agentteams.manifest_format",
         "agentteams.yaml_frontmatter"
       ],
       "external": [],
@@ -1078,13 +1341,17 @@ digraph "agentteams architecture" {
       "is_package": false,
       "imports_internal": [
         "agentteams._utils",
+        "agentteams._ux_auditor",
         "agentteams.adopted_agents",
         "agentteams.agent_refactor_codes",
         "agentteams.agent_runtime",
         "agentteams.analyze_tools",
         "agentteams.branch_model",
+        "agentteams.control_plane_field",
+        "agentteams.coord",
         "agentteams.frameworks._goose_egress",
         "agentteams.frameworks.canonical_paths",
+        "agentteams.frameworks.registry",
         "agentteams.github_management",
         "agentteams.host_features",
         "agentteams.manifest_format",
@@ -1361,7 +1628,9 @@ digraph "agentteams architecture" {
       "package": "agentteams",
       "path": "agentteams/budget.py",
       "is_package": false,
-      "imports_internal": [],
+      "imports_internal": [
+        "agentteams.rules_projection"
+      ],
       "external": [],
       "repo_local": []
     },
@@ -1539,10 +1808,13 @@ digraph "agentteams architecture" {
         "agentteams.cli.commands",
         "agentteams.cli.decision_log_migrate",
         "agentteams.cli.dev_merge_commands",
+        "agentteams.cli.enable_coord",
         "agentteams.cli.generate",
         "agentteams.cli.goose_switch",
         "agentteams.cli.json_mode",
         "agentteams.cli.key_retirement_verb",
+        "agentteams.cli.knowledge_switch",
+        "agentteams.cli.managed_merge_commands",
         "agentteams.cli.mcp_grant_commands",
         "agentteams.cli.package_switch",
         "agentteams.cli.parser",
@@ -1556,6 +1828,8 @@ digraph "agentteams architecture" {
         "agentteams.cli.toolchain_group_commands",
         "agentteams.cli.wasm_agent_commands",
         "agentteams.cli.wasm_commands",
+        "agentteams.coord",
+        "agentteams.coord_dashboard",
         "agentteams.doctor",
         "agentteams.fence_inject",
         "agentteams.fleet",
@@ -1563,11 +1837,13 @@ digraph "agentteams architecture" {
         "agentteams.frameworks.registry",
         "agentteams.git_hooks",
         "agentteams.host_features",
+        "agentteams.ide_overlays",
         "agentteams.ingest",
         "agentteams.interop_write_policy",
         "agentteams.mcp_need_report",
         "agentteams.mcp_servers",
         "agentteams.memory_index_surfaces",
+        "agentteams.orphan_fences",
         "agentteams.signing_switch",
         "agentteams.vulnscan.project_policy"
       ],
@@ -1761,7 +2037,8 @@ digraph "agentteams architecture" {
       "path": "agentteams/cli/decision_chain.py",
       "is_package": false,
       "imports_internal": [
-        "agentteams.cli.decision_log"
+        "agentteams.cli.decision_log",
+        "agentteams.cli.decision_uses"
       ],
       "external": [],
       "repo_local": []
@@ -1794,6 +2071,7 @@ digraph "agentteams architecture" {
         "agentteams.cli.decision_expiry",
         "agentteams.cli.decision_lineage",
         "agentteams.cli.decision_text",
+        "agentteams.cli.decision_uses",
         "agentteams.cli.effect_classifier",
         "agentteams.cli.gates_only",
         "agentteams.cli.grants",
@@ -1814,6 +2092,7 @@ digraph "agentteams architecture" {
         "agentteams.backup",
         "agentteams.cli.action_ids",
         "agentteams.cli.decision_log",
+        "agentteams.cli.decision_uses",
         "agentteams.cli.json_mode",
         "agentteams.cli.output_target",
         "agentteams.frameworks.registry",
@@ -1833,23 +2112,33 @@ digraph "agentteams architecture" {
       "external": [],
       "repo_local": []
     },
+    "agentteams.cli.decision_uses": {
+      "package": "agentteams.cli",
+      "path": "agentteams/cli/decision_uses.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.cli.decision_authors",
+        "agentteams.cli.decision_chain",
+        "agentteams.cli.decision_log",
+        "agentteams.governance_logs"
+      ],
+      "external": [],
+      "repo_local": []
+    },
     "agentteams.cli.dev_merge": {
       "package": "agentteams.cli",
       "path": "agentteams/cli/dev_merge.py",
       "is_package": false,
       "imports_internal": [
         "agentteams.branch_model",
-        "agentteams.cli.decision_log",
         "agentteams.cli.dev_merge_release",
         "agentteams.cli.exception_registry",
         "agentteams.cli.governance_targets",
-        "agentteams.cli.operator_signing",
         "agentteams.cli.security_gate",
-        "agentteams.cli.signed_ledger",
+        "agentteams.cli.signed_authorization",
         "agentteams.cli.toolchain_group",
         "agentteams.integrity",
-        "agentteams.manifest_format",
-        "agentteams.update_lock"
+        "agentteams.manifest_format"
       ],
       "external": [],
       "repo_local": []
@@ -1892,6 +2181,16 @@ digraph "agentteams architecture" {
         "agentteams.cli.governance_targets",
         "agentteams.cli.management_directives",
         "agentteams.cli.sandbox_effects"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.cli.enable_coord": {
+      "package": "agentteams.cli",
+      "path": "agentteams/cli/enable_coord.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._coord_team_discovery"
       ],
       "external": [],
       "repo_local": []
@@ -2158,7 +2457,49 @@ digraph "agentteams architecture" {
         "agentteams.cli.operator_signing",
         "agentteams.cli.sign_decision_refusals",
         "agentteams.cli.signed_ledger",
-        "agentteams.cli.toolchain_group"
+        "agentteams.cli.toolchain_group",
+        "agentteams.user_verify_keys"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.cli.knowledge_switch": {
+      "package": "agentteams.cli",
+      "path": "agentteams/cli/knowledge_switch.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.knowledge_refresh",
+        "agentteams.knowledge_report",
+        "agentteams.knowledge_session"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.cli.managed_merge": {
+      "package": "agentteams.cli",
+      "path": "agentteams/cli/managed_merge.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.cli.decision_authors",
+        "agentteams.cli.decision_expiry",
+        "agentteams.cli.decision_log",
+        "agentteams.cli.dev_merge",
+        "agentteams.cli.security_gate",
+        "agentteams.cli.signed_authorization",
+        "agentteams.cli.toolchain_group",
+        "agentteams.manifest_format"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.cli.managed_merge_commands": {
+      "package": "agentteams.cli",
+      "path": "agentteams/cli/managed_merge_commands.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.cli.commands_output",
+        "agentteams.cli.managed_merge",
+        "agentteams.cli.toolchain_group_commands"
       ],
       "external": [],
       "repo_local": []
@@ -2186,7 +2527,18 @@ digraph "agentteams architecture" {
         "agentteams.cli.operator_signing",
         "agentteams.ingest",
         "agentteams.mcp_direct_grants",
-        "agentteams.proposal_policy"
+        "agentteams.proposal_policy",
+        "agentteams.user_verify_keys"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.cli.merge_authorization_switch": {
+      "package": "agentteams.cli",
+      "path": "agentteams/cli/merge_authorization_switch.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.cli.dev_merge_switch"
       ],
       "external": [],
       "repo_local": []
@@ -2226,6 +2578,7 @@ digraph "agentteams architecture" {
         "agentteams.cli.effect_classifier",
         "agentteams.cli.grants",
         "agentteams.cli.key_retirement",
+        "agentteams.cli.managed_merge",
         "agentteams.cli.sign_decision_refusals",
         "agentteams.cli.signed_ledger",
         "agentteams.cli.signer_location",
@@ -2295,10 +2648,11 @@ digraph "agentteams architecture" {
         "agentteams.cli.agent_runtime_switch",
         "agentteams.cli.backup_switch",
         "agentteams.cli.branch_switch",
-        "agentteams.cli.dev_merge_switch",
         "agentteams.cli.fleet_switch",
         "agentteams.cli.goose_switch",
         "agentteams.cli.key_retirement_verb",
+        "agentteams.cli.knowledge_switch",
+        "agentteams.cli.merge_authorization_switch",
         "agentteams.cli.package_switch",
         "agentteams.cli.parser_validate",
         "agentteams.cli.sync_switch",
@@ -2317,6 +2671,7 @@ digraph "agentteams architecture" {
       "imports_internal": [
         "agentteams.cli.agent_doc_sync_switch",
         "agentteams.cli.branch_switch",
+        "agentteams.cli.knowledge_switch",
         "agentteams.cli.routing_at_risk"
       ],
       "external": [],
@@ -2436,6 +2791,7 @@ digraph "agentteams architecture" {
       "imports_internal": [
         "agentteams.cli.action_ids",
         "agentteams.cli.decision_log",
+        "agentteams.cli.decision_uses",
         "agentteams.cli.effect_classifier",
         "agentteams.cli.exception_registry",
         "agentteams.cli.s10_exempt_gate",
@@ -2483,6 +2839,7 @@ digraph "agentteams architecture" {
       "imports_internal": [
         "agentteams.cli.decision_expiry",
         "agentteams.cli.decision_log",
+        "agentteams.cli.decision_uses",
         "agentteams.cli.effect_classifier",
         "agentteams.cli.exception_registry",
         "agentteams.cli.sandbox_effects",
@@ -2515,8 +2872,10 @@ digraph "agentteams architecture" {
         "agentteams.cli.action_ids",
         "agentteams.cli.decision_expiry",
         "agentteams.cli.decision_log",
+        "agentteams.cli.decision_uses",
         "agentteams.cli.gates_only",
-        "agentteams.cli.signed_ledger"
+        "agentteams.cli.signed_ledger",
+        "agentteams.cli.waiver_anchor"
       ],
       "external": [],
       "repo_local": []
@@ -2530,6 +2889,23 @@ digraph "agentteams architecture" {
         "agentteams.cli.decision_expiry",
         "agentteams.cli.decision_log",
         "agentteams.cli.exception_registry"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.cli.signed_authorization": {
+      "package": "agentteams.cli",
+      "path": "agentteams/cli/signed_authorization.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.cli.decision_log",
+        "agentteams.cli.exception_registry",
+        "agentteams.cli.governance_targets",
+        "agentteams.cli.operator_signing",
+        "agentteams.cli.signed_ledger",
+        "agentteams.cli.toolchain_group",
+        "agentteams.cli.trust_root_base",
+        "agentteams.update_lock"
       ],
       "external": [],
       "repo_local": []
@@ -2632,6 +3008,7 @@ digraph "agentteams architecture" {
         "agentteams.cli.governance_targets",
         "agentteams.cli.operator_signing",
         "agentteams.cli.security_gate",
+        "agentteams.cli.signed_authorization",
         "agentteams.cli.signed_ledger",
         "agentteams.manifest_format"
       ],
@@ -2653,6 +3030,17 @@ digraph "agentteams architecture" {
       "external": [],
       "repo_local": []
     },
+    "agentteams.cli.trust_root_base": {
+      "package": "agentteams.cli",
+      "path": "agentteams/cli/trust_root_base.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.git_exec",
+        "agentteams.ref_branch"
+      ],
+      "external": [],
+      "repo_local": []
+    },
     "agentteams.cli.update_notices": {
       "package": "agentteams.cli",
       "path": "agentteams/cli/update_notices.py",
@@ -2661,6 +3049,17 @@ digraph "agentteams architecture" {
         "agentteams.cli.routing_at_risk",
         "agentteams.drift",
         "agentteams.fence_baseline"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.cli.waiver_anchor": {
+      "package": "agentteams.cli",
+      "path": "agentteams/cli/waiver_anchor.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.cli.decision_chain",
+        "agentteams.cli.security_gate"
       ],
       "external": [],
       "repo_local": []
@@ -2838,6 +3237,11 @@ digraph "agentteams architecture" {
         "agentteams.collab_watch.install",
         "agentteams.collab_watch.outputs",
         "agentteams.collab_watch.poll",
+        "agentteams.collab_watch.publish",
+        "agentteams.collab_watch.respond",
+        "agentteams.collab_watch.review_gate",
+        "agentteams.collab_watch.reviewer",
+        "agentteams.collab_watch.selftest",
         "agentteams.collab_watch.send",
         "agentteams.collab_watch.snapshot",
         "agentteams.collab_watch.state"
@@ -2859,6 +3263,7 @@ digraph "agentteams architecture" {
       "is_package": false,
       "imports_internal": [
         "agentteams.atomicio",
+        "agentteams.collab_watch.providers",
         "agentteams.gitdirs",
         "agentteams.scan"
       ],
@@ -2914,11 +3319,28 @@ digraph "agentteams architecture" {
         "agentteams.collab_watch.config",
         "agentteams.collab_watch.pins",
         "agentteams.collab_watch.proc",
+        "agentteams.collab_watch.respond_install",
+        "agentteams.collab_watch.review_install",
         "agentteams.collab_watch.sanitize",
         "agentteams.collab_watch.snapshot",
         "agentteams.collab_watch.state",
         "agentteams.collab_watch.terminal",
-        "agentteams.collab_watch.units"
+        "agentteams.collab_watch.units",
+        "agentteams.collab_watch.wheel_record"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.collab_watch.keystore": {
+      "package": "agentteams.collab_watch",
+      "path": "agentteams/collab_watch/keystore.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.collab_watch.budget",
+        "agentteams.collab_watch.pins",
+        "agentteams.collab_watch.proc",
+        "agentteams.collab_watch.providers",
+        "agentteams.collab_watch.terminal"
       ],
       "external": [],
       "repo_local": []
@@ -2964,6 +3386,7 @@ digraph "agentteams architecture" {
         "agentteams.collab_watch.clock",
         "agentteams.collab_watch.fetch",
         "agentteams.collab_watch.outputs",
+        "agentteams.collab_watch.respond",
         "agentteams.collab_watch.sanitize",
         "agentteams.collab_watch.state"
       ],
@@ -2982,11 +3405,174 @@ digraph "agentteams architecture" {
       "external": [],
       "repo_local": []
     },
+    "agentteams.collab_watch.providers": {
+      "package": "agentteams.collab_watch",
+      "path": "agentteams/collab_watch/providers.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._wasm_pin_update"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.collab_watch.publish": {
+      "package": "agentteams.collab_watch",
+      "path": "agentteams/collab_watch/publish.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.atomicio",
+        "agentteams.cli.collab_send_gate",
+        "agentteams.collab_watch.activity",
+        "agentteams.collab_watch.budget",
+        "agentteams.collab_watch.clock",
+        "agentteams.collab_watch.drafts",
+        "agentteams.collab_watch.fetch",
+        "agentteams.collab_watch.proc",
+        "agentteams.collab_watch.publish_git",
+        "agentteams.collab_watch.sanitize",
+        "agentteams.collab_watch.state",
+        "agentteams.collab_watch.terminal",
+        "agentteams.collab_watch.workspace",
+        "agentteams.collab_watch.writes",
+        "agentteams.user_verify_keys"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.collab_watch.publish_git": {
+      "package": "agentteams.collab_watch",
+      "path": "agentteams/collab_watch/publish_git.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.collab_watch.budget",
+        "agentteams.collab_watch.config",
+        "agentteams.collab_watch.pins",
+        "agentteams.collab_watch.proc",
+        "agentteams.collab_watch.sanitize",
+        "agentteams.collab_watch.workspace",
+        "agentteams.scan"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.collab_watch.respond": {
+      "package": "agentteams.collab_watch",
+      "path": "agentteams/collab_watch/respond.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.cli.collab_send_gate",
+        "agentteams.cli.decision_log",
+        "agentteams.cli.dev_merge",
+        "agentteams.collab_watch.budget",
+        "agentteams.collab_watch.clock",
+        "agentteams.collab_watch.config",
+        "agentteams.collab_watch.proc",
+        "agentteams.collab_watch.publish",
+        "agentteams.collab_watch.state",
+        "agentteams.collab_watch.workspace"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.collab_watch.respond_install": {
+      "package": "agentteams.collab_watch",
+      "path": "agentteams/collab_watch/respond_install.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.cli.collab_send_gate",
+        "agentteams.cli.decision_log",
+        "agentteams.collab_watch.budget",
+        "agentteams.collab_watch.config",
+        "agentteams.collab_watch.pins",
+        "agentteams.collab_watch.proc",
+        "agentteams.collab_watch.respond"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.collab_watch.review_child": {
+      "package": "agentteams.collab_watch",
+      "path": "agentteams/collab_watch/review_child.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams",
+        "agentteams._sandbox_profiles",
+        "agentteams.collab_watch.proc",
+        "agentteams.collab_watch.providers",
+        "agentteams.ollama_filter"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.collab_watch.review_gate": {
+      "package": "agentteams.collab_watch",
+      "path": "agentteams/collab_watch/review_gate.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._sandbox_profiles",
+        "agentteams.atomicio",
+        "agentteams.collab_watch.budget",
+        "agentteams.collab_watch.keystore",
+        "agentteams.collab_watch.proc",
+        "agentteams.collab_watch.providers",
+        "agentteams.collab_watch.review_child",
+        "agentteams.collab_watch.sanitize"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.collab_watch.review_install": {
+      "package": "agentteams.collab_watch",
+      "path": "agentteams/collab_watch/review_install.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.collab_watch.keystore",
+        "agentteams.collab_watch.pins",
+        "agentteams.collab_watch.proc",
+        "agentteams.collab_watch.providers"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.collab_watch.reviewer": {
+      "package": "agentteams.collab_watch",
+      "path": "agentteams/collab_watch/reviewer.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.cli.collab_send_gate",
+        "agentteams.collab_watch.budget",
+        "agentteams.collab_watch.providers",
+        "agentteams.collab_watch.review_child",
+        "agentteams.collab_watch.review_gate",
+        "agentteams.collab_watch.sanitize",
+        "agentteams.collab_watch.state",
+        "agentteams.scan"
+      ],
+      "external": [],
+      "repo_local": []
+    },
     "agentteams.collab_watch.sanitize": {
       "package": "agentteams.collab_watch",
       "path": "agentteams/collab_watch/sanitize.py",
       "is_package": false,
       "imports_internal": [],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.collab_watch.selftest": {
+      "package": "agentteams.collab_watch",
+      "path": "agentteams/collab_watch/selftest.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.collab_watch.budget",
+        "agentteams.collab_watch.keystore",
+        "agentteams.collab_watch.proc",
+        "agentteams.collab_watch.providers",
+        "agentteams.collab_watch.review_child",
+        "agentteams.collab_watch.review_gate",
+        "agentteams.collab_watch.reviewer",
+        "agentteams.collab_watch.state"
+      ],
       "external": [],
       "repo_local": []
     },
@@ -3049,6 +3635,28 @@ digraph "agentteams architecture" {
       "external": [],
       "repo_local": []
     },
+    "agentteams.collab_watch.wheel_record": {
+      "package": "agentteams.collab_watch",
+      "path": "agentteams/collab_watch/wheel_record.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.collab_watch.snapshot"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.collab_watch.workspace": {
+      "package": "agentteams.collab_watch",
+      "path": "agentteams/collab_watch/workspace.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.collab_watch.budget",
+        "agentteams.collab_watch.pins",
+        "agentteams.collab_watch.proc"
+      ],
+      "external": [],
+      "repo_local": []
+    },
     "agentteams.collab_watch.writes": {
       "package": "agentteams.collab_watch",
       "path": "agentteams/collab_watch/writes.py",
@@ -3076,6 +3684,17 @@ digraph "agentteams architecture" {
       "external": [],
       "repo_local": []
     },
+    "agentteams.control_plane_field": {
+      "package": "agentteams",
+      "path": "agentteams/control_plane_field.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.host_features",
+        "agentteams.sandbox_state"
+      ],
+      "external": [],
+      "repo_local": []
+    },
     "agentteams.control_plane_io": {
       "package": "agentteams",
       "path": "agentteams/control_plane_io.py",
@@ -3099,6 +3718,63 @@ digraph "agentteams architecture" {
         "agentteams.interop_helpers",
         "agentteams.interop_write_policy",
         "agentteams.wasm_enforcement"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.coord": {
+      "package": "agentteams",
+      "path": "agentteams/coord.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._coord_backend",
+        "agentteams._coord_bus",
+        "agentteams._coord_crypto",
+        "agentteams._coord_dispatch",
+        "agentteams._coord_fleet",
+        "agentteams._coord_team_discovery",
+        "agentteams.atomicio",
+        "agentteams.sandbox_handoff"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.coord_agy_hook": {
+      "package": "agentteams",
+      "path": "agentteams/coord_agy_hook.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._coord_dispatch",
+        "agentteams._coord_team_discovery"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.coord_daemon": {
+      "package": "agentteams",
+      "path": "agentteams/coord_daemon.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._coord_backend",
+        "agentteams._coord_bus",
+        "agentteams._coord_dispatch",
+        "agentteams._coord_stale_watchdog",
+        "agentteams._coord_team_discovery",
+        "agentteams._coord_threads"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.coord_dashboard": {
+      "package": "agentteams",
+      "path": "agentteams/coord_dashboard.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._coord_backend",
+        "agentteams._coord_bus",
+        "agentteams._coord_team_discovery",
+        "agentteams._ide_launcher",
+        "agentteams.coord_daemon"
       ],
       "external": [],
       "repo_local": []
@@ -3230,13 +3906,21 @@ digraph "agentteams architecture" {
       "is_package": false,
       "imports_internal": [
         "agentteams.agent_runtime",
+        "agentteams.audit",
+        "agentteams.audit_agent_contract",
         "agentteams.backup",
+        "agentteams.budget",
+        "agentteams.control_plane_field",
         "agentteams.copilot_body_limit",
         "agentteams.frameworks._claude_model",
         "agentteams.frameworks._claude_wiring_check",
+        "agentteams.frameworks.goose_recipe_merge",
+        "agentteams.frameworks.goose_recipe_read",
+        "agentteams.frameworks.goose_tool_scoping",
         "agentteams.frameworks.registry",
         "agentteams.hygiene_rules",
         "agentteams.memory_index_surfaces",
+        "agentteams.orphan_fences",
         "agentteams.prompt_roots",
         "agentteams.rules_projection",
         "agentteams.signing_switch",
@@ -3266,8 +3950,11 @@ digraph "agentteams architecture" {
       "is_package": false,
       "imports_internal": [
         "agentteams._emit_build_state",
+        "agentteams._hardening_merge",
+        "agentteams._retrieval_carry",
         "agentteams.atomicio",
         "agentteams.backup",
+        "agentteams.budget",
         "agentteams.emit_report",
         "agentteams.fence_baseline",
         "agentteams.fence_inject",
@@ -3576,6 +4263,14 @@ digraph "agentteams architecture" {
       "external": [],
       "repo_local": []
     },
+    "agentteams.frameworks._agents_dir_rewrite": {
+      "package": "agentteams.frameworks",
+      "path": "agentteams/frameworks/_agents_dir_rewrite.py",
+      "is_package": false,
+      "imports_internal": [],
+      "external": [],
+      "repo_local": []
+    },
     "agentteams.frameworks._agents_md_ownership": {
       "package": "agentteams.frameworks",
       "path": "agentteams/frameworks/_agents_md_ownership.py",
@@ -3684,6 +4379,14 @@ digraph "agentteams architecture" {
       "external": [],
       "repo_local": []
     },
+    "agentteams.frameworks._coord_hook_emit": {
+      "package": "agentteams.frameworks",
+      "path": "agentteams/frameworks/_coord_hook_emit.py",
+      "is_package": false,
+      "imports_internal": [],
+      "external": [],
+      "repo_local": []
+    },
     "agentteams.frameworks._gate_firing_hook_emit": {
       "package": "agentteams.frameworks",
       "path": "agentteams/frameworks/_gate_firing_hook_emit.py",
@@ -3739,6 +4442,18 @@ digraph "agentteams architecture" {
       "path": "agentteams/frameworks/_grok_tool_scoping.py",
       "is_package": false,
       "imports_internal": [],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.frameworks._knowledge_hook_emit": {
+      "package": "agentteams.frameworks",
+      "path": "agentteams/frameworks/_knowledge_hook_emit.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.frameworks._coord_hook_emit",
+        "agentteams.frameworks._gate_firing_hook_emit",
+        "agentteams.frameworks.claude"
+      ],
       "external": [],
       "repo_local": []
     },
@@ -3853,9 +4568,27 @@ digraph "agentteams architecture" {
       "path": "agentteams/frameworks/agents_md.py",
       "is_package": false,
       "imports_internal": [
+        "agentteams.frameworks._agents_dir_rewrite",
         "agentteams.frameworks._agents_md_ownership",
         "agentteams.frameworks._agents_md_rules",
         "agentteams.frameworks.base",
+        "agentteams.yaml_frontmatter"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.frameworks.antigravity": {
+      "package": "agentteams.frameworks",
+      "path": "agentteams/frameworks/antigravity.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.capability_map",
+        "agentteams.frameworks._agents_md_ownership",
+        "agentteams.frameworks._agents_md_rules",
+        "agentteams.frameworks.agents_md",
+        "agentteams.frameworks.base",
+        "agentteams.frameworks.claude",
+        "agentteams.frameworks.format_spec",
         "agentteams.yaml_frontmatter"
       ],
       "external": [],
@@ -3866,6 +4599,8 @@ digraph "agentteams architecture" {
       "path": "agentteams/frameworks/base.py",
       "is_package": false,
       "imports_internal": [
+        "agentteams.frameworks._coord_hook_emit",
+        "agentteams.frameworks._knowledge_hook_emit",
         "agentteams.frameworks._linux_sandbox_emit",
         "agentteams.frameworks._sandbox_emit",
         "agentteams.frameworks._wasm_wiring",
@@ -3893,7 +4628,7 @@ digraph "agentteams architecture" {
         "agentteams.frameworks._claude_model",
         "agentteams.frameworks._claude_wiring_check",
         "agentteams.frameworks._control_plane_protect",
-        "agentteams.frameworks._gate_firing_hook_emit",
+        "agentteams.frameworks._knowledge_hook_emit",
         "agentteams.frameworks._prompt_root_protect",
         "agentteams.frameworks._sandbox_drift",
         "agentteams.frameworks._sandbox_emit",
@@ -3917,8 +4652,10 @@ digraph "agentteams architecture" {
       "path": "agentteams/frameworks/codex.py",
       "is_package": false,
       "imports_internal": [
+        "agentteams.agent_runtime",
         "agentteams.capability_map",
         "agentteams.fences",
+        "agentteams.frameworks._agents_dir_rewrite",
         "agentteams.frameworks._agents_md_ownership",
         "agentteams.frameworks._agents_md_rules",
         "agentteams.frameworks._codex_role_gate_emit",
@@ -4044,8 +4781,10 @@ digraph "agentteams architecture" {
       "path": "agentteams/frameworks/goose_recipe_merge.py",
       "is_package": false,
       "imports_internal": [
+        "agentteams.audit_agent_contract",
         "agentteams.frameworks.goose_recipe_read",
-        "agentteams.frameworks.goose_recipe_validate"
+        "agentteams.frameworks.goose_recipe_validate",
+        "agentteams.frameworks.goose_tool_scoping"
       ],
       "external": [],
       "repo_local": []
@@ -4105,6 +4844,7 @@ digraph "agentteams architecture" {
       "is_package": false,
       "imports_internal": [
         "agentteams.frameworks.agents_md",
+        "agentteams.frameworks.antigravity",
         "agentteams.frameworks.base",
         "agentteams.frameworks.claude",
         "agentteams.frameworks.codex",
@@ -4122,6 +4862,7 @@ digraph "agentteams architecture" {
       "path": "agentteams/frameworks/structural_merge.py",
       "is_package": false,
       "imports_internal": [
+        "agentteams.agent_runtime",
         "agentteams.frameworks._agents_md_rules",
         "agentteams.frameworks.goose_recipe_merge",
         "agentteams.learned_blocks",
@@ -4135,6 +4876,7 @@ digraph "agentteams architecture" {
       "path": "agentteams/frameworks/wasm.py",
       "is_package": false,
       "imports_internal": [
+        "agentteams.frameworks._agents_dir_rewrite",
         "agentteams.frameworks._agents_md_rules",
         "agentteams.frameworks._wasm_team_docs",
         "agentteams.frameworks._wasm_tool_scoping",
@@ -4234,6 +4976,7 @@ digraph "agentteams architecture" {
         "agentteams.emit",
         "agentteams.errors",
         "agentteams.graph",
+        "agentteams.knowledge_hooks",
         "agentteams.update_lock"
       ],
       "external": [],
@@ -4339,6 +5082,14 @@ digraph "agentteams architecture" {
       ],
       "repo_local": []
     },
+    "agentteams.hook_guard": {
+      "package": "agentteams",
+      "path": "agentteams/hook_guard.py",
+      "is_package": false,
+      "imports_internal": [],
+      "external": [],
+      "repo_local": []
+    },
     "agentteams.hooks_emit": {
       "package": "agentteams",
       "path": "agentteams/hooks_emit.py",
@@ -4365,6 +5116,24 @@ digraph "agentteams architecture" {
       "imports_internal": [
         "agentteams.fences",
         "agentteams.scan"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.ide_android_studio": {
+      "package": "agentteams",
+      "path": "agentteams/ide_android_studio.py",
+      "is_package": false,
+      "imports_internal": [],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.ide_overlays": {
+      "package": "agentteams",
+      "path": "agentteams/ide_overlays.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.ide_android_studio"
       ],
       "external": [],
       "repo_local": []
@@ -4455,6 +5224,7 @@ digraph "agentteams architecture" {
       "path": "agentteams/interop_helpers.py",
       "is_package": false,
       "imports_internal": [
+        "agentteams.agent_runtime",
         "agentteams.backup",
         "agentteams.canonical",
         "agentteams.capability_map",
@@ -4464,6 +5234,8 @@ digraph "agentteams architecture" {
         "agentteams.frameworks.format_spec",
         "agentteams.frameworks.registry",
         "agentteams.mcp_emit",
+        "agentteams.memory_index_surfaces",
+        "agentteams.projection_marker",
         "agentteams.slugs",
         "agentteams.yaml_frontmatter"
       ],
@@ -4483,6 +5255,67 @@ digraph "agentteams architecture" {
         "agentteams.proposal_policy",
         "agentteams.runner_mcp",
         "agentteams.write_policy"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.knowledge_hooks": {
+      "package": "agentteams",
+      "path": "agentteams/knowledge_hooks.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._hook_python",
+        "agentteams.git_hooks"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.knowledge_refresh": {
+      "package": "agentteams",
+      "path": "agentteams/knowledge_refresh.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._api_impact_range",
+        "agentteams.agent_doc_sync",
+        "agentteams.drift",
+        "agentteams.git_exec",
+        "agentteams.git_hooks",
+        "agentteams.knowledge_refs",
+        "agentteams.knowledge_report",
+        "agentteams.learned_blocks",
+        "agentteams.living_doc",
+        "agentteams.scan"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.knowledge_refs": {
+      "package": "agentteams",
+      "path": "agentteams/knowledge_refs.py",
+      "is_package": false,
+      "imports_internal": [],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.knowledge_report": {
+      "package": "agentteams",
+      "path": "agentteams/knowledge_report.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.knowledge_refresh",
+        "agentteams.knowledge_refs"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.knowledge_session": {
+      "package": "agentteams",
+      "path": "agentteams/knowledge_session.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.knowledge_refresh",
+        "agentteams.knowledge_report",
+        "agentteams.update_lock"
       ],
       "external": [],
       "repo_local": []
@@ -4527,7 +5360,10 @@ digraph "agentteams architecture" {
       "package": "agentteams",
       "path": "agentteams/living_doc.py",
       "is_package": false,
-      "imports_internal": [],
+      "imports_internal": [
+        "agentteams.knowledge_refs",
+        "agentteams.learned_blocks"
+      ],
       "external": [],
       "repo_local": []
     },
@@ -4587,7 +5423,8 @@ digraph "agentteams architecture" {
         "agentteams.frameworks._sandbox_emit",
         "agentteams.proposal_policy",
         "agentteams.proposals",
-        "agentteams.runner_mcp"
+        "agentteams.runner_mcp",
+        "agentteams.user_verify_keys"
       ],
       "external": [],
       "repo_local": []
@@ -4632,6 +5469,18 @@ digraph "agentteams architecture" {
       "external": [],
       "repo_local": []
     },
+    "agentteams.mcp_servers._coord_tools": {
+      "package": "agentteams.mcp_servers",
+      "path": "agentteams/mcp_servers/_coord_tools.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._coord_bus",
+        "agentteams.coord",
+        "agentteams.mcp_servers._stdio"
+      ],
+      "external": [],
+      "repo_local": []
+    },
     "agentteams.mcp_servers._stdio": {
       "package": "agentteams.mcp_servers",
       "path": "agentteams/mcp_servers/_stdio.py",
@@ -4640,11 +5489,40 @@ digraph "agentteams architecture" {
       "external": [],
       "repo_local": []
     },
+    "agentteams.mcp_servers.coord": {
+      "package": "agentteams.mcp_servers",
+      "path": "agentteams/mcp_servers/coord.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._coord_backend",
+        "agentteams._coord_bus",
+        "agentteams._coord_dispatch",
+        "agentteams._coord_team_discovery",
+        "agentteams._coord_threads",
+        "agentteams.coord",
+        "agentteams.mcp_servers._coord_tools",
+        "agentteams.mcp_servers._stdio"
+      ],
+      "external": [],
+      "repo_local": []
+    },
     "agentteams.mcp_servers.gitread": {
       "package": "agentteams.mcp_servers",
       "path": "agentteams/mcp_servers/gitread.py",
       "is_package": false,
       "imports_internal": [
+        "agentteams.mcp_servers._stdio"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.mcp_servers.knowledge": {
+      "package": "agentteams.mcp_servers",
+      "path": "agentteams/mcp_servers/knowledge.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.knowledge_refresh",
+        "agentteams.knowledge_report",
         "agentteams.mcp_servers._stdio"
       ],
       "external": [],
@@ -4843,8 +5721,10 @@ digraph "agentteams architecture" {
         "agentteams.cli.os_sandbox_switch",
         "agentteams.cli.sandbox_relaxation_gate",
         "agentteams.cli.write_root_policy",
+        "agentteams.control_plane_field",
         "agentteams.control_plane_io",
         "agentteams.frameworks._control_plane_protect",
+        "agentteams.frameworks._goose_egress",
         "agentteams.frameworks._sandbox_emit",
         "agentteams.frameworks._write_roots",
         "agentteams.frameworks.claude",
@@ -4855,7 +5735,6 @@ digraph "agentteams architecture" {
         "agentteams.interop_grant_check",
         "agentteams.interop_helpers",
         "agentteams.memory_index_surfaces",
-        "agentteams.projection_marker",
         "agentteams.sandbox_projection",
         "agentteams.sandbox_state",
         "agentteams.sync_baseline",
@@ -4876,6 +5755,14 @@ digraph "agentteams architecture" {
       "external": [],
       "repo_local": []
     },
+    "agentteams.operator_script_check": {
+      "package": "agentteams",
+      "path": "agentteams/operator_script_check.py",
+      "is_package": false,
+      "imports_internal": [],
+      "external": [],
+      "repo_local": []
+    },
     "agentteams.orphan_advisory": {
       "package": "agentteams",
       "path": "agentteams/orphan_advisory.py",
@@ -4883,6 +5770,21 @@ digraph "agentteams architecture" {
       "imports_internal": [
         "agentteams.bridge_subagents_goose",
         "agentteams.cli.adopt_merge_gate"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.orphan_fences": {
+      "package": "agentteams",
+      "path": "agentteams/orphan_fences.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.atomicio",
+        "agentteams.backup",
+        "agentteams.frameworks._agents_md_ownership",
+        "agentteams.frameworks.registry",
+        "agentteams.multi_sync",
+        "agentteams.sync_pin"
       ],
       "external": [],
       "repo_local": []
@@ -5602,6 +6504,7 @@ digraph "agentteams architecture" {
       "imports_internal": [
         "agentteams.atomicio",
         "agentteams.cli.governance_targets",
+        "agentteams.operator_script_check",
         "agentteams.scan",
         "agentteams.slugs"
       ],
@@ -5823,6 +6726,7 @@ digraph "agentteams architecture" {
         "agentteams.drift",
         "agentteams.fleet",
         "agentteams.frameworks.registry",
+        "agentteams.knowledge_refresh",
         "agentteams.multi_sync",
         "agentteams.sync_pin"
       ],
@@ -5962,6 +6866,18 @@ digraph "agentteams architecture" {
       "external": [],
       "repo_local": []
     },
+    "agentteams.term_governance": {
+      "package": "agentteams",
+      "path": "agentteams/term_governance.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._term_text",
+        "agentteams.term_index",
+        "agentteams.unfenced"
+      ],
+      "external": [],
+      "repo_local": []
+    },
     "agentteams.term_index": {
       "package": "agentteams",
       "path": "agentteams/term_index.py",
@@ -5969,7 +6885,9 @@ digraph "agentteams architecture" {
       "imports_internal": [
         "agentteams._term_text"
       ],
-      "external": [],
+      "external": [
+        "_term_text"
+      ],
       "repo_local": []
     },
     "agentteams.toml_write": {
@@ -6036,6 +6954,21 @@ digraph "agentteams architecture" {
       "external": [],
       "repo_local": []
     },
+    "agentteams.user_verify_keys": {
+      "package": "agentteams",
+      "path": "agentteams/user_verify_keys.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.atomicio",
+        "agentteams.carveouts",
+        "agentteams.cli.clearance_binding",
+        "agentteams.cli.key_retirement",
+        "agentteams.cli.signed_ledger",
+        "agentteams.mcp_direct_grants"
+      ],
+      "external": [],
+      "repo_local": []
+    },
     "agentteams.vscode_tasks": {
       "package": "agentteams",
       "path": "agentteams/vscode_tasks.py",
@@ -6068,6 +7001,7 @@ digraph "agentteams architecture" {
         "agentteams.vulnscan.grant",
         "agentteams.vulnscan.handoff",
         "agentteams.vulnscan.host_change",
+        "agentteams.vulnscan.kev",
         "agentteams.vulnscan.known_cli",
         "agentteams.vulnscan.operator_cli",
         "agentteams.vulnscan.ops",
@@ -6088,6 +7022,17 @@ digraph "agentteams architecture" {
       "path": "agentteams/vulnscan/_http.py",
       "is_package": false,
       "imports_internal": [],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.vulnscan.actions": {
+      "package": "agentteams.vulnscan",
+      "path": "agentteams/vulnscan/actions.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.vulnscan.manifests",
+        "agentteams.vulnscan.report"
+      ],
       "external": [],
       "repo_local": []
     },
@@ -6269,6 +7214,7 @@ digraph "agentteams architecture" {
         "agentteams.vulnscan.fix",
         "agentteams.vulnscan.handoff",
         "agentteams.vulnscan.infra_retry",
+        "agentteams.vulnscan.kev",
         "agentteams.vulnscan.known_report",
         "agentteams.vulnscan.manifests",
         "agentteams.vulnscan.merge_digest",
@@ -6369,6 +7315,7 @@ digraph "agentteams architecture" {
       "is_package": false,
       "imports_internal": [
         "agentteams.vulnscan._http",
+        "agentteams.vulnscan.actions",
         "agentteams.vulnscan.distro_verdict",
         "agentteams.vulnscan.images",
         "agentteams.vulnscan.manifests",
@@ -6601,7 +7548,8 @@ digraph "agentteams architecture" {
       "imports_internal": [
         "agentteams.cli.operator_signing",
         "agentteams.cli.signed_ledger",
-        "agentteams.mcp_direct_grants",
+        "agentteams.user_verify_keys",
+        "agentteams.vulnscan.daily",
         "agentteams.vulnscan.executor_guard",
         "agentteams.vulnscan.grant_v2",
         "agentteams.vulnscan.ops",
@@ -6726,6 +7674,18 @@ digraph "agentteams architecture" {
         "agentteams.vulnscan.daily",
         "agentteams.vulnscan.docker_readiness",
         "agentteams.vulnscan.paths",
+        "agentteams.vulnscan.report"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.vulnscan.kev": {
+      "package": "agentteams.vulnscan",
+      "path": "agentteams/vulnscan/kev.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.vulnscan._http",
+        "agentteams.vulnscan.osv",
         "agentteams.vulnscan.report"
       ],
       "external": [],
@@ -7152,6 +8112,7 @@ digraph "agentteams architecture" {
       "is_package": false,
       "imports_internal": [
         "agentteams.vulnscan._http",
+        "agentteams.vulnscan.osv",
         "agentteams.vulnscan.versions"
       ],
       "external": [],
@@ -7868,8 +8829,176 @@ digraph "agentteams architecture" {
       "target": "agentteams.api_impact"
     },
     {
+      "source": "agentteams._bus_db",
+      "target": "agentteams._bus_db_schema"
+    },
+    {
+      "source": "agentteams._bus_db",
+      "target": "agentteams._coord_backend"
+    },
+    {
+      "source": "agentteams._bus_db",
+      "target": "agentteams._coord_bus"
+    },
+    {
+      "source": "agentteams._bus_db",
+      "target": "agentteams._coord_team_discovery"
+    },
+    {
+      "source": "agentteams._bus_db",
+      "target": "agentteams._local_db"
+    },
+    {
+      "source": "agentteams._bus_db",
+      "target": "agentteams.coord"
+    },
+    {
       "source": "agentteams._bwrap_survivors",
       "target": "agentteams._sandbox_profiles"
+    },
+    {
+      "source": "agentteams._coord_backend",
+      "target": "agentteams._bus_db"
+    },
+    {
+      "source": "agentteams._coord_backend",
+      "target": "agentteams._coord_bus"
+    },
+    {
+      "source": "agentteams._coord_backend",
+      "target": "agentteams._coord_team_discovery"
+    },
+    {
+      "source": "agentteams._coord_backend",
+      "target": "agentteams.atomicio"
+    },
+    {
+      "source": "agentteams._coord_backend",
+      "target": "agentteams.coord"
+    },
+    {
+      "source": "agentteams._coord_backend",
+      "target": "agentteams.sandbox_handoff"
+    },
+    {
+      "source": "agentteams._coord_bus",
+      "target": "agentteams._coord_backend"
+    },
+    {
+      "source": "agentteams._coord_bus",
+      "target": "agentteams._coord_crypto"
+    },
+    {
+      "source": "agentteams._coord_bus",
+      "target": "agentteams.atomicio"
+    },
+    {
+      "source": "agentteams._coord_bus",
+      "target": "agentteams.coord"
+    },
+    {
+      "source": "agentteams._coord_crypto",
+      "target": "agentteams.atomicio"
+    },
+    {
+      "source": "agentteams._coord_crypto",
+      "target": "agentteams.coord"
+    },
+    {
+      "source": "agentteams._coord_dispatch",
+      "target": "agentteams._coord_backend"
+    },
+    {
+      "source": "agentteams._coord_dispatch",
+      "target": "agentteams._coord_bus"
+    },
+    {
+      "source": "agentteams._coord_dispatch",
+      "target": "agentteams._coord_crypto"
+    },
+    {
+      "source": "agentteams._coord_dispatch",
+      "target": "agentteams._coord_team_discovery"
+    },
+    {
+      "source": "agentteams._coord_dispatch",
+      "target": "agentteams.atomicio"
+    },
+    {
+      "source": "agentteams._coord_dispatch",
+      "target": "agentteams.cli.management_directives"
+    },
+    {
+      "source": "agentteams._coord_dispatch",
+      "target": "agentteams.coord"
+    },
+    {
+      "source": "agentteams._coord_fleet",
+      "target": "agentteams._coord_backend"
+    },
+    {
+      "source": "agentteams._coord_fleet",
+      "target": "agentteams._coord_team_discovery"
+    },
+    {
+      "source": "agentteams._coord_fleet",
+      "target": "agentteams.coord_daemon"
+    },
+    {
+      "source": "agentteams._coord_postprod_validate",
+      "target": "agentteams._coord_backend"
+    },
+    {
+      "source": "agentteams._coord_postprod_validate",
+      "target": "agentteams._coord_bus"
+    },
+    {
+      "source": "agentteams._coord_postprod_validate",
+      "target": "agentteams._coord_crypto"
+    },
+    {
+      "source": "agentteams._coord_postprod_validate",
+      "target": "agentteams._coord_stale_watchdog"
+    },
+    {
+      "source": "agentteams._coord_postprod_validate",
+      "target": "agentteams._coord_threads"
+    },
+    {
+      "source": "agentteams._coord_postprod_validate",
+      "target": "agentteams.coord_daemon"
+    },
+    {
+      "source": "agentteams._coord_postprod_validate",
+      "target": "agentteams.mcp_servers._coord_tools"
+    },
+    {
+      "source": "agentteams._coord_postprod_validate",
+      "target": "agentteams.mcp_servers.coord"
+    },
+    {
+      "source": "agentteams._coord_stale_watchdog",
+      "target": "agentteams._coord_backend"
+    },
+    {
+      "source": "agentteams._coord_stale_watchdog",
+      "target": "agentteams._coord_bus"
+    },
+    {
+      "source": "agentteams._coord_stale_watchdog",
+      "target": "agentteams._coord_threads"
+    },
+    {
+      "source": "agentteams._coord_stale_watchdog",
+      "target": "agentteams.coord_daemon"
+    },
+    {
+      "source": "agentteams._coord_threads",
+      "target": "agentteams._coord_backend"
+    },
+    {
+      "source": "agentteams._coord_threads",
+      "target": "agentteams._coord_bus"
     },
     {
       "source": "agentteams._emit_build_state",
@@ -7932,6 +9061,10 @@ digraph "agentteams architecture" {
       "target": "agentteams.git_exec"
     },
     {
+      "source": "agentteams._hardening_merge",
+      "target": "agentteams.frameworks.goose_recipe_merge"
+    },
+    {
       "source": "agentteams._interop_grok",
       "target": "agentteams.capability_map"
     },
@@ -7954,6 +9087,26 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams._interop_grok",
       "target": "agentteams.interop_helpers"
+    },
+    {
+      "source": "agentteams._retrieval_carry",
+      "target": "agentteams.fence_baseline"
+    },
+    {
+      "source": "agentteams._retrieval_carry",
+      "target": "agentteams.fences"
+    },
+    {
+      "source": "agentteams._retrieval_carry",
+      "target": "agentteams.project_text_carry"
+    },
+    {
+      "source": "agentteams._retrieval_carry",
+      "target": "agentteams.scan"
+    },
+    {
+      "source": "agentteams._retrieval_carry",
+      "target": "agentteams.user_regions"
     },
     {
       "source": "agentteams._wasm_archive",
@@ -7989,6 +9142,10 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.adopted_agents",
+      "target": "agentteams.manifest_format"
+    },
+    {
+      "source": "agentteams.adopted_agents",
       "target": "agentteams.yaml_frontmatter"
     },
     {
@@ -8006,6 +9163,10 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.analyze",
       "target": "agentteams._utils"
+    },
+    {
+      "source": "agentteams.analyze",
+      "target": "agentteams._ux_auditor"
     },
     {
       "source": "agentteams.analyze",
@@ -8029,11 +9190,23 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.analyze",
+      "target": "agentteams.control_plane_field"
+    },
+    {
+      "source": "agentteams.analyze",
+      "target": "agentteams.coord"
+    },
+    {
+      "source": "agentteams.analyze",
       "target": "agentteams.frameworks._goose_egress"
     },
     {
       "source": "agentteams.analyze",
       "target": "agentteams.frameworks.canonical_paths"
+    },
+    {
+      "source": "agentteams.analyze",
+      "target": "agentteams.frameworks.registry"
     },
     {
       "source": "agentteams.analyze",
@@ -8356,6 +9529,10 @@ digraph "agentteams architecture" {
       "target": "agentteams.frameworks.goose"
     },
     {
+      "source": "agentteams.budget",
+      "target": "agentteams.rules_projection"
+    },
+    {
       "source": "agentteams.canonical",
       "target": "agentteams.atomicio"
     },
@@ -8593,6 +9770,10 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.cli.app",
+      "target": "agentteams.cli.enable_coord"
+    },
+    {
+      "source": "agentteams.cli.app",
       "target": "agentteams.cli.generate"
     },
     {
@@ -8606,6 +9787,14 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.cli.app",
       "target": "agentteams.cli.key_retirement_verb"
+    },
+    {
+      "source": "agentteams.cli.app",
+      "target": "agentteams.cli.knowledge_switch"
+    },
+    {
+      "source": "agentteams.cli.app",
+      "target": "agentteams.cli.managed_merge_commands"
     },
     {
       "source": "agentteams.cli.app",
@@ -8661,6 +9850,14 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.cli.app",
+      "target": "agentteams.coord"
+    },
+    {
+      "source": "agentteams.cli.app",
+      "target": "agentteams.coord_dashboard"
+    },
+    {
+      "source": "agentteams.cli.app",
       "target": "agentteams.doctor"
     },
     {
@@ -8689,6 +9886,10 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.cli.app",
+      "target": "agentteams.ide_overlays"
+    },
+    {
+      "source": "agentteams.cli.app",
       "target": "agentteams.ingest"
     },
     {
@@ -8706,6 +9907,10 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.cli.app",
       "target": "agentteams.memory_index_surfaces"
+    },
+    {
+      "source": "agentteams.cli.app",
+      "target": "agentteams.orphan_fences"
     },
     {
       "source": "agentteams.cli.app",
@@ -9088,6 +10293,10 @@ digraph "agentteams architecture" {
       "target": "agentteams.cli.decision_log"
     },
     {
+      "source": "agentteams.cli.decision_chain",
+      "target": "agentteams.cli.decision_uses"
+    },
+    {
       "source": "agentteams.cli.decision_log",
       "target": "agentteams.cli.action_ids"
     },
@@ -9114,6 +10323,10 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.cli.decision_log",
       "target": "agentteams.cli.decision_text"
+    },
+    {
+      "source": "agentteams.cli.decision_log",
+      "target": "agentteams.cli.decision_uses"
     },
     {
       "source": "agentteams.cli.decision_log",
@@ -9161,6 +10374,10 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.cli.decision_log_migrate",
+      "target": "agentteams.cli.decision_uses"
+    },
+    {
+      "source": "agentteams.cli.decision_log_migrate",
       "target": "agentteams.cli.json_mode"
     },
     {
@@ -9184,12 +10401,24 @@ digraph "agentteams architecture" {
       "target": "agentteams.cli.decision_log"
     },
     {
-      "source": "agentteams.cli.dev_merge",
-      "target": "agentteams.branch_model"
+      "source": "agentteams.cli.decision_uses",
+      "target": "agentteams.cli.decision_authors"
+    },
+    {
+      "source": "agentteams.cli.decision_uses",
+      "target": "agentteams.cli.decision_chain"
+    },
+    {
+      "source": "agentteams.cli.decision_uses",
+      "target": "agentteams.cli.decision_log"
+    },
+    {
+      "source": "agentteams.cli.decision_uses",
+      "target": "agentteams.governance_logs"
     },
     {
       "source": "agentteams.cli.dev_merge",
-      "target": "agentteams.cli.decision_log"
+      "target": "agentteams.branch_model"
     },
     {
       "source": "agentteams.cli.dev_merge",
@@ -9205,15 +10434,11 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.cli.dev_merge",
-      "target": "agentteams.cli.operator_signing"
-    },
-    {
-      "source": "agentteams.cli.dev_merge",
       "target": "agentteams.cli.security_gate"
     },
     {
       "source": "agentteams.cli.dev_merge",
-      "target": "agentteams.cli.signed_ledger"
+      "target": "agentteams.cli.signed_authorization"
     },
     {
       "source": "agentteams.cli.dev_merge",
@@ -9226,10 +10451,6 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.cli.dev_merge",
       "target": "agentteams.manifest_format"
-    },
-    {
-      "source": "agentteams.cli.dev_merge",
-      "target": "agentteams.update_lock"
     },
     {
       "source": "agentteams.cli.dev_merge_commands",
@@ -9262,6 +10483,10 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.cli.effect_classifier",
       "target": "agentteams.cli.sandbox_effects"
+    },
+    {
+      "source": "agentteams.cli.enable_coord",
+      "target": "agentteams._coord_team_discovery"
     },
     {
       "source": "agentteams.cli.entry",
@@ -9716,6 +10941,66 @@ digraph "agentteams architecture" {
       "target": "agentteams.cli.toolchain_group"
     },
     {
+      "source": "agentteams.cli.key_retirement_verb",
+      "target": "agentteams.user_verify_keys"
+    },
+    {
+      "source": "agentteams.cli.knowledge_switch",
+      "target": "agentteams.knowledge_refresh"
+    },
+    {
+      "source": "agentteams.cli.knowledge_switch",
+      "target": "agentteams.knowledge_report"
+    },
+    {
+      "source": "agentteams.cli.knowledge_switch",
+      "target": "agentteams.knowledge_session"
+    },
+    {
+      "source": "agentteams.cli.managed_merge",
+      "target": "agentteams.cli.decision_authors"
+    },
+    {
+      "source": "agentteams.cli.managed_merge",
+      "target": "agentteams.cli.decision_expiry"
+    },
+    {
+      "source": "agentteams.cli.managed_merge",
+      "target": "agentteams.cli.decision_log"
+    },
+    {
+      "source": "agentteams.cli.managed_merge",
+      "target": "agentteams.cli.dev_merge"
+    },
+    {
+      "source": "agentteams.cli.managed_merge",
+      "target": "agentteams.cli.security_gate"
+    },
+    {
+      "source": "agentteams.cli.managed_merge",
+      "target": "agentteams.cli.signed_authorization"
+    },
+    {
+      "source": "agentteams.cli.managed_merge",
+      "target": "agentteams.cli.toolchain_group"
+    },
+    {
+      "source": "agentteams.cli.managed_merge",
+      "target": "agentteams.manifest_format"
+    },
+    {
+      "source": "agentteams.cli.managed_merge_commands",
+      "target": "agentteams.cli.commands_output"
+    },
+    {
+      "source": "agentteams.cli.managed_merge_commands",
+      "target": "agentteams.cli.managed_merge"
+    },
+    {
+      "source": "agentteams.cli.managed_merge_commands",
+      "target": "agentteams.cli.toolchain_group_commands"
+    },
+    {
       "source": "agentteams.cli.management_directives",
       "target": "agentteams.atomicio"
     },
@@ -9754,6 +11039,14 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.cli.mcp_grant_commands",
       "target": "agentteams.proposal_policy"
+    },
+    {
+      "source": "agentteams.cli.mcp_grant_commands",
+      "target": "agentteams.user_verify_keys"
+    },
+    {
+      "source": "agentteams.cli.merge_authorization_switch",
+      "target": "agentteams.cli.dev_merge_switch"
     },
     {
       "source": "agentteams.cli.merge_pr_main",
@@ -9802,6 +11095,10 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.cli.operator_signing",
       "target": "agentteams.cli.key_retirement"
+    },
+    {
+      "source": "agentteams.cli.operator_signing",
+      "target": "agentteams.cli.managed_merge"
     },
     {
       "source": "agentteams.cli.operator_signing",
@@ -9929,10 +11226,6 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.cli.parser",
-      "target": "agentteams.cli.dev_merge_switch"
-    },
-    {
-      "source": "agentteams.cli.parser",
       "target": "agentteams.cli.fleet_switch"
     },
     {
@@ -9942,6 +11235,14 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.cli.parser",
       "target": "agentteams.cli.key_retirement_verb"
+    },
+    {
+      "source": "agentteams.cli.parser",
+      "target": "agentteams.cli.knowledge_switch"
+    },
+    {
+      "source": "agentteams.cli.parser",
+      "target": "agentteams.cli.merge_authorization_switch"
     },
     {
       "source": "agentteams.cli.parser",
@@ -9978,6 +11279,10 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.cli.parser_validate",
       "target": "agentteams.cli.branch_switch"
+    },
+    {
+      "source": "agentteams.cli.parser_validate",
+      "target": "agentteams.cli.knowledge_switch"
     },
     {
       "source": "agentteams.cli.parser_validate",
@@ -10169,6 +11474,10 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.cli.s10_deprecation_gate",
+      "target": "agentteams.cli.decision_uses"
+    },
+    {
+      "source": "agentteams.cli.s10_deprecation_gate",
       "target": "agentteams.cli.effect_classifier"
     },
     {
@@ -10249,6 +11558,10 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.cli.sandbox_relaxation_gate",
+      "target": "agentteams.cli.decision_uses"
+    },
+    {
+      "source": "agentteams.cli.sandbox_relaxation_gate",
       "target": "agentteams.cli.effect_classifier"
     },
     {
@@ -10297,11 +11610,19 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.cli.security_gate",
+      "target": "agentteams.cli.decision_uses"
+    },
+    {
+      "source": "agentteams.cli.security_gate",
       "target": "agentteams.cli.gates_only"
     },
     {
       "source": "agentteams.cli.security_gate",
       "target": "agentteams.cli.signed_ledger"
+    },
+    {
+      "source": "agentteams.cli.security_gate",
+      "target": "agentteams.cli.waiver_anchor"
     },
     {
       "source": "agentteams.cli.sign_decision_refusals",
@@ -10318,6 +11639,38 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.cli.sign_decision_refusals",
       "target": "agentteams.cli.exception_registry"
+    },
+    {
+      "source": "agentteams.cli.signed_authorization",
+      "target": "agentteams.cli.decision_log"
+    },
+    {
+      "source": "agentteams.cli.signed_authorization",
+      "target": "agentteams.cli.exception_registry"
+    },
+    {
+      "source": "agentteams.cli.signed_authorization",
+      "target": "agentteams.cli.governance_targets"
+    },
+    {
+      "source": "agentteams.cli.signed_authorization",
+      "target": "agentteams.cli.operator_signing"
+    },
+    {
+      "source": "agentteams.cli.signed_authorization",
+      "target": "agentteams.cli.signed_ledger"
+    },
+    {
+      "source": "agentteams.cli.signed_authorization",
+      "target": "agentteams.cli.toolchain_group"
+    },
+    {
+      "source": "agentteams.cli.signed_authorization",
+      "target": "agentteams.cli.trust_root_base"
+    },
+    {
+      "source": "agentteams.cli.signed_authorization",
+      "target": "agentteams.update_lock"
     },
     {
       "source": "agentteams.cli.signed_ledger",
@@ -10505,6 +11858,10 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.cli.toolchain_group",
+      "target": "agentteams.cli.signed_authorization"
+    },
+    {
+      "source": "agentteams.cli.toolchain_group",
       "target": "agentteams.cli.signed_ledger"
     },
     {
@@ -10536,6 +11893,14 @@ digraph "agentteams architecture" {
       "target": "agentteams.memory_index_surfaces"
     },
     {
+      "source": "agentteams.cli.trust_root_base",
+      "target": "agentteams.git_exec"
+    },
+    {
+      "source": "agentteams.cli.trust_root_base",
+      "target": "agentteams.ref_branch"
+    },
+    {
       "source": "agentteams.cli.update_notices",
       "target": "agentteams.cli.routing_at_risk"
     },
@@ -10546,6 +11911,14 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.cli.update_notices",
       "target": "agentteams.fence_baseline"
+    },
+    {
+      "source": "agentteams.cli.waiver_anchor",
+      "target": "agentteams.cli.decision_chain"
+    },
+    {
+      "source": "agentteams.cli.waiver_anchor",
+      "target": "agentteams.cli.security_gate"
     },
     {
       "source": "agentteams.cli.wasm_agent_commands",
@@ -10761,6 +12134,26 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.collab_watch.cli",
+      "target": "agentteams.collab_watch.publish"
+    },
+    {
+      "source": "agentteams.collab_watch.cli",
+      "target": "agentteams.collab_watch.respond"
+    },
+    {
+      "source": "agentteams.collab_watch.cli",
+      "target": "agentteams.collab_watch.review_gate"
+    },
+    {
+      "source": "agentteams.collab_watch.cli",
+      "target": "agentteams.collab_watch.reviewer"
+    },
+    {
+      "source": "agentteams.collab_watch.cli",
+      "target": "agentteams.collab_watch.selftest"
+    },
+    {
+      "source": "agentteams.collab_watch.cli",
       "target": "agentteams.collab_watch.send"
     },
     {
@@ -10774,6 +12167,10 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.collab_watch.config",
       "target": "agentteams.atomicio"
+    },
+    {
+      "source": "agentteams.collab_watch.config",
+      "target": "agentteams.collab_watch.providers"
     },
     {
       "source": "agentteams.collab_watch.config",
@@ -10853,6 +12250,14 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.collab_watch.install",
+      "target": "agentteams.collab_watch.respond_install"
+    },
+    {
+      "source": "agentteams.collab_watch.install",
+      "target": "agentteams.collab_watch.review_install"
+    },
+    {
+      "source": "agentteams.collab_watch.install",
       "target": "agentteams.collab_watch.sanitize"
     },
     {
@@ -10870,6 +12275,30 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.collab_watch.install",
       "target": "agentteams.collab_watch.units"
+    },
+    {
+      "source": "agentteams.collab_watch.install",
+      "target": "agentteams.collab_watch.wheel_record"
+    },
+    {
+      "source": "agentteams.collab_watch.keystore",
+      "target": "agentteams.collab_watch.budget"
+    },
+    {
+      "source": "agentteams.collab_watch.keystore",
+      "target": "agentteams.collab_watch.pins"
+    },
+    {
+      "source": "agentteams.collab_watch.keystore",
+      "target": "agentteams.collab_watch.proc"
+    },
+    {
+      "source": "agentteams.collab_watch.keystore",
+      "target": "agentteams.collab_watch.providers"
+    },
+    {
+      "source": "agentteams.collab_watch.keystore",
+      "target": "agentteams.collab_watch.terminal"
     },
     {
       "source": "agentteams.collab_watch.outputs",
@@ -10945,6 +12374,10 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.collab_watch.poll",
+      "target": "agentteams.collab_watch.respond"
+    },
+    {
+      "source": "agentteams.collab_watch.poll",
       "target": "agentteams.collab_watch.sanitize"
     },
     {
@@ -10962,6 +12395,298 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.collab_watch.proc",
       "target": "agentteams.scan"
+    },
+    {
+      "source": "agentteams.collab_watch.providers",
+      "target": "agentteams._wasm_pin_update"
+    },
+    {
+      "source": "agentteams.collab_watch.publish",
+      "target": "agentteams.atomicio"
+    },
+    {
+      "source": "agentteams.collab_watch.publish",
+      "target": "agentteams.cli.collab_send_gate"
+    },
+    {
+      "source": "agentteams.collab_watch.publish",
+      "target": "agentteams.collab_watch.activity"
+    },
+    {
+      "source": "agentteams.collab_watch.publish",
+      "target": "agentteams.collab_watch.budget"
+    },
+    {
+      "source": "agentteams.collab_watch.publish",
+      "target": "agentteams.collab_watch.clock"
+    },
+    {
+      "source": "agentteams.collab_watch.publish",
+      "target": "agentteams.collab_watch.drafts"
+    },
+    {
+      "source": "agentteams.collab_watch.publish",
+      "target": "agentteams.collab_watch.fetch"
+    },
+    {
+      "source": "agentteams.collab_watch.publish",
+      "target": "agentteams.collab_watch.proc"
+    },
+    {
+      "source": "agentteams.collab_watch.publish",
+      "target": "agentteams.collab_watch.publish_git"
+    },
+    {
+      "source": "agentteams.collab_watch.publish",
+      "target": "agentteams.collab_watch.sanitize"
+    },
+    {
+      "source": "agentteams.collab_watch.publish",
+      "target": "agentteams.collab_watch.state"
+    },
+    {
+      "source": "agentteams.collab_watch.publish",
+      "target": "agentteams.collab_watch.terminal"
+    },
+    {
+      "source": "agentteams.collab_watch.publish",
+      "target": "agentteams.collab_watch.workspace"
+    },
+    {
+      "source": "agentteams.collab_watch.publish",
+      "target": "agentteams.collab_watch.writes"
+    },
+    {
+      "source": "agentteams.collab_watch.publish",
+      "target": "agentteams.user_verify_keys"
+    },
+    {
+      "source": "agentteams.collab_watch.publish_git",
+      "target": "agentteams.collab_watch.budget"
+    },
+    {
+      "source": "agentteams.collab_watch.publish_git",
+      "target": "agentteams.collab_watch.config"
+    },
+    {
+      "source": "agentteams.collab_watch.publish_git",
+      "target": "agentteams.collab_watch.pins"
+    },
+    {
+      "source": "agentteams.collab_watch.publish_git",
+      "target": "agentteams.collab_watch.proc"
+    },
+    {
+      "source": "agentteams.collab_watch.publish_git",
+      "target": "agentteams.collab_watch.sanitize"
+    },
+    {
+      "source": "agentteams.collab_watch.publish_git",
+      "target": "agentteams.collab_watch.workspace"
+    },
+    {
+      "source": "agentteams.collab_watch.publish_git",
+      "target": "agentteams.scan"
+    },
+    {
+      "source": "agentteams.collab_watch.respond",
+      "target": "agentteams.cli.collab_send_gate"
+    },
+    {
+      "source": "agentteams.collab_watch.respond",
+      "target": "agentteams.cli.decision_log"
+    },
+    {
+      "source": "agentteams.collab_watch.respond",
+      "target": "agentteams.cli.dev_merge"
+    },
+    {
+      "source": "agentteams.collab_watch.respond",
+      "target": "agentteams.collab_watch.budget"
+    },
+    {
+      "source": "agentteams.collab_watch.respond",
+      "target": "agentteams.collab_watch.clock"
+    },
+    {
+      "source": "agentteams.collab_watch.respond",
+      "target": "agentteams.collab_watch.config"
+    },
+    {
+      "source": "agentteams.collab_watch.respond",
+      "target": "agentteams.collab_watch.proc"
+    },
+    {
+      "source": "agentteams.collab_watch.respond",
+      "target": "agentteams.collab_watch.publish"
+    },
+    {
+      "source": "agentteams.collab_watch.respond",
+      "target": "agentteams.collab_watch.state"
+    },
+    {
+      "source": "agentteams.collab_watch.respond",
+      "target": "agentteams.collab_watch.workspace"
+    },
+    {
+      "source": "agentteams.collab_watch.respond_install",
+      "target": "agentteams.cli.collab_send_gate"
+    },
+    {
+      "source": "agentteams.collab_watch.respond_install",
+      "target": "agentteams.cli.decision_log"
+    },
+    {
+      "source": "agentteams.collab_watch.respond_install",
+      "target": "agentteams.collab_watch.budget"
+    },
+    {
+      "source": "agentteams.collab_watch.respond_install",
+      "target": "agentteams.collab_watch.config"
+    },
+    {
+      "source": "agentteams.collab_watch.respond_install",
+      "target": "agentteams.collab_watch.pins"
+    },
+    {
+      "source": "agentteams.collab_watch.respond_install",
+      "target": "agentteams.collab_watch.proc"
+    },
+    {
+      "source": "agentteams.collab_watch.respond_install",
+      "target": "agentteams.collab_watch.respond"
+    },
+    {
+      "source": "agentteams.collab_watch.review_child",
+      "target": "agentteams"
+    },
+    {
+      "source": "agentteams.collab_watch.review_child",
+      "target": "agentteams._sandbox_profiles"
+    },
+    {
+      "source": "agentteams.collab_watch.review_child",
+      "target": "agentteams.collab_watch.proc"
+    },
+    {
+      "source": "agentteams.collab_watch.review_child",
+      "target": "agentteams.collab_watch.providers"
+    },
+    {
+      "source": "agentteams.collab_watch.review_child",
+      "target": "agentteams.ollama_filter"
+    },
+    {
+      "source": "agentteams.collab_watch.review_gate",
+      "target": "agentteams._sandbox_profiles"
+    },
+    {
+      "source": "agentteams.collab_watch.review_gate",
+      "target": "agentteams.atomicio"
+    },
+    {
+      "source": "agentteams.collab_watch.review_gate",
+      "target": "agentteams.collab_watch.budget"
+    },
+    {
+      "source": "agentteams.collab_watch.review_gate",
+      "target": "agentteams.collab_watch.keystore"
+    },
+    {
+      "source": "agentteams.collab_watch.review_gate",
+      "target": "agentteams.collab_watch.proc"
+    },
+    {
+      "source": "agentteams.collab_watch.review_gate",
+      "target": "agentteams.collab_watch.providers"
+    },
+    {
+      "source": "agentteams.collab_watch.review_gate",
+      "target": "agentteams.collab_watch.review_child"
+    },
+    {
+      "source": "agentteams.collab_watch.review_gate",
+      "target": "agentteams.collab_watch.sanitize"
+    },
+    {
+      "source": "agentteams.collab_watch.review_install",
+      "target": "agentteams.collab_watch.keystore"
+    },
+    {
+      "source": "agentteams.collab_watch.review_install",
+      "target": "agentteams.collab_watch.pins"
+    },
+    {
+      "source": "agentteams.collab_watch.review_install",
+      "target": "agentteams.collab_watch.proc"
+    },
+    {
+      "source": "agentteams.collab_watch.review_install",
+      "target": "agentteams.collab_watch.providers"
+    },
+    {
+      "source": "agentteams.collab_watch.reviewer",
+      "target": "agentteams.cli.collab_send_gate"
+    },
+    {
+      "source": "agentteams.collab_watch.reviewer",
+      "target": "agentteams.collab_watch.budget"
+    },
+    {
+      "source": "agentteams.collab_watch.reviewer",
+      "target": "agentteams.collab_watch.providers"
+    },
+    {
+      "source": "agentteams.collab_watch.reviewer",
+      "target": "agentteams.collab_watch.review_child"
+    },
+    {
+      "source": "agentteams.collab_watch.reviewer",
+      "target": "agentteams.collab_watch.review_gate"
+    },
+    {
+      "source": "agentteams.collab_watch.reviewer",
+      "target": "agentteams.collab_watch.sanitize"
+    },
+    {
+      "source": "agentteams.collab_watch.reviewer",
+      "target": "agentteams.collab_watch.state"
+    },
+    {
+      "source": "agentteams.collab_watch.reviewer",
+      "target": "agentteams.scan"
+    },
+    {
+      "source": "agentteams.collab_watch.selftest",
+      "target": "agentteams.collab_watch.budget"
+    },
+    {
+      "source": "agentteams.collab_watch.selftest",
+      "target": "agentteams.collab_watch.keystore"
+    },
+    {
+      "source": "agentteams.collab_watch.selftest",
+      "target": "agentteams.collab_watch.proc"
+    },
+    {
+      "source": "agentteams.collab_watch.selftest",
+      "target": "agentteams.collab_watch.providers"
+    },
+    {
+      "source": "agentteams.collab_watch.selftest",
+      "target": "agentteams.collab_watch.review_child"
+    },
+    {
+      "source": "agentteams.collab_watch.selftest",
+      "target": "agentteams.collab_watch.review_gate"
+    },
+    {
+      "source": "agentteams.collab_watch.selftest",
+      "target": "agentteams.collab_watch.reviewer"
+    },
+    {
+      "source": "agentteams.collab_watch.selftest",
+      "target": "agentteams.collab_watch.state"
     },
     {
       "source": "agentteams.collab_watch.send",
@@ -11024,6 +12749,22 @@ digraph "agentteams architecture" {
       "target": "agentteams.update_lock"
     },
     {
+      "source": "agentteams.collab_watch.wheel_record",
+      "target": "agentteams.collab_watch.snapshot"
+    },
+    {
+      "source": "agentteams.collab_watch.workspace",
+      "target": "agentteams.collab_watch.budget"
+    },
+    {
+      "source": "agentteams.collab_watch.workspace",
+      "target": "agentteams.collab_watch.pins"
+    },
+    {
+      "source": "agentteams.collab_watch.workspace",
+      "target": "agentteams.collab_watch.proc"
+    },
+    {
       "source": "agentteams.collab_watch.writes",
       "target": "agentteams.collab_watch.budget"
     },
@@ -11058,6 +12799,14 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.confinement",
       "target": "agentteams.runner_wasm"
+    },
+    {
+      "source": "agentteams.control_plane_field",
+      "target": "agentteams.host_features"
+    },
+    {
+      "source": "agentteams.control_plane_field",
+      "target": "agentteams.sandbox_state"
     },
     {
       "source": "agentteams.control_plane_io",
@@ -11096,6 +12845,90 @@ digraph "agentteams architecture" {
       "target": "agentteams.wasm_enforcement"
     },
     {
+      "source": "agentteams.coord",
+      "target": "agentteams._coord_backend"
+    },
+    {
+      "source": "agentteams.coord",
+      "target": "agentteams._coord_bus"
+    },
+    {
+      "source": "agentteams.coord",
+      "target": "agentteams._coord_crypto"
+    },
+    {
+      "source": "agentteams.coord",
+      "target": "agentteams._coord_dispatch"
+    },
+    {
+      "source": "agentteams.coord",
+      "target": "agentteams._coord_fleet"
+    },
+    {
+      "source": "agentteams.coord",
+      "target": "agentteams._coord_team_discovery"
+    },
+    {
+      "source": "agentteams.coord",
+      "target": "agentteams.atomicio"
+    },
+    {
+      "source": "agentteams.coord",
+      "target": "agentteams.sandbox_handoff"
+    },
+    {
+      "source": "agentteams.coord_agy_hook",
+      "target": "agentteams._coord_dispatch"
+    },
+    {
+      "source": "agentteams.coord_agy_hook",
+      "target": "agentteams._coord_team_discovery"
+    },
+    {
+      "source": "agentteams.coord_daemon",
+      "target": "agentteams._coord_backend"
+    },
+    {
+      "source": "agentteams.coord_daemon",
+      "target": "agentteams._coord_bus"
+    },
+    {
+      "source": "agentteams.coord_daemon",
+      "target": "agentteams._coord_dispatch"
+    },
+    {
+      "source": "agentteams.coord_daemon",
+      "target": "agentteams._coord_stale_watchdog"
+    },
+    {
+      "source": "agentteams.coord_daemon",
+      "target": "agentteams._coord_team_discovery"
+    },
+    {
+      "source": "agentteams.coord_daemon",
+      "target": "agentteams._coord_threads"
+    },
+    {
+      "source": "agentteams.coord_dashboard",
+      "target": "agentteams._coord_backend"
+    },
+    {
+      "source": "agentteams.coord_dashboard",
+      "target": "agentteams._coord_bus"
+    },
+    {
+      "source": "agentteams.coord_dashboard",
+      "target": "agentteams._coord_team_discovery"
+    },
+    {
+      "source": "agentteams.coord_dashboard",
+      "target": "agentteams._ide_launcher"
+    },
+    {
+      "source": "agentteams.coord_dashboard",
+      "target": "agentteams.coord_daemon"
+    },
+    {
       "source": "agentteams.copilot_body_limit",
       "target": "agentteams.frameworks.copilot_vscode"
     },
@@ -11113,7 +12946,23 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.doctor",
+      "target": "agentteams.audit"
+    },
+    {
+      "source": "agentteams.doctor",
+      "target": "agentteams.audit_agent_contract"
+    },
+    {
+      "source": "agentteams.doctor",
       "target": "agentteams.backup"
+    },
+    {
+      "source": "agentteams.doctor",
+      "target": "agentteams.budget"
+    },
+    {
+      "source": "agentteams.doctor",
+      "target": "agentteams.control_plane_field"
     },
     {
       "source": "agentteams.doctor",
@@ -11129,6 +12978,18 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.doctor",
+      "target": "agentteams.frameworks.goose_recipe_merge"
+    },
+    {
+      "source": "agentteams.doctor",
+      "target": "agentteams.frameworks.goose_recipe_read"
+    },
+    {
+      "source": "agentteams.doctor",
+      "target": "agentteams.frameworks.goose_tool_scoping"
+    },
+    {
+      "source": "agentteams.doctor",
       "target": "agentteams.frameworks.registry"
     },
     {
@@ -11138,6 +12999,10 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.doctor",
       "target": "agentteams.memory_index_surfaces"
+    },
+    {
+      "source": "agentteams.doctor",
+      "target": "agentteams.orphan_fences"
     },
     {
       "source": "agentteams.doctor",
@@ -11185,11 +13050,23 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.emit",
+      "target": "agentteams._hardening_merge"
+    },
+    {
+      "source": "agentteams.emit",
+      "target": "agentteams._retrieval_carry"
+    },
+    {
+      "source": "agentteams.emit",
       "target": "agentteams.atomicio"
     },
     {
       "source": "agentteams.emit",
       "target": "agentteams.backup"
+    },
+    {
+      "source": "agentteams.emit",
+      "target": "agentteams.budget"
     },
     {
       "source": "agentteams.emit",
@@ -11704,6 +13581,18 @@ digraph "agentteams architecture" {
       "target": "agentteams.sandbox_state"
     },
     {
+      "source": "agentteams.frameworks._knowledge_hook_emit",
+      "target": "agentteams.frameworks._coord_hook_emit"
+    },
+    {
+      "source": "agentteams.frameworks._knowledge_hook_emit",
+      "target": "agentteams.frameworks._gate_firing_hook_emit"
+    },
+    {
+      "source": "agentteams.frameworks._knowledge_hook_emit",
+      "target": "agentteams.frameworks.claude"
+    },
+    {
       "source": "agentteams.frameworks._linux_sandbox_emit",
       "target": "agentteams.host_features"
     },
@@ -11785,6 +13674,10 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.frameworks.agents_md",
+      "target": "agentteams.frameworks._agents_dir_rewrite"
+    },
+    {
+      "source": "agentteams.frameworks.agents_md",
       "target": "agentteams.frameworks._agents_md_ownership"
     },
     {
@@ -11798,6 +13691,46 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.frameworks.agents_md",
       "target": "agentteams.yaml_frontmatter"
+    },
+    {
+      "source": "agentteams.frameworks.antigravity",
+      "target": "agentteams.capability_map"
+    },
+    {
+      "source": "agentteams.frameworks.antigravity",
+      "target": "agentteams.frameworks._agents_md_ownership"
+    },
+    {
+      "source": "agentteams.frameworks.antigravity",
+      "target": "agentteams.frameworks._agents_md_rules"
+    },
+    {
+      "source": "agentteams.frameworks.antigravity",
+      "target": "agentteams.frameworks.agents_md"
+    },
+    {
+      "source": "agentteams.frameworks.antigravity",
+      "target": "agentteams.frameworks.base"
+    },
+    {
+      "source": "agentteams.frameworks.antigravity",
+      "target": "agentteams.frameworks.claude"
+    },
+    {
+      "source": "agentteams.frameworks.antigravity",
+      "target": "agentteams.frameworks.format_spec"
+    },
+    {
+      "source": "agentteams.frameworks.antigravity",
+      "target": "agentteams.yaml_frontmatter"
+    },
+    {
+      "source": "agentteams.frameworks.base",
+      "target": "agentteams.frameworks._coord_hook_emit"
+    },
+    {
+      "source": "agentteams.frameworks.base",
+      "target": "agentteams.frameworks._knowledge_hook_emit"
     },
     {
       "source": "agentteams.frameworks.base",
@@ -11837,7 +13770,7 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.frameworks.claude",
-      "target": "agentteams.frameworks._gate_firing_hook_emit"
+      "target": "agentteams.frameworks._knowledge_hook_emit"
     },
     {
       "source": "agentteams.frameworks.claude",
@@ -11897,11 +13830,19 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.frameworks.codex",
+      "target": "agentteams.agent_runtime"
+    },
+    {
+      "source": "agentteams.frameworks.codex",
       "target": "agentteams.capability_map"
     },
     {
       "source": "agentteams.frameworks.codex",
       "target": "agentteams.fences"
+    },
+    {
+      "source": "agentteams.frameworks.codex",
+      "target": "agentteams.frameworks._agents_dir_rewrite"
     },
     {
       "source": "agentteams.frameworks.codex",
@@ -12085,11 +14026,19 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.frameworks.goose_recipe_merge",
+      "target": "agentteams.audit_agent_contract"
+    },
+    {
+      "source": "agentteams.frameworks.goose_recipe_merge",
       "target": "agentteams.frameworks.goose_recipe_read"
     },
     {
       "source": "agentteams.frameworks.goose_recipe_merge",
       "target": "agentteams.frameworks.goose_recipe_validate"
+    },
+    {
+      "source": "agentteams.frameworks.goose_recipe_merge",
+      "target": "agentteams.frameworks.goose_tool_scoping"
     },
     {
       "source": "agentteams.frameworks.goose_recipe_validate",
@@ -12153,6 +14102,10 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.frameworks.registry",
+      "target": "agentteams.frameworks.antigravity"
+    },
+    {
+      "source": "agentteams.frameworks.registry",
       "target": "agentteams.frameworks.base"
     },
     {
@@ -12185,6 +14138,10 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.frameworks.structural_merge",
+      "target": "agentteams.agent_runtime"
+    },
+    {
+      "source": "agentteams.frameworks.structural_merge",
       "target": "agentteams.frameworks._agents_md_rules"
     },
     {
@@ -12198,6 +14155,10 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.frameworks.structural_merge",
       "target": "agentteams.user_regions"
+    },
+    {
+      "source": "agentteams.frameworks.wasm",
+      "target": "agentteams.frameworks._agents_dir_rewrite"
     },
     {
       "source": "agentteams.frameworks.wasm",
@@ -12317,6 +14278,10 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.git_hooks",
+      "target": "agentteams.knowledge_hooks"
+    },
+    {
+      "source": "agentteams.git_hooks",
       "target": "agentteams.update_lock"
     },
     {
@@ -12410,6 +14375,10 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.hygiene_rules",
       "target": "agentteams.scan"
+    },
+    {
+      "source": "agentteams.ide_overlays",
+      "target": "agentteams.ide_android_studio"
     },
     {
       "source": "agentteams.ingest",
@@ -12561,6 +14530,10 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.interop_helpers",
+      "target": "agentteams.agent_runtime"
+    },
+    {
+      "source": "agentteams.interop_helpers",
       "target": "agentteams.backup"
     },
     {
@@ -12594,6 +14567,14 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.interop_helpers",
       "target": "agentteams.mcp_emit"
+    },
+    {
+      "source": "agentteams.interop_helpers",
+      "target": "agentteams.memory_index_surfaces"
+    },
+    {
+      "source": "agentteams.interop_helpers",
+      "target": "agentteams.projection_marker"
     },
     {
       "source": "agentteams.interop_helpers",
@@ -12636,6 +14617,74 @@ digraph "agentteams architecture" {
       "target": "agentteams.write_policy"
     },
     {
+      "source": "agentteams.knowledge_hooks",
+      "target": "agentteams._hook_python"
+    },
+    {
+      "source": "agentteams.knowledge_hooks",
+      "target": "agentteams.git_hooks"
+    },
+    {
+      "source": "agentteams.knowledge_refresh",
+      "target": "agentteams._api_impact_range"
+    },
+    {
+      "source": "agentteams.knowledge_refresh",
+      "target": "agentteams.agent_doc_sync"
+    },
+    {
+      "source": "agentteams.knowledge_refresh",
+      "target": "agentteams.drift"
+    },
+    {
+      "source": "agentteams.knowledge_refresh",
+      "target": "agentteams.git_exec"
+    },
+    {
+      "source": "agentteams.knowledge_refresh",
+      "target": "agentteams.git_hooks"
+    },
+    {
+      "source": "agentteams.knowledge_refresh",
+      "target": "agentteams.knowledge_refs"
+    },
+    {
+      "source": "agentteams.knowledge_refresh",
+      "target": "agentteams.knowledge_report"
+    },
+    {
+      "source": "agentteams.knowledge_refresh",
+      "target": "agentteams.learned_blocks"
+    },
+    {
+      "source": "agentteams.knowledge_refresh",
+      "target": "agentteams.living_doc"
+    },
+    {
+      "source": "agentteams.knowledge_refresh",
+      "target": "agentteams.scan"
+    },
+    {
+      "source": "agentteams.knowledge_report",
+      "target": "agentteams.knowledge_refresh"
+    },
+    {
+      "source": "agentteams.knowledge_report",
+      "target": "agentteams.knowledge_refs"
+    },
+    {
+      "source": "agentteams.knowledge_session",
+      "target": "agentteams.knowledge_refresh"
+    },
+    {
+      "source": "agentteams.knowledge_session",
+      "target": "agentteams.knowledge_report"
+    },
+    {
+      "source": "agentteams.knowledge_session",
+      "target": "agentteams.update_lock"
+    },
+    {
       "source": "agentteams.launcher_lineage",
       "target": "agentteams.atomicio"
     },
@@ -12670,6 +14719,14 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.liaison_logs",
       "target": "agentteams.mcp_need"
+    },
+    {
+      "source": "agentteams.living_doc",
+      "target": "agentteams.knowledge_refs"
+    },
+    {
+      "source": "agentteams.living_doc",
+      "target": "agentteams.learned_blocks"
     },
     {
       "source": "agentteams.manifest_format",
@@ -12732,6 +14789,10 @@ digraph "agentteams architecture" {
       "target": "agentteams.runner_mcp"
     },
     {
+      "source": "agentteams.mcp_direct_grants",
+      "target": "agentteams.user_verify_keys"
+    },
+    {
       "source": "agentteams.mcp_emit",
       "target": "agentteams.atomicio"
     },
@@ -12744,7 +14805,63 @@ digraph "agentteams architecture" {
       "target": "agentteams.mcp_servers._stdio"
     },
     {
+      "source": "agentteams.mcp_servers._coord_tools",
+      "target": "agentteams._coord_bus"
+    },
+    {
+      "source": "agentteams.mcp_servers._coord_tools",
+      "target": "agentteams.coord"
+    },
+    {
+      "source": "agentteams.mcp_servers._coord_tools",
+      "target": "agentteams.mcp_servers._stdio"
+    },
+    {
+      "source": "agentteams.mcp_servers.coord",
+      "target": "agentteams._coord_backend"
+    },
+    {
+      "source": "agentteams.mcp_servers.coord",
+      "target": "agentteams._coord_bus"
+    },
+    {
+      "source": "agentteams.mcp_servers.coord",
+      "target": "agentteams._coord_dispatch"
+    },
+    {
+      "source": "agentteams.mcp_servers.coord",
+      "target": "agentteams._coord_team_discovery"
+    },
+    {
+      "source": "agentteams.mcp_servers.coord",
+      "target": "agentteams._coord_threads"
+    },
+    {
+      "source": "agentteams.mcp_servers.coord",
+      "target": "agentteams.coord"
+    },
+    {
+      "source": "agentteams.mcp_servers.coord",
+      "target": "agentteams.mcp_servers._coord_tools"
+    },
+    {
+      "source": "agentteams.mcp_servers.coord",
+      "target": "agentteams.mcp_servers._stdio"
+    },
+    {
       "source": "agentteams.mcp_servers.gitread",
+      "target": "agentteams.mcp_servers._stdio"
+    },
+    {
+      "source": "agentteams.mcp_servers.knowledge",
+      "target": "agentteams.knowledge_refresh"
+    },
+    {
+      "source": "agentteams.mcp_servers.knowledge",
+      "target": "agentteams.knowledge_report"
+    },
+    {
+      "source": "agentteams.mcp_servers.knowledge",
       "target": "agentteams.mcp_servers._stdio"
     },
     {
@@ -12933,11 +15050,19 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.multi_sync",
+      "target": "agentteams.control_plane_field"
+    },
+    {
+      "source": "agentteams.multi_sync",
       "target": "agentteams.control_plane_io"
     },
     {
       "source": "agentteams.multi_sync",
       "target": "agentteams.frameworks._control_plane_protect"
+    },
+    {
+      "source": "agentteams.multi_sync",
+      "target": "agentteams.frameworks._goose_egress"
     },
     {
       "source": "agentteams.multi_sync",
@@ -12981,10 +15106,6 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.multi_sync",
-      "target": "agentteams.projection_marker"
-    },
-    {
-      "source": "agentteams.multi_sync",
       "target": "agentteams.sandbox_projection"
     },
     {
@@ -13022,6 +15143,30 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.orphan_advisory",
       "target": "agentteams.cli.adopt_merge_gate"
+    },
+    {
+      "source": "agentteams.orphan_fences",
+      "target": "agentteams.atomicio"
+    },
+    {
+      "source": "agentteams.orphan_fences",
+      "target": "agentteams.backup"
+    },
+    {
+      "source": "agentteams.orphan_fences",
+      "target": "agentteams.frameworks._agents_md_ownership"
+    },
+    {
+      "source": "agentteams.orphan_fences",
+      "target": "agentteams.frameworks.registry"
+    },
+    {
+      "source": "agentteams.orphan_fences",
+      "target": "agentteams.multi_sync"
+    },
+    {
+      "source": "agentteams.orphan_fences",
+      "target": "agentteams.sync_pin"
     },
     {
       "source": "agentteams.output_plan",
@@ -13597,6 +15742,10 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.sandbox_handoff",
+      "target": "agentteams.operator_script_check"
+    },
+    {
+      "source": "agentteams.sandbox_handoff",
       "target": "agentteams.scan"
     },
     {
@@ -13801,6 +15950,10 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.stale_detector",
+      "target": "agentteams.knowledge_refresh"
+    },
+    {
+      "source": "agentteams.stale_detector",
       "target": "agentteams.multi_sync"
     },
     {
@@ -13916,6 +16069,18 @@ digraph "agentteams architecture" {
       "target": "agentteams.render"
     },
     {
+      "source": "agentteams.term_governance",
+      "target": "agentteams._term_text"
+    },
+    {
+      "source": "agentteams.term_governance",
+      "target": "agentteams.term_index"
+    },
+    {
+      "source": "agentteams.term_governance",
+      "target": "agentteams.unfenced"
+    },
+    {
       "source": "agentteams.term_index",
       "target": "agentteams._term_text"
     },
@@ -13938,6 +16103,30 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.user_regions",
       "target": "agentteams.project_notes"
+    },
+    {
+      "source": "agentteams.user_verify_keys",
+      "target": "agentteams.atomicio"
+    },
+    {
+      "source": "agentteams.user_verify_keys",
+      "target": "agentteams.carveouts"
+    },
+    {
+      "source": "agentteams.user_verify_keys",
+      "target": "agentteams.cli.clearance_binding"
+    },
+    {
+      "source": "agentteams.user_verify_keys",
+      "target": "agentteams.cli.key_retirement"
+    },
+    {
+      "source": "agentteams.user_verify_keys",
+      "target": "agentteams.cli.signed_ledger"
+    },
+    {
+      "source": "agentteams.user_verify_keys",
+      "target": "agentteams.mcp_direct_grants"
     },
     {
       "source": "agentteams.vscode_tasks",
@@ -13978,6 +16167,10 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.vulnscan.__main__",
       "target": "agentteams.vulnscan.host_change"
+    },
+    {
+      "source": "agentteams.vulnscan.__main__",
+      "target": "agentteams.vulnscan.kev"
     },
     {
       "source": "agentteams.vulnscan.__main__",
@@ -14022,6 +16215,14 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.vulnscan.__main__",
       "target": "agentteams.vulnscan.verify"
+    },
+    {
+      "source": "agentteams.vulnscan.actions",
+      "target": "agentteams.vulnscan.manifests"
+    },
+    {
+      "source": "agentteams.vulnscan.actions",
+      "target": "agentteams.vulnscan.report"
     },
     {
       "source": "agentteams.vulnscan.agent_drivers",
@@ -14293,6 +16494,10 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.vulnscan.daily",
+      "target": "agentteams.vulnscan.kev"
+    },
+    {
+      "source": "agentteams.vulnscan.daily",
       "target": "agentteams.vulnscan.known_report"
     },
     {
@@ -14478,6 +16683,10 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.vulnscan.engine",
       "target": "agentteams.vulnscan._http"
+    },
+    {
+      "source": "agentteams.vulnscan.engine",
+      "target": "agentteams.vulnscan.actions"
     },
     {
       "source": "agentteams.vulnscan.engine",
@@ -14913,7 +17122,11 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.vulnscan.grant",
-      "target": "agentteams.mcp_direct_grants"
+      "target": "agentteams.user_verify_keys"
+    },
+    {
+      "source": "agentteams.vulnscan.grant",
+      "target": "agentteams.vulnscan.daily"
     },
     {
       "source": "agentteams.vulnscan.grant",
@@ -15093,6 +17306,18 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams.vulnscan.infra_retry",
+      "target": "agentteams.vulnscan.report"
+    },
+    {
+      "source": "agentteams.vulnscan.kev",
+      "target": "agentteams.vulnscan._http"
+    },
+    {
+      "source": "agentteams.vulnscan.kev",
+      "target": "agentteams.vulnscan.osv"
+    },
+    {
+      "source": "agentteams.vulnscan.kev",
       "target": "agentteams.vulnscan.report"
     },
     {
@@ -15566,6 +17791,10 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.vulnscan.runtimes",
       "target": "agentteams.vulnscan._http"
+    },
+    {
+      "source": "agentteams.vulnscan.runtimes",
+      "target": "agentteams.vulnscan.osv"
     },
     {
       "source": "agentteams.vulnscan.runtimes",
@@ -16334,6 +18563,7 @@ digraph "agentteams architecture" {
   ],
   "external_dependencies": [
     "PIL",
+    "_term_text",
     "cryptography",
     "cv2",
     "httpx",

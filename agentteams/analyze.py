@@ -12,20 +12,22 @@ import re
 from pathlib import Path
 
 from agentteams.frameworks.canonical_paths import canonical_path_placeholders
+from agentteams.frameworks.registry import FRAMEWORKS, agents_dir_for
 from typing import Any
 
 # _plan_output_files extracted to agentteams/output_plan.py (CH-07);
 # re-exported so analyze._plan_output_files resolves unchanged.
 from agentteams.write_policy import manifest_fields as _wp_manifest_fields
 from agentteams.write_policy import resolve as _wp_resolve
+from agentteams.control_plane_field import manifest_fields as _cpp_manifest_fields
 from agentteams.frameworks._goose_egress import checked_goose_egress  # SEC-2026-11-24 C7
-from agentteams import agent_refactor_codes as _agent_refactor_codes, branch_model as _branch_model
-from agentteams import github_management as _github_management, plan_paths as _plan_paths
+from agentteams import agent_refactor_codes as _agent_refactor_codes, branch_model as _branch_model, coord as _coord
+from agentteams import github_management as _github_management, plan_paths as _plan_paths, _ux_auditor
 from agentteams.output_plan import _plan_output_files  # noqa: F401,E402
 
 from agentteams import tool_metadata_catalog
 from agentteams._utils import _slugify, _slugify_tool_name
-from agentteams.adopted_agents import format_adopted_routing_rows
+from agentteams.adopted_agents import adopt_orphan_agents, format_adopted_routing_rows  # noqa: F401 (carved CH-07; re-exported)
 from agentteams.analyze_tools import (  # CH-07 carve; re-exported
     classify_tool_importance,
     _classify_without_override,
@@ -59,6 +61,7 @@ from agentteams.manifest_format import (  # noqa: E402,F401 (carved CH-07; re-ex
     _default_style_reference_path,
     _derive_diagram_tools,
     _description_text,
+    _post_production_placeholders,
     _format_agent_list,
     _format_authority_hierarchy,
     _format_authority_sources_list,
@@ -124,6 +127,9 @@ _POST_PRODUCTION_LEGACY_KEYWORDS: tuple[str, ...] = (
     "pipeline", "etl", "collector",
 )
 
+_ux_auditor_placeholders = _ux_auditor.placeholders
+_has_user_facing_surfaces_opt_in = _ux_auditor.has_user_facing_surfaces_opt_in
+
 
 
 #: Module-doc archetype selection — a tight, package-exclusive decisive set.
@@ -174,6 +180,9 @@ def _should_select_post_production_auditor(text: str) -> bool:
     has_legacy = any(_contains_keyword(text, kw) for kw in _POST_PRODUCTION_LEGACY_KEYWORDS)
 
     return (has_operation and has_verification) or (has_legacy and has_verification)
+
+
+
 
 
 def _contains_keyword(text: str, keyword: str) -> bool:
@@ -377,6 +386,9 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
     if mcp_catalog.wants_pr_agents(description):
         archetypes = [*archetypes, *(a for a in ("pr-manager", "pr-notifier", "devops-bloat") if a not in archetypes)]
 
+    if _has_user_facing_surfaces_opt_in(description) is True and "ux-auditor" not in archetypes:
+        archetypes = [*archetypes, "ux-auditor"]
+
     # A research-type project with no research capability declared is the single most common way
     # this framework ships a literature-review team that cannot look anything up: measured
     # 2026-07-30, neither of the two downstream research teams had the flag set, so the
@@ -406,6 +418,7 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
     # that may not be independently triggered by keyword matching.
     _ARCHETYPE_IMPLIES: dict[str, list[str]] = {
         "post-production-auditor": ["technical-validator"],
+        "ux-auditor": ["technical-validator"],
     }
     archetypes = list(archetypes)
     for archetype, implied in _ARCHETYPE_IMPLIES.items():
@@ -455,8 +468,9 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
         deliverable_type=deliverable_type,
         output_format=output_format,
         conversion_pipeline=conversion_pipeline or "{MANUAL:CONVERSION_PIPELINE}",
-        pip_package_name=pip_package_name or "{MANUAL:PIP_PACKAGE_NAME}",
-        doc_site_config_file=doc_site_config_file or "{MANUAL:DOC_SITE_CONFIG_FILE}",
+        pip_package_name=pip_package_name or ("{MANUAL:PIP_PACKAGE_NAME}" if "module-doc-author" in archetypes else ""),
+        doc_site_config_file=doc_site_config_file or ("{MANUAL:DOC_SITE_CONFIG_FILE}" if "module-doc-author" in archetypes else ""),
+        project_redteam_notes=description.get("redteam_notes") or "<!-- Add project-specific redteam probes and notes here. -->",
         authority_hierarchy=_format_authority_hierarchy(authority_hierarchy),
         authority_sources_list=_format_authority_sources_list(authority_hierarchy),
         reference_key_convention=description.get("reference_key_convention", "AuthorYear"),
@@ -516,19 +530,10 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
             "- Package-level vulnerability data will be generated during team initialization/update."
         ),
     )
+    auto_resolved.update(_coord.coordination_placeholders(description))
 
-    # Post-production placeholder requirements are only relevant when the
-    # post-production-auditor archetype is selected.
     if "post-production-auditor" in archetypes:
-        auto_resolved.update(
-            _build_placeholder_map(
-                trigger_contract_version="{MANUAL:TRIGGER_CONTRACT_VERSION}",
-                bulk_mutation_threshold="{MANUAL:BULK_MUTATION_THRESHOLD}",
-                source_of_truth_spec="{MANUAL:SOURCE_OF_TRUTH_SPEC}",
-                duplicate_cluster_cap="{MANUAL:DUPLICATE_CLUSTER_CAP}",
-                audit_slug="{MANUAL:AUDIT_SLUG}",
-            )
-        )
+        auto_resolved.update(_post_production_placeholders(description, authority_hierarchy))
 
     # Adopted-agent routing rows: empty until adopt_orphan_agents fills them, so a team
     # with no adopted agents renders its orchestrator routing table byte-identically.
@@ -540,6 +545,7 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
     auto_resolved[_agent_refactor_codes.PLACEHOLDER] = _agent_refactor_codes.section(description)
     auto_resolved.update(_github_management.placeholders(description, archetypes)  # names only rostered PR roles
                          | _plan_paths.placeholders(description))  # plans/ unless legacy_plan_folder opts out
+    auto_resolved.update(_ux_auditor_placeholders(archetypes))
 
     # Manual-required placeholders (unfilled MANUAL tokens)
     manual_required = _collect_manual_required(auto_resolved)
@@ -564,7 +570,8 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
                     "suggestion": f"Provide the path to '{src['name']}'.",
                 })
 
-    manual_required.extend(_collect_tool_metadata_manual_required(tool_agents, reference_tools, framework))
+    tool_out_dir = agents_dir_for(framework, Path(existing_project_path)) if existing_project_path and framework in FRAMEWORKS else None
+    manual_required.extend(_collect_tool_metadata_manual_required(tool_agents, reference_tools, framework, output_dir=tool_out_dir))
     manual_required.extend(_collect_component_manual_required(components))
 
     # Output file plan
@@ -598,6 +605,10 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
         **({"coordination_write_roots": list(coordination_write_roots)} if coordination_write_roots else {}),
         **({"goose_tool_scoping": goose_tool_scoping} if goose_tool_scoping else {}),
         **_wp_manifest_fields(description, write_policy),  # write_policy (and R6 mcp_grants) under the switch
+        **_cpp_manifest_fields(description),
+        **({"control_plane_protect": True}
+           if description.get("write_policy") == "orchestrator-only" and write_policy != "orchestrator-only"
+           else {}),  # fail-closed protection for sibling frameworks excluded by write_policy_frameworks
         **({"mcp_catalog": mcp_catalog_opt_ins} if mcp_catalog_opt_ins else {}),
         **({"mcp_catalog_exclude": mcp_catalog_excludes} if mcp_catalog_excludes else {}),
         **({"protected_read_paths": list(description["protected_read_paths"])} if description.get("protected_read_paths") else {}),
@@ -790,6 +801,13 @@ def select_archetypes(description: dict[str, Any]) -> list[str]:
         selected.append("post-production-auditor")
         seen.add("post-production-auditor")
 
+    # ux-auditor: opt-in via user_facing_surfaces or guarded UI keyword co-occurrence.
+    if "ux-auditor" not in seen and _ux_auditor.should_select_ux_auditor(
+        description, contains_keyword=_contains_keyword
+    ):
+        selected.append("ux-auditor")
+        seen.add("ux-auditor")
+
     # Always include primary-producer and quality-auditor
     for required in ("primary-producer", "quality-auditor"):
         if required not in seen:
@@ -918,56 +936,3 @@ def _resolve_project_name(description: dict[str, Any]) -> str:
     if not name and description.get("existing_project_path"):
         name = Path(description["existing_project_path"]).name
     return name or "MyProject"
-
-
-def adopt_orphan_agents(
-    manifest: dict[str, Any],
-    orphan_slugs: list[str],
-    metadata: dict[str, dict[str, str]] | None = None,
-    *,
-    agent_dir: str = "",
-    agent_ext: str = "",
-) -> list[str]:
-    """Register pre-existing ("orphan") agent files into the team roster.
-
-    Adds each orphan slug to ``agent_slug_list`` (so the orchestrator declares
-    them as handoff targets), records them under ``adopted_agents``, and renders
-    ``{ADOPTED_AGENT_ROUTING_ROWS}`` so every framework's orchestrator body routes
-    to them — not only Copilot's front matter, which the Claude adapter strips.
-    Deliberately does NOT touch ``output_files`` — the adopted agents' own files
-    are never generated or overwritten, preserving their bespoke content.
-
-    Args:
-        manifest: The team manifest, mutated in place.
-        orphan_slugs: Slugs of agent files found on disk with no template.
-        metadata: Per-slug ``adopted_agents.read_adopted_agent_metadata`` output;
-            absent slugs render a "no description" row.
-        agent_dir: Repository-relative agent directory, cited as each row's canonical file.
-        agent_ext: The framework's agent file extension.
-
-    Returns:
-        The slugs newly adopted (those not already in the roster).
-    """
-    existing = set(manifest.get("agent_slug_list", []))
-    newly = [s for s in orphan_slugs if s and s not in existing]
-    if not newly:
-        return []
-    # Add to the handoff roster only. Deliberately NOT added to
-    # domain_agent_slugs: bespoke adopted agents are not standard domain
-    # archetypes and carry no auto-generated routing/trigger metadata, so
-    # folding them into the domain-routing placeholder would mislabel them.
-    # _get_team_slugs unions adopted_agents so the adapter keeps them in the
-    # orchestrator's agents:/handoffs: lists regardless.
-    manifest["agent_slug_list"] = _dedupe_keep_order(
-        list(manifest.get("agent_slug_list", [])) + newly
-    )
-    manifest["adopted_agents"] = _dedupe_keep_order(
-        list(manifest.get("adopted_agents", [])) + newly
-    )
-    placeholders = manifest.setdefault("auto_resolved_placeholders", {})
-    # Placeholder key is UPPERCASE (resolve_placeholders matches {AGENT_SLUG_LIST}).
-    placeholders["AGENT_SLUG_LIST"] = _format_agent_list(manifest["agent_slug_list"])
-    placeholders["ADOPTED_AGENT_ROUTING_ROWS"] = format_adopted_routing_rows(
-        manifest["adopted_agents"], metadata, agent_dir=agent_dir, agent_ext=agent_ext
-    )
-    return newly

@@ -234,7 +234,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Upgrade the target team's references/security-decisions.log.csv header to the signing "
              "schema, then exit (no render). Existing columns stay in place; the missing columns of "
              "decision_log.SIGNED_DECISION_COLUMNS are appended, except prev_digest (chaining stays "
-             "opt-in); text_digest, which binds a signed row's conditions and evidence, is added empty and "
+             "opt-in unless --include-prev-digest is also passed); text_digest, which binds a signed row's conditions and evidence, is added empty and "
              "filled by --sign-decision on new rows. The header line is rewritten; each data line keeps its bytes as a prefix, and a row "
              "narrower than the new header gets empty cells appended (signed payloads unchanged; a torn "
              "row is refused). Backed "
@@ -243,6 +243,13 @@ def _build_parser() -> argparse.ArgumentParser:
              "every live unsigned PASS, CONDITIONAL PASS or HALT-RETRACTED row stops clearing: --dry-run "
              "lists them by line and action, and a real run prints them and requires --yes. Works with "
              "--self or --description, --framework, --output, --dry-run and --json.",
+    )
+    parser.add_argument(
+        "--include-prev-digest",
+        action="store_true",
+        dest="include_prev_digest",
+        help="With --migrate-decision-log: also append prev_digest (empty on existing rows so signed "
+             "payloads stay unchanged) for ledgers that require the full 24-column hash-chained schema.",
     )
     parser.add_argument(
         "--check",
@@ -270,6 +277,32 @@ def _build_parser() -> argparse.ArgumentParser:
             "notes pointers, memory-index copies, Copilot body limits, agents missing on some provider, notes "
             "that differ by provider, and a frozen AGENTS.md with an older constitutional core. Exit code 1 on "
             "a failure. Uses --project (else the working directory)."
+        ),
+    )
+    parser.add_argument(
+        "--prune-orphan-fences",
+        nargs="+",
+        metavar="FENCE_ID",
+        dest="prune_orphan_fences",
+        help=(
+            "Remove the named co-owner fences (grok_runtime, antigravity_runtime) from the "
+            "project's root AGENTS.md when no trace of their framework is left (pin, build log, agents or "
+            "top-level dir; --doctor lists them). codex_write_policy is never removed: edit it out by hand. Refuses a still-rendered, "
+            "unknown, duplicated, unbalanced, nested or code-block fence and a symlinked or non-UTF-8 file; "
+            "backs the file up first and prints the diff. With --dry-run it writes nothing. Uses --project "
+            "(else the working directory)."
+        ),
+    )
+    parser.add_argument(
+        "--ide",
+        choices=("android-studio", "positron", "codex", "claude", "goose", "grok"),
+        default=None,
+        dest="ide",
+        help=(
+            "Emit inert IDE-specific overlay examples under the project root (e.g. --ide positron, "
+            "--ide codex, --ide android-studio, --ide claude, --ide goose, --ide grok) without touching "
+            "live IDE profiles or active repo configs. Uses --project (else the working directory) and "
+            "optional --team-id / --dry-run."
         ),
     )
     parser.add_argument(
@@ -1106,8 +1139,10 @@ def _build_parser() -> argparse.ArgumentParser:
             "template change reaches an enriched fence; content added UNDER an "
             "existing heading (e.g. a new bold block inside a kept section) is not "
             "spliced and falls back to preserve; 'warn' writes the smaller "
-            "body and saves a .lost.<sid>.md.agentteams-bak recovery sidecar; 'halt' refuses the "
-            "whole-file write and lists the blocked file; 'allow' writes silently. "
+            "body and saves a .lost.<sid>.md.agentteams-bak recovery sidecar; 'halt' holds back each "
+            "shrinking/unreleased fence (keeping its current body with no .lost sidecar for it) while "
+            "still updating non-halting fences in the file, records the file in shrink_blocked, and "
+            "exits 1 on a real run; 'allow' writes silently. "
             "Plan: references/plans/T2-D5-shrink-policy-2026-05-25.plan.md"
         ),
     )
@@ -1448,14 +1483,111 @@ def _build_parser() -> argparse.ArgumentParser:
              "rows. Figures are unverified; it never writes or decides (references/mcp-need.reference.md).",
     )
     parser.add_argument(
+        "--enable-coord",
+        action="store_true",
+        dest="enable_coord",
+        default=False,
+        help="Idempotently provision agentteams-coord across --project (or --enable-coord-repos): "
+             "maintains 0o600 ~/.agentteams/teams.json, auto-merges hooks, sets trigger: always_on, "
+             "and emits per-workspace --team MCP config.",
+    )
+    parser.add_argument(
+        "--enable-coord-repos",
+        nargs="+",
+        metavar="DIR",
+        dest="enable_coord_repos",
+        default=None,
+        help="With --enable-coord: list of repository roots to provision.",
+    )
+    parser.add_argument(
+        "--team-roots-file",
+        metavar="PATH",
+        dest="team_roots_file",
+        default=None,
+        help="Path to 0o600 teams.json mapping team_id -> canonical workspace root.",
+    )
+    parser.add_argument(
+        "--backfill-team-id",
+        action="store_true",
+        dest="backfill_team_id",
+        default=False,
+        help="With --enable-coord: backfill explicit team_id into repo briefs when missing.",
+    )
+    parser.add_argument(
+        "--coord-status",
+        action="store_true",
+        dest="coord_status",
+        default=False,
+        help="Display single-table fleet dashboard across ~/.agentteams/bus/*/ (new/, cur/, dlq/, health, daemon).",
+    )
+    parser.add_argument(
+        "--coord-dashboard",
+        action="store_true",
+        dest="coord_dashboard",
+        default=False,
+        help="Start the local agentteams-coord Fleet Queue Dashboard HTTP server and open it in the browser.",
+    )
+    parser.add_argument(
+        "--coord-dashboard-port",
+        type=int,
+        dest="coord_dashboard_port",
+        default=8765,
+        help="Port for --coord-dashboard (default 8765).",
+    )
+    parser.add_argument(
+        "--coord-dashboard-no-open",
+        action="store_true",
+        dest="coord_dashboard_no_open",
+        default=False,
+        help="With --coord-dashboard: do not auto-open the URL in the browser.",
+    )
+    parser.add_argument(
+        "--coord-watch",
+        metavar="TEAM",
+        dest="coord_watch",
+        default=None,
+        help="Tier A 0-token Maildir watcher for TEAM; exits 0 when new/ is non-empty.",
+    )
+    parser.add_argument(
+        "--coord-backend-diff",
+        action="store_true",
+        dest="coord_backend_diff",
+        default=False,
+        help="Compare the Maildir bus with its bus.db mirror (AGENTTEAMS_COORD_BACKEND=dual) by message id, "
+        "state and v2 fields; --team-id ID limits it to one team, --json prints JSON. Exits 0 when they "
+        "match, 1 naming each differing id, 2 when the comparison cannot run.",
+    )
+    parser.add_argument(
+        "--multi-team",
+        action="store_true",
+        dest="multi_team",
+        default=False,
+        help="With --serve-mcp coord/coord-read: run in multi-team mode (forwards AGENTTEAMS_COORD_MULTI_TEAM=1).",
+    )
+    parser.add_argument(
+        "--allowed-teams",
+        metavar="CSV",
+        dest="allowed_teams",
+        default=None,
+        help="With --serve-mcp coord/coord-read --multi-team: comma-separated allowlist of team slugs.",
+    )
+    parser.add_argument(
+        "--allow-peer-pointers",
+        action="store_true",
+        dest="allow_peer_pointers",
+        default=False,
+        help="With --serve-mcp coord/coord-read: enable SHA-256-pinned coord_read_pointer tool.",
+    )
+    parser.add_argument(
         "--serve-mcp",
         metavar="NAME",
         dest="serve_mcp",
         choices=tuple(_MCP_SERVERS),
         default=None,
-        help="Run a first-party read-only MCP server over stdio for --project (else CWD): 'recall' (query the "
-             "memory and code indexes; never refreshes them), 'gitread' (isolated read-only git history) or 'knowledge' "
-             "(the --knowledge-refresh report as a tool; changes nothing). "
+        help="Run a first-party MCP server over stdio for --project (else CWD): 'recall' (read-only memory and code "
+             "index queries), 'gitread' (isolated read-only git history), 'knowledge' (read-only --knowledge-refresh "
+             "report), 'coord-read' (read-only cross-repo Maildir bus inspector), or 'coord' (opt-in Maildir bus "
+             "client writing only to ~/.agentteams/bus and repo-local receipts). "
              "Launched by an MCP client from the team's catalogue entries, not by hand.",
     )
     parser.add_argument(

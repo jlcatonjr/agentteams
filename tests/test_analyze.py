@@ -1192,19 +1192,21 @@ def test_build_manifest_manual_override_selected_archetypes_includes_post_produc
 
 
 def test_build_manifest_post_production_auditor_manual_placeholders_surfaced():
-    """Post-production MANUAL placeholders should appear in manual_required_placeholders."""
+    """Post-production placeholders should auto-resolve to defaults instead of requiring manual fill."""
     desc = {"project_goal": "Run an ETL collector pipeline and verify mutation outcomes."}
     manifest = build_manifest(desc, framework="copilot-vscode")
-    placeholders = {item["placeholder"] for item in manifest["manual_required_placeholders"]}
-    required = {
-        "TRIGGER_CONTRACT_VERSION",
-        "BULK_MUTATION_THRESHOLD",
-        "SOURCE_OF_TRUTH_SPEC",
-        "DUPLICATE_CLUSTER_CAP",
-        "AUDIT_SLUG",
+    manual_placeholders = {item["placeholder"] for item in manifest["manual_required_placeholders"]}
+    auto = manifest["auto_resolved_placeholders"]
+    required_auto = {
+        "TRIGGER_CONTRACT_VERSION": "v1",
+        "BULK_MUTATION_THRESHOLD": "10",
+        "SOURCE_OF_TRUTH_SPEC": "Project authority hierarchy",
+        "DUPLICATE_CLUSTER_CAP": "20",
+        "AUDIT_SLUG": "post-production-audit",
     }
-    missing = required - placeholders
-    assert not missing, f"Missing post-production MANUAL placeholders: {sorted(missing)}"
+    for key, expected in required_auto.items():
+        assert key not in manual_placeholders, f"Unexpected manual placeholder: {key}"
+        assert auto.get(key) == expected
 
 
 # ---------------------------------------------------------------------------

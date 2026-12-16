@@ -21,6 +21,12 @@ Two clearances, both in the governance dir's decisions log:
   repository carry over through the registry entry, which re-verifies its bound row each time: signed once per
   repository, not per send. A HALT on the action or on the ``collab-send-target`` family ends it.
 
+* **Per repository and snapshot, unattended** (design revisions 3, 7, 8): ``collab-autosend-target:<owner>/<name>:
+  <manifest sha256>``, the same Ed25519 grant shape with a 30-day sunset. :func:`activate_autosend` (the
+  operator-terminal ``autosend-activate`` verb) spends and registers it; :func:`check_autosend` (the poster) accepts
+  only a registered entry that carries over, never a fresh row, and checks HALTs on the family, the repository-level
+  id, the full id, ``collab-send`` and ``collab-send-target``.
+
 * **Per private repository reviewed by a model** (SEC-2026-11-30-collab-watch-reviewer-design, operator ruling):
   ``collab-review-private:<owner>/<name>``, the same Ed25519 grant shape, checks, registry entry and sunset as a send
   target, through :func:`authorize_repo_grant`, which the two collab kinds share. That avoids a second collab copy
@@ -65,10 +71,20 @@ SEND_FAMILY = "collab-send"
 TARGET_KIND = "collab-send-target"
 #: The per-repository grant family for sending a private repository's text to the reviewer's model provider.
 REVIEW_PRIVATE_KIND = "collab-review-private"
+#: The grant family for collab-watch's responder starting an agent on watched work:
+#: ``collab-respond:<team_repo>:<snapshot manifest sha256>`` (SEC-2026-12-12-collab-watch-respond-design, 4).
+RESPOND_KIND = "collab-respond"
+#: The grant family for collab-watch's unattended poster (design revisions 3, 7, 8):
+#: ``collab-autosend-target:<owner>/<name>:<snapshot manifest sha256>``. Activated only at the operator's terminal
+#: (``autosend-activate``); the poster only checks a registered entry (:func:`check_autosend`).
+AUTOSEND_KIND = "collab-autosend-target"
 #: The grant families :func:`authorize_repo_grant` serves; each is a cross-repository effect under Rule 15.
-GRANT_KINDS = (TARGET_KIND, REVIEW_PRIVATE_KIND)
+GRANT_KINDS = (TARGET_KIND, REVIEW_PRIVATE_KIND, RESPOND_KIND, AUTOSEND_KIND)
 #: The sunset of a registered grant, counted from its signed date (Rule 15(d)).
 TARGET_TTL_DAYS = 90
+#: A family whose sunset is shorter than :data:`TARGET_TTL_DAYS`.
+GRANT_TTL_DAYS = {RESPOND_KIND: 30, AUTOSEND_KIND: 30}
+_MANIFEST_RE = re.compile(r"^[0-9a-f]{64}\Z")
 _SEND_ACTION_RE = re.compile(r"^collab-send:[0-9a-f]{64}\Z")
 
 
@@ -232,12 +248,13 @@ def _check_new(governance_dir: Path, action: str, kind: str) -> dict[str, str]:
 
 
 def _authorize(governance_dir: Path, action: str, kind: str, *, consume: bool, now: datetime) -> None:
+    ttl = GRANT_TTL_DAYS.get(kind, TARGET_TTL_DAYS)
     for halt_id in (kind, action):   # C-2 first, before any carry-over
         security_gate._assert_no_unretracted_halt(governance_dir, action=halt_id)
     entries = entries_for(governance_dir, action)
     reasons: list[str] = []
     for entry in active_relaxing_exceptions({"exceptions": entries}, now=now):
-        reason = _unbound_reason(governance_dir, entry, now=now, ttl_days=TARGET_TTL_DAYS, halt_ids=(kind,))
+        reason = _unbound_reason(governance_dir, entry, now=now, ttl_days=ttl, halt_ids=(kind,))
         if reason is None:
             return
         reasons.append(f"registered grant {entry.get('id')} did not carry over: it {reason}")
@@ -246,7 +263,7 @@ def _authorize(governance_dir: Path, action: str, kind: str, *, consume: bool, n
         row = _check_new(governance_dir, action, kind)
     except RuntimeError as exc:
         raise RuntimeError("; ".join([*reasons, str(exc)])) from exc
-    stale = _signed_lapse_reason(row, now, TARGET_TTL_DAYS)
+    stale = _signed_lapse_reason(row, now, ttl)
     if stale is not None:
         raise RuntimeError(f"the newest decision {stale}; the operator re-signs it")
     assert_within_aggregate_cap(governance_dir, adding=1, now=now, retiring=lapsed)
@@ -261,7 +278,7 @@ def _authorize(governance_dir: Path, action: str, kind: str, *, consume: bool, n
         "effect": {"cross_repo": True},
         "lineage": sorted(_split(row.get("derives_from") or "")),
         "issued": now.isoformat(),
-        "expires": _signed_sunset(row, TARGET_TTL_DAYS).isoformat(),
+        "expires": _signed_sunset(row, ttl).isoformat(),
         "decision_key_id": (row.get("key_id") or "").strip(),
         "decision_sha256": _decision_binding(row),
     }, now=now)
@@ -328,3 +345,171 @@ def authorize_review_private(governance_dir: Path, repo: str, *, consume: bool, 
         authorize_repo_grant(governance_dir, REVIEW_PRIVATE_KIND, repo, consume=consume, now=now)
     except CollabGateError as exc:
         raise CollabGateError(f"reviewing {repo}'s text with a model is not granted: {exc}") from exc
+
+
+def authorize_respond(governance_dir: Path, team_repo: str, manifest_sha256: str, *, consume: bool,
+                      now: datetime | None = None) -> None:
+    """Allow collab-watch's responder to start an agent for *team_repo*'s installed snapshot, or refuse.
+
+    The grant names the snapshot's manifest sha256, so a reinstall with a changed config needs a new signature. A
+    HALT on the family, on ``collab-respond:<team_repo>`` or on the full id blocks it.
+
+    Args:
+        governance_dir: The team dir holding the decisions log and the exception registry.
+        team_repo: The team's repository, ``owner/name``.
+        manifest_sha256: The installed snapshot's manifest sha256.
+        consume: True to spend a new grant row and register it; False only checks.
+        now: Reference time (default now, UTC).
+
+    Raises:
+        CollabGateError: The digest is malformed, a HALT covers the team's responder, the governance dir isn't
+            governed, or no registered or new Ed25519 grant covers it.
+    """
+    if not isinstance(manifest_sha256, str) or not _MANIFEST_RE.match(manifest_sha256):
+        raise CollabGateError("the responder's grant needs the snapshot's manifest sha256")
+    check_respond_halts(governance_dir, team_repo)
+    try:
+        authorize_repo_grant(governance_dir, RESPOND_KIND, f"{team_repo}:{manifest_sha256}", consume=consume, now=now)
+    except CollabGateError as exc:
+        raise CollabGateError(f"starting an agent on watched work is not granted: {exc}") from exc
+
+
+def check_respond_halts(governance_dir: Path, team_repo: str) -> None:
+    """Refuse when a HALT covers the responder: on the family or on ``collab-respond:<team_repo>``.
+
+    Runs whether or not the governance dir is governed, so a HALT stops the responder even where no grant is needed.
+
+    Args:
+        governance_dir: The team dir holding the decisions log.
+        team_repo: The team's repository, ``owner/name``.
+
+    Raises:
+        CollabGateError: A HALT covers it, or the log can't be read.
+    """
+    respond_prefix = f"{RESPOND_KIND}:{team_repo.lower()}"
+    for respond_halt in (RESPOND_KIND, respond_prefix):
+        try:
+            security_gate._assert_no_unretracted_halt(governance_dir, action=respond_halt)
+        except (RuntimeError, OSError, ValueError) as exc:
+            raise CollabGateError(f"the responder for {team_repo} is halted ({exc})") from exc
+
+
+def autosend_action(repo: str, manifest_sha256: str) -> str:
+    """The autosend grant id for a repository and an installed snapshot.
+
+    Args:
+        repo: ``owner/name``.
+        manifest_sha256: The snapshot's manifest sha256.
+
+    Returns:
+        ``collab-autosend-target:<owner>/<name>:<sha256>``, lower-cased.
+
+    Raises:
+        CollabGateError: The digest is malformed.
+    """
+    if not isinstance(manifest_sha256, str) or not _MANIFEST_RE.match(manifest_sha256):
+        raise CollabGateError("the autosend grant needs the snapshot's manifest sha256")
+    return grant_action(AUTOSEND_KIND, f"{repo}:{manifest_sha256}")
+
+
+def check_autosend_halts(governance_dir: Path, repo: str, manifest_sha256: str) -> None:
+    """Refuse when a HALT covers autosend to *repo* (rev-3 D): the family, ``collab-autosend-target:<repo>``, the full
+    id, ``collab-send``, ``collab-send-target`` and ``collab-send-target:<repo>``.
+
+    Args:
+        governance_dir: The team dir holding the decisions log.
+        repo: ``owner/name``.
+        manifest_sha256: The snapshot's manifest sha256.
+
+    Raises:
+        CollabGateError: A HALT covers it, the digest is malformed, or the log can't be read.
+    """
+    full = autosend_action(repo, manifest_sha256)
+    repo_level = f"{AUTOSEND_KIND}:{repo.lower()}"
+    for autosend_halt in (AUTOSEND_KIND, repo_level, full, SEND_FAMILY, TARGET_KIND, target_action(repo)):
+        try:
+            security_gate._assert_no_unretracted_halt(governance_dir, action=autosend_halt)
+        except (RuntimeError, OSError, ValueError) as exc:
+            raise CollabGateError(f"autosend to {repo} is halted ({exc})") from exc
+
+
+def registered_grant(governance_dir: Path, kind: str, repo: str, *, now: datetime | None = None) -> dict:
+    """The registered, carried-over registry entry for *kind* and *repo*; a fresh unspent row never counts.
+
+    Args:
+        governance_dir: The governed team dir.
+        kind: One of :data:`GRANT_KINDS`.
+        repo: ``owner/name`` (for :data:`AUTOSEND_KIND`, ``owner/name:<sha256>``).
+        now: Reference time (default now, UTC).
+
+    Returns:
+        The registry entry.
+
+    Raises:
+        CollabGateError: No active entry carries over (none registered, lapsed, or its bound row no longer verifies),
+            or the registry or log can't be read.
+    """
+    action, ttl = grant_action(kind, repo), GRANT_TTL_DAYS.get(kind, TARGET_TTL_DAYS)
+    now = now or datetime.now(UTC)
+    reasons: list[str] = []
+    try:
+        for halt_id in (kind, action):
+            security_gate._assert_no_unretracted_halt(governance_dir, action=halt_id)
+        for entry in active_relaxing_exceptions({"exceptions": entries_for(governance_dir, action)}, now=now):
+            reason = _unbound_reason(governance_dir, entry, now=now, ttl_days=ttl, halt_ids=(kind,))
+            if reason is None:
+                return entry
+            reasons.append(f"registered grant {entry.get('id')} did not carry over: it {reason}")
+    except (RuntimeError, ExceptionRegistryError, OSError, ValueError) as exc:
+        raise CollabGateError(f"{action} can't be checked ({exc})") from exc
+    raise CollabGateError(f"{action} is not registered ({'; '.join(reasons) or 'no active entry'}); the operator "
+                          "records the grant and runs autosend-activate at their terminal")
+
+
+def check_autosend(governance_dir: Path, repo: str, manifest_sha256: str, *, now: datetime | None = None) -> dict:
+    """The poster's grant check for *repo*: read-only, registered entries only, HALTs first.
+
+    Args:
+        governance_dir: The team dir holding the decisions log and the exception registry.
+        repo: ``owner/name``.
+        manifest_sha256: The verified snapshot's manifest sha256.
+        now: Reference time (default now, UTC).
+
+    Returns:
+        The registered autosend entry (its ``decision_key_id`` is checked against the anchor by the caller).
+
+    Raises:
+        CollabGateError: A HALT covers it, the dir isn't governed, or the autosend or send-target grant for *repo* is
+            not registered and carried over.
+    """
+    check_autosend_halts(governance_dir, repo, manifest_sha256)
+    try:
+        governed = _enforce_decision_signing(governance_dir)
+    except (RuntimeError, OSError, ValueError) as exc:
+        raise CollabGateError(f"the governance dir can't be checked ({exc})") from exc
+    if not governed:
+        raise CollabGateError(f"{governance_dir} is not governed; autosend runs only in a governed workspace")
+    entry = registered_grant(governance_dir, AUTOSEND_KIND, f"{repo}:{manifest_sha256}", now=now)
+    registered_grant(governance_dir, TARGET_KIND, repo, now=now)
+    return entry
+
+
+def activate_autosend(governance_dir: Path, repo: str, manifest_sha256: str, *, now: datetime | None = None) -> dict:
+    """Spend and register the autosend grant (and the send-target grant) for *repo*: the operator-terminal step.
+
+    Args:
+        governance_dir: The team dir holding the decisions log and the exception registry.
+        repo: ``owner/name``.
+        manifest_sha256: The installed snapshot's manifest sha256.
+        now: Reference time (default now, UTC).
+
+    Returns:
+        The registered autosend entry.
+
+    Raises:
+        CollabGateError: A HALT covers it, or a grant is missing or refused.
+    """
+    check_autosend_halts(governance_dir, repo, manifest_sha256)
+    authorize_repo_grant(governance_dir, AUTOSEND_KIND, f"{repo}:{manifest_sha256}", consume=True, now=now)
+    authorize_target(governance_dir, repo, consume=True, now=now)
+    return check_autosend(governance_dir, repo, manifest_sha256, now=now)

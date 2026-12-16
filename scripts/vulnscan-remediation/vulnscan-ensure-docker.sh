@@ -14,7 +14,8 @@
 #   13 infra.no_gui_session      no GUI login session, so Docker Desktop cannot be started
 
 set -uo pipefail
-PY="$HOME/.local/pipx/venvs/agentteams/bin/python"
+VULNSCAN_VENV="${AGENTTEAMS_VULNSCAN_VENV:-$HOME/.local/pipx/venvs/agentteams-vulnscan}"
+PY="$VULNSCAN_VENV/bin/python"
 VS=("$PY" -P -m agentteams.vulnscan)
 STATE="${AGENTTEAMS_VULNSCAN_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/agentteams/vulnscan}"
 START_TIMEOUT="${VULNSCAN_DOCKER_START_TIMEOUT:-240}"

@@ -371,7 +371,8 @@ class Runner:
         if self.direct_grants or self.grant_problems:
             P.record(self.root, {"action": "direct-grants-loaded",
                                  "active": sorted(g["grant_id"] for g in self.direct_grants.values()),
-                                 "key_fingerprints": sorted({G.key_fingerprint(str(g["key_id"]))
+                                 "key_fingerprints": sorted({G.key_fingerprint(str(g["key_id"]), str(g["signature"]),
+                                                                               self.root)
                                                              for g in self.direct_grants.values()}),
                                  "problems": [p[:200] for p in self.grant_problems][:10]})
         self._heartbeat_thread = threading.Thread(target=self._heartbeat_loop, name="agentteams-runner-heartbeat",

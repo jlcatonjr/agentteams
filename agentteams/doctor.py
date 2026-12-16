@@ -33,6 +33,11 @@ the project's providers see the same rules, the same memory, and the same agents
   and role, every value a framework does not write, a review-critical agent run below the default effort, and the
   Claude agent files on disk with no ``effort:`` (agentteams #508) — :mod:`agentteams.agent_runtime`.
 
+* **Control-plane protection** (WARN/INFO; a non-boolean field is a FAIL): ``write_policy`` scoped away from a
+  framework rendered here without ``control_plane_protect``; the field set with no OS sandbox requested; the field
+  denying in-session agent-file edits where no orchestrator-only runner applies —
+  :func:`agentteams.control_plane_field.doctor_lines`.
+
 Exit code 1 when any FAIL is reported.
 
 Stdlib only.
@@ -42,6 +47,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 
 _CORE_RE = re.compile(r"<!-- AGENTTEAMS:BEGIN constitutional_core v=(\d+) -->")
@@ -148,6 +154,13 @@ def _shared_agents_md(root: Path) -> list[str]:
                 "It was likely frozen (a Codex freeze holds the shared AGENTS.md) while they moved on; Goose and "
                 "other AGENTS.md readers see the older core until it is updated."]
     return []
+
+
+def _orphan_fences(root: Path) -> list[str]:
+    """WARN on a co-owner fence in AGENTS.md whose framework is no longer rendered (never a FAIL)."""
+    from agentteams.orphan_fences import doctor_lines
+
+    return doctor_lines(root)
 
 
 def _backup_stubs(root: Path) -> tuple[list[str], int]:
@@ -335,6 +348,342 @@ def _agent_runtime(root: Path, brief: dict) -> tuple[list[str], int]:
     return lines, 0
 
 
+def _control_plane_field(root: Path, brief: dict) -> list[str]:
+    """The ``control_plane_protect`` notices for the frameworks rendered here (``control_plane_field``)."""
+    from agentteams.control_plane_field import doctor_lines
+
+    return doctor_lines(brief, list(dict.fromkeys(fw for fw, _ in _runtime_frameworks(root))))
+
+
+def _instruction_budgets(root: Path) -> tuple[list[str], int]:
+    """Check AGENTS.md and .agents/rules/*.md against multi-surface byte caps (R2)."""
+    from agentteams.budget import scan_instruction_budgets
+
+    report = scan_instruction_budgets(root)
+    if not report.scanned_files:
+        return [], 0
+    if not report.findings:
+        return [f"  ✓  OK   {report.scanned_files} instruction file(s) within byte caps"], 0
+    lines: list[str] = []
+    fails = 0
+    for f in report.findings:
+        if f.severity == "fail":
+            lines.append(f"  ✗  FAIL {f.file}: {f.message}")
+            fails += 1
+        else:
+            lines.append(f"  ⚠  WARN {f.file}: {f.message}")
+    return lines, fails
+
+
+def _agents_dir_hygiene(root: Path) -> tuple[list[str], int]:
+    """Read-only, symlink-safe .agents/ hygiene diagnostics (R6)."""
+    agents_root = root / ".agents"
+    if not agents_root.exists() or agents_root.is_symlink() or not agents_root.is_dir():
+        return [], 0
+
+    lines: list[str] = []
+    # 1. Stale nested .agents/.agents/
+    nested = agents_root / ".agents"
+    if nested.exists() or nested.is_symlink():
+        lines.append("  ⚠  WARN stale nested .agents/.agents/ directory detected; remove after verifying contents")
+
+    # 2. Dual agents-md + antigravity agent trees under .agents/
+    flat_agents = [p for p in agents_root.glob("*.md") if not p.is_symlink() and p.is_file()]
+    agy_agents_dir = agents_root / "agents"
+    nested_agents = (
+        [p for p in agy_agents_dir.glob("*.md") if not p.is_symlink() and p.is_file()]
+        if (agy_agents_dir.is_dir() and not agy_agents_dir.is_symlink())
+        else []
+    )
+    if flat_agents and nested_agents:
+        lines.append(
+            f"  ⚠  WARN dual agent trees under .agents/: {len(flat_agents)} flat .agents/*.md "
+            f"and {len(nested_agents)} .agents/agents/*.md"
+        )
+
+    # 3. Shared .agents/skills/ integrity
+    skills_dir = agents_root / "skills"
+    if skills_dir.is_symlink():
+        lines.append("  ⚠  WARN .agents/skills is a symlink; expected a regular directory")
+    elif skills_dir.is_dir():
+        for entry in sorted(skills_dir.iterdir()):
+            if entry.is_symlink():
+                if not entry.exists():
+                    lines.append(f"  ⚠  WARN broken symlink in .agents/skills/{entry.name}")
+                continue
+            if entry.is_dir() and not (entry / "SKILL.md").is_file():
+                lines.append(f"  ⚠  WARN .agents/skills/{entry.name} is missing SKILL.md")
+
+    if not lines:
+        lines.append("  ✓  OK   .agents/ layout and skills integrity clean")
+    return lines, 0
+
+
+_ANDROID_GRADLE_FILES = (
+    "build.gradle",
+    "build.gradle.kts",
+    "settings.gradle",
+    "settings.gradle.kts",
+)
+_AIEXCLUDE_REQUIRED = (
+    "*.jks",
+    "*.keystore",
+    "local.properties",
+    "gradle.properties",
+    "google-services.json",
+)
+_SH_CONFINEMENT_LAUNCHERS = (
+    "sandbox/confine-run.sh",
+    ".codex/confined-run.example.sh",
+    ".grok/confined-run.example.sh",
+)
+
+
+def _android_studio(root: Path, *, platform_name: str | None = None) -> tuple[list[str], int]:
+    """Read-only Android Studio / JetBrains workspace advisories (B2)."""
+    gradle_present = [name for name in _ANDROID_GRADLE_FILES if (root / name).is_file()]
+    has_idea = (root / ".idea").is_dir() and not (root / ".idea").is_symlink()
+    has_as_dir = (root / ".android-studio").is_dir() and not (root / ".android-studio").is_symlink()
+    if not (gradle_present or has_idea or has_as_dir):
+        return [], 0
+
+    lines: list[str] = []
+
+    # 1. .vscode/mcp*.json vs IDE-global mcp.json
+    vscode_dir = root / ".vscode"
+    if vscode_dir.is_dir() and not vscode_dir.is_symlink():
+        vscode_mcps = sorted(p.name for p in vscode_dir.glob("mcp*.json") if p.is_file() and not p.is_symlink())
+        if vscode_mcps:
+            lines.append(
+                f"  !  WARN .vscode/{', '.join(vscode_mcps)} detected: Android Studio reads "
+                "<PathManager.getConfigDir()>/mcp.json (IDE-global across all opened projects), not .vscode/mcp.json. "
+                "Set trust=false, explicit includeTools, and a pinned team (AGENTTEAMS_COORD_TEAM) to limit cross-project exposure."
+            )
+
+    # 2. .aiexclude presence and Android secret patterns
+    aiexclude = root / ".aiexclude"
+    if not aiexclude.is_file() or aiexclude.is_symlink():
+        lines.append(
+            "  !  WARN .aiexclude is missing; add one covering "
+            f"{', '.join(_AIEXCLUDE_REQUIRED)} (note: .aiexclude governs the Gemini plugin only, "
+            "not ACP/MCP subprocesses or Gradle sync)."
+        )
+    else:
+        entries = {
+            line.strip()
+            for line in aiexclude.read_text(encoding="utf-8", errors="replace").splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        }
+        missing = [pat for pat in _AIEXCLUDE_REQUIRED if pat not in entries]
+        if missing:
+            lines.append(
+                f"  !  WARN .aiexclude omits required Android secret pattern(s): {', '.join(missing)} "
+                "(note: .aiexclude governs the Gemini plugin only, not ACP/MCP subprocesses or Gradle sync)."
+            )
+
+    # 3. Gradle auto-sync code execution risk
+    if gradle_present:
+        lines.append(
+            f"  !  WARN Gradle build file(s) detected ({', '.join(gradle_present)}): Gradle auto-sync "
+            "executes build scripts on IDE sync; treat these files as code-execution targets."
+        )
+
+    # 4. Windows host with .sh confinement launchers
+    plat = platform_name if platform_name is not None else sys.platform
+    if plat.startswith("win"):
+        sh_launchers = [rel for rel in _SH_CONFINEMENT_LAUNCHERS if (root / rel).is_file()]
+        if sh_launchers:
+            lines.append(
+                f"  !  WARN Windows host detected with POSIX confinement launcher(s) ({', '.join(sh_launchers)}): "
+                "run agentteams confinement workflows inside a WSL terminal."
+            )
+
+    if not lines:
+        lines.append("  ✓  OK   Android Studio workspace checks clean")
+    return lines, 0
+
+
+def _goose_recipe_grant_lines(root: Path, brief: dict, *, grant_expected: bool) -> list[str]:
+    """Flag Goose recipes on disk whose grants exceed ``# agentteams-declared-tools:`` or are fail-open."""
+    recipes_dir = root / ".goose" / "recipes"
+    if not (recipes_dir.is_dir() and not recipes_dir.is_symlink()):
+        return []
+
+    from agentteams.audit import _goose_operator_extensions
+    from agentteams.audit_agent_contract import _GOOSE_UNSCOPED_RECIPES
+    from agentteams.frameworks.goose_recipe_merge import goose_declared_exceeded
+    from agentteams.frameworks.goose_recipe_read import UNPARSED, recipe_extension_grants
+    from agentteams.frameworks.goose_tool_scoping import READFS_NAME, declared_from_marker
+
+    lines: list[str] = []
+    operator_extensions = _goose_operator_extensions(brief)
+    for path in sorted(recipes_dir.glob("*.yaml")):
+        if not path.is_file() or path.is_symlink():
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if not re.search(r"^version:\s", text, re.MULTILINE):
+            continue
+        declared = declared_from_marker(text)
+        ext_list = recipe_extension_grants(text)
+        problems: list[str] = []
+        if declared is not None:
+            if ext_list is None:
+                problems.append("extensions is missing, empty, or null (fail-open)")
+            else:
+                problems.extend(
+                    goose_declared_exceeded(ext_list, declared, operator_extensions.get(path.stem, frozenset()))
+                )
+        elif grant_expected:
+            if path.name == "team-builder.yaml":
+                if ext_list is None:
+                    problems.append("extensions is missing, empty, or null (fail-open)")
+                else:
+                    grants = {
+                        item["name"]: item.get("available_tools")
+                        for item in ext_list
+                        if isinstance(item, dict) and item.get("name")
+                    }
+                    if ("developer" in grants and grants["developer"] is None) or UNPARSED in grants:
+                        problems.append("developer is unscoped (missing available_tools)")
+                    if READFS_NAME not in grants:
+                        problems.append("agentteams_readfs extension is missing")
+            elif path.name not in _GOOSE_UNSCOPED_RECIPES:
+                if ext_list is None:
+                    problems.append("extensions is missing, empty, or null (fail-open)")
+                elif any(
+                    isinstance(item, dict)
+                    and item.get("name") in ("developer", UNPARSED)
+                    and item.get("available_tools") is None
+                    for item in ext_list
+                ):
+                    problems.append("developer is unscoped (missing available_tools)")
+        if problems:
+            lines.append(
+                f"  !  WARN .goose/recipes/{path.name} has widened tool grants ({'; '.join(problems)})"
+            )
+    return lines
+
+
+def _hardening_regressions(root: Path, brief: dict) -> tuple[list[str], int]:
+    """Flag lost control-plane denies or widened Goose recipe tool grants on disk."""
+    lines: list[str] = []
+    cpp_expected = (
+        brief.get("write_policy") == "orchestrator-only"
+        or brief.get("control_plane_protect") is True
+    )
+    if cpp_expected:
+        sb = root / ".goose" / "sandbox.sb"
+        if sb.is_file() and not sb.is_symlink():
+            sb_text = sb.read_text(encoding="utf-8", errors="replace")
+            missing_sb = [p for p in ("/.agentteams", "/.goose/recipes") if p not in sb_text]
+            if missing_sb:
+                lines.append(
+                    f"  !  WARN .goose/sandbox.sb is missing control-plane write-deny subpath(s): "
+                    f"{', '.join(missing_sb)}"
+                )
+        claude_ex = root / ".claude" / "settings.hooks.example.json"
+        if claude_ex.is_file() and not claude_ex.is_symlink():
+            try:
+                data = json.loads(claude_ex.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                lines.append(
+                    f"  !  WARN .claude/settings.hooks.example.json could not be parsed ({exc})"
+                )
+                data = None
+            else:
+                if not isinstance(data, dict):
+                    lines.append(
+                        "  !  WARN .claude/settings.hooks.example.json is not a JSON object"
+                    )
+                    data = None
+            if isinstance(data, dict):
+                perms = data.get("permissions")
+                sb_cfg = data.get("sandbox")
+                fs = sb_cfg.get("filesystem") if isinstance(sb_cfg, dict) else None
+                deny = perms.get("deny") if isinstance(perms, dict) else None
+                dw = fs.get("denyWrite") if isinstance(fs, dict) else None
+                bad_shape: list[str] = []
+                if perms is not None and not isinstance(perms, dict):
+                    bad_shape.append("permissions (expected object)")
+                elif deny is not None and not isinstance(deny, list):
+                    bad_shape.append("permissions.deny (expected list)")
+                if sb_cfg is not None and not isinstance(sb_cfg, dict):
+                    bad_shape.append("sandbox (expected object)")
+                elif fs is not None and not isinstance(fs, dict):
+                    bad_shape.append("sandbox.filesystem (expected object)")
+                elif dw is not None and not isinstance(dw, list):
+                    bad_shape.append("sandbox.filesystem.denyWrite (expected list)")
+                if bad_shape:
+                    lines.append(
+                        f"  !  WARN .claude/settings.hooks.example.json has invalid hardening structure: "
+                        f"{', '.join(bad_shape)}"
+                    )
+                else:
+                    deny_list = deny or []
+                    dw_list = dw or []
+                    missing_cl: list[str] = []
+                    for req in ("Edit(/.agentteams/**)", "Edit(/.claude/agents/**)"):
+                        if req not in deny_list:
+                            missing_cl.append(f"permissions.deny:{req}")
+                    if ".agentteams" not in dw_list:
+                        missing_cl.append("sandbox.filesystem.denyWrite:.agentteams")
+                    if missing_cl:
+                        lines.append(
+                            f"  !  WARN .claude/settings.hooks.example.json is missing control-plane hardening: "
+                            f"{', '.join(missing_cl)}"
+                        )
+
+    grant_expected = (
+        brief.get("goose_tool_scoping") == "grant"
+        or brief.get("write_policy") == "orchestrator-only"
+    )
+    lines.extend(_goose_recipe_grant_lines(root, brief, grant_expected=grant_expected))
+    return lines, 0
+
+
+def _ide_overlays(root: Path) -> tuple[list[str], int]:
+    """Read-only multi-IDE overlay advisories (Positron, Codex, Claude)."""
+    lines: list[str] = []
+
+    # 1. Positron: warn if .positron/ exists without repo-root AGENTS.md
+    positron_dir = root / ".positron"
+    if positron_dir.is_dir() and not positron_dir.is_symlink():
+        agents_md = root / "AGENTS.md"
+        if not agents_md.is_file() or agents_md.is_symlink():
+            lines.append(
+                "  !  WARN .positron/ detected without repo-root AGENTS.md; add AGENTS.md so Positron "
+                "workspace sessions receive project instructions."
+            )
+
+    # 2. Codex: warn if .codex/config.toml sets approval_policy = "never" or omits enabled_tools on [mcp_servers.*]
+    codex_cfg = root / ".codex" / "config.toml"
+    if codex_cfg.is_file() and not codex_cfg.is_symlink():
+        text = codex_cfg.read_text(encoding="utf-8", errors="replace")
+        if re.search(r'^\s*approval_policy\s*=\s*"never"', text, re.MULTILINE):
+            lines.append(
+                '  !  WARN .codex/config.toml sets approval_policy = "never"; use "on-request" to keep '
+                "operator confirmation on Codex IDE/CLI actions."
+            )
+        if re.search(r"^\s*\[mcp_servers\.[^\]]+\]", text, re.MULTILINE) and "enabled_tools" not in text:
+            lines.append(
+                "  !  WARN .codex/config.toml defines [mcp_servers.*] without enabled_tools; add an explicit "
+                "enabled_tools allowlist (least privilege)."
+            )
+
+    # 3. Claude IDE/Desktop: warn if .claude/ overlay exists without PreToolUse hook wiring
+    claude_overlay = root / ".claude" / "mcp.agentteams.example.json"
+    if claude_overlay.is_file() and not claude_overlay.is_symlink():
+        hooks_dir = root / ".claude" / "hooks"
+        gate_hook = hooks_dir / "constitutional-gate.py"
+        if not (hooks_dir.is_dir() and gate_hook.is_file() and not gate_hook.is_symlink()):
+            lines.append(
+                "  !  WARN .claude/ IDE overlay present but .claude/hooks/constitutional-gate.py is missing; "
+                "wire PreToolUse hooks in .claude/settings.json for Claude Code IDE confinement."
+            )
+
+    return lines, 0
+
+
 def run_doctor(project: str | None) -> int:
     """``--doctor``: print the cross-surface report for the project at *project* (else the working directory).
 
@@ -353,12 +702,19 @@ def run_doctor(project: str | None) -> int:
     print(f"agentteams doctor — {root}")
     sections = (("Rules projection", lambda: _rules(root, brief)), ("Memory index", lambda: (_indexes(root, brief), 0)),
                 ("Copilot body limit", lambda: _body_limit(root)), ("Agents", lambda: (_agents(root), 0)),
-                ("Shared AGENTS.md", lambda: (_shared_agents_md(root), 0)), ("Backup stubs", lambda: _backup_stubs(root)),
+                ("Shared AGENTS.md", lambda: (_shared_agents_md(root) + _orphan_fences(root), 0)),
+                ("Instruction budgets", lambda: _instruction_budgets(root)),
+                (".agents/ hygiene", lambda: _agents_dir_hygiene(root)),
+                ("Backup stubs", lambda: _backup_stubs(root)),
                 ("Hygiene rule ids", lambda: _hygiene_rule_ids(root)),
                 ("Signing governance", lambda: _signing_governance(root)),
                 ("Agentteams source", lambda: _agentteams_source(root)),
                 ("Constitutional gate", lambda: _constitutional_gate(root)),
-                ("Agent runtime (model / effort)", lambda: _agent_runtime(root, brief)))
+                ("Agent runtime (model / effort)", lambda: _agent_runtime(root, brief)),
+                ("Control-plane protection", lambda: (_control_plane_field(root, brief), 0)),
+                ("Hardening regressions", lambda: _hardening_regressions(root, brief)),
+                ("Android Studio", lambda: _android_studio(root)),
+                ("IDE overlays", lambda: _ide_overlays(root)))
     for title, section in sections:
         try:
             lines, failed = section()

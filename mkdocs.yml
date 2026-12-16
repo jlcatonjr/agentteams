@@ -71,6 +71,9 @@ nav:
           - Interoperability patterns: interoperability-patterns-guide.md
           - Bridge CI automation: bridge-ci-automation-guide.md
           - Cross-repository coordination: cross-repository-coordination-guide.md
+          - Collaborator repo monitoring: collaborator-repo-monitoring-guide.md
+          - Android Studio integration: android-studio-guide.md
+          - Multi-IDE overlays: ide-overlays-guide.md
       - Framework notes:
           - Claude Code and Copilot:
               - Cheat sheet (Claude Code): claude-code-cheat-sheet.md
@@ -270,6 +273,9 @@ nav:
               - carveout-checks: api-reference/carveout-checks.md
               - surface-matrix: api-reference/surface-matrix.md
               - doctor: api-reference/doctor.md
+              - orphan-fences: api-reference/orphan-fences.md
+              - ide-android-studio: api-reference/ide-android-studio.md
+              - ide-overlays: api-reference/ide-overlays.md
               - hygiene-rules: api-reference/hygiene-rules.md
               - fence-inject: api-reference/fence-inject.md
               - code-index: api-reference/code-index.md
@@ -292,6 +298,11 @@ nav:
               - plan-scan: api-reference/plan-scan.md
               - plan-steps-todo: api-reference/plan-steps-todo.md
               - liaison-logs: api-reference/liaison-logs.md
+              - coord: api-reference/coord.md
+              - coord_agy_hook: api-reference/coord-agy-hook.md
+              - coord_daemon: api-reference/coord-daemon.md
+              - coord_dashboard: api-reference/coord-dashboard.md
+              - hook_guard: api-reference/hook-guard.md
               - mcp_need: api-reference/mcp-need.md
               - mcp_catalog: api-reference/mcp-catalog.md
               - governance_logs: api-reference/governance-logs.md
@@ -299,6 +310,7 @@ nav:
               - mcp_servers: api-reference/mcp-servers.md
               - mcp_need_report: api-reference/mcp-need-report.md
               - control-plane-io: api-reference/control-plane-io.md
+              - control-plane-field: api-reference/control-plane-field.md
               - signing-switch: api-reference/signing-switch.md
               - projection-marker: api-reference/projection-marker.md
               - team-dir-advisories: api-reference/team-dir-advisories.md
@@ -311,6 +323,7 @@ nav:
               - script-census-check: api-reference/script-census-check.md
               - doc-overlap: api-reference/doc-overlap.md
               - sandbox_handoff: api-reference/sandbox-handoff.md
+              - operator-script-check: api-reference/operator-script-check.md
               - feature-inventory: api-reference/feature-inventory.md
               - front-matter-reconcile: api-reference/front-matter-reconcile.md
               - front-matter-widening: api-reference/front-matter-widening.md
@@ -341,6 +354,7 @@ nav:
               - sandbox_projection: api-reference/sandbox-projection.md
               - proposal_policy: api-reference/proposal-policy.md
               - mcp_direct_grants: api-reference/mcp-direct-grants.md
+              - user_verify_keys: api-reference/user-verify-keys.md
               - interop_write_policy: api-reference/interop-write-policy.md
               - interop_grant_check: api-reference/interop-grant-check.md
               - runner_mcp: api-reference/runner-mcp.md

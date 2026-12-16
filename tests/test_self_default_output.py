@@ -22,6 +22,7 @@ _EXPECTED = {
     "goose": (".goose", "recipes"),
     "agents-md": (".agents",),
     "codex": (".codex", "agents"),
+    "antigravity": (".agents", "agents"),
     "grok": (".grok", "agents"),
     "wasm": (".agentteams-wasm", "agents"),
 }

@@ -86,7 +86,7 @@ def run_sign_mcp_direct_grant(args: argparse.Namespace) -> int:
     record, public_pem = signed
     try:
         _install_public_key(args.key_id, public_pem)
-        G.verify(record, policy, brief)  # verify before saving: a record that can't verify never lands
+        G.verify(record, policy, brief, root=root)  # verify before saving: a record that can't verify never lands
         records, _sha = G.read_grants(root)
         path = _save(root, [r for r in records if r.get("agent") != agent] + [record])
     except (ProposalError, OSError, ValueError) as exc:
@@ -98,14 +98,12 @@ def run_sign_mcp_direct_grant(args: argparse.Namespace) -> int:
 
 
 def _install_public_key(key_id: str, public: bytes) -> None:
-    directory = Path(os.path.expanduser(G.VERIFY_KEYS_DIR))
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path = directory / f"{key_id}.pub.pem"
-    if path.exists():
-        if path.read_bytes() != public:
-            raise ProposalError(f"{path} already holds a different key; use another --key-id")
-        return
-    write_new_atomic(directory, path.name, public)
+    from agentteams import user_verify_keys
+
+    try:
+        user_verify_keys.install_public_key(key_id, public)
+    except RuntimeError as exc:
+        raise ProposalError(str(exc)) from exc
 
 
 def run_list_mcp_direct_grants(args: argparse.Namespace) -> int:

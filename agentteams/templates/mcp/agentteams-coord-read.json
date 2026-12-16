@@ -1,0 +1,51 @@
+{
+  "artifact_type": "mcp-server",
+  "mcp_server_schema_version": "1.0",
+  "server_id": "agentteams-coord-read",
+  "domain": "cross-repo-coordination",
+  "description": "First-party read-only cross-repo coordination inspector over agentteams' hardened POSIX Maildir (~/.agentteams/bus). Opt-in only; exposes only coord_inbox, coord_wait, coord_verify_authority, and optional SHA-256-pinned coord_read_pointer (all write tools are omitted and refused). Disabled under privilege_profile 'exclusive'.",
+  "trust_tier": "first-party",
+  "transport": "stdio",
+  "command": "agentteams",
+  "args": [
+    "--serve-mcp",
+    "coord-read"
+  ],
+  "auth": {
+    "mechanism": "none"
+  },
+  "tools": [
+    {
+      "name": "coord_inbox",
+      "side_effects": "read",
+      "description": "List pending Maildir new/ envelopes for this team (and optional active local handoffs)."
+    },
+    {
+      "name": "coord_wait",
+      "side_effects": "read",
+      "description": "Wait reactively in Python (0 LLM tokens, capped at 120s) for a new Maildir envelope."
+    },
+    {
+      "name": "coord_verify_authority",
+      "side_effects": "read",
+      "description": "Verify fail-closed whether a Maildir envelope carries a valid signed management directive."
+    },
+    {
+      "name": "coord_read_pointer",
+      "side_effects": "read",
+      "description": "Read a SHA-256-pinned peer handoff artifact from allowlisted handoff subdirectories (O_NOFOLLOW, 64 KiB cap)."
+    }
+  ],
+  "scope": [],
+  "progressive_disclosure": "eager",
+  "security_review": {
+    "required": false
+  },
+  "catalog_default": false,
+  "role_scope": [
+    "orchestrator",
+    "repo-liaison",
+    "security",
+    "conflict-auditor"
+  ]
+}

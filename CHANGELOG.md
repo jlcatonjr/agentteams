@@ -6,6 +6,552 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (`--ide` overlays no longer write through a hard link)
+
+- Every `--ide` target wrote its example files with a plain write, so a destination that was a hard link (for example `.codex/IDE-README.md` linked to `.codex/config.toml`) overwrote the linked live file. Files are now written to a temporary file and renamed into place (`ide_android_studio.write_replacing`), each directory on the way must be a real directory, and a permission error exits 2 instead of a traceback.
+
+### Fixed (Goose recipe merge non-widening and `--doctor` grant checks)
+
+- **Non-widening Goose recipe merge (`agentteams/frameworks/goose_recipe_merge.py`, `agentteams/_hardening_merge.py`):** `reconcile_extensions` (fenced recipes) and `preserve_goose_recipe_grants` (unfenced overwrite-merge recipes) now refuse on `--update --merge` to add any extension or tool that the base recipe lacked, or to apply grants exceeding the recipe's `# agentteams-declared-tools:` marker, while preserving legitimate narrowings of unscoped `developer` recipes (such as `baseAgent` where `edit, execute, read, search, todo` are already declared) and updating `# agentteams-declared-tools:` only on legacy upgrades or strict narrowings. Prevents a read-only `team-builder.yaml` (`read, search` + `agentteams_readfs`) or any other Goose agent recipe from gaining `developer` (`write`, `edit`, `shell`, `tree`), `summon`, or extra tools during `--update --merge`.
+- **Expanded `--doctor` Goose recipe grant checks (`agentteams/doctor.py`):** `_hardening_regressions` (`_goose_recipe_grant_lines`) now checks all `.goose/recipes/*.yaml` recipes against `# agentteams-declared-tools:` (via `_goose_exceeded` and `agentteams_readfs` allowlist checks) as well as fail-open or unscoped `developer` grants, catching scoped widenings such as `developer` with `shell` on a `read, search` recipe.
+
+### Added / Changed (operator scripts: non-interactive pager/editor exports & static checker)
+
+- **Generated handoff scripts emit non-interactive exports (`agentteams/sandbox_handoff.py` `render_script`):** Every generated `.handoff.sh` script now emits `export GIT_PAGER=cat PAGER=cat GH_PAGER=cat GIT_EDITOR=true EDITOR=true VISUAL=true GH_PROMPT_DISABLED=1` on a standalone line immediately after `set -euo pipefail` (avoiding single-line `GIT_EDITOR=true git ...`).
+- **Static operator-script checker (`agentteams/operator_script_check.py`, `python -m agentteams.sandbox_handoff check`):** Added `operator_script_check` (`RULES`, `ScriptFinding`, `check_text`, `check_path`, `main`) and the `sandbox_handoff check` subcommand to verify `PROMPTS`, `PAGER`, `EDITOR`, and `VIEWER` rules across generated and hand-authored operator scripts, with explicit `# operator-script-check: allow <RULE> <reason>` support (`ALLOWED`, never silent) and exit codes `0` / `1` / `2`.
+- **Widened operator-script protocol and documentation (`sandbox-handoff.reference.template.md`, `agent-updater.template.md`, `docs_src/api-reference/operator-script-check.md`, `docs_src/api-reference/sandbox-handoff.md`, `docs_src/api-reference/index.md`, `mkdocs.yml`, `docs_src/cli-reference.md`, `docs_src/update-lifecycle-guide.md`):** Widened the single-upfront-approval and no-viewer/no-editor contract from wave scripts to all operator scripts (five rules in `sandbox-handoff.reference.template.md`, `WARN`/`REVIEW`/`FAIL`/`ERROR` held-target tokens in `agent-updater.template.md`), and documented the new helper CLI and API page.
+- **Tracked release follow-up:** Notify `infrastructure-management` on `agentteams-coord` (`2026-W51-agentteams-operator-script-no-viewer`) once this change ships in a release.
+
+### fixed (sandbox handoff: a failed check inside an `&&` list now aborts the step)
+
+- **`agentteams/sandbox_handoff.py`.** `set -e` ignores a failure in a non-final element of an `a && b` list, so a step such as `test -f x && echo ok` could fail and the script still reported `HANDOFF-RESULT: ok` and ran later steps. Each rendered step is now followed by an explicit status check that exits with the step's status. Regression test `test_failed_check_inside_and_list_aborts_the_handoff`.
+
+### fixed (vulnscan: launchd jobs and install guard on the isolated venv)
+
+- **`scripts/vulnscan-remediation/vulnscan-deploy.sh`, `vulnscan-install-guard.sh`.** Closes items 3–4 of 2026-W50-agentteams-vulnscan-venv-isolation. The daily and catch-up plists bake the interpreter that ran `schedule install`, so jobs installed from the interactive CLI kept running the shared `~/.local/pipx/venvs/agentteams`. `--with-scripts` now re-installs them (`schedule install --apply`) from `~/.local/pipx/venvs/agentteams-vulnscan`; without it the deploy warns about each stale plist or installed runner script. The install guard refuses a job whose `PY` is not the isolated venv's interpreter (`AGENTTEAMS_VULNSCAN_VENV` override). Default path documented in the walkthrough; regression tests in `tests/test_vulnscan_venv_isolation.py`.
+### fixed (Goose team-builder grant scoping and cross-framework control-plane protection)
+
+- **Native Goose `team-builder.yaml` grant scoping (`frameworks/goose.py`, `templates/builder/team-builder-goose.template.md`).** `GooseAdapter.render_builder_file` now honors `goose_tool_scoping: "grant"` even when `write_policy` is disabled or scoped away via `write_policy_frameworks`, and `team-builder-goose.template.md` declares `tools: ['read', 'edit', 'search', 'execute', 'todo']` — preventing native `--framework goose --update` from widening a `--sync`-projected `team-builder.yaml` back to unscoped `developer`.
+- **Shared `.agentteams` control-plane protection across `write_policy_frameworks` (`analyze.py`).** When `brief.write_policy == "orchestrator-only"` is active on sibling frameworks via `write_policy_frameworks`, native renders of excluded frameworks (e.g., Goose or Claude when `write_policy_frameworks: ["codex"]`) now set `control_plane_protect: True`, keeping `.goose/sandbox.sb` (`/.agentteams`, `/.goose/recipes`) and Claude `denyWrite`/`Edit` rules aligned with `--sync` (fail-closed).
+- **Unfenced merge hardening preservation (`_hardening_merge.py`, `emit.py`, `frameworks/goose_recipe_merge.py`).** `--update --merge` now union-preserves project-added `permissions.deny` / `sandbox.filesystem.denyWrite` entries in `.claude/settings.hooks.example.json` and missing `WORKSPACE_ROOT` write-deny subpaths in `.goose/sandbox.sb` (with operator notices), and `reconcile_extensions` refuses to silently widen scoped `available_tools` to unscoped grants or drop `agentteams_readfs`.
+- **Codex role-gate warning & cross-surface glob preservation (`frameworks/codex.py`, `frameworks/_agents_dir_rewrite.py`).** `_READING_UNDER_ROLE_GATE` retains the explicit `sandbox_mode` non-enforcement warning, and `_OTHER_SURFACE_RE` preserves standalone `.github/agents/*.agent.md` globs from being rewritten to `.codex/agents/*.agent.md`.
+- **`--doctor` hardening regression checks (`doctor.py`).** Added a `Hardening regressions` section flagging missing `.goose/sandbox.sb` control-plane denies, missing `.claude/settings.hooks.example.json` `deny`/`denyWrite` entries, and widened `.goose/recipes/team-builder.yaml` tool grants.
+
+### Added (`ux-auditor` archetype & experiential-UX pattern catalogue reference)
+
+- **Shipped `ux-auditor` domain archetype and conditional `references/experiential-ux.reference.md` (`agentteams/templates/domain/ux-auditor.template.md`, `agentteams/templates/universal/experiential-ux.reference.template.md`, `agentteams/analyze.py`, `agentteams/output_plan.py`, `agentteams/schemas/project-description.schema.json`).** Added a read-only (`tools: ['read', 'search']`, `user-invocable: false`) UX auditor backed by the provisional experiential-UX pattern catalogue (`XA` WCAG 2.2 A/AA as S1, `XE-01`–`XE-05` interim S2 cap with mandatory `@security` routing). Selected via explicit `user_facing_surfaces` opt-in in the brief or guarded UI-surface + interaction keyword co-occurrence (`html`, `report`, and `cli` alone never select it), implying `technical-validator`. Emits the reference and conditional orchestrator, workstream-expert (`ux_brief`), workflow-gate, and terse-mode hooks only when `ux-auditor` is selected, keeping non-UX teams byte-identical. Registered in `audit_agent_contract._UNTRUSTED_CONTENT_READERS`, `audit._CONDITIONAL_ARCHETYPES`, `graph`, `graph_inputs`, `manifest_format`, `gate_catch_ledger`, and `template-chapter-audit.csv`, and bound `references/docs-site-ux-rubric.reference.md` §7–§8 to the shipped archetype.
+
+### Changed (coord: completion notification on `coord_ack` and `STALE` badge, hardened on top of 1.6.0)
+
+- **`coord_ack` notifies the assigning team (`_coord_bus.ack_message`, `coord ack --notify-sender/--no-notify-sender --reply-body`, MCP `coord_ack` `notify_sender` / `reply_body`).** An ack with outcome `resolved-pending-merge`, `closed` or `blocked` now enqueues a `0600` completion reply to the sender, carrying the original `handoff_id`, `in_reply_to`, `is_ack_reply: true` and the idempotency key `ack-reply:<msg_id>:<outcome>`. An ack reply, a self-addressed message, and (on the MCP server) a sender outside `--allowed-teams` get no reply; the result's `reply` field says which happened. `notify_sender=False` opts out; `notify_sender=True` replies for any outcome. The `coord_ack` tool description, the `agentteams-coord` MCP manifest and the IDE overlay guidance now say that `coord_ack` can write this one reply outside the team. **Behaviour change:** an ack that used to be silent now writes one envelope to the sender's `new/`.
+- **Mandatory Completion Notification rule in generated teams (`cross-agent-coordination.reference.template.md` `bilateral_handoff_protocol` `v=3`, `orchestrator.template.md` `available_workflows` `v=20`, `orchestrator-workflows.reference.template.md` `workflow_procedures` `v=3`).** A team that completes, is blocked on, or opens a PR for a task assigned over `agentteams-coord` must notify the assigning team before closing the turn. An ack reply or other status report is not a task and is never answered.
+- **`STALE` badge in `coord_dashboard`.** A team whose oldest unclaimed task in `new/` is older than 15 minutes is flagged in the table, the header and `/api/snapshot`. Unclaimed ack replies do not count. The threshold is set by `stale_after_seconds`, or by `--stale-minutes` on `python3 -m agentteams.coord_dashboard`; `agentteams --coord-dashboard` always uses 15 minutes. Queue age is now read from the enqueue time in the message id, so reclaimed leases no longer reset it.
+
+### Fixed
+
+- **`agentteams --enable-coord` writes a portable `.mcp.json` coord entry (`agentteams/cli/enable_coord.py`).**
+  The Claude `.mcp.json` `agentteams-coord` entry now uses the launch command of
+  `agentteams/templates/mcp/agentteams-coord.json` (`agentteams --serve-mcp coord --project .`) with the team
+  pinned through `AGENTTEAMS_COORD_TEAM`, instead of `sys.executable` (an absolute interpreter path that leaked a
+  home path into a file that may be committed). An existing entry in the old form is replaced in place,
+  idempotently, and other servers are kept. New public helper `coord_mcp_entry(team_id)`.
+
+### Added (`--enable-coord`: live Antigravity MCP config)
+
+- **`agentteams --enable-coord` now writes Antigravity's live coord MCP entry.** For each repository with an
+  `.agents/` directory it merges `agentteams-coord` into `.agents/mcp_config.json`, using the launch command of
+  `agentteams/templates/mcp/agentteams-coord.json` (`agentteams --serve-mcp coord --project .`, with
+  `AGENTTEAMS_COORD_TEAM`). No interpreter or home path, symlinks refused, `--dry-run` honoured, other servers kept,
+  idempotent. New public helper `antigravity_coord_mcp_entry`. The Antigravity plugin bundle stays deferred.
+
+### fixed (instruction budget scan: unreadable files are reported, not counted as 0 bytes)
+
+- `budget.scan_instruction_budgets` (used by `--doctor`) now reports a root `AGENTS.md` or `.agents/rules/*.md`
+  file it cannot read as a warning finding. Before, it counted the file as 0 bytes and said nothing, so an
+  unreadable oversized file passed the size check.
+- `budget.agents_md_budget_warning` raises `TypeError` when `text` is not a string, and its docstring now says
+  that an authorization fence ending past the budget fails generation (#764).
+
+### Fixed (F9 per-fence `--shrink-policy=halt`, retrieval reference preservation, & S-10 worktree docs)
+
+- **F9-A — Per-fence hold-back under `--shrink-policy=halt` (`agentteams/fences.py`, `agentteams/emit.py`, `build_team.py`, `agentteams/cli/parser.py`, `agentteams/cli/exit_codes.py`, `docs_src/cli-reference.md`, `agentteams.1`):** Added `MergeResult.shrink_halted` (kept distinct from `sections_preserved` so `update.report.md` never reports halted fences as `preserved`); `_merge_fenced_content` now holds back unreleased shrinking fences and whole-body `content` migrations while still updating non-halting fences in the same file; `_shrink_notice_lines` writes `.lost.<sid>.md.agentteams-bak` sidecars only for replaced shrinking fences in partially-halted files; `emit.py` skips tail transforms and writes on full halt, never adds halted files to `result.unchanged`, emits content-bound `--shrink-allow <rel>:<sid>@<digest>` hints, and aligns dry-run parity; `build_team.py:_write_run_log` carries forward `file_hashes`, `front_matter_baseline`, `fence_baseline`, and `prompt_root_hashes` for `result.shrink_blocked` files.
+- **F9-B — Brief-derived retrieval reference preservation (`agentteams/_retrieval_carry.py`, `agentteams/user_regions.py`, `agentteams/templates/universal/retrieval-integration.reference.template.md`, `retrieval-trigger-contract.reference.template.md`):** Kept the `content` fence ID (with explicit `SECTION MANIFEST` and markers) and added an unfenced `## Project-Specific Retrieval Notes` (`USER-EDITABLE` with `LIMITS` wording) section carried across `--overwrite` via `user_regions.CARRIED_HEADINGS`. On `--update --merge`, `carry_retrieval_edits` carries nothing when `fence_baseline.is_unedited` is true (including under `--no-backup`), carries added non-template/non-fresh paragraphs when `fence_baseline` proves user edits, and carries only non-canonical sections when no baseline exists — gated by `scan.scan_content(..., "retrieval-reference")` (refusing carry and saving the old body to `.lost.content` on high-severity findings).
+- **S-10 linked-worktree documentation (`docs_src/cli-reference.md`, `agentteams.1`):** Documented under `--update`, `--check`, and `--verify-toolchain-group` that governed workspaces carrying `.agentteams/toolchain-group.json` invoke `s10_exempt_gate` → `toolchain_group.read_document` → `trust_root_base.read_committed` (`generate.py:252-253`), refusing linked git worktrees (`.git` file) and causing false S-10 drift/notices unless run from a full clone.
+
+### added (coord: `bus.db` schema v2, no wiring — Phase 2 PR-1)
+
+- **`agentteams/_bus_db.py`, new `agentteams/_bus_db_schema.py`.** PR-1 of `references/plans/2026-12-15-coord-hub-phase2-design.plan.md`. `bus_messages` gains the Protocol v2 columns (`correlation_id`, `in_reply_to`, `message_type`, `priority`, `expires_at`, `not_before`, `is_ack_reply`, `artifacts`, plus `enc_version`, `to_agent`, `from_agent` and the lease/nack/dlq bookkeeping columns), state `dlq`, indexes on `not_before` and `expires_at`, and `user_version = 2`. A 1.5.x database is migrated in place inside one `BEGIN IMMEDIATE` transaction (the `_migrate_idem_scope` pattern). `validate_encrypted_envelope` accepts `enc_version` 1 and 2 and refuses a v1 block whose envelope sets v2 routing fields (they would sit outside the AAD); AAD-bound `id`/`ts`/`expires_at` are stored verbatim. New `nack_bus_db`, `renew_lease_bus_db` and `expire_bus_db` follow `_coord_bus` semantics (loop-proof `dlq-bounce` in the same transaction); claims honour `not_before`, `expires_at` and priority. The Maildir drain carries the v2 fields. Nothing imports `_bus_db` yet. Tests: `tests/test_bus_db_v2.py`, including a Maildir/`bus.db` envelope-key parity test and a 1.5.x upgrade test.
+
+### changed (coord: storage backend seam, no behaviour change — Phase 2 PR-2)
+
+- **New `agentteams/_coord_backend.py`.** PR-2 of `references/plans/2026-12-15-coord-hub-phase2-design.plan.md`. One `CoordBackend` protocol (enqueue, claim, get, ack, nack, renew, expire, reclaim, inbox, eligible, correlation wait) bound to one team, with `MaildirBackend` (wraps `_coord_bus`) and `BusDbBackend` (wraps `_bus_db`). The MCP server, the `coord` CLI wrappers, the daemon, threads, stale watchdog, dashboard, fleet, dispatch and the `bus.db` drain now reach the bus through it; only `MaildirBackend` lists a Maildir bucket (a grep test enforces it). `AGENTTEAMS_COORD_BACKEND=maildir|dual|bus-db` selects the backend; the default is `maildir`, and `dual` / `bus-db` are refused ("not enabled until PR-3/PR-5"). The ack receipt writer moved to `write_ack_receipt`, so `_coord_bus.py` shrinks from 974 to 935 lines.
+- **Security conditions for wiring.** C1: a backend's sender is its bound team; a `sender` argument is refused. C3: `_local_db.verify_ancestors` checks every ancestor folder up to `$HOME` (or `/`) through `O_NOFOLLOW`: no symlink, owned by the user (or root), not group/world-writable (a root sticky `/tmp` excepted); fails closed. C8: `BusDbBackend` refuses to construct under `AGENTTEAMS_COORD_EXCLUSIVE=1`, using the same check the MCP server now shares (`is_exclusive_profile`). The `bus.db` notify watermark is written only after its transaction commits. Tests: `tests/test_coord_backend_seam.py`, including a contract suite run on both backends.
+
+### Added — coordination dual-write (Phase 2 PR-3)
+
+- `AGENTTEAMS_COORD_BACKEND=dual` is now selectable (`bus-db` still refuses until PR-5). Maildir stays the source of
+  truth: every write goes to Maildir first and the resulting envelope state is mirrored to `~/.agentteams/bus.db`;
+  all reads come from Maildir. A mirror failure is logged and counted, never fails the Maildir operation, and is
+  repaired by the next mirror of the same id. C1 (sender/recipient is the bound team) and C3 (ancestor walk) are
+  enforced at the seam on the mirror path; `dual` is refused under the `exclusive` profile (C8).
+- `agentteams --coord-backend-diff [--team-id T] [--json]` and `python -m agentteams.coord backend-diff` compare
+  Maildir with `bus.db` by id, state and v2 fields; exit 0 on a match, 1 naming each differing id.
+- The daemon's reclaim tick purges old `done` rows from `bus.db` in `dual` mode.
+- `BusDbBackend` gains lease reclaim, the `agent` claim filter and clock override, and ack receipts
+  (`agentteams/_bus_db_ops.py`). Encrypted ack replies on `bus.db` remain unsupported until PR-5.
+
+### Security — `bus.db` hardening (PR-2 @security gate)
+
+- `open_bus_db` / `open_bus_db_readonly` refuse under the `exclusive` profile themselves (C8), whatever the caller.
+- `write_notify_watermark` walks its folder's ancestors (C3) and creates its temp file
+  `O_CREAT|O_EXCL|O_NOFOLLOW` at `0o600`, refusing a planted symlink.
+- `agentteams/_local_db.py` is pinned in the integrity manifest, with its seven verifiers in
+  `references/redteam-verifiers.csv`.
+
+### Added — coord notify watermark and macOS kernel wake (Phase 2 PR-4)
+
+- Both coord backends (Maildir and the `dual` mirror) rewrite `~/.agentteams/bus/.notify/<team>.json` after every
+  enqueue, claim, ack, nack, expire, reclaim and quarantine: after the Maildir rename, and in `dual` mode after the
+  `bus.db` commit. It holds counts and an id only, never a subject (C2). A failed rewrite never fails the operation;
+  the stale watermark is deleted so hooks fall back to the full check.
+- One hardened writer for the notify folder: `_bus_db.write_notify_file` (C3 walk, `O_EXCL|O_NOFOLLOW`, `0600`).
+  `write_notify_watermark` now uses it, and its temp name adds the thread id so two threads never collide.
+- Every generated coord hook (Claude, Copilot, Codex, Antigravity examples, and the `--enable-coord` installs) starts
+  with a POSIX-sh guard that exits without starting Python when the watermark shows nothing pending, its `seq`
+  matches the `<team>.hook-seen` stamp `hook-check` writes, and no coordination or `new/` file is newer. Anything
+  missing or invalid runs the full check (fail open).
+- `wait_for_change()` wakes through `select.kqueue` (`EVFILT_VNODE` on `new/` and the watermark) on macOS; the
+  250 ms poll stays as the fallback, and Linux keeps the poll (operator decision).
+
+## [1.6.1] - 2026-12-16
+
+Patch release on the `release/1.6` line: backports #760 (Goose re-render widening and hardening preservation) and #773 (F9 per-fence `--shrink-policy=halt` hold-back and retrieval-reference preservation) from dev.
+
+### fixed (Goose team-builder grant scoping and cross-framework control-plane protection)
+
+- **Native Goose `team-builder.yaml` grant scoping (`frameworks/goose.py`, `templates/builder/team-builder-goose.template.md`).** `GooseAdapter.render_builder_file` now honors `goose_tool_scoping: "grant"` even when `write_policy` is disabled or scoped away via `write_policy_frameworks`, and `team-builder-goose.template.md` declares `tools: ['read', 'edit', 'search', 'execute', 'todo']` — preventing native `--framework goose --update` from widening a `--sync`-projected `team-builder.yaml` back to unscoped `developer`.
+- **Shared `.agentteams` control-plane protection across `write_policy_frameworks` (`analyze.py`).** When `brief.write_policy == "orchestrator-only"` is active on sibling frameworks via `write_policy_frameworks`, native renders of excluded frameworks (e.g., Goose or Claude when `write_policy_frameworks: ["codex"]`) now set `control_plane_protect: True`, keeping `.goose/sandbox.sb` (`/.agentteams`, `/.goose/recipes`) and Claude `denyWrite`/`Edit` rules aligned with `--sync` (fail-closed).
+- **Unfenced merge hardening preservation (`_hardening_merge.py`, `emit.py`, `frameworks/goose_recipe_merge.py`).** `--update --merge` now union-preserves project-added `permissions.deny` / `sandbox.filesystem.denyWrite` entries in `.claude/settings.hooks.example.json` and missing `WORKSPACE_ROOT` write-deny subpaths in `.goose/sandbox.sb` (with operator notices), and `reconcile_extensions` refuses to silently widen scoped `available_tools` to unscoped grants or drop `agentteams_readfs`.
+- **Codex role-gate warning & cross-surface glob preservation (`frameworks/codex.py`, `frameworks/_agents_dir_rewrite.py`).** `_READING_UNDER_ROLE_GATE` retains the explicit `sandbox_mode` non-enforcement warning, and `_OTHER_SURFACE_RE` preserves standalone `.github/agents/*.agent.md` globs from being rewritten to `.codex/agents/*.agent.md`.
+- **`--doctor` hardening regression checks (`doctor.py`).** Added a `Hardening regressions` section flagging missing `.goose/sandbox.sb` control-plane denies, missing `.claude/settings.hooks.example.json` `deny`/`denyWrite` entries, and widened `.goose/recipes/team-builder.yaml` tool grants.
+
+### Fixed (F9 per-fence `--shrink-policy=halt`, retrieval reference preservation, & S-10 worktree docs)
+
+- **F9-A — Per-fence hold-back under `--shrink-policy=halt` (`agentteams/fences.py`, `agentteams/emit.py`, `build_team.py`, `agentteams/cli/parser.py`, `agentteams/cli/exit_codes.py`, `docs_src/cli-reference.md`, `agentteams.1`):** Added `MergeResult.shrink_halted` (kept distinct from `sections_preserved` so `update.report.md` never reports halted fences as `preserved`); `_merge_fenced_content` now holds back unreleased shrinking fences and whole-body `content` migrations while still updating non-halting fences in the same file; `_shrink_notice_lines` writes `.lost.<sid>.md.agentteams-bak` sidecars only for replaced shrinking fences in partially-halted files; `emit.py` skips tail transforms and writes on full halt, never adds halted files to `result.unchanged`, emits content-bound `--shrink-allow <rel>:<sid>@<digest>` hints, and aligns dry-run parity; `build_team.py:_write_run_log` carries forward `file_hashes`, `front_matter_baseline`, `fence_baseline`, and `prompt_root_hashes` for `result.shrink_blocked` files.
+- **F9-B — Brief-derived retrieval reference preservation (`agentteams/_retrieval_carry.py`, `agentteams/user_regions.py`, `agentteams/templates/universal/retrieval-integration.reference.template.md`, `retrieval-trigger-contract.reference.template.md`):** Kept the `content` fence ID (with explicit `SECTION MANIFEST` and markers) and added an unfenced `## Project-Specific Retrieval Notes` (`USER-EDITABLE` with `LIMITS` wording) section carried across `--overwrite` via `user_regions.CARRIED_HEADINGS`. On `--update --merge`, `carry_retrieval_edits` carries nothing when `fence_baseline.is_unedited` is true (including under `--no-backup`), carries added non-template/non-fresh paragraphs when `fence_baseline` proves user edits, and carries only non-canonical sections when no baseline exists — gated by `scan.scan_content(..., "retrieval-reference")` (refusing carry and saving the old body to `.lost.content` on high-severity findings).
+- **S-10 linked-worktree documentation (`docs_src/cli-reference.md`, `agentteams.1`):** Documented under `--update`, `--check`, and `--verify-toolchain-group` that governed workspaces carrying `.agentteams/toolchain-group.json` invoke `s10_exempt_gate` → `toolchain_group.read_document` → `trust_root_base.read_committed` (`generate.py:252-253`), refusing linked git worktrees (`.git` file) and causing false S-10 drift/notices unless run from a full clone.
+
+## [1.6.0] - 2026-12-15
+
+### Added (coord Protocol v2 Phase A, persistent task-owner sessions, 3h/5m stale-session watchdog & post-production validator)
+
+- **Protocol v2 Phase A (`P1`–`P3`) (`agentteams/_coord_bus.py`, `agentteams/_coord_crypto.py`, `agentteams/mcp_servers/_coord_tools.py`, `agentteams/mcp_servers/coord.py`, `agentteams/coord_daemon.py`):** Added `coord_renew_lease` (`30..3600s`), `coord_nack` (`retry_after_seconds` → `not_before` deferral or `permanent=True` → `dlq/` + bounce), backward-compatible Envelope v2 fields (`correlation_id`, `in_reply_to`, `message_type`, `priority`, `expires_at`), `enc_version=2` PQ-HPKE AAD binding (preserving `enc_version=1` AAD unchanged), `coord_wait(correlation_id=...)` thread filtering, priority ordering, TTL auto-expiry, loop-proof `dlq-bounce` notifications (`dlq-bounce` and `is_ack_reply` never re-bounce), and fixed `coord_daemon.poll_once()` `requeued` → `reclaimed` reporting.
+- **Persistent end-to-end task-owner sessions (`P5` core, `agentteams/_coord_threads.py`, `agentteams/coord_daemon.py`):** Added `0o600` per-team `~/.agentteams/bus/<team>/active-threads.json` registry so `coord_daemon` creates one persistent conversation per thread (`correlation_id` / `handoff_id`), refreshes heartbeat on `coord_wait(correlation_id=...)`, suppresses duplicate `CreateConversation` calls (`action: "routed-to-persistent-agent"`), and retires threads on terminal `coord_ack`.
+- **Cross-provider 3h/5m stale-session watchdog (`agentteams/_coord_stale_watchdog.py`, `agentteams/coord_daemon.py`):** Added `--stale-watchdog`, `--stale-hours` (default `3.0`), and `--stale-check-interval` (default `300.0`, enabled by default in `generate_launchd_plist()`) to sweep all providers every 5 minutes, prompt sessions/threads/messages inactive ≥3h with the 4-step closeout checklist (skipping `RUN_STATE_RUNNING` Antigravity sessions), and reset the 3h clock on ping in `0o600` `.stale-watchdog.json`.
+- **`agentteams --update` propagation & post-production validator (`cross-agent-coordination.reference.template.md`, `agentteams/_coord_postprod_validate.py`, `scripts/validate-coord-protocol-v2.sh`):** Propagates Protocol v2, persistent task-owner, and stale-watchdog docs via `--update --merge`, and adds an end-to-end + `--live` post-production validator.
+
+### added (`--migrate-decision-log --include-prev-digest`)
+
+- **Opt-in `prev_digest` column migration (`agentteams/cli/decision_log_migrate.py`, `parser.py`, `parser_validate.py`):** Added `--include-prev-digest` for `--migrate-decision-log` to append `prev_digest` empty (payload-neutral, preserving existing signatures) for ledgers requiring the full 24-column hash-chained schema (e.g. `researchteam` survey ledgers), while keeping `prev_digest` opt-in by default.
+
+### Added (multi-IDE overlays & hardened `coord_dashboard` IDE launcher)
+
+- **Hardened `coord_dashboard` active/last-used IDE launcher (`agentteams/_ide_launcher.py`, `agentteams/coord_dashboard.py`, `--coord-dashboard`, `--coord-dashboard-port`, `--coord-dashboard-no-open`).** Replaced hardcoded Antigravity/VS Code AppleScript focus with an immutable 10-IDE `IDE_REGISTRY` (`antigravity`, `vscode`, `android-studio`, `positron`, `codex`, `claude`, `goose`, `grok`, `cursor`, `zed`), Tier (a) OS window/app z-order active IDE detection skipping browsers, Tier (b) atomic `0600` `~/.agentteams/bus/.last-ide.json` MRU (`O_NOFOLLOW`, `fstat` UID/mode/4 KiB cap) + OS last-used fallback + UI selector override, and loopback-only `POST /api/focus` enforcing `Host`, `Origin`, per-session `X-Coord-CSRF`, `Content-Type: application/json`, and canonical `realpath` fleet-repo equality.
+- **Generalized `--ide <target>` inert overlay registry (`agentteams/ide_overlays.py`).** Subsumes `ide_android_studio.py` (`--ide android-studio`) and adds Wave 1 (`positron`, `codex`) and Wave 2 (`claude`, `goose`, `grok`) inert `*.agentteams.example*` overlays with read-only `coord-read` + `coord_inbox`/`coord_verify_authority` on IDE-global examples, cross-project exposure warnings, and `--doctor` advisories.
+### changed (AGENTS.md: governance sections first, so Antigravity's 24,000-byte read limit keeps the authorization rules)
+
+- `copilot-instructions.template.md` now puts the generator-fixed governance first, right after the title:
+  `constitutional_core`, the Constitutional Rules (the fenced `constitutional_rules_baseline` in a root
+  `AGENTS.md`), the four authorization fences (`toolchain_group_rule`, `github_management_rule`,
+  `dev_merge_rule`, `session_work_rule`) and `governed_workspace_term`. The brief-derived sections (overview,
+  directories, outputs, roster, tone, authority, source repositories), Style Rules and Project-Specific Rules
+  follow. The SECTION MANIFEST comment moved from the top to after the governance block.
+- Fence text is unchanged byte for byte (`constitutional_core` included), and no fence's `v=` changed: the
+  fence conventions raise `v=` for a content revision, and nothing reads `v=` for position.
+- On the five example teams, `session_work_rule` used to end at 26.8 to 29.0 KB, so Antigravity lost it. It now
+  ends at about 19.8 KB, and `governed_workspace_term` at about 20.7 KB. The total size is unchanged (the
+  reference team is still 28,529 B).
+- Generation now fails, before writing anything, when a rendered root `AGENTS.md` has an authorization fence
+  that ends past 24,000 bytes (`budget.authorization_fence_errors`). The total-size warning above 24,000 bytes
+  stays a warning.
+- The agents-md target still strips the SECTION MANIFEST comment, wherever it sits.
+
+**Migration.** Every deployed team reports template drift for its instruction file until it is updated.
+`--update --merge` does not reorder sections in an existing file: it replaces each fence's body in place, and
+adds only missing fences at their render position (`fences._insert_section_at_render_position`, "existing
+content is never reordered"). A deployed `AGENTS.md` therefore keeps its old order, and its authorization fences
+past 24,000 bytes, after a merge. The new hard error checks only the fresh render, so it does not block that
+update. To get the new order, move the governance fences up by hand (whole fences, markers included), or save
+the file's Project-Specific Rules text, remove the file and regenerate it.
+
+### changed (mass/wave update operator scripts: single upfront approval default)
+
+- **Generated templates and fleet-update docs (`sandbox-handoff.reference.template.md` `v=5`, `agent-updater.template.md`, `docs_src/update-lifecycle-guide.md`, `docs_src/cli-reference.md`).** Multi-repository / mass / wave update operator scripts now default to a **single upfront operator confirmation** covering the full wave (render + commit + push + PR creation on update branches), while preserving agent-session refusal, interactive TTY, fail-closed input/SHA-256/CLI version verification before confirmation, `WARN`/`REVIEW` review protection, and separate live operator approval per merge into `main` / `release/*`.
+
+### Fixed (coord message bus: agent-level routing and idle-wakeup reliability)
+
+- **Agent-level message addressing (`to_agent` / `from_agent`).** Added optional slug-validated `to_agent` and `from_agent` fields to `_coord_bus.enqueue_message`, `coord` CLI (`enqueue --to-agent/--from-agent`, `inbox --agent`, `claim --agent`), MCP `agentteams-coord` (`coord_enqueue`, `coord_inbox`, `coord_claim`), `hook_check` notices, and `dispatch_next` runner environment (`AGENTTEAMS_COORD_TO_AGENT` / `AGENTTEAMS_COORD_FROM_AGENT`).
+- **Daemon idle-wakeup reliability (`coord_daemon.py`, `coord_agy_hook.py`).** Eliminated head-of-line blocking in `poll_once()` when earlier `new/` messages are already recorded in `wakeups.json`, preserved non-empty `ls_address`/`project_id`/`conversation_id` in `active-session.json` across hook invocations, sanitized `to_agent` in `build_c4_wakeup_prompt()`, logged daemon wakeup/dispatch errors to `stderr`, and added `idle_wakeup`/`execute` options to `generate_launchd_plist()`.
+### docs (API reference: collab-watch, user verify keys and rules projection gaps)
+
+- **`collab_watch`.** Public-surface rows for `respond`, `respond_install`, `publish`, `publish_git`, `workspace`
+  and `snapshot`; the collab-watch command line (`build_parser`, `snapshot_config`, `respond`, `autosend-activate`) on
+  the `cli` page.
+- **`user_verify_keys`, `rules_projection`.** `read_anchor` and `write_anchor`; `CODEX_BUDGET_BYTES`,
+  `ANTIGRAVITY_BUDGET_BYTES` and `POINTER_AGENTS`.
+
+### added (orphaned co-owner fences in the shared AGENTS.md)
+
+- **`--doctor`.** The Shared AGENTS.md section warns about a `grok_runtime`, `antigravity_runtime` or
+  `codex_write_policy` fence with no trace of its framework left (sync pin, build log, agents or top-level dir), which the
+  owner's re-render would otherwise carry over for ever. WARN only.
+- **`--prune-orphan-fences FENCE_ID [...]`.** Removes the named orphaned fences from the root `AGENTS.md`, leaving
+  every other byte and the file mode unchanged; backs the file up first, prints a unified diff, honours `--dry-run`;
+  `codex_write_policy` is never removed (`--doctor` says to remove it by hand). Refuses a still-rendered, unknown, duplicated, unbalanced, nested or
+  code-block fence and a symlinked, non-regular or non-UTF-8 file. New `orphan_fences` module (I/O only);
+  `_agents_md_ownership` gains `orphaned_co_owner_fences`, `rendered_from_evidence` and `remove_co_owner_fence`, and
+  `atomicio.replace_no_follow` an optional `mode`; `orphan_fences` joins `ENFORCEMENT_MODULES` (re-record the manifest).
+### changed (root AGENTS.md size: a generation warning, a ratchet, and a smaller generator-fixed part)
+
+- **Size warning.** When a rendered root `AGENTS.md` is over the 24,000-byte instruction budget
+  (`ANTIGRAVITY_BUDGET_BYTES`, the constant `--doctor` already uses), generation prints one warning naming the size,
+  the budget and the three largest sections. It never fails generation: a team's brief and operator text can push
+  any file over, so the budget cannot be guaranteed.
+- **Ratchet.** `tests/test_agents_md_size_ratchet.py` pins the generator-fixed bytes of a fully co-owned
+  `AGENTS.md` for the reference brief (28,529 B, from 30,911 B). Lower the baseline when you shrink it; raising it
+  needs a reason.
+- **Grok and Antigravity notes moved to their rules files.** The `grok_runtime` fence (now `v=3`) and the
+  `antigravity_runtime` fence (now `v=2`) are short pointers; the detail lives in
+  `.grok/rules/agentteams-grok-runtime.md` (new; Grok loads `.grok/rules/*.md`) and in the always-on
+  `.agents/rules/agentteams-antigravity-runtime.md`. `codex_write_policy` and the four authorization fences are
+  unchanged.
+- **Tighter wording, same rules.** The header line, `tone_and_style` (`v=2`) and `governed_workspace_term` (`v=2`)
+  are reworded without dropping any obligation. `constitutional_core` is unchanged.
+- **Existing teams** show template drift on these sections until `agentteams --update`.
+
+### added (vulnscan completeness: CISA KEV/EPSS, GitHub Actions, Go stdlib, PyPI yank, and L1 hardening)
+
+- **Active-exploitation enrichment (`vulnscan/kev.py`, `_http.py`, `report.py`, `daily.py`, `__main__.py`).** Adds opt-in CISA KEV (`--kev` / `check_kev`) and FIRST EPSS (`--epss` / `check_epss`) enrichment over HTTPS (`www.cisa.gov`, `api.first.org`). Direct `CVE-*` IDs and OSV `aliases`/`upstream` matching KEV are escalated to `CRITICAL` (rank 4), force `EXIT_FINDINGS`, and void signed `known` waivers; feed outages fail closed (`feed_errors`, exit 3).
+- **GitHub Actions workflow scanning (`vulnscan/actions.py`, `manifests.py`, `engine.py`, `report.py`).** Discovers `.github/workflows/*.y(a)ml`, queries OSV's `GitHub Actions` ecosystem (catching `GHSA-*` and `MAL-*` advisories), and flags mutable non-40-char-SHA action refs as `LOW`.
+- **Go `stdlib` and PyPI yanked checks (`vulnscan/lockfiles.py`, `runtimes.py`, `osv.py`).** Emits `("Go", "stdlib", version)` from `go.mod` 3-part `go`/`toolchain` directives, adds `runtimes.go_stdlib_advisories()`, and adds `osv.pypi_yanked()`.
+- **Hardened `L1-audit.sh`.** Escalates `>72h` stale apt/dnf metadata to `HIGH`, flags wildcard-bound internal services (`2375` `CRITICAL`; `2376`, `6379`, `5432`, `3306`, `27017`, `11211`, `9200` `HIGH`), checks `sshd_config` for `PermitRootLogin yes` (`HIGH`) and `PasswordAuthentication yes` (`MODERATE`), and checks `/etc/ld.so.preload` and executable `.pth` files with suspicious primitives. Ten modified pinned modules are re-recorded in `references/enforcement-integrity.json`.
+
+### security (Phase 2 storage modules hardened; still not wired in)
+
+- **Safe open (`_local_db.py`, shared by `_bus_db.py`).** The database, its `-wal`/`-shm`/`-journal` files and the parent folder are checked through `O_NOFOLLOW` handles (no symlinks, hard links or foreign owners); new files are created `O_EXCL` at `0o600`; after connecting, the file identity is re-checked and the schema is checked against an allowlist of names and kinds (no triggers or views). `trusted_schema=OFF` always; `SQLITE_DBCONFIG_DEFENSIVE` where Python exposes it. Non-POSIX platforms are refused.
+- **Readers do not write (`_local_db.py`, `_bus_db.py`).** Read functions open `mode=ro`, never create the database or a table, and refuse loose modes instead of fixing them. Reading a WAL-mode database with no sidecars still creates an empty `-wal` and `-shm` at `0o600`.
+- **FTS5 queries are literal (`_local_db.py`).** Each term is phrase-quoted; a query over 512 characters or 32 terms is refused.
+- **Bus (`_bus_db.py`).** An encrypted envelope must carry verifiable ciphertext and an empty body, and its subject is stored as `[encrypted]`. Idempotency keys are unique per (sender, recipient); an existing `bus.db` is migrated in one transaction. A colliding message id or an invalid envelope is logged and skipped by the Maildir drain. New `purge_done_bus_db()` (not yet called).
+- **Schema validator (`_schema_redos.py`).** Every keyword value is type-checked and non-finite numbers are refused (fail closed). The ReDoS check walks the parsed pattern and rejects nested, alternated and overlapping quantifiers (all sets overlap under `IGNORECASE`), lookarounds and backreferences; matched input is capped at 1,024 characters. It is a first filter: the `multiprocessing` timeout guard remains required.
+### fixed (a brief-driven tightening is no longer refused under `--shrink-policy=halt`)
+
+- Setting `github_management: false` shortens the `github_management_rule` fence. Under `--shrink-policy=halt` that read as a shrink, and the instruction file's write was refused, so the team kept the permissive GitHub-management rule. A template-authoritative fence whose on-disk block matches the render agentteams recorded writing is now released under `halt`, as it already was under `preserve`. An edited or unrecorded fence still halts, the shrink notice still prints, and the old body still goes to the `.lost` sidecar.
+
+### fixed (Goose and an Antigravity-owned `AGENTS.md`)
+
+- **Goose leaves an Antigravity-owned `AGENTS.md` untouched (`frameworks/_agents_md_ownership.py`).** A root `AGENTS.md` generated for Antigravity was not among the owners Goose refuses to replace, so a Goose render overwrote it. It is now refused with the same notice as a Codex- or Grok-owned file. The module is integrity-pinned and its pin is re-recorded.
+### fixed (render defects reported by researchteam)
+
+- **Goose keeps the delegation to a legacy tool recipe (`frameworks/goose.py`, `cli/render_pipeline.py`).** Under `--update --merge` and `--check`, the orchestrator keeps its `sub_recipes` entry for a legacy tool-agent recipe (`tool-<name>.yaml`) while that file is still on disk, and prints a notice that the recipe is legacy and no longer regenerated. `--overwrite`, or deleting the file, retires it. Before, the merge dropped the delegation without saying so.
+- **Cross-surface agents-directory lists are left alone (`frameworks/_agents_dir_rewrite.py`; Codex, agents-md, WASM, Grok, Antigravity).** The rewrite of `.github/agents` to the adapter's own agents directory no longer touches a line that also names another surface's agents directory (the security agent's agent-file list, the governed-workspace definition, the agent-updater sync note, the navigator's search order), so Copilot is no longer dropped from those lists. Own-team references are rewritten as before. `frameworks/wasm.py` is integrity-pinned and its pin is re-recorded.
+### added (brief field `control_plane_protect`)
+
+- **`control_plane_protect` (boolean, opt-in) (`control_plane_field.py`, `analyze.py`, `multi_sync.py`, `frameworks/_control_plane_protect.py`, `doctor.py`).** Emits the control-plane write protection (`.agentteams/` and the agent files: Claude `denyWrite` and `Edit` rules, the Goose Seatbelt and Linux-runner deny) for every framework a brief renders, without the `orchestrator-only` tool narrowing. Before, `write_policy_frameworks` left a natively rendered, scoped-out framework unprotected while a hub sync of the same brief protected it. Only `true` has an effect (`false` is the same as absent); a non-boolean value is refused at generation and in hub sync. The rules are emitted only where an OS sandbox is requested and are in force once the emitted settings are merged or the profile is wired. Codex output is unchanged; Grok and Copilot are advisory. `--doctor` gains a "Control-plane protection" section. Default renders are unchanged. `_control_plane_protect.py` is integrity-pinned and its pin is re-recorded.
+- **Two modules join the integrity pin list (`integrity.py`).** `control_plane_field.py`, which decides whether that protection is on, and `hook_guard.py`, the Antigravity `PreToolUse` shim (the antigravity-fit request asked for it to be pinned).
+
+### added (Phase 2 storage modules: partitioned SQLite, Maildir drain, exclusive-profile guard, bounded schema validator; not yet wired in)
+
+- **Workspace-local SQLite WAL+FTS5 (`agentteams/_local_db.py`).**
+  Stores strictly repo-local `fts_corpus` (BM25), compact intra-team `handoff_cards`, and `conversation_entries` in `0o600` `.agentteams/local.db` (a `0o077` umask held only around connect and setup, covering `-wal`/`-shm`), with opt-in `export_memory_json()` for CI/schema consumers during deprecation.
+- **Cross-repo SQLite WAL bus (`agentteams/_bus_db.py`).**
+  Stores cross-repo `bus_messages` with an idempotency key unique per (sender, recipient), atomic `UPDATE ... RETURNING` lease claims, W49 PQ-HPKE ciphertext-only storage + `redact_encrypted_receipt()`, Maildir-to-`bus.db` compatibility drain (`drain_maildir_to_bus_db()`), and 1-line atomic JSON watermarks (`~/.agentteams/notify/<team>.json`).
+- **POLA `exclusive`-profile exclusion (`agentteams/mcp_servers/coord.py`) & ReDoS-bounded validator (`agentteams/_schema_redos.py`).**
+  Fails closed on all cross-repo bus calls when `AGENTTEAMS_COORD_EXCLUSIVE=1` (`exclusive_profile=True`); adds fail-closed in-process schema validation with a parse-tree ReDoS filter (a first filter, not a guarantee) while preserving `multiprocessing` V5 fallback for unsupported keywords.
+
+## [1.5.6] - 2026-12-13
+
+Security patch release on the `release/1.5` line (GHSA-56wg-549p-hvwm).
+
+**Affected releases:** 1.5.5 and earlier, wherever the signed merge or toolchain authorizations are in use. **Upgrade:** `pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.5.6"`, then commit your team's `references/authorized-verify-keys/*.pub.pem` to the default branch if they are gitignored.
+
+### security (a signed authorization and its verify key count only as merged on the default branch)
+
+- The signed merge authorizations (`.agentteams/dev-merge-authorization.json`, the managed-merge file) and the first-party toolchain group were verified against keys read from the working copy. An uncommitted verify key, plus a file signed with it, passed `--merge-pr` and the S-10 cooldown lift. Each file, and the verify key it names, must now be byte-identical on the repository's default branch (`origin/HEAD`, else `origin/main`/`master`, else a local `main`/`master`). A file that is missing there or differs is refused, and a repository without a resolvable default branch fails closed. **Operator workflow change:** a newly signed authorization or newly provisioned key takes effect only after it is merged to the default branch. The check also refuses a symlink on the path, a nested repository or submodule, a `.git` that is a file (a linked worktree) or that git cannot read, and a path outside any git repository; run gated verbs from a full clone. **Consumer action:** a team whose agents directory is gitignored must un-ignore `references/authorized-verify-keys/*.pub.pem` (public keys) and commit them; the refusal says so. This repository now tracks its two verify keys. Reported by infrastructure-management (Q7).
+
+## [1.5.5] - 2026-12-13
+
+Adds the two hotfixes that went to main after 1.5.3 (#743, #747), which 1.5.4 lacked, and #749.
+
+### added
+
+
+- **Android Studio IDE overlay (`--ide android-studio`) and `--doctor` checks (#749).** Emits inert configuration
+  examples under `.android-studio/` (`mcp.agentteams.example.json` with `trust: false`, explicit `includeTools`,
+  `agentteams --serve-mcp coord --project <root>` and the team pinned through `AGENTTEAMS_COORD_TEAM` from a
+  validated `--team-id`; `aiexclude.agentteams.example`; and `README.md`) without touching live IDE profiles or repo-root
+  `.aiexclude`. `acp.agentteams.example.json` is intentionally omitted per the B3 confinement gate fallback (users are
+  directed to the Claude Code JetBrains plugin `27310` or integrated terminal). `--doctor` detects Android/JetBrains
+  workspaces (`.idea/`, `.android-studio/`, Gradle files) and warns on `.vscode/mcp*.json` vs. IDE-global `mcp.json`,
+
+### fixed
+
+- **Installed gate-hook digests re-pinned (#743).** The integrity manifest records the current
+  `constitutional-gate.py` template digest; 1.5.4 carried the stale one, so an installed current hook reported drift.
+- **README streamlined (#747).**
+
+## [1.5.4] - 2026-12-13
+
+Backport of #741, #742 and #745 from dev.
+
+### added (collab-watch: start the chosen agent when a coauthor commits or a blocker clears; off by default)
+
+- **`all_branches`.** A repository can watch every branch from the branch listing instead of a fixed list. The first
+  listing is a silent baseline; new and rewritten branches are compared from `base_branch`; `dependabot/` and
+  `renovate/` are skipped by default; `limits.max_compares_per_run` (default 20) bounds the compares per run.
+- **The responder (`respond`).** The poll queues the ids of a coauthor's own commits (the committer decides; GitHub's
+  `web-flow` counts as the author) and of cleared blockers. A second service, installed from the same snapshot,
+  starts the agent the operator chose at install (`claude-code`, `codex` or `copilot-cli`; Goose refused) in the
+  configured workspace with a fixed prompt naming a batch file of ids and links. The agent gets no GitHub or git
+  credentials, carries the new `AGENTTEAMS_AGENT_SESSION` marker, and is bounded by a daily cap and a timeout.
+  Replies are drafts; `send` stays operator-only. In a governed `governance_dir` it needs the operator's Ed25519
+  grant `collab-respond:<team_repo>:<manifest sha256>` (30-day sunset). SEC-2026-12-12-collab-watch-respond-design.
+- **`autosend` (collab-watch, off by default, governed only).** After the responder's agent exits 0 before its
+  timeout, a non-agentic poster (`collab_watch/publish.py`, `publish_git.py`, integrity-pinned) posts its replies and
+  pushes its uncommitted changes to a new `collab-watch/<run-id>` branch with the operator's pinned `gh`, after design
+  revision 8's checks P1-P10: a run binding in the state dir (clean workspace, HEAD and refs unchanged), targets only
+  from the batch copy, no-follow single reads, an isolated poster-owned bare repository and literal GitHub URL with
+  `gh auth git-credential` as the only credential path, refused paths and content, a conservative CI gate on the
+  parent's workflows, a visibility rule, one automatic reply per thread, daily caps raised before sending, and the
+  operator's Ed25519 grant `collab-autosend-target:<owner>/<repo>:<manifest sha256>` (30-day sunset) activated by the
+  new operator-terminal verb `autosend-activate`, which writes an anchor in the user verify-key store. Every comment
+  ends with a fixed disclosure line. The fetch allowlist gains `repos/<owner>/<repo>` (visibility); the responder's
+  workspace git-config refusal adds `filter.*`, `diff.*`, `core.fsmonitor`, `gpg.*` and `core.editor`.
+### fixed (coord heartbeat read)
+
+- **`coord_daemon.read_heartbeat`.** Opens the heartbeat with `O_NOFOLLOW|O_NONBLOCK`, requires a regular file, caps reads at 64 KiB, and treats a non-object as stopped, so a symlinked, FIFO or malformed heartbeat cannot hang or mislead the daemon.
+
+## [1.5.3] - 2026-12-12
+
+Security patch release on the `release/1.5` line; it also carries the fixes merged to `main` since 1.5.0.
+
+**Earlier 1.5 tags carry none of this.** `v1.5.1` names the same commit as `v1.5.0`. `v1.5.2` names `main` as it
+was after the vulnscan `pipx` fix (#727) and still reports version 1.5.0; it has none of the security fixes below.
+Tags are immutable, so all three stay. Install `v1.5.3`.
+
+### security (a waiver for an action whose HALT was retracted needs a log anchor)
+
+- **New waiver column:** `decisions_tip`, the chain digest of the decisions log's last row when the waiver is
+  issued. It is signed (appended to the payload as `|decisions_tip=<digest>`) only when non-empty, so existing
+  waivers keep verifying.
+- **After a retraction:** once the decisions log holds an accepted retraction of a HALT that blocked an action (on
+  the action, a family it belongs to, or a `derives_from` ancestor), the destructive-action gate accepts a waiver for
+  that action only when its `decisions_tip` names exactly one row of a chained log, outside a legacy unchained
+  prefix, with no such retraction after it. Gates whose HALT checks cover further ids (`--merge-pr`'s merge
+  families) apply the same check over those ids. The waiver check now runs after the HALT checks and through this
+  void check, never before it; an open HALT is still checked first of all. When the newest unspent row matching
+  the action is itself a HALT that was retracted, even an anchored waiver is refused until a new decision row is
+  recorded, as before. A row marked spent is not selected, also as before, and the anchor check then applies alone.
+- **Who notices:** a team that relies on an unanchored waiver for an action whose HALT has been retracted: the gate
+  now refuses it, and a new anchored waiver is needed (the security hardening guide shows how). A waiver for an
+  action with no retraction works as before. The stale-intelligence gate's waivers are unchanged.
+- **Newly accepted, one case:** a waiver signed over the anchored payload (`|decisions_tip=<digest>` appended) now
+  verifies; making one needs the waiver signing key. Everything else only refuses more.
+
+### security (a decision row may appear only once, and each use of a clearance is recorded as its own row)
+
+- **One row, once:** every gate now refuses a decisions log in which a signed PASS or CONDITIONAL PASS row appears
+  more than once (the same signed payload and signature; the signature is compared as the verifier reads it, so
+  hex case does not make two rows different). The refusal, `--verify-integrity` (which fails) and
+  `--migrate-decision-log --dry-run` name both rows and their file lines. To recover, the operator removes one
+  copy outside any agent session (an agent must not edit the decisions log). Keep the copy whose `consumed` cell is set
+  if either copy has one, so a clearance spent before the upgrade does not become usable again; otherwise remove the
+  later copy. Commit the log first so the removal is a one-row diff, record the reason, then confirm with `--verify-integrity`, since on a chained log removing a row can
+  break a link. To record the same decision twice on purpose, give the second row a distinct timestamp. Unsigned rows
+  are not compared.
+- **A use is its own row:** spending a clearance still sets the row's `consumed` cell, and now also appends a `USED`
+  row through the append-only log writer. It repeats the clearance's action id, names the clearance (a sha256 of its
+  signed payload and signature) in `conditions_verified`, and carries the chain link in `prev_digest` where the log
+  has that column. A clearance is spent while either record says so. The gate, the sandbox spent-row check and the
+  migration's list of rows it would revoke all read a `USED` row as spent, and none of them takes a `USED` row for
+  the newest decision on an action. Spending, including the exact path a caller's own row check uses (`--reconcile-apply`),
+  marks only the row the gate selected (the same row identity) and refuses when that row has been spent since the
+  gate read it; it never spends another row in its place.
+- **Who notices:** a team whose log already holds a repeated signed clearing row, because every gate refuses until
+  the repeat is removed. This includes a signed log without a `prev_digest` column whose rows carry date-only stamps,
+  where the same PASS was recorded twice on one day: the two rows are identical. Anyone reading the log sees one
+  `USED` row per spent clearance. A sandbox exception-registry entry bound to a decision row whose signature was
+  written by hand in upper case no longer matches its row and lapses; a freshly signed decision for the relaxation
+  replaces it on the next render.
+- **Newly accepted, one case:** the sandbox spent-row check (`spent_off_decision` and the stale-evidence excuse)
+  accepts a `USED` row recording the use where it used to require the `consumed` cell. Both records are unsigned.
+  Everything else only refuses more. The limits are in the known-limitations page.
+### security (key retirement now applies to the user-level verify-key store)
+
+`--retire-verify-key` (added in 1.4.0) did not reach keys loaded from `~/.config/agentteams/verify-keys/`:
+MCP direct grants and vulnscan grants, known records, publish grants and escalations verified a retired key
+without its snapshot. The CLI reference documented that gap and asked the operator to remove the old key there.
+
+- **One loader.** `agentteams/user_verify_keys.py` is now the only reader of that store, and it applies retirement.
+  - It matches keys by their bytes.
+  - It verifies the user-store record under a key that is not itself retired.
+  - It intersects the user-store snapshot with any team-store snapshot.
+  - It fails closed on an orphaned, malformed or untrusted record and on a custody failure.
+  - A test refuses any other reader of the store.
+- **Fixed project context.** Vulnscan runs take project context from the operator's own vulnscan configuration and
+  project registry, never from a signed grant, so a run outside any repository still sees team-store retirements.
+- **The verb copies records to the user store.** `--retire-verify-key` copies the verified retirement record, and
+  every record it re-signs, into the user store when that store holds the key. It never installs a key.
+- **Upgrade step.** For every key you retired before this release, run `--retire-verify-key OLD --key-id NEW
+  --team-dir DIR` once more, with `OLD.pub.pem` and `NEW.pub.pem` both in the user store. It signs nothing; it copies
+  the existing verified records into the user store. Keep `OLD.pub.pem` there: a record whose key file is missing
+  refuses every verify from that store.
+
+- **An unlistable store refuses.** Every reader of a verify-key store now lists it with `os.listdir`.
+  `Path.glob` returns nothing for a directory it may not list (Python 3.13 and later), which read as "no
+  retirement records" and let a retired key verify again.
+
+Affected releases: 1.4.0 to 1.5.2.
+
+### fixed (Round-4 defects reported by infrastructure-management)
+
+- **`--check` failed straight after `generate` or `--update` on an untouched team (`drift.py`, `cli/generate.py`, `cli/render_pipeline.py`).** Four causes, all fixed. The manifest fingerprint included three values that change with the clock (`SECURITY_DATA_PAYLOAD_DIGEST`, `SECURITY_DATA_AGE_HOURS`, `SECURITY_DATA_FRESHNESS_STATUS`) and one read from disk by `--update` only (`existing_agent_slugs`), so it rarely matched the build log. And on frameworks that rename agent files (Claude and Goose, for example), the re-render comparison looked each agent up under its planned `.agent.md` name and never found it. `--check` now compares every rendered file with disk even when the fingerprint matches, so an edit inside a generated region is still reported. `FINGERPRINT_ALGO_VERSION` is now 2: the first `--check` on an existing team re-evaluates it once, and `--update` records the new baseline.
+- **`--coord-status --json` and `--coord-watch TEAM` crashed with `NameError` (`cli/app.py`).**
+- **`--sync-project-rules --check` and `--sync-carveouts --check` wrote files and exited 0 (`cli/parser_validate.py`).** Both combinations are now refused, naming `--dry-run`.
+- **A brief field of the wrong type ended in a traceback (`ingest.py`).** `project_goal`, `components` and `tools` are type-checked, and the error names the field.
+
+## [1.5.0] - 2026-12-10
+
+### added (`agentteams-coord` native idle-session wakeup, cross-provider defaults, and `vulnscan` venv isolation)
+
+- **Native Antigravity idle-session wakeup (`coord_daemon.py`, `coord_agy_hook.py`):** Added `register_active_session` (`0o600` `O_NOFOLLOW` `~/.agentteams/bus/<team>/active-session.json`, no secrets), `0o600` `~/.agentteams/teams.json` reverse-lookup fallback in `run_hook`, `DEFAULT_GRACE_SECONDS = 30.0`, `--idle-wakeup`, `--wakeup-cooldown` (default `60s`), C-4-safe static prompt (`build_c4_wakeup_prompt`), `0o600` `wakeups.json` deduplication + per-team cooldown, and `ConversationService` busy-check + wakeup.
+- **Cross-provider default coordination docs (`cross-agent-coordination.reference.template.md` `v=3`):** Establishes `agentteams-coord` MCP over the neutral Maildir bus as the default cross-repo and cross-provider transport across Antigravity, Claude Code, Goose, Copilot CLI / VS Code Copilot, Codex, and Grok Build, with Grok Build MCP tests (`tests/test_grok_coord_mcp.py`).
+- **Dedicated `vulnscan` pipx venv isolation (`scripts/vulnscan-remediation/`):** Isolates scheduled `vulnscan` jobs into `~/.local/pipx/venvs/agentteams-vulnscan` (`pipx install --force --suffix -vulnscan`, overridable via `AGENTTEAMS_VULNSCAN_VENV`) so interactive `agentteams` CLI upgrades never break scheduled scans.
+
+## [1.4.4] - 2026-12-09
+
+### added (`agentteams-coord` self-healing remediation `SH-1`–`SH-4`)
+
+- **SH-1 (`enable_coord.py`, `cli/parser.py`, `cli/app.py`):** Emit `sys.executable` (never bare `python3`) in `.mcp.json` and Claude/Copilot/Antigravity hooks with idempotent upgrade on `--enable-coord`, and forward `--multi-team`, `--allowed-teams`, `--allow-peer-pointers`, and `--team-roots-file` in `agentteams --serve-mcp coord`.
+- **SH-2 (`coord_daemon.py`, `_coord_fleet.py`):** Periodic `reclaim_expired()` lease sweep in `coord_daemon.poll_once()` plus `QUAR` (`quarantine_count`) column and `ALERTS:` banner in `agentteams --coord-status`.
+- **SH-3 (`mcp_servers/coord.py`):** Persistent `0o600` `O_NOFOLLOW` startup/configuration error log at `~/.agentteams/bus/mcp-server.err.log`.
+- **SH-4 (`coord_daemon.py`):** Rule S-2 safe workspace-local `<repo>/.agentteams/outbox/` drain (`O_NOFOLLOW` + sender-pinned to `teams.json`, moving drained envelopes to `outbox/sent/`).
+
+## [1.4.3] - 2026-12-09
+
+### added (coord monitoring R1–R5, nested peer pointers, and Antigravity Fit R2/R3/R4/R6)
+
+- **Multi-path `team_id` discovery + POLA boundary (`agentteams/_coord_team_discovery.py`, `agentteams/coord_agy_hook.py`).**
+  Resolves `.agentteams/brief.json` → `brief.json` → `.github/agents/_build-description.json` with `O_NOFOLLOW` and symlink rejection (never inferring from `.git/config`), and emits visible advisory warnings in read-only hooks when a descriptor lacks `team_id`.
+- **One-command fleet provisioner (`agentteams --enable-coord`, `agentteams/cli/enable_coord.py`) & `--team-roots-file`.**
+  Idempotently maintains `0o600` `O_NOFOLLOW` `~/.agentteams/teams.json`, merges active Claude/Copilot/Antigravity hooks, sets `trigger: always_on` on `~/.gemini/config/rules/agentteams-coord.md`, emits per-workspace `.mcp.json` (`--team <slug> --root .`), restores `_root_for_team` (`coord_ack(write_receipt=true)` and `coord_verify_authority`) in `--multi-team` mode, and supports nested `<org>/<repo>/references/...` paths in `coord_read_pointer`.
+- **Two-tier event-driven wakeup (`agentteams --coord-watch`, `agentteams/coord_daemon.py`) & fleet dashboard (`agentteams --coord-status`).**
+  Adds Tier A 0-token `watch_inbox`, Tier B `coord_daemon` (15s grace window, `max_auto_turns = 3` loop guard, `0o600` heartbeat, `--emit-launchd-plist`), and single-table `fleet_status` CLI dashboard.
+- **Antigravity Fit Remediation (`R2`, `R3`, `R4`, `R6`).**
+  Sets `enforcement_class("antigravity", ...) -> DECLARED` and includes `"antigravity"` in `_READ_CLASS` (`interop_grant_check.py`), adds `ANTIGRAVITY_BUDGET_BYTES = 24_000` (`rules_projection.py`) + `scan_instruction_budgets()` (`budget.py`), emits `.agents/rules/agentteams-{antigravity-runtime,orchestrator-bridge}.md` (`antigravity.py`), and adds read-only `.agents/` hygiene checks to `agentteams --doctor`.
+
+## [1.4.2] - 2026-12-08
+
+### added (`agentteams-coord` MCP server, Phase 1 coord hotfixes, and Antigravity `R1`/`R5` fixes)
+
+- **First-party `agentteams-coord` / `agentteams-coord-read` stdio MCP server (`agentteams/mcp_servers/coord.py`).**
+  Exposes sandbox-safe cross-repo Maildir bus tools (`coord_inbox`, `coord_enqueue`, `coord_claim`, `coord_ack`,
+  `coord_reclaim`, `coord_wait`, `coord_verify_authority`, and optional SHA-256-pinned `coord_read_pointer`)
+  via `--serve-mcp coord` / `--serve-mcp coord-read`, with two opt-in catalogue templates
+  (`agentteams-coord.json`, `agentteams-coord-read.json`), narrow `write_policy: "orchestrator-only"` opt-in
+  support, fail-closed disablement under `privilege_profile: "exclusive"`, and `AntigravityAdapter._inert_mcp_example()`
+  rendering with pinned `AGENTTEAMS_COORD_TEAM`.
+- **Phase 1 `coord` / `_coord_bus` / `_coord_dispatch` / `recall` / `liaison_logs` efficiency & safety hotfixes.**
+  Fixes `dispatch_next()` peek-vs-claim TOCTOU via `claim_specific_message()`, adds `--dir` / `--workspace` /
+  `--format antigravity` (`injectSteps`) to turn-boundary hook emitters, caches `ev_path` in `wait_for_change()`,
+  unifies `liaison_logs.COORD_LOG_HEADERS` on 5 columns (`+handoff_id`) with atomic 4-to-5-column migration,
+  replaces linear idempotency scans with $O(1)$ `.idem/<sha256>` markers, adds `.agents/agents` + stat-keyed
+  in-process caching to `mcp_servers/recall.py`, adds advisory locking to `reply_handoff()`, single-read
+  `handoff_status()`, `--active-only` on `list_inbox()`, `archive_legacy_terminal_handoffs()`, and structured
+  `artifacts` on `enqueue_message()`.
+- **Antigravity `R1` & `R5` remediation (`agentteams/hook_guard.py`, `agentteams/capability_map.py`, `agentteams/frameworks/antigravity.py`).**
+  Removes `define_subagent` boolean parameters (`enable_*`) from `ANTIGRAVITY_KNOWN_TOOLS`, flattens
+  `SessionStart` / `PreInvocation` handlers in `.agents/hooks.agentteams.example.json`, and ships thin
+  fail-closed `agentteams/hook_guard.py`.
+
+### added (optional post-quantum hybrid encryption for `agentteams.coord`)
+
+- **Optional RFC 9180 PQ-HPKE + FIPS 204 `ML-DSA-87` encryption (`agentteams/_coord_crypto.py`).**
+  Adds opt-in post-quantum hybrid encryption (`x25519-mlkem768` / `ml-kem-1024`, `aes-256-gcm` /
+  `chacha20-poly1305`) reusing pinned `cryptography==50.0.2` (`[encryption]` extra, zero new dependencies),
+  canonical JSON header binding via RFC 9180 §8.1 `Suite.encrypt(..., info=...)`, detached `ML-DSA-87`
+  sender signatures binding `directive_id` + `id` + `ciphertext_sha256`, `0o700`/`0o600` keyring isolation
+  outside git trees, redacted `ack_message` archive receipts, per-channel opt-in flags (`encrypt_bus`,
+  `encrypt_events`, `encrypt_handoff_body`), schema support under `coordination_protocol.encryption`, and
+  Constitutional C-4 Tier-6 inert-data notices on every decryption read path.
+
+## [1.4.1] - 2026-12-07
+
+### fixed (`AntigravityAdapter.parse_agent_source` and `interop_grant_check` breaking `--sync-init` for `antigravity`)
+
+- **Fix `AntigravityAdapter.parse_agent_source`, `interop.export_to_cai`, and `interop_grant_check` for `--sync-init`.**
+  `interop.export_to_cai` calls `adapter.parse_agent_source(content)` with one argument, which previously raised
+  `TypeError: missing 1 required positional argument: 'path'` during `--sync-init --frameworks ...,antigravity,...`
+  whenever `.agents/agents/` existed. `parse_agent_source` now accepts `path: Path | None = None`, passes full
+  content to `_extract_name_description`, and returns CAI `capabilities` and `handoffs`; `export_to_cai` resolves
+  and strips co-owned repo-root `AGENTS.md` for `antigravity`; and `interop_grant_check` (`tools_line` and
+  `projected_grant`) now handles `antigravity`'s block-list YAML `tools:` instead of refusing projections as
+  full-grant widenings.
+
+## [1.4.0] - 2026-12-06
+
+### added (Antigravity provider, placeholder remediation, and `agentteams.coord` cross-agent coordination)
+
+- **Google Antigravity framework adapter (`--framework antigravity`, `agentteams/frameworks/antigravity.py`).**
+  Generates Antigravity team agent prompts under `.agents/agents/`, emits tool skills under project-root
+  `.agents/skills/<slug>/SKILL.md` (`AntigravityAdapter.skill_output_rel_path`), and writes the inert coordination
+  inbox hook template `.agents/hooks.agentteams.example.json`.
+- **Template placeholder remediation (`post_production_audit`, `redteam_notes`, `coordination_protocol`).** Eliminated
+  unresolved brace placeholders during dry-run/real renders when `coordination_protocol` or audit blocks are configured
+  or omitted, and updated `agentteams/templates/PLACEHOLDER-CONVENTIONS.md`.
+- **Cross-repo coordination runtime (`agentteams.coord`, `agentteams/_coord_bus.py`, `agentteams/_coord_dispatch.py`,
+  `docs_src/api-reference/coord.md`).** Adds structured YAML front matter + append-only `.events.jsonl` handoffs
+  (`open`, `reply`, `status`, `inbox`, `archive`, `repair`), fail-closed `~/` OPSEC path validation, an atomic
+  `0o700`/`0o600` Maildir bus (`enqueue`, `claim`, `ack`, `reclaim`, `quarantine`, `dlq/`) with directory and WAL
+  `fsync`, claim leases and `idempotency_key` deduplication, an `st_mtime_ns` fast-path `coord wait`, zero-token
+  turn-boundary `coord hook-check`, C-4/C-5 `verify-authority` (delegating `directive_id` checks to
+  `management_directives.validate_directive()`), and opt-in `coord dispatch` (`--dry-run` default, verify-before-claim
+  and `shell=False`). Extended schema `coordination_protocol` with optional `bus_dir`, `event_log_format`, and
+  `archive_on_terminal`.
+- **Provider-agnostic inert coordination inbox hook kits (`agentteams/frameworks/_coord_hook_emit.py`).** Emits
+  fail-open `python -m agentteams.coord hook-check` templates for Antigravity (`.agents/hooks.agentteams.example.json`),
+  Claude Code (`.claude/settings.coord-inbox.example.json`), GitHub Copilot (`copilot-vscode`, `copilot-cli` ->
+  `references/coord-hooks/copilot-hooks.example.json`), and Codex (`codex` ->
+  `references/coord-hooks/codex-hooks.example.json`).
+
+### fixed (`goose-run-resilient.py` fail-closed tool-call replay circuit-breaker)
+
+- **Fail-closed HALT on repeated identical `toolRequest` replay.** `scripts/goose-run-resilient.py` (and its
+  packaged mirror `agentteams/data/goose-run-resilient.py`) now canonicalizes `toolRequest` signatures across
+  `input.messages` history and response `data.content`, and **HALTs** (exit code `3`, never auto-continuing
+  with `"Continue"`) once consecutive identical calls reach `--replay-threshold` (default `3`, minimum `2`).
+- **CLI-only observability boundary and route-proxy H1–H3 guidance.** Documented that the wrapper observes
+  `goose run` CLI invocations only (not `goose acp`, Goose Desktop, or the VS Code extension), and added
+  H1–H3 discriminating-test and routing guidance to `scripts/goose-openrouter-route-proxy.py` (and its
+  packaged mirror).
+
+### fixed (`--shrink-policy=halt` no longer exits 0 or writes a misleading sidecar when it keeps a file)
+
+- **A real run that halted exits 1.** `--update --merge --shrink-policy=halt` refused to write a file whose fence
+  would shrink, but the run still exited 0, so the file silently kept its old body. That is how this workspace's
+  security agent kept a superseded S-10 section after a self re-render (remediation
+  halt-shrink-kept-fence-silently). The exit message names each blocked file and the recovery (re-run once with
+  `--shrink-policy=warn` or `allow`), as `scripts/run_daily_security_maintenance.sh` already documented. A
+  `--dry-run` only previews and still exits 0.
+- **A halted file gets no `.lost` sidecar.** Nothing is replaced, so no sidecar is written and each notice says
+  `not written: --shrink-policy=halt refused this file`, instead of a `recovery:` path implying the body was
+  replaced. A template-owned fence's notice now says the old body goes to the sidecar *if replaced*.
+- **A `--dry-run` preview under `halt` says the same thing:** the real run will refuse the file, write no sidecar,
+  and exit 1.
+- **The daily security maintenance keeps going after a halt.** `scripts/run_daily_security_maintenance.sh` records
+  a failed step 1 (the self-team update), still runs the security scan, the security tests and the drift check, then
+  exits with step 1's code (@security SEC-2026-12-03-halt-shrink-exit), so a recurring shrink never silently skips
+  the scan.
+
 ### security (collab-watch: the reviewer is re-pinned to Goose 1.61.1 under Rule S-10's security-fix carve-out)
 
 - **Goose 1.61.1 is the reviewer's one vetted release (SEC-2026-12-02-goose-1.61.1-repin).** It fixes
@@ -23,6 +569,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   version, which must be the admitted release itself. The
   carve-out lifts only the cooldown, never vetting or a withdrawal. 1.61.1, published 2026-11-26, is admitted this way
   until 2026-12-10. `install` now says which basis applied (`Rule S-10 clear`, or the carve-out and its advisories).
+- **Close-out audit fixes.** 1.37.0's withdrawal reason now says GHSA-r5pp-p5r8-466r was fixed in 1.44.0 (the
+  other two only in 1.61.1), matching the API page, whose Security line now cites the 2026-12-02 collab-watch
+  decisions.
 
 ### security (managed-repository merge authorization, phase 1: the verifier) (#602)
 

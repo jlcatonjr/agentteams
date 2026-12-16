@@ -53,6 +53,20 @@ Exit codes::
     0  the run produced actionable content (first try or after continuing)
     1  every attempt (including all continues) ended in a dead turn
     2  setup error (goose binary missing, no -t/--recipe given, etc.)
+    3  HALTED by fail-closed circuit-breaker (repeated identical tool-call replay)
+
+TOOL-CALL REPLAY CIRCUIT-BREAKER (added 2026-12-04)
+---------------------------------------------------
+A structured variant of the dead-turn defect occurs when a session replays an
+identical ``toolRequest`` template (for example ``load_skill("recall")``) across
+consecutive turns or calls instead of invoking the intended tool. Because a
+replayed ``toolRequest`` is syntactically valid, dead-turn detection alone treats
+the turn as alive. ``classify_request_log()`` and ``run_with_autocontinue()``
+therefore track canonical ``toolRequest`` signatures and **HALT** (exit code 3,
+never auto-continuing with ``"Continue"``) once identical consecutive calls reach
+``--replay-threshold`` (default 3). As noted in SCOPE above, this circuit-breaker
+observes ``goose run`` CLI sessions only — not ``goose acp``, Goose Desktop, or
+the VS Code extension.
 
 Caveat carried from the source investigation: ``--max-continues`` defaults to 3,
 which is a *floor*, not a comfortable margin — the worst case observed in live
@@ -71,6 +85,7 @@ import time
 from pathlib import Path
 
 DEFAULT_MAX_CONTINUES = 3
+DEFAULT_REPLAY_THRESHOLD = 3
 DEFAULT_TIMEOUT = 120.0
 LOG_GLOB = os.path.expanduser("~/.local/state/goose/logs/llm_request.*.jsonl")
 
@@ -81,19 +96,96 @@ LOG_GLOB = os.path.expanduser("~/.local/state/goose/logs/llm_request.*.jsonl")
 # ---------------------------------------------------------------------------
 
 
-def classify_request_log(lines: list[str]) -> dict[str, object]:
-    """Classify one ``llm_request.*.jsonl`` file's lines (already read) as alive/dead.
+def extract_tool_call_signature(block: object) -> str | None:
+    """Return a canonical ``name(json_args)`` signature for a ``toolRequest`` block.
+
+    Supports both Goose's nested ``toolCall.value.{name,arguments}`` shape and
+    flat ``{name,arguments}`` / ``toolCall.{name,arguments}`` shapes. Fail-closed:
+    returns ``None`` for any non-toolRequest or unrecognizable block so malformed
+    entries can never trigger a false replay HALT.
+    """
+    if not isinstance(block, dict) or block.get("type") != "toolRequest":
+        return None
+    target: object = block
+    tool_call = block.get("toolCall")
+    if isinstance(tool_call, dict):
+        value = tool_call.get("value")
+        target = value if isinstance(value, dict) else tool_call
+    if not isinstance(target, dict):
+        return None
+    name = target.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    arguments = target.get("arguments")
+    if arguments is None:
+        args_repr = ""
+    else:
+        try:
+            args_repr = json.dumps(arguments, sort_keys=True, separators=(",", ":"))
+        except (TypeError, ValueError):
+            return None
+    return f"{name.strip()}({args_repr})"
+
+
+def detect_tool_call_replay(
+    signatures: list[str], *, threshold: int = DEFAULT_REPLAY_THRESHOLD
+) -> dict[str, object]:
+    """Detect consecutive identical tool-call signatures reaching ``threshold``.
+
+    Fail-closed: empty input or ``threshold < 2`` never fabricates a replay
+    (thresholds below 2 are clamped to 2).
+    """
+    effective_threshold = max(2, int(threshold))
+    max_run = 0
+    max_sig: str | None = None
+    cur_run = 0
+    cur_sig: str | None = None
+
+    for sig in signatures:
+        if not isinstance(sig, str) or not sig:
+            cur_run = 0
+            cur_sig = None
+            continue
+        if sig == cur_sig:
+            cur_run += 1
+        else:
+            cur_sig = sig
+            cur_run = 1
+        if cur_run > max_run:
+            max_run = cur_run
+            max_sig = cur_sig
+
+    replay_detected = max_run >= effective_threshold
+    return {
+        "replay_detected": replay_detected,
+        "signature": max_sig if replay_detected else None,
+        "consecutive_count": max_run,
+        "threshold": effective_threshold,
+    }
+
+
+def classify_request_log(
+    lines: list[str], *, replay_threshold: int = DEFAULT_REPLAY_THRESHOLD
+) -> dict[str, object]:
+    """Classify one ``llm_request.*.jsonl`` file's lines (already read) as alive/dead/halted.
 
     Fail-closed: any line that isn't valid JSON is skipped, not treated as an error.
     A file with zero recognizable content blocks classifies as alive (``ok=True``,
     ``reason='no_content_blocks_found'``) — never as dead. Dead is returned ONLY when
     at least one recognizable response line was found and NONE of them carried
     ``text`` or ``toolRequest`` content.
+
+    Tool-call replay circuit-breaker: if consecutive identical ``toolRequest``
+    signatures (across prior ``input.messages`` history and response ``data.content``)
+    reach ``replay_threshold``, returns ``halted=True`` and ``reason='tool_call_replay_halt'``
+    so the wrapper HALTs instead of continuing a non-productive replay loop.
     """
     saw_any_content_block = False
     has_tool_request = False
     has_text = False
     output_tokens = None
+    history_signatures: list[str] = []
+    response_signatures: list[str] = []
 
     for line in lines:
         line = line.strip()
@@ -105,35 +197,83 @@ def classify_request_log(lines: list[str]) -> dict[str, object]:
             continue
         if not isinstance(entry, dict):
             continue
+        req_input = entry.get("input")
+        if isinstance(req_input, dict):
+            messages = req_input.get("messages")
+            if isinstance(messages, list):
+                for msg in messages:
+                    if not isinstance(msg, dict):
+                        continue
+                    content = msg.get("content")
+                    if not isinstance(content, list):
+                        continue
+                    for block in content:
+                        sig = extract_tool_call_signature(block)
+                        if sig is not None:
+                            history_signatures.append(sig)
         data = entry.get("data")
         if isinstance(data, dict):
-            for block in data.get("content", []) or []:
-                if not isinstance(block, dict):
-                    continue
-                block_type = block.get("type")
-                if block_type in ("text", "toolRequest"):
-                    saw_any_content_block = True
-                    if block_type == "toolRequest":
-                        has_tool_request = True
-                    else:
-                        has_text = True
-                elif block_type == "thinking":
-                    saw_any_content_block = True
+            content = data.get("content")
+            if isinstance(content, list):
+                for block in content:
+                    if not isinstance(block, dict):
+                        continue
+                    block_type = block.get("type")
+                    if block_type in ("text", "toolRequest"):
+                        saw_any_content_block = True
+                        if block_type == "toolRequest":
+                            has_tool_request = True
+                            sig = extract_tool_call_signature(block)
+                            if sig is not None:
+                                response_signatures.append(sig)
+                        else:
+                            has_text = True
+                    elif block_type == "thinking":
+                        saw_any_content_block = True
         usage = entry.get("usage")
         if isinstance(usage, dict):
             output_tokens = usage.get("output_tokens")
 
+    replay = detect_tool_call_replay(
+        history_signatures + response_signatures, threshold=replay_threshold
+    )
+    if replay["replay_detected"]:
+        return {
+            "ok": True,
+            "dead": False,
+            "halted": True,
+            "replay_detected": True,
+            "replay_signature": replay["signature"],
+            "replay_count": replay["consecutive_count"],
+            "reason": "tool_call_replay_halt",
+            "has_text": has_text,
+            "has_tool_request": has_tool_request,
+            "output_tokens": output_tokens,
+            "response_tool_signatures": response_signatures,
+        }
+
     if not saw_any_content_block:
-        return {"ok": True, "dead": False, "reason": "no_content_blocks_found", "output_tokens": output_tokens}
+        return {
+            "ok": True,
+            "dead": False,
+            "halted": False,
+            "replay_detected": False,
+            "reason": "no_content_blocks_found",
+            "output_tokens": output_tokens,
+            "response_tool_signatures": response_signatures,
+        }
 
     dead = not has_text and not has_tool_request
     return {
         "ok": True,
         "dead": dead,
+        "halted": False,
+        "replay_detected": False,
         "reason": "dead_turn" if dead else "alive",
         "has_text": has_text,
         "has_tool_request": has_tool_request,
         "output_tokens": output_tokens,
+        "response_tool_signatures": response_signatures,
     }
 
 
@@ -180,7 +320,12 @@ def read_log_lines(path: str) -> list[str]:
         return []
 
 
-def find_and_classify_latest_run(prompt_text: str, after_mtime: float) -> dict[str, object]:
+def find_and_classify_latest_run(
+    prompt_text: str,
+    after_mtime: float,
+    *,
+    replay_threshold: int = DEFAULT_REPLAY_THRESHOLD,
+) -> dict[str, object]:
     """Find the newest llm_request.*.jsonl written at/after `after_mtime`, verify it
     belongs to THIS run (prompt match), and classify it. Fail-closed at every step:
     no matching file, or a file that doesn't match this run's prompt, -> alive/no-op.
@@ -194,16 +339,22 @@ def find_and_classify_latest_run(prompt_text: str, after_mtime: float) -> dict[s
 
     chosen = pick_newest_candidate(paths_with_mtime, after_mtime)
     if chosen is None:
-        return {"ok": True, "dead": False, "reason": "no_log_file_found"}
+        return {"ok": True, "dead": False, "halted": False, "replay_detected": False, "reason": "no_log_file_found"}
 
     lines = read_log_lines(chosen)
     if not lines:
-        return {"ok": True, "dead": False, "reason": "log_file_empty"}
+        return {"ok": True, "dead": False, "halted": False, "replay_detected": False, "reason": "log_file_empty"}
 
     if not request_matches_prompt(lines[0], prompt_text):
-        return {"ok": True, "dead": False, "reason": "log_did_not_match_this_run_prompt_race_guard"}
+        return {
+            "ok": True,
+            "dead": False,
+            "halted": False,
+            "replay_detected": False,
+            "reason": "log_did_not_match_this_run_prompt_race_guard",
+        }
 
-    return classify_request_log(lines)
+    return classify_request_log(lines, replay_threshold=replay_threshold)
 
 
 def run_goose(args: list[str], timeout: float) -> tuple[str, int]:
@@ -229,6 +380,7 @@ def run_with_autocontinue(
     provider: str | None = None,
     model: str | None = None,
     max_continues: int = DEFAULT_MAX_CONTINUES,
+    replay_threshold: int = DEFAULT_REPLAY_THRESHOLD,
     timeout: float = DEFAULT_TIMEOUT,
     extra_args: list[str] | None = None,
     session_name: str | None = None,
@@ -236,7 +388,12 @@ def run_with_autocontinue(
     session_name = session_name or f"resilient-{abs(hash((prompt_text, time.monotonic())))%10**8}"
     instruction = prompt_text
     transcript: list[dict[str, object]] = []
+    cross_attempt_signatures: list[str] = []
     final_stdout = ""
+    halted = False
+    halt_reason: str | None = None
+    replay_signature: str | None = None
+    replay_count = 0
 
     for attempt in range(max_continues + 1):
         args = ["-t", instruction, "-n", session_name]
@@ -253,7 +410,40 @@ def run_with_autocontinue(
         time.sleep(0.3)  # let goose's own log writer flush before we read it
 
         classify_prompt = instruction if attempt == 0 else "Continue"
-        classification = find_and_classify_latest_run(classify_prompt, after_mtime)
+        classification = find_and_classify_latest_run(
+            classify_prompt, after_mtime, replay_threshold=replay_threshold
+        )
+        resp_sigs = classification.get("response_tool_signatures")
+        if isinstance(resp_sigs, list):
+            cross_attempt_signatures.extend(s for s in resp_sigs if isinstance(s, str))
+
+        cross_replay = detect_tool_call_replay(
+            cross_attempt_signatures, threshold=replay_threshold
+        )
+        if classification.get("halted") or cross_replay["replay_detected"]:
+            halted = True
+            halt_reason = "tool_call_replay_halt"
+            replay_signature = (
+                classification.get("replay_signature")
+                if classification.get("halted")
+                else cross_replay["signature"]
+            )
+            replay_count = int(
+                classification.get("replay_count")
+                if classification.get("halted")
+                else cross_replay["consecutive_count"]
+            )
+            transcript.append(
+                {
+                    "attempt": attempt,
+                    "instruction": instruction,
+                    "returncode": returncode,
+                    "classification": classification,
+                }
+            )
+            final_stdout = stdout
+            break
+
         is_dead = bool(classification.get("dead")) and bool(stdout.strip()) is False
 
         transcript.append(
@@ -274,6 +464,10 @@ def run_with_autocontinue(
         "num_attempts": len(transcript),
         "needed_continue": len(transcript) > 1,
         "final_dead": bool(transcript[-1]["classification"].get("dead")),
+        "halted": halted,
+        "halt_reason": halt_reason,
+        "replay_signature": replay_signature,
+        "replay_count": replay_count,
         "final_stdout": final_stdout,
         "transcript": transcript,
     }
@@ -290,6 +484,9 @@ def main(argv: list[str] | None = None) -> int:
                          help=f"retry cap (default {DEFAULT_MAX_CONTINUES} — a floor from one observed "
                               "worst case, not a comfortable margin; raise it if your session can "
                               "tolerate extra latency/cost on the rare worst case)")
+    parser.add_argument("--replay-threshold", type=int, default=DEFAULT_REPLAY_THRESHOLD,
+                         help=f"consecutive identical toolRequest calls before fail-closed HALT "
+                              f"(default {DEFAULT_REPLAY_THRESHOLD}, minimum 2)")
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="per-attempt timeout (s)")
     parser.add_argument("--session-name", default=None, help="override the auto-generated session name")
     parser.add_argument("--json", action="store_true", help="emit a JSON report instead of just stdout")
@@ -306,6 +503,7 @@ def main(argv: list[str] | None = None) -> int:
             provider=args.provider,
             model=args.model,
             max_continues=args.max_continues,
+            replay_threshold=args.replay_threshold,
             timeout=args.timeout,
             extra_args=extra,
             session_name=args.session_name,
@@ -318,13 +516,21 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result, indent=2))
     else:
         print(result["final_stdout"])
-        if result["needed_continue"]:
+        if result["halted"]:
+            print(
+                f"\n--- HALTED: tool-call replay detected "
+                f"({result['replay_count']}x {result['replay_signature']}) ---",
+                file=sys.stderr,
+            )
+        elif result["needed_continue"]:
             print(
                 f"\n--- {result['num_attempts']} attempt(s) needed "
                 f"(recovered from {result['num_attempts'] - 1} dead turn(s)) ---",
                 file=sys.stderr,
             )
 
+    if result["halted"]:
+        return 3
     return 1 if result["final_dead"] else 0
 
 

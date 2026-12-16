@@ -1,0 +1,8 @@
+{
+  "patch_id": "81ce44e4770a073ce76bea8d64529bfe83d4546f",
+  "commit": "2bb8940d66b002786649f899027cd03d059eda3e",
+  "subject": "feat(brief): control_plane_protect field for control-plane write protection without tool narrowing",
+  "impact": "1 modules added, 4 symbols added, 2 schemas changed",
+  "note": "v1.6.0 release-prep review: all 20 API-affecting commits since v1.5.6 (coord R1-R5, multi-IDE overlays/dashboard, coord_ack completion notify, decision-log --include-prev-digest, Protocol v2 Phase A P1-P3, persistent task-owner routing P5, 3h/5m stale-session watchdog, and post-production validator) are additive/backward-compatible and verified by pytest + post-production validation.",
+  "recorded_at": "2026-12-15T15:29:17Z"
+}

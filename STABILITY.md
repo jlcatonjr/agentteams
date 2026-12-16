@@ -148,7 +148,7 @@ verified operator-signed grant). Deletes are always staged.
 **What SemVer covers here:**
 - **Inside SemVer:**
   - the brief keys `write_policy` (enum `default` | `orchestrator-only`),
-    `write_policy_frameworks`, `mcp_grants` and `agent_policies`, and their
+    `write_policy_frameworks`, `control_plane_protect`, `mcp_grants` and `agent_policies`, and their
     schema entries;
   - the default of off;
   - the documented CLI flags of the approval loop and its checks:

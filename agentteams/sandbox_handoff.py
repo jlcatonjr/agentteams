@@ -33,6 +33,7 @@ CLI
     python -m agentteams.sandbox_handoff detect [--json]
     python -m agentteams.sandbox_handoff write SPEC.json [--root DIR] [--overwrite] [--json]
     python -m agentteams.sandbox_handoff status SCRIPT_OR_LOG [--json]
+    python -m agentteams.sandbox_handoff check PATH [PATH ...]
 
 ``SPEC.json`` (``-`` reads stdin)::
 
@@ -542,6 +543,8 @@ def _block(steps: tuple[HandoffStep, ...], start: int, total: int) -> list[str]:
         lines.append(f"step {i} {total} {shlex.quote(s.title)}")
         lines.append(f"show {shlex.quote(s.run)}")
         lines.append(s.run)
+        # errexit ignores a failure in a non-final element of an ``a && b`` list, so check the step's status.
+        lines.append('_hs_rc=$?; [ "$_hs_rc" -eq 0 ] || exit "$_hs_rc"')
         lines.append("")
     return lines
 
@@ -587,6 +590,7 @@ def render_script(spec: HandoffSpec, *, root: Path, log: Path, script: Path,
         "# so the agent can read the result back and continue.",
         "",
         "set -euo pipefail",
+        "export GIT_PAGER=cat PAGER=cat GH_PAGER=cat GIT_EDITOR=true EDITOR=true VISUAL=true GH_PROMPT_DISABLED=1",
         "",
         f"ROOT={shlex.quote(str(root))}",
         f"WORKDIR={shlex.quote(str(workdir))}",
@@ -764,8 +768,8 @@ def main(argv: list[str] | None = None) -> int:
         argv: Arguments (defaults to ``sys.argv[1:]``).
 
     Returns:
-        Process exit status: 0 on success, 1 on a refused spec or a handoff that is not ``ok``, 2 on a
-        path that is not a handoff script or log.
+        Process exit status: 0 on success, 1 on a refused spec, a handoff that is not ``ok``, or unallowed
+        ``check`` findings, and 2 on an invalid ``status`` path or unusable ``check`` target.
     """
     import argparse
 
@@ -783,6 +787,8 @@ def main(argv: list[str] | None = None) -> int:
     p_status = sub.add_parser("status", help="Read a handoff's outcome from its log.")
     p_status.add_argument("path")
     p_status.add_argument("--json", action="store_true")
+    p_check = sub.add_parser("check", help="Check operator scripts for viewer, editor, pager, and prompt issues.")
+    p_check.add_argument("paths", nargs="*", metavar="PATH")
     args = parser.parse_args(argv)
 
     if args.cmd == "detect":
@@ -796,7 +802,7 @@ def main(argv: list[str] | None = None) -> int:
             print("no sandbox marker found (a refused operation is still the authoritative signal)")
         return 0
 
-    if args.cmd == "write":
+    elif args.cmd == "write":
         try:
             result = write_handoff(_load_spec(args.spec), args.root, week=args.week, overwrite=args.overwrite)
         except (HandoffError, OSError) as exc:
@@ -813,19 +819,27 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {result.command}")
         return 0
 
-    try:
-        status = handoff_status(args.path)
-    except HandoffError as exc:
-        print(f"refused: {exc}", file=sys.stderr)
-        return 2
-    if args.json:
-        print(json.dumps(status.__dict__))
-    else:
-        detail = f" rc={status.rc} step={status.step}" if status.state == "failed" else ""
-        print(f"{status.state}{detail}  ({status.log})")
-        for note in status.notes:
-            print(f"  - {note}")
-    return 0 if status.state == "ok" else 1
+    elif args.cmd == "check":
+        from agentteams import operator_script_check
+
+        return operator_script_check.main(args.paths)
+
+    elif args.cmd == "status":
+        try:
+            status = handoff_status(args.path)
+        except HandoffError as exc:
+            print(f"refused: {exc}", file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps(status.__dict__))
+        else:
+            detail = f" rc={status.rc} step={status.step}" if status.state == "failed" else ""
+            print(f"{status.state}{detail}  ({status.log})")
+            for note in status.notes:
+                print(f"  - {note}")
+        return 0 if status.state == "ok" else 1
+
+    return 2
 
 
 if __name__ == "__main__":

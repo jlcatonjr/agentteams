@@ -112,6 +112,121 @@ class TestClassifyRequestLog:
         assert out["dead"] is False
 
 
+# --- tool-call replay circuit-breaker ---------------------------------------
+
+
+def _tool_req(name: str, arguments: dict | None = None, *, nested: bool = True) -> dict:
+    if nested:
+        return {
+            "type": "toolRequest",
+            "id": "call_x",
+            "toolCall": {"status": "success", "value": {"name": name, "arguments": arguments or {}}},
+        }
+    return {"type": "toolRequest", "id": "call_x", "name": name, "arguments": arguments or {}}
+
+
+class TestToolCallReplayCircuitBreaker:
+    def test_extract_signature_supports_nested_and_flat_shapes(self):
+        nested = grr.extract_tool_call_signature(_tool_req("load_skill", {"name": "recall"}, nested=True))
+        flat = grr.extract_tool_call_signature(_tool_req("load_skill", {"name": "recall"}, nested=False))
+        assert nested == 'load_skill({"name":"recall"})'
+        assert flat == nested
+
+    def test_extract_signature_fails_closed_on_malformed_blocks(self):
+        assert grr.extract_tool_call_signature({"type": "toolRequest", "id": "call_1"}) is None
+        assert grr.extract_tool_call_signature({"type": "text", "text": "hi"}) is None
+        assert grr.extract_tool_call_signature("not-a-dict") is None
+
+    def test_detect_replay_halts_at_threshold(self):
+        sigs = ['load_skill({"name":"recall"})'] * 3
+        out = grr.detect_tool_call_replay(sigs, threshold=3)
+        assert out["replay_detected"] is True
+        assert out["consecutive_count"] == 3
+        assert out["signature"] == 'load_skill({"name":"recall"})'
+
+    def test_detect_replay_does_not_trigger_below_threshold_or_when_varied(self):
+        sigs = [
+            'load_skill({"name":"recall"})',
+            'load_skill({"name":"recall"})',
+            'shell({"command":"pwd"})',
+            'load_skill({"name":"recall"})',
+        ]
+        out = grr.detect_tool_call_replay(sigs, threshold=3)
+        assert out["replay_detected"] is False
+        assert out["signature"] is None
+
+    def test_classify_request_log_halts_on_history_plus_response_replay(self):
+        # Mirrors the real baseAgent failure: repeated load_skill("recall") in
+        # input.messages followed by another identical toolRequest in data.content.
+        req_line = {
+            "input": {
+                "messages": [
+                    {"role": "assistant", "content": [_tool_req("load_skill", {"name": "recall"})]},
+                    {"role": "assistant", "content": [_tool_req("load_skill", {"name": "recall"})]},
+                ]
+            }
+        }
+        resp_line = {"data": {"content": [_tool_req("load_skill", {"name": "recall"})]}}
+        out = grr.classify_request_log(_jsonl(req_line, resp_line))
+        assert out["halted"] is True
+        assert out["replay_detected"] is True
+        assert out["dead"] is False
+        assert out["reason"] == "tool_call_replay_halt"
+        assert out["replay_count"] == 3
+
+    def test_run_with_autocontinue_halts_and_never_sends_continue(self, monkeypatch):
+        calls: list[list[str]] = []
+
+        def fake_run_goose(args: list[str], timeout: float) -> tuple[str, int]:
+            calls.append(args)
+            return "", 0
+
+        def fake_classify(prompt_text: str, after_mtime: float, *, replay_threshold: int = 3):
+            return {
+                "ok": True,
+                "dead": False,
+                "halted": True,
+                "replay_detected": True,
+                "replay_signature": 'load_skill({"name":"recall"})',
+                "replay_count": 3,
+                "reason": "tool_call_replay_halt",
+                "response_tool_signatures": ['load_skill({"name":"recall"})'],
+            }
+
+        monkeypatch.setattr(grr, "run_goose", fake_run_goose)
+        monkeypatch.setattr(grr, "find_and_classify_latest_run", fake_classify)
+        monkeypatch.setattr(grr.time, "sleep", lambda _: None)
+
+        result = grr.run_with_autocontinue("run pwd", max_continues=3)
+        assert result["halted"] is True
+        assert result["halt_reason"] == "tool_call_replay_halt"
+        assert result["num_attempts"] == 1
+        assert len(calls) == 1  # never auto-continued with "Continue"
+
+    def test_main_returns_exit_code_3_on_replay_halt(self, monkeypatch, capsys):
+        monkeypatch.setattr(
+            grr,
+            "run_with_autocontinue",
+            lambda *a, **kw: {
+                "session_name": "s1",
+                "num_attempts": 1,
+                "needed_continue": False,
+                "final_dead": False,
+                "halted": True,
+                "halt_reason": "tool_call_replay_halt",
+                "replay_signature": 'load_skill({"name":"recall"})',
+                "replay_count": 3,
+                "final_stdout": "",
+                "transcript": [],
+            },
+        )
+        rc = grr.main(["-t", "run pwd"])
+        assert rc == 3
+        err = capsys.readouterr().err
+        assert "HALTED" in err
+        assert "load_skill" in err
+
+
 # --- request_matches_prompt (ring-buffer race guard) ------------------------
 
 

@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pytest
 
+from tests._trust_root_helpers import commit_main
+
 pytest.importorskip("cryptography", reason="the 'signing' extra is not installed")
 
 from cryptography.hazmat.primitives import serialization  # noqa: E402
@@ -63,6 +65,14 @@ def keys(tmp_path) -> dict[str, str]:
 
 
 @pytest.fixture(autouse=True)
+def _no_user_store(tmp_path, monkeypatch):
+    """Point the user verify-key store (which the verb also writes) into ``tmp_path``: never the operator's."""
+    from agentteams import mcp_direct_grants
+
+    monkeypatch.setattr(mcp_direct_grants, "VERIFY_KEYS_DIR", str(tmp_path / "user-verify-keys"))
+
+
+@pytest.fixture(autouse=True)
 def _signing_env(monkeypatch):
     """Let the signers run here: no agent-session marker, integrity and install location pre-approved."""
     monkeypatch.setattr(dev_merge, "agent_session", lambda: None)
@@ -76,7 +86,16 @@ def _team(tmp_path: Path) -> Path:
     (team / "references" / "agent-privilege.json").write_text("{}\n", encoding="utf-8")
     (team / "references" / "security-approvers.txt").write_text("security\n", encoding="utf-8")
     (team / "references" / "build-log.json").write_text(json.dumps({"project_name": "proj"}), encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(team.parents[1])], check=True)
     return team
+
+
+def _after_commit(team: Path, verify):
+    """Signed authorizations and their keys count only as merged on the default branch: commit, then verify."""
+    def run() -> None:
+        commit_main(team.parents[1])
+        verify()
+    return run
 
 
 def _record(team: Path, keys: dict[str, str], signatures: list[str], *, signer: str = NEW,
@@ -134,7 +153,7 @@ def _group_doc(keys: dict[str, str], key_id: str = OLD) -> dict:
 
 def _group_site(team: Path, keys: dict[str, str], key_id: str = OLD):
     doc = _group_doc(keys, key_id)
-    return doc["signature"], lambda: tg.verify_signature(doc, team)
+    return doc["signature"], _after_commit(team, lambda: tg.verify_signature(doc, team))
 
 
 def _dev_merge_site(team: Path, keys: dict[str, str], key_id: str = OLD):
@@ -142,7 +161,7 @@ def _dev_merge_site(team: Path, keys: dict[str, str], key_id: str = OLD):
            "workspaces": [{"repo": "acme/app", "team": "app"}], "purpose": dev_merge.PURPOSE, "sequence": next(_SEQ),
            "key_id": key_id, "derives_from": ""}
     doc["signature"] = sl.ed25519_sign(keys[key_id], dev_merge.signed_values(doc))
-    return doc["signature"], lambda: dev_merge.verify_signature(doc, team)
+    return doc["signature"], _after_commit(team, lambda: dev_merge.verify_signature(doc, team))
 
 
 def _grant_site(team: Path, keys: dict[str, str], key_id: str = OLD):
@@ -411,6 +430,7 @@ def test_retired_key_refuses_new_group_signing(tmp_path, keys, monkeypatch, caps
     assert tg.sign_group_file(path, team) == 1
     assert _RETIRED in capsys.readouterr().err and "signature" not in json.loads(path.read_text(encoding="utf-8"))
     kr.record_path(team, OLD).unlink()  # negative control
+    commit_main(team.parents[1])  # the key counts only as merged on the default branch
     assert tg.sign_group_file(path, team) == 0
 
 
@@ -437,6 +457,7 @@ def test_retire_verb_snapshots_the_logs_and_includes(tmp_path, keys, monkeypatch
     include.write_text(json.dumps(group), encoding="utf-8")
     unlisted, verify_unlisted = _direct_load_site(team, keys)
     monkeypatch.setenv(_KEY_ENV, str(_keyfile(tmp_path, keys, NEW)))
+    commit_main(team.parents[1])  # the keys count only as merged on the default branch
     rc = _retire(team, "--retire-include", str(include))
     out = capsys.readouterr().out
     assert rc == 0, out
@@ -829,21 +850,59 @@ def test_a_parent_team_outside_the_root_or_linked_refuses_cleanly(case, tmp_path
     assert err.startswith("Error:") and "parent_team" in err and "The key was not read." in err
 
 
+def _unlistable(directory):
+    """Context manager: ``directory`` cannot be listed for the duration (skips when the user can list it anyway)."""
+    import contextlib
+    import os
+
+    @contextlib.contextmanager
+    def cm():
+        mode = directory.stat().st_mode & 0o777
+        os.chmod(directory, 0)
+        try:
+            try:
+                os.listdir(directory)
+            except OSError:
+                yield
+            else:
+                pytest.skip("this user can list a mode-0 directory")
+        finally:
+            os.chmod(directory, mode)
+
+    return cm()
+
+
 def test_an_unlistable_sibling_store_refuses_cleanly(tmp_path, keys, monkeypatch, capsys):
     team = _team(tmp_path)
     sibling = _standard(tmp_path, ".github/agents", OLD)
-    real_glob = Path.glob
-
-    def glob(self, pattern):
-        if self == sibling / kr.STORE_REL and pattern == "*.pub.pem":
-            raise OSError("permission denied")
-        return real_glob(self, pattern)
-
-    monkeypatch.setattr(Path, "glob", glob)
     monkeypatch.setenv(_KEY_ENV, str(tmp_path / "absent.key"))
-    assert _retire(team) == 1
+    with _unlistable(sibling / kr.STORE_REL):
+        assert _retire(team) == 1
     err = capsys.readouterr().err
     assert "cannot be listed" in err and "The key was not read." in err
+
+
+def test_an_unlistable_store_is_an_error_not_an_empty_record_list(tmp_path, keys):
+    """``Path.glob`` returns [] for a directory it may not list (3.13+), which read as "no retirement records"."""
+    team = _team(tmp_path)
+    store = team / kr.STORE_REL
+    (store / f"{OLD}{kr.RECORD_SUFFIX}").write_text("{}", encoding="utf-8")
+    assert [p.name for p in kr._record_paths(team)] == [f"{OLD}{kr.RECORD_SUFFIX}"]
+    with _unlistable(store):
+        with pytest.raises(RuntimeError, match="cannot be listed"):
+            kr.list_store(store, kr.RECORD_SUFFIX, "verify-key store")
+
+
+def test_the_user_store_reader_refuses_an_unlistable_directory(tmp_path):
+    from agentteams import user_verify_keys as uvk
+
+    directory = tmp_path / "verify-keys"
+    directory.mkdir()
+    (directory / f"{OLD}{kr.RECORD_SUFFIX}").write_text("{}", encoding="utf-8")
+    assert uvk._user_records(directory) == [OLD]
+    with _unlistable(directory):
+        with pytest.raises(RuntimeError, match="cannot be listed"):
+            uvk._user_records(directory)
 
 
 # -------------------------------------------------------------------------- the reconcile-apply widening gate

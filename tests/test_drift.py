@@ -678,7 +678,7 @@ def test_fingerprint_algo_version_pinned():
     bump ``FINGERPRINT_ALGO_VERSION`` in lock-step.
     """
     from agentteams.drift import FINGERPRINT_ALGO_VERSION
-    assert FINGERPRINT_ALGO_VERSION == 1
+    assert FINGERPRINT_ALGO_VERSION == 2  # 2: SECURITY_DATA_PAYLOAD_DIGEST left out (2026-12-11)
 
 
 def test_structural_diff_algo_version_bump_promotes_unchanged(tmp_path):

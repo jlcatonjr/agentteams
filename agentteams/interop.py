@@ -25,7 +25,10 @@ from agentteams import write_policy as _write_policy
 from agentteams.frameworks.base import FrameworkAdapter as _FrameworkAdapter
 from agentteams.frameworks.registry import FRAMEWORKS as _ADAPTERS
 from agentteams.projection_marker import mark_interop_projection, write_projection_marker  # noqa: F401
-from agentteams.yaml_frontmatter import parse_yaml_front_matter as _parse_yaml_front_matter
+from agentteams.yaml_frontmatter import (
+    parse_yaml_front_matter as _parse_yaml_front_matter,
+    unquote_yaml_scalar,
+)
 
 _INSTRUCTIONS_NAMES = {"copilot-instructions.md", "CLAUDE.md", "AGENTS.md"}
 # Subdirectories under (or beside) an agents dir whose .md files are NOT agents:
@@ -208,10 +211,10 @@ def export_to_cai(source_dir: Path, source_framework: str | None = None) -> dict
         # AGENTS.md sits at the project root, TWO levels up; every other
         # framework keeps the single-parent lookup.
         parents = [source_dir.parent]
-        if framework in ("goose", "codex", "grok"):
+        if framework in ("goose", "codex", "grok", "antigravity"):
             parents.append(source_dir.parent.parent)
-        # grok co-owns the repo-root AGENTS.md; never pick up a sibling CLAUDE.md for it.
-        names = ["AGENTS.md"] if framework == "grok" else sorted(_INSTRUCTIONS_NAMES)
+        # grok and antigravity co-own repo-root AGENTS.md; never pick up a sibling CLAUDE.md.
+        names = ["AGENTS.md"] if framework in ("grok", "antigravity") else sorted(_INSTRUCTIONS_NAMES)
         for parent in parents:
             found = False
             for candidate_name in names:
@@ -226,6 +229,8 @@ def export_to_cai(source_dir: Path, source_framework: str | None = None) -> dict
 
     if framework == "grok" and instructions_content:  # Grok's notice and block are wrapping, not the brief
         instructions_content = _strip_fence(_strip_all_ownership_notices(instructions_content), _GROK_FENCE_ID)
+    elif framework == "antigravity" and instructions_content:
+        instructions_content = _strip_fence(_strip_all_ownership_notices(instructions_content), _ANTIGRAVITY_FENCE_ID)
 
     # A.4: Read the runtime-handoffs.json sidecar back for manifest-delivery
     # frameworks (claude, copilot-cli, agents-md) so handoffs survive
@@ -362,6 +367,8 @@ def import_from_cai(
     skills_only: bool = False,
     write_policy_fields: dict[str, Any] | None = None,
     projection: _igc.ProjectionPolicy | None = None,
+    agent_runtime: dict[str, Any] | None = None,
+    shrink_policy: str = "allow",
 ) -> InteropResult:
     """Import a CAI document into a target framework directory.
 
@@ -439,6 +446,8 @@ def import_from_cai(
             if str(a.get("slug", "")).strip()
         ],
     }
+    if isinstance(agent_runtime, dict) and agent_runtime:
+        manifest["agent_runtime"] = agent_runtime
     # F.3: restore project-level framework-owned config (goose recipe
     # parameters/response/retry + extension scoping) into the import
     # manifest stub so render-time re-emits it instead of dropping it.
@@ -505,16 +514,8 @@ def import_from_cai(
         # One line each: a line break would let the value inject a front-matter key (e.g. an earlier `tools:`).
         cai_name = " ".join(str(agent.get("name", "")).split())
         cai_desc = " ".join(str(agent.get("description", "")).split())
-        cai_handoffs = [
-            {
-                "label": str(h.get("label") or ""),
-                "agent": str(h.get("to", "")).strip(),
-                "prompt": str(h.get("prompt", "") or ""),
-                "send": bool(h.get("send", False)),
-            }
-            for h in agent.get("handoffs", [])
-            if str(h.get("to", "")).strip()
-        ]
+        native_agent = native_agents.get(slug) if preserve_existing else None
+        cai_handoffs = _extract_cai_handoffs(agent, native_agent, delivery)
         # Thread capabilities.tool_scopes through to the frameworks with a
         # native per-agent tool-scope channel (2026-08-11 finding: this was
         # captured on export but never applied on import, so every target
@@ -562,26 +563,32 @@ def import_from_cai(
             # would otherwise silently apply on every cross-framework import,
             # since its render_agent_file delegates straight to
             # CopilotVSCodeAdapter's _ensure_yaml_front_matter.
-            cai_raw_fm = agent.get("raw_front_matter")
-            if isinstance(cai_raw_fm, dict) and cai_raw_fm and target_framework in ("copilot-vscode", "copilot-cli", "claude"):
-                # Sort keys so direct import and via-canonical import produce
-                # byte-identical output regardless of dict insertion order
-                # (export preserves YAML order; canonical load is JSON-sorted).
-                for rfm_key in sorted(cai_raw_fm):
-                    rfm_val = cai_raw_fm[rfm_key]
+            merged_rfm, preserved_model = _merge_preserved_native_rfm(
+                agent.get("raw_front_matter"), native_agent,
+                source_fw=manifest["interop_source_framework"], target_fw=target_framework,
+            )
+            if (merged_rfm or preserved_model is not None) and target_framework in ("copilot-vscode", "copilot-cli", "claude"):
+                for rfm_key in sorted(merged_rfm):
+                    rfm_val = merged_rfm[rfm_key]
                     if rfm_key in ("name", "description", "tools", "allowed-tools", "handoffs"):
-                        continue  # already written above
-                    if not _safe_fm_key(rfm_key):  # a key with YAML syntax or a line break would inject lines
+                        continue
+                    if not _safe_fm_key(rfm_key):
                         result.notices.append(f"{slug}: source front-matter key {rfm_key!r} skipped (not a plain name)")
                         continue
-                    if narrowed and _iwp.withheld(rfm_key, rfm_val):  # a capability key the switch forbids
+                    if narrowed and _iwp.withheld(rfm_key, rfm_val):
                         result.notices.append(f"{slug}: source `{rfm_key}` withheld (write_policy orchestrator-only)")
                         continue
                     if rfm_key == "model" and _drops_source_model(manifest["interop_source_framework"], target_framework):
-                        result.notices.append(f"{slug}: source model {rfm_val!r} is a Claude model; the "
-                                              f"{target_framework} default model applies")
+                        if preserved_model is not None:
+                            header.append(_serialize_raw_fm_key("model", preserved_model))
+                            preserved_model = None
+                        else:
+                            result.notices.append(f"{slug}: source model {rfm_val!r} is a Claude model; the "
+                                                  f"{target_framework} default model applies")
                         continue
                     header.append(_serialize_raw_fm_key(rfm_key, rfm_val))
+                if preserved_model is not None and "model" not in merged_rfm:
+                    header.append(_serialize_raw_fm_key("model", preserved_model))
             header.append("---")
             body = "\n".join(header) + "\n\n" + body
         if delivery == "manifest" and cai_handoffs:
@@ -591,6 +598,10 @@ def import_from_cai(
             _iwp.check_rendered(slug, rel_name, rendered, target_framework, manifest)
         if run is not None:  # re-read as the surface reads it: no widening, enforcement class, size
             run.check(slug, source_scopes, rendered, cai_raw_caps)
+        if halt_msg := _shrink_halt_notice(dest, rendered, shrink_policy):
+            result.skipped.append(str(dest))
+            result.notices.append(halt_msg)
+            continue
         pending.append((dest, rendered))
         result.converted.append(str(dest))
 
@@ -636,7 +647,9 @@ def import_from_cai(
         if guarded is None:
             result.skipped.append(str(inst_dest))
         elif inst_dest.exists() and preserve_existing:
-            merged, notice = _merge_instruction_file(guarded, inst_dest.read_text(encoding="utf-8"))
+            merged, notice = _merge_instruction_file(
+                guarded, inst_dest.read_text(encoding="utf-8"), shrink_policy=shrink_policy
+            )
             if notice:
                 result.notices.append(f"{inst_dest}: {notice}")
             if merged is None:
@@ -909,15 +922,18 @@ def _frontmatter_value(content: str, key: str) -> str:
     yaml_text, _ = _parse_yaml_front_matter(content)
     if yaml_text is None:
         return ""
-    m = re.search(rf"^{re.escape(key)}:\s*(.+?)\s*$", yaml_text, re.MULTILINE)
+    m = re.search(rf"^{re.escape(key)}:[ \t]*(.+?)[ \t]*$", yaml_text, re.MULTILINE)
     if not m:
         return ""
-    return m.group(1).strip().strip('"').strip("'")
+    return unquote_yaml_scalar(m.group(1))
 
 
 # A.3/A.4 helpers extracted to interop_helpers.py (CH-07 module-size compliance)
 from agentteams.frameworks._agents_md_ownership import (  # noqa: E402
-    GROK_FENCE_ID as _GROK_FENCE_ID, strip_fence as _strip_fence, strip_foreign_fences as _strip_foreign_fences,
+    ANTIGRAVITY_FENCE_ID as _ANTIGRAVITY_FENCE_ID,
+    GROK_FENCE_ID as _GROK_FENCE_ID,
+    strip_fence as _strip_fence,
+    strip_foreign_fences as _strip_foreign_fences,
     strip_all_ownership_notices as _strip_all_ownership_notices,
 )
 from agentteams._interop_grok import (  # noqa: E402
@@ -935,7 +951,10 @@ from agentteams.interop_helpers import (
     import_skills as _import_skills,
     require_safe_slug as _require_safe_slug,
     capture_mcp_servers as _capture_mcp_servers,
+    extract_cai_handoffs as _extract_cai_handoffs,
     merge_instruction_file as _merge_instruction_file,
+    merge_preserved_native_rfm as _merge_preserved_native_rfm,
+    shrink_halt_notice as _shrink_halt_notice,
     instructions_path as _instructions_path,
     instructions_rel as _instructions_rel,
     capture_escape_hatches as _capture_escape_hatches,

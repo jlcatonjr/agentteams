@@ -219,5 +219,7 @@ def test_a_spent_decision_is_not_replaced_by_an_identical_older_row(tmp_path):
     sg._consume_security_decision_use(tmp_path, decision, action="prune-collectors")
 
     assert sg._latest_security_decision(tmp_path, action="prune-collectors") is None
-    consumed = [r.get("consumed", "") for r in csv.DictReader(_log(tmp_path).open(encoding="utf-8"))]
-    assert consumed == ["", "yes"]
+    rows = list(csv.DictReader(_log(tmp_path).open(encoding="utf-8")))
+    # the newest row is spent, the older one untouched, and the use is recorded as its own USED row
+    assert [r.get("consumed", "") for r in rows[:2]] == ["", "yes"]
+    assert len(rows) == 3 and rows[2]["verdict"] == "USED" and rows[2]["action_reviewed"] == "prune-collectors"

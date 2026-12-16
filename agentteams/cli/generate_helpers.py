@@ -894,15 +894,11 @@ def _handle_check(
     if adapter.handoff_delivery_mode() == "manifest":
         live_refresh_files.add("references/runtime-handoffs.json")
 
-    if sdreport is not None and sdreport.manifest_changed and any(
-        e.get("_reason") in drift._MANIFEST_PROMOTION_REASONS
-        for e in sdreport.drifted_files
-    ):
+    if sdreport is not None and drift.needs_content_comparison(sdreport):
         check_final = _build_final_rendered(manifest, adapter, project_name, filled_from=output_dir)
-        drift.refine_manifest_promotion(
-            sdreport,
-            _make_content_matches(output_dir, dict(check_final), live_refresh_files),
-        )
+        _same = _make_content_matches(output_dir, dict(check_final), live_refresh_files, adapter=adapter)
+        drift.refine_manifest_promotion(sdreport, _same)
+        drift.flag_content_mismatches(sdreport, _same, live_refresh_files)
 
     # Print structural diff under the same condition `--update` uses
     # (R1c — print on has_changes, not just on added/removed).

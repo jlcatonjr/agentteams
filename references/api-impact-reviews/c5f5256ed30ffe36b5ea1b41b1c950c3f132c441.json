@@ -1,0 +1,8 @@
+{
+  "patch_id": "c5f5256ed30ffe36b5ea1b41b1c950c3f132c441",
+  "commit": "00ae6381d4dc88f1494620efb9196ec577324c91",
+  "subject": "feat(coord): completion reply on coord_ack, STALE queue badge, macOS z-order fix",
+  "impact": "1 symbols added, 6 symbols changed, 3 cli added",
+  "note": "API Impact Review of feat/coord-completion-notify (00ae6381, 92263d32, 092bff3c, 236323f2): new optional params on _coord_bus.enqueue_message/ack_message, coord.ack_message, coord_dashboard.collect_snapshot/create_dashboard_server/serve_dashboard all default to prior behaviour except ack_message, which now replies on completion outcomes (documented as a behaviour change in CHANGELOG). Callers _bus_db.py, coord_daemon.py, cli/app.py need no change. Docs: api-reference/coord.md (ack_message, enqueue_message signature brought current), coord-dashboard.md; CLI flags --notify-sender/--reply-body/--stale-minutes documented there. is_ack_reply_envelope documented under enqueue_message.",
+  "recorded_at": "2026-12-15T01:34:26Z"
+}

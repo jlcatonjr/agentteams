@@ -1,0 +1,226 @@
+# `coord` — AgentTeamsModule
+
+Structured file-backed cross-agent and cross-repository coordination CLI, append-only event log, atomic Maildir bus, and zero-token reactive watcher.
+
+> *Source: `agentteams/coord.py`*
+
+---
+
+**Why it exists.** Heterogeneous agent harnesses (Antigravity, Claude Code, Codex, Copilot, Goose, Grok, WASM) running in separate sessions or repositories lack shared native IPC. Editing Markdown prose in place causes merge conflicts and requires repeated LLM polling turns. `coord` pairs YAML front matter with append-only `.events.jsonl` event logs, separates `active/` from `archive/<week>/`, provides a neutral `Maildir` bus under `~/.agentteams/bus/`, enforces fail-closed OPSEC `~/` path rules, and offers a zero-token Python watcher (`wait`).
+
+## Command line
+
+```bash
+python -m agentteams.coord open --dir DIR --slug SLUG --from SENDER --to TARGET --title TITLE [--branch BRANCH] [--log-csv CSV]
+python -m agentteams.coord reply PATH --from SENDER --summary TEXT [--status STATUS] [--commit SHA] [--auto-archive] [--log-csv CSV]
+python -m agentteams.coord inbox [--dir DIR] [--team TEAM] [--bus-dir BUS] [--include-terminal] [--active-only]
+python -m agentteams.coord status PATH
+python -m agentteams.coord archive PATH [--dir DIR]
+python -m agentteams.coord wait [--path PATH | --dir DIR --team TEAM] [--since-seq N] [--timeout SEC]
+python -m agentteams.coord enqueue --bus-dir BUS --from SENDER --to TARGET --subject SUBJ --body TEXT
+python -m agentteams.coord claim --bus-dir BUS --team TEAM
+python -m agentteams.coord ack --bus-dir BUS --team TEAM --id MSG_ID [--receipt-dir DIR] [--outcome STATUS] [--notify-sender | --no-notify-sender] [--reply-body TEXT]
+python -m agentteams.coord verify-authority PATH --workspace ROOT
+python -m agentteams.coord hook-check --team TEAM [--dir DIR] [--bus-dir BUS] [--workspace ROOT] [--json] [--format text|json|antigravity]
+python -m agentteams.coord dispatch --team TEAM --workspace ROOT [--bus-dir BUS] [--runner-cmd CMD ...] [--execute]
+python -m agentteams.coord reclaim --bus-dir BUS --team TEAM [--max-attempts 3]
+python -m agentteams.coord repair --dir DIR [--log-csv CSV]
+python -m agentteams.coord backend-diff [--bus-dir BUS] [--team TEAM] [--json]
+```
+
+`backend-diff` (also `agentteams --coord-backend-diff [--team-id TEAM] [--json]`) compares the Maildir bus with
+its `bus.db` mirror by message id, state and every Protocol v2 field, read-only on both sides. It exits 0 when they
+match, 1 when they differ (each differing id is named, as `missing-in-bus-db`, `missing-in-maildir` or `mismatch`
+with the differing fields), and 2 when the comparison cannot run (for example under the `exclusive` profile). A
+`done` message that `bus.db` no longer holds is counted as `purged_done`, not as a difference.
+
+## Public API
+
+### `coordination_placeholders(description)`
+
+Return auto-resolved `COORDINATION_*` template placeholders (`COORDINATION_DIR`, `COORDINATION_QUEUE_MODE`, `COORDINATION_POLL_SECONDS`, `COORDINATION_MAX_POLLS`, `COORDINATION_BUS_DIR`, `COORDINATION_EVENT_FORMAT`) from a normalized project description.
+
+### `validate_opsec_text(*texts)`
+
+Return OPSEC violation descriptions if any text embeds an absolute local home-directory prefix (`/Users/...`, `/home/...`, `C:\Users\...`). Write commands reject any non-empty violation list fail-closed.
+
+### `parse_handoff(path)`
+
+Parse YAML front matter from a structured handoff file, falling back cleanly to legacy bilateral Markdown metadata headers (`- **From:**`, `- **To:**`, `- **Status:**`).
+
+### `open_handoff(coord_dir, *, slug, sender, recipient, title, target_branch="", context="", plan="", acceptance="", date=None, log_csv=None, directive_id="", encryption=None)`
+
+Create `<coord_dir>/active/<week>-<slug>.md` with YAML front matter, C-4 Notice, and an initial `seq=1` entry in `<week>-<slug>.events.jsonl`, optionally appending to `adjacent-repos-coordination-log.csv` and encrypting the body/event when `encryption` enables `encrypt_handoff_body` / `encrypt_events`.
+
+### `reply_handoff(handoff_path, *, sender, summary, status=None, branch="", commit="", artifacts=None, auto_archive=False, log_csv=None, encryption=None)`
+
+Append an immutable event row to `.events.jsonl` (encrypting its summary when `encryption` enables `encrypt_events`), atomically update `status` and `updated_at` in YAML front matter via `replace_no_follow`, optionally sync `adjacent-repos-coordination-log.csv`, and archive on terminal status when `auto_archive=True`.
+
+### `read_events(handoff_path, *, parsed=None, keyring_dir=None, team=None, mode="off")`
+
+Return all parsed JSONL event dicts for `handoff_path` in sequence order, decrypting encrypted records (and attaching the Constitutional C-4 notice) when `keyring_dir` and `team` are supplied.
+
+### `decrypt_handoff_body(handoff_path, *, keyring_dir, team, mode="optional")`
+
+Decrypt an encrypted bilateral handoff Markdown body using RFC 9180 PQ-HPKE (and verify its detached `ML-DSA-87` signature when present or under `mode="required"`), returning plaintext alongside the Constitutional C-4 inert-data notice.
+
+### `handoff_status(handoff_path)`
+
+Return current metadata, `terminal` boolean, `last_seq`, `latest_event`, and `sha256` digest for `handoff_path`.
+
+### `list_inbox(coord_dir=None, *, team=None, include_terminal=False, bus_dir=None, active_only=False, agent=None)`
+
+Return active handoffs from `<coord_dir>/active/` and (unless `active_only=True`) flat `<coord_dir>/` plus Maildir `new/` messages from `bus_dir`, filtered by `team` and excluding terminal statuses by default.
+
+### `archive_handoff(handoff_path, coord_dir=None)`
+
+Move a terminal handoff (`blocked`, `resolved-pending-merge`, or `closed`) and its sibling `.events.jsonl` into `<coord_dir>/archive/<week>/` with directory fsync.
+
+### `archive_legacy_terminal_handoffs(coord_dir)`
+
+Move terminal flat legacy `*.md` handoffs (and any sibling `.events.jsonl` or `-reply.md` files) from `<coord_dir>/` into `<coord_dir>/archive/legacy/` with directory fsync, returning the list of archived handoff IDs.
+
+### `repair_handoff(coord_dir, *, log_csv=None)`
+
+Reconcile stale `.md` front-matter projections against the latest `.events.jsonl` WAL entry and reunite split archive pairs after a partial crash.
+
+### `sync_coordination_log(log_csv, *, adjacent_repo, direction, outcome, handoff_id, date=None, dedupe=False)`
+
+Append a normalized coordination row to `adjacent-repos-coordination-log.csv` after OPSEC validation (skipping consecutive duplicate outcomes when `dedupe=True`).
+
+### `enqueue_message(bus_dir, *, recipient, sender, subject, body, handoff_id="", status="open", directive_id="", idempotency_key="", encryption=None, artifacts=None, to_agent="", from_agent="", in_reply_to="", is_ack_reply=False)`
+
+Write and fsync a `0o600` JSON envelope in `<bus_dir>/<recipient>/tmp/`, deduplicating in $O(1)$ via `.idem/<sha256(key)>` markers on `idempotency_key`, optionally attaching validated `artifacts` (`[{"path": "~/...", "sha256": "<64-hex>"}]`), optionally encrypting `subject`/`body` with RFC 9180 PQ-HPKE + `ML-DSA-87` when `encryption` enables `encrypt_bus`, and atomically publish it to `new/` via `os.replace()` + directory fsync. `to_agent` / `from_agent` address one agent within a team. `in_reply_to` names the message this one answers, and `is_ack_reply` marks the automatic completion reply that `ack_message` writes; `_coord_bus.is_ack_reply_envelope(envelope)` recognises such a reply by that flag or by its `ack-reply:` idempotency key.
+
+### `decrypt_envelope(envelope, *, keyring_dir, team, mode="optional")`
+
+Decrypt an encrypted Maildir bus envelope, verify canonical header binding and optional/required `ML-DSA-87` sender signatures, and return decrypted `subject`/`body` with the Constitutional C-4 inert-data notice.
+
+### `claim_message(bus_dir, *, team, lease_seconds=300, agent=None)`
+
+Atomically claim the oldest envelope from `<bus_dir>/<team>/new/` into `cur/` via `os.replace()` and record `claimed_at`, `lease_seconds`, and `attempt` lease metadata.
+
+### `reclaim_expired(bus_dir, *, team, max_attempts=3, now=None)`
+
+Return expired `cur/` leases to `new/` for retry, or move them to `dlq/` once `attempt >= max_attempts`.
+
+### `ack_message(bus_dir, *, team, msg_id, receipt_dir=None, outcome="closed", notify_sender=None, reply_body="")`
+
+Move a claimed message from `cur/` to `done/` and optionally emit a durable Markdown receipt under `<receipt_dir>/archive/<week>/`. When `notify_sender=True` and `outcome` is terminal or blocked (`resolved-pending-merge`, `closed`, `blocked`), automatically enqueues a `0600` completion reply back to the original `sender` (preserving `handoff_id`, setting `in_reply_to=<msg_id>` and `is_ack_reply=True`, and suppressing auto-replies to `is_ack_reply=True` envelopes or self-addressed messages). CLI flags: `--no-notify-sender`, `--reply-body`.
+
+**Completion reply.** With `notify_sender=None` (the default), an ack whose `outcome` is `resolved-pending-merge`, `closed` or `blocked` also enqueues a `0600` reply to the sending team's `new/`. `notify_sender=True` replies for any outcome and `notify_sender=False` never replies. The reply carries the original `handoff_id`, `in_reply_to` (the acked message id), `is_ack_reply: true`, `status` set to the outcome, the subject `Re: [<outcome>] <original subject>` (300 characters at most) and `reply_body`, or a structured default when that is empty. It is written before the envelope leaves `cur/`, under the idempotency key `ack-reply:<msg_id>:<outcome>`, so a failed ack can be retried without a duplicate. No reply is sent for an envelope that is itself an ack reply (which is what stops two teams answering each other for ever), for a message the team sent to itself, or for one with no valid sender. The returned dict gains `reply` (`notified`, `to`, `id`, `reason`). The MCP `coord_ack` tool takes the same `notify_sender` and `reply_body` arguments and will not reply to a sender outside `--allowed-teams`. A reply is Tier-6 inert data to its recipient, like every envelope.
+
+### `wait_for_change(*, handoff_path=None, coord_dir=None, bus_dir=None, team=None, since_seq=None, since_sha256=None, timeout_seconds=120.0, poll_interval=0.25)`
+
+Block locally in Python (0 LLM tokens while idle) until `handoff_path` advances past `since_seq` / `since_sha256` / enters a terminal status, or an inbox/bus item arrives. Returns `{"changed": False, "timeout": True}` on timeout.
+
+**Kernel wake (macOS).** Where `select.kqueue` exists, a bus wait registers `EVFILT_VNODE` on the team's `new/`
+folder, the notify folder and the team's watermark before each check, so an enqueue wakes it at once instead of at
+the next poll. When every one of those paths registered and the wait watches the bus only, it re-checks every 5 s
+as a safety net; otherwise it still re-checks every `poll_interval`. Every descriptor and the kqueue are closed after
+each round. Linux and every other platform keep the `poll_interval` poll (operator decision, no inotify).
+
+### `verify_handoff_authority(source, workspace_root, *, key=None)`
+
+Verify whether a handoff file or Maildir envelope carries a valid signed management directive (`directive_id`) against `references/management-directives.log.csv` and `references/authorized-managers.txt` (fail-closed to `tier-6-inert`).
+
+### `hook_check(coord_dir, *, team, bus_dir=None, workspace_root=None)`
+
+Fail-open turn-boundary inbox check for `SessionStart` / `UserPromptSubmit` hooks; emits an empty notice (`""`) when the inbox is empty. It only reads the inbox. Called with `record_seen=True` (the `hook-check` command does this), an empty result also writes the `<team>.hook-seen` stamp described below; a stamp failure is logged and changes nothing.
+
+#### Notify watermark and the hook guard
+
+Each bus has one notify folder, `<bus_dir>/.notify/` (by default `~/.agentteams/bus/.notify/`, `0700`; the leading
+dot keeps it out of every team listing). It holds, per team:
+
+- `<team>.json`, the watermark: one line, `{"pending":N,"seq":N}`, in that key order. It carries
+  counts only, never a message id or subject (C2). Both backends rewrite it after every enqueue, claim, ack (for
+  the acking team and the reply's recipient), nack, expire, reclaim and quarantine, always after the Maildir rename;
+  in `dual` mode, after the `bus.db` mirror has committed too. `seq` grows on every write. If a rewrite fails, the
+  operation still succeeds and the old watermark is deleted, so hooks fall back to the full check.
+- `<team>.hook-seen`: the `seq` the last `hook-check` that found nothing pending had read before it started.
+
+Both files are written by one hardened writer, `agentteams._bus_db.write_notify_file` (C3 ancestor walk, `O_EXCL |
+O_NOFOLLOW` temp file at `0600`). `agentteams/_coord_notify.py` holds the helpers (`notify_dir_for`,
+`read_watermark`, `refresh_maildir_watermark`, `mark_hook_seen`, `VnodeWatch`).
+
+Every generated coordination hook (the Claude, Copilot, Codex and Antigravity examples, and the hooks
+`agentteams --enable-coord` installs) starts with a POSIX-sh guard. It exits with no output, without starting
+Python, only when the watermark says `pending` is 0, its `seq` matches the stamp, and nothing in the coordination
+folder or the team's `new/` folder is newer than the stamp. A missing or invalid watermark, a missing stamp, a
+changed `seq` or any newer file runs the full `hook-check`, as before. The guard watches the coordination folder
+resolved when the hook was generated; re-run `--enable-coord` after changing `coordination_dir`. The Antigravity
+`coord_agy_hook` module is unchanged: it registers the active session on every turn, so it always runs.
+
+### `dispatch_next(bus_dir, *, team, workspace_root, runner_cmd=None, dry_run=True, require_directive=True, key=None)`
+
+Peek (when `dry_run=True`) or claim the oldest Maildir `new/` message and optionally invoke `runner_cmd` without `shell=True`; refuses unverified messages fail-closed when `require_directive=True`.
+
+### `main(argv=None)`
+
+CLI entrypoint returning exit code `0` on success, `1` on validation/OPSEC/file error, `2` on `wait` timeout, or `3` when `dispatch` refuses an unverified message.
+
+---
+
+## First-Party MCP Server (`agentteams/mcp_servers/coord.py`)
+
+> *Source: `agentteams/mcp_servers/coord.py` — served via `agentteams --serve-mcp coord` (bus-write opt-in) or `agentteams --serve-mcp coord-read` (strictly read-only).*
+
+### `CoordServerConfig(*, bus_dir=None, pinned_team=None, multi_team=False, allowed_teams=None, read_only=False, allow_peer_pointers=False, peer_base_dir=None, home_dir=None)`
+
+Immutable launch-time policy object binding Maildir `bus_dir`, pinned or allowlisted team identity, read-only mode, and optional SHA-256-pinned peer pointer confinement.
+
+### `dispatch_tool(name, arguments, root, cfg)`
+
+Validate arguments against the tool allowlist, enforce `--read-only` and team pinning, and execute one `coord_*` MCP tool (`coord_inbox`, `coord_wait`, `coord_verify_authority`, `coord_read_pointer`, `coord_enqueue`, `coord_claim`, `coord_ack`, `coord_reclaim`).
+
+### `call(name, arguments, root)`
+
+Module-level tool handler for `agentteams --serve-mcp coord`, reading `AGENTTEAMS_COORD_*` environment variables into a `CoordServerConfig`.
+
+#### Storage backend (`AGENTTEAMS_COORD_BACKEND`)
+
+Every tool reaches the bus through the storage seam in `agentteams/_coord_backend.py`. The backend is chosen by
+`AGENTTEAMS_COORD_BACKEND=maildir|dual|bus-db`; the default is `maildir`.
+
+- `dual` (`agentteams/_coord_dual.py`) keeps Maildir the source of truth. Every write (enqueue, claim, ack and its
+  reply, nack, renew, expire, reclaim, dead-letter bounces, quarantine) goes to Maildir first; the resulting state of
+  each envelope is then mirrored to `bus.db` beside the bus (`~/.agentteams/bus.db`). All reads come from Maildir. A
+  mirror failure is logged and counted and never fails the Maildir operation, and the next mirror of the same id
+  repairs it. On the mirror path an envelope the bound team wrote must carry it as `from` and one it received must
+  carry it as `to` (C1), and the `bus.db` folder's ancestors are checked up to `$HOME` (C3). The daemon's reclaim
+  tick also purges old `done` rows from `bus.db`. Rollback: set `AGENTTEAMS_COORD_BACKEND=maildir` and delete `bus.db`.
+- `bus-db` is refused with "not enabled until PR-5" until the opt-in `bus.db` primary lands.
+
+The sender of every envelope is the server's bound team, never a tool argument. Under the `exclusive` profile
+(`AGENTTEAMS_COORD_EXCLUSIVE=1`) there is no `bus.db` (C8): `dual` is refused, and `open_bus_db` itself refuses.
+
+### `call_read_only(name, arguments, root)`
+
+Module-level tool handler for `agentteams --serve-mcp coord-read`, forcing `read_only=True` so all write tools are refused.
+
+### `serve_stdio(cfg, *, root=None, stdin=None, stdout=None)`
+
+Serve `agentteams-coord` or `agentteams-coord-read` over newline-delimited JSON-RPC 2.0 stdio using `agentteams.mcp_servers._stdio.serve`.
+
+### `run_mcp_server(root, *, read_only=False)`
+
+Entrypoint invoked by `agentteams.mcp_servers.run_server()` for `coord` and `coord-read`, constructing `CoordServerConfig` from environment variables and launching `serve_stdio()`.
+
+## Antigravity live MCP config (`agentteams --enable-coord`)
+
+`agentteams/cli/enable_coord.py` merges a live `agentteams-coord` server into Antigravity's workspace MCP config,
+`.agents/mcp_config.json`, for each repository that already has an `.agents/` directory (an Antigravity team).
+The location is the workspace path the Antigravity adapter lists (`FORMAT_SPECS["antigravity"]`) and names in its
+runtime notes; the global `~/.gemini/config/mcp_config.json` is not written.
+
+### `antigravity_coord_mcp_entry(team_id)`
+
+Returns the entry: the launch command of `agentteams/templates/mcp/agentteams-coord.json`
+(`agentteams --serve-mcp coord`) plus `--project .` and `env.AGENTTEAMS_COORD_TEAM`, the same shape as the inert
+`.agents/mcp_config.agentteams.json` example. It holds no interpreter path, home path or secret. Raises
+`ValueError` for an invalid team slug.
+
+The merge keeps other servers and keys, writes only when the entry differs, refuses a symlinked `.agents/` or
+config file, and writes nothing under `--dry-run`. The per-repo report carries it as `antigravity_mcp`. A
+standalone Antigravity plugin bundle is deferred.
