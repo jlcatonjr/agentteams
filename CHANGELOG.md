@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`agentteams/sandbox_handoff.py`.** `write` now refuses a step in which another command follows an `a && b` list (new `ignored_checks`): bash ignores that failure, and the status check added after each step sees only its last command. A step that runs `exit 0` before the script is finished now reports `failed rc=66` instead of `ok`. The sandbox-handoff reference (fence v=7) describes both rules and corrects its note on `!`.
 - **`agentteams/coord_dashboard.py`.** `STALE` no longer flags a message deferred with `not_before` before it is due, and now counts an unread `blocked` ack reply, which the assigner has to resolve. The `--stale-minutes` help says which messages count.
 
+### changed (root `AGENTS.md` is shorter, to fit Codex's 32 KiB read limit)
+
+- **`AGENTS.md` only (`frameworks/_agents_md_slim.py`); native renders of `CLAUDE.md` and
+  `copilot-instructions.md` are unchanged.** A first `--sync-init` or a one-off interop from an `AGENTS.md` framework
+  lists agents by handle only, having no source for the descriptions.
+  - Without a `.agentteams/dev-merge-authorization.json`, the integration-branch merge section says the authorization
+    is not in force instead of carrying its full text. After signing that file, run `--update --merge` to restore it.
+    `--merge-pr` reads the signed file, never this text, so its behaviour does not change.
+  - The agent list gives handles only; `@orchestrator` keeps its line. An edited list is kept as before.
+  - Goose's `AGENTS.md` no longer carries the template's SECTION MANIFEST comment; `--update --merge` drops a deployed copy.
+
 ### fixed (`--ide` overlays no longer write through a hard link)
 
 - Every `--ide` target wrote its example files with a plain write, so a destination that was a hard link (for example `.codex/IDE-README.md` linked to `.codex/config.toml`) overwrote the linked live file. Files are now written to a temporary file and renamed into place (`ide_android_studio.write_replacing`), each directory on the way must be a real directory, and a permission error exits 2 instead of a traceback.
