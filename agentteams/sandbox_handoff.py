@@ -494,6 +494,12 @@ def validate_spec(spec: HandoffSpec) -> None:
     if any("\n" in v or "\r" in v for v in one_line):
         raise HandoffError("header fields and step titles must be single lines")
     blob = "\n".join([*one_line, *(s.run for s in (*spec.steps, *spec.verify))])
+    for s in (*spec.steps, *spec.verify):
+        ignored = ignored_checks(s.run)
+        if ignored:
+            raise HandoffError(f"step {s.title!r}: the '&&' list on line {', '.join(map(str, ignored))} can fail without "
+                               "stopping the script, because another command follows it. Put it in its own step, "
+                               "add '|| exit 1', or use 'if'")
     roots = trust_roots_named(spec)
     if roots:
         raise HandoffError("a handoff may not write a trust root or capability grant (C-3, constraint-relaxing-authorizations rule, clause c); the "
@@ -535,6 +541,60 @@ def handoff_paths(root: Path, slug: str, week: str | None = None) -> tuple[Path,
 
 def _comment(text: str) -> str:
     return text.replace("\n", " ").replace("\r", " ")
+
+
+def ignored_checks(run: str) -> list[int]:
+    """Find ``a && b`` lists in ``run`` whose failure bash would ignore.
+
+    ``set -e`` skips a failure in a non-final element of an ``&&`` list, and the status check after a step sees
+    only the step's last command. So an ``&&`` list that another command follows can fail unnoticed. A list with
+    an ``||`` branch, an ``if``/``while``/``until`` condition, ``[[ a && b ]]``, and a list that ends the step, a
+    ``( )`` or a ``$( )`` are fine: their failure is handled or stops the script.
+
+    Args:
+        run: A step's command text.
+
+    Returns:
+        1-based line numbers, within ``run``, of the lists that can fail unnoticed.
+    """
+    from agentteams.operator_script_check import _ShellScanner, _tokenize_blanked
+
+    found: list[int] = []
+    # One frame per open parenthesis: and-list line (0 = none), has ||, in a condition, in [[ ]], finished list line.
+    stack: list[list[int]] = [[0, 0, 0, 0, 0]]
+    prev = "\n"
+    for tok in _tokenize_blanked(_ShellScanner(run).run().blanked):
+        frame, text = stack[-1], tok.text
+        if tok.kind in ("SUBST_OPEN", "BACKTICK_OPEN", "SUBSHELL_OPEN"):
+            if frame[4]:
+                found.append(frame[4])
+                frame[4] = 0
+            stack.append([0, 0, 0, 0, 0])
+        elif tok.kind in ("CLOSE_PAREN", "BACKTICK_CLOSE"):
+            if len(stack) > 1:
+                stack.pop()
+        elif text in ("&&", "||"):
+            if not frame[3]:
+                frame[0], frame[1] = (frame[0] or tok.line, frame[1]) if text == "&&" else (frame[0], 1)
+        elif text in (";", "\n", "&", ";;"):
+            if text == "\n" and prev in ("&&", "||", "|", "\n"):
+                continue
+            if frame[0] and not frame[1] and not frame[2]:
+                frame[4] = frame[0]
+            frame[0] = frame[1] = 0
+        elif text != "|":
+            if frame[4]:
+                found.append(frame[4])
+                frame[4] = 0
+            if prev in (";", "\n", "&", ";;", "(", "$(", "`", "{", "then", "do", "else", "&&", "||", "|", "!"):
+                if text in ("if", "elif", "while", "until"):
+                    frame[2] = 1
+                elif text in ("then", "do"):
+                    frame[0] = frame[1] = frame[2] = 0
+            if text in ("[[", "]]"):
+                frame[3] = int(text == "[[")
+        prev = text
+    return sorted(set(found))
 
 
 def _block(steps: tuple[HandoffStep, ...], start: int, total: int) -> list[str]:
@@ -614,8 +674,11 @@ def render_script(spec: HandoffSpec, *, root: Path, log: Path, script: Path,
         "",
         "# Everything below runs in one subshell whose output is also appended to $LOG.",
         "(",
-        "trap 'rc=$?; if [ $rc -eq 0 ]; then printf \"\\nHANDOFF-RESULT: ok\\n\"; "
-        "else printf \"\\nHANDOFF-RESULT: failed rc=%s step=%s\\n\" \"$rc\" \"$STEP\"; fi' EXIT",
+        "_hs_done=0",
+        "# An `exit 0` inside a step would skip the remaining steps and verify: report it as a failure, not ok.",
+        "trap 'rc=$?; if [ $rc -eq 0 ] && [ \"$_hs_done\" != 1 ]; then rc=66; echo \"A step exited before the script finished.\" >&2; fi; "
+        "if [ $rc -eq 0 ]; then printf \"\\nHANDOFF-RESULT: ok\\n\"; "
+        "else printf \"\\nHANDOFF-RESULT: failed rc=%s step=%s\\n\" \"$rc\" \"$STEP\"; fi; exit $rc' EXIT",
         'step() { STEP=$1; printf "\\n==> [%s/%s] %s\\n" "$1" "$2" "$3"; }',
         "show() { printf '$ %s\\n' \"$1\"; }",
         "",
@@ -640,7 +703,7 @@ def render_script(spec: HandoffSpec, *, root: Path, log: Path, script: Path,
     if spec.verify:
         lines += ['echo', 'echo "--- verify ---"', ""]
         lines += _block(spec.verify, len(spec.steps) + 1, total)
-    lines += ['echo', 'echo "Handoff complete. Tell the agent: done (log: $LOG)."',
+    lines += ['_hs_done=1', 'echo', 'echo "Handoff complete. Tell the agent: done (log: $LOG)."',
               ') 2>&1 | tee -a "$LOG"',
               "# The subshell's status (not tee's) is the script's status.",
               'exit "${PIPESTATUS[0]}"', ""]
