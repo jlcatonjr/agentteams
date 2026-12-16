@@ -35,7 +35,7 @@ def _render(project: Path, framework: str, output: Path) -> None:
 def test_the_default_layout_places_each_file_where_expected(tmp_path: Path) -> None:
     expected = {"copilot-vscode": ".github/copilot-instructions.md", "copilot-cli": ".github/copilot-instructions.md",
                 "claude": ".claude/CLAUDE.md", "goose": "AGENTS.md", "agents-md": "AGENTS.md", "codex": "AGENTS.md",
-                "grok": "AGENTS.md", "wasm": ".agentteams-wasm/TEAM.md"}
+                "antigravity": "AGENTS.md", "grok": "AGENTS.md", "wasm": ".agentteams-wasm/TEAM.md"}
     assert set(expected) == set(FRAMEWORK_IDS)
     for fw in FRAMEWORK_IDS:
         assert instructions_path(agents_dir_for(fw, tmp_path), fw) == tmp_path / expected[fw], fw

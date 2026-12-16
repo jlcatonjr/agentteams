@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from tests._trust_root_helpers import commit_main
+
 from agentteams.cli import dev_merge as dm
 from agentteams.cli import exception_registry as er
 from tests._sandbox_gate_helpers import _keypair, _log, _retraction, _row
@@ -59,6 +61,7 @@ def _write(root: Path, doc: dict) -> Path:
     path = root / dm.AUTH_FILE_REL
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(doc, indent=2))
+    commit_main(root)
     return path
 
 
@@ -159,6 +162,8 @@ def test_the_operator_signs_the_file_in_place(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(ops, "_signing_preflight", lambda *_a, **_k: (str(keyfile), False))
     monkeypatch.setattr(ops, "_confirm", lambda *_a, **_k: True)
     assert dm.sign_file(path, team) == 0
+    assert "differs from the default branch" in (_load(root, team).problem or "")  # signed, not yet merged
+    commit_main(root)
     assert _load(root, team).problem is None
 
 
@@ -315,8 +320,8 @@ def _merge(root, team, monkeypatch, gh, branch=_BRANCH) -> int:
                        release=lambda *_: None, loaded=lambda: None)
 
 
-def _pass(team: Path) -> None:
-    _log(team, _row(dm.merge_action_id(_REPO, 7, _SHA)))
+def _pass(team: Path, stamp: str = "2026-10-31") -> None:
+    _log(team, _row(dm.merge_action_id(_REPO, 7, _SHA), stamp=stamp))
 
 
 def test_a_qualifying_merge_runs_exactly_the_merge_commit_command_and_spends_the_pass(tmp_path, monkeypatch) -> None:
@@ -434,7 +439,7 @@ def test_a_large_pull_request_is_checked_across_pages(tmp_path, monkeypatch) -> 
     _pass(team)
     files = [f"src/m{i}.py" for i in range(120)]
     assert _merge(root, team, monkeypatch, _FakeGh(files=files)) == 0
-    _pass(team)
+    _pass(team, stamp="2026-11-01")   # a new PASS, not a repeat of the spent one
     sneaky = _FakeGh(files=[*files, ".github/workflows/x.yml"])
     assert _merge(root, team, monkeypatch, sneaky) == 2
 
@@ -550,6 +555,6 @@ def test_a_retracted_integration_merge_halt_voids_an_older_pass(tmp_path, monkey
     assert _merge(root, team, monkeypatch, gh) == 2
     assert not [c for c in gh.calls if c[:2] == ["pr", "merge"]]
     assert "#616" in capsys.readouterr().err
-    _pass(team)   # negative control: a PASS recorded after the retraction merges
+    _pass(team, stamp="2026-11-16")   # negative control: a PASS recorded after the retraction merges
     gh = _FakeGh()
     assert _merge(root, team, monkeypatch, gh) == 0

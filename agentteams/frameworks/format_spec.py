@@ -210,6 +210,23 @@ FORMAT_SPECS: dict[str, FormatSpec] = {
         emitted_front_matter_keys=("name", "description", "tools", "injectDefaultTools", "mcpInheritance"),
         pinned_version="1.0.52",
     ),
+    "antigravity": FormatSpec(
+        research_id="antigravity",
+        adapter_id="antigravity",
+        label="Google Antigravity",
+        source_url="https://antigravity.google/docs/subagents",
+        extra_source_urls=(
+            "https://antigravity.google/docs/rules",
+            "https://antigravity.google/docs/skills",
+            "https://antigravity.google/docs/hooks",
+            "https://antigravity.google/docs/mcp",
+        ),
+        expert_ref="references/antigravity-agent-infrastructure-expert.md",
+        expected_doc_tokens=("name", "description", "tools", "commandExecutionPolicy", "mcpServers"),
+        expected_locations=(".agents/agents", ".agents/skills", "AGENTS.md", ".agents/hooks.json", ".agents/mcp_config.json"),
+        emitted_front_matter_keys=("name", "description", "tools"),
+        pinned_version="1.5.25",
+    ),
     # agentteams' own WASM agent runtime (plan P08): the format is defined here, by agentteams.wasm_agent.team, so
     # there is nothing upstream to watch (docs-watch exemption, METAPLAN §2.5).
     "wasm": FormatSpec(

@@ -1,0 +1,8 @@
+{
+  "patch_id": "78acd68abc8ba2a223e6d53cbce932591251bee0",
+  "commit": "8700bf0e27b92363deb961b7817163b074ca4e85",
+  "subject": "fix(antigravity): preserve YAML frontmatter in .agents/skills SKILL.md",
+  "impact": "2 symbols added",
+  "note": "Reviewed AntigravityAdapter.render_skill_file and yaml_frontmatter.unquote_yaml_scalar: updated docs_src/api-reference/frameworks.md (lines 124, 130), verified stdlib-only implementation, docstrings, CH-07/CH-24 hygiene, and regression tests across test_antigravity_adapter.py and test_interop.py.",
+  "recorded_at": "2026-12-15T23:37:31Z"
+}

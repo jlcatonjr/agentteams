@@ -341,11 +341,12 @@ def _ensure_yaml_front_matter(content: str, agent_slug: str, manifest: dict[str,
         _check_body_length(content, agent_slug)
         project_name = manifest.get("project_name", "Project")
         agent_name = FrameworkAdapter._slug_to_name(agent_slug)
+        invocable = "true" if agent_slug == "orchestrator" else "false"
         front_matter = (
             f"---\n"
             f"name: {agent_name} — {project_name}\n"
             f"description: \"{agent_name} agent for {project_name}\"\n"
-            f"user-invocable: false\n"
+            f"user-invocable: {invocable}\n"
             f"tools: ['read', 'edit', 'search']\n"
             f"model: {_COPILOT_MODEL_DEFAULT}\n"
             f"---\n\n"
@@ -367,7 +368,9 @@ def _ensure_yaml_front_matter(content: str, agent_slug: str, manifest: dict[str,
     missing_lines: list[str] = []
     for key in _REQUIRED_YAML_KEYS:
         if not re.search(rf"^{re.escape(key)}\s*:", yaml_body, re.MULTILINE):
-            if key in _YAML_DEFAULTS:
+            if key == "user-invocable" and agent_slug == "orchestrator":
+                missing_lines.append("user-invocable: true")
+            elif key in _YAML_DEFAULTS:
                 missing_lines.append(f"{key}: {_YAML_DEFAULTS[key]}")
 
     if missing_lines:

@@ -13,6 +13,7 @@ build_team.py re-exports main/_finalize_exit_code/_deprecated_build_team_entry.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -136,8 +137,48 @@ def _main_dispatch(
 ) -> int:
     # --serve-mcp: a stdio MCP server; dispatched first so nothing else writes to the protocol's stdout.
     if getattr(args, "serve_mcp", None):
+        if getattr(args, "multi_team", False):
+            os.environ["AGENTTEAMS_COORD_MULTI_TEAM"] = "1"
+        if getattr(args, "allowed_teams", None):
+            os.environ["AGENTTEAMS_COORD_ALLOWED_TEAMS"] = str(args.allowed_teams)
+        if getattr(args, "allow_peer_pointers", False):
+            os.environ["AGENTTEAMS_COORD_ALLOW_POINTERS"] = "1"
+        if getattr(args, "team_roots_file", None):
+            os.environ["AGENTTEAMS_COORD_TEAM_ROOTS_FILE"] = str(args.team_roots_file)
         from agentteams.mcp_servers import run_server
         return run_server(args.serve_mcp, Path(getattr(args, "project", None) or os.getcwd()).resolve())
+
+    # --enable-coord / --coord-status / --coord-watch: standalone coordination CLI commands (R2/R4/R5).
+    if getattr(args, "enable_coord", False):
+        from agentteams.cli.enable_coord import run_enable_coord_cli
+        return run_enable_coord_cli(args)
+    if getattr(args, "coord_status", False):
+        from agentteams import coord as _coord
+        tf = Path(args.team_roots_file) if getattr(args, "team_roots_file", None) else None
+        report = _coord.fleet_status(_coord.DEFAULT_BUS_DIR, team_roots_file=tf)
+        if getattr(args, "json", False):
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+        else:
+            print(_coord.format_fleet_status_table(report))
+        return 0
+    if getattr(args, "coord_backend_diff", False):
+        from agentteams import coord as _coord
+        from agentteams._coord_dual import run_backend_diff_cli
+        return run_backend_diff_cli(_coord.DEFAULT_BUS_DIR, team=getattr(args, "team_id", None),
+                                    as_json=bool(getattr(args, "json", False)))
+    if getattr(args, "coord_dashboard", False):
+        from agentteams import coord_dashboard as _coord_dashboard
+        tf = Path(args.team_roots_file) if getattr(args, "team_roots_file", None) else None
+        return _coord_dashboard.serve_dashboard(
+            teams_file=tf,
+            port=int(getattr(args, "coord_dashboard_port", 8765)),
+            open_browser=not bool(getattr(args, "coord_dashboard_no_open", False)),
+        )
+    if getattr(args, "coord_watch", None):
+        from agentteams import coord as _coord
+        res = _coord.watch_inbox(_coord.DEFAULT_BUS_DIR, team=args.coord_watch, once=True)
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0 if res.get("changed") else 124
 
     # --set-vulnscan: standalone; writes one block of the brief after its own confirmation.
     if getattr(args, "set_vulnscan", None) or getattr(args, "set_vulnscan_confirm_sha256", None):
@@ -720,6 +761,21 @@ def _main_dispatch(
     if getattr(args, "doctor", False):
         from agentteams.doctor import run_doctor
         return run_doctor(getattr(args, "project", None))
+    if getattr(args, "prune_orphan_fences", None):
+        from agentteams.orphan_fences import run_prune_orphan_fences
+        return run_prune_orphan_fences(getattr(args, "project", None), list(args.prune_orphan_fences),
+                                       dry_run=bool(getattr(args, "dry_run", False)))
+    if getattr(args, "ide", None) and (getattr(args, "description", None) or getattr(args, "self_maintain", False)):
+        print("Error: --ide runs on its own; it cannot be combined with --description or --self.", file=sys.stderr)
+        return 2
+    if getattr(args, "ide", None):
+        from agentteams.ide_overlays import run_ide_overlay
+        return run_ide_overlay(
+            args.ide,
+            getattr(args, "project", None),
+            team_slug=getattr(args, "team_id", None),
+            dry_run=bool(getattr(args, "dry_run", False)),
+        )
     if getattr(args, "sync_carveouts", False):
         from agentteams.cli.carveout_commands import run_sync_carveouts
         return run_sync_carveouts(getattr(args, "project", None), dry_run=bool(getattr(args, "dry_run", False)))

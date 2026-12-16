@@ -2,7 +2,8 @@
 # the site-local vulnscan-operator-actions.sh source it; --install copies it with the other tracked scripts.
 # git_config_refusal needs a python3 >= 3.6 (-I; f-strings): $PY when executable, else python3 on PATH (a first deploy, before
 # the pipx venv exists). See docs_src/vulnscan-automation-walkthrough.md (Files installed).
-PY="${PY:-$HOME/.local/pipx/venvs/agentteams/bin/python}"
+VULNSCAN_VENV="${AGENTTEAMS_VULNSCAN_VENV:-$HOME/.local/pipx/venvs/agentteams-vulnscan}"
+PY="${PY:-$VULNSCAN_VENV/bin/python}"
 # Hardened git for every call these scripts make (they run unconfined, with the operator's credentials, in repositories
 # whose git data a review agent may have written): the vulnscan executor's _GIT_HARDENING flags, so repository config
 # cannot run hooks, an fsmonitor, an ssh command, a credential helper, gpg, askpass, a pager or a remote helper.

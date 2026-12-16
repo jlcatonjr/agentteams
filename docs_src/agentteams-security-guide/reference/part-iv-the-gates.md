@@ -25,7 +25,7 @@ the clearance engine of S8 at **three call sites / action ids**:
 The gate **blocks** any of these destructive writes unless a matching **PASS** or
 **verified CONDITIONAL PASS** clearance, or a **valid signed waiver**, exists — the
 concrete expression of C-5 ("clearance precedes destruction"). The gate logic is in
-`agentteams/cli/security_gate.py:24-37,96-214`; the call sites are wired at
+`agentteams/cli/security_gate.py` (`_assert_destructive_action_allowed`); the call sites are wired at
 `agentteams/cli/generate.py:605-615,1060-1072` and
 `agentteams/cli/standalone_modes.py:62-65`. For `overwrite-update`, the refusal tips
 the operator to use `--merge`, which avoids needing a clearance at all (a merge does
@@ -52,7 +52,7 @@ The freshness gate prints `[SEC-GATE/INTEL-FRESHNESS]` and blocks a **whole gene
 run** when the security threat-intelligence snapshot is **stale**. Staleness is
 all-or-nothing and triggers on any of: age > **24h TTL**, a future or unparseable
 timestamp, an explicit `stale` status, or stale-data markers. The gate is at
-`agentteams/cli/security_gate.py:262-427`, wired into generation at
+`agentteams/cli/security_gate.py` (`_assert_security_intelligence_fresh`), wired into generation at
 `agentteams/cli/generate.py:466-471`.
 
 **Payload-digest bind.** If `SECURITY_DATA_PAYLOAD_DIGEST` is present, it must equal
@@ -158,7 +158,7 @@ incident depended on git-tracking — check 4 exists precisely because an untrac
 overwrite is unrecoverable. The policy makes the destructive path visible and
 procedurally guarded; it does not make `--bridge-refresh` non-destructive.
 
-**Sources for Part IV.** `agentteams/cli/security_gate.py:24-37,96-214,262-427`;
+**Sources for Part IV.** `agentteams/cli/security_gate.py` (`_assert_destructive_action_allowed`, `_assert_security_intelligence_fresh`);
 `agentteams/cli/generate.py:466-471,605-615,1060-1072`;
 `agentteams/cli/standalone_modes.py:62-65`;
 `agentteams/security_refs.py:835-916`;

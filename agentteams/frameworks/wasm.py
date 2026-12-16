@@ -37,6 +37,7 @@ from typing import Any
 from agentteams.wasm_agent.team import AGENTS_REL, TEAM_DIR_REL
 from agentteams.yaml_frontmatter import parse_yaml_front_matter as _parse_yaml_front_matter
 
+from ._agents_dir_rewrite import rewrite_agents_dir
 from ._wasm_tool_scoping import parse_tools_line, translate_wasm_tools
 from .agents_md import _extract_name_description, _neutralize_instructions
 from .base import FrameworkAdapter
@@ -140,7 +141,7 @@ class WasmAdapter(FrameworkAdapter):
         for notice in notices:
             print(f"  [WASM-SCOPE] {notice}", file=sys.stderr)
         manifest.setdefault(WASM_TOOL_NOTICES_KEY, []).extend(notices)
-        body = self._strip_handoffs_section(body).replace(".github/agents", "/".join(_AGENTS_DIR)).strip()
+        body = rewrite_agents_dir(self._strip_handoffs_section(body), "/".join(_AGENTS_DIR)).strip()
         head = render_front_matter(name=name, description=description, tools=tools,
                                    model=agent_tier(agent_slug, manifest), delegates=delegates)
         return f"{head}\n{body}\n"

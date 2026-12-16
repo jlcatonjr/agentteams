@@ -10,20 +10,24 @@ The operator runs it once, from their own terminal. It refuses inside an agent s
    SEC-2026-11-30-collab-watch-design, 3 and 11). With ``reviewer.enabled`` on macOS, Goose's path, version and
    sha256 go into ``reviewer.goose`` after Rule S-10's check (``--repin-goose`` accepts a changed hash), then the
    provider disclosure is shown and the model key is stored through the keychain's own prompt
-   (:mod:`agentteams.collab_watch.review_install`; SEC-2026-11-30-collab-watch-reviewer-design).
+   (:mod:`agentteams.collab_watch.review_install`; SEC-2026-11-30-collab-watch-reviewer-design). With
+   ``respond.enabled``, the operator chooses the agent, confirms the workspace, and the agent's real path and sha256
+   are pinned (:mod:`agentteams.collab_watch.respond_install`; ``--repin-agent`` accepts a changed hash).
 2. **Snapshot.** The state root (0700, refused in a git worktree) and its ``snapshots/`` directory are created if
    missing. The installed ``agentteams`` package (schemas included), the pinned config and the rendered ``send.sh``
    are written into a new venv-backed snapshot there, recorded in a sha256 manifest and sealed read-only
    (:mod:`agentteams.collab_watch.snapshot`). A package in a git checkout must be fully committed, and the bytes
    copied must be exactly that commit's. A wheel install's bytes must match its dist-info ``RECORD``
    (:mod:`agentteams.collab_watch.wheel_record`).
-3. **Unit.** The launchd agent or systemd user service and timer is rendered and linted
+3. **Unit.** The launchd agent or systemd user service and timer (with ``respond.enabled``, also the responder's own
+   unit, a 60 s timer from the same snapshot) is rendered and linted
    (:mod:`agentteams.collab_watch.units`) in a temporary directory under the state root, shown, and written to its
    real place only after the operator types ``INSTALL``. Before that, nothing is written outside the state root.
 4. **Check.** It runs ``validate`` and then a first ``poll`` exactly as the unit will; with the reviewer enabled on
    macOS, then the reviewer's ``selftest`` live (review stays off unless it passes).
 5. **Hand-off.** It prints the ``launchctl``/``systemctl`` commands that load the service, and the ones that remove
-   it. It runs none of them and deletes nothing.
+   it. It runs none of them and deletes nothing. With a governed ``governance_dir`` it also names the responder's
+   Ed25519 grant to sign.
 
 Exit codes: 0 installed (the operator loads it); 1 the snapshot's ``validate`` or first ``poll`` was refused; 2
 refused before any unit file was written; 3 a unit file could not be written after another one was (the removal
@@ -56,6 +60,7 @@ from agentteams.collab_watch.config import (
 )
 from agentteams.collab_watch.pins import PinRefused, Run, find_tool, pin_tools
 from agentteams.collab_watch.proc import build_env, run_bounded, scrub_stderr
+from agentteams.collab_watch.respond_install import configure_respond, grant_lines
 from agentteams.collab_watch.review_install import pin_goose, store_key
 from agentteams.collab_watch.sanitize import clean_line, clean_text
 from agentteams.collab_watch.state import StateDirError, check_state_dir, default_state_dir
@@ -163,10 +168,19 @@ def _write_unit(path: Path, text: str) -> None:
     write_new_atomic(path.parent, path.name, text.encode("utf-8"), mode=0o644)
 
 
-def _render(platform: str, argv: list[str], path_env: str, interval: int, log_dir: Path) -> list[str]:
+def _render(platform: str, argv: list[str], path_env: str, interval: int, log_dir: Path,
+            verb: str = "poll", runtime_max: int | None = None) -> list[str]:
     if platform == "darwin":
-        return [units.render_launchd(argv, path_env, interval, log_dir)]
-    return list(units.render_systemd(argv, path_env, interval))
+        return [units.render_launchd(argv, path_env, interval, log_dir, verb)]
+    return list(units.render_systemd(argv, path_env, interval, verb, runtime_max))
+
+
+def _respond_path(agent_path: str, base: str) -> str:
+    """The responder's PATH: the agent's directory first, then the poll's."""
+    agent_dir = os.path.dirname(agent_path)
+    if ":" in agent_dir:
+        raise units.UnitError(f"{agent_dir!r}: a ':' in the agent's directory would split PATH")
+    return base if agent_dir in base.split(":") else f"{agent_dir}:{base}"
 
 
 def _show_run(label: str, result: tuple[int, bytes, bytes], out: Callable[[str], None]) -> int:
@@ -189,7 +203,8 @@ def _default_source(package_dir: Path, run: Run) -> snap_mod.PackageSource:
 
 def _prepare(config_path: Path, watchlist_path: Path | None, interval: int | None, platform: str, run: Run,
              out: Callable[[str], None], repin_gh: bool,
-             repin_goose: bool = False) -> tuple[dict[str, Any], dict[str, Any], int]:
+             repin_goose: bool = False, *, ask: Callable[[str], str] = input, env: Mapping[str, str] | None = None,
+             repin_agent: bool = False) -> tuple[dict[str, Any], dict[str, Any], int]:
     """Read the config once, check it and the watchlist, pin the tools, and settle the interval."""
     if interval is not None and (isinstance(interval, bool) or interval < units.MIN_INTERVAL_S):
         raise InstallRefused(f"--interval must be at least {units.MIN_INTERVAL_S} seconds")
@@ -203,9 +218,11 @@ def _prepare(config_path: Path, watchlist_path: Path | None, interval: int | Non
     raw, lines = pin_tools(raw0, platform, run, repin_gh=repin_gh)
     raw, goose_lines = pin_goose(raw, platform, run, repin=repin_goose)
     lines += goose_lines
-    cfg = validate_config(raw)
     for line in lines:
         out(line)
+    raw = configure_respond(raw, ask=ask, out=out, run=run, env=os.environ if env is None else env,
+                            repin=repin_agent)
+    cfg = validate_config(raw)
     return raw, cfg, interval if interval is not None else cfg["limits"]["min_poll_interval_s"]
 
 
@@ -215,7 +232,7 @@ def run_install(config_path: Path, watchlist_path: Path | None, state_dir: Path 
                 out: Callable[[str], None] = print, run: Run = _run_default, package_dir: Path | None = None,
                 source_check: Callable[[Path], snap_mod.PackageSource | None] | None = None,
                 make_venv: Callable[[Path], None] = _make_venv, repin_gh: bool = False, repin_goose: bool = False,
-                interactive: Callable[[list[str]], int] | None = None) -> int:
+                interactive: Callable[[list[str]], int] | None = None, repin_agent: bool = False) -> int:
     """Install the service, in the order the module docstring gives.
 
     Args:
@@ -236,6 +253,7 @@ def run_install(config_path: Path, watchlist_path: Path | None, state_dir: Path 
         repin_gh: ``--repin-gh``: accept a gh whose sha256 differs from the config's pin.
         repin_goose: ``--repin-goose``: accept a Goose whose sha256 differs from the config's pin.
         interactive: Runs the keychain's store command on the operator's terminal (a test double).
+        repin_agent: ``--repin-agent``: accept a responder agent whose sha256 differs from the config's pin.
 
     Returns:
         :data:`INSTALLED`, :data:`CHECK_FAILED`, :data:`REFUSED` or :data:`PARTIAL`.
@@ -255,7 +273,7 @@ def run_install(config_path: Path, watchlist_path: Path | None, state_dir: Path 
     try:
         check_operator_terminal(lambda: session_from(env), isatty)
         raw, cfg, interval = _prepare(config_path, watchlist_path, interval, platform, run, out, repin_gh,
-                                      repin_goose)
+                                      repin_goose, ask=ask, env=env, repin_agent=repin_agent)
         store_key(cfg, platform, ask=ask, out=out, interactive=interactive)
         root = check_state_dir(state_dir or default_state_dir(env, platform))
         parent = check_state_dir(root / SNAPSHOTS)
@@ -271,6 +289,14 @@ def run_install(config_path: Path, watchlist_path: Path | None, state_dir: Path 
         argv = units.service_argv(snap, digest, snap / "config.json", watchlist_path, root)
         files = units.unit_files(platform, env)
         texts = _render(platform, argv, path_env, interval, root)
+        responder = cfg["respond"]["enabled"]
+        if responder:
+            r_argv = units.service_argv(snap, digest, snap / "config.json", None, root, "respond")
+            r_files = units.unit_files(platform, env, "respond")
+            files += r_files
+            texts += _render(platform, r_argv, _respond_path(cfg["respond"]["agent_path"], path_env),
+                             units.RESPOND_INTERVAL_S, root, "respond",
+                             cfg["respond"]["timeout_s"] + units.RUNTIME_MARGIN_S)
         with tempfile.TemporaryDirectory(dir=root) as tmp:
             staged = [Path(tmp) / f.name for f in files]
             for path, text in zip(staged, texts, strict=True):
@@ -282,7 +308,10 @@ def run_install(config_path: Path, watchlist_path: Path | None, state_dir: Path 
     for path, text in zip(files, texts, strict=True):
         out(f"----- {path} -----\n{text}----- end -----")
     out(f"Lint: {notice}")
-    remove = units.uninstall_commands(platform, files, os.getuid(), [snap])
+    poll_files = files[:len(files) - len(r_files)] if responder else files
+    remove = units.uninstall_commands(platform, poll_files, os.getuid(), [snap])
+    if responder:
+        remove = units.uninstall_commands(platform, r_files, os.getuid(), [], "respond") + remove
     if ask(f"Type {CONFIRM} to write {len(files)} unit file(s): ").strip() != CONFIRM:
         out(f"Not confirmed: no unit file was written. To remove the snapshot: {remove[-1]}")
         return REFUSED
@@ -313,7 +342,12 @@ def run_install(config_path: Path, watchlist_path: Path | None, state_dir: Path 
     if rc == 1:
         out("The first poll ran, but a source failed or the service is unhealthy; `health` says which.")
     out("Installed. Load the service yourself:")
-    out("\n".join("  " + c for c in units.load_commands(platform, files, os.getuid())))
+    out("\n".join("  " + c for c in units.load_commands(platform, poll_files, os.getuid())))
+    if responder:
+        out("Load the responder (it starts the agent only for queued triggers):")
+        out("\n".join("  " + c for c in units.load_commands(platform, r_files, os.getuid(), "respond")))
+        for line in grant_lines(cfg, digest):
+            out(line)
     out("To remove it later:")
     out("\n".join("  " + c for c in remove))
     if cfg["reviewer"]["enabled"] and platform == "darwin":
@@ -355,10 +389,13 @@ def run_uninstall(state_dir: Path | None, *, platform: str | None = None, env: M
         if (root / SNAPSHOTS).is_dir() else []
     try:
         files = units.unit_files(platform, env)
+        r_files = units.unit_files(platform, env, "respond")
     except units.UnitError as exc:
         print(f"collab-watch uninstall: {exc}", file=sys.stderr)
         return 2
     out("To stop and remove collab-watch, run (nothing has been changed):")
+    if any(os.path.lexists(f) for f in r_files):
+        out("\n".join("  " + c for c in units.uninstall_commands(platform, r_files, os.getuid(), [], "respond")))
     out("\n".join("  " + c for c in units.uninstall_commands(platform, files, os.getuid(), snaps)))
     out(f"The state directory {root} (inbox, state, logs) is left for you to keep or remove.")
     return 0

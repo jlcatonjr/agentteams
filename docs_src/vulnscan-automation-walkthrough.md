@@ -1171,6 +1171,11 @@ sign, merge or push.
 1. **Locks.** It waits for a running remediation attempt (`remediate.flock`) and then for a daily scan
    (`daily.lock`), up to 30 minutes each (`--no-wait`: refuse at once). It holds both while
    `pipx install --force` replaces the venv, so neither job starts on a venv being replaced.
+   The venv is the job's own: `pipx install --force --suffix=-vulnscan` installs into
+   `~/.local/pipx/venvs/agentteams-vulnscan` (interpreter `~/.local/pipx/venvs/agentteams-vulnscan/bin/python`,
+   override with `AGENTTEAMS_VULNSCAN_VENV`), never the interactive `~/.local/pipx/venvs/agentteams`, so
+   upgrading the `agentteams` CLI no longer touches the scheduled jobs. Health checks that take a `--venv`
+   should default to this path.
 2. **Images.** It rebuilds the tools image and, when agent mode is on, the agent image and their
    self-tests (`--skip-images` skips this).
 3. **Readiness.** The image tags follow the package version, so a version bump leaves the old images
@@ -1181,15 +1186,19 @@ sign, merge or push.
 
 `--with-scripts` also re-runs `vulnscan-remediate-auto.sh --install` from the same commit, so the
 installed scripts match the package and the launchd jobs it installs (the remediation runner and the
-verification job) are loaded. Deploy outside the daily job's window.
+verification job) are loaded. It also migrates jobs installed before the isolated venv: when the daily
+or catch-up plist (`io.agentteams.vulnscan`, `io.agentteams.vulnscan.catchup`) runs another interpreter, it
+re-runs `schedule install --apply` with the isolated venv's python. Without `--with-scripts`, the deploy
+prints a `WARN` line for each job or installed runner script still on the shared venv. Deploy outside the
+daily job's window.
 
 **The deployed commit is the only one the jobs run.** The deploy records its commit in
 `<state>/deployed.json`. Before each run, the daily job and the remediation runner check that the venv
 imports `agentteams.vulnscan` and was installed from that commit's archive
 (`vulnscan-install-guard.sh`). Anything else is refused with exit 4, a desktop notification and
 `<state>/install-guard.json`: a `pipx install --force` of a release tag or of PyPI, or of another checkout.
-The venv is shared, so never update agentteams on this machine that way; re-run
-`vulnscan-deploy.sh` instead. The guard reaches the installed jobs with `--with-scripts`.
+The guard also refuses a job whose interpreter is not the isolated venv's. Re-run `vulnscan-deploy.sh`
+to update what the jobs run. The guard reaches the installed jobs with `--with-scripts`.
 
 **When the runs stop, look here.** `install-guard.json` is only the current refusal and is removed by the next
 run that passes. Every refusal is also appended to `<state>/refusals.jsonl`, with whether its notification was

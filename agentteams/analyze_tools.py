@@ -104,12 +104,16 @@ def _merge_known_tool_metadata(tool: dict[str, Any]) -> dict[str, Any]:
         Nothing.
     """
     merged = dict(tool)
-    defaults = tool_metadata_catalog.get_tool_metadata(tool.get("name", ""))
+    tool_name = tool.get("name", "")
+    defaults = tool_metadata_catalog.get_tool_metadata(tool_name)
+    cli_defaults = tool_metadata_catalog.well_known_tool_metadata(tool_name)
     for field in ("docs_url", "api_surface", "common_patterns"):
-        if not merged.get(field) and defaults.get(field):
-            merged[field] = defaults[field]
+        if not merged.get(field):
+            value = defaults.get(field) or cli_defaults.get(field)
+            if value:
+                merged[field] = value
     # IM item 13b: official docs for git, gh, PostgreSQL, … (tools a brief names, never import names)
-    if not merged.get("docs_url") and (url := tool_metadata_catalog.well_known_docs_url(tool.get("name", ""))):
+    if not merged.get("docs_url") and (url := tool_metadata_catalog.well_known_docs_url(tool_name)):
         merged["docs_url"] = url
     return merged
 

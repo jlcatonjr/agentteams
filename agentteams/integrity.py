@@ -40,6 +40,7 @@ from agentteams.git_exec import run_git
 #: it would disable or weaken a control rather than merely change behaviour.
 ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/cli/security_gate.py",   # C-2, C-5: the destructive-action gate
+    "agentteams/hook_guard.py",  # the Antigravity PreToolUse shim that classifies commands and calls that gate
     "agentteams/cli/decision_log.py",    # C-2 HALT-finality + C-5 authorization authenticity
                                          # + the enforce_decision_signing switch read; the gate
                                          # imports its enforcement from here, so it carries the
@@ -53,6 +54,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/cli/decision_lineage.py",  # C-2: derives_from lineage, so a rename can't evade a HALT
     "agentteams/cli/decision_authors.py",  # C-5: the approver roster and the one roster check the gate uses
     "agentteams/cli/open_halts.py",  # C-2: the public listing of open HALTs, judged by the gate's own scan
+    "agentteams/cli/decision_uses.py",  # C-5: a decision row appears once; each use of a clearance is its own row
+    "agentteams/cli/waiver_anchor.py",  # C-2: a waiver after a retracted HALT needs a log anchor
     "agentteams/cli/sign_decision_refusals.py",  # --sign-decision's pre-key refusals (author roster, open HALT)
     "agentteams/cli/key_retirement.py",  # C-5: a retired verify key verifies only its signed snapshot
     "agentteams/cli/key_retirement_verb.py",  # --retire-verify-key: what the snapshot keeps, each signature verified
@@ -91,6 +94,7 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/runner_mcp.py",  # R4: the agentteams_runner server's install path and pinned hash
     "agentteams/data/agentteams-runner-mcp.py",  # R4: the server granted agents launch to write and execute
     "agentteams/mcp_direct_grants.py",  # R5: the only way an agent's writes skip the orchestrator's approval
+    "agentteams/user_verify_keys.py",  # the one loader of user-store verify keys: custody and key retirement
     "agentteams/frameworks/goose_tool_scoping.py",  # C-3 on Goose: declared tools -> recipe grants;
                                                      # a silent widening here re-arms every recipe
     "agentteams/frameworks/_grok_tool_scoping.py",  # C-3 on Grok: Claude tool names -> Grok agent tools:
@@ -103,6 +107,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
                                        # .grok/config.toml; a silent edit drops a deny or wires an unvetted server
     "agentteams/frameworks/_agents_md_ownership.py",  # who may modify the shared AGENTS.md; a silent edit
                                                        # lets a render overwrite hand-written instructions
+    "agentteams/orphan_fences.py",  # gathers the rendered-framework evidence the pinned fence-removal refusal
+                                    # relies on; a silent edit hides a trace and exposes a live fence
     # The standing red-team audit's phase-6 checks. These are controls, not reporters: a
     # silent edit to any of them turns a check that fires into one that cannot, which is the
     # F-1 defect applied to the machinery built to catch F-1. Registry is included because it
@@ -184,6 +190,16 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/collab_watch/providers.py",
     "agentteams/collab_watch/review_install.py",
     "agentteams/schemas/collab-watch-config.schema.json",
+    # The responder (SEC-2026-12-12-collab-watch-respond-design): the agent it starts, its argv, environment and
+    # credential neutralisation, the fixed prompt, the daily cap and timeout, and the installer's agent pin. A silent
+    # edit to either changes what runs unattended in the operator's workspace.
+    "agentteams/collab_watch/respond.py",
+    "agentteams/collab_watch/respond_install.py",
+    # The unattended poster (autosend, design revision 8): what the responder's run may post and push with the
+    # operator's gh. A silent edit to a path, CI, cap or grant check changes what leaves the machine unreviewed.
+    "agentteams/collab_watch/publish.py",
+    "agentteams/collab_watch/publish_git.py",
+    "agentteams/collab_watch/workspace.py",   # the workspace git runner, its hardening and its config refusals
     # The Codex runner emitter (Phase 1a/1b, 2026-10-08): builds .codex/confined-run.example.sh (the launcher
     # flags, CODEX_HOME placement, the in-launcher self-probe) and pins the role gate's hash. A silent edit
     # dropping a --protect, the self-probe or the gate's pin check weakens every emitted Codex boundary.
@@ -196,6 +212,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     # WASM is on (or under the write policy). A silent edit dropping a rule re-opens the WASM runtime and MCP bundle
     # to session writes. And the read-only drift checks --check-wiring runs (P13 reads verify_control_plane_merged).
     "agentteams/frameworks/_control_plane_protect.py",
+    # The brief field control_plane_protect: decides whether that protection is switched on without the write policy.
+    "agentteams/control_plane_field.py",
     "agentteams/frameworks/_sandbox_drift.py",
     # The write-root chokepoint (follow-up #2, 2026-09-30; @security CLEAR_WITH_CONDITIONS). Every
     # emitter refuses hard-banned roots through it, and the CLI acceptance gate below uses it; a
@@ -314,6 +332,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/vulnscan/npm_groups.py",       # stage-fix: which packages npm update moves together (selection)
     "agentteams/vulnscan/npm_ops.py",          # stage-fix: npm_ops.npm_moves runs those moves (fail-closed checks)
     "agentteams/vulnscan/image_fix.py",        # stage-image: the FROM tag planner and validate_diff's check of it
+    "agentteams/vulnscan/actions.py",          # GitHub Actions workflow scanning (OSV GitHub Actions + SHA pin check)
+    "agentteams/vulnscan/kev.py",              # CISA KEV + FIRST EPSS active-exploitation enrichment (fail closed)
     "agentteams/vulnscan/ops.py",              # REPO_OPS: which ops get executor_guard and a repo-root grant
     # vfr-s / vfr-d.D4 (2026-11-02, @security Phase 2 design row): the host-changing ops and the v2 grant that bounds them
     "agentteams/vulnscan/grant_v2.py",         # v2 grant fields: host x level pairs, restart units/window, paths, runtimes
@@ -449,6 +469,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/cli/managed_merge_commands.py",  # #602: resolves the governance dir for the managed-merge verbs
     "agentteams/cli/merge_authorization_switch.py",  # #602: both merge authorizations' flags (an edit could reroute --pr)
     "agentteams/cli/signed_authorization.py",    # #602: the merge authorizations' shared file checks, verify and signer
+    "agentteams/cli/trust_root_base.py",         # IM Q7: a signed authorization and its key count only on the default branch
+    "agentteams/ref_branch.py",                  # IM Q7: reads the default branch for trust_root_base (import tree)
     "agentteams/manifest_format.py",             # _REPO_ID_RE: the workspace binding --merge-pr checks (1.3.2: import tree)
     "agentteams/update_lock.py",                 # imported by --merge-pr's toolchain group (1.3.2: import tree)
     "agentteams/cli/commands_output.py",         # --merge-pr's output helpers (1.3.2: import tree)
@@ -650,6 +672,10 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     # fingerprints, PEM public-key bodies); an unpinned edit could
     # widen it into a blanket credential exemption.
     "agentteams/_scan_public_hashes.py",
+    # SQLite store safety (2026-12-16, Phase 2 PR-3, operator decision). _local_db decides whether a local.db or
+    # bus.db path is safe to open: the C3 ancestor walk (verify_ancestors), owner, symlink, hard-link and mode
+    # checks, and the schema allowlist. An unpinned edit could let a swapped folder or a planted trigger through.
+    "agentteams/_local_db.py",
     "agentteams/integrity.py",           # self, so removing an entry is itself detectable
 )
 

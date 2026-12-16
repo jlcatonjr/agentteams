@@ -1,0 +1,8 @@
+{
+  "patch_id": "5fc696d193fd41dfbb850615ee6bdb0c0cd22fe9",
+  "commit": "bab829f92639c4c02a0b7e1328b22e954dbc3afc",
+  "subject": "fix(coord): add agent-level message routing and fix daemon idle-wakeup reliability (#758)",
+  "impact": "7 symbols changed, 3 cli added",
+  "note": "v1.6.0 release-prep review: all 20 API-affecting commits since v1.5.6 (coord R1-R5, multi-IDE overlays/dashboard, coord_ack completion notify, decision-log --include-prev-digest, Protocol v2 Phase A P1-P3, persistent task-owner routing P5, 3h/5m stale-session watchdog, and post-production validator) are additive/backward-compatible and verified by pytest + post-production validation.",
+  "recorded_at": "2026-12-15T15:29:17Z"
+}

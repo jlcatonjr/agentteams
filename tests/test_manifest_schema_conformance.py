@@ -148,6 +148,8 @@ def test_declared_but_unemitted_fields_are_conditional_not_dead(schema):
         # Orchestrator-only-writes pilot (P2): emitted only for "orchestrator-only"; build_manifest
         # omits it otherwise so a team without the switch stays byte-identical.
         "write_policy",
+        # D2: carried only when the brief sets control_plane_protect: true (false behaves as absent).
+        "control_plane_protect",
         # WASM-sandbox P15: populated by the sandbox derivations (P00/P01/P20), the runner and native-exec
         # inputs (P12/P13) and the relaxation gate; no caller is wired in wave 1, and later only when a sandbox
         # switch is set, so every other team stays byte-identical.

@@ -131,13 +131,16 @@ def enforcement_class(framework: str, manifest: dict[str, Any]) -> str:
         # Grok honours tools: (with injectDefaultTools false), but no live negative test has shown a Read-only
         # agent's Edit blocked yet; hooks fail open and the sandbox is operator-activated (@security step 6/12b).
         return DECLARED
+    if framework == "antigravity":
+        # Antigravity subagents declare tools: in front matter, but PreToolUse hooks fail open on runtime/timeout.
+        return DECLARED
     return ENFORCED
 
 
 def _allowed(scopes: Iterable[str], framework: str) -> frozenset[str]:
-    """The scopes a projection onto *framework* may grant: on goose, read and search stand for each other."""
+    """The scopes a projection onto *framework* may grant: on goose and antigravity, read and search stand for each other."""
     found = frozenset(scopes)
-    return found | _READ_CLASS if framework == "goose" and found & _READ_CLASS else found
+    return found | _READ_CLASS if framework in ("goose", "antigravity") and found & _READ_CLASS else found
 
 
 def narrower_than_default(scopes: Iterable[str]) -> bool:
@@ -225,7 +228,7 @@ def tools_line(framework: str, scopes: list[str], raw_caps: dict[str, Any], raw_
         if raw and (raw_scopes(raw) != scopes or maps_to_canonical(raw)):
             raw = ""
         return f"tools: {raw}" if raw else (_flow(scopes) if scopes else None)
-    if scopes and framework in ("copilot-vscode", "copilot-cli", "claude", "goose", "grok"):
+    if scopes and framework in ("copilot-vscode", "copilot-cli", "claude", "goose", "grok", "antigravity"):
         return _flow(scopes)
     return None
 
@@ -354,6 +357,11 @@ def projected_grant(framework: str, rendered: str) -> tuple[frozenset[str], froz
 
         names = {str(e.get("name", "")).strip().lower() for e in recipe_extension_grants(rendered) or ()}
         return scopes, frozenset(names - _GOOSE_MAPPED)
+    if framework == "antigravity":
+        tokens = _cm.canonical_tools_for_antigravity(rendered)
+        if tokens is None:
+            return _FULL, frozenset()
+        return frozenset(tokens), frozenset()
     yaml_text, _ = parse_yaml_front_matter(rendered)
     values = _TOOLS_LINE_RE.findall(yaml_text) if yaml_text is not None else []
     if len(values) > 1 or (values and not values[0].strip()):

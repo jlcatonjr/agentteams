@@ -16,6 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from agentteams.frameworks.agents_md import AgentsMdAdapter
+from agentteams.frameworks.antigravity import AntigravityAdapter
 from agentteams.frameworks.base import FrameworkAdapter
 from agentteams.frameworks.claude import ClaudeAdapter
 from agentteams.frameworks.codex import CodexAdapter
@@ -39,6 +40,9 @@ FRAMEWORKS: dict[str, type[FrameworkAdapter]] = {
     # xAI Grok Build custom agents (.grok/agents/<slug>.md) + a co-owned repo-root AGENTS.md
     # (frameworks/grok.py, frameworks/_agents_md_ownership.py). Schema enums carry this id too.
     "grok": GrokAdapter,
+    # Google Antigravity custom agents (.agents/agents/<slug>.md) + shared .agents/skills/ + co-owned AGENTS.md
+    # (frameworks/antigravity.py, frameworks/_agents_md_ownership.py). Schema enums carry this id too.
+    "antigravity": AntigravityAdapter,
     # agentteams' own WASM agent runtime (.agentteams-wasm/agents/<slug>.md, plan P08): not a vendor CLI, so it has
     # no upstream docs to watch (FormatSpec upstream=False) and no session team key. Schema enums carry this id too.
     "wasm": WasmAdapter,

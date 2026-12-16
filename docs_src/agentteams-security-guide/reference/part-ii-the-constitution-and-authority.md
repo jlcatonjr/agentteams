@@ -123,7 +123,7 @@ makes it final in code:** the CLI destructive gate checks for an **unretracted
 HALT first, over the whole decision log**, before consulting any authorizing
 instrument, and **no waiver passes it**. The gate is fail-closed — every
 unresolved path raises, and a raise means deny
-(`agentteams/cli/security_gate.py:120-169`).
+(`agentteams/cli/security_gate.py` (`_assert_destructive_action_allowed`)).
 
 **Waivers lift *gates*, never HALTs.** A waiver that clears a gate block is
 **HMAC-SHA256-signed**, time-bounded (`expires_at`), and use-counted
@@ -131,7 +131,7 @@ unresolved path raises, and a raise means deny
 `AGENTTEAMS_WAIVER_SIGNING_KEY` (or its fingerprint-pinned key file) is absent**. The signing is **symmetric** — one
 shared key — so its honest ceiling (F3) is exact: it defends against a
 **keyless forger, not against someone who holds the key.**
-`agentteams/cli/signed_ledger.py:9-92` is the documented **asymmetric swap
+`agentteams/cli/signed_ledger.py` (`verify_by_scheme`) is the documented **asymmetric swap
 point** if a project needs stronger separation.
 
 **C-3 is enforced mechanically at merge time** by `front_matter_merge.py`:

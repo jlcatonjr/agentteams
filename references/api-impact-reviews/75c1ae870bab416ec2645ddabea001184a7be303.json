@@ -1,0 +1,8 @@
+{
+  "patch_id": "75c1ae870bab416ec2645ddabea001184a7be303",
+  "commit": "2645743510ccd592ce27965b571deca0d13ec84e",
+  "subject": "feat(ide,coord): add multi-IDE overlays (Wave 1+2) and hardened coord_dashboard IDE launcher",
+  "impact": "3 modules added, 25 symbols added, 9 cli added, 1 cli changed",
+  "note": "v1.6.0 release-prep review: all 20 API-affecting commits since v1.5.6 (coord R1-R5, multi-IDE overlays/dashboard, coord_ack completion notify, decision-log --include-prev-digest, Protocol v2 Phase A P1-P3, persistent task-owner routing P5, 3h/5m stale-session watchdog, and post-production validator) are additive/backward-compatible and verified by pytest + post-production validation.",
+  "recorded_at": "2026-12-15T15:29:17Z"
+}

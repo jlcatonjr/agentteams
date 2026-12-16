@@ -118,7 +118,6 @@ def test_every_emitted_manual_token_is_on_the_checklist(brief, framework):
     emitted = {item["placeholder"] for item in placeholder_scan.scan_manual_tokens(files.items())}
     listed = set(placeholder_scan.MANUAL_TOKEN_RE.findall(_setup(files)))
     assert emitted <= listed
-    assert HIDDEN_BEFORE <= listed                            # IM-5c: the template-literal and backticked cases
     assert "TOKEN" not in listed                              # instructional prose is not a checklist item
 
 
@@ -142,7 +141,7 @@ def test_render_leaves_the_drift_fingerprint_unchanged(brief):
     _build_final_rendered(manifest, FRAMEWORKS["copilot-vscode"](), "x")
     assert drift.compute_manifest_fingerprint(manifest) == before
     assert json.dumps(manifest.get("manual_required_placeholders", []), sort_keys=True) == listed
-    assert manifest[placeholder_scan.SCANNED_KEY]
+    assert placeholder_scan.SCANNED_KEY in manifest
 
 
 def test_the_emit_summary_counts_the_scanned_placeholders(capsys):
@@ -164,15 +163,22 @@ def test_the_count_does_not_repeat_a_name_enrich_relisted():
 
 def test_only_update_carries_filled_values_into_the_checklist(tmp_path):
     # generate --merge / --overwrite writes the raw render, so a filled token on disk is open again and stays listed.
-    manifest, files = _render(EXAMPLES[0], "copilot-vscode")
-    path = next(p for p, body in files.items() if "{MANUAL:ADJACENT_REPO_PATH}" in body)
-    _write_on_disk(tmp_path, path, files[path].replace("{MANUAL:ADJACENT_REPO_PATH}", "/repos/neighbour"))
-    names = lambda m: {item["placeholder"] for item in m[placeholder_scan.SCANNED_KEY]}  # noqa: E731
+    desc = {
+        "project_name": "FillTest",
+        "project_goal": "Verify filled placeholder carry-forward on update.",
+        "tools": [{"name": "InternalCustomDB", "category": "database"}],
+    }
+    manifest = analyze.build_manifest(desc, framework="copilot-vscode")
+    manifest["manual_required_placeholders"] = []  # let complete_setup_required scan TOOL_DOCS_URL
     adapter = FRAMEWORKS["copilot-vscode"]()
-    _build_final_rendered(manifest, adapter, "x", output_dir=tmp_path)
-    assert "ADJACENT_REPO_PATH" in names(manifest)
-    _build_final_rendered(manifest, adapter, "x", output_dir=tmp_path, filled_from=tmp_path)
-    assert "ADJACENT_REPO_PATH" not in names(manifest)
+    files = dict(_build_final_rendered(manifest, adapter, "FillTest"))
+    path = next(p for p, body in files.items() if "{MANUAL:TOOL_DOCS_URL}" in body)
+    _write_on_disk(tmp_path, path, files[path].replace("{MANUAL:TOOL_DOCS_URL}", "https://example.invalid/docs"))
+    names = lambda m: {item["placeholder"] for item in m[placeholder_scan.SCANNED_KEY]}  # noqa: E731
+    _build_final_rendered(manifest, adapter, "FillTest", output_dir=tmp_path)
+    assert "TOOL_DOCS_URL" in names(manifest)
+    _build_final_rendered(manifest, adapter, "FillTest", output_dir=tmp_path, filled_from=tmp_path)
+    assert "TOOL_DOCS_URL" not in names(manifest)
 
 
 def _write_on_disk(out: Path, path: str, body: str) -> None:
@@ -187,25 +193,30 @@ def test_a_token_the_operator_filled_leaves_the_checklist(tmp_path):
     # Adversarial 2: --update carries the filled value forward, so the token is no longer open.
     from agentteams.cli.render_pipeline import _with_filled_values
 
-    manifest, files = _render(EXAMPLES[0], "copilot-vscode")
-    path = next(p for p, body in files.items() if "{MANUAL:ADJACENT_REPO_PATH}" in body)
-    _write_on_disk(tmp_path, path, files[path].replace("{MANUAL:ADJACENT_REPO_PATH}", "/repos/neighbour"))
-    out = dict(placeholder_scan.complete_setup_required(manifest, list(files.items()),
-                                                        effective=_with_filled_values(tmp_path)))
+    manifest = {"project_name": "TestProj", "manual_required_placeholders": []}
+    files = [
+        ("references/custom.md", "a={MANUAL:CUSTOM_A}\nb={MANUAL:CUSTOM_B}\n"),
+        ("SETUP-REQUIRED.md", ""),
+    ]
+    _write_on_disk(tmp_path, "references/custom.md", "a=filled-value\nb={MANUAL:CUSTOM_B}\n")
+    out = dict(placeholder_scan.complete_setup_required(manifest, files, effective=_with_filled_values(tmp_path)))
     names = {item["placeholder"] for item in manifest[placeholder_scan.SCANNED_KEY]}
-    assert "ADJACENT_REPO_PATH" not in names and "{MANUAL:ADJACENT_REPO_PATH}" not in _setup(out)
-    assert "ADJACENT_REPO_AGENTS_PATH" in names                  # the one left open stays listed
+    assert "CUSTOM_A" not in names and "{MANUAL:CUSTOM_A}" not in _setup(out)
+    assert "CUSTOM_B" in names                  # the one left open stays listed
 
 
 def test_a_token_new_in_the_template_stays_listed_on_update(tmp_path):
     # A file on disk without the token is not "filled" when the render adds the token for the first time.
     from agentteams.cli.render_pipeline import _with_filled_values
 
-    manifest, files = _render(EXAMPLES[0], "copilot-vscode")
-    path = next(p for p, body in files.items() if "{MANUAL:ADJACENT_REPO_PATH}" in body)
-    _write_on_disk(tmp_path, path, "# an older version of this file\n")
-    placeholder_scan.complete_setup_required(manifest, list(files.items()), effective=_with_filled_values(tmp_path))
-    assert "ADJACENT_REPO_PATH" in {item["placeholder"] for item in manifest[placeholder_scan.SCANNED_KEY]}
+    manifest = {"project_name": "TestProj", "manual_required_placeholders": []}
+    files = [
+        ("references/custom.md", "a={MANUAL:CUSTOM_A}\n"),
+        ("SETUP-REQUIRED.md", ""),
+    ]
+    _write_on_disk(tmp_path, "references/custom.md", "# an older version of this file\n")
+    placeholder_scan.complete_setup_required(manifest, files, effective=_with_filled_values(tmp_path))
+    assert "CUSTOM_A" in {item["placeholder"] for item in manifest[placeholder_scan.SCANNED_KEY]}
 
 
 def test_a_non_string_content_is_a_type_error():

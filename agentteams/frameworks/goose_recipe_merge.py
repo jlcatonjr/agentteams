@@ -29,6 +29,7 @@ Stdlib only; the codebase intentionally hand-parses YAML (see ``goose.py``).
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from agentteams.frameworks.goose_recipe_validate import _validate_recipe_yaml
 
@@ -372,6 +373,157 @@ def _key_span(lines: list[str], key_re: re.Pattern[str]) -> tuple[int, int] | No
     return k, end
 
 
+def _grant_map(extensions: list[dict[str, Any]] | None) -> dict[str, list[str] | None]:
+    """Map each extension name to its ``available_tools`` allowlist, merging duplicates conservatively."""
+    out: dict[str, list[str] | None] = {}
+    for item in extensions or []:
+        if not (isinstance(item, dict) and item.get("name")):
+            continue
+        name = str(item["name"])
+        avail = item.get("available_tools")
+        if name not in out:
+            out[name] = list(avail) if avail is not None else None
+        elif out[name] is not None:
+            out[name] = None if avail is None else list(dict.fromkeys([*out[name], *avail]))
+    return out
+
+
+def goose_declared_exceeded(
+    ext_list: list[dict[str, Any]],
+    declared: frozenset[str],
+    operator_ext_names: frozenset[str] = frozenset(),
+) -> list[str]:
+    """Return problems where *ext_list* exceeds *declared* tools (including ``agentteams_readfs`` allowlist)."""
+    from agentteams.audit_agent_contract import _goose_exceeded
+    from agentteams.frameworks.goose_tool_scoping import READFS_NAME, READFS_TOOLS
+
+    exceeded = _goose_exceeded(ext_list, declared, operator_ext_names)
+    grants = _grant_map(ext_list)
+    if READFS_NAME in grants:
+        rfs_tools = grants[READFS_NAME]
+        extra_rfs = sorted(set(READFS_TOOLS) if rfs_tools is None else set(rfs_tools) - set(READFS_TOOLS))
+        if extra_rfs:
+            exceeded.append(f"{READFS_NAME} {', '.join(extra_rfs)}")
+    return exceeded
+
+
+def _extension_refusals(
+    old_list: list[dict[str, Any]] | None,
+    new_list: list[dict[str, Any]] | None,
+    old_declared: frozenset[str] | None,
+) -> list[str]:
+    """Return refusal notices when *new_list* widens *old_list* or exceeds *old_declared*."""
+    from agentteams.audit_agent_contract import _GOOSE_OPERATOR_TYPES
+    from agentteams.frameworks.goose_recipe_read import UNPARSED
+    from agentteams.frameworks.goose_tool_scoping import DISABLED, READFS_NAME
+
+    if new_list is None:
+        if old_list is not None:
+            return [
+                "extensions: refused to replace parsed extensions with fail-open (empty/null) extensions on "
+                "--update --merge; kept on-disk extensions (use --overwrite to replace)"
+            ]
+        return []
+    if any(isinstance(item, dict) and item.get("name") == UNPARSED for item in new_list):
+        return [
+            "extensions: refused to replace extensions with unrecognised shape on --update --merge; "
+            "kept on-disk extensions (use --overwrite to replace)"
+        ]
+
+    old_grants = _grant_map(old_list)
+    new_grants = _grant_map(new_list)
+    refusals: list[str] = []
+
+    widened = [
+        name for name, old_tools in old_grants.items()
+        if old_tools is not None and name in new_grants and new_grants[name] is None
+    ]
+    if widened:
+        refusals.append(
+            f"extensions: refused to widen scoped tool grants ({', '.join(widened)}) to unscoped on "
+            "--update --merge; kept on-disk extensions (use --overwrite to replace)"
+        )
+    if READFS_NAME in old_grants and READFS_NAME not in new_grants:
+        refusals.append(
+            "extensions: refused to drop agentteams_readfs on --update --merge; "
+            "kept on-disk extensions (use --overwrite to replace)"
+        )
+
+    if old_declared is not None:
+        old_operator = frozenset(
+            str(item["name"])
+            for item in (old_list or [])
+            if isinstance(item, dict)
+            and item.get("name")
+            and item["name"] != READFS_NAME
+            and item.get("type") in _GOOSE_OPERATOR_TYPES
+        )
+        exceeded = goose_declared_exceeded(new_list, old_declared, old_operator)
+        if exceeded:
+            refusals.append(
+                f"extensions: refused to widen grants beyond declared tools "
+                f"({', '.join(sorted(old_declared)) or 'none'}) on --update --merge ({'; '.join(exceeded)}); "
+                "kept on-disk extensions (use --overwrite to replace)"
+            )
+
+    if old_list is not None:
+        was_unscoped_dev = ("developer" in old_grants and old_grants["developer"] is None) or (
+            UNPARSED in old_grants
+        )
+        added_exts: list[str] = []
+        added_tools: list[str] = []
+        for name, new_tools in new_grants.items():
+            if name in old_grants:
+                old_tools = old_grants[name]
+                if old_tools is not None and new_tools is not None:
+                    extra = [t for t in new_tools if t not in old_tools and t != DISABLED]
+                    if extra:
+                        added_tools.append(f"{name} ({', '.join(extra)})")
+            elif name == "analyze" and new_tools == [DISABLED]:
+                continue
+            elif name == READFS_NAME and was_unscoped_dev:
+                continue
+            else:
+                added_exts.append(name)
+        if added_exts:
+            refusals.append(
+                f"extensions: refused to add extension(s) ({', '.join(sorted(added_exts))}) not present in "
+                "the base recipe on --update --merge; kept on-disk extensions (use --overwrite to replace)"
+            )
+        if added_tools:
+            refusals.append(
+                f"extensions: refused to add tool(s) ({'; '.join(added_tools)}) not present in "
+                "the base recipe on --update --merge; kept on-disk extensions (use --overwrite to replace)"
+            )
+
+    return refusals
+
+
+def _sync_declared_marker(
+    text: str,
+    old_declared: frozenset[str] | None,
+    new_declared: frozenset[str] | None,
+) -> str:
+    """Keep ``# agentteams-declared-tools:`` aligned on accepted upgrades or strict narrowings (never widen)."""
+    from agentteams.frameworks.goose_tool_scoping import DECLARED_MARKER
+
+    if new_declared is None:
+        return text
+    if old_declared is None:
+        line = f"{DECLARED_MARKER} {', '.join(sorted(new_declared)) or 'none'}\n"
+        return re.sub(r"^(extensions\s*:)", line + r"\1", text, count=1, flags=re.MULTILINE)
+    if new_declared < old_declared:
+        line = f"{DECLARED_MARKER} {', '.join(sorted(new_declared)) or 'none'}"
+        return re.sub(
+            rf"^{re.escape(DECLARED_MARKER)}[ \t]*.*$",
+            line,
+            text,
+            count=1,
+            flags=re.MULTILINE,
+        )
+    return text
+
+
 def reconcile_extensions(fresh: str, merged: str) -> tuple[str, list[str]]:
     """Make *merged*'s top-level ``extensions`` span match *fresh*'s (the recipe's tool grants follow the template).
 
@@ -392,6 +544,7 @@ def reconcile_extensions(fresh: str, merged: str) -> tuple[str, list[str]]:
         Nothing: an unrecognised shape is reported as a notice, never raised.
     """
     from agentteams.frameworks.goose_recipe_read import recipe_extension_grants
+    from agentteams.frameworks.goose_tool_scoping import declared_from_marker
 
     if not (is_goose_recipe(fresh) and is_goose_recipe(merged)):
         return merged, []
@@ -406,12 +559,24 @@ def reconcile_extensions(fresh: str, merged: str) -> tuple[str, list[str]]:
     old_block = merged_lines[disk_span[0]:disk_span[1]] if disk_span else []
     if new_block == old_block:
         return merged, []
+    # Refuse silent widening or readfs removal on --update --merge: never add an extension or tool
+    # that the base recipe lacked, never widen grants beyond the recipe's declared tools, never widen
+    # a scoped grant to unscoped, and never drop agentteams_readfs (use --overwrite to replace).
+    old_list = recipe_extension_grants(merged)
+    new_list = recipe_extension_grants(fresh)
+    old_declared = declared_from_marker(merged)
+    new_declared = declared_from_marker(fresh)
+    refusals = _extension_refusals(old_list, new_list, old_declared)
+    if refusals:
+        return merged, refusals
+    old_grants = _grant_map(old_list)
     if disk_span is None:
         anchor = next((i for i, ln in enumerate(merged_lines) if _INSTRUCTIONS_RE.match(ln)), len(merged_lines))
         out_lines = merged_lines[:anchor] + new_block + merged_lines[anchor:]
     else:
         out_lines = merged_lines[:disk_span[0]] + new_block + merged_lines[disk_span[1]:]
     text = "\n".join(out_lines).rstrip("\n") + "\n"
+    text = _sync_declared_marker(text, old_declared, new_declared)
     if recipe_extension_grants(text) != recipe_extension_grants(fresh):
         return merged, ["extensions: reconcile rolled back — the result did not reproduce the template's grants; "
                         "left unchanged — review the recipe's tool grants"]
@@ -419,12 +584,85 @@ def reconcile_extensions(fresh: str, merged: str) -> tuple[str, list[str]]:
     introduced = [v for v in _validate_recipe_yaml(text) if v not in before]
     if introduced:
         return merged, [f"extensions: reconcile rolled back — it would introduce {introduced}; left unchanged"]
-    old = {str(g.get("name")): g.get("available_tools") for g in (recipe_extension_grants(merged) or [])}
-    new = {str(g.get("name")): g.get("available_tools") for g in (recipe_extension_grants(text) or [])}
-    changes = ([f"added {n}" for n in new if n not in old] + [f"removed {n}" for n in old if n not in new]
-               + [f"{n} tools {old[n]} -> {new[n]}" for n in new if n in old and old[n] != new[n]])
+    new = _grant_map(recipe_extension_grants(text))
+    changes = ([f"added {n}" for n in new if n not in old_grants]
+               + [f"removed {n}" for n in old_grants if n not in new]
+               + [f"{n} tools {old_grants[n]} -> {new[n]}"
+                  for n in new if n in old_grants and old_grants[n] != new[n]])
     return text, [f"extensions: aligned with the template ({'; '.join(changes) or 'entries regenerated'})"]
 
 
-__all__ = ["SUB_RECIPES_MANAGED_COMMENT", "is_goose_recipe", "reconcile_extensions", "reconcile_sub_recipes",
+def preserve_goose_recipe_grants(existing: str, fresh: str) -> tuple[str, list[str]]:
+    """Preserve stricter on-disk grants/declared-tools when full-replacing an unfenced Goose recipe.
+
+    Mirrors :func:`reconcile_extensions` for recipes that reach the machine-managed
+    merge-overwrite path (because neither on-disk nor fresh carries ``AGENTTEAMS`` fences, e.g.
+    ``team-builder.yaml``). Never widens on-disk extensions or ``# agentteams-declared-tools:``.
+    """
+    from agentteams.frameworks.goose_recipe_read import recipe_extension_grants
+    from agentteams.frameworks.goose_tool_scoping import DECLARED_MARKER, declared_from_marker
+
+    if not (is_goose_recipe(existing) and is_goose_recipe(fresh)):
+        return fresh, []
+    old_list = recipe_extension_grants(existing)
+    new_list = recipe_extension_grants(fresh)
+    old_declared = declared_from_marker(existing)
+    new_declared = declared_from_marker(fresh)
+    _reconciled, notices = reconcile_extensions(fresh, existing)
+    if new_list is None and old_list is not None:
+        notices = [
+            "extensions: refused to replace parsed extensions with fail-open (missing/empty/null) extensions on "
+            "--update --merge; kept on-disk extensions (use --overwrite to replace)"
+        ]
+    declared_widened = old_declared is not None and (new_declared is None or not (new_declared <= old_declared))
+    ext_refused = any(
+        n.startswith(("extensions: refused", "extensions: not reconcilable", "extensions: reconcile rolled back"))
+        for n in notices
+    )
+    if not ext_refused and not declared_widened:
+        return fresh, []
+    if not ext_refused and declared_widened:
+        out = re.sub(rf"^{re.escape(DECLARED_MARKER)}[^\n]*\n?", "", fresh, flags=re.MULTILINE)
+        line = f"{DECLARED_MARKER} {', '.join(sorted(old_declared)) or 'none'}\n"
+        out = re.sub(r"^(extensions\s*:)", line + r"\1", out, count=1, flags=re.MULTILINE)
+        if declared_from_marker(out) != old_declared:
+            return existing, [
+                f"extensions: refused to widen declared tools ({', '.join(sorted(old_declared)) or 'none'}) on --update --merge"
+            ]
+        return out, [
+            f"extensions: kept declared tools ({', '.join(sorted(old_declared)) or 'none'}) on --update --merge"
+        ]
+
+    existing_lines, fresh_lines = existing.splitlines(), fresh.splitlines()
+    try:
+        disk_span, fresh_span = _key_span(existing_lines, _EXT_KEY_RE), _key_span(fresh_lines, _EXT_KEY_RE)
+    except _Unrecognised:
+        return existing, notices
+    if disk_span is None:
+        return existing, notices
+
+    old_block = existing_lines[disk_span[0]:disk_span[1]]
+    if fresh_span is None:
+        anchor = next((i for i, ln in enumerate(fresh_lines) if _INSTRUCTIONS_RE.match(ln)), len(fresh_lines))
+        out_lines = fresh_lines[:anchor] + old_block + fresh_lines[anchor:]
+    else:
+        out_lines = fresh_lines[:fresh_span[0]] + old_block + fresh_lines[fresh_span[1]:]
+    out = "\n".join(out_lines).rstrip("\n") + "\n"
+    out = re.sub(rf"^{re.escape(DECLARED_MARKER)}[^\n]*\n?", "", out, flags=re.MULTILINE)
+    if old_declared is not None:
+        line = f"{DECLARED_MARKER} {', '.join(sorted(old_declared)) or 'none'}\n"
+        out = re.sub(r"^(extensions\s*:)", line + r"\1", out, count=1, flags=re.MULTILINE)
+    if (
+        recipe_extension_grants(out) != old_list
+        or declared_from_marker(out) != old_declared
+    ):
+        return existing, notices
+    before = set(_validate_recipe_yaml(existing))
+    if [v for v in _validate_recipe_yaml(out) if v not in before]:
+        return existing, notices
+    return out, notices
+
+
+__all__ = ["SUB_RECIPES_MANAGED_COMMENT", "goose_declared_exceeded", "is_goose_recipe",
+           "preserve_goose_recipe_grants", "reconcile_extensions", "reconcile_sub_recipes",
            "repair_misplaced_sections", "repair_stranded_markers"]

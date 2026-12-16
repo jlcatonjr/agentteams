@@ -1,0 +1,8 @@
+{
+  "patch_id": "760cafa83e00c39c834a25c5e62c1beb9ac131cf",
+  "commit": "bf889d185f59817230d6b383e1b468fc55e901b2",
+  "subject": "feat(coord): add cross-provider 3h/5m stale-session watchdog with clock reset and update API docs",
+  "impact": "1 modules added, 3 symbols added, 2 symbols changed, 3 cli added",
+  "note": "v1.6.0 release-prep review: all 20 API-affecting commits since v1.5.6 (coord R1-R5, multi-IDE overlays/dashboard, coord_ack completion notify, decision-log --include-prev-digest, Protocol v2 Phase A P1-P3, persistent task-owner routing P5, 3h/5m stale-session watchdog, and post-production validator) are additive/backward-compatible and verified by pytest + post-production validation.",
+  "recorded_at": "2026-12-15T15:29:17Z"
+}

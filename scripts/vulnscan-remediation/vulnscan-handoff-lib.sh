@@ -9,9 +9,10 @@
 #   MANAGER_TEAM_DIR      that team's directory (default: $HOME/$MANAGER_TEAM); its sandbox/confine-run.sh is the
 #                         fallback confinement launcher
 
-PY="$HOME/.local/pipx/venvs/agentteams/bin/python"      # the interpreter the launchd job runs
+VULNSCAN_VENV="${AGENTTEAMS_VULNSCAN_VENV:-$HOME/.local/pipx/venvs/agentteams-vulnscan}"
+PY="$VULNSCAN_VENV/bin/python"      # the interpreter the launchd job runs
 . "$(dirname "${BASH_SOURCE[0]}")/vulnscan-git-lib.sh"   # GIT_HARDENING, hgit, hgit_net, git_config_refusal
-AT="$HOME/.local/pipx/venvs/agentteams/bin/agentteams"   # same install's agentteams CLI
+AT="$VULNSCAN_VENV/bin/agentteams"   # same install's agentteams CLI
 VS=("$PY" -P -m agentteams.vulnscan)
 CFG_DIR="${AGENTTEAMS_VULNSCAN_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/agentteams}"
 STATE_DIR="${AGENTTEAMS_VULNSCAN_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/agentteams/vulnscan}"

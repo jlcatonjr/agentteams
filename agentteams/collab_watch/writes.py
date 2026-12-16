@@ -4,8 +4,9 @@
   :func:`agentteams.collab_watch.outputs.file_tracking_issue`, which first checks the target, the daily cap and
   the agent session.
 * :func:`post_comment` posts a notice draft (``gh {pr|issue} comment N --repo OWNER/REPO --body-file -``), with the
-  body on stdin from the exact bytes the sender checked: no file is read between the check and the post. Its only
-  caller is :func:`agentteams.collab_watch.send.send_draft`, after the operator's clearance is spent.
+  body on stdin from the exact bytes the sender checked: no file is read between the check and the post. Its callers
+  are :func:`agentteams.collab_watch.send.send_draft`, after the operator's clearance is spent, and the unattended
+  poster :func:`agentteams.collab_watch.publish.publish_run`, after its checks pass and its caps are raised.
 
 Both run gh by its resolved absolute path after :func:`agentteams.collab_watch.proc.check_executable`, with
 :meth:`~agentteams.collab_watch.fetch.GhBackend.run_env` (``GH_PROMPT_DISABLED=1``, never ``GH_DEBUG``). Every read

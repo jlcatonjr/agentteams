@@ -26,6 +26,8 @@ ALLOWED_HOSTS: frozenset[str] = frozenset({
     "nodejs.org",       # dist/index.json: per-release `security` flag
     "endoflife.date",   # runtime release cycles and EOL dates
     "www.php.net",      # releases JSON: per-release `security` tag
+    "www.cisa.gov",     # CISA Known Exploited Vulnerabilities (KEV) catalog
+    "api.first.org",    # FIRST EPSS exploitation probability scores
 })
 
 #: (min_bytes, max_bytes) per host.
@@ -35,6 +37,8 @@ SIZE_BOUNDS: dict[str, tuple[int, int]] = {
     "nodejs.org": (64, 8 * 1024 * 1024),
     "endoflife.date": (2, 4 * 1024 * 1024),
     "www.php.net": (2, 4 * 1024 * 1024),
+    "www.cisa.gov": (64, 16 * 1024 * 1024),
+    "api.first.org": (2, 8 * 1024 * 1024),
 }
 
 #: PyPI's JSON API root (``<root>/<name>/json``, ``<root>/<name>/<version>/json``); the one copy.

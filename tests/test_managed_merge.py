@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from tests._trust_root_helpers import commit_main
+
 from agentteams.cli import decision_log as dl
 from agentteams.cli import dev_merge as dm
 from agentteams.cli import managed_merge as mm
@@ -80,6 +82,7 @@ def _write(root: Path, doc: dict) -> Path:
     path = root / mm.AUTH_FILE_REL
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(doc, indent=2))
+    commit_main(root)
     return path
 
 
@@ -251,6 +254,8 @@ def test_the_operator_signs_the_file_in_place(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(ops, "_signing_preflight", lambda *_a, **_k: (str(keyfile), False))
     monkeypatch.setattr(ops, "_confirm", lambda *_a, **_k: True)
     assert mm.sign_file(path, team) == 0
+    assert "differs from the default branch" in (_load(root, team).problem or "")  # signed, not yet merged
+    commit_main(root)
     assert _load(root, team).problem is None
 
 
@@ -593,7 +598,9 @@ def test_a_retracted_halt_voids_an_older_pass(tmp_path, capsys) -> None:
     _log(team, _row(mm.FAMILY, verdict="HALT", stamp="2026-11-14"), _retraction(mm.FAMILY, stamp="2026-11-15"))
     assert _verify(root, team, _FakeGh()) == 2
     assert "#616" in capsys.readouterr().err
-    _pass(team)   # negative control: a PASS recorded after the retraction verifies
+    # negative control: a PASS recorded after the retraction verifies (a later timestamp: an identical row would be a
+    # repeated decision row, which the gate refuses)
+    _pass(team, recorded=-timedelta(minutes=30))
     assert _verify(root, team, _FakeGh()) == 0
 
 

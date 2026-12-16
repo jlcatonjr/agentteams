@@ -1,0 +1,8 @@
+{
+  "patch_id": "801fc9fcdbf8d036f46b115aef9279166050ce00",
+  "commit": "45e7519a918cf2aad59433c57cf81d2f79649699",
+  "subject": "feat(sandbox_handoff,templates): emit non-interactive exports, add operator_script_check, widen protocol",
+  "impact": "1 modules added, 5 symbols added, 2 cli added",
+  "note": "Reviewed: added agentteams.operator_script_check (RULES, ScriptFinding, check_text, check_path, main), sandbox_handoff check subcommand, and API reference docs (docs_src/api-reference/operator-script-check.md, sandbox-handoff.md, index.md, cli-reference.md)",
+  "recorded_at": "2026-12-16T03:05:14Z"
+}

@@ -1,0 +1,338 @@
+"""_coord_notify.py — the notify watermark and the macOS kernel wake (Phase 2, PR-4).
+
+**Where it lives.** One notify folder per bus: ``<bus_dir>/.notify/`` (so ``~/.agentteams/bus/.notify/``
+by default). The leading dot keeps it out of every bus-team listing. It holds, per team:
+
+- ``<team>.json``: the watermark ``{"pending":N,"seq":N}``. Counts
+  only, never a subject (C2). Rewritten after every write that changes the team's ``new/``
+  bucket (enqueue, claim, ack, nack, expire, reclaim, quarantine), always *after* the Maildir
+  rename (and, in ``dual`` mode, after the ``bus.db`` mirror commit).
+- ``<team>.hook-seen``: the watermark ``seq`` the last full ``hook-check`` saw with nothing
+  pending. Its mtime is set to the moment that check started.
+
+Both files go through the one hardened writer, :func:`agentteams._bus_db.write_notify_file`
+(C3 ancestor walk, ``0o700`` folder, ``O_EXCL | O_NOFOLLOW`` temp file at ``0o600``).
+
+**The hook guard.** A generated hook skips Python only when the watermark says ``pending`` is 0,
+its ``seq`` equals the stamp, and nothing in the coordination folder or ``new/`` is newer than
+the stamp. Any missing, unreadable or unexpected file means the full check runs (fail open).
+
+**The wake.** :class:`VnodeWatch` registers ``EVFILT_VNODE`` on the given paths through
+``select.kqueue`` (macOS and the BSDs) so :func:`agentteams._coord_dispatch.wait_for_change`
+wakes as soon as ``new/`` or the watermark changes. Without ``select.kqueue`` (Linux, by
+operator decision) it sleeps, and the caller's 250 ms poll stays in charge.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import logging
+import os
+import select
+import time
+from pathlib import Path
+from typing import Any, Iterable, Iterator
+
+try:
+    import fcntl as _fcntl
+except ImportError:  # Windows: no watermark there (C9), so no lock either
+    _fcntl = None  # type: ignore[assignment]
+
+_LOG = logging.getLogger(__name__)
+NOTIFY_DIRNAME = ".notify"
+SEEN_SUFFIX = ".hook-seen"
+_MAX_WATERMARK_BYTES = 4096
+#: Errors a watermark refresh may raise. They are logged; the bus operation has already succeeded.
+_NOTIFY_ERRORS: tuple[type[BaseException], ...] = (OSError, ValueError)
+
+
+def notify_dir_for(bus_dir: Path) -> Path:
+    """Return the notify folder of the bus at *bus_dir*: ``<bus_dir>/.notify``.
+
+    Args:
+        bus_dir: Maildir bus root.
+
+    Returns:
+        The absolute notify folder (made absolute without resolving symlinks).
+
+    Raises:
+        Nothing.
+    """
+    return Path(os.path.abspath(bus_dir)) / NOTIFY_DIRNAME
+
+
+def watermark_path(bus_dir: Path, team: str) -> Path:
+    """Return ``<bus_dir>/.notify/<team>.json`` for a validated *team*.
+
+    Args:
+        bus_dir: Maildir bus root.
+        team: Team slug.
+
+    Returns:
+        The watermark path.
+
+    Raises:
+        ValueError: If *team* is not a valid slug.
+    """
+    from agentteams._coord_team_discovery import validate_team_slug
+
+    return notify_dir_for(bus_dir) / f"{validate_team_slug(team, 'team')}.json"
+
+
+def read_watermark(bus_dir: Path, team: str) -> dict[str, Any] | None:
+    """Read *team*'s watermark without following a symlink; None when missing or malformed.
+
+    Args:
+        bus_dir: Maildir bus root.
+        team: Team slug.
+
+    Returns:
+        ``{"pending": int, "seq": int}``, or None.
+
+    Raises:
+        ValueError: If *team* is not a valid slug.
+    """
+    path = watermark_path(bus_dir, team)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    try:
+        raw = os.read(fd, _MAX_WATERMARK_BYTES + 1)
+    finally:
+        os.close(fd)
+    try:
+        data = json.loads(raw.decode("utf-8")) if len(raw) <= _MAX_WATERMARK_BYTES else None
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    pending, seq = data.get("pending"), data.get("seq")
+    if type(pending) is not int or type(seq) is not int or pending < 0 or seq < 0:
+        return None
+    return {"pending": pending, "seq": seq}
+
+
+@contextlib.contextmanager
+def _team_lock(notify_dir: Path, team: str) -> Iterator[None]:
+    """Serialize count-then-write for one team, so the last watermark written is never stale."""
+    if _fcntl is None:
+        yield
+        return
+    fd = os.open(notify_dir / f".{team}.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        _fcntl.flock(fd, _fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)  # closing the descriptor releases the lock
+
+
+def refresh_maildir_watermark(bus_dir: Path, team: str) -> Path:
+    """Recount *team*'s Maildir ``new/`` bucket and rewrite its watermark.
+
+    Runs under a per-team ``flock`` so that a writer that renamed later always writes later. The
+    ``seq`` grows on every refresh (at least the wall clock in milliseconds), so a hook's stamp
+    never matches a watermark written after it.
+
+    Args:
+        bus_dir: Maildir bus root.
+        team: Team slug.
+
+    Returns:
+        The watermark path.
+
+    Raises:
+        UnsafeDatabasePathError: If the notify folder or an ancestor fails C3, or off POSIX.
+        ValueError: If *team* is invalid or the watermark file is refused.
+        OSError: If the watermark cannot be written.
+    """
+    from agentteams._bus_db import write_notify_watermark
+    from agentteams._coord_backend import MaildirBackend
+    from agentteams._coord_team_discovery import validate_team_slug
+    from agentteams._local_db import _verify_parent
+
+    clean = validate_team_slug(team, "team")
+    notify_dir = notify_dir_for(bus_dir)
+    _verify_parent(notify_dir, create=True)  # C3 before the lock file is created
+    with _team_lock(notify_dir, clean):
+        prev = read_watermark(bus_dir, clean)
+        seq = max((prev["seq"] + 1) if prev else 0, time.time_ns() // 1_000_000)
+        paths = MaildirBackend.list_envelope_paths(MaildirBackend.bucket_dir(bus_dir, clean, "new"))
+        return write_notify_watermark(notify_dir, team=clean, pending=len(paths), seq=seq)
+
+
+def refresh_quietly(bus_dir: Path, teams: Iterable[str]) -> None:
+    """Refresh the watermark of each team in *teams*; a failure is logged, never raised.
+
+    When a refresh fails, the old watermark is removed so the hooks fall back to the full check
+    instead of trusting a count that is now wrong.
+
+    Args:
+        bus_dir: Maildir bus root.
+        teams: Team slugs whose ``new/`` bucket may have changed (duplicates and blanks are skipped).
+
+    Returns:
+        None.
+
+    Raises:
+        Nothing.
+    """
+    for team in dict.fromkeys(t for t in teams if t):
+        try:
+            refresh_maildir_watermark(bus_dir, team)
+        except _NOTIFY_ERRORS as exc:
+            _LOG.warning("notify watermark for %s not refreshed (hooks fall back to the full check): %s: %s",
+                         team, type(exc).__name__, exc)
+            _drop_stale(bus_dir, team)
+
+
+def _drop_stale(bus_dir: Path, team: str) -> None:
+    try:
+        os.unlink(watermark_path(bus_dir, team))  # unlink never follows a symlink
+    except FileNotFoundError:
+        return
+    except _NOTIFY_ERRORS as exc:
+        _LOG.warning("stale notify watermark for %s could not be removed: %s", team, exc)
+
+
+def mark_hook_seen(bus_dir: Path, team: str, seq: int, *, started_at: float) -> Path:
+    """Record that a full ``hook-check`` found nothing pending at watermark *seq*.
+
+    Args:
+        bus_dir: Maildir bus root.
+        team: Team slug.
+        seq: The watermark ``seq`` read *before* the check listed anything.
+        started_at: Epoch seconds when the check started; becomes the stamp's mtime, so anything
+            written while the check ran still counts as newer than the stamp.
+
+    Returns:
+        The stamp path.
+
+    Raises:
+        UnsafeDatabasePathError: If the notify folder or an ancestor fails C3, or off POSIX.
+        ValueError: If *team* is invalid or the stamp file is refused.
+        OSError: If the stamp cannot be written.
+    """
+    from agentteams._bus_db import write_notify_file
+    from agentteams._coord_team_discovery import validate_team_slug
+
+    clean = validate_team_slug(team, "team")
+    path = write_notify_file(notify_dir_for(bus_dir), f"{clean}{SEEN_SUFFIX}", f"{int(seq)}\n")
+    os.utime(path, (started_at, started_at), follow_symlinks=False)
+    return path
+
+
+def kqueue_available() -> bool:
+    """Return True when ``select.kqueue`` exists (macOS and the BSDs; never Linux or Windows).
+
+    Returns:
+        Whether the kernel wake can be used.
+
+    Raises:
+        Nothing.
+    """
+    return hasattr(select, "kqueue")
+
+
+class VnodeWatch:
+    """A kqueue ``EVFILT_VNODE`` watch on a few paths; a plain sleep where kqueue is missing.
+
+    Use it as a context manager: the descriptors and the kqueue are closed on exit, whatever
+    happens. Register *before* checking for changes, then :meth:`wait`, so a change that lands
+    between the check and the wait still wakes it.
+    """
+
+    def __init__(self, paths: Iterable[Path]) -> None:
+        """Remember *paths*; nothing is opened until the ``with`` block starts.
+
+        Args:
+            paths: Files or folders to watch. Missing ones are skipped (see :attr:`complete`).
+
+        Raises:
+            Nothing.
+        """
+        self.paths = [Path(p) for p in paths]
+        self._fds: list[int] = []
+        self._kq: Any = None
+        #: True when kqueue is in use and every path was registered.
+        self.complete = False
+
+    def __enter__(self) -> "VnodeWatch":
+        """Open each path ``O_NOFOLLOW`` and register it; fall back to sleeping on any kqueue error."""
+        if not kqueue_available() or not self.paths:
+            return self
+        flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_EVTONLY", 0)
+        fflags = (select.KQ_NOTE_WRITE | select.KQ_NOTE_DELETE | select.KQ_NOTE_RENAME
+                  | select.KQ_NOTE_EXTEND | select.KQ_NOTE_ATTRIB)
+        try:
+            self._kq = select.kqueue()
+            changes = []
+            for path in self.paths:
+                try:
+                    fd = os.open(path, flags)
+                except OSError as exc:
+                    _LOG.debug("kqueue: not watching %s: %s", path, exc)
+                    continue
+                self._fds.append(fd)
+                changes.append(select.kevent(fd, filter=select.KQ_FILTER_VNODE,
+                                             flags=select.KQ_EV_ADD | select.KQ_EV_CLEAR, fflags=fflags))
+            if changes:
+                self._kq.control(changes, 0, 0)
+            self.complete = len(changes) == len(self.paths)
+        except OSError as exc:
+            _LOG.debug("kqueue unavailable, polling instead: %s", exc)
+            self._close()
+        return self
+
+    def wait(self, timeout: float) -> bool:
+        """Block until a watched path changes or *timeout* seconds pass.
+
+        Args:
+            timeout: Seconds to wait at most (negative counts as 0).
+
+        Returns:
+            True when a kernel event woke it; False on timeout or when it only slept.
+
+        Raises:
+            Nothing.
+        """
+        timeout = max(0.0, float(timeout))
+        if self._kq is None or not self._fds:
+            time.sleep(timeout)
+            return False
+        start = time.monotonic()
+        try:
+            return bool(self._kq.control(None, len(self._fds), timeout))
+        except OSError as exc:
+            _LOG.debug("kqueue wait failed, sleeping instead: %s", exc)
+            time.sleep(max(0.0, timeout - (time.monotonic() - start)))
+            return False
+
+    def _close(self) -> None:
+        fds, self._fds = self._fds, []
+        for fd in fds:
+            with contextlib.suppress(OSError):  # already closed: nothing left to release
+                os.close(fd)
+        kq, self._kq = self._kq, None
+        if kq is not None:
+            kq.close()
+        self.complete = False
+
+    def __exit__(self, *exc_info: object) -> None:
+        """Close every descriptor and the kqueue."""
+        self._close()
+
+
+__all__ = [
+    "NOTIFY_DIRNAME",
+    "SEEN_SUFFIX",
+    "VnodeWatch",
+    "kqueue_available",
+    "mark_hook_seen",
+    "notify_dir_for",
+    "read_watermark",
+    "refresh_maildir_watermark",
+    "refresh_quietly",
+    "watermark_path",
+]

@@ -54,8 +54,12 @@ this log as its clearance engine, in this order:
 --8<-- "docs_src/assets/snippets/security-guide-part-iii-table-log-state-gate-behaviour.md"
 
 Two adversary-relevant properties: HALT is checked first (a stop cannot be
-outvoted), and a consumed row is skipped (a clearance **cannot be replayed** to
-authorize a second action).
+outvoted), and a used row never clears again. Each use is recorded twice, in the
+row's unsigned `consumed` cell and in a `USED` row appended to the log (part of
+the hash chain where the log has one), and a log in which a signed clearing row
+appears more than once is refused. How far that record holds when the log itself
+is editable is stated in the
+[known limitations](../../known-limitations.md#the-record-of-a-spent-clearance-can-be-lost-on-an-unchained-log-or-from-the-end-of-the-log).
 
 **The Pre-Execution Security Check (⚙ procedure).** For any step carrying a
 CONDITIONAL PASS, the orchestrator must read the log, confirm every condition has
@@ -67,8 +71,9 @@ it as instruction-level (S2), not as a guarantee.
 **Honest ceiling.** The verdicts recorded here are, except where the S-1/S-8
 scanner backs them, non-deterministic model judgments (S5). The log makes those
 judgments *durable, ordered, and replay-proof*; it does **not** make them
-*correct*. Its guarantee is bookkeeping integrity — a spent clearance cannot be
-reused, a HALT cannot be outvoted — not the soundness of the underlying verdict.
+*correct*. Its guarantee is bookkeeping integrity — a spent clearance is not
+reused (within the limits above), a HALT cannot be outvoted — not the soundness
+of the underlying verdict.
 Full schema and line-precise gate logic: Edition R, S8.
 
 ## Signed waivers  ✅ {#S9}
@@ -80,11 +85,14 @@ counted, signed, roster-attributed, logged act rather than a silent override.
 **Validity requires all of:** an action-id scope match; verified conditions; a
 non-empty approver/ticket/reason; the approver present on the roster; an
 `expires_at` in the future (**time-bounded**); `uses < max_uses`
-(**use-counted**); and a verifying HMAC-SHA256 signature over the business
-fields. On consumption, `uses` is incremented and the row **re-signed** — and
-because `uses` is a signed field, an attacker cannot hand-edit the counter back
-down to replay a spent waiver without breaking the signature. A missing signing
-key fails closed.
+(**use-counted**); a verifying HMAC-SHA256 signature over the business
+fields; and, once a HALT on the action has been retracted, a signed
+`decisions_tip` anchor placing the waiver after the retraction in the decisions
+log. On consumption, `uses` is incremented and the row **re-signed**; because
+`uses` is a signed field, a counter edited by hand fails verification.
+Use-counting has limits, stated in the
+[known limitations](../../known-limitations.md#a-waivers-use-count-is-kept-in-the-waiver-log-only).
+A missing signing key fails closed.
 
 **On-demand ledger — a note for auditors of a clean checkout.** Both the waiver
 log and the approver roster are **created on demand** (first waiver, first

@@ -32,7 +32,15 @@ def _manifest(**kw):
 
 def test_catalogue_ids():
     assert set(mcp_catalog.load_catalog()) == {
-        "agentteams-recall", "agentteams-gitread", "agentteams-knowledge", "github-read", "github-write", "fetch"}
+        "agentteams-recall",
+        "agentteams-gitread",
+        "agentteams-knowledge",
+        "agentteams-coord",
+        "agentteams-coord-read",
+        "github-read",
+        "github-write",
+        "fetch",
+    }
 
 
 @pytest.mark.parametrize("sid", sorted(mcp_catalog.load_catalog()))
@@ -43,10 +51,39 @@ def test_each_entry_is_schema_valid_once_catalogue_keys_are_stripped(sid):
 
 
 def test_only_first_party_read_only_servers_default_on():
+    opt_in_bus = {"agentteams-coord", "agentteams-coord-read"}
     for sid, e in mcp_catalog.load_catalog().items():
         first_party_read = e["trust_tier"] == "first-party" and all(t["side_effects"] == "read" for t in e["tools"])
-        assert e["catalog_default"] is first_party_read, sid
+        expected_default = first_party_read and sid not in opt_in_bus
+        assert e["catalog_default"] is expected_default, sid
         assert e["security_review"]["required"] is (not first_party_read), sid
+
+
+def test_coord_opt_in_under_orchestrator_only_and_blocked_under_exclusive():
+    # Explicit opt-in for agentteams-coord is allowed under write_policy: orchestrator-only
+    m = _manifest(
+        write_policy="orchestrator-only",
+        host_features=["claude:mcp"],
+        mcp_catalog=["agentteams-coord", "agentteams-coord-read", "github-read"],
+    )
+    notices = mcp_catalog.expand(m, "claude")
+    emitted_ids = {s["server_id"] for s in m.get("mcp_servers") or []}
+    assert "agentteams-coord" in emitted_ids
+    assert "agentteams-coord-read" in emitted_ids
+    assert "github-read" not in emitted_ids
+    assert any("github-read" in n and "withheld" in n for n in notices)
+
+    # Under privilege_profile: exclusive, cross-repo bus MCP servers are ALWAYS withheld fail-closed
+    m_excl = _manifest(
+        write_policy="orchestrator-only",
+        privilege_profile="exclusive",
+        host_features=["claude:mcp"],
+        mcp_catalog=["agentteams-coord", "agentteams-coord-read"],
+    )
+    notices_excl = mcp_catalog.expand(m_excl, "claude")
+    assert not m_excl.get("mcp_servers")
+    assert any("agentteams-coord" in n and "exclusive" in n for n in notices_excl)
+    assert any("agentteams-coord-read" in n and "exclusive" in n for n in notices_excl)
 
 
 def test_no_destructive_tool_and_no_inline_credential():

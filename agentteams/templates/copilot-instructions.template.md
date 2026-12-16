@@ -1,123 +1,6 @@
-<!--
-SECTION MANIFEST — copilot-instructions.template.md
-| section_id            | designation   | notes                                    |
-|-----------------------|---------------|------------------------------------------|
-| project_overview      | FENCED        | Name, goal, deliverable type, output fmt |
-| directory_structure   | FENCED        | Path/purpose table                       |
-| output_conventions    | FENCED        | Authoring and build conventions          |
-| agent_team            | FENCED        | Full agent team list                     |
-| authority_hierarchy   | FENCED        | Source hierarchy list                    |
-| source_repositories   | FENCED        | Authority source entries                 |
-| toolchain_group_rule  | FENCED        | First-party toolchain group; template-authoritative |
-| github_management_rule| FENCED        | GitHub management by role; template-authoritative |
-| dev_merge_rule        | FENCED        | Integration-branch merge authorization; template-authoritative |
-| session_work_rule     | FENCED        | Plans committed in plans/; template-authoritative |
-| governed_workspace_term| FENCED       | Defines "governed workspace"; template-authoritative |
-| constitutional_core   | FENCED        | Tier 1 principles C-1..C-5; non-overridable |
-| constitutional_rules  | USER-EDITABLE | Project may extend or customise          |
-| project_specific_rules| USER-EDITABLE | Extension home for instruction files     |
-| style_rules           | USER-EDITABLE | Project may extend or customise          |
-| tone_and_style        | FENCED        | Tone, style, and formatting conventions  |
--->
-
 # {PROJECT_NAME} — Copilot Instructions
 
-> This file defines the conventions, authority hierarchy, and agent team structure for all GitHub Copilot agents in {PROJECT_NAME}.
-
----
-
-<!-- AGENTTEAMS:BEGIN project_overview v=1 -->
-## Project Overview
-
-**Name:** {PROJECT_NAME}
-**Goal:** {PROJECT_GOAL}
-**Deliverable type:** {DELIVERABLE_TYPE}
-**Output format:** {OUTPUT_FORMAT}
-<!-- AGENTTEAMS:END project_overview -->
-
----
-
-<!-- AGENTTEAMS:BEGIN directory_structure v=1 -->
-## Directory Structure
-
-| Path | Purpose |
-|------|---------|
-| `{PRIMARY_OUTPUT_DIR}` | Primary authored deliverables |
-| `{BUILD_OUTPUT_DIR}` | Compiled/converted output artifacts |
-| `{FIGURES_DIR}` | Diagrams and figures |
-| `{REFERENCE_DB_PATH}` | Reference/bibliography database |
-| `.github/agents/` | Agent definition files |
-| `.github/agents/references/` | Shared reference data |
-
-Where this differs from the project's real layout, the **Project Layout** section below is authoritative.
-<!-- AGENTTEAMS:END directory_structure -->
-
----
-
-<!-- AGENTTEAMS:BEGIN output_conventions v=1 -->
-## Output Conventions
-
-- All primary deliverables are authored in `{PRIMARY_OUTPUT_DIR}` as `{DELIVERABLE_TYPE}` (or where the **Project Layout** section says, when it differs)
-- Compiled output lives in `{BUILD_OUTPUT_DIR}` and is **never edited directly**
-- Figures are generated from source files in `{FIGURES_DIR}` — source files are authoritative
-- Every deliverable must correspond to a Component Spec defined by a workstream expert
-- Work summaries are authored in `workSummaries/` from canonical `{PLAN_DIR}/` plan artifacts, legacy `tmp/` fallbacks, and git history
-<!-- AGENTTEAMS:END output_conventions -->
-
----
-
-<!-- AGENTTEAMS:BEGIN agent_team v=1 -->
-## Agent Team
-
-### Orchestrator
-- `@orchestrator` — coordinates all agents; entry point for all user requests
-
-### Governance Agents
-- `@navigator` — project structure and file location
-- `@security` — destructive operation clearance
-- `@code-hygiene` — architecture enforcement and anti-sprawl auditor
-- `@adversarial` — presupposition critic
-- `@conflict-auditor` — consistency enforcement
-- `@conflict-resolution` — ACCEPT/REJECT/REVISE decisions on flagged conflicts
-- `@cleanup` — artifact removal
-- `@agent-updater` — documentation synchronization
-- `@agent-refactor` — spec compliance and reference extraction
-- `@repo-liaison` — cross-repository impact tracking and coordination
-- `@git-operations` — git/github operations and merge strategy workflow
-
-### Domain Agents
-{DOMAIN_AGENT_LIST}
-
-### Workstream Experts
-{WORKSTREAM_EXPERT_LIST}
-<!-- AGENTTEAMS:END agent_team -->
-
----
-
-<!-- AGENTTEAMS:BEGIN tone_and_style v=1 -->
-## Tone and Style
-
-Default to terse output for read-only auditor and governance roles
-(`@security`, `@adversarial`, `@code-hygiene`, `@conflict-auditor`,
-`@navigator`, `@quality-auditor`, `@technical-validator`,
-`@post-production-auditor`, `@module-doc-validator`,
-`@reference-manager` in read mode): respond in ≤200 words unless
-the task requires longer output. Producing roles
-(`@primary-producer`, `@module-doc-author`, `@content-enricher`,
-`@output-compiler`, `@orchestrator` when summarizing a multi-step
-session) emit the deliverable in full and are exempt from this
-default.
-
-Terse mode reduces consumer-harness token consumption on the
-common case of audit-and-route turns. Producing roles override the
-default explicitly by saying so in their first line.
-<!-- AGENTTEAMS:END tone_and_style -->
-
-<!-- AGENTTEAMS:BEGIN authority_hierarchy v=1 -->
-## Authority Hierarchy
-
-{AUTHORITY_HIERARCHY}
-<!-- AGENTTEAMS:END authority_hierarchy -->
+> Conventions, authority hierarchy and agent team for all GitHub Copilot agents in {PROJECT_NAME}.
 
 ---
 
@@ -186,26 +69,8 @@ ordering, including where operator instructions and read content sit:
 10. **Completed plans must be captured in daily work summaries** — when a plan reaches all `done` during a session, invoke `@work-summarizer` to append/update `workSummaries/daily/YYYY-MM-DD.md` before closeout
 11. **Constraint-relaxing authorizations are derived, elevated, and bounded** — An authorization is *constraint-relaxing* when its effect **grants a capability, writes a governance/trust root, explicitly relaxes a constraint, reaches across repositories, or acts in bulk** — a class **derived from the row's structured effect, never a self-declared flag** (a dangerous divergence between a declared and derived class refuses). In a governed workspace (defined under *Governed workspace* below) such an authorization: (a) must be **traceable** to a recorded ancestor and inherits any ancestor's HALT along that lineage, so a renamed scope cannot evade C-2; (b) requires the **operator's asymmetric (Ed25519) signature** — a symmetric signature is *valid-but-insufficient*, so no agent or compromised runner can mint one; (c) is refused outright when it targets a **trust root** (the signing-material store, a roster, a signing secret, the integrity manifest, or the constitution) **even when validly signed**; and (d) is bounded by a **git-tracked aggregate cap** with sunset/expiry, so relaxing exceptions cannot silently proliferate. Routine destructive actions on a single target keep the ordinary `@security` C-5 clearance; a bulk one needs the operator's signature. Ship this guardrail machinery to generated teams; **never ship a specific exception**.
 
+
 ---
-
-<!-- AGENTTEAMS:BEGIN governed_workspace_term v=1 -->
-## Governed workspace
-
-A **governed workspace** is a project in which a team agents directory (`.github/agents/`, `.claude/agents/`,
-`.goose/recipes/`, `.codex/agents/` or `.grok/agents/`) holds `signing-governed.marker`, or in which git still
-tracks that marker there: in the index, or in the tree of HEAD, its upstream or `origin/HEAD`. Deleting the file
-therefore does not end governance until the deletion reaches those refs, and `agentteams --doctor` names the
-commit that deleted it. A nested repository, a git timeout, or git refusing a repository whose team holds a roster
-or signed decision rows counts as governed (fail closed). Every rule in this team that says "in a governed
-workspace" (the constraint-relaxing rule, the first-party toolchain group, the integration-branch merge
-authorization and `@security`'s Rule S-10 exemptions) means exactly this, and nothing looser.
-<!-- AGENTTEAMS:END governed_workspace_term -->
-
-<!-- AGENTTEAMS:BEGIN source_repositories v=1 -->
-## Source Repositories
-
-{AUTHORITY_SOURCES_LIST}
-<!-- AGENTTEAMS:END source_repositories -->
 
 <!-- AGENTTEAMS:BEGIN toolchain_group_rule v=2 -->
 ## First-party toolchain group (a bounded constraint-relaxing authorization)
@@ -296,6 +161,135 @@ optional and, like any bulk move, needs `@security` clearance first.
 
 agentteams ships and restores this section on every `--update --merge`; a project's own rules stay where they are.
 <!-- AGENTTEAMS:END session_work_rule -->
+
+<!-- AGENTTEAMS:BEGIN governed_workspace_term v=2 -->
+## Governed workspace
+
+A **governed workspace** is a project in which a team agents directory (`.github/agents/`, `.claude/agents/`,
+`.goose/recipes/`, `.codex/agents/` or `.grok/agents/`) holds `signing-governed.marker`, or git still tracks that
+marker there (in the index, or in the tree of HEAD, its upstream or `origin/HEAD`): deleting the file ends governance
+only once the deletion reaches those refs, and `agentteams --doctor` names the deleting commit. It fails closed: a
+nested repository, a git timeout, or git refusing a repository whose team holds a roster or signed decision rows
+counts as governed. Every "in a governed workspace" rule in this team (the constraint-relaxing rule, the first-party
+toolchain group, the integration-branch merge authorization and `@security`'s Rule S-10 exemptions) means exactly
+this, and nothing looser.
+<!-- AGENTTEAMS:END governed_workspace_term -->
+
+---
+
+<!--
+SECTION MANIFEST — copilot-instructions.template.md
+| section_id            | designation   | notes                                    |
+|-----------------------|---------------|------------------------------------------|
+| project_overview      | FENCED        | Name, goal, deliverable type, output fmt |
+| directory_structure   | FENCED        | Path/purpose table                       |
+| output_conventions    | FENCED        | Authoring and build conventions          |
+| agent_team            | FENCED        | Full agent team list                     |
+| authority_hierarchy   | FENCED        | Source hierarchy list                    |
+| source_repositories   | FENCED        | Authority source entries                 |
+| toolchain_group_rule  | FENCED        | First-party toolchain group; template-authoritative |
+| github_management_rule| FENCED        | GitHub management by role; template-authoritative |
+| dev_merge_rule        | FENCED        | Integration-branch merge authorization; template-authoritative |
+| session_work_rule     | FENCED        | Plans committed in plans/; template-authoritative |
+| governed_workspace_term| FENCED       | Defines "governed workspace"; template-authoritative |
+| constitutional_core   | FENCED        | Tier 1 principles C-1..C-5; non-overridable |
+| constitutional_rules  | USER-EDITABLE | Project may extend or customise          |
+| project_specific_rules| USER-EDITABLE | Extension home for instruction files     |
+| style_rules           | USER-EDITABLE | Project may extend or customise          |
+| tone_and_style        | FENCED        | Tone, style, and formatting conventions  |
+-->
+
+<!-- AGENTTEAMS:BEGIN project_overview v=1 -->
+## Project Overview
+
+**Name:** {PROJECT_NAME}
+**Goal:** {PROJECT_GOAL}
+**Deliverable type:** {DELIVERABLE_TYPE}
+**Output format:** {OUTPUT_FORMAT}
+<!-- AGENTTEAMS:END project_overview -->
+
+---
+
+<!-- AGENTTEAMS:BEGIN directory_structure v=1 -->
+## Directory Structure
+
+| Path | Purpose |
+|------|---------|
+| `{PRIMARY_OUTPUT_DIR}` | Primary authored deliverables |
+| `{BUILD_OUTPUT_DIR}` | Compiled/converted output artifacts |
+| `{FIGURES_DIR}` | Diagrams and figures |
+| `{REFERENCE_DB_PATH}` | Reference/bibliography database |
+| `.github/agents/` | Agent definition files |
+| `.github/agents/references/` | Shared reference data |
+
+Where this differs from the project's real layout, the **Project Layout** section below is authoritative.
+<!-- AGENTTEAMS:END directory_structure -->
+
+---
+
+<!-- AGENTTEAMS:BEGIN output_conventions v=1 -->
+## Output Conventions
+
+- All primary deliverables are authored in `{PRIMARY_OUTPUT_DIR}` as `{DELIVERABLE_TYPE}` (or where the **Project Layout** section says, when it differs)
+- Compiled output lives in `{BUILD_OUTPUT_DIR}` and is **never edited directly**
+- Figures are generated from source files in `{FIGURES_DIR}` — source files are authoritative
+- Every deliverable must correspond to a Component Spec defined by a workstream expert
+- Work summaries are authored in `workSummaries/` from canonical `{PLAN_DIR}/` plan artifacts, legacy `tmp/` fallbacks, and git history
+<!-- AGENTTEAMS:END output_conventions -->
+
+---
+
+<!-- AGENTTEAMS:BEGIN agent_team v=1 -->
+## Agent Team
+
+### Orchestrator
+- `@orchestrator` — coordinates all agents; entry point for all user requests
+
+### Governance Agents
+- `@navigator` — project structure and file location
+- `@security` — destructive operation clearance
+- `@code-hygiene` — architecture enforcement and anti-sprawl auditor
+- `@adversarial` — presupposition critic
+- `@conflict-auditor` — consistency enforcement
+- `@conflict-resolution` — ACCEPT/REJECT/REVISE decisions on flagged conflicts
+- `@cleanup` — artifact removal
+- `@agent-updater` — documentation synchronization
+- `@agent-refactor` — spec compliance and reference extraction
+- `@repo-liaison` — cross-repository impact tracking and coordination
+- `@git-operations` — git/github operations and merge strategy workflow
+
+### Domain Agents
+{DOMAIN_AGENT_LIST}
+
+### Workstream Experts
+{WORKSTREAM_EXPERT_LIST}
+<!-- AGENTTEAMS:END agent_team -->
+
+---
+
+<!-- AGENTTEAMS:BEGIN tone_and_style v=2 -->
+## Tone and Style
+
+Read-only auditor and governance roles (`@security`, `@adversarial`, `@code-hygiene`,
+`@conflict-auditor`, `@navigator`, `@quality-auditor`, `@technical-validator`,
+`@post-production-auditor`, `@module-doc-validator`{UX_AUDITOR_TERSE_ROLE}, `@reference-manager` in read mode) default to
+terse output, ≤200 words unless the task requires longer, to save tokens on audit-and-route turns.
+Producing roles (`@primary-producer`, `@module-doc-author`, `@content-enricher`, `@output-compiler`,
+`@orchestrator` when summarizing a multi-step session) are exempt, emit the deliverable in full, and
+say so in their first line.
+<!-- AGENTTEAMS:END tone_and_style -->
+
+<!-- AGENTTEAMS:BEGIN authority_hierarchy v=1 -->
+## Authority Hierarchy
+
+{AUTHORITY_HIERARCHY}
+<!-- AGENTTEAMS:END authority_hierarchy -->
+
+<!-- AGENTTEAMS:BEGIN source_repositories v=1 -->
+## Source Repositories
+
+{AUTHORITY_SOURCES_LIST}
+<!-- AGENTTEAMS:END source_repositories -->
 
 ---
 

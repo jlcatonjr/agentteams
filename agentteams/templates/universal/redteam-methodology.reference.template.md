@@ -234,6 +234,6 @@ controls, additional tiers if the threat model needs them, and any failure mode 
 has measured that the six above do not cover. Content added here is preserved across
 `--update --merge`.
 
-{MANUAL:PROJECT_REDTEAM_NOTES}
+{PROJECT_REDTEAM_NOTES}
 
 <!-- AGENTTEAMS:END redteam_project_extension -->

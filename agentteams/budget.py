@@ -145,6 +145,199 @@ def scan_directory(agents_dir: Path) -> BudgetReport:
     return report
 
 
+def _unreadable(rel: str, exc: OSError) -> BudgetFinding:
+    """A file that could not be read is reported, never counted as 0 bytes (CH-23)."""
+    return BudgetFinding(file=rel, severity="warn", category="instruction-budget",
+                         message=f"could not read the file to measure it ({type(exc).__name__})")
+
+
+def scan_instruction_budgets(project_root: Path) -> BudgetReport:
+    """Check shared ``AGENTS.md`` and ``.agents/rules/*.md`` against multi-surface byte caps (R2).
+
+    - ``AGENTS.md``: warns above ``ANTIGRAVITY_BUDGET_BYTES`` (24,000 B), fails above ``CODEX_BUDGET_BYTES`` (32,768 B).
+    - ``.agents/rules/*.md``: warns above ``ANTIGRAVITY_BUDGET_BYTES`` (24,000 B).
+    """
+    from agentteams.rules_projection import ANTIGRAVITY_BUDGET_BYTES, CODEX_BUDGET_BYTES
+
+    report = BudgetReport()
+    agents_md = project_root / "AGENTS.md"
+    if agents_md.is_file() and not agents_md.is_symlink():
+        report.scanned_files += 1
+        try:
+            nbytes: int | None = len(agents_md.read_bytes())
+        except OSError as exc:
+            nbytes = None
+            report.findings.append(_unreadable("AGENTS.md", exc))
+        if nbytes is None:
+            pass
+        elif nbytes > CODEX_BUDGET_BYTES:
+            report.findings.append(BudgetFinding(
+                file="AGENTS.md",
+                severity="fail",
+                category="instruction-budget",
+                message=(
+                    f"{nbytes} bytes exceeds Codex ({CODEX_BUDGET_BYTES} B) and "
+                    f"Antigravity ({ANTIGRAVITY_BUDGET_BYTES} B) caps"
+                ),
+            ))
+        elif nbytes > ANTIGRAVITY_BUDGET_BYTES:
+            report.findings.append(BudgetFinding(
+                file="AGENTS.md",
+                severity="warn",
+                category="instruction-budget",
+                message=f"{nbytes} bytes exceeds Antigravity cap ({ANTIGRAVITY_BUDGET_BYTES} B)",
+            ))
+
+    rules_dir = project_root / ".agents" / "rules"
+    if rules_dir.is_dir() and not rules_dir.is_symlink():
+        for rule_file in sorted(rules_dir.glob("*.md")):
+            if rule_file.is_symlink() or not rule_file.is_file():
+                continue
+            report.scanned_files += 1
+            try:
+                nbytes = len(rule_file.read_bytes())
+            except OSError as exc:
+                report.findings.append(_unreadable(f".agents/rules/{rule_file.name}", exc))
+                continue
+            if nbytes > ANTIGRAVITY_BUDGET_BYTES:
+                report.findings.append(BudgetFinding(
+                    file=f".agents/rules/{rule_file.name}",
+                    severity="warn",
+                    category="instruction-budget",
+                    message=f"{nbytes} bytes exceeds Antigravity rule cap ({ANTIGRAVITY_BUDGET_BYTES} B)",
+                ))
+    return report
+
+
+_SECTION_RE = re.compile(r"^## +(.+?)[ \t]*$", re.MULTILINE)
+
+
+def agents_md_budget_warning(text: str, label: str = "AGENTS.md") -> str | None:
+    """One warning line when a rendered root ``AGENTS.md`` is over ``ANTIGRAVITY_BUDGET_BYTES`` (D6b-1).
+
+    Advisory only: the total size never fails generation (an authorization fence that ends past the
+    budget does; see ``authorization_fence_errors``). The largest contributors are the three biggest
+    ``## `` sections by bytes (the text before the first heading counts as ``(header)``).
+
+    Args:
+        text: The AGENTS.md text as written (or, in a dry run, as it would be written).
+        label: The path to name in the warning.
+
+    Returns:
+        The warning, or None when the file is within the budget.
+    """
+    from agentteams.rules_projection import ANTIGRAVITY_BUDGET_BYTES
+
+    if not isinstance(text, str):
+        raise TypeError(f"text must be str, not {type(text).__name__}")
+    nbytes = len(text.encode("utf-8"))
+    if nbytes <= ANTIGRAVITY_BUDGET_BYTES:
+        return None
+    marks = [(m.start(), m.group(1)) for m in _SECTION_RE.finditer(text)]
+    spans = [(0, "(header)"), *marks]
+    sizes = []
+    for i, (start, name) in enumerate(spans):
+        end = spans[i + 1][0] if i + 1 < len(spans) else len(text)
+        sizes.append((len(text[start:end].encode("utf-8")), name))
+    def _clean(name: str) -> str:
+        name = "".join(ch for ch in name if ch.isprintable())
+        return name if len(name) <= 60 else name[:57] + "..."
+
+    top = ", ".join(f"{_clean(name)} {size} B" for size, name in sorted(sizes, reverse=True)[:3])
+    return (f"{label}: {nbytes} bytes exceeds the {ANTIGRAVITY_BUDGET_BYTES}-byte instruction budget "
+            f"(Antigravity cap; generation continues). Largest sections: {top}.")
+
+
+#: The authorization fences Antigravity must read whole: each must END within its first
+#: ``ANTIGRAVITY_BUDGET_BYTES`` bytes of ``AGENTS.md`` (the template puts governance first for this).
+# Must stay a subset of fences._TEMPLATE_AUTHORITATIVE_FENCES (tests/test_agents_md_size_ratchet.py).
+AUTHORIZATION_FENCE_IDS = ("toolchain_group_rule", "github_management_rule", "dev_merge_rule", "session_work_rule")
+_FENCE_END_RE = re.compile(r"<!--\s*AGENTTEAMS:END\s+([A-Za-z0-9_]+)\s*-->")
+
+
+def authorization_fence_overruns(text: str) -> list[tuple[str, int]]:
+    """``(fence_id, end_byte)`` for each authorization fence that ends past ``ANTIGRAVITY_BUDGET_BYTES``,
+    or whose END marker has no BEGIN marker before it.
+
+    Args:
+        text: A root ``AGENTS.md`` as rendered.
+
+    Returns:
+        The overrunning fences, in document order; empty when every one fits (or none is present).
+    """
+    from agentteams.rules_projection import ANTIGRAVITY_BUDGET_BYTES
+
+    out = []
+    for m in _FENCE_END_RE.finditer(text):
+        if m.group(1) in AUTHORIZATION_FENCE_IDS:
+            end = len(text[: m.end()].encode("utf-8"))
+            begin = re.search(rf"<!--\s*AGENTTEAMS:BEGIN\s+{m.group(1)}\s+v=\d+\s*-->", text[: m.start()])
+            if end > ANTIGRAVITY_BUDGET_BYTES or begin is None:  # no BEGIN before END: the fence is broken
+                out.append((m.group(1), end))
+    return out
+
+
+def authorization_fence_errors(rendered_files: list[tuple[str, str]]) -> list[str]:
+    """Hard errors for each rendered root ``AGENTS.md`` whose authorization fences pass the Antigravity limit.
+
+    Unlike :func:`agents_md_budget_warning` (total size, advisory), this fails generation: Antigravity reads
+    only the first ``ANTIGRAVITY_BUDGET_BYTES`` bytes and would silently lose part of an authorization rule.
+    The fresh render is checked, before any write; a merge keeps a deployed file's own section order.
+
+    Args:
+        rendered_files: The ``(rel_path, content)`` pairs about to be emitted.
+
+    Returns:
+        One error line per offending file; empty when all fit.
+    """
+    from agentteams.rules_projection import ANTIGRAVITY_BUDGET_BYTES
+
+    errors = []
+    for rel_path, content in rendered_files:
+        if Path(rel_path).name != "AGENTS.md":
+            continue
+        overruns = authorization_fence_overruns(content)
+        if overruns:
+            listed = ", ".join(f"{sid} ends at byte {end}" for sid, end in overruns)
+            errors.append(f"{rel_path}: authorization fence past the {ANTIGRAVITY_BUDGET_BYTES}-byte Antigravity "
+                          f"read limit or missing its BEGIN marker ({listed}); not written.")
+    return errors
+
+
+def warn_agents_md_budget(rendered_files: list[tuple[str, str]], output_dir: Path, *, dry_run: bool) -> list[str]:
+    """Print :func:`agents_md_budget_warning` for each emitted ``AGENTS.md``, read back from disk after a write.
+
+    Args:
+        rendered_files: The ``(rel_path, content)`` pairs the emit run was given.
+        output_dir: The agents output directory the paths are relative to.
+        dry_run: When True, nothing was written, so the rendered content is measured.
+
+    Returns:
+        The warnings printed (to stderr).
+    """
+    import os
+    import sys
+
+    warnings: list[str] = []
+    for rel_path, content in rendered_files:
+        if Path(rel_path).name != "AGENTS.md":
+            continue
+        target = Path(os.path.normpath(output_dir / rel_path))
+        text = content
+        if not dry_run and target.is_file() and not target.is_symlink():
+            try:
+                text = target.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                warnings.append(f"{target}: size not checked ({exc}).")
+                continue
+        message = agents_md_budget_warning(text, str(target))
+        if message:
+            warnings.append(message)
+    for message in warnings:
+        print(f"  \u26a0  {message}", file=sys.stderr)
+    return warnings
+
+
 def print_report(report: BudgetReport) -> None:
     """Human-readable summary for CLI / daily-pipeline log."""
     print(f"Agent-budget scan: {report.scanned_files} file(s)")

@@ -64,6 +64,7 @@ from agentteams.agent_runtime import CODEX_AGENT_KEYS_PROBED, check_codex_agent_
 from agentteams.yaml_frontmatter import parse_yaml_front_matter as _parse_yaml_front_matter
 
 from .agents_md import AgentsMdAdapter, _extract_name_description, _neutralize_instructions
+from ._agents_dir_rewrite import rewrite_agents_dir
 from ._agents_md_rules import apply_constitutional_rules_baseline
 from ._codex_role_gate_emit import CODEX_TESTED_VERSIONS, codex_hooks_json_is_ours, codex_role_gate_enabled
 from ._agents_md_ownership import (
@@ -522,6 +523,10 @@ _READING_UNDER_ROLE_GATE = [
     "are blocked. Read and search with those tools, and return a proposal to the orchestrator for any change.",
     "",
     _SECRET_STORES_LINE,
+    "",
+    "Codex does not enforce this agent's `sandbox_mode`: the session's sandbox (or agentteams' launcher, "
+    "when Codex is run through `.codex/confined-run.example.sh`) governs every agent, so a session that "
+    "can write passes that on. Stay inside the read-only role-gate tools even if the session allows more.",
 ]
 
 
@@ -714,7 +719,7 @@ class CodexAdapter(AgentsMdAdapter):
         body = self._strip_handoffs_section(body)
         body = _TRANSLATION_BLOCK_RE.sub("\n", body)
         if not manifest.get("interop_source_framework"):
-            body = body.replace(".github/agents", ".codex/agents")
+            body = rewrite_agents_dir(body, ".codex/agents")
         body = _ensure_single_leading_h1(body, name)
         if not manifest.get("interop_source_framework"):  # an interop import stays verbatim
             body = _fence_native_body(body)

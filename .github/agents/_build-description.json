@@ -296,5 +296,6 @@
     "branch_model": "integration",
     "integration_branch": "dev",
     "release_cadence": "milestone"
-  }
+  },
+  "team_id": "agentteams"
 }

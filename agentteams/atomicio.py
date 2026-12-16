@@ -232,7 +232,7 @@ def read_regular_nofollow(path: Path, max_bytes: int,
     return data
 
 
-def replace_no_follow(path: Path, text: str) -> None:
+def replace_no_follow(path: Path, text: str, *, mode: int | None = None) -> None:
     """Atomically replace ``path`` with *text*, never through a link: temp-then-``os.replace`` relative to the dir fd.
 
     The parent is created when missing and must then be a real directory (opened ``O_NOFOLLOW``); an existing
@@ -242,6 +242,8 @@ def replace_no_follow(path: Path, text: str) -> None:
     Args:
         path: The file to write.
         text: The new UTF-8 content.
+        mode: Permission bits set on the temp file (``fchmod``) before the rename; None keeps the default
+            ``0o644`` (less the umask).
 
     Returns:
         None.
@@ -266,6 +268,8 @@ def replace_no_follow(path: Path, text: str) -> None:
         fd = os.open(tmp, flags, 0o644, dir_fd=dir_fd)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                if mode is not None:
+                    os.fchmod(fh.fileno(), mode)
                 fh.write(text)
             os.replace(tmp, path.name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
         except OSError:
