@@ -189,7 +189,7 @@ def test_enc_version_1_and_2_accepted_others_refused() -> None:
     assert _bus_db.validate_encrypted_envelope(_ct(), "") == 1
     assert _bus_db.validate_encrypted_envelope(_ct(ver=1), "") == 1
     assert _bus_db.validate_encrypted_envelope(_ct(ver=2), "", routing={"priority": "high"}) == 2
-    for ver in (0, 3, True, "2"):
+    for ver in (0, 3, True, "2", 2.0, 1.0):
         with pytest.raises(_bus_db.InvalidEnvelopeError, match="enc_version"):
             _bus_db.validate_encrypted_envelope(_ct(ver=ver), "")  # type: ignore[arg-type]
 
@@ -215,12 +215,12 @@ def test_v2_encrypted_row_is_ciphertext_only_with_aad_fields_verbatim(tmp_path: 
     with pytest.raises(_bus_db.InvalidEnvelopeError, match="AAD-bound"):
         _bus_db.enqueue_bus_db(
             db, recipient="alpha", sender="beta", subject="s", body="", encryption=_ct(b"x", ver=2),
-            expires_at="2099-01-01T00:00:00+00:00",
+            msg_id="m-x", ts="2026-12-15T10:00:00Z", expires_at="2099-01-01T00:00:00+00:00",
         )
     with pytest.raises(_bus_db.InvalidEnvelopeError, match="enc_version"):
         _bus_db.enqueue_bus_db(
             db, recipient="alpha", sender="beta", subject="s", body="", encryption=_ct(b"y", ver=2), enc_version=1,
-            priority="low",
+            priority="low", msg_id="m-y", ts="2026-12-15T10:00:00Z",
         )
 
 
@@ -335,3 +335,56 @@ def test_drain_skips_invalid_v2_envelope_and_continues(tmp_path: Path) -> None:
     assert (res["drained"], res["skipped"]) == (1, 2)
     assert sorted(p.name for p in new.iterdir()) == ["a.json", "c.json"]
     assert _state(tmp_path / "bus.db", "b")["not_before"] == "2026-12-15T10:00:00Z"
+
+
+# --- @security CONDITIONAL PASS follow-ups (#774) -----------------------------------------------
+
+_ENC_KW = {"recipient": "alpha", "sender": "beta", "subject": "s", "body": ""}
+
+
+@pytest.mark.parametrize("missing", ["msg_id", "ts"])
+def test_encrypted_row_never_generates_aad_bound_id_or_ts(tmp_path: Path, missing: str) -> None:
+    kw = {"msg_id": "m-1", "ts": "2026-12-15T10:00:00Z"}
+    kw.pop(missing)
+    with pytest.raises(_bus_db.InvalidEnvelopeError, match="AAD-bound id and ts"):
+        _bus_db.enqueue_bus_db(tmp_path / "bus.db", encryption=_ct(ver=2), **_ENC_KW, **kw)
+
+
+def test_plaintext_row_still_generates_id_and_ts(tmp_path: Path) -> None:
+    db = tmp_path / "bus.db"
+    mid = _bus_db.enqueue_bus_db(db, recipient="alpha", sender="beta", subject="s", body="b")["id"]
+    assert mid and _state(db, mid)["ts"]
+
+
+@pytest.mark.parametrize("field,value", [("message_type", " query"), ("priority", "high "), ("priority", "\tlow")])
+def test_encrypted_row_refuses_unstripped_aad_bound_enum(tmp_path: Path, field: str, value: str) -> None:
+    with pytest.raises(_bus_db.InvalidEnvelopeError, match="verbatim"):
+        _bus_db.enqueue_bus_db(
+            tmp_path / "bus.db", encryption=_ct(ver=2), msg_id="m-1", ts="2026-12-15T10:00:00Z",
+            **_ENC_KW, **{field: value},
+        )
+
+
+def test_plaintext_row_still_strips_enums(tmp_path: Path) -> None:
+    db = tmp_path / "bus.db"
+    mid = _bus_db.enqueue_bus_db(db, recipient="alpha", sender="beta", subject="s", body="b",
+                                 message_type=" query", priority="high ")["id"]
+    assert (_state(db, mid)["message_type"], _state(db, mid)["priority"]) == ("query", "high")
+
+
+@pytest.mark.parametrize("ver", [True, 2.0, 1.0, "2"])
+def test_envelope_enc_version_rejects_bool_float_and_str(tmp_path: Path, ver: object) -> None:
+    with pytest.raises(_bus_db.InvalidEnvelopeError, match="enc_version"):
+        _bus_db.enqueue_bus_db(
+            tmp_path / "bus.db", encryption=_ct(ver=2), enc_version=ver, msg_id="m-1",  # type: ignore[arg-type]
+            ts="2026-12-15T10:00:00Z", priority="high", **_ENC_KW,
+        )
+
+
+def test_watermark_refuses_off_posix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from agentteams import _local_db
+
+    monkeypatch.setattr(_local_db.os, "name", "nt")
+    with pytest.raises(_local_db.UnsafeDatabasePathError):
+        _bus_db.write_notify_watermark(tmp_path / "notify", team="alpha", pending=1, seq=1)
+    assert not (tmp_path / "notify").exists()

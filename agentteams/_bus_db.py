@@ -63,6 +63,7 @@ from agentteams._bus_db_schema import (
 from agentteams._coord_team_discovery import validate_team_slug
 from agentteams._local_db import (
     UnsafeDatabasePathError,
+    _require_posix,
     secure_connect,
     secure_connect_readonly,
     table_exists,
@@ -144,6 +145,7 @@ def write_notify_watermark(
     latest_id: str = "",
 ) -> Path:
     """Atomically write 1-line JSON watermark ``<notify_dir>/<team>.json`` for ``<1 ms`` hooks."""
+    _require_posix()  # C9: refuse, never write a watermark without its 0o600 / 0o700 modes
     clean_team = validate_team_slug(team, "team")
     if notify_dir.is_symlink():
         raise ValueError(f"refusing symlink notify_dir: {notify_dir}")
@@ -212,7 +214,7 @@ def validate_encrypted_envelope(
     if not isinstance(encryption, dict):
         raise InvalidEnvelopeError("encryption block must be a JSON object")
     raw_ver = encryption.get("enc_version", 1)
-    if isinstance(raw_ver, bool) or raw_ver not in ENC_VERSIONS:
+    if not _is_enc_version(raw_ver):
         raise InvalidEnvelopeError(f"unsupported enc_version {raw_ver!r}; expected 1 or 2")
     ct_b64 = encryption.get("ciphertext_b64")
     ct_sha = encryption.get("ciphertext_sha256")
@@ -229,6 +231,22 @@ def validate_encrypted_envelope(
     if raw_ver == 1 and routing is not None and any(routing.get(f) for f in _V2_ROUTING_FIELDS):
         raise InvalidEnvelopeError("enc_version 1 does not authenticate v2 routing fields; expected enc_version 2")
     return int(raw_ver)
+
+
+def _is_enc_version(value: Any) -> bool:
+    """True only for an ``int`` (never ``bool`` or ``float``) in :data:`ENC_VERSIONS`."""
+    return isinstance(value, int) and not isinstance(value, bool) and value in ENC_VERSIONS
+
+
+def _verbatim_enum(value: Any, label: str, allowed: tuple[str, ...], *, verbatim: bool) -> str:
+    """Return *value* stripped, or refuse one that needs stripping when it is AAD-bound (*verbatim*)."""
+    raw = str(value or "")
+    clean = raw.strip()
+    if verbatim and raw != clean:
+        raise InvalidEnvelopeError(f"{label} {raw!r} is AAD-bound and must be stored verbatim")
+    if clean and clean not in allowed:
+        raise InvalidEnvelopeError(f"invalid {label} {clean!r}")
+    return clean
 
 
 def _canon_ts(value: Any, label: str, *, verbatim: bool) -> str | None:
@@ -268,15 +286,17 @@ def _prepare_row(
         enc_ver = 0
         if encryption is not None:
             enc_ver = validate_encrypted_envelope(encryption, body, routing=v2)
-            if enc_version not in (None, "", 0) and enc_version != enc_ver:
+            if enc_version is not None and not _is_enc_version(enc_version):
+                raise InvalidEnvelopeError(f"unsupported envelope enc_version {enc_version!r}; expected 1 or 2")
+            if enc_version is not None and enc_version != enc_ver:
                 raise InvalidEnvelopeError(f"envelope enc_version {enc_version!r} != encryption block {enc_ver}")
+            # The AAD binds id and ts: a generated value could never decrypt.
+            if not msg_id or not str(v2.get("ts") or ""):
+                raise InvalidEnvelopeError("encrypted envelope must carry its AAD-bound id and ts")
             subject, body = ENCRYPTED_SUBJECT, ""
-        mtype = str(v2.get("message_type") or "").strip()
-        if mtype and mtype not in MESSAGE_TYPES:
-            raise InvalidEnvelopeError(f"invalid message_type {mtype!r}")
-        prio = str(v2.get("priority") or "").strip()
-        if prio and prio not in PRIORITIES:
-            raise InvalidEnvelopeError(f"invalid priority {prio!r}")
+        bound = encryption is not None
+        mtype = _verbatim_enum(v2.get("message_type"), "message_type", MESSAGE_TYPES, verbatim=bound)
+        prio = _verbatim_enum(v2.get("priority"), "priority", PRIORITIES, verbatim=bound)
         artifacts = _validate_artifacts(v2.get("artifacts") or None)
         now = time.time()
         row: dict[str, Any] = {
