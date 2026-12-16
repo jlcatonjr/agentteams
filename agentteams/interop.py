@@ -22,6 +22,7 @@ from agentteams import interop_grant_check as _igc
 from agentteams import interop_write_policy as _iwp
 from agentteams import wasm_enforcement as _wasm_enforcement
 from agentteams import write_policy as _write_policy
+from agentteams.frameworks._agents_md_slim import expand_dev_merge_stub, slim_rendered_agents_md
 from agentteams.frameworks.base import FrameworkAdapter as _FrameworkAdapter
 from agentteams.frameworks.registry import FRAMEWORKS as _ADAPTERS
 from agentteams.projection_marker import mark_interop_projection, write_projection_marker  # noqa: F401
@@ -232,6 +233,7 @@ def export_to_cai(source_dir: Path, source_framework: str | None = None) -> dict
     elif framework == "antigravity" and instructions_content:
         instructions_content = _strip_fence(_strip_all_ownership_notices(instructions_content), _ANTIGRAVITY_FENCE_ID)
 
+    instructions_content = expand_dev_merge_stub(instructions_content)  # AGENTS.md's short notice stays there
     # A.4: Read the runtime-handoffs.json sidecar back for manifest-delivery
     # frameworks (claude, copilot-cli, agents-md) so handoffs survive
     # a native→canonical round trip. The sidecar is written by import_from_cai
@@ -641,7 +643,8 @@ def import_from_cai(
         if target_framework in ("codex", "goose"):
             instructions_content = adapter.render_instructions_file(instructions_content, manifest)
         inst_rel = os.path.relpath(inst_dest, target_dir)
-        _kept, _guard_notices = adapter.guard_rendered_files([(inst_rel, instructions_content)], target_dir)
+        _kept, _guard_notices = adapter.guard_rendered_files(
+            slim_rendered_agents_md([(inst_rel, instructions_content)], target_dir), target_dir)
         result.notices.extend(_guard_notices)
         guarded = next((c for r, c in _kept if r == inst_rel), None)
         if guarded is None:

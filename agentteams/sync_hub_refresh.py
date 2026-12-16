@@ -27,6 +27,7 @@ from typing import Any
 
 from agentteams.backup import backup_output_dir
 from agentteams.canonical import TEAM_FILE_NAME, load_canonical, materialize_canonical
+from agentteams.frameworks._agents_md_slim import is_short_form_of, restore_roster_descriptions
 from agentteams.frameworks.registry import agents_dir_for
 from agentteams.interop import export_to_cai
 from agentteams.interop_helpers import _VERSIONED_BEGIN_RE, keep_newer_fences, template_fence_versions
@@ -215,6 +216,8 @@ def refresh_hub_binding(root: Path, pin_doc: dict[str, Any], hub: dict[str, Any]
                                   "pin's (a real run backs up team.cai.json first)")
         result.replaced_fenceless = True
     if current:
+        deployed, expanded = restore_roster_descriptions(deployed, current)
+        result.notices.extend(expanded)
         incoming, hub_kept = keep_newer_fences(deployed, current)
         result.notices.extend(hub_kept)
         # No shrink-preserve: the operator asked for the pin's bodies, and a stale hub body is
@@ -350,7 +353,8 @@ def _peer_fences_replaced(root: Path, pin_doc: dict[str, Any], hub: dict[str, An
         peer = _deployed_instructions(root, fw) if fw != pin_doc["pinned_framework"] else ""
         regions = _extract_fenced_regions(peer) if peer else {}
         if isinstance(regions, dict) and (differ := sorted(s for s, b in regions.items() if s in hub_regions
-                                                           and b != hub_regions[s])):
+                                                           and b != hub_regions[s]
+                                                           and not is_short_form_of(s, b, hub_regions[s]))):
             out.append(f"{fw}: instruction fences {', '.join(differ)} differ from the pin's and get the pin's text "
                        f"(the projection backup keeps {fw}'s copy)")
     return out

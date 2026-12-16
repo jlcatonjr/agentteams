@@ -19,7 +19,8 @@ full per-specialist team under ``.agents/`` for humans and agentteams' own tooli
 
 The standard consumers read ONLY ``AGENTS.md`` — ``.agents/<slug>.md`` are detail
 files for humans/version-control, not something those tools parse. ``AGENTS.md`` is
-therefore kept self-sufficient (roster + routing inline), not a directory of pointers.
+therefore kept self-sufficient for its rules and routing. It lists agents by handle only, to fit Codex's read
+limit (``_agents_md_slim``); what each one does is in ``.agents/<slug>.md``.
 
 Shared-namespace note: ``--framework goose`` ALSO writes a repo-root ``AGENTS.md``.
 The two targets are different invocations, but if a project uses both they share
@@ -42,19 +43,15 @@ from .base import FrameworkAdapter
 from ._agents_dir_rewrite import rewrite_agents_dir
 from ._agents_md_ownership import agents_md_decision, symlink_on_path
 from ._agents_md_rules import apply_constitutional_rules_baseline
+from ._agents_md_slim import TEMPLATE_MANIFEST_RE
 from agentteams.yaml_frontmatter import parse_yaml_front_matter as _parse_yaml_front_matter
 
 # Matches a single-line YAML scalar: key: value (with optional surrounding quotes).
 _YAML_SCALAR_RE = re.compile(r'^([a-zA-Z][a-zA-Z0-9_-]*)\s*:\s*"?([^"\n]+)"?\s*$', re.MULTILINE)
 # The instructions template carries a non-YAML "SECTION MANIFEST" HTML comment (after the
 # governance sections since the fence reorder, at the top before it); _strip_yaml_front_matter
-# cannot see it, so it would leak the template filename into the published AGENTS.md. Strip
-# exactly the template's own comment: its exact header line and a body of table lines only. The
-# strip runs after placeholders are resolved, so a looser pattern would let a brief value holding a
-# fake manifest opener swallow governance text up to the real comment's `-->` (security review).
-_TEMPLATE_MANIFEST_RE = re.compile(
-    r"^<!--\nSECTION MANIFEST — copilot-instructions\.template\.md\n(?:\|[^\n]*\n)+-->[ \t]*\n(?:[ \t]*\n)*",
-    re.MULTILINE)
+# cannot see it, so it would leak the template filename into the published AGENTS.md. The
+# pattern lives in _agents_md_slim, with why it must stay exact.
 
 #: The repo-root AGENTS.md, relative to the ``.agents`` dir (:meth:`AgentsMdAdapter.finalize_output_path`).
 _AGENTS_MD_REL = "../AGENTS.md"
@@ -258,7 +255,7 @@ def _neutralize_instructions(content: str, agents_dir: str | None = ".agents") -
     *agents_dir* is what ``.github/agents`` paths become (codex: ``.codex/agents``);
     ``None`` leaves them untouched (an interop import, whose references stay in the
     source tree)."""
-    content = _TEMPLATE_MANIFEST_RE.sub("", content)
+    content = TEMPLATE_MANIFEST_RE.sub("", content)
     content = content.replace("— Copilot Instructions", "— Agent Team")
     content = content.replace("all GitHub Copilot agents", "all AI coding agents")
     content = content.replace("GitHub Copilot agents", "AI coding agents")
