@@ -38,8 +38,9 @@ from agentteams.project_notes import _PROJECT_LAYOUT_HEADING as LAYOUT_HEADING
 
 HEADINGS = ("## Project-Specific Notes", "## Project-Specific Rules")
 _NOTES_HEADING, _RULES_HEADING = HEADINGS
-#: The regions ``--overwrite`` carries: :data:`HEADINGS` plus the instruction files' Project Layout.
-CARRIED_HEADINGS = HEADINGS + (LAYOUT_HEADING,)
+RETRIEVAL_NOTES_HEADING = "## Project-Specific Retrieval Notes"
+#: The regions ``--overwrite`` carries: :data:`HEADINGS` plus Project Layout and Project-Specific Retrieval Notes.
+CARRIED_HEADINGS = HEADINGS + (LAYOUT_HEADING, RETRIEVAL_NOTES_HEADING)
 
 # A learned-block marker *line* (:mod:`agentteams.learned_blocks` matches whole stripped lines). The word in
 # prose is not a marker: a region that only mentions it is carried. Whitespace inside the comment is optional
