@@ -22,6 +22,7 @@ Plan: 3.1 + 3.4 from the 2026-05-27 efficiency review.
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -217,7 +218,8 @@ def agents_md_budget_warning(text: str, label: str = "AGENTS.md") -> str | None:
 
     Advisory only: the total size never fails generation (an authorization fence that ends past the
     budget does; see ``authorization_fence_errors``). The largest contributors are the three biggest
-    ``## `` sections by bytes (the text before the first heading counts as ``(header)``).
+    ``## `` sections by bytes (the text before the first heading counts as ``(header)``). Authorization
+    fences past the budget, which only an already deployed file may keep, are named with the remedy.
 
     Args:
         text: The AGENTS.md text as written (or, in a dry run, as it would be written).
@@ -244,8 +246,11 @@ def agents_md_budget_warning(text: str, label: str = "AGENTS.md") -> str | None:
         return name if len(name) <= 60 else name[:57] + "..."
 
     top = ", ".join(f"{_clean(name)} {size} B" for size, name in sorted(sizes, reverse=True)[:3])
+    cut = ", ".join(sid for sid, _ in authorization_fence_overruns(text))
     return (f"{label}: {nbytes} bytes exceeds the {ANTIGRAVITY_BUDGET_BYTES}-byte instruction budget "
-            f"(Antigravity cap; generation continues). Largest sections: {top}.")
+            f"(Antigravity cap; generation continues). Largest sections: {top}."
+            + (f" Antigravity does not read all of: {cut}. Move those fenced sections, markers included, "
+               "nearer the top of the file." if cut else ""))
 
 
 #: The authorization fences Antigravity must read whole: each must END within its first
@@ -253,6 +258,16 @@ def agents_md_budget_warning(text: str, label: str = "AGENTS.md") -> str | None:
 # Must stay a subset of fences._TEMPLATE_AUTHORITATIVE_FENCES (tests/test_agents_md_size_ratchet.py).
 AUTHORIZATION_FENCE_IDS = ("toolchain_group_rule", "github_management_rule", "dev_merge_rule", "session_work_rule")
 _FENCE_END_RE = re.compile(r"<!--\s*AGENTTEAMS:END\s+([A-Za-z0-9_]+)\s*-->")
+
+
+def _authorization_fence_ends(text: str) -> list[tuple[str, int, bool]]:
+    """``(fence_id, end_byte, has_begin)`` for each authorization fence END marker, in document order."""
+    out = []
+    for m in _FENCE_END_RE.finditer(text):
+        if m.group(1) in AUTHORIZATION_FENCE_IDS:
+            begin = re.search(rf"<!--\s*AGENTTEAMS:BEGIN\s+{m.group(1)}\s+v=\d+\s*-->", text[: m.start()])
+            out.append((m.group(1), len(text[: m.end()].encode("utf-8")), begin is not None))
+    return out
 
 
 def authorization_fence_overruns(text: str) -> list[tuple[str, int]]:
@@ -267,25 +282,42 @@ def authorization_fence_overruns(text: str) -> list[tuple[str, int]]:
     """
     from agentteams.rules_projection import ANTIGRAVITY_BUDGET_BYTES
 
-    out = []
-    for m in _FENCE_END_RE.finditer(text):
-        if m.group(1) in AUTHORIZATION_FENCE_IDS:
-            end = len(text[: m.end()].encode("utf-8"))
-            begin = re.search(rf"<!--\s*AGENTTEAMS:BEGIN\s+{m.group(1)}\s+v=\d+\s*-->", text[: m.start()])
-            if end > ANTIGRAVITY_BUDGET_BYTES or begin is None:  # no BEGIN before END: the fence is broken
-                out.append((m.group(1), end))
-    return out
+    return [(sid, end) for sid, end, begun in _authorization_fence_ends(text)
+            if end > ANTIGRAVITY_BUDGET_BYTES or not begun]
 
 
-def authorization_fence_errors(rendered_files: list[tuple[str, str]]) -> list[str]:
+def _deployed_overrun_ends(target: Path) -> dict[str, int]:
+    """``{fence_id: end_byte}`` for the whole authorization fences already past the limit in the file at *target*.
+
+    Empty for a missing, symlinked or unreadable file: with nothing to compare, the render gets no allowance.
+    """
+    from agentteams.rules_projection import ANTIGRAVITY_BUDGET_BYTES
+
+    if target.is_symlink() or not target.is_file():
+        return {}
+    try:
+        text = target.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return {}
+    return {sid: end for sid, end, begun in _authorization_fence_ends(text)
+            if begun and end > ANTIGRAVITY_BUDGET_BYTES}
+
+
+def authorization_fence_errors(rendered_files: list[tuple[str, str]], output_dir: Path | None = None) -> list[str]:
     """Hard errors for each rendered root ``AGENTS.md`` whose authorization fences pass the Antigravity limit.
 
     Unlike :func:`agents_md_budget_warning` (total size, advisory), this fails generation: Antigravity reads
     only the first ``ANTIGRAVITY_BUDGET_BYTES`` bytes and would silently lose part of an authorization rule.
     The fresh render is checked, before any write; a merge keeps a deployed file's own section order.
 
+    Codex and Grok render an ``AGENTS.md`` another framework owns as its current text plus their own block, so
+    a file deployed before governance moved to the top would fail every one of their updates. A fence that
+    already ends past the limit on disk and ends no later in the render is therefore not an error;
+    :func:`agents_md_budget_warning` names it instead.
+
     Args:
         rendered_files: The ``(rel_path, content)`` pairs about to be emitted.
+        output_dir: The agents output directory the paths are relative to; None compares with nothing on disk.
 
     Returns:
         One error line per offending file; empty when all fit.
@@ -296,9 +328,12 @@ def authorization_fence_errors(rendered_files: list[tuple[str, str]]) -> list[st
     for rel_path, content in rendered_files:
         if Path(rel_path).name != "AGENTS.md":
             continue
-        overruns = authorization_fence_overruns(content)
-        if overruns:
-            listed = ", ".join(f"{sid} ends at byte {end}" for sid, end in overruns)
+        deployed = {} if output_dir is None else _deployed_overrun_ends(
+            Path(os.path.normpath(output_dir.resolve() / rel_path)))  # the file the write reaches
+        bad = [(sid, end) for sid, end, begun in _authorization_fence_ends(content)
+               if not begun or end > max(ANTIGRAVITY_BUDGET_BYTES, deployed.get(sid, 0))]
+        if bad:
+            listed = ", ".join(f"{sid} ends at byte {end}" for sid, end in bad)
             errors.append(f"{rel_path}: authorization fence past the {ANTIGRAVITY_BUDGET_BYTES}-byte Antigravity "
                           f"read limit or missing its BEGIN marker ({listed}); not written.")
     return errors
@@ -315,7 +350,6 @@ def warn_agents_md_budget(rendered_files: list[tuple[str, str]], output_dir: Pat
     Returns:
         The warnings printed (to stderr).
     """
-    import os
     import sys
 
     warnings: list[str] = []

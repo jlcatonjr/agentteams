@@ -136,6 +136,65 @@ def test_late_authorization_fence_fails_generation(tmp_path: Path) -> None:
     assert [sid for sid, _ in authorization_fence_overruns(fence.split("\n", 1)[1])] == ["dev_merge_rule"]  # no BEGIN
 
 
+def _late(fence_id: str = "dev_merge_rule", pad: int = 0) -> str:
+    return (f"# T\n\n## Big\n{'b' * (ANTIGRAVITY_BUDGET_BYTES + pad)}\n<!-- AGENTTEAMS:BEGIN {fence_id} v=1 -->\n"
+            f"## D\nx\n<!-- AGENTTEAMS:END {fence_id} -->\n")
+
+
+def _emit_late(root: Path, deployed: str, rendered: str):
+    from agentteams.emit import emit_all
+
+    out = root / ".codex" / "agents"
+    out.mkdir(parents=True)
+    (root / "AGENTS.md").write_text(deployed, encoding="utf-8")
+    return emit_all([("../../AGENTS.md", rendered), ("a.toml", "x = 1\n")], output_dir=out, overwrite=True, yes=True)
+
+
+def test_an_overrun_the_deployed_file_already_has_only_warns(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Codex/Grok re-emit a Goose-owned AGENTS.md plus their block; an old file's order must not stop them."""
+    result = _emit_late(tmp_path, _late(), _late() + "\n## Own block\n")
+    assert result.success, result.errors
+    assert (tmp_path / ".codex/agents/a.toml").exists()
+    err = capsys.readouterr().err
+    assert "does not read all of: dev_merge_rule." in err and "nearer the top" in err
+
+
+@pytest.mark.parametrize(("deployed", "rendered"), [
+    (_late(), _late(pad=1)),                                                # moves further down
+    (_late(), _late() + _late("session_work_rule").split("\n", 4)[4]),      # another fence newly passes the limit
+    ("# T\n", _late()),                                                     # not in the deployed file
+    (_late().replace("AGENTTEAMS:BEGIN", "X"), _late()),                    # deployed fence is broken
+    (_late(), _late().replace("AGENTTEAMS:BEGIN", "X")),                    # render loses the BEGIN marker
+])
+def test_any_other_overrun_still_fails_before_writing(tmp_path: Path, deployed: str, rendered: str) -> None:
+    result = _emit_late(tmp_path, deployed, rendered)
+    assert not result.success and "authorization fence past" in result.errors[0]
+    assert (tmp_path / "AGENTS.md").read_text(encoding="utf-8") == deployed
+    assert not (tmp_path / ".codex/agents/a.toml").exists()
+
+
+def test_a_symlinked_or_undecodable_deployed_file_gives_no_allowance(tmp_path: Path) -> None:
+    from agentteams.budget import authorization_fence_errors
+
+    out = tmp_path / ".codex" / "agents"
+    out.mkdir(parents=True)
+    root_md, files = tmp_path / "AGENTS.md", [("../../AGENTS.md", _late())]
+    (tmp_path / "real.md").write_text(_late(), encoding="utf-8")
+    root_md.symlink_to(tmp_path / "real.md")
+    assert authorization_fence_errors(files, out)
+    root_md.unlink()
+    root_md.write_bytes(b"\xff" + _late().encode())
+    assert authorization_fence_errors(files, out)
+    root_md.write_text(_late(), encoding="utf-8")
+    assert authorization_fence_errors(files, out) == []
+    link = tmp_path / "deep" / "er" / "link"  # a symlinked output dir is judged by the file the write reaches
+    link.parent.mkdir(parents=True)
+    link.symlink_to(out)
+    (tmp_path / "deep" / "AGENTS.md").write_text("# T\n", encoding="utf-8")
+    assert authorization_fence_errors(files, link) == []
+
+
 def test_fake_manifest_opener_in_brief_values_strips_nothing_else() -> None:
     """Security review: a brief value carrying a fake manifest opener must not swallow governance text."""
     manifest = analyze.build_manifest(ingest.load(BRIEF, scan_project=False), framework="agents-md")

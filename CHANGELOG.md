@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (Codex and Grok updates failed beside an older Goose-owned `AGENTS.md`)
+
+- The check that every authorization section ends within Antigravity's 24,000-byte read limit also failed
+  `--framework codex` and `--framework grok` updates when another framework owned an `AGENTS.md` deployed before those
+  sections moved to the top. Those targets only add their own block, so they could never fix the order.
+- A section that already ends past the limit on disk, and ends no later in the render, no longer stops the run. It is
+  named in the size warning instead, with the remedy: move those fenced sections nearer the top of the file. New files,
+  sections that newly pass the limit or move further down, a missing BEGIN marker, and a symlinked or unreadable
+  `AGENTS.md` still fail before anything is written.
+
 ### changed (root `AGENTS.md` is shorter, to fit Codex's 32 KiB read limit)
 
 - **`AGENTS.md` only (`frameworks/_agents_md_slim.py`); native renders of `CLAUDE.md` and
