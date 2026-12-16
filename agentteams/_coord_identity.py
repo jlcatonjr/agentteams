@@ -124,8 +124,19 @@ def check_claim_owner(
 ) -> None:
     """Verify lease ownership on ``renew_lease`` / ``nack_message`` / ``ack_message`` (backward-compatible).
 
-    Enforces ownership when both ``payload['claimed_by']`` and a corresponding caller identity
-    field are non-empty and *force* is False. Raises ``ValueError`` on mismatch.
+    The instance id decides when both sides have one: the same instance owns the claim whatever agent
+    it was claimed for, because ``coord_claim(agent=...)`` stamps the requested agent while a server
+    with no pinned agent acks, renews and nacks as :data:`DEFAULT_AGENT_ROLE`. The agents are compared
+    only when an instance id is missing on either side.
+
+    Args:
+        payload: The claimed envelope.
+        agent: The caller's agent role, or ``""`` when unknown.
+        instance_id: The caller's instance id, or ``""`` when unknown.
+        force: Skip the check.
+
+    Raises:
+        ValueError: If the claim belongs to another instance, or (with an instance id missing) another agent.
     """
     if force:
         return
@@ -136,7 +147,9 @@ def check_claim_owner(
     owner_agent = str(owner.get("agent") or "").strip()
     caller_inst = instance_id.strip()
     caller_agent = agent.strip()
-    if owner_inst and caller_inst and owner_inst != caller_inst:
+    if owner_inst and caller_inst:
+        if owner_inst == caller_inst:
+            return
         raise ValueError(
             f"Lease ownership mismatch: message is claimed by instance {owner_inst!r}, not {caller_inst!r} "
             "(pass force=True to override)."
