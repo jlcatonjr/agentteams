@@ -240,10 +240,9 @@ def write_replacing(root: Path, target: Path, content: str) -> None:
         if os.lstat(target.parent).st_ino != before:
             raise ValueError(f"Refusing to write: {target.parent} changed during the write")
         os.replace(tmp, target)
-    except BaseException:
-        if os.path.lexists(tmp):
+    finally:
+        if os.path.lexists(tmp):   # only after a failure: a successful replace moved it
             os.unlink(tmp)
-        raise
 
 
 def emit_android_studio_overlay(
