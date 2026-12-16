@@ -36,6 +36,7 @@ from agentteams._coord_team_discovery import (
     save_team_roots_file,
     validate_team_slug,
 )
+from agentteams.frameworks._coord_hook_emit import watermark_guard
 
 _SLUGIFY_RE = re.compile(r"[^a-z0-9._-]+")
 
@@ -69,6 +70,20 @@ def _atomic_write_text(path: Path, content: str, *, mode: int = 0o644) -> None:
     os.replace(tmp, path)
 
 
+def _guard_coord_rel(repo_root: Path) -> str:
+    """Return the coordination folder, relative to *repo_root*, that the hook guard watches.
+
+    Resolved now exactly as ``hook-check`` resolves it (the brief's ``coordination_dir``); falls
+    back to the default folder. Re-run ``--enable-coord`` after changing ``coordination_dir``.
+    """
+    from agentteams._coord_dispatch import _resolve_coord_dir
+
+    resolved = _resolve_coord_dir(None, repo_root)
+    if resolved is not None and resolved.is_relative_to(repo_root.resolve()):
+        return resolved.relative_to(repo_root.resolve()).as_posix()
+    return "references/cross-orchestrator-requests"
+
+
 def _merge_claude_settings_hooks(
     repo_root: Path,
     team_id: str,
@@ -89,7 +104,8 @@ def _merge_claude_settings_hooks(
         raise ValueError(f"{settings_path} 'hooks' must be a JSON object")
 
     py = sys.executable
-    cmd = f'"{py}" -m agentteams.coord hook-check --team {team_id} --workspace "${{CLAUDE_PROJECT_DIR}}"'
+    guard = watermark_guard(team_id, f"${{CLAUDE_PROJECT_DIR}}/{_guard_coord_rel(repo_root)}")
+    cmd = guard + f'"{py}" -m agentteams.coord hook-check --team {team_id} --workspace "${{CLAUDE_PROJECT_DIR}}"'
     entry = {"matcher": "*", "hooks": [{"type": "command", "command": cmd, "timeout": 10}]}
 
     changed = False
@@ -130,7 +146,9 @@ def _merge_copilot_hooks(
     if hook_path.is_symlink():
         raise ValueError(f"refusing symlink: {hook_path}")
     py = sys.executable
-    cmd = f'"{py}" -m agentteams.coord hook-check --team {team_id} --workspace .'
+    cmd = watermark_guard(team_id, _guard_coord_rel(repo_root)) + (
+        f'"{py}" -m agentteams.coord hook-check --team {team_id} --workspace .'
+    )
     payload = {
         "version": 1,
         "hooks": {

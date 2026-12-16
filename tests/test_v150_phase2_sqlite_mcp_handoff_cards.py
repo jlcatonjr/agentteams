@@ -93,7 +93,7 @@ def test_bus_db_enqueue_claim_ack_watermark_and_pq_hpke_redaction(tmp_path: Path
     # 1-line JSON watermark updated
     wm = json.loads((notify_dir / "alpha.json").read_text(encoding="utf-8"))
     assert wm["pending"] == 1
-    assert wm["latest_id"] == r1["id"]
+    assert "latest_id" not in wm and wm["pending"] >= 1
 
     # Claim + PQ-HPKE redacted receipt + ack
     claimed = _bus_db.claim_next_bus_db(db_path, team="alpha", notify_dir=notify_dir)

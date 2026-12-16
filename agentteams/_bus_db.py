@@ -33,6 +33,7 @@ import json
 import logging
 import os
 import sqlite3
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -154,7 +155,6 @@ def write_notify_watermark(
     team: str,
     pending: int,
     seq: int,
-    latest_id: str = "",
 ) -> Path:
     """Atomically write the 1-line JSON watermark ``<notify_dir>/<team>.json`` for ``<1 ms`` hooks.
 
@@ -167,7 +167,10 @@ def write_notify_watermark(
         team: Team slug (the file name).
         pending: Pending ``new`` message count.
         seq: Highest row sequence.
-        latest_id: Newest pending message id.
+
+    The line is ``{"pending":N,"seq":N}`` with exactly that key order and no
+    spaces: the generated hook guards (``agentteams/frameworks/_coord_hook_emit.py``) match it with
+    ``grep``/``sed``. Counts only, never a message id or subject (C2).
 
     Returns:
         The watermark path.
@@ -177,21 +180,47 @@ def write_notify_watermark(
         ValueError: If *team* is invalid, or the watermark or its temp name is already taken.
         OSError: If the file cannot be written.
     """
-    _require_posix()  # C9: refuse, never write a watermark without its 0o600 / 0o700 modes
-    clean_team = validate_team_slug(team, "team")
+    line = json.dumps({"pending": int(pending), "seq": int(seq)}, separators=(",", ":")) + "\n"
+    return write_notify_file(notify_dir, f"{validate_team_slug(team, 'team')}.json", line)
+
+
+def write_notify_file(notify_dir: Path, name: str, text: str) -> Path:
+    """Atomically write *text* to ``<notify_dir>/<name>``: the one hardened writer for the notify folder.
+
+    Used for the watermark and for the hook's ``<team>.hook-seen`` stamp. *notify_dir* and every
+    ancestor up to ``$HOME`` are checked (C3) before anything is created, the folder is made
+    ``0o700``, and the temp file is created ``O_CREAT | O_EXCL | O_NOFOLLOW`` at ``0o600``, so a
+    planted symlink or file at its name is refused, never followed.
+
+    Args:
+        notify_dir: The notify folder.
+        name: Plain file name (no folder part, no leading dot).
+        text: File content.
+
+    Returns:
+        The written path.
+
+    Raises:
+        UnsafeDatabasePathError: If the platform is not POSIX, or *notify_dir* or an ancestor fails C3.
+        ValueError: If *name* is not a plain file name, or the target or its temp name is a symlink or taken.
+        OSError: If the file cannot be written.
+    """
+    _require_posix()  # C9: refuse, never write a notify file without its 0o600 / 0o700 modes
+    if not name or name.startswith(".") or os.sep in name or (os.altsep and os.altsep in name):
+        raise ValueError(f"notify file name must be a plain file name: {name!r}")
     notify_dir = Path(os.path.abspath(notify_dir))
     _verify_parent(notify_dir, create=True)  # C3 ancestor walk, no symlink, owned, 0o700
-    target = notify_dir / f"{clean_team}.json"
+    target = notify_dir / name
     if target.is_symlink():
-        raise ValueError(f"refusing symlink watermark: {target}")
-    line = json.dumps({"pending": int(pending), "seq": int(seq), "latest_id": latest_id}, separators=(",", ":")) + "\n"
-    tmp = target.with_name(f".{target.name}.tmp.{os.getpid()}")
+        raise ValueError(f"refusing symlink notify file: {target}")
+    # pid + thread id: two threads of one process never race for the same temp name.
+    tmp = target.with_name(f".{target.name}.tmp.{os.getpid()}.{threading.get_ident()}")
     try:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     except FileExistsError as exc:  # never unlink it: it may be someone else's symlink
-        raise ValueError(f"refusing pre-existing watermark temp file: {tmp}") from exc
+        raise ValueError(f"refusing pre-existing notify temp file: {tmp}") from exc
     try:
-        os.write(fd, line.encode("utf-8"))
+        os.write(fd, text.encode("utf-8"))
         os.fsync(fd)
     finally:
         os.close(fd)
@@ -213,16 +242,11 @@ def _refresh_watermark(conn: sqlite3.Connection, notify_dir: Path | None, team: 
         "SELECT COUNT(*) AS cnt, MAX(rowid) AS seq FROM bus_messages WHERE recipient = ? AND state = 'new'",
         (team,),
     ).fetchone()
-    latest = conn.execute(
-        "SELECT id FROM bus_messages WHERE recipient = ? AND state = 'new' ORDER BY created_at DESC LIMIT 1",
-        (team,),
-    ).fetchone()
     write_notify_watermark(
         notify_dir,
         team=team,
         pending=int(row["cnt"] or 0),
         seq=int(row["seq"] or 0),
-        latest_id=str(latest["id"]) if latest else "",
     )
 
 
@@ -924,5 +948,6 @@ __all__ = [
     "redact_encrypted_receipt",
     "renew_lease_bus_db",
     "validate_encrypted_envelope",
+    "write_notify_file",
     "write_notify_watermark",
 ]
