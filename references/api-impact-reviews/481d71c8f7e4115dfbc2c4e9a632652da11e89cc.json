@@ -1,0 +1,8 @@
+{
+  "patch_id": "481d71c8f7e4115dfbc2c4e9a632652da11e89cc",
+  "commit": "178e7f75756d476deb4684bd10db58c1a8c18069",
+  "subject": "fix(ide): replace overlay files instead of writing through hard links",
+  "impact": "1 symbols added, 1 symbols changed",
+  "note": "Review of the completion-reply follow-up: _coord_bus.check_sender_key added (internal). coord_enqueue and the coord enqueue CLI refuse an idempotency_key starting with 'ack-reply:'; the outbox renames it. No signature changes. The merges bring in dev commits reviewed in their own PRs.",
+  "recorded_at": "2026-12-16T22:04:38Z"
+}

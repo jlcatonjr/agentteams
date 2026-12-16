@@ -1,0 +1,8 @@
+{
+  "patch_id": "c49ad1276d1939ce811d8dc8210b2fd3a2c16639",
+  "commit": "43b22775cd72773bf0a67c6977249ee576ff2c37",
+  "subject": "feat(agents-md): put governance sections first so Antigravity's 24,000-byte read limit keeps the authorization rules",
+  "impact": "2 symbols added",
+  "note": "Review of the completion-reply follow-up: _coord_bus.check_sender_key added (internal). coord_enqueue and the coord enqueue CLI refuse an idempotency_key starting with 'ack-reply:'; the outbox renames it. No signature changes. The merges bring in dev commits reviewed in their own PRs.",
+  "recorded_at": "2026-12-16T22:04:38Z"
+}

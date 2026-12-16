@@ -1,0 +1,8 @@
+{
+  "patch_id": "9a875d8102a071a216c0919a7a32285390d7b7a3",
+  "commit": "ff25a44b6a5810915069b685b5e2fb8d0f1c709e",
+  "subject": "docs(security): post-quantum readiness guidance and crypto-agility design review",
+  "impact": "1 structural added",
+  "note": "Review of the completion-reply follow-up: _coord_bus.check_sender_key added (internal). coord_enqueue and the coord enqueue CLI refuse an idempotency_key starting with 'ack-reply:'; the outbox renames it. No signature changes. The merges bring in dev commits reviewed in their own PRs.",
+  "recorded_at": "2026-12-16T22:04:38Z"
+}

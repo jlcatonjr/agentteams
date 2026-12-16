@@ -1,0 +1,8 @@
+{
+  "patch_id": "61053c44741d3c056b73bc5ade364e253eba5091",
+  "commit": "9629a300e975be42c7c2cfb421ce8266cd16aefb",
+  "subject": "feat(agents-md): shorten root AGENTS.md to fit Codex's 32 KiB read limit",
+  "impact": "1 modules added, 9 symbols added",
+  "note": "Review of the completion-reply follow-up: _coord_bus.check_sender_key added (internal). coord_enqueue and the coord enqueue CLI refuse an idempotency_key starting with 'ack-reply:'; the outbox renames it. No signature changes. The merges bring in dev commits reviewed in their own PRs.",
+  "recorded_at": "2026-12-16T22:04:38Z"
+}

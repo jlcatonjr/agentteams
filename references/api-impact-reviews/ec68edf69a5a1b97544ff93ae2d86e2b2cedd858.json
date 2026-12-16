@@ -1,0 +1,8 @@
+{
+  "patch_id": "ec68edf69a5a1b97544ff93ae2d86e2b2cedd858",
+  "commit": "86d82acd2c6dd8d91aa3fd4b083448dc0050eb4e",
+  "subject": "feat(coord): write Antigravity live MCP config from --enable-coord",
+  "impact": "1 symbols added, 1 symbols changed",
+  "note": "Review of the completion-reply follow-up: _coord_bus.check_sender_key added (internal). coord_enqueue and the coord enqueue CLI refuse an idempotency_key starting with 'ack-reply:'; the outbox renames it. No signature changes. The merges bring in dev commits reviewed in their own PRs.",
+  "recorded_at": "2026-12-16T22:04:38Z"
+}
