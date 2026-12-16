@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from agentteams import operator_script_check as osc
 from agentteams import sandbox_handoff as sh
 
 _TEMPLATES = Path(__file__).resolve().parents[1] / "agentteams" / "templates" / "universal"
@@ -224,6 +225,45 @@ def test_cli_write_and_status(tmp_path, capsys):
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps(_spec(destructive=True)))
     assert sh.main(["write", str(bad), "--root", str(tmp_path)]) == 1
+
+
+def test_rendered_script_exports_non_interactive_env_right_after_set_e_and_passes_check(tmp_path):
+    expected_export = (
+        "export GIT_PAGER=cat PAGER=cat GH_PAGER=cat "
+        "GIT_EDITOR=true EDITOR=true VISUAL=true GH_PROMPT_DISABLED=1"
+    )
+    steps = [
+        {"title": "echo quoted viewer", "run": "echo 'avoid nano'"},
+        {"title": "create pr", "run": 'gh pr create --title "x" --body "never less\nnever vim"'},
+    ]
+    for over in ({}, {"confirm": True}, {"destructive": True, "clearance": "row 9"}):
+        spec = sh.spec_from_dict(_spec(steps=steps, **over))
+        script, log = sh.handoff_paths(tmp_path, spec.slug, "2026-W51")
+        text = sh.render_script(spec, root=tmp_path, log=log, script=script)
+        lines = text.splitlines()
+        idx = lines.index("set -euo pipefail")
+        assert lines[idx + 1] == expected_export
+        assert text.count("Proceed? [y/N]") <= 1
+        assert osc.check_text(text) == []
+
+
+def test_cli_check_subcommand_exit_codes(tmp_path, capsys):
+    res = sh.write_handoff(sh.spec_from_dict(_spec()), tmp_path, week="2026-W51")
+    assert sh.main(["check", str(res.script)]) == 0
+    assert "OK:" in capsys.readouterr().out
+
+    bad_sh = tmp_path / "bad.sh"
+    bad_sh.write_text("#!/usr/bin/env bash\nset -euo pipefail\nless foo.txt\n", encoding="utf-8")
+    assert sh.main(["check", str(bad_sh)]) == 1
+    out = capsys.readouterr().out
+    assert "VIEWER" in out and "PAGER" in out and "EDITOR" in out
+
+    assert sh.main(["check"]) == 2
+    assert sh.main(["check", str(tmp_path / "missing.sh")]) == 2
+    empty_dir = tmp_path / "empty_dir"
+    empty_dir.mkdir()
+    assert sh.main(["check", str(empty_dir)]) == 2
+    capsys.readouterr()
 
 
 # ---------------------------------------------------------------------------

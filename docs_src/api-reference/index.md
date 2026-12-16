@@ -142,6 +142,7 @@ This reference defines the **supported public API surface** (documented modules 
 | [`script_census_rules`](script-census-rules.md) | Families and repeated fragments among inventoried scripts, by rules the repository writes; slow patterns are stopped |
 | [`doc_overlap`](doc-overlap.md) | Repeated passages across Markdown files: detect, move to a docs-site snippet, and hold a baseline |
 | [`sandbox_handoff`](sandbox-handoff.md) | Operator handoff scripts: the reviewable `.sh` plus hash-checked command a sandboxed agent gives the operator for work the sandbox refuses |
+| [`operator_script_check`](operator-script-check.md) | Static checker for operator shell scripts: verifies single upfront approval (`PROMPTS`), non-interactive pager/editor exports (`PAGER`, `EDITOR`), and absence of interactive viewers (`VIEWER`) |
 | [`feature_inventory`](feature-inventory.md) | Generated inventory of the shipped feature surface |
 | [`front_matter_reconcile`](front-matter-reconcile.md) | Report (and optionally apply) template-vs-deployed YAML front-matter divergence |
 | [`front_matter_widening`](front-matter-widening.md) | Whether a reconcile change widens a capability grant, read strictly |
