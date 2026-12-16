@@ -1,9 +1,28 @@
 # Design review: signature crypto-agility (Ed25519 → ML-DSA-87)
 
-**Status:** design review for 1.4.0. No code ships with it. Implementation is planned for a later release, after
+**Status:** design review, not implemented. Implementation is planned for a later release, after
 `@security`, `@adversarial` and `@code-hygiene` have reviewed this document.
 **Raised by:** a consumer management repository's post-quantum readiness request (2026-12-03).
-**Evidence:** `origin/dev` 464309c7; file:line references are to that tree.
+**Evidence:** `origin/dev` 464309c7 (2026-12-03); file:line references are to that tree. Check them against current
+code before implementing.
+
+**Changes since that tree (checked 2026-12-16):**
+- The user-level key store now has one loader, `agentteams/user_verify_keys.py`, which applies key retirement
+  (1.5.3). That settles the retirement half of Q4. Binding the algorithm to the key (D1) is still open in both
+  stores.
+- `agentteams/_coord_crypto.py` ships ML-KEM encryption and ML-DSA-87 sender signatures for coordination messages. It
+  has its own keyring and does not go through `signed_ledger`, so this design does not cover it.
+- The dev-merge and managed-merge authorizations and the toolchain group, with the verify keys they name, count only
+  when identical on the default branch (`agentteams/cli/trust_root_base.py`, 1.5.6). Decision rows, grants, carve-outs
+  and retirement records still use the working copy's keys. An added ML-DSA verify key (D6) has to meet the same rule.
+
+**Corrections to the text below (checked 2026-12-16):**
+- The integrity manifest does not pin verify keys, so "re-pins integrity" (§2, D6) does not anchor an added key, and Q9
+  starts from a wrong premise. The anchor is the operator's merged commit, plus the default-branch check above for the
+  files it covers. An implementation has to decide whether that is enough.
+- `--retire-include` accepts only the five kinds of document that are collected automatically (D7). The managed-merge
+  authorization therefore also needs re-signing.
+- In §2 and Q4, the separate user-store loaders no longer exist. Only Q4's algorithm rule remains open.
 
 ## 1. Goal and non-goals
 

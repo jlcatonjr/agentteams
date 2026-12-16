@@ -435,8 +435,9 @@ Exit code 1 if issues found; use `--auto-correct` to attempt repairs (requires `
 
 ## Post-Quantum Readiness
 
-> **Status.** This is operator guidance only. agentteams' own signatures are still Ed25519 in this release. Moving
-> them to ML-DSA is a separate design, `references/pqc-crypto-agility-design.md` in the repository (see also *What agentteams signs* below), and a report-only crypto-posture check is
+> **Status.** This is operator guidance only. agentteams' asymmetric governance signatures (decisions, grants, authorizations) are
+> still Ed25519. Only the optional encryption of coordination messages uses post-quantum algorithms today. Moving the
+> governance signatures to ML-DSA is a separate design, `references/pqc-crypto-agility-design.md` in the repository (see also *What agentteams signs* below), and a report-only crypto-posture check is
 > planned for a later release. Curve and algorithm deny-lists are **pending the primary NSA advisory**: this page
 > fixes none, and cites CNSA 2.0 from CNSA 2.0 itself.
 
@@ -502,40 +503,67 @@ those first: they are classical weaknesses today, not post-quantum ones.
 | Mechanism | Algorithm | Quantum exposure |
 |---|---|---|
 | Operator decisions, grants, authorizations and other asymmetric signatures | Ed25519 | **Exposed.** A future attacker could forge them. Planned: ML-DSA-87 (CNSA 2.0), a hybrid Ed25519+ML-DSA-87 phase, and a key rollover that keeps existing signatures valid through the retirement snapshot. |
-| Waivers, management directives, decision-row HMACs | HMAC-SHA-256, keys of at least 32 bytes (`MIN_HMAC_KEY_BYTES`) | Not affected in practice. Symmetric keys of this size keep an adequate margin. |
+| Waivers, management directives, HMAC decision rows and non-widening HMAC grants | HMAC-SHA-256, keys of at least 32 bytes (`MIN_HMAC_KEY_BYTES`) | Not affected in practice. Symmetric keys of this size keep an adequate margin. |
 | Hash chains and digests | SHA-256 | Not affected in practice. |
 | Release tags | SSH-signed `git tag` | Exposed like any signature. Moves when OpenSSH and git support a post-quantum signature key. |
-| Encryption | none: agentteams encrypts nothing itself | Not applicable. For your own AES use, 256-bit keys keep an adequate margin. |
+| Coordination messages and handoffs (`agentteams.coord`), when encryption is turned on | ML-KEM-768 with X25519, or ML-KEM-1024; AES-256-GCM or ChaCha20-Poly1305; ML-DSA-87 sender signatures in `required` mode | Post-quantum when used. **Off by default: messages are then plain text.** See *Encrypting coordination messages* below. |
 
-The `[signing]` extra's `cryptography` release already provides ML-DSA, so moving the signatures needs no new
+The `[signing]` extra's `cryptography` release already provides ML-DSA, so moving the governance signatures needs no new
 dependency.
 The planned design makes post-quantum signing the default. A team can keep classical Ed25519 only through an
 explicit opt-out: scoped to a repository or one use, recorded with its reason and an expiry, and reported.
 
 "Not affected in practice" means adequate against known quantum attacks. It does not mean CNSA 2.0 conformance: CNSA
-2.0 specifies SHA-384 or stronger and ML-KEM-1024, while the hybrid SSH and TLS options above use ML-KEM-768.
+2.0 specifies SHA-384 or stronger and ML-KEM-1024, while the hybrid SSH and TLS options above, and the default for
+coordination messages, use ML-KEM-768.
 
 Until the design ships, keep the Ed25519 private keys offline and in the operator's custody, never where an agent
 session can read them.
 
+#### Encrypting coordination messages
+
+Encryption needs the `agentteams[encryption]` extra, a key set for each team (`generate_team_keys`), and an
+`encryption` argument on each Python API call that sets a `mode` and turns on the channel: `encrypt_bus`,
+`encrypt_events` or `encrypt_handoff_body`. The `agentteams.coord` command line and the MCP server do not pass one, so
+messages sent through them are plain text.
+
+Use `mode: required`. In `optional` mode a missing key or library stores the message as plain text without an error,
+and messages are not signed. Routing fields such as the sender and recipient are never encrypted. See
+[`coord`](api-reference/coord.md).
+
 ### Key rotation (outline)
 
-This applies once the design ships; ML-DSA keys cannot be added or used in this release. The design review
+This applies once the design ships: agentteams does not yet accept an ML-DSA key as a governance verify key. (The
+ML-DSA keys that `agentteams.coord` uses for sender signatures are separate and are not affected.) The design review
 (`references/pqc-crypto-agility-design.md`) is authoritative. The outline:
 
 1. Generate the new key offline and record its fingerprint.
-2. Add its verify key by committing its `.pub.pem` and re-pinning integrity. This is the existing governance edit, not
-   a signed authorization.
+2. Commit its `.pub.pem` to the team's `references/authorized-verify-keys/` and merge it to the default branch. Since
+   1.5.6, merge authorizations and toolchain groups signed with a key are refused until that key is on the default
+   branch. This is an operator edit, not a signed authorization. If you use the user-level store,
+   `~/.config/agentteams/verify-keys/`, put the new `.pub.pem` there too, before step 5.
 3. Accept both keys for a stated window.
 4. Make sure every document that must stay valid is covered. `--retire-verify-key` snapshots the signatures in the
    decisions log, the capability-grants log, the carve-out registry, the toolchain group and the dev-merge
-   authorization automatically; add others with `--retire-include`, or re-sign them under the new key. HALT rows need
-   nothing: a HALT binds whether or not it is signed. Before signing the snapshot, review every signature it adds.
-5. Retire the old key with `--retire-verify-key`, signing the retirement record **with the new key**.
+   authorization automatically. `--retire-include` adds further files of those five kinds only. The managed-merge
+   authorization, MCP direct grants and vulnscan records (grants, known entries, publish grants, escalations) cannot be
+   included: re-sign any you still need under the new key, or they stop verifying. HALT rows need nothing: a HALT binds
+   whether or not it is signed.
+5. Review every signature the snapshot lists. If the old key may be compromised and you do not recognise one, stop and
+   revoke the key instead. Otherwise retire it with `--retire-verify-key`, signing the retirement record **with the new
+   key**.
+6. Commit and merge the retirement record, and **keep the old `.pub.pem` beside it**. A checkout without the record
+   still trusts the old key in full, and a record without its key file does not retire the key.
+7. Repeat in every other repository whose store holds the old key. A record covers one project only.
 
-After retirement, the old key verifies only the signatures in its snapshot. Keys in the user-level
-`~/.config/agentteams/verify-keys/` are not covered by retirement (see `--retire-verify-key` in the CLI reference):
-remove the old key there.
+Since 1.5.3 the command also copies the record to the user-level store when that store holds the old key. If the new
+`.pub.pem` is missing there, the copy fails (exit 1): this project then refuses the old key, but a run outside any
+project still trusts it. Keep the old `.pub.pem` there as well, because a record without its key file makes every
+verification from that store fail. For a key retired before 1.5.3, put both public keys in the user-level store and run
+`--retire-verify-key OLD --key-id NEW --team-dir DIR` again: it copies the record without signing.
+
+The full procedure is in `references/authorized-verify-keys/README.md` ("Retiring a key"), and the options are in the
+[CLI reference](cli-reference.md).
 
 ### Vendor-owned roots
 
