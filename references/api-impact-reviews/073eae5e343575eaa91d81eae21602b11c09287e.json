@@ -1,8 +1,0 @@
-{
-  "patch_id": "073eae5e343575eaa91d81eae21602b11c09287e",
-  "commit": "d0254dda45ed5ef319dbd4528ac33019577b263d",
-  "subject": "fix(ux-auditor): extract _ux_auditor module, fence constraints, preserve WASM row & snapshots",
-  "impact": "1 modules added, 4 symbols added, 1 symbols removed",
-  "note": "Review of the completion-reply follow-up: _coord_bus.check_sender_key added (internal). coord_enqueue and the coord enqueue CLI refuse an idempotency_key starting with 'ack-reply:'; the outbox renames it. No signature changes. The merges bring in dev commits reviewed in their own PRs.",
-  "recorded_at": "2026-12-16T22:04:38Z"
-}

@@ -1,8 +1,0 @@
-{
-  "patch_id": "9247e33befbe2edac853968f0f4d5188a5880df6",
-  "commit": "b57f397fc6b4305cc8d0c8b938ca8f355695d210",
-  "subject": "fix(enable-coord): write portable agentteams --serve-mcp coord entry to .mcp.json",
-  "impact": "1 symbols added",
-  "note": "Review of the completion-reply follow-up: _coord_bus.check_sender_key added (internal). coord_enqueue and the coord enqueue CLI refuse an idempotency_key starting with 'ack-reply:'; the outbox renames it. No signature changes. The merges bring in dev commits reviewed in their own PRs.",
-  "recorded_at": "2026-12-16T22:04:38Z"
-}
