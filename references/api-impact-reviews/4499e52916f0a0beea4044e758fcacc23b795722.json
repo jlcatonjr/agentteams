@@ -1,0 +1,8 @@
+{
+  "patch_id": "4499e52916f0a0beea4044e758fcacc23b795722",
+  "commit": "bb9b34f643cbce48f4fedfc41fb5efadfe87849e",
+  "subject": "fix(coord): reserve the ack-reply key prefix for automatic replies",
+  "impact": "1 symbols added",
+  "note": "Review of the completion-reply follow-up: _coord_bus.check_sender_key added (internal). coord_enqueue and the coord enqueue CLI refuse an idempotency_key starting with 'ack-reply:'; the outbox renames it. No signature changes. The merges bring in dev commits reviewed in their own PRs.",
+  "recorded_at": "2026-12-16T22:04:38Z"
+}

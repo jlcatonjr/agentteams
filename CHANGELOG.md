@@ -156,6 +156,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `wait_for_change()` wakes through `select.kqueue` (`EVFILT_VNODE` on `new/` and the watermark) on macOS; the
   250 ms poll stays as the fallback, and Linux keeps the poll (operator decision).
 
+### fixed (coord: completion replies reach the agent that sent the task)
+
+- **A reply that cannot be sent no longer fails the ack (`agentteams/_coord_bus.py`, `agentteams/_coord_backend.py`).** The ack used to fail and the finished task was redelivered when its lease expired. `coord_ack` now completes, with `reply.notified: false` and the cause in `reply.reason`.
+- **The dispatcher leaves completion replies alone (`agentteams/_coord_dispatch.py`, `agentteams/coord_daemon.py`).** An unsigned ack reply was moved to `quarantine/`, where the assigning team never saw it. It now stays in `new/` for the team's agents and does not block signed work behind it; it is still not executed. Only the `is_ack_reply` flag exempts a message, not an `ack-reply:` idempotency key. `coord_enqueue` and the CLI now refuse that reserved prefix, and the outbox renames it; such a task got no completion reply and never counted as `STALE`.
+- **Replies from a `bus.db` team carry `from_agent` / `to_agent`,** as Maildir replies do.
+- **Template rule corrected (`cross-agent-coordination.reference.template.md`, `bilateral_handoff_protocol` `v=4`).** Only automatic ack replies and `dlq-bounce` messages go unanswered. An `in_reply_to` alone no longer makes a follow-up task or a question look like a status report. The stale-session prompt says the same, and the stale watchdog no longer pings for a reply that reports finished work.
+
 ### fixed (sandbox handoff and coord dashboard: failures and waits that went unreported)
 
 - **`agentteams/sandbox_handoff.py`.** `write` now refuses a step in which another command follows an `a && b` list (new `ignored_checks`): bash ignores that failure, and the status check added after each step sees only its last command. Lists nested in `if`, a loop, `case`, `{ }`, a function or parentheses are not examined. A step that runs `exit 0` before the script is finished now reports `failed rc=66` instead of `ok`. The sandbox-handoff reference (fence v=7) describes both rules and corrects its note on `!`.

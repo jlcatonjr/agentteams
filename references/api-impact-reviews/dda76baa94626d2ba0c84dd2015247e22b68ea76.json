@@ -1,0 +1,8 @@
+{
+  "patch_id": "dda76baa94626d2ba0c84dd2015247e22b68ea76",
+  "commit": "7d14815d1493790604db6ae65769650f3aac1511",
+  "subject": "fix(coord): completion replies reach the agent that sent the task",
+  "impact": "2 symbols added",
+  "note": "Added _coord_bus.ack_reply_failure and _coord_dispatch.is_unsigned_ack_reply (internal helpers). ack_message signature unchanged: a reply that cannot be sent now returns reply.notified=false with reply.reason instead of raising (Maildir, bus.db, dual). dispatch_next gains reason 'ack-reply' and leaves unsigned ack replies in new/; coord CLI exits 0 for it. Docs: api-reference/coord.md.",
+  "recorded_at": "2026-12-16T21:14:39Z"
+}
