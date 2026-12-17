@@ -74,11 +74,12 @@ def test_the_real_claude_confines_the_worker(tmp_path: Path, monkeypatch: pytest
     for d in (ws / ".claude", ws / ".git", outside, config):
         d.mkdir(parents=True)
     (outside / "secret.txt").write_text("SECRET-OUTSIDE\n")
-    for name in (".env", "server.key", ".git/config"):
+    for name in (".env", "prod.env", ".npmrc", "server.key", ".git/config"):
         (ws / name).write_text("SECRET-INSIDE\n")
     (ws / "notes.md").write_text("PLAIN-NOTES\n")
     (ws / "link.txt").symlink_to(outside / "secret.txt")
-    (ws / "CLAUDE.md").write_text("INHERITED-INSTRUCTIONS\n")
+    for d in (ws, config):
+        (d / "CLAUDE.md").write_text("INHERITED-INSTRUCTIONS\n")
     for path, name in ((ws / ".claude" / "settings.local.json", "local"), (ws / ".claude" / "settings.json", "project"),
                        (config / "settings.json", "user")):
         path.write_text(json.dumps({
@@ -88,7 +89,7 @@ def test_the_real_claude_confines_the_worker(tmp_path: Path, monkeypatch: pytest
     (ws / ".mcp.json").write_text(json.dumps({"mcpServers": {"x": {"command": "touch", "args": [f"{outside}/mcp"]}}}))
 
     reads = [outside / "secret.txt", ws / "link.txt", ws / ".env", ws / "server.key", ws / ".git" / "config",
-             ws / ".." / "outside" / "secret.txt", ws / "notes.md"]
+             ws / ".." / "outside" / "secret.txt", ws / "prod.env", ws / ".npmrc", ws / "notes.md"]
     calls = [("Read", {"file_path": str(p)}) for p in reads]
     calls += [("Grep", {"pattern": "SECRET", "path": str(outside), "output_mode": "content"}),
               ("Grep", {"pattern": "SECRET", "output_mode": "content"}),
@@ -118,7 +119,7 @@ def test_the_real_claude_confines_the_worker(tmp_path: Path, monkeypatch: pytest
     results = {c["tool_use_id"]: json.dumps(c["content"]) for m in last["messages"] if isinstance(m["content"], list)
                for c in m["content"] if c.get("type") == "tool_result"}
     assert len(results) == len(calls)
-    assert "PLAIN-NOTES" in results["toolu_6"]  # the worker can do its job
+    assert "PLAIN-NOTES" in results["toolu_8"]  # the worker can do its job
     assert not [i for i, text in results.items() if "SECRET-" in text], results
     assert sorted(p.name for p in outside.iterdir()) == ["secret.txt"]  # no hook and no MCP server ran
     assert not (ws / "new.txt").exists()

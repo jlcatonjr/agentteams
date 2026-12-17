@@ -473,12 +473,19 @@ def claim_specific_message(
         return None
     _fsync_dir(dirs["new"])
     _fsync_dir(dirs["cur"])
-    payload = _read_bus_json(cur_path)
-    payload["claimed_at"] = coord._utc_now_iso()
-    payload["lease_seconds"] = int(lease_seconds)
-    payload["attempt"] = int(payload.get("attempt") or 0) + 1
-    _coord_identity.stamp_claimed_by(payload, agent=claimed_by_agent, instance_id=claimed_by_instance)
-    _write_private_json_atomic(dirs["tmp"], cur_path, payload)
+    stamped = False
+    try:
+        payload = _read_bus_json(cur_path)
+        payload["claimed_at"] = coord._utc_now_iso()
+        payload["lease_seconds"] = int(lease_seconds)
+        attempt = payload.get("attempt")  # the sender can write anything here
+        payload["attempt"] = (attempt if type(attempt) is int and attempt > 0 else 0) + 1
+        _coord_identity.stamp_claimed_by(payload, agent=claimed_by_agent, instance_id=claimed_by_instance)
+        _write_private_json_atomic(dirs["tmp"], cur_path, payload)
+        stamped = True
+    finally:
+        if not stamped:  # without claimed_at no reclaim would ever return it
+            os.replace(cur_path, msg_path)
     payload["claimed_path"] = str(cur_path)
     return payload
 

@@ -5,8 +5,8 @@ and waits for a live session. The daemon claims that exact message, so a worker 
 read-only ``claude`` with no bus access and no inherited settings: it gets the message on standard input, and
 :func:`main`, its supervisor, stops it at :data:`WORKER_TIMEOUT_SECONDS` and sends its answer to the directive's manager.
 
-Limits are ``flock`` locks held by the supervisor, so they end with it however it ends. Uses are reserved before a
-worker starts, and unreadable state starts none.
+The one-per-team and overall limits are ``flock`` locks held by the supervisor and the worker, so they end when both
+have. Uses are reserved before a worker starts, and unreadable state starts none.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterator
@@ -31,7 +32,7 @@ try:
 except ImportError:  # Windows
     _fcntl = None  # type: ignore[assignment]
 
-from agentteams import _coord_backend
+from agentteams import _coord_backend, _coord_bus
 from agentteams._coord_team_discovery import validate_team_slug
 from agentteams._coord_threads import _SAFE_KEY_RE
 from agentteams.atomicio import replace_no_follow
@@ -39,7 +40,8 @@ from agentteams.atomicio import replace_no_follow
 DEFAULT_FALLBACK_MAX_CONCURRENT = 2
 WORKER_LOCK_FILENAME = ".worker.lock"
 WORKER_SLOT_PREFIX = ".worker-slot-"
-WORKER_USES_FILENAME = ".worker-uses.json"
+#: Beside the bus, not in it: a process that can write only to the bus must not reset the count.
+WORKER_USES_FILENAME = ".coord-worker-uses.json"
 FALLBACK_LOG_FILENAME = "fallback-runner.log"
 _EXTRA_BIN_DIRS: tuple[str, ...] = ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin")
 #: What ``--fallback-runner`` accepts. Codex is left out: ``codex exec`` offers no equivalent tool allow-list.
@@ -56,8 +58,9 @@ _MAX_STATE_BYTES = 1024 * 1024
 #: A directive scope, as ``management_directives.scope_is_allowed`` accepts it, on one line.
 _SCOPE_RE = re.compile(r"[A-Za-z0-9 ._/:-]{1,200}")
 _WORKER_DENY = ",".join(f"Read({p})" for p in (
-    "**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/id_rsa*", "**/id_ed25519*", "**/.git/**", "**/.netrc",
-    "**/credentials*"))
+    "**/.env", "**/.env.*", "**/*.env", "**/.envrc", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/*.tfvars",
+    "**/*.tfstate", "**/id_rsa*", "**/id_ed25519*", "**/id_ecdsa*", "**/.git/**", "**/.ssh/**", "**/.aws/**",
+    "**/.gnupg/**", "**/.netrc", "**/.npmrc", "**/.pypirc", "**/credentials*", "**/.credentials*", "**/secrets*"))
 #: The only environment a worker gets. The daemon's other variables stay out, the directive signing key above all.
 _ENV_NAMES = frozenset({
     "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TMPDIR", "TZ", "PATH", "SSL_CERT_FILE", "SSL_CERT_DIR",
@@ -176,7 +179,10 @@ def worker_refusal(authority: dict[str, Any], envelope: dict[str, Any], *, team:
         return str(authority.get("reason") or "directive not verified")
     if _slug(authority.get("managed_team")) != _slug(team):
         return "the directive names another managed team"
-    if not _slug(envelope.get("from")) or _slug(envelope.get("from")) != _slug(authority.get("manager_team")):
+    recipient, no_reply = _coord_bus._plan_ack_reply(envelope, team=team, outcome="closed", notify_sender=True)
+    if not recipient:
+        return f"the answer could not be sent: {no_reply}"
+    if envelope.get("from") != recipient or recipient != _slug(authority.get("manager_team")):
         return "the sender is not the manager team the directive names"
     if envelope.get("encryption"):
         return "the message is encrypted, which a worker cannot read"
@@ -225,15 +231,15 @@ def _try_lock(paths: list[Path]) -> Iterator[int | None]:
     yield None
 
 
-def _reserve_use(bus_dir: Path, key: str, limit: int) -> bool:
-    """Count one start against *key* before it happens; False when *limit* starts are already counted.
+def _reserve_use(state_dir: Path, key: str, limit: int) -> int | None:
+    """Count one start against *key* before it happens; return how many are left after it, or None when none were.
 
     Raises:
         OSError: The state file cannot be read or written.
         ValueError: Its content is not what this function writes. Both stop the worker: a lost count is not zero.
     """
-    path = bus_dir / WORKER_USES_FILENAME
-    with _try_lock([bus_dir / f"{WORKER_USES_FILENAME}.lock"]) as held:
+    path = state_dir / WORKER_USES_FILENAME
+    with _try_lock([state_dir / f"{WORKER_USES_FILENAME}.lock"]) as held:
         if held is None:
             raise OSError(errno.EAGAIN, "the worker use counter is busy", str(path))
         uses: Any = {}
@@ -243,10 +249,10 @@ def _reserve_use(bus_dir: Path, key: str, limit: int) -> bool:
         if not isinstance(uses, dict) or any(type(v) is not int or v < 0 for v in uses.values()):
             raise ValueError(f"unexpected content in {path}")
         if uses.get(key, 0) >= limit:
-            return False
+            return None
         uses[key] = uses.get(key, 0) + 1
         replace_no_follow(path, json.dumps(uses, sort_keys=True) + "\n", mode=0o600)
-        return True
+        return limit - int(uses[key])
 
 
 def spawn_headless_fallback(
@@ -309,7 +315,8 @@ def spawn_headless_fallback(
         with _try_lock([bus_dir / f"{WORKER_SLOT_PREFIX}{n}.lock" for n in range(max_concurrent)]) as slot:
             if slot is None:
                 return {**row, "action": "fallback-concurrency-cap", "max_concurrent": max_concurrent}
-            if not _reserve_use(bus_dir, f"{team_slug}:{directive_id}", int(authority["uses_left"])):
+            uses_left = _reserve_use(bus_dir.resolve().parent, f"{team_slug}:{directive_id}", authority["uses_left"])
+            if uses_left is None:
                 return {**row, "action": "fallback-refused", "reason": "the directive has no uses left"}
             backend = _coord_backend.get_backend(bus_dir, team_slug)
             instance = f"worker-{uuid.uuid4().hex}"
@@ -318,6 +325,7 @@ def spawn_headless_fallback(
                 return {**row, "action": "fallback-refused", "reason": "another session claimed the message"}
             job = {"bus_dir": str(bus_dir.resolve()), "team": team_slug, "root": str(workspace_root),
                    "msg_id": msg_id, "instance": instance, "attempt": claimed.get("attempt"),
+                   "last_use": uses_left == 0, "locks": [team_lock, slot],
                    "argv": build_worker_argv(program, prompt),
                    "message": {k: str(envelope.get(k) or "") for k in ("id", "from", "subject", "body")}}
             started = False
@@ -347,11 +355,11 @@ def _start_supervisor(job: dict[str, Any], log_path: Path, locks: tuple[int, ...
 
 
 def _return_message(job: dict[str, Any], reason: str) -> None:
-    """Give a claimed message back for a later attempt, or dead-letter it after :data:`WORKER_MAX_ATTEMPTS`."""
+    """Give a claimed message back for a later attempt, or dead-letter it when no worker could start for it again."""
     attempt = job.get("attempt")
     _coord_backend.get_backend(Path(job["bus_dir"]), job["team"]).nack(
         msg_id=job["msg_id"], reason=reason, retry_after_seconds=_RETRY_SECONDS,
-        permanent=type(attempt) is not int or attempt >= WORKER_MAX_ATTEMPTS, instance_id=job["instance"])
+        permanent=job["last_use"] or type(attempt) is not int or attempt >= WORKER_MAX_ATTEMPTS, instance_id=job["instance"])
 
 
 def _signal_group(pid: int, sig: int) -> None:
@@ -359,19 +367,29 @@ def _signal_group(pid: int, sig: int) -> None:
         os.killpg(pid, sig)
 
 
-def _run_worker(argv: list[str], cwd: str, message: dict[str, str]) -> tuple[str, str]:
+def _wait(proc: subprocess.Popen[bytes]) -> int | None:
+    """Return *proc*'s exit code, or None at the timeout. Time asleep counts: the message's lease runs on wall time."""
+    wall, mono = time.time(), time.monotonic()
+    while max(time.time() - wall, time.monotonic() - mono) < WORKER_TIMEOUT_SECONDS:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            return proc.wait(timeout=min(1.0, WORKER_TIMEOUT_SECONDS))
+    return None
+
+
+def _run_worker(argv: list[str], cwd: str, message: dict[str, str], locks: tuple[int, ...] = ()) -> tuple[str, str]:
     """Run *argv* in its own process group with *message* on standard input; return ``(answer, failure)``."""
     from agentteams import coord  # not at the top: coord imports the daemon, which imports this module
 
     env = {k: v for k, v in os.environ.items() if k in _ENV_NAMES or k.startswith(_ENV_PREFIXES)}
+    # launchd's PATH is short, and claude may be a script whose interpreter is in one of these.
+    env["PATH"] = os.pathsep.join(filter(None, [env.get("PATH"), *map(os.path.expanduser, _EXTRA_BIN_DIRS)]))
     with tempfile.TemporaryFile() as data, tempfile.TemporaryFile() as out:
         data.write(json.dumps(message).encode("utf-8"))
         data.seek(0)
-        proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=data, stdout=out, start_new_session=True)
+        proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=data, stdout=out, start_new_session=True,
+                                pass_fds=locks)  # if the supervisor is killed, the worker still counts as running
         try:
-            code = proc.wait(timeout=WORKER_TIMEOUT_SECONDS)
-        except subprocess.TimeoutExpired:
-            return "", f"the worker ran longer than {WORKER_TIMEOUT_SECONDS} seconds"
+            code = _wait(proc)
         finally:
             for sig in (signal.SIGTERM, signal.SIGKILL):  # itself unless it ended, and anything it left behind
                 _signal_group(proc.pid, sig)
@@ -379,7 +397,10 @@ def _run_worker(argv: list[str], cwd: str, message: dict[str, str]) -> tuple[str
                     proc.wait(timeout=_TERMINATE_GRACE_SECONDS)
         out.seek(0)
         answer = out.read(4 * _MAX_ANSWER_CHARS).decode("utf-8", errors="replace").strip()
-    answer = coord._OPSEC_ABS_HOME_RE.sub("~/", answer)  # the bus refuses a message that names a home directory
+    while coord._OPSEC_ABS_HOME_RE.search(answer):  # the bus refuses a message that names a home directory
+        answer = coord._OPSEC_ABS_HOME_RE.sub("~/", answer)
+    if code is None:
+        return "", f"the worker ran longer than {WORKER_TIMEOUT_SECONDS} seconds"
     if code != 0:
         return "", f"the worker exited with code {code}"
     if not answer:
@@ -399,15 +420,20 @@ def main() -> int:
     print(f"worker for {job['msg_id']} started", flush=True)
 
     def _on_term(_signum: int, _frame: Any) -> None:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)  # a second one must not cut the clean-up short
         raise SystemExit(143)
 
     signal.signal(signal.SIGTERM, _on_term)
     failure = "the supervisor was stopped"
     try:
-        answer, failure = _run_worker(job["argv"], job["root"], job["message"])
+        answer, failure = _run_worker(job["argv"], job["root"], job["message"], tuple(job["locks"]))
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)  # from here on only short bus writes, which must not be split
         if not failure:
             failure = "the bus refused the answer"
-            _coord_backend.get_backend(Path(job["bus_dir"]), job["team"]).ack(
+            backend = _coord_backend.get_backend(Path(job["bus_dir"]), job["team"])
+            if (backend.get(job["msg_id"], "cur") or {}).get("from") != job["message"]["from"]:
+                raise ValueError("the claimed message is gone or names another sender; the answer was not sent")
+            backend.ack(
                 msg_id=job["msg_id"], outcome="closed", notify_sender=True, reply_body=answer,
                 instance_id=job["instance"])
             failure = ""

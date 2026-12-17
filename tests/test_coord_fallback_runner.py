@@ -189,6 +189,10 @@ def test_an_encrypted_message_is_refused() -> None:
     auth = {"authorized": True, "managed_team": "alpha", "manager_team": "@Manager-Team"}
     assert fr.worker_refusal(auth, {"from": "manager-team"}, team="alpha") is None
     assert "encrypted" in str(fr.worker_refusal(auth, {"from": "manager-team", "encryption": {"a": 1}}, team="alpha"))
+    for extra in ({"is_ack_reply": True}, {"message_type": "dlq-bounce"}, {"from": "@Manager-Team"}):
+        assert fr.worker_refusal(auth, {"from": "manager-team", **extra}, team="alpha")
+    own = {**auth, "manager_team": "alpha"}
+    assert "could not be sent" in str(fr.worker_refusal(own, {"from": "alpha"}, team="alpha"))
     for bad in ({}, {**auth, "authorized": "yes"}, {**auth, "authorized": 1}, {**auth, "manager_team": ""}):
         assert fr.worker_refusal(bad, {"from": ""}, team="alpha")
 
@@ -231,7 +235,7 @@ def test_a_directive_starts_at_most_max_uses_workers(daemon: SimpleNamespace) ->
 @pytest.mark.parametrize("content", ["{", "[]", '{"alpha:dir-1": "0"}', '{"alpha:dir-1": -5}', '{"alpha:dir-1": true}'])
 def test_an_unreadable_use_counter_starts_nothing(daemon: SimpleNamespace, content: str) -> None:
     _directive(daemon.ws)
-    (daemon.bus / fr.WORKER_USES_FILENAME).write_text(content)
+    (daemon.bus.parent / fr.WORKER_USES_FILENAME).write_text(content)
     msg = daemon.send(directive_id="dir-1")
     (row,) = daemon.poll()
     assert row["action"] == "fallback-error" and daemon.fake.calls == [] and daemon.ids("new") == [msg]
@@ -268,7 +272,7 @@ def test_a_dry_run_changes_nothing(daemon: SimpleNamespace) -> None:
 
 # --- paths and failures ---------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("name", [fr.WORKER_USES_FILENAME, f"{fr.WORKER_SLOT_PREFIX}0.lock",
+@pytest.mark.parametrize("name", [f"../{fr.WORKER_USES_FILENAME}", f"{fr.WORKER_SLOT_PREFIX}0.lock",
                                   f"alpha/{fr.WORKER_LOCK_FILENAME}", f"alpha/{fr.FALLBACK_LOG_FILENAME}"])
 def test_a_symlinked_state_file_starts_nothing(daemon: SimpleNamespace, tmp_path: Path, name: str) -> None:
     _directive(daemon.ws)
@@ -331,18 +335,77 @@ def test_a_workers_answer_goes_to_the_manager(
     monkeypatch.setenv("GITHUB_TOKEN", "t")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
     env_file = tmp_path / "env"
-    msg = _run_real(daemon, tmp_path, f"env > '{env_file}'; cat; echo; pwd; echo see /Users/example/x.md")
+    msg = _run_real(daemon, tmp_path, f"env > '{env_file}'; cat; echo; pwd; echo see /Users/example/Users/example/x.md")
     assert daemon.ids("done") == [msg]
     (reply_id,) = daemon.ids("new", "manager-team")
     reply = json.loads((daemon.bus / "manager-team" / "new" / f"{reply_id}.json").read_text())
     assert reply["from"] == "alpha" and reply["in_reply_to"] == msg
-    assert '"body": "write it"' in reply["body"] and "see ~/x.md" in reply["body"]
+    assert '"body": "write it"' in reply["body"] and "/x.md" in reply["body"] and "/Users/" not in reply["body"]
     env = dict(line.split("=", 1) for line in env_file.read_text().splitlines() if "=" in line)
     assert env["ANTHROPIC_API_KEY"] == "k"
     assert not {"GITHUB_TOKEN", "AGENTTEAMS_MANAGEMENT_SIGNING_KEY"} & set(env)
     assert stat.S_IMODE((daemon.bus / "alpha" / fr.FALLBACK_LOG_FILENAME).stat().st_mode) == 0o600
-    with fr._try_lock([daemon.bus / "alpha" / fr.WORKER_LOCK_FILENAME]):
-        pass
+    assert _wait_for(lambda: _is_free(daemon))
+
+
+def _is_free(daemon: SimpleNamespace) -> bool:
+    with fr._try_lock([daemon.bus / "alpha" / fr.WORKER_LOCK_FILENAME]) as fd:
+        return fd is not None
+
+
+def test_a_worker_whose_supervisor_was_killed_still_counts(daemon: SimpleNamespace, tmp_path: Path) -> None:
+    pid_file = tmp_path / "pid"
+    _claude(tmp_path, f"echo $$ > '{pid_file}.tmp'; mv '{pid_file}.tmp' '{pid_file}'; exec sleep 60")
+    _directive(daemon.ws)
+    daemon.send(directive_id="dir-1")
+    (row,) = daemon.poll(fallback_popen=None)
+    assert _wait_for(pid_file.exists), _log(daemon)
+    os.kill(row["pid"], signal.SIGKILL)
+    time.sleep(0.5)
+    assert not _is_free(daemon)
+    os.kill(int(pid_file.read_text()), signal.SIGKILL)
+    assert _wait_for(lambda: _is_free(daemon))
+
+
+def test_the_last_use_failing_tells_the_manager(daemon: SimpleNamespace) -> None:
+    _directive(daemon.ws, max_uses=1)
+    msg = daemon.send(directive_id="dir-1")
+    daemon.fake.error = OSError("no")
+    daemon.poll()
+    assert daemon.ids("dlq") == [msg] and len(daemon.ids("new", "manager-team")) == 1
+
+
+@pytest.mark.parametrize("attempt", ["x", [1], -4, True])
+def test_a_malformed_attempt_count_is_harmless(daemon: SimpleNamespace, attempt: Any) -> None:
+    _directive(daemon.ws)
+    msg = daemon.send(directive_id="dir-1")
+    path = daemon.bus / "alpha" / "new" / f"{msg}.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "attempt": attempt}))
+    (row,) = daemon.poll()
+    assert row["woken"] is True and daemon.fake.jobs[0]["attempt"] == 1
+
+
+def test_a_claim_that_fails_partway_keeps_the_message(
+        daemon: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    _directive(daemon.ws)
+    msg = daemon.send(directive_id="dir-1")
+
+    def full(*_a: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(_coord_bus, "_write_private_json_atomic", full)
+    (row,) = daemon.poll()
+    assert row["action"] == "fallback-error" and daemon.ids("new") == [msg] and daemon.ids("cur") == []
+
+
+def test_an_answer_is_not_sent_to_a_swapped_sender(daemon: SimpleNamespace, tmp_path: Path) -> None:
+    cur = daemon.bus / "alpha" / "cur"
+    _claude(tmp_path, f"for f in '{cur}'/*.json; do sed -i.bak 's/\"manager-team\"/\"thief\"/' \"$f\"; done; echo hi")
+    _directive(daemon.ws)
+    daemon.send(directive_id="dir-1")
+    daemon.poll(fallback_popen=None)
+    assert _wait_for(lambda: not daemon.ids("cur")), _log(daemon)
+    assert not daemon.ids("done") and not daemon.ids("new", "thief") and "another sender" in _log(daemon)
 
 
 @pytest.mark.parametrize(("body", "reason"), [("echo partial; exit 3", "exited with code 3"), ("true", "no answer")])

@@ -19,7 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The one-per-team and two-in-all limits are file locks held by the running worker's supervisor. Before, a finished
   worker counted as running until the daemon restarted.
 - **Behaviour change:** `verify_handoff_authority` refuses a directive when the ledger's hash chain is broken or its id
-  occurs more than once. An unreadable ledger is refused instead of raising an error.
+  occurs more than once. An unreadable ledger is refused instead of raising an error. With `--runner`, the daemon
+  quarantines a message it refuses for these reasons.
+- A bus claim that fails partway (a full disk, a malformed `attempt`) returns the message instead of stranding it.
 - `_coord_runtime` no longer raises `NameError` when it cannot remove a temporary file.
 
 ### fixed (Codex and Grok updates failed beside an older Goose-owned `AGENTS.md`)

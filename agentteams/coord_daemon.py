@@ -533,7 +533,7 @@ def _poll_worker(bus_dir: Path, *, team: str, root: Path, candidates: list[tuple
                     bus_dir, team=team, workspace_root=root, msg_path=path, envelope=envelope,
                     authority=_coord_dispatch.verify_handoff_authority(envelope, root), program=program,
                     dry_run=dry_run, max_concurrent=max_concurrent, popen_fn=popen_fn)
-        except (OSError, ValueError) as exc:  # one team's bad path or message must not stop the daemon
+        except (OSError, TypeError, ValueError) as exc:  # one team's bad path or message must not stop the daemon
             res = {"action": "fallback-error", "reason": str(exc)}
         if not dry_run and res["action"] in ("fallback-error", "fallback-refused"):
             _record_error_backoff(bus_dir, state, msg_id, now=now)
@@ -889,7 +889,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         for item in res:
             action = str(item.get("action") or "")
-            if action.endswith("-error") or item.get("woken") or item.get("dispatched"):
+            if action.endswith(("-error", "-refused")) or item.get("woken") or item.get("dispatched"):
                 sys.stderr.write(json.dumps({"cycle": cycle, **item}) + "\n")
                 sys.stderr.flush()
         time.sleep(max(0.5, args.poll_interval))
