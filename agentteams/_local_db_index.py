@@ -382,7 +382,7 @@ def _ranked(conn: sqlite3.Connection, current: dict[str, Path], query: str, k: i
     try:
         build_fts_match_query(query)  # C5: the caps apply to the query as given
     except ValueError as exc:
-        raise _NotUsable(str(exc)) from exc  # names the cap, and is raised before any row is read
+        raise _NotUsable(str(exc)) from exc  # quotes only the cap, not the query or the database
     terms = _query_terms(query)
     match = build_fts_match_query(" ".join(terms), match_any=True)
     if not match:
