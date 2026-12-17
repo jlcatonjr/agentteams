@@ -1591,6 +1591,16 @@ def _build_parser() -> argparse.ArgumentParser:
         "match, 1 naming each differing id, 2 when the comparison cannot run.",
     )
     parser.add_argument(
+        "--coord-export-maildir",
+        action="store_true",
+        dest="coord_export_maildir",
+        default=False,
+        help="Rollback from AGENTTEAMS_COORD_BACKEND=bus-db: write every pending and claimed bus.db message back "
+        "to the Maildir bus (ciphertext unchanged; safe to run twice); --team-id ID limits it to one team, --json "
+        "prints JSON. Exits 0 when all were written, 1 naming each id already in another Maildir bucket, 2 when "
+        "it cannot run.",
+    )
+    parser.add_argument(
         "--multi-team",
         action="store_true",
         dest="multi_team",

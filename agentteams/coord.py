@@ -643,22 +643,19 @@ def list_inbox(
             })
 
     if bus_dir is not None and team is not None:
-        new_dir = _coord_backend.MaildirBackend.bucket_dir(bus_dir, team, "new")
-        if new_dir.is_dir():
-            for msg_path in _coord_backend.MaildirBackend.list_envelope_paths(new_dir, include_symlinks=True):
-                payload = _coord_bus._read_bus_json(msg_path)
-                to_agent = str(payload.get("to_agent") or "").strip()
-                if clean_agent is not None and to_agent and to_agent != clean_agent:
-                    continue
-                from_agent = str(payload.get("from_agent") or "").strip()
-                items.append({
-                    "source": "bus", "id": payload.get("id", msg_path.stem),
-                    "from": payload.get("from", ""), "to": payload.get("to", team),
-                    "date": payload.get("ts", ""), "status": payload.get("status", "open"),
-                    "subject": payload.get("subject", ""), "path": str(msg_path),
-                    **({"to_agent": to_agent} if to_agent else {}),
-                    **({"from_agent": from_agent} if from_agent else {}),
-                })
+        for msg_path, payload in _coord_backend.inbox_pairs(bus_dir, team):  # PR-5b: bus.db rows in bus-db mode
+            to_agent = str(payload.get("to_agent") or "").strip()
+            if clean_agent is not None and to_agent and to_agent != clean_agent:
+                continue
+            from_agent = str(payload.get("from_agent") or "").strip()
+            items.append({
+                "source": "bus", "id": payload.get("id", msg_path.stem),
+                "from": payload.get("from", ""), "to": payload.get("to", team),
+                "date": payload.get("ts", ""), "status": payload.get("status", "open"),
+                "subject": payload.get("subject", ""), "path": str(msg_path),
+                **({"to_agent": to_agent} if to_agent else {}),
+                **({"from_agent": from_agent} if from_agent else {}),
+            })
 
     return items
 
@@ -839,6 +836,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p_bd.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Maildir bus directory")
     p_bd.add_argument("--team", default=None, help="Compare only this team_id")
     p_bd.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
+    p_ex = sub.add_parser("export-maildir", help="Rollback from bus-db: write pending and claimed bus.db messages "
+                          "back to Maildir (ciphertext unchanged); exit 1 on a conflict")
+    p_ex.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Maildir bus directory")
+    p_ex.add_argument("--team", default=None, help="Export only this team_id")
+    p_ex.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
 
     p_disp = sub.add_parser("dispatch", help="Opt-in Maildir dispatcher for sleeping repos (fail-closed)")
     p_disp.add_argument("--team", required=True, help="Recipient team_id")
@@ -908,7 +910,8 @@ def main(argv: list[str] | None = None) -> int:
                 handoff_id=args.handoff_id, status=args.status, directive_id=args.directive_id,
                 idempotency_key=_coord_bus.check_sender_key(args.idempotency_key), to_agent=args.to_agent, from_agent=args.from_agent,
             )
-            res = {"enqueued_path": str(env["path"])}
+            res = ({"enqueued_path": str(env["path"])} if env.get("path")  # a bus.db row has no file
+                   else {"enqueued_id": str(env["id"]), "store": "bus.db"})
         elif args.command == "claim":
             res = claim_message(args.bus_dir, team=args.team, lease_seconds=args.lease_seconds, agent=args.agent)
         elif args.command == "reclaim":
@@ -946,6 +949,10 @@ def main(argv: list[str] | None = None) -> int:
             return int(dispatch_fleet_command(args) or 0)
         elif args.command == "backend-diff":
             return _coord_dual.run_backend_diff_cli(args.bus_dir, team=args.team, as_json=args.as_json)
+        elif args.command == "export-maildir":
+            from agentteams._bus_db_transfer import run_export_maildir_cli
+
+            return run_export_maildir_cli(args.bus_dir, team=args.team, as_json=args.as_json)
         elif args.command == "dispatch":
             res = dispatch_next(
                 args.bus_dir,

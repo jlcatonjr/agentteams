@@ -6,7 +6,9 @@ by default). The leading dot keeps it out of every bus-team listing. It holds, p
 - ``<team>.json``: the watermark ``{"pending":N,"seq":N}``. Counts
   only, never a subject (C2). Rewritten after every write that changes the team's ``new/``
   bucket (enqueue, claim, ack, nack, expire, reclaim, quarantine), always *after* the Maildir
-  rename (and, in ``dual`` mode, after the ``bus.db`` mirror commit).
+  rename (and, in ``dual`` mode, after the ``bus.db`` mirror commit). ``pending`` is one combined
+  count for both stores (PR-5b): the distinct ids pending in Maildir ``new/`` or in ``bus.db``, so a
+  ``dual`` mirror is not counted twice and a message waiting in either store keeps it above 0.
 - ``<team>.hook-seen``: the watermark ``seq`` the last full ``hook-check`` saw with nothing
   pending. Its mtime is set to the moment that check started.
 
@@ -167,8 +169,63 @@ def refresh_watermark(notify_dir: Path, team: str, count: Callable[[], int]) -> 
         return write_notify_watermark(notify_dir, team=clean, pending=count(), seq=seq)
 
 
+def maildir_pending_ids(bus_dir: Path, team: str) -> set[str]:
+    """Return the ids (file stems) waiting in *team*'s Maildir ``new/`` bucket.
+
+    Args:
+        bus_dir: Maildir bus root.
+        team: Validated team slug.
+
+    Returns:
+        The ids; empty when the bucket is missing or a symlink.
+
+    Raises:
+        OSError: If the bucket exists but cannot be listed.
+    """
+    from agentteams._coord_backend import MaildirBackend
+
+    return {p.stem for p in MaildirBackend.list_envelope_paths(MaildirBackend.bucket_dir(bus_dir, team, "new"))}
+
+
+def bus_dir_of(notify_dir: Path | None) -> Path | None:
+    """Return the Maildir bus whose notify folder is *notify_dir*, or None for any other folder.
+
+    Args:
+        notify_dir: A notify folder, or None.
+
+    Returns:
+        ``<bus_dir>`` when *notify_dir* is ``<bus_dir>/.notify``; otherwise None.
+
+    Raises:
+        Nothing.
+    """
+    if notify_dir is None:
+        return None
+    path = Path(os.path.abspath(notify_dir))
+    return path.parent if path.name == NOTIFY_DIRNAME else None
+
+
+def _bus_db_pending_ids(bus_dir: Path, team: str) -> set[str]:
+    """Return the ids pending in ``bus.db`` beside *bus_dir*; empty with no database or under ``exclusive`` (C8)."""
+    from agentteams import _bus_db
+    from agentteams._coord_backend import is_exclusive_profile
+    from agentteams._coord_dual import default_bus_db_path
+
+    db_path = default_bus_db_path(bus_dir)
+    if is_exclusive_profile() or not os.path.lexists(db_path):
+        return set()
+    with _bus_db.open_bus_db_readonly(db_path) as conn:
+        if conn is None or not _bus_db.table_exists(conn, "bus_messages"):
+            return set()
+        rows = conn.execute("SELECT id FROM bus_messages WHERE recipient = ? AND state = 'new'", (team,)).fetchall()
+    return {str(r[0]) for r in rows}
+
+
 def refresh_maildir_watermark(bus_dir: Path, team: str) -> Path:
-    """Recount *team*'s Maildir ``new/`` bucket and rewrite its watermark (see :func:`refresh_watermark`).
+    """Recount *team*'s pending messages in both stores and rewrite its watermark (see :func:`refresh_watermark`).
+
+    The count is the distinct ids in Maildir ``new/`` and in ``bus.db`` beside the bus (when one
+    exists and the profile is not ``exclusive``), the same combined count the ``bus.db`` writer uses.
 
     Args:
         bus_dir: Maildir bus root.
@@ -178,17 +235,17 @@ def refresh_maildir_watermark(bus_dir: Path, team: str) -> Path:
         The watermark path.
 
     Raises:
-        UnsafeDatabasePathError: If the notify folder or an ancestor fails C3, or off POSIX.
+        UnsafeDatabasePathError: If the notify folder, an ancestor or ``bus.db`` fails a check, or off POSIX.
         ValueError: If *team* is invalid or the watermark file is refused.
         OSError: If the watermark cannot be written.
+        sqlite3.Error: If ``bus.db`` cannot be read.
     """
-    from agentteams._coord_backend import MaildirBackend
     from agentteams._coord_team_discovery import validate_team_slug
 
     clean = validate_team_slug(team, "team")
     return refresh_watermark(
         notify_dir_for(bus_dir), clean,
-        lambda: len(MaildirBackend.list_envelope_paths(MaildirBackend.bucket_dir(bus_dir, clean, "new"))),
+        lambda: len(maildir_pending_ids(bus_dir, clean) | _bus_db_pending_ids(bus_dir, clean)),
     )
 
 
@@ -384,7 +441,9 @@ __all__ = [
     "NOTIFY_DIRNAME",
     "SEEN_SUFFIX",
     "VnodeWatch",
+    "bus_dir_of",
     "kqueue_available",
+    "maildir_pending_ids",
     "mark_hook_seen",
     "notify_dir_for",
     "read_watermark",

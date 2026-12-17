@@ -39,15 +39,31 @@ def test_dual_is_selectable(tmp_path: Path, value: str) -> None:
 
 
 @pytest.mark.parametrize("value", ["bus-db", " BUS-DB "])
-def test_bus_db_is_refused_until_enabled(tmp_path: Path, value: str) -> None:
-    with pytest.raises(_coord_backend.BackendNotEnabledError, match="not enabled until PR-5"):
-        _coord_backend.get_backend(tmp_path, "alpha", environ={"AGENTTEAMS_COORD_BACKEND": value})
+def test_bus_db_is_selectable_with_the_bus_notify_folder(tmp_path: Path, value: str) -> None:
+    from agentteams._coord_notify import notify_dir_for
+
+    backend = _coord_backend.get_backend(tmp_path / "bus", "alpha", environ={"AGENTTEAMS_COORD_BACKEND": value})
+    assert isinstance(backend, BusDbBackend) and backend.name == "bus-db"
+    assert backend.db_path == tmp_path / "bus.db" and backend.bus_dir == tmp_path / "bus"
+    assert backend.notify_dir == notify_dir_for(tmp_path / "bus")
+    assert _coord_backend.DEFAULT_BACKEND == "maildir"  # still opt-in
 
 
-def test_c8_dual_is_refused_under_exclusive(tmp_path: Path) -> None:
-    env = {"AGENTTEAMS_COORD_BACKEND": "dual", "AGENTTEAMS_COORD_EXCLUSIVE": "1"}
+@pytest.mark.parametrize("mode", ["dual", "bus-db"])
+def test_c8_bus_db_modes_are_refused_under_exclusive(tmp_path: Path, mode: str) -> None:
+    env = {"AGENTTEAMS_COORD_BACKEND": mode, "AGENTTEAMS_COORD_EXCLUSIVE": "1"}
     with pytest.raises(_coord_backend.ExclusiveProfileError, match="C8"):
         _coord_backend.get_backend(tmp_path / "bus", "alpha", environ=env)
+    assert not (tmp_path / "bus.db").exists()
+
+
+def test_c9_bus_db_is_posix_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def not_posix() -> None:
+        raise _local_db.UnsafeDatabasePathError("cannot verify database ownership or symlinks on this platform")
+
+    monkeypatch.setattr(_local_db, "_require_posix", not_posix)
+    with pytest.raises(_local_db.UnsafeDatabasePathError, match="platform"):
+        _coord_backend.get_backend(tmp_path / "bus", "alpha", environ={"AGENTTEAMS_COORD_BACKEND": "bus-db"})
 
 
 def test_unknown_backend_is_refused() -> None:
@@ -55,13 +71,14 @@ def test_unknown_backend_is_refused() -> None:
         _coord_backend.selected_backend_name({"AGENTTEAMS_COORD_BACKEND": "postgres"})
 
 
-def test_mcp_tool_reports_the_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_mcp_tool_reports_the_c8_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from agentteams.mcp_servers import _stdio
     from agentteams.mcp_servers import coord as coord_mcp
 
     monkeypatch.setenv("AGENTTEAMS_COORD_BACKEND", "bus-db")
+    monkeypatch.setenv("AGENTTEAMS_COORD_EXCLUSIVE", "1")
     cfg = coord_mcp.CoordServerConfig(bus_dir=tmp_path / "bus", pinned_team="alpha", home_dir=tmp_path)
-    with pytest.raises(_stdio.ToolError, match="not enabled until PR-5"):
+    with pytest.raises(_stdio.ToolError, match="C8"):
         coord_mcp.dispatch_tool("coord_claim", {}, None, cfg)
 
 
@@ -91,7 +108,14 @@ def make(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Mon
             return backend
 
         return dual
-    return lambda team: BusDbBackend(store / "bus.db", team, notify_dir=store / "notify")
+    monkeypatch.setenv("AGENTTEAMS_COORD_BACKEND", "bus-db")  # the real wiring: bus.db beside the bus
+
+    def bus_db(team: str) -> CoordBackend:
+        backend = _coord_backend.get_backend(store / "bus", team)
+        assert isinstance(backend, BusDbBackend)
+        return backend
+
+    return bus_db
 
 
 def _assert_dual_clean(store: Path, backends: list[DualBackend]) -> None:
@@ -250,14 +274,15 @@ def test_correlation_wait(make: Factory) -> None:
     assert alpha.wait_for_correlation("conv-9", timeout=0.1, poll_interval=0.05) is None
 
 
-def test_bus_db_reports_unported_operations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("AGENTTEAMS_COORD_EXCLUSIVE", raising=False)
-    BusDbBackend(tmp_path / "bus.db", "beta").enqueue(recipient="alpha", subject="s", body="b")
-    alpha = BusDbBackend(tmp_path / "bus.db", "alpha")
-    claimed = alpha.claim(lease_seconds=60)
-    assert claimed is not None
-    with pytest.raises(NotImplementedError, match="encryption"):
-        alpha.ack(msg_id=claimed["id"], encryption={"mode": "required"})
+def test_bus_db_backend_has_every_maildir_method() -> None:
+    import inspect
+
+    public = [n for n, _ in inspect.getmembers(MaildirBackend, callable) if not n.startswith("_")]
+    for name in public:
+        assert hasattr(BusDbBackend, name), name
+        maildir = set(inspect.signature(getattr(MaildirBackend, name)).parameters) - {"options", "fields"}
+        assert maildir <= set(inspect.signature(getattr(BusDbBackend, name)).parameters), name
+    assert "instance_id" in inspect.signature(BusDbBackend.claim_specific).parameters  # as #809 adds to Maildir
 
 
 def test_claim_agent_filter(make: Factory) -> None:

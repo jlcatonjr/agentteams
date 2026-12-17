@@ -2801,6 +2801,10 @@ Display a single-table fleet dashboard across `~/.agentteams/bus/*/` showing `ne
 
 Compare the Maildir bus (`~/.agentteams/bus/`) with its `bus.db` mirror, written when `AGENTTEAMS_COORD_BACKEND=dual`, by message id, state and every Protocol v2 field. Read-only: `bus.db` is opened `mode=ro` and never created. `--team-id ID` limits it to one team; `--json` prints the report as JSON. Exits `0` when they match, `1` when they differ (each differing id is named, with `missing-in-bus-db`, `missing-in-maildir` or `mismatch` and the fields that differ), and `2` when the comparison cannot run, for example under the `exclusive` profile. A `done` message that the purge removed from `bus.db` is counted as `purged_done`, not as a difference. Same as `python -m agentteams.coord backend-diff` ([`coord`](api-reference/coord.md)).
 
+### `--coord-export-maildir`
+
+Roll back from `AGENTTEAMS_COORD_BACKEND=bus-db`: write every pending and claimed message in `bus.db` (`~/.agentteams/bus.db`) back to the Maildir bus (`~/.agentteams/bus/`), pending ones to the team's `new/` and claimed ones to `cur/` with their owner and lease. Encryption blocks are copied unchanged, and `bus.db` is only read. A file that already holds the same envelope is left alone, so running it twice is safe; an id that is already in another live Maildir bucket is not written twice. `--team-id ID` limits it to one team; `--json` prints the report as JSON. Exits `0` when every message is in Maildir, `1` naming each id that conflicted, and `2` when it cannot run, for example under the `exclusive` profile. Stop every `bus-db` process first, then set `AGENTTEAMS_COORD_BACKEND=maildir`. Same as `python -m agentteams.coord export-maildir` ([`coord`](api-reference/coord.md), which has the full rollback steps).
+
 ### `--coord-dashboard`
 
 Start the local loopback-only `agentteams-coord` Fleet Queue Dashboard HTTP server ([`coord_dashboard`](api-reference/coord-dashboard.md)) with active/last-used allowlisted IDE workspace focusing and open it in the default browser.

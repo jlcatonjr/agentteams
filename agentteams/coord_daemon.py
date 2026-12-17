@@ -586,6 +586,9 @@ def poll_once(
         purged = purge_tick(bus_dir, now=current_ts)
         if purged:
             results.append({"team": "", "action": "purge-done-bus-db", "purged": purged})
+        from agentteams._bus_db_transfer import drain_tick
+
+        results.extend(drain_tick(bus_dir, sorted(team_roots)))  # PR-5b, bus-db only: the first tick is startup
 
     for team, root in sorted(team_roots.items()):
         # SH-2: periodic expired lease reclaim + TTL expiry (P2/P3)
