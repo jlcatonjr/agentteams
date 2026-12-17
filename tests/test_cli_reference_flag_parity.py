@@ -25,6 +25,7 @@ at 19 would have enshrined the debt in the instrument meant to retire it.
 """
 from __future__ import annotations
 
+import argparse
 import re
 from pathlib import Path
 
@@ -46,10 +47,15 @@ _NOT_A_FEATURE: frozenset[str] = frozenset({"--help"})
 
 
 def _parser_flags() -> set[str]:
-    """Every long option the parser actually defines — the authority."""
+    """Every visible long option the parser actually defines — the authority.
+
+    Hidden compatibility aliases registered with ``help=argparse.SUPPRESS`` are
+    omitted from both ``--help`` and ``agentteams.1`` by design.
+    """
     return {
         opt
         for action in _build_parser()._actions
+        if action.help is not argparse.SUPPRESS
         for opt in action.option_strings
         if opt.startswith("--")
     } - _NOT_A_FEATURE

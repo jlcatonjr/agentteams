@@ -52,15 +52,9 @@ def add_agent_doc_sync_arguments(parser: argparse.ArgumentParser) -> None:
              "is unset (operator review; the unattended unit never passes this).",
     )
     # --include was an abbreviation of --include-claude until --include-prev-digest made it ambiguous (#765). An
-    # exact option string wins over prefix matching on every Python, so this explicit alias keeps it working
-    # and appears in `agentteams.1` (`test_the_man_page_remains_the_complete_surface`).
-    group.add_argument(
-        "--include",
-        action="store_true",
-        dest="sync_include_claude",
-        default=False,
-        help="Alias for --include-claude.",
-    )
+    # exact option string wins over prefix matching on every Python, so this hidden alias keeps it working.
+    group.add_argument("--include", action="store_true", dest="sync_include_claude", default=False,
+                       help=argparse.SUPPRESS)
     group.add_argument(
         "--restore-removed",
         action="store_true",
