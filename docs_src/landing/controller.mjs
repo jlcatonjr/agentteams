@@ -20,7 +20,12 @@ import {
   WASM_NODES,
   WASM_NODE_ORDER,
   WASM_SCENARIOS,
+  WASM_WALKTHROUGH,
+  WASM_RECALL_QUIZ,
   renderWasmExplorerSvg,
+  simulateFenceMerge,
+  INTEROP_FRAMEWORKS,
+  evaluateInterop,
 } from "./runtime.mjs";
 
 export function mountLanding({ defaultTheme = "dark" } = {}) {
@@ -61,8 +66,8 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     timer: null,
   };
 
-  // 6-View Routing
-  const VIEWS = ["overview", "topology", "wasm", "governance", "api", "docs"];
+  // 7-View Routing
+  const VIEWS = ["overview", "topology", "wasm", "labs", "governance", "api", "docs"];
   function showView(v, pushHash = true) {
     if (!VIEWS.includes(v)) v = "overview";
     VIEWS.forEach((id) => {
@@ -76,6 +81,10 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     if (v !== "overview" && v !== "topology") stopPlay();
     if (v === "overview" || v === "topology") redrawTopology();
     if (v === "wasm") redrawWasmExplorer();
+    if (v === "labs") {
+      renderFenceLab();
+      renderInteropLab();
+    }
     if (pushHash) {
       const nextHash = `#/${v}${v === "topology" ? "/" + sim.topoId : v === "wasm" ? "/" + wasmState.selectedId : ""}`;
       if (location.hash !== nextHash) history.pushState(null, "", nextHash);
@@ -342,13 +351,93 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
   });
   $("#t-open-gov")?.addEventListener("click", () => showView("governance"));
 
-  // WASM Sandbox Security Explorer (informed by agentteams-at-work UX research)
+  // WASM Sandbox Security Explorer (informed by baseAgent #sec-wasm-arch & agentteams-at-work UX research)
   const wasmState = {
-    selectedId: "wasmtime",
+    mode: "guided",
+    walkStep: 0,
+    selectedId: "stage0",
     hoveredId: null,
     depth: "overview",
     scenarioId: "normal",
+    quizChoice: null,
   };
+
+  function setWasmMode(mode) {
+    wasmState.mode = mode === "free" ? "free" : "guided";
+    const gBtn = $("#w-mode-guided");
+    const fBtn = $("#w-mode-free");
+    if (gBtn) {
+      gBtn.setAttribute("aria-pressed", String(wasmState.mode === "guided"));
+      gBtn.classList.toggle("primary", wasmState.mode === "guided");
+    }
+    if (fBtn) {
+      fBtn.setAttribute("aria-pressed", String(wasmState.mode === "free"));
+      fBtn.classList.toggle("primary", wasmState.mode === "free");
+    }
+    if ($("#w-guided-bar")) $("#w-guided-bar").hidden = wasmState.mode !== "guided";
+    if ($("#w-free-bar")) $("#w-free-bar").hidden = wasmState.mode !== "free";
+    if (wasmState.mode === "guided") applyWalkStep(wasmState.walkStep);
+    else redrawWasmExplorer();
+  }
+
+  function applyWalkStep(idx) {
+    wasmState.walkStep = Math.max(0, Math.min(WASM_WALKTHROUGH.length - 1, idx));
+    const st = WASM_WALKTHROUGH[wasmState.walkStep];
+    wasmState.scenarioId = st.scenario;
+    wasmState.selectedId = st.focusNode;
+    redrawWasmExplorer();
+  }
+
+  $("#w-mode-guided")?.addEventListener("click", () => setWasmMode("guided"));
+  $("#w-mode-free")?.addEventListener("click", () => setWasmMode("free"));
+
+  function renderWasmGuidedBar() {
+    const bar = $("#w-guided-bar");
+    if (!bar) return;
+    const st = WASM_WALKTHROUGH[wasmState.walkStep];
+    bar.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.45rem;">
+        <span class="meta-tag">GUIDED WALKTHROUGH // STEP ${st.step} OF ${WASM_WALKTHROUGH.length}</span>
+        <div style="display:flex;gap:0.35rem;">
+          <button type="button" class="btn sm" id="w-prev" ${wasmState.walkStep === 0 ? "disabled" : ""}>← Previous</button>
+          <button type="button" class="btn sm primary" id="w-next">${wasmState.walkStep === WASM_WALKTHROUGH.length - 1 ? "Switch to Explore Freely →" : "Next step →"}</button>
+        </div>
+      </div>
+      <h3 style="margin:0 0 0.35rem;font-size:1.05rem;">${esc(st.title)}</h3>
+      <p style="margin:0 0 0.35rem;color:var(--text-2);font-size:0.9rem;">${esc(st.body)}</p>
+      <div class="mono" style="font-size:0.78rem;color:var(--muted);">${esc(st.nextTeaser)}</div>
+    `;
+    $("#w-prev")?.addEventListener("click", () => applyWalkStep(wasmState.walkStep - 1));
+    $("#w-next")?.addEventListener("click", () => {
+      if (wasmState.walkStep === WASM_WALKTHROUGH.length - 1) setWasmMode("free");
+      else applyWalkStep(wasmState.walkStep + 1);
+    });
+  }
+
+  function renderWasmRecallQuiz() {
+    const box = $("#w-recall-box");
+    if (!box) return;
+    const chosen = WASM_RECALL_QUIZ.options.find((o) => o.id === wasmState.quizChoice);
+    box.innerHTML = `
+      <span class="meta-label" style="margin-bottom:0.4rem;">1-TAP CONCEPTUAL CHECK // RETRIEVAL PRACTICE</span>
+      <p style="margin:0 0 0.65rem;font-weight:500;">${esc(WASM_RECALL_QUIZ.question)}</p>
+      <div style="display:grid;gap:0.42rem;margin-bottom:${chosen ? "0.7rem" : "0"};">
+        ${WASM_RECALL_QUIZ.options
+          .map(
+            (o) =>
+              `<button type="button" class="btn sm${wasmState.quizChoice === o.id ? " primary" : ""}" style="justify-content:flex-start;text-align:left;border-radius:8px;padding:0.52rem 0.78rem;" data-w-quiz="${esc(o.id)}" aria-pressed="${wasmState.quizChoice === o.id}">${esc(o.label)}</button>`
+          )
+          .join("")}
+      </div>
+      ${chosen ? `<div class="proof-out ${chosen.correct ? "ok" : "err"}" role="status" aria-live="polite">${esc(chosen.feedback)}</div>` : ""}
+    `;
+    box.querySelectorAll("[data-w-quiz]").forEach((b) =>
+      b.addEventListener("click", () => {
+        wasmState.quizChoice = b.dataset.wQuiz;
+        renderWasmRecallQuiz();
+      })
+    );
+  }
 
   function showNodeTooltip(anchorEl, node) {
     const tipEl = $("#gloss-tip");
@@ -394,9 +483,12 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
   }
 
   function redrawWasmExplorer() {
+    renderWasmGuidedBar();
     renderWasmScenarios();
+    renderWasmRecallQuiz();
     const slot = $("#w-svg-slot");
     const sel = WASM_NODES[wasmState.selectedId] || WASM_NODES.wasmtime;
+    const relSet = new Set(sel.relates || []);
     if ($("#w-trail")) $("#w-trail").textContent = `YOU ARE HERE // ${sel.label.toUpperCase()}`;
     if (slot) {
       slot.innerHTML = renderWasmExplorerSvg(wasmState.selectedId, wasmState.hoveredId, wasmState.scenarioId);
@@ -440,7 +532,8 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
       pills.innerHTML = WASM_NODE_ORDER.map((id) => {
         const n = WASM_NODES[id];
         const active = id === wasmState.selectedId;
-        return `<button type="button" class="btn sm${active ? " primary" : ""}" data-w-pill="${esc(id)}" aria-pressed="${active}">${esc(n.label)}</button>`;
+        const related = !active && relSet.has(id);
+        return `<button type="button" class="btn sm${active ? " primary" : related ? " dock-rel" : ""}" data-w-pill="${esc(id)}" aria-pressed="${active}">${esc(n.label)}</button>`;
       }).join("");
       pills.querySelectorAll("[data-w-pill]").forEach((b) => {
         const nid = b.dataset.wPill;
@@ -533,6 +626,54 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     });
   });
 
+  // Feature Labs (Lab A: Section Fencing + Lab B: CAI Interop)
+  function renderFenceLab() {
+    const res = simulateFenceMerge({
+      hasFences: Boolean($("#f-fenced")?.checked),
+      customNotes: Boolean($("#f-custom")?.checked),
+      templateShrink: Boolean($("#f-shrink")?.checked),
+      shrinkPolicy: $("#f-policy")?.value || "preserve",
+    });
+    if ($("#f-verdict")) {
+      $("#f-verdict").className = "proof-out " + res.cls;
+      $("#f-verdict").innerHTML = `<strong>${esc(res.verdict)}</strong> — ${esc(res.summary)}<span class="log-py">${esc(res.backup)} · CLI: ${esc(res.cli)}</span>`;
+    }
+    if ($("#f-preview")) $("#f-preview").textContent = res.output;
+  }
+  ["#f-fenced", "#f-custom", "#f-shrink", "#f-policy"].forEach((s) => $(s)?.addEventListener("change", renderFenceLab));
+
+  const iSrc = $("#i-src");
+  const iTgt = $("#i-tgt");
+  if (iSrc && iTgt) {
+    INTEROP_FRAMEWORKS.forEach((f) => {
+      const o1 = document.createElement("option");
+      o1.value = f.id;
+      o1.textContent = f.label;
+      if (f.id === "copilot-vscode") o1.selected = true;
+      iSrc.appendChild(o1);
+      const o2 = document.createElement("option");
+      o2.value = f.id;
+      o2.textContent = `${f.label} (${f.status})`;
+      if (f.id === "canonical") o2.selected = true;
+      iTgt.appendChild(o2);
+    });
+  }
+  function renderInteropLab() {
+    const res = evaluateInterop($("#i-pipe")?.value || "interop", iSrc?.value || "copilot-vscode", iTgt?.value || "canonical");
+    if ($("#i-verdict")) {
+      $("#i-verdict").className = "proof-out " + res.cls;
+      $("#i-verdict").innerHTML = `<strong>${esc(res.verdict)}</strong> — ${esc(res.summary)}`;
+    }
+    if ($("#i-details")) {
+      $("#i-details").innerHTML = `
+        <div style="display:flex;justify-content:space-between;border-bottom:1px solid var(--border);padding:0.2rem 0;"><span style="color:var(--muted);">Emitted Output</span><span class="mono">${esc(res.emitted)}</span></div>
+        <div style="display:flex;justify-content:space-between;border-bottom:1px solid var(--border);padding:0.2rem 0;"><span style="color:var(--muted);">Handoffs</span><span class="mono">${esc(res.handoffs)}</span></div>
+      `;
+    }
+    if ($("#i-cli")) $("#i-cli").textContent = res.cli;
+  }
+  ["#i-pipe", "#i-src", "#i-tgt"].forEach((s) => $(s)?.addEventListener("change", renderInteropLab));
+
   // Governance Sandbox
   const gActionSel = $("#g-action");
   if (gActionSel) {
@@ -613,6 +754,8 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
       },
     })),
     { label: "WASM Sandbox Security Explorer", tag: "WASM", run: () => showView("wasm") },
+    { label: "Feature Lab: Section Fencing & Safe --update --merge", tag: "fencing", run: () => showView("labs") },
+    { label: "Feature Lab: Multi-Framework CAI Interop Matrix", tag: "interop", run: () => showView("labs") },
     { label: "Constitutional Gate & Decision-Log Sandbox", tag: "C-1..C-5", run: () => showView("governance") },
     { label: "CLI & Public API Browser", tag: "index", run: () => showView("api") },
     { label: "Book, Guides & ResearchTeam Ecosystem", tag: "docs", run: () => showView("docs") },
@@ -876,11 +1019,17 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
 
   // Boot & Hash Deep-Link Hydration
   initTopology("software");
-  redrawWasmExplorer();
+  setWasmMode("guided");
+  renderFenceLab();
+  renderInteropLab();
   syncGateSummary();
   runGateCheck("read-audit");
 
   function applyHash() {
+    if (location.hash === "#sec-wasm-arch") {
+      showView("wasm", false);
+      return;
+    }
     const h = parseExplorerHash("overview");
     if (h.view === "topology" && h.parts[1] && TOPOLOGIES[h.parts[1]]) {
       initTopology(h.parts[1]);

@@ -251,6 +251,14 @@ select, input[type="search"], input[type="number"] {
 .cmd-list button:hover, .cmd-list button[aria-selected="true"] { background: var(--bg-hover); color: var(--text); }
 .kbd { font: 500 0.7rem/1 var(--mono); padding: 0.16rem 0.4rem; border: 1px solid var(--border-strong); border-radius: 5px; color: var(--muted); white-space: nowrap; }
 
+.wasm-dock { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; padding: 0.78rem 0.95rem; margin-bottom: 1.05rem; }
+.wasm-dock-head { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.55rem; }
+.dock-legend { display: flex; gap: 0.85rem; font: 500 0.72rem/1 var(--mono); color: var(--muted); }
+.dock-legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
+.dock-legend i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.wasm-dock-row { display: flex; flex-wrap: wrap; gap: 0.38rem; }
+.btn.dock-rel { border-color: var(--accent); color: var(--text); }
+
 .foot { max-width: 1320px; margin: 0 auto; padding: 1.75rem 1.25rem 3.5rem; border-top: 1px solid var(--border); color: var(--muted); font: 0.82rem/1.5 var(--mono); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; }
 
 @media (max-width: 960px) {
@@ -277,6 +285,7 @@ select, input[type="search"], input[type="number"] {
       <button type="button" data-view="overview" aria-current="page">Overview</button>
       <button type="button" data-view="topology">Topology Lab</button>
       <button type="button" data-view="wasm">WASM Sandbox</button>
+      <button type="button" data-view="labs">Feature Labs</button>
       <button type="button" data-view="governance">Governance</button>
       <button type="button" data-view="api">CLI &amp; API</button>
       <button type="button" data-view="docs">Book &amp; Guides</button>
@@ -484,26 +493,46 @@ select, input[type="search"], input[type="number"] {
     </details>
   </section>
 
-  <!-- VIEW 3: WASM SANDBOX SECURITY EXPLORER -->
+  <!-- VIEW 3: WASM SANDBOX SECURITY EXPLORER (#sec-wasm-arch parity) -->
   <section id="view-wasm" class="view" hidden>
-    <div class="sec-head">
+    <div id="sec-wasm-arch" class="sec-head">
       <div>
         <span class="meta-label">INTERACTIVE SECURITY VISUALIZATION // WASM · RUST/WASMTIME · ENDO.JS (SES)</span>
-        <h2 tabindex="-1">WASM Sandbox Security Explorer</h2>
-        <p>Hover or click any layer to trace how <dfn data-term="capabilities">capabilities</dfn>, <dfn data-term="tools">tools</dfn>, and <dfn data-term="inheritance">inheritance</dfn> compose across <dfn data-term="Rust / Wasmtime">Rust / Wasmtime</dfn>, <dfn data-term="Stage 0 / Stage 1">Stage 0 / Stage 1</dfn> OS confinement, <dfn data-term="Protocol v1">Protocol v1</dfn>, and <dfn data-term="Endo.js (SES)">Endo.js (SES)</dfn>.</p>
+        <h2 tabindex="-1">How the WASM Sandbox Secures an Agent</h2>
+        <p>Step through the guided walkthrough or explore freely to trace how <dfn data-term="capabilities">capabilities</dfn>, <dfn data-term="tools">tools</dfn>, and <dfn data-term="inheritance">inheritance</dfn> compose across <dfn data-term="Rust / Wasmtime">Rust / Wasmtime</dfn>, <dfn data-term="Stage 0 / Stage 1">Stage 0 / Stage 1</dfn> OS confinement, <dfn data-term="Protocol v1">Protocol v1</dfn>, and <dfn data-term="Endo.js (SES)">Endo.js (SES)</dfn>.</p>
       </div>
-      <div style="display:flex;gap:0.35rem;flex-wrap:wrap;align-items:center;" role="group" aria-label="Explanation depth" id="w-depth-tabs">
-        <span class="meta-tag" style="margin-right:0.25rem;">Depth</span>
-        <button type="button" class="btn sm primary" data-w-depth="overview" aria-pressed="true">Overview</button>
-        <button type="button" class="btn sm" data-w-depth="developer" aria-pressed="false">Developer</button>
-        <button type="button" class="btn sm" data-w-depth="architect" aria-pressed="false">Security Architect</button>
+      <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
+        <div style="display:flex;gap:0.25rem;" role="group" aria-label="Exploration mode">
+          <button type="button" class="btn sm primary" id="w-mode-guided" aria-pressed="true">Guided (4 steps)</button>
+          <button type="button" class="btn sm" id="w-mode-free" aria-pressed="false">Explore freely</button>
+        </div>
+        <div style="display:flex;gap:0.25rem;flex-wrap:wrap;align-items:center;" role="group" aria-label="Explanation depth" id="w-depth-tabs">
+          <span class="meta-tag" style="margin:0 0.15rem;">Depth</span>
+          <button type="button" class="btn sm primary" data-w-depth="overview" aria-pressed="true">Overview</button>
+          <button type="button" class="btn sm" data-w-depth="developer" aria-pressed="false">Developer</button>
+          <button type="button" class="btn sm" data-w-depth="architect" aria-pressed="false">Architect</button>
+        </div>
       </div>
     </div>
 
-    <div class="panel" style="margin-bottom:1.1rem;">
+    <div id="w-guided-bar" class="panel" style="margin-bottom:1.05rem;"></div>
+
+    <div id="w-free-bar" class="panel" style="margin-bottom:1.05rem;" hidden>
       <span class="meta-label" style="margin-bottom:0.55rem;">WORKED SCENARIOS // CLICK A TRACE TO HIGHLIGHT DEFENSES</span>
       <div id="w-scenarios" style="display:flex;gap:0.45rem;flex-wrap:wrap;margin-bottom:0.75rem;" role="group" aria-label="Select worked security scenario"></div>
       <div id="w-scenario-out" class="proof-out" role="status" aria-live="polite"></div>
+    </div>
+
+    <!-- Fixed Component & Related-Elements Dock (zero layout shift) -->
+    <div class="wasm-dock" aria-label="Architecture components and related elements">
+      <div class="wasm-dock-head">
+        <span class="meta-tag">COMPONENTS &amp; RELATED ELEMENTS (FIXED POSITION)</span>
+        <span class="dock-legend">
+          <span><i style="background:var(--primary-bg);border:1px solid var(--border-strong);"></i>Selected</span>
+          <span><i style="background:var(--accent);"></i>Directly related</span>
+        </span>
+      </div>
+      <div id="w-pill-strip" class="wasm-dock-row" role="group" aria-label="Select architecture component"></div>
     </div>
 
     <div class="models-layout">
@@ -513,7 +542,6 @@ select, input[type="search"], input[type="number"] {
           <span id="w-trail" class="meta-tag">YOU ARE HERE // STAGE 0 LAUNCHER</span>
         </div>
         <div id="w-svg-slot"></div>
-        <div id="w-pill-strip" style="display:flex;gap:0.35rem;flex-wrap:wrap;margin-top:0.75rem;" aria-label="Quick-select security concepts"></div>
       </div>
 
       <div class="panel">
@@ -522,13 +550,80 @@ select, input[type="search"], input[type="number"] {
       </div>
     </div>
 
+    <div id="w-recall-box" class="panel" style="margin-top:1.05rem;"></div>
+
     <details class="table-twin">
       <summary>Compare all 9 security primitives, protocols &amp; libraries (accessible table)</summary>
       <div id="w-compare-table"></div>
     </details>
   </section>
 
-  <!-- VIEW 4: GOVERNANCE SANDBOX -->
+  <!-- VIEW 4: FEATURE LABS (SECTION FENCING + CAI INTEROP) -->
+  <section id="view-labs" class="view" hidden>
+    <div class="sec-head">
+      <div>
+        <span class="meta-label">INTERACTIVE FEATURE LABS // FENCING · CAI INTEROP</span>
+        <h2 tabindex="-1">Interactive Feature Conceptualizers</h2>
+        <p>Hands-on sandboxes for two of <code>agentteams</code>'s highest-leverage mechanics: non-destructive <code>--update --merge</code> section fencing and multi-framework CAI interoperability across 8 harnesses.</p>
+      </div>
+    </div>
+
+    <div class="grid-2" style="align-items:start;">
+      <!-- LAB A: Section Fencing & Safe Merge -->
+      <div class="panel">
+        <span class="meta-label">LAB A // SECTION FENCING &amp; SAFE --UPDATE --MERGE</span>
+        <h3 style="margin:0 0 0.45rem;">Will <code>--update</code> overwrite my custom notes?</h3>
+        <p style="margin:0 0 0.85rem;color:var(--text-2);font-size:0.88rem;">Toggle fence markers, custom <code>## Project-Specific Notes</code>, and upstream template shrink to see how <code>--update --merge</code> and <code>--shrink-policy</code> protect your edits.</p>
+        <div style="display:grid;gap:0.42rem;margin-bottom:0.85rem;font-size:0.88rem;">
+          <label><input type="checkbox" id="f-fenced" checked> File has <code>AGENTTEAMS:BEGIN/END</code> fence markers</label>
+          <label><input type="checkbox" id="f-custom" checked> Hand-authored <code>## Project-Specific Notes</code> outside fences</label>
+          <label><input type="checkbox" id="f-shrink"> Upstream template shrank a fenced section</label>
+          <div class="field" style="margin-top:0.25rem;">
+            <label for="f-policy"><code>--shrink-policy</code></label>
+            <select id="f-policy">
+              <option value="preserve" selected>preserve (default — keep local on shrink)</option>
+              <option value="warn">warn (apply shrink + archive .lost)</option>
+              <option value="halt">halt (fail closed before writing)</option>
+              <option value="allow">allow (accept shrink + update baseline)</option>
+            </select>
+          </div>
+        </div>
+        <div id="f-verdict" class="proof-out" role="status" aria-live="polite" style="margin-bottom:0.75rem;"></div>
+        <pre><code id="f-preview"></code></pre>
+      </div>
+
+      <!-- LAB B: Multi-Framework CAI Interop Explorer -->
+      <div class="panel">
+        <span class="meta-label">LAB B // MULTI-FRAMEWORK CAI INTEROP MATRIX</span>
+        <h3 style="margin:0 0 0.45rem;">Generate, Convert, Interop &amp; Bridge across 8 Harnesses</h3>
+        <p style="margin:0 0 0.85rem;color:var(--text-2);font-size:0.88rem;">Select a pipeline, source framework, and target harness to inspect exact emitted paths, handoff preservation, and fail-closed refusals (grounded in <code>cli-reference.md</code>).</p>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:0.65rem;margin-bottom:0.85rem;">
+          <div class="field">
+            <label for="i-pipe">Pipeline</label>
+            <select id="i-pipe">
+              <option value="interop" selected>interop (CAI)</option>
+              <option value="generate">generate</option>
+              <option value="convert">convert</option>
+              <option value="bridge">bridge</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="i-src">Source</label>
+            <select id="i-src"></select>
+          </div>
+          <div class="field">
+            <label for="i-tgt">Target</label>
+            <select id="i-tgt"></select>
+          </div>
+        </div>
+        <div id="i-verdict" class="proof-out" role="status" aria-live="polite" style="margin-bottom:0.75rem;"></div>
+        <div id="i-details" style="display:grid;gap:0.4rem;font-size:0.84rem;margin-bottom:0.75rem;"></div>
+        <pre><code id="i-cli"></code></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- VIEW 5: GOVERNANCE SANDBOX -->
   <section id="view-governance" class="view" hidden>
     <div class="sec-head">
       <div>

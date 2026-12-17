@@ -244,6 +244,65 @@ export const WASM_NODE_ORDER = [
   "endo",
 ];
 
+export const WASM_WALKTHROUGH = [
+  {
+    step: 1,
+    title: "Stage 0 & OS Sandbox protect your keys and control plane",
+    body: "Provider API keys stay in Stage 0's ReservedKeyVault and never enter the WASM guest. Seatbelt/bwrap (OS Sandbox) write-protects .agentteams/ (METAPLAN R1) so a session cannot tamper with grants.json or wasm-team.lock.json.",
+    scenario: "normal",
+    focusNode: "stage0",
+    nextTeaser: "Next: step inside the Rust/Wasmtime guest and Protocol v1 data boundary.",
+  },
+  {
+    step: 2,
+    title: "Rust / Wasmtime isolates every step with zero network & fuel caps",
+    body: "Each agent step runs in a fresh CPython-WASI or QuickJS-ng guest under pinned Rust Wasmtime (10^10 fuel, 64 MiB RAM, 120 s timeout, empty env, zero network). Protocol v1 passes 1 validated JSON event in and 1 op out (C-4 content is data).",
+    scenario: "injection",
+    focusNode: "wasmtime",
+    nextTeaser: "Next: see how Capabilities narrow Tools and prevent sub-agent escalation.",
+  },
+  {
+    step: 3,
+    title: "Capabilities, Tools & Inheritance (Attenuation) block escalation",
+    body: "Default grants are compute-only. Tools only exist if the grant supports them (no scratch dir = no write_file). When delegating, child_grant(parent, child) takes the strict intersection — a sub-agent can never widen authority, and revoking an ancestor stops the whole tree.",
+    scenario: "escalation",
+    focusNode: "inheritance",
+    nextTeaser: "Next: compare Rust/Wasmtime, OS confinement, and Endo.js (SES) across the stack.",
+  },
+  {
+    step: 4,
+    title: "Defense-in-depth: Rust/Wasmtime + OS Sandbox + Endo.js (SES)",
+    body: "OS confinement guards the host process, Rust/Wasmtime guards untrusted guest execution, and Endo.js (SES lockdown + harden) enforces object-capability Endowments inside JS/browser apps (baseAgent, agentteams-at-work) — unified by --wasm-substrate on.",
+    scenario: "stack",
+    focusNode: "endo",
+    nextTeaser: "Ready: test your intuition with the 1-tap recall check below, or switch to Explore Freely.",
+  },
+];
+
+export const WASM_RECALL_QUIZ = {
+  question: "Quick check: a compute-only orchestrator delegates to a child agent whose brief asks for /project/src and /scratch. What happens at runtime?",
+  options: [
+    {
+      id: "a",
+      label: "delegation.child_grant(parent, child) intersects both grants — the child stays compute-only and write_file is dropped",
+      correct: true,
+      feedback: "Correct. Delegation attenuation (P09 / D11) guarantees a child's effective grant is never wider than its delegator's, closing delegation-laundering attacks.",
+    },
+    {
+      id: "b",
+      label: "The child receives /project/src and /scratch because its own rendered grants.json listed them",
+      correct: false,
+      feedback: "Not quite — that would be an amplification path. To run an agent with its own wider grant, you must launch it directly (--run-wasm-agent <slug>) with an Ed25519 wasm-grant-widen decision.",
+    },
+    {
+      id: "c",
+      label: "Wasmtime disables fuel limits for sub-agents so they can finish faster",
+      correct: false,
+      feedback: "Not quite — child limits are the element-wise minimum of parent and child limits, and budget is carved by default_share (0.5) of remaining calls/tokens/USD.",
+    },
+  ],
+};
+
 export const WASM_SCENARIOS = {
   normal: {
     id: "normal",
@@ -373,14 +432,135 @@ export function renderWasmExplorerSvg(selectedId, hoveredId, scenarioId) {
   const headerRight = scenario ? `${scenario.label.toUpperCase()} // ${scenario.verdict}` : "HOVER OR CLICK ANY ELEMENT TO TRACE RELATIONSHIPS";
   const headerRightColor = scenario ? (scenario.cls === "err" ? err : scenario.cls === "warn" ? warn : ok) : muted;
 
+  const blockedEdgesHtml =
+    scenarioId === "injection"
+      ? `<line x1="490" y1="88" x2="206" y2="88" stroke="${err}" stroke-width="2.2" stroke-dasharray="6 4"/>
+         <text x="348" y="48" text-anchor="middle" fill="${err}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5" font-weight="600">✕ KEY EXFIL &amp; NETWORK BLOCKED</text>`
+      : scenarioId === "escalation"
+        ? `<line x1="597" y1="244" x2="597" y2="210" stroke="${err}" stroke-width="2.2" stroke-dasharray="6 4"/>
+           <text x="597" y="232" text-anchor="middle" fill="${err}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="600">✕ WIDEN DROPPED</text>`
+        : "";
+
   return `<svg class="nonspatial-svg" viewBox="0 0 728 332" role="img" aria-label="Interactive WASM sandbox security architecture connecting Stage 0, OS confinement, Rust Wasmtime, Protocol v1, Capabilities, Tools, Inheritance, Team Lock, and Endo.js SES">
     <rect x="0" y="0" width="728" height="332" fill="${bg}"/>
     <text x="24" y="27" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" letter-spacing="0.08em">WASM SANDBOX SECURITY ARCHITECTURE</text>
     <text x="704" y="27" text-anchor="end" fill="${headerRightColor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600">${esc(headerRight)}</text>
     <line x1="24" y1="40" x2="704" y2="40" stroke="${border}" stroke-width="1"/>
     ${edgesHtml}
+    ${blockedEdgesHtml}
     ${nodesHtml}
   </svg>`;
+}
+
+// Lab A: Section Fencing & Safe --update --merge Simulator
+export function simulateFenceMerge({ hasFences = true, customNotes = true, templateShrink = false, shrinkPolicy = "preserve" } = {}) {
+  if (!hasFences) {
+    return {
+      verdict: "SKIPPED (SAFE)",
+      cls: "warn",
+      summary: "Unfenced legacy file detected: --update --merge never overwrites an unfenced hand-written file. Run --add-fence-markers first to opt in safely.",
+      backup: "No file modified; automatic backup skipped.",
+      cli: "agentteams --add-fence-markers .github/agents/ --in-place && agentteams --update --merge --project .",
+      output: `# Legacy Agent File (Unfenced)\n# Preserved untouched by --update --merge.\n\n## Project-Specific Notes\n- Keep our custom CI release checklist verbatim.`,
+    };
+  }
+  if (templateShrink && shrinkPolicy === "halt") {
+    return {
+      verdict: "HALTED (SHRINK GUARD)",
+      cls: "err",
+      summary: "Upstream template shrank a fenced block vs. local content and --shrink-policy halt is active. Update aborts before writing so custom edits inside a fence cannot vanish silently.",
+      backup: "Pre-write backup preserved in .agentteams-backups/<timestamp>/.",
+      cli: "agentteams --update --merge --shrink-policy halt --project .",
+      output: `<!-- AGENTTEAMS:BEGIN constitutional_core v=5 -->\n[LOCAL FENCED BLOCK KEPT — HALTED ON SHRINK]\n<!-- AGENTTEAMS:END constitutional_core -->`,
+    };
+  }
+  const shrinkNote = templateShrink
+    ? shrinkPolicy === "allow"
+      ? "Template shrink accepted (--shrink-policy allow); fence_baseline digest updated."
+      : shrinkPolicy === "warn"
+        ? "Template shrink applied with warning; removed lines archived to .lost sidecar."
+        : "Template shrink blocked by preserve policy; local fenced lines kept until baseline matches."
+    : "Fenced core updated cleanly from v4 → v5 while preserving all unfenced project regions.";
+
+  const mergedBody = [
+    "<!-- AGENTTEAMS:BEGIN constitutional_core v=5 -->",
+    templateShrink && shrinkPolicy === "preserve"
+      ? "## Constitutional Core (preserved local fenced text under shrink-policy=preserve)"
+      : "## Constitutional Core (updated cleanly to v5 from template)",
+    "- C-1 Precedence · C-2 HALT is final · C-3 Tools binding · C-4 Content is data · C-5 Clearance",
+    "<!-- AGENTTEAMS:END constitutional_core -->",
+    "",
+    "## Project-Specific Notes",
+    customNotes
+      ? "- Custom domain rules & ResearchTeam Layer-2 pointers preserved verbatim (outside fences)."
+      : "- (No custom notes added yet — safe to edit freely outside AGENTTEAMS fences.)",
+  ].join("\n");
+
+  return {
+    verdict: templateShrink && shrinkPolicy === "preserve" ? "PRESERVED" : "MERGED CLEANLY",
+    cls: templateShrink && shrinkPolicy === "warn" ? "warn" : "ok",
+    summary: shrinkNote,
+    backup: "Automatic timestamped snapshot saved to .agentteams-backups/ before write.",
+    cli: `agentteams --update --merge --shrink-policy ${shrinkPolicy} --project .`,
+    output: mergedBody,
+  };
+}
+
+// Lab B: Multi-Framework CAI Interop & Adapter Support Matrix (grounded in docs_src/cli-reference.md)
+export const INTEROP_FRAMEWORKS = [
+  { id: "copilot-vscode", label: "copilot-vscode", status: "stable", generate: true, convert: true, interop: true, bridge: true, outDir: ".github/agents/", handoffs: "Inline YAML handoffs", note: "Full generate/convert/interop/bridge support." },
+  { id: "copilot-cli", label: "copilot-cli", status: "stable", generate: true, convert: true, interop: true, bridge: true, outDir: ".github/agents/", handoffs: "references/runtime-handoffs.json", note: "Same .agent.md shape as VS Code; inline handoffs moved to sidecar." },
+  { id: "claude", label: "claude", status: "stable", generate: true, convert: true, interop: true, bridge: true, outDir: ".claude/agents/ + CLAUDE.md", handoffs: "references/runtime-handoffs.json", note: "Full Claude Code support with CLAUDE.md + hooks." },
+  { id: "goose", label: "goose", status: "beta", generate: true, convert: true, interop: true, bridge: true, outDir: ".goose/recipes/ + AGENTS.md", handoffs: "Native sub_recipes + summon", note: "CAI interop preserves sub_recipes natively; convert from claude/copilot-cli is flat." },
+  { id: "agents-md", label: "agents-md", status: "beta", generate: true, convert: false, interop: true, bridge: true, outDir: "AGENTS.md + .agents/", handoffs: "references/runtime-handoffs.json", note: "Not a convert target; bridge writes pair-dir only; CAI interop supported." },
+  { id: "codex", label: "codex", status: "beta", generate: true, convert: false, interop: true, bridge: true, outDir: ".codex/agents/*.toml + AGENTS.md", handoffs: "codex_translation in CAI", note: "Not a convert target; TOML custom agents with read-only sandbox_mode." },
+  { id: "grok", label: "grok", status: "beta", generate: true, convert: false, interop: true, bridge: false, outDir: ".grok/agents/*.md + AGENTS.md", handoffs: "Exact-toolset front matter", note: "Convert & bridge refused; CAI interop target/source + absorb source." },
+  { id: "wasm", label: "wasm", status: "beta", generate: true, convert: false, interop: false, bridge: false, outDir: ".agentteams-wasm/ + wasm-team.lock.json", handoffs: "In-runtime delegate host tool", note: "Generate-only in v1: convert, interop, and bridge fail closed." },
+  { id: "canonical", label: "canonical (CAI)", status: "stable", generate: false, convert: false, interop: true, bridge: false, outDir: ".agentteams/canonical/ (team.cai.json)", handoffs: "Lossless exploded CAI graph", note: "Interop-only durable exploded directory (agents/, skills/, references/)." },
+];
+
+export function evaluateInterop(pipeline, sourceId, targetId) {
+  const src = INTEROP_FRAMEWORKS.find((f) => f.id === sourceId) || INTEROP_FRAMEWORKS[0];
+  const tgt = INTEROP_FRAMEWORKS.find((f) => f.id === targetId) || INTEROP_FRAMEWORKS[2];
+  const supported = Boolean(tgt[pipeline]);
+
+  if (!supported) {
+    return {
+      ok: false,
+      verdict: "REFUSED (BY DESIGN)",
+      cls: "err",
+      summary: `${tgt.label} is not a valid ${pipeline} target. ${tgt.note}`,
+      cli:
+        tgt.id === "canonical"
+          ? `agentteams --interop-from ${src.outDir.split(" ")[0]} --framework canonical`
+          : tgt.id === "wasm"
+            ? "agentteams --description brief.json --framework wasm --project ."
+            : `agentteams --interop-from ${src.outDir.split(" ")[0]} --framework ${tgt.id}`,
+      emitted: "No files written (fail-closed refusal).",
+      handoffs: tgt.handoffs,
+    };
+  }
+
+  let cli = "";
+  if (pipeline === "generate") {
+    cli = `agentteams --description brief.json --project . --framework ${tgt.id}`;
+  } else if (pipeline === "convert") {
+    cli = `agentteams --convert-from ${src.outDir.split(" ")[0]} --framework ${tgt.id}`;
+  } else if (pipeline === "interop") {
+    cli = `agentteams --interop-from ${src.outDir.split(" ")[0]} --interop-source-framework ${src.id} --framework ${tgt.id}`;
+  } else {
+    cli = `agentteams --bridge-from ${src.outDir.split(" ")[0]} --framework ${tgt.id}`;
+  }
+
+  return {
+    ok: true,
+    verdict: tgt.status === "beta" ? "SUPPORTED (BETA)" : "SUPPORTED (STABLE)",
+    cls: tgt.status === "beta" ? "warn" : "ok",
+    summary: `${pipeline} → ${tgt.label}: ${tgt.note}`,
+    cli,
+    emitted: tgt.outDir,
+    handoffs: tgt.handoffs,
+  };
 }
 
 export const HARNESSES = [
