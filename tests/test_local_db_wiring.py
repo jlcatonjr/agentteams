@@ -261,7 +261,7 @@ _UNDECODABLE = "CAST(x'4556494c54455854ff' AS TEXT)"  # EVILTEXT and a byte that
     (["CREATE TRIGGER EVILTEXT AFTER INSERT ON fts_meta BEGIN SELECT 1; END"],
      "unsafe or unsupported: refusing database containing a trigger: {db}"),
     (["CREATE VIRTUAL TABLE fts_corpus_EVILTEXT USING fts5(a)"],
-     "unsafe or unsupported: refusing database with an object that is not a table: {db}"),
+     "unsafe or unsupported: refusing database with an object of the wrong kind (expected 'table'): {db}"),
     ([f"UPDATE fts_meta SET value = {_UNDECODABLE} WHERE key = 'format'"], "unreadable: OperationalError"),
     ([f"INSERT INTO fts_sources VALUES ({_UNDECODABLE}, 99, 'x', 'indexed', 5)"], "unreadable: OperationalError"),
     ([_REWRITE, "UPDATE sqlite_master SET name = 'EVILTEXT', sql = 'CREATE TABLE EVILTEXT(' WHERE name = 'fts_meta'"],

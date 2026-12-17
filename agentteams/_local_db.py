@@ -309,7 +309,9 @@ def _check_schema_allowlist(
         if expected is None:
             raise UnsafeDatabasePathError(f"refusing database with an unexpected object: {db_path}")
         if kind != expected:
-            raise UnsafeDatabasePathError(f"refusing database with an object that is not a {expected}: {db_path}")
+            raise UnsafeDatabasePathError(
+                f"refusing database with an object of the wrong kind (expected {expected!r}): {db_path}"
+            )
 
 
 def _check_identity(db_path: Path, expected: tuple[int, int], *, fix_mode: bool) -> None:
