@@ -489,7 +489,7 @@ def claim_specific_message(
         settled = True
         return _coord_notify.refresh_quietly(bus_dir, (clean_team,))  # None; the caller sees no claim to refresh for
     finally:  # anything else, Ctrl-C too: without claimed_at no reclaim would ever return it
-        if not settled: os.replace(cur_path, msg_path)  # noqa: E701
+        if not settled and os.path.lexists(cur_path): os.replace(cur_path, msg_path)  # noqa: E701
     payload["claimed_path"] = str(cur_path)
     return payload
 

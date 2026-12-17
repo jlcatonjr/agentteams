@@ -502,6 +502,24 @@ def test_an_interrupted_claim_returns_the_message(daemon: SimpleNamespace, monke
     assert daemon.ids("new") == [msg] and daemon.ids("cur") == []
 
 
+def test_a_failed_quarantine_keeps_its_own_error(daemon: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    msg = daemon.send("other-team")
+    real = _coord_bus.quarantine_message
+
+    def unreadable(*_a: Any) -> None:
+        raise ValueError("not JSON")
+
+    def half_done(*a: Any, **k: Any) -> None:
+        real(*a, **k)
+        raise OSError("fsync failed")
+
+    monkeypatch.setattr(_coord_bus, "_read_bus_json", unreadable)
+    monkeypatch.setattr(_coord_bus, "quarantine_message", half_done)
+    with pytest.raises(OSError, match="fsync failed"):
+        _coord_bus.claim_specific_message(daemon.bus, team="alpha", msg_path=daemon.bus / "alpha" / "new" / f"{msg}.json")
+    assert daemon.ids("new") == [] and daemon.ids("cur") == [] and msg in str(list(daemon.bus.rglob("*")))
+
+
 def test_a_bad_claimant_does_not_quarantine_the_message(daemon: SimpleNamespace) -> None:
     msg = daemon.send("other-team")
     with pytest.raises(ValueError, match="instance_id"):
