@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### changed (coordination optional-encryption warning and CLI/MCP wiring)
+
+- **`coord` optional encryption mode now warns on plaintext fallback.** When `mode="optional"` falls back to plaintext because the recipient key is missing or PQ cryptography is unavailable, `agentteams._coord_crypto` logs a warning via `logging.getLogger(__name__).warning(...)` without including secrets or local paths.
+- **Wired `encryption_mode` into the `agentteams.coord` CLI and `agentteams-coord` MCP server.** Both now accept `--encryption-mode` and honor `AGENTTEAMS_COORD_ENCRYPTION` (default `"off"`, validated against `ENCRYPTION_MODES`), propagating the setting to enqueue, handoff open/reply, claim decryption, and authority verification without widening trust.
+
 ### security (the coordination daemon's headless worker needs a verified directive)
 
 - **`coord_daemon --fallback-runner` (from #788, unreleased) started an unattended Claude or Codex worker for unsigned
