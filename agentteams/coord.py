@@ -643,22 +643,19 @@ def list_inbox(
             })
 
     if bus_dir is not None and team is not None:
-        new_dir = _coord_backend.MaildirBackend.bucket_dir(bus_dir, team, "new")
-        if new_dir.is_dir():
-            for msg_path in _coord_backend.MaildirBackend.list_envelope_paths(new_dir, include_symlinks=True):
-                payload = _coord_bus._read_bus_json(msg_path)
-                to_agent = str(payload.get("to_agent") or "").strip()
-                if clean_agent is not None and to_agent and to_agent != clean_agent:
-                    continue
-                from_agent = str(payload.get("from_agent") or "").strip()
-                items.append({
-                    "source": "bus", "id": payload.get("id", msg_path.stem),
-                    "from": payload.get("from", ""), "to": payload.get("to", team),
-                    "date": payload.get("ts", ""), "status": payload.get("status", "open"),
-                    "subject": payload.get("subject", ""), "path": str(msg_path),
-                    **({"to_agent": to_agent} if to_agent else {}),
-                    **({"from_agent": from_agent} if from_agent else {}),
-                })
+        for msg_path, payload in _coord_backend.inbox_pairs(bus_dir, team):  # PR-5b: bus.db rows in bus-db mode
+            to_agent = str(payload.get("to_agent") or "").strip()
+            if clean_agent is not None and to_agent and to_agent != clean_agent:
+                continue
+            from_agent = str(payload.get("from_agent") or "").strip()
+            items.append({
+                "source": "bus", "id": payload.get("id", msg_path.stem),
+                "from": payload.get("from", ""), "to": payload.get("to", team),
+                "date": payload.get("ts", ""), "status": payload.get("status", "open"),
+                "subject": payload.get("subject", ""), "path": str(msg_path),
+                **({"to_agent": to_agent} if to_agent else {}),
+                **({"from_agent": from_agent} if from_agent else {}),
+            })
 
     return items
 
@@ -908,7 +905,8 @@ def main(argv: list[str] | None = None) -> int:
                 handoff_id=args.handoff_id, status=args.status, directive_id=args.directive_id,
                 idempotency_key=_coord_bus.check_sender_key(args.idempotency_key), to_agent=args.to_agent, from_agent=args.from_agent,
             )
-            res = {"enqueued_path": str(env["path"])}
+            res = ({"enqueued_path": str(env["path"])} if env.get("path")  # a bus.db row has no file
+                   else {"enqueued_id": str(env["id"]), "store": "bus.db"})
         elif args.command == "claim":
             res = claim_message(args.bus_dir, team=args.team, lease_seconds=args.lease_seconds, agent=args.agent)
         elif args.command == "reclaim":

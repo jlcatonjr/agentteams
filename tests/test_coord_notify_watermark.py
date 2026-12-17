@@ -136,6 +136,39 @@ def test_watermark_failure_never_fails_the_write_and_drops_the_stale_file(
     assert not _coord_notify.watermark_path(bus, "alpha").exists()  # hooks now run the full check
 
 
+def _victim(tmp_path: Path) -> Path:
+    """A folder outside the bus holding a file named like a watermark."""
+    folder = _private(tmp_path / "home" / "elsewhere")
+    (folder / "alpha.json").write_text("keep me", encoding="utf-8")
+    return folder
+
+
+def test_a_failed_refresh_deletes_nothing_through_a_symlinked_notify_folder(bus: Path, tmp_path: Path) -> None:
+    victim = _victim(tmp_path)
+    bus.mkdir(mode=0o700)
+    _coord_notify.notify_dir_for(bus).symlink_to(victim)
+    _coord_notify._refresh_failed(_coord_notify.notify_dir_for(bus), "alpha", OSError("x"))
+    assert (victim / "alpha.json").read_text(encoding="utf-8") == "keep me"
+
+
+def test_a_failed_refresh_deletes_nothing_under_a_symlinked_ancestor(bus: Path, tmp_path: Path) -> None:
+    victim = _victim(tmp_path)
+    real = _private(tmp_path / "home" / "real")
+    os.rename(victim, real / ".notify")
+    link = tmp_path / "home" / "link"
+    link.symlink_to(real)
+    _coord_notify._refresh_failed(link / ".notify", "alpha", OSError("x"))
+    assert (real / ".notify" / "alpha.json").read_text(encoding="utf-8") == "keep me"
+
+
+def test_a_failed_refresh_removes_the_watermark_from_a_verified_folder(bus: Path) -> None:
+    _coord_backend.get_backend(bus, "beta").enqueue(recipient="alpha", subject="s", body="b")
+    mark = _coord_notify.watermark_path(bus, "alpha")
+    assert mark.is_file()
+    _coord_notify._refresh_failed(_coord_notify.notify_dir_for(bus), "alpha", OSError("x"))
+    assert not mark.exists()
+
+
 def test_read_watermark_rejects_symlinks_and_garbage(bus: Path, tmp_path: Path) -> None:
     notify = _private(_coord_notify.notify_dir_for(bus))
     target = notify / "alpha.json"

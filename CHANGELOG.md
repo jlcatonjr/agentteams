@@ -316,6 +316,33 @@ Groundwork only: `AGENTTEAMS_COORD_BACKEND=bus-db` is still refused, and the def
 
 - `claim_specific_message` (`agentteams/_coord_bus.py`) now returns a claimed bus message to `new/` on any interruption (including `KeyboardInterrupt` or unexpected errors) via a `settled`/`finally` guard with `os.path.lexists`, preserves the original error if quarantine fails after moving the file, quarantines `RecursionError` payloads alongside `ValueError`, and refreshes notifications via `_coord_notify.refresh_quietly` after quarantining an unusable message. Also clarified retry-exhaustion wording in `docs_src/api-reference/coord-daemon.md` and `agentteams/_coord_fallback_runner.py`.
 
+### added (`bus.db` as a primary store: built, not yet selectable)
+
+`AGENTTEAMS_COORD_BACKEND=bus-db` is still refused. Its store, drain and rollback are built and tested, but several
+readers still list Maildir directly and would miss its messages, so a later release (PR-5c) routes them through the
+storage seam first and only then makes it selectable: the daemon's `--runner` dispatch, its idle-session wake-ups,
+its turn-count dead-letter, the fleet status, the dashboard and the stale-session watchdog. The refusal now says this.
+Nothing changes in `maildir` or `dual` mode: the daemon drains nothing and creates no `bus.db`, and the Maildir
+watermark never opens `bus.db`.
+
+- **The store (`_coord_busdb_backend.py`).** Claims, acks, nacks and renewals check the claimer as Maildir does
+  (`agent`, `instance_id`, `force`). An ack reply is encrypted under the same settings as a Maildir message, so
+  `bus.db` holds only its ciphertext. The sender is always the bound team (C1); it is refused under the `exclusive`
+  profile (C8) and runs on POSIX only (C9).
+- **Peers that still use Maildir (`_bus_db_transfer.py`).** Once `bus-db` is on, the daemon moves messages delivered
+  to a team's Maildir `new/` into `bus.db` at startup and on every tick, keeping every field (`attempt` too); a crash
+  midway, or two daemons at once, stores each message once. The watermark then counts both stores once, and the
+  daemon's `--fallback-runner` worker serves `bus.db` messages.
+- **Rollback.** `export_maildir` writes every pending and claimed message back to Maildir, ciphertext unchanged, and
+  a second run changes nothing. It gets a command with PR-5c: until then there is no primary `bus.db` to roll back.
+- **Fixes in `bus.db`.** A dead-lettered message no longer sends a bounce to `coord-watchdog`. An ack no longer writes
+  its outcome into the message's `status`, which is part of the encrypted message's bound data. The drain no longer
+  resets `attempt`, and it leaves a file addressed to another team where it is instead of readdressing it.
+  `backend_diff` also compares `to_instance`, `from_instance` and `claimed_by`.
+- **Watermark removal.** When a watermark refresh fails, the stale file is now removed only through a verified notify
+  folder (ancestors checked, the folder opened without following a symlink, the unlink relative to it). Before, a
+  symlinked notify folder or ancestor could have the removal land outside it.
+
 ## [1.6.1] - 2026-12-16
 
 Patch release on the `release/1.6` line: backports #760 (Goose re-render widening and hardening preservation) and #773 (F9 per-fence `--shrink-policy=halt` hold-back and retrieval-reference preservation) from dev.

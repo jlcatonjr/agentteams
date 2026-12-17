@@ -1,0 +1,8 @@
+{
+  "patch_id": "e28f97bf4b21831c7fb7ee18687054b857849b9d",
+  "commit": "de727a261e7051bb2b3ee6f90f3c7d9c25a1f626",
+  "subject": "feat(coord): keep bus-db refused until PR-5c; verified watermark removal",
+  "impact": "1 symbols added, 1 symbols removed, 1 symbols changed, 1 cli removed",
+  "note": "PR-5b, operator decision: bus-db kept refused until PR-5c. Adds _coord_backend.bus_db_primary_selected (never raises; False while bus-db is in _NOT_ENABLED), the single gate of every bus-db-only path. Withdraws the coord export-maildir subcommand and agentteams --coord-export-maildir flag added earlier on this branch (never released); _bus_db_transfer.export_maildir and run_export_maildir_cli stay and are tested, wired with PR-5c. Callers audited: drain_tick, coord_daemon._arrival_ts, inbox_pairs, hook_check, _inbox_dir_snapshot, both watermark counts.",
+  "recorded_at": "2026-12-17T15:44:12Z"
+}

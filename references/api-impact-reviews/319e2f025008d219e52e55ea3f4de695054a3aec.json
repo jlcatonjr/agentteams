@@ -1,0 +1,8 @@
+{
+  "patch_id": "319e2f025008d219e52e55ea3f4de695054a3aec",
+  "commit": "bf51b785935244e0ddbd79af46236e1f83b46bd0",
+  "subject": "feat(coord): bus.db opt-in primary store with drain and export-maildir rollback (PR-5b)",
+  "impact": "2 modules added, 29 symbols added, 12 symbols removed, 3 symbols changed, 1 cli added",
+  "note": "PR-5b: bus.db opt-in primary store (AGENTTEAMS_COORD_BACKEND=bus-db). BusDbBackend moved to _coord_busdb_backend (lazy re-export from _coord_backend kept); new _bus_db_transfer (drain tick, export-maildir rollback); new coord export-maildir subcommand and agentteams --coord-export-maildir flag, both documented in coord.md and cli-reference.md (the cli-cmd:export-maildir 'undocumented' flag is the checker matching the prefixed key literally). __all__ changes add drain_one/claim_specific_bus_db and the watermark helpers. Callers audited: daemon worker (#809) fits via the seam.",
+  "recorded_at": "2026-12-17T15:06:02Z"
+}

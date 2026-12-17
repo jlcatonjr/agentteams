@@ -64,7 +64,7 @@ from agentteams._bus_db_schema import (
     _bus_setup,
 )
 from agentteams._coord_backend import ExclusiveProfileError, is_exclusive_profile
-from agentteams._coord_identity import validate_instance_id
+from agentteams._coord_identity import is_routable_sender, validate_instance_id
 from agentteams._coord_team_discovery import validate_team_slug
 from agentteams._local_db import (
     UnsafeDatabasePathError,
@@ -237,15 +237,22 @@ def _refresh_watermark(conn: sqlite3.Connection, notify_dir: Path | None, team: 
     The commit comes first so a hook that wakes on the watermark never finds a message that a
     rolled-back transaction removed again. Call it once, after the last write of the operation. The
     lock, the growing ``seq`` and the failure handling are the Maildir ones, in ``_coord_notify``.
+    When ``bus.db`` is the primary store (``bus-db``, not selectable until PR-5c) and *notify_dir*
+    is a bus's ``.notify`` folder, the count also takes in that bus's Maildir ``new/`` (distinct
+    ids), so both stores write one combined count. A ``dual`` mirror counts its own rows, as before.
     """
     if notify_dir is None:
         return
     if conn.in_transaction:
         conn.commit()
+    from agentteams._coord_backend import bus_db_primary_selected
+
+    bus_dir = _coord_notify.bus_dir_of(notify_dir) if bus_db_primary_selected() else None
 
     def pending() -> int:
-        sql = "SELECT COUNT(*) FROM bus_messages WHERE recipient = ? AND state = 'new'"
-        return int(conn.execute(sql, (team,)).fetchone()[0])
+        sql = "SELECT id FROM bus_messages WHERE recipient = ? AND state = 'new'"
+        ids = {str(r[0]) for r in conn.execute(sql, (team,)).fetchall()}
+        return len(ids | _coord_notify.maildir_pending_ids(bus_dir, team)) if bus_dir is not None else len(ids)
 
     _coord_notify.refresh_counted_quietly(notify_dir, team, pending)
 
@@ -545,11 +552,15 @@ def ack_bus_db(
 ) -> bool:
     """Acknowledge a claimed ``cur`` message into ``done``; ``claimed_by`` stays on the row.
 
+    As in Maildir, the row keeps the sender's ``status``: it is AAD-bound in an encrypted envelope,
+    so rewriting it would make the stored ciphertext undecryptable (PR-5b). The outcome travels in
+    the ack reply and the receipt.
+
     Args:
         db_path: Path to ``bus.db``.
         team: Recipient team slug.
         msg_id: Claimed message id.
-        outcome: The status stored on the row.
+        outcome: The ack outcome (validated by the caller; not stored).
         agent: The caller's agent role, or ``""`` when unknown.
         instance_id: The caller's instance id, or ``""`` when unknown.
         force: Skip the ownership check.
@@ -569,10 +580,10 @@ def ack_bus_db(
         cur = conn.execute(
             """
             UPDATE bus_messages
-            SET state = 'done', status = ?, lease_expires_at = NULL, updated_at = ?
+            SET state = 'done', lease_expires_at = NULL, updated_at = ?
             WHERE id = ? AND recipient = ? AND state = 'cur'
             """,
-            (outcome, time.time(), msg_id, clean_team),
+            (time.time(), msg_id, clean_team),
         )
         return cur.rowcount > 0
 
@@ -647,14 +658,14 @@ def _dlq_bounce(conn: sqlite3.Connection, row: sqlite3.Row, *, team: str, reason
     if row["message_type"] == "dlq-bounce" or row["is_ack_reply"]:
         return None
     sender = str(row["sender"] or "").strip()
-    if not sender or sender == team:
+    if not sender or sender == team or not is_routable_sender(sender):  # no bounce to coord-watchdog
         return None
     msg_id = str(row["id"])
     clean_reason = reason.strip()[:MAX_NACK_REASON_CHARS] or "dead-lettered"
     try:
         bounce = _prepare_row(
             recipient=sender, sender=team, subject=f"[dlq-bounce] {row['subject'] or msg_id}"[:300],
-            body=f"Message `{msg_id}` addressed to `{team}` moved to `dlq` ({clean_reason}).",
+            body=f"Message `{msg_id}` addressed to `{team}` moved to `dlq/` ({clean_reason}).",
             msg_id=None, encryption=None, enc_version=None, handoff_id=str(row["handoff_id"] or ""),
             status="blocked", directive_id="", idempotency_key=f"dlq-bounce:{team}:{msg_id}",
             v2={"in_reply_to": msg_id, "correlation_id": row["correlation_id"], "message_type": "dlq-bounce",
