@@ -159,7 +159,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   otherwise run together; the command checks this before writing. It lists text separated from a rule and every section
   still past the limit, backs the file up and prints the diff. `--dry-run` writes nothing.
 - It refuses, writing nothing, malformed or code-block fences, a file agentteams did not generate, governance that would
-  still not fit, and project rules that would end past the limit unless `--accept-truncated-project-rules` is given.
+  still not fit and, unless `--accept-truncated-project-rules` is given, project rules that would end past the limit, or
+  any other unfenced text or write-policy block that the move would push past it.
 - `--doctor` warns when any of the seven sections ends past 24,000 bytes in the file on disk, and names the command.
 - New integrity-pinned module `agents_md_order`; `orphan_fences` now shares its read and its backup-and-write step.
 

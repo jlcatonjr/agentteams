@@ -34,6 +34,7 @@ from agentteams.frameworks._agents_md_ownership import (
     NEUTRAL_AGENTS_MD_MARKER,
     UNSAFE,
     _CODE_FENCE_LINE,
+    CODEX_WRITE_POLICY_FENCE_ID,
     _inside_code_block,
     classify_agents_md,
 )
@@ -69,6 +70,10 @@ _HEADING_RE = re.compile(r" {0,3}(#{1,6})[ \t]+(.+?)[ \t#]*")
 _PROJECT_RULES_RE = re.compile(r"(?:Project-Specific Rules|(?:Project )?Constitutional Rules)\b", re.IGNORECASE)
 
 
+#: The orchestrator-only write policy, natively and as Codex's block in a shared file: rules that narrow what may be done.
+_WRITE_POLICY_FENCE_IDS = frozenset({"write_policy", CODEX_WRITE_POLICY_FENCE_ID})
+
+
 class SectionEnd(NamedTuple):
     """One section that is not governance, and where it ends.
 
@@ -76,11 +81,14 @@ class SectionEnd(NamedTuple):
         name: The fence id, or the heading text.
         end: Byte offset just after its last line of content.
         project_rules: Whether it holds the project's own rules (never true for an empty section).
+        guarded: Whether the move may not push it past the limit unasked: any unfenced text (a project can write a rule
+            under any heading; never true for an empty section) and the write policy.
     """
 
     name: str
     end: int
     project_rules: bool
+    guarded: bool = False
 
 
 class Reordered(NamedTuple):
@@ -448,28 +456,41 @@ def sections_past_limit(text: str) -> list[SectionEnd]:
     Raises:
         ValueError: The fences are malformed.
     """
+    return sorted((s for s in _sections(text) if s.end > ANTIGRAVITY_BUDGET_BYTES), key=lambda section: section.end)
+
+
+def _pushed_out(old: str, new: str) -> list[SectionEnd]:
+    """The sections of *new*, a reordered *old*, that end past the limit and did not before.
+
+    Sections are paired by position, not name: the move keeps all other text in order, and headings can repeat.
+    """
+    return [after for before, after in zip(_sections(old), _sections(new), strict=True)
+            if before.end <= ANTIGRAVITY_BUDGET_BYTES < after.end]
+
+
+def _sections(text: str) -> list[SectionEnd]:
+    """Every section that is not governance, fences first, then unfenced text, each in document order."""
     spans = validate_fences(text)
     if isinstance(spans, str):
         raise ValueError(spans)
 
-    def past(at: int) -> int:
-        """The byte offset of character *at* when it is past the limit, else 0."""
-        nbytes = len(text[:at].encode("utf-8"))
-        return nbytes if nbytes > ANTIGRAVITY_BUDGET_BYTES else 0
+    def byte(at: int) -> int:
+        return len(text[:at].encode("utf-8"))
 
     found: list[SectionEnd] = []
     for span in spans:
-        if span.sid not in GOVERNANCE_FENCE_IDS and (end := past(span.start + len(_body(text[span.start:span.end])))):
+        if span.sid not in GOVERNANCE_FENCE_IDS:
+            end = byte(span.start + len(_body(text[span.start:span.end])))
             headings = [m for ln in text[span.start:span.end].splitlines() if (m := _HEADING_RE.fullmatch(ln))]
-            found.append(SectionEnd(span.sid, end, any(_PROJECT_RULES_RE.match(m.group(2)) for m in headings)))
+            found.append(SectionEnd(span.sid, end, any(_PROJECT_RULES_RE.match(m.group(2)) for m in headings),
+                                    span.sid in _WRITE_POLICY_FENCE_IDS))
 
     title, level, is_rules, body, last = "(text before the first heading)", 2, False, [], 0
 
     def close() -> None:
         if body or title.startswith("("):
-            end = past(last)
-            if end:
-                found.append(SectionEnd(title, end, is_rules and skip_banner(body) < len(body)))
+            filled = skip_banner(body) < len(body)
+            found.append(SectionEnd(title, byte(last), is_rules and filled, filled))
 
     fenced = iter([*spans, None])
     span, opener, pos = next(fenced), None, 0
@@ -498,15 +519,15 @@ def sections_past_limit(text: str) -> list[SectionEnd]:
             body.append(line)
             last = at + len(_body(line))
     close()
-    return sorted(found, key=lambda section: section.end)
+    return found
 
 
 def _named(ends: list[tuple[str, int]]) -> str:
     return ", ".join(f"{name} ends at byte {end}" for name, end in ends)
 
 
-def _refusal(new: str, *, accept_truncated_project_rules: bool) -> str | None:
-    """Why *new* may not be written, or None: governance past the limit, then the project's rules past it."""
+def _refusal(old: str, new: str, *, accept_truncated_project_rules: bool) -> str | None:
+    """Why *new* may not be written, or None: governance past the limit, then text a project's rules may be in."""
     over = governance_overruns(new)
     if over:
         sizes = {s.sid: len(new[s.start:s.end].encode("utf-8")) for s in movable_fences(new)}
@@ -517,11 +538,12 @@ def _refusal(new: str, *, accept_truncated_project_rules: bool) -> str | None:
                 f"({_named(over)}). Shorten by at least {over[-1][1] - ANTIGRAVITY_BUDGET_BYTES} bytes: the text above "
                 f"them ({opening} B), or the sections ({listed}) by running `agentteams --update --merge` first, which "
                 "brings in the template's current, shorter text")
-    cut = [s for s in sections_past_limit(new) if s.project_rules]
+    pushed = [s for s in _pushed_out(old, new) if s.guarded]
+    cut = sorted({*pushed, *(s for s in sections_past_limit(new) if s.project_rules)}, key=lambda section: section.end)
     if cut and not accept_truncated_project_rules:
-        return (f"the project's own rules would end past byte {ANTIGRAVITY_BUDGET_BYTES}, where Antigravity does not "
-                f"read ({_named([(_shown(s.name), s.end) for s in cut])}), while the permissions they may narrow stay "
-                "visible. Shorten the text above them, put the rules in .agents/rules/, or add "
+        return (f"text that may hold the project's own rules would end past byte {ANTIGRAVITY_BUDGET_BYTES}, where "
+                f"Antigravity does not read ({_named([(_shown(s.name), s.end) for s in cut])}), while the permissions "
+                "it may narrow stay visible. Shorten the text above it, put the rules in .agents/rules/, or add "
                 f"{ACCEPT_FLAG}")
     return None
 
@@ -541,11 +563,11 @@ def _report_past_limit(old: str, new: str) -> None:
     past = sections_past_limit(new)
     if not past:
         return
-    already = {s.name for s in sections_past_limit(old)}
+    pushed = _pushed_out(old, new)
     print(f"Sections that end past byte {ANTIGRAVITY_BUDGET_BYTES}; Antigravity does not read them whole:")
     for section in past:
         notes = ["the project's own rules"] if section.project_rules else []
-        notes += [] if section.name in already else ["was within the limit before"]
+        notes += ["was within the limit before"] if section in pushed else []
         print(f"  - {_shown(section.name)} (ends at byte {section.end}{''.join(f'; {n}' for n in notes)})")
 
 
@@ -584,7 +606,7 @@ def run_reorder_agents_md(project: str | None, *, dry_run: bool = False,
             _report_past_limit(text, text)
             return 0
         verify_reorder(text, result.text)
-        refusal = _refusal(result.text, accept_truncated_project_rules=accept_truncated_project_rules)
+        refusal = _refusal(text, result.text, accept_truncated_project_rules=accept_truncated_project_rules)
         if refusal:
             raise ValueError(refusal)
     except ValueError as exc:

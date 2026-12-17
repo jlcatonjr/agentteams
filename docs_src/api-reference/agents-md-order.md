@@ -15,8 +15,8 @@ puts governance first; `--update --merge` never reorders an existing one. This m
 | `movable_fences(text) -> list[FenceSpan]` | The strict parse (`unfenced.validate_fences`) plus the move's own refusals: misspelled markers, shared lines, code blocks, open comments, another tool's marked block. |
 | `in_place(text) -> bool` | Whether governance already precedes every other fence, in order, within the limit. Unfenced text between the sections is then left alone. |
 | `governance_ends(text)`, `governance_overruns(text) -> list[tuple[str, int]]` | Where each governance section ends, in bytes, and those that end past the limit. |
-| `sections_past_limit(text) -> list[SectionEnd]` | Every other section that ends past the limit, and whether it holds the project's own rules. An empty rules section does not count as rules. |
-| `Reordered`, `SectionEnd` | The result tuples: `text`, `moved`, `separated`; and `name`, `end`, `project_rules`. |
+| `sections_past_limit(text) -> list[SectionEnd]` | Every other section that ends past the limit, whether it holds the project's own rules, and whether it is guarded: unfenced text or the write policy, which the move may not push past the limit without `--accept-truncated-project-rules`. An empty section is neither. |
+| `Reordered`, `SectionEnd` | The result tuples: `text`, `moved`, `separated`; and `name`, `end`, `project_rules`, `guarded`. |
 | `REORDER_FLAG`, `ACCEPT_FLAG` | `"--reorder-agents-md"` and `"--accept-truncated-project-rules"`. |
 
 The file is read, backed up and written by [`orphan_fences`](orphan-fences.md)'s `read_agents_md` and

@@ -310,7 +310,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "--accept-truncated-project-rules",
         action="store_true",
         dest="accept_truncated_project_rules",
-        help="With --reorder-agents-md: write even when the project's own rules would end past the 24,000-byte limit.",
+        help="With --reorder-agents-md: write even when text that may hold the project's own rules would end past the "
+             "24,000-byte limit.",
     )
     parser.add_argument(
         "--ide",

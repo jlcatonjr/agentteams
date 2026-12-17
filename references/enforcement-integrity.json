@@ -13,7 +13,7 @@
     "agentteams/_wasm_pin_update.py": "b2d7e704691a6c1768403655c441695bb034d076fd2baa0b1cdcb4013982df0e",
     "agentteams/_wasm_session_bench.py": "44f6620e28023276c8f5fe91537b1e5084c98ed3994db332d0bb77b0a19f965e",
     "agentteams/agent_doc_sync.py": "fbcdd2db4a87e36bddf9eccd48bc8d1bcf4e62c52b31c5b62f0adfcc79ec1208",
-    "agentteams/agents_md_order.py": "16d5304c90bbabb4ec9ce8ed1cb2bc325ba25b382a3f3d0e4ff6fce009c6fb6d",
+    "agentteams/agents_md_order.py": "15a7c6f7fae0d5b903ad03b42e8a0a3a46ea14ff84b4d1438dd943eb88ea146d",
     "agentteams/atomicio.py": "84f301909d08b585f8999f301069d75953ee0fb947d02c6fc75774e5f71a199b",
     "agentteams/audit_agent_contract.py": "9e7d859cc86d9316b7db2a82e9aeff00aebcd59009580e019da12fb6ece0e8fc",
     "agentteams/branch_cleanup.py": "c479f18086b4a0766fb0f577731013a616e5cf802ec2f76161b46e1bf6f53350",

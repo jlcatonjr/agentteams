@@ -389,9 +389,44 @@ def test_every_section_still_past_the_limit_is_named(tmp_path, capsys):
 def test_a_section_the_move_pushes_out_is_marked(tmp_path, capsys):
     text = (HEAD + _fence("project_overview", "o" * (ANTIGRAVITY_BUDGET_BYTES - 400)) + "\n## Small\n\ntext\n\n"
             + "".join(_fence(s) + "\n" for s in SHUFFLED))
-    assert run_reorder_agents_md(str(_project(tmp_path, text))) == 0
+    assert run_reorder_agents_md(str(_project(tmp_path, text)), accept_truncated_project_rules=True) == 0
     line = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("  - Small (ends"))
     assert "was within the limit before" in line
+
+
+@pytest.mark.parametrize(("middle", "name"), [
+    ("## Team Limits\n\nNever deploy on Friday.\n\n", "Team Limits"),
+    ("Never deploy on Friday.\n\n", "Team"),  # no heading of its own: it belongs to the title
+    (_fence("write_policy") + "\n", "write_policy"),
+    (_fence("codex_write_policy") + "\n", "codex_write_policy"),
+])
+def test_text_the_move_would_push_out_needs_the_flag(tmp_path, capsys, middle: str, name: str):
+    """A project can write a rule under any heading, so none may be cut off with only a report."""
+    def text(filler: int) -> str:
+        return (HEAD + _fence("project_overview", "o" * filler) + "\n" + middle
+                + "".join(_fence(s, "g" * 2600) + "\n" for s in SHUFFLED))
+
+    root = _project(tmp_path, text(9000))
+    err = _refused(root, capsys)
+    assert f"{name} ends at byte" in err and "--accept-truncated-project-rules" in err
+    assert run_reorder_agents_md(str(root), accept_truncated_project_rules=True) == 0
+    line = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith(f"  - {name} (ends"))
+    assert "was within the limit before" in line
+    assert run_reorder_agents_md(str(_project(tmp_path, text(ANTIGRAVITY_BUDGET_BYTES)))) == 0  # was past it already
+
+
+def test_generated_sections_and_empty_headings_may_be_pushed_out(tmp_path, capsys):
+    text = (HEAD + _fence("project_overview", "o" * 9000) + "\n## Project Layout\n\n> **USER-EDITABLE** note.\n\n"
+            + "".join(_fence(s, "g" * 2600) + "\n" for s in SHUFFLED))
+    assert run_reorder_agents_md(str(_project(tmp_path, text))) == 0
+    out = capsys.readouterr().out
+    assert "project_overview (ends at byte" in out and "Project Layout (ends at byte" in out
+
+
+def test_a_repeated_heading_does_not_hide_a_pushed_out_section(tmp_path, capsys):
+    text = (HEAD + _fence("project_overview", "o" * 9000) + "\n## Notes\n\nNever deploy on Friday.\n\n"
+            + "".join(_fence(s, "g" * 2600) + "\n" for s in SHUFFLED) + "## Notes\n\n" + "n" * 9000 + "\n")
+    assert "Notes ends at byte" in _refused(_project(tmp_path, text), capsys)
 
 
 def test_a_failed_backup_or_a_concurrent_edit_writes_nothing(tmp_path, capsys, monkeypatch):
