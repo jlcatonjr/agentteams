@@ -73,7 +73,7 @@ Target agent framework. Choices: `copilot-vscode` (default), `copilot-cli`, `cla
 | `wasm` **(beta)** | Strict front matter `.md` | agentteams' own WASM agent runtime (no vendor CLI). Emits `.agentteams-wasm/agents/<slug>.md` (`name`, `description`, `tools` in the runtime vocabulary, `model` = a tier, `delegates`), `.agentteams-wasm/TEAM.md`, `grants.json`, `runtime.json` and `README.md`, and hashes them into the control-plane lock `.agentteams/wasm-team.lock.json`. The framework choice turns WASM confinement on (reason `framework`); an explicit `--wasm-sandbox off` or `wasm_sandbox.enabled: false` refuses. Run an agent with `--run-wasm-agent`. Generate-only. See [WASM agent runtime](wasm-agent-runtime.md). |
 | `canonical` | Exploded CAI directory | Durable on-disk canonical format (`team.cai.json` + `agents/<slug>.md` + `skills/<slug>/SKILL.md` + `references/**`), default `<project>/.agentteams/canonical/`. Interop-only: there is no generate/convert/bridge path for it. |
 
-`references/runtime-handoffs.json` is a framework-neutral sidecar manifest of the extracted handoffs. Only `agents-md`, `grok` and `wasm` emit it. `copilot-vscode`, `goose` and `codex` keep handoffs in the agent files. `claude`, `copilot-cli` and `antigravity` stopped emitting it, because no runtime read it there: `--update` deletes the old `<agents dir>/references/runtime-handoffs.json` of those three when it is unmodified since agentteams wrote it (a copy goes to the pre-update backup), and otherwise keeps it and says why. `--dry-run` only reports.
+`references/runtime-handoffs.json` is a framework-neutral sidecar manifest of the extracted handoffs. Only `agents-md`, `grok` and `wasm` emit it. `copilot-vscode`, `goose` and `codex` keep handoffs in the agent files. `claude`, `copilot-cli` and `antigravity` stopped emitting it, because no runtime read it there: `--update` deletes the old `<agents dir>/references/runtime-handoffs.json` of those three when it is unmodified since agentteams wrote it and this run's backup holds a verified copy, and otherwise keeps it and says why. `--dry-run` only reports.
 
 #### Feature support by framework
 
@@ -930,7 +930,7 @@ By default, `--overwrite`, `--merge`, and `--update` all take an automatic backu
 
 ### `--no-backup`
 
-Skip the automatic backup. The write proceeds without creating a backup.
+Skip the automatic backup. The write proceeds without creating a backup. `--update` then keeps a retired `references/runtime-handoffs.json` instead of deleting it.
 
 ### `--shrink-allow FILE:FENCE@DIGEST`
 

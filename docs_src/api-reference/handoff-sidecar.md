@@ -22,9 +22,10 @@ For a `none` framework, `--update` deletes `<agents dir>/references/runtime-hand
 - the file itself names this framework;
 - it is a plain file and no part of its path is a symlink;
 - no frozen surface owns it;
-- no other installed surface writes or reads the same path.
+- no other installed surface writes or reads the same path;
+- the backup made by this same run holds a separate, byte-identical copy, which is read back and compared before the deletion.
 
-The pre-update backup keeps a copy. Any other file is kept, with a notice that gives the reason. `--dry-run` only reports. A copy that interop wrote beside the agents dir is never deleted.
+With `--no-backup` the file is therefore always kept. The build log of that run no longer records it, so later updates keep it too; delete it by hand. Any other file is kept, with a notice that gives the reason. `--dry-run` only reports. A copy that interop wrote beside the agents dir is never deleted.
 
 ## What interop loses
 

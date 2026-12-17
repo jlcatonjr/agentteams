@@ -710,7 +710,7 @@ def _run_generate_locked(
             if audit_result.has_errors:
                 return 1
 
-        retire_handoff_sidecar(adapter, manifest, output_dir, old_log, result)  # before the build-log drops its hash
+        retire_handoff_sidecar(adapter, manifest, output_dir, old_log, result, backup_path=backup_path, no_backup=args.no_backup)
         if not args.dry_run and result.success:
             created = liaison_logs.init_csv_stubs(output_dir / "references", mcp_needs=_write_policy.enabled(manifest),
                                                   mcp_seed_rows=_mcp_seed_rows(manifest))

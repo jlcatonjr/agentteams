@@ -9,12 +9,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 import build_team
+from agentteams import emit
 from agentteams.canonical import load_canonical
 from agentteams.cli import security_gate
 from agentteams.cli.retire_handoff_sidecar import retire_handoff_sidecar
@@ -100,6 +103,45 @@ def test_update_keeps_a_modified_sidecar_on_every_run(tmp_path, monkeypatch, cap
     assert "kept: the previous build log does not record it" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("framework", RETIRED)
+def test_update_without_a_backup_keeps_an_unmodified_sidecar(tmp_path, monkeypatch, capsys, framework) -> None:
+    project = tmp_path / "proj"
+    sidecar = _old_team(project, framework, monkeypatch)
+    content = sidecar.read_bytes()
+    for extra in (["--dry-run"], []):
+        capsys.readouterr()
+        assert _cli(project, framework, "--update", "--merge", "--no-backup", *extra) == 0
+        captured = capsys.readouterr()
+        assert sidecar.read_bytes() == content
+        assert f"{sidecar} kept: --no-backup was given" in captured.err
+        assert "runtime-handoffs.json" not in captured.out
+    # That run's log no longer records the file, so a later update with a backup keeps it too.
+    assert _cli(project, framework, "--update", "--merge") == 0
+    assert sidecar.read_bytes() == content
+    assert "kept: the previous build log does not record it" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("damage", "reason"), [
+    (lambda copy: copy.unlink(), "is missing or unreadable"),
+    (lambda copy: copy.write_bytes(copy.read_bytes() + b" "), "differs from it"),
+])
+def test_update_keeps_the_sidecar_when_its_backup_copy_is_bad(tmp_path, monkeypatch, capsys, damage, reason) -> None:
+    project = tmp_path / "proj"
+    sidecar = _old_team(project, "claude", monkeypatch)
+    content, real = sidecar.read_bytes(), emit.backup_output_dir
+
+    def spoiled(*args, **kwargs):
+        made = real(*args, **kwargs)
+        damage(made.backup_path / SIDECAR_REL)
+        return made
+
+    monkeypatch.setattr(emit, "backup_output_dir", spoiled)
+    assert _cli(project, "claude", "--update", "--merge") == 0
+    assert sidecar.read_bytes() == content
+    err = capsys.readouterr().err
+    assert f"{sidecar} kept: its copy in this run's backup" in err and reason in err
+
+
 def test_update_still_refreshes_the_sidecar_of_a_manifest_framework(tmp_path, monkeypatch) -> None:
     project = tmp_path / "proj"
     sidecar = _old_team(project, "grok", monkeypatch)
@@ -121,14 +163,44 @@ def _case(root: Path, *, framework: str = "claude", agents_rel: str = ".claude/a
 
 
 def _retire(agents: Path, log: dict, *, manifest: dict | None = None, dry_run: bool = False, success: bool = True,
-            framework: str = "claude") -> bool:
+            framework: str = "claude", damage=None) -> bool:
+    """Run the retirement with a good backup copy, which *damage* (a callable on the copy) may spoil."""
+    backup = agents / ".agentteams-backups" / "20260101-000000"
+    copy = backup / SIDECAR_REL
+    if (agents / SIDECAR_REL).is_file() and not dry_run:
+        copy.parent.mkdir(parents=True)
+        shutil.copy2(agents / SIDECAR_REL, copy)
+        if damage:
+            damage(copy)
     return retire_handoff_sidecar(FRAMEWORKS[framework](), manifest or {}, agents, log,
-                                  SimpleNamespace(dry_run=dry_run, success=success))
+                                  SimpleNamespace(dry_run=dry_run, success=success), backup_path=backup)
 
 
 def test_the_plain_case_is_deleted(tmp_path: Path) -> None:
     agents, sidecar, log = _case(tmp_path)
     assert _retire(agents, log) and not sidecar.exists()
+
+
+def _relink(make):
+    """Replace the backup copy by a link to the live sidecar."""
+    def damage(copy: Path) -> None:
+        copy.unlink()
+        make(copy.parents[3] / SIDECAR_REL, copy)
+    return damage
+
+
+@pytest.mark.parametrize(("make", "reason"), [(os.symlink, "is a symlink"), (os.link, "is the same file, not a copy")])
+def test_a_backup_copy_that_is_only_a_link_does_not_count(tmp_path: Path, capsys, make, reason) -> None:
+    agents, sidecar, log = _case(tmp_path)
+    assert not _retire(agents, log, damage=_relink(make)) and sidecar.exists()
+    assert reason in capsys.readouterr().err
+
+
+def test_no_backup_path_means_no_deletion(tmp_path: Path, capsys) -> None:
+    agents, sidecar, log = _case(tmp_path)
+    assert not retire_handoff_sidecar(FRAMEWORKS["claude"](), {}, agents, log,
+                                      SimpleNamespace(dry_run=False, success=True), backup_path=None)
+    assert sidecar.exists() and "this run made no backup of it" in capsys.readouterr().err
 
 
 def test_a_failed_update_deletes_nothing(tmp_path: Path) -> None:
