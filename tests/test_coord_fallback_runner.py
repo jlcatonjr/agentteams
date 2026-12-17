@@ -40,3 +40,9 @@ def test_the_daemon_ignores_the_flag_and_says_so(
     assert "--fallback-runner is ignored" in out.err
     assert not [r for r in json.loads(out.out)["results"] if str(r.get("action", "")).startswith("fallback")]
     assert len(list((bus / "alpha" / "new").glob("*.json"))) >= 1
+
+
+def test_writing_a_launchd_job_reports_the_ignored_flag(capsys: pytest.CaptureFixture[str]) -> None:
+    assert coord_daemon.main(["--emit-launchd-plist", "--fallback-runner", "auto"]) == 0
+    out = capsys.readouterr()
+    assert "--fallback-runner is ignored" in out.err and "--fallback-runner" not in out.out

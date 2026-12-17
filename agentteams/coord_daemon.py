@@ -868,6 +868,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--emit-launchd-plist", action="store_true", help="Print user-level launchd plist and exit")
     args = ap.parse_args(argv)
+    if args.fallback_runner:
+        print(_coord_fallback_runner.DISABLED_NOTICE, file=sys.stderr, flush=True)
 
     bus_dir = (args.bus_dir or (Path.home() / ".agentteams" / "bus")).expanduser()
     tf = (args.team_roots_file or default_teams_file()).expanduser()
@@ -889,8 +891,6 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     team_roots = load_team_roots_file(tf, require_mode_0600=True) if tf.is_file() else {}
-    if args.fallback_runner:
-        print(_coord_fallback_runner.DISABLED_NOTICE, file=sys.stderr, flush=True)
     cycle = 0
     while True:
         cycle += 1

@@ -16,8 +16,14 @@ Security patch release on the `release/1.6` line (GHSA-f53f-mvp6-6vjx). It also 
 
 - **`coord_daemon --fallback-runner`, new in 1.6.2, started an unattended Claude or Codex worker for unsigned bus
   messages.** It is off by default. 1.6.3 disables it: the flag is accepted, ignored and reported on stderr, and
-  `--emit-launchd-plist` no longer writes it. Remove it from any launchd job that has it. A version limited to messages
-  with a verified directive is planned for 1.7.0.
+  `--emit-launchd-plist` no longer writes it. A version limited to messages with a verified directive is planned for
+  1.7.0.
+- **If you used `--fallback-runner` with 1.6.2, upgrading is not enough: a running daemon keeps its old code.**
+  1. Remove the flag from the daemon's command or launchd job.
+  2. Restart the daemon. For a launchd job, unload and load it again (`launchctl bootout`, then `bootstrap`); editing the
+     file does not change a loaded job.
+  3. Stop any worker that is still running. The process ids are in `~/.agentteams/bus/.fallback-active.json` and each
+     team's `.fallback-worker.lock`. Check that an id is still a `claude` or `codex` process before you stop it.
 
 ### security (HALTs and governance for Antigravity, agents-md and wasm teams)
 
