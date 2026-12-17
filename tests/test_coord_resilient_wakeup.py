@@ -121,6 +121,7 @@ def test_missing_project_id_triggers_layer2_headless_fallback(tmp_path: Path) ->
         workspace_root=ws,
         fallback_runner=[str(fake_cli), "-p"],
         fallback_popen=fake_popen,
+        http_post=lambda url, headers, payload: (503, {}),   # never reach a real local Antigravity
         now=2000.0,
     )
     assert res["woken"] is False
