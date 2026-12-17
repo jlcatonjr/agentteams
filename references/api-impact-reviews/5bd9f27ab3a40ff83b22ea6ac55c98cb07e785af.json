@@ -1,0 +1,8 @@
+{
+  "patch_id": "5bd9f27ab3a40ff83b22ea6ac55c98cb07e785af",
+  "commit": "e914ce43ddb48b2ea75a10bd6b508d8e72cec312",
+  "subject": "fix(handoff-sidecar): delete the retired file only with a verified copy in this run's backup",
+  "impact": "1 symbols changed",
+  "note": "Internal CLI helper only: retire_handoff_sidecar gains keyword-only backup_path (required) and no_backup; its only caller, generate.py, passes both. handoff-sidecar, cli, CLI reference and inventory pages updated.",
+  "recorded_at": "2026-12-17T00:27:21Z"
+}
