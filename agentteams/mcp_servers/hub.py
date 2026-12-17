@@ -9,7 +9,8 @@ read-only config), so results, refusals, path checks and Tier-6 labels are their
 - **Read-only.** The coord config is always built with ``force_read_only=True``. Unlike the coord servers, the
   hub also skips their launch-time writes (the runtime endpoint file and the error log); errors go to stderr.
 - **Team bound at launch**, including a team inferred from the workspace brief, so editing the brief while the
-  hub runs does not change whose inbox it reads.
+  hub runs does not change whose inbox it reads. Multi-team mode needs an explicit ``--allowed-teams``
+  (``AGENTTEAMS_COORD_ALLOWED_TEAMS``); ``coord-read`` does not require one.
 - **Off under the** ``exclusive`` **profile:** the hub does not start
   (:func:`agentteams._coord_backend.is_exclusive_profile`).
 
@@ -18,6 +19,7 @@ Opt-in only: no catalogue entry, template or generated team refers to it.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -57,7 +59,8 @@ def _bind(root: Path) -> _Binding:
     """Build the read-only coord policy from ``AGENTTEAMS_COORD_*``, with the team fixed.
 
     Raises:
-        ToolError: Under the ``exclusive`` profile, or for an invalid launch setting.
+        ToolError: Under the ``exclusive`` profile, in multi-team mode without ``--allowed-teams``, or for an
+            invalid launch setting.
     """
     if _coord_backend.is_exclusive_profile():
         raise ToolError("the hub is disabled under privilege_profile 'exclusive' (fail-closed)")
@@ -66,6 +69,8 @@ def _bind(root: Path) -> _Binding:
     except ValueError as exc:  # an invalid agent or instance id
         raise ToolError(str(exc)) from None
     if cfg.multi_team:
+        if not os.environ.get("AGENTTEAMS_COORD_ALLOWED_TEAMS"):  # a team-roots file alone is not enough
+            raise ToolError("--multi-team needs --allowed-teams for the hub (fail-closed)")
         return _Binding(cfg, None)  # as coord.run_mcp_server does
     if cfg.pinned_team is None:
         cfg.pinned_team = coord._infer_team_from_root(root)
@@ -95,9 +100,11 @@ def call(name: str, arguments: dict[str, Any], root: Path) -> Any:
         Exactly what the owning server returns for the same call.
 
     Raises:
-        ToolError: The tool is not allowlisted, the ``exclusive`` profile is active, a launch setting is
-            invalid, or the owning server refused the call.
+        ToolError: The tool is not allowlisted, the ``exclusive`` profile is active, multi-team mode lacks
+            ``--allowed-teams``, a launch setting is invalid, or the owning server refused the call.
     """
+    if name not in ALLOWED_TOOLS:  # refused by name first, whatever the launch settings
+        raise ToolError(f"unknown tool {name!r}")
     return _dispatch(name, arguments, Path(root), _bind(Path(root)))
 
 
@@ -109,7 +116,8 @@ def run_mcp_server(root: Path) -> int:
             ``AGENTTEAMS_COORD_TEAM`` names one.
 
     Returns:
-        0 when stdin closes; 2 when the hub refuses to start (``exclusive`` profile or an invalid setting).
+        0 when stdin closes; 2 when the hub refuses to start (``exclusive`` profile, multi-team mode without
+        ``--allowed-teams``, or an invalid setting).
 
     Raises:
         Nothing: a refusal is reported on stderr, and no log file is written.

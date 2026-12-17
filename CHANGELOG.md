@@ -255,8 +255,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`agentteams/mcp_servers/hub.py`): `query_index`, `query_code`, `coord_inbox` and `coord_verify_authority`, each
   answered by the `recall` or `coord-read` handler. The tool list is an explicit allowlist, so every coord write tool,
   `coord_wait`, `coord_read_pointer` and any tool added to either server later are refused. The hub writes nothing,
-  fixes its team at launch and refuses to start under the `exclusive` profile. It is opt-in: no catalogue entry,
-  template or generated team refers to it.
+  fixes its team at launch and refuses to start under the `exclusive` profile, or in multi-team mode without
+  `--allowed-teams`. It is opt-in: no catalogue entry, template or generated team refers to it.
 
 ## [1.6.1] - 2026-12-16
 

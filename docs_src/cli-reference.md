@@ -1425,8 +1425,8 @@ ledger was truncated, or it was rewritten without the key.
 - **`hub`:** optional. One server with exactly four tools: `query_index`, `query_code`, `coord_inbox` and
   `coord_verify_authority`, each answered by the `recall` or `coord-read` handler. It is in no catalogue entry and
   no generated team; add it to an MCP client yourself. The team is fixed at launch (`AGENTTEAMS_COORD_TEAM`, else
-  the brief's `team_id`). `--multi-team`, `--allowed-teams` and `--team-roots-file` work as with `coord-read`. It
-  exits 2 under the `exclusive` profile (`AGENTTEAMS_COORD_EXCLUSIVE=1`).
+  the brief's `team_id`). `--multi-team` works as with `coord-read`, except that the hub also requires
+  `--allowed-teams` with it. It exits 2 under the `exclusive` profile (`AGENTTEAMS_COORD_EXCLUSIVE=1`).
 
 None of them holds a key, writes anything or opens a network connection. See `references/non-orchestrator-mcp.reference.md`
 (the catalogue).

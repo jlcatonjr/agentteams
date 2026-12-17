@@ -6,6 +6,7 @@ compare it with the same call on the recall and coord-read servers.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import stat
@@ -158,8 +159,8 @@ ENVS: dict[str, dict[str, str]] = {
     "agent": {"AGENTTEAMS_AGENT_ID": "orchestrator"},
     "dual": {"AGENTTEAMS_COORD_BACKEND": "dual"},
     "bad-backend": {"AGENTTEAMS_COORD_BACKEND": "bus-db"},
-    "multi": {"AGENTTEAMS_COORD_MULTI_TEAM": "1"},
     "multi-allowed": {"AGENTTEAMS_COORD_MULTI_TEAM": "1", "AGENTTEAMS_COORD_ALLOWED_TEAMS": "team-a"},
+    "multi-both": {"AGENTTEAMS_COORD_MULTI_TEAM": "1", "AGENTTEAMS_COORD_ALLOWED_TEAMS": "team-a,team-b"},
 }
 
 
@@ -221,8 +222,23 @@ def test_another_teams_inbox_is_refused(world: World, monkeypatch: pytest.Monkey
         monkeypatch.setenv("AGENTTEAMS_COORD_TEAM", "team-a")
 
 
-def test_multi_team_reads_only_what_coord_read_allows(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_multi_team_needs_an_explicit_allowlist(world: World, monkeypatch: pytest.MonkeyPatch,
+                                                 capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setenv("AGENTTEAMS_COORD_MULTI_TEAM", "1")
+    roots = world.base / "teams.json"
+    roots.write_text(json.dumps({"team-a": str(world.project)}))
+    roots.chmod(0o600)
+    monkeypatch.setenv("AGENTTEAMS_COORD_TEAM_ROOTS_FILE", str(roots))  # coord-read takes its teams as the allowlist
+    monkeypatch.setattr(hub, "serve", lambda *a, **k: pytest.fail("the hub started"))
+    before = _snapshot(world.base)
+    assert coord.call_read_only("coord_inbox", {"team": "team-a"}, None)["team"] == "team-a"  # coord-read serves
+    assert run_server("hub", world.project) == 2 and "--allowed-teams" in capsys.readouterr().err
+    for name in HUB_TOOLS:
+        with pytest.raises(ToolError, match="needs --allowed-teams"):
+            hub.call(name, {"query": "x"}, world.project)
+    assert _snapshot(world.base) == before
+    monkeypatch.delenv("AGENTTEAMS_COORD_TEAM_ROOTS_FILE")
+    monkeypatch.setenv("AGENTTEAMS_COORD_ALLOWED_TEAMS", "team-a,team-b")
     assert hub.call("coord_inbox", {"team": "team-b"}, world.project)["count"] == 1
     monkeypatch.setenv("AGENTTEAMS_COORD_ALLOWED_TEAMS", "team-a")
     with pytest.raises(ToolError, match="outside --allowed-teams"):
@@ -307,10 +323,14 @@ def test_stdio_session_through_the_cli_writes_nothing(world: World) -> None:
         assert reply["isError"] and "unknown tool" in reply["content"][0]["text"]
 
 
-def test_cli_refuses_to_start_under_exclusive(world: World) -> None:
+def test_cli_refuses_to_start_under_exclusive_or_unbounded_multi_team(world: World) -> None:
     before = _snapshot(world.base)
     proc = _launch(world, [{"method": "initialize"}], AGENTTEAMS_COORD_EXCLUSIVE="1")
     assert (proc.returncode, proc.stdout) == (2, "") and "exclusive" in proc.stderr
+    proc = _launch(world, [{"method": "initialize"}], "--multi-team")
+    assert (proc.returncode, proc.stdout) == (2, "") and "--allowed-teams" in proc.stderr
+    proc = _launch(world, [{"method": "initialize"}], "--multi-team", "--allowed-teams", "team-a")
+    assert proc.returncode == 0 and json.loads(proc.stdout)["result"]["serverInfo"]["name"] == "agentteams-hub"
     assert _snapshot(world.base) == before
 
 
@@ -325,3 +345,74 @@ def test_no_catalogue_entry_or_template_names_the_hub() -> None:
             if path.is_file() and path.suffix in (".md", ".json", ".py", ".yaml", ".toml"):
                 text = path.read_text(encoding="utf-8")
                 assert "agentteams-hub" not in text and "mcp_servers.hub" not in text, path
+
+
+# --- query_index through .agentteams/local.db (Phase 2 PR-6) ------------------------------------------
+
+
+def _run(root: Path, code: str) -> None:
+    subprocess.run([sys.executable, "-c", code], check=True, cwd=REPO, env={**os.environ, "PYTHONPATH": str(REPO)})
+
+
+def _local_db_state(world: World, state: str) -> None:
+    """Put ``.agentteams/local.db`` in *state*; any process that set it up has exited (or holds it, ``wal-held``)."""
+    from agentteams import _local_db
+    from agentteams import _local_db_index as ldi
+
+    git = ["git", "-C", str(world.project), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    (world.project / ".gitignore").write_text(f"{ldi.GITIGNORE_PATTERN}\n")
+    for args in (["init", "-q"], ["add", "."], ["commit", "-q", "-m", "seed"]):
+        subprocess.run(git + args, check=True, capture_output=True)
+    if state == "absent":
+        return
+    ldi.hydrate(world.project, ldi.project_sources(world.project))
+    db = ldi.local_db_path(world.project)
+    if state.startswith("wal"):
+        _local_db.put_handoff_card(db, card_id="c", from_agent="a", to_agent="b", summary="s")  # leaves WAL mode
+        assert _local_db.is_wal_mode(db)
+    if state == "wal-crash-left":  # a writer committed in WAL mode and died: -wal and -shm stay, nobody holds them
+        _run(world.project, f"import sqlite3, os; c = sqlite3.connect({str(db)!r}); c.execute('PRAGMA wal_autocheckpoint=0'); "
+             "c.execute(\"INSERT INTO handoff_cards VALUES ('x','a','b','open','s','[]','',1,1)\"); c.commit(); os._exit(0)")
+    if state == "hot-journal":  # a rollback-journal writer died mid-transaction, after spilling to the file
+        _run(world.project, f"import sqlite3, os; c = sqlite3.connect({str(db)!r}, isolation_level=None); "
+             "c.execute('PRAGMA cache_size=1'); c.execute('BEGIN'); c.execute('CREATE TABLE junk(x)'); "
+             "[c.execute('INSERT INTO junk VALUES (?)', ('x' * 500,)) for _ in range(3000)]; os._exit(0)")
+        assert (db.parent / "local.db-journal").exists()
+    if state == "corrupt":
+        raw = bytearray(db.read_bytes())
+        raw[100:4096] = b"\xff" * (4096 - 100)
+        db.write_bytes(bytes(raw))
+    if state == "stale":
+        (world.project / "README.md").write_text("# Widgets\n\nChanged after hydration.\n")
+
+
+LOCAL_DB_STATES = ["absent", "hydrated", "stale", "corrupt", "hot-journal", "wal", "wal-held", "wal-crash-left"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="local.db is POSIX only")
+@pytest.mark.parametrize("state", LOCAL_DB_STATES)
+def test_query_index_through_local_db_creates_nothing(world: World, state: str) -> None:
+    from agentteams import _local_db
+    from agentteams import _local_db_index as ldi
+
+    _local_db_state(world, state)
+    db = ldi.local_db_path(world.project)
+    held = _local_db.open_local_db(db) if state == "wal-held" else contextlib.nullcontext()
+    with held as conn:
+        if conn is not None:
+            conn.execute("SELECT count(*) FROM handoff_cards").fetchone()  # the holder creates -wal and -shm
+        results = []
+        for fn in (recall.call, hub.call):
+            before = _snapshot(world.base)
+            results.append(_outcome(fn, "query_index", {"query": "widgets"}, world.project))
+            after = _snapshot(world.base)
+            assert set(after) == set(before), (fn.__module__, set(after) ^ set(before))  # no file or folder made
+            changed = {p for p in after if after[p] != before[p]}
+            # The one exception, through recall alone too: SQLite rebuilds the shared-memory index of a WAL left
+            # behind by a crashed writer, rewriting -shm in place (same size, new mtime).
+            assert changed == ({"project/.agentteams/local.db-shm"} if state == "wal-crash-left" else set()), changed
+    assert results[0] == results[1]
+    kind, answer = results[1]
+    assert kind == "ok" and answer["hits"]
+    from_db = state in ("hydrated", "wal-held", "wal-crash-left")
+    assert answer["may_be_stale"] is not from_db  # False only for an answer from local.db

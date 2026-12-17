@@ -32,7 +32,8 @@ it has no catalogue entry and no generated team refers to it.
   to either server later are refused, whatever the environment or flags.
 - **Team fixed at launch.** It comes from `AGENTTEAMS_COORD_TEAM`, else the brief's `team_id`. Editing the brief
   needs a restart (`coord-read` re-reads it on every call). Without a team the coord tools refuse and the recall
-  tools still work. Multi-team mode works as it does in `coord-read`.
+  tools still work. Multi-team mode works as it does in `coord-read`, but the hub refuses to start in it without
+  an explicit `--allowed-teams`.
 - **No writes.** It also skips what the coord servers write at launch (the runtime endpoint file, the error log).
 - **`exclusive` profile:** it refuses to start, recall tools included.
 
