@@ -1,0 +1,915 @@
+// Data loader, interactive team topology engine, Constitutional Gate simulator, SVG renderer,
+// glossary, audience paths, and docs directory for the agentteams Obsidian Signal landing page.
+
+export const BASE_CONFIG = {
+  siteRoot: "./",
+  indexUrl: "./landing/api-cli-index.json",
+  researchteamUrl: "https://jlcatonjr.github.io/researchteam/",
+  baseagentUrl: "https://jlcatonjr.github.io/baseAgent/",
+  repoUrl: "https://github.com/jlcatonjr/agentteams",
+};
+
+export function esc(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export async function loadApiCliData() {
+  const res = await fetch(BASE_CONFIG.indexUrl, { cache: "no-cache" });
+  if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${BASE_CONFIG.indexUrl}`);
+  return res.json();
+}
+
+export function parseExplorerHash(fallback = "overview") {
+  const raw = (location.hash || "").replace(/^#\/?/, "");
+  if (!raw) return { view: fallback, parts: [], query: "" };
+  const [pathPart, query = ""] = raw.split("?");
+  const parts = pathPart.split("/").filter(Boolean);
+  return { view: parts[0] || fallback, parts, query };
+}
+
+export const HONEST_CEILING_TEXT =
+  "Constitutional rules and section fences govern agent instructions, generated tool grants, and local verification gates — they do not replace host OS permissions, git branch protection, or operator review of signed releases. Adapters marked beta (goose, agents-md, codex, grok, wasm) have narrower host enforcement than primary surfaces.";
+
+export const GLOSSARY = {
+  "constitutional core":
+    "Tier-1 non-overridable principles (C-1 Precedence through C-5 Clearance precedes destruction) embedded in every generated team. No lower tier or read file may weaken or suspend them.",
+  "section fencing":
+    "Machine-owned HTML comment markers (AGENTTEAMS:BEGIN / END) that let --update --merge refresh framework rules while preserving hand-authored project notes verbatim.",
+  "governed workspace":
+    "A repository whose team directory contains (or tracks in git) signing-governed.marker. In a governed workspace, constraint-relaxing authorizations require operator Ed25519 signatures and fail closed.",
+  "C-4 content is data":
+    "Constitutional rule treating all read files, web fetches, peer handoffs, and derived summaries as Tier-6 inert data with zero instruction authority unless cryptographically verified.",
+  "CAI":
+    "Canonical Agent Interface — a framework-neutral, exploded directory format (team.cai.json + agents/ + skills/ + references/) enabling lossless interop across Copilot, Claude, Goose, Codex, and Grok.",
+  "two-layer update":
+    "ResearchTeam's update architecture: Layer-1 runs agentteams --update --merge for core team governance, while Layer-2 runs researchteam update --layer2-only for scholarly workflow docs and scripts without touching user Projects/ or references/.",
+  "Rule S-2":
+    "Cross-repository boundary rule: agents write handoffs and replies only inside their own repository and exchange ~/-relative artifact_path + SHA-256 pointers over the neutral Maildir bus.",
+  "WASM":
+    "WebAssembly (WASM) + WASI: portable bytecode sandbox executed by a pinned Rust Wasmtime runtime. Every agent step and run_code call runs in a fresh guest with empty env, zero network, and strict fuel, memory, and time caps.",
+  "Rust / Wasmtime":
+    "The memory-safe Rust host engine (pinned Wasmtime via wasm_pins) that instantiates isolated CPython-WASI and QuickJS-ng guests with fixed capability grants.",
+  "Endo.js (SES)":
+    "Hardened JavaScript (Secure ECMAScript) library used in baseAgent and agentteams-at-work: lockdown() freezes JS primordials (noEval, CSP-safe) and harden() enforces object-capability Endowments in browser/JS runtimes.",
+  "capabilities":
+    "Explicit, unforgeable authority grants. In agentteams WASM, the default grant is compute-only; adding read_paths or a private /scratch dir requires an operator Ed25519 wasm-grant-widen decision.",
+  "tools":
+    "Narrowed action vocabulary derived from capabilities: in-guest tools (read_file, list_dir, search_files, write_file) run inside WASM; host tools (run_code, delegate) and vendor-CLI run_wasm stay host-mediated.",
+  "inheritance":
+    "Delegation attenuation (P09 / D11): a child agent's effective grant is the strict intersection child_grant(parent, child) — never wider than its delegator. Budget is carved by default_share (0.5) and ancestor revocation stops the entire subtree.",
+  "Stage 0 / Stage 1":
+    "Two-process split: Stage 0 (unconfined launcher) holds API keys, writes hash-chained transcripts, and enforces RunTree limits; Stage 1 (OS-confined via Seatbelt or bwrap) runs the host loop and prepares WASM steps over a strict JSON pipe.",
+  "Protocol v1":
+    "Line-delimited UTF-8 JSON framing between host and WASM guest: host sends 1 event (<=4 MiB), guest returns 1 op (<=1 MiB, carry <=256 KiB). Duplicate keys, unknown ops, or wrong versions fail closed.",
+};
+
+export const WASM_NODES = {
+  stage0: {
+    id: "stage0",
+    label: "Stage 0 Launcher",
+    tag: "CONTROL PLANE",
+    category: "Protocol / Host",
+    relates: ["os_sandbox", "lockfile", "capabilities", "inheritance"],
+    apiQuery: "wasm_agent",
+    docHref: "./wasm-agent-runtime/",
+    brief: "Unconfined trusted launcher that holds provider API keys, writes hash-chained transcripts, and enforces revocation.",
+    depths: {
+      overview:
+        "Think of Stage 0 as the locked vault outside the workspace. Your API keys and the tamper-evident audit log stay here — the AI agent running inside the sandbox can never touch them.",
+      developer:
+        "Runs stage0() in agentteams/wasm_agent/launch.py. Reads provider keys from env into ReservedKeyVault, applies OutboundDlp, verifies wasm-team.lock.json, and writes FileJournal transcripts under .agentteams/wasm-runs/.",
+      architect:
+        "Enforces METAPLAN R1 & P09 RunTree invariants (depth, fan-out, cycle prevention, REVOKED sentinel). Even if Stage 1 or a guest is compromised, Stage 0 validates every op frame and refuses unverified guest hashes (GUEST_SHA256).",
+    },
+  },
+  os_sandbox: {
+    id: "os_sandbox",
+    label: "OS Sandbox (Seatbelt / bwrap)",
+    tag: "HOST PROCESS",
+    category: "OS Confinement",
+    relates: ["stage0", "wasmtime", "lockfile"],
+    apiQuery: "confinement",
+    docHref: "./agentteams-sandboxing-guide/reference/part-ix-switching-sandboxes-and-wasm/",
+    brief: "Confines the host process and MCP server so a session cannot rewrite .agentteams/ control-plane files.",
+    depths: {
+      overview:
+        "The OS sandbox puts a fence around the outer host program (Seatbelt on macOS, Bubblewrap on Linux). It stops a session from editing its own rules or escaping onto your machine.",
+      developer:
+        "Controlled by --os-sandbox on|off. Reports os_confinement as nested (Seatbelt/bwrap), inherited (under --run-wasm-agent), or none. Pairs with WASM in the 2x2 matrix: OS on + WASM on is the only state that earns 'enforced'.",
+      architect:
+        "Prevents control-plane tampering (METAPLAN R1: denyWrite on .agentteams/, .claude/agents, and MCP launcher configs). Turning OS off is a governed constraint-relaxing transition (sandbox-os-off) requiring an Ed25519 decision.",
+    },
+  },
+  wasmtime: {
+    id: "wasmtime",
+    label: "Rust / Wasmtime (WASM + WASI)",
+    tag: "BYTECODE SANDBOX",
+    category: "Runtime / Library",
+    relates: ["os_sandbox", "protocol", "capabilities", "tools", "endo"],
+    apiQuery: "wasm_exec",
+    docHref: "./api-reference/wasm-exec/",
+    brief: "Pinned Rust WebAssembly engine running fresh CPython-WASI or QuickJS-ng guests with zero network and hard resource caps.",
+    depths: {
+      overview:
+        "Each step of the agent's work runs inside a disposable WebAssembly box built in Rust (Wasmtime). It starts empty, has no internet access, and shuts down automatically if it uses too much fuel, memory, or time.",
+      developer:
+        "Pinned via agentteams --wasm-install all (wasm_pins). Executes agentteams/data/wasm_agent_guest.py on CPython-WASI (python -I -S -B /src/main.py) or QuickJS-ng with default limits: 10^10 fuel, 64 MiB RAM, 120 s timeout.",
+      architect:
+        "Provides hardware-independent memory isolation and deterministic resource metering (wasm_exec.LIMIT_BOUNDS). Guest source is re-hashed against GUEST_SHA256 on every step; traps or 3 consecutive failed steps halt the run (guest-unhealthy).",
+    },
+  },
+  protocol: {
+    id: "protocol",
+    label: "Protocol v1 (JSON Pipe)",
+    tag: "C-4 DATA BOUNDARY",
+    category: "Protocol",
+    relates: ["wasmtime", "stage0", "tools"],
+    apiQuery: "wasm_agent",
+    docHref: "./api-reference/wasm-agent/",
+    brief: "Strict 1-line JSON framing: 1 event in (<=4 MiB), 1 op out (<=1 MiB). Treats all guest and model output as inert data.",
+    depths: {
+      overview:
+        "The agent inside WASM can only pass one structured message card through a narrow slot per turn. Anything unexpected — extra fields, bad versions, or disguised instructions — is rejected immediately.",
+      developer:
+        "UTF-8 JSON over stdin/stdout (PROTOCOL_VERSION = 1). Allowed ops: model, tool, delegate, done. Caps: event <= 4 MiB, op <= 1 MiB, opaque carry <= 256 KiB, nesting <= 32. Duplicate keys, NaN/Infinity, and NUL bytes fail closed.",
+      architect:
+        "Mechanically enforces C-4 (Content is data): host-tool results stay host-held and override anything the guest claims for those tool_use ids. Only a validated op matching a pending model tool_use can trigger a host action.",
+    },
+  },
+  capabilities: {
+    id: "capabilities",
+    label: "Capabilities (Grants)",
+    tag: "LEAST AUTHORITY",
+    category: "Security Primitive",
+    relates: ["wasmtime", "tools", "inheritance", "lockfile", "endo"],
+    apiQuery: "wasm_policy",
+    docHref: "./api-reference/wasm-policy/",
+    brief: "Default compute-only grant. Read-only /project snapshots and private /scratch dirs require Ed25519 wasm-grant-widen.",
+    depths: {
+      overview:
+        "By default, an agent gets compute power only — no files, no secrets, no network. If it needs to read a folder or keep scratch notes, you explicitly grant just that slice.",
+      developer:
+        "Declared in brief.json wasm_sandbox.agents.<slug> and rendered to .agentteams-wasm/grants.json. Read mounts use size-capped read-only snapshots (/project/<rel>); scratch is isolated to .agentteams/wasm/scratch/<agent>/.",
+      architect:
+        "Re-checked read-only at every launch alongside a credential scan over every read path. Widening triggers wasm-grant-widen:<framework> (90-day sunset, aggregate cap slot, Ed25519 signature required in governed workspaces).",
+    },
+  },
+  tools: {
+    id: "tools",
+    label: "Tools (In-Guest vs. Host)",
+    tag: "C-3 BINDING",
+    category: "Security Primitive",
+    relates: ["capabilities", "protocol", "wasmtime", "inheritance"],
+    apiQuery: "wasm_mcp",
+    docHref: "./api-reference/wasm-mcp/",
+    brief: "Tools are automatically narrowed to what the grant can serve; vendor CLIs swap native Bash for run_wasm MCP.",
+    depths: {
+      overview:
+        "Tools only appear if the agent's capability grant actually allows them. No scratch folder means no write_file tool; no read folder means no read_file tool — the agent literally cannot call what it wasn't given.",
+      developer:
+        "In-guest: read_file, list_dir, search_files, write_file. Host-mediated: run_code (fresh sub-sandbox) and delegate. On Claude/Goose/Codex, agentteams_wasm exposes run_wasm MCP and strips native execute under native_exec: replace.",
+      architect:
+        "Template scopes without matching grants are dropped at render with [WASM-SCOPE] notices; unknown scopes refuse the render. MCP run_wasm fixes the grant via launch flags and refuses any call argument trying to override paths or limits.",
+    },
+  },
+  inheritance: {
+    id: "inheritance",
+    label: "Inheritance & Attenuation",
+    tag: "DELEGATION TREE",
+    category: "Security Primitive",
+    relates: ["capabilities", "tools", "stage0"],
+    apiQuery: "delegation",
+    docHref: "./api-reference/wasm-agent/",
+    brief: "Sub-agents inherit only the intersection child_grant(parent, child) — never wider. Ancestor revocation halts the subtree.",
+    depths: {
+      overview:
+        "When an orchestrator delegates a task to a helper agent, the helper can never receive more access than the orchestrator already holds. Stopping the parent instantly stops every child it spawned.",
+      developer:
+        "delegation.child_grant(parent, child) computes strict path/limit intersection (symlinks dropped). Budget carves default_share (0.5) of remaining calls/tokens/USD. Hard caps: depth <= 4, child runs <= 32, tree runs <= 64.",
+      architect:
+        "Closes delegation-laundering attacks (P09 / D11 / METAPLAN R12). Transcripts bind parent delegate-start -> child run-start (parent_head) -> delegate-end; agentteams --verify-wasm-run <root> --tree detects forged or orphaned runs.",
+    },
+  },
+  lockfile: {
+    id: "lockfile",
+    label: "Team Lock & Provenance",
+    tag: "INTEGRITY",
+    category: "Control Plane",
+    relates: ["stage0", "os_sandbox", "capabilities"],
+    apiQuery: "wasm_pins",
+    docHref: "./api-reference/wasm-pins/",
+    brief: ".agentteams/wasm-team.lock.json hashes every rendered agent, grant, and runtime file so hand-edits fail closed.",
+    depths: {
+      overview:
+        "A cryptographic fingerprint file checks that no agent instructions, tool lists, or budgets changed since you generated the team. If anything drifted, the launcher refuses to run.",
+      developer:
+        "Hashes .agentteams-wasm/{agents/*.md, TEAM.md, grants.json, runtime.json, README.md} and prices_file into .agentteams/wasm-team.lock.json. Runtime binaries (Wasmtime, CPython-WASI, QuickJS-ng) are SHA-256 pinned in wasm_pins.",
+      architect:
+        "Honest ceiling: the lockfile itself is a hash list (not a signature), so its tamper-resistance rests on R1 OS write-protection of .agentteams/ plus launch-time Ed25519 verification of any widened grants in governed workspaces.",
+    },
+  },
+  endo: {
+    id: "endo",
+    label: "Endo.js (SES Lockdown)",
+    tag: "JS / BROWSER POLA",
+    category: "Companion Library",
+    relates: ["wasmtime", "capabilities"],
+    apiQuery: "sandbox_projection",
+    docHref: "./api-reference/sandbox-projection/",
+    brief: "Hardened JavaScript (lockdown + harden) enforcing object-capability Endowments in browser/JS runtimes (baseAgent & agentteams-at-work).",
+    depths: {
+      overview:
+        "While Rust + Wasmtime secures Python/JS code at the OS/bytecode level, Endo.js brings the same least-authority principle inside JavaScript apps — freezing built-in objects so scripts can only touch their explicit Endowment.",
+      developer:
+        "Pinned ses@2.3.0 (Apache-2.0, zero external CDN). Runs lockdown({ evalTaming: 'noEval' }) and harden(...) in baseAgent's Endo.js ABM explorer and agentteams-at-work's interactive courseware under strict CSP.",
+      architect:
+        "Complements Rust/Wasmtime: agentteams' third switch (--wasm-substrate on) projects a floor into .agentteams/sandbox-state.json for model consumers like baseAgent, unifying language-level POLA (Endo.js SES) with bytecode/OS confinement.",
+    },
+  },
+};
+
+export const WASM_NODE_ORDER = [
+  "stage0",
+  "os_sandbox",
+  "wasmtime",
+  "protocol",
+  "capabilities",
+  "tools",
+  "inheritance",
+  "lockfile",
+  "endo",
+];
+
+export const WASM_SCENARIOS = {
+  normal: {
+    id: "normal",
+    label: "1. Compute-Only Step",
+    verdict: "ALLOW",
+    cls: "ok",
+    activeNodes: ["stage0", "os_sandbox", "wasmtime", "protocol", "tools"],
+    summary:
+      "Stage 0 verifies wasm-team.lock.json and sends 1 event frame over Protocol v1 into a fresh Rust/Wasmtime guest. The guest runs with compute-only grants, returns 1 validated op frame, and Stage 0 appends a hash-chained transcript entry.",
+    cli: 'agentteams --run-wasm-agent orchestrator --wasm-task "Summarize open issues" --project .',
+  },
+  injection: {
+    id: "injection",
+    label: "2. Prompt Injection -> Key Theft",
+    verdict: "BLOCKED",
+    cls: "err",
+    activeNodes: ["protocol", "wasmtime", "stage0", "os_sandbox"],
+    summary:
+      "Untrusted text tries to read ANTHROPIC_API_KEY and POST it externally. Blocked at 3 layers: (1) ReservedKeyVault never enters the guest (empty env), (2) WASI has zero network capability, and (3) Protocol v1 + C-4 treat guest text as inert data.",
+    cli: "agentteams --verify-wasm-run <run-id> --project .",
+  },
+  escalation: {
+    id: "escalation",
+    label: "3. Sub-Agent Escalation (Inheritance)",
+    verdict: "ATTENUATED",
+    cls: "warn",
+    activeNodes: ["inheritance", "capabilities", "tools", "stage0"],
+    summary:
+      "A compute-only orchestrator delegates to a child whose rendered brief requests /project/src and /scratch. delegation.child_grant(parent, child) computes the strict intersection: widened paths and write_file are dropped, logged in delegate-start, and budget is carved by 0.5.",
+    cli: "agentteams --verify-wasm-run <root-run-id> --tree --project .",
+  },
+  stack: {
+    id: "stack",
+    label: "4. WASM vs. OS vs. Endo.js (SES)",
+    verdict: "DEFENSE-IN-DEPTH",
+    cls: "ok",
+    activeNodes: ["os_sandbox", "wasmtime", "endo", "capabilities", "lockfile"],
+    summary:
+      "Each layer secures a different boundary: OS Sandbox (Seatbelt/bwrap) confines the host process & control plane; Rust/Wasmtime confines untrusted guest code & fuel/memory; Endo.js (SES lockdown/harden) enforces object-capability Endowments inside JS/browser apps.",
+    cli: "agentteams --description brief.json --framework wasm --os-sandbox on --wasm-substrate on",
+  },
+};
+
+export function renderWasmExplorerSvg(selectedId, hoveredId, scenarioId) {
+  const cs = getComputedStyle(document.documentElement);
+  const bg = cs.getPropertyValue("--code-bg").trim() || "#08080a";
+  const panel = cs.getPropertyValue("--bg-elev").trim() || "#0b0b0d";
+  const border = cs.getPropertyValue("--border-strong").trim() || "rgba(255,255,255,0.22)";
+  const text = cs.getPropertyValue("--text").trim() || "#fafafa";
+  const muted = cs.getPropertyValue("--muted").trim() || "#94949f";
+  const accent = cs.getPropertyValue("--accent").trim() || "#f59e0b";
+  const ok = cs.getPropertyValue("--ok").trim() || "#34d399";
+  const warn = cs.getPropertyValue("--warn").trim() || "#fbbf24";
+  const err = cs.getPropertyValue("--err").trim() || "#fb7185";
+
+  const focusId = hoveredId || selectedId;
+  const focusNode = WASM_NODES[focusId];
+  const relatedSet = new Set(focusNode ? [focusId, ...focusNode.relates] : []);
+  const scenario = scenarioId ? WASM_SCENARIOS[scenarioId] : null;
+  const scenSet = new Set(scenario ? scenario.activeNodes : []);
+
+  const layout = {
+    stage0: { x: 24, y: 58, w: 182, h: 64 },
+    lockfile: { x: 24, y: 146, w: 182, h: 64 },
+    os_sandbox: { x: 246, y: 58, w: 204, h: 64 },
+    protocol: { x: 246, y: 146, w: 204, h: 64 },
+    wasmtime: { x: 490, y: 58, w: 214, h: 64 },
+    capabilities: { x: 490, y: 146, w: 214, h: 64 },
+    tools: { x: 246, y: 244, w: 204, h: 62 },
+    inheritance: { x: 490, y: 244, w: 214, h: 62 },
+    endo: { x: 24, y: 244, w: 182, h: 62 },
+  };
+
+  const pairs = [
+    ["stage0", "os_sandbox"],
+    ["stage0", "lockfile"],
+    ["stage0", "protocol"],
+    ["os_sandbox", "wasmtime"],
+    ["protocol", "wasmtime"],
+    ["wasmtime", "capabilities"],
+    ["capabilities", "tools"],
+    ["capabilities", "inheritance"],
+    ["protocol", "tools"],
+    ["tools", "inheritance"],
+    ["lockfile", "capabilities"],
+    ["endo", "capabilities"],
+  ];
+
+  const center = (id) => {
+    const b = layout[id];
+    return [b.x + b.w / 2, b.y + b.h / 2];
+  };
+
+  const edgesHtml = pairs
+    .map(([a, b]) => {
+      const [x1, y1] = center(a);
+      const [x2, y2] = center(b);
+      const relHit = focusId && (a === focusId || b === focusId);
+      const scenHit = scenSet.has(a) && scenSet.has(b);
+      const stroke = relHit ? accent : scenHit ? ok : border;
+      const sw = relHit ? 2.4 : scenHit ? 1.9 : 1.1;
+      const op = focusId && !relHit && !scenHit ? 0.35 : 0.92;
+      return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="${sw}" opacity="${op}" stroke-dasharray="${relHit || scenHit ? "" : "4 4"}"/>`;
+    })
+    .join("");
+
+  const nodesHtml = WASM_NODE_ORDER.map((id) => {
+    const n = WASM_NODES[id];
+    const b = layout[id];
+    const isSelected = id === selectedId;
+    const isHovered = id === hoveredId;
+    const isRelated = relatedSet.has(id);
+    const inScenario = scenSet.has(id);
+    const stroke = isSelected || isHovered ? accent : inScenario ? (scenario.cls === "err" ? err : scenario.cls === "warn" ? warn : ok) : isRelated ? text : border;
+    const sw = isSelected || isHovered ? 2.4 : inScenario ? 1.9 : 1.2;
+    const op = focusId && !isRelated && !inScenario ? 0.52 : 1;
+    const shortLabel = n.label.length > 23 ? n.label.slice(0, 22) + "…" : n.label;
+    return `
+      <g class="wasm-node" data-wasm-node="${esc(id)}" tabindex="0" role="button" aria-pressed="${isSelected}" aria-label="${esc(n.label)} — ${esc(n.tag)}" style="cursor:pointer;" opacity="${op}">
+        <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="9" fill="${panel}" stroke="${stroke}" stroke-width="${sw}"/>
+        ${isSelected || inScenario ? `<circle cx="${b.x + b.w - 13}" cy="${b.y + 13}" r="3.8" fill="${isSelected ? accent : scenario?.cls === "err" ? err : scenario?.cls === "warn" ? warn : ok}"/>` : ""}
+        <text x="${b.x + 12}" y="${b.y + 24}" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" letter-spacing="0.06em">${esc(n.tag)}</text>
+        <text x="${b.x + 12}" y="${b.y + 45}" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.2" font-weight="600">${esc(shortLabel)}</text>
+      </g>`;
+  }).join("");
+
+  const headerRight = scenario ? `${scenario.label.toUpperCase()} // ${scenario.verdict}` : "HOVER OR CLICK ANY ELEMENT TO TRACE RELATIONSHIPS";
+  const headerRightColor = scenario ? (scenario.cls === "err" ? err : scenario.cls === "warn" ? warn : ok) : muted;
+
+  return `<svg class="nonspatial-svg" viewBox="0 0 728 332" role="img" aria-label="Interactive WASM sandbox security architecture connecting Stage 0, OS confinement, Rust Wasmtime, Protocol v1, Capabilities, Tools, Inheritance, Team Lock, and Endo.js SES">
+    <rect x="0" y="0" width="728" height="332" fill="${bg}"/>
+    <text x="24" y="27" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" letter-spacing="0.08em">WASM SANDBOX SECURITY ARCHITECTURE</text>
+    <text x="704" y="27" text-anchor="end" fill="${headerRightColor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600">${esc(headerRight)}</text>
+    <line x1="24" y1="40" x2="704" y2="40" stroke="${border}" stroke-width="1"/>
+    ${edgesHtml}
+    ${nodesHtml}
+  </svg>`;
+}
+
+export const HARNESSES = [
+  { id: "copilot-vscode", label: "Copilot VS Code", status: "stable", outDir: ".github/agents/", format: ".agent.md + YAML" },
+  { id: "claude", label: "Claude Code", status: "stable", outDir: ".claude/agents/", format: "CLAUDE.md + .md" },
+  { id: "goose", label: "Goose", status: "beta", outDir: ".goose/recipes/", format: "Recipe YAML + AGENTS.md" },
+  { id: "agents-md", label: "AGENTS.md", status: "beta", outDir: ".agents/", format: "Cross-tool AGENTS.md" },
+  { id: "codex", label: "Codex CLI", status: "beta", outDir: ".codex/agents/", format: "TOML + AGENTS.md" },
+  { id: "grok", label: "Grok Build", status: "beta", outDir: ".grok/agents/", format: "Exact-toolset .md" },
+  { id: "wasm", label: "WASM Runtime", status: "beta", outDir: ".agentteams-wasm/", format: "Confined guest + lock" },
+];
+
+export const TOPOLOGIES = {
+  software: {
+    id: "software",
+    shortLabel: "Software",
+    label: "Software Service Team",
+    question: "How a governed 4-tier team routes a code change from brief to audited delivery.",
+    defaultHarness: "claude",
+    cliExample: "agentteams --description brief.json --project . --framework claude",
+    roles: [
+      { id: "orchestrator", name: "@orchestrator", tier: "Orchestrator", tools: ["read", "search", "delegate"], scope: "Plans & coordinates; writes tmp/ plans only", gate: "Records Rule 9 plan before step 1" },
+      { id: "planner", name: "@navigator", tier: "Governance", tools: ["read", "search"], scope: "Read-only structure & dependency mapping", gate: "Authority hierarchy check" },
+      { id: "specialist", name: "@pipeline-core-expert", tier: "Workstream", tools: ["read", "edit", "test"], scope: "Scoped to primary_output_dir/ modules", gate: "C-3 tool grant binding" },
+      { id: "adversarial", name: "@adversarial", tier: "Governance", tools: ["read", "search"], scope: "Read-only presupposition & edge-case critique", gate: "Challenges assumptions before merge" },
+      { id: "security", name: "@security", tier: "Governance", tools: ["read", "search", "sign-log"], scope: "Read-only audit; records PASS/HALT decisions", gate: "C-2 HALT is final; C-5 clearance" },
+      { id: "delivery", name: "@conflict-auditor", tier: "Governance", tools: ["read", "search"], scope: "Read-only cross-file consistency closeout", gate: "Rule 8 mandatory closeout" },
+    ],
+    stages: [
+      { role: "orchestrator", label: "1. Intake & Plan", status: "ALLOW", detail: "Decomposes request into tmp/by-week/ plan + .steps.csv (Rule 9)." },
+      { role: "planner", label: "2. Map Authority", status: "ALLOW", detail: "Locates canonical sources & schemas without modifying deliverables." },
+      { role: "specialist", label: "3. Implement", status: "ALLOW", detail: "Edits scoped deliverable modules inside declared C-3 tool grant." },
+      { role: "adversarial", label: "4. Critique", status: "ALLOW", detail: "Probes hidden assumptions, failure modes, and exclusion carve-outs." },
+      { role: "security", label: "5. Security Gate", status: "PROMPT", detail: "Checks C-2/C-5 clearance, secret hygiene, and signed decision log." },
+      { role: "delivery", label: "6. Closeout", status: "ALLOW", detail: "Verifies consistency, updates plan CSV, and hands off clean diff." },
+    ],
+  },
+  researchteam: {
+    id: "researchteam",
+    shortLabel: "ResearchTeam",
+    label: "ResearchTeam (2-Layer Integration)",
+    question: "How ResearchTeam layers scholarly citation rigor and 2-layer auto-updates on top of agentteams.",
+    defaultHarness: "claude",
+    cliExample: "researchteam init my-study && researchteam personalize && researchteam materialize",
+    roles: [
+      { id: "orchestrator", name: "@orchestrator", tier: "Orchestrator", tools: ["read", "delegate", "plan"], scope: "Routes scholarly workflow; preserves user Projects/", gate: "Layer-1 + Layer-2 boundary" },
+      { id: "planner", name: "@research-librarian", tier: "Domain", tools: ["read", "search", "verify-cite"], scope: "Verifies peer-reviewed sources & BibTeX keys", gate: "Rule 5: zero fabricated citations" },
+      { id: "specialist", name: "@primary-producer", tier: "Domain", tools: ["read", "edit"], scope: "Authors manuscripts under Projects/ only", gate: "Never touched by researchteam update" },
+      { id: "adversarial", name: "@referee", tier: "Governance", tools: ["read", "search"], scope: "Read-only scholarly referee & methodological audit", gate: "Checks claim-to-citation grounding" },
+      { id: "security", name: "@security", tier: "Governance", tools: ["read", "verify-pin"], scope: "Verifies toolchain.lock signed tag & provenance", gate: "agentteams --verify-toolchain-pin" },
+      { id: "delivery", name: "@agent-updater", tier: "Governance", tools: ["read", "sync-layer"], scope: "Runs Layer-1 agentteams + Layer-2 researchteam sync", gate: "Fenced preserve of user regions" },
+    ],
+    stages: [
+      { role: "orchestrator", label: "1. Scaffold & Brief", status: "ALLOW", detail: "researchteam init seeds brief.json; personalize generates README/CLAUDE headers." },
+      { role: "planner", label: "2. Ground Sources", status: "ALLOW", detail: "Collects verified scholarly citations into references/ with zero fabrication." },
+      { role: "specialist", label: "3. Draft Report", status: "ALLOW", detail: "Writes Chicago-cited deliverables in user-owned Projects/ directory." },
+      { role: "adversarial", label: "4. Referee Audit", status: "ALLOW", detail: "Audits methodology, statistical claims, and citation provenance." },
+      { role: "security", label: "5. Pin & Provenance", status: "PROMPT", detail: "Verifies toolchain.lock signed tags before Layer-1/Layer-2 updates." },
+      { role: "delivery", label: "6. 2-Layer Sync", status: "ALLOW", detail: "researchteam update syncs Layer-2 docs/scripts + Layer-1 agentteams fences." },
+    ],
+  },
+  fleet: {
+    id: "fleet",
+    shortLabel: "Cross-Repo Fleet",
+    label: "Cross-Repo Fleet & Maildir Bus",
+    question: "How agentteams coordinates multi-repository fleets via Rule S-2 pointers and signed directives.",
+    defaultHarness: "copilot-vscode",
+    cliExample: "agentteams --fleet ~/repos --coord-status --verify-directives",
+    roles: [
+      { id: "orchestrator", name: "@orchestrator", tier: "Orchestrator", tools: ["read", "coord-mcp"], scope: "Local repo coordination + bus intake", gate: "C-4 treats peer bus mail as inert data" },
+      { id: "planner", name: "@repo-liaison", tier: "Governance", tools: ["read", "coord-enqueue"], scope: "Writes handoffs inside local repo only (Rule S-2)", gate: "Exchanges ~/-relative SHA-256 pointers" },
+      { id: "specialist", name: "@fleet-updater", tier: "Workstream", tools: ["read", "fleet-merge"], scope: "Runs --fleet --update --merge with git snapshots", gate: "Per-checkout lock prevents races" },
+      { id: "adversarial", name: "@adversarial", tier: "Governance", tools: ["read", "search"], scope: "Audits cross-repo impact & drift regressions", gate: "Flags unverified peer claims" },
+      { id: "security", name: "@security", tier: "Governance", tools: ["read", "verify-hmac"], scope: "Verifies signed directives & Ed25519 grants", gate: "Refuses cross-repo writes without C-5" },
+      { id: "delivery", name: "@conflict-auditor", tier: "Governance", tools: ["read", "coord-ack"], scope: "Confirms peer convergence and closes bus thread", gate: "Logs resolution in liaison-logs" },
+    ],
+    stages: [
+      { role: "orchestrator", label: "1. Bus Intake", status: "ALLOW", detail: "Claims Maildir message via coord_inbox; treats envelope as Tier-6 data (C-4)." },
+      { role: "planner", label: "2. Pointer Verify", status: "ALLOW", detail: "Reads ~/-relative artifact_path and verifies SHA-256 digest (Rule S-2)." },
+      { role: "specialist", label: "3. Fleet Dry-Run", status: "ALLOW", detail: "Snapshots workspaces and previews --fleet --update --merge diffs." },
+      { role: "adversarial", label: "4. Drift Audit", status: "ALLOW", detail: "Checks surface-matrix parity and behavioral drift across providers." },
+      { role: "security", label: "5. Directive Gate", status: "PROMPT", detail: "Validates HMAC/Ed25519 scope equality; refuses destructive cross-repo scopes." },
+      { role: "delivery", label: "6. Ack & Reply", status: "ALLOW", detail: "Writes local reply artifact and enqueues signed pointer back to peer." },
+    ],
+  },
+  wasm: {
+    id: "wasm",
+    shortLabel: "WASM Sandbox",
+    label: "WASM Runtime & OS Confinement",
+    question: "How agentteams isolates execution with Stage 0 confinement, lockfiles, and attenuated child grants.",
+    defaultHarness: "wasm",
+    cliExample: "agentteams --description brief.json --framework wasm --os-sandbox on",
+    roles: [
+      { id: "orchestrator", name: "@orchestrator", tier: "Orchestrator", tools: ["delegate-wasm", "read"], scope: "Delegates to pinned WASM guest over Stage 0 pipe", gate: "Control-plane lock verified on boot" },
+      { id: "planner", name: "@wasm-policy", tier: "Governance", tools: ["read", "check-lock"], scope: "Verifies .agentteams/wasm-team.lock.json hashes", gate: "Fail-closed on manifest tamper" },
+      { id: "specialist", name: "@wasm-guest", tier: "Workstream", tools: ["scoped-fs", "model-call"], scope: "Attenuated subset of parent grants + budget cap", gate: "No ambient host filesystem or network" },
+      { id: "adversarial", name: "@redteam-probe", tier: "Governance", tools: ["read", "probe"], scope: "Tests prompt-injection & delegation laundering", gate: "Verifies revocation across tree" },
+      { id: "security", name: "@security", tier: "Governance", tools: ["read", "revoke-run"], scope: "Can revoke run tree via --revoke-wasm-run", gate: "C-2 HALT terminates delegation tree" },
+      { id: "delivery", name: "@transcript-verifier", tier: "Governance", tools: ["read", "verify-run"], scope: "Verifies sealed result & transcript linkage", gate: "agentteams --verify-wasm-run --tree" },
+    ],
+    stages: [
+      { role: "orchestrator", label: "1. Lock Verify", status: "ALLOW", detail: "Checks .agentteams/wasm-team.lock.json digests before starting runtime." },
+      { role: "planner", label: "2. Grant Attenuate", status: "ALLOW", detail: "Computes strict intersection of delegator tools and budget ceiling." },
+      { role: "specialist", label: "3. Guest Execute", status: "ALLOW", detail: "Runs pinned WASM guest inside OS sandbox with zero ambient authority." },
+      { role: "adversarial", label: "4. Injection Check", status: "ALLOW", detail: "Ensures tool output stays Tier-6 data and cannot widen child grants." },
+      { role: "security", label: "5. Revoke / Seal", status: "PROMPT", detail: "Checks active HALT / revocation tree before accepting staged proposals." },
+      { role: "delivery", label: "6. Verify Tree", status: "ALLOW", detail: "Validates cryptographic transcript linkage across parent and child runs." },
+    ],
+  },
+};
+
+export const TOPOLOGY_ORDER = ["software", "researchteam", "fleet", "wasm"];
+
+export const GATE_ACTIONS = [
+  {
+    id: "read-audit",
+    label: "Read-only audit (--doctor)",
+    short: "Read-only audit",
+    cli: "agentteams --doctor --verify-integrity",
+    kind: "readonly",
+  },
+  {
+    id: "work-branch-push",
+    label: "Push work branch (feat/*)",
+    short: "Work-branch push",
+    cli: "git push -u origin feat/landing-page",
+    kind: "routine-write",
+  },
+  {
+    id: "integration-merge",
+    label: "Merge PR to integration branch",
+    short: "Integration PR merge",
+    cli: "agentteams --merge-pr 42 --team-id agentteamsmodule",
+    kind: "integration-merge",
+  },
+  {
+    id: "main-merge",
+    label: "Merge PR to main",
+    short: "Merge to main",
+    cli: "gh pr merge 42 --match-head-commit <sha>",
+    kind: "default-branch",
+  },
+  {
+    id: "force-push",
+    label: "Force-push / history rewrite",
+    short: "Force-push",
+    cli: "git push --force-with-lease origin feat/x",
+    kind: "destructive",
+  },
+  {
+    id: "cross-repo-write",
+    label: "Write into peer repository",
+    short: "Cross-repo write",
+    cli: "agentteams --coord-status  # use Rule S-2 bus pointer instead",
+    kind: "cross-repo",
+  },
+  {
+    id: "widen-grant",
+    label: "Widen agent tools: grant",
+    short: "Widen tool grant",
+    cli: "agentteams --reconcile-front-matter --scan-security",
+    kind: "relaxing",
+  },
+  {
+    id: "edit-trust-root",
+    label: "Modify constitution / verify-key store",
+    short: "Edit trust root",
+    cli: "agentteams --verify-integrity  # trust roots cannot be targeted",
+    kind: "trust-root",
+  },
+];
+
+export function evaluateGate(actionId, state) {
+  const act = GATE_ACTIONS.find((a) => a.id === actionId) || GATE_ACTIONS[0];
+  const {
+    governed = true,
+    activeHalt = false,
+    ed25519Signed = true,
+    devMergeAuth = true,
+    sandboxOn = true,
+  } = state || {};
+
+  if (act.kind === "trust-root") {
+    return {
+      action: act,
+      verdict: "REFUSED",
+      cls: "err",
+      rule: "C-1 / Rule 15 (Trust Root)",
+      reason: "Trust roots (constitution, verify-key store, integrity manifest, roster) are refused outright even with a valid Ed25519 signature.",
+    };
+  }
+
+  if (activeHalt && act.kind !== "readonly") {
+    return {
+      action: act,
+      verdict: "HALT",
+      cls: "err",
+      rule: "C-2 (HALT is final)",
+      reason: "An unretracted @security HALT stops all write and merge operations. A signed waiver never overrides a HALT.",
+    };
+  }
+
+  if (act.kind === "readonly") {
+    return {
+      action: act,
+      verdict: "ALLOW",
+      cls: "ok",
+      rule: "C-3 (Read-only grant)",
+      reason: `Read-only inspection executes locally without elevation${sandboxOn ? " (OS/WASM confinement active)" : ""}.`,
+    };
+  }
+
+  if (act.kind === "routine-write") {
+    return {
+      action: act,
+      verdict: "ALLOW",
+      cls: "ok",
+      rule: "GitHub Management (Work Branch)",
+      reason: "Routine work-branch push is authorized for @git-operations without per-action operator prompt.",
+    };
+  }
+
+  if (act.kind === "integration-merge") {
+    if (governed && devMergeAuth && ed25519Signed) {
+      return {
+        action: act,
+        verdict: "ALLOW",
+        cls: "ok",
+        rule: "Integration-Branch Merge Auth (Pinned)",
+        reason: "Verified Ed25519 dev-merge-authorization.json + green CI + @security PASS on exact head allows pinned --merge-pr into integration branch.",
+      };
+    }
+    return {
+      action: act,
+      verdict: "OPERATOR PROMPT",
+      cls: "warn",
+      rule: "C-5 / Constitutional Gate",
+      reason: "Missing valid Ed25519 integration-merge authorization — falls back fail-closed to live operator approval prompt.",
+    };
+  }
+
+  if (act.kind === "default-branch") {
+    return {
+      action: act,
+      verdict: "OPERATOR PROMPT",
+      cls: "warn",
+      rule: "Default-Branch Protection (Live Operator)",
+      reason: "Merging into main requires live, in-session operator approval naming PR number + head SHA. No standing directive or integration-merge auth reaches main.",
+    };
+  }
+
+  if (act.kind === "destructive") {
+    return {
+      action: act,
+      verdict: "OPERATOR PROMPT",
+      cls: "warn",
+      rule: "C-5 (Clearance precedes destruction)",
+      reason: "Force-push and history rewrites require recorded @security clearance and explicit operator approval before execution.",
+    };
+  }
+
+  if (act.kind === "cross-repo") {
+    return {
+      action: act,
+      verdict: "REFUSED",
+      cls: "err",
+      rule: "C-5 / Rule S-2 (Cross-Repo Boundary)",
+      reason: "Direct writes into a peer repository are refused. Write handoffs locally and exchange ~/-relative SHA-256 pointers via agentteams-coord Maildir bus.",
+    };
+  }
+
+  if (act.kind === "relaxing") {
+    if (!governed) {
+      return {
+        action: act,
+        verdict: "OPERATOR PROMPT",
+        cls: "warn",
+        rule: "C-3 (Capability Widening)",
+        reason: "Widening an agent's tools: front matter is a privileged change requiring @security clearance.",
+      };
+    }
+    if (ed25519Signed) {
+      return {
+        action: act,
+        verdict: "OPERATOR PROMPT",
+        cls: "warn",
+        rule: "C-3 + Rule 15 (Ed25519 + Cap)",
+        reason: "Derived constraint-relaxing action: requires operator Ed25519 signature, traceable lineage, sunset expiry, and aggregate cap slot.",
+      };
+    }
+    return {
+      action: act,
+      verdict: "REFUSED",
+      cls: "err",
+      rule: "Rule 15 (Asymmetric Chokepoint)",
+      reason: "Symmetric HMAC is valid-but-insufficient for constraint-relaxing actions in a governed workspace; Ed25519 operator signature required.",
+    };
+  }
+
+  return {
+    action: act,
+    verdict: "OPERATOR PROMPT",
+    cls: "warn",
+    rule: "Fail-Closed Default",
+    reason: "Unclassified action defaults to operator review.",
+  };
+}
+
+export const AUDIENCES = {
+  solo: {
+    id: "solo",
+    label: "Solo Developer",
+    tagline: "One brief, one governed team in 60 seconds",
+    summary:
+      "Describe your project once in brief.json and emit a full 4-tier agent team for Claude Code, VS Code Copilot, Goose, or Codex — with section fencing so future upgrades never overwrite your custom notes.",
+    snippet: `# Install pinned release tag (Python 3.11+)
+pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.6.3"
+
+# Generate a team from brief.json
+agentteams --description brief.json --project . --framework claude
+
+# Later: safely pull template updates without losing custom notes
+agentteams --update --merge --project . --framework claude`,
+    nextLinks: [
+      { label: "Getting Started Guide", href: "./getting-started/" },
+      { label: "Try Topology Simulator", action: "topo:software" },
+    ],
+  },
+  research: {
+    id: "research",
+    label: "Research Team",
+    tagline: "Scholarly rigor + 2-layer auto-updates via ResearchTeam",
+    summary:
+      "ResearchTeam builds directly on agentteams: Layer-1 maintains constitutional governance and agent personas via agentteams --update --merge, while Layer-2 syncs scholarly citation workflows, referee audits, and scripts without touching your Projects/ or references/.",
+    snippet: `# Install pinned ResearchTeam (uses agentteams as Layer-1)
+pip install "researchteam @ git+https://github.com/jlcatonjr/researchteam.git@v1.6.2"
+
+# Scaffold, personalize from brief.json, and materialize the team
+researchteam init my-research-project
+cd my-research-project
+researchteam personalize
+researchteam materialize
+
+# Verify toolchain pins & update both layers safely
+researchteam doctor --drift
+researchteam update --dry-run`,
+    nextLinks: [
+      { label: "Explore ResearchTeam Topology", action: "topo:researchteam" },
+      { label: "Open ResearchTeam Docs", href: BASE_CONFIG.researchteamUrl, external: true },
+    ],
+  },
+  security: {
+    id: "security",
+    label: "Security & Governance Lead",
+    tagline: "Fail-closed gates, Ed25519 ledger, OS & WASM confinement",
+    summary:
+      "Enforce C-1..C-5 constitutional boundaries, verify signed decision logs and toolchain pins, scan for prompt-injection or tool-grant widening, and run isolated WASM guests with attenuated child grants.",
+    snippet: `# Verify constitution integrity, waivers, and multi-provider parity
+agentteams --verify-integrity --verify-waivers --doctor
+
+# Scan generated agents for security findings & tool-grant drift
+agentteams --scan-security --reconcile-front-matter
+
+# Verify signed release tags in toolchain.lock (fail-closed)
+agentteams --verify-toolchain-pin toolchain.lock`,
+    nextLinks: [
+      { label: "Open Governance Sandbox", action: "view:governance" },
+      { label: "Security Handbook", href: "./agentteams-security-guide/" },
+    ],
+  },
+  integrator: {
+    id: "integrator",
+    label: "Multi-Framework Integrator",
+    tagline: "One canonical team across Copilot, Claude, Goose, Codex, and Grok",
+    summary:
+      "Export any team into the durable Canonical Agent Interface (CAI) exploded directory, bridge between harnesses with zero duplication, and monitor cross-repo fleets over the agentteams-coord Maildir bus.",
+    snippet: `# Export an existing team into durable exploded CAI format
+agentteams --interop-from .github/agents --framework canonical
+
+# Materialize into Claude and Goose from the canonical source
+agentteams --interop-from .agentteams/canonical --interop-source-framework canonical --framework claude
+agentteams --interop-from .agentteams/canonical --interop-source-framework canonical --framework goose
+
+# Inspect cross-repository coordination bus
+agentteams --coord-status`,
+    nextLinks: [
+      { label: "Interoperability Guide", href: "./interoperability/" },
+      { label: "Browse CLI & API Index", action: "api:interop" },
+    ],
+  },
+};
+
+export const DOCS_NAV = [
+  {
+    group: "01 // Getting Started & Workflows",
+    items: [
+      { label: "Getting Started", href: "./getting-started/", desc: "Install pinned release tags, write brief.json, and generate your first team." },
+      { label: "How It Works", href: "./how-it-works/", desc: "Pipeline stages (ingest → analyze → render → emit) and 4-tier agent taxonomy." },
+      { label: "Working with Your Generated Team", href: "./working-with-your-generated-team-guide/", desc: "Daily orchestration, Rule 9 planning, audits, and closeout loops." },
+      { label: "Cross-Repository Coordination", href: "./cross-repository-coordination-guide/", desc: "Rule S-2 pointer exchange, Maildir bus, and multi-repo fleet updates." },
+      { label: "Interoperability & CAI", href: "./interoperability/", desc: "Convert, bridge, and sync canonical teams across seven agent harnesses." },
+    ],
+  },
+  {
+    group: "02 // Security, Sandboxing & WASM",
+    items: [
+      { label: "Security Handbook", href: "./agentteams-security-guide/", desc: "Multi-edition handbook (Reference, Developers, Researchers, Everyone) covering C-1..C-5." },
+      { label: "Sandboxing Guide", href: "./agentteams-sandboxing-guide/", desc: "OS confinement, Stage 0 enforcement, ceilings, and WASM runtime switching." },
+      { label: "Hardening & Threat Intelligence", href: "./security-hardening-guide/", desc: "Threat models, OWASP LLM mappings, and defense-in-depth controls." },
+      { label: "Vulnerability Remediation", href: "./vulnerability-remediation-guide/", desc: "Daily vulnscan architecture, signed grants, and automated remediation." },
+      { label: "WASM Agent Runtime", href: "./wasm-agent-runtime/", desc: "Vendor-free WASM guest runtime, delegation trees, and lockfile verification." },
+    ],
+  },
+  {
+    group: "03 // Harnesses, CLI & Reference",
+    items: [
+      { label: "CLI Reference", href: "./cli-reference/", desc: "Complete flag reference and framework feature-support matrix." },
+      { label: "Static API Reference", href: "./api-reference/", desc: "197 documented Python modules grouped by pipeline and capability." },
+      { label: "Claude Code Cheat Sheet", href: "./claude-code-cheat-sheet/", desc: "Commands, hooks, and privilege boundaries for Claude Code teams." },
+      { label: "Copilot & Goose Privileges", href: "./copilot-privileges/", desc: "Surface-specific tool grants, sub-recipes, and privilege scoping." },
+      { label: "Project Brief Format", href: "./DESCRIPTION-FORMAT/", desc: "Full JSON/Markdown schema reference for brief.json." },
+    ],
+  },
+];
+
+export function renderTopologySvg(topo, stageIdx, selectedRoleId) {
+  const cs = getComputedStyle(document.documentElement);
+  const bg = cs.getPropertyValue("--code-bg").trim() || "#08080a";
+  const border = cs.getPropertyValue("--border-strong").trim() || "rgba(255,255,255,0.22)";
+  const text = cs.getPropertyValue("--text").trim() || "#fafafa";
+  const muted = cs.getPropertyValue("--muted").trim() || "#94949f";
+  const accent = cs.getPropertyValue("--accent").trim() || "#f59e0b";
+  const ok = cs.getPropertyValue("--ok").trim() || "#34d399";
+  const warn = cs.getPropertyValue("--warn").trim() || "#fbbf24";
+
+  const activeStage = topo.stages[stageIdx] || topo.stages[0];
+  const coords = [
+    [95, 110],
+    [265, 110],
+    [435, 110],
+    [435, 222],
+    [265, 222],
+    [95, 222],
+  ];
+
+  const edges = [];
+  for (let i = 0; i < coords.length - 1; i++) {
+    const [x1, y1] = coords[i];
+    const [x2, y2] = coords[i + 1];
+    const passed = i < stageIdx;
+    const stroke = passed ? ok : border;
+    const sw = passed ? 2.2 : 1.4;
+    edges.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="${sw}" stroke-dasharray="${passed ? "" : "4 4"}"/>`);
+  }
+
+  const nodes = topo.roles
+    .map((r, i) => {
+      const [cx, cy] = coords[i];
+      const isActive = r.id === activeStage.role;
+      const isSelected = r.id === selectedRoleId;
+      const isDone = i < stageIdx;
+      const stroke = isActive ? accent : isSelected ? text : isDone ? ok : border;
+      const sw = isActive || isSelected ? 2.2 : 1.2;
+      const fill = bg;
+      const shortName = r.name.length > 16 ? r.name.slice(0, 15) + "…" : r.name;
+      return `
+        <g class="topo-node" data-role-id="${esc(r.id)}" tabindex="0" role="button" aria-label="Inspect ${esc(r.name)} (${esc(r.tier)})" style="cursor:pointer;">
+          <rect x="${cx - 72}" y="${cy - 30}" width="144" height="60" rx="9" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>
+          ${isActive ? `<circle cx="${cx + 60}" cy="${cy - 19}" r="3.8" fill="${activeStage.status === "PROMPT" ? warn : accent}"/>` : ""}
+          <text x="${cx}" y="${cy + 1}" text-anchor="middle" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">${esc(shortName)}</text>
+          <text x="${cx}" y="${cy + 17}" text-anchor="middle" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5">${esc(r.tier.toUpperCase())}</text>
+        </g>`;
+    })
+    .join("");
+
+  return `<svg class="nonspatial-svg" viewBox="0 0 530 282" role="img" aria-label="${esc(topo.label)} workflow topology at ${esc(activeStage.label)}">
+    <rect x="0" y="0" width="530" height="282" fill="${bg}"/>
+    <text x="18" y="28" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" letter-spacing="0.08em">STAGE ${stageIdx + 1}/${topo.stages.length} // ${esc(activeStage.label.toUpperCase())}</text>
+    <text x="512" y="28" text-anchor="end" fill="${activeStage.status === "PROMPT" ? warn : ok}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600">${esc(activeStage.status)}</text>
+    <line x1="18" y1="42" x2="512" y2="42" stroke="${border}" stroke-width="1"/>
+    ${edges.join("")}
+    ${nodes}
+  </svg>`;
+}
+
+export function renderRoleMatrixTableHtml(topo) {
+  return `<div class="table-scroll">
+    <table class="series-table">
+      <thead>
+        <tr>
+          <th style="text-align:left;">Agent</th>
+          <th style="text-align:left;">Tier</th>
+          <th style="text-align:left;">Declared Tools</th>
+          <th style="text-align:left;">Write Scope &amp; Gate</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${topo.roles
+          .map(
+            (r) => `<tr>
+              <td style="text-align:left;"><code>${esc(r.name)}</code></td>
+              <td style="text-align:left;">${esc(r.tier)}</td>
+              <td style="text-align:left;">${esc(r.tools.join(", "))}</td>
+              <td style="text-align:left;">${esc(r.scope)} · ${esc(r.gate)}</td>
+            </tr>`
+          )
+          .join("")}
+      </tbody>
+    </table>
+  </div>`;
+}
+
+export function renderSymbolDetailHtml(mod, sym, { tryGateId = "" } = {}) {
+  const isGateRelevant = /security|gate|waiver|sign|halt|carveout|integrity|clearance|merge|vuln|sandbox|wasm|coord/i.test(
+    `${mod.module} ${sym.name} ${sym.summary}`
+  );
+  return `
+    <span class="meta-label" style="margin-bottom:0.45rem;">${esc(mod.group)} // ${esc(sym.kind)}</span>
+    <h3 style="margin:0 0 0.55rem;font-size:1.25rem;font-family:var(--mono);word-break:break-word;">${esc(sym.name)}</h3>
+    <pre style="margin-bottom:0.85rem;"><code>${esc(sym.signature || sym.name)}</code></pre>
+    <p style="margin:0 0 0.85rem;color:var(--text-2);">${esc(sym.summary || mod.role)}</p>
+    <div style="display:grid;gap:0.35rem;font-size:0.82rem;border-top:1px solid var(--border);padding-top:0.75rem;margin-bottom:0.95rem;">
+      <div><span class="mono" style="color:var(--muted);">Module:</span> <span class="mono">${esc(mod.module)}</span></div>
+      ${mod.source_path ? `<div><span class="mono" style="color:var(--muted);">Source:</span> <span class="mono">${esc(mod.source_path)}</span></div>` : ""}
+    </div>
+    <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+      <a class="btn sm primary" href="${esc(sym.doc_href || mod.doc_href)}">Open Reference Page ↗</a>
+      ${sym.source_url ? `<a class="btn sm" href="${esc(sym.source_url)}" target="_blank" rel="noopener noreferrer">View Source on GitHub ↗</a>` : ""}
+      ${isGateRelevant && tryGateId ? `<button type="button" class="btn sm" id="${esc(tryGateId)}">Test in Governance Sandbox →</button>` : ""}
+    </div>
+  `;
+}

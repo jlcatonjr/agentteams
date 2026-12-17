@@ -1,0 +1,894 @@
+// Production controller for the unified agentteams Obsidian Signal landing page.
+
+import {
+  BASE_CONFIG,
+  TOPOLOGIES,
+  TOPOLOGY_ORDER,
+  HARNESSES,
+  GATE_ACTIONS,
+  AUDIENCES,
+  DOCS_NAV,
+  GLOSSARY,
+  HONEST_CEILING_TEXT,
+  esc,
+  loadApiCliData,
+  parseExplorerHash,
+  evaluateGate,
+  renderTopologySvg,
+  renderRoleMatrixTableHtml,
+  renderSymbolDetailHtml,
+  WASM_NODES,
+  WASM_NODE_ORDER,
+  WASM_SCENARIOS,
+  renderWasmExplorerSvg,
+} from "./runtime.mjs";
+
+export function mountLanding({ defaultTheme = "dark" } = {}) {
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => [...document.querySelectorAll(s)];
+
+  const root = document.documentElement;
+  if (!root.getAttribute("data-theme")) root.setAttribute("data-theme", defaultTheme);
+  function isDark() {
+    return root.getAttribute("data-theme") === "dark";
+  }
+
+  const themeBtn = $("#theme-toggle");
+  function syncThemeLabel() {
+    if (!themeBtn) return;
+    themeBtn.textContent = isDark() ? "Light" : "Dark";
+    themeBtn.setAttribute("aria-label", `Switch to ${isDark() ? "light" : "dark"} mode`);
+  }
+  syncThemeLabel();
+  if (themeBtn) {
+    themeBtn.addEventListener("click", () => {
+      root.setAttribute("data-theme", isDark() ? "light" : "dark");
+      syncThemeLabel();
+      redrawTopology();
+      redrawWasmExplorer();
+    });
+  }
+
+  const ceilingEl = $("#a-ceiling-text");
+  if (ceilingEl) ceilingEl.textContent = HONEST_CEILING_TEXT;
+
+  // Shared Topology State
+  const sim = {
+    topoId: "software",
+    harnessId: "claude",
+    stageIdx: 0,
+    selectedRoleId: "orchestrator",
+    timer: null,
+  };
+
+  // 6-View Routing
+  const VIEWS = ["overview", "topology", "wasm", "governance", "api", "docs"];
+  function showView(v, pushHash = true) {
+    if (!VIEWS.includes(v)) v = "overview";
+    VIEWS.forEach((id) => {
+      const el = $(`#view-${id}`);
+      if (el) el.hidden = id !== v;
+    });
+    $$(".mode-nav button").forEach((b) => {
+      if (b.dataset.view === v) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
+    });
+    if (v !== "overview" && v !== "topology") stopPlay();
+    if (v === "overview" || v === "topology") redrawTopology();
+    if (v === "wasm") redrawWasmExplorer();
+    if (pushHash) {
+      const nextHash = `#/${v}${v === "topology" ? "/" + sim.topoId : v === "wasm" ? "/" + wasmState.selectedId : ""}`;
+      if (location.hash !== nextHash) history.pushState(null, "", nextHash);
+    }
+    const h = $(`#view-${v} h1, #view-${v} h2`);
+    if (h) h.focus({ preventScroll: true });
+  }
+  $$(".mode-nav button").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
+  $$("[data-go]").forEach((el) =>
+    el.addEventListener("click", (e) => {
+      e.preventDefault();
+      showView(el.dataset.go);
+      window.scrollTo({ top: 0 });
+    })
+  );
+
+  // Copy install command
+  const copyBtn = $("#copy-install");
+  const installCmd = 'pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.6.3"';
+  if (copyBtn) {
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(installCmd);
+        copyBtn.textContent = "Copied";
+      } catch {
+        copyBtn.textContent = "Copy";
+      }
+      setTimeout(() => {
+        copyBtn.textContent = "Copy";
+      }, 1400);
+    });
+  }
+
+  // Hero Live Constitutional Gate Proof
+  $$("[data-hero-gate]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const res = evaluateGate(btn.dataset.heroGate, {
+        governed: true,
+        activeHalt: false,
+        ed25519Signed: true,
+        devMergeAuth: true,
+        sandboxOn: true,
+      });
+      const out = $("#hero-proof-out");
+      if (!out) return;
+      out.className = "proof-out " + res.cls;
+      out.textContent = `${res.verdict} [${res.rule}] — ${res.reason}`;
+    });
+  });
+
+  // 4-Audience Switcher
+  const audTabs = $("#a-aud-tabs");
+  if (audTabs) {
+    Object.values(AUDIENCES).forEach((a) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = a.label;
+      b.dataset.aud = a.id;
+      b.addEventListener("click", () => selectAud(a.id));
+      audTabs.appendChild(b);
+    });
+  }
+  function selectAud(id) {
+    const a = AUDIENCES[id];
+    if (!a) return;
+    $$("#a-aud-tabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.aud === id)));
+    $("#a-aud-title").textContent = `${a.label} — ${a.tagline}`;
+    $("#a-aud-summary").textContent = a.summary;
+    $("#a-aud-code").textContent = a.snippet;
+    $("#a-aud-links").innerHTML = a.nextLinks
+      .map((l) =>
+        l.href
+          ? `<a class="btn sm" href="${esc(l.href)}"${l.external ? ' target="_blank" rel="noopener noreferrer"' : ""}>${esc(l.label)} ↗</a>`
+          : `<button type="button" class="btn sm primary" data-aud-act="${esc(l.action)}">${esc(l.label)}</button>`
+      )
+      .join("");
+    $$("#a-aud-links [data-aud-act]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const [k, val] = btn.dataset.audAct.split(":");
+        if (k === "topo") {
+          initTopology(val);
+          showView("topology");
+        } else if (k === "view") {
+          showView(val);
+        } else if (k === "api") {
+          jumpToApiQuery(val);
+        }
+      })
+    );
+  }
+  selectAud("solo");
+
+  // Topology Stage & Simulator
+  const heroTopoTabs = $("#hero-topo-tabs");
+  const tSelect = $("#t-select");
+  const tHarness = $("#t-harness");
+  TOPOLOGY_ORDER.forEach((id) => {
+    const t = TOPOLOGIES[id];
+    if (heroTopoTabs) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = t.shortLabel;
+      b.title = t.label;
+      b.dataset.tid = id;
+      b.addEventListener("click", () => initTopology(id));
+      heroTopoTabs.appendChild(b);
+    }
+    if (tSelect) {
+      const o = document.createElement("option");
+      o.value = id;
+      o.textContent = t.label;
+      tSelect.appendChild(o);
+    }
+  });
+  if (tHarness) {
+    HARNESSES.forEach((h) => {
+      const o = document.createElement("option");
+      o.value = h.id;
+      o.textContent = `${h.label} (${h.status})`;
+      tHarness.appendChild(o);
+    });
+    tHarness.addEventListener("change", () => {
+      sim.harnessId = tHarness.value;
+      redrawTopology();
+    });
+  }
+  if (tSelect) {
+    tSelect.addEventListener("change", () => {
+      initTopology(tSelect.value);
+      if (!$("#view-topology").hidden) history.replaceState(null, "", `#/topology/${sim.topoId}`);
+    });
+  }
+
+  function stopPlay() {
+    if (sim.timer) {
+      clearInterval(sim.timer);
+      sim.timer = null;
+    }
+    ["#hero-play", "#t-play"].forEach((s) => {
+      const b = $(s);
+      if (b) {
+        b.setAttribute("aria-pressed", "false");
+        b.textContent = "Play";
+      }
+    });
+  }
+  function stepTopology() {
+    const topo = TOPOLOGIES[sim.topoId];
+    sim.stageIdx = (sim.stageIdx + 1) % topo.stages.length;
+    sim.selectedRoleId = topo.stages[sim.stageIdx].role;
+    redrawTopology();
+  }
+  function togglePlay() {
+    if (sim.timer) {
+      stopPlay();
+      return;
+    }
+    ["#hero-play", "#t-play"].forEach((s) => {
+      const b = $(s);
+      if (b) {
+        b.setAttribute("aria-pressed", "true");
+        b.textContent = "Pause";
+      }
+    });
+    sim.timer = setInterval(stepTopology, 1300);
+  }
+
+  function initTopology(id) {
+    stopPlay();
+    sim.topoId = TOPOLOGIES[id] ? id : "software";
+    const topo = TOPOLOGIES[sim.topoId];
+    sim.harnessId = topo.defaultHarness;
+    sim.stageIdx = 0;
+    sim.selectedRoleId = topo.stages[0].role;
+    if (tSelect) tSelect.value = sim.topoId;
+    if (tHarness) tHarness.value = sim.harnessId;
+    $$("#hero-topo-tabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tid === sim.topoId)));
+    const roleSel = $("#t-role-select");
+    if (roleSel) {
+      roleSel.innerHTML = topo.roles.map((r) => `<option value="${esc(r.id)}">${esc(r.name)} (${esc(r.tier)})</option>`).join("");
+    }
+    redrawTopology();
+  }
+
+  function bindSvgNodes(container) {
+    if (!container) return;
+    container.querySelectorAll(".topo-node").forEach((g) => {
+      const pick = () => {
+        sim.selectedRoleId = g.dataset.roleId;
+        redrawTopology();
+      };
+      g.addEventListener("click", pick);
+      g.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          pick();
+        }
+      });
+    });
+  }
+
+  function redrawTopology() {
+    const topo = TOPOLOGIES[sim.topoId];
+    const harness = HARNESSES.find((h) => h.id === sim.harnessId) || HARNESSES[0];
+    const stage = topo.stages[sim.stageIdx];
+    const role = topo.roles.find((r) => r.id === sim.selectedRoleId) || topo.roles[0];
+    const svg = renderTopologySvg(topo, sim.stageIdx, sim.selectedRoleId);
+
+    if ($("#hero-question")) $("#hero-question").textContent = topo.question;
+    if ($("#hero-world-slot")) {
+      $("#hero-world-slot").innerHTML = svg;
+      bindSvgNodes($("#hero-world-slot"));
+    }
+    if ($("#hero-kpis")) {
+      $("#hero-kpis").innerHTML = `
+        <div class="kpi"><small>Stage</small><strong>${sim.stageIdx + 1} / ${topo.stages.length}</strong></div>
+        <div class="kpi"><small>Active Role</small><strong style="font-size:0.95rem;">${esc(role.name)}</strong></div>
+        <div class="kpi"><small>Gate Verdict</small><strong style="font-size:0.95rem;color:${stage.status === "PROMPT" ? "var(--warn)" : "var(--ok)"}">${esc(stage.status)}</strong></div>
+        <div class="kpi"><small>Output Dir</small><strong style="font-size:0.86rem;">${esc(harness.outDir)}</strong></div>
+      `;
+    }
+    if ($("#hero-stage-note")) $("#hero-stage-note").textContent = stage.detail;
+
+    if ($("#t-question")) $("#t-question").textContent = `${topo.question} (${topo.cliExample})`;
+    if ($("#t-world")) {
+      $("#t-world").innerHTML = svg;
+      bindSvgNodes($("#t-world"));
+    }
+    if ($("#t-status")) {
+      $("#t-status").textContent = `${stage.label} · ${harness.label} (${harness.outDir})`;
+    }
+    if ($("#t-role-select")) $("#t-role-select").value = role.id;
+    if ($("#t-inspector")) {
+      $("#t-inspector").innerHTML = `
+        <div style="display:grid;gap:0.32rem;margin-bottom:0.75rem;">
+          <div style="display:flex;justify-content:space-between;border-bottom:1px solid var(--border);padding:0.2rem 0;"><span style="color:var(--muted)">Agent</span><span class="mono">${esc(role.name)}</span></div>
+          <div style="display:flex;justify-content:space-between;border-bottom:1px solid var(--border);padding:0.2rem 0;"><span style="color:var(--muted)">Tier</span><span class="mono">${esc(role.tier)}</span></div>
+          <div style="display:flex;justify-content:space-between;border-bottom:1px solid var(--border);padding:0.2rem 0;"><span style="color:var(--muted)">Harness</span><span class="mono">${esc(harness.label)} (${esc(harness.format)})</span></div>
+          <div style="display:flex;justify-content:space-between;border-bottom:1px solid var(--border);padding:0.2rem 0;"><span style="color:var(--muted)">Output Path</span><span class="mono">${esc(harness.outDir)}</span></div>
+        </div>
+        <div style="background:var(--code-bg);border:1px solid var(--border);border-radius:7px;padding:0.55rem 0.75rem;margin-bottom:0.55rem;">
+          <div class="meta-label" style="margin-bottom:0.25rem;">Declared C-3 Tools</div>
+          <div class="mono" style="color:var(--ok);font-size:0.82rem;">[${esc(role.tools.join(", "))}]</div>
+        </div>
+        <div style="background:var(--code-bg);border:1px solid var(--border);border-radius:7px;padding:0.55rem 0.75rem;margin-bottom:0.55rem;font-size:0.84rem;color:var(--text-2);">
+          <strong class="mono" style="color:var(--text);font-size:0.76rem;">SCOPE:</strong> ${esc(role.scope)}<br>
+          <strong class="mono" style="color:var(--accent);font-size:0.76rem;">GATE:</strong> ${esc(role.gate)}
+        </div>
+        <div style="font-size:0.82rem;color:var(--muted);">${esc(stage.detail)}</div>
+      `;
+    }
+    if ($("#t-matrix")) $("#t-matrix").innerHTML = renderRoleMatrixTableHtml(topo);
+  }
+
+  $("#hero-step")?.addEventListener("click", stepTopology);
+  $("#t-step")?.addEventListener("click", stepTopology);
+  $("#hero-play")?.addEventListener("click", togglePlay);
+  $("#t-play")?.addEventListener("click", togglePlay);
+  $("#hero-reset")?.addEventListener("click", () => initTopology(sim.topoId));
+  $("#t-reset")?.addEventListener("click", () => initTopology(sim.topoId));
+  $("#t-role-select")?.addEventListener("change", (e) => {
+    sim.selectedRoleId = e.target.value;
+    redrawTopology();
+  });
+  $("#t-open-gov")?.addEventListener("click", () => showView("governance"));
+
+  // WASM Sandbox Security Explorer (informed by agentteams-at-work UX research)
+  const wasmState = {
+    selectedId: "wasmtime",
+    hoveredId: null,
+    depth: "overview",
+    scenarioId: "normal",
+  };
+
+  function showNodeTooltip(anchorEl, node) {
+    const tipEl = $("#gloss-tip");
+    if (!tipEl || !node) return;
+    const relNames = node.relates.map((rid) => WASM_NODES[rid]?.label).filter(Boolean).join(" · ");
+    tipEl.innerHTML = `<b>${esc(node.label)} [${esc(node.tag)}]</b>${esc(node.brief)}<div style="margin-top:0.35rem;font-size:0.76rem;color:var(--tip-accent);font-family:var(--mono);">Relates to → ${esc(relNames)}</div>`;
+    tipEl.hidden = false;
+    anchorEl.setAttribute("aria-describedby", "gloss-tip");
+    const r = anchorEl.getBoundingClientRect();
+    tipEl.style.left = Math.min(window.innerWidth - 344, Math.max(12, r.left)) + "px";
+    tipEl.style.top = (r.bottom + 8 + 145 > window.innerHeight ? Math.max(12, r.top - tipEl.offsetHeight - 8) : r.bottom + 8) + "px";
+  }
+
+  function hideNodeTooltip(anchorEl) {
+    const tipEl = $("#gloss-tip");
+    if (tipEl) tipEl.hidden = true;
+    if (anchorEl) anchorEl.removeAttribute("aria-describedby");
+  }
+
+  function renderWasmScenarios() {
+    const box = $("#w-scenarios");
+    if (!box) return;
+    box.innerHTML = Object.values(WASM_SCENARIOS)
+      .map(
+        (sc) =>
+          `<button type="button" class="btn sm${sc.id === wasmState.scenarioId ? " primary" : ""}" data-w-scen="${esc(sc.id)}" aria-pressed="${sc.id === wasmState.scenarioId}">${esc(sc.label)}</button>`
+      )
+      .join("");
+    box.querySelectorAll("[data-w-scen]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        wasmState.scenarioId = btn.dataset.wScen;
+        const sc = WASM_SCENARIOS[wasmState.scenarioId];
+        if (sc && sc.activeNodes.length) wasmState.selectedId = sc.activeNodes[0];
+        redrawWasmExplorer();
+      });
+    });
+    const sc = WASM_SCENARIOS[wasmState.scenarioId];
+    const out = $("#w-scenario-out");
+    if (out && sc) {
+      out.className = "proof-out " + sc.cls;
+      out.innerHTML = `<strong>${esc(sc.verdict)}</strong> — ${esc(sc.summary)}<span class="log-py">CLI: ${esc(sc.cli)}</span>`;
+    }
+  }
+
+  function redrawWasmExplorer() {
+    renderWasmScenarios();
+    const slot = $("#w-svg-slot");
+    const sel = WASM_NODES[wasmState.selectedId] || WASM_NODES.wasmtime;
+    if ($("#w-trail")) $("#w-trail").textContent = `YOU ARE HERE // ${sel.label.toUpperCase()}`;
+    if (slot) {
+      slot.innerHTML = renderWasmExplorerSvg(wasmState.selectedId, wasmState.hoveredId, wasmState.scenarioId);
+      slot.querySelectorAll(".wasm-node").forEach((g) => {
+        const nid = g.dataset.wasmNode;
+        const node = WASM_NODES[nid];
+        const select = () => {
+          wasmState.selectedId = nid;
+          wasmState.hoveredId = null;
+          hideNodeTooltip(g);
+          redrawWasmExplorer();
+        };
+        g.addEventListener("click", select);
+        g.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            select();
+          }
+        });
+        g.addEventListener("mouseenter", () => {
+          wasmState.hoveredId = nid;
+          showNodeTooltip(g, node);
+        });
+        g.addEventListener("focus", () => {
+          wasmState.hoveredId = nid;
+          showNodeTooltip(g, node);
+        });
+        g.addEventListener("mouseleave", () => {
+          wasmState.hoveredId = null;
+          hideNodeTooltip(g);
+        });
+        g.addEventListener("blur", () => {
+          wasmState.hoveredId = null;
+          hideNodeTooltip(g);
+        });
+      });
+    }
+
+    const pills = $("#w-pill-strip");
+    if (pills) {
+      pills.innerHTML = WASM_NODE_ORDER.map((id) => {
+        const n = WASM_NODES[id];
+        const active = id === wasmState.selectedId;
+        return `<button type="button" class="btn sm${active ? " primary" : ""}" data-w-pill="${esc(id)}" aria-pressed="${active}">${esc(n.label)}</button>`;
+      }).join("");
+      pills.querySelectorAll("[data-w-pill]").forEach((b) => {
+        const nid = b.dataset.wPill;
+        b.addEventListener("click", () => {
+          wasmState.selectedId = nid;
+          redrawWasmExplorer();
+        });
+        b.addEventListener("mouseenter", () => showNodeTooltip(b, WASM_NODES[nid]));
+        b.addEventListener("focus", () => showNodeTooltip(b, WASM_NODES[nid]));
+        b.addEventListener("mouseleave", () => hideNodeTooltip(b));
+        b.addEventListener("blur", () => hideNodeTooltip(b));
+      });
+    }
+
+    const insp = $("#w-inspector");
+    if (insp && sel) {
+      const depthText = sel.depths[wasmState.depth] || sel.depths.overview;
+      insp.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.4rem;">
+          <span class="meta-tag">${esc(sel.category)} // ${esc(sel.tag)}</span>
+          <span class="meta-tag">DEPTH: ${esc(wasmState.depth.toUpperCase())}</span>
+        </div>
+        <h3 style="margin:0 0 0.55rem;font-size:1.18rem;">${esc(sel.label)}</h3>
+        <p style="margin:0 0 0.85rem;color:var(--text-2);font-size:0.92rem;">${esc(depthText)}</p>
+        <div style="margin-bottom:0.85rem;">
+          <span class="meta-label" style="margin-bottom:0.4rem;">CONNECTED ELEMENTS (CLICK TO JUMP)</span>
+          <div style="display:flex;gap:0.35rem;flex-wrap:wrap;">
+            ${sel.relates
+              .map((rid) => {
+                const rn = WASM_NODES[rid];
+                return rn ? `<button type="button" class="btn sm" data-w-rel="${esc(rid)}">${esc(rn.label)} →</button>` : "";
+              })
+              .join("")}
+          </div>
+        </div>
+        <div style="border-top:1px solid var(--border);padding-top:0.75rem;display:flex;gap:0.45rem;flex-wrap:wrap;">
+          <button type="button" class="btn sm primary" id="w-jump-api">Search API: ${esc(sel.apiQuery)} →</button>
+          <button type="button" class="btn sm" id="w-jump-gov">Test in Governance Sandbox</button>
+          <a class="btn sm" href="${esc(sel.docHref)}">Read Reference Doc ↗</a>
+        </div>
+      `;
+      insp.querySelectorAll("[data-w-rel]").forEach((b) =>
+        b.addEventListener("click", () => {
+          wasmState.selectedId = b.dataset.wRel;
+          redrawWasmExplorer();
+        })
+      );
+      $("#w-jump-api")?.addEventListener("click", () => jumpToApiQuery(sel.apiQuery));
+      $("#w-jump-gov")?.addEventListener("click", () => showView("governance"));
+    }
+
+    const tbl = $("#w-compare-table");
+    if (tbl && !tbl.dataset.built) {
+      tbl.dataset.built = "1";
+      tbl.innerHTML = `<div class="table-scroll">
+        <table class="series-table">
+          <thead>
+            <tr>
+              <th style="text-align:left;">Element</th>
+              <th style="text-align:left;">Layer / Role</th>
+              <th style="text-align:left;">What It Secures</th>
+              <th style="text-align:left;">Relates To</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${WASM_NODE_ORDER.map((id) => {
+              const n = WASM_NODES[id];
+              return `<tr>
+                <td style="text-align:left;"><strong>${esc(n.label)}</strong></td>
+                <td style="text-align:left;">${esc(n.category)}</td>
+                <td style="text-align:left;">${esc(n.brief)}</td>
+                <td style="text-align:left;">${esc(n.relates.map((r) => WASM_NODES[r]?.label).join(", "))}</td>
+              </tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>`;
+    }
+  }
+
+  $$("[data-w-depth]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      wasmState.depth = btn.dataset.wDepth;
+      $$("[data-w-depth]").forEach((b) => {
+        const on = b.dataset.wDepth === wasmState.depth;
+        b.setAttribute("aria-pressed", String(on));
+        b.classList.toggle("primary", on);
+      });
+      redrawWasmExplorer();
+    });
+  });
+
+  // Governance Sandbox
+  const gActionSel = $("#g-action");
+  if (gActionSel) {
+    GATE_ACTIONS.forEach((a) => {
+      const o = document.createElement("option");
+      o.value = a.id;
+      o.textContent = a.label;
+      gActionSel.appendChild(o);
+    });
+  }
+  function gateState() {
+    return {
+      governed: Boolean($("#g-governed")?.checked),
+      activeHalt: Boolean($("#g-halt")?.checked),
+      ed25519Signed: Boolean($("#g-ed25519")?.checked),
+      devMergeAuth: Boolean($("#g-devmerge")?.checked),
+      sandboxOn: Boolean($("#g-sandbox")?.checked),
+    };
+  }
+  function syncGateSummary() {
+    const st = gateState();
+    if ($("#g-state")) {
+      $("#g-state").textContent =
+        `workspace=${st.governed ? "governed" : "ungoverned"} · HALT=${st.activeHalt ? "ACTIVE" : "clear"} · Ed25519=${st.ed25519Signed ? "verified" : "absent"} · sandbox=${st.sandboxOn ? "on" : "off"}`;
+    }
+  }
+  function runGateCheck(actionId) {
+    const res = evaluateGate(actionId, gateState());
+    const ul = $("#g-log");
+    if (!ul) return;
+    const li = document.createElement("li");
+    li.className = res.cls;
+    li.innerHTML = `<strong>${esc(res.verdict)}</strong> · ${esc(res.action.label)} <span class="mono" style="color:var(--muted);">[${esc(res.rule)}]</span><br>${esc(res.reason)}<span class="log-py">CLI: ${esc(res.action.cli)}</span>`;
+    ul.prepend(li);
+  }
+  ["#g-governed", "#g-halt", "#g-ed25519", "#g-devmerge", "#g-sandbox"].forEach((s) =>
+    $(s)?.addEventListener("change", syncGateSummary)
+  );
+  $("#g-run")?.addEventListener("click", () => runGateCheck(gActionSel?.value || "read-audit"));
+  $("#g-run-suite")?.addEventListener("click", () => {
+    ["read-audit", "work-branch-push", "integration-merge", "main-merge", "cross-repo-write", "edit-trust-root"].forEach(runGateCheck);
+  });
+  $("#g-clear")?.addEventListener("click", () => {
+    if ($("#g-log")) $("#g-log").innerHTML = "";
+  });
+
+  // CLI & API Browser + Command Palette
+  let apiData = null;
+  let cmdHits = [];
+  let cmdIdx = 0;
+  let cmdPrevFocus = null;
+
+  function jumpToApiQuery(q) {
+    $("#api-q").value = q;
+    $("#api-group").value = "";
+    $$('input[name="api-kind"]').forEach((c) => {
+      c.checked = true;
+    });
+    renderApiList();
+    showView("api");
+  }
+
+  const baseCmdItems = [
+    ...TOPOLOGY_ORDER.map((id) => ({
+      label: `Topology: ${TOPOLOGIES[id].label}`,
+      tag: "topology",
+      run: () => {
+        initTopology(id);
+        showView("topology");
+      },
+    })),
+    ...WASM_NODE_ORDER.map((id) => ({
+      label: `WASM Security: ${WASM_NODES[id].label}`,
+      tag: "wasm",
+      run: () => {
+        wasmState.selectedId = id;
+        showView("wasm");
+      },
+    })),
+    { label: "WASM Sandbox Security Explorer", tag: "WASM", run: () => showView("wasm") },
+    { label: "Constitutional Gate & Decision-Log Sandbox", tag: "C-1..C-5", run: () => showView("governance") },
+    { label: "CLI & Public API Browser", tag: "index", run: () => showView("api") },
+    { label: "Book, Guides & ResearchTeam Ecosystem", tag: "docs", run: () => showView("docs") },
+    { label: "Overview", tag: "home", run: () => showView("overview") },
+  ];
+  let cmdItems = [...baseCmdItems];
+
+  function showSymDetail(mod, sym) {
+    $("#api-detail").innerHTML = renderSymbolDetailHtml(mod, sym, { tryGateId: "jump-gov" });
+    $("#jump-gov")?.addEventListener("click", () => showView("governance"));
+  }
+
+  function renderApiList() {
+    if (!apiData) return;
+    const q = $("#api-q").value.trim().toLowerCase();
+    const terms = q ? q.split(/\s+/) : [];
+    const grp = $("#api-group").value;
+    const kinds = new Set($$('input[name="api-kind"]:checked').map((c) => c.value));
+    $("#api-reset").disabled = !q && !grp && kinds.size === 6;
+    const ul = $("#api-list");
+    ul.innerHTML = "";
+    let count = 0;
+    let first = null;
+    for (const mod of apiData.modules) {
+      if (grp && mod.group !== grp) continue;
+      const matches = (mod.symbols || []).filter((s) => {
+        if (!kinds.has(s.kind)) return false;
+        if (!terms.length) return true;
+        const hay = `${mod.module} ${mod.group} ${s.name} ${s.signature || ""} ${s.summary || ""}`.toLowerCase();
+        return terms.every((t) => hay.includes(t));
+      });
+      if (!matches.length) continue;
+      const hdr = document.createElement("li");
+      hdr.className = "mod-hdr";
+      hdr.textContent = `${mod.module} (${matches.length})`;
+      ul.appendChild(hdr);
+      for (const sym of matches) {
+        count++;
+        const li = document.createElement("li");
+        const b = document.createElement("button");
+        b.type = "button";
+        b.innerHTML = `<span class="sym-kind">${esc(sym.kind)}</span><span class="mono">${esc(sym.name)}</span>`;
+        b.addEventListener("click", () => {
+          $$("#api-list button").forEach((x) => x.removeAttribute("aria-current"));
+          b.setAttribute("aria-current", "true");
+          showSymDetail(mod, sym);
+        });
+        li.appendChild(b);
+        ul.appendChild(li);
+        if (!first) first = { b, mod, sym };
+      }
+    }
+    $("#api-count").textContent = `${count} symbol${count === 1 ? "" : "s"}`;
+    if (first) {
+      first.b.setAttribute("aria-current", "true");
+      showSymDetail(first.mod, first.sym);
+    } else {
+      $("#api-detail").innerHTML = `<p style="color:var(--muted)">No matching CLI flags or API symbols.</p>`;
+    }
+  }
+  $("#api-q")?.addEventListener("input", renderApiList);
+  $("#api-group")?.addEventListener("change", renderApiList);
+  $$('input[name="api-kind"]').forEach((c) => c.addEventListener("change", renderApiList));
+  $("#api-reset")?.addEventListener("click", () => {
+    $("#api-q").value = "";
+    $("#api-group").value = "";
+    $$('input[name="api-kind"]').forEach((c) => {
+      c.checked = true;
+    });
+    renderApiList();
+  });
+
+  // Accessible Command Palette (ARIA combobox + focus trap + focus restore)
+  const cmdBackdrop = $("#cmd-backdrop");
+  const cmdInput = $("#cmd-input");
+  const cmdList = $("#cmd-list");
+  function openCmd() {
+    if (!cmdBackdrop) return;
+    cmdPrevFocus = document.activeElement;
+    cmdBackdrop.hidden = false;
+    cmdInput.value = "";
+    cmdIdx = 0;
+    cmdInput.setAttribute("aria-expanded", "true");
+    renderCmd("");
+    cmdInput.focus();
+  }
+  function closeCmd() {
+    if (!cmdBackdrop || cmdBackdrop.hidden) return;
+    cmdBackdrop.hidden = true;
+    cmdInput.setAttribute("aria-expanded", "false");
+    cmdInput.removeAttribute("aria-activedescendant");
+    if (cmdPrevFocus && typeof cmdPrevFocus.focus === "function") cmdPrevFocus.focus();
+  }
+  function renderCmd(q) {
+    if (!cmdList) return;
+    const ql = q.trim().toLowerCase();
+    cmdHits = cmdItems
+      .filter((it) => !ql || it.label.toLowerCase().includes(ql) || it.tag.toLowerCase().includes(ql))
+      .slice(0, 14);
+    cmdIdx = Math.min(cmdIdx, Math.max(0, cmdHits.length - 1));
+    cmdList.innerHTML = "";
+    cmdHits.forEach((it, i) => {
+      const li = document.createElement("li");
+      li.setAttribute("role", "none");
+      const b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("role", "option");
+      b.id = `cmd-opt-${i}`;
+      b.setAttribute("aria-selected", String(i === cmdIdx));
+      b.innerHTML = `<span>${esc(it.label)}</span><span class="kbd">${esc(it.tag)}</span>`;
+      b.addEventListener("click", () => {
+        closeCmd();
+        it.run();
+      });
+      li.appendChild(b);
+      cmdList.appendChild(li);
+    });
+    if (cmdHits.length) cmdInput.setAttribute("aria-activedescendant", `cmd-opt-${cmdIdx}`);
+    else cmdInput.removeAttribute("aria-activedescendant");
+  }
+  $("#open-cmd")?.addEventListener("click", openCmd);
+  cmdBackdrop?.addEventListener("click", (e) => {
+    if (e.target === cmdBackdrop) closeCmd();
+  });
+  cmdInput?.addEventListener("input", (e) => {
+    cmdIdx = 0;
+    renderCmd(e.target.value);
+  });
+  cmdInput?.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      cmdIdx = (cmdIdx + 1) % Math.max(1, cmdHits.length);
+      renderCmd(cmdInput.value);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      cmdIdx = (cmdIdx - 1 + Math.max(1, cmdHits.length)) % Math.max(1, cmdHits.length);
+      renderCmd(cmdInput.value);
+    } else if (e.key === "Enter" && cmdHits[cmdIdx]) {
+      e.preventDefault();
+      const chosen = cmdHits[cmdIdx];
+      closeCmd();
+      chosen.run();
+    } else if (e.key === "Tab") {
+      e.preventDefault();
+      cmdInput.focus();
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (
+      (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) ||
+      ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k")
+    ) {
+      e.preventDefault();
+      openCmd();
+    } else if (e.key === "Escape") {
+      closeCmd();
+    }
+  });
+
+  // WCAG 1.4.13 Hoverable <dfn> glossary tooltips
+  const tip = $("#gloss-tip");
+  if (tip) {
+    let tipTimer = null;
+    let activeDfn = null;
+    const showG = (el) => {
+      clearTimeout(tipTimer);
+      const def = GLOSSARY[el.dataset.term];
+      if (!def) return;
+      activeDfn = el;
+      el.setAttribute("aria-describedby", "gloss-tip");
+      tip.innerHTML = `<b>${esc(el.dataset.term)}</b>${esc(def)}`;
+      tip.hidden = false;
+      const r = el.getBoundingClientRect();
+      tip.style.left = Math.min(window.innerWidth - 340, Math.max(12, r.left)) + "px";
+      tip.style.top = (r.bottom + 8 + 125 > window.innerHeight ? Math.max(12, r.top - tip.offsetHeight - 8) : r.bottom + 8) + "px";
+    };
+    const hideG = () => {
+      clearTimeout(tipTimer);
+      tipTimer = setTimeout(() => {
+        tip.hidden = true;
+        if (activeDfn) {
+          activeDfn.removeAttribute("aria-describedby");
+          activeDfn = null;
+        }
+      }, 180);
+    };
+    tip.addEventListener("mouseenter", () => clearTimeout(tipTimer));
+    tip.addEventListener("mouseleave", hideG);
+    $$("dfn[data-term]").forEach((el) => {
+      el.tabIndex = 0;
+      el.addEventListener("mouseenter", () => showG(el));
+      el.addEventListener("focus", () => showG(el));
+      el.addEventListener("mouseleave", hideG);
+      el.addEventListener("blur", hideG);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        clearTimeout(tipTimer);
+        tip.hidden = true;
+        if (activeDfn) {
+          activeDfn.removeAttribute("aria-describedby");
+          activeDfn = null;
+        }
+      }
+    });
+  }
+
+  // Render Docs Directory
+  if ($("#docs-grid")) {
+    $("#docs-grid").innerHTML = DOCS_NAV.map(
+      (g) => `
+      <div class="card">
+        <span class="meta-label">${esc(g.group)}</span>
+        <div style="display:grid;gap:0.55rem;margin-top:0.25rem;">
+          ${g.items
+            .map(
+              (it) =>
+                `<div><a href="${esc(it.href)}" style="font-weight:600;">${esc(it.label)}</a><p style="font-size:0.83rem;color:var(--muted);">${esc(it.desc)}</p></div>`
+            )
+            .join("")}
+        </div>
+      </div>`
+    ).join("");
+  }
+
+  // Load api-cli-index.json
+  loadApiCliData()
+    .then((data) => {
+      apiData = data;
+      if ($("#ver-pill")) $("#ver-pill").textContent = `v${data.version}`;
+      if ($("#foot-ver")) $("#foot-ver").textContent = `v${data.version}`;
+      if ($("#api-stat-pill") && data.stats) {
+        $("#api-stat-pill").textContent = `${data.stats.api_modules} MODULES · ${data.stats.cli_flags} FLAGS`;
+      }
+      [...new Set(data.modules.map((m) => m.group))].forEach((g) => {
+        const o = document.createElement("option");
+        o.value = g;
+        o.textContent = g;
+        $("#api-group").appendChild(o);
+      });
+      renderApiList();
+
+      cmdItems = [
+        ...baseCmdItems,
+        ...data.modules.flatMap((mod) =>
+          (mod.symbols || []).map((sym) => ({
+            label: `${mod.module === "agentteams CLI" ? "CLI" : mod.module} · ${sym.name}`,
+            tag: sym.kind,
+            run: () => jumpToApiQuery(sym.name),
+          }))
+        ),
+      ];
+    })
+    .catch((err) => {
+      const al = $("#global-alert");
+      if (al) {
+        al.hidden = false;
+        al.textContent = `CLI & API index unavailable: ${err.message}`;
+      }
+    });
+
+  // Boot & Hash Deep-Link Hydration
+  initTopology("software");
+  redrawWasmExplorer();
+  syncGateSummary();
+  runGateCheck("read-audit");
+
+  function applyHash() {
+    const h = parseExplorerHash("overview");
+    if (h.view === "topology" && h.parts[1] && TOPOLOGIES[h.parts[1]]) {
+      initTopology(h.parts[1]);
+    } else if (h.view === "wasm" && h.parts[1] && WASM_NODES[h.parts[1]]) {
+      wasmState.selectedId = h.parts[1];
+    }
+    showView(h.view, false);
+  }
+  window.addEventListener("hashchange", applyHash);
+  if (location.hash) applyHash();
+}
