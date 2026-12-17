@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (`--doctor` catches broken agent stubs; sync refuses to overwrite real bodies with a hub stub)
+
+- **`--doctor` now fails when an agent file is a broken bridge stub** — pointing to itself, to a missing file, to a path
+  outside the project root, or to another stub — or when any file in the canonical hub (`.agentteams/canonical/agents/`)
+  is a stub rather than real instructions (`agentteams/_agent_stub_check.py`, `agentteams/doctor.py`).
+- **Pinned sync (`--sync` and `--sync-init`) now refuses before writing** when any canonical hub agent body is a stub
+  that would overwrite a real (non-stub) agent file on disk (`agentteams/multi_sync.py`).
+
 ### security (the coordination daemon's headless worker needs a verified directive)
 
 - **`coord_daemon --fallback-runner` (from #788, unreleased) started an unattended Claude or Codex worker for unsigned
