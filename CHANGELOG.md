@@ -12,6 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Stage 2 management digest & dashboard (`agentteams/_coord_stale_digest.py`, `agentteams/coord_dashboard.py`):** Exposes `GET /api/stale-digest`, renders the XSS-safe **Stale-Work Digest** panel, and exports OPSEC-clean (`~/`) Markdown digests.
 - **Stage 3 context-anchored wakeup (`agentteams/_coord_stale_watchdog.py`, `agentteams/coord_daemon.py`):** Adds `find_antigravity_transcript`, `build_context_anchored_stale_prompt`, `run_three_stage_stale_triage`, and `--stale-triage` CLI/plist support with 12-hour per-item cooldowns.
 
+### fixed (Codex and Grok updates failed beside an older Goose-owned `AGENTS.md`)
+
+- The check that every authorization section ends within Antigravity's 24,000-byte read limit also failed
+  `--framework codex` and `--framework grok` updates when another framework owned an `AGENTS.md` deployed before those
+  sections moved to the top. Those targets only add their own block, so they could never fix the order.
+- A section that already ends past the limit on disk, and ends no later in the render, no longer stops the run. It is
+  named in the size warning instead, with the remedy: move the governance sections up together, `constitutional_core`
+  first, markers included, to just below the generated notice. New files, sections that newly pass the limit or move
+  further down, any stray, duplicated or unclosed section marker, and a symlinked or unreadable `AGENTS.md` still fail
+  before anything is written.
+
 ### Added / Fixed (resilient coord-daemon wakeup, host-wide Antigravity runtime, and headless fallback — #788)
 
 - **Host-wide Antigravity runtime & project anchoring (`agentteams/_coord_runtime.py`, `agentteams/coord_agy_hook.py`, `agentteams/mcp_servers/coord.py`, `agentteams/_coord_stale_watchdog.py`):** Publishes `0o600` `.agy-runtime.json` (`ls_address` + ephemeral `csrf_token`, cleared on port change) and `team-projects.json` (`project_id`) so `launchd` wakeups survive reboots and workspace restarts.
@@ -150,6 +161,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   missing or invalid runs the full check (fail open).
 - `wait_for_change()` wakes through `select.kqueue` (`EVFILT_VNODE` on `new/` and the watermark) on macOS; the
   250 ms poll stays as the fallback, and Linux keeps the poll (operator decision).
+
+### fixed (sandbox handoff and coord dashboard: failures and waits that went unreported)
+
+- **`agentteams/sandbox_handoff.py`.** `write` now refuses a step in which another command follows an `a && b` list (new `ignored_checks`): bash ignores that failure, and the status check added after each step sees only its last command. Lists nested in `if`, a loop, `case`, `{ }`, a function or parentheses are not examined. A step that runs `exit 0` before the script is finished now reports `failed rc=66` instead of `ok`. The sandbox-handoff reference (fence v=7) describes both rules and corrects its note on `!`.
+- **`agentteams/coord_dashboard.py`.** `STALE` no longer flags a message deferred with `not_before` before it is due (for at most 24 hours after it was sent, `MAX_DEFERRED_SECONDS`), and now counts an unread `blocked` ack reply, which the assigner has to resolve. The `--stale-minutes` help says which messages count.
 
 ## [1.6.1] - 2026-12-16
 
