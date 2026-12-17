@@ -3,9 +3,9 @@
 
 > **Auto-generated.** Regenerated on every commit that touches the `agentteams` package. Do not edit manually — changes will be overwritten.
 
-- Modules mapped: **626**
+- Modules mapped: **627**
 - Packages: **15**
-- Internal import edges: **2526**
+- Internal import edges: **2531**
 - Distinct external dependencies: **12**
 
 ---
@@ -22,7 +22,7 @@ Inter-package import dependencies (module-level detail in the tables below).
 
 | Package | Modules | Depends on |
 | --- | --- | --- |
-| `agentteams` | 272 | `agentteams.cli`, `agentteams.enrich`, `agentteams.frameworks`, `agentteams.mcp_servers`, `agentteams.model_providers`, `agentteams.redteam`, `agentteams.research`, `agentteams.vulnscan`, `agentteams.wasm_agent` |
+| `agentteams` | 273 | `agentteams.cli`, `agentteams.enrich`, `agentteams.frameworks`, `agentteams.mcp_servers`, `agentteams.model_providers`, `agentteams.redteam`, `agentteams.research`, `agentteams.vulnscan`, `agentteams.wasm_agent` |
 | `agentteams.cli` | 93 | `agentteams`, `agentteams.frameworks`, `agentteams.redteam`, `agentteams.vulnscan`, `agentteams.wasm_agent` |
 | `agentteams.collab_watch` | 35 | `agentteams`, `agentteams.cli` |
 | `agentteams.data` | 8 | — |
@@ -58,8 +58,9 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams._api_impact_range` | — | `agentteams.api_impact`, `agentteams.knowledge_refresh` |
 | `agentteams._api_surface` | — | `agentteams._api_impact_categories`, `agentteams.api_impact` |
 | `agentteams._archetype_placeholders` | — | `agentteams.cli.render_pipeline`, `agentteams.enrich._fills` |
-| `agentteams._bus_db` | `agentteams._bus_db_ops`, `agentteams._bus_db_schema`, `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_team_discovery`, `agentteams._local_db`, `agentteams.coord` | `agentteams._bus_db_ops`, `agentteams._coord_backend`, `agentteams._coord_dual`, `agentteams._coord_notify` |
-| `agentteams._bus_db_ops` | `agentteams._bus_db`, `agentteams._bus_db_schema`, `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_team_discovery` | `agentteams._bus_db`, `agentteams._coord_backend`, `agentteams._coord_dual` |
+| `agentteams._bus_db` | `agentteams._bus_db_ops`, `agentteams._bus_db_rows`, `agentteams._bus_db_schema`, `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_identity`, `agentteams._coord_notify`, `agentteams._coord_team_discovery`, `agentteams._local_db`, `agentteams.coord` | `agentteams._bus_db_ops`, `agentteams._coord_backend`, `agentteams._coord_dual`, `agentteams._coord_notify` |
+| `agentteams._bus_db_ops` | `agentteams._bus_db`, `agentteams._bus_db_rows`, `agentteams._bus_db_schema`, `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_team_discovery` | `agentteams._bus_db`, `agentteams._coord_backend`, `agentteams._coord_dual` |
+| `agentteams._bus_db_rows` | `agentteams._coord_identity` | `agentteams._bus_db`, `agentteams._bus_db_ops` |
 | `agentteams._bus_db_schema` | — | `agentteams._bus_db`, `agentteams._bus_db_ops` |
 | `agentteams._bwrap_survivors` | `agentteams._sandbox_profiles` | `agentteams.confinement` |
 | `agentteams._coord_backend` | `agentteams._bus_db`, `agentteams._bus_db_ops`, `agentteams._coord_bus`, `agentteams._coord_dual`, `agentteams._coord_notify`, `agentteams._coord_team_discovery`, `agentteams.atomicio`, `agentteams.coord`, `agentteams.sandbox_handoff` | `agentteams._bus_db`, `agentteams._bus_db_ops`, `agentteams._coord_bus`, `agentteams._coord_dispatch`, `agentteams._coord_dual`, `agentteams._coord_fallback_runner`, `agentteams._coord_fleet`, `agentteams._coord_notify`, `agentteams._coord_postprod_validate`, `agentteams._coord_stale_watchdog`, `agentteams._coord_threads`, `agentteams.coord`, `agentteams.coord_daemon`, `agentteams.coord_dashboard`, `agentteams.mcp_servers.coord`, `agentteams.mcp_servers.hub` |
@@ -69,8 +70,8 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams._coord_dual` | `agentteams._bus_db`, `agentteams._bus_db_ops`, `agentteams._coord_backend`, `agentteams._coord_team_discovery`, `agentteams._local_db` | `agentteams._coord_backend`, `agentteams.cli.app`, `agentteams.coord`, `agentteams.coord_daemon` |
 | `agentteams._coord_fallback_runner` | `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_team_discovery`, `agentteams._coord_threads`, `agentteams.atomicio`, `agentteams.coord` | `agentteams.coord_daemon` |
 | `agentteams._coord_fleet` | `agentteams._coord_backend`, `agentteams._coord_team_discovery`, `agentteams.coord_daemon` | `agentteams.coord` |
-| `agentteams._coord_identity` | `agentteams.atomicio`, `agentteams.coord`, `agentteams.sandbox_handoff` | `agentteams._coord_bus`, `agentteams._coord_dispatch`, `agentteams.mcp_servers.coord` |
-| `agentteams._coord_notify` | `agentteams._bus_db`, `agentteams._coord_backend`, `agentteams._coord_team_discovery`, `agentteams._local_db` | `agentteams._coord_backend`, `agentteams._coord_dispatch` |
+| `agentteams._coord_identity` | `agentteams.atomicio`, `agentteams.coord`, `agentteams.sandbox_handoff` | `agentteams._bus_db`, `agentteams._bus_db_rows`, `agentteams._coord_bus`, `agentteams._coord_dispatch`, `agentteams.mcp_servers.coord` |
+| `agentteams._coord_notify` | `agentteams._bus_db`, `agentteams._coord_backend`, `agentteams._coord_team_discovery`, `agentteams._local_db` | `agentteams._bus_db`, `agentteams._coord_backend`, `agentteams._coord_dispatch` |
 | `agentteams._coord_postprod_validate` | `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_crypto`, `agentteams._coord_stale_watchdog`, `agentteams._coord_threads`, `agentteams.coord_daemon`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers.coord` | — |
 | `agentteams._coord_runtime` | — | `agentteams._coord_stale_watchdog`, `agentteams.coord_agy_hook`, `agentteams.coord_daemon`, `agentteams.mcp_servers.coord` |
 | `agentteams._coord_stale_watchdog` | `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_runtime`, `agentteams._coord_threads`, `agentteams.coord_daemon` | `agentteams._coord_postprod_validate`, `agentteams.coord_daemon` |
@@ -892,9 +893,12 @@ digraph "agentteams architecture" {
       "is_package": false,
       "imports_internal": [
         "agentteams._bus_db_ops",
+        "agentteams._bus_db_rows",
         "agentteams._bus_db_schema",
         "agentteams._coord_backend",
         "agentteams._coord_bus",
+        "agentteams._coord_identity",
+        "agentteams._coord_notify",
         "agentteams._coord_team_discovery",
         "agentteams._local_db",
         "agentteams.coord"
@@ -908,10 +912,21 @@ digraph "agentteams architecture" {
       "is_package": false,
       "imports_internal": [
         "agentteams._bus_db",
+        "agentteams._bus_db_rows",
         "agentteams._bus_db_schema",
         "agentteams._coord_backend",
         "agentteams._coord_bus",
         "agentteams._coord_team_discovery"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams._bus_db_rows": {
+      "package": "agentteams",
+      "path": "agentteams/_bus_db_rows.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._coord_identity"
       ],
       "external": [],
       "repo_local": []
@@ -9064,6 +9079,10 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams._bus_db",
+      "target": "agentteams._bus_db_rows"
+    },
+    {
+      "source": "agentteams._bus_db",
       "target": "agentteams._bus_db_schema"
     },
     {
@@ -9073,6 +9092,14 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams._bus_db",
       "target": "agentteams._coord_bus"
+    },
+    {
+      "source": "agentteams._bus_db",
+      "target": "agentteams._coord_identity"
+    },
+    {
+      "source": "agentteams._bus_db",
+      "target": "agentteams._coord_notify"
     },
     {
       "source": "agentteams._bus_db",
@@ -9092,6 +9119,10 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams._bus_db_ops",
+      "target": "agentteams._bus_db_rows"
+    },
+    {
+      "source": "agentteams._bus_db_ops",
       "target": "agentteams._bus_db_schema"
     },
     {
@@ -9105,6 +9136,10 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams._bus_db_ops",
       "target": "agentteams._coord_team_discovery"
+    },
+    {
+      "source": "agentteams._bus_db_rows",
+      "target": "agentteams._coord_identity"
     },
     {
       "source": "agentteams._bwrap_survivors",
