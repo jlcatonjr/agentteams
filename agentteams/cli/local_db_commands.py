@@ -46,7 +46,9 @@ def run_hydrate_local_db(manifest: dict[str, Any], output_dir: Path, *, dry_run:
             return 0
         result = index.hydrate(root, index.collect_sources(manifest, output_dir))
     except (OSError, RuntimeError, ValueError, sqlite3.Error) as exc:
-        print(f"  ✗  local.db was not built: {exc}. Queries keep using memory-index.json.", file=sys.stderr)
+        # SQLite's own message can quote a planted row or name, so only the error's name is printed.
+        why = index._sqlite_error_name(exc) if isinstance(exc, sqlite3.Error) else exc
+        print(f"  ✗  local.db was not built: {why}. Queries keep using memory-index.json.", file=sys.stderr)
         return 1
     if result.quarantined:
         print(f"  !  The previous local.db was corrupt. It was set aside as {result.quarantined}, in case handoff "

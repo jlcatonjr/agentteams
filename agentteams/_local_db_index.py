@@ -17,8 +17,11 @@ the database can change the order and the scores of the hits, never their text.
 
 **Staleness is checked on every query, by content.** The set of current source paths must equal the set
 recorded at hydration, and each file's SHA-256 must equal the recorded one. Timestamps are not used. Any
-difference gives a reason instead of hits, and the caller uses the JSON index. A reason never quotes the
-database's text.
+difference gives a reason instead of hits, and the caller uses the JSON index.
+
+**A reason never quotes the database.** Callers print it. Its wording is fixed; a file it names is a current
+source, and a folder it names comes from the project root. Python's and SQLite's own messages can quote a planted
+value or name, so of those only the error's name is used.
 
 **C6.** A file holding an encrypted envelope is recorded by hash only; none of its text is indexed or
 returned. Hits are Tier-6 read content, like every memory-index hit (C-4).
@@ -95,6 +98,15 @@ class SearchResult:
     hits: list[dict[str, Any]] | None
     reason: str | None = None
     hydrated_at: str | None = None
+
+
+class _NotUsable(ValueError):
+    """``local.db`` cannot answer this query. The message becomes the reason, so it must hold no database text."""
+
+
+def _sqlite_error_name(exc: sqlite3.Error) -> str:
+    """SQLite's name for an error (``SQLITE_BUSY``), or the type; never its message, which can quote rows."""
+    return str(getattr(exc, "sqlite_errorname", None) or type(exc).__name__)
 
 
 def local_db_path(root: Path) -> Path:
@@ -351,23 +363,26 @@ def _rescore(conn: sqlite3.Connection, terms: list[str],
 
 
 def _source_document(conn: sqlite3.Connection, current: dict[str, Path], rowid: int) -> dict[str, Any]:
-    """The text of one hit, read from its source file now; ``ValueError`` when it is not the file that was hydrated."""
+    """The text of one hit, read from its source file now; ``_NotUsable`` when it is not the file that was hydrated."""
     row = conn.execute("SELECT rel_path, source_hash FROM fts_sources WHERE doc_id = ?", (rowid,)).fetchone()
     path = current.get(row["rel_path"]) if row is not None else None
     if path is None:
-        raise ValueError("stale: a document it ranks is not a current source")
+        raise _NotUsable("stale: a document it ranks is not a current source")
     rel = row["rel_path"]  # equal to a current source's own path
     digest, text = _read(path)
     if digest != row["source_hash"]:
-        raise ValueError(f"stale: {rel} changed")
+        raise _NotUsable(f"stale: {rel} changed")
     _status, doc = _document(rel, path, text, rowid)
     if doc is None:
-        raise ValueError(f"stale: {rel} has no text to show")
+        raise _NotUsable(f"stale: {rel} has no text to show")
     return doc
 
 
 def _ranked(conn: sqlite3.Connection, current: dict[str, Path], query: str, k: int) -> list[dict[str, Any]]:
-    build_fts_match_query(query)  # C5: the caps apply to the query as given
+    try:
+        build_fts_match_query(query)  # C5: the caps apply to the query as given
+    except ValueError as exc:
+        raise _NotUsable(str(exc)) from exc  # names the cap, and is raised before any row is read
     terms = _query_terms(query)
     match = build_fts_match_query(" ".join(terms), match_any=True)
     if not match:
@@ -430,15 +445,18 @@ def search(root: Path, sources: Callable[[], Iterable[Path]], query: str, *, k: 
                 return SearchResult(None, f"stale: {reason}")
             hits = _ranked(conn, current, query, k)
             stamp = conn.execute("SELECT value FROM fts_meta WHERE key = 'hydrated_at'").fetchone()
-            # Parsed and formatted again, so only a timestamp can come out of this row.
+            # Parsed and formatted again, so only a timestamp can come out of this row; a parse error quotes the
+            # value, and is reported by its type below.
             built = datetime.fromisoformat(stamp["value"]).isoformat().replace("+00:00", "Z")
             return SearchResult(hits, None, built)
     except UnsafeDatabasePathError as exc:
         return SearchResult(None, f"unsafe or unsupported: {exc}")
     except sqlite3.Error as exc:
-        return SearchResult(None, f"unreadable: {exc}")
+        return SearchResult(None, f"unreadable: {_sqlite_error_name(exc)}")
+    except _NotUsable as exc:
+        return SearchResult(None, str(exc))
     except (OSError, ValueError, TypeError, KeyError, ArithmeticError, AttributeError, RecursionError) as exc:
-        return SearchResult(None, f"{exc}" or type(exc).__name__)
+        return SearchResult(None, f"unreadable: {type(exc).__name__}")
 
 
 def project_sources(root: Path) -> list[Path]:

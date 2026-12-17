@@ -212,7 +212,7 @@ def test_odd_errors_are_reasons(project: Path, monkeypatch: pytest.MonkeyPatch, 
         raise error()
 
     monkeypatch.setattr(ldi, "_ranked", fail)
-    assert _search(project) == ldi.SearchResult(None, error.__name__)
+    assert _search(project) == ldi.SearchResult(None, f"unreadable: {error.__name__}")
 
 
 # Planted rows: the database ranks, the files supply the text --------------------------------
@@ -244,14 +244,46 @@ def test_planted_text_is_never_returned(project: Path) -> None:
     assert answer["may_be_stale"] is False and "EVILTEXT" not in repr(answer)
 
 
-def test_planted_metadata_is_not_echoed(project: Path) -> None:
+_REWRITE = "PRAGMA writable_schema = ON"
+_UNDECODABLE = "CAST(x'4556494c54455854ff' AS TEXT)"  # EVILTEXT and a byte that is not UTF-8; SQLite's error quotes it
+
+
+@pytest.mark.parametrize("statements, reason", [
+    (["UPDATE fts_meta SET value = 'EVILTEXT' WHERE key = 'hydrated_at'"], "unreadable: ValueError"),
+    (["UPDATE fts_meta SET value = 'EVILTEXT' WHERE key = 'format'"], "stale: its format is not the current one"),
+    (["UPDATE fts_sources SET source_hash = 'EVILTEXT'"], "stale: CHANGELOG.md changed"),
+    (["UPDATE fts_sources SET length = 'EVILTEXT'"], "unreadable: TypeError"),
+    (["UPDATE fts_sources SET doc_id = 'EVILTEXT' || doc_id"], "unreadable: KeyError"),
+    (["INSERT INTO fts_sources VALUES ('EVILTEXT', 99, 'x', 'indexed', 5)"],
+     "stale: 1 file(s) it holds are no longer sources"),
+    (["CREATE TABLE EVILTEXT (a)"], "unsafe or unsupported: refusing database with an unexpected object: {db}"),
+    (["CREATE VIEW EVILTEXT AS SELECT 1"], "unsafe or unsupported: refusing database containing a view: {db}"),
+    (["CREATE TRIGGER EVILTEXT AFTER INSERT ON fts_meta BEGIN SELECT 1; END"],
+     "unsafe or unsupported: refusing database containing a trigger: {db}"),
+    (["CREATE VIRTUAL TABLE fts_corpus_EVILTEXT USING fts5(a)"],
+     "unsafe or unsupported: refusing database with an object that is not a table: {db}"),
+    ([f"UPDATE fts_meta SET value = {_UNDECODABLE} WHERE key = 'format'"], "unreadable: OperationalError"),
+    ([f"INSERT INTO fts_sources VALUES ({_UNDECODABLE}, 99, 'x', 'indexed', 5)"], "unreadable: OperationalError"),
+    ([_REWRITE, "UPDATE sqlite_master SET name = 'EVILTEXT', sql = 'CREATE TABLE EVILTEXT(' WHERE name = 'fts_meta'"],
+     "unreadable: SQLITE_CORRUPT"),
+], ids=["hydrated_at", "format", "hash", "length", "doc_id", "source", "table", "view", "trigger", "shadow_table",
+        "undecodable_value", "undecodable_path", "malformed_schema"])
+def test_planted_metadata_is_not_echoed(project: Path, capsys: pytest.CaptureFixture[str],
+                                        caplog: pytest.LogCaptureFixture, statements: list[str], reason: str) -> None:
+    """Not in the reason, the CLI's stderr, the MCP server's log, or what ``--hydrate-local-db`` prints."""
+    _json_index(project)
     _hydrate(project)
-    _plant(project, "UPDATE fts_meta SET value = 'EVILTEXT' WHERE key = 'hydrated_at'")
-    assert _search(project).hits is None
-    _hydrate(project)
-    _plant(project, "INSERT INTO fts_sources VALUES ('EVILTEXT', 99, 'x', 'indexed', 5)")
+    _plant(project, *statements)
     result = _search(project)
-    assert result.hits is None and "EVILTEXT" not in (result.reason or "")
+    expected = reason.format(db=ldi.local_db_path(project))
+    assert result == ldi.SearchResult(None, expected)
+    capsys.readouterr()
+    assert _run_query_index(_manifest(project), _out(project), "flux capacitor", 5) == 0
+    assert recall.call("query_index", {"query": "flux capacitor"}, project)["may_be_stale"] is True
+    shown = capsys.readouterr()
+    assert f"local.db not used ({expected})" in shown.err and f"local.db not used ({expected})" in caplog.text
+    local_db_commands.run_hydrate_local_db(_manifest(project), _out(project))
+    assert "EVILTEXT" not in "".join([*shown, *capsys.readouterr(), caplog.text])
 
 
 def test_a_planted_row_cannot_show_an_encrypted_file(project: Path) -> None:
@@ -382,7 +414,7 @@ def test_fts5_missing_is_a_reason(project: Path, monkeypatch: pytest.MonkeyPatch
         raise sqlite3.OperationalError("no such module: fts5")
 
     monkeypatch.setattr(ldi, "_ranked", no_fts5)
-    assert "fts5" in (_search(project).reason or "")
+    assert _search(project).reason == "unreadable: OperationalError"
 
 
 # C3: unsafe paths ----------------------------------------------------------------------------

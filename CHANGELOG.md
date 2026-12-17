@@ -161,7 +161,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Staleness is by content.** Each query compares the current source list and every file's SHA-256 with those recorded
   at hydration. Any difference falls back to JSON with the reason on stderr.
 - **The database only ranks.** A hit's title and snippets are extracted from its source file, from the same bytes that
-  are hashed, so a planted `local.db` cannot supply text.
+  are hashed, so a planted `local.db` cannot supply text. Messages never quote it either: a SQLite or parse error is
+  reported by name only.
 - **Never committable.** Hydration writes nothing unless git confirms that the database, its sidecars and the quarantine
   files are ignored and untracked (`.agentteams/local.db*`). No answer from git is a refusal.
 - **Corrupt databases are kept.** One is renamed to `local.db.corrupt` with its sidecars, since it may hold handoff

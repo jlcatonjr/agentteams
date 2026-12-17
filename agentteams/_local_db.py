@@ -297,20 +297,19 @@ def _check_schema_allowlist(
     prefixes: tuple[tuple[str, str], ...],
     db_path: Path,
 ) -> None:
+    """Refuse any schema object that is not allowed. The messages never name it: its name is the database's text."""
     for row in conn.execute("SELECT type, name, sql FROM sqlite_master").fetchall():
         name = str(row[1])
         kind = _object_kind(str(row[0]), str(row[2] or ""))
         if kind in ("trigger", "view"):
-            raise UnsafeDatabasePathError(f"refusing database containing {kind} {name!r}: {db_path}")
+            raise UnsafeDatabasePathError(f"refusing database containing a {kind}: {db_path}")
         expected = allowed.get(name)
         if expected is None:
             expected = next((k for p, k in prefixes if name.startswith(p)), None)
         if expected is None:
-            raise UnsafeDatabasePathError(f"refusing database with unexpected object {name!r}: {db_path}")
+            raise UnsafeDatabasePathError(f"refusing database with an unexpected object: {db_path}")
         if kind != expected:
-            raise UnsafeDatabasePathError(
-                f"refusing database object {name!r} of kind {kind!r} (expected {expected!r}): {db_path}"
-            )
+            raise UnsafeDatabasePathError(f"refusing database with an object that is not a {expected}: {db_path}")
 
 
 def _check_identity(db_path: Path, expected: tuple[int, int], *, fix_mode: bool) -> None:
