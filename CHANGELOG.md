@@ -6,6 +6,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### security (the coordination daemon's headless worker needs a verified directive)
+
+- **`coord_daemon --fallback-runner` (from #788, unreleased) started an unattended Claude or Codex worker for unsigned
+  bus messages.** It now starts one only when the message's management directive verifies and names this team, the sender
+  is the manager team that directive names, and the directive has uses left. Other messages wait for a live session.
+- The daemon claims the verified message itself; before, a worker could claim a different, unsigned one. The worker has
+  no bus access: it gets the message as input, and a supervisor sends its answer back.
+- The worker runs `claude --restricted` with no inherited settings, hooks, `CLAUDE.md` or MCP servers, read-only file
+  tools confined to its workspace, 40 turns and 15 minutes. It no longer inherits the daemon's environment.
+  `--fallback-runner` takes `auto` or `claude`, no longer a command line, and Codex is no longer offered.
+- The one-per-team and two-in-all limits are file locks held by the running worker's supervisor. Before, a finished
+  worker counted as running until the daemon restarted.
+- **Behaviour change:** `verify_handoff_authority` refuses a directive when the ledger's hash chain is broken or its id
+  occurs more than once. An unreadable ledger is refused instead of raising an error. With `--runner`, the daemon
+  quarantines a message it refuses for these reasons.
+- A bus claim that fails partway, such as on a full disk, returns the message instead of stranding it. A message whose
+  content can never be claimed goes to `quarantine/`, and the next one is claimed.
+- `_coord_runtime` no longer raises `NameError` when it cannot remove a temporary file.
+
 ### fixed (Codex and Grok updates failed beside an older Goose-owned `AGENTS.md`)
 
 - The check that every authorization section ends within Antigravity's 24,000-byte read limit also failed
@@ -27,7 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added / Fixed (resilient coord-daemon wakeup, host-wide Antigravity runtime, and headless fallback — #788)
 
 - **Host-wide Antigravity runtime & project anchoring (`agentteams/_coord_runtime.py`, `agentteams/coord_agy_hook.py`, `agentteams/mcp_servers/coord.py`, `agentteams/_coord_stale_watchdog.py`):** Publishes `0o600` `.agy-runtime.json` (`ls_address` + ephemeral `csrf_token`, cleared on port change) and `team-projects.json` (`project_id`) so `launchd` wakeups survive reboots and workspace restarts.
-- **Provider-agnostic headless fallback runner & error backoff (`agentteams/_coord_fallback_runner.py`, `agentteams/coord_daemon.py`):** Adds `--fallback-runner auto` (least-privilege `--allowedTools` for `mcp__agentteams-coord__*` + `Read,Glob,Grep`, per-team single-flight PID lock, global `max_concurrent=2` cap, C-4 static prompts) and exponential `wakeups.json` error backoff (`30s`–`900s`).
+- **Provider-agnostic headless fallback runner & error backoff (`agentteams/_coord_fallback_runner.py`, `agentteams/coord_daemon.py`):** Adds `--fallback-runner auto` (one worker per team, two in all; see the security entry above) and exponential `wakeups.json` error backoff (`30s`–`900s`).
 
 ### Added / Fixed (coordination bus reliability, two-level agent identity, and template integration — #787)
 
