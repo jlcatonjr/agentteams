@@ -348,6 +348,18 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--hydrate-local-db",
+        action="store_true",
+        dest="hydrate_local_db",
+        help=(
+            "(Re)build .agentteams/local.db, a disposable SQLite full-text copy of the memory "
+            "index's sources (gitignored work summaries included), and exit. Refuses unless git ignores "
+            ".agentteams/local.db*. --query-index and the recall MCP server use it "
+            "while it matches the sources, and references/memory-index.json otherwise. POSIX only. "
+            "With --dry-run it writes nothing."
+        ),
+    )
+    parser.add_argument(
         "--agent-check",
         action="store_true",
         dest="agent_check",
@@ -379,8 +391,9 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="query_index",
         default=None,
         help=(
-            "Query references/memory-index.json and print ranked hits. Read-only: a "
-            "stale index is reported, not rebuilt. Uses another surface's index when "
+            "Query the memory index and print ranked hits: from .agentteams/local.db when it is "
+            "current, else from references/memory-index.json. Read-only: a stale index is reported, "
+            "not rebuilt. Uses another surface's index when "
             "the output directory has none."
         ),
     )

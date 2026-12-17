@@ -586,8 +586,10 @@ def _crafted(tmp_path: Path, name: str, sql: str) -> Path:
 
 
 def test_review_allowlist_parses_virtual_table_module(tmp_path: Path) -> None:
-    db = _crafted(tmp_path, "local.db", 'CREATE VIRTUAL TABLE fts_corpus USING rtree(id, "USING FTS5(", y);')
-    with pytest.raises(UnsafeDatabasePathError, match="virtual:rtree"):
+    sql = 'CREATE VIRTUAL TABLE fts_corpus USING rtree(id, "USING FTS5(", y);'
+    assert _local_db._object_kind("table", sql) == "virtual:rtree"
+    db = _crafted(tmp_path, "local.db", sql)
+    with pytest.raises(UnsafeDatabasePathError, match="expected 'virtual:fts5'"):  # the message omits the planted kind
         _local_db.list_handoff_cards(db)
 
 

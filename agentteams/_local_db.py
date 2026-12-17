@@ -1,7 +1,8 @@
 """_local_db.py — Workspace-local SQLite (WAL + FTS5) store for ``v1.5.0`` Phase 2.
 
 Stores strictly this repository's:
-- ``fts_corpus`` (BM25 full-text search over local docs/memories)
+- ``fts_corpus`` (BM25 full-text search over local docs/memories), with ``fts_docs``,
+  ``fts_sources`` and ``fts_meta`` (written by :mod:`agentteams._local_db_index`)
 - ``handoff_cards`` (compact ~150-token structured intra-team handoff cards)
 - ``conversation_entries`` (local session pointers)
 
@@ -47,6 +48,9 @@ from typing import Any, Callable, Iterator, Mapping
 DEFAULT_LOCAL_DB_REL = Path(".agentteams") / "local.db"
 
 SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
+#: Added to a database's name when :func:`quarantine_database` sets it aside.
+QUARANTINE_SUFFIX = ".corrupt"
+_SQLITE_MAGIC = b"SQLite format 3\x00"
 MAX_FTS_QUERY_LEN = 512
 MAX_FTS_TERMS = 32
 
@@ -68,6 +72,19 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fts_corpus USING fts5(
     title,
     body,
     tokenize='porter unicode61'
+);
+
+CREATE TABLE IF NOT EXISTS fts_sources (
+    rel_path TEXT PRIMARY KEY,
+    doc_id INTEGER,
+    source_hash TEXT NOT NULL,
+    status TEXT NOT NULL,
+    length INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS fts_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS handoff_cards (
@@ -97,6 +114,8 @@ _LOG = logging.getLogger(__name__)
 _LOCAL_ALLOWED_OBJECTS: Mapping[str, str] = {
     "fts_docs": "table",
     "fts_corpus": "virtual:fts5",
+    "fts_sources": "table",
+    "fts_meta": "table",
     "handoff_cards": "table",
     "conversation_entries": "table",
 }
@@ -278,19 +297,20 @@ def _check_schema_allowlist(
     prefixes: tuple[tuple[str, str], ...],
     db_path: Path,
 ) -> None:
+    """Refuse any schema object that is not allowed. The messages never name it: its name is the database's text."""
     for row in conn.execute("SELECT type, name, sql FROM sqlite_master").fetchall():
         name = str(row[1])
         kind = _object_kind(str(row[0]), str(row[2] or ""))
         if kind in ("trigger", "view"):
-            raise UnsafeDatabasePathError(f"refusing database containing {kind} {name!r}: {db_path}")
+            raise UnsafeDatabasePathError(f"refusing database containing a {kind}: {db_path}")
         expected = allowed.get(name)
         if expected is None:
             expected = next((k for p, k in prefixes if name.startswith(p)), None)
         if expected is None:
-            raise UnsafeDatabasePathError(f"refusing database with unexpected object {name!r}: {db_path}")
+            raise UnsafeDatabasePathError(f"refusing database with an unexpected object: {db_path}")
         if kind != expected:
             raise UnsafeDatabasePathError(
-                f"refusing database object {name!r} of kind {kind!r} (expected {expected!r}): {db_path}"
+                f"refusing database with an object of the wrong kind (expected {expected!r}): {db_path}"
             )
 
 
@@ -424,6 +444,114 @@ def secure_connect_readonly(
     return conn
 
 
+def quarantine_path(db_path: Path) -> Path:
+    """Where :func:`quarantine_database` puts a corrupt database.
+
+    Args:
+        db_path: The database path.
+
+    Returns:
+        *db_path* with :data:`QUARANTINE_SUFFIX` added to its name.
+    """
+    return db_path.with_name(db_path.name + QUARANTINE_SUFFIX)
+
+
+def _quarantine_names(db_path: Path) -> list[str]:
+    name = quarantine_path(db_path).name
+    return [name, *(name + suffix for suffix in SIDECAR_SUFFIXES)]
+
+
+def _open_dir(folder: Path) -> int:
+    return os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+
+
+def header_is_damaged(db_path: Path) -> bool:
+    """Whether a database is visibly not SQLite, read without SQLite (which may delete a ``-wal`` it cannot use).
+
+    Args:
+        db_path: The database path.
+
+    Returns:
+        ``True`` for a non-empty file without the SQLite magic, or an empty file beside a non-empty ``-wal``.
+        ``False`` when the database is absent.
+
+    Raises:
+        UnsafeDatabasePathError: If a path, owner or file check fails.
+        OSError: If the file cannot be read.
+    """
+    if not _verify_parent(db_path.parent, create=True) or _verify_file(db_path, fix_mode=True) is None:
+        return False
+    _verify_sidecars(db_path, fix_mode=True)
+    with os.fdopen(os.open(db_path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as fh:
+        head = fh.read(len(_SQLITE_MAGIC))
+    if head:
+        return head != _SQLITE_MAGIC
+    wal = db_path.with_name(db_path.name + "-wal")
+    return os.path.lexists(wal) and os.lstat(wal).st_size > 0
+
+
+def quarantine_database(db_path: Path) -> Path:
+    """Set a corrupt database aside as ``<name>.corrupt``, replacing an earlier quarantine.
+
+    Every sidecar moves with it under the matching name (``<name>.corrupt-wal``), so SQLite still pairs a
+    ``-wal``, which can hold committed rows, with its database if someone recovers it. Files are renamed inside
+    the verified folder: no link is followed, and each keeps mode ``0600``.
+
+    Args:
+        db_path: The corrupt database.
+
+    Returns:
+        The quarantined database's path.
+
+    Raises:
+        UnsafeDatabasePathError: If the folder, the database, a sidecar, or an earlier quarantine file is a
+            symlink, not a regular file, hard-linked or owned by someone else. Nothing is moved then.
+        OSError: If a file cannot be renamed.
+    """
+    _require_posix()
+    _verify_parent(db_path.parent, create=True)
+    old = _quarantine_names(db_path)
+    for name in (db_path.name, *(db_path.name + suffix for suffix in SIDECAR_SUFFIXES), *old):
+        _verify_file(db_path.with_name(name), fix_mode=True)
+    purge_quarantine(db_path)  # all of it: an old -wal must not be paired with the new file
+    fd = _open_dir(db_path.parent)
+    try:
+        for suffix in (*SIDECAR_SUFFIXES, ""):
+            source = db_path.name + suffix
+            if os.path.lexists(db_path.with_name(source)):
+                os.rename(source, quarantine_path(db_path).name + suffix, src_dir_fd=fd, dst_dir_fd=fd)
+    finally:
+        os.close(fd)
+    return quarantine_path(db_path)
+
+
+def purge_quarantine(db_path: Path) -> bool:
+    """Delete a quarantined database and its sidecars, if there are any.
+
+    Args:
+        db_path: The live database path (not the quarantine's).
+
+    Returns:
+        Whether anything was deleted.
+
+    Raises:
+        UnsafeDatabasePathError: If the folder fails a check.
+        OSError: If a file cannot be deleted.
+    """
+    if not _verify_parent(db_path.parent, create=True):
+        return False
+    found = False
+    fd = _open_dir(db_path.parent)
+    try:
+        for name in _quarantine_names(db_path):
+            if os.path.lexists(db_path.with_name(name)):
+                os.unlink(name, dir_fd=fd)  # removes the entry itself, never a link's target
+                found = True
+    finally:
+        os.close(fd)
+    return found
+
+
 def table_exists(conn: sqlite3.Connection, name: str) -> bool:
     """Return whether table *name* exists in the connected database.
 
@@ -528,7 +656,7 @@ def upsert_fts_doc(
         )
 
 
-def build_fts_match_query(query: str) -> str:
+def build_fts_match_query(query: str, *, match_any: bool = False) -> str:
     """Turn free text into an FTS5 ``MATCH`` expression of quoted phrases (implicit AND).
 
     Every whitespace-separated term is wrapped in double quotes (inner quotes doubled), so
@@ -537,6 +665,7 @@ def build_fts_match_query(query: str) -> str:
 
     Args:
         query: Free-text query.
+        match_any: Join the phrases with ``OR``, so a document matching any term is a hit.
 
     Returns:
         The MATCH expression, or ``""`` when the query has no terms.
@@ -554,7 +683,7 @@ def build_fts_match_query(query: str) -> str:
     terms = cleaned.split()
     if len(terms) > MAX_FTS_TERMS:
         raise ValueError(f"query exceeds {MAX_FTS_TERMS} terms")
-    return " ".join('"' + term.replace('"', '""') + '"' for term in terms)
+    return (" OR " if match_any else " ").join('"' + term.replace('"', '""') + '"' for term in terms)
 
 
 def search_fts(db_path: Path, query: str, *, limit: int = 10) -> list[dict[str, Any]]:
@@ -709,14 +838,19 @@ __all__ = [
     "DEFAULT_LOCAL_DB_REL",
     "MAX_FTS_QUERY_LEN",
     "MAX_FTS_TERMS",
+    "QUARANTINE_SUFFIX",
     "SIDECAR_SUFFIXES",
     "UnsafeDatabasePathError",
     "build_fts_match_query",
     "export_memory_json",
+    "header_is_damaged",
     "list_handoff_cards",
     "open_local_db",
     "open_local_db_readonly",
+    "purge_quarantine",
     "put_handoff_card",
+    "quarantine_database",
+    "quarantine_path",
     "search_fts",
     "secure_connect",
     "secure_connect_readonly",

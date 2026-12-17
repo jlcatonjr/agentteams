@@ -680,6 +680,9 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     # bus.db path is safe to open: the C3 ancestor walk (verify_ancestors), owner, symlink, hard-link and mode
     # checks, and the schema allowlist. An unpinned edit could let a swapped folder or a planted trigger through.
     "agentteams/_local_db.py",
+    # _local_db_index (PR-6) keeps a planted local.db from supplying a hit's text, and refuses to write project
+    # text to a file git could commit (verify_git_ignored).
+    "agentteams/_local_db_index.py",
     "agentteams/integrity.py",           # self, so removing an entry is itself detectable
 )
 

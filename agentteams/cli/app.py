@@ -76,18 +76,18 @@ def _deprecated_build_team_entry(argv: list[str] | None = None) -> int:
 def _resolve_retrieval_brief(args: argparse.Namespace) -> None:
     """Fill in ``args.description`` (mutating *args*) for a retrieval command that needs a brief (baseAgent P6).
 
-    Applies to ``--query-index``, ``--refresh-index`` and ``--query-code``. The recall skills run the bare
-    command, and the agents' fenced retrieval text names ``.agentteams/brief.json``, which many instances
-    don't have. With no ``--description``, the project's brief under ``--project`` (else the working directory)
+    Applies to ``--query-index``, ``--refresh-index``, ``--hydrate-local-db`` and ``--query-code``. The recall
+    skills run the bare command, and the agents' fenced retrieval text names ``.agentteams/brief.json``, which many
+    instances don't have. With no ``--description``, the project's brief under ``--project`` (else the working directory)
     is used (:func:`agentteams.memory_index_surfaces.resolve_brief`). A ``--description`` that doesn't exist is
     replaced only for the read-only ``--query-index`` / ``--query-code``: ``--refresh-index`` writes tracked
-    files, so a mistyped brief fails there as before.
+    files and ``--hydrate-local-db`` writes ``local.db``, so a mistyped brief fails there.
     """
     from agentteams.memory_index_surfaces import resolve_brief
 
     if args.description and Path(args.description).is_file():
         return
-    if args.description and getattr(args, "refresh_index", False):
+    if args.description and (getattr(args, "refresh_index", False) or getattr(args, "hydrate_local_db", False)):
         return  # a write: never swap in a brief nobody named
     root = Path(getattr(args, "project", None) or ".").resolve()
     found = resolve_brief(root)
@@ -799,7 +799,7 @@ def _main_dispatch(
     if getattr(args, "sync_project_rules", False):
         from agentteams.cli.post_build import run_sync_project_rules
         return run_sync_project_rules(getattr(args, "project", None), dry_run=bool(getattr(args, "dry_run", False)))
-    if any(getattr(args, flag, None) for flag in ("query_index", "refresh_index", "query_code")):
+    if any(getattr(args, flag, None) for flag in ("query_index", "refresh_index", "query_code", "hydrate_local_db")):
         _resolve_retrieval_brief(args)  # baseAgent P6: the recall skills' bare commands
     if getattr(args, "adopt_only", None):
         from agentteams.cli.adopt_only import resolve_adopt_only_brief

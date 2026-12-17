@@ -359,6 +359,21 @@ Query CLI synchronization behavior:
 - `--refresh-index` rebuilds every surface's copy that exists ([`memory_index_surfaces`](memory-index-surfaces.md)),
   from the same sources, each keeping its framework stamp, and skips surfaces in `frozen_surfaces`.
 
+SQLite copy (`agentteams/_local_db_index.py`, `--hydrate-local-db`):
+
+- A lexical `--query-index` and the recall MCP server's `query_index` are answered from `.agentteams/local.db`
+  when it is present, safe to open and current. With no `local.db`, nothing changes.
+- **Current** means: the same source paths as at hydration, and the same SHA-256 for each file. Timestamps are
+  not used. A stale, corrupt, unsafe or unsupported (non-POSIX, no FTS5) database, or a query over 512
+  characters or 32 terms, falls back to `memory-index.json` with the reason on stderr.
+- The database ranks; the title and snippets of each hit are extracted from its source file during the query, from
+  the same bytes that are hashed, so rows planted in the database cannot supply text.
+- It holds the text of every memory-index source, gitignored ones included, so hydration refuses unless git ignores
+  `.agentteams/local.db*`.
+- Hits have the same fields, and their scores use this module's BM25 formula and confidence thresholds. Ranking
+  can differ, because FTS5 also matches word stems.
+- `strategy="vector"` always uses `memory-index.json`.
+
 Incremental update mode (feature-flagged) — see [`memory_index_incremental`](memory-index-incremental.md):
 
 - Set `AGENTTEAMS_MEMORY_INDEX_INCREMENTAL_SED=1` to enable a reliability-first incremental updater.
