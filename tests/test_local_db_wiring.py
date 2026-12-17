@@ -308,7 +308,8 @@ def test_a_file_changed_after_the_staleness_check_is_not_shown(
 
 
 @pytest.mark.parametrize("damage", [
-    lambda root: ldi.local_db_path(root).write_bytes(b"not a database" * 400), _damage_page])
+    lambda root: ldi.local_db_path(root).write_bytes(b"not a database" * 400), _damage_page,
+    lambda root: os.truncate(ldi.local_db_path(root), ldi.local_db_path(root).stat().st_size // 2)])
 def test_a_corrupt_database_is_set_aside_and_rebuilt(project: Path, damage) -> None:
     _card(project)
     _hydrate(project)

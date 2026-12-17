@@ -218,6 +218,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an encrypted body or envelope is recorded by hash only. C9: non-POSIX hosts use the JSON index.
 - Hydrating sets `.agentteams/` to mode `0700`.
 
+### fixed (SQLite stores: concurrent processes lost rows and crashed)
+
+- **Lost locks (`_local_db.py`, used by `bus.db` and `local.db`).** The file checks opened and closed the live
+  database and its sidecars. Closing any descriptor of a file drops every lock the process holds on it, so SQLite's
+  connections were silently unlocked: with several processes writing, some died with `SIGBUS`, acknowledged rows
+  disappeared, and `local.db` reported "locking protocol". The checks now use `lstat` only, a loose mode is repaired
+  without opening the file, and the header is read through SQLite. Every refusal is kept.
+- **False failures.** A sidecar deleted while it was being checked no longer counts as hard-linked, and several
+  processes may create the same database at once (`FileExistsError`, "database is locked").
+
 ## [1.6.1] - 2026-12-16
 
 Patch release on the `release/1.6` line: backports #760 (Goose re-render widening and hardening preservation) and #773 (F9 per-fence `--shrink-policy=halt` hold-back and retrieval-reference preservation) from dev.

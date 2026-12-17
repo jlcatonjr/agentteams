@@ -47,7 +47,7 @@ from typing import Any
 from agentteams import memory_index as mi
 from agentteams._local_db import (
     DEFAULT_LOCAL_DB_REL, QUARANTINE_SUFFIX, SIDECAR_SUFFIXES, UnsafeDatabasePathError, build_fts_match_query,
-    header_is_damaged, open_local_db, open_local_db_readonly, purge_quarantine, quarantine_database, table_exists,
+    header_is_damaged, is_wal_mode, open_local_db, open_local_db_readonly, purge_quarantine, quarantine_database, table_exists,
     verify_ancestors,
 )
 
@@ -401,12 +401,10 @@ def _ranked(conn: sqlite3.Connection, current: dict[str, Path], query: str, k: i
 
 
 def _needs_sidecars(db_path: Path) -> bool:
-    """True when a read would make SQLite create files: WAL mode (header byte 19) and no ``-wal``/``-shm``."""
-    fd = os.open(db_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
-    with os.fdopen(fd, "rb") as fh:
-        header = fh.read(20)
-    return header[19:20] == b"\x02" and not all(
-        os.path.lexists(db_path.with_name(db_path.name + suffix)) for suffix in ("-wal", "-shm"))
+    """True when a read would make SQLite create files: WAL mode and no ``-wal``/``-shm``."""
+    if all(os.path.lexists(db_path.with_name(db_path.name + suffix)) for suffix in ("-wal", "-shm")):
+        return False
+    return is_wal_mode(db_path)
 
 
 def search(root: Path, sources: Callable[[], Iterable[Path]], query: str, *, k: int = 5) -> SearchResult:
