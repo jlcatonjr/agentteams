@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (`--doctor` catches broken agent stubs; sync refuses to overwrite real bodies with a hub stub)
+
+- **`--doctor` now fails when an agent file is a broken bridge stub** — pointing to itself, to a missing file, to a path
+  outside the project root, or to another stub — or when any file in the canonical hub (`.agentteams/canonical/agents/`)
+  is a stub rather than real instructions (`agentteams/_agent_stub_check.py`, `agentteams/doctor.py`).
+- **Pinned sync (`--sync` and `--sync-init`) now refuses before writing** when any canonical hub agent body is a stub
+  that would overwrite a real (non-stub) agent file on disk (`agentteams/multi_sync.py`).
+
 ### security (the coordination daemon's headless worker needs a verified directive)
 
 - **`coord_daemon --fallback-runner` (from #788, unreleased) started an unattended Claude or Codex worker for unsigned
@@ -307,6 +315,33 @@ Groundwork only: `AGENTTEAMS_COORD_BACKEND=bus-db` is still refused, and the def
 ### fixed (bus claim interruption handling and quarantine notification — #818)
 
 - `claim_specific_message` (`agentteams/_coord_bus.py`) now returns a claimed bus message to `new/` on any interruption (including `KeyboardInterrupt` or unexpected errors) via a `settled`/`finally` guard with `os.path.lexists`, preserves the original error if quarantine fails after moving the file, quarantines `RecursionError` payloads alongside `ValueError`, and refreshes notifications via `_coord_notify.refresh_quietly` after quarantining an unusable message. Also clarified retry-exhaustion wording in `docs_src/api-reference/coord-daemon.md` and `agentteams/_coord_fallback_runner.py`.
+
+### added (`bus.db` as a primary store: built, not yet selectable)
+
+`AGENTTEAMS_COORD_BACKEND=bus-db` is still refused. Its store, drain and rollback are built and tested, but several
+readers still list Maildir directly and would miss its messages, so a later release (PR-5c) routes them through the
+storage seam first and only then makes it selectable: the daemon's `--runner` dispatch, its idle-session wake-ups,
+its turn-count dead-letter, the fleet status, the dashboard and the stale-session watchdog. The refusal now says this.
+Nothing changes in `maildir` or `dual` mode: the daemon drains nothing and creates no `bus.db`, and the Maildir
+watermark never opens `bus.db`.
+
+- **The store (`_coord_busdb_backend.py`).** Claims, acks, nacks and renewals check the claimer as Maildir does
+  (`agent`, `instance_id`, `force`). An ack reply is encrypted under the same settings as a Maildir message, so
+  `bus.db` holds only its ciphertext. The sender is always the bound team (C1); it is refused under the `exclusive`
+  profile (C8) and runs on POSIX only (C9).
+- **Peers that still use Maildir (`_bus_db_transfer.py`).** Once `bus-db` is on, the daemon moves messages delivered
+  to a team's Maildir `new/` into `bus.db` at startup and on every tick, keeping every field (`attempt` too); a crash
+  midway, or two daemons at once, stores each message once. The watermark then counts both stores once, and the
+  daemon's `--fallback-runner` worker serves `bus.db` messages.
+- **Rollback.** `export_maildir` writes every pending and claimed message back to Maildir, ciphertext unchanged, and
+  a second run changes nothing. It gets a command with PR-5c: until then there is no primary `bus.db` to roll back.
+- **Fixes in `bus.db`.** A dead-lettered message no longer sends a bounce to `coord-watchdog`. An ack no longer writes
+  its outcome into the message's `status`, which is part of the encrypted message's bound data. The drain no longer
+  resets `attempt`, and it leaves a file addressed to another team where it is instead of readdressing it.
+  `backend_diff` also compares `to_instance`, `from_instance` and `claimed_by`.
+- **Watermark removal.** When a watermark refresh fails, the stale file is now removed only through a verified notify
+  folder (ancestors checked, the folder opened without following a symlink, the unlink relative to it). Before, a
+  symlinked notify folder or ancestor could have the removal land outside it.
 
 ### fixed (local.db follow-ups from the review of #815)
 
