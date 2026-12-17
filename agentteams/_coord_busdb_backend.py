@@ -1,8 +1,7 @@
 """_coord_busdb_backend.py — the ``bus-db`` coordination backend (Phase 2, PR-5b).
 
 ``AGENTTEAMS_COORD_BACKEND=bus-db`` makes ``bus.db`` (beside the Maildir bus, so
-``~/.agentteams/bus.db``) the primary store. It is built but not selectable until PR-5c (see
-:mod:`agentteams._coord_backend`); the default stays ``maildir``.
+``~/.agentteams/bus.db``) the primary store (opt-in selectable; the default stays ``maildir``).
 :class:`BusDbBackend` offers every method :class:`agentteams._coord_backend.MaildirBackend` has,
 with the same arguments and the same meaning:
 
@@ -351,6 +350,30 @@ class BusDbBackend(_WaitMixin):
             dest = _bus_db_transfer.quarantine_row(self.bus_dir, self.db_path, team=self.team, msg_id=msg_path.stem,
                                                  notify_dir=self.notify_dir)
         return dest
+
+    def dead_letter(self, msg_path: Path, *, reason: str) -> dict[str, Any] | None:
+        """Move a pending ``new`` message to ``dlq`` in ``bus.db`` and bounce it to its sender.
+
+        An undrained peer file in Maildir ``new/`` is drained into ``bus.db`` first.
+
+        Args:
+            msg_path: ``<bus_dir>/<team>/new/<id>.json``.
+            reason: Non-empty dead-letter reason.
+
+        Returns:
+            ``{"bounced_to", "bounce_msg_id"}`` when a bounce was enqueued, or None.
+
+        Raises:
+            ValueError: If *msg_path* is not in the team's ``new/`` or is a symlink.
+        """
+        from agentteams import _bus_db_ops
+
+        msg_id = msg_path.stem
+        if self._undrained(msg_path):
+            msg_id = _bus_db_ops.drain_one(self.bus_dir, self.db_path, team=self.team, msg_file=msg_path,
+                                           notify_dir=self.notify_dir)[1] or msg_id
+        return _bus_db_ops.dead_letter_new_bus_db(self.db_path, team=self.team, msg_id=msg_id, reason=reason,
+                                                  notify_dir=self.notify_dir)
 
     def get(self, msg_id: str, bucket: str) -> dict[str, Any] | None:
         """Return the bound team's message *msg_id* in state *bucket*, or None.

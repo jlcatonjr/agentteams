@@ -6,6 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (`AGENTTEAMS_COORD_BACKEND=bus-db` opt-in primary store enabled; all 6 coordination readers routed through backend)
+
+- **Opt-in `AGENTTEAMS_COORD_BACKEND=bus-db` is now selectable** (default remains `maildir`): removed `"bus-db"` from
+  `_NOT_ENABLED` in `agentteams/_coord_backend.py` and removed the temporary PR-5b limitation warning in
+  `agentteams/_bus_db_transfer.py`.
+- **Routed all six remaining Maildir-only readers through `CoordBackend`**:
+  - Daemon `--runner` dispatch (`agentteams/_coord_dispatch.py`, `agentteams/coord_daemon.py`)
+  - Idle wake-ups (`agentteams/coord_daemon.py`)
+  - Turn-count dead-letter via `backend.dead_letter` (`agentteams/_bus_db_ops.py`, `agentteams/_coord_backend.py`,
+    `agentteams/_coord_busdb_backend.py`, `agentteams/_coord_dual.py`, `agentteams/coord_daemon.py`)
+  - Fleet status & `watch_inbox` (`agentteams/_coord_fleet.py`)
+  - Fleet Queue Dashboard (`agentteams/coord_dashboard.py`)
+  - Stale-session watchdog (`agentteams/_coord_stale_watchdog.py`)
+- **Re-exposed `export-maildir` rollback CLI**: `python -m agentteams.coord export-maildir` and
+  `agentteams --coord-export-maildir` (`agentteams/_bus_db_transfer.py`, `agentteams/coord.py`,
+  `agentteams/cli/parser.py`, `agentteams/cli/app.py`, `docs_src/cli-reference.md`, `agentteams.1`).
+
 ### fixed (`--doctor` catches broken agent stubs; sync refuses to overwrite real bodies with a hub stub)
 
 - **`--doctor` now fails when an agent file is a broken bridge stub** — pointing to itself, to a missing file, to a path

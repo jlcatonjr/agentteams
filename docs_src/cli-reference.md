@@ -2806,6 +2806,10 @@ Display a single-table fleet dashboard across `~/.agentteams/bus/*/` showing `ne
 
 Compare the Maildir bus (`~/.agentteams/bus/`) with its `bus.db` mirror, written when `AGENTTEAMS_COORD_BACKEND=dual`, by message id, state and every Protocol v2 field. Read-only: `bus.db` is opened `mode=ro` and never created. `--team-id ID` limits it to one team; `--json` prints the report as JSON. Exits `0` when they match, `1` when they differ (each differing id is named, with `missing-in-bus-db`, `missing-in-maildir` or `mismatch` and the fields that differ), and `2` when the comparison cannot run, for example under the `exclusive` profile. A `done` message that the purge removed from `bus.db` is counted as `purged_done`, not as a difference. Same as `python -m agentteams.coord backend-diff` ([`coord`](api-reference/coord.md)).
 
+### `--coord-export-maildir`
+
+Export pending (`new`) and claimed (`cur`) messages from `bus.db` back to the Maildir bus (`~/.agentteams/bus/`) as the rollback path from `AGENTTEAMS_COORD_BACKEND=bus-db`. Read-only on `bus.db` (opened `mode=ro`), idempotent, and preserves encryption blocks unchanged. `--team-id ID` limits it to one team; `--json` prints the report as JSON. Exits `0` when every message is in Maildir, `1` when any id conflicts with another live Maildir bucket (`new`, `cur`, `dlq`, `quarantine`), and `2` when the export cannot run (for example under the `exclusive` profile, C8). Same as `python -m agentteams.coord export-maildir` ([`coord`](api-reference/coord.md)).
+
 ### `--coord-dashboard`
 
 Start the local loopback-only `agentteams-coord` Fleet Queue Dashboard HTTP server ([`coord_dashboard`](api-reference/coord-dashboard.md)) with active/last-used allowlisted IDE workspace focusing and open it in the default browser.

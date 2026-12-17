@@ -21,14 +21,8 @@ _PAST = "2026-12-01T00:00:00Z"
 
 
 # ---------------------------------------------------------------------------
-# Selection: maildir by default, dual selectable (PR-3), bus-db built (PR-5b) but refused until PR-5c
+# Selection: maildir by default, dual (PR-3) and bus-db (PR-5c) opt-in selectable
 # ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def bus_db_selectable(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Test only: stands in for PR-5c, which takes bus-db out of ``_NOT_ENABLED``. No variable or flag does this."""
-    monkeypatch.setattr(_coord_backend, "_NOT_ENABLED", {})
 
 
 def test_default_backend_is_maildir(tmp_path: Path) -> None:
@@ -45,41 +39,41 @@ def test_dual_is_selectable(tmp_path: Path, value: str) -> None:
 
 
 @pytest.mark.parametrize("value", ["bus-db", " BUS-DB "])
-def test_bus_db_is_refused_and_says_why(tmp_path: Path, value: str) -> None:
+def test_not_enabled_gate_refuses_gated_backend(tmp_path: Path, value: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_coord_backend, "_NOT_ENABLED", {"bus-db": "test-gate"})
     env = {"AGENTTEAMS_COORD_BACKEND": value}
     for call in (lambda: _coord_backend.selected_backend_name(env),
                  lambda: _coord_backend.get_backend(tmp_path / "bus", "alpha", environ=env)):
         with pytest.raises(_coord_backend.BackendNotEnabledError) as info:
             call()
-        message = str(info.value)
-        assert "is not selectable yet, because" in message and "PR-5c" in message
-        for reader in ("--runner dispatch", "wake-ups", "dead-letter", "fleet status", "dashboard", "stale watchdog"):
-            assert reader in message
+        assert "is not selectable yet, because" in str(info.value) and "test-gate" in str(info.value)
     assert not _coord_backend.bus_db_primary_selected(env)
     assert not (tmp_path / "bus.db").exists() and not (tmp_path / "bus").exists()
-    assert _coord_backend.DEFAULT_BACKEND == "maildir"
 
 
 @pytest.mark.parametrize("value", ["bus-db", " BUS-DB "])
-def test_once_selectable_bus_db_gets_the_bus_notify_folder(tmp_path: Path, value: str, bus_db_selectable: None) -> None:
+def test_bus_db_is_selectable_and_gets_the_bus_notify_folder(tmp_path: Path, value: str) -> None:
     from agentteams._coord_notify import notify_dir_for
 
-    assert _coord_backend.bus_db_primary_selected({"AGENTTEAMS_COORD_BACKEND": value})
-    backend = _coord_backend.get_backend(tmp_path / "bus", "alpha", environ={"AGENTTEAMS_COORD_BACKEND": value})
+    env = {"AGENTTEAMS_COORD_BACKEND": value}
+    assert _coord_backend.selected_backend_name(env) == "bus-db"
+    assert _coord_backend.bus_db_primary_selected(env)
+    assert _coord_backend.DEFAULT_BACKEND == "maildir"
+    backend = _coord_backend.get_backend(tmp_path / "bus", "alpha", environ=env)
     assert isinstance(backend, BusDbBackend) and backend.name == "bus-db"
     assert backend.db_path == tmp_path / "bus.db" and backend.bus_dir == tmp_path / "bus"
     assert backend.notify_dir == notify_dir_for(tmp_path / "bus")
 
 
 @pytest.mark.parametrize("mode", ["dual", "bus-db"])
-def test_c8_bus_db_modes_are_refused_under_exclusive(tmp_path: Path, mode: str, bus_db_selectable: None) -> None:
+def test_c8_bus_db_modes_are_refused_under_exclusive(tmp_path: Path, mode: str) -> None:
     env = {"AGENTTEAMS_COORD_BACKEND": mode, "AGENTTEAMS_COORD_EXCLUSIVE": "1"}
     with pytest.raises(_coord_backend.ExclusiveProfileError, match="C8"):
         _coord_backend.get_backend(tmp_path / "bus", "alpha", environ=env)
     assert not (tmp_path / "bus.db").exists()
 
 
-def test_c9_bus_db_is_posix_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bus_db_selectable: None) -> None:
+def test_c9_bus_db_is_posix_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def not_posix() -> None:
         raise _local_db.UnsafeDatabasePathError("cannot verify database ownership or symlinks on this platform")
 
@@ -130,12 +124,12 @@ def make(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Mon
             return backend
 
         return dual
-    from agentteams._coord_dual import default_bus_db_path
-    from agentteams._coord_notify import notify_dir_for
+    monkeypatch.setenv("AGENTTEAMS_COORD_BACKEND", "bus-db")
 
-    def bus_db(team: str) -> CoordBackend:  # built directly: bus-db cannot be selected until PR-5c
-        bus = store / "bus"
-        return BusDbBackend(default_bus_db_path(bus), team, notify_dir=notify_dir_for(bus), bus_dir=bus)
+    def bus_db(team: str) -> CoordBackend:
+        backend = _coord_backend.get_backend(store / "bus", team)
+        assert isinstance(backend, BusDbBackend)
+        return backend
 
     return bus_db
 
@@ -520,10 +514,11 @@ def test_the_daemon_drains_nothing_and_creates_no_bus_db_outside_bus_db(
     assert _bus_db_transfer.drain_tick(bus, ["alpha"]) == []
 
 
-def test_a_bus_db_setting_reaches_no_bus_db_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_gated_backend_reaches_no_bus_db_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from agentteams import _bus_db_transfer, _coord_bus, coord_daemon
 
     monkeypatch.delenv("AGENTTEAMS_COORD_EXCLUSIVE", raising=False)
+    monkeypatch.setattr(_coord_backend, "_NOT_ENABLED", {"bus-db": "test-gate"})
     store = tmp_path / "store"
     store.mkdir(mode=0o700)
     bus, root = store / "bus", store / "ws"
@@ -532,7 +527,7 @@ def test_a_bus_db_setting_reaches_no_bus_db_path(tmp_path: Path, monkeypatch: py
     monkeypatch.setenv("AGENTTEAMS_COORD_BACKEND", "bus-db")
     assert _bus_db_transfer.drain_tick(bus, ["alpha"]) == []
     assert [p for p, _ in _coord_backend.inbox_pairs(bus, "alpha")] == [path]
-    with pytest.raises(_coord_backend.BackendNotEnabledError):  # as before PR-5b
+    with pytest.raises(_coord_backend.BackendNotEnabledError):
         coord_daemon.poll_once(bus, {"alpha": root}, dry_run=False)
     assert path.is_file() and not (store / "bus.db").exists()
 
