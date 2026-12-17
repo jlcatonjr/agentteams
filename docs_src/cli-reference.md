@@ -2400,6 +2400,7 @@ With `--sync-agent-docs --apply`: also write `.claude/agents` targets. Each diff
 needs a y/N answer; "no" leaves the target staged. The flag is refused (exit 2) unless stdin and
 stdout are a terminal and `CLAUDECODE` is unset, so it cannot run from an agent shell or a unit.
 Run it in your own terminal. This is the operator review step; the installed unit never passes it.
+`--include` is accepted as a short form (a hidden alias, so it does not clash with `--include-prev-digest`).
 
 ### `--restore-removed`
 

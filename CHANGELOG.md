@@ -267,6 +267,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Retired `runtime-handoffs.json` wording (review of #804).** With `--no-backup`, the `--update` notice also says
   that later updates keep the file, since that run's build log no longer records it. The handoff-sidecar page
   names the folders checked for a symlink instead of saying no part of the path may be one.
+- **`--include` means `--include-claude` again.** Since `--include-prev-digest` (#765) argparse refused it as
+  ambiguous on every Python version; it is now a hidden alias. CI missed it because `tests/test_key_retirement.py`
+  is skipped without the `signing` extra, so the check also lives in `tests/test_agent_doc_sync.py`.
 
 ## [1.6.1] - 2026-12-16
 
