@@ -262,6 +262,10 @@ class GrokAdapter(ClaudeAdapter):
         """Return ``"grok"``."""
         return "grok"
 
+    def handoff_delivery_mode(self) -> str:
+        """Return ``"manifest"``: pinned here, so Claude's ``"none"`` is not inherited."""
+        return "manifest"
+
     def render_agent_file(self, content: str, agent_slug: str, manifest: dict[str, Any]) -> str:
         """Produce a Grok Build custom agent from canonical template content.
 

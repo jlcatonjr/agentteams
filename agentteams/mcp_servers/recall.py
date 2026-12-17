@@ -4,16 +4,23 @@ For agents with no shell (Goose readers, Codex read-only agents) that need what 
 ``--query-code`` give. Like ``--query-index`` (read-only since 2026-11-02), and unlike ``--query-code``, whose
 gitignored cache refreshes itself, this server **never refreshes a stale index**. It reads the existing files and returns each result set with the
 index's build time, so the caller can ask the orchestrator to refresh.
+
+``query_index`` is answered from ``.agentteams/local.db`` when that database is current
+(:mod:`agentteams._local_db_index`; read-only, never hydrated here), and from ``memory-index.json`` otherwise.
 """
 
 from __future__ import annotations
 
 import json
+import logging
+import os
 from pathlib import Path
 from typing import Any
 
 from agentteams.mcp_servers._stdio import ToolError
 from agentteams.memory_index import RETRIEVAL_CONTENT_AUTHORITY as CONTENT_AUTHORITY
+
+_LOG = logging.getLogger(__name__)
 
 SERVER_NAME = "agentteams-recall"
 #: Where a team's ``references/`` may live, relative to the project root, in the order searched.
@@ -136,6 +143,25 @@ def _load_memory_index(root: Path, path: Path) -> Any:
     return data
 
 
+def _local_db_answer(root: Path, query: str, k: int) -> dict[str, Any] | None:
+    """The ``query_index`` answer from a current ``local.db``, or ``None`` to use ``memory-index.json``."""
+    if not os.path.lexists(root / ".agentteams" / "local.db"):
+        return None
+    try:
+        from agentteams._local_db_index import project_sources, search
+    except ImportError as exc:  # a Python built without sqlite3
+        _LOG.warning("local.db not used (%s); querying memory-index.json", exc)
+        return None
+    result = search(root, lambda: project_sources(root), query, k=k)
+    if result.hits is None:
+        if result.reason:
+            _LOG.warning("local.db not used (%s); querying memory-index.json", result.reason)
+        return None
+    # Every source was compared with the database by content during this call, so nothing is stale.
+    return {"built_at": result.hydrated_at, "may_be_stale": False,
+            "content_authority": CONTENT_AUTHORITY, "hits": [_hit(h) for h in result.hits]}
+
+
 def _code_partitions(root: Path, team: Path) -> dict[str, Any]:
     cache = team / CODE_INDEX_DIR
     manifest = _load(root, cache / "manifest.json", "code-index.schema.json", "code index")
@@ -169,12 +195,16 @@ def call(name: str, arguments: dict[str, Any], root: Path) -> Any:
     Returns:
         ``{"built_at", "may_be_stale", "content_authority", "hits"}``; paths in hits are as the
         index stores them (project-relative). ``content_authority`` labels every hit Tier-6 (C-4).
+        ``may_be_stale`` is ``False`` only for an answer from ``local.db``, which is checked per query.
 
     Raises:
         ToolError: Bad arguments, or no index to read.
     """
     query, k = _args(arguments)
     if name == "query_index":
+        answer = _local_db_answer(root, query, k)
+        if answer is not None:
+            return answer
         from agentteams.memory_index import query_index
 
         index = _load_memory_index(root, _team_dir(root, MEMORY_INDEX) / MEMORY_INDEX)

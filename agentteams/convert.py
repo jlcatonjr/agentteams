@@ -229,6 +229,9 @@ def convert_team(
     from agentteams.wasm_enforcement import add_projection_notice  # WASM plan P13 (D2): never a silent claim
 
     add_projection_notice(result.notices, target_framework, (source_dir, target_dir), description)
+    from agentteams.handoff_sidecar import convert_loss_notices
+
+    result.notices += convert_loss_notices(source_dir, len(team_slugs), target_framework)
     return result
 
 

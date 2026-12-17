@@ -249,10 +249,11 @@ import os  # noqa: E402
 import pytest  # noqa: E402
 
 
-@pytest.mark.parametrize("surface", [".codex/agents", ".goose/recipes", ".grok/agents", ".agents"])
+@pytest.mark.parametrize("surface", [".codex/agents", ".goose/recipes", ".grok/agents", ".agents", ".agents/agents",
+                                     ".agentteams-wasm/agents"])
 def test_a_halt_in_another_team_dir_binds_a_new_exemption(tmp_path, stub_ed25519, surface) -> None:
-    """Every surface binds: the TEAM_AGENT_GLOBS dirs, and .agents, which only _surface_dirs adds (TEAM_DIRS is unioned
-    in too, so a future team dir listed only there also binds)."""
+    """Every surface binds: the TEAM_AGENT_GLOBS dirs and clearance_binding.EXTRA_TEAM_DIRS (carveouts.TEAM_DIRS is
+    unioned in too, so a future team dir listed only there also binds)."""
     canonical, other = _canonical(tmp_path), _native(tmp_path, surface)
     log = _log(canonical, _row(_ACTION))
     _log(other, _row(_ACTION, verdict="HALT", stamp="2026-11-02"))
@@ -355,3 +356,52 @@ def test_the_workaround_needs_the_halt_and_its_retraction_in_the_canonical_log(t
     _log(both, _row("s10-cooldown-exempt", verdict="HALT", stamp="2026-11-04"),
          _retraction("s10-cooldown-exempt", stamp="2026-11-05"))
     assert gate.authorized_exempt_repos(both, [_REPO], consume=True, now=_T0 + timedelta(days=2)) == []
+
+
+# --- every generated team dir resolves to its project and its HALTs bind (C-2) --------------------------------------
+
+
+def _adapter_dirs() -> list[str]:
+    from pathlib import Path
+
+    from agentteams.frameworks.registry import FRAMEWORK_IDS, agents_dir_for
+
+    return sorted({agents_dir_for(fid, Path("/p")).relative_to("/p").as_posix() for fid in FRAMEWORK_IDS})
+
+
+@pytest.mark.parametrize("surface", _adapter_dirs())
+def test_every_adapters_team_dir_is_scanned_and_finds_its_project(tmp_path, surface) -> None:
+    """A framework added to the registry without a place in the HALT scan fails here."""
+    from agentteams.cli.clearance_binding import canonical_team_dirs
+
+    team = tmp_path / surface
+    team.mkdir(parents=True)
+    assert surface in canonical_team_dirs()
+    assert team in gate._surface_dirs(tmp_path)
+    assert gate._project_root_of(team) == tmp_path.resolve()
+
+
+def test_an_antigravity_render_is_bound_by_the_canonical_governance(tmp_path, stub_ed25519) -> None:
+    """It may not count as an ungoverned workspace of its own, exempted by the brief alone."""
+    canonical, native = _canonical(tmp_path), _native(tmp_path, ".agents/agents")
+    assert gate.governance_team_dir(native) == canonical
+    assert gate.authorized_exempt_repos(native, [_REPO], consume=True, now=_T0) == []
+    log = _log(canonical, _row(_ACTION))
+    assert gate.authorized_exempt_repos(native, [_REPO], consume=True, now=_T0) == [_REPO]
+    assert "yes" in log.read_text()                           # spent once, in the canonical log
+    assert [e["action"] for e in _registry(canonical)] == [_ACTION]
+    assert not (native / er.EXCEPTION_REGISTRY_REL).exists()  # nothing is written to the surface's own dir
+
+
+def test_the_merge_and_toolchain_verbs_resolve_an_antigravity_team(tmp_path) -> None:
+    import argparse
+
+    from agentteams.cli.toolchain_group_commands import _resolve
+
+    canonical, native = _canonical(tmp_path), _native(tmp_path, ".agents/agents")
+    args = argparse.Namespace(output=str(native), project=None, description=None, framework="antigravity")
+    resolved = _resolve(args)
+    assert resolved is not None
+    team_dir, root, governance, halt_dirs = resolved
+    assert (root, governance.resolve()) == (tmp_path.resolve(), canonical.resolve())
+    assert {native.resolve(), canonical.resolve()} <= {d.resolve() for d in halt_dirs}
