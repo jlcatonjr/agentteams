@@ -1,0 +1,8 @@
+{
+  "patch_id": "e8c3f2779339ee50a7ad54e34b6cf83327ffb136",
+  "commit": "5f9c6ab63950c0e99081c96803ee2b2360951c8e",
+  "subject": "docs(coord): add Rule S-2 reply to baseagent obsidian landing handoff",
+  "impact": "1 structural added",
+  "note": "Cross-repo Rule S-2 reply artifact only; no Python API or CLI surface changed.",
+  "recorded_at": "2026-12-17T19:32:21Z"
+}

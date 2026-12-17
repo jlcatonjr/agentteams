@@ -1,0 +1,807 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Teams Module — Governed AI Agent Teams</title>
+<meta name="description" content="agentteams: generate a complete, governed AI agent team from one description file. Interactive team topology simulator, C-1..C-5 constitutional gate sandbox, CLI & API browser, and ResearchTeam ecosystem integration.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2309090b'/%3E%3Ccircle cx='8' cy='8' r='4' fill='%23f59e0b'/%3E%3C/svg%3E">
+<style>
+/* agentteams Unified Landing Page — Obsidian Signal (WCAG 2.2 AA, zero external requests) */
+:root {
+  color-scheme: dark;
+  --bg: #050506;
+  --bg-elev: #0b0b0d;
+  --bg-panel: #101013;
+  --bg-hover: #18181d;
+  --border: rgba(255, 255, 255, 0.10);
+  --border-strong: rgba(255, 255, 255, 0.22);
+  --text: #fafafa;
+  --text-2: #b4b4bc;
+  --muted: #94949f;
+  --primary-bg: #ffffff;
+  --primary-ink: #09090b;
+  --accent: #f59e0b;
+  --accent-soft: rgba(245, 158, 11, 0.12);
+  --ok: #34d399;
+  --ok-soft: rgba(52, 211, 153, 0.12);
+  --err: #fb7185;
+  --err-soft: rgba(251, 113, 133, 0.12);
+  --warn: #fbbf24;
+  --warn-soft: rgba(251, 191, 36, 0.10);
+  --code-bg: #08080a;
+  --tip-bg: #18181d;
+  --tip-ink: #fafafa;
+  --tip-accent: #fbbf24;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #fafafa;
+  --bg-elev: #ffffff;
+  --bg-panel: #ffffff;
+  --bg-hover: #f2f2f4;
+  --border: rgba(9, 9, 11, 0.11);
+  --border-strong: rgba(9, 9, 11, 0.28);
+  --text: #09090b;
+  --text-2: #3f3f46;
+  --muted: #52525b;
+  --primary-bg: #09090b;
+  --primary-ink: #ffffff;
+  --accent: #b45309;
+  --accent-soft: rgba(180, 83, 9, 0.09);
+  --ok: #047857;
+  --ok-soft: rgba(4, 120, 87, 0.09);
+  --err: #be123c;
+  --err-soft: rgba(190, 18, 60, 0.09);
+  --warn: #92400e;
+  --warn-soft: rgba(146, 64, 14, 0.09);
+  --code-bg: #f4f4f6;
+  --tip-bg: #09090b;
+  --tip-ink: #fafafa;
+  --tip-accent: #fbbf24;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+a { color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+a:hover { text-decoration-color: var(--text); }
+code, pre, .mono { font-family: var(--mono); font-size: 0.86em; }
+code { background: var(--code-bg); padding: 0.1em 0.35em; border-radius: 4px; border: 1px solid var(--border); overflow-wrap: anywhere; }
+pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px; padding: 0.95rem 1.05rem; overflow-x: auto; margin: 0; line-height: 1.55; }
+pre code { background: none; border: 0; padding: 0; overflow-wrap: normal; }
+dfn { font-style: normal; border-bottom: 1.5px dotted var(--accent); cursor: help; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 12px; top: 12px; z-index: 200; background: var(--primary-bg); color: var(--primary-ink); padding: 8px 14px; border-radius: 999px; font-weight: 700; text-decoration: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+
+.topbar {
+  position: sticky; top: 0; z-index: 50;
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border);
+}
+.topbar-inner {
+  max-width: 1320px; margin: 0 auto; padding: 0.72rem 1.25rem;
+  display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap;
+}
+.brand { display: flex; align-items: center; gap: 0.6rem; color: var(--text); text-decoration: none; }
+.brand-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent); }
+.brand strong { font-size: 1rem; font-weight: 600; letter-spacing: -0.02em; }
+.meta-tag { font: 500 0.72rem/1 var(--mono); letter-spacing: 0.06em; color: var(--muted); text-transform: uppercase; }
+.v-sep { width: 1px; height: 14px; background: var(--border-strong); display: inline-block; }
+
+.mode-nav { display: flex; gap: 0.15rem; margin-left: auto; flex-wrap: wrap; }
+.mode-nav button {
+  background: transparent; border: 1px solid transparent; color: var(--muted);
+  padding: 0.42rem 0.82rem; border-radius: 999px; font: 500 0.84rem/1 var(--sans); cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.mode-nav button:hover { color: var(--text); }
+.mode-nav button[aria-current="page"] { color: var(--text); border-color: var(--border-strong); background: var(--bg-hover); }
+
+.top-actions { display: flex; align-items: center; gap: 0.45rem; }
+.pill-ctl {
+  background: transparent; border: 1px solid var(--border-strong); color: var(--text-2);
+  padding: 0.38rem 0.76rem; border-radius: 999px; font: 500 0.78rem/1 var(--mono); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 0.4rem; text-decoration: none;
+}
+.pill-ctl:hover { border-color: var(--text); color: var(--text); text-decoration: none; }
+
+.wrap { max-width: 1320px; margin: 0 auto; padding: 1.5rem 1.25rem 5rem; }
+.global-alert { background: var(--err-soft); border: 1px solid var(--err); color: var(--err); padding: 0.75rem 1rem; border-radius: 10px; margin-bottom: 1.25rem; font-size: 0.88rem; }
+
+.hero {
+  position: relative;
+  display: grid; grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr); gap: 2.75rem; align-items: start;
+  padding: 2rem 0 3rem; border-bottom: 1px solid var(--border);
+}
+.hero::after {
+  content: ""; position: absolute; right: -4%; top: -8%; width: 500px; height: 400px; pointer-events: none; z-index: 0;
+  background: radial-gradient(ellipse at center, rgba(245, 158, 11, 0.11) 0%, rgba(245, 158, 11, 0) 68%);
+}
+:root[data-theme="light"] .hero::after { opacity: 0.45; }
+.hero > *, .grid-2 > *, .grid-3 > *, .bento-3 > *, .models-layout > *, .api-grid > * { min-width: 0; }
+.hero > * { position: relative; z-index: 1; }
+
+.meta-label { font: 500 0.72rem/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); display: block; margin-bottom: 0.8rem; }
+.hero h1 { font-size: clamp(2.15rem, 4.2vw, 3.45rem); font-weight: 600; line-height: 1.05; letter-spacing: -0.04em; margin: 0 0 1.05rem; }
+.hero .lede { font-size: 1.03rem; color: var(--text-2); max-width: 54ch; margin: 0 0 1.4rem; line-height: 1.6; }
+
+.hero-cta { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 1.35rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.6rem 1.15rem;
+  border-radius: 999px; font: 500 0.86rem/1 var(--sans); border: 1px solid var(--border-strong);
+  background: transparent; color: var(--text); cursor: pointer; text-decoration: none;
+}
+.btn:hover { background: var(--bg-hover); border-color: var(--text); text-decoration: none; }
+.btn.primary { background: var(--primary-bg); color: var(--primary-ink); border-color: var(--primary-bg); font-weight: 600; }
+.btn.primary:hover { filter: brightness(0.92); }
+.btn.sm { padding: 0.4rem 0.82rem; font-size: 0.8rem; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.install-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.65rem;
+  background: var(--bg-elev); border: 1px solid var(--border); border-radius: 10px;
+  padding: 0.55rem 0.75rem; margin-bottom: 1.35rem; max-width: 100%;
+}
+.install-code { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.install-bar code { border: 0; background: none; padding: 0; font-size: 0.79rem; color: var(--text); white-space: nowrap; }
+.install-bar .btn { flex-shrink: 0; }
+.install-bar .prompt { color: var(--accent); margin-right: 0.45rem; user-select: none; }
+
+.proof-box { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.proof-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.58rem 0.9rem; border-bottom: 1px solid var(--border); background: var(--bg-panel); flex-wrap: wrap; }
+.proof-head h2 { font: 500 0.72rem/1 var(--mono); text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin: 0; }
+.proof-body { padding: 0.85rem 0.9rem; display: grid; gap: 0.65rem; }
+.proof-btns { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.proof-out { font: 0.8rem/1.45 var(--mono); padding: 0.6rem 0.75rem; border-radius: 7px; background: var(--code-bg); border: 1px solid var(--border); min-height: 2.8rem; color: var(--text-2); }
+.proof-out.ok { border-color: color-mix(in srgb, var(--ok) 45%, transparent); color: var(--ok); }
+.proof-out.warn { border-color: color-mix(in srgb, var(--warn) 48%, transparent); color: var(--warn); }
+.proof-out.err { border-color: color-mix(in srgb, var(--err) 50%, transparent); color: var(--err); }
+
+.stage-card { background: var(--bg-elev); border: 1px solid var(--border-strong); border-radius: 14px; overflow: hidden; box-shadow: 0 28px 64px -32px rgba(0, 0, 0, 0.8); }
+.stage-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; padding: 0.72rem 0.95rem; border-bottom: 1px solid var(--border); background: var(--bg-panel); }
+.stage-tabs { display: flex; gap: 0.2rem; flex-wrap: wrap; }
+.stage-tabs button { background: transparent; border: 1px solid transparent; color: var(--muted); padding: 0.3rem 0.56rem; border-radius: 999px; font: 500 0.73rem/1 var(--mono); cursor: pointer; }
+.stage-tabs button:hover { color: var(--text); }
+.stage-tabs button[aria-pressed="true"] { color: var(--text); border-color: var(--border-strong); background: var(--bg-hover); }
+.stage-body { padding: 0.95rem; display: grid; gap: 0.75rem; }
+.stage-canvas-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 152px; gap: 0.85rem; align-items: start; }
+.nonspatial-svg { width: 100%; height: auto; display: block; background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; }
+.kpi-stack { display: grid; gap: 0.5rem; }
+.kpi { border-top: 1px solid var(--border); padding: 0.5rem 0 0.15rem; }
+.kpi:first-child { border-top: 0; padding-top: 0; }
+.kpi small { display: block; font: 500 0.69rem/1 var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 0.2rem; }
+.kpi strong { font: 600 1.15rem/1.15 var(--mono); font-variant-numeric: tabular-nums; }
+.stage-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; padding: 0.62rem 0.95rem; border-top: 1px solid var(--border); background: var(--bg-panel); font-size: 0.8rem; color: var(--muted); }
+
+.sec { padding: 2.85rem 0; border-bottom: 1px solid var(--border); }
+.sec:last-child { border-bottom: 0; }
+.sec-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.45rem; }
+.sec-head h2 { font-size: 1.6rem; font-weight: 600; letter-spacing: -0.03em; margin: 0; }
+.sec-head p { margin: 0.35rem 0 0; color: var(--text-2); max-width: 66ch; }
+
+.bento-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--border); gap: 1px; }
+.bento-cell { background: var(--bg-elev); padding: 1.4rem; display: grid; gap: 0.6rem; align-content: start; }
+.bento-cell h3 { margin: 0; font-size: 1.02rem; font-weight: 600; letter-spacing: -0.015em; }
+.bento-cell p { margin: 0; color: var(--text-2); font-size: 0.89rem; }
+
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2rem; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.15rem; }
+.card { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; padding: 1.25rem; display: grid; gap: 0.55rem; align-content: start; }
+.card h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+.card p { margin: 0; color: var(--text-2); font-size: 0.89rem; }
+
+.ceiling-banner { margin-top: 1.25rem; border: 1px solid var(--border); border-left: 2px solid var(--accent); border-radius: 8px; background: var(--bg-elev); padding: 1rem 1.2rem; font-size: 0.89rem; color: var(--text-2); }
+.ceiling-banner strong { color: var(--text); font-family: var(--mono); font-size: 0.8rem; letter-spacing: 0.05em; text-transform: uppercase; margin-right: 0.35rem; }
+
+.aud-tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 1.05rem; }
+.aud-tabs button { background: transparent; border: 1px solid var(--border); color: var(--muted); padding: 0.42rem 0.88rem; border-radius: 999px; font: 500 0.83rem/1 var(--sans); cursor: pointer; }
+.aud-tabs button:hover { color: var(--text); border-color: var(--border-strong); }
+.aud-tabs button[aria-pressed="true"] { background: var(--primary-bg); border-color: var(--primary-bg); color: var(--primary-ink); font-weight: 600; }
+
+.panel { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; padding: 1.15rem 1.25rem; min-width: 0; }
+.models-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 1.2rem; align-items: start; }
+.field { display: grid; gap: 0.25rem; min-width: 130px; }
+.field label { font-size: 0.78rem; font-weight: 500; color: var(--muted); font-family: var(--mono); }
+select, input[type="search"], input[type="number"] {
+  background: var(--code-bg); color: var(--text); border: 1px solid var(--border-strong);
+  border-radius: 7px; padding: 0.42rem 0.65rem; font: inherit; font-size: 0.86rem; max-width: 100%;
+}
+
+.table-twin { margin-top: 0.95rem; }
+.table-twin summary { cursor: pointer; color: var(--text-2); font: 500 0.84rem/1 var(--mono); }
+.table-scroll { overflow-x: auto; max-height: 260px; margin-top: 0.55rem; border: 1px solid var(--border); border-radius: 8px; }
+.series-table { width: 100%; border-collapse: collapse; font: 0.8rem/1.45 var(--mono); font-variant-numeric: tabular-nums; }
+.series-table th, .series-table td { padding: 0.38rem 0.65rem; border-bottom: 1px solid var(--border); }
+.series-table thead th { position: sticky; top: 0; background: var(--bg-panel); }
+
+.api-grid { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 1.2rem; align-items: start; }
+.kinds-box { border: 1px solid var(--border); border-radius: 8px; padding: 0.45rem 0.65rem; margin: 0 0 0.6rem; display: flex; flex-wrap: wrap; gap: 0.3rem 0.7rem; font-size: 0.79rem; }
+.kinds-box legend { font: 500 0.72rem/1 var(--mono); color: var(--muted); padding: 0 0.25rem; text-transform: uppercase; }
+.api-list { list-style: none; margin: 0.5rem 0 0; padding: 0; max-height: 520px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--code-bg); }
+.api-list li.mod-hdr { position: sticky; top: 0; background: var(--bg-panel); padding: 0.35rem 0.65rem; font: 600 0.72rem/1.2 var(--mono); color: var(--muted); border-bottom: 1px solid var(--border); }
+.api-list button { width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--border); padding: 0.48rem 0.65rem; color: var(--text-2); cursor: pointer; display: block; }
+.api-list button:hover, .api-list button[aria-current="true"] { background: var(--bg-hover); color: var(--text); }
+.api-list .sym-kind { font: 500 0.68rem/1 var(--mono); color: var(--muted); float: right; }
+
+.log-list { list-style: none; margin: 0.65rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
+.log-list li { padding: 0.62rem 0.82rem; border-radius: 8px; background: var(--code-bg); border: 1px solid var(--border); font: 0.81rem/1.45 var(--mono); }
+.log-list li.ok { border-left: 2px solid var(--ok); }
+.log-list li.warn { border-left: 2px solid var(--warn); color: var(--warn); }
+.log-list li.err { border-left: 2px solid var(--err); color: var(--err); }
+.log-py { display: block; font-size: 0.74rem; color: var(--muted); margin-top: 0.2rem; }
+
+/* WCAG 1.4.13 Hoverable Glossary Popover */
+.gloss-tip {
+  position: fixed; z-index: 90; max-width: 330px; background: var(--tip-bg); color: var(--tip-ink);
+  padding: 0.72rem 0.92rem; border-radius: 10px; font-size: 0.85rem; line-height: 1.45;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45); border: 1px solid var(--border-strong);
+}
+.gloss-tip b { display: block; color: var(--tip-accent); margin-bottom: 0.2rem; font-family: var(--mono); font-size: 0.78rem; }
+
+.cmd-backdrop { position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, 0.72); backdrop-filter: blur(4px); display: grid; place-items: start center; padding-top: 12vh; }
+.cmd-modal { width: min(560px, calc(100vw - 24px)); background: var(--bg-elev); border: 1px solid var(--border-strong); border-radius: 14px; overflow: hidden; box-shadow: 0 28px 70px rgba(0,0,0,0.65); }
+.cmd-modal input { width: 100%; border: 0; border-bottom: 1px solid var(--border); padding: 0.9rem 1.05rem; font: 0.95rem var(--sans); background: var(--bg-elev); color: var(--text); outline: none; }
+.cmd-list { list-style: none; margin: 0; padding: 0.35rem; max-height: 320px; overflow-y: auto; }
+.cmd-list button { width: 100%; text-align: left; background: none; border: 0; padding: 0.55rem 0.75rem; border-radius: 8px; cursor: pointer; color: var(--text-2); display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; }
+.cmd-list button:hover, .cmd-list button[aria-selected="true"] { background: var(--bg-hover); color: var(--text); }
+.kbd { font: 500 0.7rem/1 var(--mono); padding: 0.16rem 0.4rem; border: 1px solid var(--border-strong); border-radius: 5px; color: var(--muted); white-space: nowrap; }
+
+.wasm-dock {
+  background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px;
+  padding: 0.78rem 0.95rem; margin-bottom: 1.05rem;
+  display: grid; gap: 0.55rem;
+}
+.wasm-dock-head { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.dock-legend { display: inline-flex; align-items: center; gap: 0.85rem; font: 500 0.72rem/1 var(--mono); color: var(--muted); }
+.dock-legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
+.dock-legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.wasm-dock-row { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 0.4rem; }
+.dock-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem;
+  width: 100%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  padding: 0.46rem 0.42rem; border-radius: 7px; font: 500 0.76rem/1 var(--sans);
+  background: var(--code-bg); border: 1px solid var(--border); color: var(--text-2);
+  cursor: pointer; transition: border-color 0.14s, background 0.14s, color 0.14s;
+}
+.dock-btn:hover { border-color: var(--border-strong); color: var(--text); }
+.dock-btn[data-rel="true"] { border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--text); background: var(--accent-soft); }
+.dock-btn[aria-pressed="true"] { background: var(--primary-bg); border-color: var(--primary-bg); color: var(--primary-ink); }
+.dock-btn .rel-dot { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: var(--accent); display: inline-block; opacity: 0; transition: opacity 0.14s; }
+.dock-btn[data-rel="true"] .rel-dot { opacity: 1; }
+.dock-btn[aria-pressed="true"] .rel-dot { opacity: 0; }
+
+/* Distinct Action Taxonomy: In-App Interactive Actions vs. External Documentation Page Links */
+.action-group-app { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; margin-top: 0.35rem; }
+.action-group-docs {
+  margin-top: 0.85rem; padding-top: 0.72rem; border-top: 1px dashed var(--border-strong);
+  display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; align-items: center;
+}
+.action-group-docs .docs-label { font: 600 0.7rem/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+a.doc-link {
+  display: inline-flex; align-items: center; gap: 0.25rem;
+  font: 500 0.82rem/1.3 var(--sans); color: var(--text-2);
+  text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px;
+}
+a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
+
+.foot { max-width: 1320px; margin: 0 auto; padding: 1.75rem 1.25rem 3.5rem; border-top: 1px solid var(--border); color: var(--muted); font: 0.82rem/1.5 var(--mono); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; }
+
+@media (max-width: 960px) {
+  .hero, .models-layout, .api-grid, .bento-3, .grid-3, .grid-2, .stage-canvas-wrap { grid-template-columns: 1fr; }
+  .wasm-dock-row { grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+</style>
+</head>
+<body>
+<a class="skip md-skip" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a href="#/overview" class="brand" data-go="overview">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <strong>agentteams</strong>
+      <span class="meta-tag" id="ver-pill">v1.6.3</span>
+      <span class="v-sep" aria-hidden="true"></span>
+      <span class="meta-tag" id="api-stat-pill">C-1..C-5 // GOVERNED</span>
+    </a>
+    <nav class="mode-nav" aria-label="Workspace views">
+      <button type="button" data-view="overview" aria-current="page">Overview</button>
+      <button type="button" data-view="topology">Topology Lab</button>
+      <button type="button" data-view="wasm">WASM Sandbox</button>
+      <button type="button" data-view="labs">Feature Labs</button>
+      <button type="button" data-view="governance">Governance</button>
+      <button type="button" data-view="api">CLI &amp; API</button>
+      <button type="button" data-view="docs">Book &amp; Guides</button>
+    </nav>
+    <div class="top-actions">
+      <a class="pill-ctl" href="https://jlcatonjr.github.io/researchteam/" target="_blank" rel="noopener noreferrer">ResearchTeam ↗</a>
+      <button type="button" class="pill-ctl" id="open-cmd" aria-label="Open command palette">Search <span class="kbd">/</span></button>
+      <button type="button" class="pill-ctl" id="theme-toggle">Light</button>
+    </div>
+  </div>
+</header>
+
+<main id="main" class="wrap" tabindex="-1">
+<article class="md-content__inner">
+  <div id="global-alert" class="global-alert" role="alert" hidden></div>
+
+  <!-- VIEW 1: OVERVIEW -->
+  <section id="view-overview" class="view">
+    <div class="hero">
+      <div>
+        <span class="meta-label">00 // Constitutional Multi-Agent Engineering</span>
+        <h1 tabindex="-1">Generate a complete, governed AI agent team from one description.</h1>
+        <p class="lede">
+          Emit a coordinated 4-tier team backed by a non-overridable <dfn data-term="constitutional core">constitutional core</dfn>,
+          machine-owned <dfn data-term="section fencing">section fencing</dfn>, and portable <dfn data-term="CAI">CAI</dfn> adapters —
+          powering both software teams and the <dfn data-term="two-layer update">ResearchTeam</dfn> scholarly workflow.
+        </p>
+        <div class="hero-cta">
+          <button type="button" class="btn primary" data-go="wasm">Explore WASM Sandbox →</button>
+          <button type="button" class="btn" data-go="topology">Topology Lab</button>
+          <button type="button" class="btn" data-go="api">CLI &amp; API</button>
+        </div>
+        <div class="install-bar">
+          <div class="install-code"><code><span class="prompt">$</span>pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.6.3"</code></div>
+          <button type="button" class="btn sm" id="copy-install">Copy</button>
+        </div>
+
+        <div class="proof-box" aria-label="Live constitutional gate proof">
+          <div class="proof-head">
+            <h2>Live Constitutional Gate Proof // C-1..C-5</h2>
+            <span class="meta-tag" style="margin:0;">governed workspace</span>
+          </div>
+          <div class="proof-body">
+            <div class="proof-btns">
+              <button type="button" class="btn sm" data-hero-gate="read-audit">--doctor</button>
+              <button type="button" class="btn sm" data-hero-gate="work-branch-push">Work-branch push</button>
+              <button type="button" class="btn sm" data-hero-gate="main-merge">Merge to main</button>
+              <button type="button" class="btn sm" data-hero-gate="cross-repo-write">Cross-repo write ✕</button>
+              <button type="button" class="btn sm" data-hero-gate="edit-trust-root">Edit trust root ✕</button>
+            </div>
+            <div id="hero-proof-out" class="proof-out" role="status" aria-live="polite">
+              $ select an action to evaluate its fail-closed C-1..C-5 constitutional ruling…
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="stage-card">
+        <div class="stage-head">
+          <div class="stage-tabs" id="hero-topo-tabs" role="group" aria-label="Select team archetype"></div>
+          <div style="display:flex;gap:0.35rem;">
+            <button type="button" class="btn sm" id="hero-step">Step</button>
+            <button type="button" class="btn sm primary" id="hero-play" aria-pressed="false">Play</button>
+            <button type="button" class="btn sm" id="hero-reset">Reset</button>
+          </div>
+        </div>
+        <div class="stage-body">
+          <div id="hero-question" style="font-size:0.86rem;color:var(--text-2)"></div>
+          <div class="stage-canvas-wrap">
+            <div id="hero-world-slot"></div>
+            <div class="kpi-stack" id="hero-kpis"></div>
+          </div>
+          <div id="hero-stage-note" class="mono" style="font-size:0.78rem;color:var(--muted);"></div>
+        </div>
+        <div class="stage-foot">
+          <span class="mono" style="font-size:0.74rem;">Click any node · shared live topology</span>
+          <button type="button" class="btn sm" data-go="topology">Inspect roles &amp; harnesses →</button>
+        </div>
+      </div>
+    </div>
+
+    <section class="sec">
+      <div class="sec-head">
+        <div>
+          <span class="meta-label">01 // Architecture Guarantees</span>
+          <h2>Three properties, and where each is enforced</h2>
+        </div>
+      </div>
+      <div class="bento-3">
+        <article class="bento-cell">
+          <span class="meta-label" style="margin:0;">01 / COORDINATED</span>
+          <h3>4-Tier Role Separation</h3>
+          <p>Orchestrator, governance auditors, domain producers, and component experts split drafting from critique so no single agent rubber-stamps its own work.</p>
+        </article>
+        <article class="bento-cell">
+          <span class="meta-label" style="margin:0;">02 / GOVERNED</span>
+          <h3>Non-Overridable Constitution</h3>
+          <p>In a <dfn data-term="governed workspace">governed workspace</dfn>, <dfn data-term="C-4 content is data">read content stays inert data</dfn>, <code>@security</code> HALT is final (C-2), and relaxing authorizations require Ed25519 operator signatures.</p>
+        </article>
+        <article class="bento-cell">
+          <span class="meta-label" style="margin:0;">03 / PORTABLE</span>
+          <h3>Multi-Harness &amp; Fenced Updates</h3>
+          <p>Emit Copilot, Claude Code, Goose, AGENTS.md, Codex, Grok, Antigravity, or WASM teams from one brief, and sync upstream templates with <code>--update --merge</code> without clobbering local notes.</p>
+        </article>
+      </div>
+      <div class="ceiling-banner">
+        <strong>Honest Ceiling //</strong> <span id="a-ceiling-text"></span> See <a href="./known-limitations/">Known Limitations</a>, the <a href="./agentteams-security-guide/">Security Handbook</a>, or <a href="#/wasm" data-go="wasm">inspect the WASM Sandbox boundaries</a>.
+      </div>
+    </section>
+
+    <section class="sec">
+      <div class="sec-head">
+        <div>
+          <span class="meta-label">02 // Entry Paths</span>
+          <h2>Who agentteams is for</h2>
+        </div>
+      </div>
+      <div class="aud-tabs" id="a-aud-tabs" role="group" aria-label="Select audience"></div>
+      <div class="grid-2">
+        <div class="card">
+          <h3 id="a-aud-title"></h3>
+          <p id="a-aud-summary"></p>
+          <div id="a-aud-links" style="display:flex;gap:0.45rem;flex-wrap:wrap;margin-top:0.35rem;"></div>
+        </div>
+        <pre><code id="a-aud-code"></code></pre>
+      </div>
+    </section>
+
+    <section class="sec">
+      <div class="sec-head">
+        <div>
+          <span class="meta-label">03 // Connected Ecosystem</span>
+          <h2>Interconnected frameworks in the Obsidian Signal suite</h2>
+          <p><code>agentteams</code> provides the constitutional team generator and Layer-1 governance substrate shared across scholarly research and capability-isolated simulation repos.</p>
+        </div>
+      </div>
+      <div class="bento-3">
+        <article class="bento-cell">
+          <span class="meta-label" style="margin:0;">LAYER-1 // THIS SITE</span>
+          <h3>agentteams</h3>
+          <p>Constitutional 4-tier agent team generator, multi-harness CAI interop, Ed25519 decision ledger, and <dfn data-term="Rule S-2">Rule S-2</dfn> Maildir coordination bus.</p>
+          <div class="action-group-docs"><span class="docs-label">Read doc page</span><a class="doc-link" href="./getting-started/">Getting Started ↗</a></div>
+        </article>
+        <article class="bento-cell">
+          <span class="meta-label" style="margin:0;">LAYER-2 // SCHOLARLY WORKFLOW</span>
+          <h3>ResearchTeam</h3>
+          <p>Source-grounded scholarly research framework built on <code>agentteams</code>: Chicago-style citations, referee audits, and 2-layer auto-updates that never touch user <code>Projects/</code>.</p>
+          <div class="action-group-docs">
+            <span class="docs-label">Companion site</span>
+            <a class="doc-link" href="https://jlcatonjr.github.io/researchteam/" target="_blank" rel="noopener noreferrer">Open ResearchTeam Site ↗</a>
+            <a class="doc-link" href="https://jlcatonjr.github.io/researchteam/api-reference/" target="_blank" rel="noopener noreferrer">ResearchTeam API ↗</a>
+          </div>
+        </article>
+        <article class="bento-cell">
+          <span class="meta-label" style="margin:0;">SIBLING // OBJECT-CAPABILITY ABM</span>
+          <h3>baseAgent</h3>
+          <p>POLA-enforcing agent-based modelling framework with SES-hardened Endo.js simulations, endowment sandbox, and sibling Obsidian Signal architecture.</p>
+          <div class="action-group-docs">
+            <span class="docs-label">Sibling site</span>
+            <a class="doc-link" href="https://jlcatonjr.github.io/baseAgent/" target="_blank" rel="noopener noreferrer">Open baseAgent Site ↗</a>
+          </div>
+        </article>
+      </div>
+    </section>
+  </section>
+
+  <!-- VIEW 2: TOPOLOGY LAB -->
+  <section id="view-topology" class="view" hidden>
+    <div class="sec-head">
+      <div>
+        <span class="meta-label">INTERACTIVE SIMULATOR // 4-TIER TAXONOMY</span>
+        <h2 tabindex="-1">Team &amp; Workflow Topology Lab</h2>
+        <p>Select a project archetype (including the 2-layer ResearchTeam integration) and target provider below to trace a request across roles, tool grants, and constitutional gates.</p>
+      </div>
+      <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
+        <label for="t-select" class="meta-tag">Archetype</label>
+        <select id="t-select"></select>
+      </div>
+    </div>
+    <div class="wasm-dock" aria-label="Supported target providers">
+      <div class="wasm-dock-head">
+        <span class="meta-tag">SUPPORTED PROVIDERS &amp; HARNESSES (CLICK TO SWITCH)</span>
+        <span class="meta-tag">9 RUNTIME TARGETS</span>
+      </div>
+      <div id="t-harness-pills" class="wasm-dock-row" role="group" aria-label="Select target provider"></div>
+    </div>
+    <div class="panel" style="margin-bottom:1.1rem;">
+      <div id="t-question" style="font-weight:500;margin-bottom:0.65rem;"></div>
+      <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+        <button type="button" class="btn sm" id="t-step">Step</button>
+        <button type="button" class="btn sm primary" id="t-play" aria-pressed="false">Play</button>
+        <button type="button" class="btn sm" id="t-reset">Reset</button>
+        <span id="t-status" class="mono" role="status" aria-live="polite" style="font-size:0.8rem;color:var(--muted);margin-left:auto;"></span>
+      </div>
+    </div>
+    <div class="models-layout">
+      <div class="panel">
+        <span class="meta-label" style="margin-bottom:0.5rem;">WORKFLOW TOPOLOGY (CLICK OR PRESS ENTER ON ANY NODE)</span>
+        <div id="t-world"></div>
+      </div>
+      <div class="panel">
+        <span class="meta-label" style="margin-bottom:0.5rem;">READ-ONLY ROLE INSPECTOR</span>
+        <div style="display:flex;gap:0.5rem;align-items:center;margin-bottom:0.75rem;flex-wrap:wrap;">
+          <label for="t-role-select" style="font-size:0.82rem;color:var(--muted);">Agent</label>
+          <select id="t-role-select"></select>
+          <button type="button" class="btn sm" id="t-open-gov">Test in Governance Sandbox →</button>
+        </div>
+        <div id="t-inspector"></div>
+      </div>
+    </div>
+    <details class="table-twin">
+      <summary>Show role &amp; privilege matrix as accessible data table</summary>
+      <div id="t-matrix"></div>
+    </details>
+  </section>
+
+  <!-- VIEW 3: WASM SANDBOX SECURITY EXPLORER (#sec-wasm-arch parity) -->
+  <section id="view-wasm" class="view" hidden>
+    <div id="sec-wasm-arch" class="sec-head">
+      <div>
+        <span class="meta-label">INTERACTIVE SECURITY VISUALIZATION // WASM · RUST/WASMTIME · ENDO.JS (SES)</span>
+        <h2 tabindex="-1">How the WASM Sandbox Secures an Agent</h2>
+        <p>Step through the guided walkthrough or explore freely to trace how <dfn data-term="capabilities">capabilities</dfn>, <dfn data-term="tools">tools</dfn>, and <dfn data-term="inheritance">inheritance</dfn> compose across <dfn data-term="Rust / Wasmtime">Rust / Wasmtime</dfn>, <dfn data-term="Stage 0 / Stage 1">Stage 0 / Stage 1</dfn> OS confinement, <dfn data-term="Protocol v1">Protocol v1</dfn>, and <dfn data-term="Endo.js (SES)">Endo.js (SES)</dfn>.</p>
+      </div>
+      <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
+        <div style="display:flex;gap:0.25rem;" role="group" aria-label="Exploration mode">
+          <button type="button" class="btn sm primary" id="w-mode-guided" aria-pressed="true">Guided (4 steps)</button>
+          <button type="button" class="btn sm" id="w-mode-free" aria-pressed="false">Explore freely</button>
+        </div>
+        <div style="display:flex;gap:0.25rem;flex-wrap:wrap;align-items:center;" role="group" aria-label="Explanation depth" id="w-depth-tabs">
+          <span class="meta-tag" style="margin:0 0.15rem;">Depth</span>
+          <button type="button" class="btn sm primary" data-w-depth="overview" aria-pressed="true">Overview</button>
+          <button type="button" class="btn sm" data-w-depth="developer" aria-pressed="false">Developer</button>
+          <button type="button" class="btn sm" data-w-depth="architect" aria-pressed="false">Architect</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="w-guided-bar" class="panel" style="margin-bottom:1.05rem;"></div>
+
+    <div id="w-free-bar" class="panel" style="margin-bottom:1.05rem;" hidden>
+      <span class="meta-label" style="margin-bottom:0.55rem;">WORKED SCENARIOS // CLICK A TRACE TO HIGHLIGHT DEFENSES</span>
+      <div id="w-scenarios" style="display:flex;gap:0.45rem;flex-wrap:wrap;margin-bottom:0.75rem;" role="group" aria-label="Select worked security scenario"></div>
+      <div id="w-scenario-out" class="proof-out" role="status" aria-live="polite"></div>
+    </div>
+
+    <!-- Fixed Component & Related-Elements Dock (zero layout shift) -->
+    <div class="wasm-dock" aria-label="Architecture components and related elements">
+      <div class="wasm-dock-head">
+        <span class="meta-tag">COMPONENTS &amp; RELATED ELEMENTS (FIXED POSITION)</span>
+        <span class="dock-legend">
+          <span><i style="background:var(--primary-bg);border:1px solid var(--border-strong);"></i>Selected</span>
+          <span><i style="background:var(--accent);"></i>Directly related</span>
+        </span>
+      </div>
+      <div id="w-pill-strip" class="wasm-dock-row" role="group" aria-label="Select architecture component"></div>
+    </div>
+
+    <div class="models-layout">
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.55rem;">
+          <span class="meta-label" style="margin:0;">LAYERED BOUNDARY MAP (HOVER FOR TOOLTIP · CLICK TO INSPECT)</span>
+          <span id="w-trail" class="meta-tag">YOU ARE HERE // STAGE 0 LAUNCHER</span>
+        </div>
+        <div id="w-svg-slot"></div>
+      </div>
+
+      <div class="panel">
+        <span class="meta-label" style="margin-bottom:0.5rem;">ELEMENT INSPECTOR</span>
+        <div id="w-inspector"></div>
+      </div>
+    </div>
+
+    <div id="w-recall-box" class="panel" style="margin-top:1.05rem;"></div>
+
+    <details class="table-twin">
+      <summary>Compare all 9 security primitives, protocols &amp; libraries (accessible table)</summary>
+      <div id="w-compare-table"></div>
+    </details>
+  </section>
+
+  <!-- VIEW 4: FEATURE LABS (SECTION FENCING + CAI INTEROP) -->
+  <section id="view-labs" class="view" hidden>
+    <div class="sec-head">
+      <div>
+        <span class="meta-label">INTERACTIVE FEATURE LABS // FENCING · CAI INTEROP</span>
+        <h2 tabindex="-1">Interactive Feature Conceptualizers</h2>
+        <p>Hands-on sandboxes for two of <code>agentteams</code>'s highest-leverage mechanics: non-destructive <code>--update --merge</code> section fencing and multi-framework CAI interoperability across 9 harnesses (including Antigravity).</p>
+      </div>
+    </div>
+
+    <div class="grid-2" style="align-items:start;">
+      <!-- LAB A: Section Fencing & Safe Merge -->
+      <div class="panel">
+        <span class="meta-label">LAB A // SECTION FENCING &amp; SAFE --UPDATE --MERGE</span>
+        <h3 style="margin:0 0 0.45rem;">Will <code>--update</code> overwrite my custom notes?</h3>
+        <p style="margin:0 0 0.85rem;color:var(--text-2);font-size:0.88rem;">Toggle fence markers, custom <code>## Project-Specific Notes</code>, and upstream template shrink to see how <code>--update --merge</code> and <code>--shrink-policy</code> protect your edits.</p>
+        <div style="display:grid;gap:0.42rem;margin-bottom:0.85rem;font-size:0.88rem;">
+          <label><input type="checkbox" id="f-fenced" checked> File has <code>AGENTTEAMS:BEGIN/END</code> fence markers</label>
+          <label><input type="checkbox" id="f-custom" checked> Hand-authored <code>## Project-Specific Notes</code> outside fences</label>
+          <label><input type="checkbox" id="f-shrink"> Upstream template shrank a fenced section</label>
+          <div class="field" style="margin-top:0.25rem;">
+            <label for="f-policy"><code>--shrink-policy</code></label>
+            <select id="f-policy">
+              <option value="preserve" selected>preserve (default — keep local on shrink)</option>
+              <option value="warn">warn (apply shrink + archive .lost)</option>
+              <option value="halt">halt (fail closed before writing)</option>
+              <option value="allow">allow (accept shrink + update baseline)</option>
+            </select>
+          </div>
+        </div>
+        <div id="f-verdict" class="proof-out" role="status" aria-live="polite" style="margin-bottom:0.75rem;"></div>
+        <pre><code id="f-preview"></code></pre>
+      </div>
+
+      <!-- LAB B: Multi-Framework CAI Interop Explorer -->
+      <div class="panel">
+        <span class="meta-label">LAB B // MULTI-FRAMEWORK CAI INTEROP MATRIX</span>
+        <h3 style="margin:0 0 0.45rem;">Generate, Convert, Interop &amp; Bridge across 9 Harnesses</h3>
+        <p style="margin:0 0 0.85rem;color:var(--text-2);font-size:0.88rem;">Select a pipeline, source framework, and target harness to inspect exact emitted paths, handoff preservation, and fail-closed refusals (grounded in <code>cli-reference.md</code>).</p>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:0.65rem;margin-bottom:0.85rem;">
+          <div class="field">
+            <label for="i-pipe">Pipeline</label>
+            <select id="i-pipe">
+              <option value="interop" selected>interop (CAI)</option>
+              <option value="generate">generate</option>
+              <option value="convert">convert</option>
+              <option value="bridge">bridge</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="i-src">Source</label>
+            <select id="i-src"></select>
+          </div>
+          <div class="field">
+            <label for="i-tgt">Target</label>
+            <select id="i-tgt"></select>
+          </div>
+        </div>
+        <div id="i-verdict" class="proof-out" role="status" aria-live="polite" style="margin-bottom:0.75rem;"></div>
+        <div id="i-details" style="display:grid;gap:0.4rem;font-size:0.84rem;margin-bottom:0.75rem;"></div>
+        <pre><code id="i-cli"></code></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- VIEW 5: GOVERNANCE SANDBOX -->
+  <section id="view-governance" class="view" hidden>
+    <div class="sec-head">
+      <div>
+        <span class="meta-label">FAIL-CLOSED VERDICTS // C-1..C-5 &amp; RULE 15</span>
+        <h2 tabindex="-1">Constitutional Gate &amp; Decision-Log Sandbox</h2>
+        <p>Toggle workspace governance posture, active HALT state, and Ed25519 operator signatures to observe exact fail-closed rulings and CLI equivalents.</p>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="panel">
+        <span class="meta-label">01 // WORKSPACE &amp; SIGNING POSTURE</span>
+        <div style="display:grid;gap:0.48rem;margin-bottom:0.85rem;">
+          <label><input type="checkbox" id="g-governed" checked> Governed workspace (<code>signing-governed.marker</code>)</label>
+          <label><input type="checkbox" id="g-ed25519" checked> Operator Ed25519 verify-key present (Rule 15)</label>
+          <label><input type="checkbox" id="g-devmerge" checked> Signed <code>.agentteams/dev-merge-authorization.json</code></label>
+          <label><input type="checkbox" id="g-sandbox" checked> OS / WASM confinement active (<code>--os-sandbox on</code>)</label>
+          <label><input type="checkbox" id="g-halt"> Active <code>@security</code> HALT in decision log (C-2)</label>
+        </div>
+        <p id="g-state" class="mono" role="status" aria-live="polite" style="font-size:0.78rem;color:var(--muted);margin:0;"></p>
+      </div>
+      <div class="panel">
+        <span class="meta-label">02 // EVALUATE CONCRETE ACTION</span>
+        <div class="field" style="margin-bottom:0.75rem;">
+          <label for="g-action">Requested operation</label>
+          <select id="g-action"></select>
+        </div>
+        <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
+          <button type="button" class="btn sm primary" id="g-run">Evaluate Gate Ruling</button>
+          <button type="button" class="btn sm" id="g-run-suite">Run 6-Action Audit Suite</button>
+        </div>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:1.1rem;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <span class="meta-label" style="margin:0;">DECISION VERDICT LOG</span>
+        <button type="button" class="btn sm" id="g-clear">Clear</button>
+      </div>
+      <ul id="g-log" class="log-list" aria-live="polite"></ul>
+    </div>
+  </section>
+
+  <!-- VIEW 4: CLI & API BROWSER -->
+  <section id="view-api" class="view" hidden>
+    <div class="sec-head">
+      <div>
+        <span class="meta-label">PUBLIC SURFACE // CLI-REFERENCE &amp; API-REFERENCE</span>
+        <h2 tabindex="-1">Unified CLI &amp; Public API Browser</h2>
+      </div>
+      <div class="action-group-docs" style="margin-top:0;padding-top:0;border-top:0;">
+        <span class="docs-label">Read doc page</span>
+        <a class="doc-link" href="./cli-reference/">Static CLI Reference ↗</a>
+        <a class="doc-link" href="./api-reference/">Static API Reference ↗</a>
+      </div>
+    </div>
+    <div class="api-grid">
+      <div class="panel">
+        <div class="field" style="margin-bottom:0.55rem;">
+          <label for="api-q">Search CLI flags, modules &amp; symbols</label>
+          <input id="api-q" type="search" placeholder="--update, ingest, interop, wasm, coord…">
+        </div>
+        <div class="field" style="margin-bottom:0.55rem;">
+          <label for="api-group">Package / reference group</label>
+          <select id="api-group"><option value="">All groups</option></select>
+        </div>
+        <fieldset class="kinds-box">
+          <legend>Kind</legend>
+          <label><input type="checkbox" name="api-kind" value="cli-flag" checked> cli-flag</label>
+          <label><input type="checkbox" name="api-kind" value="class" checked> class</label>
+          <label><input type="checkbox" name="api-kind" value="exception" checked> exception</label>
+          <label><input type="checkbox" name="api-kind" value="function" checked> function</label>
+          <label><input type="checkbox" name="api-kind" value="constant" checked> constant</label>
+          <label><input type="checkbox" name="api-kind" value="module" checked> module</label>
+        </fieldset>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span id="api-count" class="mono" role="status" aria-live="polite" style="font-size:0.76rem;color:var(--muted);"></span>
+          <button type="button" class="btn sm" id="api-reset" disabled>Reset</button>
+        </div>
+        <ul id="api-list" class="api-list"></ul>
+      </div>
+      <article id="api-detail" class="panel" style="min-height:380px;"></article>
+    </div>
+  </section>
+
+  <!-- VIEW 5: BOOK, GUIDES & ECOSYSTEM -->
+  <section id="view-docs" class="view" hidden>
+    <div class="sec-head">
+      <div>
+        <span class="meta-label">BOOK, HANDBOOKS &amp; COMPANION SITES</span>
+        <h2 tabindex="-1">Book, Guides &amp; Ecosystem Hub</h2>
+      </div>
+    </div>
+    <div class="grid-2" style="margin-bottom:1.4rem;">
+      <article class="card">
+        <span class="meta-label" style="margin:0;">INTERACTIVE BOOK // SERVED SPA</span>
+        <h3>Agent Teams at Work — Complete Interactive Book</h3>
+        <p>Architecture chapters, generated workflow graphs, security reliability figures, and bibliography built directly from <code>docs_src/book/</code>.</p>
+        <div class="action-group-docs">
+          <span class="docs-label">Read document</span>
+          <a class="doc-link" href="./book/index.html">Open Interactive Book ↗</a>
+          <a class="doc-link" href="./why/">Why agentteams ↗</a>
+          <a class="doc-link" href="./manuscript/">Draft Manuscript ↗</a>
+        </div>
+      </article>
+      <article class="card">
+        <span class="meta-label" style="margin:0;">COMPANION FRAMEWORK // 2-LAYER INTEGRATION</span>
+        <h3>ResearchTeam — Scholarly Workflow &amp; API Explorer</h3>
+        <p>Layer-2 scholarly research infrastructure powered by <code>agentteams</code>: verified citations, referee audits, <code>toolchain.lock</code> provenance, and non-destructive project updates.</p>
+        <div class="action-group-docs">
+          <span class="docs-label">Read doc page</span>
+          <a class="doc-link" href="https://jlcatonjr.github.io/researchteam/" target="_blank" rel="noopener noreferrer">Open ResearchTeam Docs ↗</a>
+          <a class="doc-link" href="https://jlcatonjr.github.io/researchteam/api-reference/" target="_blank" rel="noopener noreferrer">ResearchTeam API ↗</a>
+          <a class="doc-link" href="./cross-repository-coordination-guide/">Cross-Repo Guide ↗</a>
+        </div>
+      </article>
+    </div>
+    <div id="docs-grid" class="grid-3"></div>
+  </section>
+</article>
+</main>
+
+<div id="gloss-tip" class="gloss-tip" role="tooltip" hidden></div>
+
+<div id="cmd-backdrop" class="cmd-backdrop" hidden>
+  <div class="cmd-modal" role="dialog" aria-modal="true" aria-label="Quick jump command palette">
+    <label for="cmd-input" class="sr-only">Jump to a topology, CLI flag, API symbol, view, or guide</label>
+    <input id="cmd-input" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="cmd-list" placeholder="Jump to any topology, CLI flag, API symbol, or view… (↑↓ + Enter, Esc)">
+    <ul id="cmd-list" class="cmd-list" role="listbox"></ul>
+  </div>
+</div>
+
+<footer class="foot">
+  <span>agentteams <span id="foot-ver">v1.6.3</span> // MIT · Python 3.11+</span>
+  <span>Obsidian Signal · zero external requests · <a href="./getting-started/">MkDocs Guides</a> · <a href="https://jlcatonjr.github.io/researchteam/" target="_blank" rel="noopener noreferrer">ResearchTeam</a></span>
+</footer>
+
+<script type="module">
+import { mountLanding } from "./landing/controller.mjs";
+mountLanding({ defaultTheme: "dark" });
+</script>
+</body>
+</html>
