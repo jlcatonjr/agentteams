@@ -155,40 +155,9 @@ Orchestrator closeout is prohibited while `closure_gate_status.json` has `gate_s
 ### Destructive Mutation Clearance
 
 If remediation includes destructive mutation or irreversible state change:
-- Route to `@security` for approval
-- Require either:
-  - Verified signed clearance record (HMAC-SHA256 waiver; see **[Waiver System](security-hardening-guide.md#waiver-system)** in the Security Hardening guide for format, lifecycle, and verification procedures), OR
-  - Two-person manual approval with immutable audit evidence
-- Document approval chain in `decision_replay_packet.json`
-
-### Break-Glass Escalation
-
-If `@security` is unavailable >4 hours and remediation is time-critical, break-glass escalation is permitted:
-
-**Approval Authority (ALL required):**
-- Two independent authorized signers
-- Recommended: one technical owner and one compliance/security approver
-- Signature method: Both signers countersign in `decision_replay_packet.json` (immutable audit record)
-
-**Availability Check:**
-- Automated check at execution: `@security` agent availability status in closure_gate_status.json
-- If unavailable >4 hours AND impact quantified as critical: escalation authorized
-- If only one signer available: document exception and escalate to CTO
-
-**Execution:**
-1. Permit remediation with `EXCEPTION` status in `closure_gate_status.json`
-2. Both signers countersign in decision_replay_packet.json (e.g., "alice@org", "bob@org")
-3. Execute with git-commit signatures from both signers
-4. Schedule mandatory retrospective security audit within 5 business days
-5. Document business justification, emergency contacts, and approval chain
-
-**Emergency Contacts (store in operational runbook or incident reference, not in schema-validated brief fields unless you extend your schema):**
-```yaml
-emergency_contacts:
-  data_team_lead: alice@org
-  compliance_officer: bob@org
-  cto_escalation: charlie@org
-```
+- Route to `@security` and require a recorded `@security` clearance before execution (C-5)
+- If `@security` is unavailable or unresponsive, destructive remediation waits; do not proceed without recorded clearance
+- If `@security` issues a HALT, stop the operation (C-2); the only path past a blocked action (never past a HALT) is a scoped, time-bounded, use-counted, cryptographically verified signed waiver (see **[Waiver System](security-hardening-guide.md#waiver-system)** in the Security Hardening guide)
 
 ---
 
@@ -234,7 +203,6 @@ These affect operational convenience but do not block core audit functionality:
 1. **Persistent audit trail** — Currently stores in ephemeral `tmp/`; production deployments may require repository-level storage or external integration
 2. **Cross-run comparison** — Each audit is independent; manual export required for trend analysis
 3. **Metrics rollups** — No built-in dashboard; extract and aggregate externally
-4. **Cryptographic verification** — HMAC-SHA256 verification requires runtime utility support; dual-approval fallback is valid
 
 ---
 

@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (post-production-auditor: remove two-person and break-glass bypasses)
+
+- Removed the two-person manual approval fallback, the `>4 hours` break-glass `EXCEPTION` escalation path, and the
+  "dual-approval fallback is valid" Known Gaps text from `agentteams/templates/domain/post-production-auditor.template.md`,
+  `docs_src/post-production-auditor-guide.md`, and `examples/data-pipeline/expected/post-production-auditor.agent.md`.
+- Destructive remediation now requires a recorded `@security` clearance before execution (C-5), waits when
+  `@security` is unavailable or unresponsive, and honors C-2 (a signed waiver never overrides a `@security` stop).
+
 ### fixed (Codex and Grok updates failed beside an older Goose-owned `AGENTS.md`)
 
 - The check that every authorization section ends within Antigravity's 24,000-byte read limit also failed
