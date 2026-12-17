@@ -771,7 +771,6 @@ def _dispatch_inner(
             "reply": reply,
             "notified_sender": res.get("notified_sender"),
             "reply_msg_id": res.get("reply_msg_id"),
-            "reply": res.get("reply"),
         }
 
     if name == "coord_reclaim":

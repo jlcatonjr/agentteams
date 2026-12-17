@@ -21,6 +21,10 @@ _MSG_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _MAX_ENVELOPE_BYTES = 1_048_576
 _MAILDIR_SUBDIRS: tuple[str, ...] = ("tmp", "new", "cur", "done", "dlq", "quarantine")
+ACK_NOTIFY_OUTCOMES: frozenset[str] = frozenset({"resolved-pending-merge", "closed", "blocked"})
+TERMINAL_OR_BLOCKED_OUTCOMES = ACK_NOTIFY_OUTCOMES  # name released in 1.6.0
+ACK_REPLY_KEY_PREFIX = "ack-reply:"
+_MAX_SUBJECT_CHARS = 300
 
 MIN_LEASE_SECONDS = 30
 MAX_LEASE_SECONDS = 3600
@@ -832,24 +836,20 @@ def quarantine_message(bus_dir: Path, *, team: str, msg_path: Path) -> Path:
     return dest
 
 
-TERMINAL_OR_BLOCKED_OUTCOMES: frozenset[str] = frozenset(
-    {"resolved-pending-merge", "closed", "blocked"}
-)
-ACK_REPLY_KEY_PREFIX = "ack-reply:"
-
-
 def is_ack_reply_envelope(envelope: dict[str, Any]) -> bool:
     """Return True when *envelope* is an automatic completion reply written by :func:`ack_message`."""
     return envelope.get("is_ack_reply") is True or str(envelope.get("idempotency_key") or "").startswith(ACK_REPLY_KEY_PREFIX)
 
 
-def _plan_ack_reply(envelope: dict[str, Any], *, team: str, outcome: str, notify_sender: bool) -> tuple[str, str]:
+def _plan_ack_reply(
+    envelope: dict[str, Any], *, team: str, outcome: str, notify_sender: bool | None
+) -> tuple[str, str]:
     """Decide whether acking *envelope* owes its sender a reply; return ``(recipient, skip_reason)``."""
     from agentteams import coord
 
-    if not notify_sender:
+    if notify_sender is False:
         return "", "notify_sender is off"
-    if outcome not in TERMINAL_OR_BLOCKED_OUTCOMES:
+    if notify_sender is None and outcome not in ACK_NOTIFY_OUTCOMES:
         return "", f"outcome {outcome!r} is not a completion outcome"
     if is_ack_reply_envelope(envelope):
         return "", "acked envelope is itself an ack reply"
@@ -873,20 +873,20 @@ def ack_message(
     msg_id: str,
     receipt_dir: Path | None = None,
     outcome: str = "closed",
-    notify_sender: bool = True,
+    notify_sender: bool | None = None,
     reply_body: str = "",
     encryption: dict[str, Any] | None = None,
     agent: str = "",
     instance_id: str = "",
     force: bool = False,
 ) -> dict[str, Any]:
-    """Move a claimed message from ``cur/`` to ``done/``, optionally writing a receipt and notifying sender."""
+    """Move a claimed message from ``cur/`` to ``done/``, notify its sender, and optionally write a receipt."""
     from agentteams import coord
 
     clean_team = coord._validate_slug(team, "team")
     clean_id = _validate_msg_id(msg_id)
     clean_outcome = coord._validate_status(outcome)
-    coord._assert_opsec(clean_id)
+    coord._assert_opsec(clean_id, reply_body)
 
     dirs = _ensure_maildir(bus_dir / clean_team)
     cur_path = dirs["cur"] / f"{clean_id}.json"
@@ -895,6 +895,33 @@ def ack_message(
 
     original = _read_bus_json(cur_path)
     _coord_identity.check_claim_owner(original, agent=agent, instance_id=instance_id, force=force)
+    reply_to, skip_reason = _plan_ack_reply(
+        original, team=clean_team, outcome=clean_outcome, notify_sender=notify_sender
+    )
+    reply: dict[str, Any] = {"notified": False, "to": reply_to, "id": "", "reason": skip_reason}
+    if reply_to:
+        reply_path = enqueue_message(
+            bus_dir,
+            recipient=reply_to,
+            sender=clean_team,
+            subject=f"Re: [{clean_outcome}] {original.get('subject') or clean_id}"[:_MAX_SUBJECT_CHARS],
+            body=reply_body.strip()
+            or f"Task {clean_id} acknowledged with outcome={clean_outcome} by {clean_team}.",
+            handoff_id=str(original.get("handoff_id") or "").strip(),
+            status=clean_outcome,
+            idempotency_key=f"{ACK_REPLY_KEY_PREFIX}{clean_id}:{clean_outcome}",
+            encryption=encryption,
+            in_reply_to=clean_id,
+            is_ack_reply=True,
+            correlation_id=str(original.get("correlation_id") or "").strip(),
+            message_type="reply",
+            from_agent=agent.strip() or str(original.get("to_agent") or ""),
+            to_agent=str(original.get("from_agent") or ""),
+            from_instance=instance_id.strip(),
+            to_instance=str(original.get("from_instance") or ""),
+        )
+        reply = {"notified": True, "to": reply_to, "id": reply_path.stem, "reason": ""}
+
     done_path = dirs["done"] / f"{clean_id}.json"
     os.replace(cur_path, done_path)
     _fsync_dir(dirs["cur"])
@@ -923,25 +950,10 @@ def ack_message(
         replace_no_follow(receipt_path, receipt_text)
         _fsync_dir(out_dir)
 
-    reply_to, skip_reason = _plan_ack_reply(payload, team=clean_team, outcome=clean_outcome, notify_sender=notify_sender)
-    reply: dict[str, Any] = {"notified": False, "to": reply_to, "id": "", "reason": skip_reason}
-    if reply_to:
-        orig_subject = str(payload.get("subject") or clean_id).strip()
-        reply_path = enqueue_message(
-            bus_dir, recipient=reply_to, sender=clean_team, subject=f"[{clean_outcome}] Re: {orig_subject}"[:300],
-            body=reply_body.strip() or f"Message `{clean_id}` acknowledged by `{clean_team}` with outcome `{clean_outcome}`.",
-            handoff_id=str(payload.get("handoff_id") or "").strip(), status=clean_outcome,
-            idempotency_key=f"{ACK_REPLY_KEY_PREFIX}{clean_team}:{clean_id}:{clean_outcome}",
-            encryption=encryption, in_reply_to=clean_id, is_ack_reply=True,
-            correlation_id=str(payload.get("correlation_id") or "").strip(), message_type="reply",
-            from_agent=agent.strip() or str(payload.get("to_agent") or ""),
-            to_agent=str(payload.get("from_agent") or ""),
-            from_instance=instance_id.strip(), to_instance=str(payload.get("from_instance") or ""),
-        )
-        reply = {"notified": True, "to": reply_to, "id": reply_path.stem, "reason": ""}
-
     return {
         "id": clean_id, "status": clean_outcome, "done_path": str(done_path),
         "receipt_path": str(receipt_path) if receipt_path is not None else None,
-        "notified_sender": reply_to or None, "reply_msg_id": reply["id"] or None, "reply": reply,
+        "reply": reply,
+        "notified_sender": reply["to"] if reply["notified"] else None,
+        "reply_msg_id": reply["id"] if reply["notified"] else None,
     }

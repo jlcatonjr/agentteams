@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from agentteams import _coord_stale_digest, coord_daemon
+from agentteams import _coord_bus, _coord_stale_digest, coord_daemon
 from agentteams._coord_team_discovery import default_teams_file, load_team_roots_file
 from agentteams._ide_launcher import (
     IDE_REGISTRY,
@@ -46,6 +46,10 @@ DEFAULT_BUS_DIR = Path.home() / ".agentteams" / "bus"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 DEFAULT_REFRESH_SECONDS = 15
+#: An unclaimed ``new/`` envelope older than this is flagged ``STALE`` (15 minutes).
+DEFAULT_STALE_SECONDS = 900.0
+#: Name released in 1.6.0 for the same default.
+STALE_NEW_THRESHOLD_SECONDS: float = DEFAULT_STALE_SECONDS
 PID_FILENAME = ".coord-dashboard.pid"
 MAX_FOCUS_BODY_BYTES = 4096
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost"})
@@ -101,13 +105,28 @@ def _fmt_age(seconds: float | None) -> str:
     return f"{s // 86400}d{(s % 86400) // 3600:02d}h"
 
 
-STALE_NEW_THRESHOLD_SECONDS: float = 15 * 60.0
+def _envelope_age_seconds(path: Path, now: float) -> float:
+    """Return how long ago the envelope at *path* was enqueued (preferring stamped ID over mtime)."""
+    try:
+        enqueued = datetime.strptime(path.name[:16], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        enqueued = path.stat().st_mtime
+    return max(0.0, now - enqueued)
+
+
+def _is_unclaimed_task(path: Path) -> bool:
+    """Return False for an automatic ack reply, which reports on work rather than asking for it."""
+    try:
+        return not _coord_bus.is_ack_reply_envelope(_coord_bus._read_bus_json(path))
+    except (OSError, ValueError):
+        return True
 
 
 def collect_snapshot(
     bus_dir: Path | None = None,
     teams_file: Path | None = None,
     *,
+    stale_after_seconds: float = DEFAULT_STALE_SECONDS,
     now: float | None = None,
 ) -> dict[str, Any]:
     """Collect a read-only snapshot of all Maildir queues and daemon heartbeat."""
@@ -130,19 +149,21 @@ def collect_snapshot(
                 team_names.add(entry.name)
 
     rows: list[dict[str, Any]] = []
-    totals = {"teams": 0, "mapped": 0, "new": 0, "cur": 0, "done": 0, "dlq": 0, "quarantine": 0}
+    totals = {"teams": 0, "mapped": 0, "new": 0, "cur": 0, "done": 0, "dlq": 0, "quarantine": 0, "stale": 0}
     for team in sorted(team_names):
         tdir = bdir / team
         counts: dict[str, int] = {}
         oldest_new: float | None = None
+        oldest_task: float | None = None
         for sub in ("new", "cur", "done", "dlq", "quarantine"):
             sdir = tdir / sub
             if sdir.is_dir() and not sdir.is_symlink():
                 files = [p for p in sdir.iterdir() if p.is_file() and not p.name.startswith(".")]
                 counts[sub] = len(files)
                 if sub == "new" and files:
-                    mtimes = [p.stat().st_mtime for p in files]
-                    oldest_new = max(0.0, now_ts - min(mtimes))
+                    oldest_new = max(_envelope_age_seconds(p, now_ts) for p in files)
+                    task_ages = [_envelope_age_seconds(p, now_ts) for p in files if _is_unclaimed_task(p)]
+                    oldest_task = max(task_ages) if task_ages else None
             else:
                 counts[sub] = 0
 
@@ -154,7 +175,9 @@ def collect_snapshot(
         for k in ("new", "cur", "done", "dlq", "quarantine"):
             totals[k] += counts[k]
 
-        stale_new = bool(oldest_new is not None and oldest_new > STALE_NEW_THRESHOLD_SECONDS)
+        stale = stale_after_seconds > 0 and oldest_task is not None and oldest_task > stale_after_seconds
+        if stale:
+            totals["stale"] += 1
         rows.append(
             {
                 "team": team,
@@ -162,7 +185,10 @@ def collect_snapshot(
                 "mapped": mapped,
                 "new": counts["new"],
                 "oldest_new": _fmt_age(oldest_new),
-                "stale_new": stale_new,
+                "oldest_new_seconds": None if oldest_new is None else int(oldest_new),
+                "oldest_task_seconds": None if oldest_task is None else int(oldest_task),
+                "stale": stale,
+                "stale_new": stale,
                 "cur": counts["cur"],
                 "done": counts["done"],
                 "dlq": counts["dlq"],
@@ -174,6 +200,7 @@ def collect_snapshot(
     return {
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "daemon": daemon,
+        "stale_after_seconds": stale_after_seconds,
         "totals": totals,
         "teams": rows,
     }
@@ -204,6 +231,10 @@ def render_html(
             f'<option value="{html.escape(slug, quote=True)}">{html.escape(spec.display_name)}</option>'
         )
 
+    stale_limit = _fmt_age(float(snap.get("stale_after_seconds") or DEFAULT_STALE_SECONDS))
+    stale_total = int(totals.get("stale") or 0)
+    stale_summary = f' · <span class="badge-err">STALE: {stale_total}</span>' if stale_total else ""
+
     trs: list[str] = []
     for row in snap["teams"]:
         team = str(row["team"])
@@ -221,8 +252,8 @@ def render_html(
         new_cls = "badge-warn" if row["new"] > 0 else "badge-ok"
         dlq_cls = "badge-err" if row["dlq"] > 0 else "badge-ok"
         stale_badge = (
-            ' <span class="badge-err" title="Unclaimed message older than 15 minutes">STALE</span>'
-            if row.get("stale_new")
+            f' <span class="badge-err" title="Unclaimed task for more than {html.escape(stale_limit, quote=True)}">STALE</span>'
+            if row.get("stale", row.get("stale_new"))
             else ""
         )
         trs.append(
@@ -288,7 +319,7 @@ def render_html(
     <div class="meta">
       <span id="hdrUpdated">Updated: {html.escape(str(snap['generated_at']))}</span> ·
       Daemon: <span id="hdrDaemon" class="{d_cls}">{html.escape(d_status)}</span><span id="hdrDaemonDetail">{html.escape(daemon_detail)}</span> ·
-      <span id="hdrTotals">Teams: {totals['teams']} (mapped: {totals['mapped']}) · NEW: {totals['new']} · CUR: {totals['cur']} · DONE: {totals['done']} · DLQ: {totals['dlq']}</span>
+      <span id="hdrTotals">Teams: {totals['teams']} (mapped: {totals['mapped']}) · NEW: {totals['new']} · CUR: {totals['cur']} · DONE: {totals['done']} · DLQ: {totals['dlq']}{stale_summary}</span>
     </div>
   </div>
   <nav class="tabs" role="tablist" aria-label="Dashboard views">
@@ -531,11 +562,13 @@ function refreshSnapshot() {{
       const uEl = document.getElementById("hdrUpdated");
       if (uEl) uEl.textContent = "Updated: " + String(snap.generated_at || "");
       const d = snap.daemon || {{}};
-      const st = String(d.status || "stopped").toUpperCase();
+      const dLow = String(d.status || "stopped").toLowerCase();
+      const st = dLow.toUpperCase();
+      const staleLbl = "stale".toUpperCase();
       const dEl = document.getElementById("hdrDaemon");
       if (dEl) {{
         dEl.textContent = st;
-        dEl.className = st === "ALIVE" ? "badge-live" : (st === "STALE" ? "badge-warn" : "badge-err");
+        dEl.className = dLow === "alive" ? "badge-live" : (dLow === "stale" ? "badge-warn" : "badge-err");
       }}
       const ddEl = document.getElementById("hdrDaemonDetail");
       if (ddEl) ddEl.textContent = d.pid ? (" · pid " + d.pid + " · " + d.age_seconds + "s ago") : "";
@@ -543,7 +576,7 @@ function refreshSnapshot() {{
       const qCnt = document.getElementById("queuesTabCount");
       if (qCnt) qCnt.textContent = String((t.new || 0) + (t.cur || 0));
       const tEl = document.getElementById("hdrTotals");
-      if (tEl) tEl.innerHTML = "Teams: " + (t.teams || 0) + " (mapped: " + (t.mapped || 0) + ") · NEW: " + (t.new || 0) + " · CUR: " + (t.cur || 0) + " · DONE: " + (t.done || 0) + " · DLQ: " + (t.dlq || 0) + ((t.stale || 0) ? (" · <span class=\\"badge-err\\">STALE: " + t.stale + "</span>") : "");
+      if (tEl) tEl.innerHTML = "Teams: " + (t.teams || 0) + " (mapped: " + (t.mapped || 0) + ") · NEW: " + (t.new || 0) + " · CUR: " + (t.cur || 0) + " · DONE: " + (t.done || 0) + " · DLQ: " + (t.dlq || 0) + ((t.stale || 0) ? (" · <span class=\\"badge-err\\">" + staleLbl + ": " + t.stale + "</span>") : "");
       const tbody = document.getElementById("rows");
       if (tbody && Array.isArray(snap.teams)) {{
         tbody.innerHTML = snap.teams.map(row => {{
@@ -551,7 +584,7 @@ function refreshSnapshot() {{
           const act = (row.new > 0 || row.cur > 0) ? "1" : "0";
           const btn = row.mapped ? ("<button class=\\"team-btn\\" data-team=\\"" + escHtml(team) + "\\" onclick=\\"focusTeam(this.dataset.team)\\">" + escHtml(team) + "</button>") : ("<span class=\\"muted\\">" + escHtml(team) + "</span>");
           const nCls = row.new > 0 ? "badge-warn" : "badge-ok";
-          const sBadge = row.stale ? " <span class=\\"badge-err\\">STALE</span>" : "";
+          const sBadge = row.stale ? (" <span class=\\"badge-err\\">" + staleLbl + "</span>") : "";
           const dCls = row.dlq > 0 ? "badge-err" : "badge-ok";
           return "<tr data-team=\\"" + escHtml(team.toLowerCase()) + "\\" data-active=\\"" + act + "\\"><td>" + btn + "</td><td><span class=\\"" + nCls + "\\">" + row.new + "</span></td><td>" + escHtml(row.oldest_new) + sBadge + "</td><td>" + row.cur + "</td><td>" + row.done + "</td><td><span class=\\"" + dCls + "\\">" + row.dlq + "</span></td><td>" + row.quarantine + "</td></tr>";
         }}).join("");
@@ -684,6 +717,7 @@ def create_dashboard_server(
     refresh_sec: int = DEFAULT_REFRESH_SECONDS,
     csrf_token: str | None = None,
     focus_fn: Any = None,
+    stale_after_seconds: float = DEFAULT_STALE_SECONDS,
 ) -> tuple[_ReusableThreadingHTTPServer, str]:
     """Build a loopback-only HTTP server and return ``(httpd, csrf_token)``."""
     if host not in LOOPBACK_HOSTS:
@@ -708,11 +742,11 @@ def create_dashboard_server(
                 body = json.dumps(digest, indent=2).encode("utf-8")
                 ctype = "application/json; charset=utf-8"
             elif parsed.path == "/api/snapshot":
-                snap = collect_snapshot(bdir, tfile)
+                snap = collect_snapshot(bdir, tfile, stale_after_seconds=stale_after_seconds)
                 body = json.dumps(snap, indent=2).encode("utf-8")
                 ctype = "application/json; charset=utf-8"
             else:
-                snap = collect_snapshot(bdir, tfile)
+                snap = collect_snapshot(bdir, tfile, stale_after_seconds=stale_after_seconds)
                 body = render_html(
                     snap,
                     refresh_sec=refresh_sec,
@@ -782,6 +816,7 @@ def serve_dashboard(
     port: int = DEFAULT_PORT,
     refresh_sec: int = DEFAULT_REFRESH_SECONDS,
     open_browser: bool = True,
+    stale_after_seconds: float = DEFAULT_STALE_SECONDS,
 ) -> int:
     """Run the local Fleet Queue Dashboard HTTP server on ``http://<host>:<port>/``."""
     bdir = (bus_dir or DEFAULT_BUS_DIR).expanduser()
@@ -792,6 +827,7 @@ def serve_dashboard(
         host=host,
         port=port,
         refresh_sec=refresh_sec,
+        stale_after_seconds=stale_after_seconds,
     )
     actual_port = httpd.server_address[1]
     server_url = f"http://{host}:{actual_port}/"
@@ -818,6 +854,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--host", default=DEFAULT_HOST)
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--refresh", type=int, default=DEFAULT_REFRESH_SECONDS)
+    ap.add_argument(
+        "--stale-minutes",
+        type=float,
+        default=DEFAULT_STALE_SECONDS / 60,
+        help="Flag a team STALE when its oldest unclaimed message is older than this (default 15; 0 disables)",
+    )
     ap.add_argument("--no-open", action="store_true", help="Do not open the dashboard URL in the browser")
     args = ap.parse_args(argv)
     return serve_dashboard(
@@ -827,6 +869,7 @@ def main(argv: list[str] | None = None) -> int:
         port=args.port,
         refresh_sec=args.refresh,
         open_browser=not args.no_open,
+        stale_after_seconds=args.stale_minutes * 60,
     )
 
 

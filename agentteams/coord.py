@@ -692,10 +692,10 @@ def ack_message(
     msg_id: str,
     receipt_dir: Path | None = None,
     outcome: str = "closed",
-    notify_sender: bool = True,
+    notify_sender: bool | None = None,
     reply_body: str = "",
 ) -> dict[str, Any]:
-    """Move a claimed message from ``cur/`` to ``done/`` and optionally write a durable receipt and notify sender."""
+    """Ack ``cur/`` -> ``done/``, reply to the sender on completion outcomes, optionally write a receipt."""
     return _coord_bus.ack_message(
         bus_dir, team=team, msg_id=msg_id, receipt_dir=receipt_dir, outcome=outcome,
         notify_sender=notify_sender, reply_body=reply_body,
@@ -811,9 +811,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ack.add_argument("--id", dest="msg_id", required=True, help="Message ID")
     p_ack.add_argument("--receipt-dir", type=Path, default=None, help="Coordination dir for durable receipt")
     p_ack.add_argument("--outcome", default="closed", choices=STATUSES)
-    p_ack.add_argument("--no-notify-sender", dest="notify_sender", action="store_false", default=True,
-                       help="Disable automatic completion notification reply to the original sender")
-    p_ack.add_argument("--reply-body", default="", help="Optional summary text for the auto-enqueued completion reply")
+    p_ack.add_argument("--notify-sender", action=argparse.BooleanOptionalAction, default=None,
+                       help="Reply to the sender (default: on for resolved-pending-merge, closed, blocked)")
+    p_ack.add_argument("--reply-body", default="", help="Completion summary for the reply (commit, PR, result)")
 
     p_va = sub.add_parser("verify-authority", help="Verify whether a handoff carries a signed management directive")
     p_va.add_argument("path", type=Path, help="Path to handoff Markdown or Maildir JSON file")
