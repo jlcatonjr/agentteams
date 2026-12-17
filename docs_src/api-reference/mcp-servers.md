@@ -4,7 +4,7 @@ agentteams' first-party MCP servers, run by `agentteams --serve-mcp NAME`. Each 
 None opens a network connection or holds a key. The catalogue entries that bind them to agents are in
 [`mcp_catalog`](mcp-catalog.md).
 
-> Source: `agentteams/mcp_servers/` (`__init__`, `_stdio`, `recall`, `gitread`). Dispatched first by
+> Source: `agentteams/mcp_servers/` (`__init__`, `_stdio`, `recall`, `gitread`, `hub`). Dispatched first by
 > `cli/app.py`, so nothing else writes to the protocol's stdout. CLI: [`--serve-mcp`](../cli-reference.md).
 
 ---
@@ -13,12 +13,28 @@ None opens a network connection or holds a key. The catalogue entries that bind 
 
 | Name | Purpose |
 |---|---|
-| `SERVERS` | `recall`, `gitread` → their modules. |
-| `run_server(name, root) -> int` | Serves one server over stdio until stdin closes. Returns 2 for an unknown name. |
+| `SERVERS` | Server name → module: `recall`, `gitread`, `knowledge`, `hub`, and [`coord` / `coord-read`](coord.md). |
+| `run_server(name, root) -> int` | Serves one server over stdio until stdin closes. Returns 2 for an unknown name or a server that refuses to start. |
 | `_stdio.serve(name, tools, call, root, *, stdin=None, stdout=None) -> int` | The newline-delimited JSON-RPC loop: `initialize`, `tools/list`, `tools/call`, `ping`. An unknown method gets -32601; a malformed or over-1-MiB line gets -32700; a `ToolError` becomes an error result. Results are capped at 64 KiB. |
 | `_stdio.ToolError` | A tool refused or failed; its message goes back to the client. |
 | `recall.call(name, arguments, root)` | `query_index(query, k ≤ 20)` and `query_code(query, k ≤ 20, kind)`. Reads the existing indexes from the first of `TEAM_DIRS` that has them and **never refreshes** a stale one. It has its own loaders: schema validation is uncached (the CLI's loaders write a `.vcache` sidecar), and every path, partition files included, must resolve inside the project. Returns `built_at`, `may_be_stale: true` and hits limited to an allowlist of fields, with snippets capped at 400 characters. |
 | `gitread.call(name, arguments, root)` | `git_log(rev, n ≤ 200, path)`, `git_show(rev, path)`, `git_diff(base, head, path)`, `git_blame(rev, path)`, `git_status()`. Returns `{"output": text}`, capped at 60 KiB. |
+| `hub.call(name, arguments, root)` | Runs one tool of `hub.ALLOWED_TOOLS`: `query_index` and `query_code` through `recall.call`, `coord_inbox` and `coord_verify_authority` through the read-only coord dispatch. |
+| `hub.run_mcp_server(root) -> int` | Serves the hub over stdio; returns 2 when it refuses to start. |
+
+## hub (optional, read-only)
+
+`agentteams --serve-mcp hub` replaces two MCP processes (`recall` and `coord-read`) with one. Nothing turns it on:
+it has no catalogue entry and no generated team refers to it.
+- **Same answers.** It calls the two servers' own handlers, so results, refusals and Tier-6 labels are theirs.
+  `coord_verify_authority` still reports `management-directive` only for a directive that verifies.
+- **Explicit allowlist.** Four tools. `coord_wait`, `coord_read_pointer`, every coord write tool, and any tool added
+  to either server later are refused, whatever the environment or flags.
+- **Team fixed at launch.** It comes from `AGENTTEAMS_COORD_TEAM`, else the brief's `team_id`. Editing the brief
+  needs a restart (`coord-read` re-reads it on every call). Without a team the coord tools refuse and the recall
+  tools still work. Multi-team mode works as it does in `coord-read`.
+- **No writes.** It also skips what the coord servers write at launch (the runtime endpoint file, the error log).
+- **`exclusive` profile:** it refuses to start, recall tools included.
 
 ## gitread isolation (@security C2, C6)
 

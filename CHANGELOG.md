@@ -175,6 +175,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instance id now proves ownership (`_coord_identity.check_claim_owner`). Another instance is still refused, and agents
   are still compared when either side has no instance id.
 
+### Added (`--serve-mcp hub`: optional read-only MCP aggregate)
+
+- **`agentteams --serve-mcp hub` serves the recall tools and two read-only coordination tools from one process**
+  (`agentteams/mcp_servers/hub.py`): `query_index`, `query_code`, `coord_inbox` and `coord_verify_authority`, each
+  answered by the `recall` or `coord-read` handler. The tool list is an explicit allowlist, so every coord write tool,
+  `coord_wait`, `coord_read_pointer` and any tool added to either server later are refused. The hub writes nothing,
+  fixes its team at launch and refuses to start under the `exclusive` profile. It is opt-in: no catalogue entry,
+  template or generated team refers to it.
+
 ## [1.6.1] - 2026-12-16
 
 Patch release on the `release/1.6` line: backports #760 (Goose re-render widening and hardening preservation) and #773 (F9 per-fence `--shrink-policy=halt` hold-back and retrieval-reference preservation) from dev.
