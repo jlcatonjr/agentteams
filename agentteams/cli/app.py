@@ -765,6 +765,11 @@ def _main_dispatch(
         from agentteams.orphan_fences import run_prune_orphan_fences
         return run_prune_orphan_fences(getattr(args, "project", None), list(args.prune_orphan_fences),
                                        dry_run=bool(getattr(args, "dry_run", False)))
+    if getattr(args, "reorder_agents_md", False):
+        from agentteams.agents_md_order import run_reorder_agents_md
+        return run_reorder_agents_md(
+            getattr(args, "project", None), dry_run=bool(getattr(args, "dry_run", False)),
+            accept_truncated_project_rules=bool(getattr(args, "accept_truncated_project_rules", False)))
     if getattr(args, "ide", None) and (getattr(args, "description", None) or getattr(args, "self_maintain", False)):
         print("Error: --ide runs on its own; it cannot be combined with --description or --self.", file=sys.stderr)
         return 2

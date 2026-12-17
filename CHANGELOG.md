@@ -168,6 +168,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instance id now proves ownership (`_coord_identity.check_claim_owner`). Another instance is still refused, and agents
   are still compared when either side has no instance id.
 
+### Added — governance first in an existing `AGENTS.md`
+
+- `agentteams --reorder-agents-md --project .` moves the seven generated governance sections of an existing root
+  `AGENTS.md` to the top, after its notice and title, in the template's order. Antigravity reads only the first 24,000
+  bytes, and `--update --merge` still never reorders a file, so older files could keep authorization rules past that
+  limit. No section changes by a byte, and the only addition is one blank line wherever two pieces of text would
+  otherwise run together; the command checks this before writing. It lists text separated from a rule and every section
+  still past the limit, backs the file up and prints the diff. `--dry-run` writes nothing.
+- It refuses, writing nothing, malformed or code-block fences, a file agentteams did not generate, governance that would
+  still not fit and, unless `--accept-truncated-project-rules` is given, project rules that would end past the limit, or
+  any line of other unfenced text or of a write-policy block that the move would push past it.
+- `--doctor` warns when any of the seven sections ends past 24,000 bytes in the file on disk, and names the command.
+- New integrity-pinned module `agents_md_order`; `orphan_fences` now shares its read and its backup-and-write step.
+
 ## [1.6.1] - 2026-12-16
 
 Patch release on the `release/1.6` line: backports #760 (Goose re-render widening and hardening preservation) and #773 (F9 per-fence `--shrink-policy=halt` hold-back and retrieval-reference preservation) from dev.

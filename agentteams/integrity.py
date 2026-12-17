@@ -111,6 +111,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
                                                   # silent edit could put a grant there instead
     "agentteams/orphan_fences.py",  # gathers the rendered-framework evidence the pinned fence-removal refusal
                                     # relies on; a silent edit hides a trace and exposes a live fence
+    "agentteams/agents_md_order.py",  # rewrites the AGENTS.md that holds every governance rule; a silent edit could
+                                      # drop or change a section and still report it unchanged
     # The standing red-team audit's phase-6 checks. These are controls, not reporters: a
     # silent edit to any of them turns a check that fires into one that cannot, which is the
     # F-1 defect applied to the machinery built to catch F-1. Registry is included because it

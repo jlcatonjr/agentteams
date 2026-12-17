@@ -274,6 +274,7 @@ nav:
               - surface-matrix: api-reference/surface-matrix.md
               - doctor: api-reference/doctor.md
               - orphan-fences: api-reference/orphan-fences.md
+              - agents-md-order: api-reference/agents-md-order.md
               - ide-android-studio: api-reference/ide-android-studio.md
               - ide-overlays: api-reference/ide-overlays.md
               - hygiene-rules: api-reference/hygiene-rules.md
