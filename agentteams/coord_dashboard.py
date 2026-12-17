@@ -106,6 +106,10 @@ def _fmt_age(seconds: float | None) -> str:
     return f"{s // 86400}d{(s % 86400) // 3600:02d}h"
 
 
+#: How long after it was sent a message may stay out of ``STALE`` because it keeps being deferred.
+MAX_DEFERRED_SECONDS: float = 24 * 3600.0
+
+
 def _envelope_age_seconds(path: Path, now: float) -> float:
     """Return how long ago the envelope at *path* was enqueued.
 
@@ -120,15 +124,37 @@ def _envelope_age_seconds(path: Path, now: float) -> float:
     return max(0.0, now - enqueued)
 
 
-def _is_unclaimed_task(path: Path) -> bool:
-    """Return False for an automatic ack reply, which reports on work rather than asking for it.
+def _task_wait_seconds(path: Path, now: float) -> float | None:
+    """Return how long the envelope at *path* has waited for someone to act, or None if nobody needs to yet.
 
-    An envelope that cannot be read counts as a task, so a broken file still surfaces.
+    An automatic ack reply reports on work rather than asking for it, so it does not wait, unless it
+    reports ``blocked``, which the assigner has to resolve. A message deferred with ``not_before`` cannot
+    be claimed until then, so its wait starts there, but only for :data:`MAX_DEFERRED_SECONDS` after it
+    was sent: a task deferred again and again still surfaces. An envelope that cannot be read counts from its
+    enqueue time, so a broken file still surfaces.
     """
     try:
-        return not _coord_bus.is_ack_reply_envelope(_coord_bus._read_bus_json(path))
+        age = _envelope_age_seconds(path, now)
+    except OSError:
+        return None  # claimed since the directory was listed
+    try:
+        envelope = _coord_bus._read_bus_json(path)
+    except FileNotFoundError:
+        return None
     except (OSError, ValueError):
-        return True
+        return age
+    if _coord_bus.is_ack_reply_envelope(envelope) and envelope.get("status") != "blocked":
+        return None
+    raw = str(envelope.get("not_before") or "").strip()
+    if not raw:
+        return age
+    try:
+        since_due = now - _coord_bus._parse_utc_iso(raw, "not_before").timestamp()
+    except (ValueError, OverflowError):
+        return age
+    if age > MAX_DEFERRED_SECONDS:
+        return age
+    return None if since_due < 0 else min(age, since_due)
 
 
 def collect_snapshot(
@@ -145,7 +171,8 @@ def collect_snapshot(
         teams_file: Team-to-repository map (default fleet ``teams.json``).
         stale_after_seconds: A team whose oldest unclaimed ``new/`` envelope is older
             than this is marked ``stale``. ``0`` or less turns the check off. Automatic
-            ack replies waiting in ``new/`` do not count: they report finished work.
+            ack replies waiting in ``new/`` do not count unless they report ``blocked``, and
+            a message deferred with ``not_before`` is aged from that time.
 
     Returns:
         Dict with ``generated_at``, ``daemon``, ``stale_after_seconds``, ``totals``
@@ -183,7 +210,7 @@ def collect_snapshot(
                 counts[sub] = len(files)
                 if sub == "new" and files:
                     oldest_new = max(_envelope_age_seconds(p, now_ts) for p in files)
-                    task_ages = [_envelope_age_seconds(p, now_ts) for p in files if _is_unclaimed_task(p)]
+                    task_ages = [w for w in (_task_wait_seconds(p, now_ts) for p in files) if w is not None]
                     oldest_task = max(task_ages) if task_ages else None
             else:
                 counts[sub] = 0
@@ -618,7 +645,7 @@ def main(argv: list[str] | None = None) -> int:
         "--stale-minutes",
         type=float,
         default=DEFAULT_STALE_SECONDS / 60,
-        help="Flag a team STALE when its oldest unclaimed message is older than this (default 15; 0 disables)",
+        help="Flag a team STALE when its oldest unclaimed task is older than this; automatic replies count only if blocked (default 15; 0 disables)",
     )
     ap.add_argument("--no-open", action="store_true", help="Do not open the dashboard URL in the browser")
     args = ap.parse_args(argv)

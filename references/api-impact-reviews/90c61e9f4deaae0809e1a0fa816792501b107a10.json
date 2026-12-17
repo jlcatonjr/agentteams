@@ -1,0 +1,8 @@
+{
+  "patch_id": "90c61e9f4deaae0809e1a0fa816792501b107a10",
+  "commit": "32b00c144ba2befde74eaff9634377c88af38127",
+  "subject": "fix(coord): drop latest_id message id from notify watermark (C2)",
+  "impact": "1 symbols changed",
+  "note": "Reviewed _coord_runtime, _coord_fallback_runner, and coord_daemon --fallback-runner; docs_src/api-reference/coord-daemon.md updated and 319 tests pass.",
+  "recorded_at": "2026-12-16T16:49:27Z"
+}

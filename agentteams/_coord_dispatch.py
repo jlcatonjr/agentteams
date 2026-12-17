@@ -174,33 +174,40 @@ def hook_check(
     team: str,
     bus_dir: Path | None = None,
     workspace_root: Path | None = None,
+    agent: str | None = None,
+    provider: str = "",
     record_seen: bool = False,
 ) -> dict[str, Any]:
     """Fail-open turn-boundary inbox check for SessionStart / UserPromptSubmit hooks.
 
-    Reads the inbox only. With *record_seen* (the ``hook-check`` CLI) and a bus, an empty result
-    also writes the ``<team>.hook-seen`` stamp that lets the generated hook guard skip Python next
-    time (see :mod:`agentteams._coord_notify`); a stamp failure is logged and changes nothing.
-
-    Args:
-        coord_dir: Coordination folder, or None to resolve it from *workspace_root*.
-        team: Recipient team slug.
-        bus_dir: Maildir bus root, or None for handoff files only.
-        workspace_root: Workspace root for directive verification.
-        record_seen: Write the hook stamp when nothing is pending.
-
-    Returns:
-        ``{"team", "count", "items", "notice"}``.
-
-    Raises:
-        ValueError: If *team* is invalid.
+    Reads the inbox, optionally filters by *agent* (or ``AGENTTEAMS_AGENT_ID``), records a
+    cross-provider session heartbeat in ``active-sessions.json`` when *provider* is present,
+    and with *record_seen* writes the ``<team>.hook-seen`` stamp when nothing is pending.
     """
-    from agentteams import coord
+    from agentteams import _coord_identity, coord
+
+    resolved_agent = agent if agent is not None else (os.environ.get("AGENTTEAMS_AGENT_ID") or "").strip() or None
+    env_prov, env_sid = _coord_identity.detect_provider_from_env()
+    eff_provider = provider.strip() or env_prov
+    if eff_provider and bus_dir is not None:
+        try:
+            _coord_identity.record_provider_session(
+                bus_dir,
+                team=team,
+                provider=eff_provider,
+                workspace_root=workspace_root,
+                session_id=env_sid,
+                agent_role=resolved_agent or "",
+            )
+        except (OSError, ValueError) as exc:
+            _LOG.debug("skipping active-sessions.json heartbeat for %s: %s", team, exc)
 
     started = time.time()
     seen_seq = _watermark_seq(bus_dir, team) if record_seen and bus_dir is not None else None
     effective_coord_dir = _resolve_coord_dir(coord_dir, workspace_root)
-    items = coord.list_inbox(effective_coord_dir, team=team, include_terminal=False, bus_dir=bus_dir)
+    items = coord.list_inbox(
+        effective_coord_dir, team=team, include_terminal=False, bus_dir=bus_dir, agent=resolved_agent
+    )
     if not items and seen_seq is not None and bus_dir is not None:
         try:
             from agentteams._coord_notify import mark_hook_seen

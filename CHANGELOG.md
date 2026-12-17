@@ -10,6 +10,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Manifest-delivery handoff sidecar roster filtering (`agentteams/cli/render_pipeline.py`, `agentteams/frameworks/copilot_vscode.py`, `agentteams/frameworks/codex.py`):** `_build_final_rendered` now filters extracted handoffs through `_filter_handoffs_to_team` (shared with `codex._in_team` and backed by `copilot_vscode._get_team_slugs`), dropping conditional template targets (such as `style-guardian`) that are absent from the active roster while preserving deployed teammates still on disk via `existing_agent_slugs` (Rule D1) and leaving roster-less manifests unfiltered. Regression tests in `tests/test_sidecar_handoffs.py`.
 
+### fixed (Codex and Grok updates failed beside an older Goose-owned `AGENTS.md`)
+
+- The check that every authorization section ends within Antigravity's 24,000-byte read limit also failed
+  `--framework codex` and `--framework grok` updates when another framework owned an `AGENTS.md` deployed before those
+  sections moved to the top. Those targets only add their own block, so they could never fix the order.
+- A section that already ends past the limit on disk, and ends no later in the render, no longer stops the run. It is
+  named in the size warning instead, with the remedy: move the governance sections up together, `constitutional_core`
+  first, markers included, to just below the generated notice. New files, sections that newly pass the limit or move
+  further down, any stray, duplicated or unclosed section marker, and a symlinked or unreadable `AGENTS.md` still fail
+  before anything is written.
+
+### Added / Fixed (resilient coord-daemon wakeup, host-wide Antigravity runtime, and headless fallback — #788)
+
+- **Host-wide Antigravity runtime & project anchoring (`agentteams/_coord_runtime.py`, `agentteams/coord_agy_hook.py`, `agentteams/mcp_servers/coord.py`, `agentteams/_coord_stale_watchdog.py`):** Publishes `0o600` `.agy-runtime.json` (`ls_address` + ephemeral `csrf_token`, cleared on port change) and `team-projects.json` (`project_id`) so `launchd` wakeups survive reboots and workspace restarts.
+- **Provider-agnostic headless fallback runner & error backoff (`agentteams/_coord_fallback_runner.py`, `agentteams/coord_daemon.py`):** Adds `--fallback-runner auto` (least-privilege `--allowedTools` for `mcp__agentteams-coord__*` + `Read,Glob,Grep`, per-team single-flight PID lock, global `max_concurrent=2` cap, C-4 static prompts) and exponential `wakeups.json` error backoff (`30s`–`900s`).
+
+### Added / Fixed (coordination bus reliability, two-level agent identity, and template integration — #787)
+
+- **Bus reliability & watchdog loop prevention (`agentteams/_coord_stale_watchdog.py`, `agentteams/coord_daemon.py`):** Deduplicates unclaimed `coord-watchdog` reminders per `(team, target_id)`, blocks unanchored idle-session wakeups (`idle-wakeup-no-session`), bounds wakeup retries (`wakeup_retry_seconds=900.0`, `max_wakeup_attempts=3`), and logs daemon wakeup/dispatch errors to `stderr`.
+- **Two-level agent messaging identity (`agentteams/_coord_identity.py`, `agentteams/_coord_bus.py`, `agentteams/mcp_servers/coord.py`, `agentteams/_bus_db_schema.py`):** Guarantees default `from_agent` / `from_instance` stamping on outbound envelopes, stamps `claimed_by_agent` / `claimed_by_instance` on claim with lease-owner checks on `ack` / `nack` / `renew`, adds `from_instance` / `to_instance` parity columns to `bus.db` schema v2, and records cross-provider session heartbeats (`active-sessions.json`) in `hook_check`.
+- **Template & workflow integration (`orchestrator.template.md`, `repo-liaison.template.md`, `cross-agent-coordination.reference.template.md`):** Integrates explicit agent messaging identity (`from_agent`, `to_agent`, `agent`) and `coord_enqueue` / `coord_claim` / `coord_ack` protocols across orchestrator and repo-liaison templates.
+>>>>>>> origin/dev
+
 ### changed (root `AGENTS.md` is shorter, to fit Codex's 32 KiB read limit)
 
 - **`AGENTS.md` only (`frameworks/_agents_md_slim.py`); native renders of `CLAUDE.md` and
@@ -137,6 +160,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   missing or invalid runs the full check (fail open).
 - `wait_for_change()` wakes through `select.kqueue` (`EVFILT_VNODE` on `new/` and the watermark) on macOS; the
   250 ms poll stays as the fallback, and Linux keeps the poll (operator decision).
+
+### fixed (sandbox handoff and coord dashboard: failures and waits that went unreported)
+
+- **`agentteams/sandbox_handoff.py`.** `write` now refuses a step in which another command follows an `a && b` list (new `ignored_checks`): bash ignores that failure, and the status check added after each step sees only its last command. Lists nested in `if`, a loop, `case`, `{ }`, a function or parentheses are not examined. A step that runs `exit 0` before the script is finished now reports `failed rc=66` instead of `ok`. The sandbox-handoff reference (fence v=7) describes both rules and corrects its note on `!`.
+- **`agentteams/coord_dashboard.py`.** `STALE` no longer flags a message deferred with `not_before` before it is due (for at most 24 hours after it was sent, `MAX_DEFERRED_SECONDS`), and now counts an unread `blocked` ack reply, which the assigner has to resolve. The `--stale-minutes` help says which messages count.
 
 ## [1.6.1] - 2026-12-16
 
