@@ -8,9 +8,8 @@ Handoffs:     Stripped from BOTH the front-matter `handoffs:` block (the real
               generated shape — copilot-vscode's native inline representation,
               confirmed against .github/agents/*.agent.md; there is no
               parallel body heading for it) AND any body `## Handoffs` heading
-              (defensive/backward-compat). Extracted handoffs are preserved in
-              references/runtime-handoffs.json by the build pipeline, same as
-              before this adapter converged onto the VS Code surface.
+              (defensive/backward-compat), and not written elsewhere (``none``
+              delivery; references/runtime-handoffs.json was retired).
 
 GitHub Copilot CLI custom-agent specification
 ----------------------------------------------
@@ -97,7 +96,8 @@ class CopilotCLIAdapter(FrameworkAdapter):
         return False
 
     def handoff_delivery_mode(self) -> str:
-        return "manifest"
+        """Return ``"none"``: no runtime reads the sidecar, so handoffs are dropped from the render."""
+        return "none"
 
     def get_agents_dir(self, project_path: Path) -> Path:
         """Same physical path as VS Code (P1) — see references/agentteams-remediation-log.csv

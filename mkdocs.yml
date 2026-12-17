@@ -292,6 +292,7 @@ nav:
           - Manifest & documentation:
               - frameworks: api-reference/frameworks.md
               - man: api-reference/man.md
+              - handoff-sidecar: api-reference/handoff-sidecar.md
               - handoff_payloads: api-reference/handoff_payloads.md
               - plan_steps: api-reference/plan_steps.md
               - plan-header: api-reference/plan-header.md

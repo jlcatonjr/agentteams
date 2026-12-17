@@ -111,6 +111,7 @@ This reference defines the **supported public API surface** (documented modules 
 |--------|------|
 | [`frameworks`](frameworks.md) | Per-framework adapter classes |
 | [`man`](man.md) | Generate and validate the project man-page source |
+| [`handoff_sidecar`](handoff-sidecar.md) | `references/runtime-handoffs.json`: who emits it, interop read-back, and the notices when typed handoffs cannot be carried |
 | [`handoff_payloads`](handoff_payloads.md) | Typed handoff payload substrate for plan `.steps.csv` artifacts |
 | [`plan_steps`](plan_steps.md) | Tolerant reader for plan `.steps.csv` artifacts |
 | [`plan_header`](plan-header.md) | A short header for plans and reports (type, date, week, topic, state, outcome), written and checked by the tool |

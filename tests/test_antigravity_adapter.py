@@ -75,7 +75,7 @@ def test_registry_and_adapter_contract(tmp_path: Path) -> None:
         adapter.get_agents_dir(tmp_path) / adapter.skill_output_rel_path("tool-doctl")
     ).resolve() == (tmp_path / ".agents" / "skills" / "tool-doctl" / "SKILL.md").resolve()
     assert adapter.supports_handoffs() is False
-    assert adapter.handoff_delivery_mode() == "manifest"
+    assert adapter.handoff_delivery_mode() == "none"
     assert adapter.required_front_matter_keys() == ("name", "description", "tools")
     assert adapter.finalize_output_path("copilot-instructions.md", "instructions") == "../../AGENTS.md"
     assert adapter.finalize_output_path("orchestrator.agent.md", "agent") == "orchestrator.md"

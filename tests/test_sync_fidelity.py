@@ -153,14 +153,14 @@ def test_sidecar_keeps_handoffs_of_unchanged_agents(tmp_path: Path) -> None:
 
     _project(tmp_path)
     cai = export_to_cai(tmp_path / ".github" / "agents", "copilot-vscode")
-    claude_dir = tmp_path / ".claude" / "agents"
-    import_from_cai(cai, "claude", claude_dir, overwrite=True)
+    grok_dir = tmp_path / ".grok" / "agents"
+    import_from_cai(cai, "grok", grok_dir, overwrite=True)
     # Change ONE agent; the unchanged one must keep its sidecar routing.
     for a in cai["agents"]:
         if a["slug"] == "orchestrator":
             a["body_markdown"] += "\nchanged\n"
-    import_from_cai(cai, "claude", claude_dir, overwrite=True, preserve_existing=True)
-    sidecar = json.loads((tmp_path / ".claude" / "references" / "runtime-handoffs.json").read_text())
+    import_from_cai(cai, "grok", grok_dir, overwrite=True, preserve_existing=True)
+    sidecar = json.loads((tmp_path / ".grok" / "references" / "runtime-handoffs.json").read_text())
     assert "wasm-wat-expert" in {e["agent"] for e in sidecar["agents"]}
 
 
