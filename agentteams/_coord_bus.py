@@ -456,7 +456,11 @@ def claim_specific_message(
     claimed_by_agent: str = "",
     claimed_by_instance: str = "",
 ) -> dict[str, Any] | None:
-    """Atomically claim a specific ``new/`` envelope into ``cur/`` with lease metadata."""
+    """Atomically claim a specific ``new/`` envelope into ``cur/`` with lease metadata.
+
+    Returns None when the message is gone, or when its content can never be claimed: that one is moved to
+    ``quarantine/`` so it does not block the queue. An ``OSError`` partway returns the message to ``new/``.
+    """
     from agentteams import coord
 
     if lease_seconds <= 0:
@@ -466,6 +470,7 @@ def claim_specific_message(
     if msg_path.is_symlink() or msg_path.parent.resolve() != dirs["new"].resolve():
         raise ValueError(f"msg_path must be a non-symlink file inside {dirs['new']}")
 
+    _coord_identity.stamp_claimed_by({}, agent=claimed_by_agent, instance_id=claimed_by_instance)  # the caller's error
     cur_path = dirs["cur"] / msg_path.name
     try:
         os.replace(msg_path, cur_path)
@@ -473,7 +478,6 @@ def claim_specific_message(
         return None
     _fsync_dir(dirs["new"])
     _fsync_dir(dirs["cur"])
-    stamped = False
     try:
         payload = _read_bus_json(cur_path)
         payload["claimed_at"] = coord._utc_now_iso()
@@ -482,10 +486,13 @@ def claim_specific_message(
         payload["attempt"] = (attempt if type(attempt) is int and attempt > 0 else 0) + 1
         _coord_identity.stamp_claimed_by(payload, agent=claimed_by_agent, instance_id=claimed_by_instance)
         _write_private_json_atomic(dirs["tmp"], cur_path, payload)
-        stamped = True
-    finally:
-        if not stamped:  # without claimed_at no reclaim would ever return it
-            os.replace(cur_path, msg_path)
+    except OSError:
+        os.replace(cur_path, msg_path)  # without claimed_at no reclaim would ever return it
+        raise
+    except ValueError as exc:  # not JSON, or text that cannot be written back
+        _LOG.warning("quarantined unusable message %s for %s: %s", msg_path.name, clean_team, exc)
+        quarantine_message(bus_dir, team=clean_team, msg_path=cur_path)
+        return None
     payload["claimed_path"] = str(cur_path)
     return payload
 

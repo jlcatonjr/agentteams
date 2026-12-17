@@ -104,9 +104,13 @@ def resolve_fallback_runner(
         return None
     if configured not in FALLBACK_RUNNERS:
         raise ValueError(f"fallback runner must be one of {', '.join(FALLBACK_RUNNERS)}, not {configured!r}")
-    dirs = [*os.environ.get("PATH", "").split(os.pathsep), *map(os.path.expanduser, extra_bin_dirs)]
-    # Absolute entries only: a relative one would look in whatever directory the daemon runs from.
-    return shutil.which("claude", path=os.pathsep.join(d for d in dirs if os.path.isabs(d)))
+    return shutil.which("claude", path=os.pathsep.join(_search_dirs(extra_bin_dirs)))
+
+
+def _search_dirs(extra: tuple[str, ...]) -> list[str]:
+    """``PATH`` then *extra*, absolute entries only: a relative one would find programs in the workspace."""
+    dirs = [*os.environ.get("PATH", "").split(os.pathsep), *map(os.path.expanduser, extra)]
+    return [d for d in dirs if os.path.isabs(d)]
 
 
 def build_worker_prompt(*, msg_id: str, team: str, directive_id: str, task_scope: str) -> str:
@@ -316,18 +320,21 @@ def spawn_headless_fallback(
             if slot is None:
                 return {**row, "action": "fallback-concurrency-cap", "max_concurrent": max_concurrent}
             uses_left = _reserve_use(bus_dir.resolve().parent, f"{team_slug}:{directive_id}", authority["uses_left"])
-            if uses_left is None:
-                return {**row, "action": "fallback-refused", "reason": "the directive has no uses left"}
             backend = _coord_backend.get_backend(bus_dir, team_slug)
             instance = f"worker-{uuid.uuid4().hex}"
+            if uses_left is None and not envelope.get("attempt"):
+                return {**row, "action": "fallback-refused", "reason": "the directive has no uses left"}
             claimed = backend.claim_specific(msg_path, lease_seconds=_LEASE_SECONDS, instance_id=instance)
             if claimed is None:
-                return {**row, "action": "fallback-refused", "reason": "another session claimed the message"}
+                return {**row, "action": "fallback-refused", "reason": "the message was already claimed or is unusable"}
             job = {"bus_dir": str(bus_dir.resolve()), "team": team_slug, "root": str(workspace_root),
                    "msg_id": msg_id, "instance": instance, "attempt": claimed.get("attempt"),
-                   "last_use": uses_left == 0, "locks": [team_lock, slot],
+                   "last_use": not uses_left, "locks": [team_lock, slot],
                    "argv": build_worker_argv(program, prompt),
                    "message": {k: str(envelope.get(k) or "") for k in ("id", "from", "subject", "body")}}
+            if uses_left is None:  # an earlier worker failed and no other can start, so tell the manager
+                _return_message(job, "the directive has no uses left for another attempt")
+                return {**row, "action": "fallback-refused", "reason": "no uses left for a retry; dead-lettered"}
             started = False
             try:
                 if any(claimed.get(k) != envelope.get(k) for k in ("id", "from", "subject", "body", "directive_id")):
@@ -382,7 +389,7 @@ def _run_worker(argv: list[str], cwd: str, message: dict[str, str], locks: tuple
 
     env = {k: v for k, v in os.environ.items() if k in _ENV_NAMES or k.startswith(_ENV_PREFIXES)}
     # launchd's PATH is short, and claude may be a script whose interpreter is in one of these.
-    env["PATH"] = os.pathsep.join(filter(None, [env.get("PATH"), *map(os.path.expanduser, _EXTRA_BIN_DIRS)]))
+    env["PATH"] = os.pathsep.join(_search_dirs(_EXTRA_BIN_DIRS))
     with tempfile.TemporaryFile() as data, tempfile.TemporaryFile() as out:
         data.write(json.dumps(message).encode("utf-8"))
         data.seek(0)
@@ -391,10 +398,12 @@ def _run_worker(argv: list[str], cwd: str, message: dict[str, str], locks: tuple
         try:
             code = _wait(proc)
         finally:
+            on_term = signal.signal(signal.SIGTERM, signal.SIG_IGN)  # nothing may cut this clean-up short
             for sig in (signal.SIGTERM, signal.SIGKILL):  # itself unless it ended, and anything it left behind
                 _signal_group(proc.pid, sig)
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     proc.wait(timeout=_TERMINATE_GRACE_SECONDS)
+            signal.signal(signal.SIGTERM, on_term)
         out.seek(0)
         answer = out.read(4 * _MAX_ANSWER_CHARS).decode("utf-8", errors="replace").strip()
     while coord._OPSEC_ABS_HOME_RE.search(answer):  # the bus refuses a message that names a home directory
@@ -426,8 +435,9 @@ def main() -> int:
     signal.signal(signal.SIGTERM, _on_term)
     failure = "the supervisor was stopped"
     try:
-        answer, failure = _run_worker(job["argv"], job["root"], job["message"], tuple(job["locks"]))
+        answer, worker_failure = _run_worker(job["argv"], job["root"], job["message"], tuple(job["locks"]))
         signal.signal(signal.SIGTERM, signal.SIG_IGN)  # from here on only short bus writes, which must not be split
+        failure = worker_failure
         if not failure:
             failure = "the bus refused the answer"
             backend = _coord_backend.get_backend(Path(job["bus_dir"]), job["team"])

@@ -450,3 +450,36 @@ def test_a_worker_and_its_children_are_stopped_at_the_timeout(tmp_path: Path, mo
     assert answer == "" and "ran longer than" in failure
     for pid in map(int, pids.read_text().split()):
         assert _wait_for(lambda: _gone(pid), 10.0)
+
+
+def test_a_retry_with_no_uses_left_tells_the_manager(daemon: SimpleNamespace) -> None:
+    """Another message spent the directive's last use while this one waited to be retried."""
+    _directive(daemon.ws)
+    first = daemon.send(directive_id="dir-1")
+    daemon.fake.error = OSError("no")
+    daemon.poll()
+    second = daemon.send(directive_id="dir-1")
+    daemon.fake.error = None
+    (row,) = daemon.poll()
+    assert row["woken"] is True and row["message_id"] == second
+    path = daemon.bus / "alpha" / "new" / f"{first}.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "not_before": ""}))
+    (row,) = daemon.poll(advance=1000.0)
+    assert row["action"] == "fallback-refused" and daemon.ids("dlq") == [first]
+    assert len(daemon.ids("new", "manager-team")) == 1
+
+
+def test_an_unusable_message_does_not_block_the_queue(daemon: SimpleNamespace) -> None:
+    bad = daemon.send("other-team", priority="urgent")
+    good = daemon.send("other-team")
+    path = daemon.bus / "alpha" / "new" / f"{bad}.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "body": "\ud83d"}))  # reads, but cannot be written
+    claimed = _coord_bus.claim_message(daemon.bus, team="alpha")
+    assert claimed is not None and claimed["id"] == good and daemon.ids("quarantine") == [bad]
+
+
+def test_a_bad_claimant_does_not_quarantine_the_message(daemon: SimpleNamespace) -> None:
+    msg = daemon.send("other-team")
+    with pytest.raises(ValueError, match="instance_id"):
+        _coord_bus.claim_message(daemon.bus, team="alpha", instance_id="a/b")
+    assert daemon.ids("new") == [msg]

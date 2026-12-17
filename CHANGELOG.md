@@ -21,7 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** `verify_handoff_authority` refuses a directive when the ledger's hash chain is broken or its id
   occurs more than once. An unreadable ledger is refused instead of raising an error. With `--runner`, the daemon
   quarantines a message it refuses for these reasons.
-- A bus claim that fails partway (a full disk, a malformed `attempt`) returns the message instead of stranding it.
+- A bus claim that fails partway, such as on a full disk, returns the message instead of stranding it. A message whose
+  content can never be claimed goes to `quarantine/`, and the next one is claimed.
 - `_coord_runtime` no longer raises `NameError` when it cannot remove a temporary file.
 
 ### fixed (Codex and Grok updates failed beside an older Goose-owned `AGENTS.md`)
