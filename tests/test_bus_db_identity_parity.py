@@ -505,3 +505,106 @@ def test_a_failed_refresh_keeps_the_claim_and_drops_the_watermark(
     monkeypatch.setattr(_bus_db, "write_notify_watermark", boom)
     assert _bus_db_ops.claim_bus_db(db, team="alpha", notify_dir=notify) is not None
     assert not (notify / "alpha.json").exists() and "not refreshed" in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# Processes racing on the same claims
+# ---------------------------------------------------------------------------
+
+_RACER = """
+import json, random, sys, time
+from pathlib import Path
+from agentteams import _bus_db
+db, notify, go, instance, ids = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4], sys.argv[5:]
+owner = instance == "s-1"
+write = _bus_db.write_notify_watermark
+
+
+def slow_write(*args, **kwargs):
+    time.sleep(random.random() / 300)  # widens the count-to-write window, which the team lock must cover
+    return write(*args, **kwargs)
+
+
+_bus_db.write_notify_watermark = slow_write
+while not go.exists():
+    time.sleep(0.001)
+out = []
+for i, mid in enumerate(ids):
+    held = i % 2 == 1  # owners only renew a held claim, so the intruders always meet it still claimed
+    ops = ["renew"] if owner and held else ["renew", "ack"]
+    random.shuffle(ops)
+    for op in ops:
+        try:
+            if op == "ack":
+                got = "true" if _bus_db.ack_bus_db(db, team="alpha", msg_id=mid, agent="ops", instance_id=instance) \\
+                    else "false"
+            else:
+                _bus_db.renew_lease_bus_db(db, team="alpha", msg_id=mid, agent="ops", instance_id=instance)
+                got = "true"
+        except _bus_db.BusMessageNotClaimed:
+            got = "not-claimed"
+        except ValueError as exc:
+            got = "refused" if "Lease ownership mismatch" in str(exc) else "error: " + str(exc)
+        out.append([mid, op, got])
+    for _ in range(2):
+        _bus_db.enqueue_bus_db(db, recipient="alpha", sender="beta", subject="s", body="b", notify_dir=notify)
+print(json.dumps(out))
+"""
+
+
+def test_processes_racing_on_one_claim_keep_the_owner_and_the_watermark(store: Path) -> None:
+    """Two owner processes and two other instances ack and renew the same claims at once.
+
+    Exactly one ack per contested claim succeeds, always the owner's; the other instances are refused
+    every time and change nothing; the watermark that the same processes refresh never goes back.
+    """
+    db, bus = store / "bus.db", store / "bus"
+    notify = _coord_notify.notify_dir_for(bus)
+    ids = []
+    for _ in range(16):
+        _send(db, None)
+        claimed = _bus_db_ops.claim_bus_db(db, team="alpha", **_A1)
+        assert claimed is not None
+        ids.append(str(claimed["id"]))
+    _coord_notify.refresh_watermark(notify, "alpha", lambda: 0)
+    go = store / "go"
+    env = {**os.environ, "PYTHONPATH": str(REPO)}
+    instances = ["s-1", "s-2", "s-1", "s-2"]
+    procs = [subprocess.Popen([sys.executable, "-c", _RACER, str(db), str(notify), str(go), inst, *ids],
+                              env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+             for inst in instances]
+    go.touch()
+    seqs = []
+    deadline = time.monotonic() + 60
+    while any(p.poll() is None for p in procs) and time.monotonic() < deadline:
+        seqs.append(_mark(bus)["seq"])  # a failed refresh removes the watermark, which fails here
+        time.sleep(0.0005)
+    outputs = [p.communicate(timeout=10) for p in procs]
+    assert [p.returncode for p in procs] == [0] * 4, [err[-2000:] for _, err in outputs]
+    seqs.append(_mark(bus)["seq"])
+    assert seqs == sorted(seqs) and seqs[-1] > seqs[0]
+    assert _mark(bus)["pending"] == 4 * 2 * len(ids)  # every process enqueued twice per claim
+
+    results = [(inst, *row) for inst, (out, _) in zip(instances, outputs) for row in json.loads(out)]
+    assert not [r for r in results if r[3].startswith("error")]
+    intruder = {(op, got) for inst, _, op, got in results if inst == "s-2"}
+    assert intruder <= {("ack", "refused"), ("renew", "refused"), ("ack", "false"), ("renew", "not-claimed")}
+    owners = sum(1 for inst, _, op, got in results if inst == "s-1" and op == "renew" and got == "true")
+    assert owners > 0
+    conn = sqlite3.connect(db)
+    conn.row_factory = sqlite3.Row
+    try:
+        for i, mid in enumerate(ids):
+            row = conn.execute("SELECT state, claimed_by, lease_renewals FROM bus_messages WHERE id = ?",
+                               (mid,)).fetchone()
+            assert json.loads(row["claimed_by"])["instance_id"] == "s-1"
+            renewed = sum(1 for inst, m, op, got in results if m == mid and op == "renew" and got == "true")
+            assert row["lease_renewals"] == renewed  # a refused renew changed nothing
+            acks = [inst for inst, m, op, got in results if m == mid and op == "ack" and got == "true"]
+            if i % 2:
+                assert row["state"] == "cur" and acks == []
+                assert ("s-2", mid, "ack", "refused") in results and ("s-2", mid, "renew", "refused") in results
+            else:
+                assert row["state"] == "done" and acks == ["s-1"]
+    finally:
+        conn.close()
