@@ -249,6 +249,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fresh connection also finds it corrupt and no connection has it open. An earlier `local.db.corrupt` that is still a
   readable database is never replaced; hydration stops and asks you to move it.
 
+### fixed (local.db follow-ups from the review of #815)
+
+- **A search no longer writes `local.db-shm`.** When a writer crashed and left `-wal` and `-shm` behind, a search
+  rebuilt the WAL index in the `-shm` file. Searches now open it read-only (`readonly_shm`); with no other process
+  holding it, SQLite rebuilds the index in the search's own memory. A search beside a live WAL connection still reads
+  `local.db`, and the next hydration recovers the database as before.
+- **The header connection is hardened** like every other one (`trusted_schema=OFF`, defensive mode).
+  `header_is_damaged` now treats SQLite's `SQLITE_CORRUPT` on the header as "not damaged" and leaves the verdict to
+  hydration's own connections, since defensive mode cancels the `writable_schema` that tolerated a database growing.
+- **`is_wal_mode` reads one page.** It copied the whole database (`serialize`) on every search that found no
+  sidecars: 16 ms and 52 MB for a 52 MB database, now 0.2 ms whatever the size. It also counts a non-empty stray
+  `-wal`, which a read would have opened while creating a `-shm`.
+- **The quarantine's lock check cannot hang.** A child that does not answer within 30 seconds is killed, and the
+  database counts as in use, so it is not set aside.
+- **Nothing under `.agentteams/` is a memory-index source**, whatever the brief, `.gitignore` or a symlink says.
+
 ## [1.6.1] - 2026-12-16
 
 Patch release on the `release/1.6` line: backports #760 (Goose re-render widening and hardening preservation) and #773 (F9 per-fence `--shrink-policy=halt` hold-back and retrieval-reference preservation) from dev.
