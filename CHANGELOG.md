@@ -309,6 +309,10 @@ Groundwork only: `AGENTTEAMS_COORD_BACKEND=bus-db` is still refused, and the def
   per-team lock, a `seq` that only grows (it was `MAX(rowid)`, which could go down after a purge), written after the
   commit. A failed refresh no longer raises after a committed change; it is logged and the watermark is removed.
 
+### fixed (bus claim interruption handling and quarantine notification — #818)
+
+- `claim_specific_message` (`agentteams/_coord_bus.py`) now returns a claimed bus message to `new/` on any interruption (including `KeyboardInterrupt` or unexpected errors) via a `settled`/`finally` guard with `os.path.lexists`, preserves the original error if quarantine fails after moving the file, quarantines `RecursionError` payloads alongside `ValueError`, and refreshes notifications via `_coord_notify.refresh_quietly` after quarantining an unusable message. Also clarified retry-exhaustion wording in `docs_src/api-reference/coord-daemon.md` and `agentteams/_coord_fallback_runner.py`.
+
 ## [1.6.1] - 2026-12-16
 
 Patch release on the `release/1.6` line: backports #760 (Goose re-render widening and hardening preservation) and #773 (F9 per-fence `--shrink-policy=halt` hold-back and retrieval-reference preservation) from dev.
