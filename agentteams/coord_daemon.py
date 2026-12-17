@@ -589,7 +589,8 @@ def poll_once(
     for team, root in sorted(team_roots.items()):
         # SH-2: periodic expired lease reclaim + TTL expiry (P2/P3)
         backend = _coord_backend.get_backend(bus_dir, team)
-        if not dry_run and any(MaildirBackend.bucket_dir(bus_dir, team, b).is_dir() for b in ("cur", "new")):
+        use_bus_db = _coord_backend.bus_db_primary_selected()
+        if not dry_run and (use_bus_db or any(MaildirBackend.bucket_dir(bus_dir, team, b).is_dir() for b in ("cur", "new"))):
             reclaimed = backend.reclaim(max_attempts=max_auto_turns)
             if reclaimed.get("reclaimed") or reclaimed.get("dead_lettered"):
                 results.append({"team": team, "action": "reclaim", **reclaimed})
@@ -613,7 +614,7 @@ def poll_once(
                 results.append(worker_res)
         if require_directive and (quarantine_unsigned or not idle_wakeup):
             # Completion replies stay in new/ for the team's agents: never quarantined or dead-lettered here.
-            eligible_pairs = [(p, e) for p, e in eligible_pairs if not _coord_dispatch.is_unsigned_ack_reply(p)]
+            eligible_pairs = [(p, e) for p, e in eligible_pairs if not _coord_dispatch.is_unsigned_ack_reply_envelope(e)]
         if not eligible_pairs:
             continue
         candidates = [p for p, _ in eligible_pairs]
@@ -630,9 +631,13 @@ def poll_once(
                     head = cand
                     envelope = cand_env
                     break
-        if not head.exists():
+        if not use_bus_db and not head.exists():
             continue
-        age = max(0.0, current_ts - head.stat().st_mtime)
+        try:
+            age = max(0.0, current_ts - _arrival_ts(head, envelope))
+        except (OSError, ValueError) as exc:
+            _LOG.debug("skipping envelope with unreadable arrival time %s: %s", head.name, exc)
+            continue
         if age < grace_seconds:
             results.append({
                 "team": team,
@@ -658,9 +663,9 @@ def poll_once(
                 max_attempts=DEFAULT_MAX_WAKEUP_ATTEMPTS,
             ):
                 for cand in candidates[1:]:
-                    if not cand.exists():
+                    if not use_bus_db and not cand.exists():
                         continue
-                    cand_env = _coord_bus._read_bus_json(cand)
+                    cand_env = env_by_path[cand]
                     if str(cand_env.get("directive_id") or "").strip():
                         continue
                     cand_id = str(cand_env.get("id") or cand.stem)
@@ -671,7 +676,11 @@ def poll_once(
                         max_attempts=DEFAULT_MAX_WAKEUP_ATTEMPTS,
                     ):
                         continue
-                    cand_age = max(0.0, current_ts - cand.stat().st_mtime)
+                    try:
+                        cand_age = max(0.0, current_ts - _arrival_ts(cand, cand_env))
+                    except (OSError, ValueError) as exc:
+                        _LOG.debug("skipping wakeup candidate with unreadable arrival time %s: %s", cand.name, exc)
+                        continue
                     if cand_age < grace_seconds:
                         continue
                     selected_head = cand
@@ -697,15 +706,7 @@ def poll_once(
         if turns_used >= max_auto_turns:
             bounce = None
             if not dry_run:
-                dlq_dir = bus_dir / team / "dlq"
-                dlq_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-                os.replace(str(head), str(dlq_dir / head.name))
-                bounce = _coord_bus._maybe_enqueue_dlq_bounce(
-                    bus_dir,
-                    team=team,
-                    payload=envelope,
-                    reason=f"max-auto-turns-exceeded ({turns_used})",
-                )
+                bounce = backend.dead_letter(head, reason=f"max-auto-turns-exceeded ({turns_used})")
             results.append({
                 "team": team,
                 "action": "dlq-max-auto-turns",

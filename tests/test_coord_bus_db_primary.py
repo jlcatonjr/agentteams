@@ -36,7 +36,6 @@ _STORE_ONLY = ("claimed_path", "path", "deduplicated", "content_authority", "lea
 def _plain_profile(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AGENTTEAMS_COORD_EXCLUSIVE", raising=False)
     monkeypatch.delenv("AGENTTEAMS_COORD_BACKEND", raising=False)
-    monkeypatch.setattr(_coord_backend, "_NOT_ENABLED", {})  # test only: stands in for PR-5c
 
 
 @pytest.fixture
@@ -492,12 +491,15 @@ def test_export_runner_and_enqueue_cli(store: Path, monkeypatch: pytest.MonkeyPa
     assert coord.main(["enqueue", "--bus-dir", str(store / "bus"), "--from", "beta", "--to", "alpha",
                        "--subject", "s", "--body", "b"]) == 0
     assert json.loads(capsys.readouterr().out)["store"] == "bus.db"
+    assert coord.main(["export-maildir", "--bus-dir", str(store / "bus"), "--team", "alpha", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["unchanged"] >= 1
+    monkeypatch.setattr(coord, "DEFAULT_BUS_DIR", store / "bus")
+    assert agentteams_main(["--coord-export-maildir", "--team-id", "alpha", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["unchanged"] >= 1
     monkeypatch.setenv("AGENTTEAMS_COORD_EXCLUSIVE", "1")
     assert _bus_db_transfer.run_export_maildir_cli(store / "bus", team=None, as_json=False) == 2
-    with pytest.raises(SystemExit):  # no command until PR-5c (see the module docstring of _bus_db_transfer)
-        coord.main(["export-maildir"])
-    with pytest.raises(SystemExit):
-        agentteams_main(["--coord-export-maildir"])
+    assert coord.main(["export-maildir", "--bus-dir", str(store / "bus")]) == 2
+    assert agentteams_main(["--coord-export-maildir"]) == 2
 
 
 # ---------------------------------------------------------------------------

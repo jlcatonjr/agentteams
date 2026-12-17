@@ -468,7 +468,87 @@ def drain_maildir_to_bus_db(
     return {"team": clean_team, "drained": drained, "skipped": skipped}
 
 
+def dead_letter_new_bus_db(
+    db_path: Path,
+    *,
+    team: str,
+    msg_id: str,
+    reason: str,
+    notify_dir: Path | None = None,
+) -> dict[str, str] | None:
+    """Move a pending ``new`` row in ``bus.db`` to ``dlq`` and enqueue a loop-proof bounce to its sender.
+
+    Args:
+        db_path: Path to ``bus.db``.
+        team: Recipient team slug.
+        msg_id: Pending message id.
+        reason: Non-empty dead-letter reason.
+        notify_dir: Optional watermark directory (refreshed for *team* and any bounced sender).
+
+    Returns:
+        ``{"bounced_to", "bounce_msg_id"}`` when a bounce was enqueued, or None.
+
+    Raises:
+        ValueError: If *team* or *msg_id* is invalid.
+        agentteams._local_db.UnsafeDatabasePathError: If a fail-closed database check fails.
+    """
+    clean_team = validate_team_slug(team, "team")
+    clean_id = _validate_msg_id(msg_id)
+    clean_reason = reason.strip()[:_bus_db.MAX_NACK_REASON_CHARS] or "dead-lettered"
+    with _bus_db.open_bus_db(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            """
+            UPDATE bus_messages
+            SET state = 'dlq', dlq_reason = ?, updated_at = ?
+            WHERE id = ? AND recipient = ? AND state = 'new'
+            RETURNING *
+            """,
+            (clean_reason, time.time(), clean_id, clean_team),
+        ).fetchone()
+        if row is None:
+            return None
+        bounce = _bus_db._dlq_bounce(conn, row, team=clean_team, reason=clean_reason)
+        _bus_db._refresh_watermark(conn, notify_dir, clean_team)
+        if bounce:
+            _bus_db._refresh_watermark(conn, notify_dir, bounce["bounced_to"])
+    return bounce
+
+
+def list_bus_db_teams(bus_dir: Path, *, environ: Mapping[str, str] | None = None) -> set[str]:
+    """Return all distinct recipient team slugs present in ``bus.db`` (read-only; never creates the DB).
+
+    Returns an empty set under the ``exclusive`` profile (C8) or when no ``bus.db`` exists.
+
+    Args:
+        bus_dir: Maildir bus root.
+        environ: Environment for the C8 check; defaults to :data:`os.environ`.
+
+    Returns:
+        Set of valid team slugs stored in ``bus.db``.
+
+    Raises:
+        agentteams._local_db.UnsafeDatabasePathError: If a fail-closed database check fails.
+    """
+    from agentteams._coord_backend import is_exclusive_profile
+    from agentteams._coord_dual import default_bus_db_path
+
+    if is_exclusive_profile(environ):
+        return set()
+    db_path = default_bus_db_path(bus_dir)
+    out: set[str] = set()
+    with _bus_db.open_bus_db_readonly(db_path) as conn:
+        if conn is None or not _bus_db.table_exists(conn, "bus_messages"):
+            return out
+        for row in conn.execute("SELECT DISTINCT recipient FROM bus_messages").fetchall():
+            raw = str(row["recipient"] or "").strip()
+            if raw:
+                out.add(raw)
+    return out
+
+
 __all__ = [
-    "claim_bus_db", "claim_specific_bus_db", "delete_mirrored", "drain_maildir_to_bus_db", "drain_one", "envelope_to_row",
+    "claim_bus_db", "claim_specific_bus_db", "dead_letter_new_bus_db", "delete_mirrored",
+    "drain_maildir_to_bus_db", "drain_one", "envelope_to_row", "list_bus_db_teams",
     "mirror_envelope", "reclaim_bus_db",
 ]

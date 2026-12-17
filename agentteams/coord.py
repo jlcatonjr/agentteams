@@ -37,7 +37,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from agentteams import _coord_backend, _coord_bus, _coord_crypto, _coord_dispatch, _coord_dual
+from agentteams import _bus_db_transfer, _coord_backend, _coord_bus, _coord_crypto, _coord_dispatch, _coord_dual
 from agentteams.atomicio import replace_no_follow
 from agentteams.sandbox_handoff import iso_week
 
@@ -836,6 +836,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_bd.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Maildir bus directory")
     p_bd.add_argument("--team", default=None, help="Compare only this team_id")
     p_bd.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
+    _bus_db_transfer.register_export_subparser(sub, DEFAULT_BUS_DIR)
 
     p_disp = sub.add_parser("dispatch", help="Opt-in Maildir dispatcher for sleeping repos (fail-closed)")
     p_disp.add_argument("--team", required=True, help="Recipient team_id")
@@ -944,6 +945,8 @@ def main(argv: list[str] | None = None) -> int:
             return int(dispatch_fleet_command(args) or 0)
         elif args.command == "backend-diff":
             return _coord_dual.run_backend_diff_cli(args.bus_dir, team=args.team, as_json=args.as_json)
+        elif args.command == "export-maildir":
+            return _bus_db_transfer.run_export_maildir_cli(args.bus_dir, team=args.team, as_json=args.as_json)
         elif args.command == "dispatch":
             res = dispatch_next(
                 args.bus_dir,

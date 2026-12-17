@@ -299,6 +299,15 @@ class DualBackend(MaildirBackend):
         self._mirror_bounces("reclaim", dead)
         return res
 
+    def dead_letter(self, msg_path: Path, *, reason: str) -> dict[str, Any] | None:
+        """Dead-letter a pending envelope in Maildir, then mirror it and any bounce to ``bus.db``."""
+        bounce = super().dead_letter(msg_path, reason=reason)
+        items = [(self.team, msg_path.stem, "recipient")]
+        if bounce and bounce.get("bounced_to") and bounce.get("bounce_msg_id"):
+            items.append((str(bounce["bounced_to"]), str(bounce["bounce_msg_id"]), "sender"))
+        self._mirror("dead-letter", items)
+        return bounce
+
 
 def purge_tick(bus_dir: Path, *, environ: Mapping[str, str] | None = None, now: float | None = None) -> int | None:
     """The daemon's reclaim-tick purge: delete old ``done`` rows from ``bus.db`` in ``dual`` or ``bus-db`` mode.

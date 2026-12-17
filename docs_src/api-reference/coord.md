@@ -26,6 +26,7 @@ python -m agentteams.coord dispatch --team TEAM --workspace ROOT [--bus-dir BUS]
 python -m agentteams.coord reclaim --bus-dir BUS --team TEAM [--max-attempts 3]
 python -m agentteams.coord repair --dir DIR [--log-csv CSV]
 python -m agentteams.coord backend-diff [--bus-dir BUS] [--team TEAM] [--json]
+python -m agentteams.coord export-maildir [--bus-dir BUS] [--team TEAM] [--json]
 ```
 
 `backend-diff` (also `agentteams --coord-backend-diff [--team-id TEAM] [--json]`) compares the Maildir bus with
@@ -33,6 +34,15 @@ its `bus.db` mirror by message id, state and every Protocol v2 field, read-only 
 match, 1 when they differ (each differing id is named, as `missing-in-bus-db`, `missing-in-maildir` or `mismatch`
 with the differing fields), and 2 when the comparison cannot run (for example under the `exclusive` profile). A
 `done` message that `bus.db` no longer holds is counted as `purged_done`, not as a difference.
+
+`export-maildir` (also `agentteams --coord-export-maildir [--team-id TEAM] [--json]`) is the rollback path from
+`AGENTTEAMS_COORD_BACKEND=bus-db` (opt-in primary SQLite store; default remains `maildir`): stop `bus-db` processes,
+run `export-maildir` to write all `new` and `cur` `bus.db` rows back to Maildir with encryption blocks unchanged, and
+set `AGENTTEAMS_COORD_BACKEND=maildir`. Exits 0 on clean export, 1 on a live-bucket conflict, and 2 when refused (e.g.
+under `exclusive` profile, C8). In mixed-peer setups where a `maildir` peer enqueues into `<bus_dir>/<team>/new/`
+while a `bus-db` peer already holds rows in `bus.db`, the `maildir` peer writes a Maildir-only `pending` count with an
+incremented `seq`; turn-boundary hooks still see the union of both stores via `seq` advancement, and the next `bus-db`
+daemon `drain_tick` drains the peer file into `bus.db` and restores the combined watermark count.
 
 ## Public API
 
