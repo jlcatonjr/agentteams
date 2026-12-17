@@ -72,3 +72,22 @@ def test_landing_glossary_terms_and_exposure() -> None:
         for pat in bad_patterns:
             m = re.search(pat, text)
             assert m is None, f"public-site exposure pattern {pat!r} matched {m.group(0)!r} in {name}"
+
+
+def test_landing_ux_patterns_and_action_taxonomy() -> None:
+    """Landing page preserves 0px-drift grid dock, unobstructed click tooltips, and doc-link separation."""
+    html = (LANDING_DIR / "index.html").read_text(encoding="utf-8")
+    controller = (LANDING_DIR / "controller.mjs").read_text(encoding="utf-8")
+    runtime = (LANDING_DIR / "runtime.mjs").read_text(encoding="utf-8")
+
+    assert "overflow-wrap: anywhere;" in html
+    assert "overflow-wrap: normal;" in html
+    assert "grid-template-columns: repeat(9, minmax(0, 1fr));" in html
+    assert "grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));" in html
+    assert ".dock-btn[data-rel=\"true\"] .rel-dot" in html
+    assert "a.doc-link" in html
+    assert "action-group-docs" in html
+    assert "action-group-docs" in controller
+    assert "action-group-docs" in runtime
+    assert ':focus-visible' in controller
+    assert "suppressTipUntil" in controller

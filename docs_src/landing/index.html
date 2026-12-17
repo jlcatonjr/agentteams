@@ -68,9 +68,9 @@ html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.
 a { color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
 a:hover { text-decoration-color: var(--text); }
 code, pre, .mono { font-family: var(--mono); font-size: 0.86em; }
-code { background: var(--code-bg); padding: 0.1em 0.35em; border-radius: 4px; border: 1px solid var(--border); }
+code { background: var(--code-bg); padding: 0.1em 0.35em; border-radius: 4px; border: 1px solid var(--border); overflow-wrap: anywhere; }
 pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px; padding: 0.95rem 1.05rem; overflow-x: auto; margin: 0; line-height: 1.55; }
-pre code { background: none; border: 0; padding: 0; }
+pre code { background: none; border: 0; padding: 0; overflow-wrap: normal; }
 dfn { font-style: normal; border-bottom: 1.5px dotted var(--accent); cursor: help; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .skip { position: absolute; left: -9999px; }
@@ -203,7 +203,7 @@ dfn { font-style: normal; border-bottom: 1.5px dotted var(--accent); cursor: hel
 .aud-tabs button:hover { color: var(--text); border-color: var(--border-strong); }
 .aud-tabs button[aria-pressed="true"] { background: var(--primary-bg); border-color: var(--primary-bg); color: var(--primary-ink); font-weight: 600; }
 
-.panel { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; padding: 1.15rem 1.25rem; }
+.panel { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; padding: 1.15rem 1.25rem; min-width: 0; }
 .models-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 1.2rem; align-items: start; }
 .field { display: grid; gap: 0.25rem; min-width: 130px; }
 .field label { font-size: 0.78rem; font-weight: 500; color: var(--muted); font-family: var(--mono); }
@@ -251,18 +251,49 @@ select, input[type="search"], input[type="number"] {
 .cmd-list button:hover, .cmd-list button[aria-selected="true"] { background: var(--bg-hover); color: var(--text); }
 .kbd { font: 500 0.7rem/1 var(--mono); padding: 0.16rem 0.4rem; border: 1px solid var(--border-strong); border-radius: 5px; color: var(--muted); white-space: nowrap; }
 
-.wasm-dock { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; padding: 0.78rem 0.95rem; margin-bottom: 1.05rem; }
-.wasm-dock-head { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.55rem; }
-.dock-legend { display: flex; gap: 0.85rem; font: 500 0.72rem/1 var(--mono); color: var(--muted); }
+.wasm-dock {
+  background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px;
+  padding: 0.78rem 0.95rem; margin-bottom: 1.05rem;
+  display: grid; gap: 0.55rem;
+}
+.wasm-dock-head { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.dock-legend { display: inline-flex; align-items: center; gap: 0.85rem; font: 500 0.72rem/1 var(--mono); color: var(--muted); }
 .dock-legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
-.dock-legend i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
-.wasm-dock-row { display: flex; flex-wrap: wrap; gap: 0.38rem; }
-.btn.dock-rel { border-color: var(--accent); color: var(--text); }
+.dock-legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.wasm-dock-row { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 0.4rem; }
+.dock-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem;
+  width: 100%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  padding: 0.46rem 0.42rem; border-radius: 7px; font: 500 0.76rem/1 var(--sans);
+  background: var(--code-bg); border: 1px solid var(--border); color: var(--text-2);
+  cursor: pointer; transition: border-color 0.14s, background 0.14s, color 0.14s;
+}
+.dock-btn:hover { border-color: var(--border-strong); color: var(--text); }
+.dock-btn[data-rel="true"] { border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--text); background: var(--accent-soft); }
+.dock-btn[aria-pressed="true"] { background: var(--primary-bg); border-color: var(--primary-bg); color: var(--primary-ink); }
+.dock-btn .rel-dot { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: var(--accent); display: inline-block; opacity: 0; transition: opacity 0.14s; }
+.dock-btn[data-rel="true"] .rel-dot { opacity: 1; }
+.dock-btn[aria-pressed="true"] .rel-dot { opacity: 0; }
+
+/* Distinct Action Taxonomy: In-App Interactive Actions vs. External Documentation Page Links */
+.action-group-app { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; margin-top: 0.35rem; }
+.action-group-docs {
+  margin-top: 0.85rem; padding-top: 0.72rem; border-top: 1px dashed var(--border-strong);
+  display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; align-items: center;
+}
+.action-group-docs .docs-label { font: 600 0.7rem/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+a.doc-link {
+  display: inline-flex; align-items: center; gap: 0.25rem;
+  font: 500 0.82rem/1.3 var(--sans); color: var(--text-2);
+  text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px;
+}
+a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
 
 .foot { max-width: 1320px; margin: 0 auto; padding: 1.75rem 1.25rem 3.5rem; border-top: 1px solid var(--border); color: var(--muted); font: 0.82rem/1.5 var(--mono); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; }
 
 @media (max-width: 960px) {
   .hero, .models-layout, .api-grid, .bento-3, .grid-3, .grid-2, .stage-canvas-wrap { grid-template-columns: 1fr; }
+  .wasm-dock-row { grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
@@ -427,22 +458,26 @@ select, input[type="search"], input[type="number"] {
           <span class="meta-label" style="margin:0;">LAYER-1 // THIS SITE</span>
           <h3>agentteams</h3>
           <p>Constitutional 4-tier agent team generator, multi-harness CAI interop, Ed25519 decision ledger, and <dfn data-term="Rule S-2">Rule S-2</dfn> Maildir coordination bus.</p>
-          <div><a class="btn sm" href="./getting-started/">Read Getting Started ↗</a></div>
+          <div class="action-group-docs"><span class="docs-label">Read doc page</span><a class="doc-link" href="./getting-started/">Getting Started ↗</a></div>
         </article>
         <article class="bento-cell">
           <span class="meta-label" style="margin:0;">LAYER-2 // SCHOLARLY WORKFLOW</span>
           <h3>ResearchTeam</h3>
           <p>Source-grounded scholarly research framework built on <code>agentteams</code>: Chicago-style citations, referee audits, and 2-layer auto-updates that never touch user <code>Projects/</code>.</p>
-          <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
-            <a class="btn sm primary" href="https://jlcatonjr.github.io/researchteam/" target="_blank" rel="noopener noreferrer">Open ResearchTeam Site ↗</a>
-            <a class="btn sm" href="https://jlcatonjr.github.io/researchteam/api-reference/" target="_blank" rel="noopener noreferrer">ResearchTeam API ↗</a>
+          <div class="action-group-docs">
+            <span class="docs-label">Companion site</span>
+            <a class="doc-link" href="https://jlcatonjr.github.io/researchteam/" target="_blank" rel="noopener noreferrer">Open ResearchTeam Site ↗</a>
+            <a class="doc-link" href="https://jlcatonjr.github.io/researchteam/api-reference/" target="_blank" rel="noopener noreferrer">ResearchTeam API ↗</a>
           </div>
         </article>
         <article class="bento-cell">
           <span class="meta-label" style="margin:0;">SIBLING // OBJECT-CAPABILITY ABM</span>
           <h3>baseAgent</h3>
           <p>POLA-enforcing agent-based modelling framework with SES-hardened Endo.js simulations, endowment sandbox, and sibling Obsidian Signal architecture.</p>
-          <div><a class="btn sm" href="https://jlcatonjr.github.io/baseAgent/" target="_blank" rel="noopener noreferrer">Open baseAgent Site ↗</a></div>
+          <div class="action-group-docs">
+            <span class="docs-label">Sibling site</span>
+            <a class="doc-link" href="https://jlcatonjr.github.io/baseAgent/" target="_blank" rel="noopener noreferrer">Open baseAgent Site ↗</a>
+          </div>
         </article>
       </div>
     </section>
@@ -550,7 +585,7 @@ select, input[type="search"], input[type="number"] {
       </div>
 
       <div class="panel">
-        <span class="meta-label" style="margin-bottom:0.5rem;">ELEMENT INSPECTOR &amp; RELATIONSHIPS</span>
+        <span class="meta-label" style="margin-bottom:0.5rem;">ELEMENT INSPECTOR</span>
         <div id="w-inspector"></div>
       </div>
     </div>
@@ -677,9 +712,10 @@ select, input[type="search"], input[type="number"] {
         <span class="meta-label">PUBLIC SURFACE // CLI-REFERENCE &amp; API-REFERENCE</span>
         <h2 tabindex="-1">Unified CLI &amp; Public API Browser</h2>
       </div>
-      <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
-        <a class="btn sm" href="./cli-reference/">Static CLI Reference ↗</a>
-        <a class="btn sm" href="./api-reference/">Static API Reference ↗</a>
+      <div class="action-group-docs" style="margin-top:0;padding-top:0;border-top:0;">
+        <span class="docs-label">Read doc page</span>
+        <a class="doc-link" href="./cli-reference/">Static CLI Reference ↗</a>
+        <a class="doc-link" href="./api-reference/">Static API Reference ↗</a>
       </div>
     </div>
     <div class="api-grid">
@@ -724,20 +760,22 @@ select, input[type="search"], input[type="number"] {
         <span class="meta-label" style="margin:0;">INTERACTIVE BOOK // SERVED SPA</span>
         <h3>Agent Teams at Work — Complete Interactive Book</h3>
         <p>Architecture chapters, generated workflow graphs, security reliability figures, and bibliography built directly from <code>docs_src/book/</code>.</p>
-        <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:0.35rem;">
-          <a class="btn sm primary" href="./book/index.html">Open Interactive Book ↗</a>
-          <a class="btn sm" href="./why/">Read Why agentteams ↗</a>
-          <a class="btn sm" href="./manuscript/">Draft Manuscript ↗</a>
+        <div class="action-group-docs">
+          <span class="docs-label">Read document</span>
+          <a class="doc-link" href="./book/index.html">Open Interactive Book ↗</a>
+          <a class="doc-link" href="./why/">Why agentteams ↗</a>
+          <a class="doc-link" href="./manuscript/">Draft Manuscript ↗</a>
         </div>
       </article>
       <article class="card">
         <span class="meta-label" style="margin:0;">COMPANION FRAMEWORK // 2-LAYER INTEGRATION</span>
         <h3>ResearchTeam — Scholarly Workflow &amp; API Explorer</h3>
         <p>Layer-2 scholarly research infrastructure powered by <code>agentteams</code>: verified citations, referee audits, <code>toolchain.lock</code> provenance, and non-destructive project updates.</p>
-        <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:0.35rem;">
-          <a class="btn sm primary" href="https://jlcatonjr.github.io/researchteam/" target="_blank" rel="noopener noreferrer">Open ResearchTeam Docs ↗</a>
-          <a class="btn sm" href="https://jlcatonjr.github.io/researchteam/api-reference/" target="_blank" rel="noopener noreferrer">ResearchTeam API ↗</a>
-          <a class="btn sm" href="./cross-repository-coordination-guide/">Cross-Repo Guide ↗</a>
+        <div class="action-group-docs">
+          <span class="docs-label">Read doc page</span>
+          <a class="doc-link" href="https://jlcatonjr.github.io/researchteam/" target="_blank" rel="noopener noreferrer">Open ResearchTeam Docs ↗</a>
+          <a class="doc-link" href="https://jlcatonjr.github.io/researchteam/api-reference/" target="_blank" rel="noopener noreferrer">ResearchTeam API ↗</a>
+          <a class="doc-link" href="./cross-repository-coordination-guide/">Cross-Repo Guide ↗</a>
         </div>
       </article>
     </div>

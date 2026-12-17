@@ -19,6 +19,7 @@ import {
   renderSymbolDetailHtml,
   WASM_NODES,
   WASM_NODE_ORDER,
+  WASM_DOCK_SHORT,
   WASM_SCENARIOS,
   WASM_WALKTHROUGH,
   WASM_RECALL_QUIZ,
@@ -154,13 +155,12 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     $("#a-aud-title").textContent = `${a.label} — ${a.tagline}`;
     $("#a-aud-summary").textContent = a.summary;
     $("#a-aud-code").textContent = a.snippet;
-    $("#a-aud-links").innerHTML = a.nextLinks
-      .map((l) =>
-        l.href
-          ? `<a class="btn sm" href="${esc(l.href)}"${l.external ? ' target="_blank" rel="noopener noreferrer"' : ""}>${esc(l.label)} ↗</a>`
-          : `<button type="button" class="btn sm primary" data-aud-act="${esc(l.action)}">${esc(l.label)}</button>`
-      )
-      .join("");
+    const appActions = a.nextLinks.filter((l) => !l.href);
+    const docActions = a.nextLinks.filter((l) => l.href);
+    $("#a-aud-links").innerHTML = `
+      ${appActions.length ? `<div class="action-group-app" style="width:100%;">${appActions.map((l) => `<button type="button" class="btn sm primary" data-aud-act="${esc(l.action)}">▶ ${esc(l.label)}</button>`).join("")}</div>` : ""}
+      ${docActions.length ? `<div class="action-group-docs" style="width:100%;"><span class="docs-label">Read doc page</span>${docActions.map((l) => `<a class="doc-link" href="${esc(l.href)}"${l.external ? ' target="_blank" rel="noopener noreferrer"' : ""}>${esc(l.label)} ↗</a>`).join("")}</div>` : ""}
+    `;
     $$("#a-aud-links [data-aud-act]").forEach((btn) =>
       btn.addEventListener("click", () => {
         const [k, val] = btn.dataset.audAct.split(":");
@@ -204,16 +204,16 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     tHarnessPills.querySelectorAll("[data-hid]").forEach((b) => {
       const on = b.dataset.hid === sim.harnessId;
       b.setAttribute("aria-pressed", String(on));
-      b.classList.toggle("primary", on);
     });
   }
   if (tHarnessPills) {
     HARNESSES.forEach((h) => {
       const b = document.createElement("button");
       b.type = "button";
-      b.className = "btn sm";
+      b.className = "dock-btn";
       b.dataset.hid = h.id;
-      b.textContent = h.status === "beta" ? `${h.label} (beta)` : h.label;
+      b.title = h.status === "beta" ? `${h.label} (beta)` : h.label;
+      b.innerHTML = `<span class="rel-dot" aria-hidden="true"></span><span>${esc(h.label)}</span>`;
       b.addEventListener("click", () => {
         sim.harnessId = h.id;
         syncHarnessPills();
@@ -450,7 +450,10 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     );
   }
 
+  let suppressTipUntil = 0;
+
   function showNodeTooltip(anchorEl, node) {
+    if (Date.now() < suppressTipUntil) return;
     const tipEl = $("#gloss-tip");
     if (!tipEl || !node) return;
     const relNames = node.relates.map((rid) => WASM_NODES[rid]?.label).filter(Boolean).join(" · ");
@@ -466,6 +469,34 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     const tipEl = $("#gloss-tip");
     if (tipEl) tipEl.hidden = true;
     if (anchorEl) anchorEl.removeAttribute("aria-describedby");
+    document.querySelectorAll('[aria-describedby="gloss-tip"]').forEach((el) => el.removeAttribute("aria-describedby"));
+  }
+
+  const wasmPillStrip = $("#w-pill-strip");
+  if (wasmPillStrip) {
+    WASM_NODE_ORDER.forEach((id) => {
+      const n = WASM_NODES[id];
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "dock-btn";
+      b.dataset.wPill = id;
+      b.title = n.label;
+      b.innerHTML = `<span class="rel-dot" aria-hidden="true"></span><span>${esc(WASM_DOCK_SHORT[id] || n.label)}</span>`;
+      b.addEventListener("click", () => {
+        suppressTipUntil = Date.now() + 250;
+        wasmState.hoveredId = null;
+        hideNodeTooltip(b);
+        wasmState.selectedId = id;
+        redrawWasmExplorer();
+      });
+      b.addEventListener("mouseenter", () => showNodeTooltip(b, WASM_NODES[id]));
+      b.addEventListener("focus", () => {
+        if (b.matches(":focus-visible")) showNodeTooltip(b, WASM_NODES[id]);
+      });
+      b.addEventListener("mouseleave", () => hideNodeTooltip(b));
+      b.addEventListener("blur", () => hideNodeTooltip(b));
+      wasmPillStrip.appendChild(b);
+    });
   }
 
   function renderWasmScenarios() {
@@ -507,6 +538,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
         const nid = g.dataset.wasmNode;
         const node = WASM_NODES[nid];
         const select = () => {
+          suppressTipUntil = Date.now() + 250;
           wasmState.selectedId = nid;
           wasmState.hoveredId = null;
           hideNodeTooltip(g);
@@ -524,8 +556,10 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
           showNodeTooltip(g, node);
         });
         g.addEventListener("focus", () => {
-          wasmState.hoveredId = nid;
-          showNodeTooltip(g, node);
+          if (g.matches(":focus-visible")) {
+            wasmState.hoveredId = nid;
+            showNodeTooltip(g, node);
+          }
         });
         g.addEventListener("mouseleave", () => {
           wasmState.hoveredId = null;
@@ -538,24 +572,13 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
       });
     }
 
-    const pills = $("#w-pill-strip");
-    if (pills) {
-      pills.innerHTML = WASM_NODE_ORDER.map((id) => {
-        const n = WASM_NODES[id];
+    if (wasmPillStrip) {
+      wasmPillStrip.querySelectorAll("[data-w-pill]").forEach((b) => {
+        const id = b.dataset.wPill;
         const active = id === wasmState.selectedId;
         const related = !active && relSet.has(id);
-        return `<button type="button" class="btn sm${active ? " primary" : related ? " dock-rel" : ""}" data-w-pill="${esc(id)}" aria-pressed="${active}">${esc(n.label)}</button>`;
-      }).join("");
-      pills.querySelectorAll("[data-w-pill]").forEach((b) => {
-        const nid = b.dataset.wPill;
-        b.addEventListener("click", () => {
-          wasmState.selectedId = nid;
-          redrawWasmExplorer();
-        });
-        b.addEventListener("mouseenter", () => showNodeTooltip(b, WASM_NODES[nid]));
-        b.addEventListener("focus", () => showNodeTooltip(b, WASM_NODES[nid]));
-        b.addEventListener("mouseleave", () => hideNodeTooltip(b));
-        b.addEventListener("blur", () => hideNodeTooltip(b));
+        b.setAttribute("aria-pressed", String(active));
+        b.dataset.rel = String(related);
       });
     }
 
@@ -570,28 +593,28 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
         <h3 style="margin:0 0 0.55rem;font-size:1.18rem;">${esc(sel.label)}</h3>
         <p style="margin:0 0 0.85rem;color:var(--text-2);font-size:0.92rem;">${esc(depthText)}</p>
         <div style="margin-bottom:0.85rem;">
-          <span class="meta-label" style="margin-bottom:0.4rem;">CONNECTED ELEMENTS (CLICK TO JUMP)</span>
+          <span class="meta-label" style="margin-bottom:0.35rem;">RELATED ELEMENTS (HIGHLIGHTED IN DOCK ABOVE)</span>
           <div style="display:flex;gap:0.35rem;flex-wrap:wrap;">
             ${sel.relates
               .map((rid) => {
                 const rn = WASM_NODES[rid];
-                return rn ? `<button type="button" class="btn sm" data-w-rel="${esc(rid)}">${esc(rn.label)} →</button>` : "";
+                return rn ? `<code>${esc(WASM_DOCK_SHORT[rid] || rn.label)}</code>` : "";
               })
               .join("")}
           </div>
         </div>
-        <div style="border-top:1px solid var(--border);padding-top:0.75rem;display:flex;gap:0.45rem;flex-wrap:wrap;">
-          <button type="button" class="btn sm primary" id="w-jump-api">Search API: ${esc(sel.apiQuery)} →</button>
-          <button type="button" class="btn sm" id="w-jump-gov">Test in Governance Sandbox</button>
-          <a class="btn sm" href="${esc(sel.docHref)}">Read Reference Doc ↗</a>
+        <div>
+          <span class="meta-tag" style="display:block;margin-bottom:0.35rem;">Open in this app</span>
+          <div class="action-group-app">
+            <button type="button" class="btn sm primary" id="w-jump-api">▶ Search API: ${esc(sel.apiQuery)}</button>
+            <button type="button" class="btn sm primary" id="w-jump-gov">▶ Test in Governance Sandbox</button>
+          </div>
+        </div>
+        <div class="action-group-docs">
+          <span class="docs-label">Read doc page</span>
+          <a class="doc-link" href="${esc(sel.docHref)}">Reference Doc ↗</a>
         </div>
       `;
-      insp.querySelectorAll("[data-w-rel]").forEach((b) =>
-        b.addEventListener("click", () => {
-          wasmState.selectedId = b.dataset.wRel;
-          redrawWasmExplorer();
-        })
-      );
       $("#w-jump-api")?.addEventListener("click", () => jumpToApiQuery(sel.apiQuery));
       $("#w-jump-gov")?.addEventListener("click", () => showView("governance"));
     }
@@ -970,6 +993,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
           activeDfn.removeAttribute("aria-describedby");
           activeDfn = null;
         }
+        document.querySelectorAll('[aria-describedby="gloss-tip"]').forEach((el) => el.removeAttribute("aria-describedby"));
       }
     });
   }

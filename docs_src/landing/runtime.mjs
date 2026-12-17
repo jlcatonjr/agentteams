@@ -244,6 +244,18 @@ export const WASM_NODE_ORDER = [
   "endo",
 ];
 
+export const WASM_DOCK_SHORT = {
+  stage0: "Stage 0",
+  os_sandbox: "OS Sandbox",
+  wasmtime: "Wasmtime",
+  protocol: "Protocol v1",
+  capabilities: "Capabilities",
+  tools: "Tools",
+  inheritance: "Inheritance",
+  lockfile: "Team Lock",
+  endo: "Endo.js SES",
+};
+
 export const WASM_WALKTHROUGH = [
   {
     step: 1,
@@ -364,48 +376,47 @@ export function renderWasmExplorerSvg(selectedId, hoveredId, scenarioId) {
   const scenario = scenarioId ? WASM_SCENARIOS[scenarioId] : null;
   const scenSet = new Set(scenario ? scenario.activeNodes : []);
 
+  // 3x3 layout inside viewBox 0..780 x 0..430 with dedicated horizontal/vertical corridors
   const layout = {
-    stage0: { x: 24, y: 58, w: 182, h: 64 },
-    lockfile: { x: 24, y: 146, w: 182, h: 64 },
-    os_sandbox: { x: 246, y: 58, w: 204, h: 64 },
-    protocol: { x: 246, y: 146, w: 204, h: 64 },
-    wasmtime: { x: 490, y: 58, w: 214, h: 64 },
-    capabilities: { x: 490, y: 146, w: 214, h: 64 },
-    tools: { x: 246, y: 244, w: 204, h: 62 },
-    inheritance: { x: 490, y: 244, w: 214, h: 62 },
-    endo: { x: 24, y: 244, w: 182, h: 62 },
+    stage0: { x: 24, y: 80, w: 196, h: 62 },
+    os_sandbox: { x: 292, y: 80, w: 196, h: 62 },
+    wasmtime: { x: 560, y: 80, w: 196, h: 62 },
+    lockfile: { x: 24, y: 192, w: 196, h: 62 },
+    protocol: { x: 292, y: 192, w: 196, h: 62 },
+    capabilities: { x: 560, y: 192, w: 196, h: 62 },
+    endo: { x: 24, y: 318, w: 196, h: 62 },
+    tools: { x: 292, y: 318, w: 196, h: 62 },
+    inheritance: { x: 560, y: 318, w: 196, h: 62 },
   };
 
-  const pairs = [
-    ["stage0", "os_sandbox"],
-    ["stage0", "lockfile"],
-    ["stage0", "protocol"],
-    ["os_sandbox", "wasmtime"],
-    ["protocol", "wasmtime"],
-    ["wasmtime", "capabilities"],
-    ["capabilities", "tools"],
-    ["capabilities", "inheritance"],
-    ["protocol", "tools"],
-    ["tools", "inheritance"],
-    ["lockfile", "capabilities"],
-    ["endo", "capabilities"],
+  // Explicit corridor-routed edges so zero lines cross unrelated node boxes
+  const edgeSpecs = [
+    { a: "stage0", b: "os_sandbox", d: "M 220 111 L 292 111", label: "R1 confine", lx: 256, ly: 103 },
+    { a: "stage0", b: "lockfile", d: "M 122 142 L 122 192", label: "verify lock", lx: 122, ly: 171 },
+    { a: "stage0", b: "protocol", d: "M 220 128 L 292 206", label: "events", lx: 252, ly: 175 },
+    { a: "os_sandbox", b: "wasmtime", d: "M 488 111 L 560 111", label: "host guard", lx: 524, ly: 103 },
+    { a: "protocol", b: "wasmtime", d: "M 488 206 L 560 128", label: "JSON pipe", lx: 526, ly: 175 },
+    { a: "wasmtime", b: "capabilities", d: "M 658 142 L 658 192", label: "WASI caps", lx: 658, ly: 171 },
+    { a: "capabilities", b: "tools", d: "M 560 238 L 488 334", label: "narrow", lx: 528, ly: 294 },
+    { a: "capabilities", b: "inheritance", d: "M 658 254 L 658 318", label: "child_grant", lx: 658, ly: 290 },
+    { a: "protocol", b: "tools", d: "M 390 254 L 390 318", label: "op check", lx: 390, ly: 290 },
+    { a: "tools", b: "inheritance", d: "M 488 349 L 560 349", label: "delegate", lx: 524, ly: 341 },
+    { a: "lockfile", b: "capabilities", d: "M 220 238 L 256 238 L 256 276 L 524 276 L 524 238 L 560 238", label: "hash grants", lx: 390, ly: 268 },
+    { a: "endo", b: "capabilities", d: "M 220 334 L 244 334 L 244 294 L 542 294 L 542 246 L 560 246", label: "SES POLA", lx: 312, ly: 288 },
+    { a: "endo", b: "wasmtime", d: "M 122 380 L 122 408 L 768 408 L 768 111 L 756 111", label: "--wasm-substrate", lx: 445, ly: 400 },
   ];
 
-  const center = (id) => {
-    const b = layout[id];
-    return [b.x + b.w / 2, b.y + b.h / 2];
-  };
-
-  const edgesHtml = pairs
-    .map(([a, b]) => {
-      const [x1, y1] = center(a);
-      const [x2, y2] = center(b);
+  const edgesHtml = edgeSpecs
+    .map(({ a, b, d, label, lx, ly }) => {
       const relHit = focusId && (a === focusId || b === focusId);
       const scenHit = scenSet.has(a) && scenSet.has(b);
       const stroke = relHit ? accent : scenHit ? ok : border;
-      const sw = relHit ? 2.4 : scenHit ? 1.9 : 1.1;
-      const op = focusId && !relHit && !scenHit ? 0.35 : 0.92;
-      return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="${sw}" opacity="${op}" stroke-dasharray="${relHit || scenHit ? "" : "4 4"}"/>`;
+      const sw = relHit ? 2.2 : scenHit ? 1.8 : 1.1;
+      const op = focusId && !relHit && !scenHit ? 0.25 : 0.92;
+      const lblColor = relHit ? accent : scenHit ? ok : muted;
+      const lblOp = focusId && !relHit && !scenHit ? 0.25 : 0.88;
+      return `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${sw}" opacity="${op}" stroke-dasharray="${relHit || scenHit ? "" : "4 4"}"/>
+        <text data-edge-label="${esc(a)}-${esc(b)}" x="${lx}" y="${ly}" text-anchor="middle" fill="${lblColor}" opacity="${lblOp}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.4">${esc(label)}</text>`;
     })
     .join("");
 
@@ -418,14 +429,14 @@ export function renderWasmExplorerSvg(selectedId, hoveredId, scenarioId) {
     const inScenario = scenSet.has(id);
     const stroke = isSelected || isHovered ? accent : inScenario ? (scenario.cls === "err" ? err : scenario.cls === "warn" ? warn : ok) : isRelated ? text : border;
     const sw = isSelected || isHovered ? 2.4 : inScenario ? 1.9 : 1.2;
-    const op = focusId && !isRelated && !inScenario ? 0.52 : 1;
-    const shortLabel = n.label.length > 23 ? n.label.slice(0, 22) + "…" : n.label;
+    const op = focusId && !isRelated && !inScenario ? 0.48 : 1;
+    const shortLabel = n.label.length > 22 ? n.label.slice(0, 21) + "…" : n.label;
     return `
       <g class="wasm-node" data-wasm-node="${esc(id)}" tabindex="0" role="button" aria-pressed="${isSelected}" aria-label="${esc(n.label)} — ${esc(n.tag)}" style="cursor:pointer;" opacity="${op}">
         <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="9" fill="${panel}" stroke="${stroke}" stroke-width="${sw}"/>
         ${isSelected || inScenario ? `<circle cx="${b.x + b.w - 13}" cy="${b.y + 13}" r="3.8" fill="${isSelected ? accent : scenario?.cls === "err" ? err : scenario?.cls === "warn" ? warn : ok}"/>` : ""}
-        <text x="${b.x + 12}" y="${b.y + 24}" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" letter-spacing="0.06em">${esc(n.tag)}</text>
-        <text x="${b.x + 12}" y="${b.y + 45}" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.2" font-weight="600">${esc(shortLabel)}</text>
+        <text x="${b.x + 12}" y="${b.y + 23}" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.8" letter-spacing="0.06em">${esc(n.tag)}</text>
+        <text x="${b.x + 12}" y="${b.y + 44}" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">${esc(shortLabel)}</text>
       </g>`;
   }).join("");
 
@@ -434,18 +445,18 @@ export function renderWasmExplorerSvg(selectedId, hoveredId, scenarioId) {
 
   const blockedEdgesHtml =
     scenarioId === "injection"
-      ? `<line x1="490" y1="88" x2="206" y2="88" stroke="${err}" stroke-width="2.2" stroke-dasharray="6 4"/>
-         <text x="348" y="48" text-anchor="middle" fill="${err}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5" font-weight="600">✕ KEY EXFIL &amp; NETWORK BLOCKED</text>`
+      ? `<path d="M 658 80 L 658 64 L 122 64 L 122 80" fill="none" stroke="${err}" stroke-width="2.2" stroke-dasharray="6 4"/>
+         <text data-edge-label="blocked-injection" x="390" y="57" text-anchor="middle" fill="${err}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5" font-weight="600">✕ KEY EXFIL &amp; NETWORK BLOCKED</text>`
       : scenarioId === "escalation"
-        ? `<line x1="597" y1="244" x2="597" y2="210" stroke="${err}" stroke-width="2.2" stroke-dasharray="6 4"/>
-           <text x="597" y="232" text-anchor="middle" fill="${err}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="600">✕ WIDEN DROPPED</text>`
+        ? `<path d="M 730 318 L 730 254" fill="none" stroke="${err}" stroke-width="2.2" stroke-dasharray="6 4"/>
+           <text data-edge-label="blocked-escalation" x="726" y="308" text-anchor="end" fill="${err}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.8" font-weight="600">✕ WIDEN DROPPED</text>`
         : "";
 
-  return `<svg class="nonspatial-svg" viewBox="0 0 728 332" role="img" aria-label="Interactive WASM sandbox security architecture connecting Stage 0, OS confinement, Rust Wasmtime, Protocol v1, Capabilities, Tools, Inheritance, Team Lock, and Endo.js SES">
-    <rect x="0" y="0" width="728" height="332" fill="${bg}"/>
+  return `<svg class="nonspatial-svg" viewBox="0 0 780 430" role="img" aria-label="Interactive WASM sandbox security architecture connecting Stage 0, OS confinement, Rust Wasmtime, Protocol v1, Capabilities, Tools, Inheritance, Team Lock, and Endo.js SES">
+    <rect x="0" y="0" width="780" height="430" fill="${bg}"/>
     <text x="24" y="27" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" letter-spacing="0.08em">WASM SANDBOX SECURITY ARCHITECTURE</text>
-    <text x="704" y="27" text-anchor="end" fill="${headerRightColor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600">${esc(headerRight)}</text>
-    <line x1="24" y1="40" x2="704" y2="40" stroke="${border}" stroke-width="1"/>
+    <text x="756" y="27" text-anchor="end" fill="${headerRightColor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600">${esc(headerRight)}</text>
+    <line x1="24" y1="40" x2="756" y2="40" stroke="${border}" stroke-width="1"/>
     ${edgesHtml}
     ${blockedEdgesHtml}
     ${nodesHtml}
@@ -1103,17 +1114,24 @@ export function renderSymbolDetailHtml(mod, sym, { tryGateId = "" } = {}) {
   );
   return `
     <span class="meta-label" style="margin-bottom:0.45rem;">${esc(mod.group)} // ${esc(sym.kind)}</span>
-    <h3 style="margin:0 0 0.55rem;font-size:1.25rem;font-family:var(--mono);word-break:break-word;">${esc(sym.name)}</h3>
+    <h3 style="margin:0 0 0.55rem;font-size:1.25rem;font-family:var(--mono);overflow-wrap:anywhere;">${esc(sym.name)}</h3>
     <pre style="margin-bottom:0.85rem;"><code>${esc(sym.signature || sym.name)}</code></pre>
     <p style="margin:0 0 0.85rem;color:var(--text-2);">${esc(sym.summary || mod.role)}</p>
     <div style="display:grid;gap:0.35rem;font-size:0.82rem;border-top:1px solid var(--border);padding-top:0.75rem;margin-bottom:0.95rem;">
       <div><span class="mono" style="color:var(--muted);">Module:</span> <span class="mono">${esc(mod.module)}</span></div>
       ${mod.source_path ? `<div><span class="mono" style="color:var(--muted);">Source:</span> <span class="mono">${esc(mod.source_path)}</span></div>` : ""}
     </div>
-    <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
-      <a class="btn sm primary" href="${esc(sym.doc_href || mod.doc_href)}">Open Reference Page ↗</a>
-      ${sym.source_url ? `<a class="btn sm" href="${esc(sym.source_url)}" target="_blank" rel="noopener noreferrer">View Source on GitHub ↗</a>` : ""}
-      ${isGateRelevant && tryGateId ? `<button type="button" class="btn sm" id="${esc(tryGateId)}">Test in Governance Sandbox →</button>` : ""}
+    ${isGateRelevant && tryGateId ? `
+      <div style="margin-bottom:0.35rem;">
+        <span class="meta-tag" style="display:block;margin-bottom:0.35rem;">Open in this app</span>
+        <div class="action-group-app">
+          <button type="button" class="btn sm primary" id="${esc(tryGateId)}">▶ Test in Governance Sandbox</button>
+        </div>
+      </div>` : ""}
+    <div class="action-group-docs">
+      <span class="docs-label">Read doc page</span>
+      <a class="doc-link" href="${esc(sym.doc_href || mod.doc_href)}">Open Reference Page ↗</a>
+      ${sym.source_url ? `<a class="doc-link" href="${esc(sym.source_url)}" target="_blank" rel="noopener noreferrer">View Source on GitHub ↗</a>` : ""}
     </div>
   `;
 }
