@@ -17,7 +17,7 @@ from typing import Any, Callable
 
 import pytest
 
-from agentteams import _bus_db, _local_db
+from agentteams import _bus_db, _local_db, _local_db_quarantine
 from agentteams._local_db import UnsafeDatabasePathError
 
 REPO = Path(__file__).resolve().parents[1]
@@ -70,7 +70,7 @@ def test_no_live_database_file_is_opened_outside_sqlite(folder: Path, monkeypatc
     assert not _local_db.header_is_damaged(local)
     os.chmod(local, 0o644)  # the mode repair must not open it either
     _local_db.put_handoff_card(local, card_id="d", from_agent="a", to_agent="b", summary="s")
-    _local_db.quarantine_database(local)
+    _local_db_quarantine.quarantine_database(local)
     monkeypatch.setitem(globals(), "_WATCHING", False)
     touched = [(name, flags) for name, flags in _OPENED if name.startswith(("bus.db", "local.db"))]
     assert [name for name, _ in touched] == ["bus.db", "local.db"]  # the two creations, before any connection

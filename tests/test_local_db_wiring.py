@@ -7,11 +7,12 @@ import os
 import sqlite3
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from agentteams import _local_db, _local_db_index as ldi, memory_index as mi
+from agentteams import _local_db, _local_db_index as ldi, _local_db_quarantine as quarantine, memory_index as mi
 from agentteams.cli import local_db_commands
 from agentteams.cli.app import main
 from agentteams.cli.artifacts import _memory_index_sources, _run_query_index, _write_memory_index
@@ -751,3 +752,160 @@ def test_mcp_query_without_a_local_db_creates_nothing(project: Path) -> None:
     before = _tree(project)
     assert recall.call("query_index", {"query": "flux"}, project)["may_be_stale"] is True
     assert _tree(project) == before
+
+
+# Concurrent use ------------------------------------------------------------------------------
+
+_HYDRATOR = """
+import sys
+from pathlib import Path
+from agentteams import _local_db_index as ldi
+root, rounds, sources = Path(sys.argv[1]), int(sys.argv[2]), [Path(p) for p in sys.argv[3:]]
+for _ in range(rounds):
+    ldi.hydrate(root, sources)
+    print("ok", flush=True)
+"""
+_SEARCHER = """
+import sys
+from pathlib import Path
+from agentteams import _local_db_index as ldi
+root, rounds, sources = Path(sys.argv[1]), int(sys.argv[2]), [Path(p) for p in sys.argv[3:]]
+for _ in range(rounds):
+    result = ldi.search(root, lambda: sources, "flux capacitor")
+    print("ok" if result.hits else f"reason: {result.reason}", flush=True)
+"""
+
+
+def _start(code: str, root: Path, rounds: int) -> subprocess.Popen[str]:
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+    return subprocess.Popen([sys.executable, "-c", code, str(root), str(rounds), *map(str, _sources(root))], env=env,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+
+def test_concurrent_hydrations_and_searches_all_finish(project: Path) -> None:
+    _card(project)  # leaves the database in WAL mode, so the first hydration has to switch it
+    _hydrate(project)
+    for _ in range(3):
+        hydrators = [_start(_HYDRATOR, project, 5) for _ in range(2)]
+        searchers = [_start(_SEARCHER, project, 20) for _ in range(3)]
+        answers: list[str] = []
+        for proc in [*hydrators, *searchers]:
+            out, err = proc.communicate(timeout=90)
+            assert proc.returncode == 0, f"exit {proc.returncode}: {err[-500:]}"
+            assert "WAL" not in err
+            answers += out.splitlines()
+        assert len(answers) == 2 * 5 + 3 * 20
+        assert not [a for a in answers if "CORRUPT" in a or "PROTOCOL" in a]
+    assert _rows(project, "PRAGMA integrity_check") == [("ok",)]
+    assert [tuple(r) for r in _rows(project, "SELECT card_id FROM handoff_cards")] == [("c1",)]
+    assert _names(project) == ["local.db"] and _search(project).hits
+    assert _names(project) == ["local.db"]  # the read created nothing
+
+
+def test_concurrent_hydrations_of_a_corrupt_database_keep_the_original(project: Path) -> None:
+    _hydrate(project)
+    db = ldi.local_db_path(project)
+    db.write_bytes(b"the original cards" * 400)
+    procs = [_start(_HYDRATOR, project, 1) for _ in range(4)]
+    assert [(p.communicate(timeout=90), p.returncode)[1] for p in procs] == [0] * 4
+    assert db.with_name("local.db.corrupt").read_bytes() == b"the original cards" * 400
+
+
+def test_a_second_hydration_says_that_another_is_running(project: Path, monkeypatch) -> None:
+    _hydrate(project)
+    before = _tree(project)
+    monkeypatch.setattr(ldi, "_LOCK_TIMEOUT_S", 0.1)
+    with ldi._hydration_lock(ldi.local_db_path(project)):
+        with pytest.raises(RuntimeError, match="another hydration of this project is running"):
+            _hydrate(project)
+        assert _tree(project) == before and _search(project).hits  # searches do not wait for it
+    _hydrate(project)
+
+
+def test_a_database_held_in_wal_mode_is_still_hydrated(project: Path, monkeypatch, caplog) -> None:
+    monkeypatch.setattr(_local_db, "_LEAVE_WAL_WAIT_S", 0.05)
+    _card(project)
+    with _local_db.open_local_db(ldi.local_db_path(project)) as held:
+        held.execute("SELECT count(*) FROM handoff_cards").fetchone()
+        assert _hydrate(project).indexed and "open in WAL mode" in caplog.text
+        assert _search(project).hits  # the sidecars exist, so reading creates nothing
+    assert _names(project) == ["local.db"]
+    result = _search(project)
+    assert result.hits is None and "WAL" in (result.reason or "") and _names(project) == ["local.db"]
+    _hydrate(project)
+    assert _search(project).hits and _names(project) == ["local.db"]
+
+
+def test_a_wal_in_use_survives_a_hydration(project: Path, monkeypatch) -> None:
+    monkeypatch.setattr(_local_db, "_LEAVE_WAL_WAIT_S", 0.05)
+    _card(project)
+    with _local_db.open_local_db(ldi.local_db_path(project)) as held:
+        held.execute("PRAGMA wal_autocheckpoint=0")
+        held.execute("INSERT INTO handoff_cards VALUES ('in-wal','a','b','open','s','[]','',1,1)")
+        held.commit()
+        wal = (project / ".agentteams" / "local.db-wal").stat().st_ino
+        _hydrate(project)
+        assert (project / ".agentteams" / "local.db-wal").stat().st_ino == wal
+    assert {r[0] for r in _rows(project, "SELECT card_id FROM handoff_cards")} == {"c1", "in-wal"}
+
+
+def test_a_database_locked_by_a_writer_fails_cleanly(project: Path, monkeypatch) -> None:
+    _hydrate(project)
+    before = _rows(project, "SELECT * FROM fts_sources")
+    monkeypatch.setattr(_local_db, "_BUSY_TIMEOUT_S", 0.1)
+    writer = sqlite3.connect(ldi.local_db_path(project), isolation_level=None)
+    writer.execute("BEGIN IMMEDIATE")
+    try:
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            _hydrate(project)
+    finally:
+        writer.close()
+    assert _rows(project, "SELECT * FROM fts_sources") == before and _names(project) == ["local.db"]
+    assert _hydrate(project).quarantined is None
+
+
+# Quarantine never costs the only good copy ---------------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["header_is_damaged", "_write"])
+def test_one_false_reading_does_not_set_a_database_aside(project: Path, monkeypatch, name: str) -> None:
+    _card(project)
+    real, calls = getattr(ldi, name), []
+
+    def wrong_once(*args: object, **kw: object) -> object:
+        calls.append(1)
+        if len(calls) > 1:
+            return real(*args, **kw)
+        if name == "header_is_damaged":
+            return True
+        exc = sqlite3.DatabaseError("database disk image is malformed")
+        exc.sqlite_errorname = "SQLITE_CORRUPT"  # type: ignore[attr-defined]
+        raise exc
+
+    monkeypatch.setattr(ldi, name, wrong_once)
+    result = _hydrate(project)
+    assert len(calls) == 2 and result.quarantined is None and _names(project) == ["local.db"]
+    assert _rows(project, "SELECT card_id FROM handoff_cards") == [("c1",)]
+
+
+def test_a_database_in_use_is_never_set_aside(project: Path) -> None:
+    _card(project)
+    db = ldi.local_db_path(project)
+    with _local_db.open_local_db(db) as held:
+        held.execute("SELECT count(*) FROM handoff_cards").fetchone()
+        before = _tree(project)
+        with pytest.raises(RuntimeError, match="in use by another connection"):
+            quarantine.quarantine_database(db)
+        assert _tree(project) == before
+    assert quarantine.quarantine_database(db).exists() and not db.exists()
+
+
+def test_a_readable_quarantine_is_never_replaced(project: Path) -> None:
+    _card(project)
+    db = ldi.local_db_path(project)
+    good = quarantine.quarantine_database(db).read_bytes()  # as a false reading would have left it
+    _hydrate(project)
+    db.write_bytes(b"damaged" * 600)
+    with pytest.raises(RuntimeError, match="may hold the only good copy"):
+        _hydrate(project)
+    assert db.with_name("local.db.corrupt").read_bytes() == good and db.read_bytes() == b"damaged" * 600

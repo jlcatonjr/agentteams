@@ -7,9 +7,9 @@ that (:func:`verify_git_ignored`). ``references/memory-index.json`` stays the fa
 module cannot answer.
 
 **Writers and readers are separate (C4).** Only :func:`hydrate` writes. :func:`search` opens the database
-``mode=ro`` and never creates, hydrates or repairs anything. Hydration leaves the file in rollback-journal
-mode, because reading a WAL database makes SQLite create ``-wal``/``-shm`` files; a WAL database without
-them is not read at all.
+``mode=ro`` and never creates, hydrates or repairs anything. Hydration works in rollback-journal mode,
+because reading a WAL database makes SQLite create ``-wal``/``-shm`` files; a WAL database without them is not
+read at all. Hydrations of one project run one at a time (:func:`_hydration_lock`).
 
 **The database only ranks.** A hit's title, snippet and paragraphs are extracted from its source file during
 the query, from the same bytes whose hash is compared, and its path must be a current source. Rows planted in
@@ -29,6 +29,7 @@ returned. Hits are Tier-6 read content, like every memory-index hit (C-4).
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -38,7 +39,7 @@ import re
 import sqlite3
 import subprocess
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -46,10 +47,11 @@ from typing import Any
 
 from agentteams import memory_index as mi
 from agentteams._local_db import (
-    DEFAULT_LOCAL_DB_REL, QUARANTINE_SUFFIX, SIDECAR_SUFFIXES, UnsafeDatabasePathError, build_fts_match_query,
-    header_is_damaged, is_wal_mode, open_local_db, open_local_db_readonly, purge_quarantine, quarantine_database, table_exists,
+    DEFAULT_LOCAL_DB_REL, SIDECAR_SUFFIXES, UnsafeDatabasePathError, _leave_wal_mode, _open_dir, _verify_parent,
+    build_fts_match_query, header_is_damaged, is_wal_mode, open_local_db, open_local_db_readonly, table_exists,
     verify_ancestors,
 )
+from agentteams._local_db_quarantine import QUARANTINE_SUFFIX, purge_quarantine, quarantine_database
 
 #: Bumped when the hydrated rows change meaning; any other recorded value is stale.
 LOCAL_INDEX_FORMAT = "fts5-memory-v2"
@@ -57,6 +59,8 @@ LOCAL_INDEX_FORMAT = "fts5-memory-v2"
 GITIGNORE_PATTERN = ".agentteams/local.db*"
 #: Seconds allowed for a hydration's ``git ls-files`` call.
 _GIT_TIMEOUT_S = 30
+#: Seconds a hydration waits for another one of the same project.
+_LOCK_TIMEOUT_S = 60.0
 #: Documents FTS5 ranks first that are then rescored (more when *k* is larger).
 _MIN_CANDIDATES = 20
 _INDEXED, _EMPTY, _ENCRYPTED = "indexed", "empty", "encrypted"
@@ -245,6 +249,33 @@ def _is_corrupt(exc: sqlite3.Error) -> bool:
     return str(getattr(exc, "sqlite_errorname", "")).startswith(("SQLITE_CORRUPT", "SQLITE_NOTADB"))
 
 
+@contextlib.contextmanager
+def _hydration_lock(db_path: Path) -> Iterator[None]:
+    """Let one hydration of a project run at a time, waiting up to :data:`_LOCK_TIMEOUT_S`.
+
+    Two at once could each set the same corrupt database aside, and the second would replace the first one's
+    quarantine with the freshly built database. The lock is an advisory ``flock`` on the database's *folder*, so it
+    leaves no file behind and ends with the process.
+    """
+    import fcntl  # POSIX only, which _verify_parent has checked
+
+    _verify_parent(db_path.parent, create=True)
+    fd = _open_dir(db_path.parent)
+    try:
+        deadline = time.monotonic() + _LOCK_TIMEOUT_S
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError as exc:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("another hydration of this project is running; try again when it ends") from exc
+            time.sleep(0.05)
+        yield
+    finally:
+        os.close(fd)  # releases the lock
+
+
 def _write(db_path: Path, root: Path, sources: list[Path], previous: set[str]) -> tuple[int, int, bool]:
     """One hydration in one transaction, so a reader sees the old rows or the new ones, never a mix.
 
@@ -252,7 +283,8 @@ def _write(db_path: Path, root: Path, sources: list[Path], previous: set[str]) -
     one of them is no longer a source, the quarantine is deleted before the commit: if that fails, nothing is
     committed and the next run sees the loss again. Returns ``(indexed, encrypted, purged)``.
     """
-    with open_local_db(db_path) as conn:
+    with open_local_db(db_path, wal=False) as conn:
+        conn.execute("PRAGMA cache_spill=OFF;")  # searches are locked out only during the commit, not the rebuild
         conn.execute("PRAGMA secure_delete=ON;")  # a source excluded since the last run leaves no text behind
         conn.execute("BEGIN IMMEDIATE")
         previous.update(str(r[0]) for r in conn.execute("SELECT rel_path FROM fts_sources"))
@@ -260,7 +292,11 @@ def _write(db_path: Path, root: Path, sources: list[Path], previous: set[str]) -
         lost = previous - {mi.store_path(p, root) for p in sources}
         purged = purge_quarantine(db_path) if lost else False
         conn.commit()
-        conn.execute("PRAGMA journal_mode=DELETE;")  # a later read then creates no -wal / -shm
+        # Already done, unless another connection held the database in WAL mode. The rows are committed, so a
+        # second failure is not a failed hydration: searches just use the JSON index until it is out of WAL mode.
+        if not _leave_wal_mode(conn):
+            _LOG.warning("local.db is up to date, but another process has it open in WAL mode; once that process "
+                         "closes it, queries use memory-index.json until the next hydration")
     return indexed, encrypted, purged
 
 
@@ -270,9 +306,11 @@ def hydrate(root: Path, sources: Iterable[Path]) -> HydrateResult:
     Nothing is touched until git confirms that the database, its sidecars and the quarantine files are ignored
     and untracked. Every hydrated row is then replaced in one transaction; other tables (handoff cards) are
     kept. Running it again on unchanged sources gives the same index. A corrupt database is set aside as
-    ``local.db.corrupt`` with its sidecars, since it may hold handoff cards, and a new one is built. When a
+    ``local.db.corrupt`` with its sidecars, since it may hold handoff cards, and a new one is built. That happens
+    only when a second, fresh connection finds it corrupt too (:func:`quarantine_database` has further conditions). When a
     source recorded by the last hydration is gone from *sources*, the quarantine is deleted too, so that no
-    text of an excluded or removed source stays. ``.agentteams/`` is set to mode ``0700``.
+    text of an excluded or removed source stays. ``.agentteams/`` is set to mode ``0700``. A second hydration of
+    the same project waits for the first.
 
     Args:
         root: The project root.
@@ -282,7 +320,8 @@ def hydrate(root: Path, sources: Iterable[Path]) -> HydrateResult:
         What was stored, and what happened to a corrupt database and the quarantine.
 
     Raises:
-        RuntimeError: If git does not confirm that the files are ignored and untracked.
+        RuntimeError: If git does not confirm that the files are ignored and untracked, another hydration of
+            this project is still running after a minute, or a corrupt database cannot safely be set aside.
         UnsafeDatabasePathError: If a path, owner, mode or schema check fails, or on a non-POSIX platform.
         OSError: If the database cannot be created, written or set aside.
         sqlite3.Error: If SQLite rejects the write (for example no FTS5, or a lock held too long).
@@ -292,14 +331,19 @@ def hydrate(root: Path, sources: Iterable[Path]) -> HydrateResult:
     verify_git_ignored(root)
     unique = list(dict.fromkeys(sources))
     previous: set[str] = set()
-    quarantined = quarantine_database(db_path) if header_is_damaged(db_path) else None
-    try:
-        indexed, encrypted, purged = _write(db_path, root, unique, previous)
-    except sqlite3.DatabaseError as exc:
-        if not _is_corrupt(exc):
-            raise
-        quarantined = quarantine_database(db_path)
-        indexed, encrypted, purged = _write(db_path, root, unique, previous)
+    with _hydration_lock(db_path):
+        # Each check opens its own connection: one false reading never sets a database aside.
+        damaged = header_is_damaged(db_path) and header_is_damaged(db_path)
+        quarantined = quarantine_database(db_path) if damaged else None
+        for attempt in range(3):
+            try:
+                indexed, encrypted, purged = _write(db_path, root, unique, previous)
+                break
+            except sqlite3.DatabaseError as exc:
+                if not _is_corrupt(exc) or attempt == 2:
+                    raise
+                if attempt == 1:
+                    quarantined = quarantine_database(db_path)
     return HydrateResult(db_path, indexed, encrypted, None if purged else quarantined, purged)
 
 

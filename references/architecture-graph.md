@@ -3,9 +3,9 @@
 
 > **Auto-generated.** Regenerated on every commit that touches the `agentteams` package. Do not edit manually — changes will be overwritten.
 
-- Modules mapped: **624**
+- Modules mapped: **625**
 - Packages: **15**
-- Internal import edges: **2515**
+- Internal import edges: **2517**
 - Distinct external dependencies: **12**
 
 ---
@@ -22,7 +22,7 @@ Inter-package import dependencies (module-level detail in the tables below).
 
 | Package | Modules | Depends on |
 | --- | --- | --- |
-| `agentteams` | 271 | `agentteams.cli`, `agentteams.enrich`, `agentteams.frameworks`, `agentteams.mcp_servers`, `agentteams.model_providers`, `agentteams.redteam`, `agentteams.research`, `agentteams.vulnscan`, `agentteams.wasm_agent` |
+| `agentteams` | 272 | `agentteams.cli`, `agentteams.enrich`, `agentteams.frameworks`, `agentteams.mcp_servers`, `agentteams.model_providers`, `agentteams.redteam`, `agentteams.research`, `agentteams.vulnscan`, `agentteams.wasm_agent` |
 | `agentteams.cli` | 93 | `agentteams`, `agentteams.frameworks`, `agentteams.redteam`, `agentteams.vulnscan`, `agentteams.wasm_agent` |
 | `agentteams.collab_watch` | 35 | `agentteams`, `agentteams.cli` |
 | `agentteams.data` | 8 | — |
@@ -90,8 +90,9 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams._ide_launcher` | — | `agentteams.coord_dashboard` |
 | `agentteams._ingest_authority` | — | `agentteams.ingest` |
 | `agentteams._interop_grok` | `agentteams.capability_map`, `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks._agents_md_slim`, `agentteams.frameworks.base`, `agentteams.frameworks.grok`, `agentteams.interop`, `agentteams.interop_helpers` | `agentteams.interop` |
-| `agentteams._local_db` | — | `agentteams._bus_db`, `agentteams._coord_dual`, `agentteams._coord_notify`, `agentteams._local_db_index` |
-| `agentteams._local_db_index` | `agentteams._local_db`, `agentteams.cli.artifacts`, `agentteams.git_exec`, `agentteams.memory_index`, `agentteams.memory_index_surfaces` | `agentteams.cli.local_db_commands`, `agentteams.mcp_servers.recall` |
+| `agentteams._local_db` | — | `agentteams._bus_db`, `agentteams._coord_dual`, `agentteams._coord_notify`, `agentteams._local_db_index`, `agentteams._local_db_quarantine` |
+| `agentteams._local_db_index` | `agentteams._local_db`, `agentteams._local_db_quarantine`, `agentteams.cli.artifacts`, `agentteams.git_exec`, `agentteams.memory_index`, `agentteams.memory_index_surfaces` | `agentteams.cli.local_db_commands`, `agentteams.mcp_servers.recall` |
+| `agentteams._local_db_quarantine` | `agentteams._local_db` | `agentteams._local_db_index` |
 | `agentteams._makefile_screen` | — | `agentteams.vscode_tasks` |
 | `agentteams._retrieval_carry` | `agentteams.fence_baseline`, `agentteams.fences`, `agentteams.project_text_carry`, `agentteams.scan`, `agentteams.user_regions` | `agentteams.emit` |
 | `agentteams._sandbox_profiles` | — | `agentteams._bwrap_survivors`, `agentteams.cli.os_sandbox_switch`, `agentteams.cli.wasm_sandbox_switch`, `agentteams.collab_watch.review_child`, `agentteams.collab_watch.review_gate`, `agentteams.confinement`, `agentteams.frameworks._wasm_team_docs`, `agentteams.runner_wasm`, `agentteams.sandbox_state`, `agentteams.wasm_agent.launch`, `agentteams.wasm_agent.team`, `agentteams.wasm_config`, `agentteams.wasm_session` |
@@ -1273,10 +1274,21 @@ digraph "agentteams architecture" {
       "is_package": false,
       "imports_internal": [
         "agentteams._local_db",
+        "agentteams._local_db_quarantine",
         "agentteams.cli.artifacts",
         "agentteams.git_exec",
         "agentteams.memory_index",
         "agentteams.memory_index_surfaces"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams._local_db_quarantine": {
+      "package": "agentteams",
+      "path": "agentteams/_local_db_quarantine.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._local_db"
       ],
       "external": [],
       "repo_local": []
@@ -9405,6 +9417,10 @@ digraph "agentteams architecture" {
     },
     {
       "source": "agentteams._local_db_index",
+      "target": "agentteams._local_db_quarantine"
+    },
+    {
+      "source": "agentteams._local_db_index",
       "target": "agentteams.cli.artifacts"
     },
     {
@@ -9418,6 +9434,10 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams._local_db_index",
       "target": "agentteams.memory_index_surfaces"
+    },
+    {
+      "source": "agentteams._local_db_quarantine",
+      "target": "agentteams._local_db"
     },
     {
       "source": "agentteams._retrieval_carry",

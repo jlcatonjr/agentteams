@@ -227,6 +227,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without opening the file, and the header is read through SQLite. Every refusal is kept.
 - **False failures.** A sidecar deleted while it was being checked no longer counts as hard-linked, and several
   processes may create the same database at once (`FileExistsError`, "database is locked").
+- **Hydrating while `local.db` is in use (`_local_db_index.py`).** Hydration now works in rollback-journal mode from the
+  start instead of switching to it after the commit, which failed with "database is locked" whenever a search was
+  running. Hydrations of one project run one at a time; the second waits up to a minute, then says that another is
+  running. If another process holds the database in WAL mode, hydration still succeeds with a warning.
+- **Quarantine (`_local_db_quarantine.py`, split from `_local_db.py`).** A `local.db` is set aside only when a second,
+  fresh connection also finds it corrupt and no connection has it open. An earlier `local.db.corrupt` that is still a
+  readable database is never replaced; hydration stops and asks you to move it.
 
 ## [1.6.1] - 2026-12-16
 

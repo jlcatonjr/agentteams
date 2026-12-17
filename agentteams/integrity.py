@@ -683,6 +683,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     # _local_db_index (PR-6) keeps a planted local.db from supplying a hit's text, and refuses to write project
     # text to a file git could commit (verify_git_ignored).
     "agentteams/_local_db_index.py",
+    # _local_db_quarantine (split from _local_db) decides when a corrupt local.db may be moved or deleted.
+    "agentteams/_local_db_quarantine.py",
     "agentteams/integrity.py",           # self, so removing an entry is itself detectable
 )
 
