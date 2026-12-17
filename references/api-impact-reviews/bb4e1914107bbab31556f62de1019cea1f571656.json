@@ -1,0 +1,8 @@
+{
+  "patch_id": "bb4e1914107bbab31556f62de1019cea1f571656",
+  "commit": "de94c3495c6bc11bd40fd9203cb02a4e4b996860",
+  "subject": "fix(sandbox_handoff,coord_dashboard): report failures and waits that went unnoticed",
+  "impact": "1 symbols added",
+  "note": "sandbox_handoff.ignored_checks added (documented in api-reference/sandbox-handoff.md). Behaviour: validate_spec/write_handoff now refuse an && list followed by another command in the same step; a step that exits 0 early reports failed rc=66. coord_dashboard.collect_snapshot signature unchanged; stale ignores deferred messages and counts unread blocked ack replies (api-reference/coord-dashboard.md). No caller changes needed.",
+  "recorded_at": "2026-12-16T21:14:00Z"
+}
