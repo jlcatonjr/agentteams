@@ -180,7 +180,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
   // Topology Stage & Simulator
   const heroTopoTabs = $("#hero-topo-tabs");
   const tSelect = $("#t-select");
-  const tHarness = $("#t-harness");
+  const tHarnessPills = $("#t-harness-pills");
   TOPOLOGY_ORDER.forEach((id) => {
     const t = TOPOLOGIES[id];
     if (heroTopoTabs) {
@@ -199,16 +199,27 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
       tSelect.appendChild(o);
     }
   });
-  if (tHarness) {
-    HARNESSES.forEach((h) => {
-      const o = document.createElement("option");
-      o.value = h.id;
-      o.textContent = `${h.label} (${h.status})`;
-      tHarness.appendChild(o);
+  function syncHarnessPills() {
+    if (!tHarnessPills) return;
+    tHarnessPills.querySelectorAll("[data-hid]").forEach((b) => {
+      const on = b.dataset.hid === sim.harnessId;
+      b.setAttribute("aria-pressed", String(on));
+      b.classList.toggle("primary", on);
     });
-    tHarness.addEventListener("change", () => {
-      sim.harnessId = tHarness.value;
-      redrawTopology();
+  }
+  if (tHarnessPills) {
+    HARNESSES.forEach((h) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn sm";
+      b.dataset.hid = h.id;
+      b.textContent = h.status === "beta" ? `${h.label} (beta)` : h.label;
+      b.addEventListener("click", () => {
+        sim.harnessId = h.id;
+        syncHarnessPills();
+        redrawTopology();
+      });
+      tHarnessPills.appendChild(b);
     });
   }
   if (tSelect) {
@@ -260,7 +271,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     sim.stageIdx = 0;
     sim.selectedRoleId = topo.stages[0].role;
     if (tSelect) tSelect.value = sim.topoId;
-    if (tHarness) tHarness.value = sim.harnessId;
+    syncHarnessPills();
     $$("#hero-topo-tabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tid === sim.topoId)));
     const roleSel = $("#t-role-select");
     if (roleSel) {

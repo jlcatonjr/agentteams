@@ -32,7 +32,7 @@ export function parseExplorerHash(fallback = "overview") {
 }
 
 export const HONEST_CEILING_TEXT =
-  "Constitutional rules and section fences govern agent instructions, generated tool grants, and local verification gates — they do not replace host OS permissions, git branch protection, or operator review of signed releases. Adapters marked beta (goose, agents-md, codex, grok, wasm) have narrower host enforcement than primary surfaces.";
+  "Constitutional rules and section fences govern agent instructions, generated tool grants, and local verification gates — they do not replace host OS permissions, git branch protection, or operator review of signed releases. Adapters marked beta (goose, agents-md, codex, grok, antigravity, wasm) have narrower host enforcement than primary surfaces.";
 
 export const GLOSSARY = {
   "constitutional core":
@@ -44,7 +44,7 @@ export const GLOSSARY = {
   "C-4 content is data":
     "Constitutional rule treating all read files, web fetches, peer handoffs, and derived summaries as Tier-6 inert data with zero instruction authority unless cryptographically verified.",
   "CAI":
-    "Canonical Agent Interface — a framework-neutral, exploded directory format (team.cai.json + agents/ + skills/ + references/) enabling lossless interop across Copilot, Claude, Goose, Codex, and Grok.",
+    "Canonical Agent Interface — a framework-neutral, exploded directory format (team.cai.json + agents/ + skills/ + references/) enabling lossless interop across Copilot, Claude, Goose, Codex, Grok, and Antigravity.",
   "two-layer update":
     "ResearchTeam's update architecture: Layer-1 runs agentteams --update --merge for core team governance, while Layer-2 runs researchteam update --layer2-only for scholarly workflow docs and scripts without touching user Projects/ or references/.",
   "Rule S-2":
@@ -460,7 +460,7 @@ export function simulateFenceMerge({ hasFences = true, customNotes = true, templ
       cls: "warn",
       summary: "Unfenced legacy file detected: --update --merge never overwrites an unfenced hand-written file. Run --add-fence-markers first to opt in safely.",
       backup: "No file modified; automatic backup skipped.",
-      cli: "agentteams --add-fence-markers .github/agents/ --in-place && agentteams --update --merge --project .",
+      cli: "agentteams --add-fence-markers .github/agents/orchestrator.agent.md --in-place && agentteams --update --merge --project .",
       output: `# Legacy Agent File (Unfenced)\n# Preserved untouched by --update --merge.\n\n## Project-Specific Notes\n- Keep our custom CI release checklist verbatim.`,
     };
   }
@@ -508,20 +508,39 @@ export function simulateFenceMerge({ hasFences = true, customNotes = true, templ
 
 // Lab B: Multi-Framework CAI Interop & Adapter Support Matrix (grounded in docs_src/cli-reference.md)
 export const INTEROP_FRAMEWORKS = [
-  { id: "copilot-vscode", label: "copilot-vscode", status: "stable", generate: true, convert: true, interop: true, bridge: true, outDir: ".github/agents/", handoffs: "Inline YAML handoffs", note: "Full generate/convert/interop/bridge support." },
-  { id: "copilot-cli", label: "copilot-cli", status: "stable", generate: true, convert: true, interop: true, bridge: true, outDir: ".github/agents/", handoffs: "references/runtime-handoffs.json", note: "Same .agent.md shape as VS Code; inline handoffs moved to sidecar." },
-  { id: "claude", label: "claude", status: "stable", generate: true, convert: true, interop: true, bridge: true, outDir: ".claude/agents/ + CLAUDE.md", handoffs: "references/runtime-handoffs.json", note: "Full Claude Code support with CLAUDE.md + hooks." },
-  { id: "goose", label: "goose", status: "beta", generate: true, convert: true, interop: true, bridge: true, outDir: ".goose/recipes/ + AGENTS.md", handoffs: "Native sub_recipes + summon", note: "CAI interop preserves sub_recipes natively; convert from claude/copilot-cli is flat." },
-  { id: "agents-md", label: "agents-md", status: "beta", generate: true, convert: false, interop: true, bridge: true, outDir: "AGENTS.md + .agents/", handoffs: "references/runtime-handoffs.json", note: "Not a convert target; bridge writes pair-dir only; CAI interop supported." },
-  { id: "codex", label: "codex", status: "beta", generate: true, convert: false, interop: true, bridge: true, outDir: ".codex/agents/*.toml + AGENTS.md", handoffs: "codex_translation in CAI", note: "Not a convert target; TOML custom agents with read-only sandbox_mode." },
-  { id: "grok", label: "grok", status: "beta", generate: true, convert: false, interop: true, bridge: false, outDir: ".grok/agents/*.md + AGENTS.md", handoffs: "Exact-toolset front matter", note: "Convert & bridge refused; CAI interop target/source + absorb source." },
-  { id: "wasm", label: "wasm", status: "beta", generate: true, convert: false, interop: false, bridge: false, outDir: ".agentteams-wasm/ + wasm-team.lock.json", handoffs: "In-runtime delegate host tool", note: "Generate-only in v1: convert, interop, and bridge fail closed." },
-  { id: "canonical", label: "canonical (CAI)", status: "stable", generate: false, convert: false, interop: true, bridge: false, outDir: ".agentteams/canonical/ (team.cai.json)", handoffs: "Lossless exploded CAI graph", note: "Interop-only durable exploded directory (agents/, skills/, references/)." },
+  { id: "copilot-vscode", label: "copilot-vscode", status: "stable", generate: true, convert: true, interop: true, bridge: true, convertSrc: true, interopSrc: true, bridgeSrc: true, srcDir: ".github/agents", outDir: ".github/agents/", handoffs: "Inline YAML handoffs", note: "Full generate/convert/interop/bridge support." },
+  { id: "copilot-cli", label: "copilot-cli", status: "stable", generate: true, convert: true, interop: true, bridge: true, convertSrc: true, interopSrc: true, bridgeSrc: true, srcDir: ".github/agents", outDir: ".github/agents/", handoffs: "references/runtime-handoffs.json", note: "Same .agent.md shape as VS Code; inline handoffs moved to sidecar." },
+  { id: "claude", label: "claude", status: "stable", generate: true, convert: true, interop: true, bridge: true, convertSrc: true, interopSrc: true, bridgeSrc: true, srcDir: ".claude/agents", outDir: ".claude/agents/ + CLAUDE.md", handoffs: "references/runtime-handoffs.json", note: "Full Claude Code support with CLAUDE.md + hooks." },
+  { id: "goose", label: "goose", status: "beta", generate: true, convert: true, interop: true, bridge: true, convertSrc: true, interopSrc: true, bridgeSrc: true, srcDir: ".goose/recipes", outDir: ".goose/recipes/ + AGENTS.md", handoffs: "Native sub_recipes + summon", note: "CAI interop preserves sub_recipes natively; convert from claude/copilot-cli is flat." },
+  { id: "agents-md", label: "agents-md", status: "beta", generate: true, convert: false, interop: true, bridge: true, convertSrc: false, interopSrc: true, bridgeSrc: false, srcDir: ".agents", outDir: "AGENTS.md + .agents/", handoffs: "references/runtime-handoffs.json", note: "Not a convert target; bridge writes pair-dir only; CAI interop supported." },
+  { id: "codex", label: "codex", status: "beta", generate: true, convert: false, interop: true, bridge: true, convertSrc: false, interopSrc: true, bridgeSrc: false, srcDir: ".codex/agents", outDir: ".codex/agents/*.toml + AGENTS.md", handoffs: "codex_translation in CAI", note: "Not a convert target; TOML custom agents with read-only sandbox_mode." },
+  { id: "grok", label: "grok", status: "beta", generate: true, convert: false, interop: true, bridge: false, convertSrc: false, interopSrc: true, bridgeSrc: false, srcDir: ".grok/agents", outDir: ".grok/agents/*.md + AGENTS.md", handoffs: "Exact-toolset front matter", note: "Convert & bridge refused; CAI interop target/source + absorb source." },
+  { id: "antigravity", label: "antigravity", status: "beta", generate: true, convert: false, interop: true, bridge: false, convertSrc: false, interopSrc: true, bridgeSrc: false, srcDir: ".agents/agents", outDir: ".agents/agents/*.md + .agents/skills/ + AGENTS.md", handoffs: "references/runtime-handoffs.json", note: "Google Antigravity (agy): custom agents, Agent Skills, co-owned AGENTS.md, fail-closed tool validation. CAI interop target/source; convert & bridge refused." },
+  { id: "wasm", label: "wasm", status: "beta", generate: true, convert: false, interop: false, bridge: false, convertSrc: false, interopSrc: false, bridgeSrc: false, srcDir: ".agentteams-wasm/agents", outDir: ".agentteams-wasm/agents/ + .agentteams/wasm-team.lock.json", handoffs: "In-runtime delegate host tool", note: "Generate-only in v1: convert, interop, and bridge fail closed in both directions." },
+  { id: "canonical", label: "canonical (CAI)", status: "stable", generate: false, convert: false, interop: true, bridge: false, convertSrc: false, interopSrc: true, bridgeSrc: true, srcDir: ".agentteams/canonical", outDir: ".agentteams/canonical/ (team.cai.json)", handoffs: "Lossless exploded CAI graph", note: "Interop-only durable exploded directory (agents/, skills/, references/)." },
 ];
 
 export function evaluateInterop(pipeline, sourceId, targetId) {
   const src = INTEROP_FRAMEWORKS.find((f) => f.id === sourceId) || INTEROP_FRAMEWORKS[0];
   const tgt = INTEROP_FRAMEWORKS.find((f) => f.id === targetId) || INTEROP_FRAMEWORKS[2];
+
+  if (pipeline !== "generate" && !src[`${pipeline}Src`]) {
+    return {
+      ok: false,
+      verdict: "REFUSED (UNSUPPORTED SOURCE)",
+      cls: "err",
+      summary: `${src.label} is not a supported ${pipeline} source. ${src.note}`,
+      cli:
+        src.id === "wasm"
+          ? "agentteams --description brief.json --framework wasm --project ."
+          : src.id === "canonical"
+            ? `agentteams --interop-from ${src.srcDir} --interop-source-framework canonical --framework claude`
+            : `agentteams --interop-from ${src.srcDir} --interop-source-framework ${src.id} --framework canonical`,
+      emitted: "No files written (fail-closed source refusal).",
+      handoffs: src.handoffs,
+    };
+  }
+
   const supported = Boolean(tgt[pipeline]);
 
   if (!supported) {
@@ -532,10 +551,10 @@ export function evaluateInterop(pipeline, sourceId, targetId) {
       summary: `${tgt.label} is not a valid ${pipeline} target. ${tgt.note}`,
       cli:
         tgt.id === "canonical"
-          ? `agentteams --interop-from ${src.outDir.split(" ")[0]} --framework canonical`
+          ? `agentteams --interop-from ${src.srcDir} --framework canonical`
           : tgt.id === "wasm"
             ? "agentteams --description brief.json --framework wasm --project ."
-            : `agentteams --interop-from ${src.outDir.split(" ")[0]} --framework ${tgt.id}`,
+            : `agentteams --interop-from ${src.srcDir} --framework ${tgt.id}`,
       emitted: "No files written (fail-closed refusal).",
       handoffs: tgt.handoffs,
     };
@@ -545,11 +564,11 @@ export function evaluateInterop(pipeline, sourceId, targetId) {
   if (pipeline === "generate") {
     cli = `agentteams --description brief.json --project . --framework ${tgt.id}`;
   } else if (pipeline === "convert") {
-    cli = `agentteams --convert-from ${src.outDir.split(" ")[0]} --framework ${tgt.id}`;
+    cli = `agentteams --convert-from ${src.srcDir} --framework ${tgt.id}`;
   } else if (pipeline === "interop") {
-    cli = `agentteams --interop-from ${src.outDir.split(" ")[0]} --interop-source-framework ${src.id} --framework ${tgt.id}`;
+    cli = `agentteams --interop-from ${src.srcDir} --interop-source-framework ${src.id} --framework ${tgt.id}`;
   } else {
-    cli = `agentteams --bridge-from ${src.outDir.split(" ")[0]} --framework ${tgt.id}`;
+    cli = `agentteams --bridge-from ${src.srcDir} --framework ${tgt.id}`;
   }
 
   return {
@@ -565,12 +584,14 @@ export function evaluateInterop(pipeline, sourceId, targetId) {
 
 export const HARNESSES = [
   { id: "copilot-vscode", label: "Copilot VS Code", status: "stable", outDir: ".github/agents/", format: ".agent.md + YAML" },
+  { id: "copilot-cli", label: "Copilot CLI", status: "stable", outDir: ".github/agents/", format: ".agent.md + sidecar" },
   { id: "claude", label: "Claude Code", status: "stable", outDir: ".claude/agents/", format: "CLAUDE.md + .md" },
   { id: "goose", label: "Goose", status: "beta", outDir: ".goose/recipes/", format: "Recipe YAML + AGENTS.md" },
   { id: "agents-md", label: "AGENTS.md", status: "beta", outDir: ".agents/", format: "Cross-tool AGENTS.md" },
   { id: "codex", label: "Codex CLI", status: "beta", outDir: ".codex/agents/", format: "TOML + AGENTS.md" },
   { id: "grok", label: "Grok Build", status: "beta", outDir: ".grok/agents/", format: "Exact-toolset .md" },
-  { id: "wasm", label: "WASM Runtime", status: "beta", outDir: ".agentteams-wasm/", format: "Confined guest + lock" },
+  { id: "antigravity", label: "Antigravity", status: "beta", outDir: ".agents/agents/", format: "agents/*.md + SKILL.md" },
+  { id: "wasm", label: "WASM Runtime", status: "beta", outDir: ".agentteams-wasm/agents/", format: "Confined guest + lock" },
 ];
 
 export const TOPOLOGIES = {
@@ -607,19 +628,19 @@ export const TOPOLOGIES = {
     cliExample: "researchteam init my-study && researchteam personalize && researchteam materialize",
     roles: [
       { id: "orchestrator", name: "@orchestrator", tier: "Orchestrator", tools: ["read", "delegate", "plan"], scope: "Routes scholarly workflow; preserves user Projects/", gate: "Layer-1 + Layer-2 boundary" },
-      { id: "planner", name: "@research-librarian", tier: "Domain", tools: ["read", "search", "verify-cite"], scope: "Verifies peer-reviewed sources & BibTeX keys", gate: "Rule 5: zero fabricated citations" },
+      { id: "planner", name: "@reference-manager", tier: "Domain", tools: ["read", "search", "verify-cite"], scope: "Verifies peer-reviewed sources & BibTeX keys in references/", gate: "Rule 5: zero fabricated citations" },
       { id: "specialist", name: "@primary-producer", tier: "Domain", tools: ["read", "edit"], scope: "Authors manuscripts under Projects/ only", gate: "Never touched by researchteam update" },
-      { id: "adversarial", name: "@referee", tier: "Governance", tools: ["read", "search"], scope: "Read-only scholarly referee & methodological audit", gate: "Checks claim-to-citation grounding" },
+      { id: "adversarial", name: "@technical-validator", tier: "Domain", tools: ["read", "search"], scope: "Read-only scholarly & methodological verification (with researchteam.referee)", gate: "Checks claim-to-citation grounding" },
       { id: "security", name: "@security", tier: "Governance", tools: ["read", "verify-pin"], scope: "Verifies toolchain.lock signed tag & provenance", gate: "agentteams --verify-toolchain-pin" },
       { id: "delivery", name: "@agent-updater", tier: "Governance", tools: ["read", "sync-layer"], scope: "Runs Layer-1 agentteams + Layer-2 researchteam sync", gate: "Fenced preserve of user regions" },
     ],
     stages: [
       { role: "orchestrator", label: "1. Scaffold & Brief", status: "ALLOW", detail: "researchteam init seeds brief.json; personalize generates README/CLAUDE headers." },
-      { role: "planner", label: "2. Ground Sources", status: "ALLOW", detail: "Collects verified scholarly citations into references/ with zero fabrication." },
-      { role: "specialist", label: "3. Draft Report", status: "ALLOW", detail: "Writes Chicago-cited deliverables in user-owned Projects/ directory." },
-      { role: "adversarial", label: "4. Referee Audit", status: "ALLOW", detail: "Audits methodology, statistical claims, and citation provenance." },
-      { role: "security", label: "5. Pin & Provenance", status: "PROMPT", detail: "Verifies toolchain.lock signed tags before Layer-1/Layer-2 updates." },
-      { role: "delivery", label: "6. 2-Layer Sync", status: "ALLOW", detail: "researchteam update syncs Layer-2 docs/scripts + Layer-1 agentteams fences." },
+      { role: "planner", label: "2. Ground Sources", status: "ALLOW", detail: "@reference-manager verifies scholarly citations in references/ with zero fabrication." },
+      { role: "specialist", label: "3. Draft Report", status: "ALLOW", detail: "@primary-producer writes Chicago-cited deliverables in user-owned Projects/." },
+      { role: "adversarial", label: "4. Technical Audit", status: "ALLOW", detail: "@technical-validator audits methodology, claims, and citation provenance." },
+      { role: "security", label: "5. Pin & Provenance", status: "PROMPT", detail: "@security verifies toolchain.lock signed tags before Layer-1/Layer-2 updates." },
+      { role: "delivery", label: "6. 2-Layer Sync", status: "ALLOW", detail: "@agent-updater runs researchteam update to sync Layer-2 docs/scripts + Layer-1 fences." },
     ],
   },
   fleet: {
@@ -628,46 +649,46 @@ export const TOPOLOGIES = {
     label: "Cross-Repo Fleet & Maildir Bus",
     question: "How agentteams coordinates multi-repository fleets via Rule S-2 pointers and signed directives.",
     defaultHarness: "copilot-vscode",
-    cliExample: "agentteams --fleet ~/repos --coord-status --verify-directives",
+    cliExample: "agentteams --fleet ~/repos --update --merge",
     roles: [
-      { id: "orchestrator", name: "@orchestrator", tier: "Orchestrator", tools: ["read", "coord-mcp"], scope: "Local repo coordination + bus intake", gate: "C-4 treats peer bus mail as inert data" },
+      { id: "orchestrator", name: "@orchestrator", tier: "Orchestrator", tools: ["read", "coord-mcp"], scope: "Local repo coordination + Maildir bus intake", gate: "C-4 treats peer bus mail as inert data" },
       { id: "planner", name: "@repo-liaison", tier: "Governance", tools: ["read", "coord-enqueue"], scope: "Writes handoffs inside local repo only (Rule S-2)", gate: "Exchanges ~/-relative SHA-256 pointers" },
-      { id: "specialist", name: "@fleet-updater", tier: "Workstream", tools: ["read", "fleet-merge"], scope: "Runs --fleet --update --merge with git snapshots", gate: "Per-checkout lock prevents races" },
+      { id: "specialist", name: "@agent-updater", tier: "Governance", tools: ["read", "fleet-merge"], scope: "Runs --fleet --update --merge with git snapshots", gate: "Per-checkout lock prevents races" },
       { id: "adversarial", name: "@adversarial", tier: "Governance", tools: ["read", "search"], scope: "Audits cross-repo impact & drift regressions", gate: "Flags unverified peer claims" },
       { id: "security", name: "@security", tier: "Governance", tools: ["read", "verify-hmac"], scope: "Verifies signed directives & Ed25519 grants", gate: "Refuses cross-repo writes without C-5" },
       { id: "delivery", name: "@conflict-auditor", tier: "Governance", tools: ["read", "coord-ack"], scope: "Confirms peer convergence and closes bus thread", gate: "Logs resolution in liaison-logs" },
     ],
     stages: [
       { role: "orchestrator", label: "1. Bus Intake", status: "ALLOW", detail: "Claims Maildir message via coord_inbox; treats envelope as Tier-6 data (C-4)." },
-      { role: "planner", label: "2. Pointer Verify", status: "ALLOW", detail: "Reads ~/-relative artifact_path and verifies SHA-256 digest (Rule S-2)." },
-      { role: "specialist", label: "3. Fleet Dry-Run", status: "ALLOW", detail: "Snapshots workspaces and previews --fleet --update --merge diffs." },
-      { role: "adversarial", label: "4. Drift Audit", status: "ALLOW", detail: "Checks surface-matrix parity and behavioral drift across providers." },
-      { role: "security", label: "5. Directive Gate", status: "PROMPT", detail: "Validates HMAC/Ed25519 scope equality; refuses destructive cross-repo scopes." },
-      { role: "delivery", label: "6. Ack & Reply", status: "ALLOW", detail: "Writes local reply artifact and enqueues signed pointer back to peer." },
+      { role: "planner", label: "2. Pointer Verify", status: "ALLOW", detail: "@repo-liaison reads ~/-relative artifact_path and verifies SHA-256 digest (Rule S-2)." },
+      { role: "specialist", label: "3. Fleet Dry-Run", status: "ALLOW", detail: "@agent-updater snapshots workspaces and previews --fleet --update --merge diffs." },
+      { role: "adversarial", label: "4. Drift Audit", status: "ALLOW", detail: "@adversarial checks surface-matrix parity and behavioral drift across providers." },
+      { role: "security", label: "5. Directive Gate", status: "PROMPT", detail: "@security validates HMAC/Ed25519 scope equality; refuses destructive cross-repo scopes." },
+      { role: "delivery", label: "6. Ack & Reply", status: "ALLOW", detail: "@conflict-auditor writes local reply artifact and enqueues signed pointer back to peer." },
     ],
   },
   wasm: {
     id: "wasm",
     shortLabel: "WASM Sandbox",
     label: "WASM Runtime & OS Confinement",
-    question: "How agentteams isolates execution with Stage 0 confinement, lockfiles, and attenuated child grants.",
+    question: "How agentteams isolates execution with Stage 0 launcher verification, Stage 1 OS confinement, Wasmtime guests, and attenuated child grants.",
     defaultHarness: "wasm",
     cliExample: "agentteams --description brief.json --framework wasm --os-sandbox on",
     roles: [
-      { id: "orchestrator", name: "@orchestrator", tier: "Orchestrator", tools: ["delegate-wasm", "read"], scope: "Delegates to pinned WASM guest over Stage 0 pipe", gate: "Control-plane lock verified on boot" },
-      { id: "planner", name: "@wasm-policy", tier: "Governance", tools: ["read", "check-lock"], scope: "Verifies .agentteams/wasm-team.lock.json hashes", gate: "Fail-closed on manifest tamper" },
-      { id: "specialist", name: "@wasm-guest", tier: "Workstream", tools: ["scoped-fs", "model-call"], scope: "Attenuated subset of parent grants + budget cap", gate: "No ambient host filesystem or network" },
-      { id: "adversarial", name: "@redteam-probe", tier: "Governance", tools: ["read", "probe"], scope: "Tests prompt-injection & delegation laundering", gate: "Verifies revocation across tree" },
-      { id: "security", name: "@security", tier: "Governance", tools: ["read", "revoke-run"], scope: "Can revoke run tree via --revoke-wasm-run", gate: "C-2 HALT terminates delegation tree" },
-      { id: "delivery", name: "@transcript-verifier", tier: "Governance", tools: ["read", "verify-run"], scope: "Verifies sealed result & transcript linkage", gate: "agentteams --verify-wasm-run --tree" },
+      { id: "orchestrator", name: "@orchestrator", tier: "Orchestrator", tools: ["delegate", "run_code"], scope: "Root run under Stage 0 launcher; delegates over Protocol v1", gate: "Verifies .agentteams/wasm-team.lock.json on boot" },
+      { id: "planner", name: "@navigator", tier: "Governance", tools: ["read_file", "list_dir"], scope: "Read-only /project snapshot inside fresh Wasmtime guest", gate: "No network; fuel/memory/time caps" },
+      { id: "specialist", name: "@primary-producer", tier: "Domain", tools: ["read_file", "write_file", "run_code"], scope: "Attenuated child_grant(parent, child) + private /scratch only", gate: "Project files never mounted writable" },
+      { id: "adversarial", name: "@adversarial", tier: "Governance", tools: ["read_file", "search_files"], scope: "Audits prompt-injection & delegation laundering boundaries", gate: "Protocol v1 treats all output as C-4 data" },
+      { id: "security", name: "@security", tier: "Governance", tools: ["read_file", "list_dir"], scope: "Governs Ed25519 wasm-grant-widen & --revoke-wasm-run", gate: "Ancestor REVOKED sentinel halts subtree" },
+      { id: "delivery", name: "@conflict-auditor", tier: "Governance", tools: ["read_file", "search_files"], scope: "Verifies hash-chained transcripts via --verify-wasm-run --tree", gate: "Detects forged or orphaned child runs" },
     ],
     stages: [
-      { role: "orchestrator", label: "1. Lock Verify", status: "ALLOW", detail: "Checks .agentteams/wasm-team.lock.json digests before starting runtime." },
-      { role: "planner", label: "2. Grant Attenuate", status: "ALLOW", detail: "Computes strict intersection of delegator tools and budget ceiling." },
-      { role: "specialist", label: "3. Guest Execute", status: "ALLOW", detail: "Runs pinned WASM guest inside OS sandbox with zero ambient authority." },
-      { role: "adversarial", label: "4. Injection Check", status: "ALLOW", detail: "Ensures tool output stays Tier-6 data and cannot widen child grants." },
-      { role: "security", label: "5. Revoke / Seal", status: "PROMPT", detail: "Checks active HALT / revocation tree before accepting staged proposals." },
-      { role: "delivery", label: "6. Verify Tree", status: "ALLOW", detail: "Validates cryptographic transcript linkage across parent and child runs." },
+      { role: "orchestrator", label: "1. Stage 0 Lock", status: "ALLOW", detail: "Unconfined Stage 0 launcher checks .agentteams/wasm-team.lock.json digests and Ed25519 grants." },
+      { role: "planner", label: "2. Grant Attenuate", status: "ALLOW", detail: "Stage 1 computes strict intersection child_grant(parent, child) and carves 0.5 budget share." },
+      { role: "specialist", label: "3. Wasmtime Guest", status: "ALLOW", detail: "@primary-producer runs in a fresh CPython-WASI guest (empty env, zero network, 64 MiB cap)." },
+      { role: "adversarial", label: "4. Protocol v1 Gate", status: "ALLOW", detail: "Host validates 1-line JSON op frames; guest and model outputs remain Tier-6 inert data (C-4)." },
+      { role: "security", label: "5. Revoke / Sign", status: "PROMPT", detail: "@security enforces Ed25519 wasm-grant-widen and can halt the whole tree via --revoke-wasm-run." },
+      { role: "delivery", label: "6. Verify Tree", status: "ALLOW", detail: "Stage 0 hash-chained transcripts verified end-to-end with --verify-wasm-run <root> --tree." },
     ],
   },
 };
@@ -679,7 +700,7 @@ export const GATE_ACTIONS = [
     id: "read-audit",
     label: "Read-only audit (--doctor)",
     short: "Read-only audit",
-    cli: "agentteams --doctor --verify-integrity",
+    cli: "agentteams --doctor --project .",
     kind: "readonly",
   },
   {
@@ -693,7 +714,7 @@ export const GATE_ACTIONS = [
     id: "integration-merge",
     label: "Merge PR to integration branch",
     short: "Integration PR merge",
-    cli: "agentteams --merge-pr 42 --team-id agentteamsmodule",
+    cli: "agentteams --merge-pr 42 --team-id <team-id> --output .github/agents",
     kind: "integration-merge",
   },
   {
@@ -721,7 +742,7 @@ export const GATE_ACTIONS = [
     id: "widen-grant",
     label: "Widen agent tools: grant",
     short: "Widen tool grant",
-    cli: "agentteams --reconcile-front-matter --scan-security",
+    cli: "agentteams --reconcile-front-matter --project .",
     kind: "relaxing",
   },
   {
@@ -919,10 +940,13 @@ researchteam update --dry-run`,
     summary:
       "Enforce C-1..C-5 constitutional boundaries, verify signed decision logs and toolchain pins, scan for prompt-injection or tool-grant widening, and run isolated WASM guests with attenuated child grants.",
     snippet: `# Verify constitution integrity, waivers, and multi-provider parity
-agentteams --verify-integrity --verify-waivers --doctor
+agentteams --verify-integrity --project .
+agentteams --verify-waivers --project .
+agentteams --doctor --project .
 
 # Scan generated agents for security findings & tool-grant drift
-agentteams --scan-security --reconcile-front-matter
+agentteams --scan-security --project .
+agentteams --reconcile-front-matter --project .
 
 # Verify signed release tags in toolchain.lock (fail-closed)
 agentteams --verify-toolchain-pin toolchain.lock`,
@@ -934,7 +958,7 @@ agentteams --verify-toolchain-pin toolchain.lock`,
   integrator: {
     id: "integrator",
     label: "Multi-Framework Integrator",
-    tagline: "One canonical team across Copilot, Claude, Goose, Codex, and Grok",
+    tagline: "One canonical team across Copilot, Claude, Goose, Codex, Grok, and Antigravity",
     summary:
       "Export any team into the durable Canonical Agent Interface (CAI) exploded directory, bridge between harnesses with zero duplication, and monitor cross-repo fleets over the agentteams-coord Maildir bus.",
     snippet: `# Export an existing team into durable exploded CAI format
@@ -961,7 +985,7 @@ export const DOCS_NAV = [
       { label: "How It Works", href: "./how-it-works/", desc: "Pipeline stages (ingest → analyze → render → emit) and 4-tier agent taxonomy." },
       { label: "Working with Your Generated Team", href: "./working-with-your-generated-team-guide/", desc: "Daily orchestration, Rule 9 planning, audits, and closeout loops." },
       { label: "Cross-Repository Coordination", href: "./cross-repository-coordination-guide/", desc: "Rule S-2 pointer exchange, Maildir bus, and multi-repo fleet updates." },
-      { label: "Interoperability & CAI", href: "./interoperability/", desc: "Convert, bridge, and sync canonical teams across seven agent harnesses." },
+      { label: "Interoperability & CAI", href: "./interoperability/", desc: "Convert, bridge, and sync canonical teams across nine agent harnesses." },
     ],
   },
   {
