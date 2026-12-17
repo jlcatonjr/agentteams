@@ -675,16 +675,21 @@ class BusDbBackend(_WaitMixin):
                                                     notify_sender=options.get("notify_sender"))
         reply: dict[str, Any] = {"notified": False, "to": reply_to, "id": "", "reason": skip}
         if reply_to:
-            sent = self.enqueue(
-                recipient=reply_to,
-                subject=f"Re: [{clean_outcome}] {original.get('subject') or clean_id}"[:_coord_bus._MAX_SUBJECT_CHARS],
-                body=reply_body.strip() or f"Task {clean_id} acknowledged with outcome={clean_outcome} by {self.team}.",
-                handoff_id=str(original.get("handoff_id") or ""), status=clean_outcome,
-                idempotency_key=f"{_coord_bus.ACK_REPLY_KEY_PREFIX}{clean_id}:{clean_outcome}",
-                in_reply_to=clean_id, is_ack_reply=True,
-                correlation_id=str(original.get("correlation_id") or ""), message_type="reply",
-            )
-            reply = {"notified": True, "to": reply_to, "id": str(sent["id"]), "reason": ""}
+            try:
+                sent = self.enqueue(
+                    recipient=reply_to,
+                    subject=f"Re: [{clean_outcome}] {original.get('subject') or clean_id}"[:_coord_bus._MAX_SUBJECT_CHARS],
+                    body=reply_body.strip() or f"Task {clean_id} acknowledged with outcome={clean_outcome} by {self.team}.",
+                    handoff_id=str(original.get("handoff_id") or ""), status=clean_outcome,
+                    idempotency_key=f"{_coord_bus.ACK_REPLY_KEY_PREFIX}{clean_id}:{clean_outcome}",
+                    in_reply_to=clean_id, is_ack_reply=True,
+                    correlation_id=str(original.get("correlation_id") or ""), message_type="reply",
+                    from_agent=str(options.get("agent") or original.get("to_agent") or ""),
+                    to_agent=str(original.get("from_agent") or ""),
+                )
+                reply = {"notified": True, "to": reply_to, "id": str(sent["id"]), "reason": ""}
+            except (OSError, ValueError) as exc:
+                reply["reason"] = _coord_bus.ack_reply_failure(exc)
         if not _bus_db.ack_bus_db(self.db_path, team=self.team, msg_id=clean_id, outcome=clean_outcome):
             raise _bus_db.BusMessageNotClaimed(f"claimed message not found in bus.db: {clean_id}")
         receipt = None
