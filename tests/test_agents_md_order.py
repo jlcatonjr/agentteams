@@ -248,7 +248,12 @@ def test_verify_accepts_a_real_reorder():
     (_fence("session_work_rule"), "", "section was added"),
     ("Project text 3.", "Project text 33.", "outside the governance"),
     ("Project text 3.\n", "", "outside the governance"),
-    ("Short.\n", "Short.\n\n\n\n\n\n\n\n\n\n", "lines were lost or added"),
+    ("Short.\n", "Short.\n\n", "blank lines"),
+    ("Project text 3.\n", "Project text 3.\n\n", "blank lines"),
+    ("Project text 3.\n", "Project text 3.\n" + "\n" * 7, "blank lines"),
+    ("Project text 3.\n\n", "Project text 3.\n", "blank lines"),
+    (_fence("session_work_rule") + "\n", _fence("session_work_rule") + "\n\n", "blank lines"),
+    (_fence("session_work_rule") + "\n", _fence("session_work_rule"), "blank lines"),
     ("# Team\n", "# Other\n", "own opening"),
     (_fence("constitutional_core"), _fence("constitutional_core") + "stray\n", "between the governance"),
 ])
@@ -258,6 +263,20 @@ def test_verify_rejects_any_other_change(find: str, replace: str, match: str) ->
     assert new.count(find) == 1
     with pytest.raises(ValueError, match=match):
         verify_reorder(old, new.replace(find, replace))
+
+
+def test_verify_allows_the_one_blank_line_the_move_adds_and_no_other():
+    old = HEAD + "A\n" + _fence("constitutional_core") + "---\nB\n"
+    good = HEAD + _fence("constitutional_core") + "A\n\n---\nB\n"
+    assert reorder(old).text == good
+    verify_reorder(old, good)
+    for bad in (good.replace("A\n\n", "A\n"), good.replace("A\n\n", "A\n\n\n"), good.replace("B\n", "\nB\n"),
+                good.replace("A\n\n", "\nA\n\n"), good + "\n"):
+        with pytest.raises(ValueError, match="blank lines"):
+            verify_reorder(old, bad)
+    with pytest.raises(ValueError, match="own opening"):  # above the title is not the file's own opening either
+        verify_reorder(old, good.replace(HEAD + _fence("constitutional_core"),
+                                         NOTICE + _fence("constitutional_core") + "# Team\n\n"))
 
 
 def test_verify_rejects_a_wrong_order():

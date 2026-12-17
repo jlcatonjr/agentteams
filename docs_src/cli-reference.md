@@ -603,7 +603,8 @@ agentteams --reorder-agents-md --project .
   quote, in the template's order: `constitutional_core`, `constitutional_rules_baseline`, `toolchain_group_rule`,
   `github_management_rule`, `dev_merge_rule`, `session_work_rule`, `governed_workspace_term`.
 - **Keeps** every section byte for byte, the order of all other text, the line endings and the permission bits. It checks
-  this before writing. The one thing it may add is a blank line, where two pieces of text would otherwise run together.
+  this before writing. The one thing it adds is a single blank line at each place where two pieces of text would
+  otherwise run together.
 - **Reports** each piece of text that no longer sits beside a rule it was next to, and every section that still ends past
   byte 24,000.
 - **Refuses** (exit `1`, nothing written):

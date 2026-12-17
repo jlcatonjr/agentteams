@@ -20,7 +20,6 @@ from __future__ import annotations
 import difflib
 import re
 import sys
-from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
@@ -313,7 +312,8 @@ def verify_reorder(old: str, new: str) -> None:
     Raises:
         ValueError: A section was added, lost or changed; the governance sections are not together, first and in
             template order; the text before them is not *old*'s own opening; or the other text changed or lost its
-            order. Blank lines may only be added, and only one between two pieces of text.
+            order. Blank lines count too: those after a moved section may go with it, and one is added exactly where
+            text would otherwise run on into text a moved section kept apart. Any other blank line is refused.
     """
     old_spans, new_spans = movable_fences(old), movable_fences(new)
     old_blocks = {s.sid: _body(old[s.start:s.end]) for s in old_spans}
@@ -326,7 +326,12 @@ def verify_reorder(old: str, new: str) -> None:
     for left, right in zip(new_spans[:len(order)], new_spans[1:len(order)], strict=False):
         if new[left.end:right.start].strip():
             raise ValueError("text remains between the governance sections")
-    if order and not old.startswith(new[:new_spans[0].start]):
+    if not order:
+        if old != new:
+            raise ValueError("there was nothing to move, but the text changed")
+        return
+    head = old[:_head_end(old, old_spans[0].start)]
+    if new[:new_spans[0].start] != head:
         raise ValueError("the text before the governance sections is not the file's own opening")
 
     def rest(text: str, spans: list[FenceSpan]) -> list[str]:
@@ -338,12 +343,36 @@ def verify_reorder(old: str, new: str) -> None:
 
     if rest(old, old_spans) != rest(new, new_spans):
         raise ValueError("text outside the governance sections changed or lost its order")
-    # A file with no final newline has none after the move either, whichever line is now last.
-    final = "" if old.endswith("\n") else "\r\n" if "\r\n" in old else "\n"
-    before, after = (Counter((t + final).splitlines(keepends=True)) for t in (old, new))
-    added = after - before
-    if before - after or any(not _is_blank(ln) for ln in added) or added.total() > len(order):
-        raise ValueError("lines were lost or added")
+    # A governance section that ended the file without a newline took one from the line that is last now.
+    lent = old_spans[-1].sid in GOVERNANCE_FENCE_IDS and not old.endswith("\n")
+    newline = "\r\n" if "\r\n" in old else "\n"
+    final = newline if lent else ""
+    if new + final != _expected(old + final, len(head), order, newline):
+        raise ValueError("blank lines were lost, moved or added other than where the move adds one")
+
+
+def _expected(old: str, head: int, order: list[str], newline: str) -> str:
+    """The one text a move of *old*'s governance sections may give, blank lines included.
+
+    Works piece by piece from *old* alone. The blank lines after a moved section go with it only when the text kept so
+    far is empty or ends in one; a blank line is added only where two pieces would otherwise touch.
+    """
+    spans = movable_fences(old)
+    moved, kept = {}, old[head:spans[0].start]
+    for span, following in zip(spans, [*spans[1:], None], strict=True):
+        gap = old[span.end:following.start if following else len(old)]
+        if span.sid not in order:
+            kept += old[span.start:span.end] + gap
+            continue
+        text = _strip_blank_lines(gap)
+        blanks = gap[:len(gap) - len(text)]
+        open_paragraph = bool(kept) and not _is_blank(kept.splitlines()[-1])
+        moved[span.sid] = old[span.start:span.end] + ("" if open_paragraph else blanks)
+        if open_paragraph:
+            runs_on = not blanks and text and not _is_blank(text.splitlines()[0])
+            kept += newline if runs_on and not kept.rstrip().endswith("-->") else blanks
+        kept += text
+    return old[:head] + "".join(moved[sid] for sid in order) + kept
 
 
 def governance_ends(text: str) -> list[tuple[str, int]]:

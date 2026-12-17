@@ -11,7 +11,7 @@ puts governance first; `--update --merge` never reorders an existing one. This m
 | `GOVERNANCE_FENCE_IDS` | The seven governance fence ids, in the template's order. A test compares them with the template and with a fresh render. |
 | `run_reorder_agents_md(project, *, dry_run=False, accept_truncated_project_rules=False) -> int` | The command. `0` on success or nothing to do, `1` on a refusal (nothing written). |
 | `reorder(text) -> Reordered` | The new text, the ids moved, and one line per piece of text separated from a rule. `ValueError` when the text cannot be moved safely. Reordering the result again changes nothing. |
-| `verify_reorder(old, new) -> None` | Checks, from the two texts alone, that only the governance sections moved. Raises `ValueError` on any other difference, except one added blank line between two pieces of text. |
+| `verify_reorder(old, new) -> None` | Checks, from the two texts alone, that only the governance sections moved. Raises `ValueError` on any other difference, blank lines included. The only addition it accepts is the one blank line `reorder` adds where two pieces of text would otherwise run together. |
 | `movable_fences(text) -> list[FenceSpan]` | The strict parse (`unfenced.validate_fences`) plus the move's own refusals: misspelled markers, shared lines, code blocks, open comments, another tool's marked block. |
 | `in_place(text) -> bool` | Whether governance already precedes every other fence, in order, within the limit. Unfenced text between the sections is then left alone. |
 | `governance_ends(text)`, `governance_overruns(text) -> list[tuple[str, int]]` | Where each governance section ends, in bytes, and those that end past the limit. |
