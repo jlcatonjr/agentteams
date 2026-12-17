@@ -3,8 +3,8 @@
 - :func:`mirror_envelope` / :func:`delete_mirrored` copy one Maildir envelope's current state into
   ``bus.db`` (or drop a quarantined one). The dual-write mirrors **state**, not operations: Maildir
   stays the source of truth, so a later mirror of the same id repairs an earlier failed one.
-- :func:`claim_bus_db` is the claim with the ``agent`` filter and clock override that
-  :func:`agentteams._bus_db.claim_next_bus_db` lacks.
+- :func:`claim_bus_db` is the one claim: it takes the ``agent`` filter, the claimer's identity and a
+  clock override (:func:`agentteams._bus_db.claim_next_bus_db` calls it without them).
 - :func:`reclaim_bus_db` returns expired leases to ``new`` (dead-letters them past
   ``max_attempts``) and then expires TTLs, with ``_coord_bus.reclaim_expired`` semantics.
 
@@ -22,13 +22,14 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from agentteams import _bus_db
+from agentteams._bus_db_rows import envelope_owner_json, owner_json
 from agentteams._bus_db_schema import BUS_STATES
 from agentteams._coord_bus import _V2_ROUTING_FIELDS, MIN_LEASE_SECONDS, _format_utc_iso, _parse_utc_iso, _validate_msg_id
 from agentteams._coord_team_discovery import validate_team_slug
 
 #: Envelope keys copied into the routing part of the row (validated by ``_bus_db._prepare_row``).
 _V2_KEYS = ("correlation_id", "in_reply_to", "message_type", "priority", "expires_at", "not_before",
-            "is_ack_reply", "artifacts", "to_agent", "from_agent", "ts")
+            "is_ack_reply", "artifacts", "to_agent", "from_agent", "to_instance", "from_instance", "ts")
 
 
 def _epoch(iso: str) -> float | None:
@@ -37,6 +38,14 @@ def _epoch(iso: str) -> float | None:
         return _parse_utc_iso(iso, "timestamp").timestamp()
     except ValueError:
         return None
+
+
+def _envelope_owner(envelope: Mapping[str, Any]) -> str | None:
+    """Return the ``claimed_by`` column value of *envelope*; a malformed owner is an ``InvalidEnvelopeError``."""
+    try:
+        return envelope_owner_json(envelope.get("claimed_by"))
+    except ValueError as exc:
+        raise _bus_db.InvalidEnvelopeError(str(exc)) from exc
 
 
 def envelope_to_row(envelope: Mapping[str, Any], *, state: str) -> dict[str, Any]:
@@ -77,6 +86,7 @@ def envelope_to_row(envelope: Mapping[str, Any], *, state: str) -> dict[str, Any
             last_nack_at=str(envelope.get("last_nack_at") or "") or None,
             dlq_reason=str(envelope.get("dlq_reason") or ""),
             created_at=created if created is not None else row["created_at"],
+            claimed_by=_envelope_owner(envelope),
         )
     except (TypeError, AttributeError) as exc:
         raise _bus_db.InvalidEnvelopeError(f"malformed envelope field: {exc}") from exc
@@ -156,19 +166,28 @@ def claim_bus_db(
     team: str,
     lease_seconds: int = 300,
     agent: str | None = None,
+    claimed_by_agent: str = "",
+    instance_id: str = "",
     now: _dt.datetime | None = None,
     notify_dir: Path | None = None,
 ) -> dict[str, Any] | None:
     """Claim *team*'s highest-priority eligible ``new`` message, optionally for one agent.
 
-    Same ordering and eligibility as :func:`agentteams._bus_db.claim_next_bus_db`. With *agent*,
-    a message addressed to a different ``to_agent`` is skipped; team-wide messages still match.
+    Mirrors ``_coord_bus.claim_message``: skips rows whose ``not_before`` is in the future or whose
+    ``expires_at`` has passed, and orders by priority (urgent first), then age. With *agent*, a
+    message addressed to a different ``to_agent`` is skipped; team-wide messages still match.
+
+    The owner stored in ``claimed_by`` is *agent*, else *claimed_by_agent*, plus *instance_id*. A
+    claim with no identity leaves the column as it is: as in Maildir, a message reclaimed from an
+    expired lease then still names its previous owner.
 
     Args:
         db_path: Path to ``bus.db``.
         team: Recipient team slug.
         lease_seconds: Lease length (at least the bus minimum).
         agent: Optional consumer agent slug.
+        claimed_by_agent: Agent role recorded as the owner when *agent* is not given.
+        instance_id: Instance id recorded as the owner.
         now: Optional clock override (aware UTC datetime).
         notify_dir: Optional watermark directory.
 
@@ -176,13 +195,14 @@ def claim_bus_db(
         The claimed envelope, or None when nothing is eligible.
 
     Raises:
-        ValueError: If *lease_seconds* is not positive or a slug is invalid.
+        ValueError: If *lease_seconds* is not positive, or a slug or the identity is invalid.
         agentteams._local_db.UnsafeDatabasePathError: If a fail-closed database check fails.
     """
     if int(lease_seconds) <= 0:
         raise ValueError("lease_seconds must be positive")
     clean_team = validate_team_slug(team, "team")
     clean_agent = validate_team_slug(agent, "agent") if agent is not None and agent.strip() else None
+    owner = owner_json(agent=clean_agent or claimed_by_agent, instance_id=instance_id)
     ref = now if now is not None else _dt.datetime.now(_dt.timezone.utc)
     ts, now_iso = ref.timestamp(), _format_utc_iso(ref)
     lease = max(MIN_LEASE_SECONDS, int(lease_seconds))
@@ -191,7 +211,7 @@ def claim_bus_db(
             f"""
             UPDATE bus_messages
             SET state = 'cur', attempt = attempt + 1, lease_expires_at = ?, claimed_at = ?,
-                lease_seconds = ?, updated_at = ?
+                lease_seconds = ?, updated_at = ?, claimed_by = COALESCE(?, claimed_by)
             WHERE id = (
                 SELECT id FROM bus_messages
                 WHERE recipient = ? AND state = 'new'
@@ -203,7 +223,7 @@ def claim_bus_db(
             )
             RETURNING *
             """,
-            (ts + lease, now_iso, lease, time.time(), clean_team, now_iso, now_iso, clean_agent, clean_agent),
+            (ts + lease, now_iso, lease, time.time(), owner, clean_team, now_iso, now_iso, clean_agent, clean_agent),
         ).fetchone()
         if row is None:
             return None
@@ -221,7 +241,8 @@ def reclaim_bus_db(
 ) -> dict[str, Any]:
     """Return *team*'s expired leases to ``new`` (or ``dlq`` past *max_attempts*), then expire TTLs.
 
-    Mirrors ``_coord_bus.reclaim_expired``: a dead-lettered message is bounced to its sender.
+    Mirrors ``_coord_bus.reclaim_expired``: a dead-lettered message is bounced to its sender, and
+    ``claimed_by`` is kept in both cases until the next claim that gives an identity.
 
     Args:
         db_path: Path to ``bus.db``.
@@ -270,7 +291,7 @@ def reclaim_bus_db(
     return {"reclaimed": reclaimed, "dead_lettered": dead + list(ttl["expired"])}
 
 
-_DRAIN_TEXT_FIELDS = (*_V2_ROUTING_FIELDS, "not_before", "to_agent", "from_agent")
+_DRAIN_TEXT_FIELDS = (*_V2_ROUTING_FIELDS, "not_before", "to_agent", "from_agent", "to_instance", "from_instance")
 
 
 def drain_maildir_to_bus_db(
@@ -284,7 +305,7 @@ def drain_maildir_to_bus_db(
 
     The v2 fields (``correlation_id``, ``in_reply_to``, ``message_type``, ``priority``,
     ``expires_at``, ``not_before``, ``is_ack_reply``, ``artifacts``, ``to_agent``, ``from_agent``,
-    ``enc_version``) and the AAD-bound ``id`` / ``ts`` are carried unchanged. An envelope whose
+    ``to_instance``, ``from_instance``, ``enc_version``) and the AAD-bound ``id`` / ``ts`` are carried unchanged. An envelope whose
     message id collides with a different stored message, whose sender is not a valid slug, or
     whose fields or encryption block are invalid is logged, counted in ``skipped`` and left in
     ``new/``; the drain continues. A duplicate within the same idempotency scope is moved to ``done/``.

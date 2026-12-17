@@ -168,6 +168,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instance id now proves ownership (`_coord_identity.check_claim_owner`). Another instance is still refused, and agents
   are still compared when either side has no instance id.
 
+### added (`bus.db`: message identity, claim ownership and a locked watermark)
+
+Groundwork only: `AGENTTEAMS_COORD_BACKEND=bus-db` is still refused, and the default store is still Maildir.
+
+- **Schema 3.** `bus.db` stores and returns `claimed_by`, and now also fills the existing `from_instance` and
+  `to_instance` columns, in the envelope shape Maildir uses. An older database is migrated in place the next time it
+  is opened for writing and keeps its rows; a read-only open works before that. In `dual` mode the mirror copies the
+  three fields.
+- **Ownership (`_bus_db_rows.py`).** `claim_bus_db` records the claimer; `ack_bus_db`, `renew_lease_bus_db` and
+  `nack_bus_db` accept `agent`, `instance_id` and `force`, and call `_coord_identity.check_claim_owner` inside the
+  transaction that makes the change. A caller that gives no identity works as before.
+- **Watermark.** The `bus.db` writer uses the same refresh as Maildir (`_coord_notify.refresh_watermark`): the same
+  per-team lock, a `seq` that only grows (it was `MAX(rowid)`, which could go down after a purge), written after the
+  commit. A failed refresh no longer raises after a committed change; it is logged and the watermark is removed.
+
 ## [1.6.1] - 2026-12-16
 
 Patch release on the `release/1.6` line: backports #760 (Goose re-render widening and hardening preservation) and #773 (F9 per-fence `--shrink-policy=halt` hold-back and retrieval-reference preservation) from dev.
