@@ -152,8 +152,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Both coord backends (Maildir and the `dual` mirror) rewrite `~/.agentteams/bus/.notify/<team>.json` after every
   enqueue, claim, ack, nack, expire, reclaim and quarantine: after the Maildir rename, and in `dual` mode after the
-  `bus.db` commit. It holds counts and an id only, never a subject (C2). A failed rewrite never fails the operation;
-  the stale watermark is deleted so hooks fall back to the full check.
+  `bus.db` commit. It holds counts only (`{"pending":N,"seq":N}`), never an id or a subject (C2). A failed rewrite
+  never fails the operation; the stale watermark is deleted so hooks fall back to the full check.
 - One hardened writer for the notify folder: `_bus_db.write_notify_file` (C3 walk, `O_EXCL|O_NOFOLLOW`, `0600`).
   `write_notify_watermark` now uses it, and its temp name adds the thread id so two threads never collide.
 - Every generated coord hook (Claude, Copilot, Codex, Antigravity examples, and the `--enable-coord` installs) starts
