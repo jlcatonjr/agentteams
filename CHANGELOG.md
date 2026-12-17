@@ -264,6 +264,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The quarantine's lock check cannot hang.** A child that does not answer within 30 seconds is killed, and the
   database counts as in use, so it is not set aside.
 - **Nothing under `.agentteams/` is a memory-index source**, whatever the brief, `.gitignore` or a symlink says.
+- **Retired `runtime-handoffs.json` wording (review of #804).** With `--no-backup`, the `--update` notice also says
+  that later updates keep the file, since that run's build log no longer records it. The handoff-sidecar page
+  names the folders checked for a symlink instead of saying no part of the path may be one.
 
 ## [1.6.1] - 2026-12-16
 

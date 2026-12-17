@@ -20,7 +20,7 @@ For a `none` framework, `--update` deletes `<agents dir>/references/runtime-hand
 
 - the previous build log is this framework's and records the file, and the content still has the recorded hash;
 - the file itself names this framework;
-- it is a plain file and no part of its path is a symlink;
+- it is a plain file, opened without following a link, and none of the folders from `references/` up to the one that holds the agents dir (`.claude/`, say) is a symlink. Folders above that are not checked, and a link in `--output` is followed, because `--output` is resolved before any check;
 - no frozen surface owns it;
 - no other installed surface writes or reads the same path;
 - the backup made by this same run holds a separate, byte-identical copy, which is read back and compared before the deletion.
