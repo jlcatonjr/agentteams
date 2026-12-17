@@ -25,6 +25,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   content can never be claimed goes to `quarantine/`, and the next one is claimed.
 - `_coord_runtime` no longer raises `NameError` when it cannot remove a temporary file.
 
+### security (`--merge-pr` could merge some agent files without the operator prompt)
+
+- Under a signed integration-branch merge authorization, `--merge-pr` refuses a pull request that touches agent or
+  control files, so the operator is asked. Its list omitted Antigravity's `.agents/` and several other surfaces. The
+  other conditions, including a recorded `@security` PASS, always applied. Managed merge shares the check.
+  - Agent config directories now count at any depth, and as a bare name (a symlink or submodule): `.agents`, `.claude`,
+    `.codex`, `.goose`, `.grok`, `.gemini`, `.agentteams` and `.agentteams-wasm`.
+  - So do instruction and MCP files: `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`,
+    `.goosehints`, `.cursorrules` and `.mcp.json`.
+  - Also added: `.github/instructions/`, `.github/prompts/`, `.github/skills/`, `.github/copilot/`, `.github/mcp.json`,
+    the `sandbox/` launcher, the emitted Goose scripts, the capability-grant ledger and the proposal runner's state.
+
 ### fixed (Codex and Grok updates failed beside an older Goose-owned `AGENTS.md`)
 
 - The check that every authorization section ends within Antigravity's 24,000-byte read limit also failed
@@ -276,6 +288,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `coord_wait`, `coord_read_pointer` and any tool added to either server later are refused. The hub writes nothing,
   fixes its team at launch and refuses to start under the `exclusive` profile, or in multi-team mode without
   `--allowed-teams`. It is opt-in: no catalogue entry, template or generated team refers to it.
+
+### added (`bus.db`: message identity, claim ownership and a locked watermark)
+
+Groundwork only: `AGENTTEAMS_COORD_BACKEND=bus-db` is still refused, and the default store is still Maildir.
+
+- **Schema 3.** `bus.db` stores and returns `claimed_by`, and now also fills the existing `from_instance` and
+  `to_instance` columns, in the envelope shape Maildir uses. An older database is migrated in place the next time it
+  is opened for writing and keeps its rows; a read-only open works before that. In `dual` mode the mirror copies the
+  three fields.
+- **Ownership (`_bus_db_rows.py`).** `claim_bus_db` records the claimer; `ack_bus_db`, `renew_lease_bus_db` and
+  `nack_bus_db` accept `agent`, `instance_id` and `force`, and call `_coord_identity.check_claim_owner` inside the
+  transaction that makes the change. A caller that gives no identity works as before.
+- **Watermark.** The `bus.db` writer uses the same refresh as Maildir (`_coord_notify.refresh_watermark`): the same
+  per-team lock, a `seq` that only grows (it was `MAX(rowid)`, which could go down after a purge), written after the
+  commit. A failed refresh no longer raises after a committed change; it is logged and the watermark is removed.
 
 ### fixed (bus claim interruption handling and quarantine notification — #818)
 

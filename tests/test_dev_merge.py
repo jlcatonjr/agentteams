@@ -490,6 +490,36 @@ def test_a_sensitive_file_sends_the_merge_back_to_the_operator(tmp_path, monkeyp
     assert not [c for c in gh.calls if c[:2] == ["pr", "merge"]]
 
 
+def test_every_registered_framework_dir_is_sensitive(tmp_path) -> None:
+    """A framework missing here would let its agent files merge without the prompt (Antigravity's did)."""
+    from agentteams.frameworks.registry import FRAMEWORKS
+
+    for name, adapter in FRAMEWORKS.items():
+        rel = adapter().get_agents_dir(tmp_path).relative_to(tmp_path).as_posix()
+        assert dm._sensitive(f"{rel}/orchestrator.md"), name
+
+
+@pytest.mark.parametrize("path", [".agents/rules/r.md", ".agents/skills/s/SKILL.md", ".agents/hooks.json",
+                                  ".agents/mcp_config.json", ".agentteams-wasm/agents/a.md", ".gemini/settings.json",
+                                  "GEMINI.md", "AGENTS.override.md", ".mcp.json",
+                                  "sub/AGENTS.md", "sub/AGENTS.override.md", "sub/GEMINI.md", "sub/.goosehints",
+                                  "sub/CLAUDE.md", "CLAUDE.local.md", ".cursorrules", ".github/instructions/x.md",
+                                  ".github/prompts/x.md", ".github/mcp.json", ".github/copilot-instructions.md",
+                                  "sandbox/confine-run.sh", "sub/.codex/config.toml", "sub/.claude/settings.json",
+                                  "./.agents/agents/a.md", "Sub/.CLAUDE/settings.json",
+                                  ".agents", ".claude", ".codex", ".vscode", ".github/agents", "sandbox", ".github",
+                                  ".github/skills/x/SKILL.md", ".github/copilot/x.md", ".agentteams-queue/x.json",
+                                  "references/capability-grants.log.csv", "scripts/goose-coordination-mcp.py"])
+def test_other_agent_control_files_are_sensitive(path) -> None:
+    assert dm._sensitive(path)
+
+
+@pytest.mark.parametrize("path", ["src/a.py", "docs/agents.html", "agentteams/frameworks/codex.py",
+                                  "agentteams/templates/sandbox/x.txt", ".github/ISSUE_TEMPLATE/bug.md"])
+def test_ordinary_files_are_not_sensitive(path) -> None:
+    assert not dm._sensitive(path)
+
+
 def test_the_gate_still_asks_on_a_direct_gh_pr_merge() -> None:
     """The authorization lifts no gate prompt: every direct merge form, the verb's own argv included, still matches."""
     import importlib.util
