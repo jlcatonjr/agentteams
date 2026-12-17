@@ -307,8 +307,9 @@ def emit_all(
     )
     from agentteams.budget import authorization_fence_errors
 
-    # Hard error, before any write: an authorization fence Antigravity would cut off (total size only warns).
-    result.errors.extend(authorization_fence_errors(rendered_files))
+    # Hard error, before any write: an authorization fence Antigravity would cut off, unless the deployed file
+    # already has it there (total size only warns).
+    result.errors.extend(authorization_fence_errors(rendered_files, output_dir))
     if result.errors:
         return result
 
