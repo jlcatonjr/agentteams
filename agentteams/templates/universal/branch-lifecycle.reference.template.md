@@ -169,9 +169,12 @@ hold in the report.
 - **Output Contract fields:**
   - `Branch disposition: deleted (local and remote, old SHA) | kept — hold: <reason>`
   - `Branch inventory: clean | N merged-undeleted | N patch-equivalent | N stale-unmerged`
-- **GitHub setting:** for PR workflows, also turn on "Automatically delete head branches"
-  (`delete_branch_on_merge`). Local merges never trigger it, so it complements this procedure and
-  doesn't replace it.
+- **GitHub setting:** for PR workflows without an integration branch, also turn on "Automatically
+  delete head branches" (`delete_branch_on_merge`); local merges never trigger it, so it complements
+  this procedure and doesn't replace it. **If the repository uses an integration branch** (for
+  example `dev`), do **not** enable `delete_branch_on_merge` unless the integration branch is
+  protected against deletion first — otherwise GitHub deletes the integration branch the moment a
+  release PR merges into the default branch (see `references/integration-branch.reference.md` §5).
 
 ## 6. Manual sequence (no agentteams)
 

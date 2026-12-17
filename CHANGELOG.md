@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed / Hardened (branch-lifecycle template and fallback worker deny list)
+
+- **`branch-lifecycle.reference.template.md`:** Reconciled the GitHub `delete_branch_on_merge` ("Automatically delete
+  head branches") guidance with `integration-branch.reference.template.md` §5 so repositories using an integration
+  branch are warned not to enable auto-delete unless the integration branch is protected against deletion first.
+- **`_coord_fallback_runner.py`:** Added `**/.agentteams/**` to `_WORKER_DENY` so headless read-only fallback workers
+  cannot read workspace `.agentteams/` state (such as `local.db`, ledgers, or staging artifacts).
+
 ### security (the coordination daemon's headless worker needs a verified directive)
 
 - **`coord_daemon --fallback-runner` (from #788, unreleased) started an unattended Claude or Codex worker for unsigned

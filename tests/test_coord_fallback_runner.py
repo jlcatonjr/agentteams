@@ -483,3 +483,9 @@ def test_a_bad_claimant_does_not_quarantine_the_message(daemon: SimpleNamespace)
     with pytest.raises(ValueError, match="instance_id"):
         _coord_bus.claim_message(daemon.bus, team="alpha", instance_id="a/b")
     assert daemon.ids("new") == [msg]
+
+
+def test_worker_argv_denies_agentteams_dir() -> None:
+    argv = fr.build_worker_argv("/usr/local/bin/claude", "prompt")
+    deny_arg = argv[argv.index("--disallowedTools") + 1]
+    assert "Read(**/.agentteams/**)" in deny_arg.split(",")

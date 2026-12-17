@@ -60,7 +60,8 @@ _SCOPE_RE = re.compile(r"[A-Za-z0-9 ._/:-]{1,200}")
 _WORKER_DENY = ",".join(f"Read({p})" for p in (
     "**/.env", "**/.env.*", "**/*.env", "**/.envrc", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/*.tfvars",
     "**/*.tfstate", "**/id_rsa*", "**/id_ed25519*", "**/id_ecdsa*", "**/.git/**", "**/.ssh/**", "**/.aws/**",
-    "**/.gnupg/**", "**/.netrc", "**/.npmrc", "**/.pypirc", "**/credentials*", "**/.credentials*", "**/secrets*"))
+    "**/.gnupg/**", "**/.netrc", "**/.npmrc", "**/.pypirc", "**/credentials*", "**/.credentials*", "**/secrets*",
+    "**/.agentteams/**"))
 #: The only environment a worker gets. The daemon's other variables stay out, the directive signing key above all.
 _ENV_NAMES = frozenset({
     "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TMPDIR", "TZ", "PATH", "SSL_CERT_FILE", "SSL_CERT_DIR",
