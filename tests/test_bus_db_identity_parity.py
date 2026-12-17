@@ -26,9 +26,9 @@ MSG = "20261216T000000Z-0000abcd"
 REPO = Path(__file__).resolve().parents[1]
 #: Timestamps each store stamps from its own clock: compared by presence only.
 _CLOCK_KEYS = ("claimed_at", "last_nack_at", "not_before")
-#: Known representation differences, not identity fields: bus.db never returns the first three, and
-#: its ack stores the outcome as ``status`` where Maildir leaves the sender's status.
-_STORE_KEYS = ("claimed_path", "idempotency_key", "lease_expires_at", "content_authority", "status")
+#: Known representation differences, not identity fields: bus.db never returns the first three. (Since
+#: PR-5b its ack keeps the sender's ``status`` as Maildir does, so ``status`` is compared.)
+_STORE_KEYS = ("claimed_path", "idempotency_key", "lease_expires_at", "content_authority")
 
 
 @pytest.fixture(autouse=True)

@@ -332,7 +332,7 @@ def spawn_headless_fallback(
                    "last_use": not uses_left, "locks": [team_lock, slot],
                    "argv": build_worker_argv(program, prompt),
                    "message": {k: str(envelope.get(k) or "") for k in ("id", "from", "subject", "body")}}
-            if uses_left is None:  # an earlier worker failed and no other can start, so tell the manager
+            if uses_left is None:  # tried before, and no worker can start for it again, so tell the manager
                 _return_message(job, "the directive has no uses left for another attempt")
                 return {**row, "action": "fallback-refused", "reason": "no uses left for a retry; dead-lettered"}
             started = False
