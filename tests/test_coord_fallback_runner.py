@@ -525,3 +525,66 @@ def test_a_bad_claimant_does_not_quarantine_the_message(daemon: SimpleNamespace)
     with pytest.raises(ValueError, match="instance_id"):
         _coord_bus.claim_message(daemon.bus, team="alpha", instance_id="a/b")
     assert daemon.ids("new") == [msg]
+
+
+def test_fallback_worker_busy_and_concurrency_cap_are_logged_safely(
+        daemon: SimpleNamespace, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    teams = {"alpha": daemon.ws}
+    for name in ("beta", "gamma"):
+        teams[name] = tmp_path / name
+        teams[name].mkdir()
+        _directive(teams[name], managed_team=name)
+        daemon.send(to=name, directive_id="dir-1", subject="TOP_SECRET_SUBJ", body="TOP_SECRET_BODY")
+    _directive(daemon.ws)
+    for _ in range(2):
+        daemon.send(directive_id="dir-1", subject="TOP_SECRET_SUBJ", body="TOP_SECRET_BODY")
+    daemon.fake.running = True
+    with caplog.at_level("INFO", logger=fr.__name__):
+        daemon.poll(teams=teams)
+        rows = daemon.poll(teams=teams)
+    assert {r["team"]: r["action"] for r in rows} == {
+        "alpha": "fallback-worker-busy", "gamma": "fallback-concurrency-cap"}
+    msgs = [rec.getMessage() for rec in caplog.records]
+    assert any("fallback-worker-busy" in m and "team=alpha" in m for m in msgs)
+    assert any("fallback-concurrency-cap" in m and "team=gamma" in m for m in msgs)
+    joined = "\n".join(msgs)
+    assert "TOP_SECRET_SUBJ" not in joined and "TOP_SECRET_BODY" not in joined and str(tmp_path) not in joined
+    for row in rows:
+        assert coord_daemon._should_log_daemon_item(row) is True
+    assert coord_daemon._should_log_daemon_item({"action": "grace-wait", "woken": False}) is False
+
+
+def test_triage_state_skips_busy_worker_resweep_until_cur_changes_or_interval(
+        daemon: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    _directive(daemon.ws)
+    m1 = daemon.send(directive_id="dir-1")
+    m2 = daemon.send(directive_id="dir-1")
+    verify_calls = 0
+    real_verify = _coord_dispatch.verify_handoff_authority
+
+    def counted_verify(*a: Any, **k: Any) -> dict[str, Any]:
+        nonlocal verify_calls
+        verify_calls += 1
+        return real_verify(*a, **k)
+
+    monkeypatch.setattr(_coord_dispatch, "verify_handoff_authority", counted_verify)
+    daemon.fake.running = True
+    state: dict[str, dict[str, Any]] = {}
+
+    # Poll 1: starts worker for m1 (woken=True -> next poll not suppressed)
+    (r1,) = daemon.poll(advance=5.0, triage_state=state, triage_interval_seconds=30.0)
+    assert r1["action"] == "fallback-wakeup" and r1["message_id"] == m1
+    # Poll 2: m2 sees worker busy -> records snapshot & 30s triage deadline
+    (r2,) = daemon.poll(advance=5.0, triage_state=state, triage_interval_seconds=30.0)
+    assert r2["action"] == "fallback-worker-busy" and r2["message_id"] == m2
+    calls_after_busy = verify_calls
+
+    # Poll 3 (+5s, unchanged new/ & cur/): skipped without re-verifying ledger
+    assert daemon.poll(advance=5.0, triage_state=state, triage_interval_seconds=30.0) == []
+    assert verify_calls == calls_after_busy
+
+    # Worker finishes and removes m1 from cur/ -> cur/ snapshot changes -> immediate re-sweep starts m2
+    daemon.fake.finish()
+    (daemon.bus / "alpha" / "cur" / f"{m1}.json").unlink()
+    (r4,) = daemon.poll(advance=5.0, triage_state=state, triage_interval_seconds=30.0)
+    assert r4["action"] == "fallback-wakeup" and r4["message_id"] == m2 and verify_calls == calls_after_busy + 1
