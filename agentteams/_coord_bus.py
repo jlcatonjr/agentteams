@@ -12,6 +12,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from agentteams import _coord_identity
 from agentteams.atomicio import read_regular_nofollow, replace_no_follow
 from agentteams.sandbox_handoff import iso_week
 
@@ -20,7 +21,6 @@ _MSG_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _MAX_ENVELOPE_BYTES = 1_048_576
 _MAILDIR_SUBDIRS: tuple[str, ...] = ("tmp", "new", "cur", "done", "dlq", "quarantine")
-#: Ack outcomes that owe the assigning team a completion reply unless the caller opts out.
 ACK_NOTIFY_OUTCOMES: frozenset[str] = frozenset({"resolved-pending-merge", "closed", "blocked"})
 TERMINAL_OR_BLOCKED_OUTCOMES = ACK_NOTIFY_OUTCOMES  # name released in 1.6.0
 ACK_REPLY_KEY_PREFIX = "ack-reply:"
@@ -216,33 +216,8 @@ def _write_idem_marker(marker: Path, msg_id: str) -> bool:
 
 
 def _validate_artifacts(artifacts: list[dict[str, str]] | None) -> list[dict[str, str]]:
-    """Validate structured pointer artifacts (``[{"path": "~/...", "sha256": "<64-hex>"}]``)."""
-    if not artifacts:
-        return []
-    from agentteams import coord
-
-    cleaned: list[dict[str, str]] = []
-    for idx, entry in enumerate(artifacts):
-        if not isinstance(entry, dict):
-            raise ValueError(f"artifacts[{idx}] must be an object with 'path' and 'sha256'")
-        raw_path = entry.get("path")
-        raw_sha = entry.get("sha256")
-        if not isinstance(raw_path, str) or not isinstance(raw_sha, str):
-            raise ValueError(f"artifacts[{idx}] requires string 'path' and 'sha256'")
-        ap = raw_path.strip()
-        ah = raw_sha.strip()
-        coord._assert_opsec(ap)
-        if not ap.startswith("~/") or "\\" in ap:
-            raise ValueError(f"artifacts[{idx}].path must be a clean '~/'-relative POSIX path")
-        tail = ap[2:]
-        if not tail or tail.startswith("/") or Path(tail).is_absolute():
-            raise ValueError(f"artifacts[{idx}].path must not start with multiple slashes or an absolute path")
-        if any(seg in ("", ".", "..") for seg in tail.split("/")):
-            raise ValueError(f"artifacts[{idx}].path must not contain empty, '.', or '..' segments")
-        if not _HEX64_RE.fullmatch(ah):
-            raise ValueError(f"artifacts[{idx}].sha256 must be a 64-character lowercase hex digest")
-        cleaned.append({"path": ap, "sha256": ah})
-    return cleaned
+    """Validate structured pointer artifacts (delegated to :mod:`agentteams._coord_identity`)."""
+    return _coord_identity.validate_artifacts(artifacts)
 
 
 def _find_by_idempotency_key(dirs: dict[str, Path], key: str) -> Path | None:
@@ -288,6 +263,8 @@ def enqueue_message(
     artifacts: list[dict[str, str]] | None = None,
     to_agent: str = "",
     from_agent: str = "",
+    to_instance: str = "",
+    from_instance: str = "",
     in_reply_to: str = "",
     is_ack_reply: bool = False,
     correlation_id: str = "",
@@ -295,18 +272,15 @@ def enqueue_message(
     priority: str = "",
     expires_at: str = "",
 ) -> Path:
-    """Atomically deliver a ``0o600`` JSON envelope via the Maildir staging dir -> ``new/`` with fsync and dedup.
-
-    *in_reply_to* names the message this one answers. *is_ack_reply* marks an automatic
-    completion reply written by :func:`ack_message`; acking such an envelope never sends
-    another reply.
-    """
+    """Atomically deliver a ``0o600`` JSON envelope via the Maildir staging dir -> ``new/`` with fsync and dedup."""
     from agentteams import _coord_crypto, coord
 
     clean_recipient = coord._validate_slug(recipient, "recipient")
     clean_sender = coord._validate_slug(sender, "sender")
     clean_to_agent = coord._validate_slug(to_agent, "to_agent") if to_agent.strip() else ""
     clean_from_agent = coord._validate_slug(from_agent, "from_agent") if from_agent.strip() else ""
+    clean_to_inst = _coord_identity.validate_instance_id(to_instance, "to_instance") if to_instance.strip() else ""
+    clean_from_inst = _coord_identity.validate_instance_id(from_instance, "from_instance") if from_instance.strip() else ""
     clean_status = coord._validate_status(status)
     clean_key = idempotency_key.strip()
     clean_in_reply_to = _validate_msg_id(in_reply_to) if in_reply_to.strip() else ""
@@ -365,6 +339,8 @@ def enqueue_message(
         **({"artifacts": clean_artifacts} if clean_artifacts else {}),
         **({"to_agent": clean_to_agent} if clean_to_agent else {}),
         **({"from_agent": clean_from_agent} if clean_from_agent else {}),
+        **({"to_instance": clean_to_inst} if clean_to_inst else {}),
+        **({"from_instance": clean_from_inst} if clean_from_inst else {}),
         **({"in_reply_to": clean_in_reply_to} if clean_in_reply_to else {}),
         **({"is_ack_reply": True} if is_ack_reply else {}),
         **({"correlation_id": clean_correlation_id} if clean_correlation_id else {}),
@@ -471,6 +447,8 @@ def claim_specific_message(
     team: str,
     msg_path: Path,
     lease_seconds: int = 300,
+    claimed_by_agent: str = "",
+    claimed_by_instance: str = "",
 ) -> dict[str, Any] | None:
     """Atomically claim a specific ``new/`` envelope into ``cur/`` with lease metadata."""
     from agentteams import coord
@@ -493,6 +471,7 @@ def claim_specific_message(
     payload["claimed_at"] = coord._utc_now_iso()
     payload["lease_seconds"] = int(lease_seconds)
     payload["attempt"] = int(payload.get("attempt") or 0) + 1
+    _coord_identity.stamp_claimed_by(payload, agent=claimed_by_agent, instance_id=claimed_by_instance)
     _write_private_json_atomic(dirs["tmp"], cur_path, payload)
     payload["claimed_path"] = str(cur_path)
     return payload
@@ -504,6 +483,8 @@ def claim_message(
     team: str,
     lease_seconds: int = 300,
     agent: str | None = None,
+    claimed_by_agent: str = "",
+    instance_id: str = "",
     now: _dt.datetime | None = None,
 ) -> dict[str, Any] | None:
     """Atomically claim the highest-priority eligible ``new/`` envelope into ``cur/`` with lease metadata.
@@ -541,7 +522,14 @@ def claim_message(
 
     eligible.sort(key=lambda item: item[0])
     for _, candidate in eligible:
-        claimed = claim_specific_message(bus_dir, team=clean_team, msg_path=candidate, lease_seconds=lease_seconds)
+        claimed = claim_specific_message(
+            bus_dir,
+            team=clean_team,
+            msg_path=candidate,
+            lease_seconds=lease_seconds,
+            claimed_by_agent=clean_agent or claimed_by_agent,
+            claimed_by_instance=instance_id,
+        )
         if claimed is not None:
             return claimed
     return None
@@ -566,7 +554,7 @@ def _maybe_enqueue_dlq_bounce(
     if bool(payload.get("is_ack_reply")):
         return None
     orig_sender = str(payload.get("from") or "").strip()
-    if not orig_sender or orig_sender == team:
+    if not orig_sender or orig_sender == team or not _coord_identity.is_routable_sender(orig_sender):
         return None
     try:
         clean_sender = coord._validate_slug(orig_sender, "from")
@@ -607,6 +595,9 @@ def renew_lease(
     team: str,
     msg_id: str,
     extend_seconds: int = 300,
+    agent: str = "",
+    instance_id: str = "",
+    force: bool = False,
     now: _dt.datetime | None = None,
 ) -> dict[str, Any]:
     """Atomically extend the lease deadline on a claimed ``cur/<msg_id>.json`` envelope (P1)."""
@@ -625,6 +616,7 @@ def renew_lease(
         raise FileNotFoundError(f"Claimed message not found in cur/: {cur_path}")
 
     payload = _read_bus_json(cur_path)
+    _coord_identity.check_claim_owner(payload, agent=agent, instance_id=instance_id, force=force)
     claimed_iso = _format_utc_iso(ref_now)
     expires_iso = _format_utc_iso(ref_now + _dt.timedelta(seconds=extend_seconds))
     renewals = int(payload.get("lease_renewals") or 0) + 1
@@ -651,6 +643,9 @@ def nack_message(
     reason: str,
     retry_after_seconds: int = 0,
     permanent: bool = False,
+    agent: str = "",
+    instance_id: str = "",
+    force: bool = False,
     now: _dt.datetime | None = None,
 ) -> dict[str, Any]:
     """Explicitly NACK a claimed ``cur/<msg_id>.json`` envelope back to ``new/`` (with ``not_before``) or ``dlq/`` (P1)."""
@@ -674,9 +669,11 @@ def nack_message(
         raise FileNotFoundError(f"Claimed message not found in cur/: {cur_path}")
 
     payload = _read_bus_json(cur_path)
+    _coord_identity.check_claim_owner(payload, agent=agent, instance_id=instance_id, force=force)
     payload["last_nack_reason"] = clean_reason
     payload["last_nack_at"] = _format_utc_iso(ref_now)
     payload.pop("claimed_at", None)
+    payload.pop("claimed_by", None)
     payload.pop("lease_seconds", None)
     payload.pop("lease_expires_at", None)
 
@@ -793,6 +790,8 @@ def reclaim_expired(
         msg_id = str(payload.get("id") or cur_path.stem)
         attempt = int(payload.get("attempt") or 1)
         if attempt >= max_attempts:
+            payload["dlq_reason"] = f"max-attempts-exceeded ({attempt})"
+            _write_private_json_atomic(dirs["tmp"], cur_path, payload)
             dest = dirs["dlq"] / cur_path.name
             os.replace(cur_path, dest)
             _fsync_dir(dirs["cur"])
@@ -839,17 +838,11 @@ def quarantine_message(bus_dir: Path, *, team: str, msg_path: Path) -> Path:
 
 def is_ack_reply_envelope(envelope: dict[str, Any]) -> bool:
     """Return True when *envelope* is an automatic completion reply written by :func:`ack_message`."""
-    if envelope.get("is_ack_reply") is True:
-        return True
-    return str(envelope.get("idempotency_key") or "").startswith(ACK_REPLY_KEY_PREFIX)
+    return envelope.get("is_ack_reply") is True or str(envelope.get("idempotency_key") or "").startswith(ACK_REPLY_KEY_PREFIX)
 
 
 def _plan_ack_reply(
-    envelope: dict[str, Any],
-    *,
-    team: str,
-    outcome: str,
-    notify_sender: bool | None,
+    envelope: dict[str, Any], *, team: str, outcome: str, notify_sender: bool | None
 ) -> tuple[str, str]:
     """Decide whether acking *envelope* owes its sender a reply; return ``(recipient, skip_reason)``."""
     from agentteams import coord
@@ -868,6 +861,8 @@ def _plan_ack_reply(
         return "", "acked envelope has no valid sender"
     if sender == team:
         return "", "sender is this team"
+    if not _coord_identity.is_routable_sender(sender):
+        return "", "sender is a non-routable system sender"
     return sender, ""
 
 
@@ -881,17 +876,11 @@ def ack_message(
     notify_sender: bool | None = None,
     reply_body: str = "",
     encryption: dict[str, Any] | None = None,
+    agent: str = "",
+    instance_id: str = "",
+    force: bool = False,
 ) -> dict[str, Any]:
-    """Move a claimed message from ``cur/`` to ``done/``, notify its sender, and optionally write a receipt.
-
-    The reply is enqueued *before* the envelope leaves ``cur/`` (idempotency key
-    ``ack-reply:<msg_id>:<outcome>``), so a retried ack never sends it twice.
-    *notify_sender*: ``None`` replies on :data:`ACK_NOTIFY_OUTCOMES`, ``True`` on any
-    outcome, ``False`` never; an ack reply, a dlq bounce or a self-sent message is never
-    answered. Returns ``id``, ``status``, ``done_path``, ``receipt_path``, ``reply``
-    (``notified``/``to``/``id``/``reason``) and the 1.6.0 keys ``notified_sender`` and
-    ``reply_msg_id``. Raises ``FileNotFoundError``/``ValueError``; nothing moves on error.
-    """
+    """Move a claimed message from ``cur/`` to ``done/``, notify its sender, and optionally write a receipt."""
     from agentteams import coord
 
     clean_team = coord._validate_slug(team, "team")
@@ -905,6 +894,7 @@ def ack_message(
         raise FileNotFoundError(f"Claimed message not found in cur/: {cur_path}")
 
     original = _read_bus_json(cur_path)
+    _coord_identity.check_claim_owner(original, agent=agent, instance_id=instance_id, force=force)
     reply_to, skip_reason = _plan_ack_reply(
         original, team=clean_team, outcome=clean_outcome, notify_sender=notify_sender
     )
@@ -917,14 +907,18 @@ def ack_message(
             subject=f"Re: [{clean_outcome}] {original.get('subject') or clean_id}"[:_MAX_SUBJECT_CHARS],
             body=reply_body.strip()
             or f"Task {clean_id} acknowledged with outcome={clean_outcome} by {clean_team}.",
-            handoff_id=str(original.get("handoff_id") or ""),
+            handoff_id=str(original.get("handoff_id") or "").strip(),
             status=clean_outcome,
             idempotency_key=f"{ACK_REPLY_KEY_PREFIX}{clean_id}:{clean_outcome}",
             encryption=encryption,
             in_reply_to=clean_id,
             is_ack_reply=True,
-            correlation_id=str(original.get("correlation_id") or ""),
+            correlation_id=str(original.get("correlation_id") or "").strip(),
             message_type="reply",
+            from_agent=agent.strip() or str(original.get("to_agent") or ""),
+            to_agent=str(original.get("from_agent") or ""),
+            from_instance=instance_id.strip(),
+            to_instance=str(original.get("from_instance") or ""),
         )
         reply = {"notified": True, "to": reply_to, "id": reply_path.stem, "reason": ""}
 
@@ -936,37 +930,28 @@ def ack_message(
     payload = _read_bus_json(done_path)
     receipt_path: Path | None = None
     if receipt_dir is not None:
-        week_str = iso_week()
-        out_dir = receipt_dir / "archive" / week_str
+        out_dir = receipt_dir / "archive" / iso_week()
         out_dir.mkdir(parents=True, exist_ok=True)
         receipt_path = out_dir / f"{clean_id}-receipt.md"
         is_encrypted = int(payload.get("enc_version") or 0) >= 1 or isinstance(payload.get("encryption"), dict)
         if is_encrypted:
             enc_info = payload.get("encryption") if isinstance(payload.get("encryption"), dict) else {}
             ct_sha = str(enc_info.get("ciphertext_sha256") or "unknown")
-            receipt_subject = "[encrypted]"
-            receipt_body = f"[encrypted payload redacted — ciphertext_sha256: `{ct_sha}`]"
+            receipt_subject, receipt_body = "[encrypted]", f"[encrypted payload redacted — ciphertext_sha256: `{ct_sha}`]"
         else:
-            receipt_subject = str(payload.get("subject") or clean_id)
-            receipt_body = str(payload.get("body") or "")
+            receipt_subject, receipt_body = str(payload.get("subject") or clean_id), str(payload.get("body") or "")
         receipt_text = (
             f"# Coordination Receipt: {receipt_subject}\n\n"
-            f"- **Message ID:** `{clean_id}`\n"
-            f"- **From:** `{payload.get('from', '')}`\n"
-            f"- **To:** `{payload.get('to', clean_team)}`\n"
-            f"- **Outcome:** `{clean_outcome}`\n"
-            f"- **Acked at:** `{coord._utc_now_iso()}`\n\n"
-            "## Summary\n\n"
-            f"{receipt_body}\n"
+            f"- **Message ID:** `{clean_id}`\n- **From:** `{payload.get('from', '')}`\n"
+            f"- **To:** `{payload.get('to', clean_team)}`\n- **Outcome:** `{clean_outcome}`\n"
+            f"- **Acked at:** `{coord._utc_now_iso()}`\n\n## Summary\n\n{receipt_body}\n"
         )
         coord._assert_opsec(receipt_text)
         replace_no_follow(receipt_path, receipt_text)
         _fsync_dir(out_dir)
 
     return {
-        "id": clean_id,
-        "status": clean_outcome,
-        "done_path": str(done_path),
+        "id": clean_id, "status": clean_outcome, "done_path": str(done_path),
         "receipt_path": str(receipt_path) if receipt_path is not None else None,
         "reply": reply,
         "notified_sender": reply["to"] if reply["notified"] else None,

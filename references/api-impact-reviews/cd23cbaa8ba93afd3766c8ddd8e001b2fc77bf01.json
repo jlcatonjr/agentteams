@@ -1,0 +1,8 @@
+{
+  "patch_id": "cd23cbaa8ba93afd3766c8ddd8e001b2fc77bf01",
+  "commit": "156b8e77ccbe85b9da9f4fa8e42508cf87fd4707",
+  "subject": "feat(coord): remediate bus reliability, watchdog loop, agent identity, and workflow integration",
+  "impact": "1 modules added, 12 symbols added, 9 symbols changed, 2 cli added",
+  "note": "Reviewed and updated docs_src/api-reference/coord.md and docs_src/api-reference/coord-daemon.md for _coord_identity, guaranteed from_agent/from_instance, claimed_by ownership, watchdog dedup, and bounded wakeup retry",
+  "recorded_at": "2026-12-16T15:15:04Z"
+}
