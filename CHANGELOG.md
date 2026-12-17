@@ -270,7 +270,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### added (`bus.db`: message identity, claim ownership and a locked watermark)
 
-Groundwork only: `AGENTTEAMS_COORD_BACKEND=bus-db` is still refused, and the default store is still Maildir.
+Groundwork for the `bus-db` store in the next entry. The default store is still Maildir.
 
 - **Schema 3.** `bus.db` stores and returns `claimed_by`, and now also fills the existing `from_instance` and
   `to_instance` columns, in the envelope shape Maildir uses. An older database is migrated in place the next time it
@@ -282,6 +282,30 @@ Groundwork only: `AGENTTEAMS_COORD_BACKEND=bus-db` is still refused, and the def
 - **Watermark.** The `bus.db` writer uses the same refresh as Maildir (`_coord_notify.refresh_watermark`): the same
   per-team lock, a `seq` that only grows (it was `MAX(rowid)`, which could go down after a purge), written after the
   commit. A failed refresh no longer raises after a committed change; it is logged and the watermark is removed.
+
+### added (`bus.db` as the opt-in primary store, with a rollback)
+
+`AGENTTEAMS_COORD_BACKEND=bus-db` is now accepted. Maildir stays the default; nothing changes unless you set it.
+
+- **The store.** With `bus-db`, the coord CLI, the MCP servers and the daemon keep a team's messages in `bus.db` instead
+  of Maildir files (`_coord_busdb_backend.py`). Claims, acks, nacks and renewals check the claimer as Maildir does
+  (`agent`, `instance_id`, `force`). An ack reply is encrypted under the same settings as a Maildir message, so
+  `bus.db` holds only its ciphertext. The sender is always the bound team (C1). It is refused under the `exclusive`
+  profile (C8) and runs on POSIX only (C9).
+- **Peers that still use Maildir.** The daemon (`coord_daemon --execute`) moves messages delivered to a team's Maildir
+  `new/` into `bus.db` at startup and on every tick, keeping every field (`attempt` too). A crash midway, or two
+  daemons at once, stores each message once. The inbox and `hook-check` show messages not yet moved.
+- **One pending count.** The watermark counts the messages pending in both stores once, whichever store wrote last.
+- **What the daemon does with `bus.db`.** It reclaims, expires and purges, and its `--fallback-runner` worker claims
+  and answers signed directives from `bus.db`. `--runner` dispatch, idle wakeups and the turn-count dead-letter do not
+  see `bus.db` messages yet, and the fleet status, dashboard and stale-session watchdog still read Maildir only.
+- **Rollback.** `python -m agentteams.coord export-maildir` (or `agentteams --coord-export-maildir`) writes every
+  pending and claimed message back to the Maildir bus, ciphertext unchanged; running it twice changes nothing. Then
+  unset the variable. The steps are in the coord API page under "Rollback from `bus-db`".
+- **Fixes.** A dead-lettered `bus.db` message no longer sends a bounce to `coord-watchdog`. An ack no longer writes its
+  outcome into the message's `status`, which is part of the encrypted message's bound data. The drain no longer
+  resets `attempt`, and it leaves a file addressed to another team where it is instead of readdressing it.
+  `backend_diff` also compares `to_instance`, `from_instance` and `claimed_by`.
 
 ## [1.6.1] - 2026-12-16
 

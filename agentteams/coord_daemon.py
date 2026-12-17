@@ -511,6 +511,13 @@ def drain_workspace_outbox(
     return drained
 
 
+def _arrival_ts(path: Path, envelope: dict[str, Any]) -> float:
+    """When a message arrived: its file's mtime, or for a ``bus.db`` row (PR-5b: no file at its path) its ``ts``."""
+    if _coord_backend.selected_backend_name() != "bus-db" or path.exists():
+        return path.stat().st_mtime
+    return _dt.datetime.fromisoformat(str(envelope.get("ts") or "")).timestamp()
+
+
 def _poll_worker(bus_dir: Path, *, team: str, root: Path, candidates: list[tuple[Path, dict[str, Any]]], runner: str,
                  grace_seconds: float, max_concurrent: int, popen_fn: Callable[..., Any] | None, dry_run: bool,
                  now: float) -> dict[str, Any] | None:
@@ -526,7 +533,7 @@ def _poll_worker(bus_dir: Path, *, team: str, root: Path, candidates: list[tuple
             continue
         res: dict[str, Any]
         try:
-            if now - path.stat().st_mtime < grace_seconds:
+            if now - _arrival_ts(path, envelope) < grace_seconds:
                 continue
             program = _coord_fallback_runner.resolve_fallback_runner(runner)
             if program is None:

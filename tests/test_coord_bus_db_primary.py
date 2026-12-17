@@ -490,3 +490,73 @@ def test_export_maildir_cli_surfaces(store: Path, monkeypatch: pytest.MonkeyPatc
     assert json.loads(capsys.readouterr().out)["store"] == "bus.db"
     monkeypatch.setenv("AGENTTEAMS_COORD_EXCLUSIVE", "1")
     assert coord.main(["export-maildir", "--bus-dir", str(store / "bus")]) == 2
+
+
+# ---------------------------------------------------------------------------
+# The daemon's headless worker (#809) on bus.db rows
+# ---------------------------------------------------------------------------
+
+
+def _worker_setup(store: Path, monkeypatch: pytest.MonkeyPatch, script: str) -> tuple[Path, Path, str]:
+    """Sign a directive for alpha, put a directive message from its manager in bus.db, and return (bus, ws, id)."""
+    import agentteams._coord_fallback_runner as fr
+    from agentteams.cli import management_directives as md
+
+    bus, ws = store / "bus", store / "ws"
+    ws.mkdir()
+    (ws / "references").mkdir()
+    (ws / "references" / "authorized-managers.txt").write_text("manager-team\n", encoding="utf-8")
+    monkeypatch.setenv("AGENTTEAMS_MANAGEMENT_SIGNING_KEY", "test-secret-key-for-coord-fallback-01")
+    md.issue_directive(ws, manager_team="manager-team", managed_team="alpha", task_scope="draft-weekly-report",
+                       expires_at="2099-01-01T00:00:00Z", max_uses=2, approver="operator", directive_id="dir-1",
+                       timestamp="2026-12-05T12:00:00Z")
+    claude = store / "bin" / "claude"
+    claude.parent.mkdir()
+    claude.write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
+    claude.chmod(0o755)
+    monkeypatch.setattr(fr.shutil, "which", lambda *_a, **_k: str(claude))
+    _maker(store, "bus-db", monkeypatch)
+    msg = _coord_backend.get_backend(bus, "manager-team").enqueue(
+        recipient="alpha", subject="s", body="write it", directive_id="dir-1")["id"]
+    return bus, ws, msg
+
+
+def _poll_worker_rows(bus: Path, ws: Path, popen: Any) -> list[dict[str, Any]]:
+    from agentteams import coord_daemon
+
+    rows = coord_daemon.poll_once(bus, {"alpha": ws}, grace_seconds=0.0, dry_run=False, fallback_runner="auto",
+                                  fallback_popen=popen, now=_dt.datetime.now(_dt.timezone.utc).timestamp() + 60)
+    return [r for r in rows if str(r.get("action", "")).startswith("fallback")]
+
+
+def test_the_daemon_worker_claims_a_bus_db_row(store: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    bus, ws, msg = _worker_setup(store, monkeypatch, "echo answer")
+    jobs: list[dict[str, Any]] = []
+
+    def popen(argv: list[str], **kw: Any) -> Any:
+        jobs.append(json.loads(kw["stdin"].read()))
+        return SimpleNamespace(pid=4242)
+
+    (row,) = _poll_worker_rows(bus, ws, popen)
+    assert row["action"] == "fallback-wakeup" and row["woken"] is True and row["message_id"] == msg
+    claimed = _coord_backend.get_backend(bus, "alpha").get(msg, "cur")
+    assert claimed["claimed_by"]["instance_id"] == jobs[0]["instance"]
+    assert jobs[0]["message"]["body"] == "write it"
+
+
+def test_a_real_worker_answers_through_bus_db(store: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import time
+
+    bus, ws, msg = _worker_setup(store, monkeypatch, "cat >/dev/null; echo the report")
+    (row,) = _poll_worker_rows(bus, ws, None)
+    assert row["woken"] is True
+    alpha = _coord_backend.get_backend(bus, "alpha")
+    end = time.monotonic() + 30
+    while alpha.get(msg, "done") is None and time.monotonic() < end:
+        time.sleep(0.05)
+    assert alpha.get(msg, "done") is not None, (bus / "alpha" / "fallback-runner.log").read_text(errors="replace")
+    (reply,) = [e for _p, e in _coord_backend.get_backend(bus, "manager-team").read_bucket("new")]
+    assert reply["in_reply_to"] == msg and "the report" in reply["body"] and reply["from"] == "alpha"
+    assert not list((bus / "alpha" / "new").glob("*.json")) and not list((bus / "alpha" / "cur").glob("*.json"))

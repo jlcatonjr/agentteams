@@ -216,8 +216,10 @@ Every tool reaches the bus through the storage seam in `agentteams/_coord_backen
   every tick after, with every field (`attempt` included); a crash between the commit and the file move, or two
   daemons draining at once, stores each message once. The drained file goes to `done/`. The inbox and `hook-check`
   list both the `bus.db` rows and any delivery not yet drained. The daemon also reclaims, expires and purges
-  `bus.db`, but in this release it does **not** dispatch runners, wake sessions or dead-letter by turn count for
-  `bus.db` messages; the fleet status, dashboard and stale-session watchdog still read Maildir only.
+  `bus.db`, and its headless worker (`--fallback-runner`) claims and answers signed directive messages from `bus.db`
+  (a row's arrival time is its `ts`). In this release it does **not** run `--runner` dispatch, wake idle sessions or
+  dead-letter by turn count for `bus.db` messages; the fleet status, dashboard and stale-session watchdog still read
+  Maildir only.
 
 The sender of every envelope is the server's bound team, never a tool argument (C1). Under the `exclusive` profile
 (`AGENTTEAMS_COORD_EXCLUSIVE=1`) there is no `bus.db` (C8): `dual` and `bus-db` are refused, and `open_bus_db`

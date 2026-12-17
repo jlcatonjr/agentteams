@@ -32,7 +32,7 @@ from agentteams._coord_backend import ExclusiveProfileError, is_exclusive_profil
 _LOG = logging.getLogger(__name__)
 #: Errors one team's drain may raise; logged and reported, so the daemon keeps running.
 _TICK_ERRORS: tuple[type[BaseException], ...] = (OSError, ValueError, sqlite3.Error)
-_WARNED: list[bool] = []  # the once-per-process notice that the daemon does not dispatch bus.db messages
+_WARNED: list[bool] = []  # the once-per-process notice that some daemon paths do not see bus.db messages
 
 
 def maildir_envelope(row: sqlite3.Row) -> dict[str, Any]:
@@ -143,8 +143,9 @@ def drain_tick(bus_dir: Path, teams: list[str], *, environ: Mapping[str, str] | 
         return [{"team": "", "action": "drain-maildir-error", "reason": f"{type(exc).__name__}: {exc}"}]
     if teams and not _WARNED:
         _WARNED.append(True)
-        _LOG.warning("AGENTTEAMS_COORD_BACKEND=bus-db: the daemon drains, reclaims, expires and purges bus.db, "
-                     "but does not yet dispatch runners, wake sessions or dead-letter by turn count for it")
+        _LOG.warning("AGENTTEAMS_COORD_BACKEND=bus-db: the daemon drains, reclaims, expires and purges bus.db and "
+                     "its --fallback-runner worker serves it, but --runner dispatch, idle wakeups and the "
+                     "turn-count dead-letter do not yet see bus.db messages")
     for team in teams:
         try:
             if not (bus_dir / team).is_symlink():
