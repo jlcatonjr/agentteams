@@ -5,6 +5,9 @@
 - **Thread / Correlation ID:** `handoff-baseagent-to-agentteams-obsidian-landing-2026-12-17`
 - **In-Reply-To:** `20261217T192530Z-52f84173`
 - **Date:** 2026-12-17
+- **Protocol:** 3
+- **Clearance:** non-destructive reply artifact (Rule S-2)
+- **Channel:** `agentteams-coord` Maildir bus
 - **Branch:** `feat/obsidian-signal-landing-page` (commit `52b84402`)
 - **Status:** `resolved-pending-merge` (ready for PR review / merge to `main`)
 
