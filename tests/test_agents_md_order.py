@@ -14,6 +14,7 @@ import pytest
 import build_team
 from agentteams import analyze, ingest, render
 from agentteams.agents_md_order import (
+    _GENERATED_NOTES,
     GOVERNANCE_FENCE_IDS,
     governance_ends,
     governance_overruns,
@@ -31,6 +32,7 @@ from agentteams.frameworks._agents_md_ownership import GOOSE, GOOSE_AGENTS_MD_MA
 from agentteams.frameworks._agents_md_slim import DEV_MERGE_AUTH_REL, expand_dev_merge_stub
 from agentteams.frameworks.registry import FRAMEWORKS
 from agentteams.multi_sync import run_sync, sync_init
+from agentteams.project_notes import PROJECT_LAYOUT_SECTION
 from agentteams.rules_projection import ANTIGRAVITY_BUDGET_BYTES
 from agentteams.unfenced import validate_fences
 from tests.test_goose_sub_recipes_merge import _env, _seed_offline_waiver  # noqa: F401
@@ -40,6 +42,7 @@ TEMPLATE = ROOT / "agentteams" / "templates" / "copilot-instructions.template.md
 BRIEF = ROOT / "examples" / "research-project" / "brief.json"
 NOTICE = f"{GOOSE_AGENTS_MD_MARKER} Do not edit. -->\n\n"
 HEAD = NOTICE + "# Team\n\n"
+RULES_NOTE = "\n".join(_GENERATED_NOTES[0]) + "\n"
 #: The seven in an order an older file could have.
 SHUFFLED = ("toolchain_group_rule", "constitutional_core", "governed_workspace_term", "dev_merge_rule",
             "constitutional_rules_baseline", "session_work_rule", "github_management_rule")
@@ -230,7 +233,8 @@ def test_text_between_sections_in_order_moves_only_when_it_pushes_one_past_the_l
     assert run_reorder_agents_md(str(root)) == 0
     assert "nothing to do" in capsys.readouterr().out and _read(root) == text("short")
     long = text("x" * ANTIGRAVITY_BUDGET_BYTES)
-    assert run_reorder_agents_md(str(_project(tmp_path, long))) == 0
+    _refused(_project(tmp_path, long), capsys)  # the move cuts more off a line that already crossed the limit
+    assert run_reorder_agents_md(str(root), accept_truncated_project_rules=True) == 0
     out = capsys.readouterr().out
     assert "sat after constitutional_core and before dev_merge_rule: ## Extra" in out
     assert governance_overruns(_read(root)) == [] and _read(root) == reorder(long).text != long
@@ -370,7 +374,7 @@ def test_project_rules_past_the_limit_need_the_flag(tmp_path, capsys, heading: s
 
 
 def test_empty_project_rules_sections_do_not_block(tmp_path, capsys):
-    tail = "## Project Constitutional Rules (extensions)\n\n## Project-Specific Rules\n\n> **USER-EDITABLE** note.\n> more\n"
+    tail = "## Project Constitutional Rules (extensions)\n\n## Project-Specific Rules\n\n" + RULES_NOTE
     assert run_reorder_agents_md(str(_project(tmp_path, _old_order(ANTIGRAVITY_BUDGET_BYTES, tail=tail)))) == 0
     assert "  - Project-Specific Rules (ends at byte" in capsys.readouterr().out
 
@@ -415,8 +419,46 @@ def test_text_the_move_would_push_out_needs_the_flag(tmp_path, capsys, middle: s
     assert run_reorder_agents_md(str(_project(tmp_path, text(ANTIGRAVITY_BUDGET_BYTES)))) == 0  # was past it already
 
 
+@pytest.mark.parametrize(("middle", "name"), [
+    ("## Team Limits\n\nNever deploy on Friday.\n\n{filler}\n", "Team Limits"),
+    ("## Team\n\nIntro.\n\n### Limits\n\nNever deploy on Friday.\n\n{filler}\n", "Team"),
+    ("## Team\n\nNever deploy on Friday. {long}\n\n", "Team"),  # one line across the limit
+    ("<!-- AGENTTEAMS:BEGIN write_policy v=1 -->\nNever deploy on Friday.\n\n{filler}"
+     "<!-- AGENTTEAMS:END write_policy -->\n\n", "write_policy"),
+])
+def test_a_section_across_the_limit_is_not_cut_further_without_the_flag(tmp_path, capsys, middle: str, name: str):
+    """It ended past the limit before, but the rule at its start did not."""
+    middle = middle.format(filler="- filler text\n" * 2000, long="x" * 20000)
+    text = (HEAD + _fence("project_overview", "o" * 9000) + "\n" + middle
+            + "".join(_fence(s, "g" * 2600) + "\n" for s in SHUFFLED))
+    root = _project(tmp_path, text)
+    assert f"{name} ends at byte" in _refused(root, capsys)
+    assert run_reorder_agents_md(str(root), accept_truncated_project_rules=True) == 0
+    assert _read(root).encode("utf-8").index(b"Never deploy") > ANTIGRAVITY_BUDGET_BYTES
+    line = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith(f"  - {name} (ends"))
+    assert "the move cuts off more of it" in line
+
+
+@pytest.mark.parametrize("section", [
+    "## Project-Specific Rules\n\n" + RULES_NOTE + "\n> Never deploy on Friday.\n",  # a quote of its own
+    "## Project-Specific Rules\n\n" + RULES_NOTE + "> Never deploy on Friday.\n",  # no blank line between
+    "## Project-Specific Rules\n\n" + RULES_NOTE.rstrip() + " Never deploy on Friday.\n",  # the note, edited
+    "## Project-Specific Rules\n\n" + RULES_NOTE + "\n- Never deploy on Friday.\n",
+    PROJECT_LAYOUT_SECTION + "> Never deploy on Friday.\n",
+    "## Never deploy on Friday.\n",  # the heading is the rule
+])
+def test_only_the_generated_note_itself_counts_as_empty(tmp_path, capsys, section: str):
+    text = (HEAD + _fence("project_overview", "o" * 9000) + "\n" + section + "\n"
+            + "".join(_fence(s, "g" * 2600) + "\n" for s in SHUFFLED))
+    assert "--accept-truncated-project-rules" in _refused(_project(tmp_path, text), capsys)
+
+
+def test_the_generated_note_is_the_templates():
+    assert "## Project-Specific Rules\n\n" + RULES_NOTE in TEMPLATE.read_text(encoding="utf-8")
+
+
 def test_generated_sections_and_empty_headings_may_be_pushed_out(tmp_path, capsys):
-    text = (HEAD + _fence("project_overview", "o" * 9000) + "\n## Project Layout\n\n> **USER-EDITABLE** note.\n\n"
+    text = (HEAD + _fence("project_overview", "o" * 9000) + PROJECT_LAYOUT_SECTION + "\n## Style Rules\n\n"
             + "".join(_fence(s, "g" * 2600) + "\n" for s in SHUFFLED))
     assert run_reorder_agents_md(str(_project(tmp_path, text))) == 0
     out = capsys.readouterr().out

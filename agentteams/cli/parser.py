@@ -301,8 +301,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "Move the seven generator-owned governance sections of the project's root AGENTS.md to the top, after "
             "its notice and title, in the template's order, so Antigravity reads them within its first 24,000 bytes. "
             "No section's text changes. Lists every section still past the limit; refuses, writing nothing, malformed "
-            "or code-block fences, a file agentteams did not generate, and governance or project rules that would end "
-            "past the limit. Backs the file up first and prints the diff. With --dry-run it writes nothing. Uses "
+            "or code-block fences, a file agentteams did not generate, governance or project rules that would end past "
+            "the limit, and a move that would push other unfenced text or the write policy past it. Backs the file up first and prints the diff. With --dry-run it writes nothing. Uses "
             "--project (else the working directory)."
         ),
     )
@@ -310,8 +310,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "--accept-truncated-project-rules",
         action="store_true",
         dest="accept_truncated_project_rules",
-        help="With --reorder-agents-md: write even when text that may hold the project's own rules would end past the "
-             "24,000-byte limit.",
+        help="With --reorder-agents-md: write even when project rules would end past the 24,000-byte "
+             "limit, or the move would push other unfenced text or the write policy past it.",
     )
     parser.add_argument(
         "--ide",

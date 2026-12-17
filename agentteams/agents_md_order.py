@@ -39,9 +39,9 @@ from agentteams.frameworks._agents_md_ownership import (
     classify_agents_md,
 )
 from agentteams.orphan_fences import backup_and_replace, read_agents_md
+from agentteams.project_notes import PROJECT_LAYOUT_SECTION
 from agentteams.rules_projection import ANTIGRAVITY_BUDGET_BYTES
 from agentteams.unfenced import FENCE_BEGIN_RE, FENCE_END_RE, FenceSpan, validate_fences
-from agentteams.user_regions import skip_banner
 
 REORDER_FLAG = "--reorder-agents-md"
 ACCEPT_FLAG = "--accept-truncated-project-rules"
@@ -68,6 +68,19 @@ _REGION_MARKER_RE = re.compile(r"<!--\s*(?!AGENTTEAMS:)([A-Z][A-Z-]*):(BEGIN|END
 _THEMATIC_BREAK_RE = re.compile(r" {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})")
 _HEADING_RE = re.compile(r" {0,3}(#{1,6})[ \t]+(.+?)[ \t#]*")
 _PROJECT_RULES_RE = re.compile(r"(?:Project-Specific Rules|(?:Project )?Constitutional Rules)\b", re.IGNORECASE)
+#: Headings the generator writes with nothing of its own under them. Any other bare heading may itself be a rule.
+_GENERATED_HEADING_RE = re.compile(
+    r"Project Layout|Style Rules|Project-Specific Rules|(?:Project )?Constitutional Rules(?: \(extensions\))?")
+#: The notes the generator writes under a user-editable heading, compared whole: a quote line a project adds next to
+#: one is the project's text. The first is in ``copilot-instructions.template.md``; a test compares the two.
+_GENERATED_NOTES = (
+    ("> ⚙️ **USER-EDITABLE** — project-specific rules, overrides, and extensions. This section lies",
+     "> outside every `AGENTTEAMS` fence and is preserved verbatim across `agentteams --update --merge`.",
+     "> Agent persona files receive an equivalent `## Project-Specific Notes` region automatically from",
+     "> `emit`; instruction files do not, so it is declared here. Additions here may extend the",
+     "> Constitutional Rules; they may not weaken the Constitutional Core."),
+    tuple(PROJECT_LAYOUT_SECTION.strip().splitlines()[2:]),
+)
 
 
 #: The orchestrator-only write policy, natively and as Codex's block in a shared file: rules that narrow what may be done.
@@ -81,14 +94,14 @@ class SectionEnd(NamedTuple):
         name: The fence id, or the heading text.
         end: Byte offset just after its last line of content.
         project_rules: Whether it holds the project's own rules (never true for an empty section).
-        guarded: Whether the move may not push it past the limit unasked: any unfenced text (a project can write a rule
-            under any heading; never true for an empty section) and the write policy.
+        guarded: Start and end byte of each line the move may not push past the limit unasked: the write policy, and
+            any unfenced text but the generator's own notes and headings (a project can write a rule under any heading).
     """
 
     name: str
     end: int
     project_rules: bool
-    guarded: bool = False
+    guarded: tuple[tuple[int, int], ...] = ()
 
 
 class Reordered(NamedTuple):
@@ -460,12 +473,20 @@ def sections_past_limit(text: str) -> list[SectionEnd]:
 
 
 def _pushed_out(old: str, new: str) -> list[SectionEnd]:
-    """The sections of *new*, a reordered *old*, that end past the limit and did not before.
+    """The sections of *new*, a reordered *old*, with a guarded line that the move puts, or cuts further, past the limit.
 
-    Sections are paired by position, not name: the move keeps all other text in order, and headings can repeat.
+    A line that began past the limit was not read before either, so it does not count. Sections and lines are paired by
+    position, not name: the move keeps all other text in order, and headings can repeat.
     """
     return [after for before, after in zip(_sections(old), _sections(new), strict=True)
-            if before.end <= ANTIGRAVITY_BUDGET_BYTES < after.end]
+            if any(start < ANTIGRAVITY_BUDGET_BYTES < new_end and new_end > end
+                   for (start, end), (_, new_end) in zip(before.guarded, after.guarded, strict=True))]
+
+
+def _without_note(lines: list[str]) -> int:
+    """How many of *lines*, a section's non-blank lines below its heading, are a note the generator wrote."""
+    return next((len(note) for note in _GENERATED_NOTES
+                 if tuple(line.rstrip() for line in lines[:len(note)]) == note), 0)
 
 
 def _sections(text: str) -> list[SectionEnd]:
@@ -474,23 +495,34 @@ def _sections(text: str) -> list[SectionEnd]:
     if isinstance(spans, str):
         raise ValueError(spans)
 
-    def byte(at: int) -> int:
-        return len(text[:at].encode("utf-8"))
+    def line_bytes(line: str, at: int) -> tuple[int, int]:
+        start = len(text[:at].encode("utf-8"))
+        return start, start + len(_body(line).encode("utf-8"))
 
     found: list[SectionEnd] = []
     for span in spans:
         if span.sid not in GOVERNANCE_FENCE_IDS:
-            end = byte(span.start + len(_body(text[span.start:span.end])))
+            at, held = span.start, []
+            for line in text[span.start:span.end].splitlines(keepends=True):
+                if not _is_blank(line):
+                    held.append(line_bytes(line, at))
+                at += len(line)
             headings = [m for ln in text[span.start:span.end].splitlines() if (m := _HEADING_RE.fullmatch(ln))]
-            found.append(SectionEnd(span.sid, end, any(_PROJECT_RULES_RE.match(m.group(2)) for m in headings),
-                                    span.sid in _WRITE_POLICY_FENCE_IDS))
+            found.append(SectionEnd(span.sid, held[-1][1], any(_PROJECT_RULES_RE.match(m.group(2)) for m in headings),
+                                    tuple(held) if span.sid in _WRITE_POLICY_FENCE_IDS else ()))
 
-    title, level, is_rules, body, last = "(text before the first heading)", 2, False, [], 0
+    title, level, is_rules = "(text before the first heading)", 2, False
+    heading_at: tuple[int, int] | None = None
+    body: list[str] = []
+    places: list[tuple[int, int]] = []
 
     def close() -> None:
-        if body or title.startswith("("):
-            filled = skip_banner(body) < len(body)
-            found.append(SectionEnd(title, byte(last), is_rules and filled, filled))
+        own = places[_without_note(body):]
+        bare = not body and heading_at is not None and not _GENERATED_HEADING_RE.fullmatch(title)
+        if heading_at and (own or bare):
+            own = [heading_at, *own]
+        if body or own:
+            found.append(SectionEnd(title, (places or own)[-1][1], is_rules and bool(own), tuple(own)))
 
     fenced = iter([*spans, None])
     span, opener, pos = next(fenced), None, 0
@@ -513,11 +545,12 @@ def _sections(text: str) -> list[SectionEnd]:
             rules = _PROJECT_RULES_RE.match(name) is not None
             if rules or depth <= level:
                 close()
-                title, level, is_rules, body, last = name, depth if rules else 2, rules, [], at + len(_body(line))
+                title, level, is_rules = name, depth if rules else 2, rules
+                heading_at, body, places = line_bytes(line, at), [], []
                 continue
         if in_code or not _THEMATIC_BREAK_RE.fullmatch(_body(line)):
             body.append(line)
-            last = at + len(_body(line))
+            places.append(line_bytes(line, at))
     close()
     return found
 
@@ -538,8 +571,7 @@ def _refusal(old: str, new: str, *, accept_truncated_project_rules: bool) -> str
                 f"({_named(over)}). Shorten by at least {over[-1][1] - ANTIGRAVITY_BUDGET_BYTES} bytes: the text above "
                 f"them ({opening} B), or the sections ({listed}) by running `agentteams --update --merge` first, which "
                 "brings in the template's current, shorter text")
-    pushed = [s for s in _pushed_out(old, new) if s.guarded]
-    cut = sorted({*pushed, *(s for s in sections_past_limit(new) if s.project_rules)}, key=lambda section: section.end)
+    cut = sorted({*_pushed_out(old, new), *(s for s in sections_past_limit(new) if s.project_rules)}, key=lambda section: section.end)
     if cut and not accept_truncated_project_rules:
         return (f"text that may hold the project's own rules would end past byte {ANTIGRAVITY_BUDGET_BYTES}, where "
                 f"Antigravity does not read ({_named([(_shown(s.name), s.end) for s in cut])}), while the permissions "
@@ -559,15 +591,20 @@ def _report(old: str, result: Reordered) -> None:
 
 
 def _report_past_limit(old: str, new: str) -> None:
-    """Print every section of *new* that ends past the limit, marking those *old* had within it."""
+    """Print every section of *new* that ends past the limit, marking those the move put there or cut further."""
     past = sections_past_limit(new)
     if not past:
         return
-    pushed = _pushed_out(old, new)
+    cut = _pushed_out(old, new)
+    crossed = [after for before, after in zip(_sections(old), _sections(new), strict=True)
+               if before.end <= ANTIGRAVITY_BUDGET_BYTES < after.end]
     print(f"Sections that end past byte {ANTIGRAVITY_BUDGET_BYTES}; Antigravity does not read them whole:")
     for section in past:
         notes = ["the project's own rules"] if section.project_rules else []
-        notes += ["was within the limit before"] if section in pushed else []
+        if section in crossed:
+            notes.append("was within the limit before")
+        elif section in cut:
+            notes.append("the move cuts off more of it")
         print(f"  - {_shown(section.name)} (ends at byte {section.end}{''.join(f'; {n}' for n in notes)})")
 
 
@@ -578,7 +615,8 @@ def run_reorder_agents_md(project: str | None, *, dry_run: bool = False,
     Args:
         project: The ``--project`` value (else the working directory).
         dry_run: Print the report and the diff; write nothing.
-        accept_truncated_project_rules: Write even when the project's own rules would end past the limit.
+        accept_truncated_project_rules: Write even when project rules would end past the limit, or the
+            move would push other unfenced text or the write policy past it.
 
     Returns:
         0 on success or when there is nothing to do; 1 on any refusal (nothing written).

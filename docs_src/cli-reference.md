@@ -615,8 +615,11 @@ agentteams --reorder-agents-md --project .
   - unless `--accept-truncated-project-rules` is given, text that may hold the project's own rules:
     - `Project-Specific Rules`, `Project Constitutional Rules` or an older unfenced `Constitutional Rules` list that would
       end past byte 24,000;
-    - any other unfenced section, or the `write_policy` / `codex_write_policy` block, that ends within the limit now and
-      would not after the move. A project can write a rule under any heading.
+    - a line of any other unfenced section, or of the `write_policy` / `codex_write_policy` block, that starts within the
+      limit now and that the move would put, or cut further, past it. A project can write a rule under any heading. Only
+      the exact notes and headings agentteams generates are exempt; a changed note, or a quote added below it, counts.
+  - Not refused, only reported: text that already started past the limit, and other generated fences. Text a project
+    typed inside one of those fences, such as `agent_team`, is not recognised as its own.
 - **Writes** a backup to `.agentteams-backups/<timestamp>/` first, then replaces the file in one step.
 
 When the sections already come first, in order and within the limit, there is nothing to do (exit `0`), so a second run
