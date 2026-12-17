@@ -42,18 +42,24 @@ def add_agent_doc_sync_arguments(parser: argparse.ArgumentParser) -> None:
              "(.claude/agents targets are staged for review unless --include-claude). With "
              "--branch-cleanup / --branch-post-merge: execute instead of a dry run.",
     )
-    # --include was an abbreviation of --include-claude until --include-prev-digest made it ambiguous (#765). An
-    # exact option string wins over prefix matching on every Python, so registering it as an alias keeps it working
-    # and ensures `agentteams.1` stays complete (`test_the_man_page_remains_the_complete_surface`).
     group.add_argument(
         "--include-claude",
-        "--include",
         action="store_true",
         dest="sync_include_claude",
         default=False,
         help="With --sync-agent-docs --apply: also write .claude/agents targets after showing "
              "each diff and asking y/N. Refused unless stdin/stdout are a terminal and CLAUDECODE "
              "is unset (operator review; the unattended unit never passes this).",
+    )
+    # --include was an abbreviation of --include-claude until --include-prev-digest made it ambiguous (#765). An
+    # exact option string wins over prefix matching on every Python, so this explicit alias keeps it working
+    # and appears in `agentteams.1` (`test_the_man_page_remains_the_complete_surface`).
+    group.add_argument(
+        "--include",
+        action="store_true",
+        dest="sync_include_claude",
+        default=False,
+        help="Alias for --include-claude.",
     )
     group.add_argument(
         "--restore-removed",
