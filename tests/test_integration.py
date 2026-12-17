@@ -16,15 +16,8 @@ TEMPLATES_DIR = Path(__file__).parent.parent / "agentteams" / "templates"
 def _run_pipeline(brief_path: Path, tmp_path: Path, framework: str = "copilot-vscode") -> dict:
     from agentteams import ingest, analyze, render, emit
     from agentteams import security_refs as _security_refs
-    from agentteams.frameworks.copilot_vscode import CopilotVSCodeAdapter
-    from agentteams.frameworks.copilot_cli import CopilotCLIAdapter
-    from agentteams.frameworks.claude import ClaudeAdapter
+    from agentteams.frameworks.registry import FRAMEWORKS as _adapters
 
-    _adapters = {
-        "copilot-vscode": CopilotVSCodeAdapter,
-        "copilot-cli": CopilotCLIAdapter,
-        "claude": ClaudeAdapter,
-    }
     adapter = _adapters[framework]()
 
     description = ingest.load(brief_path, scan_project=False)
@@ -230,8 +223,8 @@ def test_all_frameworks(tmp_path, framework):
     assert len(builder_files) == 1
 
 
-@pytest.mark.parametrize("framework", ["copilot-cli", "claude"])
-def test_non_vscode_frameworks_emit_runtime_handoff_manifest(tmp_path, framework):
+@pytest.mark.parametrize("framework", ["agents-md", "grok"])
+def test_manifest_frameworks_emit_runtime_handoff_manifest(tmp_path, framework):
     brief = EXAMPLES_DIR / "software-project" / "brief.json"
     if not brief.exists():
         pytest.skip("Software project example not found")
@@ -248,12 +241,13 @@ def test_non_vscode_frameworks_emit_runtime_handoff_manifest(tmp_path, framework
     assert any(entry["handoffs"] for entry in payload["agents"])
 
 
-def test_vscode_framework_does_not_emit_runtime_handoff_manifest(tmp_path):
+@pytest.mark.parametrize("framework", ["copilot-vscode", "copilot-cli", "claude", "antigravity"])
+def test_other_frameworks_do_not_emit_runtime_handoff_manifest(tmp_path, framework):
     brief = EXAMPLES_DIR / "software-project" / "brief.json"
     if not brief.exists():
         pytest.skip("Software project example not found")
 
-    _run_pipeline(brief, tmp_path, framework="copilot-vscode")
+    _run_pipeline(brief, tmp_path, framework=framework)
 
     assert not (tmp_path / "references" / "runtime-handoffs.json").exists()
 

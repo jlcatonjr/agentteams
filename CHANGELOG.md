@@ -36,6 +36,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   further down, any stray, duplicated or unclosed section marker, and a symlinked or unreadable `AGENTS.md` still fail
   before anything is written.
 
+### security (HALTs and governance for Antigravity, agents-md and wasm teams)
+
+- **HALTs in Antigravity, agents-md and wasm team directories are no longer missed.** The lists of generated team directories left out Antigravity's `.agents/agents`, so the S-10 exemption, deprecation and toolchain-group gates, the merge and toolchain verbs and `--check-clearance` ignored a HALT recorded there when they ran from another team. `--check-clearance` also left out `.agents` and `.agentteams-wasm/agents`. One list, `clearance_binding.EXTRA_TEAM_DIRS`, now feeds both scans, and a test checks it against every framework adapter. Outside a git checkout, `--check-clearance` still reads only its own directory. Branch cleanup, sandbox relaxation and `--reconcile-apply` still read only the log of the team they run from.
+- **A run from `.agents/agents` now resolves to its project.** Before, it read no other team's HALTs and did not use a governed `.github/agents`. An Antigravity team also ignored the operator-signed toolchain group and rendered "none for this project". When `.agents/agents` was not governed itself (a first render, for example), the brief alone could exempt a repository from the S-10 cooldown or deprecate the cooldown, with no signed decision.
+- **`--merge-pr` refuses a pull request that touches `.agents/` or `.agentteams-wasm/`,** as it already did for the other agent directories.
+- **What may need action.** (1) In a git checkout, `.agents`, `.agents/agents` and `.agentteams-wasm`, and the `references/` directory and decisions log inside those team directories, may not be symbolic links, in this repository or one that encloses it. If one is, `--check-clearance` and every Ed25519-signed decision in the project refuse, naming the path. Use real directories. A linked `.agents/skills` is fine. (2) When `.github/agents` is governed, S-10 decisions signed in an `.agents/agents` log stop counting: sign them again in the `.github/agents` log.
+
 ### Added / Fixed (resilient coord-daemon wakeup, host-wide Antigravity runtime, and headless fallback — #788)
 
 - **Host-wide Antigravity runtime & project anchoring (`agentteams/_coord_runtime.py`, `agentteams/coord_agy_hook.py`, `agentteams/mcp_servers/coord.py`, `agentteams/_coord_stale_watchdog.py`):** Publishes `0o600` `.agy-runtime.json` (`ls_address` + ephemeral `csrf_token`, cleared on port change) and `team-projects.json` (`project_id`) so `launchd` wakeups survive reboots and workspace restarts.
@@ -175,10 +182,91 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `wait_for_change()` wakes through `select.kqueue` (`EVFILT_VNODE` on `new/` and the watermark) on macOS; the
   250 ms poll stays as the fallback, and Linux keeps the poll (operator decision).
 
+### fixed (coord: completion replies reach the agent that sent the task)
+
+- **A reply that cannot be sent no longer fails the ack (`agentteams/_coord_bus.py`, `agentteams/_coord_backend.py`).** The ack used to fail and the finished task was redelivered when its lease expired. `coord_ack` now completes, with `reply.notified: false` and the cause in `reply.reason`.
+- **The dispatcher leaves completion replies alone (`agentteams/_coord_dispatch.py`, `agentteams/coord_daemon.py`).** An unsigned ack reply was moved to `quarantine/`, where the assigning team never saw it. It now stays in `new/` for the team's agents and does not block signed work behind it; it is still not executed. Only the `is_ack_reply` flag exempts a message, not an `ack-reply:` idempotency key. `coord_enqueue` and the CLI now refuse that reserved prefix, and the outbox renames it; such a task got no completion reply and never counted as `STALE`.
+- **Replies from a `bus.db` team carry `from_agent` / `to_agent`,** as Maildir replies do.
+- **Template rule corrected (`cross-agent-coordination.reference.template.md`, `bilateral_handoff_protocol` `v=4`).** Only automatic ack replies and `dlq-bounce` messages go unanswered. An `in_reply_to` alone no longer makes a follow-up task or a question look like a status report. The stale-session prompt says the same, and the stale watchdog no longer pings for a reply that reports finished work.
+
 ### fixed (sandbox handoff and coord dashboard: failures and waits that went unreported)
 
 - **`agentteams/sandbox_handoff.py`.** `write` now refuses a step in which another command follows an `a && b` list (new `ignored_checks`): bash ignores that failure, and the status check added after each step sees only its last command. Lists nested in `if`, a loop, `case`, `{ }`, a function or parentheses are not examined. A step that runs `exit 0` before the script is finished now reports `failed rc=66` instead of `ok`. The sandbox-handoff reference (fence v=7) describes both rules and corrects its note on `!`.
 - **`agentteams/coord_dashboard.py`.** `STALE` no longer flags a message deferred with `not_before` before it is due (for at most 24 hours after it was sent, `MAX_DEFERRED_SECONDS`), and now counts an unread `blocked` ack reply, which the assigner has to resolve. The `--stale-minutes` help says which messages count.
+
+### Fixed (coord: a message claimed for a named agent can be acked, renewed and nacked again)
+
+- On a coord MCP server with no `--agent`, `coord_claim(agent="reviewer")` stamped the claim with `reviewer`, while
+  `coord_ack`, `coord_renew_lease` and `coord_nack` identified the caller as `orchestrator` and were refused. The same
+  instance id now proves ownership (`_coord_identity.check_claim_owner`). Another instance is still refused, and agents
+  are still compared when either side has no instance id.
+
+### Added — governance first in an existing `AGENTS.md`
+
+- `agentteams --reorder-agents-md --project .` moves the seven generated governance sections of an existing root
+  `AGENTS.md` to the top, after its notice and title, in the template's order. Antigravity reads only the first 24,000
+  bytes, and `--update --merge` still never reorders a file, so older files could keep authorization rules past that
+  limit. No section changes by a byte, and the only addition is one blank line wherever two pieces of text would
+  otherwise run together; the command checks this before writing. It lists text separated from a rule and every section
+  still past the limit, backs the file up and prints the diff. `--dry-run` writes nothing.
+- It refuses, writing nothing, malformed or code-block fences, a file agentteams did not generate, governance that would
+  still not fit and, unless `--accept-truncated-project-rules` is given, project rules that would end past the limit, or
+  any line of other unfenced text or of a write-policy block that the move would push past it.
+- `--doctor` warns when any of the seven sections ends past 24,000 bytes in the file on disk, and names the command.
+- New integrity-pinned module `agents_md_order`; `orphan_fences` now shares its read and its backup-and-write step.
+
+### changed (`claude`, `copilot-cli` and `antigravity` teams no longer get `references/runtime-handoffs.json`)
+
+- **Delivery mode `"none"` for those three adapters (`handoff_delivery_mode()`).** No runtime read the file there.
+  `agents-md`, `grok` (now set explicitly, not inherited from Claude) and `wasm` still get it.
+- **`--update` deletes the old copy only when it is unmodified** (new `cli/retire_handoff_sidecar.py`): the build log
+  must record it for the same framework with the same hash, and this run's backup must hold a verified byte-identical copy, so
+  `--no-backup` keeps the file. A modified, unrecorded, symlinked, frozen or shared file is also kept. Each kept file
+  gets a notice with the reason. `--dry-run` only reports.
+- **Interop and conversion lose typed handoffs from these three sources.** Without the file, label, prompt, target and
+  `send` cannot be recovered, so the new team is flat. `--interop-from`, `--sync-init` and `--convert-from` now print a
+  `[HANDOFFS]` notice when that happens, and when a target cannot hold the source's handoffs. An existing
+  `<agents dir>/../references/runtime-handoffs.json` is still read. Pinned sync keeps the hub's handoffs when a pin's
+  file is gone, and does not re-render agent files because of handoffs they never hold (new module `handoff_sidecar`).
+
+### Added — memory-index search through `local.db` (Phase 2 PR-6)
+
+- `agentteams --hydrate-local-db` builds `.agentteams/local.db`, a disposable SQLite FTS5 copy of the memory index's
+  sources, gitignored `workSummaries/` included. It is the only writer of that index; `--dry-run` writes nothing. New
+  module `agentteams/_local_db_index.py` (pinned in the integrity manifest); new tables `fts_sources` and `fts_meta`.
+- A lexical `--query-index` and the recall MCP server's `query_index` use `local.db` while it is current, and
+  `memory-index.json` otherwise. With no `local.db`, behaviour is unchanged. `vector` queries always use the JSON index,
+  and `memory-index.json` is still committed by default.
+- **Staleness is by content.** Each query compares the current source list and every file's SHA-256 with those recorded
+  at hydration. Any difference falls back to JSON with the reason on stderr.
+- **The database only ranks.** A hit's title and snippets are extracted from its source file, from the same bytes that
+  are hashed, so a planted `local.db` cannot supply text. Messages never quote it either: a SQLite or parse error is
+  reported by name only.
+- **Never committable.** Hydration writes nothing unless git confirms that the database, its sidecars and the quarantine
+  files are ignored and untracked (`.agentteams/local.db*`). No answer from git is a refusal.
+- **Corrupt databases are kept.** One is renamed to `local.db.corrupt` with its sidecars, since it may hold handoff
+  cards. When a source is removed or excluded, the next hydration deletes the quarantine with that source's text.
+- **Security conditions.** C3: ancestor folders are checked before the file is touched. C4: queries open `mode=ro` and
+  create nothing, WAL sidecars included. C5: every term is quoted, at most 512 characters and 32 terms. C6: a file with
+  an encrypted body or envelope is recorded by hash only. C9: non-POSIX hosts use the JSON index.
+- Hydrating sets `.agentteams/` to mode `0700`.
+
+### fixed (SQLite stores: concurrent processes lost rows and crashed)
+
+- **Lost locks (`_local_db.py`, used by `bus.db` and `local.db`).** The file checks opened and closed the live
+  database and its sidecars. Closing any descriptor of a file drops every lock the process holds on it, so SQLite's
+  connections were silently unlocked: with several processes writing, some died with `SIGBUS`, acknowledged rows
+  disappeared, and `local.db` reported "locking protocol". The checks now use `lstat` only, a loose mode is repaired
+  without opening the file, and the header is read through SQLite. Every refusal is kept.
+- **False failures.** A sidecar deleted while it was being checked no longer counts as hard-linked, and several
+  processes may create the same database at once (`FileExistsError`, "database is locked").
+- **Hydrating while `local.db` is in use (`_local_db_index.py`).** Hydration now works in rollback-journal mode from the
+  start instead of switching to it after the commit, which failed with "database is locked" whenever a search was
+  running. Hydrations of one project run one at a time; the second waits up to a minute, then says that another is
+  running. If another process holds the database in WAL mode, hydration still succeeds with a warning.
+- **Quarantine (`_local_db_quarantine.py`, split from `_local_db.py`).** A `local.db` is set aside only when a second,
+  fresh connection also finds it corrupt and no connection has it open. An earlier `local.db.corrupt` that is still a
+  readable database is never replaced; hydration stops and asks you to move it.
 
 ## [1.6.1] - 2026-12-16
 

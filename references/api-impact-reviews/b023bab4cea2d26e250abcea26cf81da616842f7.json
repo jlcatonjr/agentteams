@@ -1,0 +1,8 @@
+{
+  "patch_id": "b023bab4cea2d26e250abcea26cf81da616842f7",
+  "commit": "d89fbd3ec0077abbdd3d1dc2b4aaadfeaeb01713",
+  "subject": "feat(agents-md): --reorder-agents-md puts governance first in an existing AGENTS.md",
+  "impact": "1 modules added, 13 symbols added, 1 symbols changed, 2 cli added",
+  "note": "Reviewed: new module agentteams.agents_md_order with --reorder-agents-md and --accept-truncated-project-rules; orphan_fences gains public read_agents_md and backup_and_replace, whose only callers are orphan_fences and agents_md_order. --prune-orphan-fences keeps its messages and behaviour (tests/test_orphan_fences.py). Documented in docs_src/cli-reference.md, agentteams.1 and docs_src/api-reference/agents-md-order.md; covered by tests/test_agents_md_order.py.",
+  "recorded_at": "2026-12-16T22:42:26Z"
+}

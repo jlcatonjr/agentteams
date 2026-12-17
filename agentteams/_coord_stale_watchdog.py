@@ -108,7 +108,8 @@ def build_stale_session_prompt(
         f"Stale-session check for team {team} (target: {target_id}, provider: {provider}{thread_clause}; "
         f"inactive >= {hrs}h):\n"
         "1) Check the agentteams-coord message bus (coord_inbox / coord_claim) for any pending messages, "
-        "handle any such pending message, and follow up with the agent who sent it.\n"
+        "handle any such pending message, and follow up with the agent who sent it "
+        "(only acknowledge automatic ack replies and dlq-bounces; do not answer them).\n"
         "2) Investigate to identify if any adjacent work has impacted or further developed the work from this session.\n"
         "3) If work is completed, close out the session and commit, push, and merge the work per repository governance rules.\n"
         "4) If nothing further is needed, close out the session cleanly (retiring any open thread via coord_ack)."
@@ -390,6 +391,8 @@ def sweep_stale_sessions(
                     continue
                 if str(env.get("from") or "") == "coord-watchdog":
                     continue
+                if env.get("is_ack_reply") is True and env.get("status") != "blocked":
+                    continue  # it reports finished work, so nobody has to act on it
                 msg_id = str(env.get("id") or mpath.stem)
                 target_id = f"msg:{msg_id}"
                 ping_key = f"{team}:{target_id}"

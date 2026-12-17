@@ -491,6 +491,9 @@ def drain_workspace_outbox(
         if dry_run:
             drained.append({"file": item.name, "sender": team, "to": recipient, "dry_run": True})
             continue
+        key = str(payload.get("idempotency_key") or "")
+        if key.strip().startswith(_coord_bus.ACK_REPLY_KEY_PREFIX):
+            key = f"outbox:{key.strip()}"  # the prefix is reserved for ack replies; renaming keeps deduplication
         enq = _coord_backend.get_backend(bus_dir, team).enqueue(  # C1: sender is the bound team
             recipient=recipient,
             subject=subject,
@@ -498,7 +501,7 @@ def drain_workspace_outbox(
             handoff_id=str(payload.get("handoff_id") or ""),
             status=str(payload.get("status") or "open"),
             directive_id=str(payload.get("directive_id") or ""),
-            idempotency_key=str(payload.get("idempotency_key") or ""),
+            idempotency_key=key,
             to_agent=str(payload.get("to_agent") or ""),
             from_agent=str(payload.get("from_agent") or ""),
         )
@@ -598,6 +601,9 @@ def poll_once(
                 dry_run=dry_run, now=current_ts)
             if worker_res is not None:
                 results.append(worker_res)
+        if require_directive and (quarantine_unsigned or not idle_wakeup):
+            # Completion replies stay in new/ for the team's agents: never quarantined or dead-lettered here.
+            eligible_pairs = [(p, e) for p, e in eligible_pairs if not _coord_dispatch.is_unsigned_ack_reply(p)]
         if not eligible_pairs:
             continue
         candidates = [p for p, _ in eligible_pairs]

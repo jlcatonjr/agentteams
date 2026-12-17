@@ -906,7 +906,7 @@ def main(argv: list[str] | None = None) -> int:
             env = _coord_backend.get_backend(args.bus_dir, args.sender).enqueue(  # C1: --from is the bound team
                 recipient=args.recipient, subject=args.subject, body=args.body,
                 handoff_id=args.handoff_id, status=args.status, directive_id=args.directive_id,
-                idempotency_key=args.idempotency_key, to_agent=args.to_agent, from_agent=args.from_agent,
+                idempotency_key=_coord_bus.check_sender_key(args.idempotency_key), to_agent=args.to_agent, from_agent=args.from_agent,
             )
             res = {"enqueued_path": str(env["path"])}
         elif args.command == "claim":

@@ -18,6 +18,7 @@ from typing import Any
 
 # Single source of truth for the framework-id -> adapter map (CH-05).
 from agentteams import capability_map as _capability_map
+from agentteams import handoff_sidecar as _hs
 from agentteams import interop_grant_check as _igc
 from agentteams import interop_write_policy as _iwp
 from agentteams import wasm_enforcement as _wasm_enforcement
@@ -234,13 +235,10 @@ def export_to_cai(source_dir: Path, source_framework: str | None = None) -> dict
         instructions_content = _strip_fence(_strip_all_ownership_notices(instructions_content), _ANTIGRAVITY_FENCE_ID)
 
     instructions_content = expand_dev_merge_stub(instructions_content)  # AGENTS.md's short notice stays there
-    # A.4: Read the runtime-handoffs.json sidecar back for manifest-delivery
-    # frameworks (claude, copilot-cli, agents-md) so handoffs survive
-    # a native→canonical round trip. The sidecar is written by import_from_cai
-    # at source_dir.parent / "references" / "runtime-handoffs.json" (report
-    # section 4.3, confirmed 4 of 6 frameworks affected).
-    if adapter.handoff_delivery_mode() == "manifest":
-        _merge_sidecar_handoffs(agents, source_dir)
+    # A.4: read the runtime-handoffs.json sidecar back (source_dir.parent / "references") so handoffs survive a
+    # native→canonical round trip. `none` frameworks no longer get one, but a copy from an older projection still counts.
+    if adapter.handoff_delivery_mode() != "native":
+        _hs.merge_sidecar_handoffs(agents, source_dir)
 
     cai_doc: dict[str, Any] = {
         "schema_version": "2.0",
@@ -462,9 +460,10 @@ def import_from_cai(
     # C.3: apply captured handoffs per the adapter's delivery mode. `native`
     # frameworks (copilot-vscode, goose) keep handoffs inline in the agent
     # file's front matter (goose encodes them into sub_recipes at recipe render
-    # time); `manifest` frameworks (claude, copilot-cli, agents-md) receive the
+    # time); `manifest` frameworks (agents-md, grok, wasm) receive the
     # references/runtime-handoffs.json sidecar — the same shape
-    # cli/render_pipeline.py emits; `none` gets nothing (honestly degraded).
+    # cli/render_pipeline.py emits; `none` (claude, copilot-cli, antigravity)
+    # gets nothing, and run_interop says so.
     delivery = adapter.handoff_delivery_mode()
     runtime_handoff_agents: list[dict[str, Any]] = []
     native_agents: dict[str, dict[str, Any]] = {}
@@ -474,6 +473,8 @@ def import_from_cai(
     lossless_export = type(adapter).parse_agent_source is _FrameworkAdapter.parse_agent_source
     if preserve_existing and lossless_export and target_dir.is_dir():
         native_agents = {a["slug"]: a for a in export_to_cai(target_dir, target_framework)["agents"]}
+        if delivery == "none":
+            _hs.align_undelivered(native_agents, cai, target_dir)
 
     for agent in cai.get("agents", []):
         slug = str(agent.get("slug", "")).strip()
@@ -717,25 +718,10 @@ def import_from_cai(
         # opt-in token and stays a manifest-path concern.
 
     if runtime_handoff_agents:
-        # Manifest-delivery sidecar — identical shape to the one
-        # cli/render_pipeline.py emits for the same frameworks.
-        sidecar = target_dir.parent / "references" / "runtime-handoffs.json"
-        if sidecar.exists() and not overwrite:
-            result.skipped.append(str(sidecar))
-        else:
-            payload = json.dumps(
-                {
-                    "schema_version": "1.0",
-                    "framework": target_framework,
-                    "project_name": "InteropProject",
-                    "agents": runtime_handoff_agents,
-                },
-                indent=2,
-            ) + "\n"
-            if not dry_run:
-                sidecar.parent.mkdir(parents=True, exist_ok=True)
-                sidecar.write_text(payload, encoding="utf-8")
-            result.converted.append(str(sidecar))
+        # Manifest-delivery sidecar — identical shape to the one cli/render_pipeline.py emits.
+        sidecar, written = _hs.write_interop_sidecar(target_dir, target_framework, runtime_handoff_agents,
+                                                     dry_run=dry_run, overwrite=overwrite)
+        (result.converted if written else result.skipped).append(str(sidecar))
 
     return result
 
@@ -794,6 +780,10 @@ def run_interop(
         write_policy_fields=write_policy_fields,
         projection=projection,
     )
+
+    if not skills_only:  # edges a `none` source or target cannot carry are named, never dropped silently
+        result.notices += _hs.source_loss_notices(cai, source_dir)
+        result.notices += _hs.target_loss_notices(cai, target_framework, target_dir)
 
     if mode == "bundle":
         # F.5: bundle artifacts land under target_dir/references/ — inside a
@@ -968,6 +958,5 @@ from agentteams.interop_helpers import (
     scalar as _scalar,
     safe_fm_key as _safe_fm_key,
     serialize_raw_fm_key as _serialize_raw_fm_key,
-    merge_sidecar_handoffs as _merge_sidecar_handoffs,
     json_safe as _json_safe,
 )

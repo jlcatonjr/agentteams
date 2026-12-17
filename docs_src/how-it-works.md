@@ -187,15 +187,16 @@ framework-native **team builder** agent that can regenerate or extend the team.
 | Framework | Handoffs | Team builder |
 |-----------|----------|--------------|
 | `copilot-vscode` | Native inline YAML | `.agent.md` agent |
-| `copilot-cli` | Runtime manifest (`references/runtime-handoffs.json`) when handoffs are present | `.agent.md` agent |
-| `claude` | Runtime manifest (`references/runtime-handoffs.json`) when handoffs are present | Claude agent `.md` |
+| `copilot-cli` | None: the runtime has no use for them | `.agent.md` agent |
+| `claude` | None: the runtime has no use for them | Claude agent `.md` |
 | `goose` **(beta)** | Native: orchestrator handoffs become `sub_recipes`, deeper edges become `summon` `load(...)` | Runnable `team-builder.yaml` recipe |
 | `agents-md` **(beta)** | Routing preserved in `references/runtime-handoffs.json` | `.agents/team-builder.md` |
 | `codex` **(beta)** | Native: written into each agent's `developer_instructions` | `.codex/agents/team-builder.toml` |
 | `grok` **(beta)** | Runtime manifest (`references/runtime-handoffs.json`) | Grok Build custom agent |
 
-Where handoffs go into the manifest, the visible prompt files carry no inline handoff sections, but the
-routing stays available to bridge layers and other runtime tooling. Goose emits one recipe per agent
+Where handoffs go into the manifest, the visible prompt files carry no inline handoff sections, but interop can
+still read the routing back. A framework marked "None" keeps only the `@agent` mentions in its agent text, so a
+team exported from it has no typed handoffs, and interop prints a notice that says so. Goose emits one recipe per agent
 plus a team brief at the repo-root `AGENTS.md` and a `.goosehints` integrator. `agents-md` writes the
 framework-neutral repo-root `AGENTS.md` read by many AI coding tools, plus per-specialist detail under
 `.agents/`; `--convert-from` and `--bridge-from` do not target it (interop does). The [feature-support matrix](cli-reference.md#feature-support-by-framework)

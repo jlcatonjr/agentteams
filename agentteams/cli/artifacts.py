@@ -1149,30 +1149,22 @@ def _run_refresh_index(manifest: dict, output_dir: Path, *, explicit_output: boo
 def _run_query_index(
     manifest: dict, output_dir: Path, query: str, k: int, strategy: str = "lexical"
 ) -> int:
-    """Query memory-index.json and print ranked hits. The index is never written: a stale one is reported, not rebuilt.
+    """Query the memory index and print ranked hits. Nothing is rebuilt: a stale index is reported.
+
+    A current ``local.db`` answers a lexical query (:mod:`agentteams.cli.local_db_commands`); otherwise
+    memory-index.json does, exactly as when there is no ``local.db``.
 
     The one write is opt-in: with ``memory_index_query_log: true`` in the brief, the query is appended to the
     self-ignoring local log (:mod:`agentteams.memory_index_query_log`).
 
     When this surface has no index, another surface's copy of the project is queried instead (baseAgent P6).
     """
-    from agentteams.memory_index_surfaces import index_surfaces
-    from agentteams.memory_index import index_staleness, query_index
+    from agentteams.cli.local_db_commands import query_local_db
 
     root = _memory_index_root(manifest, output_dir)
-    if not (output_dir / MEMORY_INDEX_REL_PATH).is_file():
-        others = index_surfaces(root)
-        if others:
-            print(f"  ℹ  No memory index at {output_dir / MEMORY_INDEX_REL_PATH}; querying "
-                  f"{others[0] / MEMORY_INDEX_REL_PATH}.", file=sys.stderr)
-            output_dir = others[0]
-    index = _read_memory_index(output_dir, cache=False)
-    reason = index_staleness(index, _memory_index_sources(manifest, output_dir), root=root, complete_sources=True)
-    if reason:
-        print(f"  !  The memory index is stale ({reason}), so results may miss recent changes. A query never "
-              "rebuilds it; run `agentteams --refresh-index` (it rebuilds every surface's copy).", file=sys.stderr)
-
-    hits = query_index(index, query, k=k, strategy=strategy)
+    hits = query_local_db(manifest, output_dir, query, k, strategy)
+    if hits is None:
+        hits = _query_json_index(manifest, output_dir, root, query, k, strategy)
     from agentteams.memory_index_query_log import maybe_record  # opt-in (brief), local, self-ignoring (R7)
     maybe_record(manifest, root, query, k=k, strategy=strategy, hits=hits)
     print(f"Query: {query!r}")
@@ -1189,6 +1181,30 @@ def _run_query_index(
             f"     snippet: {hit['snippet']}"
         )
     return 0
+
+
+def _query_json_index(
+    manifest: dict, output_dir: Path, root: Path, query: str, k: int, strategy: str
+) -> list[dict[str, Any]]:
+    """Hits from memory-index.json (this surface's, else another's), with a stderr notice when it is stale."""
+    from agentteams.memory_index_surfaces import index_surfaces
+    from agentteams.memory_index import index_staleness, query_index
+
+    if not (output_dir / MEMORY_INDEX_REL_PATH).is_file():
+        others = index_surfaces(root)
+        if others:
+            print(f"  ℹ  No memory index at {output_dir / MEMORY_INDEX_REL_PATH}; querying "
+                  f"{others[0] / MEMORY_INDEX_REL_PATH}.", file=sys.stderr)
+            output_dir = others[0]
+    index = _read_memory_index(output_dir, cache=False)
+    reason = index_staleness(index, _memory_index_sources(manifest, output_dir), root=root, complete_sources=True)
+    if reason:
+        print(f"  !  The memory index is stale ({reason}), so results may miss recent changes. A query never "
+              "rebuilds it; run `agentteams --refresh-index` (it rebuilds every surface's copy).", file=sys.stderr)
+
+    return query_index(index, query, k=k, strategy=strategy)
+
+
 def _write_memory_index(manifest: dict, output_dir: Path, *, report: bool = True) -> Path:
     """Emit the additive lexical memory index (F8).
 
@@ -1309,10 +1325,14 @@ def _run_agent_conformance_check(args: Any) -> int:
 def _run_retrieval_utility_modes(args: Any, manifest: dict, output_dir: Path) -> int | None:
     """Dispatch the memory-index and code-index utility modes (no template render).
 
-    Returns an exit code when one of ``--refresh-index`` / ``--query-index`` /
+    Returns an exit code when one of ``--hydrate-local-db`` / ``--refresh-index`` / ``--query-index`` /
     ``--refresh-code-index`` / ``--query-code`` ran, else ``None`` so the caller
     continues the normal generate/update flow.
     """
+    if getattr(args, "hydrate_local_db", False):
+        from agentteams.cli.local_db_commands import run_hydrate_local_db
+
+        return run_hydrate_local_db(manifest, output_dir, dry_run=bool(getattr(args, "dry_run", False)))
     if getattr(args, "refresh_index", False):
         try:
             return _run_refresh_index(manifest, output_dir, explicit_output=bool(getattr(args, "output", None)))

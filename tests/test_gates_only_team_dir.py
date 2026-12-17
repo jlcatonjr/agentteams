@@ -212,6 +212,43 @@ def test_a_main_team_halt_in_the_other_canonical_dir_binds(repo: Path, script: P
     assert cb.check_file_clearance(claude, "survey-s5", script)[0] is False
 
 
+@pytest.mark.parametrize("surface", [".agents/agents", ".agents", ".agentteams-wasm/agents"])
+def test_a_halt_in_a_team_dir_outside_carveouts_team_dirs_binds(repo: Path, script: Path, surface: str) -> None:
+    claude = _team(repo / ".claude" / "agents", build_log=True)
+    _decisions(claude, [(cb.clearance_action("survey-s5", script), "PASS")])
+    assert cb.check_file_clearance(claude, "survey-s5", script) == (True, "")
+    _decisions(_team(repo / surface, build_log=True), [("survey-s5", "HALT")])
+    assert cb.check_file_clearance(claude, "survey-s5", script)[0] is False
+
+
+@pytest.mark.parametrize("link", [".agents", ".agents/agents"])
+def test_a_linked_agents_dir_refuses_clearances_and_signed_verifies(repo: Path, script: Path, tmp_path: Path,
+                                                                    link: str) -> None:
+    from agentteams.cli import key_retirement as kr
+
+    claude = _team(repo / ".claude" / "agents", build_log=True)
+    _decisions(claude, [(cb.clearance_action("survey-s5", script), "PASS")])
+    (tmp_path / "elsewhere" / "agents").mkdir(parents=True)
+    (repo / link).parent.mkdir(parents=True, exist_ok=True)
+    os.symlink(tmp_path / "elsewhere", repo / link)
+    ok, reason = cb.check_file_clearance(claude, "survey-s5", script)
+    assert ok is False and "symbolic link" in reason
+    with pytest.raises(RuntimeError, match="symbolic link"):
+        kr.scan_dirs(claude)  # run on every Ed25519 key load
+
+
+def test_a_linked_skills_dir_changes_nothing(repo: Path, script: Path, tmp_path: Path) -> None:
+    from agentteams.cli import key_retirement as kr
+
+    claude = _team(repo / ".claude" / "agents", build_log=True)
+    _decisions(claude, [(cb.clearance_action("survey-s5", script), "PASS")])
+    (tmp_path / "skills").mkdir()
+    (repo / ".agents").mkdir()
+    os.symlink(tmp_path / "skills", repo / ".agents" / "skills")
+    assert cb.check_file_clearance(claude, "survey-s5", script) == (True, "")
+    assert claude in kr.scan_dirs(claude)
+
+
 def test_a_malformed_privilege_file_refuses(repo: Path, script: Path) -> None:
     gates = _gates(repo, script)
     (gates / "references" / "agent-privilege.json").write_text("[1, 2]")

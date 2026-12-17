@@ -25,6 +25,7 @@ from agentteams.cli.artifacts import (
 )
 from agentteams.cli.frozen_render import exempt_frozen
 from agentteams.cli.render_pipeline import _build_final_rendered, _make_content_matches
+from agentteams.handoff_sidecar import refresh_paths
 
 _SCRIPT_DIR = Path(__file__).resolve().parents[2]
 TEMPLATES_DIR = _SCRIPT_DIR / "agentteams" / "templates"
@@ -890,9 +891,7 @@ def _handle_check(
     live_refresh_files = {
         "references/security-vulnerability-watch.reference.md",
         "references/security-vulnerability-watch.json",
-    }
-    if adapter.handoff_delivery_mode() == "manifest":
-        live_refresh_files.add("references/runtime-handoffs.json")
+    } | refresh_paths(adapter)
 
     if sdreport is not None and drift.needs_content_comparison(sdreport):
         check_final = _build_final_rendered(manifest, adapter, project_name, filled_from=output_dir)

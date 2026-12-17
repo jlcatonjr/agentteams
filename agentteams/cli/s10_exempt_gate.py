@@ -51,7 +51,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from agentteams.cli import security_gate, toolchain_group
-from agentteams.cli.clearance_binding import canonical_team_dirs, lstat_or_none
+from agentteams.cli.clearance_binding import EXTRA_TEAM_DIRS, canonical_team_dirs, lstat_or_none
 from agentteams.cli.decision_log import _enforce_decision_signing
 from agentteams.cli.effect_classifier import EffectClassifierError, requires_operator_signature
 from agentteams.cli.exception_registry import (
@@ -82,8 +82,8 @@ S10_EXEMPT_TTL_DAYS = 90
 #: The project's canonical team dir, whose decisions log holds the operator's signed policy rows.
 CANONICAL_TEAM_DIR = team_agents_dir("copilot")
 
-#: Team dirs outside :data:`~agentteams.prompt_roots.TEAM_AGENT_GLOBS` (not prompt roots): agents-md, wasm.
-_OTHER_TEAM_DIRS: tuple[str, ...] = (".agents", ".agentteams-wasm/agents")
+#: Team dirs outside :data:`~agentteams.prompt_roots.TEAM_AGENT_GLOBS` (not prompt roots): Antigravity, agents-md, wasm.
+_OTHER_TEAM_DIRS: tuple[str, ...] = EXTRA_TEAM_DIRS
 
 
 def _project_root_of(team_dir: Path) -> Path | None:
