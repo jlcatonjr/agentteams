@@ -25,6 +25,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   content can never be claimed goes to `quarantine/`, and the next one is claimed.
 - `_coord_runtime` no longer raises `NameError` when it cannot remove a temporary file.
 
+### security (`--merge-pr` could merge some agent files without the operator prompt)
+
+- Under a signed integration-branch merge authorization, `--merge-pr` refuses a pull request that touches agent or
+  control files, so the operator is asked. Its list omitted Antigravity's `.agents/` and several other surfaces. The
+  other conditions, including a recorded `@security` PASS, always applied. Managed merge shares the check.
+  - Agent config directories now count at any depth, and as a bare name (a symlink or submodule): `.agents`, `.claude`,
+    `.codex`, `.goose`, `.grok`, `.gemini`, `.agentteams` and `.agentteams-wasm`.
+  - So do instruction and MCP files: `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`,
+    `.goosehints`, `.cursorrules` and `.mcp.json`.
+  - Also added: `.github/instructions/`, `.github/prompts/`, `.github/skills/`, `.github/copilot/`, `.github/mcp.json`,
+    the `sandbox/` launcher, the emitted Goose scripts, the capability-grant ledger and the proposal runner's state.
+
 ### fixed (Codex and Grok updates failed beside an older Goose-owned `AGENTS.md`)
 
 - The check that every authorization section ends within Antigravity's 24,000-byte read limit also failed
