@@ -268,6 +268,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fresh connection also finds it corrupt and no connection has it open. An earlier `local.db.corrupt` that is still a
   readable database is never replaced; hydration stops and asks you to move it.
 
+### Added (`--serve-mcp hub`: optional read-only MCP aggregate)
+
+- **`agentteams --serve-mcp hub` serves the recall tools and two read-only coordination tools from one process**
+  (`agentteams/mcp_servers/hub.py`): `query_index`, `query_code`, `coord_inbox` and `coord_verify_authority`, each
+  answered by the `recall` or `coord-read` handler. The tool list is an explicit allowlist, so every coord write tool,
+  `coord_wait`, `coord_read_pointer` and any tool added to either server later are refused. The hub writes nothing,
+  fixes its team at launch and refuses to start under the `exclusive` profile, or in multi-team mode without
+  `--allowed-teams`. It is opt-in: no catalogue entry, template or generated team refers to it.
+
 ### fixed (bus claim interruption handling and quarantine notification — #818)
 
 - `claim_specific_message` (`agentteams/_coord_bus.py`) now returns a claimed bus message to `new/` on any interruption (including `KeyboardInterrupt` or unexpected errors) via a `settled`/`finally` guard with `os.path.lexists`, preserves the original error if quarantine fails after moving the file, quarantines `RecursionError` payloads alongside `ValueError`, and refreshes notifications via `_coord_notify.refresh_quietly` after quarantining an unusable message. Also clarified retry-exhaustion wording in `docs_src/api-reference/coord-daemon.md` and `agentteams/_coord_fallback_runner.py`.
