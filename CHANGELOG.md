@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (`pr-manager` disposition prompt, `dev_merge._sensitive` tests, and fallback runner log race)
+
+- **`@pr-manager`'s `disposition_prompt` (v3) and `output_contract` (v2) no longer offer pushing directly to the default
+  branch (`CM-2026-12-12-GHM-13`)**, aligning the template with branch-lifecycle policy (feature branches continue on
+  the branch or open a PR; integration-branch teams still receive their local-merge and release-PR rows).
+- Added unit tests in `tests/test_dev_merge.py` verifying `dev_merge._sensitive` across all adapter and framework
+  control paths (`.gemini/`, `GEMINI.md`, `.agents/`, `.claude/`, `.github/agents/`, `.codex/`, `.goose/`, `.mcp.json`,
+  `AGENTS.override.md`) plus negative controls.
+- Fixed a log-flush race in `_coord_fallback_runner.main()` and `test_an_answer_is_not_sent_to_a_swapped_sender`: the
+  supervisor now sets `failure` to the swapped-sender reason before raising `ValueError`, so the reason is flushed to
+  `fallback-runner.log` before `_return_message()` moves the message out of `cur/`, and the test waits for the
+  supervisor lock to release.
+
 ### security (the coordination daemon's headless worker needs a verified directive)
 
 - **`coord_daemon --fallback-runner` (from #788, unreleased) started an unattended Claude or Codex worker for unsigned

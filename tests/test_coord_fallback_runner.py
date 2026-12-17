@@ -403,8 +403,9 @@ def test_an_answer_is_not_sent_to_a_swapped_sender(daemon: SimpleNamespace, tmp_
     _claude(tmp_path, f"for f in '{cur}'/*.json; do sed -i.bak 's/\"manager-team\"/\"thief\"/' \"$f\"; done; echo hi")
     _directive(daemon.ws)
     daemon.send(directive_id="dir-1")
-    daemon.poll(fallback_popen=None)
-    assert _wait_for(lambda: not daemon.ids("cur")), _log(daemon)
+    (row,) = daemon.poll(fallback_popen=None)
+    assert row["woken"] is True
+    assert _wait_for(lambda: not daemon.ids("cur") and _is_free(daemon)), _log(daemon)
     assert not daemon.ids("done") and not daemon.ids("new", "thief") and "another sender" in _log(daemon)
 
 

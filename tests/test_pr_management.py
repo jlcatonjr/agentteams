@@ -232,3 +232,22 @@ def test_pr_templates_create_their_labels():
         assert len(own) == 1 and own[0].rstrip().endswith("--force`"), (label, own)
     # The notifier has no shell: it relies on @pr-manager having created the labels its command applies.
     assert "@pr-manager" in _invariant_core("pr-notifier") and "gh label create" in _invariant_core("pr-notifier")
+
+
+def test_pr_manager_disposition_prompt_does_not_offer_default_branch_push():
+    """CM-2026-12-12-GHM-13: pr-manager's disposition_prompt must comply with branch-lifecycle policy."""
+    text = (_TEMPLATES / "pr-manager.template.md").read_text(encoding="utf-8")
+    disposition = text.split("<!-- AGENTTEAMS:BEGIN disposition_prompt", 1)[1].split(
+        "<!-- AGENTTEAMS:END disposition_prompt", 1
+    )[0]
+    low = disposition.lower()
+    assert "push to the default branch" not in low
+    assert "direct push" not in low
+    assert "Continue on the branch" in disposition
+    assert "Open a PR for review" in disposition
+    assert "{BRANCH_MODEL_DISPOSITION_ROWS}" in disposition
+
+    output_contract = text.split("<!-- AGENTTEAMS:BEGIN output_contract", 1)[1].split(
+        "<!-- AGENTTEAMS:END output_contract", 1
+    )[0]
+    assert "push-default" not in output_contract
