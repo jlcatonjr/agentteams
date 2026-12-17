@@ -717,7 +717,7 @@ Propagate each agent's <!\-\- AGENTTEAMS\-LEARNED \-\-> block between its copies
 .B \-\-apply
 With \-\-sync\-agent\-docs: write .github/agents, .goose/recipes and .codex/agents targets (.claude/agents targets are staged for review unless \-\-include\-claude). With \-\-branch\-cleanup / \-\-branch\-post\-merge: execute instead of a dry run.
 .TP
-.B \-\-include\-claude
+.B \-\-include\-claude, \-\-include
 With \-\-sync\-agent\-docs \-\-apply: also write .claude/agents targets after showing each diff and asking y/N. Refused unless stdin/stdout are a terminal and CLAUDECODE is unset (operator review; the unattended unit never passes this).
 .TP
 .B \-\-restore\-removed
