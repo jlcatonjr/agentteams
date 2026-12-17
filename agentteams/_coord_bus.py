@@ -357,15 +357,15 @@ def enqueue_message(
 
     if use_enc:
         enc_ver = 2 if any(envelope.get(f) for f in _V2_ROUTING_FIELDS) else 1
-        _coord_crypto.maybe_encrypt_envelope(
-            envelope,
-            subject=subject.strip(),
-            body=body.strip(),
-            recipient=clean_recipient,
-            sender=clean_sender,
-            enc_version=enc_ver,
-            encryption=enc_cfg,
+        enc_block = _coord_crypto.maybe_encrypt_envelope(
+            envelope, subject=subject.strip(), body=body.strip(),
+            recipient=clean_recipient, sender=clean_sender, enc_version=enc_ver, encryption=enc_cfg,
         )
+        if enc_block is not None:
+            envelope["enc_version"] = enc_ver
+            envelope["subject"] = "[encrypted]"
+            envelope.pop("body", None)
+            envelope["encryption"] = enc_block
 
     new_path = dirs["new"] / f"{msg_id}.json"
     _write_private_json_atomic(dirs["tmp"], new_path, envelope)

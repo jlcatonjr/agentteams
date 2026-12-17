@@ -154,14 +154,14 @@ def _warn_optional_plaintext_fallback(channel: str, recipient: str, exc: BaseExc
 def maybe_encrypt_envelope(
     envelope: dict[str, Any], *, subject: str, body: str, recipient: str, sender: str,
     enc_version: int, encryption: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Encrypt a Maildir bus *envelope* in place when ``encrypt_bus`` is enabled (warns on optional fallback)."""
+) -> dict[str, Any] | None:
+    """Return an encryption block for a Maildir bus *envelope*, or ``None`` on off/optional fallback."""
     cfg = normalize_encryption_config(encryption)
     if cfg["mode"] not in ("optional", "required") or not cfg["encrypt_bus"]:
-        return envelope
+        return None
     secret_bytes = json.dumps({"subject": subject, "body": body}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     try:
-        enc_block = encrypt_payload(
+        return encrypt_payload(
             secret_bytes, keyring_dir=cfg["keyring_dir"], recipient=recipient, header=envelope,
             kem=cfg["kem"], aead=cfg["aead"], sender=sender, sign=(cfg["mode"] == "required"), enc_version=enc_version,
         )
@@ -169,10 +169,7 @@ def maybe_encrypt_envelope(
         if cfg["mode"] == "required":
             raise
         _warn_optional_plaintext_fallback("bus envelope", recipient, exc)
-        return envelope
-    envelope["enc_version"], envelope["subject"], envelope["encryption"] = enc_version, "[encrypted]", enc_block
-    envelope.pop("body", None)
-    return envelope
+        return None
 
 
 def decrypt_claimed_if_needed(
