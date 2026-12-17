@@ -8,10 +8,13 @@ Provides atomic ``0o600`` ``O_NOFOLLOW`` persistence and resolution for:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 from pathlib import Path
 from typing import Any
+
+_LOG = logging.getLogger(__name__)
 
 AGY_RUNTIME_FILENAME = ".agy-runtime.json"
 TEAM_PROJECTS_FILENAME = "team-projects.json"
