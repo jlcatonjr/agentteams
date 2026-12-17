@@ -513,7 +513,7 @@ def drain_workspace_outbox(
 
 def _arrival_ts(path: Path, envelope: dict[str, Any]) -> float:
     """When a message arrived: its file's mtime, or for a ``bus.db`` row (PR-5b: no file at its path) its ``ts``."""
-    if _coord_backend.selected_backend_name() != "bus-db" or path.exists():
+    if not _coord_backend.bus_db_primary_selected() or path.exists():
         return path.stat().st_mtime
     return _dt.datetime.fromisoformat(str(envelope.get("ts") or "")).timestamp()
 

@@ -836,11 +836,6 @@ def _build_parser() -> argparse.ArgumentParser:
     p_bd.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Maildir bus directory")
     p_bd.add_argument("--team", default=None, help="Compare only this team_id")
     p_bd.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
-    p_ex = sub.add_parser("export-maildir", help="Rollback from bus-db: write pending and claimed bus.db messages "
-                          "back to Maildir (ciphertext unchanged); exit 1 on a conflict")
-    p_ex.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Maildir bus directory")
-    p_ex.add_argument("--team", default=None, help="Export only this team_id")
-    p_ex.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
 
     p_disp = sub.add_parser("dispatch", help="Opt-in Maildir dispatcher for sleeping repos (fail-closed)")
     p_disp.add_argument("--team", required=True, help="Recipient team_id")
@@ -949,10 +944,6 @@ def main(argv: list[str] | None = None) -> int:
             return int(dispatch_fleet_command(args) or 0)
         elif args.command == "backend-diff":
             return _coord_dual.run_backend_diff_cli(args.bus_dir, team=args.team, as_json=args.as_json)
-        elif args.command == "export-maildir":
-            from agentteams._bus_db_transfer import run_export_maildir_cli
-
-            return run_export_maildir_cli(args.bus_dir, team=args.team, as_json=args.as_json)
         elif args.command == "dispatch":
             res = dispatch_next(
                 args.bus_dir,

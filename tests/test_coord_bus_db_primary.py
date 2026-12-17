@@ -1,4 +1,8 @@
-"""Phase 2 PR-5b: ``bus.db`` as the opt-in primary store (``AGENTTEAMS_COORD_BACKEND=bus-db``).
+"""Phase 2 PR-5b: ``bus.db`` as the primary store (``AGENTTEAMS_COORD_BACKEND=bus-db``), built but refused until PR-5c.
+
+Every test here runs as if PR-5c had made ``bus-db`` selectable: the autouse fixture empties
+``_coord_backend._NOT_ENABLED`` (test only; no variable or flag does this). The refusal itself, and
+that ``maildir`` and ``dual`` are untouched, are tested in ``test_coord_backend_seam.py``.
 
 Covers backend parity (the same scenario gives the same envelopes on ``maildir``, ``dual`` and
 ``bus-db``), encrypted ack replies (C6), the drain of peers' Maildir deliveries, the rollback
@@ -32,6 +36,7 @@ _STORE_ONLY = ("claimed_path", "path", "deduplicated", "content_authority", "lea
 def _plain_profile(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AGENTTEAMS_COORD_EXCLUSIVE", raising=False)
     monkeypatch.delenv("AGENTTEAMS_COORD_BACKEND", raising=False)
+    monkeypatch.setattr(_coord_backend, "_NOT_ENABLED", {})  # test only: stands in for PR-5c
 
 
 @pytest.fixture
@@ -473,23 +478,26 @@ def test_mcp_tools_work_in_bus_db_mode(store: Path, monkeypatch: pytest.MonkeyPa
         conn.close()
 
 
-def test_export_maildir_cli_surfaces(store: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
+def test_export_runner_and_enqueue_cli(store: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
     from agentteams import coord
     from agentteams.cli.app import main as agentteams_main
 
     make = _maker(store, "bus-db", monkeypatch)
     task = make("beta").enqueue(recipient="alpha", subject="s", body="b")
-    monkeypatch.setattr(coord, "DEFAULT_BUS_DIR", store / "bus")
-    assert agentteams_main(["--coord-export-maildir", "--team-id", "alpha", "--json"]) == 0
+    assert _bus_db_transfer.run_export_maildir_cli(store / "bus", team="alpha", as_json=True) == 0
     assert json.loads(capsys.readouterr().out)["written"] == 1
-    assert coord.main(["export-maildir", "--bus-dir", str(store / "bus")]) == 0
+    assert _bus_db_transfer.run_export_maildir_cli(store / "bus", team=None, as_json=False) == 0
     assert "0 written, 0 updated, 1 unchanged" in capsys.readouterr().out
     assert (store / "bus" / "alpha" / "new" / f"{task['id']}.json").is_file()
     assert coord.main(["enqueue", "--bus-dir", str(store / "bus"), "--from", "beta", "--to", "alpha",
                        "--subject", "s", "--body", "b"]) == 0
     assert json.loads(capsys.readouterr().out)["store"] == "bus.db"
     monkeypatch.setenv("AGENTTEAMS_COORD_EXCLUSIVE", "1")
-    assert coord.main(["export-maildir", "--bus-dir", str(store / "bus")]) == 2
+    assert _bus_db_transfer.run_export_maildir_cli(store / "bus", team=None, as_json=False) == 2
+    with pytest.raises(SystemExit):  # no command until PR-5c (see the module docstring of _bus_db_transfer)
+        coord.main(["export-maildir"])
+    with pytest.raises(SystemExit):
+        agentteams_main(["--coord-export-maildir"])
 
 
 # ---------------------------------------------------------------------------
@@ -547,16 +555,31 @@ def test_the_daemon_worker_claims_a_bus_db_row(store: Path, monkeypatch: pytest.
 
 
 def test_a_real_worker_answers_through_bus_db(store: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import time
+    """The supervisor runs in this process (its own process would not see the test-only stand-in for PR-5c)."""
+    import io
+    import signal
+    import sys
+    from types import SimpleNamespace
+
+    import agentteams._coord_fallback_runner as fr
 
     bus, ws, msg = _worker_setup(store, monkeypatch, "cat >/dev/null; echo the report")
-    (row,) = _poll_worker_rows(bus, ws, None)
+    jobs: list[dict[str, Any]] = []
+
+    def popen(argv: list[str], **kw: Any) -> Any:
+        jobs.append(json.loads(kw["stdin"].read()))
+        return SimpleNamespace(pid=4242)
+
+    (row,) = _poll_worker_rows(bus, ws, popen)
     assert row["woken"] is True
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({**jobs[0], "locks": []})))
+    on_term = signal.getsignal(signal.SIGTERM)
+    try:
+        assert fr.main() == 0
+    finally:
+        signal.signal(signal.SIGTERM, on_term)
     alpha = _coord_backend.get_backend(bus, "alpha")
-    end = time.monotonic() + 30
-    while alpha.get(msg, "done") is None and time.monotonic() < end:
-        time.sleep(0.05)
-    assert alpha.get(msg, "done") is not None, (bus / "alpha" / "fallback-runner.log").read_text(errors="replace")
+    assert alpha.get(msg, "done") is not None
     (reply,) = [e for _p, e in _coord_backend.get_backend(bus, "manager-team").read_bucket("new")]
     assert reply["in_reply_to"] == msg and "the report" in reply["body"] and reply["from"] == "alpha"
     assert not list((bus / "alpha" / "new").glob("*.json")) and not list((bus / "alpha" / "cur").glob("*.json"))

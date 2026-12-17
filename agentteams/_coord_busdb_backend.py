@@ -1,7 +1,8 @@
 """_coord_busdb_backend.py — the ``bus-db`` coordination backend (Phase 2, PR-5b).
 
 ``AGENTTEAMS_COORD_BACKEND=bus-db`` makes ``bus.db`` (beside the Maildir bus, so
-``~/.agentteams/bus.db``) the primary store. It is opt-in; the default stays ``maildir``.
+``~/.agentteams/bus.db``) the primary store. It is built but not selectable until PR-5c (see
+:mod:`agentteams._coord_backend`); the default stays ``maildir``.
 :class:`BusDbBackend` offers every method :class:`agentteams._coord_backend.MaildirBackend` has,
 with the same arguments and the same meaning:
 

@@ -213,7 +213,8 @@ def hook_check(
 
         for item in items:
             src: Path | dict[str, Any]
-            if item["source"] == "bus" and bus_dir is not None and not Path(item["path"]).is_file():
+            if (item["source"] == "bus" and bus_dir is not None and _coord_backend.bus_db_primary_selected()
+                    and not Path(item["path"]).is_file()):
                 src = _coord_backend.get_backend(bus_dir, team).get(str(item["id"]), "new") or {}  # PR-5b: a row
             elif item["source"] == "bus":
                 src = _coord_bus._read_bus_json(Path(item["path"]))
@@ -425,6 +426,8 @@ def _inbox_dir_snapshot(
     team: str | None,
 ) -> tuple[tuple[str, int, int, int], ...]:
     """Return a lightweight stat-only snapshot catching directory mutations AND in-place ``.events.jsonl`` appends."""
+    from agentteams import _coord_backend
+
     snap: list[tuple[str, int, int, int]] = []
     targets: list[tuple[Path, bool]] = []
     if coord_dir is not None:
@@ -432,7 +435,8 @@ def _inbox_dir_snapshot(
         targets.append((coord_dir, False))
     if bus_dir is not None and team is not None:
         targets.append((bus_dir / team / "new", False))
-        targets.append((bus_dir / ".notify" / f"{team}.json", False))  # PR-5b: the watermark moves with bus.db
+        if _coord_backend.bus_db_primary_selected():  # PR-5b: a bus.db write changes only the watermark
+            targets.append((bus_dir / ".notify" / f"{team}.json", False))
     for d, track_children in targets:
         try:
             st = d.stat()

@@ -166,11 +166,6 @@ def _main_dispatch(
         from agentteams._coord_dual import run_backend_diff_cli
         return run_backend_diff_cli(_coord.DEFAULT_BUS_DIR, team=getattr(args, "team_id", None),
                                     as_json=bool(getattr(args, "json", False)))
-    if getattr(args, "coord_export_maildir", False):
-        from agentteams import coord as _coord
-        from agentteams._bus_db_transfer import run_export_maildir_cli
-        return run_export_maildir_cli(_coord.DEFAULT_BUS_DIR, team=getattr(args, "team_id", None),
-                                      as_json=bool(getattr(args, "json", False)))
     if getattr(args, "coord_dashboard", False):
         from agentteams import coord_dashboard as _coord_dashboard
         tf = Path(args.team_roots_file) if getattr(args, "team_roots_file", None) else None

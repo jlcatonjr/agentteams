@@ -237,14 +237,17 @@ def _refresh_watermark(conn: sqlite3.Connection, notify_dir: Path | None, team: 
     The commit comes first so a hook that wakes on the watermark never finds a message that a
     rolled-back transaction removed again. Call it once, after the last write of the operation. The
     lock, the growing ``seq`` and the failure handling are the Maildir ones, in ``_coord_notify``.
-    When *notify_dir* is a bus's ``.notify`` folder, the count also takes in that bus's Maildir
-    ``new/`` (distinct ids), so both stores write one combined count (PR-5b).
+    When ``bus.db`` is the primary store (``bus-db``, not selectable until PR-5c) and *notify_dir*
+    is a bus's ``.notify`` folder, the count also takes in that bus's Maildir ``new/`` (distinct
+    ids), so both stores write one combined count. A ``dual`` mirror counts its own rows, as before.
     """
     if notify_dir is None:
         return
     if conn.in_transaction:
         conn.commit()
-    bus_dir = _coord_notify.bus_dir_of(notify_dir)
+    from agentteams._coord_backend import bus_db_primary_selected
+
+    bus_dir = _coord_notify.bus_dir_of(notify_dir) if bus_db_primary_selected() else None
 
     def pending() -> int:
         sql = "SELECT id FROM bus_messages WHERE recipient = ? AND state = 'new'"

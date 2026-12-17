@@ -14,9 +14,11 @@ Every caller that stores, moves or reads bus envelopes goes through this module:
 
 Selection: ``AGENTTEAMS_COORD_BACKEND=maildir|dual|bus-db``, default ``maildir``. ``dual``
 (PR-3) returns :class:`agentteams._coord_dual.DualBackend`: Maildir stays the source of truth and
-every write is mirrored to ``bus.db``. ``bus-db`` (PR-5b, opt-in) returns :class:`BusDbBackend` on
-``bus.db`` beside the bus, with the bus's notify folder; the daemon drains peers' Maildir ``new/``
-into it (:mod:`agentteams._bus_db_transfer`).
+every write is mirrored to ``bus.db``. ``bus-db`` is built (PR-5b: :class:`BusDbBackend` on
+``bus.db`` beside the bus, with the bus's notify folder, and the daemon's drain of peers' Maildir
+``new/`` in :mod:`agentteams._bus_db_transfer`) but not selectable until PR-5c routes the daemon's
+direct Maildir readers through this seam; until then selecting it raises
+:class:`BackendNotEnabledError`, and every ``bus-db`` path is unreachable.
 
 C1: the sender of every envelope a backend writes is its bound team, never caller input.
 """
@@ -36,7 +38,7 @@ BACKEND_ENV = "AGENTTEAMS_COORD_BACKEND"
 EXCLUSIVE_ENV = "AGENTTEAMS_COORD_EXCLUSIVE"
 BACKEND_NAMES: tuple[str, ...] = ("maildir", "dual", "bus-db")
 DEFAULT_BACKEND = "maildir"
-_NOT_ENABLED: dict[str, str] = {}
+_NOT_ENABLED: dict[str, str] = {"bus-db": "PR-5c"}
 _BUCKETS: tuple[str, ...] = ("new", "cur", "done", "dlq")
 
 
@@ -76,19 +78,40 @@ def selected_backend_name(environ: Mapping[str, str] | None = None) -> str:
         ``"maildir"``, ``"dual"`` or ``"bus-db"``.
 
     Raises:
-        BackendNotEnabledError: For a backend listed in ``_NOT_ENABLED`` (none since PR-5b).
+        BackendNotEnabledError: For a backend listed in ``_NOT_ENABLED`` (``bus-db`` until PR-5c).
         ValueError: For any other value.
     """
     env = os.environ if environ is None else environ
     name = (env.get(BACKEND_ENV) or DEFAULT_BACKEND).strip().lower()
     if name in _NOT_ENABLED:
         raise BackendNotEnabledError(
-            f"{BACKEND_ENV}={name!r} is not enabled until {_NOT_ENABLED[name]} "
-            f"(bus-db as primary); unset it or use 'maildir' or 'dual'"
+            f"{BACKEND_ENV}={name!r} is not selectable yet, because the daemon's --runner dispatch, idle "
+            f"wake-ups and turn-count dead-letter, the fleet status, the dashboard and the stale watchdog "
+            f"still read only Maildir and would miss its messages until {_NOT_ENABLED[name]}; "
+            f"unset it or use 'maildir' or 'dual'."
         )
     if name not in BACKEND_NAMES:
         raise ValueError(f"{BACKEND_ENV} must be one of {', '.join(BACKEND_NAMES)}; got {name!r}")
     return name
+
+
+def bus_db_primary_selected(environ: Mapping[str, str] | None = None) -> bool:
+    """Return True only when ``bus-db`` is both named and selectable: the gate of every ``bus-db``-only path.
+
+    Never raises, so a hot path (a watermark refresh, the daemon tick) can ask it. While ``bus-db``
+    is in ``_NOT_ENABLED`` it is always False, whatever the environment says.
+
+    Args:
+        environ: Environment to read; defaults to :data:`os.environ`.
+
+    Returns:
+        Whether ``bus.db`` is this process's primary store.
+
+    Raises:
+        Nothing.
+    """
+    env = os.environ if environ is None else environ
+    return (env.get(BACKEND_ENV) or "").strip().lower() == "bus-db" and "bus-db" not in _NOT_ENABLED
 
 
 def get_backend(bus_dir: Path, team: str, *, environ: Mapping[str, str] | None = None) -> "CoordBackend":
@@ -600,7 +623,7 @@ def inbox_pairs(bus_dir: Path, team: str, *, environ: Mapping[str, str] | None =
 
     new_dir = MaildirBackend.bucket_dir(bus_dir, team, "new")
     maildir = [(p, _coord_bus._read_bus_json(p)) for p in MaildirBackend.list_envelope_paths(new_dir, include_symlinks=True)]
-    if selected_backend_name(environ) != "bus-db":
+    if not bus_db_primary_selected(environ):
         return maildir
     rows = get_backend(bus_dir, team, environ=environ).read_bucket("new")
     stored = {p.stem for p, _ in rows}
@@ -636,6 +659,7 @@ __all__ = [
     "CoordBackend",
     "ExclusiveProfileError",
     "MaildirBackend",
+    "bus_db_primary_selected",
     "get_backend",
     "inbox_pairs",
     "is_exclusive_profile",

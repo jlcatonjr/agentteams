@@ -6,9 +6,10 @@ by default). The leading dot keeps it out of every bus-team listing. It holds, p
 - ``<team>.json``: the watermark ``{"pending":N,"seq":N}``. Counts
   only, never a subject (C2). Rewritten after every write that changes the team's ``new/``
   bucket (enqueue, claim, ack, nack, expire, reclaim, quarantine), always *after* the Maildir
-  rename (and, in ``dual`` mode, after the ``bus.db`` mirror commit). ``pending`` is one combined
-  count for both stores (PR-5b): the distinct ids pending in Maildir ``new/`` or in ``bus.db``, so a
-  ``dual`` mirror is not counted twice and a message waiting in either store keeps it above 0.
+  rename (and, in ``dual`` mode, after the ``bus.db`` mirror commit). Each store counts its own
+  ``new/``. Only when ``bus.db`` is the primary store (``bus-db``, not selectable until PR-5c) is
+  ``pending`` one combined count: the distinct ids pending in Maildir ``new/`` or in ``bus.db``, so
+  an undrained peer delivery keeps it above 0.
 - ``<team>.hook-seen``: the watermark ``seq`` the last full ``hook-check`` saw with nothing
   pending. Its mtime is set to the moment that check started.
 
@@ -222,10 +223,12 @@ def _bus_db_pending_ids(bus_dir: Path, team: str) -> set[str]:
 
 
 def refresh_maildir_watermark(bus_dir: Path, team: str) -> Path:
-    """Recount *team*'s pending messages in both stores and rewrite its watermark (see :func:`refresh_watermark`).
+    """Recount *team*'s pending messages and rewrite its watermark (see :func:`refresh_watermark`).
 
-    The count is the distinct ids in Maildir ``new/`` and in ``bus.db`` beside the bus (when one
-    exists and the profile is not ``exclusive``), the same combined count the ``bus.db`` writer uses.
+    The count is Maildir ``new/``. Only when ``bus.db`` is the primary store
+    (:func:`agentteams._coord_backend.bus_db_primary_selected`) does it also take in the ids pending
+    in ``bus.db`` beside the bus (distinct ids; not under ``exclusive``), the same combined count the
+    ``bus.db`` writer then uses. In ``maildir`` and ``dual`` modes it never opens ``bus.db``.
 
     Args:
         bus_dir: Maildir bus root.
@@ -242,7 +245,11 @@ def refresh_maildir_watermark(bus_dir: Path, team: str) -> Path:
     """
     from agentteams._coord_team_discovery import validate_team_slug
 
+    from agentteams._coord_backend import bus_db_primary_selected
+
     clean = validate_team_slug(team, "team")
+    if not bus_db_primary_selected():
+        return refresh_watermark(notify_dir_for(bus_dir), clean, lambda: len(maildir_pending_ids(bus_dir, clean)))
     return refresh_watermark(
         notify_dir_for(bus_dir), clean,
         lambda: len(maildir_pending_ids(bus_dir, clean) | _bus_db_pending_ids(bus_dir, clean)),
@@ -296,17 +303,37 @@ def refresh_counted_quietly(notify_dir: Path, team: str, count: Callable[[], int
 
 
 def _refresh_failed(notify_dir: Path, team: str, exc: BaseException) -> None:
-    """Log a failed refresh and remove the watermark, whose count is now wrong."""
+    """Log a failed refresh and remove the watermark, whose count is now wrong.
+
+    The file is removed only through a verified folder: the ancestors pass C3, the folder is opened
+    without following a symlink and must be ours, and the unlink is relative to that open folder. A
+    folder that fails a check keeps its file; a hook that finds a stale count still runs the full
+    check once ``seq`` moves or a newer file appears.
+    """
     from agentteams._coord_team_discovery import validate_team_slug
+    from agentteams._local_db import UnsafeDatabasePathError, _check_owned, verify_ancestors
 
     _LOG.warning("notify watermark for %s not refreshed (hooks fall back to the full check): %s: %s",
                  team, type(exc).__name__, exc)
     try:
-        os.unlink(notify_dir / f"{validate_team_slug(team, 'team')}.json")  # unlink never follows a symlink
+        name = f"{validate_team_slug(team, 'team')}.json"
+        verify_ancestors(notify_dir.parent)  # C3: never delete through a folder that was not checked
+        dir_fd = os.open(notify_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except FileNotFoundError:
         return
-    except _NOTIFY_ERRORS as exc:
-        _LOG.warning("stale notify watermark for %s could not be removed: %s", team, exc)
+    except _NOTIFY_ERRORS as err:  # UnsafeDatabasePathError is a ValueError
+        _LOG.warning("stale notify watermark for %s not removed: its folder failed a check: %s",
+                     team, type(err).__name__)
+        return
+    try:
+        _check_owned(os.fstat(dir_fd), notify_dir)
+        os.unlink(name, dir_fd=dir_fd)  # relative to the verified folder; unlink never follows the last link
+    except FileNotFoundError:
+        return
+    except (UnsafeDatabasePathError, *_NOTIFY_ERRORS) as err:
+        _LOG.warning("stale notify watermark for %s could not be removed: %s", team, type(err).__name__)
+    finally:
+        os.close(dir_fd)
 
 
 def mark_hook_seen(bus_dir: Path, team: str, seq: int, *, started_at: float) -> Path:

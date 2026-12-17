@@ -1,14 +1,18 @@
 """_bus_db_transfer.py — moving messages between ``bus.db`` and the Maildir bus (Phase 2, PR-5b).
 
 With ``AGENTTEAMS_COORD_BACKEND=bus-db`` the primary store is ``bus.db``, but peers that still run
-``maildir`` deliver to Maildir ``new/``. This module carries messages across:
+``maildir`` deliver to Maildir ``new/``. This module carries messages across. ``bus-db`` is not
+selectable until PR-5c, so for now :func:`drain_tick` is a no-op and nothing calls the export:
 
 - :func:`drain_tick` is the daemon's tick in ``bus-db`` mode: each served team's Maildir ``new/``
   is drained into ``bus.db`` (:func:`agentteams._bus_db_ops.drain_maildir_to_bus_db`: every field,
   crash-safe, no duplicates). The daemon's first tick is the drain at startup.
-- :func:`export_maildir` is the rollback (``coord export-maildir``): every pending and claimed
-  ``bus.db`` message is written back as a Maildir envelope, ciphertext unchanged. It only reads
-  ``bus.db``, and running it twice changes nothing the second time.
+- :func:`export_maildir` is the rollback: every pending and claimed ``bus.db`` message is written
+  back as a Maildir envelope, ciphertext unchanged. It only reads ``bus.db``, and running it twice
+  changes nothing the second time. Its command (:func:`run_export_maildir_cli`) is wired up with
+  PR-5c: until a ``bus.db`` can be the primary store there is nothing to roll back, and on a
+  ``dual`` mirror, where Maildir is authoritative, it would overwrite a Maildir file that differs
+  from the mirror with the mirror's copy.
 - :func:`quarantine_row` takes a pending row out of delivery into Maildir ``quarantine/``.
 - :func:`maildir_envelope` is the Maildir form of a row (the keys ``_coord_bus`` writes).
 
@@ -27,7 +31,7 @@ import sys
 from pathlib import Path
 from typing import Any, Mapping
 
-from agentteams._coord_backend import ExclusiveProfileError, is_exclusive_profile, selected_backend_name
+from agentteams._coord_backend import ExclusiveProfileError, bus_db_primary_selected, is_exclusive_profile
 
 _LOG = logging.getLogger(__name__)
 #: Errors one team's drain may raise; logged and reported, so the daemon keeps running.
@@ -136,7 +140,7 @@ def drain_tick(bus_dir: Path, teams: list[str], *, environ: Mapping[str, str] | 
 
     out: list[dict[str, Any]] = []
     try:
-        if selected_backend_name(environ) != "bus-db":
+        if not bus_db_primary_selected(environ):  # always so while bus-db is refused (until PR-5c)
             return out
         _refuse_exclusive(environ)
     except (ValueError, PermissionError) as exc:

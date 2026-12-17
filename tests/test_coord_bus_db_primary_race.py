@@ -1,4 +1,4 @@
-"""Phase 2 PR-5b: processes racing on a ``bus-db`` primary store.
+"""Phase 2 PR-5b: processes racing on a ``bus-db`` primary store (as if PR-5c had made it selectable).
 
 Maildir peers deliver to ``new/`` while ``bus-db`` senders enqueue straight into ``bus.db``, two
 drainers move the Maildir deliveries across, and two consumers claim and ack. Every message must be
@@ -27,6 +27,7 @@ _PRODUCER = """
 import json, sys, time
 from pathlib import Path
 from agentteams import _coord_backend, _coord_bus
+_coord_backend._NOT_ENABLED.clear()  # test only: stands in for PR-5c
 bus, go, kind, name, n = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4], int(sys.argv[5])
 while not go.exists():
     time.sleep(0.001)
@@ -42,7 +43,8 @@ print(json.dumps(ids))
 _DRAINER = """
 import sys, time
 from pathlib import Path
-from agentteams import _bus_db, _coord_notify
+from agentteams import _bus_db, _coord_backend, _coord_notify
+_coord_backend._NOT_ENABLED.clear()  # test only: stands in for PR-5c
 bus, go, stop = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
 while not go.exists():
     time.sleep(0.001)
@@ -58,6 +60,7 @@ _CONSUMER = """
 import json, sys, time
 from pathlib import Path
 from agentteams import _coord_backend
+_coord_backend._NOT_ENABLED.clear()  # test only: stands in for PR-5c
 bus, go, stop, inst = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4]
 while not go.exists():
     time.sleep(0.001)
@@ -86,6 +89,7 @@ def test_enqueue_drain_claim_and_ack_race_without_loss_or_duplicates(
 ) -> None:
     monkeypatch.delenv("AGENTTEAMS_COORD_EXCLUSIVE", raising=False)
     monkeypatch.setenv("AGENTTEAMS_COORD_BACKEND", "bus-db")
+    monkeypatch.setattr(_coord_backend, "_NOT_ENABLED", {})  # test only: stands in for PR-5c
     store = Path(os.path.realpath(tmp_path)) / "store"
     store.mkdir(mode=0o700)
     bus, go, stop = store / "bus", store / "go", store / "stop"
