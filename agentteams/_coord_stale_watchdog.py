@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from agentteams import _coord_bus, _coord_threads
-from agentteams._coord_backend import MaildirBackend, get_backend
+from agentteams._coord_backend import get_backend, pending_pairs
 
 _LOG = logging.getLogger(__name__)
 
@@ -147,8 +147,8 @@ def _read_provider_sessions(bus_dir: Path, team: str) -> list[dict[str, Any]]:
 
 
 def _has_open_watchdog_reminder(bus_dir: Path, team: str, subject: str) -> bool:
-    """Return True if ``<bus_dir>/<team>/new/`` already holds an unclaimed ``coord-watchdog`` reminder for *subject*."""
-    for _path, env in MaildirBackend(bus_dir, team).read_bucket("new"):
+    """Return True if *team*'s pending queue already holds an unclaimed ``coord-watchdog`` reminder for *subject*."""
+    for _path, env in pending_pairs(bus_dir, team):
         if str(env.get("from") or "") == "coord-watchdog" and str(env.get("subject") or "") == subject:
             return True
     return False
@@ -381,14 +381,10 @@ def sweep_stale_sessions(
             results.append(res)
 
         # 3. Aging messages across new/ and cur/ (all providers)
+        backend = get_backend(bus_dir, team)
         for bucket in ("new", "cur"):
-            bdir = MaildirBackend.bucket_dir(bus_dir, team, bucket)
-            for mpath in MaildirBackend.list_envelope_paths(bdir):
-                try:
-                    env = _coord_bus._read_bus_json(mpath)
-                except (OSError, ValueError) as exc:
-                    _LOG.debug("skipping unreadable envelope during stale sweep %s: %s", mpath, exc)
-                    continue
+            pairs = pending_pairs(bus_dir, team) if bucket == "new" else backend.read_bucket(bucket)
+            for mpath, env in pairs:
                 if str(env.get("from") or "") == "coord-watchdog":
                     continue
                 if env.get("is_ack_reply") is True and env.get("status") != "blocked":

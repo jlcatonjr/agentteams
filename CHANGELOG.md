@@ -6,6 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (`AGENTTEAMS_COORD_BACKEND=bus-db` opt-in primary store enabled; all 6 coordination readers routed through backend)
+
+- **Opt-in `AGENTTEAMS_COORD_BACKEND=bus-db` is now selectable** (default remains `maildir`): removed `"bus-db"` from
+  `_NOT_ENABLED` in `agentteams/_coord_backend.py` and removed the temporary PR-5b limitation warning in
+  `agentteams/_bus_db_transfer.py`.
+- **Routed all six remaining Maildir-only readers through `CoordBackend`**:
+  - Daemon `--runner` dispatch (`agentteams/_coord_dispatch.py`, `agentteams/coord_daemon.py`)
+  - Idle wake-ups (`agentteams/coord_daemon.py`)
+  - Turn-count dead-letter via `backend.dead_letter` (`agentteams/_bus_db_ops.py`, `agentteams/_coord_backend.py`,
+    `agentteams/_coord_busdb_backend.py`, `agentteams/_coord_dual.py`, `agentteams/coord_daemon.py`)
+  - Fleet status & `watch_inbox` (`agentteams/_coord_fleet.py`)
+  - Fleet Queue Dashboard (`agentteams/coord_dashboard.py`)
+  - Stale-session watchdog (`agentteams/_coord_stale_watchdog.py`)
+- **Re-exposed `export-maildir` rollback CLI**: `python -m agentteams.coord export-maildir` and
+  `agentteams --coord-export-maildir` (`agentteams/_bus_db_transfer.py`, `agentteams/coord.py`,
+  `agentteams/cli/parser.py`, `agentteams/cli/app.py`, `docs_src/cli-reference.md`, `agentteams.1`).
+
 ### fixed (`--doctor` catches broken agent stubs; sync refuses to overwrite real bodies with a hub stub)
 
 - **`--doctor` now fails when an agent file is a broken bridge stub** — pointing to itself, to a missing file, to a path
@@ -13,6 +30,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is a stub rather than real instructions (`agentteams/_agent_stub_check.py`, `agentteams/doctor.py`).
 - **Pinned sync (`--sync` and `--sync-init`) now refuses before writing** when any canonical hub agent body is a stub
   that would overwrite a real (non-stub) agent file on disk (`agentteams/multi_sync.py`).
+
+### fixed (`pr-manager` disposition prompt, `dev_merge._sensitive` tests, and fallback runner log race)
+
+- **`@pr-manager`'s `disposition_prompt` (v3) and `output_contract` (v2) no longer offer pushing directly to the default
+  branch (`CM-2026-12-12-GHM-13`)**, aligning the template with branch-lifecycle policy (feature branches continue on
+  the branch or open a PR; integration-branch teams still receive their local-merge and release-PR rows).
+- Added unit tests in `tests/test_dev_merge.py` verifying `dev_merge._sensitive` across all adapter and framework
+  control paths (`.gemini/`, `GEMINI.md`, `.agents/`, `.claude/`, `.github/agents/`, `.codex/`, `.goose/`, `.mcp.json`,
+  `AGENTS.override.md`) plus negative controls.
+- Fixed a log-flush race in `_coord_fallback_runner.main()` and `test_an_answer_is_not_sent_to_a_swapped_sender`: the
+  supervisor now sets `failure` to the swapped-sender reason before raising `ValueError`, so the reason is flushed to
+  `fallback-runner.log` before `_return_message()` moves the message out of `cur/`, and the test waits for the
+  supervisor lock to release.
 
 ### security (the coordination daemon's headless worker needs a verified directive)
 
@@ -29,8 +59,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** `verify_handoff_authority` refuses a directive when the ledger's hash chain is broken or its id
   occurs more than once. An unreadable ledger is refused instead of raising an error. With `--runner`, the daemon
   quarantines a message it refuses for these reasons.
-- A bus claim that fails partway, such as on a full disk, returns the message instead of stranding it. A message whose
-  content can never be claimed goes to `quarantine/`, and the next one is claimed.
+- A bus claim that fails partway, such as on a full disk or during directory `fsync` in `claim_specific_message`,
+  returns the message to `new/` instead of stranding it in `cur/`. A message whose content can never be claimed goes to
+  `quarantine/`, and the next one is claimed.
 - `_coord_runtime` no longer raises `NameError` when it cannot remove a temporary file.
 
 ### security (`--merge-pr` could merge some agent files without the operator prompt)

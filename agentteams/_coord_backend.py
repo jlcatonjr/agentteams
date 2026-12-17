@@ -14,11 +14,9 @@ Every caller that stores, moves or reads bus envelopes goes through this module:
 
 Selection: ``AGENTTEAMS_COORD_BACKEND=maildir|dual|bus-db``, default ``maildir``. ``dual``
 (PR-3) returns :class:`agentteams._coord_dual.DualBackend`: Maildir stays the source of truth and
-every write is mirrored to ``bus.db``. ``bus-db`` is built (PR-5b: :class:`BusDbBackend` on
+every write is mirrored to ``bus.db``. ``bus-db`` (PR-5b/PR-5c) returns :class:`BusDbBackend` on
 ``bus.db`` beside the bus, with the bus's notify folder, and the daemon's drain of peers' Maildir
-``new/`` in :mod:`agentteams._bus_db_transfer`) but not selectable until PR-5c routes the daemon's
-direct Maildir readers through this seam; until then selecting it raises
-:class:`BackendNotEnabledError`, and every ``bus-db`` path is unreachable.
+``new/`` in :mod:`agentteams._bus_db_transfer`. All six coordination readers route through this seam.
 
 C1: the sender of every envelope a backend writes is its bound team, never caller input.
 """
@@ -38,7 +36,7 @@ BACKEND_ENV = "AGENTTEAMS_COORD_BACKEND"
 EXCLUSIVE_ENV = "AGENTTEAMS_COORD_EXCLUSIVE"
 BACKEND_NAMES: tuple[str, ...] = ("maildir", "dual", "bus-db")
 DEFAULT_BACKEND = "maildir"
-_NOT_ENABLED: dict[str, str] = {"bus-db": "PR-5c"}
+_NOT_ENABLED: dict[str, str] = {}
 _BUCKETS: tuple[str, ...] = ("new", "cur", "done", "dlq")
 
 
@@ -78,7 +76,7 @@ def selected_backend_name(environ: Mapping[str, str] | None = None) -> str:
         ``"maildir"``, ``"dual"`` or ``"bus-db"``.
 
     Raises:
-        BackendNotEnabledError: For a backend listed in ``_NOT_ENABLED`` (``bus-db`` until PR-5c).
+        BackendNotEnabledError: For a backend listed in ``_NOT_ENABLED``.
         ValueError: For any other value.
     """
     env = os.environ if environ is None else environ
@@ -98,8 +96,8 @@ def selected_backend_name(environ: Mapping[str, str] | None = None) -> str:
 def bus_db_primary_selected(environ: Mapping[str, str] | None = None) -> bool:
     """Return True only when ``bus-db`` is both named and selectable: the gate of every ``bus-db``-only path.
 
-    Never raises, so a hot path (a watermark refresh, the daemon tick) can ask it. While ``bus-db``
-    is in ``_NOT_ENABLED`` it is always False, whatever the environment says.
+    Never raises, so a hot path (a watermark refresh, the daemon tick) can ask it. Returns False
+    unless ``AGENTTEAMS_COORD_BACKEND=bus-db`` and ``bus-db`` is not gated in ``_NOT_ENABLED``.
 
     Args:
         environ: Environment to read; defaults to :data:`os.environ`.
@@ -249,6 +247,9 @@ class CoordBackend(Protocol):
 
     def reclaim(self, *, max_attempts: int = 3, now: _dt.datetime | None = None) -> dict[str, Any]:
         """Return expired leases to the queue (dead-letter past *max_attempts*) and expire TTLs."""
+
+    def dead_letter(self, msg_path: Path, *, reason: str) -> dict[str, Any] | None:
+        """Move a pending ``new`` message to ``dlq`` and bounce it to its sender when routable."""
 
     def inbox(self) -> list[dict[str, Any]]:
         """Return every readable pending (``new``) envelope."""
@@ -523,6 +524,23 @@ class MaildirBackend(_WaitMixin):
         self._notify(self.team)
         return dest
 
+    def dead_letter(self, msg_path: Path, *, reason: str) -> dict[str, Any] | None:
+        """Move a pending ``new/`` envelope to ``dlq/`` and enqueue a loop-proof bounce to its sender."""
+        from agentteams import _coord_bus
+
+        new_dir = self.bucket_dir(self.bus_dir, self.team, "new")
+        if msg_path.is_symlink() or msg_path.parent.resolve() != new_dir.resolve() or not msg_path.is_file():
+            raise ValueError(f"msg_path must be a non-symlink file inside {new_dir}")
+        envelope = _coord_bus._read_bus_json(msg_path)
+        dlq_dir = self.bucket_dir(self.bus_dir, self.team, "dlq")
+        dlq_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.replace(str(msg_path), str(dlq_dir / msg_path.name))
+        bounce = _coord_bus._maybe_enqueue_dlq_bounce(
+            self.bus_dir, team=self.team, payload=envelope, reason=reason,
+        )
+        self._notify(self.team, str(bounce["bounced_to"]) if bounce else "")
+        return bounce
+
     def get(self, msg_id: str, bucket: str) -> dict[str, Any] | None:
         """Return ``<bucket>/<msg_id>.json`` for the bound team, or None when absent.
 
@@ -630,6 +648,28 @@ def inbox_pairs(bus_dir: Path, team: str, *, environ: Mapping[str, str] | None =
     return rows + [(p, env) for p, env in maildir if p.stem not in stored]
 
 
+def pending_pairs(bus_dir: Path, team: str, *, environ: Mapping[str, str] | None = None) -> list[tuple[Path, dict[str, Any]]]:
+    """Fault-tolerant pending ``(path, envelope)`` pairs for readers (fleet, dashboard, stale watchdog).
+
+    Skips unreadable envelopes (via ``read_bucket("new")``). In ``bus-db`` mode, merges ``bus.db``
+    ``new`` rows with any undrained peer Maildir ``new/`` envelopes, deduplicated by message id.
+
+    Args:
+        bus_dir: Maildir bus root.
+        team: Team slug.
+        environ: Environment to read; defaults to :data:`os.environ`.
+
+    Returns:
+        ``(path, envelope)`` pairs.
+    """
+    rows = get_backend(bus_dir, team, environ=environ).read_bucket("new")
+    if not bus_db_primary_selected(environ):
+        return rows
+    stored = {p.stem for p, _ in rows}
+    maildir = MaildirBackend(bus_dir, team).read_bucket("new")
+    return rows + [(p, env) for p, env in maildir if p.stem not in stored]
+
+
 def __getattr__(name: str) -> Any:
     """Lazily re-export :class:`agentteams._coord_busdb_backend.BusDbBackend` (it imports this module).
 
@@ -663,6 +703,7 @@ __all__ = [
     "get_backend",
     "inbox_pairs",
     "is_exclusive_profile",
+    "pending_pairs",
     "selected_backend_name",
     "write_ack_receipt",
 ]

@@ -1,18 +1,15 @@
 """_bus_db_transfer.py — moving messages between ``bus.db`` and the Maildir bus (Phase 2, PR-5b).
 
 With ``AGENTTEAMS_COORD_BACKEND=bus-db`` the primary store is ``bus.db``, but peers that still run
-``maildir`` deliver to Maildir ``new/``. This module carries messages across. ``bus-db`` is not
-selectable until PR-5c, so for now :func:`drain_tick` is a no-op and nothing calls the export:
+``maildir`` deliver to Maildir ``new/``. This module carries messages across:
 
 - :func:`drain_tick` is the daemon's tick in ``bus-db`` mode: each served team's Maildir ``new/``
   is drained into ``bus.db`` (:func:`agentteams._bus_db_ops.drain_maildir_to_bus_db`: every field,
   crash-safe, no duplicates). The daemon's first tick is the drain at startup.
 - :func:`export_maildir` is the rollback: every pending and claimed ``bus.db`` message is written
   back as a Maildir envelope, ciphertext unchanged. It only reads ``bus.db``, and running it twice
-  changes nothing the second time. Its command (:func:`run_export_maildir_cli`) is wired up with
-  PR-5c: until a ``bus.db`` can be the primary store there is nothing to roll back, and on a
-  ``dual`` mirror, where Maildir is authoritative, it would overwrite a Maildir file that differs
-  from the mirror with the mirror's copy.
+  changes nothing the second time. Its command (:func:`run_export_maildir_cli`) is exposed as
+  ``python -m agentteams.coord export-maildir`` and ``agentteams --coord-export-maildir``.
 - :func:`quarantine_row` takes a pending row out of delivery into Maildir ``quarantine/``.
 - :func:`maildir_envelope` is the Maildir form of a row (the keys ``_coord_bus`` writes).
 
@@ -36,7 +33,6 @@ from agentteams._coord_backend import ExclusiveProfileError, bus_db_primary_sele
 _LOG = logging.getLogger(__name__)
 #: Errors one team's drain may raise; logged and reported, so the daemon keeps running.
 _TICK_ERRORS: tuple[type[BaseException], ...] = (OSError, ValueError, sqlite3.Error)
-_WARNED: list[bool] = []  # the once-per-process notice that some daemon paths do not see bus.db messages
 
 
 def maildir_envelope(row: sqlite3.Row) -> dict[str, Any]:
@@ -140,16 +136,11 @@ def drain_tick(bus_dir: Path, teams: list[str], *, environ: Mapping[str, str] | 
 
     out: list[dict[str, Any]] = []
     try:
-        if not bus_db_primary_selected(environ):  # always so while bus-db is refused (until PR-5c)
+        if not bus_db_primary_selected(environ):
             return out
         _refuse_exclusive(environ)
     except (ValueError, PermissionError) as exc:
         return [{"team": "", "action": "drain-maildir-error", "reason": f"{type(exc).__name__}: {exc}"}]
-    if teams and not _WARNED:
-        _WARNED.append(True)
-        _LOG.warning("AGENTTEAMS_COORD_BACKEND=bus-db: the daemon drains, reclaims, expires and purges bus.db and "
-                     "its --fallback-runner worker serves it, but --runner dispatch, idle wakeups and the "
-                     "turn-count dead-letter do not yet see bus.db messages")
     for team in teams:
         try:
             if not (bus_dir / team).is_symlink():
@@ -268,4 +259,18 @@ def run_export_maildir_cli(bus_dir: Path, *, team: str | None, as_json: bool) ->
     return 1 if report["conflicts"] else 0
 
 
-__all__ = ["drain_tick", "export_maildir", "maildir_envelope", "quarantine_row", "run_export_maildir_cli"]
+def register_export_subparser(sub: Any, default_bus_dir: Path) -> None:
+    """Register the ``export-maildir`` subcommand on ``python -m agentteams.coord``'s subparsers."""
+    p_ex = sub.add_parser(
+        "export-maildir",
+        help="Export pending/claimed bus.db messages back to Maildir (rollback from bus-db); exit 1 on conflict",
+    )
+    p_ex.add_argument("--bus-dir", type=Path, default=default_bus_dir, help="Maildir bus directory")
+    p_ex.add_argument("--team", default=None, help="Export only this team_id")
+    p_ex.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
+
+
+__all__ = [
+    "drain_tick", "export_maildir", "maildir_envelope", "quarantine_row",
+    "register_export_subparser", "run_export_maildir_cli",
+]

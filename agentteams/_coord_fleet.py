@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import datetime as _dt
+import logging
 import time
 from pathlib import Path
 from typing import Any
@@ -12,8 +14,10 @@ from agentteams._coord_team_discovery import (
     load_team_roots_file,
     validate_team_slug,
 )
-from agentteams._coord_backend import MaildirBackend
+from agentteams._coord_backend import MaildirBackend, bus_db_primary_selected, get_backend, pending_pairs
 from agentteams.coord_daemon import read_heartbeat
+
+_LOG = logging.getLogger(__name__)
 
 
 def watch_inbox(
@@ -35,7 +39,10 @@ def watch_inbox(
     sleep_s = max(0.05, float(poll_interval))
 
     while True:
-        pending = MaildirBackend.list_envelope_paths(new_dir)
+        if bus_db_primary_selected():
+            pending = [p for p, _ in pending_pairs(bus_dir, clean_team)]
+        else:
+            pending = MaildirBackend.list_envelope_paths(new_dir)
         if pending:
             return {
                 "changed": True,
@@ -79,24 +86,49 @@ def fleet_status(
         except ValueError:
             team_roots = {}
 
+    use_bus_db = bus_db_primary_selected()
     bus_teams: set[str] = set()
     if bus_dir.is_dir() and not bus_dir.is_symlink():
         for entry in sorted(bus_dir.iterdir()):
             if entry.is_dir() and not entry.is_symlink() and not entry.name.startswith("."):
                 bus_teams.add(entry.name)
+    if use_bus_db:
+        from agentteams._bus_db_ops import list_bus_db_teams
+
+        bus_teams |= list_bus_db_teams(bus_dir)
 
     all_teams = sorted(bus_teams | set(team_roots.keys()))
     rows: list[dict[str, Any]] = []
     for team in all_teams:
-        new_files = MaildirBackend.list_envelope_paths(MaildirBackend.bucket_dir(bus_dir, team, "new"))
-        cur_files = MaildirBackend.list_envelope_paths(MaildirBackend.bucket_dir(bus_dir, team, "cur"))
-        dlq_files = MaildirBackend.list_envelope_paths(MaildirBackend.bucket_dir(bus_dir, team, "dlq"))
-        quar_files = MaildirBackend.list_envelope_paths(MaildirBackend.bucket_dir(bus_dir, team, "quarantine"))
         oldest_age: float | None = None
-        if new_files:
-            mtimes = [p.stat().st_mtime for p in new_files if p.exists()]
-            if mtimes:
-                oldest_age = max(0.0, current_ts - min(mtimes))
+        if use_bus_db:
+            backend = get_backend(bus_dir, team)
+            new_pairs = pending_pairs(bus_dir, team)
+            new_count = len(new_pairs)
+            cur_count = len(backend.read_bucket("cur"))
+            dlq_count = len(backend.read_bucket("dlq"))
+            quar_count = len(MaildirBackend.list_envelope_paths(MaildirBackend.bucket_dir(bus_dir, team, "quarantine")))
+            arrivals: list[float] = []
+            for p, env in new_pairs:
+                try:
+                    if p.exists():
+                        arrivals.append(p.stat().st_mtime)
+                    else:
+                        arrivals.append(_dt.datetime.fromisoformat(str(env.get("ts") or "")).timestamp())
+                except (OSError, ValueError) as exc:
+                    _LOG.debug("fleet_status: skipping unreadable timestamp for %s: %s", p.name, exc)
+            if arrivals:
+                oldest_age = max(0.0, current_ts - min(arrivals))
+        else:
+            new_files = MaildirBackend.list_envelope_paths(MaildirBackend.bucket_dir(bus_dir, team, "new"))
+            cur_files = MaildirBackend.list_envelope_paths(MaildirBackend.bucket_dir(bus_dir, team, "cur"))
+            dlq_files = MaildirBackend.list_envelope_paths(MaildirBackend.bucket_dir(bus_dir, team, "dlq"))
+            quar_files = MaildirBackend.list_envelope_paths(MaildirBackend.bucket_dir(bus_dir, team, "quarantine"))
+            new_count, cur_count, dlq_count, quar_count = len(new_files), len(cur_files), len(dlq_files), len(quar_files)
+            if new_files:
+                mtimes = [p.stat().st_mtime for p in new_files if p.exists()]
+                if mtimes:
+                    oldest_age = max(0.0, current_ts - min(mtimes))
 
         root = team_roots.get(team)
         if root is None:
@@ -116,11 +148,11 @@ def fleet_status(
 
         rows.append({
             "team": team,
-            "new_count": len(new_files),
+            "new_count": new_count,
             "oldest_age_seconds": round(oldest_age, 1) if oldest_age is not None else None,
-            "cur_count": len(cur_files),
-            "dlq_count": len(dlq_files),
-            "quarantine_count": len(quar_files),
+            "cur_count": cur_count,
+            "dlq_count": dlq_count,
+            "quarantine_count": quar_count,
             "descriptor_health": health,
         })
 
