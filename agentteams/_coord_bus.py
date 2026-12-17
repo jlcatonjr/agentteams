@@ -472,10 +472,10 @@ def claim_specific_message(
         os.replace(msg_path, cur_path)
     except FileNotFoundError:
         return None
-    _fsync_dir(dirs["new"])
-    _fsync_dir(dirs["cur"])
     settled = False
     try:
+        _fsync_dir(dirs["new"])
+        _fsync_dir(dirs["cur"])
         payload = _read_bus_json(cur_path)
         payload["claimed_at"] = coord._utc_now_iso()
         payload["lease_seconds"] = int(lease_seconds)
