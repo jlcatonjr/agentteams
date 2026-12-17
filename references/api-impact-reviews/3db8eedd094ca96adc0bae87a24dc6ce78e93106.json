@@ -1,0 +1,8 @@
+{
+  "patch_id": "3db8eedd094ca96adc0bae87a24dc6ce78e93106",
+  "commit": "2a028506b818ea7a8bed1fdeb08035a010996d07",
+  "subject": "fix(local-db): hydrate safely while others use the database",
+  "impact": "1 modules added, 4 symbols added, 3 symbols removed, 3 symbols changed",
+  "note": "SQLite lock-loss fix, two commits. secure_connect and open_local_db gain keyword-only wal=True; the default keeps the old behaviour. is_wal_mode is new. purge_quarantine, quarantine_database and quarantine_path moved from _local_db to the new private module _local_db_quarantine; their only caller, _local_db_index, is updated. _bus_db uses secure_connect unchanged. All are private modules: no CLI flag or stable API changed.",
+  "recorded_at": "2026-12-17T03:24:11Z"
+}
