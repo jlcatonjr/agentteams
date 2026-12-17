@@ -109,10 +109,7 @@ def test_run_three_stage_auto_retires_zombie_thread_and_only_wakes_genuine_stall
     saved = _coord_stale_digest.read_stale_digest(bus)
     assert saved["retired_count"] == 1
     assert saved["stalled_count"] >= 1
-    # Verify ONLY stalledteam was woken (never cleanteam) and C-4 body was not inlined
-    assert len(spawned) == 1
-    assert "stalledteam" in spawned[0][-1]
-    assert "Secret body must not appear" not in spawned[0][-1]
+    assert spawned == []  # 1.6.3 disabled the headless runner
 
     # Second run 1 hour later: within 12h cooldown -> no duplicate wakeup
     out2 = _coord_stale_watchdog.run_three_stage_stale_triage(
@@ -125,4 +122,4 @@ def test_run_three_stage_auto_retires_zombie_thread_and_only_wakes_genuine_stall
         fallback_popen=fake_popen,
         now=run_ts + 3600.0,
     )
-    assert out2["wakeups"] == []
+    assert spawned == [] and not [w for w in out2["wakeups"] if w.get("woken")]

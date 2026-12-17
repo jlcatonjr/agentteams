@@ -12,6 +12,13 @@ Security patch release on the `release/1.6` line (GHSA-f53f-mvp6-6vjx). It also 
 
 **Affected releases:** 1.2.0 to 1.6.2; the advisory in `SECURITY.md` gives the range for each item. **Upgrade:** `pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.6.3"`, then follow "What may need action" below.
 
+### security (the coordination daemon's headless worker is disabled)
+
+- **`coord_daemon --fallback-runner`, new in 1.6.2, started an unattended Claude or Codex worker for unsigned bus
+  messages.** It is off by default. 1.6.3 disables it: the flag is accepted, ignored and reported on stderr, and
+  `--emit-launchd-plist` no longer writes it. Remove it from any launchd job that has it. A version limited to messages
+  with a verified directive is planned for 1.7.0.
+
 ### security (HALTs and governance for Antigravity, agents-md and wasm teams)
 
 - **HALTs in Antigravity, agents-md and wasm team directories are no longer missed.** The lists of generated team directories left out Antigravity's `.agents/agents`, so the S-10 exemption, deprecation and toolchain-group gates, the merge and toolchain verbs and `--check-clearance` ignored a HALT recorded there when they ran from another team. `--check-clearance` also left out `.agents` and `.agentteams-wasm/agents`. One list, `clearance_binding.EXTRA_TEAM_DIRS`, now feeds both scans, and a test checks it against every framework adapter. Outside a git checkout, `--check-clearance` still reads only its own directory. Branch cleanup, sandbox relaxation and `--reconcile-apply` still read only the log of the team they run from.
