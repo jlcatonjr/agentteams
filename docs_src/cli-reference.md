@@ -1409,7 +1409,7 @@ ledger was truncated, or it was rewritten without the key.
 
 ### `--serve-mcp`
 
-`--serve-mcp {recall,gitread,knowledge}` runs one of agentteams' first-party, read-only MCP servers over stdio for
+`--serve-mcp {recall,gitread,knowledge,hub}` runs one of agentteams' first-party, read-only MCP servers over stdio for
 `--project` (else the current directory). An MCP client launches it from the team's catalogue entry
 (`agentteams-recall`, `agentteams-gitread`, `agentteams-knowledge`); you do not run it by hand.
 - **`recall`:** `query_index` and `query_code` over the existing memory and code indexes. It never refreshes a
@@ -1422,8 +1422,13 @@ ledger was truncated, or it was rewritten without the key.
 - **`knowledge`:** `knowledge_report`, the [`--knowledge-refresh`](#-knowledge-refresh) report as a tool, for the
   `session-end` (default) or `manual` event. It lets an agent in any framework ask where its notes have gone
   stale while the session is live. It never regenerates the topology graph.
+- **`hub`:** optional. One server with exactly four tools: `query_index`, `query_code`, `coord_inbox` and
+  `coord_verify_authority`, each answered by the `recall` or `coord-read` handler. It is in no catalogue entry and
+  no generated team; add it to an MCP client yourself. The team is fixed at launch (`AGENTTEAMS_COORD_TEAM`, else
+  the brief's `team_id`). `--multi-team` works as with `coord-read`, except that the hub also requires
+  `--allowed-teams` with it. It exits 2 under the `exclusive` profile (`AGENTTEAMS_COORD_EXCLUSIVE=1`).
 
-All three hold no key, write nothing and open no network connection. See `references/non-orchestrator-mcp.reference.md`
+None of them holds a key, writes anything or opens a network connection. See `references/non-orchestrator-mcp.reference.md`
 (the catalogue).
 
 ### `--mcp-need-report`
