@@ -377,7 +377,7 @@ class TestCopilotCLIAdapter:
         assert self.adapter.vscode_tasks_rel_path() is None
 
     def test_handoff_delivery_mode(self):
-        assert self.adapter.handoff_delivery_mode() == "manifest"
+        assert self.adapter.handoff_delivery_mode() == "none"
 
     def test_get_file_extension(self):
         """P1 (2026-08-15): converged onto VS Code's `.agent.md` surface — current upstream
@@ -474,7 +474,7 @@ class TestClaudeAdapter:
         assert self.adapter.vscode_tasks_rel_path() == "../../.vscode/tasks.json"
 
     def test_handoff_delivery_mode(self):
-        assert self.adapter.handoff_delivery_mode() == "manifest"
+        assert self.adapter.handoff_delivery_mode() == "none"
 
     def test_get_file_extension(self):
         assert self.adapter.get_file_extension("agent") == ".md"

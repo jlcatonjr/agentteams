@@ -68,6 +68,6 @@ Raises:
 Converting an existing team to Goose emits one recipe per agent under `.goose/recipes/*.yaml`, plus the repo-root `AGENTS.md` + `.goosehints`, a capabilities reference, and `scripts/goose-run-resilient.py`. The orchestrator's `sub_recipes` delegation is reconstructed from each agent's handoffs:
 
 - **`copilot-vscode` sources** keep handoffs inline in their agent files, so delegation wires fully (identical to a native `--framework goose` generation).
-- **`claude` / `copilot-cli` sources** strip handoffs at their own generation (handoffs live in `references/runtime-handoffs.json`), so they currently convert to valid but **flat (un-delegated)** recipes. Recovering that delegation from the sidecar is planned (see the handoff-recovery work).
+- **`claude`, `copilot-cli` and `antigravity` sources** carry no handoffs, so they convert to valid but **flat (un-delegated)** recipes, and `ConvertResult.notices` gets a `[HANDOFFS]` line saying so ([`handoff_sidecar.convert_loss_notices`](handoff-sidecar.md)).
 
 `convert_team` synthesizes the team roster into `manifest["output_files"]` so the Goose adapter's `_team_slugs` can resolve delegation targets.

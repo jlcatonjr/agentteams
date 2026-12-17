@@ -167,7 +167,7 @@ Describe how the framework receives handoff semantics.
 - `manifest` strips inline handoff syntax from the visible prompt and, when extracted handoffs exist, preserves routing metadata in `references/runtime-handoffs.json`.
 - `none` means no handoff delivery mechanism is emitted.
 
-**Default implementation:** `"native"` when `supports_handoffs()` is `True`, otherwise `"none"`. `ClaudeAdapter`, `CopilotCLIAdapter`, and `AgentsMdAdapter` override this to return `"manifest"` explicitly (`CodexAdapter` overrides it back to `"native"`: its handoffs travel inside each custom agent's `developer_instructions`), since they strip inline handoffs but still preserve extracted routing metadata.
+**Default implementation:** `"native"` when `supports_handoffs()` is `True`, otherwise `"none"`. `AgentsMdAdapter`, `GrokAdapter` and `WasmAdapter` return `"manifest"`: they strip inline handoffs but keep the routing metadata. `ClaudeAdapter`, `CopilotCLIAdapter` and `AntigravityAdapter` return `"none"`. `CodexAdapter` returns `"native"`: its handoffs travel inside each custom agent's `developer_instructions`. See [`handoff_sidecar`](handoff-sidecar.md).
 
 **Returns:** `str`
 
@@ -255,15 +255,14 @@ Adapter for Copilot CLI.
 
 - **framework_id:** `'copilot-cli'`
 - **Output format:** Plain `.md` system prompts
-- **Handoffs:** Runtime manifest when handoffs are present (`references/runtime-handoffs.json`)
+- **Handoffs:** None (`handoff_delivery_mode()` is `none`)
 - **Agents dir:** `<project>/.github/copilot/`
 
-Strips YAML front matter and inline handoff blocks to produce plain Markdown system prompts compatible with the Copilot CLI, while preserving extracted handoff metadata in `references/runtime-handoffs.json` when any handoffs are present.
+Strips YAML front matter and inline handoff blocks to produce plain Markdown system prompts compatible with the Copilot CLI. Handoffs are not written anywhere.
 
 **Current behavior notes:**
 
-- Handoff extraction happens before stripping so routing metadata can be persisted for runtime use.
-- `handoff_delivery_mode()` is `manifest`, meaning routing metadata is delivered via `references/runtime-handoffs.json` rather than inline YAML.
+- `handoff_delivery_mode()` is `none`: routing metadata is not written.
 
 ---
 
@@ -280,14 +279,14 @@ Adapter for Claude Projects.
 
 - **framework_id:** `'claude'`
 - **Output format:** Claude front matter `.md` (`CLAUDE.md`-compatible)
-- **Handoffs:** Runtime manifest when handoffs are present (`references/runtime-handoffs.json`)
+- **Handoffs:** None (`handoff_delivery_mode()` is `none`)
 - **Agents dir:** `<project>/.claude/agents/`
 
-Strips VS Code YAML and inline handoff blocks, then injects Claude-compatible front matter and preserves Markdown body content. Extracted handoff metadata is emitted separately in `references/runtime-handoffs.json` when any handoffs are present.
+Strips VS Code YAML and inline handoff blocks, then injects Claude-compatible front matter and preserves Markdown body content. Handoffs are not written anywhere.
 
 **Current behavior notes:**
 
-- Uses manifest-based handoff delivery (`references/runtime-handoffs.json`) for routing semantics.
+- `handoff_delivery_mode()` is `none`: routing metadata is not written.
 - Performs framework-specific output shaping while preserving rendered prompt body intent.
 
 ---
@@ -417,7 +416,7 @@ Adapter for xAI Grok Build (the `grok` CLI). Subclasses `ClaudeAdapter`, because
   - Agent files: `.grok/agents/<slug>.md`, with YAML front matter `name`, `description`, `tools`, an optional `disallowedTools`, then `injectDefaultTools: false` and `mcpInheritance: none`, then the body with handoffs removed.
   - Instructions: the shared repo-root `AGENTS.md`, with a Grok ownership notice and a fenced `grok_runtime` block.
   - Builder: `.grok/agents/team-builder.md`, from `builder/team-builder-grok.template.md`.
-- **Handoffs:** `manifest` (inherited from Claude; `references/runtime-handoffs.json`).
+- **Handoffs:** `manifest` (set on `GrokAdapter`, not inherited from Claude; `references/runtime-handoffs.json`).
 - **Agents dir:** `<project>/.grok/agents/` (`normalize_output_path` appends it to a project-root `--output`).
 - **Skills:** `.grok/skills/<slug>/SKILL.md`.
 

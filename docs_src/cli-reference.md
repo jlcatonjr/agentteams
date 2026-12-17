@@ -14,7 +14,7 @@ agentteams [--description PATH] [--project PATH] [--framework NAME]
            [--bridge-check] [--bridge-refresh] [--bridge-merge] [--bridge-no-skills]
            [--dry-run] [--json] [--overwrite] [--merge] [--yes]
            [--no-scan] [--cost-routing] [--update] [--prune] [--adopt-orphans] [--adopt-only SLUG[,SLUG...]] [--migrate-decision-log] [--check]
-           [--refresh-index] [--agent-check] [--window-hours H] [--force]
+           [--refresh-index] [--hydrate-local-db] [--agent-check] [--window-hours H] [--force]
            [--query-index TEXT] [--query-k N] [--query-strategy {lexical,vector}]
            [--refresh-code-index] [--query-code TEXT] [--code-query-k N]
            [--code-query-strategy {lexical,vector}] [--code-kind {local,api,doc,all}]
@@ -64,8 +64,8 @@ Target agent framework. Choices: `copilot-vscode` (default), `copilot-cli`, `cla
 | Value | Format | Description |
 |-------|--------|-------------|
 | `copilot-vscode` | `.agent.md` with YAML front matter | VS Code Copilot agents with full handoff support |
-| `copilot-cli` | `.agent.md` with YAML front matter (same shape as `copilot-vscode` since the P1 convergence 2026-08-15) | Copilot CLI custom agents; handoff sections/keys stripped (VS-Code-desktop-only), preserved in `references/runtime-handoffs.json` when present |
-| `claude` | Claude front matter `.md` | Claude Projects; output includes `CLAUDE.md` instructions and preserves handoffs in `references/runtime-handoffs.json` when present |
+| `copilot-cli` | `.agent.md` with YAML front matter (same shape as `copilot-vscode` since the P1 convergence 2026-08-15) | Copilot CLI custom agents; handoff sections/keys stripped (VS-Code-desktop-only) |
+| `claude` | Claude front matter `.md` | Claude Projects; output includes `CLAUDE.md` instructions; handoffs are not written |
 | `goose` **(beta)** | Recipe YAML (`.goose/recipes/*.yaml`) | Block / AAIF Goose recipes; orchestrator delegates via `sub_recipes`, deeper edges become `summon` `load(...)`; team brief written to repo-root `AGENTS.md` + `.goosehints`. Handoffs are encoded natively in the recipes (no `runtime-handoffs.json` sidecar). **Beta** — see the feature-support matrix below |
 | `agents-md` | Plain `.md` | Cross-tool **AGENTS.md** standard (AAIF / Linux Foundation). Emits a single framework-neutral repo-root `AGENTS.md` — the canonical file read by ~10 tools (Continue, Cursor, Cline, Codex, Zed, Aider, …) — plus per-specialist detail under `.agents/`. Routing preserved in `references/runtime-handoffs.json`. Not a convert target; a bridge writes only its pair-dir artifacts (no `AGENTS.md`); the CAI interop path supports it as a target (best-effort: its rendered output carries no front matter). |
 | `codex` | TOML `.toml` | OpenAI Codex CLI. Emits Codex custom agents as `.codex/agents/<slug>.toml` (`name`, `description`, `developer_instructions`, `sandbox_mode = "read-only"` for read-only roles; `model` / `model_reasoning_effort` only when the brief's `agent_runtime` sets them; no provider or approval keys). The repo-root `AGENTS.md` is written only when absent or already Codex-generated; a shared or project-owned one is skipped with a notice. Under `write_policy: "orchestrator-only"`, a goose-generated `AGENTS.md` gets only the `codex_write_policy` block (the top-level session's "Write Policy: You Are the Orchestrator" section), and goose's re-render keeps it; a hand-written one is never written, and the block goes to `.codex/examples/AGENTS.codex-write-policy-block.md` with a notice. `config.toml` MCP server emission is opt-in via `--target-host-features codex:mcp` (see [`codex_mcp_emit`](api-reference/codex-mcp-emit.md)). Same convert and bridge posture as `agents-md`. |
@@ -73,7 +73,7 @@ Target agent framework. Choices: `copilot-vscode` (default), `copilot-cli`, `cla
 | `wasm` **(beta)** | Strict front matter `.md` | agentteams' own WASM agent runtime (no vendor CLI). Emits `.agentteams-wasm/agents/<slug>.md` (`name`, `description`, `tools` in the runtime vocabulary, `model` = a tier, `delegates`), `.agentteams-wasm/TEAM.md`, `grants.json`, `runtime.json` and `README.md`, and hashes them into the control-plane lock `.agentteams/wasm-team.lock.json`. The framework choice turns WASM confinement on (reason `framework`); an explicit `--wasm-sandbox off` or `wasm_sandbox.enabled: false` refuses. Run an agent with `--run-wasm-agent`. Generate-only. See [WASM agent runtime](wasm-agent-runtime.md). |
 | `canonical` | Exploded CAI directory | Durable on-disk canonical format (`team.cai.json` + `agents/<slug>.md` + `skills/<slug>/SKILL.md` + `references/**`), default `<project>/.agentteams/canonical/`. Interop-only: there is no generate/convert/bridge path for it. |
 
-`references/runtime-handoffs.json` is a framework-neutral sidecar manifest emitted when extracted handoffs exist for frameworks that do not keep inline VS Code handoff syntax in the final agent file.
+`references/runtime-handoffs.json` is a framework-neutral sidecar manifest of the extracted handoffs. Only `agents-md`, `grok` and `wasm` emit it. `copilot-vscode`, `goose` and `codex` keep handoffs in the agent files. `claude`, `copilot-cli` and `antigravity` stopped emitting it, because no runtime read it there: `--update` deletes the old `<agents dir>/references/runtime-handoffs.json` of those three when it is unmodified since agentteams wrote it and this run's backup holds a verified copy, and otherwise keeps it and says why. `--dry-run` only reports.
 
 #### Feature support by framework
 
@@ -100,7 +100,7 @@ Target agent framework. Choices: `copilot-vscode` (default), `copilot-cli`, `cla
 - **Interop target** — `--interop-from <team> --framework X` (CAI pipeline).
 - **Bridge target** — `--bridge-from <team> --framework X` (lightweight pointer artifacts).
 
-<sup>1</sup> `goose` convert wires full orchestrator delegation (`sub_recipes`) from `copilot-vscode` sources (which keep handoffs inline in their agent files). `claude` / `copilot-cli` sources strip handoffs at their own generation, so they currently convert to valid but **flat (un-delegated)** recipes; recovering that delegation from the `runtime-handoffs.json` sidecar is part of the planned handoff-recovery work.
+<sup>1</sup> `goose` convert wires full orchestrator delegation (`sub_recipes`) from `copilot-vscode` sources (which keep handoffs inline in their agent files). `claude`, `copilot-cli` and `antigravity` sources carry no handoffs, so they convert to valid but **flat (un-delegated)** recipes, and the run prints a `[HANDOFFS]` notice.
 
 <sup>2</sup> `--interop-from … --framework goose` is supported as of the durable-canonical-agent-format plan (Phase F): CAI captures handoffs and the goose adapter renders `sub_recipes` from them natively. Goose recipe configuration (`recipe_parameters` / `recipe_response` / `recipe_retry`, builtin extension scoping) round-trips through the CAI `framework_extensions.goose` bucket.
 
@@ -278,11 +278,12 @@ Global exclusions:
 - `--prune` requires `--update`.
 - `--bridge-check`, `--bridge-refresh`, and `--bridge-merge` are mutually exclusive; at most one may be passed.
 - `--refresh-index` and `--query-index` are mutually exclusive.
+- `--hydrate-local-db` cannot be combined with another mode: `--refresh-index`, `--query-index`, `--refresh-code-index`, `--query-code`, `--update`, `--overwrite`, `--prune`, `--check`, `--scan-security`, `--post-audit`, `--auto-correct`, `--enrich`, `--migrate`, `--revert-migration`, `--list-backups`, `--restore-backup`, or `--absorb-from`.
 - `--query-k` must be `>= 1`.
-- `--fleet` requires `--update` and `--merge`, forbids `--shrink-policy=allow`, and is mutually exclusive with `--self`, `--project`, `--description`, `--output`, `--overwrite`, `--prune`, `--migrate`, `--revert-migration`, `--adopt-orphans`, `--adopt-only`, `--bridge-from`, `--bridge-refresh`, `--convert-from`, `--interop-from`, `--refresh-index`, `--query-index`, `--list-backups`, `--restore-backup`, `--add-fence-markers`, `--capture-baseline`, and `--check-baseline` (it operates on many workspaces, each resolved independently).
+- `--fleet` requires `--update` and `--merge`, forbids `--shrink-policy=allow`, and is mutually exclusive with `--self`, `--project`, `--description`, `--output`, `--overwrite`, `--prune`, `--migrate`, `--revert-migration`, `--adopt-orphans`, `--adopt-only`, `--bridge-from`, `--bridge-refresh`, `--convert-from`, `--interop-from`, `--refresh-index`, `--hydrate-local-db`, `--query-index`, `--list-backups`, `--restore-backup`, `--add-fence-markers`, `--capture-baseline`, and `--check-baseline` (it operates on many workspaces, each resolved independently).
 
 Excluded with `--convert-from`, `--interop-from`, or `--bridge-from`:
-- `--description`, `--project`, `--self`, `--no-scan`, `--update`, `--prune`, `--check`, `--refresh-index`, `--query-index`, `--scan-security`, `--post-audit`, `--auto-correct`, `--enrich`, `--merge`, `--migrate`, `--revert-migration`, `--list-backups`, `--restore-backup`
+- `--description`, `--project`, `--self`, `--no-scan`, `--update`, `--prune`, `--check`, `--refresh-index`, `--hydrate-local-db`, `--query-index`, `--scan-security`, `--post-audit`, `--auto-correct`, `--enrich`, `--merge`, `--migrate`, `--revert-migration`, `--list-backups`, `--restore-backup`
 
 ### `--dry-run`
 
@@ -540,6 +541,9 @@ else the working directory, and the brief found there. The report covers:
 - **Shared AGENTS.md (WARN):** a root `AGENTS.md` whose `constitutional_core` is older than the other entry files';
   and orphaned co-owner fences (a `grok_runtime`, `antigravity_runtime` or `codex_write_policy` block whose
   framework is no longer rendered here), with the `--prune-orphan-fences` command that removes them.
+- **Instruction budgets (FAIL/WARN):** `AGENTS.md` over Codex's 32,768 bytes (FAIL) or Antigravity's 24,000 (WARN), an
+  oversized `.agents/rules/*.md` (WARN), and each governance section of `AGENTS.md` that ends past byte 24,000, with the
+  `--reorder-agents-md` command that fixes it (WARN).
 - **Backup stubs (WARN):** a backed-up agent file under any runtime dir's `.agentteams-backups/` (`.claude/agents`,
   `.goose/recipes`, `.codex/agents`, `.grok/agents`) that the runtime would still load as a live agent: a copy made
   before 2026-10-12. The next `--update --merge` or `--bridge-merge` that takes a backup renames it inert.
@@ -584,6 +588,52 @@ still reports it, with a "remove by hand" hint: back `AGENTS.md` up and delete t
   unified diff. With `--dry-run` it prints the diff and writes nothing.
 - A named fence already absent is nothing to do (exit `0`), so a second run is a no-op.
 
+### `--reorder-agents-md`
+
+Move the governance sections of the project's root `AGENTS.md` (`--project`, else the working directory) to the top
+([`agents_md_order`](api-reference/agents-md-order.md)). Antigravity reads only the first 24,000 bytes of the file.
+A newly generated file puts governance first, but `--update --merge` never reorders an existing one, so an older file
+can keep its authorization rules past that limit. `--doctor` warns about such a file.
+
+```bash
+agentteams --reorder-agents-md --project . --dry-run   # the diff and the report, nothing written
+agentteams --reorder-agents-md --project .
+```
+
+- **Moves** seven generated sections, markers included, to just after the generated notice, the title and its intro
+  quote, in the template's order: `constitutional_core`, `constitutional_rules_baseline`, `toolchain_group_rule`,
+  `github_management_rule`, `dev_merge_rule`, `session_work_rule`, `governed_workspace_term`.
+- **Keeps** every section byte for byte, the order of all other text, the line endings and the permission bits. It checks
+  this before writing. The one thing it adds is a single blank line at each place where two pieces of text would
+  otherwise run together.
+- **Reports** each piece of text that no longer sits beside a rule it was next to, and every section that still ends past
+  byte 24,000.
+- **Refuses** (exit `1`, nothing written):
+  - duplicate, nested, unbalanced or misspelled fences, a fence in a Markdown code block or sharing a line with other
+    text, and a governance section in an open HTML comment or another tool's marked block;
+  - an `AGENTS.md` that is missing, a symlink, not a regular file, not UTF-8, or not generated by agentteams;
+  - governance that would still not fit, with its size and what to shorten;
+  - unless `--accept-truncated-project-rules` is given, text that may hold the project's own rules:
+    - `Project-Specific Rules`, `Project Constitutional Rules` or an older unfenced `Constitutional Rules` list that would
+      end past byte 24,000;
+    - a line of any other unfenced section, or of the `write_policy` / `codex_write_policy` block, that starts within the
+      limit now and that the move would put, or cut further, past it. A project can write a rule under any heading. Only
+      the exact notes and headings agentteams generates are exempt; a changed note, or a quote added below it, counts.
+  - Not refused, only reported: text that already started past the limit, and other generated fences. Text a project
+    typed inside one of those fences, such as `agent_team`, is not recognised as its own.
+- **Writes** a backup to `.agentteams-backups/<timestamp>/` first, then replaces the file in one step.
+
+When the sections already come first, in order and within the limit, there is nothing to do (exit `0`), so a second run
+changes nothing. A later `--update --merge` or sync keeps the new order. `--check` compares the file's bytes with a fresh
+render, so it reports a reordered file as drift, as it did the old layout. The flag cannot be combined with `--check` or
+`--update`.
+
+### `--accept-truncated-project-rules`
+
+With `--reorder-agents-md`: write the file even when text that may hold the project's own rules would end past byte 24,000.
+Antigravity then does not read the end of it, while the permissions it may narrow stay visible. Shortening the text above them,
+or putting them in `.agents/rules/`, avoids that.
+
 ### `--sync-project-rules`
 
 Copy the project's `## Project-Specific Rules` into every other enabled provider's entry file, so a rule written in one
@@ -617,9 +667,23 @@ Rebuild `references/memory-index.json` on every surface of the project that has 
 
 The index is written in a compact one-line-per-entry layout. When it is larger than 20 MiB (override with `AGENTTEAMS_MEMORY_INDEX_SHARD_MAX_BYTES`), it is split into `references/memory-index.part-NNNN.json` shards, each under the cap, and `memory-index.json` becomes a manifest recording each shard's size and sha256. Commit the shards with the manifest. Every reader loads the shards directly, so nothing has to be reassembled after a pull and no git hook is needed. A missing or corrupt shard fails the read with a pointer back to this flag. See [`memory_index_store`](api-reference/memory-index-store.md).
 
+### `--hydrate-local-db`
+
+Build or rebuild `.agentteams/local.db`, a SQLite full-text (FTS5) copy of the memory index's sources, and exit. `--query-index` and the recall MCP server search it while it matches the sources, and use `references/memory-index.json` otherwise. This is the only command that fills it for searching: a query never creates, updates or repairs it.
+
+- **Sources.** The files `--refresh-index` reads, with the same excludes. That includes gitignored history such as `workSummaries/`, so the database can hold text that is not in git. A symlinked source is left out when its target is outside the project, ignored or excluded. A file holding an encrypted handoff body or envelope is recorded by hash only; none of its text is indexed.
+- **Git must ignore it.** Nothing is written unless git confirms that the database, its `-wal`/`-shm`/`-journal` files and the quarantine files are ignored and untracked. Add `.agentteams/local.db*` to `.gitignore`. Outside a git repository, or when git gives no answer, the command refuses.
+- **When to run it.** After a clone, and again after any source changes. A query compares the source list and every file's SHA-256 with what was recorded; on any difference it says so on stderr and uses the JSON index. The text shown with a hit is always read from the source file, never from the database.
+- **Running it twice, or during a query.** Runs of one project take turns: a second one waits up to a minute, then exits `1` saying that another is running. A query during a run uses the old or the new rows, never a mix, or the JSON index with a reason. If another process has the database open in WAL mode, the run succeeds with a warning, and queries use the JSON index until the next run after that process closes it.
+- **Corrupt database.** It is renamed to `.agentteams/local.db.corrupt`, together with its sidecars (`local.db.corrupt-wal` and so on, since a `-wal` can hold committed handoff cards), and a new one is built. The path is printed on stderr. This happens only when a second check on a fresh connection agrees and no process has the file open. An earlier quarantine is replaced, unless it is still a readable database: then the command stops and asks you to move it.
+- **Removed or excluded sources.** The next run removes their text from the database. It also deletes the quarantine files, and says so, because they may hold that text; any handoff cards still in them are lost, so recover those first. The quarantine is otherwise kept. A corrupt database cannot always say what it held: when one is set aside in the same run that loses a source, the quarantine may survive with that text, so delete it by hand once you no longer need it.
+- **Safety.** POSIX only. The files are `0600`, and `.agentteams/` is set to `0700`. A symlinked, foreign-owned or group-writable folder anywhere between the file and your home directory (or `/`) is refused. A rebuild keeps handoff cards.
+
+Without `--description` the project's brief is found as for `--query-index`; a `--description` that doesn't exist is an error. With `--dry-run` it writes nothing. Exits `1` when the database could not be built. `memory-index.json` is unaffected and is still committed by default.
+
 ### `--query-index TEXT`
 
-Query an existing `references/memory-index.json` and print ranked hits (title, path, score, snippet). Exits `0` when at least one hit is found and `1` when no matches are found.
+Query the memory index and print ranked hits (title, path, score, snippet). A `lexical` query is answered from `.agentteams/local.db` when that file exists and is current ([`--hydrate-local-db`](#-hydrate-local-db)), and from `references/memory-index.json` otherwise. The two can rank documents differently: `local.db` also matches word stems. A query over 512 characters or 32 terms uses the JSON index. Exits `0` when at least one hit is found and `1` when no matches are found.
 
 The query is read-only. A stale index (a source changed, added or removed since the build) is reported on stderr with the reason and is never rebuilt; run `--refresh-index`. Without `--description`, or with one that doesn't exist, the project's brief is found under `--project` (else the working directory): `.agentteams/brief.json`, then `brief.json`, then `.github/agents/_build-description.json`. A symlinked brief, or one whose `existing_project_path` names another project, is not used. When the selected surface has no index, another surface's copy is queried and named on stderr.
 
@@ -930,7 +994,7 @@ By default, `--overwrite`, `--merge`, and `--update` all take an automatic backu
 
 ### `--no-backup`
 
-Skip the automatic backup. The write proceeds without creating a backup.
+Skip the automatic backup. The write proceeds without creating a backup. `--update` then keeps a retired `references/runtime-handoffs.json` instead of deleting it.
 
 ### `--shrink-allow FILE:FENCE@DIGEST`
 
