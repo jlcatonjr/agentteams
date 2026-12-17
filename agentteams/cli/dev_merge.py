@@ -78,7 +78,7 @@ _NEVER_BRANCHES = frozenset({"main", "master", "head"})
 #: files). Any governance target (``governance_targets.target_is_governance_root``) is refused too.
 SENSITIVE_PREFIXES: tuple[str, ...] = (
     ".github/agents/", ".github/workflows/", ".github/actions/", ".github/hooks/", ".claude/", ".agentteams/",
-    ".codex/", ".goose/", ".grok/", ".vscode/", ".githooks/",
+    ".codex/", ".goose/", ".grok/", ".agents/", ".agentteams-wasm/", ".vscode/", ".githooks/",
 )
 #: Exact paths (case-insensitive) a pull request merged without the prompt may not touch: agent and CI surfaces.
 SENSITIVE_FILES: frozenset[str] = frozenset({

@@ -93,8 +93,14 @@ def rendered_frameworks(root: Path) -> frozenset[str]:
                                   manifest_frameworks=_manifest_frameworks(root))
 
 
-def _read_agents_md(path: Path) -> str:
-    """Read *path* as a regular, non-symlinked UTF-8 file.
+def read_agents_md(path: Path) -> str:
+    """Read *path* as a regular, non-symlinked UTF-8 file (also used by ``agents_md_order``).
+
+    Args:
+        path: The ``AGENTS.md`` path.
+
+    Returns:
+        The text, line endings untouched.
 
     Raises:
         ValueError: The file is missing, a symlink, not a regular file, unreadable or not UTF-8.
@@ -138,7 +144,7 @@ def doctor_lines(root: Path) -> list[str]:
     if not os.path.lexists(path):
         return []
     try:
-        text = _read_agents_md(path)
+        text = read_agents_md(path)
         rendered = rendered_frameworks(root)
     except ValueError as exc:
         return [f"  !  WARN orphaned co-owner fences not checked: {exc}"]
@@ -168,6 +174,42 @@ def _plan(text: str, fence_ids: list[str], rendered: frozenset[str]) -> tuple[st
     return new, removed
 
 
+def backup_and_replace(root: Path, path: Path, old: str, new: str, *, reason: str) -> Path:
+    """Back *path* up, confirm it still holds *old*, then replace it with *new* without following a link.
+
+    Shared by ``--prune-orphan-fences`` and ``--reorder-agents-md``. The file keeps its permission bits, which are
+    set on the temp file before the rename.
+
+    Args:
+        root: The project root.
+        path: The root ``AGENTS.md``.
+        old: The text the new one was computed from.
+        new: The text to write.
+        reason: Recorded with the backup.
+
+    Returns:
+        The backup directory.
+
+    Raises:
+        ValueError: No backup could be taken, the file changed meanwhile, or the write failed; *path* is untouched.
+    """
+    from agentteams.backup import backup_output_dir
+
+    try:
+        result = backup_output_dir(root, files_to_backup=["AGENTS.md"], reason=reason)
+    except OSError as exc:
+        raise ValueError(f"backup failed ({exc})") from exc
+    if result.backup_path is None or result.files_backed_up < 1:
+        raise ValueError("no backup was taken")
+    if read_agents_md(path) != old:
+        raise ValueError(f"{path} changed while running")
+    try:
+        replace_no_follow(path, new, mode=stat.S_IMODE(path.lstat().st_mode))
+    except OSError as exc:
+        raise ValueError(str(exc)) from exc
+    return Path(result.backup_path)
+
+
 def run_prune_orphan_fences(project: str | None, fence_ids: list[str], *, dry_run: bool = False) -> int:
     """``--prune-orphan-fences``: remove the named orphaned co-owner fences from the project's ``AGENTS.md``.
 
@@ -185,7 +227,7 @@ def run_prune_orphan_fences(project: str | None, fence_ids: list[str], *, dry_ru
     root = Path(project or ".").resolve()
     path = root / "AGENTS.md"
     try:
-        text = _read_agents_md(path)
+        text = read_agents_md(path)
         new, removed = _plan(text, list(fence_ids), rendered_frameworks(root))
     except ValueError as exc:
         print(f"{PRUNE_FLAG}: refused: {exc}", file=sys.stderr)
@@ -198,29 +240,20 @@ def run_prune_orphan_fences(project: str | None, fence_ids: list[str], *, dry_ru
     if dry_run:
         print(f"{PRUNE_FLAG}: dry run; would remove {', '.join(removed)}; nothing written.")
         return 0
-    from agentteams.backup import backup_output_dir
-
     try:
-        result = backup_output_dir(root, files_to_backup=["AGENTS.md"], reason="prune-orphan-fences")
-    except OSError as exc:
-        print(f"{PRUNE_FLAG}: refused: backup failed ({exc}); nothing written.", file=sys.stderr)
-        return 1
-    if result.backup_path is None or result.files_backed_up < 1:
-        print(f"{PRUNE_FLAG}: refused: no backup was taken; nothing written.", file=sys.stderr)
-        return 1
-    try:
-        unchanged = _read_agents_md(path) == text
-        if unchanged:
-            mode = stat.S_IMODE(path.lstat().st_mode)
-            replace_no_follow(path, new, mode=mode)  # set on the temp file, before the rename
-    except (OSError, ValueError) as exc:
+        backup = backup_and_replace(root, path, text, new, reason="prune-orphan-fences")
+    except ValueError as exc:
         print(f"{PRUNE_FLAG}: refused: {exc}; nothing written.", file=sys.stderr)
         return 1
-    if not unchanged:
-        print(f"{PRUNE_FLAG}: refused: {path} changed while running; nothing written.", file=sys.stderr)
-        return 1
-    print(f"{PRUNE_FLAG}: removed {', '.join(removed)} from {path} (backup: {result.backup_path}).")
+    print(f"{PRUNE_FLAG}: removed {', '.join(removed)} from {path} (backup: {backup}).")
     return 0
 
 
-__all__ = ["PRUNE_FLAG", "doctor_lines", "rendered_frameworks", "run_prune_orphan_fences"]
+__all__ = [
+    "PRUNE_FLAG",
+    "backup_and_replace",
+    "doctor_lines",
+    "read_agents_md",
+    "rendered_frameworks",
+    "run_prune_orphan_fences",
+]
