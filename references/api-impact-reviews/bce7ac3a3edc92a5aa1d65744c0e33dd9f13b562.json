@@ -1,0 +1,8 @@
+{
+  "patch_id": "bce7ac3a3edc92a5aa1d65744c0e33dd9f13b562",
+  "commit": "8f8559f96508a980c12eab1020f4ffc0463979d6",
+  "subject": "feat(bus-db): store message identity, check claim owners, lock the watermark",
+  "impact": "1 modules added, 6 symbols added, 6 symbols changed",
+  "note": "PR-5a bus.db groundwork. New private module _bus_db_rows (owner_json, envelope_owner_json, lock_owned_claim). _coord_notify gains refresh_watermark and refresh_counted_quietly, shared by Maildir and bus.db. ack_bus_db, renew_lease_bus_db and nack_bus_db gain keyword-only agent, instance_id and force; claim_bus_db gains claimed_by_agent and instance_id; enqueue_bus_db gains from_instance and to_instance. All new parameters default to the old behaviour. The only other caller, _coord_backend.BusDbBackend, is unchanged and still works; passing identity through it is PR-5b. bus.db moves to schema 3 on the next write. Private modules only: no CLI flag or stable API changed.",
+  "recorded_at": "2026-12-17T12:07:06Z"
+}

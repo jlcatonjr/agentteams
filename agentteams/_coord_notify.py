@@ -30,9 +30,10 @@ import json
 import logging
 import os
 import select
+import sqlite3
 import time
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any, Callable, Iterable, Iterator
 
 try:
     import fcntl as _fcntl
@@ -44,7 +45,7 @@ NOTIFY_DIRNAME = ".notify"
 SEEN_SUFFIX = ".hook-seen"
 _MAX_WATERMARK_BYTES = 4096
 #: Errors a watermark refresh may raise. They are logged; the bus operation has already succeeded.
-_NOTIFY_ERRORS: tuple[type[BaseException], ...] = (OSError, ValueError)
+_NOTIFY_ERRORS: tuple[type[BaseException], ...] = (OSError, ValueError, sqlite3.Error)
 
 
 def notify_dir_for(bus_dir: Path) -> Path:
@@ -93,7 +94,11 @@ def read_watermark(bus_dir: Path, team: str) -> dict[str, Any] | None:
     Raises:
         ValueError: If *team* is not a valid slug.
     """
-    path = watermark_path(bus_dir, team)
+    return _read_watermark_file(watermark_path(bus_dir, team))
+
+
+def _read_watermark_file(path: Path) -> dict[str, Any] | None:
+    """Read and validate the watermark at *path*; None when missing, a symlink or malformed."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     except OSError:
@@ -128,12 +133,42 @@ def _team_lock(notify_dir: Path, team: str) -> Iterator[None]:
         os.close(fd)  # closing the descriptor releases the lock
 
 
-def refresh_maildir_watermark(bus_dir: Path, team: str) -> Path:
-    """Recount *team*'s Maildir ``new/`` bucket and rewrite its watermark.
+def refresh_watermark(notify_dir: Path, team: str, count: Callable[[], int]) -> Path:
+    """Rewrite *team*'s watermark from *count*: the one refresh both stores use.
 
-    Runs under a per-team ``flock`` so that a writer that renamed later always writes later. The
+    Runs under a per-team ``flock`` in *notify_dir*, so a Maildir and a ``bus.db`` writer sharing
+    the folder serialize on the same lock, and a writer that committed later always writes later. The
     ``seq`` grows on every refresh (at least the wall clock in milliseconds), so a hook's stamp
-    never matches a watermark written after it.
+    never matches a watermark written after it. Call it only after the change is committed.
+
+    Args:
+        notify_dir: Notify folder.
+        team: Team slug.
+        count: Returns the team's pending count. Called while the lock is held, so it never goes stale.
+
+    Returns:
+        The watermark path.
+
+    Raises:
+        UnsafeDatabasePathError: If the notify folder or an ancestor fails C3, or off POSIX.
+        ValueError: If *team* is invalid or the watermark file is refused.
+        OSError: If the watermark cannot be written.
+    """
+    from agentteams._bus_db import write_notify_watermark
+    from agentteams._coord_team_discovery import validate_team_slug
+    from agentteams._local_db import _verify_parent
+
+    clean = validate_team_slug(team, "team")
+    notify_dir = Path(os.path.abspath(notify_dir))
+    _verify_parent(notify_dir, create=True)  # C3 before the lock file is created
+    with _team_lock(notify_dir, clean):
+        prev = _read_watermark_file(notify_dir / f"{clean}.json")
+        seq = max((prev["seq"] + 1) if prev else 0, time.time_ns() // 1_000_000)
+        return write_notify_watermark(notify_dir, team=clean, pending=count(), seq=seq)
+
+
+def refresh_maildir_watermark(bus_dir: Path, team: str) -> Path:
+    """Recount *team*'s Maildir ``new/`` bucket and rewrite its watermark (see :func:`refresh_watermark`).
 
     Args:
         bus_dir: Maildir bus root.
@@ -147,19 +182,14 @@ def refresh_maildir_watermark(bus_dir: Path, team: str) -> Path:
         ValueError: If *team* is invalid or the watermark file is refused.
         OSError: If the watermark cannot be written.
     """
-    from agentteams._bus_db import write_notify_watermark
     from agentteams._coord_backend import MaildirBackend
     from agentteams._coord_team_discovery import validate_team_slug
-    from agentteams._local_db import _verify_parent
 
     clean = validate_team_slug(team, "team")
-    notify_dir = notify_dir_for(bus_dir)
-    _verify_parent(notify_dir, create=True)  # C3 before the lock file is created
-    with _team_lock(notify_dir, clean):
-        prev = read_watermark(bus_dir, clean)
-        seq = max((prev["seq"] + 1) if prev else 0, time.time_ns() // 1_000_000)
-        paths = MaildirBackend.list_envelope_paths(MaildirBackend.bucket_dir(bus_dir, clean, "new"))
-        return write_notify_watermark(notify_dir, team=clean, pending=len(paths), seq=seq)
+    return refresh_watermark(
+        notify_dir_for(bus_dir), clean,
+        lambda: len(MaildirBackend.list_envelope_paths(MaildirBackend.bucket_dir(bus_dir, clean, "new"))),
+    )
 
 
 def refresh_quietly(bus_dir: Path, teams: Iterable[str]) -> None:
@@ -182,14 +212,40 @@ def refresh_quietly(bus_dir: Path, teams: Iterable[str]) -> None:
         try:
             refresh_maildir_watermark(bus_dir, team)
         except _NOTIFY_ERRORS as exc:
-            _LOG.warning("notify watermark for %s not refreshed (hooks fall back to the full check): %s: %s",
-                         team, type(exc).__name__, exc)
-            _drop_stale(bus_dir, team)
+            _refresh_failed(notify_dir_for(bus_dir), team, exc)
 
 
-def _drop_stale(bus_dir: Path, team: str) -> None:
+def refresh_counted_quietly(notify_dir: Path, team: str, count: Callable[[], int]) -> None:
+    """Run :func:`refresh_watermark`; a failure is handled exactly as :func:`refresh_quietly` does.
+
+    For a store whose change is already committed: raising now would report a completed claim or
+    enqueue as failed.
+
+    Args:
+        notify_dir: Notify folder.
+        team: Team slug.
+        count: Returns the team's pending count (see :func:`refresh_watermark`).
+
+    Returns:
+        None.
+
+    Raises:
+        Nothing.
+    """
     try:
-        os.unlink(watermark_path(bus_dir, team))  # unlink never follows a symlink
+        refresh_watermark(notify_dir, team, count)
+    except _NOTIFY_ERRORS as exc:
+        _refresh_failed(notify_dir, team, exc)
+
+
+def _refresh_failed(notify_dir: Path, team: str, exc: BaseException) -> None:
+    """Log a failed refresh and remove the watermark, whose count is now wrong."""
+    from agentteams._coord_team_discovery import validate_team_slug
+
+    _LOG.warning("notify watermark for %s not refreshed (hooks fall back to the full check): %s: %s",
+                 team, type(exc).__name__, exc)
+    try:
+        os.unlink(notify_dir / f"{validate_team_slug(team, 'team')}.json")  # unlink never follows a symlink
     except FileNotFoundError:
         return
     except _NOTIFY_ERRORS as exc:
@@ -332,7 +388,9 @@ __all__ = [
     "mark_hook_seen",
     "notify_dir_for",
     "read_watermark",
+    "refresh_counted_quietly",
     "refresh_maildir_watermark",
     "refresh_quietly",
+    "refresh_watermark",
     "watermark_path",
 ]

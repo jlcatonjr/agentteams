@@ -1,4 +1,4 @@
-"""_bus_db_schema.py — ``bus.db`` schema (Protocol v2) and its in-place migrations.
+"""_bus_db_schema.py — ``bus.db`` schema (version 3) and its in-place migrations.
 
 Split from :mod:`agentteams._bus_db` (CH-07 line ceiling). Only ``_bus_db`` imports it.
 Every migration runs inside one ``BEGIN IMMEDIATE`` transaction, so a failure leaves the
@@ -6,6 +6,7 @@ previous schema untouched:
 
 - 1.5.0 pre-hardening: ``idempotency_key`` unique table-wide -> scoped to ``(sender, recipient)``.
 - 1.5.x -> v2: the Protocol v2 columns are added with ``ALTER TABLE ADD COLUMN``.
+- v2 -> v3: ``claimed_by`` (the claim's owner) is added the same way.
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ CREATE TABLE IF NOT EXISTS bus_messages (
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL"""
 
-#: Protocol v2 columns, added in place to a 1.5.x database by :func:`_migrate_v2_columns`.
+#: Protocol v2 columns, added in place to a 1.5.x database by :func:`_migrate_added_columns`.
 #: Timestamps are canonical ``YYYY-MM-DDTHH:MM:SSZ`` text (the Maildir form), so they sort.
 _V2_COLUMNS: tuple[tuple[str, str], ...] = (
     ("correlation_id", "TEXT NOT NULL DEFAULT ''"),
@@ -64,11 +65,14 @@ _V2_COLUMNS: tuple[tuple[str, str], ...] = (
     ("dlq_reason", "TEXT NOT NULL DEFAULT ''"),
 )
 
+#: Schema 3: the claim's owner as JSON ``{"agent", "instance_id"}``; ``NULL`` when none is recorded.
+_V3_COLUMNS: tuple[tuple[str, str], ...] = (("claimed_by", "TEXT"),)
+
 _TABLE_SQL = (
-    _V1_TABLE_SQL + "".join(f",\n    {name} {ddl}" for name, ddl in _V2_COLUMNS) + "\n);\n"
+    _V1_TABLE_SQL + "".join(f",\n    {name} {ddl}" for name, ddl in (*_V2_COLUMNS, *_V3_COLUMNS)) + "\n);\n"
 )
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 #: Row states. ``dlq`` holds dead-lettered envelopes (permanent nack, TTL expiry).
 BUS_STATES: tuple[str, ...] = ("new", "cur", "done", "dlq")
 
@@ -93,7 +97,7 @@ _BUS_V1_COLUMNS = (
     "id", "ts", "sender", "recipient", "subject", "body", "handoff_id", "status", "directive_id",
     "idempotency_key", "encryption_json", "state", "attempt", "lease_expires_at", "created_at", "updated_at",
 )
-_BUS_COLUMNS = _BUS_V1_COLUMNS + tuple(name for name, _ddl in _V2_COLUMNS)
+_BUS_COLUMNS = _BUS_V1_COLUMNS + tuple(name for name, _ddl in (*_V2_COLUMNS, *_V3_COLUMNS))
 
 #: Every key a Maildir envelope (``_coord_bus``) can carry -> the ``bus.db`` column holding it.
 #: ``None`` marks a key that is returned to the caller but never persisted. The parity test in
@@ -103,7 +107,7 @@ ENVELOPE_KEY_COLUMNS: dict[str, str | None] = {
     "handoff_id": "handoff_id", "status": "status", "directive_id": "directive_id",
     "idempotency_key": "idempotency_key", "encryption": "encryption_json", "attempt": "attempt",
     "lease_expires_at": "lease_expires_at", "claimed_path": None,
-    **{name: name for name, _ddl in _V2_COLUMNS},
+    **{name: name for name, _ddl in (*_V2_COLUMNS, *_V3_COLUMNS)},
 }
 
 
@@ -140,10 +144,10 @@ def _migrate_idem_scope(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE bus_messages_pre_idem_scope")
 
 
-def _migrate_v2_columns(conn: sqlite3.Connection) -> list[str]:
-    """Add any missing Protocol v2 column to a 1.5.x ``bus_messages`` (``ALTER TABLE ADD COLUMN``).
+def _migrate_added_columns(conn: sqlite3.Connection) -> list[str]:
+    """Add any missing v2 or v3 column to an older ``bus_messages`` (``ALTER TABLE ADD COLUMN``).
 
-    Runs inside the caller's ``BEGIN IMMEDIATE`` transaction, so a failure leaves the v1 schema
+    Runs inside the caller's ``BEGIN IMMEDIATE`` transaction, so a failure leaves the old schema
     untouched. Existing rows take each column's default (empty / ``NULL`` / ``0``).
     """
     present = {r["name"] for r in conn.execute("PRAGMA table_info(bus_messages)").fetchall()}
@@ -151,7 +155,7 @@ def _migrate_v2_columns(conn: sqlite3.Connection) -> list[str]:
     if missing_v1:
         raise SchemaMigrationError(f"cannot migrate bus_messages: missing columns {missing_v1}")
     added: list[str] = []
-    for name, ddl in _V2_COLUMNS:
+    for name, ddl in (*_V2_COLUMNS, *_V3_COLUMNS):
         if name not in present:
             conn.execute(f"ALTER TABLE bus_messages ADD COLUMN {_quote_ident(name)} {ddl}")
             added.append(name)
@@ -166,7 +170,7 @@ def _bus_setup(conn: sqlite3.Connection) -> None:
     migrated = False
     added: list[str] = []
     try:
-        added = _migrate_v2_columns(conn)  # under the write lock, before the idem rebuild
+        added = _migrate_added_columns(conn)  # under the write lock, before the idem rebuild
         if _old_global_idem_unique(conn):  # re-checked under the write lock
             _migrate_idem_scope(conn)
             migrated = True
@@ -183,4 +187,4 @@ def _bus_setup(conn: sqlite3.Connection) -> None:
     if migrated:
         _LOG.warning("bus.db: migrated idempotency_key uniqueness to (sender, recipient, idempotency_key)")
     if added:
-        _LOG.warning("bus.db: migrated schema to Protocol v2 (added %d columns)", len(added))
+        _LOG.warning("bus.db: migrated schema to version %d (added %d columns)", SCHEMA_VERSION, len(added))
