@@ -9,11 +9,6 @@ from typing import Any
 from agentteams import _coord_bus, _coord_runtime, coord_daemon
 
 
-class _FakeProc:
-    def __init__(self, pid: int = 424242) -> None:
-        self.pid = pid
-
-
 def test_host_wide_agy_runtime_overrides_stale_team_port_and_sends_csrf(tmp_path: Path) -> None:
     bus = tmp_path / "bus"
     team_dir = bus / "baseagent"
@@ -93,95 +88,12 @@ def test_error_backoff_suppresses_repeated_http_zero_storms(tmp_path: Path) -> N
     assert post_count == first_count
 
 
-def test_missing_project_id_triggers_layer2_headless_fallback(tmp_path: Path) -> None:
-    bus = tmp_path / "bus"
-    ws = tmp_path / "baseAgent"
-    ws.mkdir()
-    (bus / "baseagent").mkdir(parents=True)
-    (bus / "baseagent" / "active-session.json").write_text(
-        json.dumps({"conversation_id": "conv-1", "ls_address": "localhost:55364", "project_id": ""}),
-        encoding="utf-8",
-    )
-    fake_cli = tmp_path / "fake-claude"
-    fake_cli.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    fake_cli.chmod(0o755)
-
-    spawned: list[dict[str, Any]] = []
-
-    def fake_popen(argv: list[str], **kwargs: Any) -> _FakeProc:
-        spawned.append({"argv": argv, "cwd": kwargs.get("cwd"), "env": kwargs.get("env")})
-        return _FakeProc(pid=999991)
-
-    res = coord_daemon.dispatch_idle_session_wakeup(
-        bus,
-        team="baseagent",
-        msg_id="msg-unanchored",
-        to_agent="orchestrator",
-        dry_run=False,
-        workspace_root=ws,
-        fallback_runner=[str(fake_cli), "-p"],
-        fallback_popen=fake_popen,
-        now=2000.0,
-    )
-    assert res["woken"] is True
-    assert res["action"] == "fallback-wakeup"
-    assert "project_id" in res["fallback_reason"]
-    assert len(spawned) == 1
-    assert spawned[0]["cwd"] == str(ws)
-    assert spawned[0]["env"]["AGENTTEAMS_TEAM"] == "baseagent"
-    assert spawned[0]["env"]["AGENTTEAMS_AGENT_ID"] == "orchestrator"
-
-
-def test_http_zero_triggers_layer2_fallback_in_poll_once(tmp_path: Path) -> None:
-    bus = tmp_path / "bus"
-    ws = tmp_path / "baseAgent"
-    ws.mkdir()
-    _coord_bus.enqueue_message(
-        bus,
-        sender="agentteams",
-        recipient="baseagent",
-        subject="Evaluate Exp 3 and 4",
-        body="Please check Experiment 3 and 4 state.",
-        to_agent="orchestrator",
-    )
-    (bus / "baseagent" / "active-session.json").write_text(
-        json.dumps({"conversation_id": "conv-1", "ls_address": "localhost:53664", "project_id": "proj-1"}),
-        encoding="utf-8",
-    )
-    fake_cli = tmp_path / "fake-claude"
-    fake_cli.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    fake_cli.chmod(0o755)
-
-    def dead_post(url: str, headers: dict[str, str], payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-        return 0, {"error": "refused"}
-
-    def fake_popen(argv: list[str], **kwargs: Any) -> _FakeProc:
-        return _FakeProc(pid=999992)
-
-    results = coord_daemon.poll_once(
-        bus,
-        {"baseagent": ws},
-        grace_seconds=0.0,
-        dry_run=False,
-        idle_wakeup=True,
-        wakeup_http_post=dead_post,
-        fallback_runner=[str(fake_cli), "-p"],
-        fallback_popen=fake_popen,
-        now=3000.0,
-    )
-    fb = [r for r in results if r.get("action") == "fallback-wakeup"]
-    assert len(fb) == 1
-    assert fb[0]["woken"] is True
-    assert fb[0]["team"] == "baseagent"
-    assert fb[0]["fallback_reason"] == "antigravity http_status=0"
-
-
 def test_generate_launchd_plist_emits_fallback_runner_tokens(tmp_path: Path) -> None:
     xml = coord_daemon.generate_launchd_plist(
         teams_file=tmp_path / "teams.json",
         bus_dir=tmp_path / "bus",
         idle_wakeup=True,
-        fallback_runner=["auto"],
+        fallback_runner="auto",
         execute=True,
     )
     assert "<string>--idle-wakeup</string>" in xml

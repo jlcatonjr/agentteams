@@ -481,12 +481,13 @@ class MaildirBackend(_WaitMixin):
             self._notify(self.team)
         return res
 
-    def claim_specific(self, msg_path: Path, *, lease_seconds: int = 300) -> dict[str, Any] | None:
+    def claim_specific(self, msg_path: Path, *, lease_seconds: int = 300,
+                       instance_id: str = "") -> dict[str, Any] | None:
         """Claim one ``new/`` envelope by path (see ``_coord_bus.claim_specific_message``)."""
         from agentteams import _coord_bus
 
         res = _coord_bus.claim_specific_message(self.bus_dir, team=self.team, msg_path=msg_path,
-                                                lease_seconds=lease_seconds)
+                                                lease_seconds=lease_seconds, claimed_by_instance=instance_id)
         if res is not None:
             self._notify(self.team)
         return res

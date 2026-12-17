@@ -134,7 +134,7 @@ each round. Linux and every other platform keep the `poll_interval` poll (operat
 
 ### `verify_handoff_authority(source, workspace_root, *, key=None)`
 
-Verify whether a handoff file or Maildir envelope carries a valid signed management directive (`directive_id`) against `references/management-directives.log.csv` and `references/authorized-managers.txt` (fail-closed to `tier-6-inert`).
+Verify whether a handoff file or Maildir envelope carries a valid signed management directive (`directive_id`) against `references/management-directives.log.csv` and `references/authorized-managers.txt` (fail-closed to `tier-6-inert`). The whole ledger's header and hash chain must be intact, and the id must occur exactly once. A verified result also carries `manager_team`, `managed_team`, `task_scope` and `uses_left`.
 
 ### `hook_check(coord_dir, *, team, bus_dir=None, workspace_root=None, agent=None, provider="", record_seen=False)`
 

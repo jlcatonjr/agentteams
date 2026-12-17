@@ -199,13 +199,9 @@ def dispatch_idle_session_wakeup(
     ls_address: str | None = None,
     csrf_token: str | None = None,
     http_post: Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
-    workspace_root: Path | None = None,
-    fallback_runner: list[str] | None = None,
-    fallback_max_concurrent: int = _coord_fallback_runner.DEFAULT_FALLBACK_MAX_CONCURRENT,
-    fallback_popen: Callable[..., Any] | None = None,
     now: float | None = None,
 ) -> dict[str, Any]:
-    """Trigger a C-4-safe idle-session wakeup via Antigravity ``ConversationService`` (or headless fallback).
+    """Trigger a C-4-safe idle-session wakeup via Antigravity ``ConversationService``.
 
     Enforces 1-wakeup-per-``msg_id`` deduplication, per-team cooldown and error backoff in
     ``0o600`` ``wakeups.json``, host-wide runtime endpoint resolution via ``.agy-runtime.json``,
@@ -289,37 +285,7 @@ def dispatch_idle_session_wakeup(
             "prompt": prompt,
         }
 
-    def _try_fallback(reason: str, *, http_status: int = 0) -> dict[str, Any] | None:
-        if not fallback_runner or workspace_root is None:
-            return None
-        resolved_cmd = _coord_fallback_runner.resolve_fallback_runner(fallback_runner)
-        if not resolved_cmd:
-            return None
-        fb = _coord_fallback_runner.spawn_headless_fallback(
-            bus_dir,
-            team=team,
-            workspace_root=workspace_root,
-            msg_id=msg_id,
-            prompt=prompt,
-            runner_cmd=resolved_cmd,
-            to_agent=to_agent,
-            dry_run=dry_run,
-            max_concurrent=fallback_max_concurrent,
-            popen_fn=fallback_popen,
-            now=current_ts,
-        )
-        if fb.get("woken"):
-            _, prev_attempts = _wakeup_entry_meta(prev_entry)
-            state["msg_ids"][msg_id] = {"last_ts": current_ts, "attempts": prev_attempts + 1}
-            state["team_last_ts"][team] = current_ts
-            state.get("error_backoff", {}).pop(msg_id, None)
-            _write_json_0600(_wakeup_state_path(bus_dir), state)
-        return {**fb, "fallback_reason": reason, **({"http_status": http_status} if http_status else {})}
-
     if not resolved_ls:
-        fb_res = _try_fallback("missing ANTIGRAVITY_LS_ADDRESS")
-        if fb_res is not None:
-            return fb_res
         _record_error_backoff(bus_dir, state, msg_id, now=current_ts)
         return {
             "team": team,
@@ -329,9 +295,6 @@ def dispatch_idle_session_wakeup(
             "reason": "missing ANTIGRAVITY_LS_ADDRESS",
         }
     if not session and ls_address is None and not project_id:
-        fb_res = _try_fallback("no active-session.json registered for team")
-        if fb_res is not None:
-            return fb_res
         return {
             "team": team,
             "action": "idle-wakeup-no-session",
@@ -339,10 +302,6 @@ def dispatch_idle_session_wakeup(
             "woken": False,
             "reason": "no active-session.json registered for team; refusing unanchored wakeup",
         }
-    if not project_id and fallback_runner and workspace_root is not None:
-        fb_res = _try_fallback("missing project_id for Antigravity workspace anchoring")
-        if fb_res is not None:
-            return fb_res
 
     poster = http_post or _default_http_post
     headers = {
@@ -398,9 +357,6 @@ def dispatch_idle_session_wakeup(
                 now=current_ts,
             )
     else:
-        fb_res = _try_fallback(f"antigravity http_status={status}", http_status=status)
-        if fb_res is not None:
-            return fb_res
         _record_error_backoff(bus_dir, state, msg_id, now=current_ts)
     return {
         "team": team,
@@ -555,6 +511,39 @@ def drain_workspace_outbox(
     return drained
 
 
+def _poll_worker(bus_dir: Path, *, team: str, root: Path, candidates: list[tuple[Path, dict[str, Any]]], runner: str,
+                 grace_seconds: float, max_concurrent: int, popen_fn: Callable[..., Any] | None, dry_run: bool,
+                 now: float) -> dict[str, Any] | None:
+    """Start a worker for the first directive message that is due, or say why not; None when none is due.
+
+    Every attempt that starts nothing records a backoff and leaves the message in ``new/``, where a live session can
+    take it. A message in backoff is passed over, so one that keeps being refused does not block the next.
+    """
+    state = _read_wakeup_state(bus_dir)
+    for path, envelope in candidates:
+        msg_id = str(envelope.get("id") or path.stem)
+        if _error_backoff_remaining(state, msg_id, now=now) > 0.0:
+            continue
+        res: dict[str, Any]
+        try:
+            if now - path.stat().st_mtime < grace_seconds:
+                continue
+            program = _coord_fallback_runner.resolve_fallback_runner(runner)
+            if program is None:
+                res = {"action": "fallback-error", "reason": "the claude program was not found"}
+            else:
+                res = _coord_fallback_runner.spawn_headless_fallback(
+                    bus_dir, team=team, workspace_root=root, msg_path=path, envelope=envelope,
+                    authority=_coord_dispatch.verify_handoff_authority(envelope, root), program=program,
+                    dry_run=dry_run, max_concurrent=max_concurrent, popen_fn=popen_fn)
+        except (OSError, TypeError, ValueError) as exc:  # one team's bad path or message must not stop the daemon
+            res = {"action": "fallback-error", "reason": str(exc)}
+        if not dry_run and res["action"] in ("fallback-error", "fallback-refused"):
+            _record_error_backoff(bus_dir, state, msg_id, now=now)
+        return {"team": team, "message_id": msg_id, "woken": False, **res}
+    return None
+
+
 def poll_once(
     bus_dir: Path,
     team_roots: dict[str, Path],
@@ -568,7 +557,7 @@ def poll_once(
     idle_wakeup: bool = False,
     wakeup_cooldown_seconds: float = DEFAULT_WAKEUP_COOLDOWN_SECONDS,
     wakeup_http_post: Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
-    fallback_runner: list[str] | None = None,
+    fallback_runner: str | None = None,
     fallback_max_concurrent: int = _coord_fallback_runner.DEFAULT_FALLBACK_MAX_CONCURRENT,
     fallback_popen: Callable[..., Any] | None = None,
     stale_watchdog: bool = False,
@@ -606,6 +595,15 @@ def poll_once(
 
         ref_now_dt = _dt.datetime.fromtimestamp(current_ts, tz=_dt.timezone.utc)
         eligible_pairs = backend.eligible_paths(now=ref_now_dt)
+        if fallback_runner and not runner_cmd:
+            directives = [(p, e) for p, e in eligible_pairs if str(e.get("directive_id") or "").strip()]
+            eligible_pairs = [pair for pair in eligible_pairs if pair not in directives]
+            worker_res = _poll_worker(
+                bus_dir, team=team, root=root, candidates=directives, runner=fallback_runner,
+                grace_seconds=grace_seconds, max_concurrent=fallback_max_concurrent, popen_fn=fallback_popen,
+                dry_run=dry_run, now=current_ts)
+            if worker_res is not None:
+                results.append(worker_res)
         if require_directive and (quarantine_unsigned or not idle_wakeup):
             # Completion replies stay in new/ for the team's agents: never quarantined or dead-lettered here.
             eligible_pairs = [(p, e) for p, e in eligible_pairs if not _coord_dispatch.is_unsigned_ack_reply(p)]
@@ -682,10 +680,6 @@ def poll_once(
                 dry_run=dry_run,
                 cooldown_seconds=wakeup_cooldown_seconds,
                 http_post=wakeup_http_post,
-                workspace_root=root,
-                fallback_runner=fallback_runner,
-                fallback_max_concurrent=fallback_max_concurrent,
-                fallback_popen=fallback_popen,
                 now=current_ts,
             )
             results.append(w_res)
@@ -755,7 +749,7 @@ def generate_launchd_plist(
     grace_seconds: float = DEFAULT_GRACE_SECONDS,
     poll_interval: float = DEFAULT_POLL_INTERVAL,
     idle_wakeup: bool = False,
-    fallback_runner: list[str] | None = None,
+    fallback_runner: str | None = None,
     stale_watchdog: bool = True,
     execute: bool = False,
 ) -> str:
@@ -767,9 +761,7 @@ def generate_launchd_plist(
     if idle_wakeup:
         extra_args += "\n    <string>--idle-wakeup</string>"
     if fallback_runner:
-        extra_args += "\n    <string>--fallback-runner</string>"
-        for tok in fallback_runner:
-            extra_args += f"\n    <string>{tok}</string>"
+        extra_args += f"\n    <string>--fallback-runner</string>\n    <string>{fallback_runner}</string>"
     if stale_watchdog:
         extra_args += "\n    <string>--stale-watchdog</string>"
     if execute:
@@ -832,9 +824,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument(
         "--fallback-runner",
-        nargs="+",
+        choices=_coord_fallback_runner.FALLBACK_RUNNERS,
         default=None,
-        help="Headless fallback runner when Antigravity wakeup is unavailable (e.g. 'auto' or 'claude -p')",
+        help="With --execute and no --runner: start a restricted, time-limited Claude worker for a message whose "
+             "management directive verifies. Unsigned messages never start one",
     )
     ap.add_argument(
         "--wakeup-cooldown",
@@ -905,7 +898,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         for item in res:
             action = str(item.get("action") or "")
-            if action.endswith("-error") or item.get("woken") or item.get("dispatched"):
+            if action.endswith(("-error", "-refused")) or item.get("woken") or item.get("dispatched"):
                 sys.stderr.write(json.dumps({"cycle": cycle, **item}) + "\n")
                 sys.stderr.flush()
         time.sleep(max(0.5, args.poll_interval))
