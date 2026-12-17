@@ -770,10 +770,6 @@ def generate_launchd_plist(
     extra_args = ""
     if idle_wakeup:
         extra_args += "\n    <string>--idle-wakeup</string>"
-    if fallback_runner:
-        extra_args += "\n    <string>--fallback-runner</string>"
-        for tok in fallback_runner:
-            extra_args += f"\n    <string>{tok}</string>"
     if stale_watchdog:
         extra_args += "\n    <string>--stale-watchdog</string>"
     if stale_triage:
@@ -840,7 +836,7 @@ def main(argv: list[str] | None = None) -> int:
         "--fallback-runner",
         nargs="+",
         default=None,
-        help="Headless fallback runner when Antigravity wakeup is unavailable (e.g. 'auto' or 'claude -p')",
+        help="Ignored since 1.6.3, which disabled it: it started unattended workers for unsigned messages",
     )
     ap.add_argument(
         "--wakeup-cooldown",
@@ -872,6 +868,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--emit-launchd-plist", action="store_true", help="Print user-level launchd plist and exit")
     args = ap.parse_args(argv)
+    if args.fallback_runner:
+        print(_coord_fallback_runner.DISABLED_NOTICE, file=sys.stderr, flush=True)
 
     bus_dir = (args.bus_dir or (Path.home() / ".agentteams" / "bus")).expanduser()
     tf = (args.team_roots_file or default_teams_file()).expanduser()

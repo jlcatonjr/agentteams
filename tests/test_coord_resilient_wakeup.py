@@ -123,16 +123,12 @@ def test_missing_project_id_triggers_layer2_headless_fallback(tmp_path: Path) ->
         fallback_popen=fake_popen,
         now=2000.0,
     )
-    assert res["woken"] is True
-    assert res["action"] == "fallback-wakeup"
-    assert "project_id" in res["fallback_reason"]
-    assert len(spawned) == 1
-    assert spawned[0]["cwd"] == str(ws)
-    assert spawned[0]["env"]["AGENTTEAMS_TEAM"] == "baseagent"
-    assert spawned[0]["env"]["AGENTTEAMS_AGENT_ID"] == "orchestrator"
+    assert res["woken"] is False
+    assert not res["action"].startswith("fallback")
+    assert spawned == []  # 1.6.3 disabled the headless runner
 
 
-def test_http_zero_triggers_layer2_fallback_in_poll_once(tmp_path: Path) -> None:
+def test_http_zero_starts_no_headless_worker(tmp_path: Path) -> None:
     bus = tmp_path / "bus"
     ws = tmp_path / "baseAgent"
     ws.mkdir()
@@ -169,14 +165,12 @@ def test_http_zero_triggers_layer2_fallback_in_poll_once(tmp_path: Path) -> None
         fallback_popen=fake_popen,
         now=3000.0,
     )
-    fb = [r for r in results if r.get("action") == "fallback-wakeup"]
-    assert len(fb) == 1
-    assert fb[0]["woken"] is True
-    assert fb[0]["team"] == "baseagent"
-    assert fb[0]["fallback_reason"] == "antigravity http_status=0"
+    assert not [r for r in results if str(r.get("action")).startswith("fallback")]
+    (row,) = [r for r in results if r.get("message_id")]
+    assert row["action"] == "idle-wakeup-error" and row["woken"] is False
 
 
-def test_generate_launchd_plist_emits_fallback_runner_tokens(tmp_path: Path) -> None:
+def test_generate_launchd_plist_leaves_the_disabled_runner_out(tmp_path: Path) -> None:
     xml = coord_daemon.generate_launchd_plist(
         teams_file=tmp_path / "teams.json",
         bus_dir=tmp_path / "bus",
@@ -185,6 +179,5 @@ def test_generate_launchd_plist_emits_fallback_runner_tokens(tmp_path: Path) -> 
         execute=True,
     )
     assert "<string>--idle-wakeup</string>" in xml
-    assert "<string>--fallback-runner</string>" in xml
-    assert "<string>auto</string>" in xml
+    assert "--fallback-runner" not in xml and "<string>auto</string>" not in xml
     assert "<string>--execute</string>" in xml

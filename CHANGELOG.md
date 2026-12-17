@@ -6,6 +6,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.3] - 2026-12-16
+
+Security patch release on the `release/1.6` line (GHSA-f53f-mvp6-6vjx). It also fixes claimed coordination messages that could not be finished (#801). **1.6.2 does not contain the security fix.**
+
+**Affected releases:** 1.2.0 to 1.6.2; the advisory in `SECURITY.md` gives the range for each item. **Upgrade:** `pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.6.3"`, then follow "What may need action" below.
+
+### security (the coordination daemon's headless worker is disabled)
+
+- **`coord_daemon --fallback-runner`, new in 1.6.2, started an unattended Claude or Codex worker for unsigned bus
+  messages.** It is off by default. 1.6.3 disables it: the flag is accepted, ignored and reported on stderr, and
+  `--emit-launchd-plist` no longer writes it. A version limited to messages with a verified directive is planned for
+  1.7.0.
+- **If you used `--fallback-runner` with 1.6.2, upgrading is not enough: a running daemon keeps its old code.**
+  1. Remove the flag from the daemon's command or launchd job.
+  2. Restart the daemon. For a launchd job, unload and load it again (`launchctl bootout`, then `bootstrap`); editing the
+     file does not change a loaded job.
+  3. Stop any worker that is still running. The process ids are in `~/.agentteams/bus/.fallback-active.json` and each
+     team's `.fallback-worker.lock`. Check that an id is still a `claude` or `codex` process before you stop it.
+
+### security (HALTs and governance for Antigravity, agents-md and wasm teams)
+
+- **HALTs in Antigravity, agents-md and wasm team directories are no longer missed.** The lists of generated team directories left out Antigravity's `.agents/agents`, so the S-10 exemption, deprecation and toolchain-group gates, the merge and toolchain verbs and `--check-clearance` ignored a HALT recorded there when they ran from another team. `--check-clearance` also left out `.agents` and `.agentteams-wasm/agents`. One list, `clearance_binding.EXTRA_TEAM_DIRS`, now feeds both scans, and a test checks it against every framework adapter. Outside a git checkout, `--check-clearance` still reads only its own directory. Branch cleanup, sandbox relaxation and `--reconcile-apply` still read only the log of the team they run from.
+- **A run from `.agents/agents` now resolves to its project.** Before, it read no other team's HALTs and did not use a governed `.github/agents`. When `.agents/agents` was not governed itself (a first render, for example), the brief alone could exempt a repository from the S-10 cooldown or deprecate the cooldown, with no signed decision.
+- **`--merge-pr` refuses a pull request that touches `.agents/` or `.agentteams-wasm/`,** as it already did for the other agent directories.
+- **What may need action.** (1) In a git checkout, `.agents`, `.agents/agents` and `.agentteams-wasm`, and the `references/` directory and decisions log inside those team directories, may not be symbolic links, in this repository or one that encloses it. If one is, `--check-clearance` and every Ed25519-signed decision in the project refuse, naming the path. Use real directories. A linked `.agents/skills` is fine. (2) When `.github/agents` is governed, S-10 decisions signed in an `.agents/agents` log stop counting: sign them again in the `.github/agents` log.
+
+### Fixed (coord: a message claimed for a named agent can be acked, renewed and nacked again)
+
+- On a coord MCP server with no `--agent`, `coord_claim(agent="reviewer")` stamped the claim with `reviewer`, while
+  `coord_ack`, `coord_renew_lease` and `coord_nack` identified the caller as `orchestrator` and were refused. The same
+  instance id now proves ownership (`_coord_identity.check_claim_owner`). Another instance is still refused, and agents
+  are still compared when either side has no instance id.
+
 ## [1.6.2] - 2026-12-16
 
 Patch release on the `release/1.6` line: backports #787 (coordination bus reliability, two-level agent messaging identity, and template integration), #788 (resilient host-wide Antigravity runtime, error backoff, and provider-agnostic headless fallback runner), and #789 (3-stage deterministic stale-work triage, management digest, and context-anchored wakeup) from dev.

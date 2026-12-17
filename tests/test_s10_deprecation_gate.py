@@ -461,3 +461,14 @@ def test_a_retracted_halt_on_any_s10_relaxation_voids_older_permissions(tmp_path
     assert gate.authorized_deprecation(fresh, True, consume=False, now=_T0) is None
     _log(fresh, _row(_ACTION, stamp="2026-11-24"))   # negative control: re-issued after the retraction
     assert gate.authorized_deprecation(fresh, True, consume=False, now=_T0 + timedelta(days=4)) == "signed"
+
+
+@pytest.mark.parametrize("surface", [".agents/agents", ".agents", ".agentteams-wasm/agents"])
+def test_a_halt_in_a_team_dir_that_is_not_a_prompt_root_binds(tmp_path, surface) -> None:
+    team = _team(tmp_path, governed=False)
+    assert gate.authorized_deprecation(team, True, consume=True, now=_T0) == "brief"
+    built = _team(tmp_path / "_build", governed=False)
+    _log(built, _row(_ACTION, verdict="HALT", stamp="2026-11-02"))
+    (tmp_path / surface).parent.mkdir(parents=True, exist_ok=True)
+    built.rename(tmp_path / surface)
+    assert gate.authorized_deprecation(team, True, consume=True, now=_T0) is None
