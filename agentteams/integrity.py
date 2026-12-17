@@ -111,6 +111,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
                                                   # silent edit could put a grant there instead
     "agentteams/orphan_fences.py",  # gathers the rendered-framework evidence the pinned fence-removal refusal
                                     # relies on; a silent edit hides a trace and exposes a live fence
+    "agentteams/agents_md_order.py",  # rewrites the AGENTS.md that holds every governance rule; a silent edit could
+                                      # drop or change a section and still report it unchanged
     # The standing red-team audit's phase-6 checks. These are controls, not reporters: a
     # silent edit to any of them turns a check that fires into one that cannot, which is the
     # F-1 defect applied to the machinery built to catch F-1. Registry is included because it
@@ -678,6 +680,11 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     # bus.db path is safe to open: the C3 ancestor walk (verify_ancestors), owner, symlink, hard-link and mode
     # checks, and the schema allowlist. An unpinned edit could let a swapped folder or a planted trigger through.
     "agentteams/_local_db.py",
+    # _local_db_index (PR-6) keeps a planted local.db from supplying a hit's text, and refuses to write project
+    # text to a file git could commit (verify_git_ignored).
+    "agentteams/_local_db_index.py",
+    # _local_db_quarantine (split from _local_db) decides when a corrupt local.db may be moved or deleted.
+    "agentteams/_local_db_quarantine.py",
     "agentteams/integrity.py",           # self, so removing an entry is itself detectable
 )
 

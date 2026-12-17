@@ -1,0 +1,8 @@
+{
+  "patch_id": "86244f9e9c7c870321d891e34ccb0bfdecdbecae",
+  "commit": "89074884a90f3970e0254698fcaa2bb9b2488da2",
+  "subject": "fix(recall): local.db ranks only, quarantine corrupt files, index every source",
+  "impact": "6 symbols added, 2 symbols changed",
+  "note": "Changes only names that #790 itself adds, plus additive quarantine helpers in the private module _local_db. No released API changes. cli-reference, man page and memory-index page updated.",
+  "recorded_at": "2026-12-16T21:11:20Z"
+}
