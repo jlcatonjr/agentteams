@@ -459,9 +459,10 @@ def claim_specific_message(
     """Atomically claim a specific ``new/`` envelope into ``cur/`` with lease metadata.
 
     Returns None when the message is gone, or when its content can never be claimed: that one is moved to
-    ``quarantine/`` so it does not block the queue. An ``OSError`` partway returns the message to ``new/``.
+    ``quarantine/`` so it does not block the queue. Anything else that stops the claim partway, Ctrl-C included,
+    returns the message to ``new/``.
     """
-    from agentteams import coord
+    from agentteams import _coord_notify, coord
 
     if lease_seconds <= 0:
         raise ValueError("lease_seconds must be positive")
@@ -478,6 +479,7 @@ def claim_specific_message(
         return None
     _fsync_dir(dirs["new"])
     _fsync_dir(dirs["cur"])
+    settled = False
     try:
         payload = _read_bus_json(cur_path)
         payload["claimed_at"] = coord._utc_now_iso()
@@ -486,13 +488,16 @@ def claim_specific_message(
         payload["attempt"] = (attempt if type(attempt) is int and attempt > 0 else 0) + 1
         _coord_identity.stamp_claimed_by(payload, agent=claimed_by_agent, instance_id=claimed_by_instance)
         _write_private_json_atomic(dirs["tmp"], cur_path, payload)
-    except OSError:
-        os.replace(cur_path, msg_path)  # without claimed_at no reclaim would ever return it
-        raise
-    except ValueError as exc:  # not JSON, or text that cannot be written back
+        settled = True
+    except (ValueError, RecursionError) as exc:  # not JSON, nested too deeply, or text that cannot be written back
         _LOG.warning("quarantined unusable message %s for %s: %s", msg_path.name, clean_team, exc)
         quarantine_message(bus_dir, team=clean_team, msg_path=cur_path)
+        settled = True
+        _coord_notify.refresh_quietly(bus_dir, (clean_team,))  # the caller sees no claim, so it would not
         return None
+    finally:
+        if not settled:  # without claimed_at no reclaim would ever return it
+            os.replace(cur_path, msg_path)
     payload["claimed_path"] = str(cur_path)
     return payload
 
