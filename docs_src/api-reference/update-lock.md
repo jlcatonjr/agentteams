@@ -38,7 +38,7 @@ through `set_exit`.
 - **Lock-exempt runs.** `--dry-run`, and inspection-only runs (`--check`, `--list-backups`, `--scan-security`,
   `--check-budget`, `--check-rank[-strict]`, `--check-wiring`, `--query-index`, `--query-code`) that carry none of
   `--adopt-only`, `--adopt-orphans`, `--overwrite`, `--restore-backup`, `--refresh-index`, `--refresh-code-index`,
-  `--reconcile-front-matter`, `--pin-templates`, take no lock and leave no record. When the lock is held they
+  `--hydrate-local-db`, `--reconcile-front-matter`, `--pin-templates`, take no lock and leave no record. When the lock is held they
   print a notice, since what they read may be mid-write. `--restore-backup` and `--pin-templates` are locked
   **even under `--dry-run`**: neither mode checks `--dry-run`, so both write (their dry-run behaviour is unchanged;
   they are only locked).

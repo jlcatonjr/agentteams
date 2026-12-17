@@ -215,6 +215,32 @@ signature in the review before confirming: see `references/authorized-verify-key
 
 ## Advisories
 
+### 2026-12-16 — HALTs and governance missed for Antigravity, agents-md and wasm teams (agentteams 1.2.0 to 1.6.2)
+
+**Severity:** medium: a security check fails open. **Affected,** by item:
+
+- **1.4.0 to 1.6.2, projects with an Antigravity team in `.agents/agents`:**
+  - The S-10 gates, the merge and toolchain verbs and `--check-clearance` ignored a `@security` HALT recorded there when
+    they ran from another team directory.
+  - An S-10 render from `.agents/agents` ignored HALTs in every other team directory, and did not use a governed
+    `.github/agents`. When `.agents/agents` was not governed itself (a first render, for example), the brief's
+    `s10_cooldown_exempt_repos` or `s10_cooldown_deprecated` took effect without a signed decision.
+- **1.3.0 to 1.6.2, projects with a team in `.agents` (agents-md) or `.agentteams-wasm/agents`:** `--check-clearance`
+  ignored HALTs recorded there when it ran from another team directory.
+- **1.2.0 to 1.6.2, any project:** `--merge-pr` did not refuse a pull request that changes `.agents/` or
+  `.agentteams-wasm/`. It still needed the signed authorization and a recorded PASS.
+
+**agentteams' response:** 1.6.3 adds these directories to the scans and to the merge check, and resolves `.agents/agents`
+to its project. Branch cleanup, sandbox relaxation and `--reconcile-apply` still read only the log of the team they run
+from.
+
+**Action:** upgrade to 1.6.3. Until then, record each HALT in every team directory you run from, including
+`.agents/agents`, and do not render Antigravity teams with `s10_cooldown_exempt_repos` or `s10_cooldown_deprecated` set.
+After upgrading:
+- Make `.agents`, `.agents/agents` and `.agentteams-wasm` real directories if they are symbolic links. Otherwise every
+  Ed25519-signed decision in a git checkout refuses, naming the path.
+- If `.github/agents` is governed, sign again in its log any S-10 decision that was signed in an `.agents/agents` log.
+
 ### 2026-11-21 — Python 3.14: an unreadable team dir, decisions log or signing switch hides HALTs (agentteams < 1.3.0)
 
 **Affected:** agentteams before 1.3.0 running on **Python 3.14**. That includes 1.2.x. **Severity:** high: a
@@ -441,4 +467,6 @@ honour.
 - **Profile mismatch.** A pre-existing cooperative claude or goose team still lacks its store and
   rosters, so a launcher emitted by another confined team refuses the project. This predates the
   fix.
-- **Out of scope.** `.agents` (agents-md) and Codex's own sandbox are not covered.
+- **Out of scope.** `.agents` (agents-md), `.agents/agents` (Antigravity), `.agentteams-wasm/agents` and Codex's own
+  sandbox are not covered: the signing switch and verify keys there are not write-protected. Decisions logs are not
+  fully write-protected in any team directory, so commit HALT rows and check the log's history.

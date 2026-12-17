@@ -152,10 +152,34 @@ def _unreadable(rel: str, exc: OSError) -> BudgetFinding:
                          message=f"could not read the file to measure it ({type(exc).__name__})")
 
 
+def _governance_findings(data: bytes) -> list[BudgetFinding]:
+    """A WARN naming each governance section of the ``AGENTS.md`` in *data* that Antigravity does not read whole.
+
+    The position check in ``emit.py`` sees only a fresh render; an update keeps an older file's section order.
+    """
+    from agentteams.agents_md_order import REORDER_FLAG, governance_overruns
+    from agentteams.rules_projection import ANTIGRAVITY_BUDGET_BYTES
+
+    command = f"`agentteams {REORDER_FLAG} --project . --dry-run`"
+    try:
+        over = governance_overruns(data.decode("utf-8"))
+    except ValueError as exc:  # UnicodeDecodeError included
+        message = (f"could not check that the governance sections end within the first {ANTIGRAVITY_BUDGET_BYTES} B "
+                   f"({exc})")
+    else:
+        if not over:
+            return []
+        listed = ", ".join(f"{sid} ends at byte {end}" for sid, end in over)
+        message = (f"governance past the {ANTIGRAVITY_BUDGET_BYTES} B Antigravity reads, so it is lost to it: {listed}. "
+                   f"Preview the fix with {command}; without --dry-run it moves these sections to the top")
+    return [BudgetFinding(file="AGENTS.md", severity="warn", category="governance-position", message=message)]
+
+
 def scan_instruction_budgets(project_root: Path) -> BudgetReport:
     """Check shared ``AGENTS.md`` and ``.agents/rules/*.md`` against multi-surface byte caps (R2).
 
-    - ``AGENTS.md``: warns above ``ANTIGRAVITY_BUDGET_BYTES`` (24,000 B), fails above ``CODEX_BUDGET_BYTES`` (32,768 B).
+    - ``AGENTS.md``: warns above ``ANTIGRAVITY_BUDGET_BYTES`` (24,000 B), fails above ``CODEX_BUDGET_BYTES`` (32,768 B),
+      and warns for each governance section that ends past ``ANTIGRAVITY_BUDGET_BYTES`` in the file on disk.
     - ``.agents/rules/*.md``: warns above ``ANTIGRAVITY_BUDGET_BYTES`` (24,000 B).
     """
     from agentteams.rules_projection import ANTIGRAVITY_BUDGET_BYTES, CODEX_BUDGET_BYTES
@@ -165,9 +189,10 @@ def scan_instruction_budgets(project_root: Path) -> BudgetReport:
     if agents_md.is_file() and not agents_md.is_symlink():
         report.scanned_files += 1
         try:
-            nbytes: int | None = len(agents_md.read_bytes())
+            data = agents_md.read_bytes()
+            nbytes: int | None = len(data)
         except OSError as exc:
-            nbytes = None
+            data, nbytes = b"", None
             report.findings.append(_unreadable("AGENTS.md", exc))
         if nbytes is None:
             pass
@@ -188,6 +213,8 @@ def scan_instruction_budgets(project_root: Path) -> BudgetReport:
                 category="instruction-budget",
                 message=f"{nbytes} bytes exceeds Antigravity cap ({ANTIGRAVITY_BUDGET_BYTES} B)",
             ))
+        if nbytes is not None and nbytes > ANTIGRAVITY_BUDGET_BYTES:
+            report.findings.extend(_governance_findings(data))
 
     rules_dir = project_root / ".agents" / "rules"
     if rules_dir.is_dir() and not rules_dir.is_symlink():

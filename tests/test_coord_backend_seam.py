@@ -148,6 +148,30 @@ def test_claim_orders_by_priority_and_ack_replies(make: Factory) -> None:
     assert alpha.inbox()[0]["subject"] == "low"
 
 
+def test_ack_reply_is_addressed_to_the_agent_that_sent_the_task(make: Factory) -> None:
+    alpha, beta = make("alpha"), make("beta")
+    beta.enqueue(recipient="alpha", subject="s", body="b", from_agent="planner", to_agent="builder")
+    alpha.ack(msg_id=alpha.claim()["id"], outcome="closed")
+    (reply,) = beta.inbox()
+    assert (reply["to_agent"], reply["from_agent"]) == ("planner", "builder")
+
+
+def test_ack_completes_when_the_reply_cannot_be_sent(make: Factory, monkeypatch: pytest.MonkeyPatch) -> None:
+    alpha, beta = make("alpha"), make("beta")
+    beta.enqueue(recipient="alpha", subject="s", body="b")
+    msg_id = alpha.claim()["id"]
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise PermissionError("/private/path")
+
+    monkeypatch.setattr("agentteams._coord_bus.enqueue_message", refuse)
+    monkeypatch.setattr("agentteams._bus_db.enqueue_bus_db", refuse)
+    res = alpha.ack(msg_id=msg_id, outcome="closed")
+    assert res["reply"]["notified"] is False and "PermissionError" in res["reply"]["reason"]
+    assert "/private/path" not in res["reply"]["reason"]
+    assert alpha.get(msg_id, "done") is not None and beta.inbox() == []
+
+
 def test_ack_of_an_unclaimed_message_fails(make: Factory) -> None:
     env = make("beta").enqueue(recipient="alpha", subject="s", body="b")
     with pytest.raises(FileNotFoundError):

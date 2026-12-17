@@ -606,6 +606,8 @@ def _dispatch_inner(
         handoff_id = _opt_str(arguments, "handoff_id", max_len=MAX_META_STR_CHARS)
         directive_id = _opt_str(arguments, "directive_id", max_len=MAX_META_STR_CHARS)
         idempotency_key = _opt_str(arguments, "idempotency_key", max_len=MAX_META_STR_CHARS)
+        if idempotency_key.strip().startswith(_coord_bus.ACK_REPLY_KEY_PREFIX):
+            raise ToolError("idempotency_key prefix 'ack-reply:' is reserved for automatic ack replies")
         correlation_id = _opt_str(arguments, "correlation_id", max_len=121)
         in_reply_to = _opt_str(arguments, "in_reply_to", max_len=121)
         message_type = _opt_str(arguments, "message_type", max_len=32)
@@ -736,7 +738,10 @@ def _dispatch_inner(
                 # The allowlist bounds every Maildir this server writes to, replies included.
                 notify_sender, reply_refused = False, "sender is outside --allowed-teams"
             else:
-                _ensure_bus_safe(cfg.bus_dir, reply_to)
+                try:
+                    _ensure_bus_safe(cfg.bus_dir, reply_to)
+                except (OSError, ValueError, ToolError) as exc:  # an unusable mailbox must not block the ack
+                    notify_sender, reply_refused = False, _coord_bus.ack_reply_failure(exc)
         receipt_dir: Path | None = None
         if write_receipt and team_root is not None:
             receipt_dir = _check_no_symlinks_under(team_root, ("references", "cross-orchestrator-requests"))
