@@ -508,71 +508,37 @@ def drain_workspace_outbox(
     return drained
 
 
-def _worker_wait(bus_dir: Path, team: str, msg_id: str, *, now: float) -> dict[str, Any] | None:
-    """The result row when *team*'s worker is still running or *msg_id* is in backoff, else None.
+def _poll_worker(bus_dir: Path, *, team: str, root: Path, candidates: list[tuple[Path, dict[str, Any]]], runner: str,
+                 grace_seconds: float, max_concurrent: int, popen_fn: Callable[..., Any] | None, dry_run: bool,
+                 now: float) -> dict[str, Any] | None:
+    """Start a worker for the first directive message that is due, or say why not; None when none is due.
 
-    Checked before the turn limit, so a message is never dead-lettered under the worker handling it.
+    Every attempt that starts nothing records a backoff and leaves the message in ``new/``, where a live session can
+    take it. A message in backoff is passed over, so one that keeps being refused does not block the next.
     """
-    base = {"team": team, "message_id": msg_id, "woken": False}
-    try:
-        pid = _coord_fallback_runner.worker_is_active(bus_dir, team, now=now)
-    except (OSError, ValueError) as exc:
-        return {**base, "action": "fallback-error", "reason": str(exc)}
-    if pid is not None:
-        return {**base, "action": "fallback-worker-busy", "pid": pid}
-    remaining = _error_backoff_remaining(_read_wakeup_state(bus_dir), msg_id, now=now)
-    if remaining > 0.0:
-        return {**base, "action": "wakeup-error-backoff", "retry_in_seconds": round(remaining, 2)}
+    state = _read_wakeup_state(bus_dir)
+    for path, envelope in candidates:
+        msg_id = str(envelope.get("id") or path.stem)
+        if _error_backoff_remaining(state, msg_id, now=now) > 0.0:
+            continue
+        res: dict[str, Any]
+        try:
+            if now - path.stat().st_mtime < grace_seconds:
+                continue
+            program = _coord_fallback_runner.resolve_fallback_runner(runner)
+            if program is None:
+                res = {"action": "fallback-error", "reason": "the claude program was not found"}
+            else:
+                res = _coord_fallback_runner.spawn_headless_fallback(
+                    bus_dir, team=team, workspace_root=root, msg_path=path, envelope=envelope,
+                    authority=_coord_dispatch.verify_handoff_authority(envelope, root), program=program,
+                    dry_run=dry_run, max_concurrent=max_concurrent, popen_fn=popen_fn)
+        except (OSError, ValueError) as exc:  # one team's bad path or message must not stop the daemon
+            res = {"action": "fallback-error", "reason": str(exc)}
+        if not dry_run and res["action"] in ("fallback-error", "fallback-refused"):
+            _record_error_backoff(bus_dir, state, msg_id, now=now)
+        return {"team": team, "message_id": msg_id, "woken": False, **res}
     return None
-
-
-def _worker_refusal(auth: dict[str, Any], envelope: dict[str, Any], starts: int) -> str | None:
-    """Why *envelope* may not start a worker, else None.
-
-    A directive id is not secret, so any sender could attach one: the message must come from the manager team the
-    directive names, and *starts* (the workers it already started) must be below its signed ``max_uses``.
-    """
-    if auth.get("authorized") is not True:
-        return str(auth.get("reason") or "directive not verified")
-    if str(envelope.get("from") or "").strip() != str(auth.get("manager_team") or "").strip():
-        return "the sender is not the manager team the directive names"
-    if starts >= int(str(auth.get("max_uses") or "0")):
-        return f"the directive already started {starts} worker(s), its signed max_uses"
-    return None
-
-
-def _start_worker(bus_dir: Path, *, team: str, root: Path, envelope: dict[str, Any], msg_id: str, runner: str,
-                  max_concurrent: int, popen_fn: Callable[..., Any] | None, dry_run: bool,
-                  now: float) -> dict[str, Any]:
-    """Start a headless worker for *envelope* if its management directive verifies; report why not otherwise.
-
-    ``fallback-refused`` means the directive does not cover the message. Every other real attempt records a backoff,
-    so a worker that exits without claiming its message, or cannot start, is not restarted at each poll.
-    """
-    res: dict[str, Any]
-    try:
-        auth = _coord_dispatch.verify_handoff_authority(envelope, root)
-        turns = _read_turn_state(bus_dir)
-        directive_key = f"{team}:directive:{auth.get('directive_id')}"
-        refusal = _worker_refusal(auth, envelope, turns.get(directive_key, 0))
-        program = _coord_fallback_runner.resolve_fallback_runner(runner)
-        if refusal is not None:
-            res = {"action": "fallback-refused", "reason": refusal}
-        elif program is None:
-            res = {"action": "fallback-error", "reason": "the claude program was not found"}
-        else:
-            res = _coord_fallback_runner.spawn_headless_fallback(
-                bus_dir, team=team, workspace_root=root, msg_id=msg_id, authority=auth, program=program,
-                to_agent=str(envelope.get("to_agent") or ""), dry_run=dry_run, max_concurrent=max_concurrent,
-                popen_fn=popen_fn, now=now)
-            if res.get("woken"):
-                turns[directive_key] = turns.get(directive_key, 0) + 1
-                _write_json_0600(_turn_state_path(bus_dir), turns)
-    except (OSError, ValueError) as exc:  # one team's bad path or message must not stop the daemon
-        res = {"action": "fallback-error", "reason": str(exc)}
-    if not dry_run and res["action"] not in ("fallback-concurrency-cap", "fallback-refused"):
-        _record_error_backoff(bus_dir, _read_wakeup_state(bus_dir), msg_id, now=now)
-    return {"team": team, "message_id": msg_id, "woken": False, **res}
 
 
 def poll_once(
@@ -623,6 +589,15 @@ def poll_once(
 
         ref_now_dt = _dt.datetime.fromtimestamp(current_ts, tz=_dt.timezone.utc)
         eligible_pairs = backend.eligible_paths(now=ref_now_dt)
+        if fallback_runner and not runner_cmd:
+            directives = [(p, e) for p, e in eligible_pairs if str(e.get("directive_id") or "").strip()]
+            eligible_pairs = [pair for pair in eligible_pairs if pair not in directives]
+            worker_res = _poll_worker(
+                bus_dir, team=team, root=root, candidates=directives, runner=fallback_runner,
+                grace_seconds=grace_seconds, max_concurrent=fallback_max_concurrent, popen_fn=fallback_popen,
+                dry_run=dry_run, now=current_ts)
+            if worker_res is not None:
+                results.append(worker_res)
         if not eligible_pairs:
             continue
         candidates = [p for p, _ in eligible_pairs]
@@ -702,12 +677,6 @@ def poll_once(
             continue
 
         thread_key = f"{team}:{envelope.get('correlation_id') or envelope.get('handoff_id') or envelope.get('id') or head.stem}"
-        use_worker = bool(fallback_runner) and not runner_cmd and bool(str(envelope.get("directive_id") or "").strip())
-        if use_worker:
-            waiting = _worker_wait(bus_dir, team, str(envelope.get("id") or head.stem), now=current_ts)
-            if waiting is not None:
-                results.append(waiting)
-                continue
         turns_used = turn_counts.get(thread_key, 0)
         if turns_used >= max_auto_turns:
             bounce = None
@@ -730,19 +699,6 @@ def poll_once(
                 "bounced_to": bounce["bounced_to"] if bounce else None,
                 "dry_run": dry_run,
             })
-            continue
-
-        if use_worker:
-            w_res = _start_worker(bus_dir, team=team, root=root, envelope=envelope,
-                                  msg_id=str(envelope.get("id") or head.stem), runner=str(fallback_runner),
-                                  max_concurrent=fallback_max_concurrent, popen_fn=fallback_popen, dry_run=dry_run,
-                                  now=current_ts)
-            if w_res.get("woken"):
-                turn_counts = {**_read_turn_state(bus_dir), thread_key: turns_used + 1}
-                _write_json_0600(_turn_state_path(bus_dir), turn_counts)
-            elif w_res["action"] == "fallback-refused" and not dry_run:
-                w_res["quarantined_path"] = str(backend.quarantine(head))  # or it would block every later directive
-            results.append(w_res)
             continue
 
         res = _coord_dispatch.dispatch_next(

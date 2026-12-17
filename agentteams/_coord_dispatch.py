@@ -48,7 +48,12 @@ def verify_handoff_authority(
 ) -> dict[str, Any]:
     """Verify whether a handoff/envelope carries a valid signed management directive (fail-closed)."""
     from agentteams import _coord_crypto
-    from agentteams.cli.management_directives import MGMT_DIRECTIVES_LOG_REL, validate_directive
+    from agentteams.cli.management_directives import (
+        MGMT_DIRECTIVES_LOG_REL,
+        MgmtDirectiveError,
+        _read_directive_rows,
+        validate_directive,
+    )
 
     directive_id, raw_src = _extract_directive_id(source)
     if not directive_id:
@@ -91,44 +96,31 @@ def verify_handoff_authority(
             "reason": "encryption_mode='required' rejects unencrypted bus envelopes",
         }
 
-    log_path = workspace_root / MGMT_DIRECTIVES_LOG_REL
-    if not log_path.is_file():
-        return {
-            "authority_tier": "tier-6-inert",
-            "authorized": False,
-            "directive_id": directive_id,
-            "reason": f"directives ledger missing at {MGMT_DIRECTIVES_LOG_REL}",
-        }
+    def refuse(reason: str) -> dict[str, Any]:
+        return {"authority_tier": "tier-6-inert", "authorized": False, "directive_id": directive_id, "reason": reason}
 
-    matched: dict[str, str] | None = None
-    with log_path.open(encoding="utf-8", newline="") as fh:
-        for row in csv.DictReader(fh):
-            if (row.get("directive_id") or "").strip() == directive_id:
-                matched = row
-                break
-    if matched is None:
-        return {
-            "authority_tier": "tier-6-inert",
-            "authorized": False,
-            "directive_id": directive_id,
-            "reason": f"directive_id {directive_id!r} not found in ledger",
-        }
-
+    if not (workspace_root / MGMT_DIRECTIVES_LOG_REL).is_file():
+        return refuse(f"directives ledger missing at {MGMT_DIRECTIVES_LOG_REL}")
+    try:  # checks the header and the hash chain, so a removed or edited row refuses the whole ledger
+        rows = _read_directive_rows(workspace_root)
+    except MgmtDirectiveError as exc:
+        return refuse(str(exc))
+    matches = [row for row in rows if row["directive_id"].strip() == directive_id]
+    if len(matches) != 1:
+        return refuse(f"directive_id {directive_id!r} " + ("occurs more than once in" if matches else "not found in")
+                      + " the ledger")
+    matched = matches[0]
     ok, reason = validate_directive(matched, workspace_root, key=key)
     if not ok:
-        return {
-            "authority_tier": "tier-6-inert",
-            "authorized": False,
-            "directive_id": directive_id,
-            "reason": reason,
-        }
+        return refuse(reason)
     return {
         "authority_tier": "management-directive",
         "authorized": True,
         "directive_id": directive_id,
         "manager_team": matched.get("manager_team", ""),
         "task_scope": matched.get("task_scope", ""),
-        "max_uses": matched.get("max_uses", ""),
+        "managed_team": matched["managed_team"],
+        "uses_left": int(matched["max_uses"]) - int(matched["uses"]),
         "reason": "ok",
     }
 
