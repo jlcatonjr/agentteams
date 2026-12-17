@@ -1,0 +1,8 @@
+{
+  "patch_id": "86df2d42793488be59351abd78b029be8eb37688",
+  "commit": "0ccac10d2d2181ead1d894f031730353fc309f3a",
+  "subject": "feat(docs): add Obsidian Signal landing page, WASM security explorer & ResearchTeam handoff",
+  "impact": "2 modules added, 3 symbols added, 1 cli added, 2 structural added",
+  "note": "docs_hooks/promote_landing.py and scripts/build_landing_index.py are internal MkDocs build scripts, not public agentteams/ package API modules; guarded by tests/test_landing_index.py.",
+  "recorded_at": "2026-12-17T17:49:08Z"
+}
