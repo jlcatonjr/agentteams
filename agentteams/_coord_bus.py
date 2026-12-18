@@ -356,28 +356,12 @@ def enqueue_message(
     }
 
     if use_enc:
-        secret_bytes = json.dumps(
-            {"subject": subject.strip(), "body": body.strip()},
-            ensure_ascii=False,
-            separators=(",", ":"),
-        ).encode("utf-8")
         enc_ver = 2 if any(envelope.get(f) for f in _V2_ROUTING_FIELDS) else 1
-        try:
-            enc_block = _coord_crypto.encrypt_payload(
-                secret_bytes,
-                keyring_dir=enc_cfg["keyring_dir"],
-                recipient=clean_recipient,
-                header=envelope,
-                kem=enc_cfg["kem"],
-                aead=enc_cfg["aead"],
-                sender=clean_sender,
-                sign=(enc_cfg["mode"] == "required"),
-                enc_version=enc_ver,
-            )
-        except (FileNotFoundError, RuntimeError):
-            if enc_cfg["mode"] == "required":
-                raise
-        else:
+        enc_block = _coord_crypto.maybe_encrypt_envelope(
+            envelope, subject=subject.strip(), body=body.strip(),
+            recipient=clean_recipient, sender=clean_sender, enc_version=enc_ver, encryption=enc_cfg,
+        )
+        if enc_block is not None:
             envelope["enc_version"] = enc_ver
             envelope["subject"] = "[encrypted]"
             envelope.pop("body", None)

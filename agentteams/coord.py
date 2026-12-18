@@ -846,6 +846,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_disp.add_argument("--execute", action="store_true", help="Claim and execute (default is dry-run)")
     p_disp.add_argument("--allow-unverified", action="store_true", help="Allow dispatch without signed directive")
 
+    for _p in (p_open, p_reply, p_enq, p_va):
+        _p.add_argument("--encryption-mode", default=None, help="Encryption mode (off|optional|required; default AGENTTEAMS_COORD_ENCRYPTION or off)")
     return parser
 
 
@@ -853,32 +855,19 @@ def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for ``python -m agentteams.coord``."""
     args = _build_parser().parse_args(argv)
     try:
+        enc_mode = _coord_crypto.resolve_encryption_mode(getattr(args, "encryption_mode", None)) if hasattr(args, "encryption_mode") else "off"
         if args.command == "open":
             res = open_handoff(
-                args.dir,
-                slug=args.slug,
-                sender=args.sender,
-                recipient=args.recipient,
-                title=args.title,
-                target_branch=args.branch,
-                context=args.context,
-                plan=args.plan,
-                acceptance=args.acceptance,
-                date=args.date,
-                log_csv=args.log_csv,
-                directive_id=args.directive_id,
+                args.dir, slug=args.slug, sender=args.sender, recipient=args.recipient, title=args.title,
+                target_branch=args.branch, context=args.context, plan=args.plan, acceptance=args.acceptance,
+                date=args.date, log_csv=args.log_csv, directive_id=args.directive_id,
+                encryption=_coord_crypto.encryption_config_for_mode(enc_mode, encrypt_events=True, encrypt_handoff_body=True),
             )
         elif args.command == "reply":
             res = reply_handoff(
-                args.path,
-                sender=args.sender,
-                summary=args.summary,
-                status=args.status,
-                branch=args.branch,
-                commit=args.commit,
-                artifacts=args.artifacts,
-                auto_archive=args.auto_archive,
-                log_csv=args.log_csv,
+                args.path, sender=args.sender, summary=args.summary, status=args.status, branch=args.branch,
+                commit=args.commit, artifacts=args.artifacts, auto_archive=args.auto_archive, log_csv=args.log_csv,
+                encryption=_coord_crypto.encryption_config_for_mode(enc_mode, encrypt_events=True),
             )
         elif args.command == "inbox":
             res = list_inbox(args.dir, team=args.team, include_terminal=args.include_terminal, bus_dir=args.bus_dir, active_only=args.active_only, agent=args.agent)
@@ -905,6 +894,7 @@ def main(argv: list[str] | None = None) -> int:
                 recipient=args.recipient, subject=args.subject, body=args.body,
                 handoff_id=args.handoff_id, status=args.status, directive_id=args.directive_id,
                 idempotency_key=_coord_bus.check_sender_key(args.idempotency_key), to_agent=args.to_agent, from_agent=args.from_agent,
+                encryption=_coord_crypto.encryption_config_for_mode(enc_mode, encrypt_bus=True),
             )
             res = ({"enqueued_path": str(env["path"])} if env.get("path")  # a bus.db row has no file
                    else {"enqueued_id": str(env["id"]), "store": "bus.db"})
@@ -921,7 +911,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         elif args.command == "verify-authority":
             src: Path | dict[str, Any] = json.loads(args.path.read_text(encoding="utf-8")) if args.path.suffix == ".json" else args.path
-            res = verify_handoff_authority(src, args.workspace)
+            res = verify_handoff_authority(src, args.workspace, encryption_mode=enc_mode)
         elif args.command == "hook-check":
             from agentteams._coord_team_discovery import discover_team_id
 
@@ -960,7 +950,7 @@ def main(argv: list[str] | None = None) -> int:
             return 3 if res.get("reason") == "unverified-directive" else 0
         else:
             raise ValueError(f"Unknown command: {args.command}")
-    except (ValueError, FileNotFoundError, FileExistsError) as exc:
+    except (ValueError, FileNotFoundError, FileExistsError, RuntimeError) as exc:
         print(json.dumps({"error": str(exc)}), file=sys.stderr)
         return 1
 
