@@ -8,13 +8,15 @@ Every caller that stores, moves or reads bus envelopes goes through this module:
   It is the only code that lists a Maildir bucket (``new/``, ``cur/`` ...): its static helpers
   :meth:`MaildirBackend.list_envelope_paths` and :meth:`MaildirBackend.list_bucket_entries` serve
   the path-based readers (daemon, threads, stale watchdog, dashboard, fleet, dispatch).
-- :class:`BusDbBackend` uses :mod:`agentteams._bus_db`. It refuses to construct under the
-  ``exclusive`` privilege profile (C8).
+- :class:`BusDbBackend` (:mod:`agentteams._coord_busdb_backend`, re-exported here) uses
+  :mod:`agentteams._bus_db`. It refuses to construct under the ``exclusive`` privilege profile (C8)
+  and off POSIX (C9).
 
 Selection: ``AGENTTEAMS_COORD_BACKEND=maildir|dual|bus-db``, default ``maildir``. ``dual``
 (PR-3) returns :class:`agentteams._coord_dual.DualBackend`: Maildir stays the source of truth and
-every write is mirrored to ``bus.db``. ``bus-db`` is refused until the opt-in primary (PR-5);
-:class:`BusDbBackend` is reachable only by constructing it directly.
+every write is mirrored to ``bus.db``. ``bus-db`` (PR-5b/PR-5c) returns :class:`BusDbBackend` on
+``bus.db`` beside the bus, with the bus's notify folder, and the daemon's drain of peers' Maildir
+``new/`` in :mod:`agentteams._bus_db_transfer`. All six coordination readers route through this seam.
 
 C1: the sender of every envelope a backend writes is its bound team, never caller input.
 """
@@ -25,13 +27,16 @@ import datetime as _dt
 import os
 import time
 from pathlib import Path
-from typing import Any, Callable, Mapping, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Protocol, runtime_checkable
+
+if TYPE_CHECKING:
+    from agentteams._coord_busdb_backend import BusDbBackend
 
 BACKEND_ENV = "AGENTTEAMS_COORD_BACKEND"
 EXCLUSIVE_ENV = "AGENTTEAMS_COORD_EXCLUSIVE"
 BACKEND_NAMES: tuple[str, ...] = ("maildir", "dual", "bus-db")
 DEFAULT_BACKEND = "maildir"
-_NOT_ENABLED: dict[str, str] = {"bus-db": "PR-5"}
+_NOT_ENABLED: dict[str, str] = {}
 _BUCKETS: tuple[str, ...] = ("new", "cur", "done", "dlq")
 
 
@@ -68,22 +73,43 @@ def selected_backend_name(environ: Mapping[str, str] | None = None) -> str:
         environ: Environment to read; defaults to :data:`os.environ`.
 
     Returns:
-        ``"maildir"`` or ``"dual"``.
+        ``"maildir"``, ``"dual"`` or ``"bus-db"``.
 
     Raises:
-        BackendNotEnabledError: For ``bus-db``, which is not enabled until PR-5.
+        BackendNotEnabledError: For a backend listed in ``_NOT_ENABLED``.
         ValueError: For any other value.
     """
     env = os.environ if environ is None else environ
     name = (env.get(BACKEND_ENV) or DEFAULT_BACKEND).strip().lower()
     if name in _NOT_ENABLED:
         raise BackendNotEnabledError(
-            f"{BACKEND_ENV}={name!r} is not enabled until {_NOT_ENABLED[name]} "
-            f"(bus-db as primary); unset it or use 'maildir' or 'dual'"
+            f"{BACKEND_ENV}={name!r} is not selectable yet, because the daemon's --runner dispatch, idle "
+            f"wake-ups and turn-count dead-letter, the fleet status, the dashboard and the stale watchdog "
+            f"still read only Maildir and would miss its messages until {_NOT_ENABLED[name]}; "
+            f"unset it or use 'maildir' or 'dual'."
         )
     if name not in BACKEND_NAMES:
         raise ValueError(f"{BACKEND_ENV} must be one of {', '.join(BACKEND_NAMES)}; got {name!r}")
     return name
+
+
+def bus_db_primary_selected(environ: Mapping[str, str] | None = None) -> bool:
+    """Return True only when ``bus-db`` is both named and selectable: the gate of every ``bus-db``-only path.
+
+    Never raises, so a hot path (a watermark refresh, the daemon tick) can ask it. Returns False
+    unless ``AGENTTEAMS_COORD_BACKEND=bus-db`` and ``bus-db`` is not gated in ``_NOT_ENABLED``.
+
+    Args:
+        environ: Environment to read; defaults to :data:`os.environ`.
+
+    Returns:
+        Whether ``bus.db`` is this process's primary store.
+
+    Raises:
+        Nothing.
+    """
+    env = os.environ if environ is None else environ
+    return (env.get(BACKEND_ENV) or "").strip().lower() == "bus-db" and "bus-db" not in _NOT_ENABLED
 
 
 def get_backend(bus_dir: Path, team: str, *, environ: Mapping[str, str] | None = None) -> "CoordBackend":
@@ -95,17 +121,27 @@ def get_backend(bus_dir: Path, team: str, *, environ: Mapping[str, str] | None =
         environ: Environment to read; defaults to :data:`os.environ`.
 
     Returns:
-        A :class:`MaildirBackend`, or a :class:`agentteams._coord_dual.DualBackend` for ``dual``.
+        A :class:`MaildirBackend`, a :class:`agentteams._coord_dual.DualBackend` for ``dual``, or a
+        :class:`BusDbBackend` on ``bus.db`` beside *bus_dir* for ``bus-db``.
 
     Raises:
-        BackendNotEnabledError: If ``bus-db`` is selected.
-        ExclusiveProfileError: If ``dual`` is selected under the ``exclusive`` profile (C8).
+        BackendNotEnabledError: If a backend that is not enabled is selected.
+        ExclusiveProfileError: If ``dual`` or ``bus-db`` is selected under the ``exclusive`` profile (C8).
+        agentteams._local_db.UnsafeDatabasePathError: If ``bus-db`` is selected off POSIX (C9).
         ValueError: If the env value or *team* is invalid.
     """
-    if selected_backend_name(environ) == "dual":
+    name = selected_backend_name(environ)
+    if name == "dual":
         from agentteams._coord_dual import DualBackend
 
         return DualBackend(bus_dir, team, environ=environ)
+    if name == "bus-db":
+        from agentteams._coord_busdb_backend import BusDbBackend
+        from agentteams._coord_dual import default_bus_db_path
+        from agentteams._coord_notify import notify_dir_for
+
+        return BusDbBackend(default_bus_db_path(bus_dir), team, notify_dir=notify_dir_for(bus_dir),
+                            environ=environ, bus_dir=bus_dir)
     return MaildirBackend(bus_dir, team)
 
 
@@ -211,6 +247,9 @@ class CoordBackend(Protocol):
 
     def reclaim(self, *, max_attempts: int = 3, now: _dt.datetime | None = None) -> dict[str, Any]:
         """Return expired leases to the queue (dead-letter past *max_attempts*) and expire TTLs."""
+
+    def dead_letter(self, msg_path: Path, *, reason: str) -> dict[str, Any] | None:
+        """Move a pending ``new`` message to ``dlq`` and bounce it to its sender when routable."""
 
     def inbox(self) -> list[dict[str, Any]]:
         """Return every readable pending (``new``) envelope."""
@@ -485,6 +524,23 @@ class MaildirBackend(_WaitMixin):
         self._notify(self.team)
         return dest
 
+    def dead_letter(self, msg_path: Path, *, reason: str) -> dict[str, Any] | None:
+        """Move a pending ``new/`` envelope to ``dlq/`` and enqueue a loop-proof bounce to its sender."""
+        from agentteams import _coord_bus
+
+        new_dir = self.bucket_dir(self.bus_dir, self.team, "new")
+        if msg_path.is_symlink() or msg_path.parent.resolve() != new_dir.resolve() or not msg_path.is_file():
+            raise ValueError(f"msg_path must be a non-symlink file inside {new_dir}")
+        envelope = _coord_bus._read_bus_json(msg_path)
+        dlq_dir = self.bucket_dir(self.bus_dir, self.team, "dlq")
+        dlq_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.replace(str(msg_path), str(dlq_dir / msg_path.name))
+        bounce = _coord_bus._maybe_enqueue_dlq_bounce(
+            self.bus_dir, team=self.team, payload=envelope, reason=reason,
+        )
+        self._notify(self.team, str(bounce["bounced_to"]) if bounce else "")
+        return bounce
+
     def get(self, msg_id: str, bucket: str) -> dict[str, Any] | None:
         """Return ``<bucket>/<msg_id>.json`` for the bound team, or None when absent.
 
@@ -563,185 +619,74 @@ class MaildirBackend(_WaitMixin):
         return [env for _, env in self.eligible_paths(correlation_id=correlation_id, now=now)]
 
 
-class BusDbBackend(_WaitMixin):
-    """The SQLite ``bus.db`` store (:mod:`agentteams._bus_db`), bound to one team.
+def inbox_pairs(bus_dir: Path, team: str, *, environ: Mapping[str, str] | None = None) -> list[tuple[Path, dict[str, Any]]]:
+    """Return *team*'s pending ``(path, envelope)`` pairs for the inbox and the hook check.
 
-    Not selectable through ``AGENTTEAMS_COORD_BACKEND`` until PR-5. Encrypted ack replies are
-    not supported yet (they need the sender-side encryption step ``_coord_bus`` performs).
+    Maildir ``new/`` is read fail-closed (a symlinked or unreadable envelope raises). In ``bus-db``
+    mode the ``bus.db`` rows come first (with their Maildir-form paths), followed by any envelope a
+    peer delivered to Maildir ``new/`` that the daemon has not drained yet.
+
+    Args:
+        bus_dir: Maildir bus root.
+        team: Team slug.
+        environ: Environment to read; defaults to :data:`os.environ`.
+
+    Returns:
+        The pairs.
+
+    Raises:
+        OSError, ValueError: If a Maildir envelope cannot be read, or the backend is refused (C8, C9).
     """
+    from agentteams import _coord_bus
 
-    name = "bus-db"
+    new_dir = MaildirBackend.bucket_dir(bus_dir, team, "new")
+    maildir = [(p, _coord_bus._read_bus_json(p)) for p in MaildirBackend.list_envelope_paths(new_dir, include_symlinks=True)]
+    if not bus_db_primary_selected(environ):
+        return maildir
+    rows = get_backend(bus_dir, team, environ=environ).read_bucket("new")
+    stored = {p.stem for p, _ in rows}
+    return rows + [(p, env) for p, env in maildir if p.stem not in stored]
 
-    def __init__(self, db_path: Path, team: str, *, notify_dir: Path | None = None,
-                 environ: Mapping[str, str] | None = None) -> None:
-        """Bind ``bus.db`` at *db_path* to *team*.
 
-        Args:
-            db_path: Path to ``bus.db``.
-            team: Bound team slug (the sender of everything this backend writes).
-            notify_dir: Optional notify watermark folder.
-            environ: Environment for the C8 check; defaults to :data:`os.environ`.
+def pending_pairs(bus_dir: Path, team: str, *, environ: Mapping[str, str] | None = None) -> list[tuple[Path, dict[str, Any]]]:
+    """Fault-tolerant pending ``(path, envelope)`` pairs for readers (fleet, dashboard, stale watchdog).
 
-        Raises:
-            ExclusiveProfileError: Under the ``exclusive`` privilege profile (C8).
-            ValueError: If *team* is not a valid slug.
-        """
-        if is_exclusive_profile(environ):
-            raise ExclusiveProfileError("bus.db is disabled under privilege_profile 'exclusive' (C8, fail-closed)")
-        from agentteams._coord_team_discovery import validate_team_slug
+    Skips unreadable envelopes (via ``read_bucket("new")``). In ``bus-db`` mode, merges ``bus.db``
+    ``new`` rows with any undrained peer Maildir ``new/`` envelopes, deduplicated by message id.
 
-        self.db_path = Path(db_path)
-        self.team = validate_team_slug(team, "team")
-        self.notify_dir = notify_dir
+    Args:
+        bus_dir: Maildir bus root.
+        team: Team slug.
+        environ: Environment to read; defaults to :data:`os.environ`.
 
-    def _row(self, msg_id: str, *, recipient: str, state: str | None = None) -> dict[str, Any] | None:
-        from agentteams import _bus_db
+    Returns:
+        ``(path, envelope)`` pairs.
+    """
+    rows = get_backend(bus_dir, team, environ=environ).read_bucket("new")
+    if not bus_db_primary_selected(environ):
+        return rows
+    stored = {p.stem for p, _ in rows}
+    maildir = MaildirBackend(bus_dir, team).read_bucket("new")
+    return rows + [(p, env) for p, env in maildir if p.stem not in stored]
 
-        sql = "SELECT * FROM bus_messages WHERE id = ? AND recipient = ?" + (" AND state = ?" if state else "")
-        args = (msg_id, recipient, state) if state else (msg_id, recipient)
-        with _bus_db.open_bus_db_readonly(self.db_path) as conn:
-            if conn is None:
-                return None
-            row = conn.execute(sql, args).fetchone()
-        return _bus_db._row_to_envelope(row) if row is not None else None
 
-    def enqueue(self, *, recipient: str, subject: str, body: str, **fields: Any) -> dict[str, Any]:
-        """Store an envelope from the bound team (C1: any ``sender`` field is refused).
+def __getattr__(name: str) -> Any:
+    """Lazily re-export :class:`agentteams._coord_busdb_backend.BusDbBackend` (it imports this module).
 
-        Args:
-            recipient: Recipient team slug.
-            subject: Subject.
-            body: Body.
-            **fields: Other :func:`agentteams._bus_db.enqueue_bus_db` keyword arguments.
+    Args:
+        name: Attribute name.
 
-        Returns:
-            The stored envelope plus ``deduplicated``.
+    Returns:
+        The ``BusDbBackend`` class.
 
-        Raises:
-            ValueError: If ``sender`` is passed or a field is invalid.
-        """
-        from agentteams import _bus_db
+    Raises:
+        AttributeError: For any other name.
+    """
+    if name == "BusDbBackend":
+        from agentteams._coord_busdb_backend import BusDbBackend
 
-        if "sender" in fields:
-            raise ValueError("sender comes from the bound team, never from caller input (C1)")
-        res = _bus_db.enqueue_bus_db(self.db_path, recipient=recipient, sender=self.team, subject=subject,
-                                     body=body, notify_dir=self.notify_dir, **fields)
-        env = self._row(str(res["id"]), recipient=str(res["to"])) or {"id": res["id"]}
-        return {**env, "deduplicated": bool(res["deduplicated"])}
-
-    def claim(self, *, lease_seconds: int = 300, agent: str | None = None,
-              now: _dt.datetime | None = None) -> dict[str, Any] | None:
-        """Claim the highest-priority eligible message (see ``_bus_db_ops.claim_bus_db``)."""
-        from agentteams import _bus_db_ops
-
-        return _bus_db_ops.claim_bus_db(self.db_path, team=self.team, lease_seconds=lease_seconds, agent=agent,
-                                        now=now, notify_dir=self.notify_dir)
-
-    def get(self, msg_id: str, bucket: str) -> dict[str, Any] | None:
-        """Return the bound team's message *msg_id* in state *bucket*, or None."""
-        from agentteams import _coord_bus
-
-        if bucket not in _BUCKETS:
-            raise ValueError(f"bucket must be one of: {', '.join(_BUCKETS)}")
-        return self._row(_coord_bus._validate_msg_id(msg_id), recipient=self.team, state=bucket)
-
-    def ack(self, *, msg_id: str, outcome: str = "closed", **options: Any) -> dict[str, Any]:
-        """Ack ``cur`` -> ``done``; reply to the sender first, exactly as the Maildir ack does.
-
-        Args:
-            msg_id: Claimed message id.
-            outcome: Ack outcome (a coordination status).
-            **options: ``notify_sender``, ``reply_body`` and ``receipt_dir``.
-
-        Returns:
-            ``{"id", "status", "done_path": None, "receipt_path", "reply", "notified_sender", "reply_msg_id"}``.
-
-        Raises:
-            NotImplementedError: For ``encryption`` (encrypted replies need the Maildir encryption step).
-            FileNotFoundError: If *msg_id* is not a claimed message of the bound team.
-        """
-        from agentteams import _bus_db, _coord_bus, coord
-
-        if options.get("encryption") is not None:
-            raise NotImplementedError("bus.db ack reply encryption is not supported until PR-5")
-        clean_id = _coord_bus._validate_msg_id(msg_id)
-        clean_outcome = coord._validate_status(outcome)
-        reply_body = str(options.get("reply_body") or "")
-        coord._assert_opsec(clean_id, reply_body)
-        original = self.get(clean_id, "cur")
-        if original is None:
-            raise _bus_db.BusMessageNotClaimed(f"claimed message not found in bus.db: {clean_id}")
-        reply_to, skip = _coord_bus._plan_ack_reply(original, team=self.team, outcome=clean_outcome,
-                                                    notify_sender=options.get("notify_sender"))
-        reply: dict[str, Any] = {"notified": False, "to": reply_to, "id": "", "reason": skip}
-        if reply_to:
-            try:
-                sent = self.enqueue(
-                    recipient=reply_to,
-                    subject=f"Re: [{clean_outcome}] {original.get('subject') or clean_id}"[:_coord_bus._MAX_SUBJECT_CHARS],
-                    body=reply_body.strip() or f"Task {clean_id} acknowledged with outcome={clean_outcome} by {self.team}.",
-                    handoff_id=str(original.get("handoff_id") or ""), status=clean_outcome,
-                    idempotency_key=f"{_coord_bus.ACK_REPLY_KEY_PREFIX}{clean_id}:{clean_outcome}",
-                    in_reply_to=clean_id, is_ack_reply=True,
-                    correlation_id=str(original.get("correlation_id") or ""), message_type="reply",
-                    from_agent=str(options.get("agent") or original.get("to_agent") or ""),
-                    to_agent=str(original.get("from_agent") or ""),
-                )
-                reply = {"notified": True, "to": reply_to, "id": str(sent["id"]), "reason": ""}
-            except (OSError, ValueError) as exc:
-                reply["reason"] = _coord_bus.ack_reply_failure(exc)
-        if not _bus_db.ack_bus_db(self.db_path, team=self.team, msg_id=clean_id, outcome=clean_outcome):
-            raise _bus_db.BusMessageNotClaimed(f"claimed message not found in bus.db: {clean_id}")
-        receipt = None
-        if options.get("receipt_dir") is not None:
-            receipt = write_ack_receipt(Path(options["receipt_dir"]), self.get(clean_id, "done") or original,
-                                        msg_id=clean_id, team=self.team, outcome=clean_outcome)
-        return {
-            "id": clean_id, "status": clean_outcome, "done_path": None,
-            "receipt_path": str(receipt) if receipt is not None else None, "reply": reply,
-            "notified_sender": reply["to"] if reply["notified"] else None,
-            "reply_msg_id": reply["id"] if reply["notified"] else None,
-        }
-
-    def nack(self, *, msg_id: str, reason: str, retry_after_seconds: int = 0, permanent: bool = False,
-             now: _dt.datetime | None = None) -> dict[str, Any]:
-        """NACK a claimed message (see ``_bus_db.nack_bus_db``)."""
-        from agentteams import _bus_db
-
-        return _bus_db.nack_bus_db(self.db_path, team=self.team, msg_id=msg_id, reason=reason,
-                                   retry_after_seconds=retry_after_seconds, permanent=permanent, now=now,
-                                   notify_dir=self.notify_dir)
-
-    def renew(self, *, msg_id: str, extend_seconds: int = 300, now: _dt.datetime | None = None) -> dict[str, Any]:
-        """Extend a lease (see ``_bus_db.renew_lease_bus_db``)."""
-        from agentteams import _bus_db
-
-        return _bus_db.renew_lease_bus_db(self.db_path, team=self.team, msg_id=msg_id,
-                                          extend_seconds=extend_seconds, now=now)
-
-    def expire(self, *, now: _dt.datetime | None = None) -> dict[str, Any]:
-        """Dead-letter past-TTL messages (see ``_bus_db.expire_bus_db``)."""
-        from agentteams import _bus_db
-
-        return _bus_db.expire_bus_db(self.db_path, team=self.team, now=now, notify_dir=self.notify_dir)
-
-    def reclaim(self, *, max_attempts: int = 3, now: _dt.datetime | None = None) -> dict[str, Any]:
-        """Reclaim expired leases, then expire TTLs (see ``_bus_db_ops.reclaim_bus_db``)."""
-        from agentteams import _bus_db_ops
-
-        return _bus_db_ops.reclaim_bus_db(self.db_path, team=self.team, max_attempts=max_attempts, now=now,
-                                          notify_dir=self.notify_dir)
-
-    def inbox(self) -> list[dict[str, Any]]:
-        """Return every pending message (read-only; empty when no database exists)."""
-        from agentteams import _bus_db
-
-        return _bus_db.list_inbox_bus_db(self.db_path, team=self.team)
-
-    def eligible(self, *, correlation_id: str = "", now: _dt.datetime | None = None) -> list[dict[str, Any]]:
-        """Return claimable pending messages in claim order."""
-        ref_now = now if now is not None else _dt.datetime.now(_dt.timezone.utc)
-        return sorted((e for e in self.inbox() if _is_eligible(e, ref_now, correlation_id)), key=_priority_key)
+        return BusDbBackend
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 __all__ = [
@@ -754,8 +699,11 @@ __all__ = [
     "CoordBackend",
     "ExclusiveProfileError",
     "MaildirBackend",
+    "bus_db_primary_selected",
     "get_backend",
+    "inbox_pairs",
     "is_exclusive_profile",
+    "pending_pairs",
     "selected_backend_name",
     "write_ack_receipt",
 ]

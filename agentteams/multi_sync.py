@@ -57,15 +57,11 @@ from agentteams.interop_helpers import instructions_path
 from agentteams.interop_grant_check import ProjectionPolicy
 from agentteams.sync_baseline import load_baseline, write_baseline
 from agentteams.sync_classifier import Action, Classification, classify_sync
+from agentteams._agent_stub_check import refuse_hub_stub_overwrites
 from agentteams.sync_hub_refresh import refresh_hub_for_projection, refuse_unsafe_pin_instructions
 from agentteams.sync_roster import (apply_pin_roster, prune_hub_agents, refuse_empty_pin, refuse_missing_pin,
                                     remove_dropped_peer_agents)
-from agentteams.sync_pin import (
-    DEFAULT_CANONICAL_REL,
-    read_pin,
-    save_pin,
-    update_last_synced_commit,
-)
+from agentteams.sync_pin import DEFAULT_CANONICAL_REL, read_pin, save_pin, update_last_synced_commit
 
 __all__ = [
     "CONFLICT_LOG_SUBPATH",
@@ -704,6 +700,7 @@ def _project_and_rebaseline(
             others not), this is surfaced UP FRONT via a dry validation pass BEFORE any write
             (adversarial closeout #3), so a bad privilege config aborts before touching disk.
     """
+    refuse_hub_stub_overwrites(root, canonical_cai, frameworks)
     privilege = canonical_cai.get("privilege") if isinstance(canonical_cai, dict) else None
     # Up-front validation: dry-emit the privilege artifacts for every framework so an
     # unrepresentable write-root / missing asset fails BEFORE the write loop mutates disk.
@@ -829,6 +826,7 @@ def sync_init(
         seed["privilege"] = priv
     if (canonical_dir / "agents").is_dir():
         refuse_empty_pin(load_canonical(canonical_dir), seed, pin_dir)  # a re-init from an empty or wrong pin
+    refuse_hub_stub_overwrites(root, seed, fws)
     materialize_canonical(seed, canonical_dir, dry_run=dry_run)
     notices = source_loss_notices(seed, pin_dir)
     projected = _project_and_rebaseline(

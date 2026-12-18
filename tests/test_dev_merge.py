@@ -601,3 +601,35 @@ def test_every_adapters_agents_dir_is_sensitive() -> None:
         assert dm._sensitive(f"{rel}/orchestrator.md"), rel
     assert dm._sensitive(".agents/hooks.json") and dm._sensitive("./.Agents/rules/x.md")
     assert not dm._sensitive("src/agents/x.py")
+
+
+@pytest.mark.parametrize("path", [
+    # Antigravity / Gemini
+    ".gemini/settings.json", ".gemini/antigravity/rules.md", "sub/.gemini/config.json", "./.GEMINI/x.json", ".gemini",
+    "GEMINI.md", "sub/GEMINI.md", "./GEMINI.md", "Sub/gemini.md",
+    # Agents-md / Antigravity .agents/
+    ".agents/orchestrator.md", ".agents/rules/r.md", ".agents/skills/s/SKILL.md", ".agents/hooks.json",
+    "sub/.agents/x.md", "./.agents/agents/a.md", ".agents",
+    # Claude Code
+    ".claude/agents/orchestrator.md", ".claude/settings.json", "sub/.claude/settings.local.json", ".claude",
+    # GitHub Copilot
+    ".github/agents/orchestrator.agent.md", ".github/agents/references/git-procedures.md", ".github/agents",
+    # Codex
+    ".codex/agents/orchestrator.toml", ".codex/config.toml", "sub/.codex/config.toml", ".codex",
+    # Goose
+    ".goose/recipes/orchestrator.yaml", "sub/.goose/recipes/a.yaml", "./.GOOSE/recipes/x.yaml", ".goose",
+    # MCP & AGENTS.override.md
+    ".mcp.json", "sub/.mcp.json", "./.mcp.json",
+    "AGENTS.override.md", "sub/AGENTS.override.md", "./AGENTS.override.md", "Sub/agents.override.md",
+])
+def test_sensitive_covers_all_adapter_and_framework_paths(path: str) -> None:
+    """Every adapter/framework control path (root, nested, ./-prefixed, mixed-case, bare dir) is sensitive."""
+    assert dm._sensitive(path), path
+
+
+@pytest.mark.parametrize("path", [
+    "src/gemini.py", "docs/claude_guide.md", "tests/test_goose.py", "pkg/mcp_json.py", "docs/agents.override.txt",
+])
+def test_sensitive_adapter_path_negative_controls(path: str) -> None:
+    """Ordinary files whose names merely echo adapter keywords are not marked sensitive."""
+    assert not dm._sensitive(path), path
