@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (3-stage deterministic stale-work triage, management digest, and context-anchored wakeup — #789)
+
+- **Stage 1 deterministic filter & auto-retirement (`agentteams/_coord_stale_triage.py`):** Zero-token inspection of `git` worktrees, optional open/conflicting PRs (`gh pr list`), and Maildir `new/`/`cur/` via `MaildirBackend`; auto-retires stale `active-threads.json` entries with no pending bus messages, supports Antigravity `UpdateConversation(archived=true)` archiving, and writes `0o600` `.stale-digest.json`.
+- **Stage 2 management digest & dashboard (`agentteams/_coord_stale_digest.py`, `agentteams/coord_dashboard.py`):** Exposes `GET /api/stale-digest`, renders the XSS-safe **Stale-Work Digest** panel, and exports OPSEC-clean (`~/`) Markdown digests.
+- **Stage 3 context-anchored wakeup (`agentteams/_coord_stale_watchdog.py`, `agentteams/coord_daemon.py`):** Adds `find_antigravity_transcript`, `build_context_anchored_stale_prompt`, `run_three_stage_stale_triage`, and `--stale-triage` CLI/plist support with 12-hour per-item cooldowns.
+
 ### added (`AGENTTEAMS_COORD_BACKEND=bus-db` opt-in primary store enabled; all 6 coordination readers routed through backend)
 
 - **Opt-in `AGENTTEAMS_COORD_BACKEND=bus-db` is now selectable** (default remains `maildir`): removed `"bus-db"` from
