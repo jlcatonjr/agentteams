@@ -1,0 +1,8 @@
+{
+  "patch_id": "f2490a0e168dae553c5ef1e203b08077817085c4",
+  "commit": "eb894b77a8cb284c28713d0e3407d6cbd52d5954",
+  "subject": "feat(coord): route remaining readers through backend and enable bus-db primary store (PR-5c)",
+  "impact": "10 symbols added, 3 symbols changed, 4 cli added",
+  "note": "PR-5c: additive dead_letter seam, list_bus_db_teams, pending_pairs, is_unsigned_ack_reply_envelope, and export-maildir/--coord-export-maildir CLI; all docs, manpage, and tests updated.",
+  "recorded_at": "2026-12-17T20:34:36Z"
+}

@@ -209,11 +209,14 @@ def hook_check(
         except (OSError, ValueError) as exc:
             _LOG.debug("hook-seen stamp not written for %s: %s", team, exc)
     if workspace_root is not None:
-        from agentteams import _coord_bus
+        from agentteams import _coord_backend, _coord_bus
 
         for item in items:
             src: Path | dict[str, Any]
-            if item["source"] == "bus":
+            if (item["source"] == "bus" and bus_dir is not None and _coord_backend.bus_db_primary_selected()
+                    and not Path(item["path"]).is_file()):
+                src = _coord_backend.get_backend(bus_dir, team).get(str(item["id"]), "new") or {}  # PR-5b: a row
+            elif item["source"] == "bus":
                 src = _coord_bus._read_bus_json(Path(item["path"]))
             else:
                 src = Path(item["path"])
@@ -236,6 +239,11 @@ def hook_check(
     return {"team": team, "count": len(items), "items": items, "notice": notice}
 
 
+def is_unsigned_ack_reply_envelope(envelope: dict[str, Any]) -> bool:
+    """Return True for a completion reply envelope without a directive."""
+    return envelope.get("is_ack_reply") is True and not str(envelope.get("directive_id") or "").strip()
+
+
 def is_unsigned_ack_reply(path: Path) -> bool:
     """Return True for a completion reply without a directive, which is read by agents and never dispatched.
 
@@ -251,7 +259,7 @@ def is_unsigned_ack_reply(path: Path) -> bool:
         envelope = _coord_bus._read_bus_json(path)
     except (OSError, ValueError):
         return False
-    return envelope.get("is_ack_reply") is True and not str(envelope.get("directive_id") or "").strip()
+    return is_unsigned_ack_reply_envelope(envelope)
 
 
 def dispatch_next(
@@ -271,13 +279,35 @@ def dispatch_next(
 
     clean_team = coord._validate_slug(team, "team")
     new_dir = bus_dir / clean_team / "new"
-    if not new_dir.is_dir():
+    use_bus_db = _coord_backend.bus_db_primary_selected()
+    if not use_bus_db and not new_dir.is_dir():
         return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
+    backend = _coord_backend.get_backend(bus_dir, clean_team)
 
     if msg_path is not None:
-        if not msg_path.is_file() or msg_path.is_symlink() or msg_path.parent.resolve() != new_dir.resolve():
+        if msg_path.is_symlink() or msg_path.parent.resolve() != new_dir.resolve():
             return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
-        head_path = msg_path
+        if msg_path.is_file():
+            head_path = msg_path
+            envelope = _coord_bus._read_bus_json(head_path)
+        elif use_bus_db:
+            fetched = backend.get(msg_path.stem, "new")
+            if fetched is None:
+                return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
+            head_path = msg_path
+            envelope = fetched
+        else:
+            return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
+    elif use_bus_db:
+        pairs = _coord_backend.inbox_pairs(bus_dir, clean_team)
+        if not pairs:
+            return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
+        head_path, envelope = pairs[0]
+        if require_directive:
+            waiting = [(p, e) for p, e in pairs if not is_unsigned_ack_reply_envelope(e)]
+            if not waiting:
+                return {"dispatched": False, "reason": "ack-reply", "message_id": head_path.stem, "dry_run": dry_run}
+            head_path, envelope = waiting[0]
     else:
         from agentteams._coord_backend import MaildirBackend
 
@@ -287,13 +317,13 @@ def dispatch_next(
         head_path = candidates[0]
         if require_directive:
             # A completion reply is for this team's agents to read: leave it in new/, and do not let it block the queue.
-            waiting = [p for p in candidates if not is_unsigned_ack_reply(p)]
-            if not waiting:
+            waiting_paths = [p for p in candidates if not is_unsigned_ack_reply(p)]
+            if not waiting_paths:
                 return {"dispatched": False, "reason": "ack-reply", "message_id": head_path.stem, "dry_run": dry_run}
-            head_path = waiting[0]
-    if require_directive and is_unsigned_ack_reply(head_path):
+            head_path = waiting_paths[0]
+        envelope = _coord_bus._read_bus_json(head_path)
+    if require_directive and is_unsigned_ack_reply_envelope(envelope):
         return {"dispatched": False, "reason": "ack-reply", "message_id": head_path.stem, "dry_run": dry_run}
-    envelope = _coord_bus._read_bus_json(head_path)
     msg_id = str(envelope.get("id") or head_path.stem)
     auth = verify_handoff_authority(envelope, workspace_root, key=key)
 
@@ -307,7 +337,7 @@ def dispatch_next(
                 "quarantined": False,
                 "dry_run": dry_run,
             }
-        q_path = _coord_backend.get_backend(bus_dir, clean_team).quarantine(head_path)
+        q_path = backend.quarantine(head_path)
         return {
             "dispatched": False,
             "reason": "unverified-directive",
@@ -326,7 +356,7 @@ def dispatch_next(
             "authority": auth,
         }
 
-    claimed = _coord_backend.get_backend(bus_dir, clean_team).claim_specific(head_path)
+    claimed = backend.claim_specific(head_path)
     if claimed is None:
         return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
     envelope = claimed
@@ -423,6 +453,8 @@ def _inbox_dir_snapshot(
     team: str | None,
 ) -> tuple[tuple[str, int, int, int], ...]:
     """Return a lightweight stat-only snapshot catching directory mutations AND in-place ``.events.jsonl`` appends."""
+    from agentteams import _coord_backend
+
     snap: list[tuple[str, int, int, int]] = []
     targets: list[tuple[Path, bool]] = []
     if coord_dir is not None:
@@ -430,6 +462,8 @@ def _inbox_dir_snapshot(
         targets.append((coord_dir, False))
     if bus_dir is not None and team is not None:
         targets.append((bus_dir / team / "new", False))
+        if _coord_backend.bus_db_primary_selected():  # PR-5b: a bus.db write changes only the watermark
+            targets.append((bus_dir / ".notify" / f"{team}.json", False))
     for d, track_children in targets:
         try:
             st = d.stat()

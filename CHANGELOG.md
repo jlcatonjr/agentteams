@@ -6,6 +6,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### added (`AGENTTEAMS_COORD_BACKEND=bus-db` opt-in primary store enabled; all 6 coordination readers routed through backend)
+
+- **Opt-in `AGENTTEAMS_COORD_BACKEND=bus-db` is now selectable** (default remains `maildir`): removed `"bus-db"` from
+  `_NOT_ENABLED` in `agentteams/_coord_backend.py` and removed the temporary PR-5b limitation warning in
+  `agentteams/_bus_db_transfer.py`.
+- **Routed all six remaining Maildir-only readers through `CoordBackend`**:
+  - Daemon `--runner` dispatch (`agentteams/_coord_dispatch.py`, `agentteams/coord_daemon.py`)
+  - Idle wake-ups (`agentteams/coord_daemon.py`)
+  - Turn-count dead-letter via `backend.dead_letter` (`agentteams/_bus_db_ops.py`, `agentteams/_coord_backend.py`,
+    `agentteams/_coord_busdb_backend.py`, `agentteams/_coord_dual.py`, `agentteams/coord_daemon.py`)
+  - Fleet status & `watch_inbox` (`agentteams/_coord_fleet.py`)
+  - Fleet Queue Dashboard (`agentteams/coord_dashboard.py`)
+  - Stale-session watchdog (`agentteams/_coord_stale_watchdog.py`)
+- **Re-exposed `export-maildir` rollback CLI**: `python -m agentteams.coord export-maildir` and
+  `agentteams --coord-export-maildir` (`agentteams/_bus_db_transfer.py`, `agentteams/coord.py`,
+  `agentteams/cli/parser.py`, `agentteams/cli/app.py`, `docs_src/cli-reference.md`, `agentteams.1`).
+
+### fixed (`--doctor` catches broken agent stubs; sync refuses to overwrite real bodies with a hub stub)
+
+- **`--doctor` now fails when an agent file is a broken bridge stub** — pointing to itself, to a missing file, to a path
+  outside the project root, or to another stub — or when any file in the canonical hub (`.agentteams/canonical/agents/`)
+  is a stub rather than real instructions (`agentteams/_agent_stub_check.py`, `agentteams/doctor.py`).
+- **Pinned sync (`--sync` and `--sync-init`) now refuses before writing** when any canonical hub agent body is a stub
+  that would overwrite a real (non-stub) agent file on disk (`agentteams/multi_sync.py`).
+
+### fixed (`pr-manager` disposition prompt, `dev_merge._sensitive` tests, and fallback runner log race)
+
+- **`@pr-manager`'s `disposition_prompt` (v3) and `output_contract` (v2) no longer offer pushing directly to the default
+  branch (`CM-2026-12-12-GHM-13`)**, aligning the template with branch-lifecycle policy (feature branches continue on
+  the branch or open a PR; integration-branch teams still receive their local-merge and release-PR rows).
+- Added unit tests in `tests/test_dev_merge.py` verifying `dev_merge._sensitive` across all adapter and framework
+  control paths (`.gemini/`, `GEMINI.md`, `.agents/`, `.claude/`, `.github/agents/`, `.codex/`, `.goose/`, `.mcp.json`,
+  `AGENTS.override.md`) plus negative controls.
+- Fixed a log-flush race in `_coord_fallback_runner.main()` and `test_an_answer_is_not_sent_to_a_swapped_sender`: the
+  supervisor now sets `failure` to the swapped-sender reason before raising `ValueError`, so the reason is flushed to
+  `fallback-runner.log` before `_return_message()` moves the message out of `cur/`, and the test waits for the
+  supervisor lock to release.
+
+### changed (coordination optional-encryption warning and CLI/MCP wiring)
+
+- **`coord` optional encryption mode now warns on plaintext fallback.** When `mode="optional"` falls back to plaintext because the recipient key is missing or PQ cryptography is unavailable, `agentteams._coord_crypto` logs a warning via `logging.getLogger(__name__).warning(...)` without including secrets or local paths.
+- **Wired `encryption_mode` into the `agentteams.coord` CLI and `agentteams-coord` MCP server.** Both now accept `--encryption-mode` and honor `AGENTTEAMS_COORD_ENCRYPTION` (default `"off"`, validated against `ENCRYPTION_MODES`), propagating the setting to enqueue, handoff open/reply, claim decryption, and authority verification without widening trust.
+
 ### Fixed (coord-daemon triage throttling, `fallback-worker-busy` logging, and Antigravity wakeup docs)
 
 - **Daemon poll-loop triage gating (`agentteams/coord_daemon.py`):** `poll_once(..., triage_state=..., triage_interval_seconds=30.0, reclaim_interval_seconds=60.0)` (wired into `coord_daemon.main()`) gates per-team inbox triage and `reclaim` on symlink-safe `new/`/`cur/`/`outbox/` directory snapshots plus interval and grace/cooldown/backoff deadlines so unchanged teams are not re-swept on every 5-second poll.
@@ -27,8 +70,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** `verify_handoff_authority` refuses a directive when the ledger's hash chain is broken or its id
   occurs more than once. An unreadable ledger is refused instead of raising an error. With `--runner`, the daemon
   quarantines a message it refuses for these reasons.
-- A bus claim that fails partway, such as on a full disk, returns the message instead of stranding it. A message whose
-  content can never be claimed goes to `quarantine/`, and the next one is claimed.
+- A bus claim that fails partway, such as on a full disk or during directory `fsync` in `claim_specific_message`,
+  returns the message to `new/` instead of stranding it in `cur/`. A message whose content can never be claimed goes to
+  `quarantine/`, and the next one is claimed.
 - `_coord_runtime` no longer raises `NameError` when it cannot remove a temporary file.
 
 ### security (`--merge-pr` could merge some agent files without the operator prompt)
@@ -313,6 +357,33 @@ Groundwork only: `AGENTTEAMS_COORD_BACKEND=bus-db` is still refused, and the def
 ### fixed (bus claim interruption handling and quarantine notification — #818)
 
 - `claim_specific_message` (`agentteams/_coord_bus.py`) now returns a claimed bus message to `new/` on any interruption (including `KeyboardInterrupt` or unexpected errors) via a `settled`/`finally` guard with `os.path.lexists`, preserves the original error if quarantine fails after moving the file, quarantines `RecursionError` payloads alongside `ValueError`, and refreshes notifications via `_coord_notify.refresh_quietly` after quarantining an unusable message. Also clarified retry-exhaustion wording in `docs_src/api-reference/coord-daemon.md` and `agentteams/_coord_fallback_runner.py`.
+
+### added (`bus.db` as a primary store: built, not yet selectable)
+
+`AGENTTEAMS_COORD_BACKEND=bus-db` is still refused. Its store, drain and rollback are built and tested, but several
+readers still list Maildir directly and would miss its messages, so a later release (PR-5c) routes them through the
+storage seam first and only then makes it selectable: the daemon's `--runner` dispatch, its idle-session wake-ups,
+its turn-count dead-letter, the fleet status, the dashboard and the stale-session watchdog. The refusal now says this.
+Nothing changes in `maildir` or `dual` mode: the daemon drains nothing and creates no `bus.db`, and the Maildir
+watermark never opens `bus.db`.
+
+- **The store (`_coord_busdb_backend.py`).** Claims, acks, nacks and renewals check the claimer as Maildir does
+  (`agent`, `instance_id`, `force`). An ack reply is encrypted under the same settings as a Maildir message, so
+  `bus.db` holds only its ciphertext. The sender is always the bound team (C1); it is refused under the `exclusive`
+  profile (C8) and runs on POSIX only (C9).
+- **Peers that still use Maildir (`_bus_db_transfer.py`).** Once `bus-db` is on, the daemon moves messages delivered
+  to a team's Maildir `new/` into `bus.db` at startup and on every tick, keeping every field (`attempt` too); a crash
+  midway, or two daemons at once, stores each message once. The watermark then counts both stores once, and the
+  daemon's `--fallback-runner` worker serves `bus.db` messages.
+- **Rollback.** `export_maildir` writes every pending and claimed message back to Maildir, ciphertext unchanged, and
+  a second run changes nothing. It gets a command with PR-5c: until then there is no primary `bus.db` to roll back.
+- **Fixes in `bus.db`.** A dead-lettered message no longer sends a bounce to `coord-watchdog`. An ack no longer writes
+  its outcome into the message's `status`, which is part of the encrypted message's bound data. The drain no longer
+  resets `attempt`, and it leaves a file addressed to another team where it is instead of readdressing it.
+  `backend_diff` also compares `to_instance`, `from_instance` and `claimed_by`.
+- **Watermark removal.** When a watermark refresh fails, the stale file is now removed only through a verified notify
+  folder (ancestors checked, the folder opened without following a symlink, the unlink relative to it). Before, a
+  symlinked notify folder or ancestor could have the removal land outside it.
 
 ## [1.6.1] - 2026-12-16
 

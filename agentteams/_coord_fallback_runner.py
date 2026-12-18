@@ -450,7 +450,8 @@ def main() -> int:
             failure = "the bus refused the answer"
             backend = _coord_backend.get_backend(Path(job["bus_dir"]), job["team"])
             if (backend.get(job["msg_id"], "cur") or {}).get("from") != job["message"]["from"]:
-                raise ValueError("the claimed message is gone or names another sender; the answer was not sent")
+                failure = "the claimed message is gone or names another sender; the answer was not sent"
+                raise ValueError(failure)
             backend.ack(
                 msg_id=job["msg_id"], outcome="closed", notify_sender=True, reply_body=answer,
                 instance_id=job["instance"])

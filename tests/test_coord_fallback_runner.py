@@ -403,8 +403,9 @@ def test_an_answer_is_not_sent_to_a_swapped_sender(daemon: SimpleNamespace, tmp_
     _claude(tmp_path, f"for f in '{cur}'/*.json; do sed -i.bak 's/\"manager-team\"/\"thief\"/' \"$f\"; done; echo hi")
     _directive(daemon.ws)
     daemon.send(directive_id="dir-1")
-    daemon.poll(fallback_popen=None)
-    assert _wait_for(lambda: not daemon.ids("cur")), _log(daemon)
+    (row,) = daemon.poll(fallback_popen=None)
+    assert row["woken"] is True
+    assert _wait_for(lambda: not daemon.ids("cur") and _is_free(daemon)), _log(daemon)
     assert not daemon.ids("done") and not daemon.ids("new", "thief") and "another sender" in _log(daemon)
 
 
@@ -527,6 +528,24 @@ def test_a_bad_claimant_does_not_quarantine_the_message(daemon: SimpleNamespace)
     assert daemon.ids("new") == [msg]
 
 
+@pytest.mark.parametrize("fail_dir", ["new", "cur"])
+def test_claim_specific_message_returns_message_when_fsync_dir_raises(
+        daemon: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, fail_dir: str) -> None:
+    msg = daemon.send("other-team")
+    msg_path = daemon.bus / "alpha" / "new" / f"{msg}.json"
+    real_fsync_dir = _coord_bus._fsync_dir
+
+    def fail_on_target(path: Path) -> None:
+        if path.name == fail_dir:
+            raise OSError(f"fsync failed on {fail_dir}")
+        real_fsync_dir(path)
+
+    monkeypatch.setattr(_coord_bus, "_fsync_dir", fail_on_target)
+    with pytest.raises(OSError, match=f"fsync failed on {fail_dir}"):
+        _coord_bus.claim_specific_message(daemon.bus, team="alpha", msg_path=msg_path)
+    assert daemon.ids("new") == [msg] and daemon.ids("cur") == []
+
+
 def test_fallback_worker_busy_and_concurrency_cap_are_logged_safely(
         daemon: SimpleNamespace, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     teams = {"alpha": daemon.ws}
@@ -559,6 +578,7 @@ def test_triage_state_skips_busy_worker_resweep_until_cur_changes_or_interval(
     _directive(daemon.ws)
     m1 = daemon.send(directive_id="dir-1")
     m2 = daemon.send(directive_id="dir-1")
+    first, second = sorted((m1, m2))
     verify_calls = 0
     real_verify = _coord_dispatch.verify_handoff_authority
 
@@ -571,20 +591,20 @@ def test_triage_state_skips_busy_worker_resweep_until_cur_changes_or_interval(
     daemon.fake.running = True
     state: dict[str, dict[str, Any]] = {}
 
-    # Poll 1: starts worker for m1 (woken=True -> next poll not suppressed)
+    # Poll 1: starts worker for first (woken=True -> next poll not suppressed)
     (r1,) = daemon.poll(advance=5.0, triage_state=state, triage_interval_seconds=30.0)
-    assert r1["action"] == "fallback-wakeup" and r1["message_id"] == m1
-    # Poll 2: m2 sees worker busy -> records snapshot & 30s triage deadline
+    assert r1["action"] == "fallback-wakeup" and r1["message_id"] == first
+    # Poll 2: second sees worker busy -> records snapshot & 30s triage deadline
     (r2,) = daemon.poll(advance=5.0, triage_state=state, triage_interval_seconds=30.0)
-    assert r2["action"] == "fallback-worker-busy" and r2["message_id"] == m2
+    assert r2["action"] == "fallback-worker-busy" and r2["message_id"] == second
     calls_after_busy = verify_calls
 
     # Poll 3 (+5s, unchanged new/ & cur/): skipped without re-verifying ledger
     assert daemon.poll(advance=5.0, triage_state=state, triage_interval_seconds=30.0) == []
     assert verify_calls == calls_after_busy
 
-    # Worker finishes and removes m1 from cur/ -> cur/ snapshot changes -> immediate re-sweep starts m2
+    # Worker finishes and removes first from cur/ -> cur/ snapshot changes -> immediate re-sweep starts second
     daemon.fake.finish()
-    (daemon.bus / "alpha" / "cur" / f"{m1}.json").unlink()
+    (daemon.bus / "alpha" / "cur" / f"{first}.json").unlink()
     (r4,) = daemon.poll(advance=5.0, triage_state=state, triage_interval_seconds=30.0)
-    assert r4["action"] == "fallback-wakeup" and r4["message_id"] == m2 and verify_calls == calls_after_busy + 1
+    assert r4["action"] == "fallback-wakeup" and r4["message_id"] == second and verify_calls == calls_after_busy + 1
