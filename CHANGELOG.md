@@ -49,6 +49,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`coord` optional encryption mode now warns on plaintext fallback.** When `mode="optional"` falls back to plaintext because the recipient key is missing or PQ cryptography is unavailable, `agentteams._coord_crypto` logs a warning via `logging.getLogger(__name__).warning(...)` without including secrets or local paths.
 - **Wired `encryption_mode` into the `agentteams.coord` CLI and `agentteams-coord` MCP server.** Both now accept `--encryption-mode` and honor `AGENTTEAMS_COORD_ENCRYPTION` (default `"off"`, validated against `ENCRYPTION_MODES`), propagating the setting to enqueue, handoff open/reply, claim decryption, and authority verification without widening trust.
 
+### Fixed (coord-daemon triage throttling, `fallback-worker-busy` logging, and Antigravity wakeup docs)
+
+- **Daemon poll-loop triage gating (`agentteams/coord_daemon.py`):** `poll_once(..., triage_state=..., triage_interval_seconds=30.0, reclaim_interval_seconds=60.0)` (wired into `coord_daemon.main()`) gates per-team inbox triage and `reclaim` on symlink-safe `new/`/`cur/`/`outbox/` directory snapshots plus interval and grace/cooldown/backoff deadlines so unchanged teams are not re-swept on every 5-second poll.
+- **Sanitized `fallback-worker-busy` / `fallback-concurrency-cap` logging (`agentteams/_coord_fallback_runner.py`, `agentteams/coord_daemon.py`):** Skipping a fallback worker launch due to an active team worker or global concurrency cap now logs an OPSEC-safe event (team slug and message id only, no paths or message content) via `_coord_fallback_runner`'s logger and `coord_daemon`'s `stderr` event stream.
+- **Antigravity wakeup documentation (`docs_src/api-reference/coord-daemon.md`):** Documented the `--idle-wakeup` / `--stale-watchdog` trust boundary for unsigned Tier-6 messages, `_coord_runtime.resolve_wakeup_endpoint` resolution order for `ls_address` / `csrf_token` / `project_id`, unanchored `project_id` behavior, triage gating, and fallback-worker skip logging.
+
 ### security (the coordination daemon's headless worker needs a verified directive)
 
 - **`coord_daemon --fallback-runner` (from #788, unreleased) started an unattended Claude or Codex worker for unsigned
