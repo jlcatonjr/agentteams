@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import contextlib
 import os
+import select
 import sqlite3
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Iterator
 
@@ -21,7 +23,7 @@ from agentteams._local_db import (
 
 #: Added to a database's name when :func:`quarantine_database` sets it aside.
 QUARANTINE_SUFFIX = ".corrupt"
-#: Seconds allowed for the child process that holds the lock to start, and to stop.
+#: Seconds allowed for the child process that holds the lock to start and answer, and to stop.
 _CHILD_TIMEOUT_S = 30
 #: Takes every lock byte SQLite uses (``PENDING_BYTE`` to the end of the shared range) and holds it until stdin ends.
 _HOLD_LOCK = """
@@ -54,18 +56,38 @@ def _quarantine_names(db_path: Path) -> list[str]:
     return [name, *(name + suffix for suffix in SIDECAR_SUFFIXES)]
 
 
+def _first_line(child: subprocess.Popen[bytes], timeout: float) -> str | None:
+    """The child's first line of output, or ``None`` when none ends within *timeout* seconds."""
+    assert child.stdout is not None
+    fd, data = child.stdout.fileno(), b""
+    deadline = time.monotonic() + timeout
+    while b"\n" not in data:
+        left = deadline - time.monotonic()
+        if left <= 0 or not select.select([fd], [], [], left)[0]:
+            return None
+        chunk = os.read(fd, 64)
+        if not chunk:
+            break  # it ended without a full line
+        data += chunk
+    return data.split(b"\n", 1)[0].decode("ascii", "replace").strip()
+
+
 @contextlib.contextmanager
 def _unused(db_path: Path) -> Iterator[None]:
     """Hold SQLite's locks on the database, so no connection is using it and none can start to.
 
     A WAL connection holds one for as long as it is open, as does any running transaction. An idle
     rollback-journal connection holds none, but SQLite itself refuses to write a database that was moved.
+    A child that does not answer within :data:`_CHILD_TIMEOUT_S` is killed, and the database counts as in use.
     """
     child = subprocess.Popen([sys.executable, "-I", "-c", _HOLD_LOCK, os.path.abspath(db_path)],
-                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:
-        assert child.stdout is not None
-        answer = child.stdout.readline().strip()
+        answer = _first_line(child, _CHILD_TIMEOUT_S)
+        if answer is None:
+            child.kill()
+            raise RuntimeError("the lock check on the corrupt local.db did not answer in time, so the database counts "
+                               "as in use and was not set aside; run this again")
         if answer == "busy":
             raise RuntimeError("the corrupt local.db is in use by another connection, so it was not set aside; "
                                "close the process that has it open and run this again")
@@ -86,7 +108,6 @@ def _is_readable(db_path: Path) -> bool:
         return False
     try:
         with _header_connection(db_path) as conn:
-            conn.execute("PRAGMA writable_schema=OFF;")
             return [str(r[0]) for r in conn.execute("PRAGMA quick_check").fetchall()] == ["ok"]
     except sqlite3.DatabaseError as exc:
         if getattr(exc, "sqlite_errorname", "").startswith(("SQLITE_CORRUPT", "SQLITE_NOTADB")):

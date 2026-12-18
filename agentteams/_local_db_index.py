@@ -9,7 +9,8 @@ module cannot answer.
 **Writers and readers are separate (C4).** Only :func:`hydrate` writes. :func:`search` opens the database
 ``mode=ro`` and never creates, hydrates or repairs anything. Hydration works in rollback-journal mode,
 because reading a WAL database makes SQLite create ``-wal``/``-shm`` files; a WAL database without them is not
-read at all. Hydrations of one project run one at a time (:func:`_hydration_lock`).
+read at all. With them, the search opens the ``-shm`` read-only (``readonly_shm``), so it never rewrites one that a
+crashed writer left behind. Hydrations of one project run one at a time (:func:`_hydration_lock`).
 
 **The database only ranks.** A hit's title, snippet and paragraphs are extracted from its source file during
 the query, from the same bytes whose hash is compared, and its path must be a current source. Rows planted in
@@ -445,7 +446,14 @@ def _ranked(conn: sqlite3.Connection, current: dict[str, Path], query: str, k: i
 
 
 def _needs_sidecars(db_path: Path) -> bool:
-    """True when a read would make SQLite create files: WAL mode and no ``-wal``/``-shm``."""
+    """True when a read would make SQLite create files: it would read a WAL, and the ``-wal`` or ``-shm`` is absent.
+
+    When both exist, :func:`search` reads with ``readonly_shm`` and writes neither. Then either another process
+    holds the database open in WAL mode, or a writer crashed and left them behind. Only a lock on the ``-shm`` tells
+    those apart, and only SQLite may look at it: with a holder the read shares its WAL index; without one SQLite
+    rebuilds the index in the reader's own memory from the ``-wal`` instead of rewriting the ``-shm``. The next
+    hydration recovers the database as before.
+    """
     if all(os.path.lexists(db_path.with_name(db_path.name + suffix)) for suffix in ("-wal", "-shm")):
         return False
     return is_wal_mode(db_path)
@@ -477,7 +485,7 @@ def search(root: Path, sources: Callable[[], Iterable[Path]], query: str, *, k: 
         verify_ancestors(db_path.parent)  # C3, before the file is touched at all
         if _needs_sidecars(db_path):
             return SearchResult(None, "unreadable: it is in WAL mode, and reading it would create files")
-        with open_local_db_readonly(db_path) as conn:
+        with open_local_db_readonly(db_path, readonly_shm=True) as conn:  # never writes a -shm (C4)
             if conn is None:
                 return SearchResult(None)
             conn.execute("BEGIN")  # one snapshot for the staleness check and the query

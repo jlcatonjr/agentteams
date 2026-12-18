@@ -482,6 +482,7 @@ def secure_connect_readonly(
     *,
     allowed_objects: Mapping[str, str],
     allowed_prefixes: tuple[tuple[str, str], ...] = DEFAULT_ALLOWED_PREFIXES,
+    readonly_shm: bool = False,
 ) -> sqlite3.Connection | None:
     """Open a read-only SQLite connection (``file:...?mode=ro``, normal locking, no ``immutable``).
 
@@ -493,10 +494,16 @@ def secure_connect_readonly(
     directory is not writable and the sidecars are absent, SQLite refuses the read
     (``sqlite3.OperationalError``) rather than reading without locks.
 
+    With *readonly_shm*, SQLite opens an existing ``-shm`` read-only (``readonly_shm=1``) and never writes it. When
+    no other connection holds the database open (a writer crashed and left its ``-wal`` and ``-shm``), SQLite then
+    rebuilds the WAL index in this connection's own memory instead of rewriting the ``-shm`` file. A WAL database
+    whose ``-shm`` is absent is refused (``SQLITE_CANTOPEN``), so check for that first.
+
     Args:
         db_path: Database file path.
         allowed_objects: ``sqlite_master`` name -> expected kind (``table``, ``index``, ``virtual:fts5``).
         allowed_prefixes: ``(prefix, kind)`` pairs also allowed.
+        readonly_shm: Open an existing ``-shm`` read-only and never write it (see above).
 
     Returns:
         An open read-only connection, or ``None`` when the directory or database does not exist.
@@ -514,6 +521,8 @@ def secure_connect_readonly(
     if ident is None:
         return None
     uri = f"file:{urllib.parse.quote(str(db_path.resolve(strict=True)))}?mode=ro"
+    if readonly_shm:
+        uri += "&readonly_shm=1"
     with _UMASK_LOCK:  # the first read of a WAL database may create -wal / -shm
         old_umask = os.umask(0o077)
         try:
@@ -551,39 +560,57 @@ def _header_connection(db_path: Path) -> Iterator[sqlite3.Connection]:
 
     ``immutable=1`` takes no lock, ignores any ``-wal`` or ``-journal`` and creates or deletes nothing. The file is
     opened by SQLite itself, which postpones the close while another connection of this process holds a lock.
-    Rows read this way may be stale or torn; use it for the header only. ``writable_schema`` (nothing can be
-    written here) stops SQLite from calling the database corrupt because another process is resizing it.
+    Rows read this way may be stale or torn; use it for the header only. It is hardened like every other
+    connection (:func:`_harden_connection`). Defensive mode cancels ``writable_schema``, so a header that counts
+    more pages than the file holds yet (another process is growing it) reads as ``SQLITE_CORRUPT``.
     """
     uri = f"file:{urllib.parse.quote(os.path.abspath(db_path))}?mode=ro&immutable=1"
     conn = sqlite3.connect(uri, uri=True)
     try:
-        conn.execute("PRAGMA writable_schema=ON;")
+        _harden_connection(conn)
         yield conn
     finally:
         conn.close()
 
 
 def is_wal_mode(db_path: Path) -> bool:
-    """Whether a database is in WAL mode, found without creating a ``-wal`` or ``-shm`` and without a lock.
+    """Whether reading a database would go through a WAL, found without creating a file and without a lock.
+
+    A read-only ``nolock=1`` connection reads page 1. SQLite cannot share a WAL index without locks, so it refuses
+    (``SQLITE_CANTOPEN``) as soon as the header says WAL or a non-empty ``-wal`` lies beside the database, before it
+    opens or creates any sidecar. Only page 1 is read, so the cost does not grow with the database. The file is
+    opened by SQLite itself, as for :func:`_header_connection`.
 
     Args:
         db_path: The database path.
 
     Returns:
-        ``True`` when header byte 19 says WAL. ``False`` for an absent or empty database.
+        ``True`` when the header says WAL or a non-empty ``-wal`` exists. ``False`` for an absent or empty database.
 
     Raises:
         UnsafeDatabasePathError: If a path, owner, mode or file check fails.
-        sqlite3.Error: If the file is not a database, or this SQLite cannot serialize one.
+        sqlite3.Error: If the file is not a database, or SQLite cannot read it (``SQLITE_READONLY_ROLLBACK`` beside
+            a hot journal, for one).
     """
     if not _verify_parent(db_path.parent, create=False) or _verify_file(db_path, fix_mode=False) is None:
         return False
-    with _header_connection(db_path) as conn:
-        if not hasattr(conn, "serialize"):
-            raise sqlite3.NotSupportedError("this SQLite build has no serialize()")
-        if conn.execute("PRAGMA page_count").fetchone()[0] == 0:
-            return False
-        return conn.serialize()[19:20] == b"\x02"
+    if os.lstat(db_path).st_size == 0:
+        return False  # also keeps SQLite from deleting a -wal it finds beside an empty database
+    conn = sqlite3.connect(f"file:{urllib.parse.quote(os.path.abspath(db_path))}?mode=ro&nolock=1", uri=True)
+    try:
+        _harden_connection(conn)
+        conn.execute("PRAGMA schema_version").fetchone()
+    except sqlite3.DatabaseError as exc:
+        name = str(getattr(exc, "sqlite_errorname", ""))
+        if name == "SQLITE_CANTOPEN":
+            return True
+        if not name.startswith("SQLITE_CORRUPT"):
+            raise
+        # SQLite checks the WAL flag before the page counts: a header counting pages the file does not hold yet
+        # (another process is growing it) passed that check.
+    finally:
+        conn.close()
+    return False
 
 
 def header_is_damaged(db_path: Path) -> bool:
@@ -608,7 +635,10 @@ def header_is_damaged(db_path: Path) -> bool:
             try:
                 conn.execute("PRAGMA schema_version").fetchone()
             except sqlite3.DatabaseError as exc:
-                if getattr(exc, "sqlite_errorname", "") != "SQLITE_NOTADB":
+                name = str(getattr(exc, "sqlite_errorname", ""))
+                if name.startswith("SQLITE_CORRUPT"):
+                    return False  # SQLite's own header, whose page count may be torn: hydration's connections judge
+                if name != "SQLITE_NOTADB":
                     raise
                 return True
         return False
@@ -665,13 +695,14 @@ def open_local_db(db_path: Path, *, wal: bool = True) -> Iterator[sqlite3.Connec
 
 
 @contextlib.contextmanager
-def open_local_db_readonly(db_path: Path) -> Iterator[sqlite3.Connection | None]:
+def open_local_db_readonly(db_path: Path, *, readonly_shm: bool = False) -> Iterator[sqlite3.Connection | None]:
     """Open the workspace-local DB read-only; yields ``None`` when no database exists.
 
     Never creates a directory, file, table or WAL, and never changes a mode.
 
     Args:
         db_path: Path to ``local.db``.
+        readonly_shm: Never write an existing ``-shm`` (see :func:`secure_connect_readonly`).
 
     Returns:
         A context manager yielding a read-only connection or ``None``.
@@ -681,7 +712,8 @@ def open_local_db_readonly(db_path: Path) -> Iterator[sqlite3.Connection | None]
         sqlite3.Error: If SQLite rejects the database.
     """
     conn = secure_connect_readonly(
-        db_path, allowed_objects=_LOCAL_ALLOWED_OBJECTS, allowed_prefixes=_LOCAL_ALLOWED_PREFIXES
+        db_path, allowed_objects=_LOCAL_ALLOWED_OBJECTS, allowed_prefixes=_LOCAL_ALLOWED_PREFIXES,
+        readonly_shm=readonly_shm,
     )
     try:
         yield conn

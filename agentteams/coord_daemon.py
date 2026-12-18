@@ -47,6 +47,8 @@ DEFAULT_WAKEUP_RETRY_SECONDS = 900.0
 DEFAULT_MAX_WAKEUP_ATTEMPTS = 3
 DEFAULT_ERROR_BACKOFF_BASE_SECONDS = 30.0
 DEFAULT_ERROR_BACKOFF_MAX_SECONDS = 900.0
+DEFAULT_TRIAGE_INTERVAL_SECONDS = 30.0
+DEFAULT_RECLAIM_INTERVAL_SECONDS = 60.0
 HEARTBEAT_FILENAME = ".daemon-heartbeat.json"
 TURN_STATE_FILENAME = ".daemon-turns.json"
 WAKEUP_STATE_FILENAME = "wakeups.json"
@@ -551,6 +553,60 @@ def _poll_worker(bus_dir: Path, *, team: str, root: Path, candidates: list[tuple
     return None
 
 
+def _dir_fingerprint(path: Path) -> tuple[int, tuple[tuple[str, int], ...]] | None:
+    """Cheap symlink-safe directory snapshot ``(dir_mtime_ns, ((name, mtime_ns), ...))`` for triage gating."""
+    try:
+        st = os.lstat(path)
+        if not stat.S_ISDIR(st.st_mode):
+            return None
+        with os.scandir(path) as it:
+            entries = sorted(
+                (e.name, e.stat(follow_symlinks=False).st_mtime_ns) for e in it if e.name.endswith(".json")
+            )
+        return (st.st_mtime_ns, tuple(entries))
+    except OSError:
+        return None
+
+
+def _team_triage_snapshot(bus_dir: Path, team: str, root: Path) -> tuple[Any, ...]:
+    team_dir = bus_dir / team
+    at_dir = root / ".agentteams"
+    outbox_fp = None if (root.is_symlink() or at_dir.is_symlink()) else _dir_fingerprint(at_dir / "outbox")
+    return (_dir_fingerprint(team_dir / "new"), _dir_fingerprint(team_dir / "cur"), outbox_fp)
+
+
+def _record_team_triage(
+    triage_state: dict[str, dict[str, Any]], bus_dir: Path, team: str, root: Path, *,
+    team_results: list[dict[str, Any]], current_ts: float, last_reclaim_ts: float,
+    triage_interval_seconds: float, reclaim_interval_seconds: float,
+) -> None:
+    next_due = current_ts + max(0.0, triage_interval_seconds)
+    if last_reclaim_ts > 0.0:
+        next_due = min(next_due, last_reclaim_ts + max(0.0, reclaim_interval_seconds))
+    for item in team_results:
+        action = str(item.get("action") or "")
+        if item.get("woken") or item.get("dispatched") or action in ("reclaim", "outbox-drain"):
+            next_due = current_ts
+            break
+        if action == "grace-wait":
+            next_due = min(next_due, current_ts + max(0.0, float(item.get("grace_seconds", 0.0)) - float(item.get("age_seconds", 0.0))))
+        elif action == "wakeup-cooldown":
+            next_due = min(next_due, current_ts + max(0.0, float(item.get("cooldown_remaining", 0.0))))
+        elif action == "wakeup-error-backoff":
+            next_due = min(next_due, current_ts + max(0.0, float(item.get("retry_in_seconds", 0.0))))
+    triage_state[team] = {
+        "snapshot": _team_triage_snapshot(bus_dir, team, root),
+        "last_ts": current_ts,
+        "last_reclaim_ts": last_reclaim_ts,
+        "next_due_ts": next_due,
+    }
+
+
+def _should_log_daemon_item(item: dict[str, Any]) -> bool:
+    action = str(item.get("action") or "")
+    return bool(action.endswith(("-error", "-refused")) or action in ("fallback-worker-busy", "fallback-concurrency-cap") or item.get("woken") or item.get("dispatched"))
+
+
 def poll_once(
     bus_dir: Path,
     team_roots: dict[str, Path],
@@ -570,6 +626,9 @@ def poll_once(
     stale_watchdog: bool = False,
     stale_session_seconds: float = _coord_stale_watchdog.DEFAULT_STALE_SESSION_SECONDS,
     stale_sweep_interval_seconds: float = _coord_stale_watchdog.DEFAULT_STALE_SWEEP_INTERVAL_SECONDS,
+    triage_state: dict[str, dict[str, Any]] | None = None,
+    triage_interval_seconds: float = DEFAULT_TRIAGE_INTERVAL_SECONDS,
+    reclaim_interval_seconds: float = DEFAULT_RECLAIM_INTERVAL_SECONDS,
     now: float | None = None,
 ) -> list[dict[str, Any]]:
     """Run one non-blocking daemon sweep across *team_roots* (with SH-2 reclaim & SH-4 outbox drain)."""
@@ -586,152 +645,138 @@ def poll_once(
 
         results.extend(drain_tick(bus_dir, sorted(team_roots)))  # PR-5b, bus-db only: the first tick is startup
 
+    use_bus_db = _coord_backend.bus_db_primary_selected()
     for team, root in sorted(team_roots.items()):
-        # SH-2: periodic expired lease reclaim + TTL expiry (P2/P3)
-        backend = _coord_backend.get_backend(bus_dir, team)
-        use_bus_db = _coord_backend.bus_db_primary_selected()
-        if not dry_run and (use_bus_db or any(MaildirBackend.bucket_dir(bus_dir, team, b).is_dir() for b in ("cur", "new"))):
-            reclaimed = backend.reclaim(max_attempts=max_auto_turns)
-            if reclaimed.get("reclaimed") or reclaimed.get("dead_lettered"):
-                results.append({"team": team, "action": "reclaim", **reclaimed})
-
-        # SH-4: Rule S-2 workspace-local outbox drain
-        if root.is_dir() and not root.is_symlink():
-            outbox_res = drain_workspace_outbox(bus_dir, team=team, workspace_root=root, dry_run=dry_run)
-            if outbox_res:
-                results.append({"team": team, "action": "outbox-drain", "items": outbox_res})
-
-        ref_now_dt = _dt.datetime.fromtimestamp(current_ts, tz=_dt.timezone.utc)
-        eligible_pairs = backend.eligible_paths(now=ref_now_dt)
-        if fallback_runner and not runner_cmd:
-            directives = [(p, e) for p, e in eligible_pairs if str(e.get("directive_id") or "").strip()]
-            eligible_pairs = [pair for pair in eligible_pairs if pair not in directives]
-            worker_res = _poll_worker(
-                bus_dir, team=team, root=root, candidates=directives, runner=fallback_runner,
-                grace_seconds=grace_seconds, max_concurrent=fallback_max_concurrent, popen_fn=fallback_popen,
-                dry_run=dry_run, now=current_ts)
-            if worker_res is not None:
-                results.append(worker_res)
-        if require_directive and (quarantine_unsigned or not idle_wakeup):
-            # Completion replies stay in new/ for the team's agents: never quarantined or dead-lettered here.
-            eligible_pairs = [(p, e) for p, e in eligible_pairs if not _coord_dispatch.is_unsigned_ack_reply_envelope(e)]
-        if not eligible_pairs:
+        gate_triage = triage_state is not None and not use_bus_db
+        team_prev = triage_state.get(team) if gate_triage else None
+        pre_snap = _team_triage_snapshot(bus_dir, team, root) if gate_triage else None
+        if team_prev is not None and pre_snap == team_prev.get("snapshot") and current_ts < float(team_prev.get("next_due_ts", 0.0)):
             continue
-        candidates = [p for p, _ in eligible_pairs]
-        env_by_path = {p: e for p, e in eligible_pairs}
-
-        # Prefer the highest-priority directive-bearing envelope so unsigned Tier-6 peer envelopes
-        # (left in new/ for Tier-A interactive sessions) never head-of-line block Tier-B directives.
-        head = candidates[0]
-        envelope = env_by_path[head]
-        if require_directive and not quarantine_unsigned and not str(envelope.get("directive_id") or "").strip():
-            for cand in candidates[1:]:
-                cand_env = env_by_path[cand]
-                if str(cand_env.get("directive_id") or "").strip():
-                    head = cand
-                    envelope = cand_env
-                    break
-        if not use_bus_db and not head.exists():
-            continue
+        team_start = len(results)
+        prev_reclaim_ts = float(team_prev.get("last_reclaim_ts", 0.0)) if team_prev is not None else 0.0
+        cur_changed = team_prev is None or (pre_snap is not None and pre_snap[1] != team_prev.get("snapshot", (None, None, None))[1])
+        reclaim_due = not gate_triage or cur_changed or (current_ts - prev_reclaim_ts) >= reclaim_interval_seconds
+        last_reclaim_ts = prev_reclaim_ts
         try:
-            age = max(0.0, current_ts - _arrival_ts(head, envelope))
-        except (OSError, ValueError) as exc:
-            _LOG.debug("skipping envelope with unreadable arrival time %s: %s", head.name, exc)
-            continue
-        if age < grace_seconds:
-            results.append({
-                "team": team,
-                "action": "grace-wait",
-                "message_id": head.stem,
-                "age_seconds": round(age, 2),
-                "grace_seconds": grace_seconds,
-            })
-            continue
+            # SH-2: periodic expired lease reclaim + TTL expiry (P2/P3)
+            backend = _coord_backend.get_backend(bus_dir, team)
+            if not dry_run and reclaim_due and (use_bus_db or any(MaildirBackend.bucket_dir(bus_dir, team, b).is_dir() for b in ("cur", "new"))):
+                reclaimed = backend.reclaim(max_attempts=max_auto_turns)
+                last_reclaim_ts = current_ts
+                if reclaimed.get("reclaimed") or reclaimed.get("dead_lettered"):
+                    results.append({"team": team, "action": "reclaim", **reclaimed})
 
-        if idle_wakeup and require_directive and not quarantine_unsigned and not str(envelope.get("directive_id") or "").strip():
-            # Avoid head-of-line blocking: if candidates[0] was already woken, pick the oldest
-            # unwoken unsigned candidate that has passed the grace window.
-            w_state = _read_wakeup_state(bus_dir)
-            woken_ids = w_state["msg_ids"]
-            selected_head = head
-            selected_env = envelope
-            selected_id = str(selected_env.get("id") or selected_head.stem)
-            if selected_id in woken_ids and _is_wakeup_suppressed(
-                woken_ids[selected_id],
-                now=current_ts,
-                retry_seconds=DEFAULT_WAKEUP_RETRY_SECONDS,
-                max_attempts=DEFAULT_MAX_WAKEUP_ATTEMPTS,
-            ):
+            # SH-4: Rule S-2 workspace-local outbox drain
+            if root.is_dir() and not root.is_symlink():
+                outbox_res = drain_workspace_outbox(bus_dir, team=team, workspace_root=root, dry_run=dry_run)
+                if outbox_res:
+                    results.append({"team": team, "action": "outbox-drain", "items": outbox_res})
+
+            ref_now_dt = _dt.datetime.fromtimestamp(current_ts, tz=_dt.timezone.utc)
+            eligible_pairs = backend.eligible_paths(now=ref_now_dt)
+            if fallback_runner and not runner_cmd:
+                directives = [(p, e) for p, e in eligible_pairs if str(e.get("directive_id") or "").strip()]
+                eligible_pairs = [pair for pair in eligible_pairs if pair not in directives]
+                worker_res = _poll_worker(
+                    bus_dir, team=team, root=root, candidates=directives, runner=fallback_runner,
+                    grace_seconds=grace_seconds, max_concurrent=fallback_max_concurrent, popen_fn=fallback_popen,
+                    dry_run=dry_run, now=current_ts)
+                if worker_res is not None:
+                    results.append(worker_res)
+            if require_directive and (quarantine_unsigned or not idle_wakeup):
+                # Completion replies stay in new/ for the team's agents: never quarantined or dead-lettered here.
+                eligible_pairs = [(p, e) for p, e in eligible_pairs if not _coord_dispatch.is_unsigned_ack_reply_envelope(e)]
+            if not eligible_pairs:
+                continue
+            candidates = [p for p, _ in eligible_pairs]
+            env_by_path = {p: e for p, e in eligible_pairs}
+
+            # Prefer the highest-priority directive-bearing envelope so unsigned Tier-6 peer envelopes
+            # (left in new/ for Tier-A interactive sessions) never head-of-line block Tier-B directives.
+            head = candidates[0]
+            envelope = env_by_path[head]
+            if require_directive and not quarantine_unsigned and not str(envelope.get("directive_id") or "").strip():
                 for cand in candidates[1:]:
-                    if not use_bus_db and not cand.exists():
-                        continue
                     cand_env = env_by_path[cand]
                     if str(cand_env.get("directive_id") or "").strip():
-                        continue
-                    cand_id = str(cand_env.get("id") or cand.stem)
-                    if cand_id in woken_ids and _is_wakeup_suppressed(
-                        woken_ids[cand_id],
-                        now=current_ts,
-                        retry_seconds=DEFAULT_WAKEUP_RETRY_SECONDS,
-                        max_attempts=DEFAULT_MAX_WAKEUP_ATTEMPTS,
-                    ):
-                        continue
-                    try:
-                        cand_age = max(0.0, current_ts - _arrival_ts(cand, cand_env))
-                    except (OSError, ValueError) as exc:
-                        _LOG.debug("skipping wakeup candidate with unreadable arrival time %s: %s", cand.name, exc)
-                        continue
-                    if cand_age < grace_seconds:
-                        continue
-                    selected_head = cand
-                    selected_env = cand_env
-                    selected_id = cand_id
-                    break
-            w_res = dispatch_idle_session_wakeup(
-                bus_dir,
-                team=team,
-                msg_id=selected_id,
-                to_agent=str(selected_env.get("to_agent") or ""),
-                thread_key=_coord_threads.resolve_thread_key(selected_env),
-                dry_run=dry_run,
-                cooldown_seconds=wakeup_cooldown_seconds,
-                http_post=wakeup_http_post,
-                now=current_ts,
+                        head = cand
+                        envelope = cand_env
+                        break
+            if not use_bus_db and not head.exists():
+                continue
+            try:
+                age = max(0.0, current_ts - _arrival_ts(head, envelope))
+            except (OSError, ValueError) as exc:
+                _LOG.debug("skipping envelope with unreadable arrival time %s: %s", head.name, exc)
+                continue
+            if age < grace_seconds:
+                results.append({"team": team, "action": "grace-wait", "message_id": head.stem, "age_seconds": round(age, 2), "grace_seconds": grace_seconds})
+                continue
+
+            if idle_wakeup and require_directive and not quarantine_unsigned and not str(envelope.get("directive_id") or "").strip():
+                # Avoid head-of-line blocking: if candidates[0] was already woken, pick the oldest
+                # unwoken unsigned candidate that has passed the grace window.
+                w_state = _read_wakeup_state(bus_dir)
+                woken_ids = w_state["msg_ids"]
+                selected_head, selected_env = head, envelope
+                selected_id = str(selected_env.get("id") or selected_head.stem)
+                if selected_id in woken_ids and _is_wakeup_suppressed(
+                    woken_ids[selected_id], now=current_ts, retry_seconds=DEFAULT_WAKEUP_RETRY_SECONDS, max_attempts=DEFAULT_MAX_WAKEUP_ATTEMPTS,
+                ):
+                    for cand in candidates[1:]:
+                        if not use_bus_db and not cand.exists():
+                            continue
+                        cand_env = env_by_path[cand]
+                        if str(cand_env.get("directive_id") or "").strip():
+                            continue
+                        cand_id = str(cand_env.get("id") or cand.stem)
+                        if cand_id in woken_ids and _is_wakeup_suppressed(
+                            woken_ids[cand_id], now=current_ts, retry_seconds=DEFAULT_WAKEUP_RETRY_SECONDS, max_attempts=DEFAULT_MAX_WAKEUP_ATTEMPTS,
+                        ):
+                            continue
+                        try:
+                            cand_age = max(0.0, current_ts - _arrival_ts(cand, cand_env))
+                        except (OSError, ValueError) as exc:
+                            _LOG.debug("skipping wakeup candidate with unreadable arrival time %s: %s", cand.name, exc)
+                            continue
+                        if cand_age < grace_seconds:
+                            continue
+                        selected_head, selected_env, selected_id = cand, cand_env, cand_id
+                        break
+                results.append(dispatch_idle_session_wakeup(
+                    bus_dir, team=team, msg_id=selected_id, to_agent=str(selected_env.get("to_agent") or ""),
+                    thread_key=_coord_threads.resolve_thread_key(selected_env), dry_run=dry_run,
+                    cooldown_seconds=wakeup_cooldown_seconds, http_post=wakeup_http_post, now=current_ts,
+                ))
+                continue
+
+            thread_key = f"{team}:{envelope.get('correlation_id') or envelope.get('handoff_id') or envelope.get('id') or head.stem}"
+            turns_used = turn_counts.get(thread_key, 0)
+            if turns_used >= max_auto_turns:
+                bounce = None if dry_run else backend.dead_letter(head, reason=f"max-auto-turns-exceeded ({turns_used})")
+                results.append({
+                    "team": team, "action": "dlq-max-auto-turns", "message_id": head.stem,
+                    "turns_used": turns_used, "max_auto_turns": max_auto_turns,
+                    "bounced_to": bounce["bounced_to"] if bounce else None, "dry_run": dry_run,
+                })
+                continue
+
+            res = _coord_dispatch.dispatch_next(
+                bus_dir, team=team, workspace_root=root, runner_cmd=runner_cmd, dry_run=dry_run,
+                require_directive=require_directive, quarantine_unsigned=quarantine_unsigned, msg_path=head,
             )
-            results.append(w_res)
-            continue
-
-        thread_key = f"{team}:{envelope.get('correlation_id') or envelope.get('handoff_id') or envelope.get('id') or head.stem}"
-        turns_used = turn_counts.get(thread_key, 0)
-        if turns_used >= max_auto_turns:
-            bounce = None
-            if not dry_run:
-                bounce = backend.dead_letter(head, reason=f"max-auto-turns-exceeded ({turns_used})")
-            results.append({
-                "team": team,
-                "action": "dlq-max-auto-turns",
-                "message_id": head.stem,
-                "turns_used": turns_used,
-                "max_auto_turns": max_auto_turns,
-                "bounced_to": bounce["bounced_to"] if bounce else None,
-                "dry_run": dry_run,
-            })
-            continue
-
-        res = _coord_dispatch.dispatch_next(
-            bus_dir,
-            team=team,
-            workspace_root=root,
-            runner_cmd=runner_cmd,
-            dry_run=dry_run,
-            require_directive=require_directive,
-            quarantine_unsigned=quarantine_unsigned,
-            msg_path=head,
-        )
-        if res.get("dispatched"):
-            turn_counts[thread_key] = turns_used + 1
-            _write_json_0600(_turn_state_path(bus_dir), turn_counts)
-        results.append({"team": team, "action": "dispatch", **res})
+            if res.get("dispatched"):
+                turn_counts[thread_key] = turns_used + 1
+                _write_json_0600(_turn_state_path(bus_dir), turn_counts)
+            results.append({"team": team, "action": "dispatch", **res})
+        finally:
+            if gate_triage:
+                _record_team_triage(
+                    triage_state, bus_dir, team, root, team_results=results[team_start:],
+                    current_ts=current_ts, last_reclaim_ts=last_reclaim_ts,
+                    triage_interval_seconds=triage_interval_seconds,
+                    reclaim_interval_seconds=reclaim_interval_seconds,
+                )
 
     if stale_watchdog:
         stale_res = _coord_stale_watchdog.maybe_run_stale_sweep(
@@ -819,47 +864,22 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-auto-turns", type=int, default=DEFAULT_MAX_AUTO_TURNS)
     ap.add_argument("--once", action="store_true", help="Run a single sweep and exit")
     ap.add_argument("--execute", action="store_true", help="Execute runner instead of dry-run")
-    ap.add_argument(
-        "--quarantine-unsigned",
-        action="store_true",
-        help="Quarantine unsigned Tier-6 peer envelopes without directive_id (default: leave in new/ for Tier-A)",
-    )
+    ap.add_argument("--quarantine-unsigned", action="store_true",
+                    help="Quarantine unsigned Tier-6 peer envelopes without directive_id (default: leave in new/ for Tier-A)")
     ap.add_argument("--runner", nargs="+", default=None, help="Headless runner command (e.g. claude -p)")
-    ap.add_argument(
-        "--idle-wakeup",
-        action="store_true",
-        help="Wake idle Antigravity sessions via ConversationService when unsigned peer messages exceed --grace-seconds",
-    )
-    ap.add_argument(
-        "--fallback-runner",
-        choices=_coord_fallback_runner.FALLBACK_RUNNERS,
-        default=None,
-        help="With --execute and no --runner: start a restricted, time-limited Claude worker for a message whose "
-             "management directive verifies. Unsigned messages never start one",
-    )
-    ap.add_argument(
-        "--wakeup-cooldown",
-        type=float,
-        default=DEFAULT_WAKEUP_COOLDOWN_SECONDS,
-        help="Per-team idle-session wakeup cooldown in seconds (default 60s)",
-    )
-    ap.add_argument(
-        "--stale-watchdog",
-        action="store_true",
-        help="Run the 5-minute stale-session watchdog across all providers (pings sessions inactive >= --stale-hours)",
-    )
-    ap.add_argument(
-        "--stale-hours",
-        type=float,
-        default=3.0,
-        help="Inactivity threshold in hours before a session/message is considered stale (default 3.0)",
-    )
-    ap.add_argument(
-        "--stale-check-interval",
-        type=float,
-        default=_coord_stale_watchdog.DEFAULT_STALE_SWEEP_INTERVAL_SECONDS,
-        help="Interval in seconds between stale-session sweeps (default 300s / 5 minutes)",
-    )
+    ap.add_argument("--idle-wakeup", action="store_true",
+                    help="Wake idle Antigravity sessions via ConversationService when unsigned peer messages exceed --grace-seconds")
+    ap.add_argument("--fallback-runner", choices=_coord_fallback_runner.FALLBACK_RUNNERS, default=None,
+                    help="With --execute and no --runner: start a restricted, time-limited Claude worker for a message whose "
+                         "management directive verifies. Unsigned messages never start one")
+    ap.add_argument("--wakeup-cooldown", type=float, default=DEFAULT_WAKEUP_COOLDOWN_SECONDS,
+                    help="Per-team idle-session wakeup cooldown in seconds (default 60s)")
+    ap.add_argument("--stale-watchdog", action="store_true",
+                    help="Run the 5-minute stale-session watchdog across all providers (pings sessions inactive >= --stale-hours)")
+    ap.add_argument("--stale-hours", type=float, default=3.0,
+                    help="Inactivity threshold in hours before a session/message is considered stale (default 3.0)")
+    ap.add_argument("--stale-check-interval", type=float, default=_coord_stale_watchdog.DEFAULT_STALE_SWEEP_INTERVAL_SECONDS,
+                    help="Interval in seconds between stale-session sweeps (default 300s / 5 minutes)")
     ap.add_argument("--emit-launchd-plist", action="store_true", help="Print user-level launchd plist and exit")
     args = ap.parse_args(argv)
 
@@ -882,6 +902,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     team_roots = load_team_roots_file(tf, require_mode_0600=True) if tf.is_file() else {}
+    triage_state: dict[str, dict[str, Any]] = {}
     cycle = 0
     while True:
         cycle += 1
@@ -900,13 +921,13 @@ def main(argv: list[str] | None = None) -> int:
             stale_watchdog=args.stale_watchdog,
             stale_session_seconds=max(60.0, args.stale_hours * 3600.0),
             stale_sweep_interval_seconds=max(10.0, args.stale_check_interval),
+            triage_state=triage_state,
         )
         if args.once:
             print(json.dumps({"cycle": cycle, "results": res}, indent=2))
             return 0
         for item in res:
-            action = str(item.get("action") or "")
-            if action.endswith(("-error", "-refused")) or item.get("woken") or item.get("dispatched"):
+            if _should_log_daemon_item(item):
                 sys.stderr.write(json.dumps({"cycle": cycle, **item}) + "\n")
                 sys.stderr.flush()
         time.sleep(max(0.5, args.poll_interval))
