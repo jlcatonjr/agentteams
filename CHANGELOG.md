@@ -55,6 +55,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Sanitized `fallback-worker-busy` / `fallback-concurrency-cap` logging (`agentteams/_coord_fallback_runner.py`, `agentteams/coord_daemon.py`):** Skipping a fallback worker launch due to an active team worker or global concurrency cap now logs an OPSEC-safe event (team slug and message id only, no paths or message content) via `_coord_fallback_runner`'s logger and `coord_daemon`'s `stderr` event stream.
 - **Antigravity wakeup documentation (`docs_src/api-reference/coord-daemon.md`):** Documented the `--idle-wakeup` / `--stale-watchdog` trust boundary for unsigned Tier-6 messages, `_coord_runtime.resolve_wakeup_endpoint` resolution order for `ls_address` / `csrf_token` / `project_id`, unanchored `project_id` behavior, triage gating, and fallback-worker skip logging.
 
+### Fixed / Hardened (branch-lifecycle template and fallback worker deny list)
+
+- **`branch-lifecycle.reference.template.md`:** Reconciled the GitHub `delete_branch_on_merge` ("Automatically delete
+  head branches") guidance with `integration-branch.reference.template.md` §5 so repositories using an integration
+  branch are warned not to enable auto-delete unless the integration branch is protected against deletion first.
+- **`_coord_fallback_runner.py`:** Added `**/.agentteams/**` to `_WORKER_DENY` so headless read-only fallback workers
+  cannot read workspace `.agentteams/` state (such as `local.db`, ledgers, or staging artifacts).
+
 ### security (the coordination daemon's headless worker needs a verified directive)
 
 - **`coord_daemon --fallback-runner` (from #788, unreleased) started an unattended Claude or Codex worker for unsigned

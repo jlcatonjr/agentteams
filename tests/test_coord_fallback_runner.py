@@ -608,3 +608,9 @@ def test_triage_state_skips_busy_worker_resweep_until_cur_changes_or_interval(
     (daemon.bus / "alpha" / "cur" / f"{first}.json").unlink()
     (r4,) = daemon.poll(advance=5.0, triage_state=state, triage_interval_seconds=30.0)
     assert r4["action"] == "fallback-wakeup" and r4["message_id"] == second and verify_calls == calls_after_busy + 1
+
+
+def test_worker_argv_denies_agentteams_dir() -> None:
+    argv = fr.build_worker_argv("/usr/local/bin/claude", "prompt")
+    deny_arg = argv[argv.index("--disallowedTools") + 1]
+    assert "Read(**/.agentteams/**)" in deny_arg.split(",")
