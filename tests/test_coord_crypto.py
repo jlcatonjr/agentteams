@@ -326,3 +326,203 @@ def test_per_channel_events_and_handoff_body_encryption_with_c4_notices(tmp_path
     )
     assert dec_ev2["summary"] == "SECRET-REPLY-SUMMARY"
     assert dec_ev2["c4_notice"] == coord.C4_DECRYPTED_NOTICE
+
+
+def test_optional_mode_warns_without_paths_or_secrets_on_missing_key_and_missing_pq(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    bus_dir = tmp_path / "bus"
+    empty_keyring = tmp_path / "empty-keys"
+    empty_keyring.mkdir()
+    secret_subject = "SUPER-SECRET-SUBJECT-999"
+    secret_body = "SUPER-SECRET-BODY-999"
+    enc_cfg = {
+        "mode": "optional",
+        "encrypt_bus": True,
+        "encrypt_events": True,
+        "encrypt_handoff_body": True,
+        "keyring_dir": str(empty_keyring),
+    }
+
+    # 1. Missing PQ crypto library -> warning on bus, event, and handoff body; plaintext fallback
+    with (
+        caplog.at_level("WARNING", logger="agentteams._coord_crypto"),
+        mock.patch.object(_coord_crypto, "pq_crypto_available", return_value=(False, "no-pq")),
+    ):
+        msg_path = coord.enqueue_message(
+            bus_dir,
+            recipient="recv-team",
+            sender="sender-team",
+            subject=secret_subject,
+            body=secret_body,
+            encryption=enc_cfg,
+        )
+        ev = _coord_crypto.maybe_encrypt_event(
+            {"seq": 1, "ts": "2026-12-17T00:00:00Z", "sender": "sender-team", "status": "open", "summary": secret_body},
+            handoff_id="2026-W51-warn",
+            recipient="recv-team",
+            encryption=enc_cfg,
+        )
+        body_out, was_enc = _coord_crypto.maybe_encrypt_handoff_body(
+            secret_body,
+            meta={"id": "2026-W51-warn", "date": "2026-12-17", "from": "sender-team", "to": "recv-team"},
+            encryption=enc_cfg,
+        )
+
+    assert "encryption" not in json.loads(msg_path.read_text(encoding="utf-8"))
+    assert ev["summary"] == secret_body
+    assert was_enc is False and body_out == secret_body
+    pq_warnings = [r.getMessage() for r in caplog.records]
+    assert len(pq_warnings) == 3
+    for w in pq_warnings:
+        assert "mode='optional'" in w
+        assert "PQ cryptography unavailable" in w
+        assert str(tmp_path) not in w
+        assert secret_subject not in w
+        assert secret_body not in w
+
+    # 2. Missing recipient key (FileNotFoundError) -> warning without keyring path or secrets
+    caplog.clear()
+    with (
+        caplog.at_level("WARNING", logger="agentteams._coord_crypto"),
+        mock.patch.object(
+            _coord_crypto,
+            "encrypt_payload",
+            side_effect=FileNotFoundError(f"Key file not found: {empty_keyring}/recv-team/kem.pub.key"),
+        ),
+    ):
+        msg_path2 = coord.enqueue_message(
+            bus_dir,
+            recipient="recv-team",
+            sender="sender-team",
+            subject=secret_subject,
+            body=secret_body,
+            encryption=enc_cfg,
+        )
+
+    assert "encryption" not in json.loads(msg_path2.read_text(encoding="utf-8"))
+    key_warnings = [r.getMessage() for r in caplog.records]
+    assert len(key_warnings) == 1
+    assert "recipient key missing" in key_warnings[0]
+    assert str(empty_keyring) not in key_warnings[0]
+    assert secret_subject not in key_warnings[0]
+    assert secret_body not in key_warnings[0]
+
+
+def test_coord_cli_encryption_mode_wiring_and_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bus_dir = tmp_path / "bus"
+    empty_keyring = tmp_path / "empty-keys"
+    empty_keyring.mkdir()
+    monkeypatch.delenv(_coord_crypto.ENCRYPTION_MODE_ENV, raising=False)
+    monkeypatch.setenv(_coord_crypto.KEYRING_DIR_ENV, str(empty_keyring))
+
+    # Default mode is "off": no warning, succeeds in plaintext
+    with caplog.at_level("WARNING", logger="agentteams._coord_crypto"):
+        rc = coord.main([
+            "enqueue", "--bus-dir", str(bus_dir), "--from", "sender-team", "--to", "recv-team",
+            "--subject", "Default off", "--body", "Plaintext body",
+        ])
+    assert rc == 0
+    assert caplog.records == []
+
+    # --encryption-mode optional: emits warning and falls back to plaintext
+    caplog.clear()
+    with caplog.at_level("WARNING", logger="agentteams._coord_crypto"):
+        rc = coord.main([
+            "enqueue", "--bus-dir", str(bus_dir), "--from", "sender-team", "--to", "recv-team",
+            "--subject", "Opt flag", "--body", "Opt body", "--encryption-mode", "optional",
+        ])
+    assert rc == 0
+    assert any("mode='optional'" in r.getMessage() for r in caplog.records)
+
+    # AGENTTEAMS_COORD_ENCRYPTION=optional env var is honored
+    caplog.clear()
+    monkeypatch.setenv(_coord_crypto.ENCRYPTION_MODE_ENV, "optional")
+    with caplog.at_level("WARNING", logger="agentteams._coord_crypto"):
+        rc = coord.main([
+            "enqueue", "--bus-dir", str(bus_dir), "--from", "sender-team", "--to", "recv-team",
+            "--subject", "Opt env", "--body", "Opt env body",
+        ])
+    assert rc == 0
+    assert any("mode='optional'" in r.getMessage() for r in caplog.records)
+
+    # --encryption-mode required fails closed when keys/lib are missing
+    rc = coord.main([
+        "enqueue", "--bus-dir", str(bus_dir), "--from", "sender-team", "--to", "recv-team",
+        "--subject", "Req", "--body", "Req body", "--encryption-mode", "required",
+    ])
+    assert rc == 1
+    assert "error" in json.loads(capsys.readouterr().err)
+
+    # Invalid mode via flag or env var is rejected
+    rc = coord.main([
+        "enqueue", "--bus-dir", str(bus_dir), "--from", "sender-team", "--to", "recv-team",
+        "--subject", "Bad", "--body", "Bad", "--encryption-mode", "bogus",
+    ])
+    assert rc == 1
+    assert "Invalid encryption mode" in capsys.readouterr().err
+
+    monkeypatch.setenv(_coord_crypto.ENCRYPTION_MODE_ENV, "invalid-env")
+    rc = coord.main([
+        "enqueue", "--bus-dir", str(bus_dir), "--from", "sender-team", "--to", "recv-team",
+        "--subject", "Bad env", "--body", "Bad env",
+    ])
+    assert rc == 1
+    assert "Invalid encryption mode" in capsys.readouterr().err
+
+
+def test_mcp_coord_encryption_mode_wiring_and_fail_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from agentteams.mcp_servers import coord as coord_mcp
+    from agentteams.mcp_servers._stdio import ToolError
+
+    bus_dir = tmp_path / "bus"
+    empty_keyring = tmp_path / "empty-keys"
+    empty_keyring.mkdir()
+    monkeypatch.delenv(_coord_crypto.ENCRYPTION_MODE_ENV, raising=False)
+    monkeypatch.setenv(_coord_crypto.KEYRING_DIR_ENV, str(empty_keyring))
+
+    # Default config is "off"
+    assert coord_mcp.CoordServerConfig(bus_dir=bus_dir, pinned_team="sender-team").encryption_mode == "off"
+
+    # Invalid explicit or env mode raises ToolError
+    with pytest.raises(ToolError, match="Invalid encryption mode"):
+        coord_mcp.CoordServerConfig(bus_dir=bus_dir, pinned_team="sender-team", encryption_mode="bogus")
+
+    monkeypatch.setenv(_coord_crypto.ENCRYPTION_MODE_ENV, "nope")
+    with pytest.raises(ToolError, match="Invalid encryption mode"):
+        coord_mcp._config_from_env()
+    assert coord_mcp.main(["--encryption-mode", "nope"]) == 2
+
+    # Env AGENTTEAMS_COORD_ENCRYPTION=optional -> config picks it up, enqueue warns + falls back to plaintext
+    monkeypatch.setenv(_coord_crypto.ENCRYPTION_MODE_ENV, "optional")
+    env_cfg = coord_mcp._config_from_env()
+    assert env_cfg.encryption_mode == "optional"
+
+    opt_cfg = coord_mcp.CoordServerConfig(bus_dir=bus_dir, pinned_team="sender-team", encryption_mode="optional")
+    with caplog.at_level("WARNING", logger="agentteams._coord_crypto"):
+        enq = coord_mcp.dispatch_tool(
+            "coord_enqueue",
+            {"recipient": "recv-team", "subject": "Opt MCP", "body": "Plaintext fallback"},
+            None,
+            opt_cfg,
+        )
+    assert enq["enqueued"] is True
+    assert any("mode='optional'" in r.getMessage() for r in caplog.records)
+
+    # Required mode fails closed on enqueue (missing key/PQ lib) and refuses plaintext on claim
+    req_sender_cfg = coord_mcp.CoordServerConfig(bus_dir=bus_dir, pinned_team="sender-team", encryption_mode="required")
+    with pytest.raises(ToolError):
+        coord_mcp.dispatch_tool(
+            "coord_enqueue",
+            {"recipient": "recv-team", "subject": "Req MCP", "body": "Must fail"},
+            None,
+            req_sender_cfg,
+        )
+
+    req_recv_cfg = coord_mcp.CoordServerConfig(bus_dir=bus_dir, pinned_team="recv-team", encryption_mode="required")
+    with pytest.raises(ToolError, match="required"):
+        coord_mcp.dispatch_tool("coord_claim", {}, None, req_recv_cfg)

@@ -5,7 +5,7 @@
 
 - Modules mapped: **630**
 - Packages: **15**
-- Internal import edges: **2559**
+- Internal import edges: **2560**
 - Distinct external dependencies: **12**
 
 ---
@@ -94,7 +94,7 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams._ide_launcher` | — | `agentteams.coord_dashboard` |
 | `agentteams._ingest_authority` | — | `agentteams.ingest` |
 | `agentteams._interop_grok` | `agentteams.capability_map`, `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks._agents_md_slim`, `agentteams.frameworks.base`, `agentteams.frameworks.grok`, `agentteams.interop`, `agentteams.interop_helpers` | `agentteams.interop` |
-| `agentteams._local_db` | — | `agentteams._bus_db`, `agentteams._coord_busdb_backend`, `agentteams._coord_dual`, `agentteams._coord_notify`, `agentteams._local_db_index`, `agentteams._local_db_quarantine` |
+| `agentteams._local_db` | — | `agentteams._bus_db`, `agentteams._coord_busdb_backend`, `agentteams._coord_dual`, `agentteams._coord_notify`, `agentteams._local_db_index`, `agentteams._local_db_quarantine`, `agentteams.memory_index_surfaces` |
 | `agentteams._local_db_index` | `agentteams._local_db`, `agentteams._local_db_quarantine`, `agentteams.cli.artifacts`, `agentteams.git_exec`, `agentteams.memory_index`, `agentteams.memory_index_surfaces` | `agentteams.cli.local_db_commands`, `agentteams.mcp_servers.recall` |
 | `agentteams._local_db_quarantine` | `agentteams._local_db` | `agentteams._local_db_index` |
 | `agentteams._makefile_screen` | — | `agentteams.vscode_tasks` |
@@ -436,7 +436,7 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.memory_index_incremental` | `agentteams.memory_index` | `agentteams.cli.artifacts` |
 | `agentteams.memory_index_query_log` | `agentteams.scan` | `agentteams.cli.artifacts` |
 | `agentteams.memory_index_store` | `agentteams.atomicio`, `agentteams.errors` | `agentteams.cli.artifacts`, `agentteams.mcp_servers.recall` |
-| `agentteams.memory_index_surfaces` | `agentteams.cli.frozen_surfaces`, `agentteams.confinement`, `agentteams.fleet`, `agentteams.frameworks.registry`, `agentteams.git_exec`, `agentteams.memory_index` | `agentteams._local_db_index`, `agentteams.branch_model`, `agentteams.carveouts`, `agentteams.cli.adopt_only`, `agentteams.cli.app`, `agentteams.cli.artifacts`, `agentteams.cli.carveout_commands`, `agentteams.cli.post_build`, `agentteams.cli.toolchain_group_commands`, `agentteams.doctor`, `agentteams.interop_helpers`, `agentteams.multi_sync` |
+| `agentteams.memory_index_surfaces` | `agentteams._local_db`, `agentteams.cli.frozen_surfaces`, `agentteams.confinement`, `agentteams.fleet`, `agentteams.frameworks.registry`, `agentteams.git_exec`, `agentteams.memory_index` | `agentteams._local_db_index`, `agentteams.branch_model`, `agentteams.carveouts`, `agentteams.cli.adopt_only`, `agentteams.cli.app`, `agentteams.cli.artifacts`, `agentteams.cli.carveout_commands`, `agentteams.cli.post_build`, `agentteams.cli.toolchain_group_commands`, `agentteams.doctor`, `agentteams.interop_helpers`, `agentteams.multi_sync` |
 | `agentteams.model_providers` | `agentteams.model_providers._anthropic`, `agentteams.model_providers._common`, `agentteams.model_providers._config`, `agentteams.model_providers._gemini`, `agentteams.model_providers._openai`, `agentteams.model_providers._stub`, `agentteams.model_providers._transport`, `agentteams.model_providers._validate` | `agentteams.frameworks._wasm_team_docs`, `agentteams.wasm_agent.host`, `agentteams.wasm_agent.launch`, `agentteams.wasm_agent.mediation`, `agentteams.wasm_agent.stage1`, `agentteams.wasm_agent.team`, `agentteams.wasm_agent.tools` |
 | `agentteams.model_providers._anthropic` | `agentteams.model_providers._common`, `agentteams.model_providers._config`, `agentteams.vulnscan.gateway_dialects` | `agentteams.model_providers`, `agentteams.model_providers._validate` |
 | `agentteams.model_providers._common` | `agentteams.vulnscan.gateway_dialects` | `agentteams.model_providers`, `agentteams.model_providers._anthropic`, `agentteams.model_providers._config`, `agentteams.model_providers._gemini`, `agentteams.model_providers._openai`, `agentteams.model_providers._stub`, `agentteams.model_providers._transport`, `agentteams.model_providers._validate` |
@@ -5887,6 +5887,7 @@ digraph "agentteams architecture" {
       "path": "agentteams/memory_index_surfaces.py",
       "is_package": false,
       "imports_internal": [
+        "agentteams._local_db",
         "agentteams.cli.frozen_surfaces",
         "agentteams.confinement",
         "agentteams.fleet",
@@ -15690,6 +15691,10 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.memory_index_store",
       "target": "agentteams.errors"
+    },
+    {
+      "source": "agentteams.memory_index_surfaces",
+      "target": "agentteams._local_db"
     },
     {
       "source": "agentteams.memory_index_surfaces",

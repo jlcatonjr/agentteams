@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import json
+import logging
 import os
 import re
 import shutil
@@ -36,6 +37,8 @@ from agentteams import _coord_backend, _coord_bus
 from agentteams._coord_team_discovery import validate_team_slug
 from agentteams._coord_threads import _SAFE_KEY_RE
 from agentteams.atomicio import replace_no_follow
+
+_LOG = logging.getLogger(__name__)
 
 DEFAULT_FALLBACK_MAX_CONCURRENT = 2
 WORKER_LOCK_FILENAME = ".worker.lock"
@@ -316,9 +319,14 @@ def spawn_headless_fallback(
 
     with _try_lock([team_dir / WORKER_LOCK_FILENAME]) as team_lock:
         if team_lock is None:
+            _LOG.info("fallback-worker-busy: skipping launch for team=%s message_id=%s", team_slug, msg_id)
             return {**row, "action": "fallback-worker-busy"}
         with _try_lock([bus_dir / f"{WORKER_SLOT_PREFIX}{n}.lock" for n in range(max_concurrent)]) as slot:
             if slot is None:
+                _LOG.info(
+                    "fallback-concurrency-cap: skipping launch for team=%s message_id=%s max_concurrent=%d",
+                    team_slug, msg_id, max_concurrent,
+                )
                 return {**row, "action": "fallback-concurrency-cap", "max_concurrent": max_concurrent}
             uses_left = _reserve_use(bus_dir.resolve().parent, f"{team_slug}:{directive_id}", authority["uses_left"])
             backend = _coord_backend.get_backend(bus_dir, team_slug)

@@ -100,3 +100,84 @@ def test_generate_launchd_plist_emits_fallback_runner_tokens(tmp_path: Path) -> 
     assert "<string>--fallback-runner</string>" in xml
     assert "<string>auto</string>" in xml
     assert "<string>--execute</string>" in xml
+
+
+def test_poll_once_triage_state_throttles_unchanged_inbox_and_reclaim(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    bus = tmp_path / "bus"
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (bus / "alpha" / "new").mkdir(parents=True)
+    (bus / "alpha" / "cur").mkdir(parents=True)
+
+    from agentteams import _coord_backend
+
+    reclaim_calls = 0
+    eligible_calls = 0
+    real_get_backend = _coord_backend.get_backend
+
+    def counting_backend(bus_dir: Path, team: str) -> Any:
+        backend = real_get_backend(bus_dir, team)
+        orig_reclaim = backend.reclaim
+        orig_eligible = backend.eligible_paths
+
+        def wrapped_reclaim(*a: Any, **k: Any) -> dict[str, Any]:
+            nonlocal reclaim_calls
+            reclaim_calls += 1
+            return orig_reclaim(*a, **k)
+
+        def wrapped_eligible(*a: Any, **k: Any) -> Any:
+            nonlocal eligible_calls
+            eligible_calls += 1
+            return orig_eligible(*a, **k)
+
+        monkeypatch.setattr(backend, "reclaim", wrapped_reclaim)
+        monkeypatch.setattr(backend, "eligible_paths", wrapped_eligible)
+        return backend
+
+    monkeypatch.setattr(_coord_backend, "get_backend", counting_backend)
+
+    state: dict[str, dict[str, Any]] = {}
+    t0 = 10_000.0
+    # Poll 1: initial sweep runs both reclaim and eligible_paths
+    coord_daemon.poll_once(
+        bus, {"alpha": ws}, dry_run=False, triage_state=state,
+        triage_interval_seconds=30.0, reclaim_interval_seconds=60.0, now=t0,
+    )
+    assert reclaim_calls == 1 and eligible_calls == 1
+
+    # Poll 2 (+5s, unchanged): skipped completely
+    coord_daemon.poll_once(
+        bus, {"alpha": ws}, dry_run=False, triage_state=state,
+        triage_interval_seconds=30.0, reclaim_interval_seconds=60.0, now=t0 + 5.0,
+    )
+    assert reclaim_calls == 1 and eligible_calls == 1
+
+    # Poll 3 (+31s, triage interval elapsed, reclaim interval not elapsed): sweeps eligible_paths only
+    coord_daemon.poll_once(
+        bus, {"alpha": ws}, dry_run=False, triage_state=state,
+        triage_interval_seconds=30.0, reclaim_interval_seconds=60.0, now=t0 + 31.0,
+    )
+    assert reclaim_calls == 1 and eligible_calls == 2
+
+    # New message arrives at +35s -> immediate sweep on next poll (+36s), even within 30s triage window
+    msg = _coord_bus.enqueue_message(bus, recipient="alpha", sender="beta", subject="hi", body="hello")
+    mtime = msg.stat().st_mtime
+    res_grace = coord_daemon.poll_once(
+        bus, {"alpha": ws}, dry_run=False, grace_seconds=30.0, triage_state=state,
+        triage_interval_seconds=30.0, reclaim_interval_seconds=60.0, now=mtime + 5.0,
+    )
+    assert eligible_calls == 3 and res_grace[0]["action"] == "grace-wait"
+    # Before grace expires (+10s): skipped
+    assert coord_daemon.poll_once(
+        bus, {"alpha": ws}, dry_run=False, grace_seconds=30.0, triage_state=state,
+        triage_interval_seconds=30.0, reclaim_interval_seconds=60.0, now=mtime + 10.0,
+    ) == []
+    assert eligible_calls == 3
+    # Once grace expires (+31s): sweeps promptly
+    coord_daemon.poll_once(
+        bus, {"alpha": ws}, dry_run=False, grace_seconds=30.0, triage_state=state,
+        triage_interval_seconds=30.0, reclaim_interval_seconds=60.0, now=mtime + 31.0,
+    )
+    assert eligible_calls == 4

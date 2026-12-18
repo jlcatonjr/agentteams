@@ -114,6 +114,7 @@ def test_update_without_a_backup_keeps_an_unmodified_sidecar(tmp_path, monkeypat
         captured = capsys.readouterr()
         assert sidecar.read_bytes() == content
         assert f"{sidecar} kept: --no-backup was given" in captured.err
+        assert "build log no longer records it, so later updates keep it too" in captured.err
         assert "runtime-handoffs.json" not in captured.out
     # That run's log no longer records the file, so a later update with a backup keeps it too.
     assert _cli(project, framework, "--update", "--merge") == 0

@@ -408,9 +408,9 @@ def test_query_index_through_local_db_creates_nothing(world: World, state: str) 
             after = _snapshot(world.base)
             assert set(after) == set(before), (fn.__module__, set(after) ^ set(before))  # no file or folder made
             changed = {p for p in after if after[p] != before[p]}
-            # The one exception, through recall alone too: SQLite rebuilds the shared-memory index of a WAL left
-            # behind by a crashed writer, rewriting -shm in place (same size, new mtime).
-            assert changed == ({"project/.agentteams/local.db-shm"} if state == "wal-crash-left" else set()), changed
+            # Even in ``wal-crash-left``, read-only queries use ``readonly_shm=True`` so SQLite does not
+            # rewrite ``local.db-shm`` in place.
+            assert changed == set(), changed
     assert results[0] == results[1]
     kind, answer = results[1]
     assert kind == "ok" and answer["hits"]
