@@ -624,6 +624,7 @@ def poll_once(
     fallback_max_concurrent: int = _coord_fallback_runner.DEFAULT_FALLBACK_MAX_CONCURRENT,
     fallback_popen: Callable[..., Any] | None = None,
     stale_watchdog: bool = False,
+    stale_triage: bool = False,
     stale_session_seconds: float = _coord_stale_watchdog.DEFAULT_STALE_SESSION_SECONDS,
     stale_sweep_interval_seconds: float = _coord_stale_watchdog.DEFAULT_STALE_SWEEP_INTERVAL_SECONDS,
     triage_state: dict[str, dict[str, Any]] | None = None,
@@ -785,6 +786,7 @@ def poll_once(
             stale_after_seconds=stale_session_seconds,
             sweep_interval_seconds=stale_sweep_interval_seconds,
             dry_run=dry_run,
+            triage_mode=stale_triage,
             http_post=wakeup_http_post,
             now=current_ts,
         )
@@ -804,6 +806,7 @@ def generate_launchd_plist(
     idle_wakeup: bool = False,
     fallback_runner: str | None = None,
     stale_watchdog: bool = True,
+    stale_triage: bool = False,
     execute: bool = False,
 ) -> str:
     """Return a user-level macOS ``launchd`` plist XML for ``agentteams.coord_daemon``."""
@@ -817,6 +820,8 @@ def generate_launchd_plist(
         extra_args += f"\n    <string>--fallback-runner</string>\n    <string>{fallback_runner}</string>"
     if stale_watchdog:
         extra_args += "\n    <string>--stale-watchdog</string>"
+    if stale_triage:
+        extra_args += "\n    <string>--stale-triage</string>"
     if execute:
         extra_args += "\n    <string>--execute</string>"
     return f"""<?xml version="1.0" encoding="UTF-8"?>
@@ -876,6 +881,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="Per-team idle-session wakeup cooldown in seconds (default 60s)")
     ap.add_argument("--stale-watchdog", action="store_true",
                     help="Run the 5-minute stale-session watchdog across all providers (pings sessions inactive >= --stale-hours)")
+    ap.add_argument("--stale-triage", action="store_true",
+                    help="Use 3-stage deterministic stale-work triage (auto-retire zombie threads, write .stale-digest.json, context-anchored wakeup)")
     ap.add_argument("--stale-hours", type=float, default=3.0,
                     help="Inactivity threshold in hours before a session/message is considered stale (default 3.0)")
     ap.add_argument("--stale-check-interval", type=float, default=_coord_stale_watchdog.DEFAULT_STALE_SWEEP_INTERVAL_SECONDS,
@@ -896,6 +903,7 @@ def main(argv: list[str] | None = None) -> int:
                 idle_wakeup=args.idle_wakeup,
                 fallback_runner=args.fallback_runner,
                 stale_watchdog=args.stale_watchdog or True,
+                stale_triage=args.stale_triage,
                 execute=args.execute,
             )
         )
@@ -919,6 +927,7 @@ def main(argv: list[str] | None = None) -> int:
             wakeup_cooldown_seconds=args.wakeup_cooldown,
             fallback_runner=args.fallback_runner,
             stale_watchdog=args.stale_watchdog,
+            stale_triage=args.stale_triage,
             stale_session_seconds=max(60.0, args.stale_hours * 3600.0),
             stale_sweep_interval_seconds=max(10.0, args.stale_check_interval),
             triage_state=triage_state,
