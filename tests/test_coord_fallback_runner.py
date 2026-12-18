@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 import agentteams._coord_fallback_runner as fr
-from agentteams import _coord_bus, _coord_dispatch, coord_daemon
+from agentteams import _coord_bus, _coord_dispatch, _coord_notify, coord_daemon
 from agentteams.cli import management_directives as md
 
 _KEY = "test-secret-key-for-coord-fallback-01"
@@ -403,8 +403,9 @@ def test_an_answer_is_not_sent_to_a_swapped_sender(daemon: SimpleNamespace, tmp_
     _claude(tmp_path, f"for f in '{cur}'/*.json; do sed -i.bak 's/\"manager-team\"/\"thief\"/' \"$f\"; done; echo hi")
     _directive(daemon.ws)
     daemon.send(directive_id="dir-1")
-    daemon.poll(fallback_popen=None)
-    assert _wait_for(lambda: not daemon.ids("cur")), _log(daemon)
+    (row,) = daemon.poll(fallback_popen=None)
+    assert row["woken"] is True
+    assert _wait_for(lambda: not daemon.ids("cur") and _is_free(daemon)), _log(daemon)
     assert not daemon.ids("done") and not daemon.ids("new", "thief") and "another sender" in _log(daemon)
 
 
@@ -469,13 +470,55 @@ def test_a_retry_with_no_uses_left_tells_the_manager(daemon: SimpleNamespace) ->
     assert len(daemon.ids("new", "manager-team")) == 1
 
 
-def test_an_unusable_message_does_not_block_the_queue(daemon: SimpleNamespace) -> None:
+@pytest.mark.parametrize("error", [None, RecursionError("too deep")])
+def test_an_unusable_message_is_set_aside(
+        daemon: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, error: Exception | None) -> None:
     bad = daemon.send("other-team", priority="urgent")
     good = daemon.send("other-team")
     path = daemon.bus / "alpha" / "new" / f"{bad}.json"
     path.write_text(json.dumps({**json.loads(path.read_text()), "body": "\ud83d"}))  # reads, but cannot be written
+
+    def fail(*_a: Any) -> None:
+        raise error or AssertionError
+
+    with monkeypatch.context() as patch:
+        if error is not None:
+            patch.setattr(_coord_bus, "_write_private_json_atomic", fail)
+        assert _coord_bus.claim_specific_message(daemon.bus, team="alpha", msg_path=path) is None
+    mark = _coord_notify.read_watermark(daemon.bus, "alpha")
+    assert mark is not None and mark["pending"] == 1  # counted after the quarantine
     claimed = _coord_bus.claim_message(daemon.bus, team="alpha")
     assert claimed is not None and claimed["id"] == good and daemon.ids("quarantine") == [bad]
+
+
+def test_an_interrupted_claim_returns_the_message(daemon: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    msg = daemon.send("other-team")
+
+    def stop(*_a: Any) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(_coord_bus, "_write_private_json_atomic", stop)
+    with pytest.raises(KeyboardInterrupt):
+        _coord_bus.claim_message(daemon.bus, team="alpha")
+    assert daemon.ids("new") == [msg] and daemon.ids("cur") == []
+
+
+def test_a_failed_quarantine_keeps_its_own_error(daemon: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    msg = daemon.send("other-team")
+    real = _coord_bus.quarantine_message
+
+    def unreadable(*_a: Any) -> None:
+        raise ValueError("not JSON")
+
+    def half_done(*a: Any, **k: Any) -> None:
+        real(*a, **k)
+        raise OSError("fsync failed")
+
+    monkeypatch.setattr(_coord_bus, "_read_bus_json", unreadable)
+    monkeypatch.setattr(_coord_bus, "quarantine_message", half_done)
+    with pytest.raises(OSError, match="fsync failed"):
+        _coord_bus.claim_specific_message(daemon.bus, team="alpha", msg_path=daemon.bus / "alpha" / "new" / f"{msg}.json")
+    assert daemon.ids("new") == [] and daemon.ids("cur") == [] and msg in str(list(daemon.bus.rglob("*")))
 
 
 def test_a_bad_claimant_does_not_quarantine_the_message(daemon: SimpleNamespace) -> None:
@@ -483,6 +526,24 @@ def test_a_bad_claimant_does_not_quarantine_the_message(daemon: SimpleNamespace)
     with pytest.raises(ValueError, match="instance_id"):
         _coord_bus.claim_message(daemon.bus, team="alpha", instance_id="a/b")
     assert daemon.ids("new") == [msg]
+
+
+@pytest.mark.parametrize("fail_dir", ["new", "cur"])
+def test_claim_specific_message_returns_message_when_fsync_dir_raises(
+        daemon: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, fail_dir: str) -> None:
+    msg = daemon.send("other-team")
+    msg_path = daemon.bus / "alpha" / "new" / f"{msg}.json"
+    real_fsync_dir = _coord_bus._fsync_dir
+
+    def fail_on_target(path: Path) -> None:
+        if path.name == fail_dir:
+            raise OSError(f"fsync failed on {fail_dir}")
+        real_fsync_dir(path)
+
+    monkeypatch.setattr(_coord_bus, "_fsync_dir", fail_on_target)
+    with pytest.raises(OSError, match=f"fsync failed on {fail_dir}"):
+        _coord_bus.claim_specific_message(daemon.bus, team="alpha", msg_path=msg_path)
+    assert daemon.ids("new") == [msg] and daemon.ids("cur") == []
 
 
 def test_worker_argv_denies_agentteams_dir() -> None:

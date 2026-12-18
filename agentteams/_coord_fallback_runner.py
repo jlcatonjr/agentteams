@@ -333,7 +333,7 @@ def spawn_headless_fallback(
                    "last_use": not uses_left, "locks": [team_lock, slot],
                    "argv": build_worker_argv(program, prompt),
                    "message": {k: str(envelope.get(k) or "") for k in ("id", "from", "subject", "body")}}
-            if uses_left is None:  # an earlier worker failed and no other can start, so tell the manager
+            if uses_left is None:  # tried before, and no worker can start for it again, so tell the manager
                 _return_message(job, "the directive has no uses left for another attempt")
                 return {**row, "action": "fallback-refused", "reason": "no uses left for a retry; dead-lettered"}
             started = False
@@ -443,7 +443,8 @@ def main() -> int:
             failure = "the bus refused the answer"
             backend = _coord_backend.get_backend(Path(job["bus_dir"]), job["team"])
             if (backend.get(job["msg_id"], "cur") or {}).get("from") != job["message"]["from"]:
-                raise ValueError("the claimed message is gone or names another sender; the answer was not sent")
+                failure = "the claimed message is gone or names another sender; the answer was not sent"
+                raise ValueError(failure)
             backend.ack(
                 msg_id=job["msg_id"], outcome="closed", notify_sender=True, reply_body=answer,
                 instance_id=job["instance"])

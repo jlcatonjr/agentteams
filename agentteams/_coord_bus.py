@@ -456,8 +456,8 @@ def claim_specific_message(
     claimed_by_agent: str = "",
     claimed_by_instance: str = "",
 ) -> dict[str, Any] | None:
-    """Claim one ``new/`` envelope into ``cur/``. None if gone or unusable (quarantined); an OSError puts it back."""
-    from agentteams import coord
+    """Claim one ``new/`` envelope into ``cur/``. None if gone or unusable (quarantined); any other stop returns it."""
+    from agentteams import _coord_notify, coord
 
     if lease_seconds <= 0:
         raise ValueError("lease_seconds must be positive")
@@ -472,22 +472,24 @@ def claim_specific_message(
         os.replace(msg_path, cur_path)
     except FileNotFoundError:
         return None
-    _fsync_dir(dirs["new"])
-    _fsync_dir(dirs["cur"])
+    settled = False
     try:
+        _fsync_dir(dirs["new"])
+        _fsync_dir(dirs["cur"])
         payload = _read_bus_json(cur_path)
         payload["claimed_at"] = coord._utc_now_iso()
         payload["lease_seconds"] = int(lease_seconds)
         payload["attempt"] = max(0, payload["attempt"] if type(payload.get("attempt")) is int else 0) + 1
         _coord_identity.stamp_claimed_by(payload, agent=claimed_by_agent, instance_id=claimed_by_instance)
         _write_private_json_atomic(dirs["tmp"], cur_path, payload)
-    except OSError:
-        os.replace(cur_path, msg_path)  # without claimed_at no reclaim would ever return it
-        raise
-    except ValueError as exc:  # not JSON, or text that cannot be written back
+        settled = True
+    except (ValueError, RecursionError) as exc:  # not JSON, nested too deeply, or text that cannot be written back
         _LOG.warning("quarantined unusable message %s for %s: %s", msg_path.name, clean_team, exc)
         quarantine_message(bus_dir, team=clean_team, msg_path=cur_path)
-        return None
+        settled = True
+        return _coord_notify.refresh_quietly(bus_dir, (clean_team,))  # None; the caller sees no claim to refresh for
+    finally:  # anything else, Ctrl-C too: without claimed_at no reclaim would ever return it
+        if not settled and os.path.lexists(cur_path): os.replace(cur_path, msg_path)  # noqa: E701
     payload["claimed_path"] = str(cur_path)
     return payload
 
