@@ -251,6 +251,10 @@ class _GatedEndpoint:
         self._need("lease_recovery", "reclaim")
         return self._backend.reclaim(max_attempts=max_attempts, now=now)
 
+    def dead_letter(self, msg_path: Path, *, reason: str) -> dict[str, Any] | None:
+        """Move a pending ``new`` message to ``dlq``."""
+        return self._backend.dead_letter(msg_path, reason=reason)
+
     def inbox(self) -> list[dict[str, Any]]:
         """Return every pending message."""
         return self._backend.inbox()

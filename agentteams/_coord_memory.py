@@ -324,6 +324,18 @@ class MemoryBackend(_WaitMixin):
             dead.extend(self.expire(now=ref)["expired"])
         return {"reclaimed": reclaimed, "dead_lettered": dead}
 
+    def dead_letter(self, msg_path: Path, *, reason: str) -> dict[str, Any] | None:
+        """Move a pending ``new`` message to ``dlq`` and bounce it to its sender when routable."""
+        why = reason.strip()
+        if not why:
+            raise ValueError("reason must be a non-empty string")
+        clean = _coord_bus._validate_msg_id(Path(msg_path).stem)
+        with self.store.lock:
+            if self.store.where.get(clean) != (self.team, "new"):
+                raise FileNotFoundError(f"pending message {clean!r} not found for team {self.team!r}")
+            self.store.screen(why)
+            return self._dead_letter(clean, why)
+
     def inbox(self) -> list[dict[str, Any]]:
         """Return every pending message in send order."""
         with self.store.lock:
