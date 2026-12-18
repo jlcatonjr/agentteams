@@ -14,6 +14,7 @@ import pytest
 from agentteams import _bus_db, _coord_backend, _local_db
 from agentteams._coord_backend import BusDbBackend, CoordBackend, MaildirBackend
 from agentteams._coord_dual import DualBackend
+from agentteams._coord_memory import MemoryBackend, MemoryStore
 
 REPO = Path(__file__).resolve().parents[1]
 _NOW = _dt.datetime(2026, 12, 15, 12, 0, 0, tzinfo=_dt.timezone.utc)
@@ -105,13 +106,16 @@ def test_mcp_tool_reports_the_c8_refusal(tmp_path: Path, monkeypatch: pytest.Mon
 Factory = Callable[[str], CoordBackend]
 
 
-@pytest.fixture(params=["maildir", "bus-db", "dual"])
+@pytest.fixture(params=["maildir", "bus-db", "dual", "memory"])
 def make(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Factory:
     monkeypatch.delenv("AGENTTEAMS_COORD_EXCLUSIVE", raising=False)
     store = tmp_path / "store"
     store.mkdir(mode=0o700)
     if request.param == "maildir":
         return lambda team: MaildirBackend(store / "bus", team)
+    if request.param == "memory":
+        shared = MemoryStore(wall_clock=True, opsec_screen=True, dead_letter_bounce=True, journal=False)
+        return lambda team: MemoryBackend(shared, team)
     if request.param == "dual":
         created: list[DualBackend] = []
         request.addfinalizer(lambda: _assert_dual_clean(store, created))
@@ -206,6 +210,7 @@ def test_ack_completes_when_the_reply_cannot_be_sent(make: Factory, monkeypatch:
 
     monkeypatch.setattr("agentteams._coord_bus.enqueue_message", refuse)
     monkeypatch.setattr("agentteams._bus_db.enqueue_bus_db", refuse)
+    monkeypatch.setattr("agentteams._coord_memory.MemoryBackend._deliver", refuse)
     res = alpha.ack(msg_id=msg_id, outcome="closed")
     assert res["reply"]["notified"] is False and "PermissionError" in res["reply"]["reason"]
     assert "/private/path" not in res["reply"]["reason"]

@@ -133,6 +133,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The agent list gives handles only; `@orchestrator` keeps its line. An edited list is kept as before.
   - Goose's `AGENTS.md` no longer carries the template's SECTION MANIFEST comment; `--update --merge` drops a deployed copy.
 
+### Fixed (coord bus: messages sent within one second are claimed in send order)
+
+- **`agentteams/_coord_bus.py`.** Envelope times have whole seconds and the id suffix was random, so several messages sent in one second were claimed in random order. The suffix now starts with the microsecond. Existing ids stay valid.
+
+### Added (`agentteams.message_bus`: the coordination bus as a library with boolean feature switches)
+
+- **`BusFeatures`** names each optional bus feature as one boolean. The defaults (`AGENTIC_DEVELOPMENT`) are the bus as it runs today; `SIMULATION` is a reproducible in-process bus with no disk, no system clock and no automatic messages. `MessageBus(features=...).endpoint(name)` returns the existing `CoordBackend` contract. A switched-off feature is refused when used, and a combination the store cannot honour is refused at construction. Sender binding (C1), validation and size limits have no switch. The `agentteams-coord` tools, the daemon and the on-disk format are unchanged.
+
 ### fixed (`--ide` overlays no longer write through a hard link)
 
 - Every `--ide` target wrote its example files with a plain write, so a destination that was a hard link (for example `.codex/IDE-README.md` linked to `.codex/config.toml`) overwrote the linked live file. Files are now written to a temporary file and renamed into place (`ide_android_studio.write_replacing`), each directory on the way must be a real directory, and a permission error exits 2 instead of a traceback.

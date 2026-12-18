@@ -314,8 +314,9 @@ def enqueue_message(
         if existing is not None:
             return existing
 
-    stamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    msg_id = f"{stamp}-{uuid.uuid4().hex[:8]}"
+    sent = _dt.datetime.now(_dt.timezone.utc)
+    # Microseconds lead the suffix, so messages sent within one second sort (and are claimed) in send order.
+    msg_id = f"{sent.strftime('%Y%m%dT%H%M%SZ')}-{sent.microsecond:05x}{uuid.uuid4().hex[:8]}"
     now_iso = coord._utc_now_iso()
     clean_handoff = handoff_id.strip()
     clean_directive = directive_id.strip()
