@@ -24,8 +24,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from agentteams import _coord_bus, _coord_fallback_runner, _coord_stale_triage, _coord_threads
-from agentteams._coord_backend import MaildirBackend, get_backend
+from agentteams import _coord_bus, _coord_stale_triage, _coord_threads
+from agentteams._coord_backend import get_backend, pending_pairs
 
 _LOG = logging.getLogger(__name__)
 
@@ -111,7 +111,8 @@ def build_stale_session_prompt(
         f"Stale-session check for team {team} (target: {target_id}, provider: {provider}{thread_clause}; "
         f"inactive >= {hrs}h):\n"
         "1) Check the agentteams-coord message bus (coord_inbox / coord_claim) for any pending messages, "
-        "handle any such pending message, and follow up with the agent who sent it.\n"
+        "handle any such pending message, and follow up with the agent who sent it "
+        "(only acknowledge automatic ack replies and dlq-bounces; do not answer them).\n"
         "2) Investigate to identify if any adjacent work has impacted or further developed the work from this session.\n"
         "3) If work is completed, close out the session and commit, push, and merge the work per repository governance rules.\n"
         "4) If nothing further is needed, close out the session cleanly (retiring any open thread via coord_ack)."
@@ -149,8 +150,8 @@ def _read_provider_sessions(bus_dir: Path, team: str) -> list[dict[str, Any]]:
 
 
 def _has_open_watchdog_reminder(bus_dir: Path, team: str, subject: str) -> bool:
-    """Return True if ``<bus_dir>/<team>/new/`` already holds an unclaimed ``coord-watchdog`` reminder for *subject*."""
-    for _path, env in MaildirBackend(bus_dir, team).read_bucket("new"):
+    """Return True if *team*'s pending queue already holds an unclaimed ``coord-watchdog`` reminder for *subject*."""
+    for _path, env in pending_pairs(bus_dir, team):
         if str(env.get("from") or "") == "coord-watchdog" and str(env.get("subject") or "") == subject:
             return True
     return False
@@ -383,16 +384,14 @@ def sweep_stale_sessions(
             results.append(res)
 
         # 3. Aging messages across new/ and cur/ (all providers)
+        backend = get_backend(bus_dir, team)
         for bucket in ("new", "cur"):
-            bdir = MaildirBackend.bucket_dir(bus_dir, team, bucket)
-            for mpath in MaildirBackend.list_envelope_paths(bdir):
-                try:
-                    env = _coord_bus._read_bus_json(mpath)
-                except (OSError, ValueError) as exc:
-                    _LOG.debug("skipping unreadable envelope during stale sweep %s: %s", mpath, exc)
-                    continue
+            pairs = pending_pairs(bus_dir, team) if bucket == "new" else backend.read_bucket(bucket)
+            for mpath, env in pairs:
                 if str(env.get("from") or "") == "coord-watchdog":
                     continue
+                if env.get("is_ack_reply") is True and env.get("status") != "blocked":
+                    continue  # it reports finished work, so nobody has to act on it
                 msg_id = str(env.get("id") or mpath.stem)
                 target_id = f"msg:{msg_id}"
                 ping_key = f"{team}:{target_id}"
@@ -501,9 +500,6 @@ def run_three_stage_stale_triage(
     archive_conversations: bool = False,
     check_prs: bool = False,
     dry_run: bool = True,
-    fallback_runner: list[str] | None = None,
-    fallback_max_concurrent: int = _coord_fallback_runner.DEFAULT_FALLBACK_MAX_CONCURRENT,
-    fallback_popen: Callable[..., Any] | None = None,
     http_post: Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
     brain_dir: Path | None = None,
     now: float | None = None,
@@ -527,6 +523,7 @@ def run_three_stage_stale_triage(
     stale_hours = round(stale_after_seconds / 3600.0, 2)
     wakeups: list[dict[str, Any]] = []
     state_dirty = False
+    team_endpoints: dict[str, tuple[str, str]] = {}
 
     for item in digest.get("stalled_items", []):
         team = str(item.get("team") or "").strip()
@@ -545,7 +542,6 @@ def run_three_stage_stale_triage(
             if tpath:
                 enriched["transcript_path"] = tpath
         prompt = build_context_anchored_stale_prompt(team, item=enriched, stale_hours=stale_hours)
-        ws = team_roots.get(team)
         if dry_run:
             wakeups.append(
                 {
@@ -559,43 +555,34 @@ def run_three_stage_stale_triage(
                 }
             )
             continue
-        resolved_cmd = _coord_fallback_runner.resolve_fallback_runner(fallback_runner) if fallback_runner else None
-        if resolved_cmd and ws is not None and ws.is_dir():
-            fb = _coord_fallback_runner.spawn_headless_fallback(
-                bus_dir,
-                team=team,
-                workspace_root=ws,
-                msg_id=f"stale-{kind}-{anchor_id}",
-                prompt=prompt,
-                runner_cmd=resolved_cmd,
-                to_agent=str(item.get("to_agent") or "orchestrator"),
-                dry_run=False,
-                max_concurrent=fallback_max_concurrent,
-                popen_fn=fallback_popen,
-                now=current_ts,
-            )
-            if fb.get("woken"):
-                last_pings[ping_key] = current_ts
-                state_dirty = True
-            wakeups.append({"kind": kind, "anchor": anchor_id, **fb})
-        else:
-            res = _deliver_stale_ping(
-                bus_dir,
-                team=team,
-                target_id=f"{kind}:{anchor_id}",
-                provider="antigravity",
-                prompt=prompt,
-                conversation_id=conv_id,
-                to_agent=str(item.get("to_agent") or ""),
-                thread_key=str(item.get("thread_key") or ""),
-                dry_run=False,
-                http_post=http_post,
-                current_ts=current_ts,
-            )
-            if res.get("pinged") or res.get("deduped"):
-                last_pings[ping_key] = current_ts
-                state_dirty = True
-            wakeups.append({"kind": kind, "anchor": anchor_id, **res})
+        if team not in team_endpoints:
+            default_ls, default_proj = "", ""
+            for s in _read_provider_sessions(bus_dir, team):
+                if s.get("ls_address"):
+                    default_ls = str(s["ls_address"]).strip()
+                    default_proj = str(s.get("project_id") or "").strip()
+                    break
+            team_endpoints[team] = (default_ls, default_proj)
+        default_ls, default_proj = team_endpoints[team]
+        res = _deliver_stale_ping(
+            bus_dir,
+            team=team,
+            target_id=f"{kind}:{anchor_id}",
+            provider="antigravity",
+            prompt=prompt,
+            conversation_id=conv_id,
+            ls_address=default_ls,
+            project_id=default_proj,
+            to_agent=str(item.get("to_agent") or ""),
+            thread_key=str(item.get("thread_key") or ""),
+            dry_run=False,
+            http_post=http_post,
+            current_ts=current_ts,
+        )
+        if res.get("pinged") or res.get("deduped"):
+            last_pings[ping_key] = current_ts
+            state_dirty = True
+        wakeups.append({"kind": kind, "anchor": anchor_id, **res})
 
     if not dry_run and (state_dirty or state["last_sweep_ts"] == 0.0):
         state["last_sweep_ts"] = current_ts
@@ -614,9 +601,6 @@ def maybe_run_stale_sweep(
     dry_run: bool = True,
     triage_mode: bool = False,
     archive_conversations: bool = False,
-    fallback_runner: list[str] | None = None,
-    fallback_max_concurrent: int = _coord_fallback_runner.DEFAULT_FALLBACK_MAX_CONCURRENT,
-    fallback_popen: Callable[..., Any] | None = None,
     http_post: Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
     now: float | None = None,
 ) -> list[dict[str, Any]]:
@@ -635,9 +619,6 @@ def maybe_run_stale_sweep(
             archive_conversations=archive_conversations,
             check_prs=False,
             dry_run=dry_run,
-            fallback_runner=fallback_runner,
-            fallback_max_concurrent=fallback_max_concurrent,
-            fallback_popen=fallback_popen,
             http_post=http_post,
             now=current_ts,
         )

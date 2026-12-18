@@ -131,7 +131,7 @@ def test_fresh_schema_has_v2_columns_indexes_and_version(tmp_path: Path) -> None
     conn = sqlite3.connect(db)
     names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
     assert {"idx_bus_not_before", "idx_bus_expires_at"} <= names
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == _bus_db.SCHEMA_VERSION == 2
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == _bus_db.SCHEMA_VERSION == 3
     conn.close()
     assert "dlq" in _bus_db.BUS_STATES
 

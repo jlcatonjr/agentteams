@@ -10,11 +10,6 @@ from typing import Any
 from agentteams import _coord_bus, _coord_stale_digest, _coord_stale_watchdog, _coord_threads
 
 
-class _FakeProc:
-    def __init__(self, pid: int = 551122) -> None:
-        self.pid = pid
-
-
 def test_find_antigravity_transcript_valid_and_rejects_traversal(tmp_path: Path) -> None:
     brain = tmp_path / "brain"
     conv_id = "80b711e0-be1a-479f-a613-db832d1d5747"
@@ -78,15 +73,19 @@ def test_run_three_stage_auto_retires_zombie_thread_and_only_wakes_genuine_stall
     msg_path.write_text(json.dumps(env_data), encoding="utf-8")
     os.utime(msg_path, (base_ts, base_ts))
 
-    fake_cli = tmp_path / "fake-claude"
-    fake_cli.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    fake_cli.chmod(0o755)
+    # Register an Antigravity session for stalledteam so Stage 3 wakes via ConversationService
+    stalled_team_dir = bus / "stalledteam"
+    stalled_team_dir.mkdir(parents=True, exist_ok=True)
+    (stalled_team_dir / "active-session.json").write_text(
+        json.dumps({"ls_address": "127.0.0.1:4242", "project_id": "proj-stalled"}),
+        encoding="utf-8",
+    )
 
-    spawned: list[list[str]] = []
+    posted: list[tuple[str, dict[str, Any]]] = []
 
-    def fake_popen(argv: list[str], **kwargs: Any) -> _FakeProc:
-        spawned.append(list(argv))
-        return _FakeProc(pid=667788)
+    def fake_post(url: str, headers: dict[str, str], payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        posted.append((url, payload))
+        return 200, {"conversation": {"id": "conv-woken-1"}}
 
     run_ts = base_ts + 20_000.0
     out = _coord_stale_watchdog.run_three_stage_stale_triage(
@@ -95,8 +94,7 @@ def test_run_three_stage_auto_retires_zombie_thread_and_only_wakes_genuine_stall
         stale_after_seconds=10800.0,
         auto_retire=True,
         dry_run=False,
-        fallback_runner=[str(fake_cli), "-p"],
-        fallback_popen=fake_popen,
+        http_post=fake_post,
         now=run_ts,
     )
 
@@ -110,9 +108,11 @@ def test_run_three_stage_auto_retires_zombie_thread_and_only_wakes_genuine_stall
     assert saved["retired_count"] == 1
     assert saved["stalled_count"] >= 1
     # Verify ONLY stalledteam was woken (never cleanteam) and C-4 body was not inlined
-    assert len(spawned) == 1
-    assert "stalledteam" in spawned[0][-1]
-    assert "Secret body must not appear" not in spawned[0][-1]
+    create_calls = [payload for url, payload in posted if url.endswith("/CreateConversation")]
+    assert len(create_calls) == 1
+    prompt_text = create_calls[0]["prompt"][0]["text"]
+    assert "stalledteam" in prompt_text
+    assert "Secret body must not appear" not in prompt_text
 
     # Second run 1 hour later: within 12h cooldown -> no duplicate wakeup
     out2 = _coord_stale_watchdog.run_three_stage_stale_triage(
@@ -121,8 +121,7 @@ def test_run_three_stage_auto_retires_zombie_thread_and_only_wakes_genuine_stall
         stale_after_seconds=10800.0,
         auto_retire=True,
         dry_run=False,
-        fallback_runner=[str(fake_cli), "-p"],
-        fallback_popen=fake_popen,
+        http_post=fake_post,
         now=run_ts + 3600.0,
     )
     assert out2["wakeups"] == []

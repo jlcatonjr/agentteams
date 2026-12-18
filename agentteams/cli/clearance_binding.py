@@ -28,14 +28,18 @@ _SCOPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
 #: The ``agent-privilege.json`` key naming one more team dir (relative to the git toplevel) whose HALTs bind.
 PARENT_TEAM_KEY = "parent_team"
 
+#: Generated team dirs that :data:`agentteams.carveouts.TEAM_DIRS` leaves out, because a carve-out registry may not name
+#: them as its decision log: Antigravity, agents-md and wasm teams. Their HALTs bind like any other team's (C-2).
+EXTRA_TEAM_DIRS: tuple[str, ...] = (".agents/agents", ".agents", ".agentteams-wasm/agents")
+
 
 def canonical_team_dirs() -> tuple[str, ...]:
     """Every generated team location, relative to a repository root; their HALTs bind clearances checked anywhere
-    in that repository. The same list :data:`agentteams.carveouts.TEAM_DIRS` names, so a team rendered for any
-    framework is covered (scanning more dirs only adds refusals)."""
+    in that repository: :data:`agentteams.carveouts.TEAM_DIRS` and :data:`EXTRA_TEAM_DIRS`, so a team rendered for
+    any framework is covered (scanning more dirs only adds refusals). A test checks this against every adapter."""
     from agentteams.carveouts import TEAM_DIRS
 
-    return TEAM_DIRS
+    return (*TEAM_DIRS, *EXTRA_TEAM_DIRS)
 
 
 def is_team_dir(path: Path) -> bool:

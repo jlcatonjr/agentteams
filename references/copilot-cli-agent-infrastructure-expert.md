@@ -48,8 +48,8 @@ Dead citation (do not use): `docs.github.com/en/copilot/github-copilot-in-the-cl
   `tests/test_interop.py`, `tests/test_learnpython_generation.py`).
   Pre-existing `.github/copilot/*.md` files from before the convergence are left
   in place as harmless orphans — no auto-deletion.
-- Handoff extraction to `references/runtime-handoffs.json` is unaffected by P1:
-  `handoff_delivery_mode()` still returns `"manifest"`.
+- Handoffs are not written: `handoff_delivery_mode()` returns `"none"` since
+  2026-12-16 (`references/runtime-handoffs.json` was retired for this surface).
 - **Multi-framework sync caution:** because `copilot-cli` and `copilot-vscode` now
   share one physical output directory, `agentteams.multi_sync` refuses to sync
   both in the same set — see that module's `_reject_directory_collisions` and the

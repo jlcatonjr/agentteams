@@ -1,0 +1,8 @@
+{
+  "patch_id": "1dc6db7f1cd985390ffa99054f8653fe7ea72862",
+  "commit": "601b2648a53c0a44de0df8a8d0036bf2169206fb",
+  "subject": "fix(local-db): searches write no -shm, hardened header reads, one-page WAL check",
+  "impact": "2 symbols changed",
+  "note": "Reviewed: open_local_db_readonly and secure_connect_readonly gain a keyword-only readonly_shm (default False), so _bus_db's reader and every other existing caller keep their behaviour; only _local_db_index.search passes True. --include is a hidden alias of --include-claude (same dest, help suppressed); help text and man page unchanged, documented in cli-reference.",
+  "recorded_at": "2026-12-17T15:31:56Z"
+}

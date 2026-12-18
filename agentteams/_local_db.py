@@ -1,7 +1,8 @@
 """_local_db.py — Workspace-local SQLite (WAL + FTS5) store for ``v1.5.0`` Phase 2.
 
 Stores strictly this repository's:
-- ``fts_corpus`` (BM25 full-text search over local docs/memories)
+- ``fts_corpus`` (BM25 full-text search over local docs/memories), with ``fts_docs``,
+  ``fts_sources`` and ``fts_meta`` (written by :mod:`agentteams._local_db_index`)
 - ``handoff_cards`` (compact ~150-token structured intra-team handoff cards)
 - ``conversation_entries`` (local session pointers)
 
@@ -11,12 +12,19 @@ File-safety rules (shared with :mod:`agentteams._bus_db` through :func:`secure_c
 and :func:`secure_connect_readonly`), all fail closed:
 
 - C3: every ancestor folder up to ``$HOME`` (or ``/``) is checked by :func:`verify_ancestors`.
-- The parent directory, the database and its ``-wal`` / ``-shm`` / ``-journal`` sidecars are
-  checked with ``lstat`` and then re-checked through an ``O_NOFOLLOW`` descriptor: a symlink,
-  a non-regular file, a hard-linked file or a file owned by another user is refused.
-- A new database is created with ``O_CREAT | O_EXCL | O_NOFOLLOW`` and mode ``0o600``.
-- The writer fixes modes with ``fchmod`` on the verified descriptor (never a path ``chmod``);
-  the read-only opener refuses a group/other-accessible file instead of changing it.
+- **No code here opens an existing database or sidecar except through SQLite.** Closing any
+  descriptor of a file drops every POSIX lock the whole process holds on it, so an open-and-close
+  check would silently unlock SQLite's other connections: that lost committed rows and crashed
+  processes with ``SIGBUS``. Never add an ``open()`` of these files, not even to read the header.
+- The parent directory is checked with ``lstat`` and again through an ``O_NOFOLLOW`` descriptor. It
+  is owned by this user and ``0o700`` *before* the files in it are checked, so no other user can
+  add, remove or swap an entry afterwards.
+- The database and its ``-wal`` / ``-shm`` / ``-journal`` sidecars are checked with ``lstat`` only: a
+  symlink, a non-regular file, a hard-linked file or a file owned by another user is refused.
+- A new database is created with ``O_CREAT | O_EXCL | O_NOFOLLOW`` and mode ``0o600``, while the lock
+  every connect takes is held, so no connection of this process can exist on it yet.
+- The writer repairs a loose mode *before* it connects, without following a link, then checks the file
+  again. After connecting a loose mode is refused, and the read-only opener never changes one.
 - The ``0o077`` umask is held only around connect + first-write setup, under a process-wide
   lock, so two threads cannot restore the wrong value.
 - After connecting, the database's ``(st_dev, st_ino)`` is compared with the verified one,
@@ -27,6 +35,8 @@ and :func:`secure_connect_readonly`), all fail closed:
 Residual risk: SQLite opens the database by path, so a process running as the *same* user
 could still swap entries between our checks and ``connect``; the post-connect identity check
 detects a swapped database file but cannot detect a sidecar swapped in that window.
+Every check of the sidecars is repeated after connecting, but their inodes are not compared: SQLite
+deletes them when the last connection closes and the next one makes new files, so a changed inode is normal.
 """
 
 from __future__ import annotations
@@ -47,6 +57,12 @@ from typing import Any, Callable, Iterator, Mapping
 DEFAULT_LOCAL_DB_REL = Path(".agentteams") / "local.db"
 
 SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
+#: Tries to create a database that another process creates and deletes at the same time.
+_CREATE_ATTEMPTS = 5
+#: Seconds SQLite waits for another connection's lock, and :func:`_enter_wal_mode` for the switch to WAL.
+_BUSY_TIMEOUT_S = 10.0
+#: Seconds :func:`_leave_wal_mode` waits for other connections to close.
+_LEAVE_WAL_WAIT_S = 1.0
 MAX_FTS_QUERY_LEN = 512
 MAX_FTS_TERMS = 32
 
@@ -68,6 +84,19 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fts_corpus USING fts5(
     title,
     body,
     tokenize='porter unicode61'
+);
+
+CREATE TABLE IF NOT EXISTS fts_sources (
+    rel_path TEXT PRIMARY KEY,
+    doc_id INTEGER,
+    source_hash TEXT NOT NULL,
+    status TEXT NOT NULL,
+    length INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS fts_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS handoff_cards (
@@ -97,6 +126,8 @@ _LOG = logging.getLogger(__name__)
 _LOCAL_ALLOWED_OBJECTS: Mapping[str, str] = {
     "fts_docs": "table",
     "fts_corpus": "virtual:fts5",
+    "fts_sources": "table",
+    "fts_meta": "table",
     "handoff_cards": "table",
     "conversation_entries": "table",
 }
@@ -208,7 +239,12 @@ def _verify_parent(parent: Path, *, create: bool) -> bool:
 
 
 def _verify_file(path: Path, *, fix_mode: bool) -> tuple[int, int] | None:
-    """Verify an existing database/sidecar file; return ``(st_dev, st_ino)`` or ``None`` if absent."""
+    """Verify an existing database/sidecar file; return ``(st_dev, st_ino)`` or ``None`` if absent.
+
+    Uses ``lstat`` only and never opens the file (see the module docstring). Call it after
+    :func:`_verify_parent`: with the folder private to this user, only a process of the same user could
+    change the entry between this check and SQLite's open, and such a process can write the database anyway.
+    """
     try:
         pre = os.lstat(path)
     except FileNotFoundError:
@@ -217,21 +253,44 @@ def _verify_file(path: Path, *, fix_mode: bool) -> tuple[int, int] | None:
         raise UnsafeDatabasePathError(f"refusing symlink path: {path}")
     if not stat.S_ISREG(pre.st_mode):
         raise UnsafeDatabasePathError(f"refusing non-regular file: {path}")
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0))
+    _check_owned(pre, path)
+    if pre.st_nlink == 0:
+        return None  # deleted while it was being checked, as SQLite does with a sidecar
+    if pre.st_nlink > 1:
+        raise UnsafeDatabasePathError(f"refusing hard-linked file: {path}")
+    ident = (pre.st_dev, pre.st_ino)
+    if stat.S_IMODE(pre.st_mode) & 0o077:
+        if not fix_mode:
+            raise UnsafeDatabasePathError(f"file is group/other accessible: {path}")
+        return _make_private(path, ident)
+    return ident
+
+
+def _make_private(path: Path, ident: tuple[int, int]) -> tuple[int, int] | None:
+    """Set *path* to ``0o600`` without following a link or dropping a lock, then check it is still file *ident*.
+
+    Only for a file that was loose before this process connected; afterwards a loose mode is refused.
+    """
     try:
-        st = os.fstat(fd)
-        if (st.st_dev, st.st_ino) != (pre.st_dev, pre.st_ino) or not stat.S_ISREG(st.st_mode):
-            raise UnsafeDatabasePathError(f"file changed during check: {path}")
-        _check_owned(st, path)
-        if st.st_nlink != 1:
-            raise UnsafeDatabasePathError(f"refusing hard-linked file: {path}")
-        if stat.S_IMODE(st.st_mode) & 0o077:
-            if not fix_mode:
-                raise UnsafeDatabasePathError(f"file is group/other accessible: {path}")
-            os.fchmod(fd, 0o600)
-        return (st.st_dev, st.st_ino)
-    finally:
-        os.close(fd)
+        if os.chmod in os.supports_follow_symlinks:  # macOS
+            os.chmod(path, 0o600, follow_symlinks=False)
+        elif hasattr(os, "O_PATH"):  # Linux: closing an O_PATH descriptor leaves POSIX locks alone
+            fd = os.open(path, os.O_PATH | os.O_NOFOLLOW)
+            try:
+                st = os.fstat(fd)
+                if (st.st_dev, st.st_ino) != ident:
+                    raise UnsafeDatabasePathError(f"file changed during check: {path}")
+                os.chmod(f"/proc/self/fd/{fd}", 0o600)  # the open file itself, whatever its name says now
+            finally:
+                os.close(fd)
+        else:
+            raise UnsafeDatabasePathError(f"file is group/other accessible: {path}")
+        post = os.lstat(path)
+    except FileNotFoundError:
+        return None  # a sidecar SQLite deleted meanwhile
+    if (post.st_dev, post.st_ino) != ident or not stat.S_ISREG(post.st_mode) or stat.S_IMODE(post.st_mode) & 0o077:
+        raise UnsafeDatabasePathError(f"file changed during check: {path}")
+    return ident
 
 
 def _verify_sidecars(db_path: Path, *, fix_mode: bool) -> None:
@@ -240,6 +299,22 @@ def _verify_sidecars(db_path: Path, *, fix_mode: bool) -> None:
 
 
 def _create_db_file(db_path: Path) -> tuple[int, int]:
+    """Create the database, or verify the one another process created first. Call it under ``_UMASK_LOCK``.
+
+    The descriptor opened here is closed again, which is safe only because the file is new and every
+    connect in this process waits for that lock.
+    """
+    for _attempt in range(_CREATE_ATTEMPTS):
+        try:
+            return _create_new_file(db_path)
+        except FileExistsError:
+            ident = _verify_file(db_path, fix_mode=True)
+        if ident is not None:
+            return ident
+    raise UnsafeDatabasePathError(f"database file keeps appearing and disappearing: {db_path}")
+
+
+def _create_new_file(db_path: Path) -> tuple[int, int]:
     fd = os.open(db_path, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:
         st = os.fstat(fd)
@@ -256,6 +331,41 @@ def _harden_connection(conn: sqlite3.Connection) -> None:
         setconfig(defensive, True)
     conn.execute("PRAGMA trusted_schema=OFF;")
     conn.execute("PRAGMA cell_size_check=ON;")
+
+
+def _leave_wal_mode(conn: sqlite3.Connection) -> bool:
+    """Switch to a rollback journal, waiting briefly; return whether the database is in that mode now.
+
+    SQLite refuses while another connection has the database open in WAL mode. That is not an error here: the
+    store works either way, so after :data:`_LEAVE_WAL_WAIT_S` it stays in WAL mode.
+    """
+    deadline = time.monotonic() + _LEAVE_WAL_WAIT_S
+    conn.execute("PRAGMA busy_timeout=0;")  # this loop does the waiting
+    try:
+        while True:
+            try:
+                return str(conn.execute("PRAGMA journal_mode=DELETE;").fetchone()[0]).lower() == "delete"
+            except sqlite3.OperationalError as exc:
+                if getattr(exc, "sqlite_errorname", "") != "SQLITE_BUSY":
+                    raise
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.01)
+    finally:
+        conn.execute(f"PRAGMA busy_timeout={int(_BUSY_TIMEOUT_S * 1000)};")
+
+
+def _enter_wal_mode(conn: sqlite3.Connection) -> None:
+    """Switch to WAL, retrying while busy: SQLite ignores its own busy timeout when several openers switch at once."""
+    deadline = time.monotonic() + _BUSY_TIMEOUT_S
+    while True:
+        try:
+            conn.execute("PRAGMA journal_mode=WAL;")
+            return
+        except sqlite3.OperationalError as exc:
+            if getattr(exc, "sqlite_errorname", "") != "SQLITE_BUSY" or time.monotonic() >= deadline:
+                raise
+        time.sleep(0.01)
 
 
 _VIRTUAL_RE = re.compile(
@@ -278,19 +388,20 @@ def _check_schema_allowlist(
     prefixes: tuple[tuple[str, str], ...],
     db_path: Path,
 ) -> None:
+    """Refuse any schema object that is not allowed. The messages never name it: its name is the database's text."""
     for row in conn.execute("SELECT type, name, sql FROM sqlite_master").fetchall():
         name = str(row[1])
         kind = _object_kind(str(row[0]), str(row[2] or ""))
         if kind in ("trigger", "view"):
-            raise UnsafeDatabasePathError(f"refusing database containing {kind} {name!r}: {db_path}")
+            raise UnsafeDatabasePathError(f"refusing database containing a {kind}: {db_path}")
         expected = allowed.get(name)
         if expected is None:
             expected = next((k for p, k in prefixes if name.startswith(p)), None)
         if expected is None:
-            raise UnsafeDatabasePathError(f"refusing database with unexpected object {name!r}: {db_path}")
+            raise UnsafeDatabasePathError(f"refusing database with an unexpected object: {db_path}")
         if kind != expected:
             raise UnsafeDatabasePathError(
-                f"refusing database object {name!r} of kind {kind!r} (expected {expected!r}): {db_path}"
+                f"refusing database with an object of the wrong kind (expected {expected!r}): {db_path}"
             )
 
 
@@ -305,14 +416,17 @@ def secure_connect(
     setup: Callable[[sqlite3.Connection], None],
     allowed_objects: Mapping[str, str],
     allowed_prefixes: tuple[tuple[str, str], ...] = DEFAULT_ALLOWED_PREFIXES,
+    wal: bool = True,
 ) -> sqlite3.Connection:
-    """Open a read-write SQLite WAL connection after fail-closed path, owner and mode checks.
+    """Open a read-write SQLite connection after fail-closed path, owner and mode checks.
 
     Args:
         db_path: Database file path; created ``0o600`` with ``O_EXCL|O_NOFOLLOW`` if absent.
         setup: Callable run once on the new connection (schema creation / migration).
         allowed_objects: ``sqlite_master`` name -> expected kind (``table``, ``index``, ``virtual:fts5``).
         allowed_prefixes: ``(prefix, kind)`` pairs also allowed (internal and FTS5 shadow tables).
+        wal: Put the database in WAL mode. When False it is taken out of WAL mode, unless another connection
+            has it open in that mode.
 
     Returns:
         An open :class:`sqlite3.Connection` with ``row_factory`` set to :class:`sqlite3.Row`.
@@ -332,26 +446,29 @@ def secure_connect(
         try:
             if ident is None:
                 ident = _create_db_file(db_path)
-            conn = sqlite3.connect(str(db_path), timeout=10.0)
+            conn = sqlite3.connect(str(db_path), timeout=_BUSY_TIMEOUT_S)
         finally:
             os.umask(old_umask)
     verified = False
     try:
         conn.row_factory = sqlite3.Row
         _harden_connection(conn)
-        _check_identity(db_path, ident, fix_mode=True)
+        _check_identity(db_path, ident, fix_mode=False)
         _check_schema_allowlist(conn, allowed_objects, allowed_prefixes, db_path)
         with _UMASK_LOCK:  # the WAL / SHM sidecars are created by the first statements
             old_umask = os.umask(0o077)
             try:
-                conn.execute("PRAGMA journal_mode=WAL;")
-                conn.execute("PRAGMA synchronous=NORMAL;")
+                if wal:
+                    _enter_wal_mode(conn)
+                    conn.execute("PRAGMA synchronous=NORMAL;")  # safe in WAL mode; a rollback journal needs FULL
+                else:
+                    _leave_wal_mode(conn)
                 setup(conn)
                 conn.commit()
             finally:
                 os.umask(old_umask)
-        _check_identity(db_path, ident, fix_mode=True)
-        _verify_sidecars(db_path, fix_mode=True)
+        _check_identity(db_path, ident, fix_mode=False)
+        _verify_sidecars(db_path, fix_mode=False)
         _check_schema_allowlist(conn, allowed_objects, allowed_prefixes, db_path)
         verified = True
     finally:
@@ -365,6 +482,7 @@ def secure_connect_readonly(
     *,
     allowed_objects: Mapping[str, str],
     allowed_prefixes: tuple[tuple[str, str], ...] = DEFAULT_ALLOWED_PREFIXES,
+    readonly_shm: bool = False,
 ) -> sqlite3.Connection | None:
     """Open a read-only SQLite connection (``file:...?mode=ro``, normal locking, no ``immutable``).
 
@@ -376,10 +494,16 @@ def secure_connect_readonly(
     directory is not writable and the sidecars are absent, SQLite refuses the read
     (``sqlite3.OperationalError``) rather than reading without locks.
 
+    With *readonly_shm*, SQLite opens an existing ``-shm`` read-only (``readonly_shm=1``) and never writes it. When
+    no other connection holds the database open (a writer crashed and left its ``-wal`` and ``-shm``), SQLite then
+    rebuilds the WAL index in this connection's own memory instead of rewriting the ``-shm`` file. A WAL database
+    whose ``-shm`` is absent is refused (``SQLITE_CANTOPEN``), so check for that first.
+
     Args:
         db_path: Database file path.
         allowed_objects: ``sqlite_master`` name -> expected kind (``table``, ``index``, ``virtual:fts5``).
         allowed_prefixes: ``(prefix, kind)`` pairs also allowed.
+        readonly_shm: Open an existing ``-shm`` read-only and never write it (see above).
 
     Returns:
         An open read-only connection, or ``None`` when the directory or database does not exist.
@@ -397,6 +521,8 @@ def secure_connect_readonly(
     if ident is None:
         return None
     uri = f"file:{urllib.parse.quote(str(db_path.resolve(strict=True)))}?mode=ro"
+    if readonly_shm:
+        uri += "&readonly_shm=1"
     with _UMASK_LOCK:  # the first read of a WAL database may create -wal / -shm
         old_umask = os.umask(0o077)
         try:
@@ -424,6 +550,102 @@ def secure_connect_readonly(
     return conn
 
 
+def _open_dir(folder: Path) -> int:
+    return os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+
+
+@contextlib.contextmanager
+def _header_connection(db_path: Path) -> Iterator[sqlite3.Connection]:
+    """A connection for reading the header of a verified database: the only safe way to look at its bytes.
+
+    ``immutable=1`` takes no lock, ignores any ``-wal`` or ``-journal`` and creates or deletes nothing. The file is
+    opened by SQLite itself, which postpones the close while another connection of this process holds a lock.
+    Rows read this way may be stale or torn; use it for the header only. It is hardened like every other
+    connection (:func:`_harden_connection`). Defensive mode cancels ``writable_schema``, so a header that counts
+    more pages than the file holds yet (another process is growing it) reads as ``SQLITE_CORRUPT``.
+    """
+    uri = f"file:{urllib.parse.quote(os.path.abspath(db_path))}?mode=ro&immutable=1"
+    conn = sqlite3.connect(uri, uri=True)
+    try:
+        _harden_connection(conn)
+        yield conn
+    finally:
+        conn.close()
+
+
+def is_wal_mode(db_path: Path) -> bool:
+    """Whether reading a database would go through a WAL, found without creating a file and without a lock.
+
+    A read-only ``nolock=1`` connection reads page 1. SQLite cannot share a WAL index without locks, so it refuses
+    (``SQLITE_CANTOPEN``) as soon as the header says WAL or a non-empty ``-wal`` lies beside the database, before it
+    opens or creates any sidecar. Only page 1 is read, so the cost does not grow with the database. The file is
+    opened by SQLite itself, as for :func:`_header_connection`.
+
+    Args:
+        db_path: The database path.
+
+    Returns:
+        ``True`` when the header says WAL or a non-empty ``-wal`` exists. ``False`` for an absent or empty database.
+
+    Raises:
+        UnsafeDatabasePathError: If a path, owner, mode or file check fails.
+        sqlite3.Error: If the file is not a database, or SQLite cannot read it (``SQLITE_READONLY_ROLLBACK`` beside
+            a hot journal, for one).
+    """
+    if not _verify_parent(db_path.parent, create=False) or _verify_file(db_path, fix_mode=False) is None:
+        return False
+    if os.lstat(db_path).st_size == 0:
+        return False  # also keeps SQLite from deleting a -wal it finds beside an empty database
+    conn = sqlite3.connect(f"file:{urllib.parse.quote(os.path.abspath(db_path))}?mode=ro&nolock=1", uri=True)
+    try:
+        _harden_connection(conn)
+        conn.execute("PRAGMA schema_version").fetchone()
+    except sqlite3.DatabaseError as exc:
+        name = str(getattr(exc, "sqlite_errorname", ""))
+        if name == "SQLITE_CANTOPEN":
+            return True
+        if not name.startswith("SQLITE_CORRUPT"):
+            raise
+        # SQLite checks the WAL flag before the page counts: a header counting pages the file does not hold yet
+        # (another process is growing it) passed that check.
+    finally:
+        conn.close()
+    return False
+
+
+def header_is_damaged(db_path: Path) -> bool:
+    """Whether a database is visibly not SQLite, read without its ``-wal`` (which SQLite may delete if unusable).
+
+    Args:
+        db_path: The database path.
+
+    Returns:
+        ``True`` for a non-empty file whose header is not SQLite's, or an empty file beside a non-empty ``-wal``.
+        ``False`` when the database is absent.
+
+    Raises:
+        UnsafeDatabasePathError: If a path, owner or file check fails.
+        sqlite3.Error: If the file cannot be read.
+    """
+    if not _verify_parent(db_path.parent, create=True) or _verify_file(db_path, fix_mode=True) is None:
+        return False
+    _verify_sidecars(db_path, fix_mode=True)
+    if os.lstat(db_path).st_size > 0:
+        with _header_connection(db_path) as conn:
+            try:
+                conn.execute("PRAGMA schema_version").fetchone()
+            except sqlite3.DatabaseError as exc:
+                name = str(getattr(exc, "sqlite_errorname", ""))
+                if name.startswith("SQLITE_CORRUPT"):
+                    return False  # SQLite's own header, whose page count may be torn: hydration's connections judge
+                if name != "SQLITE_NOTADB":
+                    raise
+                return True
+        return False
+    wal = db_path.with_name(db_path.name + "-wal")
+    return os.path.lexists(wal) and os.lstat(wal).st_size > 0
+
+
 def table_exists(conn: sqlite3.Connection, name: str) -> bool:
     """Return whether table *name* exists in the connected database.
 
@@ -447,11 +669,12 @@ def _local_setup(conn: sqlite3.Connection) -> None:
 
 
 @contextlib.contextmanager
-def open_local_db(db_path: Path) -> Iterator[sqlite3.Connection]:
+def open_local_db(db_path: Path, *, wal: bool = True) -> Iterator[sqlite3.Connection]:
     """Open the workspace-local DB read-write (creating it and its schema if needed).
 
     Args:
         db_path: Path to ``local.db``.
+        wal: Use WAL mode (see :func:`secure_connect`).
 
     Returns:
         A context manager yielding a connection; commits on normal exit and always closes.
@@ -461,7 +684,8 @@ def open_local_db(db_path: Path) -> Iterator[sqlite3.Connection]:
         sqlite3.Error: If SQLite rejects the database.
     """
     conn = secure_connect(
-        db_path, setup=_local_setup, allowed_objects=_LOCAL_ALLOWED_OBJECTS, allowed_prefixes=_LOCAL_ALLOWED_PREFIXES
+        db_path, setup=_local_setup, allowed_objects=_LOCAL_ALLOWED_OBJECTS, allowed_prefixes=_LOCAL_ALLOWED_PREFIXES,
+        wal=wal,
     )
     try:
         yield conn
@@ -471,13 +695,14 @@ def open_local_db(db_path: Path) -> Iterator[sqlite3.Connection]:
 
 
 @contextlib.contextmanager
-def open_local_db_readonly(db_path: Path) -> Iterator[sqlite3.Connection | None]:
+def open_local_db_readonly(db_path: Path, *, readonly_shm: bool = False) -> Iterator[sqlite3.Connection | None]:
     """Open the workspace-local DB read-only; yields ``None`` when no database exists.
 
     Never creates a directory, file, table or WAL, and never changes a mode.
 
     Args:
         db_path: Path to ``local.db``.
+        readonly_shm: Never write an existing ``-shm`` (see :func:`secure_connect_readonly`).
 
     Returns:
         A context manager yielding a read-only connection or ``None``.
@@ -487,7 +712,8 @@ def open_local_db_readonly(db_path: Path) -> Iterator[sqlite3.Connection | None]
         sqlite3.Error: If SQLite rejects the database.
     """
     conn = secure_connect_readonly(
-        db_path, allowed_objects=_LOCAL_ALLOWED_OBJECTS, allowed_prefixes=_LOCAL_ALLOWED_PREFIXES
+        db_path, allowed_objects=_LOCAL_ALLOWED_OBJECTS, allowed_prefixes=_LOCAL_ALLOWED_PREFIXES,
+        readonly_shm=readonly_shm,
     )
     try:
         yield conn
@@ -528,7 +754,7 @@ def upsert_fts_doc(
         )
 
 
-def build_fts_match_query(query: str) -> str:
+def build_fts_match_query(query: str, *, match_any: bool = False) -> str:
     """Turn free text into an FTS5 ``MATCH`` expression of quoted phrases (implicit AND).
 
     Every whitespace-separated term is wrapped in double quotes (inner quotes doubled), so
@@ -537,6 +763,7 @@ def build_fts_match_query(query: str) -> str:
 
     Args:
         query: Free-text query.
+        match_any: Join the phrases with ``OR``, so a document matching any term is a hit.
 
     Returns:
         The MATCH expression, or ``""`` when the query has no terms.
@@ -554,7 +781,7 @@ def build_fts_match_query(query: str) -> str:
     terms = cleaned.split()
     if len(terms) > MAX_FTS_TERMS:
         raise ValueError(f"query exceeds {MAX_FTS_TERMS} terms")
-    return " ".join('"' + term.replace('"', '""') + '"' for term in terms)
+    return (" OR " if match_any else " ").join('"' + term.replace('"', '""') + '"' for term in terms)
 
 
 def search_fts(db_path: Path, query: str, *, limit: int = 10) -> list[dict[str, Any]]:
@@ -713,6 +940,8 @@ __all__ = [
     "UnsafeDatabasePathError",
     "build_fts_match_query",
     "export_memory_json",
+    "header_is_damaged",
+    "is_wal_mode",
     "list_handoff_cards",
     "open_local_db",
     "open_local_db_readonly",

@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from agentteams import _coord_bus, _coord_stale_digest, coord_daemon
+from agentteams import _coord_backend, _coord_bus, _coord_stale_digest, coord_daemon
 from agentteams._coord_backend import MaildirBackend
 from agentteams._coord_team_discovery import default_teams_file, load_team_roots_file
 from agentteams._ide_launcher import (
@@ -110,7 +110,7 @@ def _fmt_age(seconds: float | None) -> str:
 MAX_DEFERRED_SECONDS: float = 24 * 3600.0
 
 
-def _envelope_age_seconds(path: Path, now: float) -> float:
+def _envelope_age_seconds(path: Path, now: float, *, envelope: dict[str, Any] | None = None) -> float:
     """Return how long ago the envelope at *path* was enqueued.
 
     The message id leads with its enqueue time (``YYYYmmddTHHMMSSZ-<hex>``), which is
@@ -120,11 +120,16 @@ def _envelope_age_seconds(path: Path, now: float) -> float:
     try:
         enqueued = datetime.strptime(path.name[:16], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc).timestamp()
     except ValueError:
-        enqueued = path.stat().st_mtime
+        if path.exists():
+            enqueued = path.stat().st_mtime
+        elif envelope is not None and envelope.get("ts"):
+            enqueued = _coord_bus._parse_utc_iso(str(envelope["ts"]), "ts").timestamp()
+        else:
+            enqueued = path.stat().st_mtime
     return max(0.0, now - enqueued)
 
 
-def _task_wait_seconds(path: Path, now: float) -> float | None:
+def _task_wait_seconds(path: Path, now: float, *, envelope: dict[str, Any] | None = None) -> float | None:
     """Return how long the envelope at *path* has waited for someone to act, or None if nobody needs to yet.
 
     An automatic ack reply reports on work rather than asking for it, so it does not wait, unless it
@@ -134,15 +139,16 @@ def _task_wait_seconds(path: Path, now: float) -> float | None:
     enqueue time, so a broken file still surfaces.
     """
     try:
-        age = _envelope_age_seconds(path, now)
-    except OSError:
-        return None  # claimed since the directory was listed
-    try:
-        envelope = _coord_bus._read_bus_json(path)
-    except FileNotFoundError:
-        return None
+        age = _envelope_age_seconds(path, now, envelope=envelope)
     except (OSError, ValueError):
-        return age
+        return None  # claimed since the directory was listed or invalid timestamp
+    if envelope is None:
+        try:
+            envelope = _coord_bus._read_bus_json(path)
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):
+            return age
     if _coord_bus.is_ack_reply_envelope(envelope) and envelope.get("status") != "blocked":
         return None
     raw = str(envelope.get("not_before") or "").strip()
@@ -191,11 +197,16 @@ def collect_snapshot(
         except (OSError, ValueError) as exc:
             _LOG.debug("unreadable teams file %s: %s", tfile, exc)
 
+    use_bus_db = _coord_backend.bus_db_primary_selected()
     team_names = set(teams_map.keys())
     if bdir.is_dir() and not bdir.is_symlink():
         for entry in bdir.iterdir():
             if entry.is_dir() and not entry.name.startswith("."):
                 team_names.add(entry.name)
+    if use_bus_db:
+        from agentteams._bus_db_ops import list_bus_db_teams
+
+        team_names |= list_bus_db_teams(bdir)
 
     rows: list[dict[str, Any]] = []
     totals = {"teams": 0, "mapped": 0, "new": 0, "cur": 0, "done": 0, "dlq": 0, "quarantine": 0, "stale": 0}
@@ -203,17 +214,36 @@ def collect_snapshot(
         counts: dict[str, int] = {}
         oldest_new: float | None = None
         oldest_task: float | None = None
-        for sub in ("new", "cur", "done", "dlq", "quarantine"):
-            sdir = MaildirBackend.bucket_dir(bdir, team, sub)
-            if sdir.is_dir() and not sdir.is_symlink():
-                files = MaildirBackend.list_bucket_entries(sdir)
-                counts[sub] = len(files)
-                if sub == "new" and files:
-                    oldest_new = max(_envelope_age_seconds(p, now_ts) for p in files)
-                    task_ages = [w for w in (_task_wait_seconds(p, now_ts) for p in files) if w is not None]
-                    oldest_task = max(task_ages) if task_ages else None
-            else:
-                counts[sub] = 0
+        if use_bus_db:
+            backend = _coord_backend.get_backend(bdir, team)
+            new_pairs = _coord_backend.pending_pairs(bdir, team)
+            counts["new"] = len(new_pairs)
+            if new_pairs:
+                new_ages: list[float] = []
+                for p, env in new_pairs:
+                    try:
+                        new_ages.append(_envelope_age_seconds(p, now_ts, envelope=env))
+                    except (OSError, ValueError) as exc:
+                        _LOG.debug("dashboard: skipping unreadable age for %s: %s", p.name, exc)
+                oldest_new = max(new_ages) if new_ages else None
+                task_ages = [w for w in (_task_wait_seconds(p, now_ts, envelope=env) for p, env in new_pairs) if w is not None]
+                oldest_task = max(task_ages) if task_ages else None
+            for sub in ("cur", "done", "dlq"):
+                counts[sub] = len(backend.read_bucket(sub))
+            qdir = MaildirBackend.bucket_dir(bdir, team, "quarantine")
+            counts["quarantine"] = len(MaildirBackend.list_bucket_entries(qdir)) if (qdir.is_dir() and not qdir.is_symlink()) else 0
+        else:
+            for sub in ("new", "cur", "done", "dlq", "quarantine"):
+                sdir = MaildirBackend.bucket_dir(bdir, team, sub)
+                if sdir.is_dir() and not sdir.is_symlink():
+                    files = MaildirBackend.list_bucket_entries(sdir)
+                    counts[sub] = len(files)
+                    if sub == "new" and files:
+                        oldest_new = max(_envelope_age_seconds(p, now_ts) for p in files)
+                        task_ages = [w for w in (_task_wait_seconds(p, now_ts) for p in files) if w is not None]
+                        oldest_task = max(task_ages) if task_ages else None
+                else:
+                    counts[sub] = 0
 
         repo_path = teams_map.get(team, "")
         mapped = bool(repo_path)

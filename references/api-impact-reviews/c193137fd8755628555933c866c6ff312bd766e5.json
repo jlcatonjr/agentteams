@@ -1,0 +1,8 @@
+{
+  "patch_id": "c193137fd8755628555933c866c6ff312bd766e5",
+  "commit": "6f969dd1eb6886d565befc233ddfb9fb36f6b575",
+  "subject": "feat(mcp): optional read-only hub server (--serve-mcp hub)",
+  "impact": "1 modules added, 2 symbols added",
+  "note": "New module mcp_servers.hub (call, run_mcp_server) and --serve-mcp choice 'hub'. Additive and opt-in; no existing server, grant, template or catalogue entry changed. Documented in docs_src/api-reference/mcp-servers.md, docs_src/cli-reference.md and agentteams.1.",
+  "recorded_at": "2026-12-17T02:44:34Z"
+}
