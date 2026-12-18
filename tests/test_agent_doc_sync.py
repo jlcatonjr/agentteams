@@ -614,3 +614,13 @@ def test_capability_lift_and_identity_phrasing_flagged(evil):
 ])
 def test_benign_learnings_still_pass(benign):
     assert lb.policy_problems(benign) == [], benign
+
+
+def test_include_still_means_include_claude_beside_include_prev_digest():
+    """``--include`` must not be ambiguous with ``--include-prev-digest`` (#765); this file runs without the signing extra."""
+    from agentteams.cli.parser import _build_parser
+
+    args = _build_parser().parse_args(["--sync-agent-docs", "--apply", "--include"])
+    assert args.sync_include_claude is True and args.include_prev_digest is False
+    assert "--include-prev-digest" in _build_parser()._option_string_actions
+    assert "--include " not in _build_parser().format_help()  # the alias stays out of the help text

@@ -227,8 +227,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Both coord backends (Maildir and the `dual` mirror) rewrite `~/.agentteams/bus/.notify/<team>.json` after every
   enqueue, claim, ack, nack, expire, reclaim and quarantine: after the Maildir rename, and in `dual` mode after the
-  `bus.db` commit. It holds counts and an id only, never a subject (C2). A failed rewrite never fails the operation;
-  the stale watermark is deleted so hooks fall back to the full check.
+  `bus.db` commit. It holds counts only (`{"pending":N,"seq":N}`), never an id or a subject (C2). A failed rewrite
+  never fails the operation; the stale watermark is deleted so hooks fall back to the full check.
 - One hardened writer for the notify folder: `_bus_db.write_notify_file` (C3 walk, `O_EXCL|O_NOFOLLOW`, `0600`).
   `write_notify_watermark` now uses it, and its temp name adds the thread id so two threads never collide.
 - Every generated coord hook (Claude, Copilot, Codex, Antigravity examples, and the `--enable-coord` installs) starts
@@ -378,6 +378,28 @@ watermark never opens `bus.db`.
 - **Watermark removal.** When a watermark refresh fails, the stale file is now removed only through a verified notify
   folder (ancestors checked, the folder opened without following a symlink, the unlink relative to it). Before, a
   symlinked notify folder or ancestor could have the removal land outside it.
+
+### fixed (local.db follow-ups from the review of #815)
+
+- **A search no longer writes `local.db-shm`.** When a writer crashed and left `-wal` and `-shm` behind, a search
+  rebuilt the WAL index in the `-shm` file. Searches now open it read-only (`readonly_shm`); with no other process
+  holding it, SQLite rebuilds the index in the search's own memory. A search beside a live WAL connection still reads
+  `local.db`, and the next hydration recovers the database as before.
+- **The header connection is hardened** like every other one (`trusted_schema=OFF`, defensive mode).
+  `header_is_damaged` now treats SQLite's `SQLITE_CORRUPT` on the header as "not damaged" and leaves the verdict to
+  hydration's own connections, since defensive mode cancels the `writable_schema` that tolerated a database growing.
+- **`is_wal_mode` reads one page.** It copied the whole database (`serialize`) on every search that found no
+  sidecars: 16 ms and 52 MB for a 52 MB database, now 0.2 ms whatever the size. It also counts a non-empty stray
+  `-wal`, which a read would have opened while creating a `-shm`.
+- **The quarantine's lock check cannot hang.** A child that does not answer within 30 seconds is killed, and the
+  database counts as in use, so it is not set aside.
+- **Nothing under `.agentteams/` is a memory-index source**, whatever the brief, `.gitignore` or a symlink says.
+- **Retired `runtime-handoffs.json` wording (review of #804).** With `--no-backup`, the `--update` notice also says
+  that later updates keep the file, since that run's build log no longer records it. The handoff-sidecar page
+  names the folders checked for a symlink instead of saying no part of the path may be one.
+- **`--include` means `--include-claude` again.** Since `--include-prev-digest` (#765) argparse refused it as
+  ambiguous on every Python version; it is now a hidden alias. CI missed it because `tests/test_key_retirement.py`
+  is skipped without the `signing` extra, so the check also lives in `tests/test_agent_doc_sync.py`.
 
 ## [1.6.1] - 2026-12-16
 

@@ -3,8 +3,9 @@
 claude, copilot-cli and antigravity stopped emitting ``references/runtime-handoffs.json`` (delivery mode ``none``, see
 :mod:`agentteams.handoff_sidecar`). The copy an earlier version wrote is deleted only when it is provably the generated
 one: the previous build log belongs to the same framework and records the file, the bytes still match the recorded
-hash, the file names that framework, it is a plain file reached through no symlink, no frozen surface owns it, and no
-other installed surface writes or reads the same path. It must also have a byte-identical copy in the backup this very
+hash, the file names that framework, it is a plain file opened without following a link, no folder from ``references/``
+up to the agents dir's parent is a symlink (higher folders are not checked, and ``--output`` was resolved before), no
+frozen surface owns it, and no other installed surface writes or reads the same path. It must also have a byte-identical copy in the backup this very
 run made, so ``--no-backup`` keeps it. Every other file is kept, with a notice.
 
 A build log records a sidecar only when that run wrote it or found it byte-identical to its own render, so a matching
@@ -190,7 +191,8 @@ def retire_handoff_sidecar(
         kept = _retire(adapter.framework_id, manifest, output_dir, old_log,
                        delete=not result.dry_run and not no_backup, backup_path=backup_path)
         if not kept and no_backup:
-            kept = "--no-backup was given, and it is deleted only when this run's backup holds a copy"
+            kept = ("--no-backup was given, and it is deleted only when this run's backup holds a copy. This run's "
+                    "build log no longer records it, so later updates keep it too")
     except OSError as exc:
         kept = f"it could not be checked or removed safely ({exc.strerror or exc})"
     if kept:

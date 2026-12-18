@@ -1,0 +1,8 @@
+{
+  "patch_id": "2aeecbb02d518dc4cf59ac956e538a1452d59e85",
+  "commit": "83da4e0cf946795484ff213a17041e51f2428f44",
+  "subject": "fix(cli): --include means --include-claude again, on every Python",
+  "impact": "1 cli added",
+  "note": "Reviewed: open_local_db_readonly and secure_connect_readonly gain a keyword-only readonly_shm (default False), so _bus_db's reader and every other existing caller keep their behaviour; only _local_db_index.search passes True. --include is a hidden alias of --include-claude (same dest, help suppressed); help text and man page unchanged, documented in cli-reference.",
+  "recorded_at": "2026-12-17T15:31:56Z"
+}
