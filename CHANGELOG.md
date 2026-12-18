@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (coord runtime refresh, active-session self-healing, and offline watchdog gate)
+
+- **Long-lived MCP servers now keep `.agy-runtime.json` fresh** (`agentteams/_coord_runtime.py`, `agentteams/mcp_servers/coord.py`):
+  added `maybe_refresh_agy_runtime(...)` (300 s throttle; immediate refresh on port change) and invoked it on `serve_stdio`
+  tool calls so Antigravity windows open longer than the 24-hour TTL no longer let `.agy-runtime.json` expire and stall
+  fleet wakeups.
+- **`coord_agy_hook.register_active_session` self-heals stale `ls_address`** (`agentteams/coord_agy_hook.py`): when a
+  turn-boundary hook lacks `ANTIGRAVITY_LS_ADDRESS`, it now adopts a fresh host-wide `ls_address` from `.agy-runtime.json`
+  instead of preserving a dead port from an older `active-session.json`.
+- **Stale watchdog skips Antigravity bus-reminder flooding when LS runtime is offline** (`agentteams/_coord_stale_watchdog.py`):
+  returns `stale-skip-runtime-offline` instead of enqueuing `coord-watchdog` reminder envelopes into `new/` while
+  `ANTIGRAVITY_LS_ADDRESS` is unavailable (cross-provider Claude/Codex/Goose/Copilot fallback unchanged).
+
 ### Added (3-stage deterministic stale-work triage, management digest, and context-anchored wakeup — #789)
 
 - **Stage 1 deterministic filter & auto-retirement (`agentteams/_coord_stale_triage.py`):** Zero-token inspection of `git` worktrees, optional open/conflicting PRs (`gh pr list`), and Maildir `new/`/`cur/` via `MaildirBackend`; auto-retires stale `active-threads.json` entries with no pending bus messages, supports Antigravity `UpdateConversation(archived=true)` archiving, and writes `0o600` `.stale-digest.json`.

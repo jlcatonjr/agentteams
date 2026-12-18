@@ -313,3 +313,67 @@ def test_register_active_session_publishes_runtime_and_anchors_project(
     assert sess_path3 is not None
     data3 = json.loads(sess_path3.read_text(encoding="utf-8"))
     assert data3["project_id"] == "proj-team-1"
+    assert data3["ls_address"] == "127.0.0.1:55555"
+
+
+def test_maybe_refresh_agy_runtime_throttles_and_refreshes_on_expiry_or_port_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bus_dir = tmp_path / "bus"
+    monkeypatch.setenv("ANTIGRAVITY_LS_ADDRESS", "127.0.0.1:61001")
+    monkeypatch.setenv("ANTIGRAVITY_CSRF_TOKEN", "csrf-1")
+
+    # Initial publish when absent
+    p1 = _coord_runtime.maybe_refresh_agy_runtime(bus_dir, source="mcp-coord", min_interval_seconds=300.0, now=1000.0)
+    assert p1 is not None
+    rt1 = _coord_runtime.read_agy_runtime(bus_dir, now=1000.0)
+    assert rt1 is not None and rt1["ls_address"] == "127.0.0.1:61001"
+
+    # Within min_interval_seconds and same port -> skipped (returns None)
+    assert _coord_runtime.maybe_refresh_agy_runtime(
+        bus_dir, source="mcp-coord", min_interval_seconds=300.0, now=1200.0
+    ) is None
+
+    # Past min_interval_seconds -> refreshes updated_at so 24h TTL never expires
+    p2 = _coord_runtime.maybe_refresh_agy_runtime(bus_dir, source="mcp-coord", min_interval_seconds=300.0, now=1301.0)
+    assert p2 is not None
+    rt2 = _coord_runtime.read_agy_runtime(bus_dir, now=1301.0)
+    assert rt2 is not None and rt2["updated_at"] == 1301.0
+
+    # Port change -> refreshes immediately even within min_interval_seconds
+    monkeypatch.setenv("ANTIGRAVITY_LS_ADDRESS", "127.0.0.1:61002")
+    monkeypatch.setenv("ANTIGRAVITY_CSRF_TOKEN", "csrf-2")
+    p3 = _coord_runtime.maybe_refresh_agy_runtime(bus_dir, source="mcp-coord", min_interval_seconds=300.0, now=1310.0)
+    assert p3 is not None
+    rt3 = _coord_runtime.read_agy_runtime(bus_dir, now=1310.0)
+    assert rt3 is not None and rt3["ls_address"] == "127.0.0.1:61002" and rt3["csrf_token"] == "csrf-2"
+
+
+def test_mcp_serve_stdio_refreshes_expired_runtime_on_tool_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+    from agentteams.mcp_servers import coord as coord_mcp
+
+    bus_dir = tmp_path / "bus"
+    monkeypatch.setenv("ANTIGRAVITY_LS_ADDRESS", "127.0.0.1:62001")
+    monkeypatch.setenv("ANTIGRAVITY_CSRF_TOKEN", "csrf-live")
+
+    # Pre-seed an expired runtime file (48h old)
+    old_ts = 1_000.0
+    _coord_runtime.publish_agy_runtime(bus_dir, ls_address="127.0.0.1:59999", csrf_token="old", source="old", now=old_ts)
+
+    cfg = coord_mcp.CoordServerConfig(bus_dir=bus_dir, pinned_team="agentteams")
+    req = json.dumps({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "coord_inbox", "arguments": {"team": "agentteams"}},
+    }) + "\n"
+    out = io.StringIO()
+    coord_mcp.serve_stdio(cfg, root=tmp_path, stdin=io.StringIO(req), stdout=out)
+
+    rt = _coord_runtime.read_agy_runtime(bus_dir)
+    assert rt is not None
+    assert rt["ls_address"] == "127.0.0.1:62001"
+    assert rt["csrf_token"] == "csrf-live"
