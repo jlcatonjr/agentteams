@@ -123,6 +123,7 @@ This reference defines the **supported public API surface** (documented modules 
 | [`coord_agy_hook`](coord-agy-hook.md) | First-party Antigravity turn-boundary hook with multi-path `team_id` discovery and advisory warnings |
 | [`coord_daemon`](coord-daemon.md) | Tier B unattended Maildir wakeup daemon with grace window, loop guard, heartbeat, and `launchd` plist |
 | [`coord_dashboard`](coord-dashboard.md) | `--coord-dashboard`: loopback-only Fleet Queue Dashboard HTTP server with hardened active/last-used IDE launcher |
+| [`message_bus`](message-bus.md) | The coordination bus as a library: every optional feature is one boolean, agentic development by default |
 | [`hook_guard`](hook-guard.md) | Fail-closed Antigravity `PreToolUse` / `PostToolUse` constitutional guard shim (`R1`) |
 | [`mcp_need`](mcp-need.md) | Agent MCP-need protocol under the orchestrator-only switch: the procedure reference and the need register |
 | [`mcp_catalog`](mcp-catalog.md) | The catalogue of foundational MCP servers (`agentteams/templates/mcp/`) and its expansion into `mcp_servers` |
