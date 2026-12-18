@@ -125,7 +125,7 @@ def _read_provider_sessions(bus_dir: Path, team: str) -> list[dict[str, Any]]:
     if single is not None:
         p = bus_dir / team / coord_daemon.ACTIVE_SESSION_FILENAME
         mtime = p.stat().st_mtime if p.is_file() else 0.0
-        sessions.append({**single, "_mtime": mtime})
+        sessions.append({"provider": "antigravity", **single, "_mtime": mtime})
 
     multi_path = bus_dir / team / ACTIVE_SESSIONS_FILENAME
     if multi_path.is_file() and not multi_path.is_symlink():
@@ -237,7 +237,18 @@ def _deliver_stale_ping(
             "pinged": ok,
         }
 
-    # Cross-provider fallback (Claude Code, Codex, Goose, Copilot, or Antigravity without LS):
+    if provider == "antigravity":
+        return {
+            "team": team,
+            "action": "stale-skip-runtime-offline",
+            "target_id": target_id,
+            "provider": provider,
+            "delivery": "antigravity-conversation",
+            "pinged": False,
+            "reason": "missing ANTIGRAVITY_LS_ADDRESS",
+        }
+
+    # Cross-provider fallback (Claude Code, Codex, Goose, Copilot):
     # enqueue a C-4-safe reminder envelope so turn-boundary hooks / coord_inbox / runners deliver it.
     # Deduplicate per (team, target_id) while an unclaimed reminder is already waiting in new/.
     reminder_subject = f"[stale-session] Check & closeout: {target_id}"

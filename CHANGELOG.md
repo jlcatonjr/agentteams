@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (coord runtime refresh, active-session self-healing, and offline watchdog gate)
+
+- **Long-lived MCP servers now keep `.agy-runtime.json` fresh** (`agentteams/_coord_runtime.py`, `agentteams/mcp_servers/coord.py`):
+  added `maybe_refresh_agy_runtime(...)` (300 s throttle; immediate refresh on port change) and invoked it on `serve_stdio`
+  tool calls so Antigravity windows open longer than the 24-hour TTL no longer let `.agy-runtime.json` expire and stall
+  fleet wakeups.
+- **`coord_agy_hook.register_active_session` self-heals stale `ls_address`** (`agentteams/coord_agy_hook.py`): when a
+  turn-boundary hook lacks `ANTIGRAVITY_LS_ADDRESS`, it now adopts a fresh host-wide `ls_address` from `.agy-runtime.json`
+  instead of preserving a dead port from an older `active-session.json`.
+- **Stale watchdog skips Antigravity bus-reminder flooding when LS runtime is offline** (`agentteams/_coord_stale_watchdog.py`):
+  returns `stale-skip-runtime-offline` instead of enqueuing `coord-watchdog` reminder envelopes into `new/` while
+  `ANTIGRAVITY_LS_ADDRESS` is unavailable (cross-provider Claude/Codex/Goose/Copilot fallback unchanged).
+
 ### added (`AGENTTEAMS_COORD_BACKEND=bus-db` opt-in primary store enabled; all 6 coordination readers routed through backend)
 
 - **Opt-in `AGENTTEAMS_COORD_BACKEND=bus-db` is now selectable** (default remains `maildir`): removed `"bus-db"` from
