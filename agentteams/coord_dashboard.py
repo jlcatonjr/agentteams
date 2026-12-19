@@ -28,9 +28,9 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
-from agentteams import _coord_backend, _coord_bus, _coord_stale_digest, coord_daemon
+from agentteams import _coord_backend, _coord_bus, _coord_dashboard_ci, _coord_stale_digest, coord_daemon
 from agentteams._coord_backend import MaildirBackend
 from agentteams._coord_team_discovery import default_teams_file, load_team_roots_file
 from agentteams._ide_launcher import (
@@ -209,7 +209,8 @@ def collect_snapshot(
         team_names |= list_bus_db_teams(bdir)
 
     rows: list[dict[str, Any]] = []
-    totals = {"teams": 0, "mapped": 0, "new": 0, "cur": 0, "done": 0, "dlq": 0, "quarantine": 0, "stale": 0}
+    totals = {"teams": 0, "mapped": 0, "new": 0, "cur": 0, "done": 0, "dlq": 0, "quarantine": 0, "stale": 0, "ci_executing": 0}
+    ci_map = _coord_dashboard_ci.collect_team_local_ci({k: Path(v) for k, v in teams_map.items()})
     for team in sorted(team_names):
         counts: dict[str, int] = {}
         oldest_new: float | None = None
@@ -255,6 +256,9 @@ def collect_snapshot(
         stale = stale_after_seconds > 0 and oldest_task is not None and oldest_task > stale_after_seconds
         if stale:
             totals["stale"] += 1
+        ci_info = ci_map.get(team) or {}
+        ci_exec = int(ci_info.get("executing_count", 0))
+        totals["ci_executing"] += ci_exec
         rows.append(
             {
                 "team": team,
@@ -270,6 +274,8 @@ def collect_snapshot(
                 "done": counts["done"],
                 "dlq": counts["dlq"],
                 "quarantine": counts["quarantine"],
+                "ci_executing": ci_exec,
+                "ci_tooltip": str(ci_info.get("tooltip") or f"{team}: 0 local CIs executing"),
             }
         )
 
@@ -344,6 +350,7 @@ def render_html(
             f"<td>{row['done']}</td>"
             f'<td><span class="{dlq_cls}">{row["dlq"]}</span></td>'
             f"<td>{row['quarantine']}</td>"
+            f"{_coord_dashboard_ci.render_ci_cell_html(team, int(row.get('ci_executing', 0)), str(row.get('ci_tooltip', '')))}"
             "</tr>"
         )
 
@@ -389,6 +396,7 @@ def render_html(
   .digest-hdr {{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; }}
   .digest-hdr h2 {{ margin:0; font-size:15px; }}
   .link-btn {{ background:none; border:none; color:var(--accent); cursor:pointer; padding:2px 4px; font-size:13px; text-decoration:underline; }}
+{_coord_dashboard_ci.CI_MODAL_CSS}
 </style>
 </head>
 <body>
@@ -424,7 +432,7 @@ def render_html(
   </div>
   <table>
     <thead>
-      <tr><th>Team</th><th>New</th><th>Oldest</th><th>Cur</th><th>Done</th><th>DLQ</th><th>Quar</th></tr>
+      <tr><th>Team</th><th>New</th><th>Oldest</th><th>Cur</th><th>Done</th><th>DLQ</th><th>Quar</th><th># CIs Executing</th></tr>
     </thead>
     <tbody id="rows">
       {"".join(trs)}
@@ -447,6 +455,7 @@ def render_html(
   <div id="dirtyBody" class="meta"></div>
 </section>
 </main>
+{_coord_dashboard_ci.CI_MODAL_HTML}
 <script>
 const SERVER_URL = {json.dumps(resolved_url)};
 const CSRF_TOKEN = {json.dumps(csrf_token)};
@@ -664,9 +673,13 @@ function refreshSnapshot() {{
           const nCls = row.new > 0 ? "badge-warn" : "badge-ok";
           const sBadge = row.stale ? (" <span class=\\"badge-err\\">" + staleLabel + "</span>") : "";
           const dCls = row.dlq > 0 ? "badge-err" : "badge-ok";
-          return "<tr data-team=\\"" + escHtml(team.toLowerCase()) + "\\" data-active=\\"" + act + "\\"><td>" + btn + "</td><td><span class=\\"" + nCls + "\\">" + row.new + "</span></td><td>" + escHtml(row.oldest_new) + sBadge + "</td><td>" + row.cur + "</td><td>" + row.done + "</td><td><span class=\\"" + dCls + "\\">" + row.dlq + "</span></td><td>" + row.quarantine + "</td></tr>";
+          const ciN = Number(row.ci_executing || 0);
+          const ciCls = ciN > 0 ? "ci-pill ci-pill-active" : "ci-pill ci-pill-idle";
+          const ciTip = escHtml(String(row.ci_tooltip || ""));
+          return "<tr data-team=\\"" + escHtml(team.toLowerCase()) + "\\" data-active=\\"" + act + "\\"><td>" + btn + "</td><td><span class=\\"" + nCls + "\\">" + row.new + "</span></td><td>" + escHtml(row.oldest_new) + sBadge + "</td><td>" + row.cur + "</td><td>" + row.done + "</td><td><span class=\\"" + dCls + "\\">" + row.dlq + "</span></td><td>" + row.quarantine + "</td><td><button class=\\"" + ciCls + "\\" data-team=\\"" + escHtml(team) + "\\" title=\\"" + ciTip + "\\" onclick=\\"openCiModal(this.dataset.team)\\">" + ciN + "</button></td></tr>";
         }}).join("");
         applyFilter();
+        if (typeof refreshCiModal === "function") refreshCiModal();
       }}
     }})
     .catch(() => {{}});
@@ -692,6 +705,7 @@ if (REFRESH_SEC > 0) {{
     }}
   }}, REFRESH_SEC * 1000);
 }}
+{_coord_dashboard_ci.CI_MODAL_JS}
 </script>
 </body>
 </html>
@@ -818,6 +832,11 @@ def create_dashboard_server(
             if parsed.path == "/api/stale-digest":
                 digest = _coord_stale_digest.read_stale_digest(bdir)
                 body = json.dumps(digest, indent=2).encode("utf-8")
+                ctype = "application/json; charset=utf-8"
+            elif parsed.path == "/api/local-ci":
+                team_q = (parse_qs(parsed.query).get("team") or [""])[0].strip()
+                tmap = load_team_roots_file(tfile, require_mode_0600=False) if (tfile.is_file() and not tfile.is_symlink()) else {}
+                body = json.dumps(_coord_dashboard_ci.get_team_local_ci_detail(team_q, tmap), indent=2).encode("utf-8")
                 ctype = "application/json; charset=utf-8"
             elif parsed.path == "/api/snapshot":
                 snap = collect_snapshot(bdir, tfile, stale_after_seconds=stale_after_seconds)

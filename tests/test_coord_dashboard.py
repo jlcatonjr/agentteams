@@ -363,3 +363,86 @@ def test_post_api_focus_enforces_host_origin_csrf_ctype_and_fleet_repo(tmp_path:
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_dashboard_local_ci_column_tooltip_modal_and_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+    import os
+    import urllib.request
+    from agentteams import _coord_dashboard_ci, coord_dashboard
+    from agentteams.local_ci import active_run_file_path, derive_repo_id, receipt_file_path
+
+    bus = tmp_path / "bus"
+    (bus / "demo" / "new").mkdir(parents=True)
+    repo = tmp_path / "demo-repo"
+    repo.mkdir()
+    import subprocess
+    subprocess.run(["git", "-C", str(repo), "init", "-b", "main"], check=True, capture_output=True)
+    teams_file = tmp_path / "teams.json"
+    teams_file.write_text(json.dumps({"teams": {"demo": str(repo)}}), encoding="utf-8")
+
+    state_root = tmp_path / "local-ci-state"
+    monkeypatch.setattr(_coord_dashboard_ci, "_default_state_root", lambda receipt_dir=None: receipt_dir or state_root)
+
+    repo_id = derive_repo_id(repo)
+    # Seed 1 live active run (current pid) + 1 dead pid (99999999) + 1 recent receipt
+    live_path = active_run_file_path(repo_id, os.getpid(), receipt_dir=state_root)
+    live_path.parent.mkdir(parents=True, exist_ok=True)
+    live_path.write_text(json.dumps({
+        "schema_version": 1,
+        "pid": os.getpid(),
+        "repo_id": repo_id,
+        "commit_sha": "a" * 40,
+        "started_at_utc": "2026-12-19T12:00:00Z",
+        "current_check": "pytest-core-gates",
+        "checks_total": 2,
+        "checks_completed": 1,
+        "checks": [
+            {"name": "man-page-diff", "status": "pass", "duration_s": 0.5, "exit_code": 0},
+            {"name": "pytest-core-gates", "status": "running", "duration_s": None, "exit_code": None},
+        ],
+    }), encoding="utf-8")
+
+    dead_path = active_run_file_path(repo_id, 99999999, receipt_dir=state_root)
+    dead_path.write_text(json.dumps({"pid": 99999999, "commit_sha": "b" * 40}), encoding="utf-8")
+
+    rcpt_path = receipt_file_path(repo_id, "c" * 40, receipt_dir=state_root)
+    rcpt_path.write_text(json.dumps({
+        "commit_sha": "c" * 40,
+        "overall_status": "pass",
+        "container_leg": "ran",
+        "clean_tree": True,
+        "finished_at_utc": "2026-12-19T11:55:00Z",
+        "checks": [
+            {"name": "man-page-diff", "status": "pass", "exit_code": 0, "duration_s": 0.5},
+            {"name": "pytest-core-gates", "status": "pass", "exit_code": 0, "duration_s": 20.0},
+        ],
+    }), encoding="utf-8")
+
+    snap = coord_dashboard.collect_snapshot(bus, teams_file)
+    (row,) = [r for r in snap["teams"] if r["team"] == "demo"]
+    assert row["ci_executing"] == 1
+    assert "pytest-core-gates" in row["ci_tooltip"]
+
+    html_doc = coord_dashboard.render_html(snap, refresh_sec=30, server_url="http://127.0.0.1:0/", csrf_token="tok")
+    assert "<th># CIs Executing</th>" in html_doc
+    assert 'id="ciBackdrop"' in html_doc
+    assert 'onclick="openCiModal(this.dataset.team)"' in html_doc
+    assert 'if(event.target===this){closeCiModal();}' in html_doc
+
+    server, _tok = coord_dashboard.create_dashboard_server(bus_dir=bus, teams_file=teams_file, port=0)
+    import threading
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        port = server.server_address[1]
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/local-ci?team=demo", timeout=5) as resp:
+            detail = json.loads(resp.read().decode("utf-8"))
+        assert detail["team"] == "demo"
+        assert detail["executing_count"] == 1
+        assert len(detail["active_runs"]) == 1
+        assert detail["active_runs"][0]["est_remaining_s"] == 20.0
+        assert len(detail["recent_receipts"]) == 1
+    finally:
+        server.shutdown()
+        server.server_close()

@@ -17,6 +17,7 @@ Stdlib only.
 
 from __future__ import annotations
 
+import contextlib
 import datetime as _dt
 import hashlib
 import json
@@ -357,6 +358,47 @@ def receipt_file_path(repo_id: str, commit_sha: str, receipt_dir: Path | None = 
     return home / ".local" / "state" / "agentteams" / "local-ci" / repo_id / f"{commit_sha}.json"
 
 
+def active_run_file_path(repo_id: str, pid: int, receipt_dir: Path | None = None,
+                         real_home: Path | None = None) -> Path:
+    base = receipt_dir if receipt_dir is not None else (
+        (real_home if real_home is not None else Path.home()) / ".local" / "state" / "agentteams" / "local-ci"
+    )
+    return base / repo_id / "active" / f"{pid}.json"
+
+
+def _write_active_state(
+    active_path: Path,
+    *,
+    repo_id: str,
+    commit_sha: str,
+    started_at_utc: str,
+    current_check: str,
+    checks_total: int,
+    completed: list[dict[str, Any]],
+    pending_names: list[str],
+) -> None:
+    checks_view = [
+        {"name": c["name"], "status": c["status"], "duration_s": c["duration_s"], "exit_code": c["exit_code"]}
+        for c in completed
+    ]
+    if current_check:
+        checks_view.append({"name": current_check, "status": "running", "duration_s": None, "exit_code": None})
+    for name in pending_names:
+        checks_view.append({"name": name, "status": "pending", "duration_s": None, "exit_code": None})
+    _atomic_write_json(active_path, {
+        "schema_version": SCHEMA_VERSION,
+        "pid": os.getpid(),
+        "repo_id": repo_id,
+        "commit_sha": commit_sha,
+        "started_at_utc": started_at_utc,
+        "updated_at_utc": _utc_now_str(),
+        "current_check": current_check,
+        "checks_total": checks_total,
+        "checks_completed": len(completed),
+        "checks": checks_view,
+    })
+
+
 def load_trusted_config(
     project_dir: Path,
     repo_id: str,
@@ -540,9 +582,16 @@ def run_local_ci(
     check_results: list[dict[str, Any]] = []
     overall_pass = True
     container_leg = "not_configured"
+    active_path = active_run_file_path(repo_id, os.getpid(), receipt_dir=receipt_dir, real_home=home)
+    total_checks = len(cfg.checks) + (len(cfg.linux_container.checks) if (run_container and cfg.linux_container) else 0)
 
     sandbox_root = Path(tempfile.mkdtemp(prefix="agentteams-local-ci-"))
     try:
+        _write_active_state(
+            active_path, repo_id=repo_id, commit_sha=commit_sha, started_at_utc=started_at,
+            current_check="setup-clean-clone", checks_total=total_checks, completed=[],
+            pending_names=[c.name for c in cfg.checks],
+        )
         clone_dir = sandbox_root / "repo"
         run_home = sandbox_root / "home"
         run_tmp = sandbox_root / "tmp"
@@ -562,7 +611,12 @@ def run_local_ci(
             venv_python = _create_clean_venv(python_path, sandbox_root / "venv", child_env)
 
         clone_root_resolved = clone_dir.resolve()
-        for spec in cfg.checks:
+        for idx, spec in enumerate(cfg.checks):
+            _write_active_state(
+                active_path, repo_id=repo_id, commit_sha=commit_sha, started_at_utc=started_at,
+                current_check=spec.name, checks_total=total_checks, completed=check_results,
+                pending_names=[c.name for c in cfg.checks[idx + 1:]],
+            )
             chosen_py = venv_python if (spec.use_venv and venv_python) else python_path
             expanded_argv = [chosen_py if tok == "{python}" else tok for tok in spec.argv]
             cwd = (clone_dir / spec.cwd_rel) if spec.cwd_rel else clone_dir
@@ -606,6 +660,12 @@ def run_local_ci(
             })
 
         if run_container and cfg.linux_container is not None:
+            _write_active_state(
+                active_path, repo_id=repo_id, commit_sha=commit_sha, started_at_utc=started_at,
+                current_check=f"container.{cfg.linux_container.checks[0].name}",
+                checks_total=total_checks, completed=check_results,
+                pending_names=[f"container.{c.name}" for c in cfg.linux_container.checks[1:]],
+            )
             scratch_dir = sandbox_root / "container-scratch"
             scratch_dir.mkdir()
             container_leg, c_results, c_ok = _lcc.run_linux_container_leg(
@@ -618,6 +678,8 @@ def run_local_ci(
             if not c_ok:
                 overall_pass = False
     finally:
+        with contextlib.suppress(OSError):
+            active_path.unlink()
         shutil.rmtree(sandbox_root, ignore_errors=True)
 
     finished_at = _utc_now_str()
