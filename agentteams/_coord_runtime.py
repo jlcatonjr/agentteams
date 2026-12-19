@@ -11,9 +11,12 @@ import json
 import logging
 import os
 import re
+import sys
 import time
 from pathlib import Path
 from typing import Any
+
+from agentteams._coord_team_discovery import default_teams_file
 
 _LOG = logging.getLogger(__name__)
 
@@ -384,3 +387,69 @@ def inspect_launchd_plist(
         return {"present": True, "ok": False, "unsupported_flags": [], "reason": "missing ProgramArguments array"}
     res = validate_daemon_program_args(prog_args, timeout=timeout, run_fn=run_fn)
     return {"present": True, **res}
+
+
+def generate_launchd_plist(
+    *,
+    label: str = "com.agentteams.coord-daemon",
+    python_executable: str | None = None,
+    teams_file: Path | None = None,
+    bus_dir: Path | None = None,
+    grace_seconds: float = 30.0,
+    poll_interval: float = 5.0,
+    idle_wakeup: bool = False,
+    fallback_runner: str | None = None,
+    auto_spawn_runner: list[str] | None = None,
+    stale_watchdog: bool = True,
+    stale_triage: bool = False,
+    execute: bool = False,
+    validate_interpreter: bool = False,
+) -> str:
+    """Return a user-level macOS ``launchd`` plist XML for ``agentteams.coord_daemon``."""
+    py = python_executable or sys.executable
+    tf = str((teams_file or default_teams_file()).expanduser())
+    bd = str((bus_dir or (Path.home() / ".agentteams" / "bus")).expanduser())
+    prog_args = [
+        py, "-m", "agentteams.coord_daemon",
+        "--team-roots-file", tf, "--bus-dir", bd,
+        "--grace-seconds", str(grace_seconds), "--poll-interval", str(poll_interval),
+    ]
+    if idle_wakeup:
+        prog_args.append("--idle-wakeup")
+    if fallback_runner:
+        prog_args.extend(["--fallback-runner", str(fallback_runner)])
+    if auto_spawn_runner:
+        prog_args.append("--auto-spawn-runner")
+        prog_args.extend(str(tok) for tok in auto_spawn_runner)
+    if stale_watchdog:
+        prog_args.append("--stale-watchdog")
+    if stale_triage:
+        prog_args.append("--stale-triage")
+    if execute:
+        prog_args.append("--execute")
+    if validate_interpreter:
+        check = validate_daemon_program_args(prog_args)
+        if not check["ok"]:
+            raise ValueError(f"Refusing to emit broken launchd plist: {check['reason']}")
+    args_xml = "\n".join(f"    <string>{a}</string>" for a in prog_args)
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>{label}</string>
+  <key>ProgramArguments</key>
+  <array>
+{args_xml}
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>{bd}/coord-daemon.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>{bd}/coord-daemon.err.log</string>
+</dict>
+</plist>
+"""
