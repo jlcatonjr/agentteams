@@ -1,0 +1,8 @@
+{
+  "patch_id": "530bbf284d8ce0fb5bf8fc7ee51f133fd2a105f3",
+  "commit": "99d29b896a20e3f917d096d328b94acc8a297712",
+  "subject": "feat(coord): return-ID stamping, to_instance routing, pinned coord_ack replies, coord_thread_status, and reply-timeout notice",
+  "impact": "2 symbols added, 3 symbols changed",
+  "note": "All additions are backwards-compatible optional kwargs (reply_artifacts on ack_message/BusDbBackend.ack, to_instance/sender/from_agent/from_instance/message_type on dispatch_idle_session_wakeup) plus two new _coord_threads helpers; docs_src/api-reference/coord-daemon.md updated and all 709 coord/message_bus/bus_db + 35 hygiene tests pass.",
+  "recorded_at": "2026-12-19T02:10:23Z"
+}
