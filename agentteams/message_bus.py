@@ -220,10 +220,12 @@ class _GatedEndpoint:
         """Complete a claimed message; sends no automatic reply when ``ack_replies`` is off."""
         if options.get("receipt_dir") is not None:
             self._need("ack_receipts", "receipt_dir")
+        if options.get("reply_artifacts"):
+            self._need("artifacts", "reply_artifacts")
         if options.get("encryption") is not None:
             self._need("encryption", "encryption")
         if not self._features.ack_replies:
-            if options.get("notify_sender") or options.get("reply_body"):
+            if options.get("notify_sender") or options.get("reply_body") or options.get("reply_artifacts"):
                 self._need("ack_replies", "an ack reply")
             options["notify_sender"] = False
         return self._backend.ack(msg_id=msg_id, outcome=outcome, **options)

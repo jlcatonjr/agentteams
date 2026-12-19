@@ -11,6 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`vulnscan-deploy.sh` now installs `"${SRC}[signing]"` and verifies Ed25519 grants in readiness** (`scripts/vulnscan-remediation/vulnscan-deploy.sh`, `docs_src/vulnscan-automation-walkthrough.md`): prevents future deploys into the isolated `agentteams-vulnscan` pipx venv from dropping `cryptography` and failing grant verification closed.
 - **Permanent SSH/host configuration errors are no longer classified as retryable `tools container unavailable:`** (`agentteams/vulnscan/subproc_confine_ssh.py`, `agentteams/vulnscan/executor.py`): `ProxyCommand`, missing `hosts.conf` target, missing `known_hosts` / identity file, multi-hop `ProxyJump`, invalid ssh config fields, and `ssh -G` failures now raise `Unavailable` with prefix `ssh config unsupported:` and `reason_code` `config.ssh`, preventing daily rescan and remediation retry storms (`infra_count == 0`).
 
+### Added (coord return addressing, pinned `coord_ack` replies, `coord_thread_status`, and targeted wakeup/reply-timeout)
+
+- **Sender return-ID stamping, `to_instance` on `coord_enqueue`, and sender thread registration** (`agentteams/mcp_servers/coord.py`, `agentteams/mcp_servers/_coord_tools.py`, `agentteams/_coord_threads.py`):
+  - `coord_enqueue` now resolves the sender's active `conversation_id` from `<bus_dir>/<sender>/active-session.json` when no explicit session env var is set, stamps it as `from_instance`, accepts an optional validated `to_instance` return target, and auto-registers `(sender, thread_key)` in `<bus_dir>/<sender>/active-threads.json`.
+  - Added `_coord_threads.get_thread_conversation_id(...)` so non-retired thread conversation IDs remain routable even after a `coord_wait` heartbeat ages out.
+- **Single-call SHA-256-pinned completion replies on `coord_ack`** (`agentteams/mcp_servers/coord.py`, `agentteams/mcp_servers/_coord_tools.py`, `agentteams/_coord_bus.py`, `agentteams/_coord_busdb_backend.py`, `agentteams/_coord_memory.py`, `agentteams/message_bus.py`):
+  - `coord_ack` now accepts optional `artifact_path` and `artifact_sha256` (forwarded as `reply_artifacts` across Maildir, `bus-db`, and `MemoryBackend`, gated by `BusFeatures.artifacts` on `MessageBus`) while preserving automatic `from_agent`↔`to_agent` and `from_instance`↔`to_instance` swaps.
+- **Read-only `coord_thread_status` MCP tool** (`agentteams/mcp_servers/coord.py`, `agentteams/mcp_servers/_coord_tools.py`):
+  - Exposes Tier-6-safe delivery/receipt state (`new`/`cur`/`done`/`dlq` counts, claim owner, `has_reply`, and registered thread owner) for a `correlation_id` or `msg_id` without inlining untrusted message bodies.
+- **Conversation-targeted wakeup routing & unanswered-query timeout notice** (`agentteams/coord_daemon.py`):
+  - `dispatch_idle_session_wakeup` now prefers non-ephemeral `to_instance` → `active-threads.json` `conversation_id` → `active-session.json` `conversation_id`, and emits a single idempotent `error` timeout notice back to a routable sender when a `query` or `proposal` exhausts wakeup retries unclaimed.
+- **LaunchAgent plist isolated-mode flag validation & `fleet-status` daemon alerts** (`agentteams/_coord_runtime.py`, `agentteams/coord_daemon.py`, `agentteams/_coord_fleet.py`):
+  - `generate_launchd_plist(..., validate_interpreter=True)` (enabled by `--emit-launchd-plist`) probes `[python_executable, "-I", "-m", "agentteams.coord_daemon", "--help"]` from `/` via `_coord_runtime.validate_daemon_program_args` and refuses to emit a plist whose flags are unsupported by the target interpreter's installed wheel.
+  - `fleet_status` now alerts when `coord-daemon` is stopped/stale and validates an installed macOS LaunchAgent plist via `_coord_runtime.inspect_launchd_plist`.
+
 ### fixed (coord runtime refresh, active-session self-healing, and offline watchdog gate)
 
 - **Long-lived MCP servers now keep `.agy-runtime.json` fresh** (`agentteams/_coord_runtime.py`, `agentteams/mcp_servers/coord.py`):
