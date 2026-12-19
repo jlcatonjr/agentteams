@@ -1,0 +1,8 @@
+{
+  "patch_id": "bdbe9e82007b633a1b10bbf7d36316fdfa54118d",
+  "commit": "9ee6a3676d92f35e8fdde7d393dc5396461c6340",
+  "subject": "fix(dashboard): unify Local + GitHub Actions CI counter and viewer",
+  "impact": "2 symbols changed",
+  "note": "Added optional keyword-only parameters (include_cloud, cloud_fetcher) to private helpers _coord_dashboard_ci.collect_team_local_ci and get_team_local_ci_detail; fully backwards-compatible; covered by tests/test_coord_dashboard.py.",
+  "recorded_at": "2026-12-19T17:42:00Z"
+}
