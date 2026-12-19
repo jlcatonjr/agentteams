@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (vulnscan deploy `[signing]` extra & non-retryable permanent SSH config errors — #833)
+
+- **`vulnscan-deploy.sh` now installs `"${SRC}[signing]"` and verifies Ed25519 grants in readiness** (`scripts/vulnscan-remediation/vulnscan-deploy.sh`, `docs_src/vulnscan-automation-walkthrough.md`): prevents future deploys into the isolated `agentteams-vulnscan` pipx venv from dropping `cryptography` and failing grant verification closed.
+- **Permanent SSH/host configuration errors are no longer classified as retryable `tools container unavailable:`** (`agentteams/vulnscan/subproc_confine_ssh.py`, `agentteams/vulnscan/executor.py`): `ProxyCommand`, missing `hosts.conf` target, missing `known_hosts` / identity file, multi-hop `ProxyJump`, invalid ssh config fields, and `ssh -G` failures now raise `Unavailable` with prefix `ssh config unsupported:` and `reason_code` `config.ssh`, preventing daily rescan and remediation retry storms (`infra_count == 0`).
+
 ### Added (coord return addressing, pinned `coord_ack` replies, `coord_thread_status`, and targeted wakeup/reply-timeout)
 
 - **Sender return-ID stamping, `to_instance` on `coord_enqueue`, and sender thread registration** (`agentteams/mcp_servers/coord.py`, `agentteams/mcp_servers/_coord_tools.py`, `agentteams/_coord_threads.py`):

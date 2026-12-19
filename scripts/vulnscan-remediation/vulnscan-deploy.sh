@@ -11,14 +11,15 @@
 #   --with-scripts  also re-run vulnscan-remediate-auto.sh --install from the same commit, and re-install the daily
 #                   job (schedule install --apply) when its plist runs another interpreter than the isolated venv
 #
-# Steps: extract REF with git archive OUTSIDE any git work tree; 1/4 pipx install --force, holding the remediation
-# lock (remediate.flock) and then the daily lock (daily.lock), so neither job starts on a venv being replaced, and
-# records the commit in <state>/deployed.json under the same locks (the scheduled jobs refuse any other install:
-# vulnscan-install-guard.sh);
+# Steps: extract REF with git archive OUTSIDE any git work tree; 1/4 pipx install --force --suffix=-vulnscan "${SRC}[signing]",
+# holding the remediation lock (remediate.flock) and then the daily lock (daily.lock), so neither job starts on a
+# venv being replaced, and records the commit in <state>/deployed.json under the same locks (the scheduled jobs refuse
+# any other install: vulnscan-install-guard.sh);
 # 2/4 tools image + tools-selftest; 3/4 the agent image + agent-selftest when agent mode is on; 4/4 readiness: the
 # image tags the installed version needs and whether each exists (the tags follow the package version, so a version
 # bump orphans the old images), `vulnscan ready --json` when the installed version has it (else
-# vulnscan-ensure-docker.sh --no-start), halts, handoff status and schedule status.
+# vulnscan-ensure-docker.sh --no-start), signing extra (`cryptography`) + grant verification, halts, handoff status
+# and schedule status.
 # Nothing here signs, merges or pushes. Run it outside the daily job's window.
 
 set -euo pipefail
@@ -83,11 +84,11 @@ if rc == 0:   # still under both locks: no job can start between the install and
     with open(tmp, "w") as fh:
         json.dump({"commit": argv[0], "at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}, fh)
     os.replace(tmp, argv[1])
-sys.exit(rc)' "$wait" "$STATE/remediate.flock" "$STATE/daily.lock" "$SHA" "$STATE/deployed.json" pipx install --force --suffix=-vulnscan "$SRC"
+sys.exit(rc)' "$wait" "$STATE/remediate.flock" "$STATE/daily.lock" "$SHA" "$STATE/deployed.json" pipx install --force --suffix=-vulnscan "${SRC}[signing]"
 VULNSCAN_VENV="${AGENTTEAMS_VULNSCAN_VENV:-$HOME/.local/pipx/venvs/agentteams-vulnscan}"
 PY="$VULNSCAN_VENV/bin/python"
 VS=("$PY" -P -m agentteams.vulnscan)
-"$PY" -P -c 'import importlib.metadata as m; print("agentteams", m.version("agentteams"))'
+"$PY" -P -c 'import importlib.metadata as m, cryptography; print("agentteams", m.version("agentteams"), "cryptography", cryptography.__version__)'
 echo "  recorded the deployed commit in $STATE/deployed.json (the scheduled jobs refuse any other install)"
 agent_on="$("$PY" -P -c 'from agentteams.vulnscan import daily, agent_run as ar
 import sys
@@ -147,6 +148,28 @@ else
   line="$(bash "$SRC/scripts/vulnscan-remediation/vulnscan-ensure-docker.sh" --no-start)" && rc=0 || rc=$?
   echo "  ensure-docker (--no-start): $line (exit $rc)"
 fi
+signing_rc=0
+if ! "$PY" -P - <<'EOF'
+import sys
+import cryptography
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from agentteams.vulnscan import grant
+
+print(f"  signing extra: cryptography {cryptography.__version__} ({Ed25519PublicKey.__name__} available)")
+valid, problems = grant.load_active()
+print(f"  grants: {len(valid)} valid, {len(problems)} invalid")
+for g in valid:
+    print(f"    valid {g['grant_id']} ({'/'.join(g['ops'])}, expires {g['expires']})")
+for p in problems:
+    print(f"    INVALID {p}")
+if any("cannot verify:" in p for p in problems):
+    print("  ERROR: Ed25519 grant verification failed closed", file=sys.stderr)
+    sys.exit(1)
+EOF
+then
+  echo "  ERROR: signing extra (cryptography) or grant verification check failed in $VULNSCAN_VENV" >&2
+  signing_rc=1
+fi
 "${VS[@]}" halts || true
 "${VS[@]}" handoff status || true
 "${VS[@]}" schedule status || true
@@ -191,3 +214,4 @@ else
   echo "commit's scripts/vulnscan-remediation/ as well."
 fi
 echo "A failed image pull (e.g. python:3.12-slim) is usually transient: re-run this script."
+exit "$signing_rc"
