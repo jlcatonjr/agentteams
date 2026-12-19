@@ -91,3 +91,9 @@ def test_landing_ux_patterns_and_action_taxonomy() -> None:
     assert "action-group-docs" in runtime
     assert ':focus-visible' in controller
     assert "suppressTipUntil" in controller
+    assert 'data-view="ci"' in html
+    assert 'id="view-ci"' in html
+    assert "evaluateCiCostModel" in runtime
+    assert "evaluateLocalCiGate" in runtime
+    assert "CI_MATRIX_ROWS" in runtime
+    assert "renderCiView" in controller

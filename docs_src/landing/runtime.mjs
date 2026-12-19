@@ -65,6 +65,10 @@ export const GLOSSARY = {
     "Two-process split: Stage 0 (unconfined launcher) holds API keys, writes hash-chained transcripts, and enforces RunTree limits; Stage 1 (OS-confined via Seatbelt or bwrap) runs the host loop and prepares WASM steps over a strict JSON pipe.",
   "Protocol v1":
     "Line-delimited UTF-8 JSON framing between host and WASM guest: host sends 1 event (<=4 MiB), guest returns 1 op (<=1 MiB, carry <=256 KiB). Duplicate keys, unknown ops, or wrong versions fail closed.",
+  "clean-room local CI":
+    "Option A local CI (agentteams --local-ci): clones HEAD into a scrubbed temporary checkout with GIT_CONFIG_NOSYSTEM=1, runs host checks plus an optional @sha256:-pinned non-root Linux container (--network=none, --read-only, --cap-drop=ALL), and writes a SHA-bound receipt verified by the pre-push hook.",
+  "main-release-only cloud CI":
+    "Default integration-model cloud CI posture (cloud_ci_policy: main-release-only): 0 cloud CI runs on dev pushes/PRs, 3 Linux-only checks on PRs hitting main/release/**, 0 duplicate post-merge push:main runs, and full macOS/Python 3.12 matrix only on signed v* release tags.",
 };
 
 export const WASM_NODES = {
@@ -909,7 +913,7 @@ export const AUDIENCES = {
     summary:
       "Describe your project once in brief.json and emit a full 4-tier agent team for Claude Code, VS Code Copilot, Goose, or Codex — with section fencing so future upgrades never overwrite your custom notes.",
     snippet: `# Install pinned release tag (Python 3.11+)
-pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.6.4"
+pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.0"
 
 # Generate a team from brief.json
 agentteams --description brief.json --project . --framework claude
@@ -1134,4 +1138,207 @@ export function renderSymbolDetailHtml(mod, sym, { tryGateId = "" } = {}) {
       ${sym.source_url ? `<a class="doc-link" href="${esc(sym.source_url)}" target="_blank" rel="noopener noreferrer">View Source on GitHub ↗</a>` : ""}
     </div>
   `;
+}
+
+export const CI_COST_POLICIES = {
+  "local-first-main-only": {
+    id: "local-first-main-only",
+    label: "Local-First + Main-Only Cloud (AgentTeams Default)",
+    devRunsPerPush: 0,
+    prLinuxMin: 26,
+    prMacosMin: 0,
+    tagLinuxMin: 50,
+    tagMacosMin: 56,
+    postMergeMain: false,
+    briefSnippet: `{
+  "git_workflow": {
+    "branch_model": "integration",
+    "integration_branch": "dev",
+    "cloud_ci_policy": "main-release-only",
+    "local_ci_pre_push": "block"
+  },
+  "auto_merge_on_green_ci": true
+}`,
+  },
+  "integration-legacy-9": {
+    id: "integration-legacy-9",
+    label: "Integration Branch + Legacy 9-Check Cloud Matrix",
+    devRunsPerPush: 1,
+    prLinuxMin: 68,
+    prMacosMin: 56,
+    tagLinuxMin: 68,
+    tagMacosMin: 56,
+    postMergeMain: true,
+    briefSnippet: `# Legacy 9-check CI matrix (3 macOS jobs @ 10x multiplier on every PR & push)
+on:
+  push: { branches: [main, dev] }
+  pull_request: { branches: [main, dev] }`,
+  },
+  "trunk-every-pr": {
+    id: "trunk-every-pr",
+    label: "Traditional Trunk Cloud CI (Every Push + Every PR)",
+    devRunsPerPush: 1,
+    prLinuxMin: 68,
+    prMacosMin: 56,
+    tagLinuxMin: 68,
+    tagMacosMin: 56,
+    postMergeMain: true,
+    briefSnippet: `# Traditional trunk CI: full Linux + macOS matrix on every feature push and PR
+on: [push, pull_request]`,
+  },
+};
+
+export const CI_MATRIX_ROWS = [
+  {
+    check: "pytest-core-and-governance + wheel + mkdocs --strict + man-diff + durable-tmp-refs",
+    local: "Every push (enforced by localCiPrePush=block)",
+    prMain: "Verified locally before push",
+    tagRelease: "Included in full matrix",
+    multiplier: "0x cloud ($0)",
+    duration: "~55–65s",
+  },
+  {
+    check: "Pinned Linux Container Gate (python@sha256:…, --network=none, --read-only, --cap-drop=ALL)",
+    local: "Every push (--require-linux-container)",
+    prMain: "Local parity before push",
+    tagRelease: "Linux container + Ubuntu jobs",
+    multiplier: "0x cloud ($0)",
+    duration: "~1–2s",
+  },
+  {
+    check: "CI / docs-build (mkdocs --strict + page/inbound-link checks)",
+    local: "Yes (docs-build-strict)",
+    prMain: "Required (Ubuntu)",
+    tagRelease: "Runs (Ubuntu)",
+    multiplier: "1x Linux",
+    duration: "~30–40s",
+  },
+  {
+    check: "CI / test (ubuntu-26.04, 3.11) + folded bwrap confinement survivor guard",
+    local: "Core & governance suite locally",
+    prMain: "Required (Ubuntu)",
+    tagRelease: "Runs (Ubuntu)",
+    multiplier: "1x Linux",
+    duration: "~17–22m",
+  },
+  {
+    check: "CI / wasm-live (nested Wasmtime + CPython-WASI under bwrap)",
+    local: "Host WASM tests locally",
+    prMain: "Required (Ubuntu)",
+    tagRelease: "Runs (Ubuntu)",
+    multiplier: "1x Linux",
+    duration: "~6–9m",
+  },
+  {
+    check: "CI / test (macos-latest, 3.11 & 3.12) + macos-seatbelt + ubuntu-26.04 (3.12)",
+    local: "Native macOS host checks",
+    prMain: "Skipped (0 macOS runners)",
+    tagRelease: "Runs on signed v* tags only",
+    multiplier: "10x macOS (tags only)",
+    duration: "~25–30m",
+  },
+];
+
+export function evaluateCiCostModel(policyId, pushesPerWeek, releasesPerMonth) {
+  const p = CI_COST_POLICIES[policyId] || CI_COST_POLICIES["local-first-main-only"];
+  const pushes = Math.max(1, Math.min(200, Number(pushesPerWeek) || 25));
+  const releases = Math.max(1, Math.min(30, Number(releasesPerMonth) || 4));
+  const monthlyPushes = pushes * 4;
+
+  // GitHub Actions billable minutes: Linux = 1x, macOS = 10x.
+  const perRunBillable = (linux, macos) => linux + macos * 10;
+  const prBillable = perRunBillable(p.prLinuxMin, p.prMacosMin);
+  const tagBillable = perRunBillable(p.tagLinuxMin, p.tagMacosMin);
+
+  let cloudRuns = 0;
+  let billableMin = 0;
+  if (p.id === "local-first-main-only") {
+    // 0 dev cloud runs; 1 Linux-only PR run per release; 1 full tag run per signed RC/release.
+    cloudRuns = releases * 2;
+    billableMin = releases * prBillable + releases * tagBillable;
+  } else if (p.id === "integration-legacy-9") {
+    // Dev pushes trigger full matrix + release PR + post-merge push:main + tag.
+    cloudRuns = monthlyPushes + releases * 3;
+    billableMin = (monthlyPushes + releases * 2) * prBillable + releases * tagBillable;
+  } else {
+    // Trunk: every feature push + PR + post-merge main push + tag.
+    cloudRuns = monthlyPushes * 2 + releases * 2;
+    billableMin = (monthlyPushes * 2 + releases) * prBillable + releases * tagBillable;
+  }
+
+  const trunkRef = (monthlyPushes * 2 + releases) * perRunBillable(68, 56) + releases * perRunBillable(68, 56);
+  const savingsPct = trunkRef > 0 ? Math.max(0, Math.round((1 - billableMin / trunkRef) * 100)) : 0;
+
+  return {
+    policy: p,
+    monthlyPushes,
+    releases,
+    cloudRuns,
+    billableMin,
+    trunkRef,
+    savingsPct,
+    cls: p.id === "local-first-main-only" ? "ok" : p.id === "integration-legacy-9" ? "warn" : "err",
+  };
+}
+
+export function evaluateLocalCiGate({ blockEnabled, hasReceipt, cloudGreen, touchesProtected }) {
+  const pushAllowed = !blockEnabled || hasReceipt;
+  const pushVerdict = pushAllowed
+    ? hasReceipt
+      ? "ALLOW PUSH — SHA-bound local-CI receipt verified (clean tree + container leg)."
+      : "WARN / UNGATED — localCiPrePush is off; unverified commits can burn cloud CI."
+    : "BLOCK PUSH — agentteams.localCiPrePush=block refused push (no PASS receipt for HEAD).";
+
+  let mergeVerdict;
+  let mergeCls;
+  let cli;
+  if (!pushAllowed) {
+    mergeVerdict = "BLOCKED BEFORE CLOUD — Run local CI before pushing to GitHub.";
+    mergeCls = "err";
+    cli = "agentteams --local-ci --require-linux-container --project .";
+  } else if (!cloudGreen) {
+    mergeVerdict = "HOLD MERGE — Wait until all 3 required Linux checks report COMPLETED/SUCCESS.";
+    mergeCls = "warn";
+    cli = "gh pr checks <n> --watch --interval 30";
+  } else if (touchesProtected) {
+    mergeVerdict =
+      "LIVE OPERATOR APPROVAL REQUIRED — PR touches protected governance surface (workflows, enforcement-integrity.json, github_management.py, or scripts/); auto_merge_on_green_ci fails closed.";
+    mergeCls = "warn";
+    cli = "# After live in-session operator approval (+ @security C-5 for required-check switches):\ngh pr merge <n> --merge --match-head-commit <sha>";
+  } else {
+    mergeVerdict =
+      "AUTO-MERGE ELIGIBLE — All checks green with 0 protected governance hits; @git-operations proceeds to pinned merge (constitutional-gate.py still decides on hook-enforcing harnesses).";
+    mergeCls = "ok";
+    cli = "gh pr merge <n> --merge --match-head-commit <sha>";
+  }
+  return { pushAllowed, pushVerdict, mergeVerdict, mergeCls, cli };
+}
+
+export function renderCiMatrixTableHtml() {
+  return `<div class="table-scroll">
+    <table class="series-table">
+      <thead>
+        <tr>
+          <th style="text-align:left;">Check / Gate</th>
+          <th style="text-align:left;">Local Pre-Push</th>
+          <th style="text-align:left;">PR → main</th>
+          <th style="text-align:left;">Signed v* Tag</th>
+          <th style="text-align:left;">Cloud Cost</th>
+          <th style="text-align:left;">Typical ETA</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${CI_MATRIX_ROWS.map(
+          (r) => `<tr>
+            <td style="text-align:left;">${esc(r.check)}</td>
+            <td style="text-align:left;">${esc(r.local)}</td>
+            <td style="text-align:left;">${esc(r.prMain)}</td>
+            <td style="text-align:left;">${esc(r.tagRelease)}</td>
+            <td style="text-align:left;"><code>${esc(r.multiplier)}</code></td>
+            <td style="text-align:left;">${esc(r.duration)}</td>
+          </tr>`
+        ).join("")}
+      </tbody>
+    </table>
+  </div>`;
 }
