@@ -283,23 +283,14 @@ def _constitutional_gate(root: Path) -> tuple[list[str], int]:
 
 def _runtime_frameworks(root: Path) -> list[tuple[str, Path]]:
     """The frameworks generated here, each with its agents dir: the build log names it where a dir is shared."""
-    from agentteams.frameworks.registry import FRAMEWORK_IDS, agents_dir_for
+    from agentteams.cli.all_surfaces_switch import _discover_surfaces
 
-    found: dict[Path, list[str]] = {}
-    for fw in FRAMEWORK_IDS:
-        d = agents_dir_for(fw, root)
-        if d.is_dir() and d.resolve().is_relative_to(root):
-            found.setdefault(d, []).append(fw)
-    out: list[tuple[str, Path]] = []
-    for d, fws in found.items():
-        if len(fws) > 1:  # copilot-vscode and copilot-cli share .github/agents: the build log says which
-            try:
-                logged = json.loads((d / "references" / "build-log.json").read_text(encoding="utf-8")).get("framework")
-            except (OSError, ValueError):
-                logged = None
-            fws = [logged] if logged in fws else fws
-        out += [(fw, d) for fw in fws]
-    return out
+    return _discover_surfaces(
+        root.resolve(),
+        require_populated=False,
+        skip_symlinks=False,
+        keep_ambiguous=True,
+    )
 
 
 def _runtime_table(runtime: object, frameworks: list[str]) -> list[str]:
@@ -693,6 +684,13 @@ def _ide_overlays(root: Path) -> tuple[list[str], int]:
     return lines, 0
 
 
+def _surface_version_drift(root: Path) -> tuple[list[str], int]:
+    """Report agentteams_version drift across installed agent surfaces."""
+    from agentteams.cli.all_surfaces_switch import surface_version_drift_lines
+
+    return surface_version_drift_lines(root)
+
+
 def run_doctor(project: str | None) -> int:
     """``--doctor``: print the cross-surface report for the project at *project* (else the working directory).
 
@@ -719,6 +717,7 @@ def run_doctor(project: str | None) -> int:
                 ("Hygiene rule ids", lambda: _hygiene_rule_ids(root)),
                 ("Signing governance", lambda: _signing_governance(root)),
                 ("Agentteams source", lambda: _agentteams_source(root)),
+                ("Surface version drift", lambda: _surface_version_drift(root)),
                 ("Constitutional gate", lambda: _constitutional_gate(root)),
                 ("Agent runtime (model / effort)", lambda: _agent_runtime(root, brief)),
                 ("Control-plane protection", lambda: (_control_plane_field(root, brief), 0)),

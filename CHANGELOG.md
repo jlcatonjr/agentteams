@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Manifest-delivery handoff sidecar roster filtering (`agentteams/cli/render_pipeline.py`, `agentteams/frameworks/copilot_vscode.py`, `agentteams/frameworks/codex.py`):** `_build_final_rendered` now filters extracted handoffs through `_filter_handoffs_to_team` (shared with `codex._in_team` and backed by `copilot_vscode._get_team_slugs`), dropping conditional template targets (such as `style-guardian`) that are absent from the active roster while preserving deployed teammates still on disk via `existing_agent_slugs` (Rule D1) and leaving roster-less manifests unfiltered. Regression tests in `tests/test_sidecar_handoffs.py`.
 
+### Added (`--all-surfaces` multi-surface `--update` & `--doctor` surface drift checks)
+
+- **`--all-surfaces` multi-surface `--update` and `--doctor` surface version drift checks (`agentteams/cli/all_surfaces_switch.py`, `agentteams/cli/app.py`, `agentteams/cli/parser.py`, `agentteams/doctor.py`).** Added `--all-surfaces` to `agentteams --update` so a single invocation updates all configured agent surfaces in a repository, and extended `agentteams --doctor` to detect and report version drift across surfaces.
+
 ### Added (coord return addressing, pinned `coord_ack` replies, `coord_thread_status`, and targeted wakeup/reply-timeout)
 
 - **Sender return-ID stamping, `to_instance` on `coord_enqueue`, and sender thread registration** (`agentteams/mcp_servers/coord.py`, `agentteams/mcp_servers/_coord_tools.py`, `agentteams/_coord_threads.py`):
@@ -217,6 +221,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### fixed (vulnscan: launchd jobs and install guard on the isolated venv)
 
 - **`scripts/vulnscan-remediation/vulnscan-deploy.sh`, `vulnscan-install-guard.sh`.** Closes items 3–4 of 2026-W50-agentteams-vulnscan-venv-isolation. The daily and catch-up plists bake the interpreter that ran `schedule install`, so jobs installed from the interactive CLI kept running the shared `~/.local/pipx/venvs/agentteams`. `--with-scripts` now re-installs them (`schedule install --apply`) from `~/.local/pipx/venvs/agentteams-vulnscan`; without it the deploy warns about each stale plist or installed runner script. The install guard refuses a job whose `PY` is not the isolated venv's interpreter (`AGENTTEAMS_VULNSCAN_VENV` override). Default path documented in the walkthrough; regression tests in `tests/test_vulnscan_venv_isolation.py`.
+
 ### fixed (Goose team-builder grant scoping and cross-framework control-plane protection)
 
 - **Native Goose `team-builder.yaml` grant scoping (`frameworks/goose.py`, `templates/builder/team-builder-goose.template.md`).** `GooseAdapter.render_builder_file` now honors `goose_tool_scoping: "grant"` even when `write_policy` is disabled or scoped away via `write_policy_frameworks`, and `team-builder-goose.template.md` declares `tools: ['read', 'edit', 'search', 'execute', 'todo']` — preventing native `--framework goose --update` from widening a `--sync`-projected `team-builder.yaml` back to unscoped `developer`.
