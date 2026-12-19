@@ -14,7 +14,7 @@ For long-term infrastructure hygiene standards that keep teams compatible with `
 
 If you are running `--update` across **many repositories at once**, use the built-in fleet command — [`--fleet DIR`](cli-reference.md#fleet-update-multi-workspace) — which discovers every workspace under `DIR`, snapshots each via a git commit, applies `--update --merge`, and classifies the resulting `git diff` by real content-loss signals. Note that a successful, non-destructive merge can report a non-zero exit and tens of thousands of "outside-fence deletions"; derive real safety status from a content audit instead (the model `--fleet` implements).
 
-For **multi-repository / mass / wave update operator scripts** that wrap rendering, committing, pushing, and PR creation across a wave, default to a **single upfront operator confirmation** covering the full wave rather than prompting per repository or per phase. Keep all existing safety guardrails unchanged: refuse to run inside agent sessions, require an interactive TTY, run fail-closed input/SHA-256/CLI version verification before the confirmation prompt, hold any `WARN`/`REVIEW`/`FAIL` target for review instead of committing it blindly, and keep merges into `main` or `release/*` as a separate live operator decision per merge.
+When writing or reviewing **operator shell scripts** — whether single-repo handoffs, fleet-wide batch update runners, or standalone automation — keep approval to at most one step: unprompted handoffs treat script launch as consent, while prompting runners ask once up front (never per repo or step) after input validation, script digest verification, and CLI version pinning succeed. Place the non-interactive pager and editor exports (`GIT_PAGER=cat`, `PAGER=cat`, `GH_PAGER=cat`, `GIT_EDITOR=true`, `EDITOR=true`, `VISUAL=true`, `GH_PROMPT_DISABLED=1`) in a dedicated `export` statement immediately below `set -euo pipefail` instead of prefixing individual `git` calls, pass `--no-pager` and `-m`/`-F`/`--no-edit` to `git`, supply `gh` parameters directly as flags, send verbose output to a log file, and run [`operator_script_check`](api-reference/operator-script-check.md) (`python -m agentteams.sandbox_handoff check`, see [Operator Script Helpers](cli-reference.md#operator-script-helpers)) prior to `@security` review. Continue enforcing sandbox-session rejection, TTY enforcement for prompts, quarantine of `WARN`, `REVIEW`, `FAIL`, and `ERROR` targets for manual inspection, and individual live sign-off before merging into `main` or `release/*`.
 
 ---
 
@@ -296,6 +296,7 @@ Use `--dry-run` first to review what would be pruned, and ensure version-control
 | `--dry-run` | Show what would change without writing |
 | `--check` | Read-only freshness check; exit 1 if any file is stale |
 | `--refresh-index` | Rebuild every surface's `references/memory-index.json` (frozen surfaces skipped) |
+| `--hydrate-local-db` | Rebuild `.agentteams/local.db`, the disposable SQLite search copy of the memory index |
 | `--query-index` | Query memory-index and print ranked matches |
 | `--query-k` | Limit result count for `--query-index` |
 | `--no-backup` | Skip backup creation |

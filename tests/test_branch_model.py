@@ -44,7 +44,12 @@ def test_absent_and_trunk_blocks_resolve_to_none():
 
 def test_integration_block_gets_defaults():
     assert bm.resolve({"git_workflow": {"branch_model": "integration"}}) == {
-        "branch_model": "integration", "integration_branch": "dev", "release_cadence": "milestone"}
+        "branch_model": "integration",
+        "integration_branch": "dev",
+        "release_cadence": "milestone",
+        "cloud_ci_policy": "main-release-only",
+        "local_ci_pre_push": "block",
+    }
 
 
 @pytest.mark.parametrize("block", [
@@ -54,6 +59,8 @@ def test_integration_block_gets_defaults():
     {"branch_model": "integration", "integration_branch": "-x"},
     {"branch_model": "integration", "integration_branch": "a..b"},
     {"branch_model": "integration", "release_cadence": "hourly"},
+    {"branch_model": "integration", "cloud_ci_policy": "always"},
+    {"branch_model": "integration", "local_ci_pre_push": "ignore"},
 ])
 def test_malformed_blocks_are_refused(block):
     with pytest.raises(ValueError):
@@ -65,7 +72,11 @@ def test_schema_declares_the_block_with_the_module_enums():
     block = schema["properties"]["git_workflow"]
     assert tuple(block["properties"]["branch_model"]["enum"]) == bm.MODELS
     assert tuple(block["properties"]["release_cadence"]["enum"]) == bm.CADENCES
+    assert tuple(block["properties"]["cloud_ci_policy"]["enum"]) == bm.CLOUD_CI_POLICIES
+    assert tuple(block["properties"]["local_ci_pre_push"]["enum"]) == bm.LOCAL_CI_PRE_PUSH_MODES
     assert block["properties"]["integration_branch"]["default"] == bm.DEFAULT_INTEGRATION_BRANCH
+    assert block["properties"]["cloud_ci_policy"]["default"] == bm.DEFAULT_CLOUD_CI_POLICY
+    assert block["properties"]["local_ci_pre_push"]["default"] == bm.DEFAULT_LOCAL_CI_PRE_PUSH
 
 
 # ---------------------------------------------------------------------------
@@ -242,11 +253,7 @@ def test_vulnscan_base_falls_back_to_the_integration_branch(repo, tmp_path, monk
 
 
 def test_this_repos_workflows_never_trigger_on_the_integration_branch():
-    """The model saves money only while no push to ``dev`` runs a workflow (integration-branch reference §5).
-
-    ``ci.yml`` may run on *pull requests* into ``dev``: only invited contributors' fork PRs and automation PRs
-    (vulnscan fixes) target it (operator decision 2026-11-04); the maintainer merges into ``dev`` locally.
-    """
+    """Under main-release-only policy, neither push nor pull_request in ci.yml triggers on ``dev``."""
     for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
         on = re.sub(r"(?m)^\s*#.*$", "", path.read_text(encoding="utf-8").split("\njobs:", 1)[0])
         assert "'**'" not in on and '"**"' not in on, f"{path.name}: a trigger matches every branch"
@@ -256,6 +263,9 @@ def test_this_repos_workflows_never_trigger_on_the_integration_branch():
                 f"{path.name}: push triggers on dev"
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8").split("\njobs:", 1)[0]
     assert re.search(r"pull_request:\s*\n\s*branches:\s*\[\s*main\b", ci), "ci.yml PR runs must be filtered"
+    pr_blk = re.search(r"(?ms)^  pull_request:\s*\n(.*?)(?=^  \S|\Z)", re.sub(r"(?m)^\s*#.*$", "", ci))
+    assert pr_blk and not re.search(r"(^\s*-\s*|[\[,]\s*)['\"]?dev['\"]?\s*($|[\],])", pr_blk.group(1), re.M), \
+        "ci.yml pull_request must not trigger on dev (main-release-only policy)"
 
 
 # --- row 675 (optional): warn when a release merge would delete the integration branch ----------------------

@@ -13,7 +13,8 @@ the front-matter merge, for every merged file. Each step is a no-op for files it
   (:func:`agentteams.user_regions.insert_missing_regions`).
 * Repo-root ``AGENTS.md``: a remaining unfenced Constitutional Rules list beside the fenced
   baseline is reported on every run
-  (:func:`agentteams.frameworks._agents_md_rules.duplicate_rules_notice`).
+  (:func:`agentteams.frameworks._agents_md_rules.duplicate_rules_notice`), and the template's SECTION MANIFEST
+  comment an older goose render left is dropped.
 * Codex custom agents (``*.toml``): a ``model`` / ``model_reasoning_effort`` the brief now sets differently from the
   file is reported, never written (the file's top-level keys are kept, as a Claude ``model:`` line is; bl48-55), and
   so is any top-level key agentteams never writes (a hand-added ``model_provider``, say): reported, not removed.
@@ -28,6 +29,7 @@ from pathlib import Path
 
 from agentteams.agent_runtime import CODEX_AGENT_KEYS
 from agentteams.frameworks._agents_md_rules import duplicate_rules_notice
+from agentteams.frameworks._agents_md_slim import strip_deployed_template_manifest
 from agentteams.frameworks.goose_recipe_merge import (reconcile_extensions, reconcile_sub_recipes,
                                                       repair_misplaced_sections, repair_stranded_markers)
 from agentteams.learned_blocks import carry_block_text
@@ -63,6 +65,7 @@ def post_merge_structural(rel_path: str, fresh: str, merged: str) -> tuple[str, 
     if rel_path.endswith(".toml") and "/" not in rel_path:  # a Codex custom agent, never ../config.toml
         return merged, notices + codex_runtime_key_drift(fresh, merged)
     if Path(rel_path).name == "AGENTS.md":
+        merged = strip_deployed_template_manifest(fresh, merged)
         notice = duplicate_rules_notice(fresh, merged)
         return merged, notices + ([notice] if notice else [])
     return merged, notices

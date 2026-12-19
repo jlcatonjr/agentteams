@@ -1,0 +1,8 @@
+{
+  "patch_id": "a824d86b70d0baa371a979fe729e5590a3259975",
+  "commit": "6c8b463a9024791182a1c8facf17eba28ead005b",
+  "subject": "feat(cli,doctor): add --all-surfaces multi-surface --update and surface version drift checks",
+  "impact": "1 modules added, 7 symbols added, 1 cli added",
+  "note": "Additive CLI flag --all-surfaces and new switch module agentteams/cli/all_surfaces_switch.py documented in docs_src/cli-reference.md, docs_src/api-reference/cli.md, and agentteams.1; advisory-only drift warnings and --doctor section.",
+  "recorded_at": "2026-12-15T20:05:29Z"
+}

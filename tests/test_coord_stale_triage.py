@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from agentteams import _coord_runtime, _coord_stale_triage, _coord_threads
+from agentteams._coord_backend import MaildirBackend
 
 _NOW = 1_800_000_000.0
 _STALE_SECONDS = 10800.0
@@ -33,7 +34,7 @@ def _init_git_repo(repo_dir: Path) -> None:
 
 
 def _write_envelope(bus_dir: Path, team: str, bucket: str, env: dict[str, Any]) -> Path:
-    bdir = bus_dir / team / bucket
+    bdir = MaildirBackend.bucket_dir(bus_dir, team, bucket)
     bdir.mkdir(parents=True, exist_ok=True)
     path = bdir / f"{env['id']}.json"
     path.write_text(json.dumps(env, indent=2) + "\n", encoding="utf-8")

@@ -11,10 +11,12 @@ sub-protocol.
 python -m agentteams.sandbox_handoff detect [--json]
 python -m agentteams.sandbox_handoff write SPEC.json [--root DIR] [--week YYYY-Www] [--overwrite] [--json]
 python -m agentteams.sandbox_handoff status SCRIPT_OR_LOG [--json]
+python -m agentteams.sandbox_handoff check PATH [PATH ...]
 ```
 
 `write` prints the script path, the log path, the script's SHA-256 and the complete command. `status` exits 0
-only when the handoff reports `ok`.
+only when the handoff reports `ok`. `check` delegates to [`operator_script_check`](operator-script-check.md) to verify
+any generated or hand-authored operator script before `@security` review.
 
 ## The spec
 
@@ -33,6 +35,9 @@ A JSON object with these keys. Any other key is refused, and so is a boolean fie
 
 **Refused:**
 
+- an `a && b` list that another command follows in the same step (`ignored_checks(run)` finds these). Bash ignores its
+  failure under `set -e`, so the script would carry on. Give it its own step, add `|| exit 1`, or use `if`.
+  Lists nested in `if`, a loop, `case`, `{ }`, a function or parentheses are not examined;
 - a spec whose commands or `touches` name a trust root or capability grant: a governance root (the
   `cli/governance_targets` stems), another surface's constitution (`AGENTS.md`, `AGENTS.override.md`,
   `.goosehints`, `CLAUDE.local.md`, `.github/instructions/`), or a capability grant or signing material
@@ -57,10 +62,12 @@ globs such as `AGENTS.m?`, or a symlink that already points at a trust root.
 The script:
 
 - starts with a header the operator reads before anything else;
-- sets `set -euo pipefail`, uses an absolute `cd`, and checks that each required tool is present;
+- sets `set -euo pipefail`, immediately followed by the standalone export line `export GIT_PAGER=cat PAGER=cat GH_PAGER=cat GIT_EDITOR=true EDITOR=true VISUAL=true GH_PROMPT_DISABLED=1`, uses an absolute `cd`, and checks that each required tool is present;
 - echoes every command before running it, and runs the `verify` commands after the steps;
 - exits 64 when a sandbox marker (`SANDBOX_RUNTIME`, `CODEX_SANDBOX`) is set, unless
   `AGENTTEAMS_HANDOFF_ALLOW_SANDBOX=1`.
+
+Generated handoff scripts and hand-authored operator scripts can both be verified statically with [`operator_script_check`](operator-script-check.md) (`python -m agentteams.sandbox_handoff check`).
 
 Output is appended to `<slug>.handoff.log`, together with the script's own SHA-256 and a final
 `HANDOFF-RESULT: ok` or `HANDOFF-RESULT: failed rc=<n> step=<k>` line.

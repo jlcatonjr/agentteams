@@ -1,0 +1,153 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "local-ci-receipt.schema.json",
+  "title": "Local CI Attestation Receipt",
+  "description": "SHA- and config-bound local-self-attested execution receipt written by agentteams --local-ci under ~/.local/state/agentteams/local-ci/<repo-id>/<commit-sha>.json. Never replaces GitHub Actions app-backed required checks on main.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "trust_level",
+    "repo_id",
+    "commit_sha",
+    "tree_sha",
+    "config_sha256",
+    "config_source",
+    "clean_tree",
+    "environment_mode",
+    "host_os",
+    "host_arch",
+    "python_version",
+    "started_at_utc",
+    "finished_at_utc",
+    "overall_status",
+    "checks"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "trust_level": {
+      "type": "string",
+      "const": "local-self-attested",
+      "description": "Explicit trust classification: local operational attestation only, never equivalent to cloud-hosted required checks on main."
+    },
+    "repo_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{4,128}$",
+      "description": "Deterministic worktree-invariant repository identifier shared across all worktrees of the same repo."
+    },
+    "commit_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "tree_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "config_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "SHA-256 hex digest of the exact local-CI configuration bytes executed."
+    },
+    "config_source": {
+      "type": "string",
+      "enum": ["operator-config", "origin-default", "explicit-trust-override"],
+      "description": "Trust anchor that authorized the executed configuration."
+    },
+    "clean_tree": {
+      "type": "boolean",
+      "description": "True only when the source checkout had no tracked or untracked modifications relative to the target commit; --verify-local-ci requires true."
+    },
+    "environment_mode": {
+      "type": "string",
+      "const": "scrubbed-clone",
+      "description": "Execution isolation mode (hardened local clone with scrubbed child environment)."
+    },
+    "host_os": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "host_arch": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "python_version": {
+      "type": "string",
+      "pattern": "^3\\.[0-9]+\\.[0-9]+.*$"
+    },
+    "started_at_utc": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "finished_at_utc": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "overall_status": {
+      "type": "string",
+      "enum": ["pass", "fail"]
+    },
+    "container_leg": {
+      "type": "string",
+      "enum": ["not_configured", "ran", "skipped-no-runtime", "failed"],
+      "description": "Optional status of the unprivileged Linux container leg."
+    },
+    "checks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "argv",
+          "required",
+          "exit_code",
+          "status",
+          "duration_s",
+          "log_sha256"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+          },
+          "argv": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["pass", "fail", "skipped"]
+          },
+          "duration_s": {
+            "type": "number",
+            "minimum": 0
+          },
+          "log_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "skipped_reason": {
+            "type": ["string", "null"],
+            "maxLength": 256
+          }
+        }
+      }
+    }
+  }
+}

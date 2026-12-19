@@ -5,7 +5,7 @@ description: Comprehensive enumeration of all AgentTeams capabilities, organized
 
 # AgentTeams — Feature Inventory
 
-**Version baseline:** 1.6.4 · **counts last reconciled by hand:** 2026-07-29
+**Version baseline:** 1.7.0.dev0 · **counts last reconciled by hand:** 2026-07-29
 
 Features below are grouped by capability area. This inventory may include capabilities currently present on
 `main` that are not yet part of a tagged release. Release-specific availability should be verified against
@@ -256,7 +256,7 @@ Workflows are step sequences embedded in the generated Orchestrator agent. Every
 117. **`--interop-from` Flag** — Run the CAI interop pipeline against an existing team
 118. **`bridge` Module** — Lightweight runtime compatibility bridge; generate bridge artifacts without regenerating sources (targets include `goose` — writes fenced `AGENTS.md` / `.goosehints` / `.goose/README.md` pointers)
 119. **`--bridge-from` Flag** — Generate bridge artifacts from a source canonical team
-120. **Runtime Handoff Manifest** — `references/runtime-handoffs.json`; emitted when handoffs are extracted from non-VS Code adapters, consumed by bridge layers and external tooling
+120. **Runtime Handoff Manifest** — `references/runtime-handoffs.json`; emitted for `agents-md`, `grok` and `wasm`, read back by interop. `--update` deletes the unmodified copy of a `claude`, `copilot-cli` or `antigravity` team, which no longer gets one, once the run's backup holds a verified copy
 
 ---
 

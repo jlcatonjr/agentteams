@@ -38,7 +38,7 @@ details are in `SECURITY.md`.
 | `vX.Y.Z`, `vX.Y.Z-rc.N` | One exact release, signed by Jim, never moved; what you install and pin | Jim only |
 | Your work branch (`feat/…`, `fix/…`, `docs/…`, `chore/…`) | One change, deleted after merge | Its author |
 
-Today `main` and `release/1.6` are at `v1.6.4`, and `dev` is `1.7.0.dev0`. The older lines' latest tags are `v1.5.6`, `v1.4.5`, `v1.3.3`, `v1.2.2`, `v1.1.4` and `v1.0.7`.
+Today `release/1.6` is at `v1.6.4`, `main` was last advanced from `dev` (#775), and `dev` is `1.7.0.dev0`. The older lines' latest tags are `v1.5.6`, `v1.4.5`, `v1.3.3`, `v1.2.2`, `v1.1.4` and `v1.0.7`.
 
 The name `release/<X.Y>` is reserved for maintained lines. Never create a `release/*` branch, locally or on GitHub.
 

@@ -12,6 +12,9 @@ Security invariants:
   ``encryption`` block (``ciphertext_b64`` + matching ``ciphertext_sha256``); a non-empty ``body``
   is refused and ``subject`` is stored as ``[encrypted]`` (mirrors ``_coord_bus.enqueue_message``).
   :func:`redact_encrypted_receipt` redacts ``subject`` and ``body`` for terminal archive receipts.
+- Protocol v2 (1.6.x): v2 routing columns, state ``dlq``, ``enc_version`` 1 and 2, and
+  :func:`nack_bus_db` / :func:`renew_lease_bus_db` / :func:`expire_bus_db` with the Maildir
+  semantics of ``_coord_bus``. A 1.5.x database is migrated in place, in one transaction.
 - :func:`purge_done_bus_db` deletes ``done`` rows older than a retention period.
 - REVISE (b): :func:`drain_maildir_to_bus_db` imports ``v1.4.x`` Maildir ``new/*.json``
   envelopes into ``bus.db`` for mixed-version host compatibility; a colliding message id or an
@@ -24,19 +27,49 @@ from __future__ import annotations
 import base64
 import binascii
 import contextlib
+import datetime as _dt
 import hashlib
 import json
 import logging
 import os
 import sqlite3
+import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, Mapping
 
+from agentteams._coord_bus import (
+    _V2_ROUTING_FIELDS,
+    MAX_LEASE_SECONDS,
+    MAX_NACK_DELAY_SECONDS,
+    MAX_NACK_REASON_CHARS,
+    MESSAGE_TYPES,
+    MIN_LEASE_SECONDS,
+    PRIORITIES,
+    _format_utc_iso,
+    _parse_utc_iso,
+    _validate_artifacts,
+    _validate_msg_id,
+)
+
+from agentteams import _coord_notify
+from agentteams._bus_db_rows import _row_to_envelope, lock_owned_claim
+from agentteams._bus_db_schema import (
+    _BUS_ALLOWED_OBJECTS,
+    BUS_STATES,
+    ENVELOPE_KEY_COLUMNS,
+    SCHEMA_VERSION,
+    SchemaMigrationError,
+    _bus_setup,
+)
+from agentteams._coord_backend import ExclusiveProfileError, is_exclusive_profile
+from agentteams._coord_identity import is_routable_sender, validate_instance_id
 from agentteams._coord_team_discovery import validate_team_slug
 from agentteams._local_db import (
     UnsafeDatabasePathError,
+    _require_posix,
+    _verify_parent,
     secure_connect,
     secure_connect_readonly,
     table_exists,
@@ -46,111 +79,27 @@ DEFAULT_BUS_DB_REL = Path(".agentteams") / "bus.db"
 DEFAULT_NOTIFY_DIR_REL = Path(".agentteams") / "notify"
 DEFAULT_DONE_RETENTION_SECONDS = 7 * 24 * 3600
 ENCRYPTED_SUBJECT = "[encrypted]"
+#: ``encryption.enc_version`` values accepted (``_coord_crypto``: 1 = v1 AAD, 2 = v2 routing-field AAD).
+ENC_VERSIONS: tuple[int, ...] = (1, 2)
 
 _LOG = logging.getLogger(__name__)
-
-_TABLE_SQL = """
-CREATE TABLE IF NOT EXISTS bus_messages (
-    id TEXT PRIMARY KEY,
-    ts TEXT NOT NULL,
-    sender TEXT NOT NULL,
-    recipient TEXT NOT NULL,
-    subject TEXT NOT NULL,
-    body TEXT NOT NULL,
-    handoff_id TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'open',
-    directive_id TEXT NOT NULL DEFAULT '',
-    idempotency_key TEXT,
-    encryption_json TEXT,
-    state TEXT NOT NULL DEFAULT 'new',
-    attempt INTEGER NOT NULL DEFAULT 0,
-    lease_expires_at REAL,
-    created_at REAL NOT NULL,
-    updated_at REAL NOT NULL
-);
-"""
-
-# F6: an idempotency key is unique per (sender, recipient), never table-wide, so one sender
-# cannot pre-claim a key and silently suppress another team's message.
-_INDEX_STATEMENTS = (
-    "CREATE INDEX IF NOT EXISTS idx_bus_recipient_state ON bus_messages (recipient, state, created_at)",
-    "CREATE UNIQUE INDEX IF NOT EXISTS idx_bus_idem_scope ON bus_messages (sender, recipient, idempotency_key)",
-)
-
-_BUS_ALLOWED_OBJECTS = {"bus_messages": "table", "idx_bus_recipient_state": "index", "idx_bus_idem_scope": "index"}
-
-_BUS_COLUMNS = (
-    "id", "ts", "sender", "recipient", "subject", "body", "handoff_id", "status", "directive_id",
-    "idempotency_key", "encryption_json", "state", "attempt", "lease_expires_at", "created_at", "updated_at",
-)
-
 
 class BusMessageIdConflict(ValueError):
     """A message ``id`` already exists in ``bus.db`` outside the caller's idempotency scope."""
 
 
-class SchemaMigrationError(ValueError):
-    """An existing ``bus.db`` schema cannot be recognised or migrated safely."""
+class BusMessageNotClaimed(FileNotFoundError):
+    """No ``cur`` message with that id belongs to the team (the Maildir backend's ``FileNotFoundError``)."""
 
 
 class InvalidEnvelopeError(ValueError):
     """An envelope failed a fail-closed content rule (for example plaintext under ``encryption``)."""
 
 
-def _quote_ident(name: str) -> str:
-    return '"' + str(name).replace('"', '""') + '"'
-
-
-def _old_global_idem_unique(conn: sqlite3.Connection) -> bool:
-    for idx in conn.execute("PRAGMA index_list(bus_messages)").fetchall():
-        if not int(idx["unique"]):
-            continue
-        cols = [c["name"] for c in conn.execute(f"PRAGMA index_info({_quote_ident(idx['name'])})").fetchall()]
-        if cols == ["idempotency_key"]:
-            return True
-    return False
-
-
-def _migrate_idem_scope(conn: sqlite3.Connection) -> None:
-    """Rebuild a pre-hardening ``bus_messages`` whose ``idempotency_key`` was unique table-wide.
-
-    Runs inside the caller's ``BEGIN IMMEDIATE`` transaction. The old constraint is strictly
-    stronger than the new one, so every existing row fits the new scoped index.
-    """
-    present = {r["name"] for r in conn.execute("PRAGMA table_info(bus_messages)").fetchall()}
-    missing = [c for c in _BUS_COLUMNS if c not in present]
-    if missing:
-        raise SchemaMigrationError(f"cannot migrate bus_messages: missing columns {missing}")
-    cols = ", ".join(_BUS_COLUMNS)
-    conn.execute("DROP INDEX IF EXISTS idx_bus_recipient_state")
-    conn.execute("DROP INDEX IF EXISTS idx_bus_idem_scope")
-    conn.execute("ALTER TABLE bus_messages RENAME TO bus_messages_pre_idem_scope")
-    conn.execute(_TABLE_SQL)
-    conn.execute(f"INSERT INTO bus_messages ({cols}) SELECT {cols} FROM bus_messages_pre_idem_scope")
-    conn.execute("DROP TABLE bus_messages_pre_idem_scope")
-
-
-def _bus_setup(conn: sqlite3.Connection) -> None:
-    """Create the table, then re-check for the old schema, migrate and index in one transaction."""
-    conn.executescript(_TABLE_SQL)
-    conn.execute("BEGIN IMMEDIATE")
-    committed = False
-    migrated = False
-    try:
-        if _old_global_idem_unique(conn):  # re-checked under the write lock
-            _migrate_idem_scope(conn)
-            migrated = True
-        for stmt in _INDEX_STATEMENTS:
-            conn.execute(stmt)
-        conn.execute("COMMIT")
-        committed = True
-    finally:
-        if not committed:
-            # A failing ROLLBACK must not replace the exception that caused it.
-            with contextlib.suppress(sqlite3.Error):
-                conn.execute("ROLLBACK")
-    if migrated:
-        _LOG.warning("bus.db: migrated idempotency_key uniqueness to (sender, recipient, idempotency_key)")
+def _refuse_exclusive() -> None:
+    """C8: the ``exclusive`` privilege profile gets no ``bus.db``, whichever caller opens it."""
+    if is_exclusive_profile():
+        raise ExclusiveProfileError("bus.db is disabled under privilege_profile 'exclusive' (C8, fail-closed)")
 
 
 @contextlib.contextmanager
@@ -164,9 +113,11 @@ def open_bus_db(db_path: Path) -> Iterator[sqlite3.Connection]:
         A context manager yielding a connection; commits on normal exit and always closes.
 
     Raises:
+        ExclusiveProfileError: Under the ``exclusive`` privilege profile (C8), before any file is touched.
         UnsafeDatabasePathError: If any fail-closed path, owner, mode or schema check fails.
         sqlite3.Error: If SQLite rejects the database.
     """
+    _refuse_exclusive()
     conn = secure_connect(db_path, setup=_bus_setup, allowed_objects=_BUS_ALLOWED_OBJECTS)
     try:
         yield conn
@@ -188,9 +139,11 @@ def open_bus_db_readonly(db_path: Path) -> Iterator[sqlite3.Connection | None]:
         A context manager yielding a read-only connection or ``None``.
 
     Raises:
+        ExclusiveProfileError: Under the ``exclusive`` privilege profile (C8).
         UnsafeDatabasePathError: If any fail-closed path, owner, mode or schema check fails.
         sqlite3.Error: If SQLite rejects the database.
     """
+    _refuse_exclusive()
     conn = secure_connect_readonly(db_path, allowed_objects=_BUS_ALLOWED_OBJECTS)
     try:
         yield conn
@@ -205,64 +158,137 @@ def write_notify_watermark(
     team: str,
     pending: int,
     seq: int,
-    latest_id: str = "",
 ) -> Path:
-    """Atomically write 1-line JSON watermark ``<notify_dir>/<team>.json`` for ``<1 ms`` hooks."""
-    clean_team = validate_team_slug(team, "team")
-    if notify_dir.is_symlink():
-        raise ValueError(f"refusing symlink notify_dir: {notify_dir}")
-    notify_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if os.name == "posix":
-        os.chmod(notify_dir, 0o700)
-    target = notify_dir / f"{clean_team}.json"
+    """Atomically write the 1-line JSON watermark ``<notify_dir>/<team>.json`` for ``<1 ms`` hooks.
+
+    *notify_dir* and every ancestor up to ``$HOME`` are checked (C3) before anything is created,
+    the folder is made ``0o700``, and the temp file is created ``O_CREAT | O_EXCL | O_NOFOLLOW``
+    at ``0o600``, so a planted symlink or file at its name is refused, never followed.
+
+    Args:
+        notify_dir: Watermark folder.
+        team: Team slug (the file name).
+        pending: Pending ``new`` message count.
+        seq: Refresh counter (see :func:`agentteams._coord_notify.refresh_watermark`).
+
+    The line is ``{"pending":N,"seq":N}`` with exactly that key order and no
+    spaces: the generated hook guards (``agentteams/frameworks/_coord_hook_emit.py``) match it with
+    ``grep``/``sed``. Counts only, never a message id or subject (C2).
+
+    Returns:
+        The watermark path.
+
+    Raises:
+        UnsafeDatabasePathError: If the platform is not POSIX, or *notify_dir* or an ancestor fails C3.
+        ValueError: If *team* is invalid, or the watermark or its temp name is already taken.
+        OSError: If the file cannot be written.
+    """
+    line = json.dumps({"pending": int(pending), "seq": int(seq)}, separators=(",", ":")) + "\n"
+    return write_notify_file(notify_dir, f"{validate_team_slug(team, 'team')}.json", line)
+
+
+def write_notify_file(notify_dir: Path, name: str, text: str) -> Path:
+    """Atomically write *text* to ``<notify_dir>/<name>``: the one hardened writer for the notify folder.
+
+    Used for the watermark and for the hook's ``<team>.hook-seen`` stamp. *notify_dir* and every
+    ancestor up to ``$HOME`` are checked (C3) before anything is created, the folder is made
+    ``0o700``, and the temp file is created ``O_CREAT | O_EXCL | O_NOFOLLOW`` at ``0o600``, so a
+    planted symlink or file at its name is refused, never followed.
+
+    Args:
+        notify_dir: The notify folder.
+        name: Plain file name (no folder part, no leading dot).
+        text: File content.
+
+    Returns:
+        The written path.
+
+    Raises:
+        UnsafeDatabasePathError: If the platform is not POSIX, or *notify_dir* or an ancestor fails C3.
+        ValueError: If *name* is not a plain file name, or the target or its temp name is a symlink or taken.
+        OSError: If the file cannot be written.
+    """
+    _require_posix()  # C9: refuse, never write a notify file without its 0o600 / 0o700 modes
+    if not name or name.startswith(".") or os.sep in name or (os.altsep and os.altsep in name):
+        raise ValueError(f"notify file name must be a plain file name: {name!r}")
+    notify_dir = Path(os.path.abspath(notify_dir))
+    _verify_parent(notify_dir, create=True)  # C3 ancestor walk, no symlink, owned, 0o700
+    target = notify_dir / name
     if target.is_symlink():
-        raise ValueError(f"refusing symlink watermark: {target}")
-    line = json.dumps({"pending": int(pending), "seq": int(seq), "latest_id": latest_id}, separators=(",", ":")) + "\n"
-    tmp = target.with_name(f".{target.name}.tmp.{os.getpid()}")
-    tmp.write_text(line, encoding="utf-8")
-    if os.name == "posix":
-        os.chmod(tmp, 0o600)
+        raise ValueError(f"refusing symlink notify file: {target}")
+    # pid + thread id: two threads of one process never race for the same temp name.
+    tmp = target.with_name(f".{target.name}.tmp.{os.getpid()}.{threading.get_ident()}")
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    except FileExistsError as exc:  # never unlink it: it may be someone else's symlink
+        raise ValueError(f"refusing pre-existing notify temp file: {tmp}") from exc
+    try:
+        os.write(fd, text.encode("utf-8"))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
     os.replace(tmp, target)
     return target
 
 
 def _refresh_watermark(conn: sqlite3.Connection, notify_dir: Path | None, team: str) -> None:
+    """Commit *conn*, then rewrite *team*'s watermark from the committed rows.
+
+    The commit comes first so a hook that wakes on the watermark never finds a message that a
+    rolled-back transaction removed again. Call it once, after the last write of the operation. The
+    lock, the growing ``seq`` and the failure handling are the Maildir ones, in ``_coord_notify``.
+    When ``bus.db`` is the primary store (``bus-db``, not selectable until PR-5c) and *notify_dir*
+    is a bus's ``.notify`` folder, the count also takes in that bus's Maildir ``new/`` (distinct
+    ids), so both stores write one combined count. A ``dual`` mirror counts its own rows, as before.
+    """
     if notify_dir is None:
         return
-    row = conn.execute(
-        "SELECT COUNT(*) AS cnt, MAX(rowid) AS seq FROM bus_messages WHERE recipient = ? AND state = 'new'",
-        (team,),
-    ).fetchone()
-    latest = conn.execute(
-        "SELECT id FROM bus_messages WHERE recipient = ? AND state = 'new' ORDER BY created_at DESC LIMIT 1",
-        (team,),
-    ).fetchone()
-    write_notify_watermark(
-        notify_dir,
-        team=team,
-        pending=int(row["cnt"] or 0),
-        seq=int(row["seq"] or 0),
-        latest_id=str(latest["id"]) if latest else "",
-    )
+    if conn.in_transaction:
+        conn.commit()
+    from agentteams._coord_backend import bus_db_primary_selected
+
+    bus_dir = _coord_notify.bus_dir_of(notify_dir) if bus_db_primary_selected() else None
+
+    def pending() -> int:
+        sql = "SELECT id FROM bus_messages WHERE recipient = ? AND state = 'new'"
+        ids = {str(r[0]) for r in conn.execute(sql, (team,)).fetchall()}
+        return len(ids | _coord_notify.maildir_pending_ids(bus_dir, team)) if bus_dir is not None else len(ids)
+
+    _coord_notify.refresh_counted_quietly(notify_dir, team, pending)
 
 
-def validate_encrypted_envelope(encryption: Any, body: str) -> None:
+def validate_encrypted_envelope(
+    encryption: Any,
+    body: str,
+    *,
+    routing: Mapping[str, Any] | None = None,
+) -> int:
     """Fail closed unless *encryption* carries verifiable ciphertext and *body* holds no plaintext.
+
+    Accepts ``enc_version`` 1 (v1 AAD) and 2 (v2 AAD, which also binds the routing fields
+    ``correlation_id``, ``in_reply_to``, ``message_type``, ``priority`` and ``expires_at``; see
+    :func:`agentteams._coord_crypto.canonical_header_bytes`). A block without ``enc_version``
+    is v1, as in ``_coord_crypto``.
 
     Args:
         encryption: The envelope's ``encryption`` block.
         body: The envelope body; must be empty (ciphertext lives in ``encryption``).
+        routing: Optional envelope fields. A v1 block whose envelope sets any v2 routing field is
+            refused: those fields would travel outside the AAD, unauthenticated.
 
     Returns:
-        None.
+        The block's ``enc_version`` (1 or 2).
 
     Raises:
-        InvalidEnvelopeError: If the block is not a dict, ``ciphertext_b64`` is missing or not
-            strict base64, ``ciphertext_sha256`` does not match the decoded bytes, or *body*
-            is non-empty.
+        InvalidEnvelopeError: If the block is not a dict, ``enc_version`` is not 1 or 2,
+            ``ciphertext_b64`` is missing or not strict base64, ``ciphertext_sha256`` does not
+            match the decoded bytes, *body* is non-empty, or a v1 block carries v2 routing fields.
     """
     if not isinstance(encryption, dict):
         raise InvalidEnvelopeError("encryption block must be a JSON object")
+    raw_ver = encryption.get("enc_version", 1)
+    if not _is_enc_version(raw_ver):
+        raise InvalidEnvelopeError(f"unsupported enc_version {raw_ver!r}; expected 1 or 2")
     ct_b64 = encryption.get("ciphertext_b64")
     ct_sha = encryption.get("ciphertext_sha256")
     if not isinstance(ct_b64, str) or not ct_b64 or not isinstance(ct_sha, str):
@@ -275,6 +301,129 @@ def validate_encrypted_envelope(encryption: Any, body: str) -> None:
         raise InvalidEnvelopeError("ciphertext_sha256 does not match ciphertext_b64")
     if body:
         raise InvalidEnvelopeError("encrypted envelope must not carry a body; ciphertext belongs in encryption")
+    if raw_ver == 1 and routing is not None and any(routing.get(f) for f in _V2_ROUTING_FIELDS):
+        raise InvalidEnvelopeError("enc_version 1 does not authenticate v2 routing fields; expected enc_version 2")
+    return int(raw_ver)
+
+
+def _is_enc_version(value: Any) -> bool:
+    """True only for an ``int`` (never ``bool`` or ``float``) in :data:`ENC_VERSIONS`."""
+    return isinstance(value, int) and not isinstance(value, bool) and value in ENC_VERSIONS
+
+
+def _verbatim_enum(value: Any, label: str, allowed: tuple[str, ...], *, verbatim: bool) -> str:
+    """Return *value* stripped, or refuse one that needs stripping when it is AAD-bound (*verbatim*)."""
+    raw = str(value or "")
+    clean = raw.strip()
+    if verbatim and raw != clean:
+        raise InvalidEnvelopeError(f"{label} {raw!r} is AAD-bound and must be stored verbatim")
+    if clean and clean not in allowed:
+        raise InvalidEnvelopeError(f"invalid {label} {clean!r}")
+    return clean
+
+
+def _canon_ts(value: Any, label: str, *, verbatim: bool) -> str | None:
+    """Return *value* as canonical ``YYYY-MM-DDTHH:MM:SSZ`` (``None`` when empty).
+
+    *verbatim* (an AAD-bound field of an encrypted envelope) refuses a value that is not
+    already canonical, since rewriting it would break decryption.
+    """
+    full = str(value or "")
+    raw = full.strip()
+    if not raw:
+        return None
+    canon = _format_utc_iso(_parse_utc_iso(raw, label))
+    if verbatim and canon != full:  # compare the unstripped value: the AAD binds it as sent
+        raise InvalidEnvelopeError(f"{label} {full!r} is AAD-bound and not canonical ({canon!r})")
+    return canon
+
+
+def _prepare_row(
+    *,
+    recipient: str,
+    sender: str,
+    subject: str,
+    body: str,
+    msg_id: str | None,
+    encryption: dict[str, Any] | None,
+    enc_version: Any,
+    v2: dict[str, Any],
+    handoff_id: str,
+    status: str,
+    directive_id: str,
+    idempotency_key: str | None,
+) -> dict[str, Any]:
+    """Validate an envelope and return its ``bus_messages`` column values (``InvalidEnvelopeError`` on failure)."""
+    try:
+        clean_to = validate_team_slug(recipient, "recipient")
+        clean_from = validate_team_slug(sender, "sender")
+        enc_ver = 0
+        if encryption is not None:
+            enc_ver = validate_encrypted_envelope(encryption, body, routing=v2)
+            if enc_version is not None and not _is_enc_version(enc_version):
+                raise InvalidEnvelopeError(f"unsupported envelope enc_version {enc_version!r}; expected 1 or 2")
+            if enc_version is not None and enc_version != enc_ver:
+                raise InvalidEnvelopeError(f"envelope enc_version {enc_version!r} != encryption block {enc_ver}")
+            # The AAD binds id and ts: a generated value could never decrypt.
+            if not msg_id or not str(v2.get("ts") or ""):
+                raise InvalidEnvelopeError("encrypted envelope must carry its AAD-bound id and ts")
+            subject, body = ENCRYPTED_SUBJECT, ""
+        bound = encryption is not None
+        mtype = _verbatim_enum(v2.get("message_type"), "message_type", MESSAGE_TYPES, verbatim=bound)
+        prio = _verbatim_enum(v2.get("priority"), "priority", PRIORITIES, verbatim=bound)
+        if bound:  # _validate_msg_id strips; an AAD-bound id must already be exact
+            for label, val in (("id", msg_id), ("correlation_id", v2.get("correlation_id")),
+                               ("in_reply_to", v2.get("in_reply_to"))):
+                if str(val or "") != str(val or "").strip():
+                    raise InvalidEnvelopeError(f"{label} {val!r} is AAD-bound and must be stored verbatim")
+        artifacts = _validate_artifacts(v2.get("artifacts") or None)
+        now = time.time()
+        row: dict[str, Any] = {
+            "id": _validate_msg_id(msg_id) if msg_id else f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(now))}-{uuid.uuid4().hex[:8]}",
+            "ts": str(v2.get("ts") or "") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+            "sender": clean_from, "recipient": clean_to, "subject": subject, "body": body,
+            "handoff_id": handoff_id, "status": status, "directive_id": directive_id,
+            "idempotency_key": idempotency_key.strip() if isinstance(idempotency_key, str) and idempotency_key.strip() else None,
+            "encryption_json": json.dumps(encryption) if encryption is not None else None,
+            "state": "new", "attempt": 0, "created_at": now, "updated_at": now,
+            "correlation_id": _validate_msg_id(v2["correlation_id"]) if str(v2.get("correlation_id") or "").strip() else "",
+            "in_reply_to": _validate_msg_id(v2["in_reply_to"]) if str(v2.get("in_reply_to") or "").strip() else "",
+            "message_type": mtype, "priority": prio,
+            "expires_at": _canon_ts(v2.get("expires_at"), "expires_at", verbatim=encryption is not None),
+            "not_before": _canon_ts(v2.get("not_before"), "not_before", verbatim=False),
+            "is_ack_reply": 1 if v2.get("is_ack_reply") is True else 0,
+            "artifacts": json.dumps(artifacts) if artifacts else None,
+            "enc_version": enc_ver,
+            "to_agent": validate_team_slug(v2["to_agent"], "to_agent") if str(v2.get("to_agent") or "").strip() else "",
+            "from_agent": validate_team_slug(v2["from_agent"], "from_agent") if str(v2.get("from_agent") or "").strip() else "",
+            **{k: validate_instance_id(str(v2[k]), k) if str(v2.get(k) or "").strip() else ""
+               for k in ("to_instance", "from_instance")},
+        }
+    except InvalidEnvelopeError:
+        raise
+    except ValueError as exc:
+        raise InvalidEnvelopeError(str(exc)) from exc
+    return row
+
+
+def _insert_row(conn: sqlite3.Connection, row: dict[str, Any]) -> dict[str, Any]:
+    """Insert a prepared row on *conn*, deduplicating on ``(sender, recipient, idempotency_key)``."""
+    base = {"to": row["recipient"], "from": row["sender"]}
+    if row["idempotency_key"] is not None:
+        existing = conn.execute(
+            "SELECT id FROM bus_messages WHERE sender = ? AND recipient = ? AND idempotency_key = ?",
+            (row["sender"], row["recipient"], row["idempotency_key"]),
+        ).fetchone()
+        if existing is not None:
+            return {"id": existing["id"], "deduplicated": True, **base}
+    if conn.execute("SELECT 1 FROM bus_messages WHERE id = ?", (row["id"],)).fetchone() is not None:
+        raise BusMessageIdConflict(f"message id {row['id']!r} already exists in bus.db")
+    cols = list(row)
+    conn.execute(
+        f"INSERT INTO bus_messages ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})",
+        tuple(row[c] for c in cols),
+    )
+    return {"id": row["id"], "deduplicated": False, **base}
 
 
 def enqueue_bus_db(
@@ -291,12 +440,26 @@ def enqueue_bus_db(
     encryption: dict[str, Any] | None = None,
     msg_id: str | None = None,
     notify_dir: Path | None = None,
+    correlation_id: str = "",
+    in_reply_to: str = "",
+    message_type: str = "",
+    priority: str = "",
+    expires_at: str = "",
+    not_before: str = "",
+    is_ack_reply: bool = False,
+    artifacts: list[dict[str, str]] | None = None,
+    to_agent: str = "",
+    from_agent: str = "",
+    to_instance: str = "",
+    from_instance: str = "",
+    enc_version: int | None = None,
+    ts: str = "",
 ) -> dict[str, Any]:
-    """Enqueue a cross-repo envelope into ``bus.db``.
+    """Enqueue a cross-repo envelope (Protocol v2 fields included) into ``bus.db``.
 
     Deduplicates on ``(sender, recipient, idempotency_key)``. When *encryption* is given the
     envelope is validated by :func:`validate_encrypted_envelope` and ``subject`` is stored as
-    :data:`ENCRYPTED_SUBJECT`.
+    :data:`ENCRYPTED_SUBJECT`; the AAD-bound routing fields are stored verbatim.
 
     Args:
         db_path: Path to ``bus.db``.
@@ -308,52 +471,56 @@ def enqueue_bus_db(
         status: Envelope status.
         directive_id: Optional directive id.
         idempotency_key: Optional key, scoped to ``(sender, recipient)``.
-        encryption: Optional PQ-HPKE block.
-        msg_id: Optional explicit message id.
+        encryption: Optional PQ-HPKE block (``enc_version`` 1 or 2).
+        msg_id: Optional explicit message id (Maildir id rules).
         notify_dir: Optional watermark directory.
+        correlation_id: Optional v2 conversation id.
+        in_reply_to: Optional id of the message this one answers.
+        message_type: Optional v2 type (``_coord_bus.MESSAGE_TYPES``).
+        priority: Optional v2 priority (``_coord_bus.PRIORITIES``).
+        expires_at: Optional ISO-8601 UTC TTL; past it the message is dead-lettered.
+        not_before: Optional ISO-8601 UTC time before which the message is not claimable.
+        is_ack_reply: Marks an automatic completion reply (never answered or bounced).
+        artifacts: Optional ``[{"path": "~/...", "sha256": ...}]`` pointers.
+        to_agent: Optional recipient agent slug.
+        from_agent: Optional sender agent slug.
+        to_instance: Optional recipient instance id.
+        from_instance: Optional sender instance id.
+        enc_version: Optional envelope ``enc_version``; must match the encryption block.
+        ts: Optional original envelope timestamp (kept verbatim: it is AAD-bound).
 
     Returns:
         ``{"id", "deduplicated", "to", "from"}``.
 
     Raises:
         ValueError: If a team slug is invalid.
-        InvalidEnvelopeError: If an encrypted envelope fails validation.
+        InvalidEnvelopeError: If any field, or an encrypted envelope, fails validation.
         BusMessageIdConflict: If *msg_id* already exists outside this idempotency scope.
         UnsafeDatabasePathError: If a fail-closed database check fails.
     """
-    clean_to = validate_team_slug(recipient, "recipient")
-    clean_from = validate_team_slug(sender, "sender")
-    if encryption is not None:
-        validate_encrypted_envelope(encryption, body)
-        subject = ENCRYPTED_SUBJECT
-        body = ""
-    now = time.time()
-    ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
-    mid = msg_id or f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(now))}-{uuid.uuid4().hex[:8]}"
-    enc_json = json.dumps(encryption) if encryption is not None else None
-    idem = idempotency_key.strip() if isinstance(idempotency_key, str) and idempotency_key.strip() else None
-
+    v2 = {
+        "correlation_id": correlation_id, "in_reply_to": in_reply_to, "message_type": message_type,
+        "priority": priority, "expires_at": expires_at, "not_before": not_before,
+        "is_ack_reply": is_ack_reply, "artifacts": artifacts, "to_agent": to_agent,
+        "from_agent": from_agent, "to_instance": to_instance, "from_instance": from_instance, "ts": ts,
+    }
+    row = _prepare_row(
+        recipient=recipient, sender=sender, subject=subject, body=body, msg_id=msg_id,
+        encryption=encryption, enc_version=enc_version, v2=v2, handoff_id=handoff_id,
+        status=status, directive_id=directive_id, idempotency_key=idempotency_key,
+    )
     with open_bus_db(db_path) as conn:
-        if idem is not None:
-            existing = conn.execute(
-                "SELECT id FROM bus_messages WHERE sender = ? AND recipient = ? AND idempotency_key = ?",
-                (clean_from, clean_to, idem),
-            ).fetchone()
-            if existing is not None:
-                return {"id": existing["id"], "deduplicated": True, "to": clean_to, "from": clean_from}
-        if conn.execute("SELECT 1 FROM bus_messages WHERE id = ?", (mid,)).fetchone() is not None:
-            raise BusMessageIdConflict(f"message id {mid!r} already exists in bus.db")
-        conn.execute(
-            """
-            INSERT INTO bus_messages
-                (id, ts, sender, recipient, subject, body, handoff_id, status, directive_id,
-                 idempotency_key, encryption_json, state, attempt, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', 0, ?, ?)
-            """,
-            (mid, ts, clean_from, clean_to, subject, body, handoff_id, status, directive_id, idem, enc_json, now, now),
-        )
-        _refresh_watermark(conn, notify_dir, clean_to)
-    return {"id": mid, "deduplicated": False, "to": clean_to, "from": clean_from}
+        result = _insert_row(conn, row)
+        if not result["deduplicated"]:
+            _refresh_watermark(conn, notify_dir, row["recipient"])
+    return result
+
+
+_PRIORITY_RANK_SQL = "CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'low' THEN 3 ELSE 2 END"
+
+
+def _now_dt(now: _dt.datetime | None) -> _dt.datetime:
+    return now if now is not None else _dt.datetime.now(_dt.timezone.utc)
 
 
 def claim_next_bus_db(
@@ -363,29 +530,14 @@ def claim_next_bus_db(
     lease_seconds: int = 300,
     notify_dir: Path | None = None,
 ) -> dict[str, Any] | None:
-    """Atomically claim the oldest ``new`` message for *team* with a bounded lease."""
-    clean_team = validate_team_slug(team, "team")
-    now = time.time()
-    lease_until = now + max(30, int(lease_seconds))
-    with open_bus_db(db_path) as conn:
-        row = conn.execute(
-            """
-            UPDATE bus_messages
-            SET state = 'cur', attempt = attempt + 1, lease_expires_at = ?, updated_at = ?
-            WHERE id = (
-                SELECT id FROM bus_messages
-                WHERE recipient = ? AND state = 'new'
-                ORDER BY created_at ASC, id ASC
-                LIMIT 1
-            )
-            RETURNING *
-            """,
-            (lease_until, now, clean_team),
-        ).fetchone()
-        if row is None:
-            return None
-        _refresh_watermark(conn, notify_dir, clean_team)
-        return _row_to_envelope(row)
+    """Claim *team*'s next message for any agent (see :func:`agentteams._bus_db_ops.claim_bus_db`).
+
+    Unlike that function, a *lease_seconds* below the bus minimum, even zero, is raised to it.
+    """
+    from agentteams import _bus_db_ops  # lazy: _bus_db_ops imports this module
+
+    return _bus_db_ops.claim_bus_db(db_path, team=team, lease_seconds=max(MIN_LEASE_SECONDS, int(lease_seconds)),
+                                    notify_dir=notify_dir)
 
 
 def ack_bus_db(
@@ -394,20 +546,281 @@ def ack_bus_db(
     team: str,
     msg_id: str,
     outcome: str = "closed",
+    agent: str = "",
+    instance_id: str = "",
+    force: bool = False,
 ) -> bool:
-    """Acknowledge a claimed ``cur`` message into ``done``."""
+    """Acknowledge a claimed ``cur`` message into ``done``; ``claimed_by`` stays on the row.
+
+    As in Maildir, the row keeps the sender's ``status``: it is AAD-bound in an encrypted envelope,
+    so rewriting it would make the stored ciphertext undecryptable (PR-5b). The outcome travels in
+    the ack reply and the receipt.
+
+    Args:
+        db_path: Path to ``bus.db``.
+        team: Recipient team slug.
+        msg_id: Claimed message id.
+        outcome: The ack outcome (validated by the caller; not stored).
+        agent: The caller's agent role, or ``""`` when unknown.
+        instance_id: The caller's instance id, or ``""`` when unknown.
+        force: Skip the ownership check.
+
+    Returns:
+        True when the message was acked; False when it is not a ``cur`` message of *team*.
+
+    Raises:
+        ValueError: If *team* is invalid or another owner holds the claim.
+        UnsafeDatabasePathError: If a fail-closed database check fails.
+    """
     clean_team = validate_team_slug(team, "team")
-    now = time.time()
     with open_bus_db(db_path) as conn:
+        if not lock_owned_claim(conn, team=clean_team, msg_id=msg_id, agent=agent, instance_id=instance_id,
+                                force=force):
+            return False
         cur = conn.execute(
             """
             UPDATE bus_messages
-            SET state = 'done', status = ?, lease_expires_at = NULL, updated_at = ?
+            SET state = 'done', lease_expires_at = NULL, updated_at = ?
             WHERE id = ? AND recipient = ? AND state = 'cur'
             """,
-            (outcome, now, msg_id, clean_team),
+            (time.time(), msg_id, clean_team),
         )
         return cur.rowcount > 0
+
+
+def renew_lease_bus_db(
+    db_path: Path,
+    *,
+    team: str,
+    msg_id: str,
+    extend_seconds: int = 300,
+    agent: str = "",
+    instance_id: str = "",
+    force: bool = False,
+    now: _dt.datetime | None = None,
+) -> dict[str, Any]:
+    """Extend the lease on a claimed ``cur`` message (``_coord_bus.renew_lease`` semantics).
+
+    Args:
+        db_path: Path to ``bus.db``.
+        team: Recipient team slug.
+        msg_id: Claimed message id.
+        extend_seconds: New lease length from *now*, between 30 and 3600 seconds.
+        agent: The caller's agent role, or ``""`` when unknown.
+        instance_id: The caller's instance id, or ``""`` when unknown.
+        force: Skip the ownership check.
+        now: Optional clock override (aware UTC datetime), for tests.
+
+    Returns:
+        ``{"id", "team", "claimed_at", "lease_seconds", "lease_expires_at", "lease_renewals"}``.
+
+    Raises:
+        ValueError: If *extend_seconds* is not an integer in range, a slug / id is invalid, or
+            another owner holds the claim.
+        BusMessageNotClaimed: If *msg_id* is not a ``cur`` message of *team*.
+        UnsafeDatabasePathError: If a fail-closed database check fails.
+    """
+    if isinstance(extend_seconds, bool) or not isinstance(extend_seconds, int):
+        raise ValueError("extend_seconds must be an integer")
+    if not (MIN_LEASE_SECONDS <= extend_seconds <= MAX_LEASE_SECONDS):
+        raise ValueError(f"extend_seconds must be between {MIN_LEASE_SECONDS} and {MAX_LEASE_SECONDS}")
+    clean_team = validate_team_slug(team, "team")
+    clean_id = _validate_msg_id(msg_id)
+    ref_now = _now_dt(now)
+    claimed_iso = _format_utc_iso(ref_now)
+    until = ref_now + _dt.timedelta(seconds=extend_seconds)
+    with open_bus_db(db_path) as conn:
+        lock_owned_claim(conn, team=clean_team, msg_id=clean_id, agent=agent, instance_id=instance_id, force=force)
+        row = conn.execute(
+            """
+            UPDATE bus_messages
+            SET claimed_at = ?, lease_seconds = ?, lease_expires_at = ?,
+                lease_renewals = lease_renewals + 1, updated_at = ?
+            WHERE id = ? AND recipient = ? AND state = 'cur'
+            RETURNING lease_renewals
+            """,
+            (claimed_iso, extend_seconds, until.timestamp(), time.time(), clean_id, clean_team),
+        ).fetchone()
+    if row is None:
+        raise BusMessageNotClaimed(f"claimed message not found in bus.db: {clean_id}")
+    return {
+        "id": clean_id,
+        "team": clean_team,
+        "claimed_at": claimed_iso,
+        "lease_seconds": extend_seconds,
+        "lease_expires_at": _format_utc_iso(until),
+        "lease_renewals": int(row["lease_renewals"]),
+    }
+
+
+def _dlq_bounce(conn: sqlite3.Connection, row: sqlite3.Row, *, team: str, reason: str) -> dict[str, str] | None:
+    """Insert a loop-proof ``dlq-bounce`` to *row*'s sender on *conn* (``_coord_bus`` P3 rules)."""
+    if row["message_type"] == "dlq-bounce" or row["is_ack_reply"]:
+        return None
+    sender = str(row["sender"] or "").strip()
+    if not sender or sender == team or not is_routable_sender(sender):  # no bounce to coord-watchdog
+        return None
+    msg_id = str(row["id"])
+    clean_reason = reason.strip()[:MAX_NACK_REASON_CHARS] or "dead-lettered"
+    try:
+        bounce = _prepare_row(
+            recipient=sender, sender=team, subject=f"[dlq-bounce] {row['subject'] or msg_id}"[:300],
+            body=f"Message `{msg_id}` addressed to `{team}` moved to `dlq/` ({clean_reason}).",
+            msg_id=None, encryption=None, enc_version=None, handoff_id=str(row["handoff_id"] or ""),
+            status="blocked", directive_id="", idempotency_key=f"dlq-bounce:{team}:{msg_id}",
+            v2={"in_reply_to": msg_id, "correlation_id": row["correlation_id"], "message_type": "dlq-bounce",
+                "from_agent": row["to_agent"], "to_agent": row["from_agent"]},
+        )
+    except InvalidEnvelopeError as exc:
+        _LOG.warning("bus.db: no dlq-bounce for %s: %s", msg_id, exc)
+        return None
+    result = _insert_row(conn, bounce)
+    return {"bounced_to": sender, "bounce_msg_id": str(result["id"])}
+
+
+def nack_bus_db(
+    db_path: Path,
+    *,
+    team: str,
+    msg_id: str,
+    reason: str,
+    retry_after_seconds: int = 0,
+    permanent: bool = False,
+    agent: str = "",
+    instance_id: str = "",
+    force: bool = False,
+    now: _dt.datetime | None = None,
+    notify_dir: Path | None = None,
+) -> dict[str, Any]:
+    """NACK a claimed ``cur`` message back to ``new`` (optionally delayed) or into ``dlq``.
+
+    Mirrors ``_coord_bus.nack_message``: the lease and ``claimed_by`` are cleared, ``last_nack_reason`` and
+    ``last_nack_at`` are recorded; *permanent* dead-letters the message and bounces it to its
+    sender in the same transaction.
+
+    Args:
+        db_path: Path to ``bus.db``.
+        team: Recipient team slug.
+        msg_id: Claimed message id.
+        reason: Non-empty reason, at most 500 characters.
+        retry_after_seconds: Delay (0-86400 s) before the requeued message is claimable again.
+        permanent: Dead-letter instead of requeueing.
+        agent: The caller's agent role, or ``""`` when unknown.
+        instance_id: The caller's instance id, or ``""`` when unknown.
+        force: Skip the ownership check.
+        now: Optional clock override (aware UTC datetime), for tests.
+        notify_dir: Optional watermark directory.
+
+    Returns:
+        ``{"id", "team", "action": "requeued", "reason", "not_before"}`` or
+        ``{"id", "team", "action": "dlq", "reason", "bounced_to", "bounce_msg_id"}``.
+
+    Raises:
+        ValueError: If *reason*, *retry_after_seconds*, a slug or an id is invalid, or another
+            owner holds the claim.
+        BusMessageNotClaimed: If *msg_id* is not a ``cur`` message of *team*.
+        UnsafeDatabasePathError: If a fail-closed database check fails.
+    """
+    from agentteams import coord  # lazy: the same opsec gate as the Maildir nack
+
+    clean_team = validate_team_slug(team, "team")
+    clean_id = _validate_msg_id(msg_id)
+    clean_reason = reason.strip()
+    if not clean_reason or len(clean_reason) > MAX_NACK_REASON_CHARS:
+        raise ValueError(f"reason must be a non-empty string of at most {MAX_NACK_REASON_CHARS} chars")
+    coord._assert_opsec(clean_reason)
+    if isinstance(retry_after_seconds, bool) or not isinstance(retry_after_seconds, int):
+        raise ValueError("retry_after_seconds must be an integer")
+    if not (0 <= retry_after_seconds <= MAX_NACK_DELAY_SECONDS):
+        raise ValueError(f"retry_after_seconds must be between 0 and {MAX_NACK_DELAY_SECONDS}")
+    ref_now = _now_dt(now)
+    nack_at = _format_utc_iso(ref_now)
+    not_before = (
+        _format_utc_iso(ref_now + _dt.timedelta(seconds=retry_after_seconds)) if retry_after_seconds > 0 else ""
+    )
+    state = "dlq" if permanent else "new"
+    dlq_reason = f"permanent-nack: {clean_reason}" if permanent else ""
+    with open_bus_db(db_path) as conn:
+        lock_owned_claim(conn, team=clean_team, msg_id=clean_id, agent=agent, instance_id=instance_id, force=force)
+        row = conn.execute(
+            """
+            UPDATE bus_messages
+            SET state = ?, last_nack_reason = ?, last_nack_at = ?, claimed_at = NULL, claimed_by = NULL,
+                lease_seconds = NULL, lease_expires_at = NULL, updated_at = ?,
+                not_before = CASE WHEN ? THEN not_before ELSE ? END,
+                dlq_reason = CASE WHEN ? THEN ? ELSE dlq_reason END
+            WHERE id = ? AND recipient = ? AND state = 'cur'
+            RETURNING *
+            """,
+            (state, clean_reason, nack_at, time.time(), permanent, not_before or None,
+             permanent, dlq_reason, clean_id, clean_team),
+        ).fetchone()
+        if row is None:
+            raise BusMessageNotClaimed(f"claimed message not found in bus.db: {clean_id}")
+        if not permanent:
+            _refresh_watermark(conn, notify_dir, clean_team)
+            return {"id": clean_id, "team": clean_team, "action": "requeued", "reason": clean_reason,
+                    "not_before": not_before}
+        bounce = _dlq_bounce(conn, row, team=clean_team, reason=dlq_reason)
+        if bounce:
+            _refresh_watermark(conn, notify_dir, bounce["bounced_to"])
+    return {
+        "id": clean_id,
+        "team": clean_team,
+        "action": "dlq",
+        "reason": clean_reason,
+        "bounced_to": bounce["bounced_to"] if bounce else None,
+        "bounce_msg_id": bounce["bounce_msg_id"] if bounce else None,
+    }
+
+
+def expire_bus_db(
+    db_path: Path,
+    *,
+    team: str,
+    now: _dt.datetime | None = None,
+    notify_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Dead-letter *team*'s ``new`` messages past ``expires_at`` and bounce them to their senders.
+
+    Mirrors ``_coord_bus.expire_new_messages`` (``dlq_reason = "ttl-expired"``), in one transaction.
+
+    Args:
+        db_path: Path to ``bus.db``.
+        team: Recipient team slug.
+        now: Optional clock override (aware UTC datetime), for tests.
+        notify_dir: Optional watermark directory.
+
+    Returns:
+        ``{"expired": [ids], "bounced": [{"bounced_to", "bounce_msg_id"}]}`` (empty when no database exists).
+
+    Raises:
+        ValueError: If *team* is not a valid slug.
+        UnsafeDatabasePathError: If a fail-closed database check fails.
+    """
+    clean_team = validate_team_slug(team, "team")
+    if not os.path.lexists(db_path):
+        return {"expired": [], "bounced": []}
+    now_iso = _format_utc_iso(_now_dt(now))
+    bounced: list[dict[str, str]] = []
+    with open_bus_db(db_path) as conn:
+        rows = conn.execute(
+            """
+            UPDATE bus_messages SET state = 'dlq', dlq_reason = 'ttl-expired', updated_at = ?
+            WHERE recipient = ? AND state = 'new' AND expires_at IS NOT NULL AND expires_at <= ?
+            RETURNING *
+            """,
+            (time.time(), clean_team, now_iso),
+        ).fetchall()
+        rows = sorted(rows, key=lambda r: (r["created_at"], r["id"]))
+        for row in rows:
+            bounce = _dlq_bounce(conn, row, team=clean_team, reason="ttl-expired")
+            if bounce:
+                bounced.append(bounce)
+        # Every watermark is written after the one commit that dead-letters and bounces.
+        for target in sorted({b["bounced_to"] for b in bounced} | ({clean_team} if rows else set())):
+            _refresh_watermark(conn, notify_dir, target)
+    return {"expired": [str(r["id"]) for r in rows], "bounced": bounced}
 
 
 def purge_done_bus_db(
@@ -476,109 +889,53 @@ def redact_encrypted_receipt(envelope: dict[str, Any]) -> dict[str, Any]:
 
 
 def drain_maildir_to_bus_db(
-    maildir_bus_dir: Path,
-    db_path: Path,
-    *,
-    team: str,
-    notify_dir: Path | None = None,
+    maildir_bus_dir: Path, db_path: Path, *, team: str, notify_dir: Path | None = None
 ) -> dict[str, Any]:
-    """REVISE (b): Import ``v1.4.x`` Maildir ``new/*.json`` envelopes into ``bus.db`` and move to ``done/``.
+    """REVISE (b): import Maildir ``new/`` into ``bus.db`` (see :func:`agentteams._bus_db_ops.drain_maildir_to_bus_db`).
 
-    An envelope whose message id collides with a different stored message, whose sender is not
-    a valid slug, or whose encryption block is invalid is logged, counted in ``skipped`` and left
-    in ``new/``; the drain continues. A duplicate within the same idempotency scope is moved
-    to ``done/``.
+    Args:
+        maildir_bus_dir: Maildir bus root.
+        db_path: Path to ``bus.db``.
+        team: Team slug.
+        notify_dir: Optional watermark directory.
+
+    Returns:
+        ``{"team", "drained", "skipped"}``.
+
+    Raises:
+        ValueError: If *team* is invalid.
     """
-    clean_team = validate_team_slug(team, "team")
-    new_dir = maildir_bus_dir / clean_team / "new"
-    done_dir = maildir_bus_dir / clean_team / "done"
-    if not new_dir.is_dir() or new_dir.is_symlink():
-        return {"team": clean_team, "drained": 0, "skipped": 0}
+    from agentteams import _bus_db_ops  # lazy: _bus_db_ops imports this module
 
-    done_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    drained = 0
-    skipped = 0
-    for msg_file in sorted(new_dir.glob("*.json")):
-        if msg_file.is_symlink() or not msg_file.is_file():
-            skipped += 1
-            continue
-        try:
-            raw = json.loads(msg_file.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            skipped += 1
-            continue
-        if not isinstance(raw, dict):
-            skipped += 1
-            continue
-        enc = raw.get("encryption")
-        try:
-            sender = validate_team_slug(str(raw.get("from") or "unknown"), "sender")
-        except ValueError as exc:  # slug validation raises plain ValueError
-            _LOG.warning("bus.db drain: skipped %s: %s", msg_file.name, exc)
-            skipped += 1
-            continue
-        try:
-            if enc is not None and not isinstance(enc, dict):
-                raise InvalidEnvelopeError("encryption block must be a JSON object")
-            enqueue_bus_db(
-                db_path,
-                recipient=clean_team,
-                sender=sender,
-                subject=str(raw.get("subject") or ""),
-                body=str(raw.get("body") or ""),
-                handoff_id=str(raw.get("handoff_id") or ""),
-                status=str(raw.get("status") or "open"),
-                directive_id=str(raw.get("directive_id") or ""),
-                idempotency_key=raw.get("idempotency_key") or f"maildir:{raw.get('id') or msg_file.stem}",
-                encryption=enc,
-                msg_id=str(raw.get("id") or msg_file.stem),
-                notify_dir=notify_dir,
-            )
-        except (InvalidEnvelopeError, BusMessageIdConflict) as exc:
-            _LOG.warning("bus.db drain: skipped %s: %s", msg_file.name, exc)
-            skipped += 1
-            continue
-        os.replace(str(msg_file), str(done_dir / msg_file.name))
-        drained += 1
-    return {"team": clean_team, "drained": drained, "skipped": skipped}
-
-
-def _row_to_envelope(row: sqlite3.Row) -> dict[str, Any]:
-    env: dict[str, Any] = {
-        "id": row["id"],
-        "ts": row["ts"],
-        "from": row["sender"],
-        "to": row["recipient"],
-        "subject": row["subject"],
-        "body": row["body"],
-        "handoff_id": row["handoff_id"],
-        "status": row["status"],
-        "directive_id": row["directive_id"],
-        "attempt": int(row["attempt"]),
-        "content_authority": "tier-6-inert",
-    }
-    if row["encryption_json"]:
-        env["encryption"] = json.loads(row["encryption_json"])
-    return env
+    return _bus_db_ops.drain_maildir_to_bus_db(maildir_bus_dir, db_path, team=team, notify_dir=notify_dir)
 
 
 __all__ = [
+    "BUS_STATES",
     "DEFAULT_BUS_DB_REL",
     "DEFAULT_DONE_RETENTION_SECONDS",
     "DEFAULT_NOTIFY_DIR_REL",
     "ENCRYPTED_SUBJECT",
+    "ENC_VERSIONS",
+    "ENVELOPE_KEY_COLUMNS",
+    "SCHEMA_VERSION",
     "BusMessageIdConflict",
+    "BusMessageNotClaimed",
     "InvalidEnvelopeError",
     "SchemaMigrationError",
     "ack_bus_db",
     "claim_next_bus_db",
     "drain_maildir_to_bus_db",
     "enqueue_bus_db",
+    "expire_bus_db",
     "list_inbox_bus_db",
+    "nack_bus_db",
     "open_bus_db",
     "open_bus_db_readonly",
     "purge_done_bus_db",
     "redact_encrypted_receipt",
+    "renew_lease_bus_db",
     "validate_encrypted_envelope",
+    "write_notify_file",
     "write_notify_watermark",
 ]

@@ -34,8 +34,14 @@ from typing import Any
 MODELS: tuple[str, ...] = ("trunk", "integration")
 #: The ``git_workflow.release_cadence`` values.
 CADENCES: tuple[str, ...] = ("milestone", "weekly", "on-demand")
+#: The ``git_workflow.cloud_ci_policy`` values (default ``"main-release-only"``).
+CLOUD_CI_POLICIES: tuple[str, ...] = ("main-release-only", "standard")
+#: The ``git_workflow.local_ci_pre_push`` values (default ``"block"``).
+LOCAL_CI_PRE_PUSH_MODES: tuple[str, ...] = ("block", "warn", "off")
 DEFAULT_INTEGRATION_BRANCH = "dev"
 DEFAULT_CADENCE = "milestone"
+DEFAULT_CLOUD_CI_POLICY = "main-release-only"
+DEFAULT_LOCAL_CI_PRE_PUSH = "block"
 
 #: Placeholders this module owns. Each is ``""`` for a trunk team.
 ROW_PLACEHOLDERS: tuple[str, ...] = (
@@ -50,6 +56,8 @@ VALUE_PLACEHOLDERS: tuple[str, ...] = ("INTEGRATION_BRANCH", "RELEASE_CADENCE")
 
 REFERENCE_PATH = "references/integration-branch.reference.md"
 REFERENCE_TEMPLATE = "universal/integration-branch.reference.template.md"
+LOCAL_CI_REFERENCE_PATH = "references/local-ci-protocol.reference.md"
+LOCAL_CI_REFERENCE_TEMPLATE = "universal/local-ci-protocol.reference.template.md"
 
 
 
@@ -70,8 +78,8 @@ def resolve(description: dict[str, Any]) -> dict[str, str] | None:
         description: The project description (brief).
 
     Returns:
-        ``{"branch_model": "integration", "integration_branch": ..., "release_cadence": ...}``, or None for a
-        trunk team (block absent, or ``branch_model`` ``"trunk"``).
+        ``{"branch_model": "integration", "integration_branch": ..., "release_cadence": ...,
+        "cloud_ci_policy": ..., "local_ci_pre_push": ...}``, or None for a trunk team.
 
     Raises:
         ValueError: The block is malformed: not an object, an unknown model or cadence, or an invalid branch
@@ -93,9 +101,23 @@ def resolve(description: dict[str, Any]) -> dict[str, str] | None:
     cadence = block.get("release_cadence", DEFAULT_CADENCE)
     if cadence not in CADENCES:
         raise ValueError(f"git_workflow.release_cadence must be one of {CADENCES}, not {cadence!r}")
+    cloud_ci_policy = block.get("cloud_ci_policy", DEFAULT_CLOUD_CI_POLICY)
+    if cloud_ci_policy not in CLOUD_CI_POLICIES:
+        raise ValueError(f"git_workflow.cloud_ci_policy must be one of {CLOUD_CI_POLICIES}, not {cloud_ci_policy!r}")
+    local_ci_pre_push = block.get("local_ci_pre_push", DEFAULT_LOCAL_CI_PRE_PUSH)
+    if local_ci_pre_push not in LOCAL_CI_PRE_PUSH_MODES:
+        raise ValueError(
+            f"git_workflow.local_ci_pre_push must be one of {LOCAL_CI_PRE_PUSH_MODES}, not {local_ci_pre_push!r}"
+        )
     if model == "trunk":
         return None
-    return {"branch_model": model, "integration_branch": branch, "release_cadence": cadence}
+    return {
+        "branch_model": model,
+        "integration_branch": branch,
+        "release_cadence": cadence,
+        "cloud_ci_policy": cloud_ci_policy,
+        "local_ci_pre_push": local_ci_pre_push,
+    }
 
 
 def plan_files(description: dict[str, Any], output_files: list[dict[str, Any]]) -> dict[str, str] | None:
@@ -117,6 +139,8 @@ def plan_files(description: dict[str, Any], output_files: list[dict[str, Any]]) 
     if record:
         output_files.append({"path": REFERENCE_PATH, "template": REFERENCE_TEMPLATE, "type": "reference",
                              "component_slug": None})
+        output_files.append({"path": LOCAL_CI_REFERENCE_PATH, "template": LOCAL_CI_REFERENCE_TEMPLATE,
+                             "type": "reference", "component_slug": None})
     return record
 
 
@@ -299,8 +323,14 @@ def integration_branch_for_merge(root: Path) -> str | None:
 
 __all__ = [
     "CADENCES",
+    "CLOUD_CI_POLICIES",
     "DEFAULT_CADENCE",
+    "DEFAULT_CLOUD_CI_POLICY",
     "DEFAULT_INTEGRATION_BRANCH",
+    "DEFAULT_LOCAL_CI_PRE_PUSH",
+    "LOCAL_CI_PRE_PUSH_MODES",
+    "LOCAL_CI_REFERENCE_PATH",
+    "LOCAL_CI_REFERENCE_TEMPLATE",
     "MODELS",
     "REFERENCE_PATH",
     "REFERENCE_TEMPLATE",

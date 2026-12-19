@@ -8,6 +8,8 @@ the project's providers see the same rules, the same memory, and the same agents
 * **Memory index** (WARN): surfaces whose copies were built from different sources (``source_fingerprint``) or that
   are stale — :mod:`agentteams.memory_index_surfaces`.
 * **Copilot body limit** (FAIL): operator notes past 30,000 characters — :mod:`agentteams.copilot_body_limit`.
+* **Agent stubs** (FAIL): a bridge stub pointing to itself, a missing file, a path outside the project root, or
+  another stub, or any stub stored in the canonical hub — :mod:`agentteams._agent_stub_check`.
 * **Agents** (INFO): agents missing on some surface, notes that differ by surface, skills on some surfaces only —
   :mod:`agentteams.surface_matrix`.
 * **Shared AGENTS.md** (WARN): an ``AGENTS.md`` whose constitutional core is older than the other entry files' (it
@@ -124,6 +126,13 @@ def _body_limit(root: Path) -> tuple[list[str], int]:
         return [], 0
     failures, advisories = body_limit_findings(folder)
     return ([f"  ✗  FAIL {f}" for f in failures] + [f"  ℹ  {a}" for a in advisories]), len(failures)
+
+
+def _agent_stubs(root: Path) -> tuple[list[str], int]:
+    """FAIL on self-pointing, broken, chained, or canonical-hub agent stubs."""
+    from agentteams._agent_stub_check import doctor_agent_stub_lines
+
+    return doctor_agent_stub_lines(root)
 
 
 def _agents(root: Path) -> list[str]:
@@ -274,23 +283,14 @@ def _constitutional_gate(root: Path) -> tuple[list[str], int]:
 
 def _runtime_frameworks(root: Path) -> list[tuple[str, Path]]:
     """The frameworks generated here, each with its agents dir: the build log names it where a dir is shared."""
-    from agentteams.frameworks.registry import FRAMEWORK_IDS, agents_dir_for
+    from agentteams.cli.all_surfaces_switch import _discover_surfaces
 
-    found: dict[Path, list[str]] = {}
-    for fw in FRAMEWORK_IDS:
-        d = agents_dir_for(fw, root)
-        if d.is_dir() and d.resolve().is_relative_to(root):
-            found.setdefault(d, []).append(fw)
-    out: list[tuple[str, Path]] = []
-    for d, fws in found.items():
-        if len(fws) > 1:  # copilot-vscode and copilot-cli share .github/agents: the build log says which
-            try:
-                logged = json.loads((d / "references" / "build-log.json").read_text(encoding="utf-8")).get("framework")
-            except (OSError, ValueError):
-                logged = None
-            fws = [logged] if logged in fws else fws
-        out += [(fw, d) for fw in fws]
-    return out
+    return _discover_surfaces(
+        root.resolve(),
+        require_populated=False,
+        skip_symlinks=False,
+        keep_ambiguous=True,
+    )
 
 
 def _runtime_table(runtime: object, frameworks: list[str]) -> list[str]:
@@ -503,8 +503,69 @@ def _android_studio(root: Path, *, platform_name: str | None = None) -> tuple[li
     return lines, 0
 
 
+def _goose_recipe_grant_lines(root: Path, brief: dict, *, grant_expected: bool) -> list[str]:
+    """Flag Goose recipes on disk whose grants exceed ``# agentteams-declared-tools:`` or are fail-open."""
+    recipes_dir = root / ".goose" / "recipes"
+    if not (recipes_dir.is_dir() and not recipes_dir.is_symlink()):
+        return []
+
+    from agentteams.audit import _goose_operator_extensions
+    from agentteams.audit_agent_contract import _GOOSE_UNSCOPED_RECIPES
+    from agentteams.frameworks.goose_recipe_merge import goose_declared_exceeded
+    from agentteams.frameworks.goose_recipe_read import UNPARSED, recipe_extension_grants
+    from agentteams.frameworks.goose_tool_scoping import READFS_NAME, declared_from_marker
+
+    lines: list[str] = []
+    operator_extensions = _goose_operator_extensions(brief)
+    for path in sorted(recipes_dir.glob("*.yaml")):
+        if not path.is_file() or path.is_symlink():
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if not re.search(r"^version:\s", text, re.MULTILINE):
+            continue
+        declared = declared_from_marker(text)
+        ext_list = recipe_extension_grants(text)
+        problems: list[str] = []
+        if declared is not None:
+            if ext_list is None:
+                problems.append("extensions is missing, empty, or null (fail-open)")
+            else:
+                problems.extend(
+                    goose_declared_exceeded(ext_list, declared, operator_extensions.get(path.stem, frozenset()))
+                )
+        elif grant_expected:
+            if path.name == "team-builder.yaml":
+                if ext_list is None:
+                    problems.append("extensions is missing, empty, or null (fail-open)")
+                else:
+                    grants = {
+                        item["name"]: item.get("available_tools")
+                        for item in ext_list
+                        if isinstance(item, dict) and item.get("name")
+                    }
+                    if ("developer" in grants and grants["developer"] is None) or UNPARSED in grants:
+                        problems.append("developer is unscoped (missing available_tools)")
+                    if READFS_NAME not in grants:
+                        problems.append("agentteams_readfs extension is missing")
+            elif path.name not in _GOOSE_UNSCOPED_RECIPES:
+                if ext_list is None:
+                    problems.append("extensions is missing, empty, or null (fail-open)")
+                elif any(
+                    isinstance(item, dict)
+                    and item.get("name") in ("developer", UNPARSED)
+                    and item.get("available_tools") is None
+                    for item in ext_list
+                ):
+                    problems.append("developer is unscoped (missing available_tools)")
+        if problems:
+            lines.append(
+                f"  !  WARN .goose/recipes/{path.name} has widened tool grants ({'; '.join(problems)})"
+            )
+    return lines
+
+
 def _hardening_regressions(root: Path, brief: dict) -> tuple[list[str], int]:
-    """Flag lost control-plane denies or widened Goose team-builder tool grants on disk."""
+    """Flag lost control-plane denies or widened Goose recipe tool grants on disk."""
     lines: list[str] = []
     cpp_expected = (
         brief.get("write_policy") == "orchestrator-only"
@@ -576,26 +637,7 @@ def _hardening_regressions(root: Path, brief: dict) -> tuple[list[str], int]:
         brief.get("goose_tool_scoping") == "grant"
         or brief.get("write_policy") == "orchestrator-only"
     )
-    if grant_expected:
-        tb = root / ".goose" / "recipes" / "team-builder.yaml"
-        if tb.is_file() and not tb.is_symlink():
-            from agentteams.frameworks.goose_recipe_read import recipe_extension_grants
-
-            grants = {
-                item["name"]: item.get("available_tools")
-                for item in (recipe_extension_grants(tb.read_text(encoding="utf-8", errors="replace")) or [])
-                if isinstance(item, dict) and item.get("name")
-            }
-            problems: list[str] = []
-            if "developer" in grants and grants["developer"] is None:
-                problems.append("developer is unscoped (missing available_tools)")
-            if "agentteams_readfs" not in grants:
-                problems.append("agentteams_readfs extension is missing")
-            if problems:
-                lines.append(
-                    f"  !  WARN .goose/recipes/team-builder.yaml has widened tool grants "
-                    f"({'; '.join(problems)})"
-                )
+    lines.extend(_goose_recipe_grant_lines(root, brief, grant_expected=grant_expected))
     return lines, 0
 
 
@@ -642,6 +684,13 @@ def _ide_overlays(root: Path) -> tuple[list[str], int]:
     return lines, 0
 
 
+def _surface_version_drift(root: Path) -> tuple[list[str], int]:
+    """Report agentteams_version drift across installed agent surfaces."""
+    from agentteams.cli.all_surfaces_switch import surface_version_drift_lines
+
+    return surface_version_drift_lines(root)
+
+
 def run_doctor(project: str | None) -> int:
     """``--doctor``: print the cross-surface report for the project at *project* (else the working directory).
 
@@ -659,7 +708,8 @@ def run_doctor(project: str | None) -> int:
     fails = 0
     print(f"agentteams doctor — {root}")
     sections = (("Rules projection", lambda: _rules(root, brief)), ("Memory index", lambda: (_indexes(root, brief), 0)),
-                ("Copilot body limit", lambda: _body_limit(root)), ("Agents", lambda: (_agents(root), 0)),
+                ("Copilot body limit", lambda: _body_limit(root)), ("Agent stubs", lambda: _agent_stubs(root)),
+                ("Agents", lambda: (_agents(root), 0)),
                 ("Shared AGENTS.md", lambda: (_shared_agents_md(root) + _orphan_fences(root), 0)),
                 ("Instruction budgets", lambda: _instruction_budgets(root)),
                 (".agents/ hygiene", lambda: _agents_dir_hygiene(root)),
@@ -667,6 +717,7 @@ def run_doctor(project: str | None) -> int:
                 ("Hygiene rule ids", lambda: _hygiene_rule_ids(root)),
                 ("Signing governance", lambda: _signing_governance(root)),
                 ("Agentteams source", lambda: _agentteams_source(root)),
+                ("Surface version drift", lambda: _surface_version_drift(root)),
                 ("Constitutional gate", lambda: _constitutional_gate(root)),
                 ("Agent runtime (model / effort)", lambda: _agent_runtime(root, brief)),
                 ("Control-plane protection", lambda: (_control_plane_field(root, brief), 0)),

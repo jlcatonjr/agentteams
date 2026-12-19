@@ -4,7 +4,7 @@ antigravity.py — Framework adapter for Google Antigravity (the ``agy`` CLI / A
 Agent files:  .agents/agents/<slug>.md  (Antigravity custom agents: YAML front matter + Markdown body)
 Skills:       .agents/skills/<slug>/SKILL.md  (Agent Skills open standard, shared with CodexAdapter)
 Instructions: AGENTS.md (repo root), shared with codex / goose / grok / agents-md and co-owned merge-only
-Handoffs:     Removed from the body; kept in references/runtime-handoffs.json (``manifest`` delivery)
+Handoffs:     Removed from the body and not written elsewhere (``none`` delivery)
 Inert files:  .agents/hooks.agentteams.example.json and .agents/mcp_config.agentteams.json
               (never overwrites live .agents/hooks.json or .agents/mcp_config.json)
 
@@ -130,7 +130,9 @@ def _inert_hooks_example(
     coord_dir: str = "references/cross-orchestrator-requests",
 ) -> str:
     """Return the inert ``.agents/hooks.agentteams.example.json`` payload."""
-    coord_cmd = (
+    from agentteams.frameworks._coord_hook_emit import watermark_guard
+
+    coord_cmd = watermark_guard(team_id, coord_dir) + (
         f"python3 -m agentteams.coord hook-check --team {team_id} "
         f"--dir {coord_dir} --workspace . --format antigravity"
     )
@@ -280,12 +282,12 @@ class AntigravityAdapter(FrameworkAdapter):
         return f"../skills/{slug}/SKILL.md"
 
     def supports_handoffs(self) -> bool:
-        """Return ``False`` (Antigravity uses ``manifest`` handoff delivery)."""
+        """Return ``False`` (Antigravity uses ``none`` handoff delivery)."""
         return False
 
     def handoff_delivery_mode(self) -> str:
-        """Return ``"manifest"``."""
-        return "manifest"
+        """Return ``"none"``: no runtime reads the sidecar, so handoffs are dropped from the render."""
+        return "none"
 
     def required_front_matter_keys(self) -> tuple[str, ...]:
         """Return ``("name", "description", "tools")``."""

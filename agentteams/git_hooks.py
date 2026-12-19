@@ -570,21 +570,33 @@ def _render_pre_push_block(agentteams_path: str, *, recorded_python: str = "", f
     return (
         f"{_PRE_PUSH_BEGIN}\n"
         "_at_rc=$?\n"
-        "# Auto-installed by `agentteams --install-git-hooks`. Off unless git config\n"
-        "# agentteams.apiReviewPrePush is warn (report) or block (fail the push on an impactful commit\n"
-        "# without an API impact review record at the pushed tip). Bypass once: git push --no-verify.\n"
-        "if command -v git >/dev/null 2>&1 && [ -n \"$(git config --get agentteams.apiReviewPrePush 2>/dev/null)\" ]; then\n"
+        "# Auto-installed by `agentteams --install-git-hooks`. Runs apiReviewPrePush and/or\n"
+        "# localCiPrePush (each warn|block) on buffered stdin ref updates. Bypass: git push --no-verify.\n"
+        '_at_api="$(git config --get agentteams.apiReviewPrePush 2>/dev/null || true)"\n'
+        '_at_lci="$(git config --get agentteams.localCiPrePush 2>/dev/null || true)"\n'
+        'if command -v git >/dev/null 2>&1 && { [ -n "$_at_api" ] || [ -n "$_at_lci" ]; }; then\n'
         '    _at_root="$(git rev-parse --show-toplevel 2>/dev/null)"\n'
         '    if [ -n "$_at_root" ]; then\n'
+        '        _at_push_in="$(mktemp "${TMPDIR:-/tmp}/agentteams-push-hook.XXXXXX" 2>/dev/null)"\n'
+        '        if [ -n "$_at_push_in" ]; then cat > "$_at_push_in"; fi\n'
         f"{render_resolver(recorded_python, agentteams_path, from_git_config=from_git_config)}"
         '        if [ -z "$_at_py" ]; then\n'
-        '            echo "agentteams: pre-push API review SKIPPED: $_at_why" >&2\n'
+        '            echo "agentteams: pre-push checks SKIPPED: $_at_why" >&2\n'
         '            if [ -n "$_at_mark" ]; then printf \'%s\\t%s\\n\' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "pre-push: $_at_why" >> "$_at_mark" 2>/dev/null || true; fi\n'
-        "        else\n"
-        "            _at_push=0\n"
-        '            _at_run -m agentteams.api_impact --pre-push "$1" --repo "$_at_root" || _at_push=$?\n'
-        '            if [ "$_at_push" -eq 3 ]; then _at_rc=1; fi\n'
-        "        fi\n"
+        '            if [ "$_at_lci" = "block" ]; then _at_rc=1; fi\n'
+        '        elif [ -n "$_at_push_in" ]; then\n'
+        '            if [ -n "$_at_api" ]; then\n'
+        '                _at_push=0; _at_run -m agentteams.api_impact --pre-push "$1" --repo "$_at_root" < "$_at_push_in" || _at_push=$?\n'
+        '                if [ "$_at_push" -eq 3 ]; then _at_rc=1; fi\n'
+        '            fi\n'
+        '            if [ -n "$_at_lci" ]; then\n'
+        '                _at_lci_rc=0; _at_run -m agentteams._local_ci_pre_push "$1" --repo "$_at_root" < "$_at_push_in" || _at_lci_rc=$?\n'
+        '                if [ "$_at_lci_rc" -eq 3 ]; then _at_rc=1; fi\n'
+        '            fi\n'
+        '        elif [ "$_at_lci" = "block" ]; then\n'
+        '            echo "agentteams: local-ci pre-push BLOCKED: mktemp failed" >&2; _at_rc=1\n'
+        '        fi\n'
+        '        if [ -n "$_at_push_in" ]; then rm -f "$_at_push_in"; fi\n'
         "    fi\n"
         "fi\n"
         "exit $_at_rc\n"

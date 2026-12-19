@@ -1,0 +1,8 @@
+{
+  "patch_id": "fcd859f0cf6964437e2fb1fbb1334fcf1076fce9",
+  "commit": "0bb88b097f3c273f1b8f30c770ba8a58d04e826a",
+  "subject": "feat(recall): search the memory index through local.db, with JSON fallback",
+  "impact": "2 modules added, 10 symbols added, 1 symbols changed, 1 cli added",
+  "note": "Additive: --hydrate-local-db, the private module _local_db_index, cli/local_db_commands, and an optional match_any keyword on build_fts_match_query (default unchanged). With no local.db, --query-index and the recall MCP server behave as before. cli-reference, man page and API pages updated.",
+  "recorded_at": "2026-12-16T19:08:25Z"
+}

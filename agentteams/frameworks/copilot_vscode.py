@@ -145,6 +145,31 @@ def _get_team_slugs(manifest: dict[str, Any]) -> frozenset[str]:
     return frozenset(slugs)
 
 
+#: Manifest keys carrying roster membership; when none are populated (e.g. a direct render),
+#: :func:`_filter_handoffs_to_team` leaves extracted handoffs unfiltered.
+_ROSTER_KEYS: tuple[str, ...] = ("output_files", "agent_slug_list", "existing_agent_slugs", "adopted_agents")
+
+
+def _filter_handoffs_to_team(handoffs: list[dict[str, Any]], manifest: dict[str, Any]) -> list[dict[str, Any]]:
+    """Drop extracted handoffs targeting agents absent from this team's roster.
+
+    Uses the same four-source union as :func:`_get_team_slugs` (D1: deployed teammates on disk
+    via ``existing_agent_slugs`` are kept until pruned). A manifest carrying no roster keys
+    returns *handoffs* unchanged.
+
+    Args:
+        handoffs: Extracted handoff dicts (each carrying an ``agent`` slug).
+        manifest: Team manifest dict.
+
+    Returns:
+        Handoffs whose ``agent`` slug belongs to the active team roster.
+    """
+    if not any(manifest.get(k) for k in _ROSTER_KEYS):
+        return handoffs
+    team = _get_team_slugs(manifest)
+    return [h for h in handoffs if str(h.get("agent", "")).strip() in team]
+
+
 def _filter_yaml_team_refs(yaml_body: str, team_slugs: frozenset[str]) -> str:
     """Remove agent slugs from ``agents:`` and ``handoffs:`` that are absent from the team."""
 

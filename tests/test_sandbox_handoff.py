@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from agentteams import operator_script_check as osc
 from agentteams import sandbox_handoff as sh
 
 _TEMPLATES = Path(__file__).resolve().parents[1] / "agentteams" / "templates" / "universal"
@@ -182,6 +183,20 @@ def test_failure_reports_step_and_rc(tmp_path):
 
 @pytest.mark.skipif(_BASH is None or not (shutil.which("shasum") or shutil.which("sha256sum")),
                     reason="bash and a sha256 tool are required")
+def test_failed_check_inside_and_list_aborts_the_handoff(tmp_path):
+    # `set -e` ignores `test -f missing && echo x`; the step must still fail and later steps must not run.
+    spec = sh.spec_from_dict(_spec(steps=[{"title": "check", "run": "test -f missing.txt && echo present"},
+                                          {"title": "after", "run": "echo ran > after.txt"}], verify=[]))
+    result = sh.write_handoff(spec, tmp_path, week="2026-W43")
+    proc = _run(result.command, tmp_path)
+    assert proc.returncode != 0
+    status = sh.handoff_status(result.log)
+    assert (status.state, status.rc, status.step) == ("failed", 1, 1)
+    assert not (tmp_path / "after.txt").exists()
+
+
+@pytest.mark.skipif(_BASH is None or not (shutil.which("shasum") or shutil.which("sha256sum")),
+                    reason="bash and a sha256 tool are required")
 def test_command_refuses_a_script_edited_after_it_was_written(tmp_path):
     result = sh.write_handoff(sh.spec_from_dict(_spec()), tmp_path, week="2026-W43")
     result.script.write_text(result.script.read_text() + "\necho injected\n")
@@ -224,6 +239,45 @@ def test_cli_write_and_status(tmp_path, capsys):
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps(_spec(destructive=True)))
     assert sh.main(["write", str(bad), "--root", str(tmp_path)]) == 1
+
+
+def test_rendered_script_exports_non_interactive_env_right_after_set_e_and_passes_check(tmp_path):
+    expected_export = (
+        "export GIT_PAGER=cat PAGER=cat GH_PAGER=cat "
+        "GIT_EDITOR=true EDITOR=true VISUAL=true GH_PROMPT_DISABLED=1"
+    )
+    steps = [
+        {"title": "echo quoted viewer", "run": "echo 'avoid nano'"},
+        {"title": "create pr", "run": 'gh pr create --title "x" --body "never less\nnever vim"'},
+    ]
+    for over in ({}, {"confirm": True}, {"destructive": True, "clearance": "row 9"}):
+        spec = sh.spec_from_dict(_spec(steps=steps, **over))
+        script, log = sh.handoff_paths(tmp_path, spec.slug, "2026-W51")
+        text = sh.render_script(spec, root=tmp_path, log=log, script=script)
+        lines = text.splitlines()
+        idx = lines.index("set -euo pipefail")
+        assert lines[idx + 1] == expected_export
+        assert text.count("Proceed? [y/N]") <= 1
+        assert osc.check_text(text) == []
+
+
+def test_cli_check_subcommand_exit_codes(tmp_path, capsys):
+    res = sh.write_handoff(sh.spec_from_dict(_spec()), tmp_path, week="2026-W51")
+    assert sh.main(["check", str(res.script)]) == 0
+    assert "OK:" in capsys.readouterr().out
+
+    bad_sh = tmp_path / "bad.sh"
+    bad_sh.write_text("#!/usr/bin/env bash\nset -euo pipefail\nless foo.txt\n", encoding="utf-8")
+    assert sh.main(["check", str(bad_sh)]) == 1
+    out = capsys.readouterr().out
+    assert "VIEWER" in out and "PAGER" in out and "EDITOR" in out
+
+    assert sh.main(["check"]) == 2
+    assert sh.main(["check", str(tmp_path / "missing.sh")]) == 2
+    empty_dir = tmp_path / "empty_dir"
+    empty_dir.mkdir()
+    assert sh.main(["check", str(empty_dir)]) == 2
+    capsys.readouterr()
 
 
 # ---------------------------------------------------------------------------
@@ -458,3 +512,71 @@ def test_a_consumer_update_render_is_an_ordinary_handoff(cmd):
 def test_message_text_and_hidden_commands_are_still_trust_roots(cmd):
     with pytest.raises(sh.HandoffError, match="trust root"):
         sh.spec_from_dict(_spec(steps=[{"title": "x", "run": cmd}]))
+
+
+@pytest.mark.parametrize("run, lines", [
+    ("test -f a && echo ok\ngit push", [1]),
+    ("false && x; echo done", [1]),
+    ("echo start\ntest -f a && \\\n  echo ok\necho end", [2]),
+    ("test -x app || make app && ./app\ngit push", [1]),
+    ("a && { b; c; }\nd", [1]),
+    ("a && b &>/dev/null\nc", [1]),
+    ("a && b &&\n  c\nd", [1]),
+    ("a &&\n# explain\nb\nc", [1]),
+])
+def test_and_list_followed_by_another_command_is_refused(run, lines):
+    assert sh.ignored_checks(run) == lines
+    with pytest.raises(sh.HandoffError, match="can fail without stopping"):
+        sh.spec_from_dict(_spec(steps=[{"title": "x", "run": run}]))
+
+
+@pytest.mark.parametrize("run", [
+    "test -f a && echo ok",
+    "echo first\ntest -f a && echo ok\n# trailing comment\n",
+    "test -f a && echo ok || exit 1\ngit push",
+    "if test -f a && test -f b; then echo ok; fi\necho done",
+    "while test -f a && test -f b; do sleep 1; done; echo done",
+    "[[ a == b && c == c ]]; echo hi",
+    "(test -f a && echo ok); echo hi",
+    "x=$(test -f a && echo ok); echo $x",
+    "test -f x && { echo a; echo b; }",
+    "a &&\n# explain\n\nb",
+    "cat > f <<'E' &&\nbody\nE\necho ok",
+    "a && b |& cat",
+    "a && { b; c; } || exit 1\nd",
+    "if [ -d x ]; then cd x && make; fi",
+    "case $x in a) p && q ;; esac",
+    "case $x in a) if p && q; then r; fi ;; esac\necho hi",
+    "f() { a && b; }\nf\necho hi",
+    "for ((i=0; i<3 && i<9; i++)); do a; done\necho hi",
+    "a && b &>/dev/null",
+    "a && b &>log || exit 1\nc",
+    "echo 'a && b'; echo hi",
+    "cat <<'E'\na && b\nc\nE\necho hi",
+])
+def test_and_lists_whose_failure_is_handled_are_allowed(run):
+    assert sh.ignored_checks(run) == []
+    sh.spec_from_dict(_spec(steps=[{"title": "x", "run": run}]))
+
+
+@pytest.mark.skipif(_BASH is None or not (shutil.which("shasum") or shutil.which("sha256sum")),
+                    reason="bash and a sha256 tool are required")
+def test_early_exit_zero_is_reported_as_a_failure(tmp_path):
+    spec = sh.spec_from_dict(_spec(steps=[{"title": "early", "run": "exit 0"},
+                                          {"title": "after", "run": "echo ran > after.txt"}]))
+    result = sh.write_handoff(spec, tmp_path, week="2026-W43")
+    assert _run(result.command, tmp_path).returncode != 0
+    status = sh.handoff_status(result.log)
+    assert (status.state, status.rc, status.step) == ("failed", 66, 1)
+    assert not (tmp_path / "after.txt").exists()
+
+
+@pytest.mark.skipif(_BASH is None, reason="bash not available")
+@pytest.mark.parametrize("run", [
+    "false && true\necho REACHED", "true || false && true\necho REACHED", "false || false && true\necho REACHED",
+    "false && true || exit 1\necho REACHED", "false && { true; true; }\necho REACHED",
+    "(false && true)\necho REACHED", "x=$(false && true)\necho REACHED", "false && true | cat\necho REACHED",
+])
+def test_ignored_checks_agrees_with_bash(run):
+    proc = subprocess.run([_BASH, "-c", f"set -euo pipefail\n{run}"], capture_output=True, text=True, check=False)
+    assert bool(sh.ignored_checks(run)) == ("REACHED" in proc.stdout)

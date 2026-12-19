@@ -18,7 +18,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from agentteams import _coord_bus, _coord_runtime, _coord_threads
+from agentteams import _coord_runtime, _coord_threads
+from agentteams._coord_backend import MaildirBackend
 from agentteams.atomicio import replace_no_follow
 
 _LOG = logging.getLogger(__name__)
@@ -122,31 +123,14 @@ def inspect_open_prs(workspace_root: Path, *, timeout: float = 8.0) -> list[dict
     return [item for item in parsed if isinstance(item, dict)] if isinstance(parsed, list) else []
 
 
-def _iter_maildir_bucket(bus_dir: Path, team: str, bucket: str) -> list[tuple[Path, dict[str, Any]]]:
-    """Read non-symlink ``*.json`` envelopes from ``<bus_dir>/<team>/<bucket>/``."""
-    bdir = bus_dir / team / bucket
-    if not bdir.is_dir() or bdir.is_symlink():
-        return []
-    items: list[tuple[Path, dict[str, Any]]] = []
-    for mpath in sorted(bdir.glob("*.json")):
-        if mpath.is_symlink():
-            continue
-        try:
-            env = _coord_bus._read_bus_json(mpath)
-        except (OSError, ValueError) as exc:
-            _LOG.debug("skipping unreadable envelope during stale triage %s: %s", mpath, exc)
-            continue
-        items.append((mpath, env))
-    return items
-
-
 def thread_has_pending_bus_messages(bus_dir: Path, team: str, thread_key: str) -> bool:
     """Return True if *team* has any non-watchdog envelope in ``new`` or ``cur`` for *thread_key*."""
     clean_key = thread_key.strip()
     if not clean_key:
         return False
+    backend = MaildirBackend(bus_dir, team)
     for bucket in ("new", "cur"):
-        for _path, env in _iter_maildir_bucket(bus_dir, team, bucket):
+        for _path, env in backend.read_bucket(bucket):
             if str(env.get("from") or "") == "coord-watchdog":
                 continue
             if _coord_threads.resolve_thread_key(env) == clean_key:
@@ -243,8 +227,9 @@ def run_deterministic_triage(
                 })
 
         # 2. Aging bus messages in new/ and cur/
+        backend = MaildirBackend(bus_dir, team)
         for bucket in ("new", "cur"):
-            for path, env in _iter_maildir_bucket(bus_dir, team, bucket):
+            for path, env in backend.read_bucket(bucket):
                 if str(env.get("from") or "") == "coord-watchdog":
                     continue
                 last_act = max(

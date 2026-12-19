@@ -33,6 +33,7 @@ CLI
     python -m agentteams.sandbox_handoff detect [--json]
     python -m agentteams.sandbox_handoff write SPEC.json [--root DIR] [--overwrite] [--json]
     python -m agentteams.sandbox_handoff status SCRIPT_OR_LOG [--json]
+    python -m agentteams.sandbox_handoff check PATH [PATH ...]
 
 ``SPEC.json`` (``-`` reads stdin)::
 
@@ -493,6 +494,12 @@ def validate_spec(spec: HandoffSpec) -> None:
     if any("\n" in v or "\r" in v for v in one_line):
         raise HandoffError("header fields and step titles must be single lines")
     blob = "\n".join([*one_line, *(s.run for s in (*spec.steps, *spec.verify))])
+    for s in (*spec.steps, *spec.verify):
+        ignored = ignored_checks(s.run)
+        if ignored:
+            raise HandoffError(f"step {s.title!r}: the '&&' list on line {', '.join(map(str, ignored))} can fail without "
+                               "stopping the script, because another command follows it. Put it in its own step, "
+                               "add '|| exit 1', or use 'if'")
     roots = trust_roots_named(spec)
     if roots:
         raise HandoffError("a handoff may not write a trust root or capability grant (C-3, constraint-relaxing-authorizations rule, clause c); the "
@@ -536,12 +543,78 @@ def _comment(text: str) -> str:
     return text.replace("\n", " ").replace("\r", " ")
 
 
+#: Tokens after which the next word is a command, so a shell keyword there is a keyword.
+_COMMAND_PRECEDERS = frozenset({"\n", ";", ";;", "&", "&&", "||", "|", "!", "(", ")", "$(", "`", "{", "then", "do", "else"})
+
+
+def ignored_checks(run: str) -> list[int]:
+    """Find top-level ``a && b`` lists in ``run`` whose failure bash would ignore.
+
+    ``set -e`` skips a failure in a non-final element of an ``&&`` list, and the status check after a step sees
+    only the step's last command. So a list that another command follows can fail unnoticed, unless an ``||``
+    after its last ``&&`` handles the failure. Lists inside ``if``, a loop, ``case``, ``{ }``, a function,
+    ``( )`` or ``$( )`` are not examined, so an ignored failure there is not reported.
+
+    Args:
+        run: A step's command text.
+
+    Returns:
+        1-based line numbers, within ``run``, of the lists that can fail unnoticed.
+    """
+    from agentteams.operator_script_check import _ShellScanner, _tokenize_blanked
+
+    found: list[int] = []
+    finished = and_line = 0  # line of a completed unhandled list, and of the list being read (0 = none)
+    depth = 0
+    brackets = False
+    prev, prev_end, last = "\n", -1, ""  # last: the previous token that is not a newline
+    tokens = _tokenize_blanked(_ShellScanner(run).run().blanked)
+    for k, tok in enumerate(tokens):
+        text, at_command = tok.text, prev in _COMMAND_PRECEDERS
+        joined = tok.start == prev_end
+        prev, prev_end = text, tok.end
+        is_word = text not in ("&&", "||", "|", ";", ";;", "&", "\n")
+        if is_word and finished and depth == 0:
+            found.append(finished)
+            finished = 0
+        if tok.kind in ("SUBST_OPEN", "BACKTICK_OPEN", "SUBSHELL_OPEN", "BRACE_OPEN") or (
+            at_command and text in ("if", "while", "until", "for", "case", "select")
+        ):
+            depth += 1
+        elif tok.kind in ("CLOSE_PAREN", "BACKTICK_CLOSE", "BRACE_CLOSE") or (
+            at_command and text in ("fi", "done", "esac")
+        ):
+            depth = max(0, depth - 1)
+        elif depth or is_word:
+            if at_command and text == "[[":
+                brackets = True
+            elif text == "]]":
+                brackets = False
+        elif brackets or text == "|":
+            pass
+        elif text == "&&":
+            and_line = and_line or tok.line
+        elif text == "||":
+            and_line = 0
+        elif text == "&" and ((joined and k and tokens[k - 1].text == "|") or (
+            k + 1 < len(tokens) and tokens[k + 1].start == tok.end and tokens[k + 1].text.startswith(">")
+        )):
+            prev = "&>"  # `|&` and `&>` are a pipe and a redirection, not a background job
+        elif text != "\n" or last not in ("&&", "||", "|"):  # a list continues after a trailing operator
+            finished, and_line = finished or and_line, 0
+        if text != "\n":
+            last = text
+    return sorted(set(found))
+
+
 def _block(steps: tuple[HandoffStep, ...], start: int, total: int) -> list[str]:
     lines: list[str] = []
     for i, s in enumerate(steps, start):
         lines.append(f"step {i} {total} {shlex.quote(s.title)}")
         lines.append(f"show {shlex.quote(s.run)}")
         lines.append(s.run)
+        # errexit ignores a failure in a non-final element of an ``a && b`` list, so check the step's status.
+        lines.append('_hs_rc=$?; [ "$_hs_rc" -eq 0 ] || exit "$_hs_rc"')
         lines.append("")
     return lines
 
@@ -587,6 +660,7 @@ def render_script(spec: HandoffSpec, *, root: Path, log: Path, script: Path,
         "# so the agent can read the result back and continue.",
         "",
         "set -euo pipefail",
+        "export GIT_PAGER=cat PAGER=cat GH_PAGER=cat GIT_EDITOR=true EDITOR=true VISUAL=true GH_PROMPT_DISABLED=1",
         "",
         f"ROOT={shlex.quote(str(root))}",
         f"WORKDIR={shlex.quote(str(workdir))}",
@@ -610,8 +684,11 @@ def render_script(spec: HandoffSpec, *, root: Path, log: Path, script: Path,
         "",
         "# Everything below runs in one subshell whose output is also appended to $LOG.",
         "(",
-        "trap 'rc=$?; if [ $rc -eq 0 ]; then printf \"\\nHANDOFF-RESULT: ok\\n\"; "
-        "else printf \"\\nHANDOFF-RESULT: failed rc=%s step=%s\\n\" \"$rc\" \"$STEP\"; fi' EXIT",
+        "_hs_done=0",
+        "# An `exit 0` inside a step would skip the remaining steps and verify: report it as a failure, not ok.",
+        "trap 'rc=$?; if [ $rc -eq 0 ] && [ \"$_hs_done\" != 1 ]; then rc=66; echo \"A step exited before the script finished.\" >&2; fi; "
+        "if [ $rc -eq 0 ]; then printf \"\\nHANDOFF-RESULT: ok\\n\"; "
+        "else printf \"\\nHANDOFF-RESULT: failed rc=%s step=%s\\n\" \"$rc\" \"$STEP\"; fi; exit $rc' EXIT",
         'step() { STEP=$1; printf "\\n==> [%s/%s] %s\\n" "$1" "$2" "$3"; }',
         "show() { printf '$ %s\\n' \"$1\"; }",
         "",
@@ -636,7 +713,7 @@ def render_script(spec: HandoffSpec, *, root: Path, log: Path, script: Path,
     if spec.verify:
         lines += ['echo', 'echo "--- verify ---"', ""]
         lines += _block(spec.verify, len(spec.steps) + 1, total)
-    lines += ['echo', 'echo "Handoff complete. Tell the agent: done (log: $LOG)."',
+    lines += ['_hs_done=1', 'echo', 'echo "Handoff complete. Tell the agent: done (log: $LOG)."',
               ') 2>&1 | tee -a "$LOG"',
               "# The subshell's status (not tee's) is the script's status.",
               'exit "${PIPESTATUS[0]}"', ""]
@@ -764,8 +841,8 @@ def main(argv: list[str] | None = None) -> int:
         argv: Arguments (defaults to ``sys.argv[1:]``).
 
     Returns:
-        Process exit status: 0 on success, 1 on a refused spec or a handoff that is not ``ok``, 2 on a
-        path that is not a handoff script or log.
+        Process exit status: 0 on success, 1 on a refused spec, a handoff that is not ``ok``, or unallowed
+        ``check`` findings, and 2 on an invalid ``status`` path or unusable ``check`` target.
     """
     import argparse
 
@@ -783,6 +860,8 @@ def main(argv: list[str] | None = None) -> int:
     p_status = sub.add_parser("status", help="Read a handoff's outcome from its log.")
     p_status.add_argument("path")
     p_status.add_argument("--json", action="store_true")
+    p_check = sub.add_parser("check", help="Check operator scripts for viewer, editor, pager, and prompt issues.")
+    p_check.add_argument("paths", nargs="*", metavar="PATH")
     args = parser.parse_args(argv)
 
     if args.cmd == "detect":
@@ -796,7 +875,7 @@ def main(argv: list[str] | None = None) -> int:
             print("no sandbox marker found (a refused operation is still the authoritative signal)")
         return 0
 
-    if args.cmd == "write":
+    elif args.cmd == "write":
         try:
             result = write_handoff(_load_spec(args.spec), args.root, week=args.week, overwrite=args.overwrite)
         except (HandoffError, OSError) as exc:
@@ -813,19 +892,27 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {result.command}")
         return 0
 
-    try:
-        status = handoff_status(args.path)
-    except HandoffError as exc:
-        print(f"refused: {exc}", file=sys.stderr)
-        return 2
-    if args.json:
-        print(json.dumps(status.__dict__))
-    else:
-        detail = f" rc={status.rc} step={status.step}" if status.state == "failed" else ""
-        print(f"{status.state}{detail}  ({status.log})")
-        for note in status.notes:
-            print(f"  - {note}")
-    return 0 if status.state == "ok" else 1
+    elif args.cmd == "check":
+        from agentteams import operator_script_check
+
+        return operator_script_check.main(args.paths)
+
+    elif args.cmd == "status":
+        try:
+            status = handoff_status(args.path)
+        except HandoffError as exc:
+            print(f"refused: {exc}", file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps(status.__dict__))
+        else:
+            detail = f" rc={status.rc} step={status.step}" if status.state == "failed" else ""
+            print(f"{status.state}{detail}  ({status.log})")
+            for note in status.notes:
+                print(f"  - {note}")
+        return 0 if status.state == "ok" else 1
+
+    return 2
 
 
 if __name__ == "__main__":

@@ -20,8 +20,11 @@ Stdlib only.
 from __future__ import annotations
 
 import json
+import os
 import re
+import stat
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -202,6 +205,46 @@ def render_overlay_files(team_slug: str | None = None, project_root: Path | None
     }
 
 
+def write_replacing(root: Path, target: Path, content: str) -> None:
+    """Write *content* to *target* by renaming a temporary file over it, never writing through it.
+
+    A hard link or a symlink at *target* is replaced, not written through, so a file it points to
+    (for example a live ``.codex/config.toml``) is left alone. Every directory from *root* down to
+    ``target.parent`` must be a real directory, not a symlink.
+
+    Args:
+        root: The resolved project root; *target* must lie under it.
+        target: The file to write.
+        content: The text to write (UTF-8).
+
+    Returns:
+        None.
+
+    Raises:
+        ValueError: A directory on the path is a symlink or not a directory, or changed during the write.
+        OSError: The write itself failed.
+    """
+    target.parent.mkdir(parents=True, exist_ok=True)
+    parts = target.parent.relative_to(root).parts
+    current = root
+    for part in parts:
+        current = current / part
+        if not stat.S_ISDIR(os.lstat(current).st_mode):
+            raise ValueError(f"Refusing to write through symlink or non-directory: {current}")
+    before = os.lstat(target.parent).st_ino
+    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".agentteams-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        os.chmod(tmp, 0o644)
+        if os.lstat(target.parent).st_ino != before:
+            raise ValueError(f"Refusing to write: {target.parent} changed during the write")
+        os.replace(tmp, target)
+    finally:
+        if os.path.lexists(tmp):   # only after a failure: a successful replace moved it
+            os.unlink(tmp)
+
+
 def emit_android_studio_overlay(
     project_root: Path,
     *,
@@ -243,8 +286,7 @@ def emit_android_studio_overlay(
             continue
         written.append(rel)
         if not dry_run:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content, encoding="utf-8")
+            write_replacing(root, target, content)
 
     return OverlayResult(written=tuple(written), unchanged=tuple(unchanged), dry_run=dry_run)
 
@@ -276,7 +318,7 @@ def run_ide_overlay(
     root = Path(project or ".").resolve()
     try:
         result = emit_android_studio_overlay(root, team_slug=team_slug, dry_run=dry_run)
-    except ValueError as exc:
+    except (ValueError, OSError) as exc:
         print(f"--ide android-studio: refused: {exc}", file=sys.stderr)
         return 2
     prefix = "[dry-run] " if dry_run else ""
@@ -304,4 +346,5 @@ __all__ = [
     "render_mcp_example",
     "render_overlay_files",
     "run_ide_overlay",
+    "write_replacing",
 ]

@@ -28,9 +28,10 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
-from agentteams import _coord_bus, _coord_stale_digest, coord_daemon
+from agentteams import _coord_backend, _coord_bus, _coord_dashboard_ci, _coord_stale_digest, coord_daemon
+from agentteams._coord_backend import MaildirBackend
 from agentteams._coord_team_discovery import default_teams_file, load_team_roots_file
 from agentteams._ide_launcher import (
     IDE_REGISTRY,
@@ -105,21 +106,61 @@ def _fmt_age(seconds: float | None) -> str:
     return f"{s // 86400}d{(s % 86400) // 3600:02d}h"
 
 
-def _envelope_age_seconds(path: Path, now: float) -> float:
-    """Return how long ago the envelope at *path* was enqueued (preferring stamped ID over mtime)."""
+#: How long after it was sent a message may stay out of ``STALE`` because it keeps being deferred.
+MAX_DEFERRED_SECONDS: float = 24 * 3600.0
+
+
+def _envelope_age_seconds(path: Path, now: float, *, envelope: dict[str, Any] | None = None) -> float:
+    """Return how long ago the envelope at *path* was enqueued.
+
+    The message id leads with its enqueue time (``YYYYmmddTHHMMSSZ-<hex>``), which is
+    preferred over the file mtime: a claim that expires and is reclaimed rewrites the
+    file, so the mtime would make a long-unhandled message look fresh.
+    """
     try:
         enqueued = datetime.strptime(path.name[:16], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc).timestamp()
     except ValueError:
-        enqueued = path.stat().st_mtime
+        if path.exists():
+            enqueued = path.stat().st_mtime
+        elif envelope is not None and envelope.get("ts"):
+            enqueued = _coord_bus._parse_utc_iso(str(envelope["ts"]), "ts").timestamp()
+        else:
+            enqueued = path.stat().st_mtime
     return max(0.0, now - enqueued)
 
 
-def _is_unclaimed_task(path: Path) -> bool:
-    """Return False for an automatic ack reply, which reports on work rather than asking for it."""
+def _task_wait_seconds(path: Path, now: float, *, envelope: dict[str, Any] | None = None) -> float | None:
+    """Return how long the envelope at *path* has waited for someone to act, or None if nobody needs to yet.
+
+    An automatic ack reply reports on work rather than asking for it, so it does not wait, unless it
+    reports ``blocked``, which the assigner has to resolve. A message deferred with ``not_before`` cannot
+    be claimed until then, so its wait starts there, but only for :data:`MAX_DEFERRED_SECONDS` after it
+    was sent: a task deferred again and again still surfaces. An envelope that cannot be read counts from its
+    enqueue time, so a broken file still surfaces.
+    """
     try:
-        return not _coord_bus.is_ack_reply_envelope(_coord_bus._read_bus_json(path))
+        age = _envelope_age_seconds(path, now, envelope=envelope)
     except (OSError, ValueError):
-        return True
+        return None  # claimed since the directory was listed or invalid timestamp
+    if envelope is None:
+        try:
+            envelope = _coord_bus._read_bus_json(path)
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):
+            return age
+    if _coord_bus.is_ack_reply_envelope(envelope) and envelope.get("status") != "blocked":
+        return None
+    raw = str(envelope.get("not_before") or "").strip()
+    if not raw:
+        return age
+    try:
+        since_due = now - _coord_bus._parse_utc_iso(raw, "not_before").timestamp()
+    except (ValueError, OverflowError):
+        return age
+    if age > MAX_DEFERRED_SECONDS:
+        return age
+    return None if since_due < 0 else min(age, since_due)
 
 
 def collect_snapshot(
@@ -129,7 +170,21 @@ def collect_snapshot(
     stale_after_seconds: float = DEFAULT_STALE_SECONDS,
     now: float | None = None,
 ) -> dict[str, Any]:
-    """Collect a read-only snapshot of all Maildir queues and daemon heartbeat."""
+    """Collect a read-only snapshot of all Maildir queues and daemon heartbeat.
+
+    Args:
+        bus_dir: Bus root directory (default ``~/.agentteams/bus``).
+        teams_file: Team-to-repository map (default fleet ``teams.json``).
+        stale_after_seconds: A team whose oldest unclaimed ``new/`` envelope is older
+            than this is marked ``stale``. ``0`` or less turns the check off. Automatic
+            ack replies waiting in ``new/`` do not count unless they report ``blocked``, and
+            a message deferred with ``not_before`` is aged from that time.
+
+    Returns:
+        Dict with ``generated_at``, ``daemon``, ``stale_after_seconds``, ``totals``
+        (including ``stale``) and one row per team (including ``oldest_new_seconds``
+        and ``stale``).
+    """
     bdir = (bus_dir or DEFAULT_BUS_DIR).expanduser()
     tfile = (teams_file or default_teams_file()).expanduser()
     now_ts = time.time() if now is None else now
@@ -142,30 +197,54 @@ def collect_snapshot(
         except (OSError, ValueError) as exc:
             _LOG.debug("unreadable teams file %s: %s", tfile, exc)
 
+    use_bus_db = _coord_backend.bus_db_primary_selected()
     team_names = set(teams_map.keys())
     if bdir.is_dir() and not bdir.is_symlink():
         for entry in bdir.iterdir():
             if entry.is_dir() and not entry.name.startswith("."):
                 team_names.add(entry.name)
+    if use_bus_db:
+        from agentteams._bus_db_ops import list_bus_db_teams
+
+        team_names |= list_bus_db_teams(bdir)
 
     rows: list[dict[str, Any]] = []
-    totals = {"teams": 0, "mapped": 0, "new": 0, "cur": 0, "done": 0, "dlq": 0, "quarantine": 0, "stale": 0}
+    totals = {"teams": 0, "mapped": 0, "new": 0, "cur": 0, "done": 0, "dlq": 0, "quarantine": 0, "stale": 0, "ci_executing": 0}
+    ci_map = _coord_dashboard_ci.collect_team_local_ci({k: Path(v) for k, v in teams_map.items()})
     for team in sorted(team_names):
-        tdir = bdir / team
         counts: dict[str, int] = {}
         oldest_new: float | None = None
         oldest_task: float | None = None
-        for sub in ("new", "cur", "done", "dlq", "quarantine"):
-            sdir = tdir / sub
-            if sdir.is_dir() and not sdir.is_symlink():
-                files = [p for p in sdir.iterdir() if p.is_file() and not p.name.startswith(".")]
-                counts[sub] = len(files)
-                if sub == "new" and files:
-                    oldest_new = max(_envelope_age_seconds(p, now_ts) for p in files)
-                    task_ages = [_envelope_age_seconds(p, now_ts) for p in files if _is_unclaimed_task(p)]
-                    oldest_task = max(task_ages) if task_ages else None
-            else:
-                counts[sub] = 0
+        if use_bus_db:
+            backend = _coord_backend.get_backend(bdir, team)
+            new_pairs = _coord_backend.pending_pairs(bdir, team)
+            counts["new"] = len(new_pairs)
+            if new_pairs:
+                new_ages: list[float] = []
+                for p, env in new_pairs:
+                    try:
+                        new_ages.append(_envelope_age_seconds(p, now_ts, envelope=env))
+                    except (OSError, ValueError) as exc:
+                        _LOG.debug("dashboard: skipping unreadable age for %s: %s", p.name, exc)
+                oldest_new = max(new_ages) if new_ages else None
+                task_ages = [w for w in (_task_wait_seconds(p, now_ts, envelope=env) for p, env in new_pairs) if w is not None]
+                oldest_task = max(task_ages) if task_ages else None
+            for sub in ("cur", "done", "dlq"):
+                counts[sub] = len(backend.read_bucket(sub))
+            qdir = MaildirBackend.bucket_dir(bdir, team, "quarantine")
+            counts["quarantine"] = len(MaildirBackend.list_bucket_entries(qdir)) if (qdir.is_dir() and not qdir.is_symlink()) else 0
+        else:
+            for sub in ("new", "cur", "done", "dlq", "quarantine"):
+                sdir = MaildirBackend.bucket_dir(bdir, team, sub)
+                if sdir.is_dir() and not sdir.is_symlink():
+                    files = MaildirBackend.list_bucket_entries(sdir)
+                    counts[sub] = len(files)
+                    if sub == "new" and files:
+                        oldest_new = max(_envelope_age_seconds(p, now_ts) for p in files)
+                        task_ages = [w for w in (_task_wait_seconds(p, now_ts) for p in files) if w is not None]
+                        oldest_task = max(task_ages) if task_ages else None
+                else:
+                    counts[sub] = 0
 
         repo_path = teams_map.get(team, "")
         mapped = bool(repo_path)
@@ -174,10 +253,12 @@ def collect_snapshot(
             totals["mapped"] += 1
         for k in ("new", "cur", "done", "dlq", "quarantine"):
             totals[k] += counts[k]
-
         stale = stale_after_seconds > 0 and oldest_task is not None and oldest_task > stale_after_seconds
         if stale:
             totals["stale"] += 1
+        ci_info = ci_map.get(team) or {}
+        ci_exec = int(ci_info.get("executing_count", 0))
+        totals["ci_executing"] += ci_exec
         rows.append(
             {
                 "team": team,
@@ -193,6 +274,8 @@ def collect_snapshot(
                 "done": counts["done"],
                 "dlq": counts["dlq"],
                 "quarantine": counts["quarantine"],
+                "ci_executing": ci_exec,
+                "ci_tooltip": str(ci_info.get("tooltip") or f"{team}: 0 local CIs executing"),
             }
         )
 
@@ -233,7 +316,9 @@ def render_html(
 
     stale_limit = _fmt_age(float(snap.get("stale_after_seconds") or DEFAULT_STALE_SECONDS))
     stale_total = int(totals.get("stale") or 0)
-    stale_summary = f' · <span class="badge-err">STALE: {stale_total}</span>' if stale_total else ""
+    stale_summary = (
+        f' · <span class="badge-err">STALE: {stale_total}</span>' if stale_total else ""
+    )
 
     trs: list[str] = []
     for row in snap["teams"]:
@@ -250,12 +335,12 @@ def render_html(
         else:
             team_cell = f'<span class="muted">{html.escape(team)}</span>'
         new_cls = "badge-warn" if row["new"] > 0 else "badge-ok"
-        dlq_cls = "badge-err" if row["dlq"] > 0 else "badge-ok"
         stale_badge = (
             f' <span class="badge-err" title="Unclaimed task for more than {html.escape(stale_limit, quote=True)}">STALE</span>'
-            if row.get("stale", row.get("stale_new"))
+            if row.get("stale")
             else ""
         )
+        dlq_cls = "badge-err" if row["dlq"] > 0 else "badge-ok"
         trs.append(
             f'<tr data-team="{html.escape(team.lower(), quote=True)}" data-active="{active}">'
             f"<td>{team_cell}</td>"
@@ -265,6 +350,7 @@ def render_html(
             f"<td>{row['done']}</td>"
             f'<td><span class="{dlq_cls}">{row["dlq"]}</span></td>'
             f"<td>{row['quarantine']}</td>"
+            f"{_coord_dashboard_ci.render_ci_cell_html(team, int(row.get('ci_executing', 0)), str(row.get('ci_tooltip', '')))}"
             "</tr>"
         )
 
@@ -310,6 +396,7 @@ def render_html(
   .digest-hdr {{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; }}
   .digest-hdr h2 {{ margin:0; font-size:15px; }}
   .link-btn {{ background:none; border:none; color:var(--accent); cursor:pointer; padding:2px 4px; font-size:13px; text-decoration:underline; }}
+{_coord_dashboard_ci.CI_MODAL_CSS}
 </style>
 </head>
 <body>
@@ -345,7 +432,7 @@ def render_html(
   </div>
   <table>
     <thead>
-      <tr><th>Team</th><th>New</th><th>Oldest</th><th>Cur</th><th>Done</th><th>DLQ</th><th>Quar</th></tr>
+      <tr><th>Team</th><th>New</th><th>Oldest</th><th>Cur</th><th>Done</th><th>DLQ</th><th>Quar</th><th># CIs Executing</th></tr>
     </thead>
     <tbody id="rows">
       {"".join(trs)}
@@ -368,6 +455,7 @@ def render_html(
   <div id="dirtyBody" class="meta"></div>
 </section>
 </main>
+{_coord_dashboard_ci.CI_MODAL_HTML}
 <script>
 const SERVER_URL = {json.dumps(resolved_url)};
 const CSRF_TOKEN = {json.dumps(csrf_token)};
@@ -562,13 +650,11 @@ function refreshSnapshot() {{
       const uEl = document.getElementById("hdrUpdated");
       if (uEl) uEl.textContent = "Updated: " + String(snap.generated_at || "");
       const d = snap.daemon || {{}};
-      const dLow = String(d.status || "stopped").toLowerCase();
-      const st = dLow.toUpperCase();
-      const staleLbl = "stale".toUpperCase();
+      const st = String(d.status || "stopped").toLowerCase();
       const dEl = document.getElementById("hdrDaemon");
       if (dEl) {{
-        dEl.textContent = st;
-        dEl.className = dLow === "alive" ? "badge-live" : (dLow === "stale" ? "badge-warn" : "badge-err");
+        dEl.textContent = st.toUpperCase();
+        dEl.className = st === "alive" ? "badge-live" : (st === "stale" ? "badge-warn" : "badge-err");
       }}
       const ddEl = document.getElementById("hdrDaemonDetail");
       if (ddEl) ddEl.textContent = d.pid ? (" · pid " + d.pid + " · " + d.age_seconds + "s ago") : "";
@@ -576,7 +662,8 @@ function refreshSnapshot() {{
       const qCnt = document.getElementById("queuesTabCount");
       if (qCnt) qCnt.textContent = String((t.new || 0) + (t.cur || 0));
       const tEl = document.getElementById("hdrTotals");
-      if (tEl) tEl.innerHTML = "Teams: " + (t.teams || 0) + " (mapped: " + (t.mapped || 0) + ") · NEW: " + (t.new || 0) + " · CUR: " + (t.cur || 0) + " · DONE: " + (t.done || 0) + " · DLQ: " + (t.dlq || 0) + ((t.stale || 0) ? (" · <span class=\\"badge-err\\">" + staleLbl + ": " + t.stale + "</span>") : "");
+      const staleLabel = "stale".toUpperCase();
+      if (tEl) tEl.innerHTML = "Teams: " + (t.teams || 0) + " (mapped: " + (t.mapped || 0) + ") · NEW: " + (t.new || 0) + " · CUR: " + (t.cur || 0) + " · DONE: " + (t.done || 0) + " · DLQ: " + (t.dlq || 0) + ((t.stale || 0) ? (" · <span class=\\"badge-err\\">" + staleLabel + ": " + t.stale + "</span>") : "");
       const tbody = document.getElementById("rows");
       if (tbody && Array.isArray(snap.teams)) {{
         tbody.innerHTML = snap.teams.map(row => {{
@@ -584,11 +671,15 @@ function refreshSnapshot() {{
           const act = (row.new > 0 || row.cur > 0) ? "1" : "0";
           const btn = row.mapped ? ("<button class=\\"team-btn\\" data-team=\\"" + escHtml(team) + "\\" onclick=\\"focusTeam(this.dataset.team)\\">" + escHtml(team) + "</button>") : ("<span class=\\"muted\\">" + escHtml(team) + "</span>");
           const nCls = row.new > 0 ? "badge-warn" : "badge-ok";
-          const sBadge = row.stale ? (" <span class=\\"badge-err\\">" + staleLbl + "</span>") : "";
+          const sBadge = row.stale ? (" <span class=\\"badge-err\\">" + staleLabel + "</span>") : "";
           const dCls = row.dlq > 0 ? "badge-err" : "badge-ok";
-          return "<tr data-team=\\"" + escHtml(team.toLowerCase()) + "\\" data-active=\\"" + act + "\\"><td>" + btn + "</td><td><span class=\\"" + nCls + "\\">" + row.new + "</span></td><td>" + escHtml(row.oldest_new) + sBadge + "</td><td>" + row.cur + "</td><td>" + row.done + "</td><td><span class=\\"" + dCls + "\\">" + row.dlq + "</span></td><td>" + row.quarantine + "</td></tr>";
+          const ciN = Number(row.ci_executing || 0);
+          const ciCls = ciN > 0 ? "ci-pill ci-pill-active" : "ci-pill ci-pill-idle";
+          const ciTip = escHtml(String(row.ci_tooltip || ""));
+          return "<tr data-team=\\"" + escHtml(team.toLowerCase()) + "\\" data-active=\\"" + act + "\\"><td>" + btn + "</td><td><span class=\\"" + nCls + "\\">" + row.new + "</span></td><td>" + escHtml(row.oldest_new) + sBadge + "</td><td>" + row.cur + "</td><td>" + row.done + "</td><td><span class=\\"" + dCls + "\\">" + row.dlq + "</span></td><td>" + row.quarantine + "</td><td><button class=\\"" + ciCls + "\\" data-team=\\"" + escHtml(team) + "\\" title=\\"" + ciTip + "\\" onclick=\\"openCiModal(this.dataset.team)\\">" + ciN + "</button></td></tr>";
         }}).join("");
         applyFilter();
+        if (typeof refreshCiModal === "function") refreshCiModal();
       }}
     }})
     .catch(() => {{}});
@@ -614,6 +705,7 @@ if (REFRESH_SEC > 0) {{
     }}
   }}, REFRESH_SEC * 1000);
 }}
+{_coord_dashboard_ci.CI_MODAL_JS}
 </script>
 </body>
 </html>
@@ -741,6 +833,11 @@ def create_dashboard_server(
                 digest = _coord_stale_digest.read_stale_digest(bdir)
                 body = json.dumps(digest, indent=2).encode("utf-8")
                 ctype = "application/json; charset=utf-8"
+            elif parsed.path == "/api/local-ci":
+                team_q = (parse_qs(parsed.query).get("team") or [""])[0].strip()
+                tmap = load_team_roots_file(tfile, require_mode_0600=False) if (tfile.is_file() and not tfile.is_symlink()) else {}
+                body = json.dumps(_coord_dashboard_ci.get_team_local_ci_detail(team_q, tmap), indent=2).encode("utf-8")
+                ctype = "application/json; charset=utf-8"
             elif parsed.path == "/api/snapshot":
                 snap = collect_snapshot(bdir, tfile, stale_after_seconds=stale_after_seconds)
                 body = json.dumps(snap, indent=2).encode("utf-8")
@@ -858,7 +955,7 @@ def main(argv: list[str] | None = None) -> int:
         "--stale-minutes",
         type=float,
         default=DEFAULT_STALE_SECONDS / 60,
-        help="Flag a team STALE when its oldest unclaimed message is older than this (default 15; 0 disables)",
+        help="Flag a team STALE when its oldest unclaimed task is older than this; automatic replies count only if blocked (default 15; 0 disables)",
     )
     ap.add_argument("--no-open", action="store_true", help="Do not open the dashboard URL in the browser")
     args = ap.parse_args(argv)

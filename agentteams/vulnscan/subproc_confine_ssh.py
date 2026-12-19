@@ -47,6 +47,10 @@ from agentteams.vulnscan.subproc_confine import (
 _VALUE_OPTS = set("BbcDEeFIiJLlmOoPpQRSWw")
 CONFIG_IN = "/etc/ssh/ssh_config"
 KNOWN_IN = "/etc/ssh/vulnscan_known_hosts"
+#: Prefix for permanent SSH/host configuration errors (non-retryable; distinct from ``tools container unavailable:``).
+SSH_CONFIG_PREFIX = "ssh config unsupported:"
+#: Reason code for permanent SSH/host configuration errors (non-``infra.*`` so remediation is not retried).
+SSH_CONFIG_CODE = "config.ssh"
 _UNSAFE = set(" \t\r\n\"'\\#")
 #: Kit files a staged copy must hold; a package missing one is refused, never run in part.
 KIT_REQUIRED = ("remote.sh", "run-host.sh", "L1-audit.sh", "L2-os-patch.sh", "L3-node-runtime.sh",
@@ -100,9 +104,10 @@ def resolve(args: list[str]) -> dict[str, list[str]]:
     try:
         proc = subprocess.run(["ssh", "-G", *args], capture_output=True, text=True, timeout=30, check=False)
     except (OSError, subprocess.SubprocessError) as exc:
-        raise Unavailable(f"tools container unavailable: `ssh -G` failed: {exc}") from exc
+        raise Unavailable(f"{SSH_CONFIG_PREFIX} `ssh -G` failed: {exc}", code=SSH_CONFIG_CODE) from exc
     if proc.returncode:
-        raise Unavailable(f"tools container unavailable: `ssh -G` rejected the target: {proc.stderr.strip()[:200]}")
+        raise Unavailable(f"{SSH_CONFIG_PREFIX} `ssh -G` rejected the target: {proc.stderr.strip()[:200]}",
+                          code=SSH_CONFIG_CODE)
     out: dict[str, list[str]] = {}
     for ln in proc.stdout.splitlines():
         key, _, value = ln.partition(" ")
@@ -124,15 +129,16 @@ def _jump_args(spec: str) -> list[str]:
 
 def _hop(cfg: dict[str, list[str]], what: str) -> dict[str, str]:
     if _one(cfg, "proxycommand", "none") != "none":
-        raise Unavailable(f"tools container unavailable: the {what}'s ssh config uses a ProxyCommand, which the tools "
-                          "container does not run")
+        raise Unavailable(f"{SSH_CONFIG_PREFIX} the {what}'s ssh config uses a ProxyCommand, which the tools "
+                          "container does not run", code=SSH_CONFIG_CODE)
     hop = {k: _one(cfg, k) for k in ("hostname", "port", "user", "hostkeyalias")}
     hop["port"] = hop["port"] or "22"
     if hop["hostkeyalias"] == "none":
         hop["hostkeyalias"] = ""
     for k, v in hop.items():
         if any(c in _UNSAFE for c in v):
-            raise Unavailable(f"tools container unavailable: the {what}'s {k} {v!r} cannot be written to an ssh config")
+            raise Unavailable(f"{SSH_CONFIG_PREFIX} the {what}'s {k} {v!r} cannot be written to an ssh config",
+                              code=SSH_CONFIG_CODE)
     return hop
 
 
@@ -146,8 +152,8 @@ def _known_lines(cfg: dict[str, list[str]], hop: dict[str, str]) -> list[str]:
                                   check=False)
             lines += [ln for ln in proc.stdout.splitlines() if ln.strip() and not ln.startswith("#")]
     if not lines:
-        raise Unavailable(f"tools container unavailable: no known_hosts line for {key}; connect once from this "
-                          "machine (plain ssh) so its host key is recorded")
+        raise Unavailable(f"{SSH_CONFIG_PREFIX} no known_hosts line for {key}; connect once from this "
+                          "machine (plain ssh) so its host key is recorded", code=SSH_CONFIG_CODE)
     return lines
 
 
@@ -156,8 +162,8 @@ def _identities(cfg: dict[str, list[str]], override: str) -> list[Path]:
     found = [Path(os.path.expanduser(n)) for n in names if "%" not in n]
     found = [p.resolve() for p in found if p.is_file()]
     if not found:
-        raise Unavailable("tools container unavailable: no ssh identity file for the server-kit target (set "
-                          "confine.ssh_identity, or IdentityFile in your ssh config)")
+        raise Unavailable(f"{SSH_CONFIG_PREFIX} no ssh identity file for the server-kit target (set "
+                          "confine.ssh_identity, or IdentityFile in your ssh config)", code=SSH_CONFIG_CODE)
     return list(dict.fromkeys(found))
 
 
@@ -172,7 +178,8 @@ def build_ssh_files(dest: str, jump: str, workdir: Path, proxy: str, *, identity
     jump_spec = jump or (_one(target_cfg, "proxyjump", "none") if _one(target_cfg, "proxyjump", "none") != "none"
                          else "")
     if "," in jump_spec:
-        raise Unavailable("tools container unavailable: a multi-hop ProxyJump is not supported in the tools container")
+        raise Unavailable(f"{SSH_CONFIG_PREFIX} a multi-hop ProxyJump is not supported in the tools container",
+                          code=SSH_CONFIG_CODE)
     hops = [("target", dest.rpartition("@")[2], target_cfg, target)]
     if jump_spec:
         jcfg = resolve(_jump_args(jump_spec))
@@ -183,7 +190,8 @@ def build_ssh_files(dest: str, jump: str, workdir: Path, proxy: str, *, identity
     n = 0
     for what, alias, cfg, hop in hops:
         if any(c in _UNSAFE for c in alias) or not alias:
-            raise Unavailable(f"tools container unavailable: the {what} name {alias!r} cannot be used in an ssh config")
+            raise Unavailable(f"{SSH_CONFIG_PREFIX} the {what} name {alias!r} cannot be used in an ssh config",
+                              code=SSH_CONFIG_CODE)
         known += _known_lines(cfg, hop)
         lines = [f"Host {alias}", f"  HostName {hop['hostname']}", f"  Port {hop['port']}"]
         lines += [f"  User {hop['user']}"] if hop["user"] else []
@@ -355,7 +363,7 @@ def run_kit(script: Path, host: str, script_args: list[str], *, conf_dir: Path, 
     target = kit_target(conf_dir, host)
     dest, jump = split_target(target.split())
     if not dest:
-        raise Unavailable(f"tools container unavailable: host {host!r} has no ssh target in hosts.conf")
+        raise Unavailable(f"{SSH_CONFIG_PREFIX} host {host!r} has no ssh target in hosts.conf", code=SSH_CONFIG_CODE)
     work = paths.state_dir() / "tools" / f"ssh-{os.urandom(6).hex()}"
     work.mkdir(parents=True, mode=0o700)
     logs.mkdir(parents=True, exist_ok=True)

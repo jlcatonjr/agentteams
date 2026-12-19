@@ -85,6 +85,7 @@ This reference defines the **supported public API surface** (documented modules 
 | [`surface-matrix`](surface-matrix.md) | Which agents exist on which provider, their declared tools, notes and skills parity |
 | [`doctor`](doctor.md) | `--doctor`: one read-only report on whether the project's providers agree |
 | [`orphan_fences`](orphan-fences.md) | `--prune-orphan-fences` and the `--doctor` warning for co-owner fences in `AGENTS.md` whose surface is gone |
+| [`agents_md_order`](agents-md-order.md) | `--reorder-agents-md`: the governance sections of an existing `AGENTS.md` first, within Antigravity's read limit |
 | [`ide_android_studio`](ide-android-studio.md) | `--ide android-studio`: inert Android Studio IDE overlay emitter (MCP, `.aiexclude`, and B3 fallback docs) |
 | [`ide_overlays`](ide-overlays.md) | `--ide <target>`: generalized inert multi-IDE overlay registry (`android-studio`, `positron`, `codex`, `claude`, `goose`, `grok`) |
 | [`hygiene_rules`](hygiene-rules.md) | Project code-hygiene rules in the `CH-P` namespace: merge migration and the `--doctor` id checks |
@@ -110,6 +111,7 @@ This reference defines the **supported public API surface** (documented modules 
 |--------|------|
 | [`frameworks`](frameworks.md) | Per-framework adapter classes |
 | [`man`](man.md) | Generate and validate the project man-page source |
+| [`handoff_sidecar`](handoff-sidecar.md) | `references/runtime-handoffs.json`: who emits it, interop read-back, and the notices when typed handoffs cannot be carried |
 | [`handoff_payloads`](handoff_payloads.md) | Typed handoff payload substrate for plan `.steps.csv` artifacts |
 | [`plan_steps`](plan_steps.md) | Tolerant reader for plan `.steps.csv` artifacts |
 | [`plan_header`](plan-header.md) | A short header for plans and reports (type, date, week, topic, state, outcome), written and checked by the tool |
@@ -121,6 +123,7 @@ This reference defines the **supported public API surface** (documented modules 
 | [`coord_agy_hook`](coord-agy-hook.md) | First-party Antigravity turn-boundary hook with multi-path `team_id` discovery and advisory warnings |
 | [`coord_daemon`](coord-daemon.md) | Tier B unattended Maildir wakeup daemon with grace window, loop guard, heartbeat, and `launchd` plist |
 | [`coord_dashboard`](coord-dashboard.md) | `--coord-dashboard`: loopback-only Fleet Queue Dashboard HTTP server with hardened active/last-used IDE launcher |
+| [`message_bus`](message-bus.md) | The coordination bus as a library: every optional feature is one boolean, agentic development by default |
 | [`hook_guard`](hook-guard.md) | Fail-closed Antigravity `PreToolUse` / `PostToolUse` constitutional guard shim (`R1`) |
 | [`mcp_need`](mcp-need.md) | Agent MCP-need protocol under the orchestrator-only switch: the procedure reference and the need register |
 | [`mcp_catalog`](mcp-catalog.md) | The catalogue of foundational MCP servers (`agentteams/templates/mcp/`) and its expansion into `mcp_servers` |
@@ -142,6 +145,7 @@ This reference defines the **supported public API surface** (documented modules 
 | [`script_census_rules`](script-census-rules.md) | Families and repeated fragments among inventoried scripts, by rules the repository writes; slow patterns are stopped |
 | [`doc_overlap`](doc-overlap.md) | Repeated passages across Markdown files: detect, move to a docs-site snippet, and hold a baseline |
 | [`sandbox_handoff`](sandbox-handoff.md) | Operator handoff scripts: the reviewable `.sh` plus hash-checked command a sandboxed agent gives the operator for work the sandbox refuses |
+| [`operator_script_check`](operator-script-check.md) | Static checker for operator shell scripts: verifies single upfront approval (`PROMPTS`), non-interactive pager/editor exports (`PAGER`, `EDITOR`), and absence of interactive viewers (`VIEWER`) |
 | [`feature_inventory`](feature-inventory.md) | Generated inventory of the shipped feature surface |
 | [`front_matter_reconcile`](front-matter-reconcile.md) | Report (and optionally apply) template-vs-deployed YAML front-matter divergence |
 | [`front_matter_widening`](front-matter-widening.md) | Whether a reconcile change widens a capability grant, read strictly |
@@ -231,6 +235,7 @@ This reference defines the **supported public API surface** (documented modules 
 | [`learned_blocks`](learned-blocks.md) | Pure-text parse/compose/verify of the learned block in markdown agent files and goose recipes |
 | [`branch_inventory`](branch-inventory.md) | `--branch-inventory`: read-only branch classification (ancestry, Merged-by-PR via the GitHub API, holds) and a leased deletion plan |
 | [`branch_model`](branch-model.md) | Brief `git_workflow`: trunk or integration-branch model; the integration rows and reference; the integration branch the branch tools keep |
+| [`local_ci`](local-ci.md) | Clean-room local CI runner, C-4 config trust anchoring, SHA-bound attestation receipts, and unprivileged Linux container leg |
 | [`agent_runtime`](agent-runtime.md) | Brief `agent_runtime`: model and reasoning effort per role (orchestrator, subagents, per agent) on every provider; default effort medium |
 | [`github_management`](github-management.md) | Brief `github_management`: the constitution's GitHub management section (gh/git by role; never consent to a gate prompt) |
 | [`release_required_checks`](release-required-checks.md) | `python -m agentteams.release_required_checks`: switch the default branch's required checks when a release renames a CI job (fingerprint-approved `--apply`, backup and `--restore`) |

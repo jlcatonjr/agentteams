@@ -95,6 +95,10 @@ Modes:
 1. `direct`: target files only
 2. `bundle`: target files plus compatibility artifacts
 
+Typed handoffs: a `claude`, `copilot-cli` or `antigravity` target gets no handoff sidecar, and a source of those
+three gives its handoffs only when an older `<agents dir>/../references/runtime-handoffs.json` is present. In both
+cases the edges that cannot be carried are named in a `[HANDOFFS]` notice (see [`handoff_sidecar`](handoff-sidecar.md)).
+
 Bundle artifacts are emitted under `references/interop/<source>-to-<target>/`.
 
 Team marker (2026-10-01): a run that is real (not `dry_run`), not `skills_only`, and error-free

@@ -167,7 +167,7 @@ Describe how the framework receives handoff semantics.
 - `manifest` strips inline handoff syntax from the visible prompt and, when extracted handoffs exist, preserves routing metadata in `references/runtime-handoffs.json`.
 - `none` means no handoff delivery mechanism is emitted.
 
-**Default implementation:** `"native"` when `supports_handoffs()` is `True`, otherwise `"none"`. `ClaudeAdapter`, `CopilotCLIAdapter`, and `AgentsMdAdapter` override this to return `"manifest"` explicitly (`CodexAdapter` overrides it back to `"native"`: its handoffs travel inside each custom agent's `developer_instructions`), since they strip inline handoffs but still preserve extracted routing metadata.
+**Default implementation:** `"native"` when `supports_handoffs()` is `True`, otherwise `"none"`. `AgentsMdAdapter`, `GrokAdapter` and `WasmAdapter` return `"manifest"`: they strip inline handoffs but keep the routing metadata. `ClaudeAdapter`, `CopilotCLIAdapter` and `AntigravityAdapter` return `"none"`. `CodexAdapter` returns `"native"`: its handoffs travel inside each custom agent's `developer_instructions`. See [`handoff_sidecar`](handoff-sidecar.md).
 
 **Returns:** `str`
 
@@ -214,6 +214,17 @@ Merge this framework's CAI `framework_extensions` bucket into the import manifes
 
 ---
 
+### Short sections in `AGENTS.md`
+
+> *Source: `agentteams/frameworks/_agents_md_slim.py`* (integrity-pinned)
+
+Codex reads at most 32,768 bytes of `AGENTS.md`, so every adapter that owns the file writes two sections in short form. `CLAUDE.md` and `copilot-instructions.md` keep the full text.
+
+- **`dev_merge_rule`:** without `.agentteams/dev-merge-authorization.json`, the section says the authorization is not in force. After signing that file, run `--update --merge` to restore the full rule. If the file exists but does not verify, the full rule stays. `--merge-pr` reads the signed file, not this section.
+- **`agent_team`:** handles only; `@orchestrator` keeps its line. `--update --merge` keeps an edited list, and the old list in a team with no fence baseline. `--sync` also keeps a longer list already on disk until a native update of that framework shortens it.
+
+Text whose fences do not parse is written unshortened. A first `--sync-init` or a one-off interop from an `AGENTS.md` framework has no source for the descriptions, so its target also lists handles only.
+
 ## `CopilotVSCodeAdapter`
 
 > *Source: `agentteams/frameworks/copilot_vscode.py`*
@@ -244,15 +255,14 @@ Adapter for Copilot CLI.
 
 - **framework_id:** `'copilot-cli'`
 - **Output format:** Plain `.md` system prompts
-- **Handoffs:** Runtime manifest when handoffs are present (`references/runtime-handoffs.json`)
+- **Handoffs:** None (`handoff_delivery_mode()` is `none`)
 - **Agents dir:** `<project>/.github/copilot/`
 
-Strips YAML front matter and inline handoff blocks to produce plain Markdown system prompts compatible with the Copilot CLI, while preserving extracted handoff metadata in `references/runtime-handoffs.json` when any handoffs are present.
+Strips YAML front matter and inline handoff blocks to produce plain Markdown system prompts compatible with the Copilot CLI. Handoffs are not written anywhere.
 
 **Current behavior notes:**
 
-- Handoff extraction happens before stripping so routing metadata can be persisted for runtime use.
-- `handoff_delivery_mode()` is `manifest`, meaning routing metadata is delivered via `references/runtime-handoffs.json` rather than inline YAML.
+- `handoff_delivery_mode()` is `none`: routing metadata is not written.
 
 ---
 
@@ -269,14 +279,14 @@ Adapter for Claude Projects.
 
 - **framework_id:** `'claude'`
 - **Output format:** Claude front matter `.md` (`CLAUDE.md`-compatible)
-- **Handoffs:** Runtime manifest when handoffs are present (`references/runtime-handoffs.json`)
+- **Handoffs:** None (`handoff_delivery_mode()` is `none`)
 - **Agents dir:** `<project>/.claude/agents/`
 
-Strips VS Code YAML and inline handoff blocks, then injects Claude-compatible front matter and preserves Markdown body content. Extracted handoff metadata is emitted separately in `references/runtime-handoffs.json` when any handoffs are present.
+Strips VS Code YAML and inline handoff blocks, then injects Claude-compatible front matter and preserves Markdown body content. Handoffs are not written anywhere.
 
 **Current behavior notes:**
 
-- Uses manifest-based handoff delivery (`references/runtime-handoffs.json`) for routing semantics.
+- `handoff_delivery_mode()` is `none`: routing metadata is not written.
 - Performs framework-specific output shaping while preserving rendered prompt body intent.
 
 ---
@@ -326,7 +336,7 @@ Adapter for the cross-tool `AGENTS.md` standard.
 - **Handoffs:** Inline handoffs removed from the body; routing preserved in `references/runtime-handoffs.json` (`handoff_delivery_mode()` is `'manifest'`)
 - **Agents dir:** `<project>/.agents/`
 
-`AGENTS.md` is an emerging cross-tool standard (Agentic AI Foundation / Linux Foundation, formed Dec 2025) read by many AI coding tools (Continue, Cursor, Cline, OpenAI Codex, Zed, Aider, Gemini CLI, Jules, and more). `--framework agents-md` emits one well-formed, framework-neutral `AGENTS.md` — the team brief: overview, conventions, agent roster + orchestrator routing — as the canonical entry those tools consume, plus the full per-specialist team under `.agents/` for humans and agentteams' own tooling. The standard consumers read only `AGENTS.md`; `.agents/<slug>.md` files are detail files for humans/version-control, so `AGENTS.md` is kept self-sufficient rather than a directory of pointers.
+`AGENTS.md` is an emerging cross-tool standard (Agentic AI Foundation / Linux Foundation, formed Dec 2025) read by many AI coding tools (Continue, Cursor, Cline, OpenAI Codex, Zed, Aider, Gemini CLI, Jules, and more). `--framework agents-md` emits one well-formed, framework-neutral `AGENTS.md` — the team brief: overview, conventions, agent roster + orchestrator routing — as the canonical entry those tools consume, plus the full per-specialist team under `.agents/` for humans and agentteams' own tooling. The standard consumers read only `AGENTS.md`; `.agents/<slug>.md` files are detail files for humans/version-control, so `AGENTS.md` carries its rules and routing itself. It lists agents by handle only; see [Short sections in `AGENTS.md`](#short-sections-in-agentsmd).
 
 **Current behavior notes:**
 
@@ -406,7 +416,7 @@ Adapter for xAI Grok Build (the `grok` CLI). Subclasses `ClaudeAdapter`, because
   - Agent files: `.grok/agents/<slug>.md`, with YAML front matter `name`, `description`, `tools`, an optional `disallowedTools`, then `injectDefaultTools: false` and `mcpInheritance: none`, then the body with handoffs removed.
   - Instructions: the shared repo-root `AGENTS.md`, with a Grok ownership notice and a fenced `grok_runtime` block.
   - Builder: `.grok/agents/team-builder.md`, from `builder/team-builder-grok.template.md`.
-- **Handoffs:** `manifest` (inherited from Claude; `references/runtime-handoffs.json`).
+- **Handoffs:** `manifest` (set on `GrokAdapter`, not inherited from Claude; `references/runtime-handoffs.json`).
 - **Agents dir:** `<project>/.grok/agents/` (`normalize_output_path` appends it to a project-root `--output`).
 - **Skills:** `.grok/skills/<slug>/SKILL.md`.
 

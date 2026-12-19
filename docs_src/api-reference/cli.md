@@ -37,7 +37,7 @@ doc that hard-codes them goes stale the way this paragraph did. Run
 | `artifacts.py` | Writers for the generator-owned artifacts: delivery receipt, eval suite, model routing, memory index, code index. Also owns the memory index's source-scope rules. |
 | `commands.py` | Sub-command runners for `--convert`, `--interop-*` and `--bridge-*`. |
 | `security_gate.py` | The destructive-action gate: requires a recorded PASS decision, or an explicit waiver, before a destructive operation proceeds. Public: `check_clearance(output_dir, *, action, row_check=None)` (inspects, spends nothing), `latest_security_decision(output_dir, *, action)` and `latest_security_waiver(output_dir, *, action)` (read-only lookups; see [`security_gate`](security-gate.md)), `spend_clearance(...)` (enforces and spends), `decision_signing_active(output_dir)`, and `halt_not_retracted_by_exact_id(output_dir, action)` (a HALT naming the action that only a retraction of its own exact id clears). |
-| `decision_log.py` | Authenticates rows in the security-decisions log (HMAC signing/verification, calls `decision_chain` for the chain check); carved from `security_gate.py` at its own CH-07 ceiling. |
+| `decision_log.py` | Authenticates rows in the security-decisions log (HMAC signing/verification, calls `decision_chain` for the chain check); carved from `security_gate.py` at its own CH-07 ceiling. Which directory's log each gate reads: [`security_gate`](security-gate.md#which-decision-log-each-gate-reads). |
 | `action_ids.py` | How a decision row's `action_reviewed` id is matched: `action_matches` (strict, decides which rows can clear an action) and `halt_names_action` (a HALT also blocks every action named as a token run in its id). A HALT whose id has no letter or digit blocks every action (`halt_blocks`) and is retracted by its row handle (`halt_row_handle`). Integrity-pinned. |
 | `decision_chain.py` | The security-decisions log's hash chain in one place: `verify_chain` (including the pre-1.0 legacy prefix), `chain_tip` for every writer, and `describe_log_chain` for `--verify-integrity`. Integrity-pinned. |
 | `decision_uses.py` | A decision row may appear only once (`assert_no_duplicate_clearing_rows`, run with the chain check), and each use of a clearance is recorded as its own `USED` row (`append_use_row`); `is_spent` reads either record. Integrity-pinned. |
@@ -51,6 +51,7 @@ doc that hard-codes them goes stale the way this paragraph did. Run
 | `schema_cache.py` | Shared JSON-Schema validation plus a content-hash cache, so re-validating unchanged bytes is free. |
 | `goose_switch.py` | Glue for `--goose-source` / `--goose-model` / `--goose-show`. |
 | `backup_switch.py` | Glue for `--stale-check` / `--stale-remediate` / `--prune-backups` / `--backup-mirror`. |
+| `all_surfaces_switch.py` | Glue + dispatch for `--all-surfaces`, post-update single-surface drift warning (`emit_single_surface_drift_warning`), and `--doctor` cross-surface version drift (`surface_version_drift_lines`). |
 | `fleet_switch.py` | Glue for `--fleet` / `--fleet-frameworks` / `--fleet-report` / `--fleet-exclude` / `--fleet-skip-parent` / `--fleet-ignore-locks`. |
 | `package_switch.py` | Glue + dispatch for `--package-team` / `--package-source-framework`. |
 | `sync_switch.py` | Glue + dispatch for `--sync-init` / `--sync` / `--sync-since` / `--pin` / `--sync-refresh-instructions`. |
@@ -59,6 +60,8 @@ doc that hard-codes them goes stale the way this paragraph did. Run
 | `output_target.py` | Resolves and validates the output directory, including the foreign-output refusal behind `--allow-foreign-output`. |
 | `post_emit_checks.py` | Checks that run after the write phase and cannot change its outcome. |
 | `code_index_artifacts.py` | Writers for the code & API index cache (`references/code-index/`, gitignored). |
+| `retire_handoff_sidecar.py` | `--update` for a `claude`, `copilot-cli` or `antigravity` team: deletes the old `references/runtime-handoffs.json` if it is unmodified and this run's backup holds a verified copy, else keeps it and says why (`retire_handoff_sidecar`; `backup_paths` adds it to the pre-update backup). See [`handoff_sidecar`](handoff-sidecar.md). |
+| `local_db_commands.py` | `--hydrate-local-db`, and the `--query-index` hook that tries `.agentteams/local.db` before `memory-index.json`. |
 | `json_mode.py` | `--json` output shaping. |
 | `exit_codes.py` | The named exit-code constants, so a status is set in one place and read everywhere. |
 | `os_sandbox_switch.py` | `--os-sandbox` and the brief's `os_sandbox`: sets the effective OS sandbox host features, prints the ENABLED/OFF notice, decides when the sandbox-relaxation gate engages (`gate_engaged`), runs it and records `sandbox_state`. Integrity-pinned. See [below](#sandbox-and-wasm-flags). |

@@ -34,6 +34,7 @@ from typing import Any
 
 from agentteams.frameworks.base import FrameworkAdapter  # used in function signatures
 from agentteams.frameworks._agents_md_ownership import strip_foreign_fences as _strip_foreign_fences
+from agentteams.frameworks._agents_md_slim import slim_rendered_agents_md
 
 # ---------------------------------------------------------------------------
 # Registry — single source of truth is agentteams.frameworks.registry (CH-05)
@@ -228,6 +229,9 @@ def convert_team(
     from agentteams.wasm_enforcement import add_projection_notice  # WASM plan P13 (D2): never a silent claim
 
     add_projection_notice(result.notices, target_framework, (source_dir, target_dir), description)
+    from agentteams.handoff_sidecar import convert_loss_notices
+
+    result.notices += convert_loss_notices(source_dir, len(team_slugs), target_framework)
     return result
 
 
@@ -338,7 +342,7 @@ def _convert_file(
         # the content (goose carries an existing grok_runtime fence over). Only the instructions file
         # is taken from its output: any other file a guard adds is not written here (no convert path
         # reaches grok's paste-in example, and writing it would need its own symlink checks).
-        kept, guard_notices = adapter.guard_rendered_files([(rel, content)], target_dir)
+        kept, guard_notices = adapter.guard_rendered_files(slim_rendered_agents_md([(rel, content)], target_dir), target_dir)
         result.skipped.extend(guard_notices)
         content = next((c for r, c in kept if r == rel), None)
         if content is None:

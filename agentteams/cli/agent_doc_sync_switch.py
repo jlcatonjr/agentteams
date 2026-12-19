@@ -51,6 +51,10 @@ def add_agent_doc_sync_arguments(parser: argparse.ArgumentParser) -> None:
              "each diff and asking y/N. Refused unless stdin/stdout are a terminal and CLAUDECODE "
              "is unset (operator review; the unattended unit never passes this).",
     )
+    # --include was an abbreviation of --include-claude until --include-prev-digest made it ambiguous (#765). An
+    # exact option string wins over prefix matching on every Python, so this hidden alias keeps it working.
+    group.add_argument("--include", action="store_true", dest="sync_include_claude", default=False,
+                       help=argparse.SUPPRESS)
     group.add_argument(
         "--restore-removed",
         action="store_true",

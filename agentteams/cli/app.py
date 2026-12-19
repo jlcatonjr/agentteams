@@ -76,18 +76,18 @@ def _deprecated_build_team_entry(argv: list[str] | None = None) -> int:
 def _resolve_retrieval_brief(args: argparse.Namespace) -> None:
     """Fill in ``args.description`` (mutating *args*) for a retrieval command that needs a brief (baseAgent P6).
 
-    Applies to ``--query-index``, ``--refresh-index`` and ``--query-code``. The recall skills run the bare
-    command, and the agents' fenced retrieval text names ``.agentteams/brief.json``, which many instances
-    don't have. With no ``--description``, the project's brief under ``--project`` (else the working directory)
+    Applies to ``--query-index``, ``--refresh-index``, ``--hydrate-local-db`` and ``--query-code``. The recall
+    skills run the bare command, and the agents' fenced retrieval text names ``.agentteams/brief.json``, which many
+    instances don't have. With no ``--description``, the project's brief under ``--project`` (else the working directory)
     is used (:func:`agentteams.memory_index_surfaces.resolve_brief`). A ``--description`` that doesn't exist is
     replaced only for the read-only ``--query-index`` / ``--query-code``: ``--refresh-index`` writes tracked
-    files, so a mistyped brief fails there as before.
+    files and ``--hydrate-local-db`` writes ``local.db``, so a mistyped brief fails there.
     """
     from agentteams.memory_index_surfaces import resolve_brief
 
     if args.description and Path(args.description).is_file():
         return
-    if args.description and getattr(args, "refresh_index", False):
+    if args.description and (getattr(args, "refresh_index", False) or getattr(args, "hydrate_local_db", False)):
         return  # a write: never swap in a brief nobody named
     root = Path(getattr(args, "project", None) or ".").resolve()
     found = resolve_brief(root)
@@ -161,6 +161,16 @@ def _main_dispatch(
         else:
             print(_coord.format_fleet_status_table(report))
         return 0
+    if getattr(args, "coord_backend_diff", False):
+        from agentteams import coord as _coord
+        from agentteams._coord_dual import run_backend_diff_cli
+        return run_backend_diff_cli(_coord.DEFAULT_BUS_DIR, team=getattr(args, "team_id", None),
+                                    as_json=bool(getattr(args, "json", False)))
+    if getattr(args, "coord_export_maildir", False):
+        from agentteams import coord as _coord
+        from agentteams._bus_db_transfer import run_export_maildir_cli
+        return run_export_maildir_cli(_coord.DEFAULT_BUS_DIR, team=getattr(args, "team_id", None),
+                                      as_json=bool(getattr(args, "json", False)))
     if getattr(args, "coord_dashboard", False):
         from agentteams import coord_dashboard as _coord_dashboard
         tf = Path(args.team_roots_file) if getattr(args, "team_roots_file", None) else None
@@ -212,6 +222,12 @@ def _main_dispatch(
     if branch_mode_active(args):
         from agentteams.cli.branch_switch import run_branch_cli
         return run_branch_cli(args)
+
+    # --local-ci / --verify-local-ci (Option A, Phase 1): standalone clean-room local CI, read no brief.
+    from agentteams.cli.local_ci_switch import local_ci_mode_active
+    if local_ci_mode_active(args):
+        from agentteams.cli.local_ci_switch import run_local_ci_cli
+        return run_local_ci_cli(args)
 
     import build_team  # lazy: resident helpers (events/migrate/etc.) stay in build_team
 
@@ -588,15 +604,19 @@ def _main_dispatch(
         # Default to the chosen framework's own agents directory (registry-owned, CH-05); the
         # description above is still read from .github/agents. Non-rendering ids keep copilot's.
         self_fw = args.framework if args.framework in FRAMEWORKS else "copilot-vscode"
-        if not args.output:
+        if not args.output and not getattr(args, "all_surfaces", False):
             args.output = str(agents_dir_for(self_fw, _SCRIPT_DIR))
         # Fail closed when that surface's governance is weaker than .github/agents' (signing_switch).
-        refusal = self_governance_refusal(
-            FRAMEWORKS[self_fw]().normalize_output_path(Path(args.output).resolve()),
-            _SCRIPT_DIR / ".github" / "agents")
-        if refusal:
-            print(f"[SELF-GOVERNANCE] refused: {refusal}", file=sys.stderr)
-            return 1
+        if args.output:
+            target_dirs = [FRAMEWORKS[self_fw]().normalize_output_path(Path(args.output).resolve())]
+        else:
+            from agentteams.cli.all_surfaces_switch import detect_installed_surfaces
+            target_dirs = [d for _, d in detect_installed_surfaces(_SCRIPT_DIR)]
+        for target_dir in target_dirs:
+            refusal = self_governance_refusal(target_dir, _SCRIPT_DIR / ".github" / "agents")
+            if refusal:
+                print(f"[SELF-GOVERNANCE] refused: {refusal}", file=sys.stderr)
+                return 1
         print(f"Self-maintenance mode: using {self_desc.name}")
 
     # --migrate-decision-log: standalone header upgrade of the team's decisions log. Dispatched
@@ -760,6 +780,11 @@ def _main_dispatch(
         from agentteams.orphan_fences import run_prune_orphan_fences
         return run_prune_orphan_fences(getattr(args, "project", None), list(args.prune_orphan_fences),
                                        dry_run=bool(getattr(args, "dry_run", False)))
+    if getattr(args, "reorder_agents_md", False):
+        from agentteams.agents_md_order import run_reorder_agents_md
+        return run_reorder_agents_md(
+            getattr(args, "project", None), dry_run=bool(getattr(args, "dry_run", False)),
+            accept_truncated_project_rules=bool(getattr(args, "accept_truncated_project_rules", False)))
     if getattr(args, "ide", None) and (getattr(args, "description", None) or getattr(args, "self_maintain", False)):
         print("Error: --ide runs on its own; it cannot be combined with --description or --self.", file=sys.stderr)
         return 2
@@ -789,7 +814,7 @@ def _main_dispatch(
     if getattr(args, "sync_project_rules", False):
         from agentteams.cli.post_build import run_sync_project_rules
         return run_sync_project_rules(getattr(args, "project", None), dry_run=bool(getattr(args, "dry_run", False)))
-    if any(getattr(args, flag, None) for flag in ("query_index", "refresh_index", "query_code")):
+    if any(getattr(args, flag, None) for flag in ("query_index", "refresh_index", "query_code", "hydrate_local_db")):
         _resolve_retrieval_brief(args)  # baseAgent P6: the recall skills' bare commands
     if getattr(args, "adopt_only", None):
         from agentteams.cli.adopt_only import resolve_adopt_only_brief
@@ -800,9 +825,22 @@ def _main_dispatch(
     if not args.description:
         parser.error("--description is required (or use --self for self-maintenance)")
 
-    return run_generate(
+    if getattr(args, "all_surfaces", False):
+        from agentteams.cli.all_surfaces_switch import run_all_surfaces
+        return run_all_surfaces(
+            args,
+            strict_manual_placeholders,
+            migrate_exemption=migrate_exemption,
+            runner=run_generate,
+        )
+
+    rc = run_generate(
         args, strict_manual_placeholders, migrate_exemption=migrate_exemption
     )
+    if rc == 0:
+        from agentteams.cli.all_surfaces_switch import emit_single_surface_drift_warning
+        emit_single_surface_drift_warning(args)
+    return rc
 
 
 def _run_set_vulnscan(args: argparse.Namespace) -> int:

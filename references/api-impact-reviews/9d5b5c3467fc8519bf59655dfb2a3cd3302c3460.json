@@ -1,0 +1,8 @@
+{
+  "patch_id": "9d5b5c3467fc8519bf59655dfb2a3cd3302c3460",
+  "commit": "519c830012fe6b252a7992737b02cad83832dd06",
+  "subject": "fix(coord): implement CoordBackend.dead_letter on MemoryBackend and _GatedEndpoint",
+  "impact": "1 symbols added",
+  "note": "Reviewed CoordBackend.dead_letter addition on MemoryBackend and _GatedEndpoint for protocol parity with PR #828.",
+  "recorded_at": "2026-12-18T13:56:49Z"
+}

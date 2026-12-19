@@ -276,6 +276,7 @@ nav:
               - surface-matrix: api-reference/surface-matrix.md
               - doctor: api-reference/doctor.md
               - orphan-fences: api-reference/orphan-fences.md
+              - agents-md-order: api-reference/agents-md-order.md
               - ide-android-studio: api-reference/ide-android-studio.md
               - ide-overlays: api-reference/ide-overlays.md
               - hygiene-rules: api-reference/hygiene-rules.md
@@ -293,6 +294,7 @@ nav:
           - Manifest & documentation:
               - frameworks: api-reference/frameworks.md
               - man: api-reference/man.md
+              - handoff-sidecar: api-reference/handoff-sidecar.md
               - handoff_payloads: api-reference/handoff_payloads.md
               - plan_steps: api-reference/plan_steps.md
               - plan-header: api-reference/plan-header.md
@@ -304,6 +306,7 @@ nav:
               - coord_agy_hook: api-reference/coord-agy-hook.md
               - coord_daemon: api-reference/coord-daemon.md
               - coord_dashboard: api-reference/coord-dashboard.md
+              - message_bus: api-reference/message-bus.md
               - hook_guard: api-reference/hook-guard.md
               - mcp_need: api-reference/mcp-need.md
               - mcp_catalog: api-reference/mcp-catalog.md
@@ -325,6 +328,7 @@ nav:
               - script-census-check: api-reference/script-census-check.md
               - doc-overlap: api-reference/doc-overlap.md
               - sandbox_handoff: api-reference/sandbox-handoff.md
+              - operator-script-check: api-reference/operator-script-check.md
               - feature-inventory: api-reference/feature-inventory.md
               - front-matter-reconcile: api-reference/front-matter-reconcile.md
               - front-matter-widening: api-reference/front-matter-widening.md
@@ -406,6 +410,7 @@ nav:
               - learned-blocks: api-reference/learned-blocks.md
               - branch-inventory: api-reference/branch-inventory.md
               - branch-model: api-reference/branch-model.md
+              - local-ci: api-reference/local-ci.md
               - agent-refactor-codes: api-reference/agent-refactor-codes.md
               - agent-runtime: api-reference/agent-runtime.md
               - github-management: api-reference/github-management.md

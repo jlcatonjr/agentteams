@@ -24,10 +24,12 @@ def _validate_option_combinations(parser: argparse.ArgumentParser, args: argpars
     from agentteams.cli.agent_doc_sync_switch import validate_agent_doc_sync_args
     from agentteams.cli.branch_switch import validate_branch_args
     from agentteams.cli.knowledge_switch import validate_knowledge_args
+    from agentteams.cli.local_ci_switch import validate_local_ci_args
 
     validate_agent_doc_sync_args(parser, args)
     validate_knowledge_args(parser, args)
     validate_branch_args(parser, args)
+    validate_local_ci_args(parser, args)
     # --shrink-allow / AGENTTEAMS_SHRINK_ALLOW: an entry the run cannot apply is skipped with a warning when the
     # run resolves them (shrink_allow.resolve), never a usage error that fails the whole run.
     # The Goose source/model switch is a standalone action (dispatched in app.py before
@@ -64,6 +66,10 @@ def _validate_option_combinations(parser: argparse.ArgumentParser, args: argpars
     if args.prune and not args.update:
         parser.error("--prune can only be used with --update")
 
+    if getattr(args, "accept_truncated_project_rules", False) and not getattr(args, "reorder_agents_md", False):
+        parser.error("--accept-truncated-project-rules requires --reorder-agents-md")
+    if getattr(args, "reorder_agents_md", False) and (getattr(args, "check", False) or getattr(args, "update", False)):
+        parser.error("--reorder-agents-md runs on its own; it cannot be combined with --check or --update")
     if getattr(args, "sync_project_rules", False) and getattr(args, "check", False):
         parser.error("--sync-project-rules cannot be combined with --check; use --dry-run instead")
     if getattr(args, "sync_carveouts", False) and getattr(args, "check", False):
@@ -150,6 +156,7 @@ def _validate_option_combinations(parser: argparse.ArgumentParser, args: argpars
             ("bridge_from", "--bridge-from"),
             ("bridge_refresh", "--bridge-refresh"), ("convert_from", "--convert-from"),
             ("interop_from", "--interop-from"), ("refresh_index", "--refresh-index"),
+            ("hydrate_local_db", "--hydrate-local-db"),
             ("query_index", "--query-index"), ("list_backups", "--list-backups"),
             ("restore_backup", "--restore-backup"), ("description", "--description"),
             ("project", "--project"), ("output", "--output"),
@@ -356,6 +363,20 @@ def _validate_option_combinations(parser: argparse.ArgumentParser, args: argpars
     if args.refresh_index and args.query_index:
         parser.error("--refresh-index and --query-index are mutually exclusive")
 
+    if getattr(args, "hydrate_local_db", False):
+        # A standalone write of one disposable file: nothing that renders, reads or rebuilds beside it.
+        for attr, flag in (
+            ("refresh_index", "--refresh-index"), ("query_index", "--query-index"),
+            ("refresh_code_index", "--refresh-code-index"), ("query_code", "--query-code"),
+            ("update", "--update"), ("overwrite", "--overwrite"), ("prune", "--prune"), ("check", "--check"),
+            ("scan_security", "--scan-security"), ("post_audit", "--post-audit"),
+            ("auto_correct", "--auto-correct"), ("enrich", "--enrich"), ("migrate", "--migrate"),
+            ("revert_migration", "--revert-migration"), ("list_backups", "--list-backups"),
+            ("restore_backup", "--restore-backup"), ("absorb_from", "--absorb-from"),
+        ):
+            if getattr(args, attr, None) not in (None, False):
+                parser.error(f"{flag} cannot be used with --hydrate-local-db")
+
     if args.refresh_index:
         refresh_incompatible = [
             ("update", "--update"),
@@ -421,6 +442,7 @@ def _validate_option_combinations(parser: argparse.ArgumentParser, args: argpars
         ("prune", "--prune"),
         ("check", "--check"),
         ("refresh_index", "--refresh-index"),
+        ("hydrate_local_db", "--hydrate-local-db"),
         ("query_index", "--query-index"),
         ("scan_security", "--scan-security"),
         ("post_audit", "--post-audit"),
@@ -442,6 +464,7 @@ def _validate_option_combinations(parser: argparse.ArgumentParser, args: argpars
         ("prune", "--prune"),
         ("check", "--check"),
         ("refresh_index", "--refresh-index"),
+        ("hydrate_local_db", "--hydrate-local-db"),
         ("query_index", "--query-index"),
         ("scan_security", "--scan-security"),
         ("post_audit", "--post-audit"),
@@ -463,6 +486,7 @@ def _validate_option_combinations(parser: argparse.ArgumentParser, args: argpars
         ("prune", "--prune"),
         ("check", "--check"),
         ("refresh_index", "--refresh-index"),
+        ("hydrate_local_db", "--hydrate-local-db"),
         ("query_index", "--query-index"),
         ("scan_security", "--scan-security"),
         ("post_audit", "--post-audit"),

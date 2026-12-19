@@ -185,15 +185,9 @@ For `FAIL` verdicts, include an escalation SLA field (`remediation_due_at`) and 
   - generate remediation queue from failed/unknown sampled units
   - require rerun plus re-audit before closure
 - If proposed remediation includes destructive mutation or irreversible state change:
-  - route to `@security` and require either (a) verified signed clearance record or (b) two-person manual approval with immutable audit evidence
-  - "two-person approval" means approval from two independent authorized signatories; if your org has only one authorized signer, document an exception and escalate to executive review
-  - if signature verification is unavailable and dual approval evidence is missing, destructive remediation is prohibited
-- Break-glass escalation (security unavailable >4 hours):
-  - If `@security` agent is unavailable or unresponsive for more than 4 hours and destructive remediation is time-critical:
-    - Permit remediation with `EXCEPTION` status recorded in `closure_gate_status.json`
-    - Execute with two-person approval + git-commit signatures
-    - Schedule mandatory retrospective security audit within 5 business days
-    - Document business justification and approval chain in decision packet
+  - route to `@security` and require a recorded `@security` clearance before execution (Constitutional Core C-5)
+  - if `@security` is unavailable or unresponsive, destructive remediation waits; do not proceed without recorded clearance
+  - if `@security` blocks the operation, stop (Constitutional Core C-2); the only path past a blocked action is a scoped, time-bounded, use-counted, cryptographically verified signed waiver, and a waiver does not override a `@security` stop
 
 Closure enforcement:
 
@@ -233,12 +227,8 @@ These limitations affect operational convenience but **do not block core audit f
 
 3. **Metrics rollups and time-series analysis** — No built-in dashboard or rollup; raw metrics are in `summary_metrics.json` per run. Workaround: extract and aggregate metrics externally.
 
-### Potential Production Enhancements (Optional)
-
-4. **Cryptographic waiver verification** — Escalation rules specify "verified signed clearance record," but HMAC-SHA256 verification requires runtime utility support not yet in this template. Current fallback: dual-person approval + git-commit signatures. If your org has crypto infrastructure, implement the signed verification loop; otherwise, the dual-approval fallback is valid.
-
 ---
 
 ## Operational Readiness
 
-This agent is ready for production use when schema-template contract checks pass in CI. Core audit capabilities (source-of-truth sampling, verdict generation, closure gating) are fully functional. The listed gaps are operational enhancements, not functional blockers. Adopt with confidence; upgrade storage and verification as your process matures.
+This agent is ready for production use when schema-template contract checks pass in CI. Core audit capabilities (source-of-truth sampling, verdict generation, closure gating) are fully functional. The listed gaps are operational enhancements, not functional blockers. Adopt with confidence; upgrade storage as your process matures.

@@ -17,20 +17,30 @@ Uses only public APIs from pinned ``cryptography==50.0.2`` (OpenSSL 4.0.3):
 from __future__ import annotations
 
 import base64
+from collections.abc import Mapping
 import datetime as _dt
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Any
 
 from agentteams.atomicio import read_regular_nofollow
 
+_LOG = logging.getLogger(__name__)
+
 #: Default keyring root outside all repository git trees.
 DEFAULT_KEYRING_DIR: Path = Path.home() / ".config" / "agentteams" / "keys"
 
 #: Allowed encryption enforcement modes.
 ENCRYPTION_MODES: tuple[str, ...] = ("off", "optional", "required")
+
+#: Environment variable selecting the default coordination encryption mode.
+ENCRYPTION_MODE_ENV: str = "AGENTTEAMS_COORD_ENCRYPTION"
+
+#: Environment variable overriding the keyring directory for CLI/MCP encryption.
+KEYRING_DIR_ENV: str = "AGENTTEAMS_COORD_KEYRING_DIR"
 
 #: Allowed post-quantum KEM identifiers.
 KEM_ALGS: tuple[str, ...] = ("x25519-mlkem768", "ml-kem-1024")
@@ -101,6 +111,79 @@ def normalize_encryption_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
         "aead": aead,
         "keyring_dir": keyring_raw,
     }
+
+
+def resolve_encryption_mode(
+    mode: str | None = None, *, environ: Mapping[str, str] | None = None, default: str = "off",
+) -> str:
+    """Resolve and validate an encryption mode from *mode* or ``AGENTTEAMS_COORD_ENCRYPTION``."""
+    env = os.environ if environ is None else environ
+    raw = mode if mode is not None else env.get(ENCRYPTION_MODE_ENV)
+    cleaned = (raw if raw is not None else default).strip().lower() or default
+    if cleaned not in ENCRYPTION_MODES:
+        raise ValueError(f"Invalid encryption mode {raw!r}; expected one of: {', '.join(ENCRYPTION_MODES)}")
+    return cleaned
+
+
+def encryption_config_for_mode(
+    mode: str | None = None, *, encrypt_bus: bool = False, encrypt_events: bool = False,
+    encrypt_handoff_body: bool = False, keyring_dir: Path | str | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> dict[str, Any] | None:
+    """Return a normalized encryption config dict for *mode*, or ``None`` when mode is ``"off"``."""
+    resolved_mode = resolve_encryption_mode(mode, environ=environ)
+    if resolved_mode == "off":
+        return None
+    env = os.environ if environ is None else environ
+    kr = keyring_dir if keyring_dir is not None else (env.get(KEYRING_DIR_ENV) or None)
+    cfg: dict[str, Any] = {
+        "mode": resolved_mode, "encrypt_bus": encrypt_bus,
+        "encrypt_events": encrypt_events, "encrypt_handoff_body": encrypt_handoff_body,
+    }
+    if kr is not None:
+        cfg["keyring_dir"] = str(kr)
+    return normalize_encryption_config(cfg)
+
+
+def _warn_optional_plaintext_fallback(channel: str, recipient: str, exc: BaseException) -> None:
+    """Emit a sanitized warning when ``mode='optional'`` falls back to plaintext (no paths/secrets)."""
+    reason = "recipient key missing" if isinstance(exc, FileNotFoundError) else "PQ cryptography unavailable"
+    _LOG.warning("coord encryption mode='optional' falling back to plaintext for %s to %r (%s)", channel, recipient, reason)
+
+
+def maybe_encrypt_envelope(
+    envelope: dict[str, Any], *, subject: str, body: str, recipient: str, sender: str,
+    enc_version: int, encryption: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Return an encryption block for a Maildir bus *envelope*, or ``None`` on off/optional fallback."""
+    cfg = normalize_encryption_config(encryption)
+    if cfg["mode"] not in ("optional", "required") or not cfg["encrypt_bus"]:
+        return None
+    secret_bytes = json.dumps({"subject": subject, "body": body}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    try:
+        return encrypt_payload(
+            secret_bytes, keyring_dir=cfg["keyring_dir"], recipient=recipient, header=envelope,
+            kem=cfg["kem"], aead=cfg["aead"], sender=sender, sign=(cfg["mode"] == "required"), enc_version=enc_version,
+        )
+    except (FileNotFoundError, RuntimeError) as exc:
+        if cfg["mode"] == "required":
+            raise
+        _warn_optional_plaintext_fallback("bus envelope", recipient, exc)
+        return None
+
+
+def decrypt_claimed_if_needed(
+    envelope: dict[str, Any], *, team: str, mode: str, environ: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """Decrypt a claimed bus envelope when required or when encrypted under a non-off *mode*."""
+    if mode == "required" or (mode != "off" and isinstance(envelope.get("encryption"), dict)):
+        from agentteams import _coord_bus
+
+        env = os.environ if environ is None else environ
+        return _coord_bus.decrypt_envelope(
+            envelope, keyring_dir=resolve_keyring_dir(env.get(KEYRING_DIR_ENV)), team=team, mode=mode,
+        )
+    return envelope
 
 
 def resolve_keyring_dir(keyring_dir: Path | str | None) -> Path:
@@ -646,9 +729,10 @@ def maybe_encrypt_event(
             sender=str(event.get("sender") or ""),
             sign=(cfg["mode"] == "required"),
         )
-    except (FileNotFoundError, RuntimeError):
+    except (FileNotFoundError, RuntimeError) as exc:
         if cfg["mode"] == "required":
             raise
+        _warn_optional_plaintext_fallback("event", recipient, exc)
         return event
     return {
         **event,
@@ -759,9 +843,10 @@ def maybe_encrypt_handoff_body(
             sender=str(meta.get("from") or ""),
             sign=(cfg["mode"] == "required"),
         )
-    except (FileNotFoundError, RuntimeError):
+    except (FileNotFoundError, RuntimeError) as exc:
         if cfg["mode"] == "required":
             raise
+        _warn_optional_plaintext_fallback("handoff body", str(meta.get("to") or ""), exc)
         return body, False
     wrapped = (
         f"# Cross-Orchestrator Request: [encrypted]\n\n"
