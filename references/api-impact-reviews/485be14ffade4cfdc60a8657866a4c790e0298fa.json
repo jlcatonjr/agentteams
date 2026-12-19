@@ -1,0 +1,8 @@
+{
+  "patch_id": "485be14ffade4cfdc60a8657866a4c790e0298fa",
+  "commit": "9fab275b6cdcbf15eb1101d388418a89b3120730",
+  "subject": "feat(coord): message_bus library with one boolean per bus feature",
+  "impact": "2 modules added, 33 symbols added",
+  "note": "Reviewed additive public API agentteams.message_bus (BusFeatures, MessageBus, FeatureConflictError, FeatureDisabledError) and private in-memory backend agentteams._coord_memory; docs_src/api-reference/message-bus.md, mkdocs.yml, and tests/test_message_bus.py verified; existing CoordBackend, MCP tools, daemon, and on-disk Maildir/BusDB formats unchanged.",
+  "recorded_at": "2026-12-18T13:55:32Z"
+}

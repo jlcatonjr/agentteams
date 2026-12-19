@@ -1,0 +1,8 @@
+{
+  "patch_id": "c553a083f60c0933041df032d682018b4ffc7698",
+  "commit": "2e92d86947cc6a8711312c59c0cf57554801bcc3",
+  "subject": "feat(coord): 3-stage deterministic stale-work triage, management digest, and context-anchored wakeup",
+  "impact": "2 modules added, 12 symbols added, 3 symbols changed, 1 cli added",
+  "note": "Reviewed _coord_stale_triage, _coord_stale_digest, _coord_stale_watchdog 3-stage APIs, coord_dashboard /api/stale-digest, and coord_daemon --stale-triage; 339 tests and live PPV pass.",
+  "recorded_at": "2026-12-16T18:41:51Z"
+}

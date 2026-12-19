@@ -31,7 +31,7 @@ ALLOWED_POINTER_SUBDIRS: tuple[str, ...] = (
 )
 
 READ_ONLY_TOOLS: frozenset[str] = frozenset(
-    {"coord_inbox", "coord_wait", "coord_verify_authority", "coord_read_pointer"}
+    {"coord_inbox", "coord_wait", "coord_verify_authority", "coord_read_pointer", "coord_thread_status"}
 )
 
 _TOOL_ALLOWED_KEYS: dict[str, frozenset[str]] = {
@@ -39,12 +39,14 @@ _TOOL_ALLOWED_KEYS: dict[str, frozenset[str]] = {
     "coord_wait": frozenset({"team", "correlation_id", "timeout_seconds", "poll_interval"}),
     "coord_verify_authority": frozenset({"team", "msg_id", "bucket"}),
     "coord_read_pointer": frozenset({"artifact_path", "expected_sha256"}),
+    "coord_thread_status": frozenset({"team", "correlation_id", "msg_id"}),
     "coord_enqueue": frozenset(
         {
             "sender",
             "recipient",
             "to_agent",
             "from_agent",
+            "to_instance",
             "subject",
             "body",
             "handoff_id",
@@ -63,7 +65,19 @@ _TOOL_ALLOWED_KEYS: dict[str, frozenset[str]] = {
     "coord_claim": frozenset({"team", "agent", "lease_seconds"}),
     "coord_renew_lease": frozenset({"team", "msg_id", "extend_seconds", "force"}),
     "coord_nack": frozenset({"team", "msg_id", "reason", "retry_after_seconds", "permanent", "force"}),
-    "coord_ack": frozenset({"team", "msg_id", "outcome", "write_receipt", "notify_sender", "reply_body", "force"}),
+    "coord_ack": frozenset(
+        {
+            "team",
+            "msg_id",
+            "outcome",
+            "write_receipt",
+            "notify_sender",
+            "reply_body",
+            "artifact_path",
+            "artifact_sha256",
+            "force",
+        }
+    ),
     "coord_reclaim": frozenset({"team", "max_attempts"}),
 }
 
@@ -123,6 +137,23 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                 },
             },
         },
+        {
+            "name": "coord_thread_status",
+            "description": (
+                "Inspect delivery and response state (new/cur/done/dlq buckets, claim owner, reply presence, "
+                "and registered thread owner) for a correlation_id or msg_id. Read-only; returns Tier-6-safe "
+                "routing metadata without inlining untrusted message bodies."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "team": {"type": "string", "minLength": 1, "maxLength": 121},
+                    "correlation_id": {"type": "string", "minLength": 1, "maxLength": 121},
+                    "msg_id": {"type": "string", "minLength": 1, "maxLength": 121},
+                },
+            },
+        },
     ]
 
     if allow_peer_pointers:
@@ -165,6 +196,7 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                             "recipient": {"type": "string", "minLength": 1, "maxLength": 121},
                             "to_agent": {"type": "string", "minLength": 1, "maxLength": 121},
                             "from_agent": {"type": "string", "minLength": 1, "maxLength": 121},
+                            "to_instance": {"type": "string", "minLength": 1, "maxLength": 161},
                             "subject": {"type": "string", "minLength": 1, "maxLength": MAX_SUBJECT_CHARS},
                             "body": {"type": "string", "minLength": 1, "maxLength": MAX_BODY_CHARS},
                             "handoff_id": {"type": "string", "maxLength": MAX_META_STR_CHARS},
@@ -268,6 +300,8 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                             "write_receipt": {"type": "boolean", "default": False},
                             "notify_sender": {"type": "boolean"},
                             "reply_body": {"type": "string", "maxLength": MAX_BODY_CHARS},
+                            "artifact_path": {"type": "string", "maxLength": MAX_POINTER_PATH_CHARS},
+                            "artifact_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
                             "force": {"type": "boolean", "default": False},
                         },
                     },
@@ -347,3 +381,178 @@ def _log_server_error(bus_dir: Path | None, message: str) -> None:
         os.write(fd, line)
     finally:
         os.close(fd)
+
+
+def _read_session_conversation_id(bus_dir: Path, team: str, read_regular: Any) -> str:
+    """Read ``conversation_id`` from ``<bus_dir>/<team>/active-session.json`` with ``O_NOFOLLOW``, if valid."""
+    import json
+    from agentteams import _coord_identity
+
+    path = bus_dir / team / "active-session.json"
+    if not path.is_file() or path.is_symlink():
+        return ""
+    try:
+        data = json.loads(read_regular(path, max_bytes=64 * 1024).decode("utf-8"))
+    except (ToolError, OSError, UnicodeDecodeError, ValueError):
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    conv = str(data.get("conversation_id") or "").strip()
+    if not conv:
+        return ""
+    try:
+        return _coord_identity.validate_instance_id(conv, "conversation_id")
+    except ValueError:
+        return ""
+
+
+def _build_thread_status(
+    bus_dir: Path,
+    backend: Any,
+    *,
+    team: str,
+    corr_filter: str,
+    msg_filter: str,
+    read_envelope: Any,
+) -> dict[str, Any]:
+    """Inspect ``new``/``cur``/``done``/``dlq`` buckets and ``active-threads.json`` without leaking bodies."""
+    from agentteams import _coord_threads
+
+    buckets = ("new", "cur", "done", "dlq")
+    counts: dict[str, int] = {b: 0 for b in buckets}
+    messages: list[dict[str, Any]] = []
+    has_reply = False
+    for bucket in buckets:
+        for path, env in backend.read_bucket(
+            bucket, read_envelope=read_envelope, error_types=(ToolError, OSError, ValueError)
+        ):
+            eid = str(env.get("id") or path.stem)
+            ecorr = str(env.get("correlation_id") or "").strip()
+            ehandoff = str(env.get("handoff_id") or "").strip()
+            if msg_filter and eid != msg_filter:
+                continue
+            if corr_filter and corr_filter not in (ecorr, ehandoff):
+                continue
+            counts[bucket] += 1
+            mtype = str(env.get("message_type") or "")
+            if mtype == "reply" or bool(env.get("is_ack_reply")) or bool(env.get("in_reply_to")):
+                has_reply = True
+            messages.append(
+                {
+                    "id": eid,
+                    "bucket": bucket,
+                    "ts": str(env.get("ts") or ""),
+                    "from": str(env.get("from") or ""),
+                    "to": str(env.get("to") or team),
+                    "from_agent": str(env.get("from_agent") or ""),
+                    "to_agent": str(env.get("to_agent") or ""),
+                    "from_instance": str(env.get("from_instance") or ""),
+                    "to_instance": str(env.get("to_instance") or ""),
+                    "message_type": mtype,
+                    "status": str(env.get("status") or ""),
+                    "in_reply_to": str(env.get("in_reply_to") or ""),
+                    "correlation_id": ecorr,
+                    "handoff_id": ehandoff,
+                    "attempt": int(env.get("attempt") or 0),
+                    **({"claimed_at": str(env["claimed_at"])} if env.get("claimed_at") else {}),
+                    **({"claimed_by": env["claimed_by"]} if isinstance(env.get("claimed_by"), dict) else {}),
+                    **({"dlq_reason": str(env["dlq_reason"])} if env.get("dlq_reason") else {}),
+                    "has_artifacts": bool(env.get("artifacts")),
+                }
+            )
+    thread_owner = (
+        _coord_threads.get_active_thread(bus_dir, team=team, thread_key=corr_filter) if corr_filter else None
+    )
+    recorded_conv = (
+        _coord_threads.get_thread_conversation_id(bus_dir, team=team, thread_key=corr_filter) if corr_filter else ""
+    )
+    return {
+        "team": team,
+        **({"correlation_id": corr_filter} if corr_filter else {}),
+        **({"msg_id": msg_filter} if msg_filter else {}),
+        "count": len(messages),
+        "counts": counts,
+        "has_reply": has_reply,
+        "thread_owner_active": thread_owner is not None,
+        "thread_conversation_id": recorded_conv,
+        "content_authority": "tier-6-inert",
+        "messages": messages,
+    }
+
+
+def _read_peer_pointer_impl(
+    artifact_path: Any,
+    expected_sha256: Any,
+    cfg: Any,
+    *,
+    validate_pointer_args: Any,
+    read_fd_bounded: Any,
+) -> dict[str, Any]:
+    import hashlib
+
+    if not cfg.allow_peer_pointers:
+        raise ToolError("coord_read_pointer is disabled (launch with --allow-peer-pointers to enable)")
+    ap, ah = validate_pointer_args(artifact_path, expected_sha256)
+
+    home_abs = os.path.abspath(str(cfg.home_dir))
+    base_abs = os.path.abspath(str(cfg.peer_base_dir))
+    rel_parts = tuple(ap[2:].split("/"))
+    candidate_abs = os.path.normpath(os.path.join(home_abs, *rel_parts))
+    try:
+        rel_to_base_str = os.path.relpath(candidate_abs, base_abs)
+    except ValueError:
+        raise ToolError("pointer path is outside allowed peer_base_dir; refusing") from None
+    if rel_to_base_str in (".", "..") or rel_to_base_str.startswith(".." + os.sep) or os.path.isabs(rel_to_base_str):
+        raise ToolError("pointer path is outside allowed peer_base_dir; refusing")
+
+    base_rel_parts = tuple(rel_to_base_str.split(os.sep))
+    if len(base_rel_parts) < 4:
+        raise ToolError("pointer path must live inside <repo>/references/(cross-orchestrator-requests|handoffs)/")
+    candidates_posix = ["/".join(base_rel_parts[1:])]
+    if len(base_rel_parts) >= 5:
+        candidates_posix.append("/".join(base_rel_parts[2:]))
+    if not any(
+        rel_posix.startswith(prefix) for rel_posix in candidates_posix for prefix in ALLOWED_POINTER_SUBDIRS
+    ):
+        raise ToolError("pointer path is outside allowlisted handoff subdirectories; refusing")
+
+    dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    leaf_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        cur_fd = os.open(base_abs, dir_flags)
+    except OSError:
+        raise ToolError("peer_base_dir cannot be opened safely") from None
+    try:
+        for seg in base_rel_parts[:-1]:
+            try:
+                next_fd = os.open(seg, dir_flags, dir_fd=cur_fd)
+            except OSError:
+                raise ToolError("pointer artifact unavailable or symlinked") from None
+            os.close(cur_fd)
+            cur_fd = next_fd
+        try:
+            leaf_fd = os.open(base_rel_parts[-1], leaf_flags, dir_fd=cur_fd)
+        except OSError:
+            raise ToolError("pointer artifact unavailable or symlinked") from None
+        try:
+            raw = read_fd_bounded(leaf_fd, "pointer artifact", max_bytes=MAX_POINTER_BYTES)
+        finally:
+            os.close(leaf_fd)
+    finally:
+        os.close(cur_fd)
+
+    actual_sha = hashlib.sha256(raw).hexdigest()
+    if actual_sha != ah:
+        raise ToolError("SHA-256 mismatch on pointer artifact; refusing to return content")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ToolError("pointer artifact is not valid UTF-8 text") from None
+
+    return {
+        "artifact_path": ap,
+        "sha256": actual_sha,
+        "bytes": len(raw),
+        "content_authority": "tier-6-inert",
+        "content": text,
+    }

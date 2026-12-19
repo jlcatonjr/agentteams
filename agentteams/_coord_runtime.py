@@ -8,21 +8,28 @@ Provides atomic ``0o600`` ``O_NOFOLLOW`` persistence and resolution for:
 from __future__ import annotations
 
 import json
+import logging
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any
 
+_LOG = logging.getLogger(__name__)
+
 AGY_RUNTIME_FILENAME = ".agy-runtime.json"
 TEAM_PROJECTS_FILENAME = "team-projects.json"
 DEFAULT_RUNTIME_MAX_AGE_SECONDS = 86400.0
+DEFAULT_RUNTIME_REFRESH_INTERVAL_SECONDS = 300.0
 _MAX_JSON_BYTES = 64 * 1024
 
 __all__ = [
     "AGY_RUNTIME_FILENAME",
     "TEAM_PROJECTS_FILENAME",
     "DEFAULT_RUNTIME_MAX_AGE_SECONDS",
+    "DEFAULT_RUNTIME_REFRESH_INTERVAL_SECONDS",
     "publish_agy_runtime",
+    "maybe_refresh_agy_runtime",
     "read_agy_runtime",
     "record_team_project",
     "read_team_project",
@@ -128,6 +135,39 @@ def publish_agy_runtime(
         "updated_at": current_ts,
     }
     return _write_json_atomic_0600(bus_dir, target, payload)
+
+
+def maybe_refresh_agy_runtime(
+    bus_dir: Path,
+    *,
+    ls_address: str | None = None,
+    csrf_token: str | None = None,
+    source: str = "",
+    min_interval_seconds: float = DEFAULT_RUNTIME_REFRESH_INTERVAL_SECONDS,
+    now: float | None = None,
+) -> Path | None:
+    """Refresh ``.agy-runtime.json`` if missing, stale beyond *min_interval_seconds*, or port changed."""
+    ls_addr = (
+        ls_address if ls_address is not None else os.environ.get("ANTIGRAVITY_LS_ADDRESS", "")
+    ).strip()
+    if not ls_addr:
+        return None
+    current_ts = time.time() if now is None else float(now)
+    existing = read_agy_runtime(bus_dir, max_age_seconds=0, now=current_ts)
+    if (
+        existing is not None
+        and existing["ls_address"] == ls_addr
+        and min_interval_seconds > 0
+        and (current_ts - float(existing.get("updated_at") or 0.0)) < min_interval_seconds
+    ):
+        return None
+    return publish_agy_runtime(
+        bus_dir,
+        ls_address=ls_addr,
+        csrf_token=csrf_token,
+        source=source,
+        now=current_ts,
+    )
 
 
 def read_agy_runtime(
@@ -246,3 +286,101 @@ def resolve_wakeup_endpoint(
         resolved_project_id = read_team_project(bus_dir, team=team)
 
     return resolved_ls, resolved_csrf, resolved_project_id
+
+
+_CLI_FLAG_RE = re.compile(r"--[a-z][a-z0-9-]*")
+
+
+def probe_daemon_supported_flags(
+    python_executable: str,
+    *,
+    timeout: float = 10.0,
+    run_fn: Any = None,
+) -> set[str] | None:
+    """Probe ``python_executable -I -m agentteams.coord_daemon --help`` from ``/`` so CWD never masks the wheel."""
+    import subprocess
+
+    runner = run_fn or subprocess.run
+    cwd = "/" if os.name == "posix" else str(Path.home())
+    try:
+        proc = runner(
+            [python_executable, "-I", "-m", "agentteams.coord_daemon", "--help"],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        _LOG.debug("probe_daemon_supported_flags failed for %s: %s", python_executable, exc)
+        return None
+    if getattr(proc, "returncode", 1) != 0:
+        return None
+    return set(_CLI_FLAG_RE.findall(str(getattr(proc, "stdout", "") or "")))
+
+
+def validate_daemon_program_args(
+    program_args: list[str],
+    *,
+    timeout: float = 10.0,
+    run_fn: Any = None,
+) -> dict[str, Any]:
+    """Verify every ``--flag`` in a LaunchAgent ``ProgramArguments`` list is supported by its target interpreter."""
+    if not program_args:
+        return {"ok": False, "python": "", "unsupported_flags": [], "reason": "empty ProgramArguments"}
+    py = str(program_args[0]).strip()
+    try:
+        mod_idx = program_args.index("agentteams.coord_daemon")
+    except ValueError:
+        return {"ok": False, "python": py, "unsupported_flags": [], "reason": "missing agentteams.coord_daemon module"}
+    requested = sorted({arg.split("=", 1)[0] for arg in program_args[mod_idx + 1 :] if str(arg).startswith("--")})
+    supported = probe_daemon_supported_flags(py, timeout=timeout, run_fn=run_fn)
+    if supported is None:
+        return {
+            "ok": False,
+            "python": py,
+            "unsupported_flags": requested,
+            "reason": f"target interpreter cannot run agentteams.coord_daemon in isolated mode (-I): {py}",
+        }
+    unsupported = [flag for flag in requested if flag not in supported]
+    if unsupported:
+        return {
+            "ok": False,
+            "python": py,
+            "unsupported_flags": unsupported,
+            "reason": f"unsupported coord_daemon flag(s) for installed wheel: {', '.join(unsupported)}",
+        }
+    return {"ok": True, "python": py, "unsupported_flags": [], "reason": ""}
+
+
+def inspect_launchd_plist(
+    plist_path: Path,
+    *,
+    timeout: float = 10.0,
+    run_fn: Any = None,
+) -> dict[str, Any]:
+    """Read a macOS LaunchAgent plist with ``O_NOFOLLOW`` and validate its ``ProgramArguments`` against its Python."""
+    import plistlib
+
+    if plist_path.is_symlink():
+        return {"present": True, "ok": False, "unsupported_flags": [], "reason": "refusing symlinked plist"}
+    if not plist_path.is_file():
+        return {"present": False, "ok": True, "unsupported_flags": [], "reason": ""}
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(plist_path), flags)
+    except OSError as exc:
+        return {"present": True, "ok": False, "unsupported_flags": [], "reason": f"unreadable plist: {exc}"}
+    try:
+        raw = os.read(fd, 64 * 1024)
+    finally:
+        os.close(fd)
+    try:
+        parsed = plistlib.loads(raw)
+    except (ValueError, plistlib.InvalidFileException) as exc:
+        return {"present": True, "ok": False, "unsupported_flags": [], "reason": f"invalid plist XML: {exc}"}
+    prog_args = parsed.get("ProgramArguments") if isinstance(parsed, dict) else None
+    if not isinstance(prog_args, list) or not all(isinstance(x, str) for x in prog_args):
+        return {"present": True, "ok": False, "unsupported_flags": [], "reason": "missing ProgramArguments array"}
+    res = validate_daemon_program_args(prog_args, timeout=timeout, run_fn=run_fn)
+    return {"present": True, **res}

@@ -296,6 +296,7 @@ Use `--dry-run` first to review what would be pruned, and ensure version-control
 | `--dry-run` | Show what would change without writing |
 | `--check` | Read-only freshness check; exit 1 if any file is stale |
 | `--refresh-index` | Rebuild every surface's `references/memory-index.json` (frozen surfaces skipped) |
+| `--hydrate-local-db` | Rebuild `.agentteams/local.db`, the disposable SQLite search copy of the memory index |
 | `--query-index` | Query memory-index and print ranked matches |
 | `--query-k` | Limit result count for `--query-index` |
 | `--no-backup` | Skip backup creation |

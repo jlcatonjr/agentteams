@@ -1,0 +1,8 @@
+{
+  "patch_id": "7318dcc5a51d92342ab1970ff75a85c2ceff3aef",
+  "commit": "9b90c83fb4d39fe4e0f7e4cebb034614b3694a95",
+  "subject": "feat(coord): validate launchd plist flags in isolated mode and alert on daemon/plist health in fleet-status",
+  "impact": "3 symbols added, 2 symbols changed",
+  "note": "All additions are backwards-compatible optional kwargs (validate_interpreter=False on generate_launchd_plist, plist_path=None on fleet_status) plus three new _coord_runtime helpers; docs_src/api-reference/coord-daemon.md updated and all 76 coord/runtime/hygiene tests pass.",
+  "recorded_at": "2026-12-19T02:25:38Z"
+}
