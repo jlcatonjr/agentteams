@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Destructive remediation now requires a recorded `@security` clearance before execution (C-5), waits when
   `@security` is unavailable or unresponsive, and honors C-2 (a signed waiver never overrides a `@security` stop).
 
+### Fixed (`references/runtime-handoffs.json` now filters handoff targets to the active team roster)
+
+- **Manifest-delivery handoff sidecar roster filtering (`agentteams/cli/render_pipeline.py`, `agentteams/frameworks/copilot_vscode.py`, `agentteams/frameworks/codex.py`):** `_build_final_rendered` now filters extracted handoffs through `_filter_handoffs_to_team` (shared with `codex._in_team` and backed by `copilot_vscode._get_team_slugs`), dropping conditional template targets (such as `style-guardian`) that are absent from the active roster while preserving deployed teammates still on disk via `existing_agent_slugs` (Rule D1) and leaving roster-less manifests unfiltered. Regression tests in `tests/test_sidecar_handoffs.py`.
+
 ### Added (coord return addressing, pinned `coord_ack` replies, `coord_thread_status`, and targeted wakeup/reply-timeout)
 
 - **Sender return-ID stamping, `to_instance` on `coord_enqueue`, and sender thread registration** (`agentteams/mcp_servers/coord.py`, `agentteams/mcp_servers/_coord_tools.py`, `agentteams/_coord_threads.py`):
