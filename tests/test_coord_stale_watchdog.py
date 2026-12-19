@@ -147,3 +147,27 @@ def test_stale_watchdog_skips_running_antigravity_session_and_plist_flag(tmp_pat
 
     plist = coord_daemon.generate_launchd_plist(idle_wakeup=True, stale_watchdog=True, execute=True)
     assert "<string>--stale-watchdog</string>" in plist
+
+
+def test_stale_watchdog_skips_antigravity_bus_reminder_when_runtime_offline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ANTIGRAVITY_LS_ADDRESS", raising=False)
+    monkeypatch.delenv("ANTIGRAVITY_CSRF_TOKEN", raising=False)
+    bus_dir = tmp_path / "bus"
+    team_root = tmp_path / "repo-offline"
+    team_root.mkdir()
+    team_dir = bus_dir / "team-offline"
+    team_dir.mkdir(parents=True)
+    (team_dir / "active-session.json").write_text(
+        json.dumps({"ls_address": "", "conversation_id": "conv-offline", "last_activity_ts": 100.0}),
+        encoding="utf-8",
+    )
+
+    res = _coord_stale_watchdog.maybe_run_stale_sweep(
+        bus_dir, {"team-offline": team_root}, dry_run=False, now=100.0 + 10_800.0
+    )
+    assert any(r.get("action") == "stale-skip-runtime-offline" for r in res)
+    # Must NOT flood team-offline/new/ with coord-watchdog bus reminders while Antigravity LS is offline
+    new_dir = bus_dir / "team-offline" / "new"
+    assert not list(new_dir.glob("*.json")) if new_dir.is_dir() else True

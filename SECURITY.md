@@ -107,8 +107,8 @@ design-time-only and unchanged.
 installing the name `agentteams` from PyPI (with or without an extra) gets whoever holds it there.
 Every install instruction this project emits uses the `git+https://github.com/jlcatonjr/agentteams.git`
 form. The optional `research` extra
-(`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.6.3"`) — and its heavier `browser` sibling
-(`pip install "agentteams[browser] @ git+https://github.com/jlcatonjr/agentteams.git@v1.6.3"`, layered on top of `research`, adding real Playwright-driven
+(`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.6.4"`) — and its heavier `browser` sibling
+(`pip install "agentteams[browser] @ git+https://github.com/jlcatonjr/agentteams.git@v1.6.4"`, layered on top of `research`, adding real Playwright-driven
 browser rendering for JavaScript-heavy pages, and requiring a further one-time
 `playwright install chromium` beyond the `pip install` itself) — are a genuinely different kind of
 thing: real, importable Python libraries (`agentteams.research`, `agentteams.research.browser`) a
@@ -214,6 +214,26 @@ the snapshot too; re-running the verb for a key already retired copies it withou
 signature in the review before confirming: see `references/authorized-verify-keys/README.md` ("Retiring a key").
 
 ## Advisories
+
+### 2026-12-16 — `coord_daemon --fallback-runner` started unattended agents for unsigned messages (agentteams 1.6.2)
+
+**Severity:** medium. It is off by default and needs someone who can write to the coordination bus.
+
+**Affected:** 1.6.2, when the daemon ran with `--fallback-runner` and `--execute`, plus `--idle-wakeup` or
+`--stale-triage`. For a bus message with no verified directive, the daemon started the configured command as an
+unattended worker in the team's workspace. The flag accepted any command. Only the Claude `auto` command had an
+`--allowedTools` list; Codex ran as plain `codex exec`.
+
+**agentteams' response:** 1.6.3 disables the worker. The flag is accepted, ignored and reported on stderr, and
+`--emit-launchd-plist` no longer writes it. A version limited to messages with a verified directive is planned for
+1.7.0. Without the worker, `--idle-wakeup` and the stale-session watchdog still create Antigravity conversations for
+unsigned messages, as before 1.6.2, including for a team with no Antigravity `project_id` when the flag is kept.
+
+**Action:** upgrade to 1.6.3, remove the flag, and restart the daemon. Reload a launchd job; editing its file does not
+change a loaded job. Stop any worker still running: the ids are in `.fallback-active.json` in the bus directory and
+each team's `.fallback-worker.lock`. Check each id is still the command you configured before you stop it. Read each
+team's `fallback-runner.log` to see what the workers were asked to do. To start no agent for unsigned messages, run the
+daemon without `--execute`.
 
 ### 2026-12-16 — HALTs and governance missed for Antigravity, agents-md and wasm teams (agentteams 1.2.0 to 1.6.2)
 

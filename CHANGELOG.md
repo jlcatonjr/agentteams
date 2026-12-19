@@ -6,11 +6,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.4] - 2026-12-18
+
+Patch release on the `release/1.6` line (backport of #831). Fixes fleet-wide Antigravity wakeup stalls after 24 hours and stops `coord-watchdog` from flooding `new/` queues when Antigravity LS is offline.
+
+### fixed (coord runtime refresh, active-session self-healing, and offline watchdog gate)
+
+- **Long-lived MCP servers now keep `.agy-runtime.json` fresh** (`agentteams/_coord_runtime.py`, `agentteams/mcp_servers/coord.py`):
+  added `maybe_refresh_agy_runtime(...)` (300 s throttle; immediate refresh on port change) and invoked it on `serve_stdio`
+  tool calls so Antigravity windows open longer than the 24-hour TTL no longer let `.agy-runtime.json` expire and stall
+  fleet wakeups.
+- **`coord_agy_hook.register_active_session` self-heals stale `ls_address`** (`agentteams/coord_agy_hook.py`): when a
+  turn-boundary hook lacks `ANTIGRAVITY_LS_ADDRESS`, it now adopts a fresh host-wide `ls_address` from `.agy-runtime.json`
+  instead of preserving a dead port from an older `active-session.json`.
+- **Stale watchdog skips Antigravity bus-reminder flooding when LS runtime is offline** (`agentteams/_coord_stale_watchdog.py`):
+  defaults `active-session.json` entries to `provider="antigravity"` and returns `stale-skip-runtime-offline` instead of
+  enqueuing `coord-watchdog` reminder envelopes into `new/` while `ANTIGRAVITY_LS_ADDRESS` is unavailable (cross-provider
+  Claude/Codex/Goose/Copilot fallback unchanged).
+
 ## [1.6.3] - 2026-12-16
 
 Security patch release on the `release/1.6` line (GHSA-f53f-mvp6-6vjx). It also fixes claimed coordination messages that could not be finished (#801). **1.6.2 does not contain the security fix.**
 
-**Affected releases:** 1.2.0 to 1.6.2; the advisory in `SECURITY.md` gives the range for each item. **Upgrade:** `pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.6.3"`, then follow "What may need action" below.
+**Affected releases:** 1.2.0 to 1.6.2; the two advisories dated 2026-12-16 in `SECURITY.md` give the range for each item
+(the headless-worker advisory was added after the release). **Upgrade:** `pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.6.3"`, then follow "What may need action" below.
 
 ### security (the coordination daemon's headless worker is disabled)
 
@@ -18,12 +37,18 @@ Security patch release on the `release/1.6` line (GHSA-f53f-mvp6-6vjx). It also 
   messages.** It is off by default. 1.6.3 disables it: the flag is accepted, ignored and reported on stderr, and
   `--emit-launchd-plist` no longer writes it. A version limited to messages with a verified directive is planned for
   1.7.0.
+- **What still starts an agent for an unsigned message.** With `--execute`, `--idle-wakeup` and the stale-session
+  watchdog still create Antigravity conversations, as they did before 1.6.2. If you keep `--fallback-runner` set, a
+  message for a team with no Antigravity `project_id` now goes to Antigravity, where 1.6.2 started a headless worker.
+  To start no agent for such messages, run the daemon without `--execute`.
 - **If you used `--fallback-runner` with 1.6.2, upgrading is not enough: a running daemon keeps its old code.**
   1. Remove the flag from the daemon's command or launchd job.
   2. Restart the daemon. For a launchd job, unload and load it again (`launchctl bootout`, then `bootstrap`); editing the
      file does not change a loaded job.
   3. Stop any worker that is still running. The process ids are in `~/.agentteams/bus/.fallback-active.json` and each
-     team's `.fallback-worker.lock`. Check that an id is still a `claude` or `codex` process before you stop it.
+     team's `.fallback-worker.lock` (under your `--bus-dir` if you set one). Check that an id is still the process you
+     configured before you stop it: the flag accepted any command, not only `claude` or `codex`.
+  4. Read each team's `fallback-runner.log` in the bus directory to see what the workers were asked to do.
 
 ### security (HALTs and governance for Antigravity, agents-md and wasm teams)
 
