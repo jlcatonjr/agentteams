@@ -830,22 +830,32 @@ def generate_launchd_plist(
     stale_watchdog: bool = True,
     stale_triage: bool = False,
     execute: bool = False,
+    validate_interpreter: bool = False,
 ) -> str:
     """Return a user-level macOS ``launchd`` plist XML for ``agentteams.coord_daemon``."""
     py = python_executable or sys.executable
     tf = str((teams_file or default_teams_file()).expanduser())
     bd = str((bus_dir or (Path.home() / ".agentteams" / "bus")).expanduser())
-    extra_args = ""
+    prog_args = [
+        py, "-m", "agentteams.coord_daemon",
+        "--team-roots-file", tf, "--bus-dir", bd,
+        "--grace-seconds", str(grace_seconds), "--poll-interval", str(poll_interval),
+    ]
     if idle_wakeup:
-        extra_args += "\n    <string>--idle-wakeup</string>"
+        prog_args.append("--idle-wakeup")
     if fallback_runner:
-        extra_args += f"\n    <string>--fallback-runner</string>\n    <string>{fallback_runner}</string>"
+        prog_args.extend(["--fallback-runner", str(fallback_runner)])
     if stale_watchdog:
-        extra_args += "\n    <string>--stale-watchdog</string>"
+        prog_args.append("--stale-watchdog")
     if stale_triage:
-        extra_args += "\n    <string>--stale-triage</string>"
+        prog_args.append("--stale-triage")
     if execute:
-        extra_args += "\n    <string>--execute</string>"
+        prog_args.append("--execute")
+    if validate_interpreter:
+        check = _coord_runtime.validate_daemon_program_args(prog_args)
+        if not check["ok"]:
+            raise ValueError(f"Refusing to emit broken launchd plist: {check['reason']}")
+    args_xml = "\n".join(f"    <string>{a}</string>" for a in prog_args)
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -854,17 +864,7 @@ def generate_launchd_plist(
   <string>{label}</string>
   <key>ProgramArguments</key>
   <array>
-    <string>{py}</string>
-    <string>-m</string>
-    <string>agentteams.coord_daemon</string>
-    <string>--team-roots-file</string>
-    <string>{tf}</string>
-    <string>--bus-dir</string>
-    <string>{bd}</string>
-    <string>--grace-seconds</string>
-    <string>{grace_seconds}</string>
-    <string>--poll-interval</string>
-    <string>{poll_interval}</string>{extra_args}
+{args_xml}
   </array>
   <key>RunAtLoad</key>
   <true/>
@@ -918,15 +918,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.emit_launchd_plist:
         sys.stdout.write(
             generate_launchd_plist(
-                teams_file=tf,
-                bus_dir=bus_dir,
-                grace_seconds=args.grace_seconds,
-                poll_interval=args.poll_interval,
-                idle_wakeup=args.idle_wakeup,
-                fallback_runner=args.fallback_runner,
-                stale_watchdog=args.stale_watchdog or True,
-                stale_triage=args.stale_triage,
-                execute=args.execute,
+                teams_file=tf, bus_dir=bus_dir, grace_seconds=args.grace_seconds, poll_interval=args.poll_interval,
+                idle_wakeup=args.idle_wakeup, fallback_runner=args.fallback_runner,
+                stale_watchdog=args.stale_watchdog or True, stale_triage=args.stale_triage,
+                execute=args.execute, validate_interpreter=True,
             )
         )
         return 0

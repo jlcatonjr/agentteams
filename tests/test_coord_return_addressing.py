@@ -308,3 +308,64 @@ def test_daemon_wakeup_prefers_to_instance_and_emits_reply_timeout_notice(tmp_pa
     assert env["message_type"] == "error"
     assert env["to_instance"] == "conv-base-origin"
     assert env["in_reply_to"] == "m-stuck"
+
+
+def test_launchd_plist_flag_validation_and_fleet_status_alerts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import types
+    from agentteams import _coord_fleet, _coord_runtime
+
+    fake_help = (
+        "usage: python3 -m agentteams.coord_daemon [--bus-dir BUS_DIR] [--team-roots-file F] "
+        "[--grace-seconds S] [--poll-interval S] [--idle-wakeup] [--stale-watchdog] [--execute]"
+    )
+
+    def fake_run(cmd: list[str], **_kw: Any) -> Any:
+        assert "-I" in cmd
+        return types.SimpleNamespace(returncode=0, stdout=fake_help, stderr="")
+
+    # Unsupported flag (--auto-spawn-runner) is caught
+    bad = _coord_runtime.validate_daemon_program_args(
+        ["/fake/py", "-m", "agentteams.coord_daemon", "--idle-wakeup", "--auto-spawn-runner", "auto"],
+        run_fn=fake_run,
+    )
+    assert bad["ok"] is False
+    assert bad["unsupported_flags"] == ["--auto-spawn-runner"]
+
+    # Supported flags pass
+    good = _coord_runtime.validate_daemon_program_args(
+        ["/fake/py", "-m", "agentteams.coord_daemon", "--idle-wakeup", "--stale-watchdog", "--execute"],
+        run_fn=fake_run,
+    )
+    assert good["ok"] is True
+    assert good["unsupported_flags"] == []
+
+    # generate_launchd_plist(validate_interpreter=True) refuses broken flags
+    monkeypatch.setattr(_coord_runtime, "probe_daemon_supported_flags", lambda *_a, **_kw: {"--bus-dir", "--team-roots-file", "--grace-seconds", "--poll-interval", "--stale-watchdog"})
+    with pytest.raises(ValueError, match="--stale-triage"):
+        coord_daemon.generate_launchd_plist(
+            python_executable="/fake/py",
+            bus_dir=tmp_path / "bus",
+            teams_file=tmp_path / "teams.json",
+            stale_triage=True,
+            validate_interpreter=True,
+        )
+
+    # inspect_launchd_plist + fleet_status surface both stopped daemon and broken plist in alerts
+    plist = tmp_path / "com.agentteams.coord-daemon.plist"
+    plist.write_text(
+        coord_daemon.generate_launchd_plist(
+            python_executable="/fake/py",
+            bus_dir=tmp_path / "bus",
+            teams_file=tmp_path / "teams.json",
+            stale_triage=True,
+            validate_interpreter=False,
+        ),
+        encoding="utf-8",
+    )
+    report = _coord_fleet.fleet_status(tmp_path / "bus", team_roots_file=tmp_path / "teams.json", plist_path=plist)
+    assert report["daemon"]["plist_health"]["ok"] is False
+    assert any("coord-daemon plist:" in a and "--stale-triage" in a for a in report["alerts"])
+    assert any("coord-daemon:" in a for a in report["alerts"])
+

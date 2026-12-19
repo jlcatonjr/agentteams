@@ -74,6 +74,7 @@ def fleet_status(
     bus_dir: Path,
     *,
     team_roots_file: Path | None = None,
+    plist_path: Path | None = None,
     now: float | None = None,
 ) -> dict[str, Any]:
     """Build single-table fleet dashboard data across ``~/.agentteams/bus/*/`` (R5)."""
@@ -162,6 +163,18 @@ def fleet_status(
         if r["dlq_count"] > 0 or r["quarantine_count"] > 0
     ]
     daemon = read_heartbeat(bus_dir)
+    if daemon.get("status") != "running":
+        alerts.insert(
+            0,
+            f"coord-daemon: {daemon.get('status', 'stopped')} (heartbeat age: {_format_age(daemon.get('age_seconds'))})",
+        )
+    if plist_path is not None:
+        from agentteams._coord_runtime import inspect_launchd_plist
+
+        plist_health = inspect_launchd_plist(plist_path)
+        daemon = {**daemon, "plist_health": plist_health}
+        if plist_health.get("present") and not plist_health.get("ok"):
+            alerts.insert(0, f"coord-daemon plist: {plist_health.get('reason', 'invalid')}")
     return {
         "bus_dir": str(bus_dir),
         "teams_file": str(tf),
@@ -240,7 +253,12 @@ def dispatch_fleet_command(args: Any) -> int | None:
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0 if res.get("changed") else 124
     if args.command == "fleet-status":
-        report = fleet_status(args.bus_dir, team_roots_file=args.team_roots_file)
+        default_plist = Path.home() / "Library" / "LaunchAgents" / "com.agentteams.coord-daemon.plist"
+        report = fleet_status(
+            args.bus_dir,
+            team_roots_file=args.team_roots_file,
+            plist_path=default_plist if default_plist.is_file() else None,
+        )
         print(json.dumps(report, indent=2, ensure_ascii=False) if args.as_json else format_fleet_status_table(report))
         return 0
     return None
