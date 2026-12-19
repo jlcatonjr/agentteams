@@ -198,3 +198,57 @@ def test_each_framework_ships_the_pointer_fenced_and_the_rule_beside_it(_renders
             assert before.rfind("AGENTTEAMS:BEGIN") > before.rfind("AGENTTEAMS:END"), rel
     rules = [v for v in out.values() if "AGENTTEAMS:BEGIN github_management_rule" in v]
     assert len(rules) == 1 and gm.MARKER in rules[0]
+
+
+def test_auto_merge_on_green_ci_defaults_on_and_respects_flags():
+    assert gm.auto_merge_enabled({}) is True
+    assert gm.auto_merge_enabled({"auto_merge_on_green_ci": True}) is True
+    assert gm.auto_merge_enabled({"auto_merge_on_green_ci": False}) is False
+    assert gm.auto_merge_enabled({"github_management": False, "auto_merge_on_green_ci": True}) is False
+    with pytest.raises(ValueError, match="auto_merge_on_green_ci"):
+        gm.auto_merge_enabled({"auto_merge_on_green_ci": "false"})
+    on_body = gm.section_body({})
+    off_body = gm.section_body({"auto_merge_on_green_ci": False})
+    assert "Auto-merge on green CI" in on_body
+    assert "Auto-merge on green CI" not in off_body
+    assert gm.MARKER in off_body
+
+
+@pytest.mark.parametrize("path, protected", [
+    ("src/app.py", False),
+    ("docs_src/guide.md", False),
+    ("tests/test_app.py", False),
+    (".github/workflows/ci.yml", True),
+    (".GitHub/Workflows/CI.YML", True),
+    (".github/actions/setup/action.yml", True),
+    ("scripts/ci-bwrap-setup.sh", True),
+    ("pyproject.toml", True),
+    ("Makefile", True),
+    ("references/enforcement-integrity.json", True),
+    ("agentteams/github_management.py", True),
+    ("agentteams/branch_model.py", True),
+    ("agentteams/templates/universal/hooks/constitutional-gate.py", True),
+    (".claude/hooks/constitutional-gate.py", True),
+    ("CLAUDE.md", True),
+    ("AGENTS.md", True),
+    ("sub/sitecustomize.py", True),
+    ("tests/conftest.py", True),
+    ("requirements-dev.txt", True),
+    ("poetry.lock", True),
+    ("pkg/evil.pth", True),
+    ("../escape.py", True),
+    ("/etc/passwd", True),
+    ("C:\\Windows\\win.ini", True),
+    ("", True),
+    ("bad\x00name.py", True),
+])
+def test_is_protected_governance_path(path, protected):
+    assert gm.is_protected_governance_path(path) is protected
+
+
+def test_protected_governance_hits_and_extra_pinned():
+    hits = gm.protected_governance_hits(
+        ["src/ok.py", ".github/workflows/ci.yml", "custom/pinned.py"],
+        extra_pinned=["custom/pinned.py"],
+    )
+    assert hits == [".github/workflows/ci.yml", "custom/pinned.py"]
