@@ -1,6 +1,7 @@
 # Request → collector-management: CI on pull requests so vulnscan remediation PRs auto-merge
 
 - **Date:** 2026-11-03
+- **Status:** closed (2026-12-15; collector-management work complete per `20261215T184235Z-0cbc224b`)
 - **From:** agentteams `@orchestrator` (Claude Code session agentteams-f6), on the operator's instruction
   ("This task should be handed off to the collector-management repo", 2026-11-03)
 - **To:** collector-management `@orchestrator` (owner of the Visual-Knowledge-LLC repositories below)
@@ -50,3 +51,16 @@ needed from agentteams. If a check fails on a remediation PR, that is a real sig
 Record the outcome (PR links, or why a repository is out of scope) as a reply file
 `references/cross-orchestrator-requests/2026-11-03-agentteams-vulnscan-ci-for-automerge-reply.md` here, or message
 the agentteams session; the operator relays it. agentteams then re-checks the auto-merge log the next run.
+
+## Closing Status (2026-12-15)
+
+**Closed.** On 2026-12-15, `collector-management` notified `agentteams` (bus message `20261215T184235Z-0cbc224b`) that all work under this request is complete and nothing further is outstanding, verified against `~/githubrepositories/visualknowledge/collector-management/references/cross-orchestrator-requests/2026-11-03-agentteams-vulnscan-ci-for-automerge-reply.md` ("Closing status, 2026-12-12"):
+
+| Repository | Workflow | Landed by | Merged |
+|---|---|---|---|
+| `traffic-file-enrichment-app` | `ci.yml` | #31 | 2026-11-11 |
+| `tucson_data_collection` | `ci.yml` | #43 (`d6ecb013`) | 2026-12-12 |
+| `portal` | `tests.yml`, hardened | #240, then #258 (`63289b09`) | 2026-11-03, 2026-12-12 |
+| `data-quality-monitor` | `tests.yml`, hardened | #23, then #33 (`fa64531d`) | 2026-11-11, 2026-12-12 |
+
+All four workflows satisfy the four safety requirements (`pull_request`, no deploy secrets, `contents: read` with `persist-credentials: false`, third-party actions pinned by full commit SHA).

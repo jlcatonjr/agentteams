@@ -1171,8 +1171,9 @@ sign, merge or push.
 1. **Locks.** It waits for a running remediation attempt (`remediate.flock`) and then for a daily scan
    (`daily.lock`), up to 30 minutes each (`--no-wait`: refuse at once). It holds both while
    `pipx install --force` replaces the venv, so neither job starts on a venv being replaced.
-   The venv is the job's own: `pipx install --force --suffix=-vulnscan` installs into
-   `~/.local/pipx/venvs/agentteams-vulnscan` (interpreter `~/.local/pipx/venvs/agentteams-vulnscan/bin/python`,
+   The venv is the job's own: `pipx install --force --suffix=-vulnscan "${SRC}[signing]"` installs into
+   `~/.local/pipx/venvs/agentteams-vulnscan` (with the `[signing]` extra for Ed25519 grant verification;
+   interpreter `~/.local/pipx/venvs/agentteams-vulnscan/bin/python`,
    override with `AGENTTEAMS_VULNSCAN_VENV`), never the interactive `~/.local/pipx/venvs/agentteams`, so
    upgrading the `agentteams` CLI no longer touches the scheduled jobs. Health checks that take a `--venv`
    should default to this path.
@@ -1181,7 +1182,8 @@ sign, merge or push.
 3. **Readiness.** The image tags follow the package version, so a version bump leaves the old images
    behind. The script prints each tag the installed version needs and whether `docker image inspect`
    finds it. Then it runs the `ready` command (JSON output) when the installed version has
-   that command, else `vulnscan-ensure-docker.sh --no-start`, followed by `halts`, `handoff status` and
+   that command, else `vulnscan-ensure-docker.sh --no-start`, verifies `cryptography` (`[signing]`) and
+   standing grant verification (`grant.load_active()`), and runs `halts`, `handoff status` and
    `schedule status`.
 
 `--with-scripts` also re-runs `vulnscan-remediate-auto.sh --install` from the same commit, so the

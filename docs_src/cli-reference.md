@@ -363,6 +363,12 @@ On a successful (non-dry-run) `--update`, AgentTeams writes a delivery receipt t
 
 **Linked git worktrees in governed workspaces:** if the repository carries `.agentteams/toolchain-group.json`, `--update` (including `--update --merge --dry-run`) invokes `s10_exempt_gate` → `toolchain_group.read_document` → `trust_root_base.read_committed` (`agentteams/cli/generate.py`), which refuses linked worktrees (where `.git` is a file rather than a directory) and drops the toolchain-group exemption for that run. Run `--update` and `--update --merge --dry-run` from a full clone rather than a linked worktree to avoid false Rule S-10 drift/notices.
 
+### `--all-surfaces`
+
+Used with `--update` (e.g. `agentteams --description <brief> --project <dir> --all-surfaces --update --merge`): detects every installed agent surface directory under `--project` (or CWD) via the framework registry (`.github/agents`, `.claude/agents`, `.goose/recipes`, `.agents`, `.codex/agents`, `.grok/agents`, `.agents/agents`, `.agentteams-wasm/agents`) and updates all of them in a single run under the same `agentteams` version/commit. Disambiguates shared directories (such as `.github/agents` between `copilot-vscode` and `copilot-cli`) from `references/build-log.json`, skips symlinked or out-of-project paths, and cannot be combined with `--output`.
+
+When `--update` runs on a single `--framework` in a repository that also has other installed surfaces, AgentTeams emits an advisory warning on stderr whenever `references/build-log.json` `agentteams_version` differs across surfaces (suppressed under `--json`). `--doctor` reports the same cross-surface version drift under **Surface version drift**.
+
 ### `--prune`
 
 Used with `--update`: also delete agent files that are no longer part of the team taxonomy.
