@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-19
+
 ### fixed (vulnscan deploy `[signing]` extra & non-retryable permanent SSH config errors — #833)
 
 - **`vulnscan-deploy.sh` now installs `"${SRC}[signing]"` and verifies Ed25519 grants in readiness** (`scripts/vulnscan-remediation/vulnscan-deploy.sh`, `docs_src/vulnscan-automation-walkthrough.md`): prevents future deploys into the isolated `agentteams-vulnscan` pipx venv from dropping `cryptography` and failing grant verification closed.
