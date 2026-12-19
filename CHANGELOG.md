@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`vulnscan-deploy.sh` now installs `"${SRC}[signing]"` and verifies Ed25519 grants in readiness** (`scripts/vulnscan-remediation/vulnscan-deploy.sh`, `docs_src/vulnscan-automation-walkthrough.md`): prevents future deploys into the isolated `agentteams-vulnscan` pipx venv from dropping `cryptography` and failing grant verification closed.
 - **Permanent SSH/host configuration errors are no longer classified as retryable `tools container unavailable:`** (`agentteams/vulnscan/subproc_confine_ssh.py`, `agentteams/vulnscan/executor.py`): `ProxyCommand`, missing `hosts.conf` target, missing `known_hosts` / identity file, multi-hop `ProxyJump`, invalid ssh config fields, and `ssh -G` failures now raise `Unavailable` with prefix `ssh config unsupported:` and `reason_code` `config.ssh`, preventing daily rescan and remediation retry storms (`infra_count == 0`).
 
+### fixed (post-production-auditor: remove two-person and break-glass bypasses)
+
+- Removed the two-person manual approval fallback, the `>4 hours` break-glass `EXCEPTION` escalation path, and the
+  "dual-approval fallback is valid" Known Gaps text from `agentteams/templates/domain/post-production-auditor.template.md`,
+  `docs_src/post-production-auditor-guide.md`, and `examples/data-pipeline/expected/post-production-auditor.agent.md`.
+- Destructive remediation now requires a recorded `@security` clearance before execution (C-5), waits when
+  `@security` is unavailable or unresponsive, and honors C-2 (a signed waiver never overrides a `@security` stop).
+
 ### Added (coord return addressing, pinned `coord_ack` replies, `coord_thread_status`, and targeted wakeup/reply-timeout)
 
 - **Sender return-ID stamping, `to_instance` on `coord_enqueue`, and sender thread registration** (`agentteams/mcp_servers/coord.py`, `agentteams/mcp_servers/_coord_tools.py`, `agentteams/_coord_threads.py`):
