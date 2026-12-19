@@ -1,0 +1,6 @@
+step,agent,action,inputs,outputs,status,notes,depends_on
+1,orchestrator,Log C-5 clearance and commit plan + steps CSV,references/security-decisions.log.csv,plans/2026-W51/fleet-rollout-v1.7.1-rc.1.plan.md;plans/2026-W51/fleet-rollout-v1.7.1-rc.1.steps.csv,in_progress,S-1/S-8 clean and plan_header verified,
+2,orchestrator,Parallel Batch 1: 8 direct & VisualKnowledge repos in isolated worktrees,~/.agentteams/teams.json;v1.7.1-rc.1,8 local branches chore/agentteams-v1.7.1-rc.1,pending,Isolated worktrees off origin/HEAD; local commits only,1
+3,orchestrator,Batch 2: researchteam upstream pin + surface update in isolated worktree,researchteam origin/main;v1.7.1-rc.1,researchteam-wt-v171rc1 chore/agentteams-v1.7.1-rc.1,pending,Bumps toolchain.lock + pyproject.toml extras to 2935214f0b1a,1
+4,orchestrator,Parallel Batch 3: 13 researchteam-derived repos Layer-1 + Layer-2 in isolated worktrees,researchteam-wt-v171rc1;v1.7.1-rc.1,13 local branches chore/agentteams-v1.7.1-rc.1,pending,Uses updated researchteam worktree for Layer-2; local main for healthresearch,3
+5,security,Verify primary checkout invariance and write tmp results log,all 22 worktrees,tmp/by-week/2026-W51/fleet-rollout-v1.7.1-rc.1-results.json,pending,Confirm 0 dirty drift on primary checkouts and 0 S-1/S-8 findings,2;4
