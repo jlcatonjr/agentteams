@@ -26,6 +26,8 @@ def test_vulnscan_deploy_uses_pipx_suffix_vulnscan() -> None:
 
 def test_vulnscan_deploy_verifies_signing_and_grants_in_readiness(tmp_path: Path) -> None:
     """Deploy must verify cryptography and Ed25519 grant verification in step 4/4 readiness."""
+    import importlib.util
+    import os
     import re
     import sys
 
@@ -42,12 +44,25 @@ def test_vulnscan_deploy_verifies_signing_and_grants_in_readiness(tmp_path: Path
 
     cfg_dir = tmp_path / "cfg"
     cfg_dir.mkdir()
+    py_paths = [str(REPO_ROOT)]
+    if importlib.util.find_spec("cryptography") is None:
+        # CI's `.[test,research]` env omits the optional `[signing]` extra; provide a minimal
+        # stub so the bash readiness block is still executed end-to-end.
+        stub = tmp_path / "stub_pkgs"
+        ed_dir = stub / "cryptography" / "hazmat" / "primitives" / "asymmetric"
+        ed_dir.mkdir(parents=True)
+        (stub / "cryptography" / "__init__.py").write_text('__version__ = "0.0-stub"\n', encoding="utf-8")
+        for sub in (stub / "cryptography" / "hazmat", stub / "cryptography" / "hazmat" / "primitives", ed_dir):
+            (sub / "__init__.py").write_text("", encoding="utf-8")
+        (ed_dir / "ed25519.py").write_text("class Ed25519PublicKey:\n    pass\n", encoding="utf-8")
+        py_paths.append(str(stub))
+
     base_env = {
         "PATH": "/usr/bin:/bin",
         "HOME": str(tmp_path / "home"),
         "AGENTTEAMS_VULNSCAN_CONFIG_DIR": str(cfg_dir),
         "VULNSCAN_VENV": str(tmp_path / "venv"),
-        "PYTHONPATH": str(REPO_ROOT),
+        "PYTHONPATH": os.pathsep.join(py_paths),
     }
 
     # 1. With cryptography available and empty grants dir -> readiness passes (signing_rc=0).
