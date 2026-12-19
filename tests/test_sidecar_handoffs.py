@@ -111,7 +111,7 @@ def test_sidecar_handoffs_survive_round_trip(tmp_path: Path, framework: str):
     )
 
 
-@pytest.mark.parametrize("framework", ("claude", "grok", "antigravity", "agents-md", "copilot-cli"))
+@pytest.mark.parametrize("framework", _MANIFEST_FRAMEWORKS)
 def test_runtime_handoffs_filters_absent_roster_targets(framework: str):
     """Manifest-delivery runtime-handoffs.json drops conditional targets not in the active roster."""
     from agentteams import analyze
@@ -156,11 +156,11 @@ def test_runtime_handoffs_preserves_existing_agent_slugs_until_pruned():
         "primary_output_dir": "src/",
         "components": [{"name": "core", "slug": "core", "description": "Core module"}],
     }
-    manifest = analyze.build_manifest(description, framework="claude")
+    manifest = analyze.build_manifest(description, framework="agents-md")
     assert "style-guardian" not in manifest["agent_slug_list"]
     manifest["existing_agent_slugs"] = ["style-guardian"]
 
-    adapter = FRAMEWORKS["claude"]()
+    adapter = FRAMEWORKS["agents-md"]()
     rendered = dict(_build_final_rendered(manifest, adapter, manifest["project_name"]))
     sidecar = json.loads(rendered["references/runtime-handoffs.json"])
     all_targets = {
