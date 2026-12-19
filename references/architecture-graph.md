@@ -5,7 +5,7 @@
 
 - Modules mapped: **641**
 - Packages: **15**
-- Internal import edges: **2600**
+- Internal import edges: **2602**
 - Distinct external dependencies: **12**
 
 ---
@@ -100,7 +100,7 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams._ingest_authority` | — | `agentteams.ingest` |
 | `agentteams._interop_grok` | `agentteams.capability_map`, `agentteams.frameworks._agents_md_ownership`, `agentteams.frameworks._agents_md_slim`, `agentteams.frameworks.base`, `agentteams.frameworks.grok`, `agentteams.interop`, `agentteams.interop_helpers` | `agentteams.interop` |
 | `agentteams._local_ci_container` | — | `agentteams.local_ci` |
-| `agentteams._local_ci_pre_push` | `agentteams.git_exec`, `agentteams.local_ci` | — |
+| `agentteams._local_ci_pre_push` | `agentteams.branch_model`, `agentteams.git_exec`, `agentteams.local_ci` | `agentteams.git_hooks` |
 | `agentteams._local_db` | — | `agentteams._bus_db`, `agentteams._coord_busdb_backend`, `agentteams._coord_dual`, `agentteams._coord_notify`, `agentteams._local_db_index`, `agentteams._local_db_quarantine`, `agentteams.memory_index_surfaces` |
 | `agentteams._local_db_index` | `agentteams._local_db`, `agentteams._local_db_quarantine`, `agentteams.cli.artifacts`, `agentteams.git_exec`, `agentteams.memory_index`, `agentteams.memory_index_surfaces` | `agentteams.cli.local_db_commands`, `agentteams.mcp_servers.recall` |
 | `agentteams._local_db_quarantine` | `agentteams._local_db` | `agentteams._local_db_index` |
@@ -135,7 +135,7 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.behavioral_drift` | `agentteams.handoff_payloads` | — |
 | `agentteams.branch_cleanup` | `agentteams._utils`, `agentteams.branch_inventory`, `agentteams.cli.grants`, `agentteams.cli.security_gate` | `agentteams.cli.branch_switch` |
 | `agentteams.branch_inventory` | `agentteams.branch_model` | `agentteams.branch_cleanup`, `agentteams.carveouts`, `agentteams.cli.branch_switch` |
-| `agentteams.branch_model` | `agentteams.memory_index_surfaces`, `agentteams.vulnscan.project_policy` | `agentteams.analyze`, `agentteams.branch_inventory`, `agentteams.cli.dev_merge`, `agentteams.cli.dev_merge_commands`, `agentteams.cli.render_pipeline`, `agentteams.release_required_checks`, `agentteams.vulnscan.executor_guard` |
+| `agentteams.branch_model` | `agentteams.memory_index_surfaces`, `agentteams.vulnscan.project_policy` | `agentteams._local_ci_pre_push`, `agentteams.analyze`, `agentteams.branch_inventory`, `agentteams.cli.dev_merge`, `agentteams.cli.dev_merge_commands`, `agentteams.cli.render_pipeline`, `agentteams.release_required_checks`, `agentteams.vulnscan.executor_guard` |
 | `agentteams.bridge` | `agentteams.backup`, `agentteams.bridge_pair_docs`, `agentteams.bridge_refresh`, `agentteams.bridge_skills`, `agentteams.bridge_sources`, `agentteams.bridge_subagents`, `agentteams.bridge_subagents_goose`, `agentteams.canonical`, `agentteams.capability_hints`, `agentteams.frameworks.goose`, `agentteams.hooks_emit`, `agentteams.instructions_split`, `agentteams.interop`, `agentteams.interop_write_policy`, `agentteams.parallel_plan`, `agentteams.plan_steps_todo`, `agentteams.projection_marker`, `agentteams.schedule_emit` | `agentteams.bridge_refresh`, `agentteams.cli.commands`, `agentteams.stale_detector`, `agentteams.team_package` |
 | `agentteams.bridge_pair_docs` | `agentteams.canonical` | `agentteams.bridge` |
 | `agentteams.bridge_refresh` | `agentteams.bridge` | `agentteams.bridge` |
@@ -392,7 +392,7 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.gate_catch_ledger` | `agentteams.frameworks.registry`, `agentteams.liaison_logs`, `agentteams.plan_paths`, `agentteams.plan_steps` | — |
 | `agentteams.gate_policy` | `agentteams.frameworks._write_roots` | `agentteams.cli.artifacts`, `agentteams.cli.os_sandbox_switch`, `agentteams.cli.sandbox_relaxation_gate`, `agentteams.cli.standalone_modes`, `agentteams.frameworks._control_plane_protect`, `agentteams.frameworks.claude`, `agentteams.sandbox_state` |
 | `agentteams.git_exec` | — | `agentteams._fleet_snapshot`, `agentteams._fleet_twin_acks`, `agentteams._local_ci_pre_push`, `agentteams._local_db_index`, `agentteams._wasm_pin_update`, `agentteams.backup`, `agentteams.cli.key_retirement`, `agentteams.cli.operator_signing`, `agentteams.cli.signer_location`, `agentteams.cli.trust_root_base`, `agentteams.env_hygiene`, `agentteams.fleet`, `agentteams.integrity`, `agentteams.knowledge_refresh`, `agentteams.local_ci`, `agentteams.memory_index_surfaces`, `agentteams.multi_sync`, `agentteams.plan_scan`, `agentteams.proposals`, `agentteams.ref_branch`, `agentteams.research.cache`, `agentteams.script_census`, `agentteams.signing_switch`, `agentteams.source_provenance`, `agentteams.sync_roster`, `agentteams.vulnscan.known_report`, `agentteams.wasm_runtime` |
-| `agentteams.git_hooks` | `agentteams`, `agentteams._hook_python`, `agentteams.architecture`, `agentteams.cli.artifacts`, `agentteams.emit`, `agentteams.errors`, `agentteams.graph`, `agentteams.knowledge_hooks`, `agentteams.update_lock` | `agentteams.cli.app`, `agentteams.cli.generate`, `agentteams.knowledge_hooks`, `agentteams.knowledge_refresh` |
+| `agentteams.git_hooks` | `agentteams`, `agentteams._hook_python`, `agentteams._local_ci_pre_push`, `agentteams.architecture`, `agentteams.cli.artifacts`, `agentteams.emit`, `agentteams.errors`, `agentteams.graph`, `agentteams.knowledge_hooks`, `agentteams.update_lock` | `agentteams.cli.app`, `agentteams.cli.generate`, `agentteams.knowledge_hooks`, `agentteams.knowledge_refresh` |
 | `agentteams.gitdirs` | `agentteams.atomicio` | `agentteams.collab_watch.config`, `agentteams.collab_watch.snapshot`, `agentteams.collab_watch.state`, `agentteams.update_lock`, `agentteams.vulnscan.scan_mirror` |
 | `agentteams.github_management` | `agentteams.mcp_catalog`, `agentteams.release_required_checks` | `agentteams.analyze`, `agentteams.cli.generate` |
 | `agentteams.goose_config` | — | `agentteams.cli.goose_switch` |
@@ -1421,6 +1421,7 @@ digraph "agentteams architecture" {
       "path": "agentteams/_local_ci_pre_push.py",
       "is_package": false,
       "imports_internal": [
+        "agentteams.branch_model",
         "agentteams.git_exec",
         "agentteams.local_ci"
       ],
@@ -5364,6 +5365,7 @@ digraph "agentteams architecture" {
       "imports_internal": [
         "agentteams",
         "agentteams._hook_python",
+        "agentteams._local_ci_pre_push",
         "agentteams.architecture",
         "agentteams.cli.artifacts",
         "agentteams.emit",
@@ -9856,6 +9858,10 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams._interop_grok",
       "target": "agentteams.interop_helpers"
+    },
+    {
+      "source": "agentteams._local_ci_pre_push",
+      "target": "agentteams.branch_model"
     },
     {
       "source": "agentteams._local_ci_pre_push",
@@ -15272,6 +15278,10 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.git_hooks",
       "target": "agentteams._hook_python"
+    },
+    {
+      "source": "agentteams.git_hooks",
+      "target": "agentteams._local_ci_pre_push"
     },
     {
       "source": "agentteams.git_hooks",

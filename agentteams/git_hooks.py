@@ -749,6 +749,8 @@ def install_pre_commit_hook(
     push_merged = _merge_hook_content(push_existing, _kn_block("pre-push", checkout, **kn) + _render_pre_push_block(
         checkout, recorded_python=recorded, from_git_config=in_tree))
     _kn_install(target_dir, checkout, **kn)  # post-merge and post-rewrite
+    from agentteams._local_ci_pre_push import configure_default_local_ci_pre_push
+    configure_default_local_ci_pre_push(repo_root)
     if push_existing != push_merged:
         target_dir.mkdir(parents=True, exist_ok=True)
         push_path.write_text(push_merged, encoding="utf-8")
