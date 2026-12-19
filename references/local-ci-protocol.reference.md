@@ -7,7 +7,12 @@ This reference defines the **Clean-Room Local CI + Thin Cloud Release Gate** pro
 ## 1. Trust Boundary (Non-Negotiable)
 
 - **Local CI is `local-self-attested`:** Receipts produced by `agentteams --local-ci` provide clean-room reproducibility, honesty, and auditability for day-to-day `feature/* → dev` integration.
-- **Cloud CI remains the independent gate on `main`:** GitHub branch protection (`enforce_admins: true` + app-backed required status checks) on `main`, `release/**`, hotfixes, and external/automation PRs is **never** relaxed or replaced by local receipts. Never post local results as GitHub commit statuses to satisfy `main` protection (`agentteams/release_required_checks.py` explicitly rejects commit statuses).
+- **Cloud CI is scoped to `main` releases & RC updates (`main-release-only`, on by default):** `dev` (pushes and PRs)
+  triggers **zero** cloud CI, and post-merge `push: main` does not duplicate PR CI. GitHub branch protection
+  (`enforce_admins: true` + minimal Linux-only app-backed required checks: `test (ubuntu-26.04, 3.11)` with folded
+  `bwrap` confinement, `docs-build`, `wasm-live`) guards PRs into `main` / `release/**` and `v*` release/RC tags,
+  and is **never** relaxed or replaced by local receipts. Never post local results as GitHub commit statuses to
+  satisfy `main` protection (`agentteams/release_required_checks.py` explicitly rejects commit statuses).
 - **Linux confinement stays cloud-only on macOS hosts:** Jobs requiring unprivileged Linux user namespaces (`bwrap` confinement, `wasm-live`) cannot run safely inside default Docker on macOS without weakening container isolation (`--privileged` / `seccomp=unconfined`) and therefore remain cloud-only on release PRs.
 
 ---

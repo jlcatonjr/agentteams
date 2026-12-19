@@ -72,17 +72,27 @@ report its command and result in `@git-operations`' output contract (`Local gate
 2. **At once** merge the default branch back: `git switch {INTEGRATION_BRANCH} && git merge origin/<default>`,
    then push. Skipping this lets the branches diverge, and the next release PR re-applies or conflicts with the fix.
 
-## 5. Keep the triggers aligned
+## 5. Keep the triggers aligned (`main-release-only` default)
 
-The model saves money only while no workflow runs on `{INTEGRATION_BRANCH}`. When a workflow is added or changed:
+The model minimizes cloud CI cost by running cloud CI **only** on deployments hitting the default branch (minor
+releases, hotfixes, and RC updates), while local clean-room CI (`agentteams --local-ci`; brief default
+`local_ci_pre_push: "block"`, configured via `git config agentteams.localCiPrePush block`) guards
+`{INTEGRATION_BRANCH}`. When a workflow is added or changed:
 
-- `push` triggers name the default branch, release branches and tags only. Never `'**'`, never `{INTEGRATION_BRANCH}`.
-- `pull_request` is filtered to the default branch and release lines (`branches: [<default>, "release/**"]`). Add
-  `{INTEGRATION_BRANCH}` only when outside contributors open fork PRs into it and should get CI feedback. Since
-  maintainers never open such PRs, only contributor PRs and automation PRs (below) then cost a run.
+- **`{INTEGRATION_BRANCH}` is never subject to cloud CI:** neither `push` nor `pull_request` triggers name
+  `{INTEGRATION_BRANCH}` or `'**'`.
+- **`push` triggers tags (`v*`) only (no duplicate post-merge `push: main`):** Because branch protection requires
+  strict up-to-date green PR checks before merging to the default branch, re-running CI on the merge `push` duplicates
+  the exact same tree. Keep `push` on `tags: ["v*"]` for release/RC tags, and let deploy workflows (e.g., `docs.yml`) listen
+  on `push: [<default>]`.
+- **`pull_request` targets `<default>` and `"release/**"` only**, with
+  `types: [opened, synchronize, reopened, ready_for_review]` and draft-PR skip
+  (`if: github.event_name != 'pull_request' || !github.event.pull_request.draft`).
+- **Keep cloud PR CI minimal & Linux-only:** Run macOS matrices and heavy OS-specific suites locally via
+  `agentteams --local-ci` (or gate cloud macOS jobs to `refs/tags/v*` and `workflow_dispatch`), keeping only the
+  independent Linux gate and Linux-only kernel/container jobs on PRs into `<default>`.
 - Automation that opens PRs (dependency or update bots, vulnerability-fix PRs) targets `{INTEGRATION_BRANCH}`, so the
-  change rides the next release. These are the second accepted kind of PR into `{INTEGRATION_BRANCH}`. A
-  vulnerability whose fix cannot wait for the release takes the hotfix path (§4).
+  change rides the next release. A vulnerability whose fix cannot wait for the release takes the hotfix path (§4).
 - Branch protection on the default branch requires a PR and the CI status checks. `{INTEGRATION_BRANCH}` needs
   no required checks, because its gate is local.
 - **`{INTEGRATION_BRANCH}` must itself be a protected branch** (setup prerequisite): no deletion and no force push,
