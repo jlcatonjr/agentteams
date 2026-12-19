@@ -2838,3 +2838,47 @@ With `--serve-mcp coord` / `coord-read --multi-team`: comma-separated allowlist 
 ### `--allow-peer-pointers`
 
 With `--serve-mcp coord` / `coord-read`: enable the SHA-256-pinned `coord_read_pointer` tool (forwards `AGENTTEAMS_COORD_ALLOW_POINTERS=1`).
+
+### `--local-ci`
+
+Run trusted local-CI checks inside a hardened detached local clone of `--project` (default `.`) using `git clone --local --no-checkout` + `checkout --detach` (never touching `.git/worktrees` or `.agentteams/`), and write a SHA- and config-bound `local-self-attested` receipt under `~/.local/state/agentteams/local-ci/<repo-id>/<commit-sha>.json`. Never replaces GitHub Actions app-backed required checks on `main`. See `references/local-ci-protocol.reference.md`.
+
+### `--verify-local-ci`
+
+Verify that a valid, clean-tree, trusted-config passing local-CI receipt exists for `--ref` (default `HEAD`). Exits `0` on pass, `1` on verification failure, `2` on error.
+
+### `--ref REF`
+
+With `--local-ci` / `--verify-local-ci`: git ref to test or verify (default `HEAD`).
+
+### `--config PATH`
+
+With `--local-ci` / `--verify-local-ci`: explicit local-CI JSON config path (subject to C-4 trust anchoring against operator config, `origin/<default>`, or `--trust-config`).
+
+### `--trust-config SHA256`
+
+With `--local-ci` / `--verify-local-ci`: 64-character hex SHA-256 explicitly authorizing a local-CI config not yet present on `origin/<default>`.
+
+### `--python PATH`
+
+With `--local-ci`: Python 3.11+ interpreter to use (default: current interpreter; refuses `< 3.11`).
+
+### `--wheelhouse DIR`
+
+With `--local-ci`: local wheel directory forwarded offline via `PIP_FIND_LINKS` and `PIP_NO_INDEX=1`.
+
+### `--venv-mode MODE`
+
+With `--local-ci`: isolated virtual environment mode (`fresh` or `reuse-cached-wheels`).
+
+### `--allow-dirty`
+
+With `--local-ci`: allow running against a dirty source working tree (records `clean_tree: false`, which `--verify-local-ci` rejects).
+
+### `--max-age-hours HOURS`
+
+With `--verify-local-ci`: maximum allowed receipt age in hours (must be `> 0`).
+
+### `--receipt-dir DIR`
+
+With `--local-ci` / `--verify-local-ci`: override receipt storage root (default `~/.local/state/agentteams/local-ci`).
