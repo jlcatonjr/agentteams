@@ -157,14 +157,70 @@ def enabled(description: dict[str, Any]) -> bool:
 def auto_merge_enabled(description: dict[str, Any]) -> bool:
     """Whether the brief enables scoped auto-merge on green CI (default True when ``github_management`` is True).
 
-    Returns False whenever ``github_management`` is False. Raises ``ValueError`` on any non-boolean value.
+    Validates ``auto_merge_on_green_ci`` is a boolean (raising ``ValueError`` otherwise) and returns False
+    whenever ``github_management`` is False.
     """
-    if not enabled(description):
-        return False
     value = description.get("auto_merge_on_green_ci", True)
     if not isinstance(value, bool):
         raise ValueError(f"auto_merge_on_green_ci must be true or false, not {value!r}")
-    return value
+    return enabled(description) and value
+
+
+def _normalize_rel_path(path: str) -> str | None:
+    """Return NFKC + casefolded POSIX relative path, or None if unsafe/malformed (fail closed)."""
+    if not isinstance(path, str):
+        return None
+    raw = path.strip()
+    if not raw or any(ord(c) < 32 or ord(c) == 127 for c in raw):
+        return None
+    norm = unicodedata.normalize("NFKC", raw).replace("\\", "/")
+    if norm.startswith("/") or (len(norm) >= 2 and norm[1] == ":"):
+        return None
+    while "//" in norm:
+        norm = norm.replace("//", "/")
+    while norm.startswith("./"):
+        norm = norm[2:]
+    if not norm:
+        return None
+    low = norm.casefold()
+    parts = [seg for seg in low.rstrip("/").split("/") if seg]
+    if not parts or ".." in parts:
+        return None
+    return low
+
+
+def _pinned_set(extra_pinned: Iterable[str]) -> frozenset[str]:
+    if isinstance(extra_pinned, (str, bytes)):
+        raise TypeError(f"extra_pinned must be a collection of paths, not {type(extra_pinned).__name__}")
+    from agentteams.integrity import ENFORCEMENT_MODULES
+
+    out: set[str] = set()
+    for raw in (*ENFORCEMENT_MODULES, *extra_pinned):
+        if not isinstance(raw, str):
+            raise TypeError(f"extra_pinned entries must be str, not {type(raw).__name__}")
+        norm = _normalize_rel_path(raw)
+        if norm is not None:
+            out.add(norm)
+    return frozenset(out)
+
+
+def _is_protected_with_pinned(path: str, pinned: frozenset[str]) -> bool:
+    low = _normalize_rel_path(path)
+    if low is None:
+        return True
+    base = low.rstrip("/").rsplit("/", 1)[-1]
+    if (low in _PROTECTED_EXTRA_FILES
+            or any(f"{low}/".startswith(p) for p in _PROTECTED_EXTRA_PREFIXES)
+            or base in _PROTECTED_EXTRA_BASENAMES
+            or base.endswith((".pth", ".lock"))
+            or base.startswith("requirements")):
+        return True
+    from agentteams.cli import dev_merge
+    from agentteams.cli.governance_targets import target_is_elevated_constitution
+
+    if dev_merge._sensitive(low) or target_is_elevated_constitution(low):
+        return True
+    return low in pinned
 
 
 def is_protected_governance_path(path: str, *, extra_pinned: Iterable[str] = ()) -> bool:
@@ -174,45 +230,15 @@ def is_protected_governance_path(path: str, *, extra_pinned: Iterable[str] = ())
     ``integrity.ENFORCEMENT_MODULES``, and CI/packaging/startup-hook paths using unconditional NFKC + casefold
     so macOS/Windows case-folding cannot bypass a Linux check.
     """
-    if not isinstance(path, str):
-        return True
-    raw = path.strip()
-    if not raw or any(ord(c) < 32 for c in raw):
-        return True
-    norm = unicodedata.normalize("NFKC", raw).replace("\\", "/")
-    if norm.startswith("/") or (len(norm) >= 2 and norm[1] == ":"):
-        return True
-    while "//" in norm:
-        norm = norm.replace("//", "/")
-    while norm.startswith("./"):
-        norm = norm[2:]
-    if not norm:
-        return True
-    low = norm.casefold()
-    parts = [seg for seg in low.rstrip("/").split("/") if seg]
-    if not parts or ".." in parts:
-        return True
-    base = parts[-1]
-    if (low in _PROTECTED_EXTRA_FILES
-            or any(f"{low}/".startswith(p) for p in _PROTECTED_EXTRA_PREFIXES)
-            or base in _PROTECTED_EXTRA_BASENAMES
-            or base.endswith((".pth", ".lock"))
-            or base.startswith("requirements")):
-        return True
-    from agentteams.cli import dev_merge
-    from agentteams.cli.governance_targets import target_is_elevated_constitution
-    from agentteams.integrity import ENFORCEMENT_MODULES
-
-    if dev_merge._sensitive(low) or target_is_elevated_constitution(low):
-        return True
-    pinned = {unicodedata.normalize("NFKC", m).replace("\\", "/").casefold() for m in ENFORCEMENT_MODULES}
-    pinned.update(unicodedata.normalize("NFKC", m).replace("\\", "/").casefold() for m in extra_pinned)
-    return low in pinned
+    return _is_protected_with_pinned(path, _pinned_set(extra_pinned))
 
 
 def protected_governance_hits(changed_paths: Iterable[str], *, extra_pinned: Iterable[str] = ()) -> list[str]:
     """Return the sorted list of paths from *changed_paths* that touch a protected governance surface."""
-    return sorted({str(p) for p in changed_paths if is_protected_governance_path(p, extra_pinned=extra_pinned)})
+    if isinstance(changed_paths, (str, bytes)):
+        raise TypeError(f"changed_paths must be a collection of paths, not {type(changed_paths).__name__}")
+    pinned = _pinned_set(extra_pinned)
+    return sorted({str(p) for p in changed_paths if _is_protected_with_pinned(p, pinned)})
 
 
 def section_body(description: dict[str, Any], roster: Iterable[str] | None = None) -> str:

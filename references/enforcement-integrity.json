@@ -182,7 +182,7 @@
     "agentteams/gate_policy.py": "018b18e03cc20f23e558156b2681a7c8cb45ed56430118132825aa174aa972a9",
     "agentteams/git_exec.py": "1e827e675f1c004c5d058a5aa4dc0cf55ac60485284f5c7c5abdda8b76e3345f",
     "agentteams/gitdirs.py": "7d140d2d0752f65376b45e9026f4e067b6ccc13e33895625aaac24706eb37954",
-    "agentteams/github_management.py": "3dfa7375df5033bcef44775ffd697926cea44b64d978d9faf0d49d63e6236016",
+    "agentteams/github_management.py": "59da7f45fbbad5de75b4bbac6b87cf5f80ad6457d9a6e75f10a1f8e0b2973524",
     "agentteams/governance_logs.py": "6dbb6b23fe9e58f98f271e0f2b9f09a85b5dfde761cada25c6d990ddcfbf99ad",
     "agentteams/grok_config_emit.py": "0079ad386c9b9fe4d50d2a6a64c8e2593d3b3d94b20e66e00a593bb4f21d9d14",
     "agentteams/hook_guard.py": "b472ba8ab2f2509765177fb0615ca5aa78bf99ca1e1ba8c8f2e9fdf538c708fb",

@@ -249,6 +249,16 @@ def test_is_protected_governance_path(path, protected):
 def test_protected_governance_hits_and_extra_pinned():
     hits = gm.protected_governance_hits(
         ["src/ok.py", ".github/workflows/ci.yml", "custom/pinned.py"],
-        extra_pinned=["custom/pinned.py"],
+        extra_pinned=["./custom/pinned.py"],
     )
     assert hits == [".github/workflows/ci.yml", "custom/pinned.py"]
+    assert gm.is_protected_governance_path(None) is True  # type: ignore[arg-type]
+    assert gm.is_protected_governance_path(123) is True  # type: ignore[arg-type]
+    assert gm.is_protected_governance_path("\uff0e\uff0e/escape.py") is True
+    assert gm.is_protected_governance_path("bad\x7fname.py") is True
+    with pytest.raises(TypeError, match="changed_paths"):
+        gm.protected_governance_hits("pyproject.toml")
+    with pytest.raises(TypeError, match="extra_pinned"):
+        gm.is_protected_governance_path("custom/pinned.py", extra_pinned="custom/pinned.py")
+    with pytest.raises(ValueError, match="auto_merge_on_green_ci"):
+        gm.auto_merge_enabled({"github_management": False, "auto_merge_on_green_ci": "not-a-bool"})
