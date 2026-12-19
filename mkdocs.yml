@@ -7,6 +7,8 @@ edit_uri: edit/main/docs_src/
 docs_dir: docs_src
 site_dir: _site
 use_directory_urls: true
+hooks:
+  - docs_hooks/promote_landing.py
 site_author: jlcatonjr
 extra:
   generator: false
