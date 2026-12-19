@@ -448,3 +448,34 @@ def test_branch_model_emits_local_ci_protocol_only_for_integration() -> None:
     paths = {f["path"] for f in integ_files}
     assert bm.REFERENCE_PATH in paths
     assert bm.LOCAL_CI_REFERENCE_PATH in paths
+
+
+def test_install_git_hooks_enables_local_ci_pre_push_block_by_default_for_integration(tmp_path: Path) -> None:
+    from agentteams import git_hooks
+
+    # Integration-model repo gets agentteams.localCiPrePush=block automatically
+    repo = tmp_path / "integ-repo"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    (repo / "brief.json").write_text(
+        json.dumps({"project_goal": "demo integration repo", "git_workflow": {"branch_model": "integration"}}),
+        encoding="utf-8",
+    )
+    git_hooks.install_pre_commit_hook(repo)
+    assert _git(repo, "config", "--get", "agentteams.localCiPrePush").stdout.strip() == "block"
+
+    # Explicit operator override ('warn') is preserved on re-install
+    _git(repo, "config", "agentteams.localCiPrePush", "warn")
+    git_hooks.install_pre_commit_hook(repo)
+    assert _git(repo, "config", "--get", "agentteams.localCiPrePush").stdout.strip() == "warn"
+
+    # Trunk repo leaves agentteams.localCiPrePush unset
+    trunk = tmp_path / "trunk-repo"
+    trunk.mkdir()
+    _git(trunk, "init", "-b", "main")
+    git_hooks.install_pre_commit_hook(trunk)
+    cp = subprocess.run(
+        ["git", "-C", str(trunk), "config", "--get", "agentteams.localCiPrePush"],
+        capture_output=True, text=True, check=False,
+    )
+    assert cp.returncode != 0
