@@ -27,6 +27,9 @@ import {
   simulateFenceMerge,
   INTEROP_FRAMEWORKS,
   evaluateInterop,
+  evaluateCiCostModel,
+  evaluateLocalCiGate,
+  renderCiMatrixTableHtml,
 } from "./runtime.mjs";
 
 export function mountLanding({ defaultTheme = "dark" } = {}) {
@@ -67,8 +70,8 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     timer: null,
   };
 
-  // 7-View Routing
-  const VIEWS = ["overview", "topology", "wasm", "labs", "governance", "api", "docs"];
+  // 8-View Routing
+  const VIEWS = ["overview", "topology", "wasm", "labs", "ci", "governance", "api", "docs"];
   function showView(v, pushHash = true) {
     if (!VIEWS.includes(v)) v = "overview";
     VIEWS.forEach((id) => {
@@ -86,6 +89,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
       renderFenceLab();
       renderInteropLab();
     }
+    if (v === "ci") renderCiView();
     if (pushHash) {
       const nextHash = `#/${v}${v === "topology" ? "/" + sim.topoId : v === "wasm" ? "/" + wasmState.selectedId : ""}`;
       if (location.hash !== nextHash) history.pushState(null, "", nextHash);
@@ -93,7 +97,12 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     const h = $(`#view-${v} h1, #view-${v} h2`);
     if (h) h.focus({ preventScroll: true });
   }
-  $$(".mode-nav button").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
+  $$(".mode-nav button").forEach((b) =>
+    b.addEventListener("click", () => {
+      showView(b.dataset.view);
+      window.scrollTo({ top: 0 });
+    })
+  );
   $$("[data-go]").forEach((el) =>
     el.addEventListener("click", (e) => {
       e.preventDefault();
@@ -104,7 +113,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
 
   // Copy install command
   const copyBtn = $("#copy-install");
-  const installCmd = 'pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.6.4"';
+  const installCmd = 'pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.0"';
   if (copyBtn) {
     copyBtn.addEventListener("click", async () => {
       try {
@@ -790,6 +799,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     { label: "WASM Sandbox Security Explorer", tag: "WASM", run: () => showView("wasm") },
     { label: "Feature Lab: Section Fencing & Safe --update --merge", tag: "fencing", run: () => showView("labs") },
     { label: "Feature Lab: Multi-Framework CAI Interop Matrix", tag: "interop", run: () => showView("labs") },
+    { label: "Local CI & Cloud Cost Minimization (Option A, Main-Only CI, Auto-Merge)", tag: "local-ci", run: () => showView("ci") },
     { label: "Constitutional Gate & Decision-Log Sandbox", tag: "C-1..C-5", run: () => showView("governance") },
     { label: "CLI & Public API Browser", tag: "index", run: () => showView("api") },
     { label: "Book, Guides & ResearchTeam Ecosystem", tag: "docs", run: () => showView("docs") },
@@ -1052,11 +1062,78 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
       }
     });
 
+  // --- Local CI & Cost Minimization View ---
+  function renderCiCost() {
+    const policyEl = $("#ci-policy");
+    const pushesEl = $("#ci-pushes");
+    const releasesEl = $("#ci-releases");
+    if (!policyEl || !pushesEl || !releasesEl) return;
+    const pushes = Number(pushesEl.value);
+    const releases = Number(releasesEl.value);
+    const pushesVal = $("#ci-pushes-val");
+    const releasesVal = $("#ci-releases-val");
+    if (pushesVal) pushesVal.textContent = String(pushes);
+    if (releasesVal) releasesVal.textContent = String(releases);
+    const res = evaluateCiCostModel(policyEl.value, pushes, releases);
+    const out = $("#ci-cost-out");
+    if (out) {
+      out.className = "proof-out " + res.cls;
+      out.textContent = `${res.billableMin.toLocaleString()} billable min/mo (${res.cloudRuns} cloud runs/mo) — ${res.savingsPct}% lower cloud spend vs. trunk baseline (${res.trunkRef.toLocaleString()} min/mo).`;
+    }
+    const snip = $("#ci-policy-snippet");
+    if (snip) snip.textContent = res.policy.briefSnippet;
+  }
+
+  function renderCiGate() {
+    const blockEl = $("#ci-block");
+    const receiptEl = $("#ci-receipt");
+    const cloudEl = $("#ci-cloud-green");
+    const protEl = $("#ci-protected");
+    if (!blockEl || !receiptEl || !cloudEl || !protEl) return;
+    const g = evaluateLocalCiGate({
+      blockEnabled: blockEl.checked,
+      hasReceipt: receiptEl.checked,
+      cloudGreen: cloudEl.checked,
+      touchesProtected: protEl.checked,
+    });
+    const pOut = $("#ci-push-out");
+    if (pOut) {
+      pOut.className = "proof-out " + (g.pushAllowed ? (receiptEl.checked ? "ok" : "warn") : "err");
+      pOut.textContent = g.pushVerdict;
+    }
+    const mOut = $("#ci-merge-out");
+    if (mOut) {
+      mOut.className = "proof-out " + g.mergeCls;
+      mOut.textContent = g.mergeVerdict;
+    }
+    const cli = $("#ci-gate-cli");
+    if (cli) cli.textContent = g.cli;
+  }
+
+  function renderCiView() {
+    renderCiCost();
+    renderCiGate();
+    const tbl = $("#ci-matrix-table");
+    if (tbl && !tbl.innerHTML) tbl.innerHTML = renderCiMatrixTableHtml();
+  }
+  ["#ci-policy", "#ci-pushes", "#ci-releases"].forEach((sel) => {
+    const el = $(sel);
+    if (!el) return;
+    el.addEventListener("input", renderCiCost);
+    el.addEventListener("change", renderCiCost);
+  });
+  ["#ci-block", "#ci-receipt", "#ci-cloud-green", "#ci-protected"].forEach((sel) => {
+    const el = $(sel);
+    if (!el) return;
+    el.addEventListener("change", renderCiGate);
+  });
+
   // Boot & Hash Deep-Link Hydration
   initTopology("software");
   setWasmMode("guided");
   renderFenceLab();
   renderInteropLab();
+  renderCiView();
   syncGateSummary();
   runGateCheck("read-audit");
 

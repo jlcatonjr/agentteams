@@ -64,6 +64,7 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+html { scroll-padding-top: 5.5rem; }
 html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
 a { color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
 a:hover { text-decoration-color: var(--text); }
@@ -84,8 +85,8 @@ dfn { font-style: normal; border-bottom: 1.5px dotted var(--accent); cursor: hel
   border-bottom: 1px solid var(--border);
 }
 .topbar-inner {
-  max-width: 1320px; margin: 0 auto; padding: 0.72rem 1.25rem;
-  display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap;
+  max-width: 1400px; margin: 0 auto; padding: 0.64rem 1.15rem;
+  display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;
 }
 .brand { display: flex; align-items: center; gap: 0.6rem; color: var(--text); text-decoration: none; }
 .brand-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent); }
@@ -93,20 +94,20 @@ dfn { font-style: normal; border-bottom: 1.5px dotted var(--accent); cursor: hel
 .meta-tag { font: 500 0.72rem/1 var(--mono); letter-spacing: 0.06em; color: var(--muted); text-transform: uppercase; }
 .v-sep { width: 1px; height: 14px; background: var(--border-strong); display: inline-block; }
 
-.mode-nav { display: flex; gap: 0.15rem; margin-left: auto; flex-wrap: wrap; }
+.mode-nav { display: flex; gap: 0.08rem; margin-left: auto; flex-wrap: wrap; }
 .mode-nav button {
   background: transparent; border: 1px solid transparent; color: var(--muted);
-  padding: 0.42rem 0.82rem; border-radius: 999px; font: 500 0.84rem/1 var(--sans); cursor: pointer;
+  padding: 0.4rem 0.54rem; border-radius: 999px; font: 500 0.79rem/1 var(--sans); cursor: pointer;
   transition: color 0.15s, border-color 0.15s, background 0.15s;
 }
 .mode-nav button:hover { color: var(--text); }
 .mode-nav button[aria-current="page"] { color: var(--text); border-color: var(--border-strong); background: var(--bg-hover); }
 
-.top-actions { display: flex; align-items: center; gap: 0.45rem; }
+.top-actions { display: flex; align-items: center; gap: 0.35rem; }
 .pill-ctl {
   background: transparent; border: 1px solid var(--border-strong); color: var(--text-2);
-  padding: 0.38rem 0.76rem; border-radius: 999px; font: 500 0.78rem/1 var(--mono); cursor: pointer;
-  display: inline-flex; align-items: center; gap: 0.4rem; text-decoration: none;
+  padding: 0.36rem 0.62rem; border-radius: 999px; font: 500 0.74rem/1 var(--mono); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 0.35rem; text-decoration: none;
 }
 .pill-ctl:hover { border-color: var(--text); color: var(--text); text-decoration: none; }
 
@@ -123,7 +124,7 @@ dfn { font-style: normal; border-bottom: 1.5px dotted var(--accent); cursor: hel
   background: radial-gradient(ellipse at center, rgba(245, 158, 11, 0.11) 0%, rgba(245, 158, 11, 0) 68%);
 }
 :root[data-theme="light"] .hero::after { opacity: 0.45; }
-.hero > *, .grid-2 > *, .grid-3 > *, .bento-3 > *, .models-layout > *, .api-grid > * { min-width: 0; }
+.hero > *, .grid-2 > *, .grid-3 > *, .grid-4 > *, .bento-3 > *, .models-layout > *, .api-grid > * { min-width: 0; }
 .hero > * { position: relative; z-index: 1; }
 
 .meta-label { font: 500 0.72rem/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); display: block; margin-bottom: 0.8rem; }
@@ -191,6 +192,7 @@ dfn { font-style: normal; border-bottom: 1.5px dotted var(--accent); cursor: hel
 
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2rem; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.15rem; }
+.grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.9rem; }
 .card { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; padding: 1.25rem; display: grid; gap: 0.55rem; align-content: start; }
 .card h3 { margin: 0; font-size: 1rem; font-weight: 600; }
 .card p { margin: 0; color: var(--text-2); font-size: 0.89rem; }
@@ -205,16 +207,18 @@ dfn { font-style: normal; border-bottom: 1.5px dotted var(--accent); cursor: hel
 
 .panel { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px; padding: 1.15rem 1.25rem; min-width: 0; }
 .models-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 1.2rem; align-items: start; }
-.field { display: grid; gap: 0.25rem; min-width: 130px; }
+.field { display: grid; gap: 0.25rem; min-width: 0; }
 .field label { font-size: 0.78rem; font-weight: 500; color: var(--muted); font-family: var(--mono); }
-select, input[type="search"], input[type="number"] {
+select, input[type="search"], input[type="number"], input[type="range"] {
   background: var(--code-bg); color: var(--text); border: 1px solid var(--border-strong);
-  border-radius: 7px; padding: 0.42rem 0.65rem; font: inherit; font-size: 0.86rem; max-width: 100%;
+  border-radius: 7px; padding: 0.42rem 0.65rem; font: inherit; font-size: 0.86rem; width: 100%; min-width: 0; max-width: 100%;
 }
+input[type="range"] { padding: 0; border: 0; background: transparent; accent-color: var(--accent); min-height: 24px; }
 
 .table-twin { margin-top: 0.95rem; }
-.table-twin summary { cursor: pointer; color: var(--text-2); font: 500 0.84rem/1 var(--mono); }
+.table-twin summary { cursor: pointer; color: var(--text-2); font: 500 0.84rem/1.3 var(--mono); padding: 0.38rem 0; min-height: 24px; }
 .table-scroll { overflow-x: auto; max-height: 260px; margin-top: 0.55rem; border: 1px solid var(--border); border-radius: 8px; }
+#ci-matrix-table .table-scroll { max-height: 360px; }
 .series-table { width: 100%; border-collapse: collapse; font: 0.8rem/1.45 var(--mono); font-variant-numeric: tabular-nums; }
 .series-table th, .series-table td { padding: 0.38rem 0.65rem; border-bottom: 1px solid var(--border); }
 .series-table thead th { position: sticky; top: 0; background: var(--bg-panel); }
@@ -293,7 +297,11 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
 
 @media (max-width: 960px) {
   .hero, .models-layout, .api-grid, .bento-3, .grid-3, .grid-2, .stage-canvas-wrap { grid-template-columns: 1fr; }
+  .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wasm-dock-row { grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); }
+}
+@media (max-width: 520px) {
+  .grid-4 { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
@@ -308,7 +316,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
     <a href="#/overview" class="brand" data-go="overview">
       <span class="brand-dot" aria-hidden="true"></span>
       <strong>agentteams</strong>
-      <span class="meta-tag" id="ver-pill">v1.6.4</span>
+      <span class="meta-tag" id="ver-pill">v1.7.0</span>
       <span class="v-sep" aria-hidden="true"></span>
       <span class="meta-tag" id="api-stat-pill">C-1..C-5 // GOVERNED</span>
     </a>
@@ -317,6 +325,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
       <button type="button" data-view="topology">Topology Lab</button>
       <button type="button" data-view="wasm">WASM Sandbox</button>
       <button type="button" data-view="labs">Feature Labs</button>
+      <button type="button" data-view="ci">Local CI</button>
       <button type="button" data-view="governance">Governance</button>
       <button type="button" data-view="api">CLI &amp; API</button>
       <button type="button" data-view="docs">Book &amp; Guides</button>
@@ -350,7 +359,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
           <button type="button" class="btn" data-go="api">CLI &amp; API</button>
         </div>
         <div class="install-bar">
-          <div class="install-code"><code><span class="prompt">$</span>pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.6.4"</code></div>
+          <div class="install-code"><code><span class="prompt">$</span>pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.0"</code></div>
           <button type="button" class="btn sm" id="copy-install">Copy</button>
         </div>
 
@@ -663,7 +672,120 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
     </div>
   </section>
 
-  <!-- VIEW 5: GOVERNANCE SANDBOX -->
+  <!-- VIEW 5: LOCAL-FIRST CI & CLOUD COST MINIMIZATION -->
+  <section id="view-ci" class="view" hidden>
+    <div class="sec-head">
+      <div>
+        <span class="meta-label">LOCAL-FIRST CI &amp; COST CONTROL // OPTION A · MAIN-ONLY CLOUD · AUTO-MERGE</span>
+        <h2 tabindex="-1">Run CI locally first and minimize cloud runner spend</h2>
+        <p>Built for engineering teams and maintainers who want full verification quality without paying for redundant cloud CI runs. Combine <dfn data-term="clean-room local CI">clean-room local CI</dfn> pre-push gates with <dfn data-term="main-release-only cloud CI">main-release-only cloud CI</dfn> so broken commits never consume billed runners.</p>
+      </div>
+    </div>
+
+    <div class="grid-4" style="margin-bottom:1.2rem;">
+      <div class="card">
+        <div class="kpi"><small>Dev Push / PR Cloud Runs</small><strong>0</strong></div>
+        <p style="font-size:0.82rem;">Integration branches validate locally via <code>agentteams --local-ci</code>; cloud CI fires only on PRs to <code>main</code> / <code>release/**</code>.</p>
+      </div>
+      <div class="card">
+        <div class="kpi"><small>PR macOS Runners (10×)</small><strong>0</strong></div>
+        <p style="font-size:0.82rem;">Release PRs run 3 Linux checks only. Expensive macOS &amp; Python 3.12 matrix jobs run strictly on signed <code>v*</code> tags.</p>
+      </div>
+      <div class="card">
+        <div class="kpi"><small>Full-Parity Local Gate</small><strong>~1 min</strong></div>
+        <p style="font-size:0.82rem;">Scrubbed clone + <code>pytest</code> + <code>mkdocs --strict</code> + wheel packaging + pinned non-root Linux container.</p>
+      </div>
+      <div class="card">
+        <div class="kpi"><small>Required Checks on main</small><strong>3 Linux</strong></div>
+        <p style="font-size:0.82rem;"><code>docs-build</code>, <code>test (ubuntu-26.04, 3.11)</code> with folded <code>bwrap</code> guard, and <code>wasm-live</code>.</p>
+      </div>
+    </div>
+
+    <div class="grid-2" style="align-items:start;margin-bottom:1.2rem;">
+      <!-- LAB 1: Cloud CI Cost Estimator -->
+      <div class="panel">
+        <span class="meta-label">LAB A // CLOUD CI COST &amp; RUNNER-MINUTE ESTIMATOR</span>
+        <h3 style="margin:0 0 0.45rem;">Model monthly GitHub Actions billable minutes</h3>
+        <p style="margin:0 0 0.85rem;color:var(--text-2);font-size:0.88rem;">Compare AgentTeams' default local-first policy against legacy matrices using GitHub's 1× Linux vs. 10× macOS runner multiplier.</p>
+        <div style="display:grid;gap:0.65rem;margin-bottom:0.85rem;">
+          <div class="field">
+            <label for="ci-policy">CI policy preset</label>
+            <select id="ci-policy">
+              <option value="local-first-main-only" selected>Local-First + Main-Only Cloud (Default)</option>
+              <option value="integration-legacy-9">Integration Branch + Legacy 9-Check Matrix</option>
+              <option value="trunk-every-pr">Traditional Trunk CI (Every Push &amp; PR)</option>
+            </select>
+          </div>
+          <div class="grid-2" style="gap:0.65rem;">
+            <div class="field">
+              <label for="ci-pushes">Feature pushes / week: <strong id="ci-pushes-val" class="mono">25</strong></label>
+              <input type="range" id="ci-pushes" min="5" max="60" step="5" value="25">
+            </div>
+            <div class="field">
+              <label for="ci-releases">Releases to <code>main</code> / month: <strong id="ci-releases-val" class="mono">4</strong></label>
+              <input type="range" id="ci-releases" min="1" max="12" step="1" value="4">
+            </div>
+          </div>
+        </div>
+        <div id="ci-cost-out" class="proof-out" role="status" aria-live="polite" style="margin-bottom:0.75rem;"></div>
+        <pre><code id="ci-policy-snippet"></code></pre>
+      </div>
+
+      <!-- LAB 2: Pre-Push Gate & Scoped Auto-Merge Simulator -->
+      <div class="panel">
+        <span class="meta-label">LAB B // PRE-PUSH BLOCK GATE &amp; SCOPED AUTO-MERGE</span>
+        <h3 style="margin:0 0 0.45rem;">Trace fail-closed local push and green-CI merge rules</h3>
+        <p style="margin:0 0 0.85rem;color:var(--text-2);font-size:0.88rem;">Toggle the local-CI receipt, cloud check status, and protected governance diff flag to inspect exact push and merge rulings.</p>
+        <div style="display:grid;gap:0.45rem;margin-bottom:0.85rem;font-size:0.88rem;">
+          <label><input type="checkbox" id="ci-block" checked> <code>git config agentteams.localCiPrePush block</code> (default on integration repos)</label>
+          <label><input type="checkbox" id="ci-receipt" checked> Verified SHA-bound local-CI receipt for <code>HEAD</code> (clean tree + container)</label>
+          <label><input type="checkbox" id="ci-cloud-green" checked> All 3 cloud PR checks <code>COMPLETED</code> / <code>SUCCESS</code> (non-draft, same-repo)</label>
+          <label><input type="checkbox" id="ci-protected"> PR diff touches protected governance surface (<code>.github/workflows/</code>, <code>enforcement-integrity.json</code>, <code>github_management.py</code>, <code>scripts/</code>)</label>
+        </div>
+        <div id="ci-push-out" class="proof-out" role="status" aria-live="polite" style="margin-bottom:0.55rem;"></div>
+        <div id="ci-merge-out" class="proof-out" role="status" aria-live="polite" style="margin-bottom:0.75rem;"></div>
+        <pre><code id="ci-gate-cli"></code></pre>
+      </div>
+    </div>
+
+    <div class="grid-3" style="margin-bottom:1.1rem;">
+      <div class="card">
+        <span class="meta-label" style="margin:0;">01 // OPTION A CLEAN-ROOM RUNNER</span>
+        <h3>Scrubbed clone &amp; pinned Linux container</h3>
+        <p><code>agentteams --local-ci --require-linux-container</code> clones <code>HEAD</code> into an isolated directory with <code>GIT_CONFIG_NOSYSTEM=1</code>, runs host suites plus an unprivileged <code>@sha256:</code>-pinned container (<code>--network=none --read-only --cap-drop=ALL</code>), and writes a SHA-bound JSON receipt.</p>
+      </div>
+      <div class="card">
+        <span class="meta-label" style="margin:0;">02 // MESSAGE BUS DASHBOARD OVERLAY</span>
+        <h3>Live CI visibility across every team</h3>
+        <p><code>coord_dashboard</code> exposes a <strong># CIs Executing</strong> column with hover tooltips listing active runs and ETAs. Clicking opens a stacked CI Summary modal with the dashboard visible in the margins (click outside or press <code>Esc</code> to dismiss).</p>
+      </div>
+      <div class="card">
+        <span class="meta-label" style="margin:0;">03 // SAFE BRANCH-PROTECTION &amp; AUTO-MERGE</span>
+        <h3>Zero silent governance weakenings</h3>
+        <p><code>release_required_checks</code> switches <code>main</code>'s required checks only after a verbatim dry-run preview, live fingerprint approval, and <code>@security</code> C-5 log entry. Default-on <code>auto_merge_on_green_ci</code> fails closed via <code>protected_governance_hits()</code> whenever CI or governance files change.</p>
+      </div>
+    </div>
+
+    <details class="table-twin">
+      <summary>Compare local vs. cloud CI execution matrix (accessible table)</summary>
+      <div id="ci-matrix-table"></div>
+    </details>
+
+    <div class="ceiling-banner">
+      <strong>Trust boundary</strong>
+      Local-CI receipts carry <code>trust_level: "local-self-attested"</code>: they eliminate wasted cloud fix-up cycles before push, while GitHub-hosted Linux checks on <code>main</code> PRs and full macOS/Linux checks on signed <code>v*</code> tags remain the authoritative release gate.
+    </div>
+
+    <div class="action-group-docs">
+      <span class="docs-label">Read doc pages</span>
+      <a class="doc-link" href="./api-reference/local-ci/">Local CI API Reference ↗</a>
+      <a class="doc-link" href="./api-reference/github-management/">GitHub Management &amp; Auto-Merge Reference ↗</a>
+      <a class="doc-link" href="./api-reference/release-required-checks/">Release Required-Checks Switcher ↗</a>
+      <a class="doc-link" href="./cli-reference/">CLI Flag Reference ↗</a>
+    </div>
+  </section>
+
+  <!-- VIEW 6: GOVERNANCE SANDBOX -->
   <section id="view-governance" class="view" hidden>
     <div class="sec-head">
       <div>
@@ -705,7 +827,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
     </div>
   </section>
 
-  <!-- VIEW 4: CLI & API BROWSER -->
+  <!-- VIEW 7: CLI & API BROWSER -->
   <section id="view-api" class="view" hidden>
     <div class="sec-head">
       <div>
@@ -747,7 +869,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
     </div>
   </section>
 
-  <!-- VIEW 5: BOOK, GUIDES & ECOSYSTEM -->
+  <!-- VIEW 8: BOOK, GUIDES & ECOSYSTEM -->
   <section id="view-docs" class="view" hidden>
     <div class="sec-head">
       <div>
@@ -795,7 +917,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
 </div>
 
 <footer class="foot">
-  <span>agentteams <span id="foot-ver">v1.6.4</span> // MIT · Python 3.11+</span>
+  <span>agentteams <span id="foot-ver">v1.7.0</span> // MIT · Python 3.11+</span>
   <span>Obsidian Signal · zero external requests · <a href="./getting-started/">MkDocs Guides</a> · <a href="https://jlcatonjr.github.io/researchteam/" target="_blank" rel="noopener noreferrer">ResearchTeam</a></span>
 </footer>
 
