@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from agentteams import atomicio, git_exec
+from agentteams import _local_ci_container as _lcc, atomicio, git_exec
 
 SCHEMA_VERSION = 1
 TRUST_LEVEL = "local-self-attested"
@@ -86,6 +86,7 @@ class TrustedConfig:
     python_min_version: str = DEFAULT_PYTHON_MIN
     venv_mode: str = "fresh"
     env_allowlist: tuple[str, ...] = ()
+    linux_container: _lcc.LinuxContainerSpec | None = None
 
 
 @dataclass(frozen=True)
@@ -239,7 +240,7 @@ def resolve_python_interpreter(explicit: str | None, min_version: str = DEFAULT_
 def _validate_config_dict(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise LocalCIError("local-CI config must be a JSON object")
-    allowed_top = {"schema_version", "python_min_version", "venv_mode", "env_allowlist", "checks"}
+    allowed_top = {"schema_version", "python_min_version", "venv_mode", "env_allowlist", "checks", "linux_container"}
     extra = set(raw) - allowed_top
     if extra:
         raise LocalCIError(f"local-CI config has unknown keys: {sorted(extra)}")
@@ -293,6 +294,7 @@ def _validate_config_dict(raw: Any) -> dict[str, Any]:
         use_venv = chk.get("use_venv", False)
         if not isinstance(use_venv, bool):
             raise LocalCIError(f"checks[{idx}].use_venv must be boolean")
+    _lcc.validate_linux_container_block(raw.get("linux_container"), LocalCIError)
     return raw
 
 
@@ -320,6 +322,7 @@ def _build_trusted_config(raw_bytes: bytes, source: str) -> TrustedConfig:
         python_min_version=data.get("python_min_version", DEFAULT_PYTHON_MIN),
         venv_mode=data.get("venv_mode", "fresh"),
         env_allowlist=tuple(data.get("env_allowlist", ())),
+        linux_container=_lcc.validate_linux_container_block(data.get("linux_container"), LocalCIError),
     )
 
 
@@ -499,6 +502,8 @@ def run_local_ci(
     wheelhouse: Path | None = None,
     venv_mode: str | None = None,
     allow_dirty: bool = False,
+    linux_container: bool = False,
+    require_linux_container: bool = False,
     receipt_dir: Path | None = None,
     real_home: Path | None = None,
 ) -> tuple[dict[str, Any], Path]:
@@ -526,11 +531,15 @@ def run_local_ci(
         raise LocalCIError(f"invalid --venv-mode {effective_venv_mode!r}; expected one of {VALID_VENV_MODES}")
     if wheelhouse is not None and not wheelhouse.is_dir():
         raise LocalCIError(f"--wheelhouse directory does not exist: {wheelhouse}")
+    run_container = linux_container or require_linux_container
+    if require_linux_container and cfg.linux_container is None:
+        raise LocalCIError("--require-linux-container set, but config has no 'linux_container' block")
 
     python_path, python_ver = resolve_python_interpreter(explicit_python, cfg.python_min_version)
     started_at = _utc_now_str()
     check_results: list[dict[str, Any]] = []
     overall_pass = True
+    container_leg = "not_configured"
 
     sandbox_root = Path(tempfile.mkdtemp(prefix="agentteams-local-ci-"))
     try:
@@ -595,6 +604,19 @@ def run_local_ci(
                 "log_sha256": log_sha,
                 "skipped_reason": None,
             })
+
+        if run_container and cfg.linux_container is not None:
+            scratch_dir = sandbox_root / "container-scratch"
+            scratch_dir.mkdir()
+            container_leg, c_results, c_ok = _lcc.run_linux_container_leg(
+                cfg.linux_container, clone_dir, scratch_dir, home,
+                require_runtime=require_linux_container,
+                redact_fn=redact_home_paths,
+                err_cls=LocalCIError,
+            )
+            check_results.extend(c_results)
+            if not c_ok:
+                overall_pass = False
     finally:
         shutil.rmtree(sandbox_root, ignore_errors=True)
 
@@ -615,6 +637,7 @@ def run_local_ci(
         "started_at_utc": started_at,
         "finished_at_utc": finished_at,
         "overall_status": "pass" if overall_pass else "fail",
+        "container_leg": container_leg,
         "checks": check_results,
     }
     rpath = receipt_file_path(repo_id, commit_sha, receipt_dir=receipt_dir, real_home=home)
@@ -687,6 +710,12 @@ def verify_local_ci(
         reasons.append(f"unexpected environment_mode: {receipt.get('environment_mode')!r}")
     if receipt.get("overall_status") != "pass":
         reasons.append(f"overall_status is {receipt.get('overall_status')!r}, expected 'pass'")
+    c_leg = receipt.get("container_leg")
+    if c_leg is not None:
+        if c_leg not in _lcc.VALID_CONTAINER_LEG_STATES:
+            reasons.append(f"unexpected container_leg: {c_leg!r}")
+        elif c_leg == "failed":
+            reasons.append("container_leg is 'failed'")
 
     checks = receipt.get("checks")
     if not isinstance(checks, list):

@@ -91,6 +91,11 @@
       "type": "string",
       "enum": ["pass", "fail"]
     },
+    "container_leg": {
+      "type": "string",
+      "enum": ["not_configured", "ran", "skipped-no-runtime", "failed"],
+      "description": "Optional status of the unprivileged Linux container leg."
+    },
     "checks": {
       "type": "array",
       "minItems": 1,

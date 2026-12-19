@@ -57,6 +57,9 @@ _UNEMITTED_ALLOWLIST: dict[str, str] = {
     "universal/integration-branch.reference.template.md": (
         "emitted by analyze.build_manifest only for an integration-model brief (branch_model.REFERENCE_TEMPLATE); "
         "_plan_output_files sees no brief, and tests/test_branch_model.py pins the emission"),
+    "universal/local-ci-protocol.reference.template.md": (
+        "emitted by analyze.build_manifest only for an integration-model brief (branch_model.LOCAL_CI_REFERENCE_TEMPLATE); "
+        "_plan_output_files sees no brief, and tests/test_local_ci.py pins the emission"),
 }
 
 

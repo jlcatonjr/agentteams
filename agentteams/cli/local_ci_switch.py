@@ -65,6 +65,16 @@ def add_local_ci_arguments(parser: argparse.ArgumentParser) -> None:
              "rejected by --verify-local-ci).",
     )
     group.add_argument(
+        "--linux-container", action="store_true", dest="local_ci_linux_container", default=False,
+        help="With --local-ci: also run the configured unprivileged linux_container leg (skips gracefully if "
+             "docker is unavailable unless --require-linux-container is set).",
+    )
+    group.add_argument(
+        "--require-linux-container", action="store_true", dest="local_ci_require_linux_container", default=False,
+        help="With --local-ci: require the unprivileged linux_container leg to execute and pass (fails closed if "
+             "linux_container is unconfigured or docker is unavailable).",
+    )
+    group.add_argument(
         "--max-age-hours", metavar="HOURS", type=float, dest="local_ci_max_age_hours", default=None,
         help="With --verify-local-ci: maximum allowed receipt age in hours (must be > 0).",
     )
@@ -96,6 +106,8 @@ def validate_local_ci_args(parser: argparse.ArgumentParser, args: argparse.Names
             ("--wheelhouse", getattr(args, "local_ci_wheelhouse", None)),
             ("--venv-mode", getattr(args, "local_ci_venv_mode", None)),
             ("--allow-dirty", getattr(args, "local_ci_allow_dirty", False)),
+            ("--linux-container", getattr(args, "local_ci_linux_container", False)),
+            ("--require-linux-container", getattr(args, "local_ci_require_linux_container", False)),
             ("--max-age-hours", getattr(args, "local_ci_max_age_hours", None)),
             ("--receipt-dir", getattr(args, "local_ci_receipt_dir", None)),
         ) if val
@@ -112,6 +124,8 @@ def validate_local_ci_args(parser: argparse.ArgumentParser, args: argparse.Names
                 ("--wheelhouse", getattr(args, "local_ci_wheelhouse", None)),
                 ("--venv-mode", getattr(args, "local_ci_venv_mode", None)),
                 ("--allow-dirty", getattr(args, "local_ci_allow_dirty", False)),
+                ("--linux-container", getattr(args, "local_ci_linux_container", False)),
+                ("--require-linux-container", getattr(args, "local_ci_require_linux_container", False)),
             ) if val
         ]
         if run_only:
@@ -167,6 +181,8 @@ def run_local_ci_cli(args: argparse.Namespace) -> int:
                 wheelhouse=wheelhouse,
                 venv_mode=getattr(args, "local_ci_venv_mode", None),
                 allow_dirty=bool(getattr(args, "local_ci_allow_dirty", False)),
+                linux_container=bool(getattr(args, "local_ci_linux_container", False)),
+                require_linux_container=bool(getattr(args, "local_ci_require_linux_container", False)),
                 receipt_dir=receipt_dir,
             )
         except LocalCIError as exc:

@@ -2888,3 +2888,11 @@ With `--verify-local-ci`: maximum allowed receipt age in hours (must be `> 0`).
 ### `--receipt-dir DIR`
 
 With `--local-ci` / `--verify-local-ci`: override receipt storage root (default `~/.local/state/agentteams/local-ci`).
+
+### `--linux-container`
+
+With `--local-ci`: also execute the configured unprivileged `linux_container` leg (skips gracefully as `skipped-no-runtime` if Docker is unavailable unless `--require-linux-container` is set). Requires immutable `@sha256:` image pins and non-root `uid:gid`; Linux `bwrap` and `wasm-live` remain cloud-only.
+
+### `--require-linux-container`
+
+With `--local-ci`: require the unprivileged `linux_container` leg to execute and pass (fails closed if `linux_container` is not configured or Docker is unavailable).

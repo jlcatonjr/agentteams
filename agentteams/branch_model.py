@@ -50,6 +50,8 @@ VALUE_PLACEHOLDERS: tuple[str, ...] = ("INTEGRATION_BRANCH", "RELEASE_CADENCE")
 
 REFERENCE_PATH = "references/integration-branch.reference.md"
 REFERENCE_TEMPLATE = "universal/integration-branch.reference.template.md"
+LOCAL_CI_REFERENCE_PATH = "references/local-ci-protocol.reference.md"
+LOCAL_CI_REFERENCE_TEMPLATE = "universal/local-ci-protocol.reference.template.md"
 
 
 
@@ -117,6 +119,8 @@ def plan_files(description: dict[str, Any], output_files: list[dict[str, Any]]) 
     if record:
         output_files.append({"path": REFERENCE_PATH, "template": REFERENCE_TEMPLATE, "type": "reference",
                              "component_slug": None})
+        output_files.append({"path": LOCAL_CI_REFERENCE_PATH, "template": LOCAL_CI_REFERENCE_TEMPLATE,
+                             "type": "reference", "component_slug": None})
     return record
 
 
