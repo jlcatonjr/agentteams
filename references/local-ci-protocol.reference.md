@@ -66,6 +66,18 @@ agentteams --verify-local-ci --max-age-hours 24 --json
 
 ---
 
-## 6. Phase 2 Roadmap (Deferred)
+## 6. Opt-In `pre-push` Gate & Unprivileged Linux Container Leg (Phase 2)
 
-Phase 2 will add (in a separate PR): unified `pre-push` hook integration in `agentteams/git_hooks.py` (`agentteams.localCiPrePush warn|block`), promotion of this reference into `agentteams/templates/universal/` emitted by `agentteams/branch_model.py`, evaluation of `ENFORCEMENT_MODULES` / `dev_merge_release.py` protection, and an opt-in unprivileged Linux container leg (`@sha256:` pinned images, non-root `--user`, `DOCKER_HOST` passthrough).
+- **Unified `pre-push` hook (`agentteams --install-git-hooks`):** Enable with
+  `git config agentteams.localCiPrePush warn` (report missing/invalid receipts) or `block` (fail the push; also fails
+  closed if no Python 3.11+ interpreter is found). The hook buffers git's `pre-push` stdin once via `mktemp` so
+  `apiReviewPrePush` and `localCiPrePush` both inspect every pushed `<local_oid>` without draining stdin. Run
+  `agentteams --local-ci` on the post-`--no-ff` merge commit on `dev` before `git push`.
+- **Unprivileged Linux container leg (`--linux-container` / `--require-linux-container`):** Runs optional
+  `linux_container.checks` inside Docker with immutable `@sha256:<64-hex>` image pins (Rule S-10), strict non-root
+  numeric `uid:gid`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--read-only`, `--tmpfs /tmp`, read-only
+  `/workspace:ro` mount, separate `/scratch:rw`, and `DOCKER_HOST` passed only to the host `docker` CLI. Linux
+  `bwrap` confinement and `wasm-live` remain cloud-only on `main`/release PRs.
+- **Emitted to integration-model teams:** `agentteams/branch_model.py` emits
+  `agentteams/templates/universal/local-ci-protocol.reference.template.md` as `references/local-ci-protocol.reference.md`
+  for integration-model briefs (trunk briefs remain byte-identical).

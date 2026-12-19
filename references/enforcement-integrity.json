@@ -20,7 +20,7 @@
     "agentteams/audit_agent_contract.py": "9e7d859cc86d9316b7db2a82e9aeff00aebcd59009580e019da12fb6ece0e8fc",
     "agentteams/branch_cleanup.py": "c479f18086b4a0766fb0f577731013a616e5cf802ec2f76161b46e1bf6f53350",
     "agentteams/branch_inventory.py": "f928ca26a0e72eab5ae5d65ff77521bffb13c76b546e95bfb1888204e5194f14",
-    "agentteams/branch_model.py": "f6b39b7d14af9ffee1cecf4f41c3ac3b09e485382e084fd2e03d2098bedb4f13",
+    "agentteams/branch_model.py": "3159d5aec6d914bc1be6c4c7cf52869c4dec165f1c755204393d961cb6c8302b",
     "agentteams/carveout_checks.py": "a80afd0a0e8015b258623c4ab9bf49aec1cc501d9d2800f7d5adff4331ccdeb3",
     "agentteams/carveouts.py": "c5b7a4a77a042c3ef691d35803ff55715990108c5a9171cbda13412ef4871e40",
     "agentteams/cli/__init__.py": "481b75cc6375e80a73d278159ac2a94bb25ed53497a08940bb7944aebcf12e9f",

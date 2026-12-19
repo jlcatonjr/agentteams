@@ -323,3 +323,128 @@ def test_cli_validation_and_json_stdout_purity(tmp_path: Path, capsys: pytest.Ca
     assert rc_v == 0
     v_payload = json.loads(captured_v.out)
     assert v_payload["ok"] is True
+
+
+# ---------------------------------------------------------------------------
+# Phase 2 tests: unprivileged container leg, unified pre-push hook, branch_model
+# ---------------------------------------------------------------------------
+
+def test_linux_container_config_validation_and_docker_argv(tmp_path: Path) -> None:
+    from agentteams import _local_ci_container as lcc
+
+    valid_img = "python@sha256:" + ("a" * 64)
+    # Bare tag refused (Rule S-10)
+    with pytest.raises(LocalCIError, match="@sha256"):
+        lcc.validate_linux_container_block(
+            {"image": "python:3.12", "user": "1000:1000", "checks": [{"name": "c", "argv": ["true"]}]},
+            LocalCIError,
+        )
+    # Root / zero uid or gid refused
+    for bad_user in ("root", "0:1000", "1000:0", "0:0"):
+        with pytest.raises(LocalCIError, match="non-root"):
+            lcc.validate_linux_container_block(
+                {"image": valid_img, "user": bad_user, "checks": [{"name": "c", "argv": ["true"]}]},
+                LocalCIError,
+            )
+    # Host network refused
+    with pytest.raises(LocalCIError, match="network"):
+        lcc.validate_linux_container_block(
+            {"image": valid_img, "user": "1000:1000", "network": "host", "checks": [{"name": "c", "argv": ["true"]}]},
+            LocalCIError,
+        )
+
+    spec = lcc.validate_linux_container_block(
+        {"image": valid_img, "user": "1000:1000", "checks": [{"name": "unit", "argv": ["python3", "-m", "pytest"]}]},
+        LocalCIError,
+    )
+    assert spec is not None and spec.network == "none"
+
+    clone_dir = tmp_path / "clone"
+    scratch_dir = tmp_path / "scratch"
+    clone_dir.mkdir()
+    scratch_dir.mkdir()
+    argv = lcc.build_docker_argv("/usr/bin/docker", spec, spec.checks[0], clone_dir, scratch_dir, LocalCIError)
+    assert "--cap-drop=ALL" in argv
+    assert "--security-opt=no-new-privileges" in argv
+    assert "--read-only" in argv
+    assert "--privileged" not in argv
+    assert any(a.endswith(",dst=/workspace,readonly") for a in argv)
+
+    # Unsafe mount path containing ',' or ':' refused
+    bad_dir = tmp_path / "bad,dir"
+    bad_dir.mkdir()
+    with pytest.raises(LocalCIError, match="unsafe character"):
+        lcc.build_docker_argv("/usr/bin/docker", spec, spec.checks[0], bad_dir, scratch_dir, LocalCIError)
+
+
+def test_require_linux_container_fails_closed_and_verify_handles_container_leg(tmp_path: Path) -> None:
+    cfg = _sample_config()
+    repo, _ = _init_repo_with_origin(tmp_path, cfg)
+    fake_home = tmp_path / "home"
+    receipt_dir = tmp_path / "receipts"
+
+    # --require-linux-container without linux_container block fails closed
+    with pytest.raises(LocalCIError, match="no 'linux_container' block"):
+        run_local_ci(
+            repo, explicit_python=sys.executable, require_linux_container=True,
+            receipt_dir=receipt_dir, real_home=fake_home,
+        )
+
+    # Phase 1 backward compatibility (receipt without container_leg) still passes verify
+    receipt, rpath = run_local_ci(repo, explicit_python=sys.executable, receipt_dir=receipt_dir, real_home=fake_home)
+    receipt.pop("container_leg", None)
+    rpath.write_text(json.dumps(receipt), encoding="utf-8")
+    assert verify_local_ci(repo, receipt_dir=receipt_dir, real_home=fake_home).ok is True
+
+    # container_leg == "failed" is rejected by verify_local_ci
+    receipt["container_leg"] = "failed"
+    rpath.write_text(json.dumps(receipt), encoding="utf-8")
+    res = verify_local_ci(repo, receipt_dir=receipt_dir, real_home=fake_home)
+    assert res.ok is False
+    assert any("container_leg" in r for r in res.reasons)
+
+
+def test_pre_push_verifier_and_unified_hook_syntax(tmp_path: Path) -> None:
+    from agentteams import _local_ci_pre_push as lpp, git_hooks
+
+    # Hook renders valid POSIX sh with both apiReviewPrePush and localCiPrePush
+    block = git_hooks._render_pre_push_block("/tmp/at")
+    assert "agentteams.localCiPrePush" in block
+    assert "agentteams.apiReviewPrePush" in block
+    assert "mktemp" in block
+    assert 'if [ "$_at_lci" = "block" ]; then _at_rc=1; fi' in block
+    sh_chk = subprocess.run(["sh", "-n"], input="#!/bin/sh\n" + block, text=True, capture_output=True, check=False)
+    assert sh_chk.returncode == 0, sh_chk.stderr
+
+    # Zero-OID deletions skipped
+    zero = "0" * 40
+    assert lpp.parse_pushed_oids(f"(delete) {zero} refs/heads/old {'a' * 40}\n") == []
+
+    # Real repo: missing receipt -> warn=0, block=3; after run_local_ci -> block=0
+    cfg = _sample_config()
+    repo, _ = _init_repo_with_origin(tmp_path, cfg)
+    head_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    stdin_line = f"refs/heads/dev {head_sha} refs/heads/dev {zero}\n"
+    fake_home = tmp_path / "home"
+    receipt_dir = tmp_path / "receipts"
+
+    assert lpp.check_pre_push(repo, stdin_line, mode="warn", receipt_dir=receipt_dir, real_home=fake_home) == 0
+    assert lpp.check_pre_push(repo, stdin_line, mode="block", receipt_dir=receipt_dir, real_home=fake_home) == 3
+
+    run_local_ci(repo, explicit_python=sys.executable, receipt_dir=receipt_dir, real_home=fake_home)
+    assert lpp.check_pre_push(repo, stdin_line, mode="block", receipt_dir=receipt_dir, real_home=fake_home) == 0
+
+
+def test_branch_model_emits_local_ci_protocol_only_for_integration() -> None:
+    from agentteams import branch_model as bm
+
+    trunk_files: list[dict] = []
+    assert bm.plan_files({"project_goal": "demo"}, trunk_files) is None
+    assert trunk_files == []
+
+    integ_files: list[dict] = []
+    rec = bm.plan_files({"project_goal": "demo", "git_workflow": {"branch_model": "integration"}}, integ_files)
+    assert rec is not None
+    paths = {f["path"] for f in integ_files}
+    assert bm.REFERENCE_PATH in paths
+    assert bm.LOCAL_CI_REFERENCE_PATH in paths

@@ -38,10 +38,13 @@ hotfix/*  ───────────────────────(
 The local gate replaces the per-PR cloud run, so it has to be honest. **Run it before every merge**, and
 report its command and result in `@git-operations`' output contract (`Local gate`).
 
-1. Run the project's gate: the same tests, linters and builds its CI runs, at least for the platform you are on.
-   Record the command in **Project-Specific Notes** below so every agent runs the same one.
+1. Run the project's gate: the same tests, linters and builds its CI runs, at least for the platform you are on
+   (prefer the clean-room runner `agentteams --local-ci`; see `references/local-ci-protocol.reference.md`). Record the
+   command in **Project-Specific Notes** below so every agent runs the same one.
 2. Merge: `git switch {INTEGRATION_BRANCH} && git pull --ff-only && git merge --no-ff <branch>`. The `--no-ff`
    merge commit per feature is what `git bisect --first-parent` walks later, and what the release-PR body lists.
+   When `git config agentteams.localCiPrePush` is enabled (`warn` or `block`), run `agentteams --local-ci` on the
+   post-merge `{INTEGRATION_BRANCH}` commit before `git push` so the receipt attests to the exact pushed merge OID.
 3. Push `{INTEGRATION_BRANCH}` when convenient (backup and sharing). It should trigger no CI. `@git-operations`
    rule 7 reports `N/A — integration branch` only after confirming that no run exists for the pushed commit
    (`actions/runs?head_sha=<sha>`). A run that did trigger, such as a deploy workflow, is verified as usual.
