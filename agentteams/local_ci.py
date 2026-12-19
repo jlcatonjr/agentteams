@@ -583,14 +583,15 @@ def run_local_ci(
     overall_pass = True
     container_leg = "not_configured"
     active_path = active_run_file_path(repo_id, os.getpid(), receipt_dir=receipt_dir, real_home=home)
-    total_checks = len(cfg.checks) + (len(cfg.linux_container.checks) if (run_container and cfg.linux_container) else 0)
+    container_pending = [f"container.{c.name}" for c in cfg.linux_container.checks] if (run_container and cfg.linux_container) else []
+    total_checks = len(cfg.checks) + len(container_pending)
 
     sandbox_root = Path(tempfile.mkdtemp(prefix="agentteams-local-ci-"))
     try:
         _write_active_state(
             active_path, repo_id=repo_id, commit_sha=commit_sha, started_at_utc=started_at,
             current_check="setup-clean-clone", checks_total=total_checks, completed=[],
-            pending_names=[c.name for c in cfg.checks],
+            pending_names=[c.name for c in cfg.checks] + container_pending,
         )
         clone_dir = sandbox_root / "repo"
         run_home = sandbox_root / "home"
@@ -615,7 +616,7 @@ def run_local_ci(
             _write_active_state(
                 active_path, repo_id=repo_id, commit_sha=commit_sha, started_at_utc=started_at,
                 current_check=spec.name, checks_total=total_checks, completed=check_results,
-                pending_names=[c.name for c in cfg.checks[idx + 1:]],
+                pending_names=[c.name for c in cfg.checks[idx + 1:]] + container_pending,
             )
             chosen_py = venv_python if (spec.use_venv and venv_python) else python_path
             expanded_argv = [chosen_py if tok == "{python}" else tok for tok in spec.argv]

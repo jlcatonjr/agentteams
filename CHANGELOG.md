@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### fixed (coord dashboard CI counter & viewer: unified Local + GitHub Actions tracking)
+
+- **Unified Local + GitHub Actions CI counter and modal viewer** (`agentteams/_coord_dashboard_ci.py`, `agentteams/coord_dashboard.py`):
+  added a cached, non-blocking GitHub Actions poller (`gh api repos/<owner>/<repo>/actions/runs?per_page=12`, 25 s TTL,
+  `AGENTTEAMS_DASHBOARD_CLOUD_CI=0` opt-out) and repo-metadata cache so `# CIs Executing` and the CI modal accurately count
+  and display both live local CI runs and active/recent GitHub Actions workflows with direct run links.
+- **Dashboard header totals & Active-filter alignment** (`agentteams/coord_dashboard.py`): displayed `CI: N` in `hdrTotals`
+  when CIs are executing and included `ci_executing > 0` in `data-active` so "Active queues only" no longer hides repos
+  with active CIs.
+- **Local CI active-state pending container checks** (`agentteams/local_ci.py`): included configured `container.*` checks in
+  `pending_names` during host checks so active modal progress and ETAs reflect the full run.
+
 ### Added (`auto_merge_on_green_ci` scoped default-on green-CI auto-merge protocol & integrity pin)
 
 - **Scoped default-on `auto_merge_on_green_ci`** (`agentteams/github_management.py`, `agentteams/schemas/project-description.schema.json`, `agentteams/integrity.py`, `docs_src/api-reference/github-management.md`): added top-level brief boolean `auto_merge_on_green_ci` (default `true`, no effect when `github_management` is `false`), fail-closed `is_protected_governance_path()` / `protected_governance_hits()` composing `dev_merge._sensitive`, `governance_targets`, `ENFORCEMENT_MODULES`, and CI/packaging/startup-hook surfaces with unconditional NFKC + casefold, and pinned `agentteams/github_management.py` in `ENFORCEMENT_MODULES` (`references/enforcement-integrity.json`). Keeps `constitutional-gate.py`'s `pr-merge` prompt and live operator approval + `@security` C-5 clearance for protected-governance PRs, fork PRs, `vulnscan` S-VM PRs, local pushes, tags, and `release_required_checks --apply`. Bumped `GENERATOR_FIXED_BASELINE` in `tests/test_agents_md_size_ratchet.py` from `23_132` to `23_713` (+581 B, within the 24,000 B Antigravity budget).
