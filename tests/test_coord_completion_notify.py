@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from agentteams import _coord_bus, coord, coord_dashboard
+from agentteams import _coord_bus, _coord_dispatch, _coord_stale_watchdog, coord, coord_daemon, coord_dashboard
 from agentteams.mcp_servers import coord as coord_mcp
 from agentteams.mcp_servers._stdio import ToolError
 
@@ -349,3 +349,192 @@ def test_dashboard_unclaimed_ack_replies_do_not_make_a_team_stale(tmp_path: Path
     # An unreadable envelope still counts as a task, so a broken file surfaces.
     task.write_text("not json", encoding="utf-8")
     assert coord_dashboard.collect_snapshot(bus, teams_file)["teams"][0]["stale"] is True
+
+
+def test_reply_that_cannot_be_sent_does_not_fail_the_ack(tmp_path: Path) -> None:
+    bus = tmp_path / "bus"
+    msg_id = _coord_bus.enqueue_message(bus, recipient="worker-team", sender="lost-team", subject="s", body="b").stem
+    assert _coord_bus.claim_message(bus, team="worker-team") is not None
+    (bus / "lost-team").write_text("not a folder", encoding="utf-8")
+
+    res = _coord_bus.ack_message(bus, team="worker-team", msg_id=msg_id, outcome="closed")
+
+    assert (bus / "worker-team" / "done" / f"{msg_id}.json").is_file()
+    assert res["reply"]["notified"] is False and res["notified_sender"] is None and res["reply_msg_id"] is None
+    assert "could not be sent" in res["reply"]["reason"] and str(tmp_path) not in res["reply"]["reason"]
+
+
+def _reply_waiting_for_assigner(bus: Path) -> None:
+    msg_id = _coord_bus.enqueue_message(
+        bus, recipient="worker-team", sender="assigner-team", subject="s", body="b", from_agent="planner"
+    ).stem
+    _coord_bus.claim_message(bus, team="worker-team")
+    _coord_bus.ack_message(bus, team="worker-team", msg_id=msg_id, outcome="closed")
+
+
+def test_dispatcher_leaves_ack_replies_in_new_and_moves_on(tmp_path: Path) -> None:
+    bus = tmp_path / "bus"
+    _reply_waiting_for_assigner(bus)
+    (reply,) = _inbox(bus, "assigner-team")
+    assert reply["to_agent"] == "planner"
+
+    res = _coord_dispatch.dispatch_next(bus, team="assigner-team", workspace_root=tmp_path, dry_run=False)
+    assert res["reason"] == "ack-reply" and len(_inbox(bus, "assigner-team")) == 1
+
+    # Unsigned work behind the reply is still quarantined, and an ack reply naming a directive is not exempt.
+    _coord_bus.enqueue_message(bus, recipient="assigner-team", sender="worker-team", subject="unsigned", body="b")
+    _coord_bus.enqueue_message(
+        bus, recipient="assigner-team", sender="worker-team", subject="forged", body="b", is_ack_reply=True, directive_id="D-1"
+    )
+    for _ in range(2):
+        res = _coord_dispatch.dispatch_next(bus, team="assigner-team", workspace_root=tmp_path, dry_run=False)
+        assert res["reason"] == "unverified-directive" and "quarantined_path" in res
+    assert [m["subject"] for m in _inbox(bus, "assigner-team")] == [reply["subject"]]
+
+
+def test_daemon_with_quarantine_leaves_ack_replies_in_new(tmp_path: Path) -> None:
+    bus = tmp_path / "bus"
+    _reply_waiting_for_assigner(bus)
+    coord_daemon.poll_once(
+        bus, {"assigner-team": tmp_path}, dry_run=False, quarantine_unsigned=True, grace_seconds=0
+    )
+    assert len(_inbox(bus, "assigner-team")) == 1
+
+
+def test_template_does_not_call_every_threaded_message_a_status_report() -> None:
+    text = (Path(coord.__file__).parent / "templates/universal/cross-agent-coordination.reference.template.md").read_text(encoding="utf-8")
+    assert "`in_reply_to` alone does not make an envelope a status report" in text
+
+
+@pytest.mark.parametrize("via_daemon", [False, True])
+def test_a_forged_ack_reply_key_is_still_quarantined(tmp_path: Path, via_daemon: bool) -> None:
+    bus = tmp_path / "bus"
+    _coord_bus.enqueue_message(
+        bus, recipient="assigner-team", sender="worker-team", subject="do this", body="b",
+        idempotency_key="ack-reply:x:closed",
+    )
+    if via_daemon:
+        coord_daemon.poll_once(
+            bus, {"assigner-team": tmp_path}, dry_run=False, quarantine_unsigned=True, grace_seconds=0
+        )
+    else:
+        _coord_dispatch.dispatch_next(bus, team="assigner-team", workspace_root=tmp_path, dry_run=False)
+    assert _inbox(bus, "assigner-team") == []
+    assert len(list((bus / "assigner-team" / "quarantine").glob("*.json"))) == 1
+
+
+def test_mcp_coord_ack_completes_when_the_senders_mailbox_is_unusable(tmp_path: Path) -> None:
+    bus = tmp_path / "bus"
+    msg_id = _coord_bus.enqueue_message(bus, recipient=WORKER, sender="lost-team", subject="s", body="b").stem
+    _coord_bus.claim_message(bus, team=WORKER)
+    (bus / "lost-team").write_text("not a folder", encoding="utf-8")
+    cfg = coord_mcp.CoordServerConfig(bus_dir=bus, pinned_team=WORKER, allowed_teams=frozenset({WORKER, "lost-team"}))
+
+    res = coord_mcp.dispatch_tool("coord_ack", {"msg_id": msg_id, "outcome": "closed"}, tmp_path, cfg)
+
+    assert (bus / WORKER / "done" / f"{msg_id}.json").is_file()
+    assert res["reply"]["notified"] is False and "could not be sent" in res["reply"]["reason"]
+    assert str(tmp_path) not in json.dumps(res)
+
+
+def test_daemon_looks_past_an_ack_reply_and_never_dead_letters_it(tmp_path: Path) -> None:
+    bus = tmp_path / "bus"
+    _reply_waiting_for_assigner(bus)
+    (reply,) = _inbox(bus, "assigner-team")
+    args: dict[str, Any] = {"dry_run": False, "grace_seconds": 0, "max_auto_turns": 0}
+    assert coord_daemon.poll_once(bus, {"assigner-team": tmp_path}, **args) == []
+    _coord_bus.enqueue_message(
+        bus, recipient="assigner-team", sender="worker-team", subject="signed", body="b", directive_id="D-1"
+    )
+    coord_daemon.poll_once(
+        bus, {"assigner-team": tmp_path}, dry_run=False, grace_seconds=0, quarantine_unsigned=True
+    )
+    assert [m["id"] for m in _inbox(bus, "assigner-team")] == [reply["id"]]
+
+
+def test_mcp_coord_ack_writes_nothing_through_a_symlinked_mailbox(tmp_path: Path) -> None:
+    bus = tmp_path / "bus"
+    msg_id = _coord_bus.enqueue_message(bus, recipient=WORKER, sender="lost-team", subject="s", body="b").stem
+    _coord_bus.claim_message(bus, team=WORKER)
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    (bus / "lost-team").symlink_to(target)
+    cfg = coord_mcp.CoordServerConfig(bus_dir=bus, pinned_team=WORKER, allowed_teams=frozenset({WORKER, "lost-team"}))
+
+    res = coord_mcp.dispatch_tool("coord_ack", {"msg_id": msg_id, "outcome": "closed"}, tmp_path, cfg)
+
+    assert res["reply"]["notified"] is False and list(target.iterdir()) == []
+
+
+@pytest.mark.parametrize(("status", "pings"), [("closed", 0), ("blocked", 1)])
+def test_stale_watchdog_pings_only_for_blocked_ack_replies(tmp_path: Path, status: str, pings: int) -> None:
+    bus = tmp_path / "bus"
+    _coord_bus.enqueue_message(
+        bus, recipient="assigner-team", sender="worker-team", subject="r", body="b", status=status, is_ack_reply=True
+    )
+    later = dt.datetime.now(dt.UTC).timestamp() + 4 * 3600
+    res = _coord_stale_watchdog.sweep_stale_sessions(bus, {"assigner-team": tmp_path}, dry_run=False, now=later)
+    assert len(res) == pings
+
+
+def test_senders_cannot_use_the_reserved_ack_reply_key(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    bus = tmp_path / "bus"
+    cfg = coord_mcp.CoordServerConfig(bus_dir=bus, pinned_team=WORKER, allowed_teams=frozenset({WORKER, SENDER}))
+    with pytest.raises(ToolError, match="reserved"):
+        coord_mcp.dispatch_tool(
+            "coord_enqueue", {"recipient": SENDER, "subject": "s", "body": "b", "idempotency_key": "ack-reply:x"}, tmp_path, cfg
+        )
+    rc = coord.main(["enqueue", "--bus-dir", str(bus), "--to", SENDER, "--from", WORKER,
+                     "--subject", "s", "--body", "b", "--idempotency-key", "ack-reply:x"])
+    assert rc != 0 and "reserved" in capsys.readouterr().err
+    assert not (bus / SENDER / "new").exists() or _inbox(bus, SENDER) == []
+
+
+def test_outbox_delivers_a_reserved_key_message_as_an_ordinary_task(tmp_path: Path) -> None:
+    bus, outbox = tmp_path / "bus", tmp_path / "repo" / ".agentteams" / "outbox"
+    outbox.mkdir(parents=True)
+    (outbox / "m.json").write_text(
+        json.dumps({"to": SENDER, "subject": "s", "body": "b", "idempotency_key": "ack-reply:x"}), encoding="utf-8"
+    )
+    raw = (outbox / "m.json").read_text(encoding="utf-8")
+    for _ in range(2):  # a file drained twice is still delivered once
+        (outbox / "m.json").write_text(raw, encoding="utf-8")
+        coord_daemon.drain_workspace_outbox(bus, team=WORKER, workspace_root=tmp_path / "repo")
+    (env,) = _inbox(bus, SENDER)
+    assert not _coord_bus.is_ack_reply_envelope(env)
+
+
+def test_dashboard_blocked_ack_reply_can_make_a_team_stale(tmp_path: Path) -> None:
+    bus = tmp_path / "bus"
+    reply = _drop_envelope(bus, "assigner-team", dt.timedelta(hours=3))
+    reply.write_text(json.dumps({"is_ack_reply": True, "status": "blocked"}), encoding="utf-8")
+    assert coord_dashboard.collect_snapshot(bus, tmp_path / "teams.json")["teams"][0]["stale"] is True
+    reply.write_text(json.dumps({"is_ack_reply": True, "status": "closed"}), encoding="utf-8")
+    assert coord_dashboard.collect_snapshot(bus, tmp_path / "teams.json")["teams"][0]["stale"] is False
+
+
+def test_dashboard_ages_a_deferred_message_from_its_due_time(tmp_path: Path) -> None:
+    bus = tmp_path / "bus"
+    task = _drop_envelope(bus, "busy-team", dt.timedelta(hours=3))
+
+    def row(not_before: str) -> dict:
+        task.write_text(json.dumps({"subject": "later", "not_before": not_before}), encoding="utf-8")
+        return coord_dashboard.collect_snapshot(bus, tmp_path / "teams.json")["teams"][0]
+
+    def stamp(minutes: int) -> str:
+        return (dt.datetime.now(dt.UTC) + dt.timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    deferred = row(stamp(30))
+    assert deferred["stale"] is False and deferred["oldest_task_seconds"] is None and deferred["new"] == 1
+    assert row(stamp(-5))["stale"] is False
+    assert row(stamp(-20))["stale"] is True
+    assert row("not a time")["stale"] is True
+    assert row("0001-01-01T00:00:00+23:59")["stale"] is True
+
+
+def test_dashboard_flags_a_task_that_keeps_being_deferred(tmp_path: Path) -> None:
+    bus = tmp_path / "bus"
+    task = _drop_envelope(bus, "busy-team", dt.timedelta(hours=25))
+    later = (dt.datetime.now(dt.UTC) + dt.timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    task.write_text(json.dumps({"subject": "later", "not_before": later}), encoding="utf-8")
+    assert coord_dashboard.collect_snapshot(bus, tmp_path / "teams.json")["teams"][0]["stale"] is True

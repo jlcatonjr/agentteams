@@ -89,20 +89,20 @@ def test_f1_refuses_hardlinked_db(tmp_path: Path) -> None:
 
 
 def test_f1_refuses_db_owned_by_another_user(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Simulated: os.fstat reports a foreign uid for regular files only."""
+    """Simulated: os.lstat reports a foreign uid for regular files only."""
     db = tmp_path / "ws" / "local.db"
     _seed_local(db)
-    real_fstat = os.fstat
+    real_lstat = os.lstat
 
-    def fake_fstat(fd: int) -> os.stat_result:
-        st = real_fstat(fd)
+    def fake_lstat(path: object, **kw: object) -> os.stat_result:
+        st = real_lstat(path, **kw)
         if stat.S_ISREG(st.st_mode):
             fields = list(st[:10])
             fields[4] = st.st_uid + 1
             return os.stat_result(fields)
         return st
 
-    monkeypatch.setattr(os, "fstat", fake_fstat)
+    monkeypatch.setattr(os, "lstat", fake_lstat)
     with pytest.raises(UnsafeDatabasePathError, match="another user"):
         _seed_local(db)
     with pytest.raises(UnsafeDatabasePathError, match="another user"):
@@ -358,7 +358,8 @@ def test_f5_encrypted_envelope_requires_verifiable_ciphertext(tmp_path: Path, en
 
 def test_f5_encrypted_subject_is_never_stored_in_clear(tmp_path: Path) -> None:
     db = tmp_path / "bus.db"
-    _bus_db.enqueue_bus_db(db, recipient="alpha", sender="beta", subject="Q3 layoffs", body="", encryption=_ct())
+    _bus_db.enqueue_bus_db(db, recipient="alpha", sender="beta", subject="Q3 layoffs", body="", encryption=_ct(),
+                            msg_id="m1", ts="2026-12-15T10:00:00Z")
     raw = sqlite3.connect(db).execute("SELECT subject, body FROM bus_messages").fetchone()
     assert raw == (_bus_db.ENCRYPTED_SUBJECT, "")
     assert b"Q3 layoffs" not in db.read_bytes()
@@ -585,8 +586,10 @@ def _crafted(tmp_path: Path, name: str, sql: str) -> Path:
 
 
 def test_review_allowlist_parses_virtual_table_module(tmp_path: Path) -> None:
-    db = _crafted(tmp_path, "local.db", 'CREATE VIRTUAL TABLE fts_corpus USING rtree(id, "USING FTS5(", y);')
-    with pytest.raises(UnsafeDatabasePathError, match="virtual:rtree"):
+    sql = 'CREATE VIRTUAL TABLE fts_corpus USING rtree(id, "USING FTS5(", y);'
+    assert _local_db._object_kind("table", sql) == "virtual:rtree"
+    db = _crafted(tmp_path, "local.db", sql)
+    with pytest.raises(UnsafeDatabasePathError, match="expected 'virtual:fts5'"):  # the message omits the planted kind
         _local_db.list_handoff_cards(db)
 
 

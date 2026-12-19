@@ -433,6 +433,146 @@ Exit code 1 if issues found; use `--auto-correct` to attempt repairs (requires `
 
 ---
 
+## Post-Quantum Readiness
+
+> **Status.** This is operator guidance only. agentteams' asymmetric governance signatures (decisions, grants, authorizations) are
+> still Ed25519. Only the optional encryption of coordination messages uses post-quantum algorithms today. Moving the
+> governance signatures to ML-DSA is a separate design, `references/pqc-crypto-agility-design.md` in the repository (see also *What agentteams signs* below), and a report-only crypto-posture check is
+> planned for a later release. Curve and algorithm deny-lists are **pending the primary NSA advisory**: this page
+> fixes none, and cites CNSA 2.0 from CNSA 2.0 itself.
+
+A large quantum computer would break the public-key algorithms in use today (RSA, elliptic-curve Diffie-Hellman,
+ECDSA, EdDSA). Two risks follow, and they need different fixes:
+
+- **Harvest now, decrypt later.** Traffic recorded today can be decrypted once such a machine exists. Hybrid key
+  exchange fixes this, and it can be turned on now for SSH and TLS.
+- **Forged signatures.** Asymmetric signatures, including agentteams' signed decisions, grants and release tags, could
+  be forged later. Post-quantum signatures (ML-DSA) and a planned key rollover fix this.
+
+### SSH: prefer hybrid key exchange
+
+First check which hybrid algorithms your client knows. **List only names this prints.** An older client can
+reject a name it does not know, and then every `ssh` connection fails. `mlkem768x25519-sha256` needs OpenSSH 9.9 or
+later.
+
+```bash
+ssh -Q kex | grep -E 'mlkem|sntrup'                 # what this client supports
+```
+
+Then put them first in the client's `~/.ssh/config`. The `^` prefix places them ahead of the built-in default list
+instead of replacing it. With a client that knows all three:
+
+```
+Host *
+    KexAlgorithms ^mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com
+```
+
+Check the result:
+
+```bash
+ssh -G example-host | grep -i '^kexalgorithms'      # the effective list for one host
+ssh -v example-host true 2>&1 | grep 'kex: algorithm'   # what was negotiated
+```
+
+A server negotiates a hybrid algorithm only if its own `KexAlgorithms` allows one. A server whose list leaves out
+`mlkem…` and `sntrup…` falls back to classical `curve25519-sha256`. On a server you run, add the same algorithms to
+`sshd_config`'s `KexAlgorithms`. Some platform SSH clients ship a configuration that prefers classical curves, so
+check the effective list (`ssh -G`) rather than the documentation.
+
+### TLS: hybrid key exchange (X25519MLKEM768)
+
+- **Servers you run:** the TLS library must support ML-KEM; an older OpenSSL offers X25519 only. With a library that
+  supports it, offer the hybrid group first. For nginx, for example: `ssl_ecdh_curve X25519MLKEM768:X25519;`.
+- **Managed load balancers and CDNs:** choose the provider's post-quantum TLS policy where one exists. Report a
+  classical-only policy as a finding.
+- **Checking an endpoint:**
+
+  ```bash
+  openssl s_client -connect example.com:443 -groups X25519MLKEM768 </dev/null 2>&1 | grep -iE 'group|Negotiated|Temp Key'
+  ```
+
+  This needs OpenSSL 3.5 or later **on your machine**. An "unknown group" error comes from your client, not the
+  endpoint. With a capable client, a refused handshake or a classical group means the endpoint offers no hybrid key
+  exchange.
+
+Hybrid key exchange does not fix a weak TLS minimum version or unencrypted connections that are still allowed. Fix
+those first: they are classical weaknesses today, not post-quantum ones.
+
+### What agentteams signs, and what is unaffected
+
+| Mechanism | Algorithm | Quantum exposure |
+|---|---|---|
+| Operator decisions, grants, authorizations and other asymmetric signatures | Ed25519 | **Exposed.** A future attacker could forge them. Planned: ML-DSA-87 (CNSA 2.0), a hybrid Ed25519+ML-DSA-87 phase, and a key rollover that keeps existing signatures valid through the retirement snapshot. |
+| Waivers, management directives, HMAC decision rows and non-widening HMAC grants | HMAC-SHA-256, keys of at least 32 bytes (`MIN_HMAC_KEY_BYTES`) | Not affected in practice. Symmetric keys of this size keep an adequate margin. |
+| Hash chains and digests | SHA-256 | Not affected in practice. |
+| Release tags | SSH-signed `git tag` | Exposed like any signature. Moves when OpenSSH and git support a post-quantum signature key. |
+| Coordination messages and handoffs (`agentteams.coord`), when encryption is turned on | ML-KEM-768 with X25519, or ML-KEM-1024; AES-256-GCM or ChaCha20-Poly1305; ML-DSA-87 sender signatures in `required` mode | Post-quantum when used. **Off by default: messages are then plain text.** See *Encrypting coordination messages* below. |
+
+The `[signing]` extra's `cryptography` release already provides ML-DSA, so moving the governance signatures needs no new
+dependency.
+The planned design makes post-quantum signing the default. A team can keep classical Ed25519 only through an
+explicit opt-out: scoped to a repository or one use, recorded with its reason and an expiry, and reported.
+
+"Not affected in practice" means adequate against known quantum attacks. It does not mean CNSA 2.0 conformance: CNSA
+2.0 specifies SHA-384 or stronger and ML-KEM-1024, while the hybrid SSH and TLS options above, and the default for
+coordination messages, use ML-KEM-768.
+
+Until the design ships, keep the Ed25519 private keys offline and in the operator's custody, never where an agent
+session can read them.
+
+#### Encrypting coordination messages
+
+Encryption needs the `agentteams[encryption]` extra, a key set for each team (`generate_team_keys`), and an
+`encryption` argument on each Python API call that sets a `mode` and turns on the channel: `encrypt_bus`,
+`encrypt_events` or `encrypt_handoff_body`. The `agentteams.coord` command line and the MCP server do not pass one, so
+messages sent through them are plain text.
+
+Use `mode: required`. In `optional` mode a missing key or library stores the message as plain text without an error,
+and messages are not signed. Routing fields such as the sender and recipient are never encrypted. See
+[`coord`](api-reference/coord.md).
+
+### Key rotation (outline)
+
+This applies once the design ships: agentteams does not yet accept an ML-DSA key as a governance verify key. (The
+ML-DSA keys that `agentteams.coord` uses for sender signatures are separate and are not affected.) The design review
+(`references/pqc-crypto-agility-design.md`) is authoritative. The outline:
+
+1. Generate the new key offline and record its fingerprint.
+2. Commit its `.pub.pem` to the team's `references/authorized-verify-keys/` and merge it to the default branch. Since
+   1.5.6, merge authorizations and toolchain groups signed with a key are refused until that key is on the default
+   branch. This is an operator edit, not a signed authorization. If you use the user-level store,
+   `~/.config/agentteams/verify-keys/`, put the new `.pub.pem` there too, before step 5.
+3. Accept both keys for a stated window.
+4. Make sure every document that must stay valid is covered. `--retire-verify-key` snapshots the signatures in the
+   decisions log, the capability-grants log, the carve-out registry, the toolchain group and the dev-merge
+   authorization automatically. `--retire-include` adds further files of those five kinds only. The managed-merge
+   authorization, MCP direct grants and vulnscan records (grants, known entries, publish grants, escalations) cannot be
+   included: re-sign any you still need under the new key, or they stop verifying. HALT rows need nothing: a HALT binds
+   whether or not it is signed.
+5. Review every signature the snapshot lists. If the old key may be compromised and you do not recognise one, stop and
+   revoke the key instead. Otherwise retire it with `--retire-verify-key`, signing the retirement record **with the new
+   key**.
+6. Commit and merge the retirement record, and **keep the old `.pub.pem` beside it**. A checkout without the record
+   still trusts the old key in full, and a record without its key file does not retire the key.
+7. Repeat in every other repository whose store holds the old key. A record covers one project only.
+
+Since 1.5.3 the command also copies the record to the user-level store when that store holds the old key. If the new
+`.pub.pem` is missing there, the copy fails (exit 1): this project then refuses the old key, but a run outside any
+project still trusts it. Keep the old `.pub.pem` there as well, because a record without its key file makes every
+verification from that store fail. For a key retired before 1.5.3, put both public keys in the user-level store and run
+`--retire-verify-key OLD --key-id NEW --team-dir DIR` again: it copies the record without signing.
+
+The full procedure is in `references/authorized-verify-keys/README.md` ("Retiring a key"), and the options are in the
+[CLI reference](cli-reference.md).
+
+### Vendor-owned roots
+
+Keys and roots of trust held by a vendor are tracked, not fixed here. Examples are identity-provider token signing
+(for example RS256), cloud key-management key specs and TLS policies, source-host account and signing keys, CI OIDC
+tokens, and firmware or secure-boot roots. Record each vendor's stated post-quantum readiness and revisit it.
+
+---
+
 ## Governance Integration
 
 ### Constitutional Rules

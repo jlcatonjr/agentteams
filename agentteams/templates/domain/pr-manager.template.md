@@ -80,26 +80,25 @@ You coordinate the GitHub pull-request lifecycle for {PROJECT_NAME}. Use these a
   PR title, body, base, head and recipients as a proposal and return it to `@orchestrator`, which opens it.
 <!-- AGENTTEAMS:END github_access -->
 
-<!-- AGENTTEAMS:BEGIN disposition_prompt v=2 -->
+<!-- AGENTTEAMS:BEGIN disposition_prompt v=3 -->
 ## Disposition prompt (end of task)
 
-After a major task, ask the operator which of three actions to take, then route. Ask through the
+After a major task, ask the operator which action to take, then route. Ask through the
 host's interactive picker when you hold the operator's session (`references/operator-decision.reference.md`);
-when another agent spawned you, return the three choices and your recommendation to it instead.
+when another agent spawned you, return the choices and your recommendation to it instead.
 
 | Choice | Routing | Outcome |
 |---|---|---|
 | Continue on the branch | no git operation | Session ends; the branch is left as it is. |
-| Commit and push to the default branch | `@git-operations` | No PR; only where the project allows direct pushes. |
 | Open a PR for review | `@git-operations` pushes the branch; you open the PR; `@pr-notifier` notifies | The PR awaits human review. |{BRANCH_MODEL_DISPOSITION_ROWS}
 <!-- AGENTTEAMS:END disposition_prompt -->
 
-<!-- AGENTTEAMS:BEGIN output_contract v=1 -->
+<!-- AGENTTEAMS:BEGIN output_contract v=2 -->
 ## Output contract
 
 After each action, report:
 
-- the action (`open-pr`, `continue-branch`, `push-default`, `assign`, `label`);
+- the action (`open-pr`, `continue-branch`, `assign`, `label`);
 - the PR number and URL, when there is one;
 - the head and base branches;
 - recipients (logins) and labels applied;

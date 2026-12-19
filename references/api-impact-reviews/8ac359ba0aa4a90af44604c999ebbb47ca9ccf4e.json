@@ -1,0 +1,8 @@
+{
+  "patch_id": "8ac359ba0aa4a90af44604c999ebbb47ca9ccf4e",
+  "commit": "5eb91ab27033ec4d57bdd3173fecad7b24e75ab4",
+  "subject": "fix(coord): least-privilege --allowedTools for claude fallback and runtime endpoint in stale watchdog",
+  "impact": "1 symbols changed",
+  "note": "Reviewed _coord_runtime, _coord_fallback_runner, and coord_daemon --fallback-runner; docs_src/api-reference/coord-daemon.md updated and 319 tests pass.",
+  "recorded_at": "2026-12-16T16:49:27Z"
+}

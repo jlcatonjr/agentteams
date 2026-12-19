@@ -166,6 +166,68 @@ def get_active_thread(
     return entry
 
 
+def get_thread_conversation_id(
+    bus_dir: Path,
+    *,
+    team: str,
+    thread_key: str,
+) -> str:
+    """Return the recorded ``conversation_id`` for a non-retired *(team, thread_key)* even if heartbeat aged."""
+    clean_key = thread_key.strip()
+    if not clean_key:
+        return ""
+    threads = _read_registry(bus_dir, team)
+    entry = threads.get(clean_key)
+    if not entry or str(entry.get("status") or "") != "active":
+        return ""
+    return str(entry.get("conversation_id") or "").strip()
+
+
+def maybe_notify_reply_timeout(
+    bus_dir: Path,
+    *,
+    team: str,
+    msg_id: str,
+    sender: str,
+    thread_key: str,
+    from_agent: str,
+    to_agent: str,
+    from_instance: str,
+    message_type: str,
+    attempts: int,
+) -> dict[str, Any] | None:
+    """Emit a single idempotent timeout notice back to *sender* when a query/proposal exhausts wakeup retries."""
+    from agentteams import _coord_backend, _coord_bus, _coord_identity
+
+    clean_sender = sender.strip()
+    if message_type.strip() not in ("query", "proposal"):
+        return None
+    if not clean_sender or clean_sender == team or not _coord_identity.is_routable_sender(clean_sender):
+        return None
+    try:
+        sent = _coord_backend.get_backend(bus_dir, team).enqueue(
+            recipient=clean_sender,
+            subject=f"[reply-timeout] {msg_id} unclaimed by {team}"[:_coord_bus._MAX_SUBJECT_CHARS],
+            body=(
+                f"Message `{msg_id}` addressed to `{team}` remained unclaimed after {attempts} wakeup "
+                f"attempts. Re-check via coord_thread_status or re-ping `{team}`."
+            ),
+            handoff_id=thread_key,
+            status="blocked",
+            idempotency_key=f"reply-timeout:{team}:{msg_id}",
+            in_reply_to=msg_id,
+            correlation_id=thread_key,
+            message_type="error",
+            from_agent=to_agent.strip(),
+            to_agent=from_agent.strip(),
+            to_instance=from_instance.strip(),
+        )
+        return {"notified_sender": clean_sender, "timeout_msg_id": str(sent["id"])}
+    except (OSError, ValueError, RuntimeError) as exc:
+        _LOG.debug("reply-timeout notice failed for %s/%s: %s", team, msg_id, exc)
+        return None
+
+
 def retire_thread_session(
     bus_dir: Path,
     *,
@@ -206,11 +268,12 @@ def build_persistent_wakeup_prompt(
         if clean_agent and ".." not in clean_agent and _AGENT_SLUG_RE.fullmatch(clean_agent)
         else ""
     )
+    agent_hint = f" (pass agent='{clean_agent}' / from_agent='{clean_agent}')" if agent_clause else ""
     clean_thread = thread_key.strip()
     if clean_thread and _SAFE_KEY_RE.fullmatch(clean_thread):
         return (
             f"Pending unclaimed agentteams-coord message {msg_id} for {team}{agent_clause} "
-            f"(thread: {clean_thread}). Inspect via coord_inbox / coord_claim. "
+            f"(thread: {clean_thread}). Inspect via coord_inbox / coord_claim{agent_hint}. "
             f"Act as the persistent end-to-end handler for thread {clean_thread}: renew leases via "
             f"coord_renew_lease during long work, and between turns stay active via "
             f"coord_wait(team='{team}', correlation_id='{clean_thread}') so follow-up messages "
@@ -218,7 +281,7 @@ def build_persistent_wakeup_prompt(
         )
     return (
         f"Pending unclaimed agentteams-coord message {msg_id} for {team}{agent_clause}. "
-        f"Inspect via coord_inbox / coord_claim."
+        f"Inspect via coord_inbox / coord_claim{agent_hint}."
     )
 
 
@@ -232,14 +295,11 @@ def find_eligible_new_messages(
 ) -> list[Path]:
     """Return eligible ``new/`` envelopes (skipping future ``not_before`` and expired TTL, optionally filtered by ``correlation_id``)."""
     from agentteams import _coord_bus
+    from agentteams._coord_backend import MaildirBackend
 
-    if not new_dir.is_dir():
-        return []
     ref_now = now if now is not None else _dt.datetime.now(_dt.timezone.utc)
     matching: list[tuple[tuple[int, str, str], Path]] = []
-    for p in sorted(new_dir.glob("*.json")):
-        if p.is_symlink():
-            continue
+    for p in MaildirBackend.list_envelope_paths(new_dir):
         try:
             env = read_envelope(p)
         except error_types as exc:

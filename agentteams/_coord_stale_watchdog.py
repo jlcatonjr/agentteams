@@ -19,18 +19,22 @@ import datetime as _dt
 import json
 import logging
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any, Callable
 
-from agentteams import _coord_bus, _coord_threads
+from agentteams import _coord_bus, _coord_stale_triage, _coord_threads
+from agentteams._coord_backend import get_backend, pending_pairs
 
 _LOG = logging.getLogger(__name__)
 
 DEFAULT_STALE_SESSION_SECONDS = 3 * 3600.0  # 3 hours
 DEFAULT_STALE_SWEEP_INTERVAL_SECONDS = 5 * 60.0  # 5 minutes
+DEFAULT_STALE_WAKEUP_COOLDOWN_SECONDS = 12 * 3600.0  # 12 hours per stalled item
 STALE_WATCHDOG_STATE_FILENAME = ".stale-watchdog.json"
 ACTIVE_SESSIONS_FILENAME = "active-sessions.json"
+_SAFE_CONV_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
 
 
 def _state_path(bus_dir: Path) -> Path:
@@ -107,7 +111,8 @@ def build_stale_session_prompt(
         f"Stale-session check for team {team} (target: {target_id}, provider: {provider}{thread_clause}; "
         f"inactive >= {hrs}h):\n"
         "1) Check the agentteams-coord message bus (coord_inbox / coord_claim) for any pending messages, "
-        "handle any such pending message, and follow up with the agent who sent it.\n"
+        "handle any such pending message, and follow up with the agent who sent it "
+        "(only acknowledge automatic ack replies and dlq-bounces; do not answer them).\n"
         "2) Investigate to identify if any adjacent work has impacted or further developed the work from this session.\n"
         "3) If work is completed, close out the session and commit, push, and merge the work per repository governance rules.\n"
         "4) If nothing further is needed, close out the session cleanly (retiring any open thread via coord_ack)."
@@ -123,7 +128,7 @@ def _read_provider_sessions(bus_dir: Path, team: str) -> list[dict[str, Any]]:
     if single is not None:
         p = bus_dir / team / coord_daemon.ACTIVE_SESSION_FILENAME
         mtime = p.stat().st_mtime if p.is_file() else 0.0
-        sessions.append({**single, "_mtime": mtime})
+        sessions.append({"provider": "antigravity", **single, "_mtime": mtime})
 
     multi_path = bus_dir / team / ACTIVE_SESSIONS_FILENAME
     if multi_path.is_file() and not multi_path.is_symlink():
@@ -142,6 +147,14 @@ def _read_provider_sessions(bus_dir: Path, team: str) -> list[dict[str, Any]]:
             if isinstance(item, dict):
                 sessions.append({**item, "_mtime": mtime})
     return sessions
+
+
+def _has_open_watchdog_reminder(bus_dir: Path, team: str, subject: str) -> bool:
+    """Return True if *team*'s pending queue already holds an unclaimed ``coord-watchdog`` reminder for *subject*."""
+    for _path, env in pending_pairs(bus_dir, team):
+        if str(env.get("from") or "") == "coord-watchdog" and str(env.get("subject") or "") == subject:
+            return True
+    return False
 
 
 def _deliver_stale_ping(
@@ -175,8 +188,16 @@ def _deliver_stale_ping(
             "prompt": prompt,
         }
 
-    resolved_ls = (ls_address or os.environ.get("ANTIGRAVITY_LS_ADDRESS", "")).strip()
-    resolved_csrf = (csrf_token if csrf_token is not None else os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "")).strip()
+    from agentteams import _coord_runtime
+
+    resolved_ls, resolved_csrf, resolved_project = _coord_runtime.resolve_wakeup_endpoint(
+        bus_dir,
+        team=team,
+        session={"ls_address": ls_address, "project_id": project_id},
+        csrf_token=csrf_token,
+        now=current_ts,
+    )
+    project_id = resolved_project or project_id
     poster = http_post or coord_daemon._default_http_post
 
     if provider == "antigravity" and resolved_ls:
@@ -219,13 +240,34 @@ def _deliver_stale_ping(
             "pinged": ok,
         }
 
-    # Cross-provider fallback (Claude Code, Codex, Goose, Copilot, or Antigravity without LS):
+    if provider == "antigravity":
+        return {
+            "team": team,
+            "action": "stale-skip-runtime-offline",
+            "target_id": target_id,
+            "provider": provider,
+            "delivery": "antigravity-conversation",
+            "pinged": False,
+            "reason": "missing ANTIGRAVITY_LS_ADDRESS",
+        }
+
+    # Cross-provider fallback (Claude Code, Codex, Goose, Copilot):
     # enqueue a C-4-safe reminder envelope so turn-boundary hooks / coord_inbox / runners deliver it.
-    msg_path = _coord_bus.enqueue_message(
-        bus_dir,
+    # Deduplicate per (team, target_id) while an unclaimed reminder is already waiting in new/.
+    reminder_subject = f"[stale-session] Check & closeout: {target_id}"
+    if _has_open_watchdog_reminder(bus_dir, team, reminder_subject):
+        return {
+            "team": team,
+            "action": "stale-ping-dedup",
+            "target_id": target_id,
+            "provider": provider,
+            "delivery": "bus-reminder",
+            "pinged": False,
+            "deduped": True,
+        }
+    reminder = get_backend(bus_dir, "coord-watchdog").enqueue(  # C1: the watchdog is the bound sender
         recipient=team,
-        sender="coord-watchdog",
-        subject=f"[stale-session] Check & closeout: {target_id}",
+        subject=reminder_subject,
         body=prompt,
         handoff_id=thread_key,
         correlation_id=thread_key,
@@ -240,7 +282,7 @@ def _deliver_stale_ping(
         "target_id": target_id,
         "provider": provider,
         "delivery": "bus-reminder",
-        "reminder_msg_id": msg_path.stem,
+        "reminder_msg_id": str(reminder["id"]),
         "pinged": True,
     }
 
@@ -310,7 +352,7 @@ def sweep_stale_sessions(
                 http_post=http_post,
                 current_ts=current_ts,
             )
-            if res.get("pinged"):
+            if res.get("pinged") or res.get("deduped"):
                 last_pings[ping_key] = current_ts
                 _coord_threads.touch_thread_heartbeat(bus_dir, team=team, thread_key=tkey, now=current_ts)
                 state_dirty = True
@@ -347,26 +389,20 @@ def sweep_stale_sessions(
                 http_post=http_post,
                 current_ts=current_ts,
             )
-            if res.get("pinged"):
+            if res.get("pinged") or res.get("deduped"):
                 last_pings[ping_key] = current_ts
                 state_dirty = True
             results.append(res)
 
         # 3. Aging messages across new/ and cur/ (all providers)
+        backend = get_backend(bus_dir, team)
         for bucket in ("new", "cur"):
-            bdir = bus_dir / team / bucket
-            if not bdir.is_dir() or bdir.is_symlink():
-                continue
-            for mpath in sorted(bdir.glob("*.json")):
-                if mpath.is_symlink():
-                    continue
-                try:
-                    env = _coord_bus._read_bus_json(mpath)
-                except (OSError, ValueError) as exc:
-                    _LOG.debug("skipping unreadable envelope during stale sweep %s: %s", mpath, exc)
-                    continue
+            pairs = pending_pairs(bus_dir, team) if bucket == "new" else backend.read_bucket(bucket)
+            for mpath, env in pairs:
                 if str(env.get("from") or "") == "coord-watchdog":
                     continue
+                if env.get("is_ack_reply") is True and env.get("status") != "blocked":
+                    continue  # it reports finished work, so nobody has to act on it
                 msg_id = str(env.get("id") or mpath.stem)
                 target_id = f"msg:{msg_id}"
                 ping_key = f"{team}:{target_id}"
@@ -397,7 +433,7 @@ def sweep_stale_sessions(
                     http_post=http_post,
                     current_ts=current_ts,
                 )
-                if res.get("pinged"):
+                if res.get("pinged") or res.get("deduped"):
                     last_pings[ping_key] = current_ts
                     state_dirty = True
                 results.append(res)
@@ -410,6 +446,163 @@ def sweep_stale_sessions(
     return results
 
 
+def find_antigravity_transcript(conversation_id: str, *, brain_dir: Path | None = None) -> str:
+    """Return a ``~/``-normalized path to a conversation's ``transcript.jsonl`` if present, else ``""``."""
+    cid = (conversation_id or "").strip()
+    if not cid or ".." in cid or "/" in cid or "\\" in cid or not _SAFE_CONV_ID_RE.fullmatch(cid):
+        return ""
+    base = (brain_dir or (Path.home() / ".gemini" / "antigravity" / "brain")).expanduser()
+    if base.is_symlink() or not base.is_dir():
+        return ""
+    candidate = base / cid / ".system_generated" / "logs" / "transcript.jsonl"
+    if candidate.is_symlink() or not candidate.is_file():
+        return ""
+    try:
+        rel = candidate.resolve().relative_to(Path.home().resolve())
+        return f"~/{rel.as_posix()}"
+    except ValueError:
+        return str(candidate)
+
+
+def build_context_anchored_stale_prompt(
+    team: str,
+    *,
+    item: dict[str, Any],
+    stale_hours: float = 3.0,
+) -> str:
+    """Return a C-4-safe stale-work prompt anchored to verified durable repo/bus/transcript metadata."""
+    hrs = f"{stale_hours:g}"
+    kind = str(item.get("kind") or "stalled_work")
+    severity = str(item.get("severity") or "medium")
+    anchors: list[str] = []
+    if item.get("workspace_rel"):
+        anchors.append(f"- workspace: {item['workspace_rel']}")
+    if item.get("branch"):
+        anchors.append(f"- branch: {item['branch']}")
+    if item.get("dirty_count"):
+        anchors.append(f"- dirty_files: {item['dirty_count']}")
+    if item.get("pr_number"):
+        pr_url = f" ({item['pr_url']})" if item.get("pr_url") else ""
+        anchors.append(f"- conflicting_pr: #{item['pr_number']}{pr_url}")
+    if item.get("thread_key"):
+        anchors.append(f"- thread_key: {item['thread_key']}")
+    if item.get("msg_id"):
+        anchors.append(f"- pending_msg_id: {item['msg_id']} (bucket: {item.get('bucket') or 'new'})")
+    if item.get("transcript_path"):
+        anchors.append(f"- prior_transcript: {item['transcript_path']}")
+    anchor_block = "\n".join(anchors) if anchors else "- (no additional durable anchors)"
+    return (
+        f"Stale-work triage for team {team} (kind: {kind}, severity: {severity}, inactive >= {hrs}h):\n"
+        f"Durable anchors:\n{anchor_block}\n"
+        "Instructions:\n"
+        "1) Investigate to update your understanding of the current context using the durable anchors above.\n"
+        "2) Check the agentteams-coord message bus (coord_inbox / coord_claim) for pending messages on this thread.\n"
+        "3) Recommend concise next steps according to your findings, or close out and retire the thread (coord_ack) if work is complete."
+    )
+
+
+def run_three_stage_stale_triage(
+    bus_dir: Path,
+    team_roots: dict[str, Path],
+    *,
+    stale_after_seconds: float = DEFAULT_STALE_SESSION_SECONDS,
+    wakeup_cooldown_seconds: float = DEFAULT_STALE_WAKEUP_COOLDOWN_SECONDS,
+    auto_retire: bool = True,
+    archive_conversations: bool = False,
+    check_prs: bool = False,
+    dry_run: bool = True,
+    http_post: Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
+    brain_dir: Path | None = None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Execute Stage 1 deterministic triage, Stage 2 digest refresh, and Stage 3 targeted context-anchored wakeups."""
+    current_ts = time.time() if now is None else float(now)
+    digest = _coord_stale_triage.run_deterministic_triage(
+        bus_dir,
+        team_roots,
+        stale_after_seconds=stale_after_seconds,
+        auto_retire=auto_retire,
+        archive_conversations=archive_conversations,
+        check_prs=check_prs,
+        dry_run=dry_run,
+        write_digest=not dry_run,
+        http_post=http_post,
+        now=current_ts,
+    )
+    state = _read_watchdog_state(bus_dir)
+    last_pings: dict[str, float] = state["last_ping_ts"]
+    stale_hours = round(stale_after_seconds / 3600.0, 2)
+    wakeups: list[dict[str, Any]] = []
+    state_dirty = False
+    team_endpoints: dict[str, tuple[str, str]] = {}
+
+    for item in digest.get("stalled_items", []):
+        team = str(item.get("team") or "").strip()
+        if not team:
+            continue
+        kind = str(item.get("kind") or "stalled")
+        anchor_id = str(item.get("msg_id") or item.get("thread_key") or item.get("pr_number") or item.get("branch") or "repo")
+        ping_key = f"triage:{team}:{kind}:{anchor_id}"
+        last_ts = float(last_pings.get(ping_key, 0.0))
+        if last_ts > 0.0 and (current_ts - last_ts) < wakeup_cooldown_seconds:
+            continue
+        enriched = dict(item)
+        conv_id = str(item.get("conversation_id") or "").strip()
+        if conv_id:
+            tpath = find_antigravity_transcript(conv_id, brain_dir=brain_dir)
+            if tpath:
+                enriched["transcript_path"] = tpath
+        prompt = build_context_anchored_stale_prompt(team, item=enriched, stale_hours=stale_hours)
+        if dry_run:
+            wakeups.append(
+                {
+                    "team": team,
+                    "action": "stale-triage-wakeup",
+                    "kind": kind,
+                    "anchor": anchor_id,
+                    "pinged": False,
+                    "dry_run": True,
+                    "prompt": prompt,
+                }
+            )
+            continue
+        if team not in team_endpoints:
+            default_ls, default_proj = "", ""
+            for s in _read_provider_sessions(bus_dir, team):
+                if s.get("ls_address"):
+                    default_ls = str(s["ls_address"]).strip()
+                    default_proj = str(s.get("project_id") or "").strip()
+                    break
+            team_endpoints[team] = (default_ls, default_proj)
+        default_ls, default_proj = team_endpoints[team]
+        res = _deliver_stale_ping(
+            bus_dir,
+            team=team,
+            target_id=f"{kind}:{anchor_id}",
+            provider="antigravity",
+            prompt=prompt,
+            conversation_id=conv_id,
+            ls_address=default_ls,
+            project_id=default_proj,
+            to_agent=str(item.get("to_agent") or ""),
+            thread_key=str(item.get("thread_key") or ""),
+            dry_run=False,
+            http_post=http_post,
+            current_ts=current_ts,
+        )
+        if res.get("pinged") or res.get("deduped"):
+            last_pings[ping_key] = current_ts
+            state_dirty = True
+        wakeups.append({"kind": kind, "anchor": anchor_id, **res})
+
+    if not dry_run and (state_dirty or state["last_sweep_ts"] == 0.0):
+        state["last_sweep_ts"] = current_ts
+        state["last_ping_ts"] = last_pings
+        _write_watchdog_state(bus_dir, state)
+
+    return {"digest": digest, "wakeups": wakeups}
+
+
 def maybe_run_stale_sweep(
     bus_dir: Path,
     team_roots: dict[str, Path],
@@ -417,15 +610,30 @@ def maybe_run_stale_sweep(
     stale_after_seconds: float = DEFAULT_STALE_SESSION_SECONDS,
     sweep_interval_seconds: float = DEFAULT_STALE_SWEEP_INTERVAL_SECONDS,
     dry_run: bool = True,
+    triage_mode: bool = False,
+    archive_conversations: bool = False,
     http_post: Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
     now: float | None = None,
 ) -> list[dict[str, Any]]:
-    """Run :func:`sweep_stale_sessions` at most once every *sweep_interval_seconds* (default 5 minutes)."""
+    """Run stale-session sweep (or 3-stage deterministic triage when *triage_mode=True*) every *sweep_interval_seconds*."""
     current_ts = time.time() if now is None else float(now)
     state = _read_watchdog_state(bus_dir)
     last_sweep = float(state.get("last_sweep_ts") or 0.0)
     if last_sweep > 0.0 and (current_ts - last_sweep) < sweep_interval_seconds:
         return []
+    if triage_mode:
+        out = run_three_stage_stale_triage(
+            bus_dir,
+            team_roots,
+            stale_after_seconds=stale_after_seconds,
+            auto_retire=True,
+            archive_conversations=archive_conversations,
+            check_prs=False,
+            dry_run=dry_run,
+            http_post=http_post,
+            now=current_ts,
+        )
+        return list(out.get("wakeups") or [])
     res = sweep_stale_sessions(
         bus_dir,
         team_roots,

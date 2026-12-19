@@ -201,7 +201,13 @@ def test_pinned_anti_spoofing_and_read_only_mode(tmp_path: Path) -> None:
 
     # Read-only mode omits all write tools and refuses write calls
     ro_tools = {t["name"] for t in coord_mcp._tool_defs(read_only=True, allow_peer_pointers=True)}
-    assert ro_tools == {"coord_inbox", "coord_wait", "coord_verify_authority", "coord_read_pointer"}
+    assert ro_tools == {
+        "coord_inbox",
+        "coord_wait",
+        "coord_verify_authority",
+        "coord_read_pointer",
+        "coord_thread_status",
+    }
 
     cfg_ro = coord_mcp.CoordServerConfig(bus_dir=bus_dir, pinned_team="team-a", read_only=True)
     with pytest.raises(ToolError, match="--read-only"):

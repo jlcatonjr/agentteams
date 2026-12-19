@@ -85,6 +85,7 @@ This reference defines the **supported public API surface** (documented modules 
 | [`surface-matrix`](surface-matrix.md) | Which agents exist on which provider, their declared tools, notes and skills parity |
 | [`doctor`](doctor.md) | `--doctor`: one read-only report on whether the project's providers agree |
 | [`orphan_fences`](orphan-fences.md) | `--prune-orphan-fences` and the `--doctor` warning for co-owner fences in `AGENTS.md` whose surface is gone |
+| [`agents_md_order`](agents-md-order.md) | `--reorder-agents-md`: the governance sections of an existing `AGENTS.md` first, within Antigravity's read limit |
 | [`ide_android_studio`](ide-android-studio.md) | `--ide android-studio`: inert Android Studio IDE overlay emitter (MCP, `.aiexclude`, and B3 fallback docs) |
 | [`ide_overlays`](ide-overlays.md) | `--ide <target>`: generalized inert multi-IDE overlay registry (`android-studio`, `positron`, `codex`, `claude`, `goose`, `grok`) |
 | [`hygiene_rules`](hygiene-rules.md) | Project code-hygiene rules in the `CH-P` namespace: merge migration and the `--doctor` id checks |
@@ -110,6 +111,7 @@ This reference defines the **supported public API surface** (documented modules 
 |--------|------|
 | [`frameworks`](frameworks.md) | Per-framework adapter classes |
 | [`man`](man.md) | Generate and validate the project man-page source |
+| [`handoff_sidecar`](handoff-sidecar.md) | `references/runtime-handoffs.json`: who emits it, interop read-back, and the notices when typed handoffs cannot be carried |
 | [`handoff_payloads`](handoff_payloads.md) | Typed handoff payload substrate for plan `.steps.csv` artifacts |
 | [`plan_steps`](plan_steps.md) | Tolerant reader for plan `.steps.csv` artifacts |
 | [`plan_header`](plan-header.md) | A short header for plans and reports (type, date, week, topic, state, outcome), written and checked by the tool |
@@ -121,6 +123,7 @@ This reference defines the **supported public API surface** (documented modules 
 | [`coord_agy_hook`](coord-agy-hook.md) | First-party Antigravity turn-boundary hook with multi-path `team_id` discovery and advisory warnings |
 | [`coord_daemon`](coord-daemon.md) | Tier B unattended Maildir wakeup daemon with grace window, loop guard, heartbeat, and `launchd` plist |
 | [`coord_dashboard`](coord-dashboard.md) | `--coord-dashboard`: loopback-only Fleet Queue Dashboard HTTP server with hardened active/last-used IDE launcher |
+| [`message_bus`](message-bus.md) | The coordination bus as a library: every optional feature is one boolean, agentic development by default |
 | [`hook_guard`](hook-guard.md) | Fail-closed Antigravity `PreToolUse` / `PostToolUse` constitutional guard shim (`R1`) |
 | [`mcp_need`](mcp-need.md) | Agent MCP-need protocol under the orchestrator-only switch: the procedure reference and the need register |
 | [`mcp_catalog`](mcp-catalog.md) | The catalogue of foundational MCP servers (`agentteams/templates/mcp/`) and its expansion into `mcp_servers` |

@@ -35,7 +35,7 @@ import time
 from pathlib import Path
 from typing import Any, TextIO
 
-from agentteams import _coord_bus, _coord_dispatch, _coord_threads, coord
+from agentteams import _coord_backend, _coord_bus, _coord_crypto, _coord_dispatch, _coord_identity, _coord_threads, coord
 from agentteams._coord_team_discovery import discover_team_id, load_team_roots_file
 from agentteams.mcp_servers._coord_tools import (
     ALLOWED_POINTER_SUBDIRS,
@@ -54,9 +54,13 @@ from agentteams.mcp_servers._coord_tools import (
     READ_ONLY_TOOLS,
     SERVER_NAME,
     _TOOL_ALLOWED_KEYS,
+    _build_thread_status,
     _check_allowed_keys,
+    _log_server_error,
     _opt_bool,
     _opt_str,
+    _read_peer_pointer_impl,
+    _read_session_conversation_id,
     _tool_defs,
 )
 from agentteams.mcp_servers._stdio import ToolError, serve
@@ -196,6 +200,14 @@ def _ensure_bus_safe(bus_dir: Path, team: str, *, read_only: bool = False) -> di
     return dirs
 
 
+def _backend(cfg: CoordServerConfig, team: str) -> Any:
+    """Return the selected storage backend bound to *team* (C1: its sender is *team*)."""
+    try:
+        return _coord_backend.get_backend(cfg.bus_dir, team)
+    except (ValueError, PermissionError) as exc:  # PermissionError: C8 refuses dual under exclusive
+        raise ToolError(str(exc)) from None
+
+
 def _read_envelope(path: Path) -> dict[str, Any]:
     raw = _read_regular_nofollow(path, max_bytes=MAX_ENVELOPE_BYTES)
     try:
@@ -258,10 +270,10 @@ def _validate_pointer_args(artifact_path: Any, artifact_sha256: Any) -> tuple[st
     return ap, ah
 
 
-def _verify_authority(envelope: dict[str, Any], root: Path | None) -> dict[str, Any]:
+def _verify_authority(envelope: dict[str, Any], root: Path | None, *, encryption_mode: str = "off") -> dict[str, Any]:
     if root is not None:
         try:
-            res = _coord_dispatch.verify_handoff_authority(envelope, root)
+            res = _coord_dispatch.verify_handoff_authority(envelope, root, encryption_mode=encryption_mode)
             if isinstance(res, dict) and res.get("authorized") is True:
                 return res
             if isinstance(res, dict):
@@ -302,16 +314,9 @@ class CoordServerConfig:
     """Immutable launch-time policy for an ``agentteams-coord`` MCP server instance."""
 
     __slots__ = (
-        "bus_dir",
-        "pinned_team",
-        "multi_team",
-        "allowed_teams",
-        "team_roots",
-        "read_only",
-        "exclusive_profile",
-        "allow_peer_pointers",
-        "peer_base_dir",
-        "home_dir",
+        "bus_dir", "pinned_team", "pinned_agent", "instance_id", "multi_team", "allowed_teams",
+        "team_roots", "read_only", "exclusive_profile", "allow_peer_pointers", "peer_base_dir",
+        "home_dir", "encryption_mode", "_instance_id_explicit",
     )
 
     def __init__(
@@ -319,6 +324,8 @@ class CoordServerConfig:
         *,
         bus_dir: Path | None = None,
         pinned_team: str | None = None,
+        pinned_agent: str | None = None,
+        instance_id: str | None = None,
         multi_team: bool = False,
         allowed_teams: frozenset[str] | None = None,
         team_roots: dict[str, Path] | None = None,
@@ -327,12 +334,22 @@ class CoordServerConfig:
         allow_peer_pointers: bool = False,
         peer_base_dir: Path | None = None,
         home_dir: Path | None = None,
+        encryption_mode: str | None = None,
     ) -> None:
         if pinned_team and multi_team:
             raise ToolError("--team and --multi-team are mutually exclusive")
         self.home_dir = (home_dir or Path.home()).expanduser()
         self.bus_dir = (bus_dir or (self.home_dir / ".agentteams" / "bus")).expanduser()
         self.pinned_team = _validate_slug(pinned_team, "team") if pinned_team else None
+        unminted = _coord_identity.resolve_agent_identity(
+            pinned_agent=pinned_agent, instance_id=instance_id, mint_instance=False
+        )
+        ident = _coord_identity.resolve_agent_identity(
+            pinned_agent=pinned_agent, instance_id=instance_id, mint_instance=True
+        )
+        self.pinned_agent = ident.role or None
+        self.instance_id = ident.instance_id
+        self._instance_id_explicit = bool(unminted.instance_id)
         self.multi_team = bool(multi_team)
         self.team_roots: dict[str, Path] = dict(team_roots) if team_roots else {}
         if allowed_teams is not None:
@@ -345,6 +362,20 @@ class CoordServerConfig:
         self.exclusive_profile = bool(exclusive_profile)
         self.allow_peer_pointers = bool(allow_peer_pointers)
         self.peer_base_dir = (peer_base_dir or (self.home_dir / "githubrepositories")).expanduser()
+        try:
+            self.encryption_mode = _coord_crypto.resolve_encryption_mode(encryption_mode, default="off")
+        except ValueError as exc:
+            raise ToolError(str(exc)) from None
+
+
+def _resolve_session_conversation_id(cfg: CoordServerConfig, team: str) -> str:
+    return _read_session_conversation_id(cfg.bus_dir, team, _read_regular_nofollow)
+
+
+def _resolve_sender_instance(cfg: CoordServerConfig, team: str) -> str:
+    if cfg._instance_id_explicit:
+        return cfg.instance_id
+    return _resolve_session_conversation_id(cfg, team) or cfg.instance_id
 
 
 def _resolve_team(arguments: dict[str, Any], cfg: CoordServerConfig, root: Path | None, field: str = "team") -> str:
@@ -394,82 +425,11 @@ def _sanitize_envelope_for_client(env: dict[str, Any], auth: dict[str, Any]) -> 
     return out
 
 
-def _read_peer_pointer(
-    artifact_path: Any,
-    expected_sha256: Any,
-    cfg: CoordServerConfig,
-) -> dict[str, Any]:
-    if not cfg.allow_peer_pointers:
-        raise ToolError("coord_read_pointer is disabled (launch with --allow-peer-pointers to enable)")
-    ap, ah = _validate_pointer_args(artifact_path, expected_sha256)
-
-    # 1. Lexical confinement BEFORE touching the filesystem (eliminates existence/symlink oracle)
-    home_abs = os.path.abspath(str(cfg.home_dir))
-    base_abs = os.path.abspath(str(cfg.peer_base_dir))
-    rel_parts = tuple(ap[2:].split("/"))
-    candidate_abs = os.path.normpath(os.path.join(home_abs, *rel_parts))
-    try:
-        rel_to_base_str = os.path.relpath(candidate_abs, base_abs)
-    except ValueError:
-        raise ToolError("pointer path is outside allowed peer_base_dir; refusing") from None
-    if rel_to_base_str in (".", "..") or rel_to_base_str.startswith(".." + os.sep) or os.path.isabs(rel_to_base_str):
-        raise ToolError("pointer path is outside allowed peer_base_dir; refusing")
-
-    base_rel_parts = tuple(rel_to_base_str.split(os.sep))
-    if len(base_rel_parts) < 4:
-        raise ToolError("pointer path must live inside <repo>/references/(cross-orchestrator-requests|handoffs)/")
-    # Support both <repo>/references/... (depth 1) and <org>/<repo>/references/... (depth 2)
-    candidates_posix = ["/".join(base_rel_parts[1:])]
-    if len(base_rel_parts) >= 5:
-        candidates_posix.append("/".join(base_rel_parts[2:]))
-    if not any(
-        rel_posix.startswith(prefix)
-        for rel_posix in candidates_posix
-        for prefix in ALLOWED_POINTER_SUBDIRS
-    ):
-        raise ToolError("pointer path is outside allowlisted handoff subdirectories; refusing")
-
-    # 2. TOCTOU-safe dir_fd traversal with O_DIRECTORY | O_NOFOLLOW at every component
-    dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
-    leaf_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        cur_fd = os.open(base_abs, dir_flags)
-    except OSError:
-        raise ToolError("peer_base_dir cannot be opened safely") from None
-    try:
-        for seg in base_rel_parts[:-1]:
-            try:
-                next_fd = os.open(seg, dir_flags, dir_fd=cur_fd)
-            except OSError:
-                raise ToolError("pointer artifact unavailable or symlinked") from None
-            os.close(cur_fd)
-            cur_fd = next_fd
-        try:
-            leaf_fd = os.open(base_rel_parts[-1], leaf_flags, dir_fd=cur_fd)
-        except OSError:
-            raise ToolError("pointer artifact unavailable or symlinked") from None
-        try:
-            raw = _read_fd_bounded(leaf_fd, "pointer artifact", max_bytes=MAX_POINTER_BYTES)
-        finally:
-            os.close(leaf_fd)
-    finally:
-        os.close(cur_fd)
-
-    actual_sha = hashlib.sha256(raw).hexdigest()
-    if actual_sha != ah:
-        raise ToolError("SHA-256 mismatch on pointer artifact; refusing to return content")
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        raise ToolError("pointer artifact is not valid UTF-8 text") from None
-
-    return {
-        "artifact_path": ap,
-        "sha256": actual_sha,
-        "bytes": len(raw),
-        "content_authority": "tier-6-inert",
-        "content": text,
-    }
+def _read_peer_pointer(artifact_path: Any, expected_sha256: Any, cfg: CoordServerConfig) -> dict[str, Any]:
+    return _read_peer_pointer_impl(
+        artifact_path, expected_sha256, cfg,
+        validate_pointer_args=_validate_pointer_args, read_fd_bounded=_read_fd_bounded,
+    )
 
 
 def dispatch_tool(
@@ -504,49 +464,40 @@ def _dispatch_inner(
     if name == "coord_inbox":
         team = _resolve_team(arguments, cfg, root, "team")
         raw_agent = arguments.get("agent")
-        agent_filter = _validate_slug(raw_agent, "agent") if raw_agent is not None else None
+        agent_filter = _validate_slug(raw_agent, "agent") if raw_agent is not None else cfg.pinned_agent
         include_local = _opt_bool(arguments, "include_local", False)
         do_verify = _opt_bool(arguments, "verify_authority", False)
         team_root = _root_for_team(root, cfg, team)
-        dirs = _ensure_bus_safe(cfg.bus_dir, team, read_only=cfg.read_only)
+        _ensure_bus_safe(cfg.bus_dir, team, read_only=cfg.read_only)
         items: list[dict[str, Any]] = []
-        skipped_invalid = 0
-        if dirs["new"].is_dir():
-            for msg_path in sorted(dirs["new"].glob("*.json")):
-                if msg_path.is_symlink():
-                    continue
-                try:
-                    env = _read_envelope(msg_path)
-                except ToolError:
-                    skipped_invalid += 1
-                    continue
-                to_agent = str(env.get("to_agent") or "").strip()
-                if agent_filter is not None and to_agent and to_agent != agent_filter:
-                    continue
-                from_agent = str(env.get("from_agent") or "").strip()
-                auth = _verify_authority(env, team_root) if do_verify else {
-                    "authority_tier": "tier-6-inert",
-                    "authorized": False,
-                    "directive_id": str(env.get("directive_id") or ""),
-                    "reason": "unverified inbox preview (Tier-6 inert data)",
+        for msg_path, env in _backend(cfg, team).read_bucket("new", _read_envelope, (ToolError,)):
+            to_agent = str(env.get("to_agent") or "").strip()
+            if agent_filter is not None and to_agent and to_agent != agent_filter:
+                continue
+            from_agent = str(env.get("from_agent") or "").strip()
+            auth = _verify_authority(env, team_root, encryption_mode=cfg.encryption_mode) if do_verify else {
+                "authority_tier": "tier-6-inert",
+                "authorized": False,
+                "directive_id": str(env.get("directive_id") or ""),
+                "reason": "unverified inbox preview (Tier-6 inert data)",
+            }
+            items.append(
+                {
+                    "source": "bus",
+                    "id": str(env.get("id") or msg_path.stem),
+                    "from": str(env.get("from") or ""),
+                    "to": str(env.get("to") or team),
+                    "ts": str(env.get("ts") or ""),
+                    "status": str(env.get("status") or "open"),
+                    "subject": str(env.get("subject") or ""),
+                    "handoff_id": str(env.get("handoff_id") or ""),
+                    "content_authority": auth["authority_tier"],
+                    **({"to_agent": to_agent} if to_agent else {}),
+                    **({"from_agent": from_agent} if from_agent else {}),
+                    **({k: env[k] for k in ("correlation_id", "in_reply_to", "message_type", "priority", "expires_at", "not_before") if env.get(k)}),
+                    **({"authority": auth} if do_verify else {}),
                 }
-                items.append(
-                    {
-                        "source": "bus",
-                        "id": str(env.get("id") or msg_path.stem),
-                        "from": str(env.get("from") or ""),
-                        "to": str(env.get("to") or team),
-                        "ts": str(env.get("ts") or ""),
-                        "status": str(env.get("status") or "open"),
-                        "subject": str(env.get("subject") or ""),
-                        "handoff_id": str(env.get("handoff_id") or ""),
-                        "content_authority": auth["authority_tier"],
-                        **({"to_agent": to_agent} if to_agent else {}),
-                        **({"from_agent": from_agent} if from_agent else {}),
-                        **({k: env[k] for k in ("correlation_id", "in_reply_to", "message_type", "priority", "expires_at", "not_before") if env.get(k)}),
-                        **({"authority": auth} if do_verify else {}),
-                    }
-                )
+            )
         if include_local and team_root is not None:
             coord_dir = _check_no_symlinks_under(team_root, ("references", "cross-orchestrator-requests"))
             if coord_dir.is_dir():
@@ -566,6 +517,8 @@ def _dispatch_inner(
                     )
         return {
             "team": team,
+            "agent": agent_filter or _coord_identity.DEFAULT_AGENT_ROLE,
+            "instance_id": cfg.instance_id,
             "mode": "multi-team" if cfg.multi_team else "pinned",
             "count": len(items),
             "content_authority": "tier-6-inert",
@@ -577,8 +530,22 @@ def _dispatch_inner(
         recipient = _validate_slug(arguments.get("recipient"), "recipient")
         raw_to_agent = arguments.get("to_agent")
         raw_from_agent = arguments.get("from_agent")
+        raw_to_instance = arguments.get("to_instance")
         to_agent = _validate_slug(raw_to_agent, "to_agent") if raw_to_agent is not None else ""
-        from_agent = _validate_slug(raw_from_agent, "from_agent") if raw_from_agent is not None else ""
+        from_agent = (
+            _validate_slug(raw_from_agent, "from_agent")
+            if raw_from_agent is not None
+            else (cfg.pinned_agent or _coord_identity.DEFAULT_AGENT_ROLE)
+        )
+        try:
+            to_instance = (
+                _coord_identity.validate_instance_id(str(raw_to_instance), "to_instance")
+                if raw_to_instance is not None and str(raw_to_instance).strip()
+                else ""
+            )
+        except ValueError as exc:
+            raise ToolError(str(exc)) from None
+        sender_instance = _resolve_sender_instance(cfg, sender)
         if cfg.allowed_teams is not None and recipient not in cfg.allowed_teams:
             raise ToolError(f"recipient {recipient!r} is outside --allowed-teams")
         subject = arguments.get("subject")
@@ -591,6 +558,8 @@ def _dispatch_inner(
         handoff_id = _opt_str(arguments, "handoff_id", max_len=MAX_META_STR_CHARS)
         directive_id = _opt_str(arguments, "directive_id", max_len=MAX_META_STR_CHARS)
         idempotency_key = _opt_str(arguments, "idempotency_key", max_len=MAX_META_STR_CHARS)
+        if idempotency_key.strip().startswith(_coord_bus.ACK_REPLY_KEY_PREFIX):
+            raise ToolError("idempotency_key prefix 'ack-reply:' is reserved for automatic ack replies")
         correlation_id = _opt_str(arguments, "correlation_id", max_len=121)
         in_reply_to = _opt_str(arguments, "in_reply_to", max_len=121)
         message_type = _opt_str(arguments, "message_type", max_len=32)
@@ -602,10 +571,8 @@ def _dispatch_inner(
         _ensure_bus_safe(cfg.bus_dir, recipient)
         artifacts = [{"path": ap, "sha256": ah}] if (ap and ah) else None
         try:
-            enqueued_path = _coord_bus.enqueue_message(
-                cfg.bus_dir,
+            env = _backend(cfg, sender).enqueue(  # C1: the sender is the bound team
                 recipient=recipient,
-                sender=sender,
                 subject=subject.strip(),
                 body=body.strip(),
                 handoff_id=handoff_id,
@@ -615,22 +582,38 @@ def _dispatch_inner(
                 artifacts=artifacts,
                 to_agent=to_agent,
                 from_agent=from_agent,
+                to_instance=to_instance,
+                from_instance=sender_instance,
                 in_reply_to=in_reply_to,
                 correlation_id=correlation_id,
                 message_type=message_type,
                 priority=priority,
                 expires_at=expires_at,
+                encryption=_coord_crypto.encryption_config_for_mode(cfg.encryption_mode, encrypt_bus=True),
             )
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, RuntimeError) as exc:
             raise ToolError(str(exc)) from None
-        env = _read_envelope(enqueued_path)
+        tkey = _coord_threads.resolve_thread_key(env)
+        if tkey:
+            try:
+                _coord_threads.register_thread_session(
+                    cfg.bus_dir, team=sender, thread_key=tkey,
+                    conversation_id=_resolve_session_conversation_id(cfg, sender) or (
+                        sender_instance if cfg._instance_id_explicit else ""
+                    ),
+                    to_agent=from_agent, initial_msg_id=str(env["id"]),
+                )
+            except (OSError, ValueError) as exc:
+                _log_server_error(cfg.bus_dir, f"thread registration skipped for {sender}/{tkey}: {exc}")
         return {
             "enqueued": True,
-            "id": str(env.get("id") or enqueued_path.stem),
+            "id": str(env["id"]),
             "from": sender,
             "to": recipient,
             **({"to_agent": to_agent} if to_agent else {}),
             **({"from_agent": from_agent} if from_agent else {}),
+            **({"to_instance": to_instance} if to_instance else {}),
+            "from_instance": sender_instance,
             "status": status,
             "handoff_id": handoff_id,
             **({k: env[k] for k in ("correlation_id", "in_reply_to", "message_type", "priority", "expires_at") if env.get(k)}),
@@ -641,7 +624,7 @@ def _dispatch_inner(
     if name == "coord_claim":
         team = _resolve_team(arguments, cfg, root, "team")
         raw_agent = arguments.get("agent")
-        agent_filter = _validate_slug(raw_agent, "agent") if raw_agent is not None else None
+        agent_filter = _validate_slug(raw_agent, "agent") if raw_agent is not None else cfg.pinned_agent
         lease_seconds = arguments.get("lease_seconds", 300)
         if not isinstance(lease_seconds, int) or isinstance(lease_seconds, bool):
             raise ToolError("lease_seconds must be an integer")
@@ -649,17 +632,23 @@ def _dispatch_inner(
             raise ToolError(f"lease_seconds must be between {MIN_LEASE_SECONDS} and {MAX_LEASE_SECONDS}")
         _ensure_bus_safe(cfg.bus_dir, team)
         try:
-            claimed = _coord_bus.claim_message(
-                cfg.bus_dir, team=team, lease_seconds=lease_seconds, agent=agent_filter
+            claimed = _backend(cfg, team).claim(
+                lease_seconds=lease_seconds, agent=agent_filter,
+                claimed_by_agent=agent_filter or _coord_identity.DEFAULT_AGENT_ROLE,
+                instance_id=cfg.instance_id,
             )
         except (OSError, ValueError) as exc:
             raise ToolError(str(exc)) from None
+        active_agent = agent_filter or _coord_identity.DEFAULT_AGENT_ROLE
         if claimed is None:
-            return {"claimed": False, "team": team, "message": None}
-        auth = _verify_authority(claimed, _root_for_team(root, cfg, team))
+            return {"claimed": False, "team": team, "agent": active_agent, "instance_id": cfg.instance_id, "message": None}
+        try:
+            claimed = _coord_crypto.decrypt_claimed_if_needed(claimed, team=team, mode=cfg.encryption_mode)
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise ToolError(str(exc)) from None
+        auth = _verify_authority(claimed, _root_for_team(root, cfg, team), encryption_mode=cfg.encryption_mode)
         return {
-            "claimed": True,
-            "team": team,
+            "claimed": True, "team": team, "agent": active_agent, "instance_id": cfg.instance_id,
             "message": _sanitize_envelope_for_client(claimed, auth),
         }
 
@@ -667,9 +656,13 @@ def _dispatch_inner(
         team = _resolve_team(arguments, cfg, root, "team")
         msg_id = _validate_msg_id(arguments.get("msg_id"))
         extend_seconds = arguments.get("extend_seconds", 300)
+        force = _opt_bool(arguments, "force", False)
         _ensure_bus_safe(cfg.bus_dir, team)
         try:
-            return _coord_bus.renew_lease(cfg.bus_dir, team=team, msg_id=msg_id, extend_seconds=extend_seconds)
+            return _backend(cfg, team).renew(
+                msg_id=msg_id, extend_seconds=extend_seconds,
+                agent=cfg.pinned_agent or _coord_identity.DEFAULT_AGENT_ROLE, instance_id=cfg.instance_id, force=force,
+            )
         except (FileNotFoundError, OSError, ValueError) as exc:
             raise ToolError(str(exc)) from None
 
@@ -679,15 +672,12 @@ def _dispatch_inner(
         reason = _opt_str(arguments, "reason", max_len=_coord_bus.MAX_NACK_REASON_CHARS)
         retry_after_seconds = arguments.get("retry_after_seconds", 0)
         permanent = _opt_bool(arguments, "permanent", False)
+        force = _opt_bool(arguments, "force", False)
         _ensure_bus_safe(cfg.bus_dir, team)
         try:
-            return _coord_bus.nack_message(
-                cfg.bus_dir,
-                team=team,
-                msg_id=msg_id,
-                reason=reason,
-                retry_after_seconds=retry_after_seconds,
-                permanent=permanent,
+            return _backend(cfg, team).nack(
+                msg_id=msg_id, reason=reason, retry_after_seconds=retry_after_seconds, permanent=permanent,
+                agent=cfg.pinned_agent or _coord_identity.DEFAULT_AGENT_ROLE, instance_id=cfg.instance_id, force=force,
             )
         except (FileNotFoundError, OSError, ValueError) as exc:
             raise ToolError(str(exc)) from None
@@ -701,17 +691,19 @@ def _dispatch_inner(
         if write_receipt and team_root is None:
             raise ToolError("write_receipt requires a matching workspace --root for this team")
 
-        dirs = _ensure_bus_safe(cfg.bus_dir, team)
-        cur_path = dirs["cur"] / f"{msg_id}.json"
-        if cur_path.is_symlink():
-            raise ToolError(f"refusing symlinked claimed message {msg_id!r}")
-        if not cur_path.is_file():
+        _ensure_bus_safe(cfg.bus_dir, team)
+        backend = _backend(cfg, team)
+        try:
+            payload = backend.get(msg_id, "cur")
+        except ValueError:
+            raise ToolError(f"refusing symlinked claimed message {msg_id!r}") from None
+        if payload is None:
             raise ToolError(f"claimed message {msg_id!r} not found in cur/")
-
-        payload = _read_envelope(cur_path)
         notify_sender: bool | None = _opt_bool(arguments, "notify_sender") if "notify_sender" in arguments else None
         reply_body = _opt_str(arguments, "reply_body", max_len=MAX_BODY_CHARS)
-        _assert_opsec(reply_body)
+        ap, ah = _validate_pointer_args(arguments.get("artifact_path"), arguments.get("artifact_sha256"))
+        _assert_opsec(reply_body, ap)
+        reply_artifacts = [{"path": ap, "sha256": ah}] if (ap and ah) else None
         reply_refused = ""
         reply_to, _skip = _coord_bus._plan_ack_reply(payload, team=team, outcome=outcome, notify_sender=notify_sender)
         if reply_to:
@@ -719,7 +711,10 @@ def _dispatch_inner(
                 # The allowlist bounds every Maildir this server writes to, replies included.
                 notify_sender, reply_refused = False, "sender is outside --allowed-teams"
             else:
-                _ensure_bus_safe(cfg.bus_dir, reply_to)
+                try:
+                    _ensure_bus_safe(cfg.bus_dir, reply_to)
+                except (OSError, ValueError, ToolError) as exc:  # an unusable mailbox must not block the ack
+                    notify_sender, reply_refused = False, _coord_bus.ack_reply_failure(exc)
         receipt_dir: Path | None = None
         if write_receipt and team_root is not None:
             receipt_dir = _check_no_symlinks_under(team_root, ("references", "cross-orchestrator-requests"))
@@ -727,14 +722,12 @@ def _dispatch_inner(
             _assert_opsec(str(payload.get("subject") or ""), str(payload.get("body") or ""))
 
         try:
-            res = _coord_bus.ack_message(
-                cfg.bus_dir,
-                team=team,
-                msg_id=msg_id,
-                receipt_dir=receipt_dir,
-                outcome=outcome,
-                notify_sender=notify_sender,
-                reply_body=reply_body,
+            res = backend.ack(
+                msg_id=msg_id, receipt_dir=receipt_dir, outcome=outcome,
+                notify_sender=notify_sender, reply_body=reply_body,
+                reply_artifacts=reply_artifacts,
+                agent=cfg.pinned_agent or _coord_identity.DEFAULT_AGENT_ROLE, instance_id=cfg.instance_id,
+                force=_opt_bool(arguments, "force", False),
             )
         except (OSError, ValueError) as exc:
             raise ToolError(str(exc)) from None
@@ -761,7 +754,7 @@ def _dispatch_inner(
             raise ToolError("max_attempts must be an integer from 1 to 10")
         _ensure_bus_safe(cfg.bus_dir, team)
         try:
-            return _coord_bus.reclaim_expired(cfg.bus_dir, team=team, max_attempts=max_attempts)
+            return _backend(cfg, team).reclaim(max_attempts=max_attempts)
         except (OSError, ValueError) as exc:
             raise ToolError(str(exc)) from None
 
@@ -776,20 +769,23 @@ def _dispatch_inner(
             raise ToolError(f"timeout_seconds must be a number in [0.1, {MAX_WAIT_SECONDS}]")
         if isinstance(poll_s, bool) or not isinstance(poll_s, (int, float)) or not (MIN_POLL_INTERVAL <= poll_s <= MAX_POLL_INTERVAL):
             raise ToolError(f"poll_interval must be a number in [{MIN_POLL_INTERVAL}, {MAX_POLL_INTERVAL}]")
-        dirs = _ensure_bus_safe(cfg.bus_dir, team, read_only=cfg.read_only)
+        _ensure_bus_safe(cfg.bus_dir, team, read_only=cfg.read_only)
         if corr_filter and not cfg.read_only:
-            _coord_threads.touch_thread_heartbeat(cfg.bus_dir, team=team, thread_key=corr_filter)
+            _coord_threads.touch_thread_heartbeat(
+                cfg.bus_dir, team=team, thread_key=corr_filter,
+                conversation_id=_resolve_session_conversation_id(cfg, team),
+            )
         deadline = time.monotonic() + float(timeout_s)
         while True:
-            matching = _coord_threads.find_eligible_new_messages(
-                dirs["new"], _read_envelope, correlation_id=corr_filter, error_types=(ToolError, OSError, ValueError)
+            matching = _backend(cfg, team).eligible_paths(
+                correlation_id=corr_filter, read_envelope=_read_envelope, error_types=(ToolError, OSError, ValueError)
             )
             if matching:
                 return {
                     "changed": True,
                     "team": team,
                     "count": len(matching),
-                    "oldest_id": matching[0].stem,
+                    "oldest_id": matching[0][0].stem,
                     **({"correlation_id": corr_filter} if corr_filter else {}),
                     "content_authority": "tier-6-inert",
                 }
@@ -808,15 +804,37 @@ def _dispatch_inner(
         bucket = arguments.get("bucket", "cur")
         if bucket not in ("new", "cur", "done"):
             raise ToolError("bucket must be one of: new, cur, done")
-        dirs = _ensure_bus_safe(cfg.bus_dir, team, read_only=cfg.read_only)
-        msg_path = dirs[bucket] / f"{msg_id}.json"
-        if not msg_path.is_file() or msg_path.is_symlink():
+        _ensure_bus_safe(cfg.bus_dir, team, read_only=cfg.read_only)
+        try:
+            env = _backend(cfg, team).get(msg_id, bucket)
+        except ValueError:
+            env = None
+        if env is None:
             raise ToolError(f"message {msg_id!r} not found in {bucket}/")
-        env = _read_envelope(msg_path)
-        return _verify_authority(env, _root_for_team(root, cfg, team))
+        return _verify_authority(env, _root_for_team(root, cfg, team), encryption_mode=cfg.encryption_mode)
 
     if name == "coord_read_pointer":
         return _read_peer_pointer(arguments.get("artifact_path"), arguments.get("expected_sha256"), cfg)
+
+    if name == "coord_thread_status":
+        team = _resolve_team(arguments, cfg, root, "team")
+        corr_filter = _opt_str(arguments, "correlation_id", max_len=121)
+        msg_filter = _opt_str(arguments, "msg_id", max_len=121)
+        if not corr_filter and not msg_filter:
+            raise ToolError("coord_thread_status requires at least one of correlation_id or msg_id")
+        if corr_filter:
+            _validate_msg_id(corr_filter)
+        if msg_filter:
+            _validate_msg_id(msg_filter)
+        _ensure_bus_safe(cfg.bus_dir, team, read_only=True)
+        return _build_thread_status(
+            cfg.bus_dir,
+            _backend(cfg, team),
+            team=team,
+            corr_filter=corr_filter,
+            msg_filter=msg_filter,
+            read_envelope=_read_envelope,
+        )
 
     raise ToolError(f"unknown tool {name!r}")
 
@@ -848,13 +866,15 @@ def _config_from_env(*, force_read_only: bool = False) -> CoordServerConfig:
     return CoordServerConfig(
         bus_dir=Path(bus_env).expanduser() if bus_env else None,
         pinned_team=team_env if team_env else None,
+        pinned_agent=os.environ.get("AGENTTEAMS_AGENT_ID") or None,
         multi_team=os.environ.get("AGENTTEAMS_COORD_MULTI_TEAM") == "1",
         allowed_teams=_parse_allowed_teams(allowed_env),
         team_roots=_load_team_roots(Path(roots_env)) if roots_env else None,
         read_only=force_read_only or os.environ.get("AGENTTEAMS_COORD_READ_ONLY") == "1",
-        exclusive_profile=os.environ.get("AGENTTEAMS_COORD_EXCLUSIVE") == "1",
+        exclusive_profile=_coord_backend.is_exclusive_profile(),
         allow_peer_pointers=os.environ.get("AGENTTEAMS_COORD_ALLOW_POINTERS", "0") == "1",
         peer_base_dir=Path(peer_base_env).expanduser() if peer_base_env else None,
+        encryption_mode=os.environ.get(_coord_crypto.ENCRYPTION_MODE_ENV),
     )
 
 
@@ -882,37 +902,18 @@ def serve_stdio(
     tools = _tool_defs(read_only=cfg.read_only, allow_peer_pointers=cfg.allow_peer_pointers)
     effective_root = root if root is not None else Path.cwd()
 
+    def _sync_runtime(*, force: bool = False) -> None:
+        from agentteams import _coord_runtime
+        try:
+            fn = _coord_runtime.publish_agy_runtime if force else _coord_runtime.maybe_refresh_agy_runtime
+            fn(cfg.bus_dir or (Path.home() / ".agentteams" / "bus"), source="mcp-coord")
+        except (OSError, ValueError) as exc:
+            _log_server_error(cfg.bus_dir, f"agy runtime publish skipped: {exc}")
     def _handler(tool_name: str, args: dict[str, Any], _root: Path) -> Any:
+        _sync_runtime()
         return dispatch_tool(tool_name, args, root, cfg)
-
+    _sync_runtime(force=True)
     return serve(server_name, tools, _handler, effective_root, stdin=stdin, stdout=stdout)
-
-
-def _log_server_error(bus_dir: Path | None, message: str) -> None:
-    """Append a timestamped error line to ``0o600`` ``O_NOFOLLOW`` ``mcp-server.err.log`` (SH-3)."""
-    target_dir = (bus_dir or (Path.home() / ".agentteams" / "bus")).expanduser()
-    if target_dir.is_symlink():
-        return
-    try:
-        target_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    except OSError:
-        return
-    log_path = target_dir / "mcp-server.err.log"
-    if log_path.is_symlink():
-        return
-    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
-    ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    line = f"[{ts}] [{SERVER_NAME}] {message}\n".encode("utf-8", errors="replace")
-    try:
-        fd = os.open(str(log_path), flags, 0o600)
-    except OSError:
-        return
-    try:
-        if os.name == "posix":
-            os.fchmod(fd, 0o600)
-        os.write(fd, line)
-    finally:
-        os.close(fd)
 
 
 def run_mcp_server(root: Path, *, read_only: bool = False) -> int:
@@ -938,27 +939,24 @@ def main(argv: list[str] | None = None) -> int:
     mode_grp = ap.add_mutually_exclusive_group()
     mode_grp.add_argument("--team", default=None, help="Pin sender & consumer team_id (recommended anti-spoofing mode)")
     mode_grp.add_argument("--multi-team", action="store_true", help="Allow multi-team calls (for global Antigravity mcp_config.json)")
+    ap.add_argument("--agent", default=None, help="Pin default agent role slug (or AGENTTEAMS_AGENT_ID env)")
     ap.add_argument("--allowed-teams", default=None, help="Optional comma-separated allowlist of team slugs in --multi-team mode")
     ap.add_argument("--team-roots-file", type=Path, default=None, help="Path to 0o600 teams.json mapping team_id -> canonical workspace root")
     ap.add_argument("--read-only", action="store_true", help="Expose only read-only inbox/wait/verify/pointer tools")
     ap.add_argument("--allow-peer-pointers", action="store_true", help="Enable SHA-256-pinned coord_read_pointer tool")
     ap.add_argument("--peer-base-dir", type=Path, default=None, help="Allowed base dir for peer pointers (default ~/githubrepositories)")
     ap.add_argument("--home-dir", type=Path, default=None, help="Home dir for '~/' pointer expansion (default Path.home())")
+    ap.add_argument("--encryption-mode", default=None, help="Encryption mode (off|optional|required; default AGENTTEAMS_COORD_ENCRYPTION or off)")
     args = ap.parse_args(argv)
 
     try:
         allowed = _parse_allowed_teams(args.allowed_teams)
         team_roots = _load_team_roots(args.team_roots_file)
         cfg = CoordServerConfig(
-            bus_dir=args.bus_dir,
-            pinned_team=args.team,
-            multi_team=args.multi_team,
-            allowed_teams=allowed,
-            team_roots=team_roots,
-            read_only=args.read_only,
-            allow_peer_pointers=args.allow_peer_pointers,
-            peer_base_dir=args.peer_base_dir,
-            home_dir=args.home_dir,
+            bus_dir=args.bus_dir, pinned_team=args.team, pinned_agent=args.agent, multi_team=args.multi_team,
+            allowed_teams=allowed, team_roots=team_roots, read_only=args.read_only,
+            allow_peer_pointers=args.allow_peer_pointers, peer_base_dir=args.peer_base_dir,
+            home_dir=args.home_dir, encryption_mode=args.encryption_mode,
         )
     except ToolError as exc:
         _log_server_error(args.bus_dir, f"configuration error: {exc}")

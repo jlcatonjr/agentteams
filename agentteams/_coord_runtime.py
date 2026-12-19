@@ -1,0 +1,386 @@
+"""Host-wide Antigravity runtime endpoint and team project anchoring for ``agentteams-coord``.
+
+Provides atomic ``0o600`` ``O_NOFOLLOW`` persistence and resolution for:
+- ``<bus_dir>/.agy-runtime.json``: host-wide Antigravity Language Server address and CSRF token.
+- ``<bus_dir>/team-projects.json``: durable mapping from canonical team slug to ``project_id``.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import time
+from pathlib import Path
+from typing import Any
+
+_LOG = logging.getLogger(__name__)
+
+AGY_RUNTIME_FILENAME = ".agy-runtime.json"
+TEAM_PROJECTS_FILENAME = "team-projects.json"
+DEFAULT_RUNTIME_MAX_AGE_SECONDS = 86400.0
+DEFAULT_RUNTIME_REFRESH_INTERVAL_SECONDS = 300.0
+_MAX_JSON_BYTES = 64 * 1024
+
+__all__ = [
+    "AGY_RUNTIME_FILENAME",
+    "TEAM_PROJECTS_FILENAME",
+    "DEFAULT_RUNTIME_MAX_AGE_SECONDS",
+    "DEFAULT_RUNTIME_REFRESH_INTERVAL_SECONDS",
+    "publish_agy_runtime",
+    "maybe_refresh_agy_runtime",
+    "read_agy_runtime",
+    "record_team_project",
+    "read_team_project",
+    "resolve_wakeup_endpoint",
+]
+
+
+def _read_json_nofollow(bus_dir: Path, target: Path) -> dict[str, Any] | None:
+    """Safely read a bounded (<= 64 KiB) JSON object without following symlinks."""
+    if bus_dir.is_symlink() or target.is_symlink() or not target.is_file():
+        return None
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(target), flags)
+        try:
+            raw = os.read(fd, _MAX_JSON_BYTES + 1)
+        finally:
+            os.close(fd)
+    except OSError:
+        return None
+    if len(raw) > _MAX_JSON_BYTES:
+        return None
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _assert_no_symlinks(bus_dir: Path, target: Path) -> None:
+    if bus_dir.is_symlink():
+        raise ValueError(f"refusing symlink: {bus_dir}")
+    if target.is_symlink():
+        raise ValueError(f"refusing symlink: {target}")
+
+
+def _write_json_atomic_0600(bus_dir: Path, target: Path, payload: dict[str, Any]) -> Path:
+    """Atomically write *payload* as ``0o600`` JSON, rejecting symlinks on *bus_dir* and *target*."""
+    _assert_no_symlinks(bus_dir, target)
+    bus_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if target.is_symlink():
+        raise ValueError(f"refusing symlink: {target}")
+
+    tmp = target.with_name(f".{target.name}.tmp.{os.getpid()}.{time.time_ns()}")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    encoded = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    fd = os.open(str(tmp), flags, 0o600)
+    try:
+        try:
+            view = memoryview(encoded)
+            written = 0
+            while written < len(encoded):
+                written += os.write(fd, view[written:])
+        finally:
+            os.close(fd)
+        if os.name == "posix":
+            os.chmod(tmp, 0o600)
+        os.replace(str(tmp), str(target))
+    except OSError:
+        try:
+            os.unlink(str(tmp))
+        except OSError as exc:
+            _LOG.debug("cleanup temp runtime file failed for %s: %s", tmp.name, exc)
+        raise
+    return target
+
+
+def publish_agy_runtime(
+    bus_dir: Path,
+    *,
+    ls_address: str | None = None,
+    csrf_token: str | None = None,
+    source: str = "",
+    now: float | None = None,
+) -> Path | None:
+    """Publish host-wide Antigravity LS runtime endpoint to ``<bus_dir>/.agy-runtime.json``.
+
+    Preserves a previously stored ``csrf_token`` only when the existing ``ls_address``
+    matches the new one and no new ``csrf_token`` is provided.
+    """
+    ls_addr = (
+        ls_address if ls_address is not None else os.environ.get("ANTIGRAVITY_LS_ADDRESS", "")
+    ).strip()
+    csrf = (
+        csrf_token if csrf_token is not None else os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "")
+    ).strip()
+    if not ls_addr:
+        return None
+
+    target = bus_dir / AGY_RUNTIME_FILENAME
+    _assert_no_symlinks(bus_dir, target)
+
+    if not csrf:
+        prev = _read_json_nofollow(bus_dir, target)
+        if isinstance(prev, dict) and str(prev.get("ls_address") or "").strip() == ls_addr:
+            csrf = str(prev.get("csrf_token") or "").strip()
+
+    current_ts = time.time() if now is None else float(now)
+    payload = {
+        "ls_address": ls_addr,
+        "csrf_token": csrf,
+        "source": str(source).strip(),
+        "updated_at": current_ts,
+    }
+    return _write_json_atomic_0600(bus_dir, target, payload)
+
+
+def maybe_refresh_agy_runtime(
+    bus_dir: Path,
+    *,
+    ls_address: str | None = None,
+    csrf_token: str | None = None,
+    source: str = "",
+    min_interval_seconds: float = DEFAULT_RUNTIME_REFRESH_INTERVAL_SECONDS,
+    now: float | None = None,
+) -> Path | None:
+    """Refresh ``.agy-runtime.json`` if missing, stale beyond *min_interval_seconds*, or port changed."""
+    ls_addr = (
+        ls_address if ls_address is not None else os.environ.get("ANTIGRAVITY_LS_ADDRESS", "")
+    ).strip()
+    if not ls_addr:
+        return None
+    current_ts = time.time() if now is None else float(now)
+    existing = read_agy_runtime(bus_dir, max_age_seconds=0, now=current_ts)
+    if (
+        existing is not None
+        and existing["ls_address"] == ls_addr
+        and min_interval_seconds > 0
+        and (current_ts - float(existing.get("updated_at") or 0.0)) < min_interval_seconds
+    ):
+        return None
+    return publish_agy_runtime(
+        bus_dir,
+        ls_address=ls_addr,
+        csrf_token=csrf_token,
+        source=source,
+        now=current_ts,
+    )
+
+
+def read_agy_runtime(
+    bus_dir: Path,
+    *,
+    max_age_seconds: float = DEFAULT_RUNTIME_MAX_AGE_SECONDS,
+    now: float | None = None,
+) -> dict[str, Any] | None:
+    """Safely read ``<bus_dir>/.agy-runtime.json``; return ``None`` if absent, invalid, or stale."""
+    target = bus_dir / AGY_RUNTIME_FILENAME
+    data = _read_json_nofollow(bus_dir, target)
+    if data is None:
+        return None
+
+    ls_addr = str(data.get("ls_address") or "").strip()
+    if not ls_addr:
+        return None
+
+    raw_ts = data.get("updated_at")
+    valid_ts = isinstance(raw_ts, (int, float)) and not isinstance(raw_ts, bool)
+    if max_age_seconds > 0:
+        if not valid_ts:
+            return None
+        current_ts = time.time() if now is None else float(now)
+        if (current_ts - float(raw_ts)) > max_age_seconds:
+            return None
+
+    return {
+        "ls_address": ls_addr,
+        "csrf_token": str(data.get("csrf_token") or "").strip(),
+        "source": str(data.get("source") or "").strip(),
+        "updated_at": float(raw_ts) if valid_ts else 0.0,
+    }
+
+
+def record_team_project(
+    bus_dir: Path,
+    *,
+    team: str,
+    project_id: str,
+    now: float | None = None,
+) -> Path | None:
+    """Persist ``project_id`` for *team* in ``<bus_dir>/team-projects.json`` (mode ``0o600``)."""
+    team_key = team.strip()
+    proj_id = project_id.strip()
+    if not team_key or not proj_id:
+        return None
+
+    target = bus_dir / TEAM_PROJECTS_FILENAME
+    _assert_no_symlinks(bus_dir, target)
+
+    existing = _read_json_nofollow(bus_dir, target)
+    projects: dict[str, Any] = {}
+    if isinstance(existing, dict) and isinstance(existing.get("projects"), dict):
+        for k, v in existing["projects"].items():
+            if isinstance(k, str) and isinstance(v, dict):
+                projects[k] = dict(v)
+
+    current_ts = time.time() if now is None else float(now)
+    projects[team_key] = {
+        "project_id": proj_id,
+        "updated_at": current_ts,
+    }
+    return _write_json_atomic_0600(bus_dir, target, {"projects": projects})
+
+
+def read_team_project(bus_dir: Path, *, team: str) -> str:
+    """Safely read ``project_id`` for *team* from ``<bus_dir>/team-projects.json``."""
+    team_key = team.strip()
+    if not team_key:
+        return ""
+    target = bus_dir / TEAM_PROJECTS_FILENAME
+    data = _read_json_nofollow(bus_dir, target)
+    if not isinstance(data, dict):
+        return ""
+    projects = data.get("projects")
+    if not isinstance(projects, dict):
+        return ""
+    entry = projects.get(team_key)
+    if not isinstance(entry, dict):
+        return ""
+    proj_id = entry.get("project_id")
+    return proj_id.strip() if isinstance(proj_id, str) else ""
+
+
+def resolve_wakeup_endpoint(
+    bus_dir: Path,
+    *,
+    team: str,
+    session: dict[str, Any] | None = None,
+    ls_address: str | None = None,
+    csrf_token: str | None = None,
+    max_age_seconds: float = DEFAULT_RUNTIME_MAX_AGE_SECONDS,
+    now: float | None = None,
+) -> tuple[str, str, str]:
+    """Resolve ``(ls_address, csrf_token, project_id)`` with strict endpoint/CSRF matching."""
+    runtime = read_agy_runtime(bus_dir, max_age_seconds=max_age_seconds, now=now)
+    sess = session if isinstance(session, dict) else {}
+
+    resolved_ls = (ls_address or "").strip()
+    if not resolved_ls and runtime is not None:
+        resolved_ls = runtime["ls_address"]
+    if not resolved_ls:
+        resolved_ls = os.environ.get("ANTIGRAVITY_LS_ADDRESS", "").strip()
+    if not resolved_ls:
+        resolved_ls = str(sess.get("ls_address") or "").strip()
+
+    resolved_csrf = (csrf_token or "").strip()
+    if not resolved_csrf and runtime is not None and resolved_ls and resolved_ls == runtime["ls_address"]:
+        resolved_csrf = runtime["csrf_token"]
+    if not resolved_csrf:
+        resolved_csrf = os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "").strip()
+
+    resolved_project_id = str(sess.get("project_id") or "").strip()
+    if not resolved_project_id:
+        resolved_project_id = read_team_project(bus_dir, team=team)
+
+    return resolved_ls, resolved_csrf, resolved_project_id
+
+
+_CLI_FLAG_RE = re.compile(r"--[a-z][a-z0-9-]*")
+
+
+def probe_daemon_supported_flags(
+    python_executable: str,
+    *,
+    timeout: float = 10.0,
+    run_fn: Any = None,
+) -> set[str] | None:
+    """Probe ``python_executable -I -m agentteams.coord_daemon --help`` from ``/`` so CWD never masks the wheel."""
+    import subprocess
+
+    runner = run_fn or subprocess.run
+    cwd = "/" if os.name == "posix" else str(Path.home())
+    try:
+        proc = runner(
+            [python_executable, "-I", "-m", "agentteams.coord_daemon", "--help"],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        _LOG.debug("probe_daemon_supported_flags failed for %s: %s", python_executable, exc)
+        return None
+    if getattr(proc, "returncode", 1) != 0:
+        return None
+    return set(_CLI_FLAG_RE.findall(str(getattr(proc, "stdout", "") or "")))
+
+
+def validate_daemon_program_args(
+    program_args: list[str],
+    *,
+    timeout: float = 10.0,
+    run_fn: Any = None,
+) -> dict[str, Any]:
+    """Verify every ``--flag`` in a LaunchAgent ``ProgramArguments`` list is supported by its target interpreter."""
+    if not program_args:
+        return {"ok": False, "python": "", "unsupported_flags": [], "reason": "empty ProgramArguments"}
+    py = str(program_args[0]).strip()
+    try:
+        mod_idx = program_args.index("agentteams.coord_daemon")
+    except ValueError:
+        return {"ok": False, "python": py, "unsupported_flags": [], "reason": "missing agentteams.coord_daemon module"}
+    requested = sorted({arg.split("=", 1)[0] for arg in program_args[mod_idx + 1 :] if str(arg).startswith("--")})
+    supported = probe_daemon_supported_flags(py, timeout=timeout, run_fn=run_fn)
+    if supported is None:
+        return {
+            "ok": False,
+            "python": py,
+            "unsupported_flags": requested,
+            "reason": f"target interpreter cannot run agentteams.coord_daemon in isolated mode (-I): {py}",
+        }
+    unsupported = [flag for flag in requested if flag not in supported]
+    if unsupported:
+        return {
+            "ok": False,
+            "python": py,
+            "unsupported_flags": unsupported,
+            "reason": f"unsupported coord_daemon flag(s) for installed wheel: {', '.join(unsupported)}",
+        }
+    return {"ok": True, "python": py, "unsupported_flags": [], "reason": ""}
+
+
+def inspect_launchd_plist(
+    plist_path: Path,
+    *,
+    timeout: float = 10.0,
+    run_fn: Any = None,
+) -> dict[str, Any]:
+    """Read a macOS LaunchAgent plist with ``O_NOFOLLOW`` and validate its ``ProgramArguments`` against its Python."""
+    import plistlib
+
+    if plist_path.is_symlink():
+        return {"present": True, "ok": False, "unsupported_flags": [], "reason": "refusing symlinked plist"}
+    if not plist_path.is_file():
+        return {"present": False, "ok": True, "unsupported_flags": [], "reason": ""}
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(plist_path), flags)
+    except OSError as exc:
+        return {"present": True, "ok": False, "unsupported_flags": [], "reason": f"unreadable plist: {exc}"}
+    try:
+        raw = os.read(fd, 64 * 1024)
+    finally:
+        os.close(fd)
+    try:
+        parsed = plistlib.loads(raw)
+    except (ValueError, plistlib.InvalidFileException) as exc:
+        return {"present": True, "ok": False, "unsupported_flags": [], "reason": f"invalid plist XML: {exc}"}
+    prog_args = parsed.get("ProgramArguments") if isinstance(parsed, dict) else None
+    if not isinstance(prog_args, list) or not all(isinstance(x, str) for x in prog_args):
+        return {"present": True, "ok": False, "unsupported_flags": [], "reason": "missing ProgramArguments array"}
+    res = validate_daemon_program_args(prog_args, timeout=timeout, run_fn=run_fn)
+    return {"present": True, **res}

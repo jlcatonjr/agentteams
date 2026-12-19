@@ -10,7 +10,8 @@ built from 77, 103 and 103 of 110 sources. This module:
   one that does not exist, so the recall skill's bare command and the agents' fenced
   ``--description .agentteams/brief.json`` both work;
 * reports what the default index sources leave out (:func:`coverage_notices`);
-* finishes the source list: named files, gitignored files left out, the operator's excludes (:func:`finish_sources`).
+* finishes the source list: named files, gitignored files left out, the operator's excludes, and never anything
+  under ``.agentteams/`` (:func:`finish_sources`).
 
 Kept out of :mod:`agentteams.cli.artifacts`, which is over the CH-07 ceiling.
 
@@ -429,7 +430,8 @@ def finish_sources(manifest: dict, project_root: Path, sources: list[Path], extr
                    notices: list[str] | None = None) -> list[Path]:
     """Finish the memory-index source list: add the named files, drop gitignored files, apply the operator's excludes.
 
-    Files reached through ``memory_index_extra_dirs`` pass through :func:`drop_gitignored` like the defaults; each
+    Anything under ``.agentteams/`` is left out last, by its real path too, so no brief entry, ``.gitignore`` rule or
+    symlink can put the local database, its sidecars or its quarantine into the index. Files reached through ``memory_index_extra_dirs`` pass through :func:`drop_gitignored` like the defaults; each
     entry that loses files gets a notice saying how many, so the operator can name the ones to keep.
 
     Args:
@@ -460,7 +462,20 @@ def finish_sources(manifest: dict, project_root: Path, sources: list[Path], extr
     exclude = manifest.get("memory_index_exclude")
     if isinstance(exclude, list) and exclude:
         kept = apply_memory_index_exclude(kept, project_root, exclude)
-    return kept
+    return [p for p in kept if not _in_local_store(p, project_root)]
+
+
+def _in_local_store(path: Path, project_root: Path) -> bool:
+    """Whether *path* is in ``local.db``'s folder (``.agentteams/``), by its own path or its real one (a symlink into it).
+
+    That folder holds the database, its sidecars and its quarantine: never a source, whatever the brief or ``.gitignore``
+    say.
+    """
+    from agentteams._local_db import DEFAULT_LOCAL_DB_REL
+    from agentteams.confinement import _inside
+
+    store = Path(os.path.abspath(project_root)) / DEFAULT_LOCAL_DB_REL.parent
+    return Path(os.path.abspath(path)).is_relative_to(store) or _inside(path, store)
 
 
 __all__ = ["brief_problem", "brief_unusable_reason", "coverage_notices", "drop_gitignored", "extra_files", "finish_sources", "index_surfaces", "resolve_brief", "surface_dirs", "surface_framework"]

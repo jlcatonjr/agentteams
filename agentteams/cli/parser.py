@@ -295,6 +295,26 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--reorder-agents-md",
+        action="store_true",
+        dest="reorder_agents_md",
+        help=(
+            "Move the seven generator-owned governance sections of the project's root AGENTS.md to the top, after "
+            "its notice and title, in the template's order, so Antigravity reads them within its first 24,000 bytes. "
+            "No section's text changes. Lists every section still past the limit; refuses, writing nothing, malformed "
+            "or code-block fences, a file agentteams did not generate, governance or project rules that would end past "
+            "the limit, and a move that would push other unfenced text or the write policy past it. Backs the file up first and prints the diff. With --dry-run it writes nothing. Uses "
+            "--project (else the working directory)."
+        ),
+    )
+    parser.add_argument(
+        "--accept-truncated-project-rules",
+        action="store_true",
+        dest="accept_truncated_project_rules",
+        help="With --reorder-agents-md: write even when project rules would end past the 24,000-byte "
+             "limit, or the move would push other unfenced text or the write policy past it.",
+    )
+    parser.add_argument(
         "--ide",
         choices=("android-studio", "positron", "codex", "claude", "goose", "grok"),
         default=None,
@@ -329,6 +349,18 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--hydrate-local-db",
+        action="store_true",
+        dest="hydrate_local_db",
+        help=(
+            "(Re)build .agentteams/local.db, a disposable SQLite full-text copy of the memory "
+            "index's sources (gitignored work summaries included), and exit. Refuses unless git ignores "
+            ".agentteams/local.db*. --query-index and the recall MCP server use it "
+            "while it matches the sources, and references/memory-index.json otherwise. POSIX only. "
+            "With --dry-run it writes nothing."
+        ),
+    )
+    parser.add_argument(
         "--agent-check",
         action="store_true",
         dest="agent_check",
@@ -360,8 +392,9 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="query_index",
         default=None,
         help=(
-            "Query references/memory-index.json and print ranked hits. Read-only: a "
-            "stale index is reported, not rebuilt. Uses another surface's index when "
+            "Query the memory index and print ranked hits: from .agentteams/local.db when it is "
+            "current, else from references/memory-index.json. Read-only: a stale index is reported, "
+            "not rebuilt. Uses another surface's index when "
             "the output directory has none."
         ),
     )
@@ -1550,6 +1583,24 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Tier A 0-token Maildir watcher for TEAM; exits 0 when new/ is non-empty.",
     )
     parser.add_argument(
+        "--coord-backend-diff",
+        action="store_true",
+        dest="coord_backend_diff",
+        default=False,
+        help="Compare the Maildir bus with its bus.db mirror (AGENTTEAMS_COORD_BACKEND=dual) by message id, "
+        "state and v2 fields; --team-id ID limits it to one team, --json prints JSON. Exits 0 when they "
+        "match, 1 naming each differing id, 2 when the comparison cannot run.",
+    )
+    parser.add_argument(
+        "--coord-export-maildir",
+        action="store_true",
+        dest="coord_export_maildir",
+        default=False,
+        help="Export pending (new) and claimed (cur) bus.db messages back to the Maildir bus as the rollback "
+        "from AGENTTEAMS_COORD_BACKEND=bus-db; --team-id ID limits it to one team, --json prints JSON. "
+        "Exits 0 when every message is in Maildir, 1 on a bucket conflict, 2 when the export cannot run.",
+    )
+    parser.add_argument(
         "--multi-team",
         action="store_true",
         dest="multi_team",
@@ -1578,7 +1629,8 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Run a first-party MCP server over stdio for --project (else CWD): 'recall' (read-only memory and code "
              "index queries), 'gitread' (isolated read-only git history), 'knowledge' (read-only --knowledge-refresh "
-             "report), 'coord-read' (read-only cross-repo Maildir bus inspector), or 'coord' (opt-in Maildir bus "
+             "report), 'coord-read' (read-only cross-repo Maildir bus inspector), 'hub' (opt-in, read-only: the recall "
+             "tools plus coord_inbox and coord_verify_authority), or 'coord' (opt-in Maildir bus "
              "client writing only to ~/.agentteams/bus and repo-local receipts). "
              "Launched by an MCP client from the team's catalogue entries, not by hand.",
     )
