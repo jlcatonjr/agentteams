@@ -17,13 +17,37 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 from pathlib import Path
 
 from agentteams import git_exec
 from agentteams.local_ci import verify_local_ci
 
+_LOG = logging.getLogger(__name__)
 _ZERO_OID = "0" * 40
+
+
+def configure_default_local_ci_pre_push(repo_root: Path) -> str | None:
+    """Enable ``git config agentteams.localCiPrePush block`` by default on integration-model repos.
+
+    Leaves any explicit operator setting (``block``/``warn``/``off``) untouched and does nothing on trunk repos.
+    """
+    if _read_mode(repo_root):
+        return None
+    from agentteams import branch_model as bm
+
+    try:
+        if bm.integration_branch_from_project(repo_root) is None:
+            return None
+    except (OSError, ValueError) as exc:
+        _LOG.debug("skipping default localCiPrePush config for %s: %s", repo_root, exc)
+        return None
+    cp = git_exec.run_git(
+        repo_root, "config", "agentteams.localCiPrePush", bm.DEFAULT_LOCAL_CI_PRE_PUSH,
+        hardened=True, env=git_exec.scrubbed_env(), devnull_stdin=True,
+    )
+    return bm.DEFAULT_LOCAL_CI_PRE_PUSH if cp.returncode == 0 else None
 
 
 def _read_mode(repo: Path) -> str:
