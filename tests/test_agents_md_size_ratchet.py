@@ -36,7 +36,9 @@ BRIEF = ROOT / "examples" / "research-project" / "brief.json"
 #: template comment (_agents_md_slim). Measured without a signed dev-merge file; a project that has one carries the
 #: full rule. LOWER this when you shrink the generator's text.
 #: Raising it needs a reason in the CHANGELOG: every byte here lands in every team's AGENTS.md.
-GENERATOR_FIXED_BASELINE = 23_132
+#: Bumped 23_132 -> 23_713 (+581 B, still under 24_000 B Antigravity budget) for default-on
+#: `auto_merge_on_green_ci` scoped protocol rule in `github_management_rule` (2026-12-19).
+GENERATOR_FIXED_BASELINE = 23_713
 
 
 @pytest.fixture(scope="module")

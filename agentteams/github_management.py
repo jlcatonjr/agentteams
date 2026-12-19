@@ -26,6 +26,7 @@ Stdlib only.
 
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -84,6 +85,42 @@ question.
   never call the branch-protection or ruleset API directly. `--restore` follows the same steps.
 - **Tokens.** Use the credentials `gh` already holds. Never print, paste or log a token."""
 
+#: Extra CI/packaging/startup-hook prefixes (casefolded) that disqualify green-CI auto-merge.
+_PROTECTED_EXTRA_PREFIXES: tuple[str, ...] = (
+    "scripts/",
+    "references/authorized-verify-keys/",
+)
+#: Extra exact paths (casefolded) that disqualify green-CI auto-merge.
+_PROTECTED_EXTRA_FILES: frozenset[str] = frozenset({
+    "pyproject.toml",
+    "setup.py",
+    "setup.cfg",
+    "manifest.in",
+    "makefile",
+    "mkdocs.yml",
+    "build_team.py",
+    "references/enforcement-integrity.json",
+    "references/security-decisions.log.csv",
+    "references/security-approvers.txt",
+    "references/authorized-managers.txt",
+    "references/exception-registry.json",
+})
+#: Basenames (casefolded) that can alter Python/CI execution at any depth.
+_PROTECTED_EXTRA_BASENAMES: frozenset[str] = frozenset({
+    "sitecustomize.py",
+    "usercustomize.py",
+    "conftest.py",
+})
+
+_AUTO_MERGE = (
+    "\n- **Auto-merge on green CI (default on, `auto_merge_on_green_ci`).** For a same-repo, non-draft PR "
+    "whose required checks are all green (`COMPLETED`/`SUCCESS`) with zero protected governance hits "
+    "(`github_management.protected_governance_hits`: workflows, scripts, packaging, hooks, enforcement), "
+    "`@git-operations` proceeds straight to `gh pr merge <n> --match-head-commit <sha>` (`--merge` on release PRs; "
+    "never `--admin`/`--auto`/`--delete-branch`); the gate still decides, and protected-governance/fork/vulnscan "
+    "PRs and `release_required_checks --apply` still need live approval."
+)
+
 #: The "Who does what" clause for the PR roles, keyed by which of ``pr-manager`` / ``pr-notifier`` are on the roster
 #: (researchteam finding #2: a team without them was told to route work to agents it doesn't have).
 _PR_ROLES = {
@@ -117,6 +154,93 @@ def enabled(description: dict[str, Any]) -> bool:
     return value
 
 
+def auto_merge_enabled(description: dict[str, Any]) -> bool:
+    """Whether the brief enables scoped auto-merge on green CI (default True when ``github_management`` is True).
+
+    Validates ``auto_merge_on_green_ci`` is a boolean (raising ``ValueError`` otherwise) and returns False
+    whenever ``github_management`` is False.
+    """
+    value = description.get("auto_merge_on_green_ci", True)
+    if not isinstance(value, bool):
+        raise ValueError(f"auto_merge_on_green_ci must be true or false, not {value!r}")
+    return enabled(description) and value
+
+
+def _normalize_rel_path(path: str) -> str | None:
+    """Return NFKC + casefolded POSIX relative path, or None if unsafe/malformed (fail closed)."""
+    if not isinstance(path, str):
+        return None
+    raw = path.strip()
+    if not raw or any(ord(c) < 32 or ord(c) == 127 for c in raw):
+        return None
+    norm = unicodedata.normalize("NFKC", raw).replace("\\", "/")
+    if norm.startswith("/") or (len(norm) >= 2 and norm[1] == ":"):
+        return None
+    while "//" in norm:
+        norm = norm.replace("//", "/")
+    while norm.startswith("./"):
+        norm = norm[2:]
+    if not norm:
+        return None
+    low = norm.casefold()
+    parts = [seg for seg in low.rstrip("/").split("/") if seg]
+    if not parts or ".." in parts:
+        return None
+    return low
+
+
+def _pinned_set(extra_pinned: Iterable[str]) -> frozenset[str]:
+    if isinstance(extra_pinned, (str, bytes)):
+        raise TypeError(f"extra_pinned must be a collection of paths, not {type(extra_pinned).__name__}")
+    from agentteams.integrity import ENFORCEMENT_MODULES
+
+    out: set[str] = set()
+    for raw in (*ENFORCEMENT_MODULES, *extra_pinned):
+        if not isinstance(raw, str):
+            raise TypeError(f"extra_pinned entries must be str, not {type(raw).__name__}")
+        norm = _normalize_rel_path(raw)
+        if norm is not None:
+            out.add(norm)
+    return frozenset(out)
+
+
+def _is_protected_with_pinned(path: str, pinned: frozenset[str]) -> bool:
+    low = _normalize_rel_path(path)
+    if low is None:
+        return True
+    base = low.rstrip("/").rsplit("/", 1)[-1]
+    if (low in _PROTECTED_EXTRA_FILES
+            or any(f"{low}/".startswith(p) for p in _PROTECTED_EXTRA_PREFIXES)
+            or base in _PROTECTED_EXTRA_BASENAMES
+            or base.endswith((".pth", ".lock"))
+            or base.startswith("requirements")):
+        return True
+    from agentteams.cli import dev_merge
+    from agentteams.cli.governance_targets import target_is_elevated_constitution
+
+    if dev_merge._sensitive(low) or target_is_elevated_constitution(low):
+        return True
+    return low in pinned
+
+
+def is_protected_governance_path(path: str, *, extra_pinned: Iterable[str] = ()) -> bool:
+    """Return True (fail-closed) if *path* touches a protected governance, CI, packaging, or enforcement surface.
+
+    Composes ``dev_merge._sensitive``, ``governance_targets.target_is_elevated_constitution``,
+    ``integrity.ENFORCEMENT_MODULES``, and CI/packaging/startup-hook paths using unconditional NFKC + casefold
+    so macOS/Windows case-folding cannot bypass a Linux check.
+    """
+    return _is_protected_with_pinned(path, _pinned_set(extra_pinned))
+
+
+def protected_governance_hits(changed_paths: Iterable[str], *, extra_pinned: Iterable[str] = ()) -> list[str]:
+    """Return the sorted list of paths from *changed_paths* that touch a protected governance surface."""
+    if isinstance(changed_paths, (str, bytes)):
+        raise TypeError(f"changed_paths must be a collection of paths, not {type(changed_paths).__name__}")
+    pinned = _pinned_set(extra_pinned)
+    return sorted({str(p) for p in changed_paths if _is_protected_with_pinned(p, pinned)})
+
+
 def section_body(description: dict[str, Any], roster: Iterable[str] | None = None) -> str:
     """Return the ``{GITHUB_MANAGEMENT_RULE}`` text for this brief.
 
@@ -147,7 +271,10 @@ def section_body(description: dict[str, Any], roster: Iterable[str] | None = Non
             raise TypeError(f"roster must be a collection of agent slugs, not {type(roster).__name__}")
         slugs = set(roster)
         key = ("pr-manager" in slugs, "pr-notifier" in slugs)
-    return _ON.replace("{PR_ROLES}", _PR_ROLES[key])
+    body = _ON.replace("{PR_ROLES}", _PR_ROLES[key])
+    if auto_merge_enabled(description):
+        body += _AUTO_MERGE
+    return body
 
 
 def placeholders(description: dict[str, Any], roster: Iterable[str] | None = None) -> dict[str, str]:
@@ -231,5 +358,6 @@ def print_update_notice(rendered: list[tuple[str, str]], output_dir: Path) -> No
         print(f"\n  ℹ  GitHub management: {note}")
 
 
-__all__ = ["COMMAND", "MARKER", "PLACEHOLDER", "PR_CLEARANCE", "RELEASE_STEP", "SECURITY_ROWS", "enabled",
-           "placeholders", "print_update_notice", "section_body", "update_notice"]
+__all__ = ["COMMAND", "MARKER", "PLACEHOLDER", "PR_CLEARANCE", "RELEASE_STEP", "SECURITY_ROWS",
+           "auto_merge_enabled", "enabled", "is_protected_governance_path", "placeholders", "print_update_notice",
+           "protected_governance_hits", "section_body", "update_notice"]

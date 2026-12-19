@@ -29,6 +29,9 @@ authorization (`agentteams/cli/dev_merge.py`; see the CLI reference).
 | Function | Purpose |
 |----------|---------|
 | `enabled(description)` | Whether the brief authorizes GitHub management; `ValueError` for a non-boolean value. |
+| `auto_merge_enabled(description)` | Whether scoped green-CI auto-merge is enabled (default `True` when `github_management` is `True`; `False` when `github_management` is `False`; `ValueError` for non-boolean). |
+| `is_protected_governance_path(path, *, extra_pinned=())` | Fail-closed check composing `dev_merge._sensitive`, `governance_targets`, `ENFORCEMENT_MODULES`, and CI/packaging/startup-hook paths (unconditional NFKC + casefold). |
+| `protected_governance_hits(changed_paths, *, extra_pinned=())` | Sorted list of paths from `changed_paths` that touch a protected governance surface. |
 | `section_body(description)` | The section text for this brief (the rules, or the off notice). |
 | `placeholders(description)` | `{"GITHUB_MANAGEMENT_RULE": section_body(description)}` plus the three approval rows (`""` when off). |
 | `update_notice(rendered, output_dir)` | The one-line notice `--update` prints the first time a render delivers the approval rules, else `None`. |

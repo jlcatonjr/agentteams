@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (`auto_merge_on_green_ci` scoped default-on green-CI auto-merge protocol & integrity pin)
+
+- **Scoped default-on `auto_merge_on_green_ci`** (`agentteams/github_management.py`, `agentteams/schemas/project-description.schema.json`, `agentteams/integrity.py`, `docs_src/api-reference/github-management.md`): added top-level brief boolean `auto_merge_on_green_ci` (default `true`, no effect when `github_management` is `false`), fail-closed `is_protected_governance_path()` / `protected_governance_hits()` composing `dev_merge._sensitive`, `governance_targets`, `ENFORCEMENT_MODULES`, and CI/packaging/startup-hook surfaces with unconditional NFKC + casefold, and pinned `agentteams/github_management.py` in `ENFORCEMENT_MODULES` (`references/enforcement-integrity.json`). Keeps `constitutional-gate.py`'s `pr-merge` prompt and live operator approval + `@security` C-5 clearance for protected-governance PRs, fork PRs, `vulnscan` S-VM PRs, local pushes, tags, and `release_required_checks --apply`. Bumped `GENERATOR_FIXED_BASELINE` in `tests/test_agents_md_size_ratchet.py` from `23_132` to `23_713` (+581 B, within the 24,000 B Antigravity budget).
+
 ### fixed (vulnscan deploy `[signing]` extra & non-retryable permanent SSH config errors — #833)
 
 - **`vulnscan-deploy.sh` now installs `"${SRC}[signing]"` and verifies Ed25519 grants in readiness** (`scripts/vulnscan-remediation/vulnscan-deploy.sh`, `docs_src/vulnscan-automation-walkthrough.md`): prevents future deploys into the isolated `agentteams-vulnscan` pipx venv from dropping `cryptography` and failing grant verification closed.
