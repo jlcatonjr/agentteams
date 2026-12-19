@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from agentteams import (
+    _coord_auto_spawn,
     _coord_backend,
     _coord_bus,
     _coord_dispatch,
@@ -206,6 +207,11 @@ def dispatch_idle_session_wakeup(
     ls_address: str | None = None,
     csrf_token: str | None = None,
     http_post: Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
+    workspace_root: Path | None = None,
+    team_roots: dict[str, Path] | None = None,
+    auto_spawn_runner: list[str] | None = None,
+    auto_spawn_max_concurrent: int = _coord_auto_spawn.DEFAULT_AUTO_SPAWN_MAX_CONCURRENT,
+    auto_spawn_popen: Callable[..., Any] | None = None,
     now: float | None = None,
 ) -> dict[str, Any]:
     """Trigger a C-4-safe idle-session wakeup via Antigravity ``ConversationService``.
@@ -305,7 +311,26 @@ def dispatch_idle_session_wakeup(
             "prompt": prompt,
         }
 
+    def _record_auto_spawn_woken() -> None:
+        _, prev_attempts = _wakeup_entry_meta(prev_entry)
+        state["msg_ids"][msg_id] = {"last_ts": current_ts, "attempts": prev_attempts + 1}
+        state["team_last_ts"][team] = current_ts
+        state.get("error_backoff", {}).pop(msg_id, None)
+        _write_json_0600(_wakeup_state_path(bus_dir), state)
+
+    def _try_spawn(reason: str, *, http_status: int = 0) -> dict[str, Any] | None:
+        return _coord_auto_spawn.try_auto_spawn(
+            bus_dir, team=team, sender=sender, team_roots=team_roots, workspace_root=workspace_root,
+            msg_id=msg_id, to_agent=to_agent, prompt=prompt, dry_run=dry_run,
+            auto_spawn_runner=auto_spawn_runner, auto_spawn_max_concurrent=auto_spawn_max_concurrent,
+            auto_spawn_popen=auto_spawn_popen, reason=reason, http_status=http_status,
+            now=current_ts, on_woken=_record_auto_spawn_woken,
+        )
+
     if not resolved_ls:
+        sp_res = _try_spawn("missing ANTIGRAVITY_LS_ADDRESS")
+        if sp_res is not None:
+            return sp_res
         _record_error_backoff(bus_dir, state, msg_id, now=current_ts)
         return {
             "team": team,
@@ -315,6 +340,9 @@ def dispatch_idle_session_wakeup(
             "reason": "missing ANTIGRAVITY_LS_ADDRESS",
         }
     if not session and ls_address is None and not project_id:
+        sp_res = _try_spawn("no active-session.json registered for team")
+        if sp_res is not None:
+            return sp_res
         return {
             "team": team,
             "action": "idle-wakeup-no-session",
@@ -344,6 +372,11 @@ def dispatch_idle_session_wakeup(
                 "woken": False,
                 "conversation_id": conv_id,
             }
+
+    if not project_id and auto_spawn_runner and workspace_root is not None:
+        sp_res = _try_spawn("missing project_id for Antigravity workspace anchoring")
+        if sp_res is not None:
+            return sp_res
 
     create_url = f"http://{resolved_ls}/product.v1.ConversationService/CreateConversation"
     tags = ["agentteams-coord", team]
@@ -377,6 +410,9 @@ def dispatch_idle_session_wakeup(
                 now=current_ts,
             )
     else:
+        sp_res = _try_spawn(f"antigravity http_status={status}", http_status=status)
+        if sp_res is not None:
+            return sp_res
         _record_error_backoff(bus_dir, state, msg_id, now=current_ts)
     return {
         "team": team,
@@ -641,6 +677,9 @@ def poll_once(
     fallback_runner: str | None = None,
     fallback_max_concurrent: int = _coord_fallback_runner.DEFAULT_FALLBACK_MAX_CONCURRENT,
     fallback_popen: Callable[..., Any] | None = None,
+    auto_spawn_runner: list[str] | None = None,
+    auto_spawn_max_concurrent: int = _coord_auto_spawn.DEFAULT_AUTO_SPAWN_MAX_CONCURRENT,
+    auto_spawn_popen: Callable[..., Any] | None = None,
     stale_watchdog: bool = False,
     stale_triage: bool = False,
     stale_session_seconds: float = _coord_stale_watchdog.DEFAULT_STALE_SESSION_SECONDS,
@@ -769,7 +808,10 @@ def poll_once(
                     sender=str(selected_env.get("from") or ""), from_agent=str(selected_env.get("from_agent") or ""),
                     from_instance=str(selected_env.get("from_instance") or ""),
                     message_type=str(selected_env.get("message_type") or ""), dry_run=dry_run,
-                    cooldown_seconds=wakeup_cooldown_seconds, http_post=wakeup_http_post, now=current_ts,
+                    cooldown_seconds=wakeup_cooldown_seconds, http_post=wakeup_http_post,
+                    workspace_root=root, team_roots=team_roots,
+                    auto_spawn_runner=auto_spawn_runner, auto_spawn_max_concurrent=auto_spawn_max_concurrent,
+                    auto_spawn_popen=auto_spawn_popen, now=current_ts,
                 ))
                 continue
 
@@ -817,66 +859,7 @@ def poll_once(
     return results
 
 
-def generate_launchd_plist(
-    *,
-    label: str = "com.agentteams.coord-daemon",
-    python_executable: str | None = None,
-    teams_file: Path | None = None,
-    bus_dir: Path | None = None,
-    grace_seconds: float = DEFAULT_GRACE_SECONDS,
-    poll_interval: float = DEFAULT_POLL_INTERVAL,
-    idle_wakeup: bool = False,
-    fallback_runner: str | None = None,
-    stale_watchdog: bool = True,
-    stale_triage: bool = False,
-    execute: bool = False,
-    validate_interpreter: bool = False,
-) -> str:
-    """Return a user-level macOS ``launchd`` plist XML for ``agentteams.coord_daemon``."""
-    py = python_executable or sys.executable
-    tf = str((teams_file or default_teams_file()).expanduser())
-    bd = str((bus_dir or (Path.home() / ".agentteams" / "bus")).expanduser())
-    prog_args = [
-        py, "-m", "agentteams.coord_daemon",
-        "--team-roots-file", tf, "--bus-dir", bd,
-        "--grace-seconds", str(grace_seconds), "--poll-interval", str(poll_interval),
-    ]
-    if idle_wakeup:
-        prog_args.append("--idle-wakeup")
-    if fallback_runner:
-        prog_args.extend(["--fallback-runner", str(fallback_runner)])
-    if stale_watchdog:
-        prog_args.append("--stale-watchdog")
-    if stale_triage:
-        prog_args.append("--stale-triage")
-    if execute:
-        prog_args.append("--execute")
-    if validate_interpreter:
-        check = _coord_runtime.validate_daemon_program_args(prog_args)
-        if not check["ok"]:
-            raise ValueError(f"Refusing to emit broken launchd plist: {check['reason']}")
-    args_xml = "\n".join(f"    <string>{a}</string>" for a in prog_args)
-    return f"""<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key>
-  <string>{label}</string>
-  <key>ProgramArguments</key>
-  <array>
-{args_xml}
-  </array>
-  <key>RunAtLoad</key>
-  <true/>
-  <key>KeepAlive</key>
-  <true/>
-  <key>StandardOutPath</key>
-  <string>{bd}/coord-daemon.out.log</string>
-  <key>StandardErrorPath</key>
-  <string>{bd}/coord-daemon.err.log</string>
-</dict>
-</plist>
-"""
+generate_launchd_plist = _coord_runtime.generate_launchd_plist
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -899,6 +882,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--fallback-runner", choices=_coord_fallback_runner.FALLBACK_RUNNERS, default=None,
                     help="With --execute and no --runner: start a restricted, time-limited Claude worker for a message whose "
                          "management directive verifies. Unsigned messages never start one")
+    ap.add_argument("--auto-spawn-runner", nargs="+", default=None,
+                    help="Least-privilege headless runner ('auto' or explicit command) to auto-spawn a subordinate agent when "
+                         "no anchored session exists and bilateral management-subordinate authority verifies")
+    ap.add_argument("--auto-spawn-max-concurrent", type=int, default=_coord_auto_spawn.DEFAULT_AUTO_SPAWN_MAX_CONCURRENT,
+                    help="Global concurrency cap for auto-spawned subordinate agents (default 2)")
     ap.add_argument("--wakeup-cooldown", type=float, default=DEFAULT_WAKEUP_COOLDOWN_SECONDS,
                     help="Per-team idle-session wakeup cooldown in seconds (default 60s)")
     ap.add_argument("--stale-watchdog", action="store_true",
@@ -920,6 +908,7 @@ def main(argv: list[str] | None = None) -> int:
             generate_launchd_plist(
                 teams_file=tf, bus_dir=bus_dir, grace_seconds=args.grace_seconds, poll_interval=args.poll_interval,
                 idle_wakeup=args.idle_wakeup, fallback_runner=args.fallback_runner,
+                auto_spawn_runner=args.auto_spawn_runner,
                 stale_watchdog=args.stale_watchdog or True, stale_triage=args.stale_triage,
                 execute=args.execute, validate_interpreter=True,
             )
@@ -943,6 +932,8 @@ def main(argv: list[str] | None = None) -> int:
             idle_wakeup=args.idle_wakeup,
             wakeup_cooldown_seconds=args.wakeup_cooldown,
             fallback_runner=args.fallback_runner,
+            auto_spawn_runner=args.auto_spawn_runner,
+            auto_spawn_max_concurrent=args.auto_spawn_max_concurrent,
             stale_watchdog=args.stale_watchdog,
             stale_triage=args.stale_triage,
             stale_session_seconds=max(60.0, args.stale_hours * 3600.0),
