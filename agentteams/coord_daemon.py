@@ -193,7 +193,12 @@ def dispatch_idle_session_wakeup(
     team: str,
     msg_id: str,
     to_agent: str = "",
+    to_instance: str = "",
     thread_key: str = "",
+    sender: str = "",
+    from_agent: str = "",
+    from_instance: str = "",
+    message_type: str = "",
     dry_run: bool = True,
     cooldown_seconds: float = DEFAULT_WAKEUP_COOLDOWN_SECONDS,
     wakeup_retry_seconds: float = DEFAULT_WAKEUP_RETRY_SECONDS,
@@ -219,11 +224,20 @@ def dispatch_idle_session_wakeup(
         retry_seconds=wakeup_retry_seconds,
         max_attempts=max_wakeup_attempts,
     ):
+        _, prev_attempts = _wakeup_entry_meta(prev_entry)
+        timeout_notice = None
+        if not dry_run and prev_attempts >= max_wakeup_attempts:
+            timeout_notice = _coord_threads.maybe_notify_reply_timeout(
+                bus_dir, team=team, msg_id=msg_id, sender=sender, thread_key=thread_key.strip(),
+                from_agent=from_agent, to_agent=to_agent, from_instance=from_instance,
+                message_type=message_type, attempts=prev_attempts,
+            )
         return {
             "team": team,
             "action": "wakeup-dedup",
             "message_id": msg_id,
             "woken": False,
+            **(timeout_notice or {}),
         }
     backoff_rem = _error_backoff_remaining(state, msg_id, now=current_ts)
     if backoff_rem > 0.0:
@@ -267,7 +281,11 @@ def dispatch_idle_session_wakeup(
         csrf_token=csrf_token,
         now=current_ts,
     )
-    conv_id = str(session.get("conversation_id") or "").strip()
+    clean_to_inst = to_instance.strip()
+    if clean_to_inst.startswith("inst-"):
+        clean_to_inst = ""
+    thread_conv = _coord_threads.get_thread_conversation_id(bus_dir, team=team, thread_key=clean_thread) if clean_thread else ""
+    conv_id = clean_to_inst or thread_conv or str(session.get("conversation_id") or "").strip()
     prompt = (
         _coord_threads.build_persistent_wakeup_prompt(msg_id, team, to_agent=to_agent, thread_key=clean_thread)
         if clean_thread
@@ -746,7 +764,11 @@ def poll_once(
                         break
                 results.append(dispatch_idle_session_wakeup(
                     bus_dir, team=team, msg_id=selected_id, to_agent=str(selected_env.get("to_agent") or ""),
-                    thread_key=_coord_threads.resolve_thread_key(selected_env), dry_run=dry_run,
+                    to_instance=str(selected_env.get("to_instance") or ""),
+                    thread_key=_coord_threads.resolve_thread_key(selected_env),
+                    sender=str(selected_env.get("from") or ""), from_agent=str(selected_env.get("from_agent") or ""),
+                    from_instance=str(selected_env.get("from_instance") or ""),
+                    message_type=str(selected_env.get("message_type") or ""), dry_run=dry_run,
                     cooldown_seconds=wakeup_cooldown_seconds, http_post=wakeup_http_post, now=current_ts,
                 ))
                 continue
