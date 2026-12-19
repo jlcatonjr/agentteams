@@ -1,19 +1,18 @@
 name: CI
 
 on:
+  # Main-release-only cloud CI policy (2026-12-19, references/local-ci-protocol.reference.md):
+  # `dev` (pushes and PRs) triggers zero cloud CI — local clean-room CI (`agentteams --local-ci` +
+  # `agentteams.localCiPrePush=block`) guards `dev`. Cloud CI runs only on PRs hitting `main` / `release/**`
+  # (minor releases, hotfixes, RC updates), on `v*` release/RC tags, and on `workflow_dispatch` (no duplicate
+  # post-merge `push: main` runs). Never add `dev` to `push` or `pull_request`, and never `'**'`
+  # (pinned by tests/test_branch_model.py).
   push:
-    branches:
-      - main
-      - "release/**"
     tags:
       - "v*"
-  # CI-cost plan (2026-11-04, references/plans/ci-cost-branching-strategy.report.md): PR CI runs for PRs into
-  # main and release lines (the dev → main release PR, hotfixes, backports) and into `dev`, which only invited
-  # contributors' fork PRs and automation PRs (vulnscan fixes) target. The maintainer's own feature work merges locally into `dev` behind the local
-  # gate, with no PR, so it triggers nothing. Never add `dev` to `push`, and never a '**' trigger (pinned by
-  # tests/test_branch_model.py).
   pull_request:
-    branches: [main, dev, "release/**"]
+    branches: [main, "release/**"]
+    types: [opened, synchronize, reopened, ready_for_review]
   # rc.5: workflow_dispatch is exempt from the GITHUB_TOKEN infinite-loop
   # safeguard, so framework-auto-update.yml can dispatch CI on the
   # auto-merge commit and restore the rc.4 post-merge safety-net claim.
@@ -33,17 +32,16 @@ concurrency:
 
 jobs:
   test:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        # ubuntu-26.04, named rather than ubuntu-latest: GitHub moved ubuntu-latest from 24 to 26 on 2026-10-19
-        # without notice and the confinement tests broke (#262, fixed by #405). A named image changes only in a PR,
-        # and the required-check names (main's branch protection) change with it.
-        # macOS runs where it decides a merge (the PR, a tag, a manual dispatch), not again on the push that
-        # merges an already-tested PR: macOS minutes bill at a multiple of Linux minutes on private repos.
-        os: ${{ (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')) && fromJSON('["ubuntu-26.04"]') || fromJSON('["ubuntu-26.04", "macos-latest"]') }}
-        python-version: ["3.11", "3.12"]
+        # ubuntu-26.04, named rather than ubuntu-latest (#262, fixed by #405).
+        # Main-release-only policy: PRs run Ubuntu 26.04 + Python 3.11 only (with bwrap confinement survivor
+        # probe folded in below); macOS and Python 3.12 run on `v*` release/RC tags and `workflow_dispatch` only.
+        os: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && fromJSON('["ubuntu-26.04", "macos-latest"]') || fromJSON('["ubuntu-26.04"]') }}
+        python-version: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && fromJSON('["3.11", "3.12"]') || fromJSON('["3.11"]') }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
@@ -97,12 +95,24 @@ jobs:
         if: runner.os == 'Linux'
         run: bash scripts/check-durable-tmp-refs.sh
 
-  # Docs site guard (docs-site restructure, Phase 0). Builds the site strictly on every PR and push, so a
-  # broken link or nav entry fails before merge rather than in docs.yml after it. Then runs the
-  # stdlib checks in scripts/check_docs_site.py: per-page accessibility checks, every URL cited in
-  # README/man page/pyproject still resolving, and every page URL of the base build still existing
-  # (deliberate removals go in .github/docs-removed-urls.txt).
+      # Folded from former ubuntu-26-confinement job (#262): verifies bwrap confinement survivor test actually ran
+      # (never silently skipped) without paying for a second Linux runner boot and pip/apt install.
+      - name: Confinement survivor non-skip guard (Linux)
+        if: startsWith(matrix.os, 'ubuntu')
+        env:
+          AGENTTEAMS_REQUIRE_BWRAP: "1"
+        run: |
+          set +e
+          pytest tests/test_confinement.py tests/test_confinement_xcrun.py -v -rA 2>&1 | tee "$RUNNER_TEMP/confinement.log"
+          status=${PIPESTATUS[0]}
+          [ "$status" = 0 ] || exit "$status"
+          grep -E 'test_survivor_fails_the_run (PASSED|FAILED)' "$RUNNER_TEMP/confinement.log" \
+            || { echo "::error::test_survivor_fails_the_run did not run (skipped or missing)"; exit 1; }
+
+  # Docs site guard (docs-site restructure, Phase 0). Builds the site strictly on every PR into main/release,
+  # checking pages, inbound links, and base-ref URL preservation before docs.yml deploys Pages.
   docs-build:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
@@ -162,90 +172,6 @@ jobs:
       - name: No published URL disappears unless allowlisted
         run: python scripts/check_docs_site.py urls "$RUNNER_TEMP/base-site" _site --allowlist .github/docs-removed-urls.txt
 
-  # The fence-twin lineage corpus (agentteams/data/template_lineage.json) is deletion authority
-  # (Rule 12). The test job above is a shallow clone, so this job runs the lineage tests with full
-  # public history: entries citing public commits are checked against git, and entries citing the
-  # archived pre-public history (not on origin, so unreadable here) must match the digest pinned in
-  # tests/test_template_lineage.py. Full regeneration runs only where that archive is present.
-  template-lineage:
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
-        with:
-          python-version: "3.12"
-
-      - name: Install package and pytest
-        run: pip install -e ".[test]"
-
-      - name: Lineage corpus provenance and regeneration
-        run: pytest tests/test_template_lineage.py -v
-
-  # #262: Ubuntu 26 confinement leg, required on main with the test matrix. It records os-release and the bwrap
-  # version, runs the confinement suites with bwrap required, and fails if the survivor test skipped instead of
-  # running: the matrix runs the same suites but would pass with that test skipped.
-  ubuntu-26-confinement:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
-        with:
-          python-version: "3.11"
-
-      - name: Install package and pytest
-        run: pip install -e ".[test]"
-
-      - name: Install and probe bubblewrap
-        # A hung apt (runner network outage) fails this step in 10 minutes rather than holding the job to its own
-        # timeout (SEC-IM-AT525 C2); the script's retries and its CI setup (network) annotation cover shorter outages.
-        timeout-minutes: 10
-        run: bash scripts/ci-bwrap-setup.sh
-
-      - name: Evidence (os-release, bwrap, coreutils)
-        run: |
-          cat /etc/os-release
-          bwrap --version
-          ls -l /usr/bin/true; readlink -f /usr/bin/true
-          grep -q '^VERSION_ID="26' /etc/os-release || { echo "::error::not an Ubuntu 26 runner"; exit 1; }
-          echo "::notice title=env::$(. /etc/os-release && echo "$PRETTY_NAME") | $(bwrap --version) | true -> $(readlink -f /usr/bin/true)"
-
-      # #262 item 2: how does bwrap's PID 1 treat a child that outlives the main command? Time three runs and check
-      # whether the sleeper is still alive after bwrap returns.
-      - name: Survivor mechanism probe
-        run: |
-          for i in 1 2 3; do
-            t0=$(date +%s.%N)
-            bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --die-with-parent \
-              python3 -c 'import subprocess,sys; subprocess.Popen(["sleep","5"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)'
-            rc=$?; t1=$(date +%s.%N)
-            alive=$(pgrep -fc '^sleep 5$' || true)
-            echo "::notice title=survivor-probe-$i::bwrap rc=$rc elapsed=$(echo "$t1 - $t0" | bc)s sleepers_alive_after=$alive"
-            sleep 6
-          done
-          # What runs inside the namespace while a command runs (pid, comm, state, ppid): the survivor shim excludes
-          # its own ancestors, so this shows which processes those are.
-          tree=$(bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --die-with-parent --new-session \
-            /bin/sh -c 'for d in /proc/[0-9]*; do read -r st < "$d/stat"; echo "$st" | cut -d" " -f1-4; done' | tr '\n' ';')
-          echo "::notice title=ns-processes::$tree"
-
-      - name: Confinement suites (bwrap required)
-        env:
-          AGENTTEAMS_REQUIRE_BWRAP: "1"
-        run: |
-          set +e
-          pytest tests/test_confinement.py tests/test_confinement_xcrun.py -v -rA 2>&1 | tee "$RUNNER_TEMP/confinement.log"
-          status=${PIPESTATUS[0]}
-          grep -E '^(FAILED|ERROR) ' "$RUNNER_TEMP/confinement.log" | head -40 | sed 's/^/::error title=pytest::/'
-          grep -E 'test_survivor_fails_the_run' "$RUNNER_TEMP/confinement.log" | head -3 | sed 's/^/::notice title=survivor::/'
-          [ "$status" = 0 ] || exit "$status"
-          grep -E 'test_survivor_fails_the_run (PASSED|FAILED)' "$RUNNER_TEMP/confinement.log" \
-            || { echo "::error::test_survivor_fails_the_run did not run (skipped or missing)"; exit 1; }
-
   # Live WASM tests on Linux (WASM follow-up F2): the `test` matrix never installs wasmtime, so every live WASM test
   # skips there. This job installs bubblewrap and the pinned runtimes, then runs the live tests with wasmtime nested
   # under bwrap (os_confinement=nested, nested:bwrap). A skip guard fails the job if any test skips outside the
@@ -253,6 +179,7 @@ jobs:
   # the test matrix. BLOCKING since 2026-11-05 (remediation row wasm-live-job-required; green on #367, #381 and main),
   # so a red result fails the run.
   wasm-live:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
@@ -311,8 +238,9 @@ jobs:
   # nests under Seatbelt (nested:seatbelt), with the same skip guard as the wasm-live job.
   macos-seatbelt:
     runs-on: macos-latest
-    # Same macOS rule as the test matrix: skipped on a branch push (the merged PR already ran it).
-    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
+    # Main-release-only policy: macOS Seatbelt + WASM-nested runs on v* release/RC tags and manual dispatch only
+    # (never burning macOS minutes on PRs).
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
 

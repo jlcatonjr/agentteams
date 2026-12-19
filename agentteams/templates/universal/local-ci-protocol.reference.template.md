@@ -18,10 +18,11 @@ This reference defines the **Clean-Room Local CI + Thin Cloud Release Gate** pro
 
 - **Local CI is `local-self-attested`:** Receipts produced by `agentteams --local-ci` provide clean-room
   reproducibility, honesty, and auditability for day-to-day `feature/* → {INTEGRATION_BRANCH}` integration.
-- **Cloud CI remains the independent gate on the default branch:** GitHub branch protection (`enforce_admins: true`
-  + app-backed required status checks) on the default branch, `release/**`, hotfixes, and external/automation PRs is
-  **never** relaxed or replaced by local receipts. Never post local results as GitHub commit statuses to satisfy
-  default-branch protection.
+- **Cloud CI is scoped to default-branch releases & RC updates (`main-release-only`, on by default):** `{INTEGRATION_BRANCH}`
+  (both pushes and PRs) triggers **zero** cloud CI, and post-merge `push` to the default branch does not duplicate PR CI.
+  GitHub branch protection (`enforce_admins: true` + minimal Linux-only app-backed required status checks) guards PRs
+  into the default branch / `release/**` and `v*` release/RC tags, and is **never** relaxed or replaced by local receipts.
+  Never post local results as GitHub commit statuses to satisfy default-branch protection.
 - **Linux confinement stays cloud-only on macOS hosts:** Jobs requiring unprivileged Linux user namespaces (`bwrap`
   confinement, `wasm-live`) cannot run safely inside default Docker on macOS without weakening container isolation
   (`--privileged` / `seccomp=unconfined`) and therefore remain cloud-only on release PRs.
@@ -69,10 +70,11 @@ placed in agent-writable `brief.json`. Config is authorized in strict trust orde
   `commit_sha`, `tree_sha`, and trusted `config_sha256`, with `trust_level == "local-self-attested"`,
   `clean_tree == true`, `overall_status == "pass"`, `container_leg != "failed"`, all required checks passed, and
   optional `--max-age-hours` satisfied.
-- **Opt-in `pre-push` hook:** After `agentteams --install-git-hooks`, enable
-  `git config agentteams.localCiPrePush warn` (report) or `block` (fail the push). The unified `pre-push` hook
-  buffers stdin once so `apiReviewPrePush` and `localCiPrePush` both verify every pushed commit OID cleanly. Run
-  `agentteams --local-ci` on the post-`--no-ff` merge commit on `{INTEGRATION_BRANCH}` before `git push`.
+- **`pre-push` hook enforcement (brief default `local_ci_pre_push: "block"`):** After `agentteams --install-git-hooks`,
+  configure `git config agentteams.localCiPrePush block` (default recommended: fail closed on unreceipted pushes) or
+  `warn` (report only). The unified `pre-push` hook buffers stdin once so `apiReviewPrePush` and `localCiPrePush` both
+  verify every pushed commit OID cleanly. Run `agentteams --local-ci` on the post-`--no-ff` merge commit on
+  `{INTEGRATION_BRANCH}` before `git push`.
 
 ---
 
