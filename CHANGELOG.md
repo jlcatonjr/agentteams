@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.1-rc.1] — 2026-12-19
+
+### Added (Clean-Room Local CI Protocol — Option A Phase 1 & Phase 2)
+
+- **Clean-room local CI runner and SHA-bound attestation receipt verifier (`agentteams/local_ci.py`, `agentteams/cli/local_ci_switch.py`):** Added `--local-ci` and `--verify-local-ci` (with `--ref`, `--config`, `--trust-config`, `--python`, `--wheelhouse`, `--venv-mode`, `--allow-dirty`, `--max-age-hours`, `--receipt-dir`, `--linux-container`, `--require-linux-container`), executing checks inside a hardened detached local clone (`git clone --local --no-checkout` + `checkout --detach`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, scrubbed child env, C-4 config trust anchoring, OPSEC home-path redaction, and `local-self-attested` receipts under `~/.local/state/agentteams/local-ci/`). Cloud CI remains the independent gate on `main`.
+- **Unprivileged Linux container leg (`agentteams/_local_ci_container.py`):** Opt-in Docker leg enforcing Rule S-10 immutable `@sha256:` image digests, strict non-root numeric `uid:gid`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--read-only`, `/workspace:ro`, `/scratch:rw`, and host-only `DOCKER_HOST` (`bwrap`/`wasm-live` remain cloud-only).
+- **Unified `pre-push` hook & template emission (`agentteams/_local_ci_pre_push.py`, `agentteams/git_hooks.py`, `agentteams/branch_model.py`):** Unified `pre-push` stdin buffering (`mktemp`) so `apiReviewPrePush` and `localCiPrePush` (`warn|block`) both verify every pushed commit OID cleanly; promoted `agentteams/templates/universal/local-ci-protocol.reference.template.md` (`TA-074`) emitted conditionally for integration-model teams; re-pinned `references/enforcement-integrity.json`.
+
+### Added (Message-Bus Automated Messaging — Management-to-Subordinate Auto-Spawn)
+
+- **Fail-closed management-to-subordinate auto-spawn (`agentteams/_coord_auto_spawn.py`, `agentteams/coord_daemon.py`, `agentteams/_coord_runtime.py`):** Added `--auto-spawn-runner` and `--auto-spawn-max-concurrent` to `coord_daemon` (and `generate_launchd_plist`), verifying bilateral management-subordinate authority (`is_management_repo` + receiver `authorized_managers`), enforcing `O_NOFOLLOW`/`0o600` state and logs, rejecting permission-bypass flags, supporting runner quota failover, and preserving C-4-safe prompts.
+
 ### fixed (vulnscan deploy `[signing]` extra & non-retryable permanent SSH config errors — #833)
 
 - **`vulnscan-deploy.sh` now installs `"${SRC}[signing]"` and verifies Ed25519 grants in readiness** (`scripts/vulnscan-remediation/vulnscan-deploy.sh`, `docs_src/vulnscan-automation-walkthrough.md`): prevents future deploys into the isolated `agentteams-vulnscan` pipx venv from dropping `cryptography` and failing grant verification closed.
