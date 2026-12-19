@@ -223,6 +223,12 @@ def _main_dispatch(
         from agentteams.cli.branch_switch import run_branch_cli
         return run_branch_cli(args)
 
+    # --local-ci / --verify-local-ci (Option A, Phase 1): standalone clean-room local CI, read no brief.
+    from agentteams.cli.local_ci_switch import local_ci_mode_active
+    if local_ci_mode_active(args):
+        from agentteams.cli.local_ci_switch import run_local_ci_cli
+        return run_local_ci_cli(args)
+
     import build_team  # lazy: resident helpers (events/migrate/etc.) stay in build_team
 
     # --backup-mirror overrides AGENTTEAMS_BACKUP_MIRROR for this run so the
