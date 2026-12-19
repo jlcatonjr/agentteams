@@ -388,7 +388,8 @@ class BusDbBackend(_WaitMixin):
         return self._row(_coord_bus._validate_msg_id(msg_id), recipient=self.team, state=bucket)
 
     def ack(self, *, msg_id: str, outcome: str = "closed", receipt_dir: Path | None = None,
-            notify_sender: bool | None = None, reply_body: str = "", encryption: dict[str, Any] | None = None,
+            notify_sender: bool | None = None, reply_body: str = "",
+            reply_artifacts: list[dict[str, str]] | None = None, encryption: dict[str, Any] | None = None,
             agent: str = "", instance_id: str = "", force: bool = False) -> dict[str, Any]:
         """Ack ``cur`` -> ``done``; the owner is checked first, then the sender is replied to, as Maildir does.
 
@@ -430,7 +431,7 @@ class BusDbBackend(_WaitMixin):
                     body=reply_body.strip() or f"Task {clean_id} acknowledged with outcome={clean_outcome} by {self.team}.",
                     handoff_id=str(original.get("handoff_id") or ""), status=clean_outcome,
                     idempotency_key=f"{_coord_bus.ACK_REPLY_KEY_PREFIX}{clean_id}:{clean_outcome}",
-                    encryption=encryption, in_reply_to=clean_id, is_ack_reply=True,
+                    encryption=encryption, artifacts=reply_artifacts, in_reply_to=clean_id, is_ack_reply=True,
                     correlation_id=str(original.get("correlation_id") or ""), message_type="reply",
                     from_agent=agent.strip() or str(original.get("to_agent") or ""),
                     to_agent=str(original.get("from_agent") or ""),

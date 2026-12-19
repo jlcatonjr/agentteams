@@ -210,7 +210,7 @@ class MemoryBackend(_WaitMixin):
         """Complete a claimed message; options are ``notify_sender``, ``reply_body`` and ``receipt_dir``."""
         from agentteams import coord
 
-        unknown = sorted(set(options) - {"notify_sender", "reply_body", "receipt_dir", "encryption"})
+        unknown = sorted(set(options) - {"notify_sender", "reply_body", "reply_artifacts", "receipt_dir", "encryption"})
         if unknown:
             raise TypeError(f"unknown ack option(s): {', '.join(unknown)}")
         if options.get("encryption"):
@@ -230,6 +230,7 @@ class MemoryBackend(_WaitMixin):
                         subject=f"Re: [{clean_outcome}] {env['subject'] or clean}"[:_coord_bus._MAX_SUBJECT_CHARS],
                         body=reply_body.strip() or f"Task {clean} acknowledged with outcome={clean_outcome} by {self.team}.",
                         handoff_id=env["handoff_id"], status=clean_outcome, in_reply_to=clean, is_ack_reply=True,
+                        artifacts=options.get("reply_artifacts"),
                         idempotency_key=f"{_coord_bus.ACK_REPLY_KEY_PREFIX}{clean}:{clean_outcome}",
                         correlation_id=env.get("correlation_id", ""), message_type="reply",
                         from_agent=env.get("to_agent", ""), to_agent=env.get("from_agent", ""),
