@@ -912,8 +912,9 @@ def _granted_op(op: str, target: str, cfg: dict[str, Any], *, rationale: str, re
         canonical = str(_repo_root(executor_guard.refuse_outside_grants(op, target))) if op in REPO_OPS else target
         g = authorize(op, canonical, request_id, cfg)
     except (ExecError, subprocess.SubprocessError) as exc:   # incl. subproc_confine.Unavailable and git timeouts
-        ledger.append("refused", op=op, target=target, request_id=request_id, detail=str(exc)[:1000])
-        return {"status": "refused", "detail": str(exc)}
+        code = {"reason_code": exc.code} if getattr(exc, "code", "") else {}
+        ledger.append("refused", op=op, target=target, request_id=request_id, detail=str(exc)[:1000], **code)
+        return {"status": "refused", "detail": str(exc), **code}
     try:
         if op in STAGE_OPS:
             result = stage_fix(Path(canonical), cfg, mode={"stage-major": "major", "stage-image": "image",
@@ -928,14 +929,17 @@ def _granted_op(op: str, target: str, cfg: dict[str, Any], *, rationale: str, re
             result = server_op(op, canonical)
     except (ExecError, OSError, subprocess.SubprocessError, ValueError) as exc:
         detail: str | None = str(exc)
+        err_code = {"reason_code": exc.code} if getattr(exc, "code", "") else {}
     except (TypeError, AttributeError, KeyError) as exc:   # malformed input reached shape-trusting code (D3)
         detail = f"{type(exc).__name__}: {exc}"
+        err_code = {}
     else:
         detail = None
+        err_code = {}
     if detail is not None:
         ledger.append("failed", grant_id=g["grant_id"], op=op, target=canonical, request_id=request_id,
-                      detail=detail[:1000])
-        return {"status": "failed", "detail": detail}
+                      detail=detail[:1000], **err_code)
+        return {"status": "failed", "detail": detail, **err_code}
     slim = {k: v for k, v in result.items() if k != "plan"}
     ledger.append("done", grant_id=g["grant_id"], op=op, target=canonical, request_id=request_id,
                   detail=json.dumps(slim)[:2000], rationale=rationale[:2000])

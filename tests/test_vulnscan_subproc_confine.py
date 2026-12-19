@@ -456,11 +456,65 @@ def test_ssh_files_pin_the_target_and_route_through_the_proxy(world: dict, monke
 
 def test_ssh_refuses_proxycommand_and_unknown_host_keys(world: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     work = _ssh_world(world, monkeypatch, proxycommand="ssh -W %h:%p jump")
-    with pytest.raises(sc.Unavailable, match="ProxyCommand"):
+    with pytest.raises(sc.Unavailable, match="ProxyCommand") as exc_proxy:
         ssh.build_ssh_files("web1", "", work, "p")
+    assert str(exc_proxy.value).startswith(ssh.SSH_CONFIG_PREFIX)
+    assert exc_proxy.value.code == ssh.SSH_CONFIG_CODE
+
     work2 = _ssh_world(world, monkeypatch, known="", name="sshwork2")
-    with pytest.raises(sc.Unavailable, match="no known_hosts line"):
+    with pytest.raises(sc.Unavailable, match="no known_hosts line") as exc_known:
         ssh.build_ssh_files("web1", "", work2, "p")
+    assert str(exc_known.value).startswith(ssh.SSH_CONFIG_PREFIX)
+    assert exc_known.value.code == ssh.SSH_CONFIG_CODE
+
+
+def test_permanent_ssh_config_errors_are_nonretryable(world: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Permanent SSH/host config errors must not trigger infra_partial_today rescans or remediation retries."""
+    import re
+    from agentteams.vulnscan import remediation_report as rr
+
+    # 1. ProxyCommand in ssh config -> ssh config unsupported: / config.ssh
+    work = _ssh_world(world, monkeypatch, proxycommand="aws ssm start-session --target %h")
+    with pytest.raises(sc.Unavailable) as exc_proxy:
+        ssh.build_ssh_files("web1", "", work, "p")
+
+    # 2. Missing hosts.conf target -> ssh config unsupported: / config.ssh
+    kit = world["tmp"] / "kit-missing-target"
+    kit.mkdir()
+    (kit / "hosts.conf").write_text("other | deploy@other.example.com | test\n", encoding="utf-8")
+    with _confined(world["tmp"]):
+        with pytest.raises(sc.Unavailable, match="has no ssh target in hosts.conf") as exc_missing:
+            ssh.run_kit(kit / "remote.sh", "web1", ["L1-audit.sh"], conf_dir=kit, logs=world["tmp"] / "logs")
+
+    # Neither error starts with tools container unavailable:, and both carry reason_code config.ssh.
+    errors = [exc_proxy.value, exc_missing.value]
+    for exc in errors:
+        assert str(exc).startswith(ssh.SSH_CONFIG_PREFIX)
+        assert not str(exc).startswith(rr.INFRA_DETAIL_PREFIX)
+        assert exc.code == ssh.SSH_CONFIG_CODE
+
+    # Neither produces an infra retry in remediation_report (infra_count == 0).
+    since = "2026-12-18T13:00:00Z"
+    rows = [
+        {"seq": i + 1, "ts": "2026-12-18T13:05:00+00:00", "kind": "failed", "op": "server-audit",
+         "target": "web1", "detail": str(exc), "reason_code": exc.code}
+        for i, exc in enumerate(errors)
+    ]
+    res = rr.outcome_from_rows(rows, since)
+    assert res.infra_count == 0
+    assert res.infra == []
+    assert len(res.policy) == 2
+    assert all(f"[{ssh.SSH_CONFIG_CODE}]" in ln for ln in res.policy)
+
+    # Neither matches vulnscan-daily-wrapped.sh's infra_partial_today() anchored regex.
+    wrapped = (Path(__file__).resolve().parents[1] / "scripts" / "vulnscan-remediation"
+               / "vulnscan-daily-wrapped.sh").read_text(encoding="utf-8")
+    pat_match = re.search(r'pat = re\.compile\(r"([^"]+)"\)', wrapped)
+    assert pat_match is not None
+    pat = re.compile(pat_match.group(1))
+    for exc in errors:
+        feed_err = f"web1: not scanned: {exc}"
+        assert not pat.match(feed_err), f"permanent SSH config error matched infra_partial_today: {feed_err}"
 
 
 def test_server_op_uses_the_container_inside_a_scope(world: dict, monkeypatch: pytest.MonkeyPatch) -> None:
