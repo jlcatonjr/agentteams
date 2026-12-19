@@ -108,6 +108,16 @@ def test_a_valid_signed_group_renders_with_no_row_no_sunset_and_no_cap_slot(tmp_
     assert "::error" not in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("surface", [".codex/agents", ".agents/agents"])
+def test_a_native_team_dir_reads_the_signed_group(tmp_path, surface) -> None:
+    """Antigravity's ``.agents/agents`` was not recognised, so its team rendered "none for this project"."""
+    root, _team, private = _project(tmp_path)
+    _write(root, _doc(private))
+    native = root / surface
+    native.mkdir(parents=True)
+    assert _authorize(native) == ["acme/toolkit", "acme/builder"]
+
+
 def test_the_rendered_rule_names_the_group(tmp_path) -> None:
     description = ingest.load(BRIEF, scan_project=False)
     manifest = analyze.build_manifest(description, framework="copilot-vscode")
@@ -176,7 +186,7 @@ def test_the_brief_hint_beyond_the_signed_group_is_named(tmp_path, capsys) -> No
     assert "the brief also lists acme/extra" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("surface", [".github/agents", ".claude/agents", ".codex/agents"])
+@pytest.mark.parametrize("surface", [".github/agents", ".claude/agents", ".codex/agents", ".agents/agents"])
 def test_a_halt_on_the_family_in_any_surface_ends_the_group(tmp_path, capsys, surface) -> None:
     root, team, private = _project(tmp_path)
     _write(root, _doc(private))

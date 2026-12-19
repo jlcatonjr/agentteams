@@ -314,8 +314,9 @@ def enqueue_message(
         if existing is not None:
             return existing
 
-    stamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    msg_id = f"{stamp}-{uuid.uuid4().hex[:8]}"
+    sent = _dt.datetime.now(_dt.timezone.utc)
+    # Microseconds lead the suffix, so messages sent within one second sort (and are claimed) in send order.
+    msg_id = f"{sent.strftime('%Y%m%dT%H%M%SZ')}-{sent.microsecond:05x}{uuid.uuid4().hex[:8]}"
     now_iso = coord._utc_now_iso()
     clean_handoff = handoff_id.strip()
     clean_directive = directive_id.strip()
@@ -356,28 +357,12 @@ def enqueue_message(
     }
 
     if use_enc:
-        secret_bytes = json.dumps(
-            {"subject": subject.strip(), "body": body.strip()},
-            ensure_ascii=False,
-            separators=(",", ":"),
-        ).encode("utf-8")
         enc_ver = 2 if any(envelope.get(f) for f in _V2_ROUTING_FIELDS) else 1
-        try:
-            enc_block = _coord_crypto.encrypt_payload(
-                secret_bytes,
-                keyring_dir=enc_cfg["keyring_dir"],
-                recipient=clean_recipient,
-                header=envelope,
-                kem=enc_cfg["kem"],
-                aead=enc_cfg["aead"],
-                sender=clean_sender,
-                sign=(enc_cfg["mode"] == "required"),
-                enc_version=enc_ver,
-            )
-        except (FileNotFoundError, RuntimeError):
-            if enc_cfg["mode"] == "required":
-                raise
-        else:
+        enc_block = _coord_crypto.maybe_encrypt_envelope(
+            envelope, subject=subject.strip(), body=body.strip(),
+            recipient=clean_recipient, sender=clean_sender, enc_version=enc_ver, encryption=enc_cfg,
+        )
+        if enc_block is not None:
             envelope["enc_version"] = enc_ver
             envelope["subject"] = "[encrypted]"
             envelope.pop("body", None)
@@ -456,8 +441,8 @@ def claim_specific_message(
     claimed_by_agent: str = "",
     claimed_by_instance: str = "",
 ) -> dict[str, Any] | None:
-    """Atomically claim a specific ``new/`` envelope into ``cur/`` with lease metadata."""
-    from agentteams import coord
+    """Claim one ``new/`` envelope into ``cur/``. None if gone or unusable (quarantined); any other stop returns it."""
+    from agentteams import _coord_notify, coord
 
     if lease_seconds <= 0:
         raise ValueError("lease_seconds must be positive")
@@ -466,19 +451,30 @@ def claim_specific_message(
     if msg_path.is_symlink() or msg_path.parent.resolve() != dirs["new"].resolve():
         raise ValueError(f"msg_path must be a non-symlink file inside {dirs['new']}")
 
+    _coord_identity.stamp_claimed_by({}, agent=claimed_by_agent, instance_id=claimed_by_instance)  # the caller's error
     cur_path = dirs["cur"] / msg_path.name
     try:
         os.replace(msg_path, cur_path)
     except FileNotFoundError:
         return None
-    _fsync_dir(dirs["new"])
-    _fsync_dir(dirs["cur"])
-    payload = _read_bus_json(cur_path)
-    payload["claimed_at"] = coord._utc_now_iso()
-    payload["lease_seconds"] = int(lease_seconds)
-    payload["attempt"] = int(payload.get("attempt") or 0) + 1
-    _coord_identity.stamp_claimed_by(payload, agent=claimed_by_agent, instance_id=claimed_by_instance)
-    _write_private_json_atomic(dirs["tmp"], cur_path, payload)
+    settled = False
+    try:
+        _fsync_dir(dirs["new"])
+        _fsync_dir(dirs["cur"])
+        payload = _read_bus_json(cur_path)
+        payload["claimed_at"] = coord._utc_now_iso()
+        payload["lease_seconds"] = int(lease_seconds)
+        payload["attempt"] = max(0, payload["attempt"] if type(payload.get("attempt")) is int else 0) + 1
+        _coord_identity.stamp_claimed_by(payload, agent=claimed_by_agent, instance_id=claimed_by_instance)
+        _write_private_json_atomic(dirs["tmp"], cur_path, payload)
+        settled = True
+    except (ValueError, RecursionError) as exc:  # not JSON, nested too deeply, or text that cannot be written back
+        _LOG.warning("quarantined unusable message %s for %s: %s", msg_path.name, clean_team, exc)
+        quarantine_message(bus_dir, team=clean_team, msg_path=cur_path)
+        settled = True
+        return _coord_notify.refresh_quietly(bus_dir, (clean_team,))  # None; the caller sees no claim to refresh for
+    finally:  # anything else, Ctrl-C too: without claimed_at no reclaim would ever return it
+        if not settled and os.path.lexists(cur_path): os.replace(cur_path, msg_path)  # noqa: E701
     payload["claimed_path"] = str(cur_path)
     return payload
 
@@ -828,6 +824,18 @@ def is_ack_reply_envelope(envelope: dict[str, Any]) -> bool:
     return str(envelope.get("idempotency_key") or "").startswith(ACK_REPLY_KEY_PREFIX)
 
 
+def check_sender_key(key: str) -> str:
+    """Return *key*, or raise ``ValueError`` when a sender picks the prefix reserved for automatic ack replies."""
+    if key.strip().startswith(ACK_REPLY_KEY_PREFIX):
+        raise ValueError(f"idempotency_key must not start with {ACK_REPLY_KEY_PREFIX!r} (reserved for ack replies)")
+    return key
+
+
+def ack_reply_failure(exc: Exception) -> str:
+    """Return the ``reply.reason`` for a completion reply that could not be sent (no path or message text)."""
+    return f"reply could not be sent ({type(exc).__name__}); notify the sender another way"
+
+
 def _plan_ack_reply(
     envelope: dict[str, Any],
     *,
@@ -866,6 +874,7 @@ def ack_message(
     outcome: str = "closed",
     notify_sender: bool | None = None,
     reply_body: str = "",
+    reply_artifacts: list[dict[str, str]] | None = None,
     encryption: dict[str, Any] | None = None,
     agent: str = "",
     instance_id: str = "",
@@ -879,7 +888,9 @@ def ack_message(
     outcome, ``False`` never; an ack reply, a dlq bounce or a self-sent message is never
     answered. Returns ``id``, ``status``, ``done_path``, ``receipt_path``, ``reply``
     (``notified``/``to``/``id``/``reason``) and the 1.6.0 keys ``notified_sender`` and
-    ``reply_msg_id``. Raises ``FileNotFoundError``/``ValueError``; nothing moves on error.
+    ``reply_msg_id``. A reply that cannot be sent does not fail the ack: ``reply.notified`` is
+    false and ``reply.reason`` says why. Raises ``FileNotFoundError``/``ValueError`` before
+    anything moves; a failed receipt write raises after the message is already in ``done/``.
     """
     from agentteams import coord
 
@@ -900,27 +911,31 @@ def ack_message(
     )
     reply: dict[str, Any] = {"notified": False, "to": reply_to, "id": "", "reason": skip_reason}
     if reply_to:
-        reply_path = enqueue_message(
-            bus_dir,
-            recipient=reply_to,
-            sender=clean_team,
-            subject=f"Re: [{clean_outcome}] {original.get('subject') or clean_id}"[:_MAX_SUBJECT_CHARS],
-            body=reply_body.strip()
-            or f"Task {clean_id} acknowledged with outcome={clean_outcome} by {clean_team}.",
-            handoff_id=str(original.get("handoff_id") or ""),
-            status=clean_outcome,
-            idempotency_key=f"{ACK_REPLY_KEY_PREFIX}{clean_id}:{clean_outcome}",
-            encryption=encryption,
-            in_reply_to=clean_id,
-            is_ack_reply=True,
-            correlation_id=str(original.get("correlation_id") or ""),
-            message_type="reply",
-            from_agent=agent.strip() or str(original.get("to_agent") or ""),
-            to_agent=str(original.get("from_agent") or ""),
-            from_instance=instance_id.strip(),
-            to_instance=str(original.get("from_instance") or ""),
-        )
-        reply = {"notified": True, "to": reply_to, "id": reply_path.stem, "reason": ""}
+        try:
+            reply_path = enqueue_message(
+                bus_dir,
+                recipient=reply_to,
+                sender=clean_team,
+                subject=f"Re: [{clean_outcome}] {original.get('subject') or clean_id}"[:_MAX_SUBJECT_CHARS],
+                body=reply_body.strip()
+                or f"Task {clean_id} acknowledged with outcome={clean_outcome} by {clean_team}.",
+                handoff_id=str(original.get("handoff_id") or ""),
+                status=clean_outcome,
+                idempotency_key=f"{ACK_REPLY_KEY_PREFIX}{clean_id}:{clean_outcome}",
+                encryption=encryption,
+                artifacts=reply_artifacts,
+                in_reply_to=clean_id,
+                is_ack_reply=True,
+                correlation_id=str(original.get("correlation_id") or ""),
+                message_type="reply",
+                from_agent=agent.strip() or str(original.get("to_agent") or ""),
+                to_agent=str(original.get("from_agent") or ""),
+                from_instance=instance_id.strip(),
+                to_instance=str(original.get("from_instance") or ""),
+            )
+            reply = {"notified": True, "to": reply_to, "id": reply_path.stem, "reason": ""}
+        except (OSError, RuntimeError, ValueError) as exc:  # the work is finished: never redeliver it over a lost reply
+            reply["reason"] = ack_reply_failure(exc)
 
     done_path = dirs["done"] / f"{clean_id}.json"
     os.replace(cur_path, done_path)

@@ -48,6 +48,7 @@ DIFF_FIELDS: tuple[str, ...] = (
     "attempt", "correlation_id", "in_reply_to", "message_type", "priority", "expires_at", "not_before",
     "is_ack_reply", "artifacts", "enc_version", "to_agent", "from_agent", "claimed_at", "lease_seconds",
     "lease_renewals", "last_nack_reason", "last_nack_at", "dlq_reason", "encryption",
+    "to_instance", "from_instance", "claimed_by",
 )
 
 
@@ -226,9 +227,10 @@ class DualBackend(MaildirBackend):
             self._mirror("claim", [(self.team, str(res.get("id") or ""), "recipient")])
         return res
 
-    def claim_specific(self, msg_path: Path, *, lease_seconds: int = 300) -> dict[str, Any] | None:
+    def claim_specific(self, msg_path: Path, *, lease_seconds: int = 300,
+                       instance_id: str = "") -> dict[str, Any] | None:
         """Claim one ``new/`` envelope by path, then mirror it."""
-        res = super().claim_specific(msg_path, lease_seconds=lease_seconds)
+        res = super().claim_specific(msg_path, lease_seconds=lease_seconds, instance_id=instance_id)
         if res is not None:
             self._mirror("claim", [(self.team, str(res.get("id") or ""), "recipient")])
         return res
@@ -297,9 +299,18 @@ class DualBackend(MaildirBackend):
         self._mirror_bounces("reclaim", dead)
         return res
 
+    def dead_letter(self, msg_path: Path, *, reason: str) -> dict[str, Any] | None:
+        """Dead-letter a pending envelope in Maildir, then mirror it and any bounce to ``bus.db``."""
+        bounce = super().dead_letter(msg_path, reason=reason)
+        items = [(self.team, msg_path.stem, "recipient")]
+        if bounce and bounce.get("bounced_to") and bounce.get("bounce_msg_id"):
+            items.append((str(bounce["bounced_to"]), str(bounce["bounce_msg_id"]), "sender"))
+        self._mirror("dead-letter", items)
+        return bounce
+
 
 def purge_tick(bus_dir: Path, *, environ: Mapping[str, str] | None = None, now: float | None = None) -> int | None:
-    """The daemon's reclaim-tick purge: delete old ``done`` rows from ``bus.db`` in ``dual`` mode.
+    """The daemon's reclaim-tick purge: delete old ``done`` rows from ``bus.db`` in ``dual`` or ``bus-db`` mode.
 
     Args:
         bus_dir: Maildir bus root.
@@ -307,7 +318,7 @@ def purge_tick(bus_dir: Path, *, environ: Mapping[str, str] | None = None, now: 
         now: Optional clock override (epoch seconds).
 
     Returns:
-        Rows deleted, or None when the mode is not ``dual``, the profile is ``exclusive``, no
+        Rows deleted, or None when the mode is ``maildir``, the profile is ``exclusive``, no
         ``bus.db`` exists, or the purge failed (logged and counted as a ``purge`` failure).
 
     Raises:
@@ -316,7 +327,7 @@ def purge_tick(bus_dir: Path, *, environ: Mapping[str, str] | None = None, now: 
     from agentteams import _bus_db
 
     try:
-        if selected_backend_name(environ) != "dual" or is_exclusive_profile(environ):
+        if selected_backend_name(environ) not in ("dual", "bus-db") or is_exclusive_profile(environ):
             return None
         db_path = default_bus_db_path(bus_dir)
         if not os.path.lexists(db_path):

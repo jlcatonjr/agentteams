@@ -12,6 +12,8 @@ nothing refreshes or removes it. This module finds those blocks and removes them
 | `rendered_frameworks(root) -> frozenset[str]` | Gathers the facts (the sync pin when it is a readable regular file, the `framework` of every registered framework's `references/build-log.json`, and which `FRAMEWORK_TRACE_PATHS` exist) and returns the pinned `rendered_from_evidence` verdict. Never raises. |
 | `doctor_lines(root) -> list[str]` | The `--doctor` "Shared AGENTS.md" WARN naming the orphaned ids and the `--prune-orphan-fences` command (for `codex_write_policy`, a "remove by hand" hint instead); a WARN when the file or pin cannot be read; never a FAIL. |
 | `run_prune_orphan_fences(project, fence_ids, *, dry_run=False) -> int` | `--prune-orphan-fences`. Returns `0` on success or nothing to do, `1` on a refusal (nothing written). |
+| `read_agents_md(path) -> str` | The strict read: a regular, non-symlinked UTF-8 file, else `ValueError`. Shared with [`agents_md_order`](agents-md-order.md). |
+| `backup_and_replace(root, path, old, new, *, reason) -> Path` | Backs the file up, confirms it still holds *old*, writes *new* atomically without following a link, and returns the backup directory. `ValueError` when any step fails. Shared with `agents_md_order`. |
 | `PRUNE_FLAG` | `"--prune-orphan-fences"`. |
 
 The text decisions live in the integrity-pinned `frameworks/_agents_md_ownership.py`:

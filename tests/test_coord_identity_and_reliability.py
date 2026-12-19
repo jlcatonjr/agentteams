@@ -275,3 +275,32 @@ def test_unpinned_mcp_server_guarantees_default_from_agent_and_instance_id(tmp_p
     # Owner can ack cleanly without force
     acked = mcp_coord.dispatch_tool("coord_ack", {"msg_id": claimed["message"]["id"], "outcome": "closed"}, root_b, cfg_b)
     assert acked["status"] == "closed"
+
+
+@pytest.mark.parametrize("op", ["coord_renew_lease", "coord_nack", "coord_ack"])
+@pytest.mark.parametrize("pinned", ["", "author"])
+def test_claim_for_a_named_agent_is_owned_by_the_claiming_instance(tmp_path: Path, op: str, pinned: str) -> None:
+    """The server that claimed for ``agent="reviewer"`` can finish the message; another instance still cannot."""
+    bus = tmp_path / "bus"
+    owner, other = (
+        mcp_coord.CoordServerConfig(bus_dir=bus, pinned_team="beta", instance_id=inst,
+                                    **({"pinned_agent": pinned} if pinned else {}))
+        for inst in ("inst-1", "inst-2")
+    )
+    _coord_bus.enqueue_message(bus, sender="alpha", recipient="beta", subject="s", body="b", to_agent="reviewer")
+    claimed = mcp_coord.dispatch_tool("coord_claim", {"agent": "reviewer"}, tmp_path, owner)["message"]
+    assert claimed["claimed_by"] == {"agent": "reviewer", "instance_id": "inst-1"}
+    args = {"msg_id": claimed["id"], **({"reason": "r"} if op == "coord_nack" else {})}
+    with pytest.raises(ToolError, match="claimed by instance"):
+        mcp_coord.dispatch_tool(op, args, tmp_path, other)
+    mcp_coord.dispatch_tool(op, args, tmp_path, owner)
+
+
+def test_agents_are_compared_only_when_an_instance_id_is_missing() -> None:
+    owned = {"claimed_by": {"agent": "reviewer", "instance_id": "inst-1"}}
+    _coord_identity.check_claim_owner(owned, agent="orchestrator", instance_id="inst-1")
+    with pytest.raises(ValueError, match="claimed by agent"):
+        _coord_identity.check_claim_owner(owned, agent="orchestrator")
+    with pytest.raises(ValueError, match="claimed by agent"):
+        _coord_identity.check_claim_owner(
+            {"claimed_by": {"agent": "reviewer"}}, agent="orchestrator", instance_id="inst-1")

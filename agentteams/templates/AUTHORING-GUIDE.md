@@ -443,7 +443,7 @@ fields (`name`, `description`, `user-invocable`, `tools`, `model` — see the
 | Everything else (`name`, `description`, `user-invocable`, `tools`, `model`, `agents:`, prose body) | Identical to `copilot-vscode`'s output |
 
 `supports_handoffs()` returns `False` and `handoff_delivery_mode()` returns
-`"manifest"` — correctly, since handoffs are genuinely absent from the
+`"none"` — correctly, since handoffs are genuinely absent from the
 rendered output rather than merely unmarked.
 
 > ⚠️ **Multi-framework sync caution:** because `copilot-vscode` and

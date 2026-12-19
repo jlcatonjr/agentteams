@@ -86,7 +86,7 @@ _INSPECTION_FLAGS = ("check", "list_backups", "scan_security", "check_budget", "
                      "check_rank_strict", "check_wiring", "query_index", "query_code")
 #: Flags that write even beside an inspection flag (they run first, or write on the adopt step).
 _WRITING_FLAGS = ("adopt_only", "adopt_orphans", "overwrite", "refresh_index", "refresh_code_index",
-                  "reconcile_front_matter", "pin_templates")
+                  "hydrate_local_db", "reconcile_front_matter", "pin_templates")
 #: Flags that write even under ``--dry-run`` (neither mode checks it), so they are always locked.
 _DRY_RUN_WRITING_FLAGS = ("restore_backup", "pin_templates")
 

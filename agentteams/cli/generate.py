@@ -46,6 +46,7 @@ from agentteams.cli.exit_codes import _finalize_exit_code
 from agentteams.cli.json_mode import run_with_json_stdout
 from agentteams.cli.output_target import apply_adapter_guard, refuse_foreign_target, resolve_output_dir
 from agentteams.cli.frozen_render import drop_frozen, prunable, refuse_if_frozen
+from agentteams.cli.retire_handoff_sidecar import backup_paths, retire_handoff_sidecar
 from agentteams.cli.s10_deprecation_gate import authorize_deprecation_into
 from agentteams.cli.s10_exempt_gate import authorize_into
 from agentteams.cli.post_emit_checks import _post_emit_security_scan
@@ -63,6 +64,7 @@ from agentteams.errors import (
     ModelRoutingError,
 )
 from agentteams.frameworks.registry import FRAMEWORKS
+from agentteams.handoff_sidecar import refresh_paths
 # Pipeline helpers carved to generate_helpers.py (CH-07); re-imported so call sites and
 # tests/redteam references that resolve them via cli.generate keep working.
 from agentteams.cli.post_build import project_rules, write_suite_and_index
@@ -421,14 +423,11 @@ def _run_generate_locked(
                 )
                 return 1
 
-        # Always refresh security intelligence references during --update,
-        # even when template/content drift is otherwise empty.
+        # Always refreshed by --update, even when template/content drift is otherwise empty.
         security_refresh_paths = {
             "references/security-vulnerability-watch.reference.md",
             "references/security-vulnerability-watch.json",
-        }
-        if adapter.handoff_delivery_mode() == "manifest":
-            security_refresh_paths.add("references/runtime-handoffs.json")
+        } | refresh_paths(adapter)
 
         # Content-aware manifest-drift refinement (Defect 2 Option A).
         # compute_structural_diff promotes EVERY unchanged file to drifted when
@@ -649,7 +648,7 @@ def _run_generate_locked(
         if not args.dry_run and not args.no_backup:
             backup_result = emit.backup_output_dir(
                 output_dir,
-                files_to_backup=[rel for rel, _ in update_rendered],
+                files_to_backup=[rel for rel, _ in update_rendered] + backup_paths(adapter, manifest, output_dir, old_log),
                 reason="overwrite-mode" if args.overwrite else "pre-update",
                 framework=framework_id,
                 description_path=str(args.description) if args.description else None,
@@ -711,6 +710,7 @@ def _run_generate_locked(
             if audit_result.has_errors:
                 return 1
 
+        retire_handoff_sidecar(adapter, manifest, output_dir, old_log, result, backup_path=backup_path, no_backup=args.no_backup)
         if not args.dry_run and result.success:
             created = liaison_logs.init_csv_stubs(output_dir / "references", mcp_needs=_write_policy.enabled(manifest),
                                                   mcp_seed_rows=_mcp_seed_rows(manifest))

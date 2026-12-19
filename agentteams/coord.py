@@ -37,7 +37,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from agentteams import _coord_backend, _coord_bus, _coord_crypto, _coord_dispatch, _coord_dual
+from agentteams import _bus_db_transfer, _coord_backend, _coord_bus, _coord_crypto, _coord_dispatch, _coord_dual
 from agentteams.atomicio import replace_no_follow
 from agentteams.sandbox_handoff import iso_week
 
@@ -643,22 +643,19 @@ def list_inbox(
             })
 
     if bus_dir is not None and team is not None:
-        new_dir = _coord_backend.MaildirBackend.bucket_dir(bus_dir, team, "new")
-        if new_dir.is_dir():
-            for msg_path in _coord_backend.MaildirBackend.list_envelope_paths(new_dir, include_symlinks=True):
-                payload = _coord_bus._read_bus_json(msg_path)
-                to_agent = str(payload.get("to_agent") or "").strip()
-                if clean_agent is not None and to_agent and to_agent != clean_agent:
-                    continue
-                from_agent = str(payload.get("from_agent") or "").strip()
-                items.append({
-                    "source": "bus", "id": payload.get("id", msg_path.stem),
-                    "from": payload.get("from", ""), "to": payload.get("to", team),
-                    "date": payload.get("ts", ""), "status": payload.get("status", "open"),
-                    "subject": payload.get("subject", ""), "path": str(msg_path),
-                    **({"to_agent": to_agent} if to_agent else {}),
-                    **({"from_agent": from_agent} if from_agent else {}),
-                })
+        for msg_path, payload in _coord_backend.inbox_pairs(bus_dir, team):  # PR-5b: bus.db rows in bus-db mode
+            to_agent = str(payload.get("to_agent") or "").strip()
+            if clean_agent is not None and to_agent and to_agent != clean_agent:
+                continue
+            from_agent = str(payload.get("from_agent") or "").strip()
+            items.append({
+                "source": "bus", "id": payload.get("id", msg_path.stem),
+                "from": payload.get("from", ""), "to": payload.get("to", team),
+                "date": payload.get("ts", ""), "status": payload.get("status", "open"),
+                "subject": payload.get("subject", ""), "path": str(msg_path),
+                **({"to_agent": to_agent} if to_agent else {}),
+                **({"from_agent": from_agent} if from_agent else {}),
+            })
 
     return items
 
@@ -839,6 +836,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_bd.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Maildir bus directory")
     p_bd.add_argument("--team", default=None, help="Compare only this team_id")
     p_bd.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
+    _bus_db_transfer.register_export_subparser(sub, DEFAULT_BUS_DIR)
 
     p_disp = sub.add_parser("dispatch", help="Opt-in Maildir dispatcher for sleeping repos (fail-closed)")
     p_disp.add_argument("--team", required=True, help="Recipient team_id")
@@ -848,6 +846,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_disp.add_argument("--execute", action="store_true", help="Claim and execute (default is dry-run)")
     p_disp.add_argument("--allow-unverified", action="store_true", help="Allow dispatch without signed directive")
 
+    for _p in (p_open, p_reply, p_enq, p_va):
+        _p.add_argument("--encryption-mode", default=None, help="Encryption mode (off|optional|required; default AGENTTEAMS_COORD_ENCRYPTION or off)")
     return parser
 
 
@@ -855,32 +855,19 @@ def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for ``python -m agentteams.coord``."""
     args = _build_parser().parse_args(argv)
     try:
+        enc_mode = _coord_crypto.resolve_encryption_mode(getattr(args, "encryption_mode", None)) if hasattr(args, "encryption_mode") else "off"
         if args.command == "open":
             res = open_handoff(
-                args.dir,
-                slug=args.slug,
-                sender=args.sender,
-                recipient=args.recipient,
-                title=args.title,
-                target_branch=args.branch,
-                context=args.context,
-                plan=args.plan,
-                acceptance=args.acceptance,
-                date=args.date,
-                log_csv=args.log_csv,
-                directive_id=args.directive_id,
+                args.dir, slug=args.slug, sender=args.sender, recipient=args.recipient, title=args.title,
+                target_branch=args.branch, context=args.context, plan=args.plan, acceptance=args.acceptance,
+                date=args.date, log_csv=args.log_csv, directive_id=args.directive_id,
+                encryption=_coord_crypto.encryption_config_for_mode(enc_mode, encrypt_events=True, encrypt_handoff_body=True),
             )
         elif args.command == "reply":
             res = reply_handoff(
-                args.path,
-                sender=args.sender,
-                summary=args.summary,
-                status=args.status,
-                branch=args.branch,
-                commit=args.commit,
-                artifacts=args.artifacts,
-                auto_archive=args.auto_archive,
-                log_csv=args.log_csv,
+                args.path, sender=args.sender, summary=args.summary, status=args.status, branch=args.branch,
+                commit=args.commit, artifacts=args.artifacts, auto_archive=args.auto_archive, log_csv=args.log_csv,
+                encryption=_coord_crypto.encryption_config_for_mode(enc_mode, encrypt_events=True),
             )
         elif args.command == "inbox":
             res = list_inbox(args.dir, team=args.team, include_terminal=args.include_terminal, bus_dir=args.bus_dir, active_only=args.active_only, agent=args.agent)
@@ -906,9 +893,11 @@ def main(argv: list[str] | None = None) -> int:
             env = _coord_backend.get_backend(args.bus_dir, args.sender).enqueue(  # C1: --from is the bound team
                 recipient=args.recipient, subject=args.subject, body=args.body,
                 handoff_id=args.handoff_id, status=args.status, directive_id=args.directive_id,
-                idempotency_key=args.idempotency_key, to_agent=args.to_agent, from_agent=args.from_agent,
+                idempotency_key=_coord_bus.check_sender_key(args.idempotency_key), to_agent=args.to_agent, from_agent=args.from_agent,
+                encryption=_coord_crypto.encryption_config_for_mode(enc_mode, encrypt_bus=True),
             )
-            res = {"enqueued_path": str(env["path"])}
+            res = ({"enqueued_path": str(env["path"])} if env.get("path")  # a bus.db row has no file
+                   else {"enqueued_id": str(env["id"]), "store": "bus.db"})
         elif args.command == "claim":
             res = claim_message(args.bus_dir, team=args.team, lease_seconds=args.lease_seconds, agent=args.agent)
         elif args.command == "reclaim":
@@ -922,7 +911,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         elif args.command == "verify-authority":
             src: Path | dict[str, Any] = json.loads(args.path.read_text(encoding="utf-8")) if args.path.suffix == ".json" else args.path
-            res = verify_handoff_authority(src, args.workspace)
+            res = verify_handoff_authority(src, args.workspace, encryption_mode=enc_mode)
         elif args.command == "hook-check":
             from agentteams._coord_team_discovery import discover_team_id
 
@@ -946,6 +935,8 @@ def main(argv: list[str] | None = None) -> int:
             return int(dispatch_fleet_command(args) or 0)
         elif args.command == "backend-diff":
             return _coord_dual.run_backend_diff_cli(args.bus_dir, team=args.team, as_json=args.as_json)
+        elif args.command == "export-maildir":
+            return _bus_db_transfer.run_export_maildir_cli(args.bus_dir, team=args.team, as_json=args.as_json)
         elif args.command == "dispatch":
             res = dispatch_next(
                 args.bus_dir,
@@ -959,7 +950,7 @@ def main(argv: list[str] | None = None) -> int:
             return 3 if res.get("reason") == "unverified-directive" else 0
         else:
             raise ValueError(f"Unknown command: {args.command}")
-    except (ValueError, FileNotFoundError, FileExistsError) as exc:
+    except (ValueError, FileNotFoundError, FileExistsError, RuntimeError) as exc:
         print(json.dumps({"error": str(exc)}), file=sys.stderr)
         return 1
 

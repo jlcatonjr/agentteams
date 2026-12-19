@@ -53,6 +53,8 @@ from agentteams._coord_bus import (
     _validate_msg_id,
 )
 
+from agentteams import _coord_notify
+from agentteams._bus_db_rows import _row_to_envelope, lock_owned_claim
 from agentteams._bus_db_schema import (
     _BUS_ALLOWED_OBJECTS,
     BUS_STATES,
@@ -62,6 +64,7 @@ from agentteams._bus_db_schema import (
     _bus_setup,
 )
 from agentteams._coord_backend import ExclusiveProfileError, is_exclusive_profile
+from agentteams._coord_identity import is_routable_sender, validate_instance_id
 from agentteams._coord_team_discovery import validate_team_slug
 from agentteams._local_db import (
     UnsafeDatabasePathError,
@@ -166,7 +169,7 @@ def write_notify_watermark(
         notify_dir: Watermark folder.
         team: Team slug (the file name).
         pending: Pending ``new`` message count.
-        seq: Highest row sequence.
+        seq: Refresh counter (see :func:`agentteams._coord_notify.refresh_watermark`).
 
     The line is ``{"pending":N,"seq":N}`` with exactly that key order and no
     spaces: the generated hook guards (``agentteams/frameworks/_coord_hook_emit.py``) match it with
@@ -232,22 +235,26 @@ def _refresh_watermark(conn: sqlite3.Connection, notify_dir: Path | None, team: 
     """Commit *conn*, then rewrite *team*'s watermark from the committed rows.
 
     The commit comes first so a hook that wakes on the watermark never finds a message that a
-    rolled-back transaction removed again. Call it once, after the last write of the operation.
+    rolled-back transaction removed again. Call it once, after the last write of the operation. The
+    lock, the growing ``seq`` and the failure handling are the Maildir ones, in ``_coord_notify``.
+    When ``bus.db`` is the primary store (``bus-db``, not selectable until PR-5c) and *notify_dir*
+    is a bus's ``.notify`` folder, the count also takes in that bus's Maildir ``new/`` (distinct
+    ids), so both stores write one combined count. A ``dual`` mirror counts its own rows, as before.
     """
     if notify_dir is None:
         return
     if conn.in_transaction:
         conn.commit()
-    row = conn.execute(
-        "SELECT COUNT(*) AS cnt, MAX(rowid) AS seq FROM bus_messages WHERE recipient = ? AND state = 'new'",
-        (team,),
-    ).fetchone()
-    write_notify_watermark(
-        notify_dir,
-        team=team,
-        pending=int(row["cnt"] or 0),
-        seq=int(row["seq"] or 0),
-    )
+    from agentteams._coord_backend import bus_db_primary_selected
+
+    bus_dir = _coord_notify.bus_dir_of(notify_dir) if bus_db_primary_selected() else None
+
+    def pending() -> int:
+        sql = "SELECT id FROM bus_messages WHERE recipient = ? AND state = 'new'"
+        ids = {str(r[0]) for r in conn.execute(sql, (team,)).fetchall()}
+        return len(ids | _coord_notify.maildir_pending_ids(bus_dir, team)) if bus_dir is not None else len(ids)
+
+    _coord_notify.refresh_counted_quietly(notify_dir, team, pending)
 
 
 def validate_encrypted_envelope(
@@ -389,6 +396,8 @@ def _prepare_row(
             "enc_version": enc_ver,
             "to_agent": validate_team_slug(v2["to_agent"], "to_agent") if str(v2.get("to_agent") or "").strip() else "",
             "from_agent": validate_team_slug(v2["from_agent"], "from_agent") if str(v2.get("from_agent") or "").strip() else "",
+            **{k: validate_instance_id(str(v2[k]), k) if str(v2.get(k) or "").strip() else ""
+               for k in ("to_instance", "from_instance")},
         }
     except InvalidEnvelopeError:
         raise
@@ -441,6 +450,8 @@ def enqueue_bus_db(
     artifacts: list[dict[str, str]] | None = None,
     to_agent: str = "",
     from_agent: str = "",
+    to_instance: str = "",
+    from_instance: str = "",
     enc_version: int | None = None,
     ts: str = "",
 ) -> dict[str, Any]:
@@ -473,6 +484,8 @@ def enqueue_bus_db(
         artifacts: Optional ``[{"path": "~/...", "sha256": ...}]`` pointers.
         to_agent: Optional recipient agent slug.
         from_agent: Optional sender agent slug.
+        to_instance: Optional recipient instance id.
+        from_instance: Optional sender instance id.
         enc_version: Optional envelope ``enc_version``; must match the encryption block.
         ts: Optional original envelope timestamp (kept verbatim: it is AAD-bound).
 
@@ -489,7 +502,7 @@ def enqueue_bus_db(
         "correlation_id": correlation_id, "in_reply_to": in_reply_to, "message_type": message_type,
         "priority": priority, "expires_at": expires_at, "not_before": not_before,
         "is_ack_reply": is_ack_reply, "artifacts": artifacts, "to_agent": to_agent,
-        "from_agent": from_agent, "ts": ts,
+        "from_agent": from_agent, "to_instance": to_instance, "from_instance": from_instance, "ts": ts,
     }
     row = _prepare_row(
         recipient=recipient, sender=sender, subject=subject, body=body, msg_id=msg_id,
@@ -517,37 +530,14 @@ def claim_next_bus_db(
     lease_seconds: int = 300,
     notify_dir: Path | None = None,
 ) -> dict[str, Any] | None:
-    """Atomically claim the highest-priority eligible ``new`` message for *team* with a bounded lease.
+    """Claim *team*'s next message for any agent (see :func:`agentteams._bus_db_ops.claim_bus_db`).
 
-    Mirrors ``_coord_bus.claim_message``: skips rows whose ``not_before`` is in the future or
-    whose ``expires_at`` has passed, and orders by priority (urgent first), then age.
+    Unlike that function, a *lease_seconds* below the bus minimum, even zero, is raised to it.
     """
-    clean_team = validate_team_slug(team, "team")
-    now = time.time()
-    now_iso = _format_utc_iso(_dt.datetime.fromtimestamp(now, _dt.timezone.utc))
-    lease = max(MIN_LEASE_SECONDS, int(lease_seconds))
-    with open_bus_db(db_path) as conn:
-        row = conn.execute(
-            f"""
-            UPDATE bus_messages
-            SET state = 'cur', attempt = attempt + 1, lease_expires_at = ?, claimed_at = ?,
-                lease_seconds = ?, updated_at = ?
-            WHERE id = (
-                SELECT id FROM bus_messages
-                WHERE recipient = ? AND state = 'new'
-                  AND (not_before IS NULL OR not_before <= ?)
-                  AND (expires_at IS NULL OR expires_at > ?)
-                ORDER BY {_PRIORITY_RANK_SQL} ASC, created_at ASC, id ASC
-                LIMIT 1
-            )
-            RETURNING *
-            """,
-            (now + lease, now_iso, lease, now, clean_team, now_iso, now_iso),
-        ).fetchone()
-        if row is None:
-            return None
-        _refresh_watermark(conn, notify_dir, clean_team)
-        return _row_to_envelope(row)
+    from agentteams import _bus_db_ops  # lazy: _bus_db_ops imports this module
+
+    return _bus_db_ops.claim_bus_db(db_path, team=team, lease_seconds=max(MIN_LEASE_SECONDS, int(lease_seconds)),
+                                    notify_dir=notify_dir)
 
 
 def ack_bus_db(
@@ -556,18 +546,44 @@ def ack_bus_db(
     team: str,
     msg_id: str,
     outcome: str = "closed",
+    agent: str = "",
+    instance_id: str = "",
+    force: bool = False,
 ) -> bool:
-    """Acknowledge a claimed ``cur`` message into ``done``."""
+    """Acknowledge a claimed ``cur`` message into ``done``; ``claimed_by`` stays on the row.
+
+    As in Maildir, the row keeps the sender's ``status``: it is AAD-bound in an encrypted envelope,
+    so rewriting it would make the stored ciphertext undecryptable (PR-5b). The outcome travels in
+    the ack reply and the receipt.
+
+    Args:
+        db_path: Path to ``bus.db``.
+        team: Recipient team slug.
+        msg_id: Claimed message id.
+        outcome: The ack outcome (validated by the caller; not stored).
+        agent: The caller's agent role, or ``""`` when unknown.
+        instance_id: The caller's instance id, or ``""`` when unknown.
+        force: Skip the ownership check.
+
+    Returns:
+        True when the message was acked; False when it is not a ``cur`` message of *team*.
+
+    Raises:
+        ValueError: If *team* is invalid or another owner holds the claim.
+        UnsafeDatabasePathError: If a fail-closed database check fails.
+    """
     clean_team = validate_team_slug(team, "team")
-    now = time.time()
     with open_bus_db(db_path) as conn:
+        if not lock_owned_claim(conn, team=clean_team, msg_id=msg_id, agent=agent, instance_id=instance_id,
+                                force=force):
+            return False
         cur = conn.execute(
             """
             UPDATE bus_messages
-            SET state = 'done', status = ?, lease_expires_at = NULL, updated_at = ?
+            SET state = 'done', lease_expires_at = NULL, updated_at = ?
             WHERE id = ? AND recipient = ? AND state = 'cur'
             """,
-            (outcome, now, msg_id, clean_team),
+            (time.time(), msg_id, clean_team),
         )
         return cur.rowcount > 0
 
@@ -578,6 +594,9 @@ def renew_lease_bus_db(
     team: str,
     msg_id: str,
     extend_seconds: int = 300,
+    agent: str = "",
+    instance_id: str = "",
+    force: bool = False,
     now: _dt.datetime | None = None,
 ) -> dict[str, Any]:
     """Extend the lease on a claimed ``cur`` message (``_coord_bus.renew_lease`` semantics).
@@ -587,13 +606,17 @@ def renew_lease_bus_db(
         team: Recipient team slug.
         msg_id: Claimed message id.
         extend_seconds: New lease length from *now*, between 30 and 3600 seconds.
+        agent: The caller's agent role, or ``""`` when unknown.
+        instance_id: The caller's instance id, or ``""`` when unknown.
+        force: Skip the ownership check.
         now: Optional clock override (aware UTC datetime), for tests.
 
     Returns:
         ``{"id", "team", "claimed_at", "lease_seconds", "lease_expires_at", "lease_renewals"}``.
 
     Raises:
-        ValueError: If *extend_seconds* is not an integer in range, or a slug / id is invalid.
+        ValueError: If *extend_seconds* is not an integer in range, a slug / id is invalid, or
+            another owner holds the claim.
         BusMessageNotClaimed: If *msg_id* is not a ``cur`` message of *team*.
         UnsafeDatabasePathError: If a fail-closed database check fails.
     """
@@ -607,6 +630,7 @@ def renew_lease_bus_db(
     claimed_iso = _format_utc_iso(ref_now)
     until = ref_now + _dt.timedelta(seconds=extend_seconds)
     with open_bus_db(db_path) as conn:
+        lock_owned_claim(conn, team=clean_team, msg_id=clean_id, agent=agent, instance_id=instance_id, force=force)
         row = conn.execute(
             """
             UPDATE bus_messages
@@ -634,14 +658,14 @@ def _dlq_bounce(conn: sqlite3.Connection, row: sqlite3.Row, *, team: str, reason
     if row["message_type"] == "dlq-bounce" or row["is_ack_reply"]:
         return None
     sender = str(row["sender"] or "").strip()
-    if not sender or sender == team:
+    if not sender or sender == team or not is_routable_sender(sender):  # no bounce to coord-watchdog
         return None
     msg_id = str(row["id"])
     clean_reason = reason.strip()[:MAX_NACK_REASON_CHARS] or "dead-lettered"
     try:
         bounce = _prepare_row(
             recipient=sender, sender=team, subject=f"[dlq-bounce] {row['subject'] or msg_id}"[:300],
-            body=f"Message `{msg_id}` addressed to `{team}` moved to `dlq` ({clean_reason}).",
+            body=f"Message `{msg_id}` addressed to `{team}` moved to `dlq/` ({clean_reason}).",
             msg_id=None, encryption=None, enc_version=None, handoff_id=str(row["handoff_id"] or ""),
             status="blocked", directive_id="", idempotency_key=f"dlq-bounce:{team}:{msg_id}",
             v2={"in_reply_to": msg_id, "correlation_id": row["correlation_id"], "message_type": "dlq-bounce",
@@ -662,12 +686,15 @@ def nack_bus_db(
     reason: str,
     retry_after_seconds: int = 0,
     permanent: bool = False,
+    agent: str = "",
+    instance_id: str = "",
+    force: bool = False,
     now: _dt.datetime | None = None,
     notify_dir: Path | None = None,
 ) -> dict[str, Any]:
     """NACK a claimed ``cur`` message back to ``new`` (optionally delayed) or into ``dlq``.
 
-    Mirrors ``_coord_bus.nack_message``: the lease is cleared, ``last_nack_reason`` and
+    Mirrors ``_coord_bus.nack_message``: the lease and ``claimed_by`` are cleared, ``last_nack_reason`` and
     ``last_nack_at`` are recorded; *permanent* dead-letters the message and bounces it to its
     sender in the same transaction.
 
@@ -678,6 +705,9 @@ def nack_bus_db(
         reason: Non-empty reason, at most 500 characters.
         retry_after_seconds: Delay (0-86400 s) before the requeued message is claimable again.
         permanent: Dead-letter instead of requeueing.
+        agent: The caller's agent role, or ``""`` when unknown.
+        instance_id: The caller's instance id, or ``""`` when unknown.
+        force: Skip the ownership check.
         now: Optional clock override (aware UTC datetime), for tests.
         notify_dir: Optional watermark directory.
 
@@ -686,7 +716,8 @@ def nack_bus_db(
         ``{"id", "team", "action": "dlq", "reason", "bounced_to", "bounce_msg_id"}``.
 
     Raises:
-        ValueError: If *reason* or *retry_after_seconds* is invalid, or a slug / id is invalid.
+        ValueError: If *reason*, *retry_after_seconds*, a slug or an id is invalid, or another
+            owner holds the claim.
         BusMessageNotClaimed: If *msg_id* is not a ``cur`` message of *team*.
         UnsafeDatabasePathError: If a fail-closed database check fails.
     """
@@ -710,10 +741,11 @@ def nack_bus_db(
     state = "dlq" if permanent else "new"
     dlq_reason = f"permanent-nack: {clean_reason}" if permanent else ""
     with open_bus_db(db_path) as conn:
+        lock_owned_claim(conn, team=clean_team, msg_id=clean_id, agent=agent, instance_id=instance_id, force=force)
         row = conn.execute(
             """
             UPDATE bus_messages
-            SET state = ?, last_nack_reason = ?, last_nack_at = ?, claimed_at = NULL,
+            SET state = ?, last_nack_reason = ?, last_nack_at = ?, claimed_at = NULL, claimed_by = NULL,
                 lease_seconds = NULL, lease_expires_at = NULL, updated_at = ?,
                 not_before = CASE WHEN ? THEN not_before ELSE ? END,
                 dlq_reason = CASE WHEN ? THEN ? ELSE dlq_reason END
@@ -876,50 +908,6 @@ def drain_maildir_to_bus_db(
     from agentteams import _bus_db_ops  # lazy: _bus_db_ops imports this module
 
     return _bus_db_ops.drain_maildir_to_bus_db(maildir_bus_dir, db_path, team=team, notify_dir=notify_dir)
-
-
-#: Optional v2 envelope keys emitted only when set, exactly as ``_coord_bus`` writes them.
-_OPTIONAL_TEXT_KEYS = (
-    "correlation_id", "in_reply_to", "message_type", "priority", "expires_at", "not_before",
-    "to_agent", "from_agent", "claimed_at", "last_nack_reason", "last_nack_at", "dlq_reason",
-)
-
-
-def _row_to_envelope(row: sqlite3.Row) -> dict[str, Any]:
-    keys = set(row.keys())  # a read-only open may see a not-yet-migrated 1.5.x row
-
-    def col(name: str) -> Any:
-        return row[name] if name in keys else None
-
-    env: dict[str, Any] = {
-        "id": row["id"],
-        "ts": row["ts"],
-        "from": row["sender"],
-        "to": row["recipient"],
-        "subject": row["subject"],
-        "body": row["body"],
-        "handoff_id": row["handoff_id"],
-        "status": row["status"],
-        "directive_id": row["directive_id"],
-        "attempt": int(row["attempt"]),
-        "content_authority": "tier-6-inert",
-    }
-    for name in _OPTIONAL_TEXT_KEYS:
-        if col(name):
-            env[name] = str(col(name))
-    if col("is_ack_reply"):
-        env["is_ack_reply"] = True
-    if col("artifacts"):
-        env["artifacts"] = json.loads(col("artifacts"))
-    if col("lease_seconds"):
-        env["lease_seconds"] = int(col("lease_seconds"))
-    if col("lease_renewals"):
-        env["lease_renewals"] = int(col("lease_renewals"))
-    if col("enc_version"):
-        env["enc_version"] = int(col("enc_version"))
-    if row["encryption_json"]:
-        env["encryption"] = json.loads(row["encryption_json"])
-    return env
 
 
 __all__ = [

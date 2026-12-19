@@ -1,0 +1,8 @@
+{
+  "patch_id": "1e2aca6b1725b5f5ab079e98eabce93971619256",
+  "commit": "25ef755b204113d352eab85b6953b7080dcf6c2a",
+  "subject": "fix(coord): refresh .agy-runtime.json on MCP calls, self-heal hook ls_address, gate offline watchdog",
+  "impact": "1 symbols added, 1 symbols changed",
+  "note": "Added internal helper _coord_runtime.maybe_refresh_agy_runtime (private module) and exported in _coord_runtime.__all__; no public API or CLI signatures changed; covered by tests/test_coord_runtime.py.",
+  "recorded_at": "2026-12-18T20:43:50Z"
+}

@@ -8,6 +8,8 @@ the project's providers see the same rules, the same memory, and the same agents
 * **Memory index** (WARN): surfaces whose copies were built from different sources (``source_fingerprint``) or that
   are stale — :mod:`agentteams.memory_index_surfaces`.
 * **Copilot body limit** (FAIL): operator notes past 30,000 characters — :mod:`agentteams.copilot_body_limit`.
+* **Agent stubs** (FAIL): a bridge stub pointing to itself, a missing file, a path outside the project root, or
+  another stub, or any stub stored in the canonical hub — :mod:`agentteams._agent_stub_check`.
 * **Agents** (INFO): agents missing on some surface, notes that differ by surface, skills on some surfaces only —
   :mod:`agentteams.surface_matrix`.
 * **Shared AGENTS.md** (WARN): an ``AGENTS.md`` whose constitutional core is older than the other entry files' (it
@@ -124,6 +126,13 @@ def _body_limit(root: Path) -> tuple[list[str], int]:
         return [], 0
     failures, advisories = body_limit_findings(folder)
     return ([f"  ✗  FAIL {f}" for f in failures] + [f"  ℹ  {a}" for a in advisories]), len(failures)
+
+
+def _agent_stubs(root: Path) -> tuple[list[str], int]:
+    """FAIL on self-pointing, broken, chained, or canonical-hub agent stubs."""
+    from agentteams._agent_stub_check import doctor_agent_stub_lines
+
+    return doctor_agent_stub_lines(root)
 
 
 def _agents(root: Path) -> list[str]:
@@ -701,7 +710,8 @@ def run_doctor(project: str | None) -> int:
     fails = 0
     print(f"agentteams doctor — {root}")
     sections = (("Rules projection", lambda: _rules(root, brief)), ("Memory index", lambda: (_indexes(root, brief), 0)),
-                ("Copilot body limit", lambda: _body_limit(root)), ("Agents", lambda: (_agents(root), 0)),
+                ("Copilot body limit", lambda: _body_limit(root)), ("Agent stubs", lambda: _agent_stubs(root)),
+                ("Agents", lambda: (_agents(root), 0)),
                 ("Shared AGENTS.md", lambda: (_shared_agents_md(root) + _orphan_fences(root), 0)),
                 ("Instruction budgets", lambda: _instruction_budgets(root)),
                 (".agents/ hygiene", lambda: _agents_dir_hygiene(root)),
