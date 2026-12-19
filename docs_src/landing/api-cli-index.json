@@ -1,14 +1,14 @@
 {
   "name": "agentteams",
-  "version": "1.6.4",
+  "version": "1.7.0.dev0",
   "description": "Generate a complete, coordinated AI agent team for any project from a single description file.",
   "license": "MIT",
   "repo_url": "https://github.com/jlcatonjr/agentteams",
   "site_url": "https://jlcatonjr.github.io/agentteams/",
   "stats": {
-    "api_modules": 197,
-    "cli_flags": 233,
-    "total_symbols": 942
+    "api_modules": 202,
+    "cli_flags": 252,
+    "total_symbols": 979
   },
   "modules": [
     {
@@ -221,6 +221,14 @@
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
         },
         {
+          "name": "--all-surfaces",
+          "signature": "agentteams --all-surfaces",
+          "kind": "cli-flag",
+          "summary": "Used with --update (e.g. agentteams --description <brief> --project <dir> --all-surfaces --update --merge): detects every installed agent surface directory under --project (or CWD) via the framework registry (.github/agents, .claude/agents, .goose/recipes, .ag",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
           "name": "--prune",
           "signature": "agentteams --prune",
           "kind": "cli-flag",
@@ -309,6 +317,22 @@
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
         },
         {
+          "name": "--reorder-agents-md",
+          "signature": "agentteams --reorder-agents-md",
+          "kind": "cli-flag",
+          "summary": "Move the governance sections of the project's root AGENTS.md (--project, else the working directory) to the top (agents_md_order). Antigravity reads only the first 24,000 bytes of the file. A newly generated file puts governance first, but --update --merge nev",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--accept-truncated-project-rules",
+          "signature": "agentteams --accept-truncated-project-rules",
+          "kind": "cli-flag",
+          "summary": "With --reorder-agents-md: write the file even when text that may hold the project's own rules would end past byte 24,000. Antigravity then does not read the end of it, while the permissions it may narrow stay visible. Shortening the text above them, or putting",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
           "name": "--sync-project-rules",
           "signature": "agentteams --sync-project-rules",
           "kind": "cli-flag",
@@ -325,10 +349,18 @@
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
         },
         {
+          "name": "--hydrate-local-db",
+          "signature": "agentteams --hydrate-local-db",
+          "kind": "cli-flag",
+          "summary": "Build or rebuild .agentteams/local.db, a SQLite full-text (FTS5) copy of the memory index's sources, and exit. --query-index and the recall MCP server search it while it matches the sources, and use references/memory-index.json otherwise. This is the only comm",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
           "name": "--query-index",
           "signature": "agentteams --query-index TEXT",
           "kind": "cli-flag",
-          "summary": "Query an existing references/memory-index.json and print ranked hits (title, path, score, snippet). Exits 0 when at least one hit is found and 1 when no matches are found.",
+          "summary": "Query the memory index and print ranked hits (title, path, score, snippet). A lexical query is answered from .agentteams/local.db when that file exists and is current (--hydrate-local-db), and from references/memory-index.json otherwise. The two can rank docum",
           "doc_href": "./cli-reference/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
         },
@@ -624,7 +656,7 @@
           "name": "--no-backup",
           "signature": "agentteams --no-backup",
           "kind": "cli-flag",
-          "summary": "Skip the automatic backup. The write proceeds without creating a backup.",
+          "summary": "Skip the automatic backup. The write proceeds without creating a backup. --update then keeps a retired references/runtime-handoffs.json instead of deleting it.",
           "doc_href": "./cli-reference/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
         },
@@ -896,7 +928,7 @@
           "name": "--serve-mcp",
           "signature": "agentteams --serve-mcp",
           "kind": "cli-flag",
-          "summary": "--serve-mcp {recall,gitread,knowledge} runs one of agentteams' first-party, read-only MCP servers over stdio for --project (else the current directory). An MCP client launches it from the team's catalogue entry (agentteams-recall, agentteams-gitread, agentteam",
+          "summary": "--serve-mcp {recall,gitread,knowledge,hub} runs one of agentteams' first-party, read-only MCP servers over stdio for --project (else the current directory). An MCP client launches it from the team's catalogue entry (agentteams-recall, agentteams-gitread, agent",
           "doc_href": "./cli-reference/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
         },
@@ -1829,6 +1861,22 @@
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
         },
         {
+          "name": "--coord-backend-diff",
+          "signature": "agentteams --coord-backend-diff",
+          "kind": "cli-flag",
+          "summary": "Compare the Maildir bus (~/.agentteams/bus/) with its bus.db mirror, written when AGENTTEAMS_COORD_BACKEND=dual, by message id, state and every Protocol v2 field. Read-only: bus.db is opened mode=ro and never created. --team-id ID limits it to one team; --json",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--coord-export-maildir",
+          "signature": "agentteams --coord-export-maildir",
+          "kind": "cli-flag",
+          "summary": "Export pending (new) and claimed (cur) messages from bus.db back to the Maildir bus (~/.agentteams/bus/) as the rollback path from AGENTTEAMS_COORD_BACKEND=bus-db. Read-only on bus.db (opened mode=ro), idempotent, and preserves encryption blocks unchanged. --t",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
           "name": "--coord-dashboard",
           "signature": "agentteams --coord-dashboard",
           "kind": "cli-flag",
@@ -1881,6 +1929,110 @@
           "signature": "agentteams --allow-peer-pointers",
           "kind": "cli-flag",
           "summary": "With --serve-mcp coord / coord-read: enable the SHA-256-pinned coord_read_pointer tool (forwards AGENTTEAMS_COORD_ALLOW_POINTERS=1).",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--local-ci",
+          "signature": "agentteams --local-ci",
+          "kind": "cli-flag",
+          "summary": "Run trusted local-CI checks inside a hardened detached local clone of --project (default .) using git clone --local --no-checkout + checkout --detach (never touching .git/worktrees or .agentteams/), and write a SHA- and config-bound local-self-attested receipt",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--verify-local-ci",
+          "signature": "agentteams --verify-local-ci",
+          "kind": "cli-flag",
+          "summary": "Verify that a valid, clean-tree, trusted-config passing local-CI receipt exists for --ref (default HEAD). Exits 0 on pass, 1 on verification failure, 2 on error.",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--ref",
+          "signature": "agentteams --ref REF",
+          "kind": "cli-flag",
+          "summary": "With --local-ci / --verify-local-ci: git ref to test or verify (default HEAD).",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--config",
+          "signature": "agentteams --config PATH",
+          "kind": "cli-flag",
+          "summary": "With --local-ci / --verify-local-ci: explicit local-CI JSON config path (subject to C-4 trust anchoring against operator config, origin/<default>, or --trust-config).",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--trust-config",
+          "signature": "agentteams --trust-config SHA256",
+          "kind": "cli-flag",
+          "summary": "With --local-ci / --verify-local-ci: 64-character hex SHA-256 explicitly authorizing a local-CI config not yet present on origin/<default>.",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--python",
+          "signature": "agentteams --python PATH",
+          "kind": "cli-flag",
+          "summary": "With --local-ci: Python 3.11+ interpreter to use (default: current interpreter; refuses < 3.11).",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--wheelhouse",
+          "signature": "agentteams --wheelhouse DIR",
+          "kind": "cli-flag",
+          "summary": "With --local-ci: local wheel directory forwarded offline via PIP_FIND_LINKS and PIP_NO_INDEX=1.",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--venv-mode",
+          "signature": "agentteams --venv-mode MODE",
+          "kind": "cli-flag",
+          "summary": "With --local-ci: isolated virtual environment mode (fresh or reuse-cached-wheels).",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--allow-dirty",
+          "signature": "agentteams --allow-dirty",
+          "kind": "cli-flag",
+          "summary": "With --local-ci: allow running against a dirty source working tree (records clean_tree: false, which --verify-local-ci rejects).",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--max-age-hours",
+          "signature": "agentteams --max-age-hours HOURS",
+          "kind": "cli-flag",
+          "summary": "With --verify-local-ci: maximum allowed receipt age in hours (must be > 0).",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--receipt-dir",
+          "signature": "agentteams --receipt-dir DIR",
+          "kind": "cli-flag",
+          "summary": "With --local-ci / --verify-local-ci: override receipt storage root (default ~/.local/state/agentteams/local-ci).",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--linux-container",
+          "signature": "agentteams --linux-container",
+          "kind": "cli-flag",
+          "summary": "With --local-ci: also execute the configured unprivileged linux_container leg (skips gracefully as skipped-no-runtime if Docker is unavailable unless --require-linux-container is set). Requires immutable @sha256: image pins and non-root uid:gid; Linux bwrap an",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--require-linux-container",
+          "signature": "agentteams --require-linux-container",
+          "kind": "cli-flag",
+          "summary": "With --local-ci: require the unprivileged linux_container leg to execute and pass (fails closed if linux_container is not configured or Docker is unavailable).",
           "doc_href": "./cli-reference/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
         }
@@ -4899,6 +5051,25 @@
       ]
     },
     {
+      "module": "agentteams.agents_md_order",
+      "slug": "agents-md-order",
+      "group": "Enhancement & enrichment",
+      "role": "--reorder-agents-md: the governance sections of an existing AGENTS.md first, within Antigravity's read limit",
+      "doc_href": "./api-reference/agents-md-order/",
+      "source_path": "agentteams/agents_md_order.py",
+      "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/agents_md_order.py",
+      "symbols": [
+        {
+          "name": "agents_md_order",
+          "signature": "agentteams.agents_md_order",
+          "kind": "module",
+          "summary": "--reorder-agents-md: the governance sections of an existing AGENTS.md first, within Antigravity's read limit",
+          "doc_href": "./api-reference/agents-md-order/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/agents_md_order.py"
+        }
+      ]
+    },
+    {
       "module": "agentteams.ide_android_studio",
       "slug": "ide-android-studio",
       "group": "Enhancement & enrichment",
@@ -5536,6 +5707,97 @@
       ]
     },
     {
+      "module": "agentteams.handoff_sidecar",
+      "slug": "handoff-sidecar",
+      "group": "Manifest & documentation",
+      "role": "references/runtime-handoffs.json: who emits it, interop read-back, and the notices when typed handoffs cannot be carried",
+      "doc_href": "./api-reference/handoff-sidecar/",
+      "source_path": "",
+      "source_url": "",
+      "symbols": [
+        {
+          "name": "delivery_mode",
+          "signature": "delivery_mode(framework)",
+          "kind": "function",
+          "summary": "The framework's delivery mode, or \"\" for an id with no adapter.",
+          "doc_href": "./api-reference/handoff-sidecar/",
+          "source_url": ""
+        },
+        {
+          "name": "refresh_paths",
+          "signature": "refresh_paths(adapter)",
+          "kind": "function",
+          "summary": "{\"references/runtime-handoffs.json\"} for a manifest adapter, else an empty set. --update and --check treat it as a live file.",
+          "doc_href": "./api-reference/handoff-sidecar/",
+          "source_url": ""
+        },
+        {
+          "name": "interop_sidecar",
+          "signature": "interop_sidecar(agents_dir)",
+          "kind": "function",
+          "summary": "The path interop uses: <agents_dir>/../references/runtime-handoffs.json.",
+          "doc_href": "./api-reference/handoff-sidecar/",
+          "source_url": ""
+        },
+        {
+          "name": "read_interop_sidecar",
+          "signature": "read_interop_sidecar(agents_dir)",
+          "kind": "function",
+          "summary": "{slug: handoffs} in CAI shape; empty when the file is absent or unusable.",
+          "doc_href": "./api-reference/handoff-sidecar/",
+          "source_url": ""
+        },
+        {
+          "name": "merge_sidecar_handoffs",
+          "signature": "merge_sidecar_handoffs(agents, agents_dir)",
+          "kind": "function",
+          "summary": "Adds the sidecar's handoffs to exported agents that have none inline.",
+          "doc_href": "./api-reference/handoff-sidecar/",
+          "source_url": ""
+        },
+        {
+          "name": "write_interop_sidecar",
+          "signature": "write_interop_sidecar(target_dir, framework, entries, *, dry_run, overwrite)",
+          "kind": "function",
+          "summary": "Writes the sidecar of a manifest target and returns (path, written).",
+          "doc_href": "./api-reference/handoff-sidecar/",
+          "source_url": ""
+        },
+        {
+          "name": "align_undelivered",
+          "signature": "align_undelivered(native_agents, cai, target_dir)",
+          "kind": "function",
+          "summary": "Keeps handoffs out of pinned sync's \"is this agent file unchanged\" check for a none target, so its files are not re-rendered for something they never hold.",
+          "doc_href": "./api-reference/handoff-sidecar/",
+          "source_url": ""
+        },
+        {
+          "name": "keep_undelivered",
+          "signature": "keep_undelivered(native_cai, baseline, framework, agents_dir)",
+          "kind": "function",
+          "summary": "In pinned sync, an absent sidecar is not read as \"the team deleted its handoffs\". Without it, a claude pin would empty the hub's handoffs.",
+          "doc_href": "./api-reference/handoff-sidecar/",
+          "source_url": ""
+        },
+        {
+          "name": "source_loss_notices",
+          "signature": "source_loss_notices(cai, source_dir)",
+          "kind": "function",
+          "summary": "The [HANDOFFS] notices for a source that gave no typed handoffs, a target that cannot hold them, and a conversion that comes out flat.",
+          "doc_href": "./api-reference/handoff-sidecar/",
+          "source_url": ""
+        },
+        {
+          "name": "other_surface_using",
+          "signature": "other_surface_using(path, project_root, agents_dir)",
+          "kind": "function",
+          "summary": "The id of another installed surface that writes or reads the sidecar at path, or None.",
+          "doc_href": "./api-reference/handoff-sidecar/",
+          "source_url": ""
+        }
+      ]
+    },
+    {
       "module": "agentteams.handoff_payloads",
       "slug": "handoff_payloads",
       "group": "Manifest & documentation",
@@ -5993,7 +6255,7 @@
           "name": "ack_message",
           "signature": "ack_message(bus_dir, *, team, msg_id, receipt_dir=None, outcome=\"closed\", notify_sender=None, reply_body=\"\")",
           "kind": "function",
-          "summary": "Move a claimed message from cur/ to done/ (with _coord_bus.ack_message also accepting encryption, agent, instance_id, and force to verify claimed_by lease ownership) and optionally emit a durable Markdown receipt under <receipt_dir>/archive/<week>/. When notif",
+          "summary": "Move a claimed message from cur/ to done/ (with _coord_bus.ack_message also accepting encryption, agent, instance_id, and force to verify claimed_by lease ownership) and optionally emit a durable Markdown receipt under <receipt_dir>/archive/<week>/. CLI flags:",
           "doc_href": "./api-reference/coord/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/coord.py"
         },
@@ -6009,13 +6271,13 @@
           "name": "verify_handoff_authority",
           "signature": "verify_handoff_authority(source, workspace_root, *, key=None)",
           "kind": "function",
-          "summary": "Verify whether a handoff file or Maildir envelope carries a valid signed management directive (directive_id) against references/management-directives.log.csv and references/authorized-managers.txt (fail-closed to tier-6-inert).",
+          "summary": "Verify whether a handoff file or Maildir envelope carries a valid signed management directive (directive_id) against references/management-directives.log.csv and references/authorized-managers.txt (fail-closed to tier-6-inert). The whole ledger's header and ha",
           "doc_href": "./api-reference/coord/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/coord.py"
         },
         {
           "name": "hook_check",
-          "signature": "hook_check(coord_dir, *, team, bus_dir=None, workspace_root=None, agent=None, provider=\"\")",
+          "signature": "hook_check(coord_dir, *, team, bus_dir=None, workspace_root=None, agent=None, provider=\"\", record_seen=False)",
           "kind": "function",
           "summary": "Fail-open turn-boundary inbox check for SessionStart / UserPromptSubmit hooks; emits an empty notice (\"\") when the inbox is empty, optionally filters by agent (or AGENTTEAMS_AGENT_ID), and records a cross-provider session heartbeat in active-sessions.json when",
           "doc_href": "./api-reference/coord/",
@@ -6149,6 +6411,25 @@
           "summary": "--coord-dashboard: loopback-only Fleet Queue Dashboard HTTP server with hardened active/last-used IDE launcher",
           "doc_href": "./api-reference/coord-dashboard/",
           "source_url": ""
+        }
+      ]
+    },
+    {
+      "module": "agentteams.message_bus",
+      "slug": "message-bus",
+      "group": "Manifest & documentation",
+      "role": "The coordination bus as a library: every optional feature is one boolean, agentic development by default",
+      "doc_href": "./api-reference/message-bus/",
+      "source_path": "agentteams/message_bus.py",
+      "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/message_bus.py",
+      "symbols": [
+        {
+          "name": "message_bus",
+          "signature": "agentteams.message_bus",
+          "kind": "module",
+          "summary": "The coordination bus as a library: every optional feature is one boolean, agentic development by default",
+          "doc_href": "./api-reference/message-bus/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/message_bus.py"
         }
       ]
     },
@@ -6748,6 +7029,57 @@
           "summary": "Operator handoff scripts: the reviewable .sh plus hash-checked command a sandboxed agent gives the operator for work the sandbox refuses",
           "doc_href": "./api-reference/sandbox-handoff/",
           "source_url": ""
+        }
+      ]
+    },
+    {
+      "module": "agentteams.operator_script_check",
+      "slug": "operator-script-check",
+      "group": "Manifest & documentation",
+      "role": "Static checker for operator shell scripts: verifies single upfront approval (PROMPTS), non-interactive pager/editor exports (PAGER, EDITOR), and absence of interactive viewers (VIEWER)",
+      "doc_href": "./api-reference/operator-script-check/",
+      "source_path": "agentteams/operator_script_check.py",
+      "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/operator_script_check.py",
+      "symbols": [
+        {
+          "name": "RULES",
+          "signature": "RULES",
+          "kind": "function",
+          "summary": "Tuple (\"PROMPTS\", \"PAGER\", \"EDITOR\", \"VIEWER\") naming the supported rule identifiers.",
+          "doc_href": "./api-reference/operator-script-check/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/operator_script_check.py"
+        },
+        {
+          "name": "ScriptFinding",
+          "signature": "ScriptFinding",
+          "kind": "class",
+          "summary": "Frozen dataclass representing one finding or ALLOWED record, with fields rule: str, message: str, allowed_reason: str = \"\", and line: int = 0 (1 for script-wide export findings).",
+          "doc_href": "./api-reference/operator-script-check/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/operator_script_check.py"
+        },
+        {
+          "name": "check_text",
+          "signature": "check_text(text, *, name=\"<script>\")",
+          "kind": "function",
+          "summary": "Scan raw shell script text against PROMPTS, PAGER, EDITOR, and VIEWER, returning list[ScriptFinding] (both unallowed findings and ALLOWED records). name is retained for diagnostic parity.",
+          "doc_href": "./api-reference/operator-script-check/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/operator_script_check.py"
+        },
+        {
+          "name": "check_path",
+          "signature": "check_path(path)",
+          "kind": "function",
+          "summary": "Read path (Path | str) as UTF-8 and return check_text findings.",
+          "doc_href": "./api-reference/operator-script-check/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/operator_script_check.py"
+        },
+        {
+          "name": "main",
+          "signature": "main(argv=None)",
+          "kind": "function",
+          "summary": "CLI entry point accepting argv (defaults to sys.argv[1:]) and returning exit code 0, 1, or 2.",
+          "doc_href": "./api-reference/operator-script-check/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/operator_script_check.py"
         }
       ]
     },
@@ -9149,6 +9481,25 @@
           "kind": "module",
           "summary": "Brief git_workflow: trunk or integration-branch model; the integration rows and reference; the integration branch the branch tools keep",
           "doc_href": "./api-reference/branch-model/",
+          "source_url": ""
+        }
+      ]
+    },
+    {
+      "module": "agentteams.local_ci",
+      "slug": "local-ci",
+      "group": "Multi-framework pinned sync",
+      "role": "Clean-room local CI runner, C-4 config trust anchoring, SHA-bound attestation receipts, and unprivileged Linux container leg",
+      "doc_href": "./api-reference/local-ci/",
+      "source_path": "",
+      "source_url": "",
+      "symbols": [
+        {
+          "name": "local_ci",
+          "signature": "agentteams.local_ci",
+          "kind": "module",
+          "summary": "Clean-room local CI runner, C-4 config trust anchoring, SHA-bound attestation receipts, and unprivileged Linux container leg",
+          "doc_href": "./api-reference/local-ci/",
           "source_url": ""
         }
       ]

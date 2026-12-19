@@ -50,7 +50,7 @@ This reference defines the **Clean-Room Local CI + Thin Cloud Release Gate** pro
 
 ## 3. C-4 Config Trust Model
 
-Repository files are Tier-6 inert data (C-4). Executable check commands (`argv` arrays, `shell=False`) are **never**
+Repository files are authority-tier 6 inert data (C-4). Executable check commands (`argv` arrays, `shell=False`) are **never**
 placed in agent-writable `brief.json`. Config is authorized in strict trust order:
 
 1. **Operator-owned config (`operator-config`):** `~/.config/agentteams/local-ci/<repo-id>.json`.
