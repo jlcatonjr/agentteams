@@ -100,6 +100,11 @@ def register_active_session(
             if not proj_id:
                 proj_id = str(prev.get("project_id") or "").strip()
 
+    if not fresh_ls_addr:
+        runtime = _coord_runtime.read_agy_runtime(bus_dir)
+        if runtime is not None and runtime.get("ls_address"):
+            ls_addr = str(runtime["ls_address"]).strip()
+
     if not proj_id:
         proj_id = _coord_runtime.read_team_project(bus_dir, team=team)
     else:

@@ -16,13 +16,16 @@ from typing import Any
 AGY_RUNTIME_FILENAME = ".agy-runtime.json"
 TEAM_PROJECTS_FILENAME = "team-projects.json"
 DEFAULT_RUNTIME_MAX_AGE_SECONDS = 86400.0
+DEFAULT_RUNTIME_REFRESH_INTERVAL_SECONDS = 300.0
 _MAX_JSON_BYTES = 64 * 1024
 
 __all__ = [
     "AGY_RUNTIME_FILENAME",
     "TEAM_PROJECTS_FILENAME",
     "DEFAULT_RUNTIME_MAX_AGE_SECONDS",
+    "DEFAULT_RUNTIME_REFRESH_INTERVAL_SECONDS",
     "publish_agy_runtime",
+    "maybe_refresh_agy_runtime",
     "read_agy_runtime",
     "record_team_project",
     "read_team_project",
@@ -128,6 +131,39 @@ def publish_agy_runtime(
         "updated_at": current_ts,
     }
     return _write_json_atomic_0600(bus_dir, target, payload)
+
+
+def maybe_refresh_agy_runtime(
+    bus_dir: Path,
+    *,
+    ls_address: str | None = None,
+    csrf_token: str | None = None,
+    source: str = "",
+    min_interval_seconds: float = DEFAULT_RUNTIME_REFRESH_INTERVAL_SECONDS,
+    now: float | None = None,
+) -> Path | None:
+    """Refresh ``.agy-runtime.json`` if missing, stale beyond *min_interval_seconds*, or port changed."""
+    ls_addr = (
+        ls_address if ls_address is not None else os.environ.get("ANTIGRAVITY_LS_ADDRESS", "")
+    ).strip()
+    if not ls_addr:
+        return None
+    current_ts = time.time() if now is None else float(now)
+    existing = read_agy_runtime(bus_dir, max_age_seconds=0, now=current_ts)
+    if (
+        existing is not None
+        and existing["ls_address"] == ls_addr
+        and min_interval_seconds > 0
+        and (current_ts - float(existing.get("updated_at") or 0.0)) < min_interval_seconds
+    ):
+        return None
+    return publish_agy_runtime(
+        bus_dir,
+        ls_address=ls_addr,
+        csrf_token=csrf_token,
+        source=source,
+        now=current_ts,
+    )
 
 
 def read_agy_runtime(

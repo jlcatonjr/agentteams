@@ -6,6 +6,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.4] - 2026-12-18
+
+Patch release on the `release/1.6` line (backport of #831). Fixes fleet-wide Antigravity wakeup stalls after 24 hours and stops `coord-watchdog` from flooding `new/` queues when Antigravity LS is offline.
+
+### fixed (coord runtime refresh, active-session self-healing, and offline watchdog gate)
+
+- **Long-lived MCP servers now keep `.agy-runtime.json` fresh** (`agentteams/_coord_runtime.py`, `agentteams/mcp_servers/coord.py`):
+  added `maybe_refresh_agy_runtime(...)` (300 s throttle; immediate refresh on port change) and invoked it on `serve_stdio`
+  tool calls so Antigravity windows open longer than the 24-hour TTL no longer let `.agy-runtime.json` expire and stall
+  fleet wakeups.
+- **`coord_agy_hook.register_active_session` self-heals stale `ls_address`** (`agentteams/coord_agy_hook.py`): when a
+  turn-boundary hook lacks `ANTIGRAVITY_LS_ADDRESS`, it now adopts a fresh host-wide `ls_address` from `.agy-runtime.json`
+  instead of preserving a dead port from an older `active-session.json`.
+- **Stale watchdog skips Antigravity bus-reminder flooding when LS runtime is offline** (`agentteams/_coord_stale_watchdog.py`):
+  defaults `active-session.json` entries to `provider="antigravity"` and returns `stale-skip-runtime-offline` instead of
+  enqueuing `coord-watchdog` reminder envelopes into `new/` while `ANTIGRAVITY_LS_ADDRESS` is unavailable (cross-provider
+  Claude/Codex/Goose/Copilot fallback unchanged).
+
 ## [1.6.3] - 2026-12-16
 
 Security patch release on the `release/1.6` line (GHSA-f53f-mvp6-6vjx). It also fixes claimed coordination messages that could not be finished (#801). **1.6.2 does not contain the security fix.**
