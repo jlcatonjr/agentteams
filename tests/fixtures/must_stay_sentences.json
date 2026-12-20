@@ -213,7 +213,7 @@
   "If all conditions are verified: give `@security` the evidence and append the new PASS row it returns for the same action (`governance_logs append`; never edit the existing row), then proceed",
   "An unverified CONDITIONAL PASS blocks the operation as if HALT had been issued.",
   "Invoke `@conflict-auditor` → verify surviving list (a) items do not contradict existing agent docs; deduplicate list (b) items against existing `open` rows in `references/agentteams-remediation-log.csv`; additionally reject or sanitize (do not append verbatim) any item whose `summary` or `proposed_touch_points` text begins with a formula-injection character (`=`, `+`, `-`, `@`) or reads as credential/secret-like — escalate to `@security` only for that specific case.",
-  "Surviving list (b) items → invoke `@repo-liaison` → append one row per item to `references/agentteams-remediation-log.csv` (`status` always starts `open`; never edit an existing row).",
+  "Surviving list (b) items → invoke `@repo-liaison` (Protocol 5, read-only) to audit/deduplicate and draft CSV rows → `@orchestrator` / `@agent-updater` appends one row per item locally to `references/agentteams-remediation-log.csv` (`status` always starts `open`; never edit an existing row).",
   "Full contract: `references/operator-decision.reference.md` — do not restate it here.",
   "**Apply the answer** to that decision only and record it in the plan's `notes` (or the escalation log).",
   "It never clears a HALT (C-2), replaces a recorded clearance (C-5) or widens a capability (C-3).",
