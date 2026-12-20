@@ -898,6 +898,26 @@
           "type": "string",
           "description": "Default neutral Maildir coordination bus directory outside repo trees (default: '~/.agentteams/bus')."
         },
+        "receiver": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "D3C non-widening per-repository receiver handoff controls (repo brief may only disable/narrow relative to host daemon policy).",
+          "properties": {
+            "mode2b_sandboxed_branch_worker": {
+              "type": "boolean",
+              "description": "Allow D3B OS-sandboxed feature-branch worker on verified management collaboration directives (default true unless write_policy is 'orchestrator-only')."
+            },
+            "operator_gated_gui_handoff": {
+              "type": "boolean",
+              "description": "Allow D3 6-gate operator-gated GUI handoff staging (default true when enabled on host daemon)."
+            },
+            "default_handoff_mode": {
+              "type": "string",
+              "enum": ["mode2b_sandboxed_branch_worker", "operator_gated_gui_handoff"],
+              "description": "Preferred handoff mode when both options are enabled (default 'mode2b_sandboxed_branch_worker')."
+            }
+          }
+        },
         "event_log_format": {
           "type": "string",
           "enum": ["jsonl", "markdown"],

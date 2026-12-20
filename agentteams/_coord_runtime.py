@@ -506,6 +506,8 @@ def generate_launchd_plist(
     auto_spawn_runner: list[str] | None = None,
     stale_watchdog: bool = False,
     stale_triage: bool = False,
+    receiver_mode: str = "readonly-only",
+    worker_provider: str | None = None,
     execute: bool = True,
     validate_interpreter: bool = False,
 ) -> str:
@@ -513,7 +515,14 @@ def generate_launchd_plist(
 
     Refuses ``idle_wakeup=True`` (Invariant I-1) and arbitrary ``auto_spawn_runner`` commands (Invariant I-2).
     """
+    from agentteams._coord_mode2b import WORKER_PROVIDERS
+    from agentteams._coord_receiver import RECEIVER_MODES
     from agentteams._coord_worker_sandbox import ALLOWED_RUNNER_PRESETS
+
+    if receiver_mode not in RECEIVER_MODES:
+        raise ValueError(f"receiver_mode must be one of {', '.join(RECEIVER_MODES)}, got {receiver_mode!r}")
+    if worker_provider is not None and worker_provider not in WORKER_PROVIDERS:
+        raise ValueError(f"worker_provider must be one of {', '.join(WORKER_PROVIDERS)}, got {worker_provider!r}")
 
     if idle_wakeup:
         raise ValueError(
@@ -544,6 +553,10 @@ def generate_launchd_plist(
         prog_args.append("--stale-watchdog")
     if stale_triage:
         prog_args.append("--stale-triage")
+    if receiver_mode and receiver_mode != "readonly-only":
+        prog_args.extend(["--receiver-mode", str(receiver_mode)])
+    if worker_provider and worker_provider != "auto":
+        prog_args.extend(["--worker-provider", str(worker_provider)])
     if execute:
         prog_args.append("--execute")
     if validate_interpreter:
