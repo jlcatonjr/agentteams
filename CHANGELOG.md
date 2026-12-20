@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-20
+
 ### Security (Cross-Repository Message-Agent Sandboxing & Least-Privilege Confinement — Invariants I-1 & I-2, R1–R4)
 
 - **R1 — Read-only `@repo-liaison` across all 6 surfaces (`agentteams/templates/universal/repo-liaison.template.md`, `orchestrator-workflows.reference.template.md`, `agentteams/rank_conformance.py`, `agentteams/frameworks/goose.py`, `agentteams/mcp_servers/_coord_tools.py`, `adjacent-repos.reference.template.md`, `retrospective-remediation.reference.template.md`):** Narrowed `@repo-liaison` to `tools: ['read', 'search']` (removing `edit`, `execute`, `agent` and removing `"repo-liaison"` from `PER_AGENT_OVERRIDES`), retired Protocol 2 direct cross-repository writes across both `repo-liaison.template.md` and `orchestrator-workflows.reference.template.md`, reassigned all four local tracking writes to `@orchestrator` / `@agent-updater`, stripped Goose `developer`/`summon` extensions and `orchestrator` `sub_recipes` delegation from `repo-liaison.yaml`, enforced registered `team_roots` and optional `from_team`/`msg_id` origin verification in `coord_read_pointer`, and refreshed `examples/*/expected/` snapshots.
