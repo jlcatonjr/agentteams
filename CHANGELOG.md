@@ -18,6 +18,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Local CI active-state pending container checks** (`agentteams/local_ci.py`): included configured `container.*` checks in
   `pending_names` during host checks so active modal progress and ETAs reflect the full run.
 
+## [1.7.1] - 2026-12-19
+
+### Added (Option A Local CI, Minimized Main-Only Cloud CI, Coord Auto-Spawn, Dashboard CI UI & Explorer Local CI Tab)
+
+- **Clean-room Local CI (`--local-ci`, `--verify-local-ci`, `--require-linux-container`) & default-on `localCiPrePush=block`:** Scrubbed clone runner + optional `@sha256:`-pinned unprivileged Linux container leg (`--network=none --read-only --cap-drop=ALL`), SHA-bound receipts, unified `pre-push` gate enabled by default on integration-model repos.
+- **Minimized `main-release-only` cloud CI (`cloud_ci_policy: "main-release-only"`):** 0 cloud CI runs on `dev` pushes/PRs, 3 Linux checks on `main`/`release/**` PRs (`docs-build`, `test (ubuntu-26.04, 3.11)` with folded `bwrap` survivor guard, `wasm-live`), 0 macOS PR runners (macOS & Python 3.12 run on signed `v*` tags only).
+- **Automated message-bus auto-spawn & dashboard Local CI overlay:** `coord_daemon --auto-spawn-runner auto` plus `# CIs Executing` column, hover tooltips/ETAs, and stacked `#ciBackdrop` CI Summary modal in `coord_dashboard`.
+- **Explorer `Local CI` tab (`#/ci`):** Interactive Cloud CI Cost Estimator, Pre-Push & Auto-Merge Simulator, and accessible comparison matrix in `docs_src/landing/`.
+
 ### Added (`auto_merge_on_green_ci` scoped default-on green-CI auto-merge protocol & integrity pin)
 
 - **Scoped default-on `auto_merge_on_green_ci`** (`agentteams/github_management.py`, `agentteams/schemas/project-description.schema.json`, `agentteams/integrity.py`, `docs_src/api-reference/github-management.md`): added top-level brief boolean `auto_merge_on_green_ci` (default `true`, no effect when `github_management` is `false`), fail-closed `is_protected_governance_path()` / `protected_governance_hits()` composing `dev_merge._sensitive`, `governance_targets`, `ENFORCEMENT_MODULES`, and CI/packaging/startup-hook surfaces with unconditional NFKC + casefold, and pinned `agentteams/github_management.py` in `ENFORCEMENT_MODULES` (`references/enforcement-integrity.json`). Keeps `constitutional-gate.py`'s `pr-merge` prompt and live operator approval + `@security` C-5 clearance for protected-governance PRs, fork PRs, `vulnscan` S-VM PRs, local pushes, tags, and `release_required_checks --apply`. Bumped `GENERATOR_FIXED_BASELINE` in `tests/test_agents_md_size_ratchet.py` from `23_132` to `23_713` (+581 B, within the 24,000 B Antigravity budget).
