@@ -1,6 +1,6 @@
 {
   "name": "agentteams",
-  "version": "1.7.3.dev0",
+  "version": "1.7.3",
   "description": "Generate a complete, coordinated AI agent team for any project from a single description file.",
   "license": "MIT",
   "repo_url": "https://github.com/jlcatonjr/agentteams",
