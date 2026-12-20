@@ -1,0 +1,8 @@
+{
+  "patch_id": "30c64062eb8fd24964a730ca9ab54a67b11f76b9",
+  "commit": "c23bdfd8fea47821c98906dd5bfe36d5ca8c3ffa",
+  "subject": "security(coord): complete R1-R4 follow-up gaps (workflows, Goose/Codex isolation, loopback egress proxy, pointer origin, snapshots)",
+  "impact": "3 symbols added, 1 symbols changed",
+  "note": "Reviewed R1-R4 follow-up exports in _coord_worker_sandbox.py (resolve_allowed_egress_hosts, worker_egress_proxy, sandboxed_worker_context) and updated _coord_tools.py coord_read_pointer optional origin args",
+  "recorded_at": "2026-12-20T15:01:12Z"
+}

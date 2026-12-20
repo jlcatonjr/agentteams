@@ -3,8 +3,8 @@ type: plan
 date: 2026-12-20
 week: 2026-W51
 topic: complete R1-R4 follow-up gaps from IM confirmation and regenerate example snapshots
-state: open
-outcome: ""
+state: closed
+outcome: "Completed R1-R4 followup (Workflow 9/Retrospective Protocol 2 retirement, Goose/Codex isolation, macOS Seatbelt loopback egress proxy, coord_read_pointer origin check, 20 refreshed snapshots); 701 targeted tests + local-ci passed."
 supersedes:
 ---
 
