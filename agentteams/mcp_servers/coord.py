@@ -54,24 +54,27 @@ from agentteams.mcp_servers._coord_tools import (
     READ_ONLY_TOOLS,
     SERVER_NAME,
     _TOOL_ALLOWED_KEYS,
+    _assert_opsec,
     _build_thread_status,
     _check_allowed_keys,
+    _check_not_symlink,
+    _load_team_roots,
     _log_server_error,
     _opt_bool,
     _opt_str,
+    _parse_allowed_teams,
+    _read_fd_bounded,
     _read_peer_pointer_impl,
+    _read_regular_nofollow,
     _read_session_conversation_id,
     _tool_defs,
+    _validate_msg_id,
+    _validate_slug,
+    _validate_status,
 )
 from agentteams.mcp_servers._stdio import ToolError, serve
 
-_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,120}$")
-_MSG_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
-_OPSEC_ABS_HOME_RE = re.compile(
-    r"(?:(?<![A-Za-z0-9_])/(?:Users|home)/[A-Za-z0-9._-]+(?:/|\b)|[A-Za-z]:\\\\?Users\\\\?[A-Za-z0-9._-]+(?:\\\\?|\b))",
-    re.IGNORECASE,
-)
 
 #: Default module-level tool definitions for ``agentteams --serve-mcp coord`` / ``coord-read``.
 TOOLS: list[dict[str, Any]] = _tool_defs(read_only=False, allow_peer_pointers=True)
@@ -81,76 +84,6 @@ READ_ONLY_TOOLS_DEF: list[dict[str, Any]] = _tool_defs(read_only=True, allow_pee
 # ---------------------------------------------------------------------------
 # Strict runtime validation, OPSEC, and symlink-hardened filesystem helpers
 # ---------------------------------------------------------------------------
-
-
-def _validate_slug(value: Any, label: str) -> str:
-    if not isinstance(value, str):
-        raise ToolError(f"{label} must be a string")
-    cleaned = value.strip()
-    if not cleaned or ".." in cleaned or not _SLUG_RE.fullmatch(cleaned):
-        raise ToolError(f"invalid {label} {value!r}: must match ^[a-z0-9][a-z0-9._-]{{0,120}}$ without '..'")
-    return cleaned
-
-
-def _validate_msg_id(value: Any) -> str:
-    if not isinstance(value, str):
-        raise ToolError("msg_id must be a string")
-    cleaned = value.strip()
-    if not cleaned or "/" in cleaned or "\\" in cleaned or ".." in cleaned or not _MSG_ID_RE.fullmatch(cleaned):
-        raise ToolError(f"invalid msg_id {value!r}")
-    return cleaned
-
-
-def _validate_status(value: Any) -> str:
-    if not isinstance(value, str) or value.strip() not in coord.STATUSES:
-        raise ToolError(f"status must be one of: {', '.join(coord.STATUSES)}")
-    return value.strip()
-
-
-def _assert_opsec(*texts: str) -> None:
-    for text in texts:
-        if not text:
-            continue
-        if _OPSEC_ABS_HOME_RE.search(text):
-            raise ToolError(
-                "OPSEC refusal: absolute local home path detected; use '~/' notation instead."
-            )
-
-
-def _check_not_symlink(path: Path, label: str) -> None:
-    if path.is_symlink():
-        raise ToolError(f"refusing symlink for {label}")
-
-
-def _read_fd_bounded(fd: int, label: str, *, max_bytes: int) -> bytes:
-    st = os.fstat(fd)
-    if not stat.S_ISREG(st.st_mode):
-        raise ToolError(f"{label} is not a regular file")
-    if st.st_size > max_bytes:
-        raise ToolError(f"{label} exceeds {max_bytes} byte limit")
-    chunks: list[bytes] = []
-    total = 0
-    while True:
-        chunk = os.read(fd, 16384)
-        if not chunk:
-            break
-        total += len(chunk)
-        if total > max_bytes:
-            raise ToolError(f"{label} exceeds {max_bytes} byte limit")
-        chunks.append(chunk)
-    return b"".join(chunks)
-
-
-def _read_regular_nofollow(path: Path, *, max_bytes: int) -> bytes:
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        fd = os.open(str(path), flags)
-    except OSError as exc:
-        raise ToolError(f"cannot open {path.name} safely ({type(exc).__name__})") from None
-    try:
-        return _read_fd_bounded(fd, path.name, max_bytes=max_bytes)
-    finally:
-        os.close(fd)
 
 
 def _bus_dirs_readonly(bus_dir: Path, team: str) -> dict[str, Path] | None:
@@ -316,7 +249,7 @@ class CoordServerConfig:
     __slots__ = (
         "bus_dir", "pinned_team", "pinned_agent", "instance_id", "multi_team", "allowed_teams",
         "team_roots", "read_only", "exclusive_profile", "allow_peer_pointers", "peer_base_dir",
-        "home_dir", "encryption_mode", "_instance_id_explicit",
+        "home_dir", "encryption_mode", "allow_multi_team_decrypt", "_instance_id_explicit",
     )
 
     def __init__(
@@ -335,6 +268,7 @@ class CoordServerConfig:
         peer_base_dir: Path | None = None,
         home_dir: Path | None = None,
         encryption_mode: str | None = None,
+        allow_multi_team_decrypt: bool = False,
     ) -> None:
         if pinned_team and multi_team:
             raise ToolError("--team and --multi-team are mutually exclusive")
@@ -366,6 +300,12 @@ class CoordServerConfig:
             self.encryption_mode = _coord_crypto.resolve_encryption_mode(encryption_mode, default="off")
         except ValueError as exc:
             raise ToolError(str(exc)) from None
+        self.allow_multi_team_decrypt = bool(allow_multi_team_decrypt)
+        if self.multi_team and self.encryption_mode == "required" and not self.allow_multi_team_decrypt:
+            raise ToolError(
+                "--multi-team is refused when encryption_mode='required' to prevent cross-team decryption "
+                "oracle access (use per-workspace --team servers, or pass --allow-multi-team-decrypt explicitly)"
+            )
 
 
 def _resolve_session_conversation_id(cfg: CoordServerConfig, team: str) -> str:
@@ -425,10 +365,13 @@ def _sanitize_envelope_for_client(env: dict[str, Any], auth: dict[str, Any]) -> 
     return out
 
 
-def _read_peer_pointer(artifact_path: Any, expected_sha256: Any, cfg: CoordServerConfig) -> dict[str, Any]:
+def _read_peer_pointer(
+    artifact_path: Any, expected_sha256: Any, cfg: CoordServerConfig, *, root: Path | None = None,
+) -> dict[str, Any]:
     return _read_peer_pointer_impl(
         artifact_path, expected_sha256, cfg,
         validate_pointer_args=_validate_pointer_args, read_fd_bounded=_read_fd_bounded,
+        root=root, infer_team=_infer_team_from_root,
     )
 
 
@@ -589,7 +532,9 @@ def _dispatch_inner(
                 message_type=message_type,
                 priority=priority,
                 expires_at=expires_at,
-                encryption=_coord_crypto.encryption_config_for_mode(cfg.encryption_mode, encrypt_bus=True),
+                encryption=_coord_crypto.encryption_config_for_mode(
+                    cfg.encryption_mode, encrypt_bus=True, pinned_team=cfg.pinned_team,
+                ),
             )
         except (OSError, ValueError, RuntimeError) as exc:
             raise ToolError(str(exc)) from None
@@ -642,10 +587,21 @@ def _dispatch_inner(
         active_agent = agent_filter or _coord_identity.DEFAULT_AGENT_ROLE
         if claimed is None:
             return {"claimed": False, "team": team, "agent": active_agent, "instance_id": cfg.instance_id, "message": None}
-        try:
-            claimed = _coord_crypto.decrypt_claimed_if_needed(claimed, team=team, mode=cfg.encryption_mode)
-        except (OSError, ValueError, RuntimeError) as exc:
-            raise ToolError(str(exc)) from None
+        if cfg.multi_team and not cfg.allow_multi_team_decrypt and cfg.encryption_mode != "off" and isinstance(claimed.get("encryption"), dict):
+            claimed = {
+                **claimed,
+                "c4_notice": _coord_crypto.C4_DECRYPTED_NOTICE,
+                "authority_tier": "tier-6-inert",
+                "decryption_refused": True,
+                "decryption_refused_reason": "multi-team server without --allow-multi-team-decrypt",
+            }
+        else:
+            try:
+                claimed = _coord_crypto.decrypt_claimed_if_needed(
+                    claimed, team=team, mode=cfg.encryption_mode, pinned_team=cfg.pinned_team,
+                )
+            except (OSError, ValueError, RuntimeError) as exc:
+                raise ToolError(str(exc)) from None
         auth = _verify_authority(claimed, _root_for_team(root, cfg, team), encryption_mode=cfg.encryption_mode)
         return {
             "claimed": True, "team": team, "agent": active_agent, "instance_id": cfg.instance_id,
@@ -678,6 +634,9 @@ def _dispatch_inner(
             return _backend(cfg, team).nack(
                 msg_id=msg_id, reason=reason, retry_after_seconds=retry_after_seconds, permanent=permanent,
                 agent=cfg.pinned_agent or _coord_identity.DEFAULT_AGENT_ROLE, instance_id=cfg.instance_id, force=force,
+                encryption=_coord_crypto.encryption_config_for_mode(
+                    cfg.encryption_mode, encrypt_bus=True, pinned_team=cfg.pinned_team,
+                ),
             )
         except (FileNotFoundError, OSError, ValueError) as exc:
             raise ToolError(str(exc)) from None
@@ -726,6 +685,9 @@ def _dispatch_inner(
                 msg_id=msg_id, receipt_dir=receipt_dir, outcome=outcome,
                 notify_sender=notify_sender, reply_body=reply_body,
                 reply_artifacts=reply_artifacts,
+                encryption=_coord_crypto.encryption_config_for_mode(
+                    cfg.encryption_mode, encrypt_bus=True, pinned_team=cfg.pinned_team,
+                ),
                 agent=cfg.pinned_agent or _coord_identity.DEFAULT_AGENT_ROLE, instance_id=cfg.instance_id,
                 force=_opt_bool(arguments, "force", False),
             )
@@ -754,7 +716,12 @@ def _dispatch_inner(
             raise ToolError("max_attempts must be an integer from 1 to 10")
         _ensure_bus_safe(cfg.bus_dir, team)
         try:
-            return _backend(cfg, team).reclaim(max_attempts=max_attempts)
+            return _backend(cfg, team).reclaim(
+                max_attempts=max_attempts,
+                encryption=_coord_crypto.encryption_config_for_mode(
+                    cfg.encryption_mode, encrypt_bus=True, pinned_team=cfg.pinned_team,
+                ),
+            )
         except (OSError, ValueError) as exc:
             raise ToolError(str(exc)) from None
 
@@ -814,7 +781,7 @@ def _dispatch_inner(
         return _verify_authority(env, _root_for_team(root, cfg, team), encryption_mode=cfg.encryption_mode)
 
     if name == "coord_read_pointer":
-        return _read_peer_pointer(arguments.get("artifact_path"), arguments.get("expected_sha256"), cfg)
+        return _read_peer_pointer(arguments.get("artifact_path"), arguments.get("expected_sha256"), cfg, root=root)
 
     if name == "coord_thread_status":
         team = _resolve_team(arguments, cfg, root, "team")
@@ -839,24 +806,6 @@ def _dispatch_inner(
     raise ToolError(f"unknown tool {name!r}")
 
 
-def _parse_allowed_teams(raw: str | None) -> frozenset[str] | None:
-    if raw is None:
-        return None
-    parts = [t.strip() for t in raw.split(",") if t.strip()]
-    if not parts:
-        raise ToolError("allowed_teams must list at least one valid team slug")
-    return frozenset(_validate_slug(t, "allowed_team") for t in parts)
-
-
-def _load_team_roots(path: Path | None) -> dict[str, Path] | None:
-    if path is None:
-        return None
-    try:
-        return load_team_roots_file(path.expanduser(), require_mode_0600=True)
-    except ValueError as exc:
-        raise ToolError(str(exc)) from None
-
-
 def _config_from_env(*, force_read_only: bool = False) -> CoordServerConfig:
     bus_env = os.environ.get("AGENTTEAMS_COORD_BUS_DIR")
     team_env = os.environ.get("AGENTTEAMS_COORD_TEAM")
@@ -875,6 +824,7 @@ def _config_from_env(*, force_read_only: bool = False) -> CoordServerConfig:
         allow_peer_pointers=os.environ.get("AGENTTEAMS_COORD_ALLOW_POINTERS", "0") == "1",
         peer_base_dir=Path(peer_base_env).expanduser() if peer_base_env else None,
         encryption_mode=os.environ.get(_coord_crypto.ENCRYPTION_MODE_ENV),
+        allow_multi_team_decrypt=os.environ.get(_coord_crypto.ALLOW_MULTI_TEAM_DECRYPT_ENV) == "1",
     )
 
 
@@ -947,6 +897,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--peer-base-dir", type=Path, default=None, help="Allowed base dir for peer pointers (default ~/githubrepositories)")
     ap.add_argument("--home-dir", type=Path, default=None, help="Home dir for '~/' pointer expansion (default Path.home())")
     ap.add_argument("--encryption-mode", default=None, help="Encryption mode (off|optional|required; default AGENTTEAMS_COORD_ENCRYPTION or off)")
+    ap.add_argument("--allow-multi-team-decrypt", action="store_true", help="Allow decryption on a --multi-team server under optional/required encryption modes")
     args = ap.parse_args(argv)
 
     try:
@@ -957,6 +908,7 @@ def main(argv: list[str] | None = None) -> int:
             allowed_teams=allowed, team_roots=team_roots, read_only=args.read_only,
             allow_peer_pointers=args.allow_peer_pointers, peer_base_dir=args.peer_base_dir,
             home_dir=args.home_dir, encryption_mode=args.encryption_mode,
+            allow_multi_team_decrypt=args.allow_multi_team_decrypt,
         )
     except ToolError as exc:
         _log_server_error(args.bus_dir, f"configuration error: {exc}")

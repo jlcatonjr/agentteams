@@ -18,8 +18,10 @@ ancestor walk, the C8 ``exclusive`` refusal and the file-safety checks apply.
 from __future__ import annotations
 
 import datetime as _dt
+import logging
 import os
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -27,7 +29,10 @@ from agentteams import _bus_db
 from agentteams._bus_db_rows import envelope_owner_json, owner_json
 from agentteams._bus_db_schema import BUS_STATES
 from agentteams._coord_bus import MIN_LEASE_SECONDS, _format_utc_iso, _parse_utc_iso, _validate_msg_id
+from agentteams._coord_identity import is_routable_sender
 from agentteams._coord_team_discovery import validate_team_slug
+
+_LOG = logging.getLogger(__name__)
 
 #: Envelope keys copied into the routing part of the row (validated by ``_bus_db._prepare_row``).
 _V2_KEYS = ("correlation_id", "in_reply_to", "message_type", "priority", "expires_at", "not_before",
@@ -192,6 +197,7 @@ def claim_bus_db(
         instance_id: Instance id recorded as the owner.
         now: Optional clock override (aware UTC datetime).
         notify_dir: Optional watermark directory.
+        encryption: Optional encryption configuration for any ``dlq-bounce`` notification.
 
     Returns:
         The claimed envelope, or None when nothing is eligible.
@@ -240,6 +246,7 @@ def reclaim_bus_db(
     max_attempts: int = 3,
     now: _dt.datetime | None = None,
     notify_dir: Path | None = None,
+    encryption: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return *team*'s expired leases to ``new`` (or ``dlq`` past *max_attempts*), then expire TTLs.
 
@@ -252,6 +259,7 @@ def reclaim_bus_db(
         max_attempts: Dead-letter a message claimed this many times.
         now: Optional clock override (aware UTC datetime).
         notify_dir: Optional watermark directory.
+        encryption: Optional encryption configuration for any ``dlq-bounce`` notification.
 
     Returns:
         ``{"reclaimed": [ids], "dead_lettered": [ids]}`` (empty when no database exists).
@@ -280,7 +288,7 @@ def reclaim_bus_db(
                 conn.execute("UPDATE bus_messages SET state = 'dlq', lease_expires_at = NULL, dlq_reason = ?, "
                              "updated_at = ? WHERE id = ?", (reason, time.time(), row["id"]))
                 dead.append(str(row["id"]))
-                bounce = _bus_db._dlq_bounce(conn, row, team=clean_team, reason=reason)
+                bounce = _dlq_bounce(conn, row, team=clean_team, reason=reason, encryption=encryption)
                 if bounce:
                     targets.add(bounce["bounced_to"])
             else:
@@ -289,7 +297,7 @@ def reclaim_bus_db(
                 reclaimed.append(str(row["id"]))
         for target in sorted(targets | ({clean_team} if rows else set())):
             _bus_db._refresh_watermark(conn, notify_dir, target)
-    ttl = _bus_db.expire_bus_db(db_path, team=clean_team, now=ref, notify_dir=notify_dir)
+    ttl = _bus_db.expire_bus_db(db_path, team=clean_team, now=ref, notify_dir=notify_dir, encryption=encryption)
     return {"reclaimed": reclaimed, "dead_lettered": dead + list(ttl["expired"])}
 
 
@@ -317,6 +325,7 @@ def claim_specific_bus_db(
         instance_id: Instance id recorded as the owner.
         now: Optional clock override (aware UTC datetime).
         notify_dir: Optional watermark directory.
+        encryption: Optional encryption configuration for any ``dlq-bounce`` notification.
 
     Returns:
         The claimed envelope, or None when *msg_id* is not a pending message of *team*.
@@ -468,6 +477,67 @@ def drain_maildir_to_bus_db(
     return {"team": clean_team, "drained": drained, "skipped": skipped}
 
 
+def _dlq_bounce(
+    conn: Any,
+    row: Any,
+    *,
+    team: str,
+    reason: str,
+    encryption: dict[str, Any] | None = None,
+) -> dict[str, str] | None:
+    """Insert a loop-proof ``dlq-bounce`` to *row*'s sender on *conn* (``_coord_bus`` P3 rules)."""
+    if row["message_type"] == "dlq-bounce" or row["is_ack_reply"]:
+        return None
+    sender = str(row["sender"] or "").strip()
+    if not sender or sender == team or not is_routable_sender(sender):  # no bounce to coord-watchdog
+        return None
+    msg_id = str(row["id"])
+    clean_reason = reason.strip()[:_bus_db.MAX_NACK_REASON_CHARS] or "dead-lettered"
+    bounce_id = f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{uuid.uuid4().hex[:8]}"
+    bounce_ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    from_agent = str(row["to_agent"] or "")
+    to_agent = str(row["from_agent"] or "")
+    corr_id = str(row["correlation_id"] or "")
+    handoff_id = str(row["handoff_id"] or "")
+    subject = f"[dlq-bounce] {row['subject'] or msg_id}"[:300]
+    body = f"Message `{msg_id}` addressed to `{team}` moved to `dlq/` ({clean_reason})."
+    header: dict[str, Any] = {
+        "id": bounce_id,
+        "ts": bounce_ts,
+        "from": team,
+        "to": sender,
+        "subject": subject,
+        "body": body,
+        "handoff_id": handoff_id,
+        "status": "blocked",
+        "attempt": 0,
+        **{k: v for k, v in (
+            ("correlation_id", corr_id),
+            ("in_reply_to", msg_id),
+            ("message_type", "dlq-bounce"),
+            ("from_agent", from_agent),
+            ("to_agent", to_agent),
+        ) if v},
+    }
+    try:
+        from agentteams._coord_busdb_backend import _encrypt_fields
+
+        env = _encrypt_fields(header, encryption, recipient=sender, sender=team)
+        bounce = _bus_db._prepare_row(
+            recipient=sender, sender=team, subject=env["subject"], body=env.get("body", ""),
+            msg_id=bounce_id, encryption=env.get("encryption"), enc_version=env.get("enc_version"),
+            handoff_id=handoff_id, status="blocked", directive_id="",
+            idempotency_key=f"dlq-bounce:{team}:{msg_id}",
+            v2={"in_reply_to": msg_id, "correlation_id": corr_id, "message_type": "dlq-bounce",
+                "from_agent": from_agent, "to_agent": to_agent, "ts": bounce_ts},
+        )
+    except (_bus_db.InvalidEnvelopeError, OSError, RuntimeError, ValueError) as exc:
+        _LOG.warning("bus.db: no dlq-bounce for %s (%s)", msg_id, type(exc).__name__)
+        return None
+    result = _bus_db._insert_row(conn, bounce)
+    return {"bounced_to": sender, "bounce_msg_id": str(result["id"])}
+
+
 def dead_letter_new_bus_db(
     db_path: Path,
     *,
@@ -475,6 +545,7 @@ def dead_letter_new_bus_db(
     msg_id: str,
     reason: str,
     notify_dir: Path | None = None,
+    encryption: dict[str, Any] | None = None,
 ) -> dict[str, str] | None:
     """Move a pending ``new`` row in ``bus.db`` to ``dlq`` and enqueue a loop-proof bounce to its sender.
 
@@ -484,6 +555,7 @@ def dead_letter_new_bus_db(
         msg_id: Pending message id.
         reason: Non-empty dead-letter reason.
         notify_dir: Optional watermark directory (refreshed for *team* and any bounced sender).
+        encryption: Optional encryption configuration for any ``dlq-bounce`` notification.
 
     Returns:
         ``{"bounced_to", "bounce_msg_id"}`` when a bounce was enqueued, or None.
@@ -508,7 +580,7 @@ def dead_letter_new_bus_db(
         ).fetchone()
         if row is None:
             return None
-        bounce = _bus_db._dlq_bounce(conn, row, team=clean_team, reason=clean_reason)
+        bounce = _dlq_bounce(conn, row, team=clean_team, reason=clean_reason, encryption=encryption)
         _bus_db._refresh_watermark(conn, notify_dir, clean_team)
         if bounce:
             _bus_db._refresh_watermark(conn, notify_dir, bounce["bounced_to"])

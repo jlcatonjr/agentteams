@@ -499,72 +499,7 @@ def read_heartbeat(bus_dir: Path, *, stale_after_seconds: float = 60.0) -> dict[
         return stopped
 
 
-def drain_workspace_outbox(
-    bus_dir: Path,
-    *,
-    team: str,
-    workspace_root: Path,
-    dry_run: bool = False,
-) -> list[dict[str, Any]]:
-    """Rule S-2 safe workspace-local ``<repo>/.agentteams/outbox/`` drain (SH-4).
-
-    Reads regular non-symlink ``*.json`` files with ``O_NOFOLLOW``, pins ``sender``
-    to *team* (from ``teams.json``, ignoring any caller-supplied ``from``), enqueues
-    to *bus_dir*, and moves drained files to ``outbox/sent/``.
-    """
-    at_dir = workspace_root / ".agentteams"
-    outbox_dir = at_dir / "outbox"
-    if at_dir.is_symlink() or outbox_dir.is_symlink() or not outbox_dir.is_dir():
-        return []
-
-    sent_dir = outbox_dir / "sent"
-    drained: list[dict[str, Any]] = []
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-    for item in sorted(outbox_dir.glob("*.json")):
-        if item.is_symlink() or not item.is_file():
-            continue
-        try:
-            fd = os.open(str(item), flags)
-        except OSError:
-            fd = -1
-        if fd < 0:
-            continue
-        try:
-            raw = os.read(fd, 256 * 1024)
-        finally:
-            os.close(fd)
-        try:
-            payload = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
-            payload = None
-        if not isinstance(payload, dict):
-            continue
-        recipient = str(payload.get("to") or payload.get("recipient") or "").strip()
-        subject = str(payload.get("subject") or "").strip()
-        body = str(payload.get("body") or "").strip()
-        if not recipient or not subject or not body:
-            continue
-        if dry_run:
-            drained.append({"file": item.name, "sender": team, "to": recipient, "dry_run": True})
-            continue
-        key = str(payload.get("idempotency_key") or "")
-        if key.strip().startswith(_coord_bus.ACK_REPLY_KEY_PREFIX):
-            key = f"outbox:{key.strip()}"  # the prefix is reserved for ack replies; renaming keeps deduplication
-        enq = _coord_backend.get_backend(bus_dir, team).enqueue(  # C1: sender is the bound team
-            recipient=recipient,
-            subject=subject,
-            body=body,
-            handoff_id=str(payload.get("handoff_id") or ""),
-            status=str(payload.get("status") or "open"),
-            directive_id=str(payload.get("directive_id") or ""),
-            idempotency_key=key,
-            to_agent=str(payload.get("to_agent") or ""),
-            from_agent=str(payload.get("from_agent") or ""),
-        )
-        sent_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        os.replace(str(item), str(sent_dir / item.name))
-        drained.append({"file": item.name, "sender": team, "to": recipient, "enqueued": str(enq["path"])})
-    return drained
+drain_workspace_outbox = _coord_runtime.drain_workspace_outbox
 
 
 def _arrival_ts(path: Path, envelope: dict[str, Any]) -> float:
@@ -576,7 +511,7 @@ def _arrival_ts(path: Path, envelope: dict[str, Any]) -> float:
 
 def _poll_worker(bus_dir: Path, *, team: str, root: Path, candidates: list[tuple[Path, dict[str, Any]]], runner: str,
                  grace_seconds: float, max_concurrent: int, popen_fn: Callable[..., Any] | None, dry_run: bool,
-                 now: float) -> dict[str, Any] | None:
+                 now: float, encryption_mode: str = "off") -> dict[str, Any] | None:
     """Start a worker for the first directive message that is due, or say why not; None when none is due.
 
     Every attempt that starts nothing records a backoff and leaves the message in ``new/``, where a live session can
@@ -595,10 +530,11 @@ def _poll_worker(bus_dir: Path, *, team: str, root: Path, candidates: list[tuple
             if program is None:
                 res = {"action": "fallback-error", "reason": "the claude program was not found"}
             else:
+                auth_kwargs: dict[str, Any] = {"encryption_mode": encryption_mode} if encryption_mode != "off" else {}
                 res = _coord_fallback_runner.spawn_headless_fallback(
                     bus_dir, team=team, workspace_root=root, msg_path=path, envelope=envelope,
-                    authority=_coord_dispatch.verify_handoff_authority(envelope, root), program=program,
-                    dry_run=dry_run, max_concurrent=max_concurrent, popen_fn=popen_fn)
+                    authority=_coord_dispatch.verify_handoff_authority(envelope, root, **auth_kwargs),
+                    program=program, dry_run=dry_run, max_concurrent=max_concurrent, popen_fn=popen_fn)
         except (OSError, TypeError, ValueError) as exc:  # one team's bad path or message must not stop the daemon
             res = {"action": "fallback-error", "reason": str(exc)}
         if not dry_run and res["action"] in ("fallback-error", "fallback-refused"):
@@ -688,8 +624,12 @@ def poll_once(
     triage_interval_seconds: float = DEFAULT_TRIAGE_INTERVAL_SECONDS,
     reclaim_interval_seconds: float = DEFAULT_RECLAIM_INTERVAL_SECONDS,
     now: float | None = None,
+    encryption_mode: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Run one non-blocking daemon sweep across *team_roots* (with SH-2 reclaim & SH-4 outbox drain)."""
+    """Run one non-blocking daemon sweep across *team_roots* (with SH-2 reclaim, SH-4 outbox drain, and *encryption_mode*)."""
+    from agentteams import _coord_crypto
+
+    eff_enc_mode = _coord_crypto.resolve_encryption_mode(encryption_mode, default="off")
     current_ts = time.time() if now is None else now
     turn_counts = _read_turn_state(bus_dir)
     results: list[dict[str, Any]] = []
@@ -719,14 +659,19 @@ def poll_once(
             # SH-2: periodic expired lease reclaim + TTL expiry (P2/P3)
             backend = _coord_backend.get_backend(bus_dir, team)
             if not dry_run and reclaim_due and (use_bus_db or any(MaildirBackend.bucket_dir(bus_dir, team, b).is_dir() for b in ("cur", "new"))):
-                reclaimed = backend.reclaim(max_attempts=max_auto_turns)
+                reclaimed = backend.reclaim(
+                    max_attempts=max_auto_turns,
+                    encryption=_coord_crypto.encryption_config_for_mode(eff_enc_mode, encrypt_bus=True),
+                )
                 last_reclaim_ts = current_ts
                 if reclaimed.get("reclaimed") or reclaimed.get("dead_lettered"):
                     results.append({"team": team, "action": "reclaim", **reclaimed})
 
             # SH-4: Rule S-2 workspace-local outbox drain
             if root.is_dir() and not root.is_symlink():
-                outbox_res = drain_workspace_outbox(bus_dir, team=team, workspace_root=root, dry_run=dry_run)
+                outbox_res = drain_workspace_outbox(
+                    bus_dir, team=team, workspace_root=root, dry_run=dry_run, encryption_mode=eff_enc_mode,
+                )
                 if outbox_res:
                     results.append({"team": team, "action": "outbox-drain", "items": outbox_res})
 
@@ -738,7 +683,7 @@ def poll_once(
                 worker_res = _poll_worker(
                     bus_dir, team=team, root=root, candidates=directives, runner=fallback_runner,
                     grace_seconds=grace_seconds, max_concurrent=fallback_max_concurrent, popen_fn=fallback_popen,
-                    dry_run=dry_run, now=current_ts)
+                    dry_run=dry_run, now=current_ts, encryption_mode=eff_enc_mode)
                 if worker_res is not None:
                     results.append(worker_res)
             if require_directive and (quarantine_unsigned or not idle_wakeup):
@@ -818,7 +763,11 @@ def poll_once(
             thread_key = f"{team}:{envelope.get('correlation_id') or envelope.get('handoff_id') or envelope.get('id') or head.stem}"
             turns_used = turn_counts.get(thread_key, 0)
             if turns_used >= max_auto_turns:
-                bounce = None if dry_run else backend.dead_letter(head, reason=f"max-auto-turns-exceeded ({turns_used})")
+                bounce = None if dry_run else backend.dead_letter(
+                    head,
+                    reason=f"max-auto-turns-exceeded ({turns_used})",
+                    encryption=_coord_crypto.encryption_config_for_mode(eff_enc_mode, encrypt_bus=True),
+                )
                 results.append({
                     "team": team, "action": "dlq-max-auto-turns", "message_id": head.stem,
                     "turns_used": turns_used, "max_auto_turns": max_auto_turns,
@@ -829,6 +778,7 @@ def poll_once(
             res = _coord_dispatch.dispatch_next(
                 bus_dir, team=team, workspace_root=root, runner_cmd=runner_cmd, dry_run=dry_run,
                 require_directive=require_directive, quarantine_unsigned=quarantine_unsigned, msg_path=head,
+                encryption_mode=eff_enc_mode,
             )
             if res.get("dispatched"):
                 turn_counts[thread_key] = turns_used + 1
@@ -898,6 +848,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--stale-check-interval", type=float, default=_coord_stale_watchdog.DEFAULT_STALE_SWEEP_INTERVAL_SECONDS,
                     help="Interval in seconds between stale-session sweeps (default 300s / 5 minutes)")
     ap.add_argument("--emit-launchd-plist", action="store_true", help="Print user-level launchd plist and exit")
+    ap.add_argument("--encryption-mode", default=None, help="Encryption mode (off|optional|required; default AGENTTEAMS_COORD_ENCRYPTION or off)")
     args = ap.parse_args(argv)
 
     bus_dir = (args.bus_dir or (Path.home() / ".agentteams" / "bus")).expanduser()
@@ -939,6 +890,7 @@ def main(argv: list[str] | None = None) -> int:
             stale_session_seconds=max(60.0, args.stale_hours * 3600.0),
             stale_sweep_interval_seconds=max(10.0, args.stale_check_interval),
             triage_state=triage_state,
+            encryption_mode=args.encryption_mode,
         )
         if args.once:
             print(json.dumps({"cycle": cycle, "results": res}, indent=2))

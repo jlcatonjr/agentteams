@@ -230,32 +230,43 @@ class _GatedEndpoint:
             options["notify_sender"] = False
         return self._backend.ack(msg_id=msg_id, outcome=outcome, **options)
 
+    def _with_encryption(self, encryption: dict[str, Any] | None) -> dict[str, Any]:
+        if encryption is not None:
+            self._need("encryption", "encryption")
+            return {"encryption": encryption}
+        return {}
+
     def nack(self, *, msg_id: str, reason: str, retry_after_seconds: int = 0, permanent: bool = False,
-             now: _dt.datetime | None = None) -> dict[str, Any]:
+             now: _dt.datetime | None = None, encryption: dict[str, Any] | None = None) -> dict[str, Any]:
         """Return a claimed message to the queue, or dead-letter it."""
         if retry_after_seconds:
             self._need("delayed_retry", "retry_after_seconds")
-        return self._backend.nack(msg_id=msg_id, reason=reason, retry_after_seconds=retry_after_seconds,
-                                  permanent=permanent, now=now)
+        return self._backend.nack(
+            msg_id=msg_id, reason=reason, retry_after_seconds=retry_after_seconds,
+            permanent=permanent, now=now, **self._with_encryption(encryption),
+        )
 
     def renew(self, *, msg_id: str, extend_seconds: int = 300, now: _dt.datetime | None = None) -> dict[str, Any]:
         """Extend a lease."""
         self._need("lease_recovery", "renew")
         return self._backend.renew(msg_id=msg_id, extend_seconds=extend_seconds, now=now)
 
-    def expire(self, *, now: _dt.datetime | None = None) -> dict[str, Any]:
+    def expire(self, *, now: _dt.datetime | None = None,
+               encryption: dict[str, Any] | None = None) -> dict[str, Any]:
         """Dead-letter messages past ``expires_at``."""
         self._need("expiry", "expire")
-        return self._backend.expire(now=now)
+        return self._backend.expire(now=now, **self._with_encryption(encryption))
 
-    def reclaim(self, *, max_attempts: int = 3, now: _dt.datetime | None = None) -> dict[str, Any]:
+    def reclaim(self, *, max_attempts: int = 3, now: _dt.datetime | None = None,
+                encryption: dict[str, Any] | None = None) -> dict[str, Any]:
         """Requeue expired leases."""
         self._need("lease_recovery", "reclaim")
-        return self._backend.reclaim(max_attempts=max_attempts, now=now)
+        return self._backend.reclaim(max_attempts=max_attempts, now=now, **self._with_encryption(encryption))
 
-    def dead_letter(self, msg_path: Path, *, reason: str) -> dict[str, Any] | None:
+    def dead_letter(self, msg_path: Path, *, reason: str,
+                    encryption: dict[str, Any] | None = None) -> dict[str, Any] | None:
         """Move a pending ``new`` message to ``dlq``."""
-        return self._backend.dead_letter(msg_path, reason=reason)
+        return self._backend.dead_letter(msg_path, reason=reason, **self._with_encryption(encryption))
 
     def inbox(self) -> list[dict[str, Any]]:
         """Return every pending message."""
