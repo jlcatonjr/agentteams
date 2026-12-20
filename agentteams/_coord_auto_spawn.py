@@ -384,39 +384,19 @@ def resolve_auto_spawn_runner(
     extra_bin_dirs: tuple[str, ...] = _EXTRA_BIN_DIRS,
     skip_runners: set[str] | None = None,
 ) -> list[str] | None:
-    """Resolve a least-privilege headless runner command list, or ``None`` if unavailable."""
+    """Resolve a fixed, least-privilege headless runner preset (``auto``, ``claude``, or ``codex``).
+
+    Arbitrary command arrays are refused (Invariant I-2 / R3).
+    """
+    from agentteams import _coord_worker_sandbox
+
     if not configured:
         return None
     _reject_forbidden_flags(configured)
-
-    current = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
-    extra = [d for d in _expanded_bin_dirs(extra_bin_dirs) if d not in current]
-    search_path = os.pathsep.join([*current, *extra])
-    skipped = {s.strip().lower() for s in (skip_runners or set()) if s.strip()}
-
-    if len(configured) == 1 and configured[0].strip().lower() == "auto":
-        candidates: list[tuple[str, list[str]]] = []
-        claude_bin = shutil.which("claude", path=search_path)
-        if claude_bin:
-            candidates.append(("claude", [claude_bin, "-p", "--allowedTools", CLAUDE_COORD_ALLOWED_TOOLS, "--"]))
-        codex_bin = shutil.which("codex", path=search_path)
-        if codex_bin:
-            codex_cmd = [codex_bin, "exec", "--sandbox", "read-only"]
-            for tool in COORD_MCP_TOOLS:
-                codex_cmd.extend(["-c", f'mcp_servers.agentteams-coord.tools.{tool}.approval_mode="approve"'])
-            candidates.append(("codex", codex_cmd))
-        for name, cmd in candidates:
-            if name not in skipped:
-                return cmd
-        return candidates[0][1] if candidates else None
-
-    exe = configured[0].strip()
-    if not exe:
-        return None
-    resolved_exe = exe if os.path.isabs(exe) and os.path.isfile(exe) else shutil.which(exe, path=search_path)
-    if not resolved_exe:
-        return None
-    return [resolved_exe, *configured[1:]]
+    resolved = _coord_worker_sandbox.resolve_hardened_runner(
+        configured, extra_bin_dirs=extra_bin_dirs, skip_runners=skip_runners
+    )
+    return resolved[1] if resolved is not None else None
 
 
 def _pid_is_alive(pid: int) -> bool:
@@ -451,25 +431,28 @@ def _read_json_nofollow(path: Path) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-def _build_child_env(team: str, sender: str, to_agent: str, msg_id: str) -> dict[str, str]:
-    env = {
-        k: v
-        for k, v in os.environ.items()
-        if k != "CLAUDECODE" and not k.startswith("ANTIGRAVITY_")
+def _build_child_env(
+    team: str,
+    sender: str,
+    to_agent: str,
+    msg_id: str,
+    *,
+    tmp_dir: Path | None = None,
+) -> dict[str, str]:
+    from agentteams import _coord_worker_sandbox
+
+    extra: dict[str, str] = {
+        "AGENTTEAMS_COORD_TEAM": team,
+        "AGENTTEAMS_COORD_SENDER": sender,
+        "AGENTTEAMS_COORD_MSG_ID": msg_id,
+        "AGENTTEAMS_COORD_AUTO_SPAWN": "1",
     }
-    current_path = [p for p in env.get("PATH", "").split(os.pathsep) if p]
-    for d in _expanded_bin_dirs(_EXTRA_BIN_DIRS):
-        if d not in current_path:
-            current_path.append(d)
-    env["PATH"] = os.pathsep.join(current_path)
-    env["AGENTTEAMS_COORD_TEAM"] = team
-    env["AGENTTEAMS_COORD_SENDER"] = sender
-    env["AGENTTEAMS_COORD_MSG_ID"] = msg_id
-    env["AGENTTEAMS_COORD_AUTO_SPAWN"] = "1"
     if to_agent.strip():
-        env["AGENTTEAMS_COORD_TO_AGENT"] = to_agent.strip()
-        env["AGENTTEAMS_AGENT_ID"] = to_agent.strip()
-    return env
+        extra["AGENTTEAMS_COORD_TO_AGENT"] = to_agent.strip()
+        extra["AGENTTEAMS_AGENT_ID"] = to_agent.strip()
+    return _coord_worker_sandbox.scrub_worker_env(
+        extra, tmp_dir=tmp_dir, extra_bin_dirs=_EXTRA_BIN_DIRS
+    )
 
 
 def spawn_subordinate_agent(
@@ -561,7 +544,14 @@ def spawn_subordinate_agent(
     _ensure_non_symlink_dir(team_dir, "team_dir", must_exist=True)
 
     ts = time.time() if now is None else float(now)
-    env = _build_child_env(team_slug, sender_slug, to_agent, msg_id)
+    import tempfile
+    from agentteams import _coord_worker_sandbox
+
+    worker_tmp = Path(tempfile.mkdtemp(prefix="agentteams-autospawn-"))
+    sandboxed_argv = _coord_worker_sandbox.build_worker_sandbox_argv(
+        argv, workspace_root=workspace_root, tmp_dir=worker_tmp, bus_dir=bus_dir
+    )
+    env = _build_child_env(team_slug, sender_slug, to_agent, msg_id, tmp_dir=worker_tmp)
     log_flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
     log_fd = os.open(str(log_path), log_flags, 0o600)
     try:
@@ -581,7 +571,7 @@ def spawn_subordinate_agent(
         )
         log_file.flush()
         proc = spawn(
-            argv,
+            sandboxed_argv,
             cwd=str(workspace_root),
             env=env,
             stdin=subprocess.DEVNULL,

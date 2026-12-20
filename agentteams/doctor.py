@@ -681,6 +681,27 @@ def _ide_overlays(root: Path) -> tuple[list[str], int]:
                 "wire PreToolUse hooks in .claude/settings.json for Claude Code IDE confinement."
             )
 
+    # 4. Claude coord confinement (R4): verify .claude/settings.json denies ~/.config/agentteams/keys/** & ~/.agentteams/bus/**
+    claude_settings = root / ".claude" / "settings.json"
+    if claude_settings.is_file() and not claude_settings.is_symlink():
+        try:
+            sdata = json.loads(claude_settings.read_text(encoding="utf-8", errors="replace"))
+        except ValueError:
+            sdata = None
+        if isinstance(sdata, dict):
+            hooks_blob = json.dumps(sdata.get("hooks") or {})
+            if "agentteams.coord" in hooks_blob:
+                from agentteams.cli.enable_coord import CLAUDE_COORD_DENY_RULES
+
+                deny = (sdata.get("permissions") or {}).get("deny") if isinstance(sdata.get("permissions"), dict) else []
+                deny_set = set(deny) if isinstance(deny, list) else set()
+                missing = [r for r in CLAUDE_COORD_DENY_RULES if r not in deny_set]
+                if missing:
+                    lines.append(
+                        f"  !  WARN .claude/settings.json enables agentteams.coord hooks but is missing {len(missing)} "
+                        "keyring/bus permissions.deny rule(s); re-run `agentteams --enable-coord --project .`."
+                    )
+
     return lines, 0
 
 

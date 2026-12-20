@@ -90,7 +90,7 @@ def test_idle_wakeup_grace_dedup_and_cooldown(tmp_path: Path) -> None:
     assert res_wait[0]["action"] == "grace-wait"
     assert calls == []
 
-    # Past 30s grace window: triggers wakeup with C-4 prompt
+    # Past 30s grace window: refuses unsandboxed CreateConversation (Invariant I-1 / R2)
     res_wake = coord_daemon.poll_once(
         bus_dir,
         {"agentteams": ws},
@@ -99,36 +99,9 @@ def test_idle_wakeup_grace_dedup_and_cooldown(tmp_path: Path) -> None:
         wakeup_http_post=fake_post,
         now=mtime + 35.0,
     )
-    assert res_wake[0]["action"] == "idle-wakeup"
-    assert res_wake[0]["woken"] is True
-    assert "SECRET SUBJECT" not in res_wake[0]["prompt"]
-    assert "SECRET BODY" not in res_wake[0]["prompt"]
-    assert len(calls) == 2
-    assert calls[1][0].endswith("/CreateConversation")
-
-    # Same msg_id again: deduplicated
-    res_dedup = coord_daemon.poll_once(
-        bus_dir,
-        {"agentteams": ws},
-        dry_run=False,
-        idle_wakeup=True,
-        wakeup_http_post=fake_post,
-        now=mtime + 120.0,
-    )
-    assert res_dedup[0]["action"] == "wakeup-dedup"
-    assert len(calls) == 2
-
-    # Different msg_id within 60s cooldown: blocked by cooldown
-    res_cd = coord_daemon.dispatch_idle_session_wakeup(
-        bus_dir,
-        team="agentteams",
-        msg_id="20261210T160000Z-other",
-        dry_run=False,
-        http_post=fake_post,
-        now=mtime + 50.0,
-    )
-    assert res_cd["action"] == "wakeup-cooldown"
-    assert res_cd["woken"] is False
+    assert res_wake[0]["action"] == "idle-wakeup-refused-unsandboxed"
+    assert res_wake[0]["woken"] is False
+    assert all(not u.endswith("/CreateConversation") for u, _ in calls)
 
 
 def test_idle_wakeup_skips_running_session(tmp_path: Path) -> None:

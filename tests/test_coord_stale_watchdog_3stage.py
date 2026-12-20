@@ -107,21 +107,6 @@ def test_run_three_stage_auto_retires_zombie_thread_and_only_wakes_genuine_stall
     saved = _coord_stale_digest.read_stale_digest(bus)
     assert saved["retired_count"] == 1
     assert saved["stalled_count"] >= 1
-    # Verify ONLY stalledteam was woken (never cleanteam) and C-4 body was not inlined
+    # Verify ZERO unsandboxed CreateConversation calls (Invariant I-1 / R2)
     create_calls = [payload for url, payload in posted if url.endswith("/CreateConversation")]
-    assert len(create_calls) == 1
-    prompt_text = create_calls[0]["prompt"][0]["text"]
-    assert "stalledteam" in prompt_text
-    assert "Secret body must not appear" not in prompt_text
-
-    # Second run 1 hour later: within 12h cooldown -> no duplicate wakeup
-    out2 = _coord_stale_watchdog.run_three_stage_stale_triage(
-        bus,
-        {"cleanteam": ws_clean, "stalledteam": ws_stalled},
-        stale_after_seconds=10800.0,
-        auto_retire=True,
-        dry_run=False,
-        http_post=fake_post,
-        now=run_ts + 3600.0,
-    )
-    assert out2["wakeups"] == []
+    assert create_calls == []

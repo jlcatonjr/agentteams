@@ -300,7 +300,7 @@ def dispatch_idle_session_wakeup(
     if dry_run:
         return {
             "team": team,
-            "action": "idle-wakeup",
+            "action": "idle-wakeup-refused-unsandboxed" if not auto_spawn_runner else "idle-wakeup",
             "message_id": msg_id,
             "woken": False,
             "dry_run": True,
@@ -308,6 +308,12 @@ def dispatch_idle_session_wakeup(
             "ls_address": resolved_ls,
             "project_id": project_id,
             "prompt": prompt,
+            **({} if auto_spawn_runner else {
+                "reason": (
+                    "refusing unsandboxed Antigravity CreateConversation wakeup (Invariant I-1); "
+                    "use passive Mode 1 hooks/coord_wait or Mode 2 OS-sandboxed --fallback-runner / --auto-spawn-runner"
+                )
+            }),
         }
 
     def _record_auto_spawn_woken() -> None:
@@ -358,8 +364,8 @@ def dispatch_idle_session_wakeup(
     if resolved_csrf:
         headers["x-antigravity-csrf-token"] = resolved_csrf
 
-    # Check if the registered conversation is currently running; if already running, skip duplicate create.
-    if conv_id:
+    # Check if the registered conversation is currently running; if already running, skip duplicate wakeup (Mode 1).
+    if conv_id and resolved_ls:
         get_url = f"http://{resolved_ls}/product.v1.ConversationService/GetConversation"
         status, resp = poster(get_url, headers, {"conversationId": conv_id})
         run_state = str(((resp.get("conversation") or resp).get("state") or {}).get("runState") or "")
@@ -372,56 +378,24 @@ def dispatch_idle_session_wakeup(
                 "conversation_id": conv_id,
             }
 
-    if not project_id and auto_spawn_runner and workspace_root is not None:
-        sp_res = _try_spawn("missing project_id for Antigravity workspace anchoring")
+    # Invariant I-1 (R2): NEVER call unsandboxed Antigravity ConversationService/CreateConversation.
+    # Delegate to Mode 2 (OS-sandboxed headless message agent) when configured; otherwise fail closed.
+    if auto_spawn_runner and workspace_root is not None:
+        sp_res = _try_spawn("unsandboxed CreateConversation disabled (Invariant I-1); delegating to Mode 2 runner")
         if sp_res is not None:
             return sp_res
 
-    create_url = f"http://{resolved_ls}/product.v1.ConversationService/CreateConversation"
-    tags = ["agentteams-coord", team]
-    if clean_thread:
-        tags.append(f"thread:{clean_thread}")
-    create_payload: dict[str, Any] = {
-        "title": f"Coord wakeup: {team} ({clean_thread or msg_id})",
-        "tags": tags,
-        "prompt": [{"text": prompt}],
-    }
-    if project_id:
-        create_payload["projectId"] = project_id
-
-    status, resp = poster(create_url, headers, create_payload)
-    woken = 200 <= status < 300
-    created_conv_id = str((resp.get("conversation") or resp).get("id") or "").strip() if woken else ""
-    if woken:
-        _, prev_attempts = _wakeup_entry_meta(prev_entry)
-        state["msg_ids"][msg_id] = {"last_ts": current_ts, "attempts": prev_attempts + 1}
-        state["team_last_ts"][team] = current_ts
-        state.get("error_backoff", {}).pop(msg_id, None)
-        _write_json_0600(_wakeup_state_path(bus_dir), state)
-        if clean_thread:
-            _coord_threads.register_thread_session(
-                bus_dir,
-                team=team,
-                thread_key=clean_thread,
-                conversation_id=created_conv_id or conv_id,
-                to_agent=to_agent,
-                initial_msg_id=msg_id,
-                now=current_ts,
-            )
-    else:
-        sp_res = _try_spawn(f"antigravity http_status={status}", http_status=status)
-        if sp_res is not None:
-            return sp_res
-        _record_error_backoff(bus_dir, state, msg_id, now=current_ts)
     return {
         "team": team,
-        "action": "idle-wakeup" if woken else "idle-wakeup-error",
+        "action": "idle-wakeup-refused-unsandboxed",
         "message_id": msg_id,
         **({"thread_key": clean_thread} if clean_thread else {}),
-        "woken": woken,
-        "http_status": status,
-        "conversation_id": created_conv_id or conv_id,
-        "prompt": prompt,
+        "woken": False,
+        "conversation_id": conv_id,
+        "reason": (
+            "refusing unsandboxed Antigravity CreateConversation wakeup (Invariant I-1); "
+            "use passive Mode 1 hooks/coord_wait or Mode 2 OS-sandboxed --fallback-runner / --auto-spawn-runner"
+        ),
     }
 
 
@@ -533,7 +507,8 @@ def _poll_worker(bus_dir: Path, *, team: str, root: Path, candidates: list[tuple
                 res = _coord_fallback_runner.spawn_headless_fallback(
                     bus_dir, team=team, workspace_root=root, msg_path=path, envelope=envelope,
                     authority=_coord_dispatch.verify_handoff_authority(envelope, root, **auth_kwargs),
-                    program=program, dry_run=dry_run, max_concurrent=max_concurrent, popen_fn=popen_fn)
+                    program=program, dry_run=dry_run, max_concurrent=max_concurrent, popen_fn=popen_fn,
+                    encryption_mode=encryption_mode)
         except (OSError, TypeError, ValueError) as exc:  # one team's bad path or message must not stop the daemon
             res = {"action": "fallback-error", "reason": str(exc)}
         if not dry_run and res["action"] in ("fallback-error", "fallback-refused"):
@@ -716,6 +691,9 @@ def poll_once(
                 continue
 
             if idle_wakeup and require_directive and not quarantine_unsigned and not str(envelope.get("directive_id") or "").strip():
+                # Invariant I-1 (R2): passive coord-watchdog reminders never re-trigger daemon wakeups.
+                if str(envelope.get("from") or "").strip().lower() == "coord-watchdog":
+                    continue
                 # Avoid head-of-line blocking: if candidates[0] was already woken, pick the oldest
                 # unwoken unsigned candidate that has passed the grace window.
                 w_state = _read_wakeup_state(bus_dir)
@@ -730,6 +708,8 @@ def poll_once(
                             continue
                         cand_env = env_by_path[cand]
                         if str(cand_env.get("directive_id") or "").strip():
+                            continue
+                        if str(cand_env.get("from") or "").strip().lower() == "coord-watchdog":
                             continue
                         cand_id = str(cand_env.get("id") or cand.stem)
                         if cand_id in woken_ids and _is_wakeup_suppressed(
@@ -857,10 +837,10 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write(
             generate_launchd_plist(
                 teams_file=tf, bus_dir=bus_dir, grace_seconds=args.grace_seconds, poll_interval=args.poll_interval,
-                idle_wakeup=args.idle_wakeup, fallback_runner=args.fallback_runner,
+                idle_wakeup=args.idle_wakeup, fallback_runner=args.fallback_runner or "claude",
                 auto_spawn_runner=args.auto_spawn_runner,
-                stale_watchdog=args.stale_watchdog or True, stale_triage=args.stale_triage,
-                execute=args.execute, validate_interpreter=True,
+                stale_watchdog=args.stale_watchdog, stale_triage=args.stale_triage,
+                execute=args.execute or True, validate_interpreter=True,
             )
         )
         return 0

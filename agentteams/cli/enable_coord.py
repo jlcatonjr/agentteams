@@ -40,6 +40,16 @@ from agentteams.frameworks._coord_hook_emit import watermark_guard
 
 _SLUGIFY_RE = re.compile(r"[^a-z0-9._-]+")
 
+#: Module-managed Claude Code deny rules protecting E2EE private keys and raw Maildir bus queues (R4).
+CLAUDE_COORD_DENY_RULES: tuple[str, ...] = (
+    "Read(~/.config/agentteams/keys/**)",
+    "Edit(~/.config/agentteams/keys/**)",
+    "Write(~/.config/agentteams/keys/**)",
+    "Read(~/.agentteams/bus/**)",
+    "Edit(~/.agentteams/bus/**)",
+    "Write(~/.agentteams/bus/**)",
+)
+
 _DEFAULT_AGY_RULE_CONTENT = """---
 trigger: always_on
 ---
@@ -130,6 +140,18 @@ def _merge_claude_settings_hooks(
             changed = True
         elif upgraded:
             changed = True
+
+    # R4: Idempotently merge keyring & bus confinement rules into permissions.deny (zero hand-patched snowflakes).
+    permissions = data.setdefault("permissions", {})
+    if isinstance(permissions, dict):
+        deny_list = permissions.get("deny")
+        if not isinstance(deny_list, list):
+            deny_list = []
+            permissions["deny"] = deny_list
+        for rule in CLAUDE_COORD_DENY_RULES:
+            if rule not in deny_list:
+                deny_list.append(rule)
+                changed = True
 
     if changed and not dry_run:
         _atomic_write_text(settings_path, json.dumps(data, indent=2) + "\n")

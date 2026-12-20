@@ -64,7 +64,7 @@ _WORKER_DENY = ",".join(f"Read({p})" for p in (
     "**/.env", "**/.env.*", "**/*.env", "**/.envrc", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/*.tfvars",
     "**/*.tfstate", "**/id_rsa*", "**/id_ed25519*", "**/id_ecdsa*", "**/.git/**", "**/.ssh/**", "**/.aws/**",
     "**/.gnupg/**", "**/.netrc", "**/.npmrc", "**/.pypirc", "**/credentials*", "**/.credentials*", "**/secrets*",
-    "**/.agentteams/**"))
+    "**/.agentteams/**", "**/.config/agentteams/keys/**", "**/.agentteams/bus/**"))
 #: The only environment a worker gets. The daemon's other variables stay out, the directive signing key above all.
 _ENV_NAMES = frozenset({
     "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TMPDIR", "TZ", "PATH", "SSL_CERT_FILE", "SSL_CERT_DIR",
@@ -168,7 +168,13 @@ def build_worker_argv(program: str, prompt: str) -> list[str]:
     ]
 
 
-def worker_refusal(authority: dict[str, Any], envelope: dict[str, Any], *, team: str) -> str | None:
+def worker_refusal(
+    authority: dict[str, Any],
+    envelope: dict[str, Any],
+    *,
+    team: str,
+    encryption_mode: str = "off",
+) -> str | None:
     """Return why *envelope* may not start a worker, else None.
 
     A directive id is not secret, so any sender could attach one: the directive must name *team*, and the message must
@@ -179,6 +185,8 @@ def worker_refusal(authority: dict[str, Any], envelope: dict[str, Any], *, team:
         authority: ``_coord_dispatch.verify_handoff_authority``'s result for *envelope*.
         envelope: The bus message.
         team: The receiving team.
+        encryption_mode: Resolved encryption mode (``"off"``, ``"optional"``, or ``"required"``). When non-``"off"``,
+            the unsandboxed supervisor decrypts the envelope before handing plaintext to the OS-sandboxed worker.
 
     Returns:
         The reason, or None when a worker may start.
@@ -192,7 +200,7 @@ def worker_refusal(authority: dict[str, Any], envelope: dict[str, Any], *, team:
         return f"the answer could not be sent: {no_reply}"
     if envelope.get("from") != recipient or recipient != _slug(authority.get("manager_team")):
         return "the sender is not the manager team the directive names"
-    if envelope.get("encryption"):
+    if envelope.get("encryption") and encryption_mode == "off":
         return "the message is encrypted, which a worker cannot read"
     return None
 
@@ -275,6 +283,7 @@ def spawn_headless_fallback(
     dry_run: bool = True,
     max_concurrent: int = DEFAULT_FALLBACK_MAX_CONCURRENT,
     popen_fn: Callable[..., Any] | None = None,
+    encryption_mode: str = "off",
 ) -> dict[str, Any]:
     """Claim *envelope* and start one supervised worker for it.
 
@@ -301,7 +310,7 @@ def spawn_headless_fallback(
     team_slug = validate_team_slug(team, "team")
     msg_id = str(envelope.get("id") or "")
     row: dict[str, Any] = {"team": team_slug, "message_id": msg_id, "woken": False}
-    refusal = worker_refusal(authority, envelope, team=team_slug)
+    refusal = worker_refusal(authority, envelope, team=team_slug, encryption_mode=encryption_mode)
     if refusal is not None:
         return {**row, "action": "fallback-refused", "reason": refusal}
     if msg_path.stem != msg_id:
@@ -336,11 +345,26 @@ def spawn_headless_fallback(
             claimed = backend.claim_specific(msg_path, lease_seconds=_LEASE_SECONDS, instance_id=instance)
             if claimed is None:
                 return {**row, "action": "fallback-refused", "reason": "the message was already claimed or is unusable"}
+            # Supervisor-brokered E2EE decryption (R3): decrypt outside the worker OS sandbox so the worker
+            # never accesses ~/.config/agentteams/keys/**.
+            worker_envelope = claimed
+            if isinstance(claimed.get("encryption"), dict) and encryption_mode != "off":
+                from agentteams import _coord_crypto
+
+                try:
+                    worker_envelope = _coord_crypto.decrypt_claimed_if_needed(
+                        claimed, team=team_slug, mode=encryption_mode, pinned_team=team_slug
+                    )
+                except (OSError, ValueError, RuntimeError) as exc:
+                    job_fail = {"bus_dir": str(bus_dir.resolve()), "team": team_slug, "msg_id": msg_id,
+                                "instance": instance, "attempt": claimed.get("attempt"), "last_use": not uses_left}
+                    _return_message(job_fail, f"supervisor E2EE decryption failed: {exc}")
+                    return {**row, "action": "fallback-refused", "reason": f"supervisor E2EE decryption failed: {exc}"}
             job = {"bus_dir": str(bus_dir.resolve()), "team": team_slug, "root": str(workspace_root),
                    "msg_id": msg_id, "instance": instance, "attempt": claimed.get("attempt"),
                    "last_use": not uses_left, "locks": [team_lock, slot],
                    "argv": build_worker_argv(program, prompt),
-                   "message": {k: str(envelope.get(k) or "") for k in ("id", "from", "subject", "body")}}
+                   "message": {k: str(worker_envelope.get(k) or "") for k in ("id", "from", "subject", "body")}}
             if uses_left is None:  # tried before, and no worker can start for it again, so tell the manager
                 _return_message(job, "the directive has no uses left for another attempt")
                 return {**row, "action": "fallback-refused", "reason": "no uses left for a retry; dead-lettered"}
@@ -392,29 +416,39 @@ def _wait(proc: subprocess.Popen[bytes]) -> int | None:
     return None
 
 
-def _run_worker(argv: list[str], cwd: str, message: dict[str, str], locks: tuple[int, ...] = ()) -> tuple[str, str]:
-    """Run *argv* in its own process group with *message* on standard input; return ``(answer, failure)``."""
-    from agentteams import coord  # not at the top: coord imports the daemon, which imports this module
+def _run_worker(
+    argv: list[str],
+    cwd: str,
+    message: dict[str, str],
+    locks: tuple[int, ...] = (),
+    *,
+    bus_dir: Path | None = None,
+) -> tuple[str, str]:
+    """Run *argv* inside a mandatory OS sandbox in its own process group with *message* on stdin."""
+    from agentteams import _coord_worker_sandbox, coord
 
-    env = {k: v for k, v in os.environ.items() if k in _ENV_NAMES or k.startswith(_ENV_PREFIXES)}
-    # launchd's PATH is short, and claude may be a script whose interpreter is in one of these.
-    env["PATH"] = os.pathsep.join(_search_dirs(_EXTRA_BIN_DIRS))
-    with tempfile.TemporaryFile() as data, tempfile.TemporaryFile() as out:
-        data.write(json.dumps(message).encode("utf-8"))
-        data.seek(0)
-        proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=data, stdout=out, start_new_session=True,
-                                pass_fds=locks)  # if the supervisor is killed, the worker still counts as running
-        try:
-            code = _wait(proc)
-        finally:
-            on_term = signal.signal(signal.SIGTERM, signal.SIG_IGN)  # nothing may cut this clean-up short
-            for sig in (signal.SIGTERM, signal.SIGKILL):  # itself unless it ended, and anything it left behind
-                _signal_group(proc.pid, sig)
-                with contextlib.suppress(subprocess.TimeoutExpired):
-                    proc.wait(timeout=_TERMINATE_GRACE_SECONDS)
-            signal.signal(signal.SIGTERM, on_term)
-        out.seek(0)
-        answer = out.read(4 * _MAX_ANSWER_CHARS).decode("utf-8", errors="replace").strip()
+    with tempfile.TemporaryDirectory(prefix="agentteams-worker-") as tmp_str:
+        tmp_dir = Path(tmp_str)
+        env = _coord_worker_sandbox.scrub_worker_env(tmp_dir=tmp_dir, extra_bin_dirs=_EXTRA_BIN_DIRS)
+        sandboxed_argv = _coord_worker_sandbox.build_worker_sandbox_argv(
+            argv, workspace_root=Path(cwd), tmp_dir=tmp_dir, bus_dir=bus_dir
+        )
+        with tempfile.TemporaryFile() as data, tempfile.TemporaryFile() as out:
+            data.write(json.dumps(message).encode("utf-8"))
+            data.seek(0)
+            proc = subprocess.Popen(sandboxed_argv, cwd=cwd, env=env, stdin=data, stdout=out, start_new_session=True,
+                                    pass_fds=locks)  # if the supervisor is killed, the worker still counts as running
+            try:
+                code = _wait(proc)
+            finally:
+                on_term = signal.signal(signal.SIGTERM, signal.SIG_IGN)  # nothing may cut this clean-up short
+                for sig in (signal.SIGTERM, signal.SIGKILL):  # itself unless it ended, and anything it left behind
+                    _signal_group(proc.pid, sig)
+                    with contextlib.suppress(subprocess.TimeoutExpired):
+                        proc.wait(timeout=_TERMINATE_GRACE_SECONDS)
+                signal.signal(signal.SIGTERM, on_term)
+            out.seek(0)
+            answer = out.read(4 * _MAX_ANSWER_CHARS).decode("utf-8", errors="replace").strip()
     while coord._OPSEC_ABS_HOME_RE.search(answer):  # the bus refuses a message that names a home directory
         answer = coord._OPSEC_ABS_HOME_RE.sub("~/", answer)
     if code is None:
@@ -444,7 +478,10 @@ def main() -> int:
     signal.signal(signal.SIGTERM, _on_term)
     failure = "the supervisor was stopped"
     try:
-        answer, worker_failure = _run_worker(job["argv"], job["root"], job["message"], tuple(job["locks"]))
+        answer, worker_failure = _run_worker(
+            job["argv"], job["root"], job["message"], tuple(job["locks"]),
+            bus_dir=Path(job["bus_dir"]) if job.get("bus_dir") else None,
+        )
         signal.signal(signal.SIGTERM, signal.SIG_IGN)  # from here on only short bus writes, which must not be split
         failure = worker_failure
         if not failure:
