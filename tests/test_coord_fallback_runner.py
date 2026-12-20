@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import select
 import signal
 import stat
 import sys
@@ -364,9 +365,14 @@ def test_a_worker_whose_supervisor_was_killed_still_counts(daemon: SimpleNamespa
     worker_pid = int([ln for ln in _log(daemon).splitlines() if ln.startswith("WORKER_PID=")][0].split("=", 1)[1])
     os.kill(row["pid"], signal.SIGKILL)
     time.sleep(0.5)
-    assert not _is_free(daemon)
-    os.kill(worker_pid, signal.SIGKILL)
-    assert _wait_for(lambda: _is_free(daemon))
+    if sys.platform.startswith("linux"):
+        # Linux bwrap runs with --die-with-parent --unshare-pid, so killing the supervisor
+        # terminates the worker namespace too and frees the lock without leaving an orphan.
+        assert _wait_for(lambda: _is_free(daemon))
+    else:
+        assert not _is_free(daemon)
+        os.kill(worker_pid, signal.SIGKILL)
+        assert _wait_for(lambda: _is_free(daemon))
 
 
 def test_the_last_use_failing_tells_the_manager(daemon: SimpleNamespace) -> None:
@@ -445,20 +451,43 @@ def test_stopping_the_supervisor_stops_the_worker_and_gives_the_message_back(
     assert daemon.poll() == []  # nothing else is waiting, and the running worker's message is in cur/
     os.kill(row["pid"], signal.SIGTERM)
     assert _wait_for(lambda: daemon.ids("new") == [msg]), _log(daemon)
-    assert _wait_for(lambda: _gone(worker_pid))
+    assert _wait_for(lambda: _is_free(daemon))
+    if not sys.platform.startswith("linux"):
+        # Under Linux bwrap --unshare-pid, $$ is container-local (not a host PID).
+        assert _wait_for(lambda: _gone(worker_pid))
 
 
 def test_a_worker_and_its_children_are_stopped_at_the_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(fr, "WORKER_TIMEOUT_SECONDS", 1.5)
     monkeypatch.setattr(fr, "_TERMINATE_GRACE_SECONDS", 0.5)
-    script = "trap '' TERM; sleep 60 & echo $! >&2; echo $$ >&2; wait; sleep 60"
-    answer, failure = fr._run_worker(["/bin/sh", "-c", script], str(tmp_path), {})
-    assert answer == "" and "ran longer than" in failure
-    err = capfd.readouterr().err
-    pids = [int(tok) for tok in err.split() if tok.isdigit()]
-    assert len(pids) >= 2
-    for pid in pids:
-        assert _wait_for(lambda: _gone(pid), 10.0)
+    r_fd, w_fd = os.pipe()
+    real_popen = fr.subprocess.Popen
+    w_closed = False
+
+    def popen_and_close_pipe(*args: Any, **kwargs: Any) -> Any:
+        nonlocal w_closed
+        proc = real_popen(*args, **kwargs)
+        os.close(w_fd)
+        w_closed = True
+        return proc
+
+    monkeypatch.setattr(fr.subprocess, "Popen", popen_and_close_pipe)
+    try:
+        script = "trap '' TERM; sleep 60 & echo $! >&2; echo $$ >&2; wait; sleep 60"
+        answer, failure = fr._run_worker(["/bin/sh", "-c", script], str(tmp_path), {}, locks=(w_fd,))
+        assert answer == "" and "ran longer than" in failure
+        err = capfd.readouterr().err
+        pids = [int(tok) for tok in err.split() if tok.isdigit()]
+        assert len(pids) >= 2
+        assert r_fd in select.select([r_fd], [], [], 10.0)[0]
+        assert os.read(r_fd, 1) == b""
+        if not sys.platform.startswith("linux"):
+            for pid in pids:
+                assert _wait_for(lambda p=pid: _gone(p), 10.0)
+    finally:
+        if not w_closed:
+            os.close(w_fd)
+        os.close(r_fd)
 
 
 def test_a_retry_with_no_uses_left_tells_the_manager(daemon: SimpleNamespace) -> None:

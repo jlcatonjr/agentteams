@@ -294,7 +294,7 @@ def test_poll_once_management_to_subordinate_auto_spawns_when_unregistered(
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     _make_fake_cli(bin_dir, "claude")
-    monkeypatch.setenv("PATH", str(bin_dir))
+    monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
     results = coord_daemon.poll_once(
         bus,
         {"infrastructure-management": mgmt, "mathagents": sub},
@@ -356,7 +356,7 @@ def test_poll_once_unanchored_project_id_auto_spawns_instead_of_misrouting(
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     _make_fake_cli(bin_dir, "claude")
-    monkeypatch.setenv("PATH", str(bin_dir))
+    monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
     results = coord_daemon.poll_once(
         bus,
         {"infrastructure-management": mgmt, "mathagents": sub},

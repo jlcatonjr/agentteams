@@ -264,7 +264,6 @@ def _check_readonly_tool_declarations(
 _WRITER_DISPATCH_ALLOWLIST: frozenset[str] = frozenset({
     "agent-refactor",
     "agent-updater",
-    "repo-liaison",
     "work-summarizer",
 })
 
