@@ -64,7 +64,7 @@ from agentteams._bus_db_schema import (
     _bus_setup,
 )
 from agentteams._coord_backend import ExclusiveProfileError, is_exclusive_profile
-from agentteams._coord_identity import is_routable_sender, validate_instance_id
+from agentteams._coord_identity import validate_instance_id
 from agentteams._coord_team_discovery import validate_team_slug
 from agentteams._local_db import (
     UnsafeDatabasePathError,

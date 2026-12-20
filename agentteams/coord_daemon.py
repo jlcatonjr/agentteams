@@ -28,7 +28,6 @@ from typing import Any, Callable
 from agentteams import (
     _coord_auto_spawn,
     _coord_backend,
-    _coord_bus,
     _coord_dispatch,
     _coord_fallback_runner,
     _coord_runtime,
