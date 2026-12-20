@@ -196,7 +196,7 @@ def _sibling_repo_paths(
     *,
     exclude_paths: tuple[Path, ...] = (),
 ) -> list[str]:
-    """Return sibling directory paths beside *workspace_root* to read-deny inside the worker sandbox."""
+    """Return sibling directory paths beside *workspace_root* (including nested repo groups) to read-deny."""
     real_ws = workspace_root.resolve()
     parent = real_ws.parent
     if not parent.is_dir() or parent == real_ws:
@@ -204,24 +204,41 @@ def _sibling_repo_paths(
     if str(parent) in ("/", "/tmp", "/private/tmp", "/var", "/private/var"):
         return []
     excluded = [p.resolve() for p in exclude_paths]
+    scan_dirs: list[tuple[Path, Path]] = [(parent, real_ws)]
+    home_real = Path.home().resolve()
+    grandparent = parent.parent
+    if (
+        grandparent.is_dir()
+        and grandparent != parent
+        and grandparent != home_real
+        and grandparent.is_relative_to(home_real)
+        and str(grandparent) not in ("/", "/tmp", "/private/tmp", "/var", "/private/var")
+    ):
+        scan_dirs.append((grandparent, parent))
+
     siblings: list[str] = []
-    try:
-        for entry in sorted(parent.iterdir()):
-            if entry.is_symlink():
-                continue
-            try:
-                real_entry = entry.resolve()
-            except OSError as exc:
-                _LOG.debug("skipping unresolvable sibling path %s: %s", entry, exc)
-                continue
-            if real_entry == real_ws:
-                continue
-            if any(ex == real_entry or real_entry in ex.parents for ex in excluded):
-                continue
-            if entry.is_dir():
-                siblings.append(str(entry))
-    except OSError:
-        return []
+    seen: set[str] = set()
+    for scan_dir, skip_entry in scan_dirs:
+        try:
+            for entry in sorted(scan_dir.iterdir()):
+                if entry.is_symlink():
+                    continue
+                try:
+                    real_entry = entry.resolve()
+                except OSError as exc:
+                    _LOG.debug("skipping unresolvable sibling path %s: %s", entry, exc)
+                    continue
+                if real_entry == skip_entry or real_entry == real_ws:
+                    continue
+                if any(ex == real_entry or real_entry in ex.parents for ex in excluded):
+                    continue
+                if entry.is_dir():
+                    s_path = str(entry)
+                    if s_path not in seen:
+                        seen.add(s_path)
+                        siblings.append(s_path)
+        except OSError as exc:
+            _LOG.debug("skipping unreadable sibling directory %s: %s", scan_dir, exc)
     return siblings
 
 

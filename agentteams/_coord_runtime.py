@@ -361,6 +361,7 @@ _UNHARDENED_LAUNCHD_FLAGS: frozenset[str] = frozenset({
     "--idle-wakeup",
     "--stale-watchdog",
     "--stale-triage",
+    "--runner",
 })
 
 
@@ -549,13 +550,17 @@ def generate_launchd_plist(
         check = validate_daemon_program_args(prog_args)
         if not check["ok"]:
             raise ValueError(f"Refusing to emit broken launchd plist: {check['reason']}")
-    args_xml = "\n".join(f"    <string>{a}</string>" for a in prog_args)
+    from xml.sax.saxutils import escape as _xml_escape
+
+    args_xml = "\n".join(f"    <string>{_xml_escape(str(a))}</string>" for a in prog_args)
+    safe_label = _xml_escape(str(label))
+    safe_bd = _xml_escape(str(bd))
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>{label}</string>
+  <string>{safe_label}</string>
   <key>ProgramArguments</key>
   <array>
 {args_xml}
@@ -565,9 +570,9 @@ def generate_launchd_plist(
   <key>KeepAlive</key>
   <true/>
   <key>StandardOutPath</key>
-  <string>{bd}/coord-daemon.out.log</string>
+  <string>{safe_bd}/coord-daemon.out.log</string>
   <key>StandardErrorPath</key>
-  <string>{bd}/coord-daemon.err.log</string>
+  <string>{safe_bd}/coord-daemon.err.log</string>
 </dict>
 </plist>
 """
