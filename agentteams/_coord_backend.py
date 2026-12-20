@@ -24,10 +24,13 @@ C1: the sender of every envelope a backend writes is its bound team, never calle
 from __future__ import annotations
 
 import datetime as _dt
+import logging
 import os
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Protocol, runtime_checkable
+
+_LOG = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from agentteams._coord_busdb_backend import BusDbBackend

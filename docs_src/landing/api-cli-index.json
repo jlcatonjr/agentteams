@@ -6365,9 +6365,9 @@
         },
         {
           "name": "antigravity_coord_mcp_entry",
-          "signature": "antigravity_coord_mcp_entry(team_id)",
+          "signature": "antigravity_coord_mcp_entry(team_id, *, allow_peer_pointers=False, encryption_mode=None)",
           "kind": "function",
-          "summary": "Returns the entry: the launch command of agentteams/templates/mcp/agentteams-coord.json (agentteams --serve-mcp coord) plus --project . and env.AGENTTEAMS_COORD_TEAM, the same shape as the inert .agents/mcp_config.agentteams.json example. It holds no interpret",
+          "summary": "Returns the entry: the launch command of agentteams/templates/mcp/agentteams-coord.json (agentteams --serve-mcp coord) plus --project . and env.AGENTTEAMS_COORD_TEAM (plus optional AGENTTEAMS_COORD_ALLOW_POINTERS=1 and AGENTTEAMS_COORD_ENCRYPTION), the same sh",
           "doc_href": "./api-reference/coord/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/coord.py"
         }

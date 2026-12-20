@@ -741,6 +741,23 @@ def test_mcp_coord_ack_and_dlq_bounce_encrypt_replies_in_required_mode(
     assert "SENSITIVE-NACK-REASON" in sender_bounce["message"]["body"]
     assert sender_bounce["message"]["signature_verified"] is True
 
+    # Missing sender key under mode="required" suppresses dlq-bounce fail-closed without NameError or plaintext
+    (keyring / "sender-team" / "kem-mlkem768.pub.key").unlink()
+    enq3 = coord.enqueue_message(bus_dir, recipient="recv-team", sender="sender-team", subject="S3", body="B3")
+    claimed3 = coord_mcp.dispatch_tool(
+        "coord_claim", {}, None, coord_mcp.CoordServerConfig(bus_dir=bus_dir, pinned_team="recv-team"),
+    )
+    assert claimed3["message"]["id"] == enq3.stem
+    nack_fail_closed = coord_mcp.dispatch_tool(
+        "coord_nack",
+        {"msg_id": enq3.stem, "reason": "NO-PLAINTEXT-BOUNCE", "permanent": True},
+        None,
+        recv_cfg,
+    )
+    assert nack_fail_closed["action"] == "dlq"
+    assert nack_fail_closed["bounced_to"] is None
+    assert list((bus_dir / "sender-team" / "new").glob("*.json")) == []
+
 
 @_REQUIRE_PQ
 def test_cli_keygen_and_encrypted_claim_ack(

@@ -25,18 +25,16 @@ Design invariants:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
-import stat
 import sys
 import time
 from pathlib import Path
 from typing import Any, TextIO
 
 from agentteams import _coord_backend, _coord_bus, _coord_crypto, _coord_dispatch, _coord_identity, _coord_threads, coord
-from agentteams._coord_team_discovery import discover_team_id, load_team_roots_file
+from agentteams._coord_team_discovery import discover_team_id
 from agentteams.mcp_servers._coord_tools import (
     ALLOWED_POINTER_SUBDIRS,
     MAX_BODY_CHARS,

@@ -17,13 +17,14 @@ python -m agentteams.coord inbox [--dir DIR] [--team TEAM] [--bus-dir BUS] [--in
 python -m agentteams.coord status PATH
 python -m agentteams.coord archive PATH [--dir DIR]
 python -m agentteams.coord wait [--path PATH | --dir DIR --team TEAM] [--since-seq N] [--timeout SEC]
-python -m agentteams.coord enqueue --bus-dir BUS --from SENDER --to TARGET --subject SUBJ --body TEXT
-python -m agentteams.coord claim --bus-dir BUS --team TEAM
-python -m agentteams.coord ack --bus-dir BUS --team TEAM --id MSG_ID [--receipt-dir DIR] [--outcome STATUS] [--notify-sender | --no-notify-sender] [--reply-body TEXT]
-python -m agentteams.coord verify-authority PATH --workspace ROOT
+python -m agentteams.coord enqueue --bus-dir BUS --from SENDER --to TARGET --subject SUBJ --body TEXT [--encryption-mode off|optional|required]
+python -m agentteams.coord claim --bus-dir BUS --team TEAM [--encryption-mode off|optional|required]
+python -m agentteams.coord ack --bus-dir BUS --team TEAM --id MSG_ID [--receipt-dir DIR] [--outcome STATUS] [--notify-sender | --no-notify-sender] [--reply-body TEXT] [--encryption-mode off|optional|required]
+python -m agentteams.coord verify-authority PATH --workspace ROOT [--encryption-mode off|optional|required]
 python -m agentteams.coord hook-check --team TEAM [--dir DIR] [--bus-dir BUS] [--workspace ROOT] [--agent AGENT] [--provider PROVIDER] [--json] [--format text|json|antigravity]
-python -m agentteams.coord dispatch --team TEAM --workspace ROOT [--bus-dir BUS] [--runner-cmd CMD ...] [--execute]
-python -m agentteams.coord reclaim --bus-dir BUS --team TEAM [--max-attempts 3]
+python -m agentteams.coord dispatch --team TEAM --workspace ROOT [--bus-dir BUS] [--runner-cmd CMD ...] [--execute] [--encryption-mode off|optional|required]
+python -m agentteams.coord reclaim --bus-dir BUS --team TEAM [--max-attempts 3] [--encryption-mode off|optional|required]
+python -m agentteams.coord keygen [--team TEAM | --teams-file PATH] [--keyring-dir DIR] [--kem x25519-mlkem768|ml-kem-1024] [--overwrite] [--status]
 python -m agentteams.coord repair --dir DIR [--log-csv CSV]
 python -m agentteams.coord backend-diff [--bus-dir BUS] [--team TEAM] [--json]
 python -m agentteams.coord export-maildir [--bus-dir BUS] [--team TEAM] [--json]
@@ -263,12 +264,13 @@ Entrypoint invoked by `agentteams.mcp_servers.run_server()` for `coord` and `coo
 The location is the workspace path the Antigravity adapter lists (`FORMAT_SPECS["antigravity"]`) and names in its
 runtime notes; the global `~/.gemini/config/mcp_config.json` is not written.
 
-### `antigravity_coord_mcp_entry(team_id)`
+### `antigravity_coord_mcp_entry(team_id, *, allow_peer_pointers=False, encryption_mode=None)`
 
 Returns the entry: the launch command of `agentteams/templates/mcp/agentteams-coord.json`
-(`agentteams --serve-mcp coord`) plus `--project .` and `env.AGENTTEAMS_COORD_TEAM`, the same shape as the inert
+(`agentteams --serve-mcp coord`) plus `--project .` and `env.AGENTTEAMS_COORD_TEAM` (plus optional
+`AGENTTEAMS_COORD_ALLOW_POINTERS=1` and `AGENTTEAMS_COORD_ENCRYPTION`), the same shape as the inert
 `.agents/mcp_config.agentteams.json` example. It holds no interpreter path, home path or secret. Raises
-`ValueError` for an invalid team slug.
+`ValueError` for an invalid team slug or encryption mode.
 
 The merge keeps other servers and keys, writes only when the entry differs, refuses a symlinked `.agents/` or
 config file, and writes nothing under `--dry-run`. The per-repo report carries it as `antigravity_mcp`. A

@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Mapping
-import datetime as _dt
 import hashlib
 import json
 import logging
@@ -48,7 +47,6 @@ from agentteams._coord_keyring import (  # noqa: F401 - re-export keyring primit
     provision_keyring,
     resolve_keyring_dir,
 )
-from agentteams.atomicio import read_regular_nofollow
 
 _LOG = logging.getLogger(__name__)
 
