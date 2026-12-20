@@ -177,7 +177,7 @@ def test_encrypted_ack_reply_is_ciphertext_in_bus_db(store: Path, monkeypatch: p
     res = alpha.ack(msg_id=task["id"], instance_id="a-1", reply_body=_SECRET, encryption=_ENC)
     assert res["reply"]["notified"]
     (reply,) = make("beta").inbox()
-    assert reply["subject"] == "[encrypted]" and reply["body"] == "" and reply["enc_version"] == 2
+    assert reply["subject"] == "[encrypted]" and reply["body"] == "" and reply["enc_version"] == 3
     assert reply["encryption"]["ciphertext_sha256"] and reply["in_reply_to"] == task["id"]
     assert _SECRET.encode() not in _db_bytes(store)
 

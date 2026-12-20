@@ -141,7 +141,7 @@ through the generic path — that would re-introduce the exact bug it exists to 
 
 - `references/adjacent-repos.md`, `references/adjacent-repos-changelog.csv` — the sibling
   cross-repository logs this pattern is modeled on.
-- `@repo-liaison` — the agent that owns Protocol 5 (writes this log).
+- `@repo-liaison` — audits and drafts Protocol 5 remediation rows (auditor/drafter; no write tools); `@orchestrator` / `@agent-updater` appends them to this log.
 - `@agent-updater` — applies list (a) repository-infrastructure lessons directly; they are not
   logged here.
 <!-- AGENTTEAMS:END content -->

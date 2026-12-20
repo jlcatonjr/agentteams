@@ -41,6 +41,31 @@ def test_rejects_bad_slug() -> None:
         antigravity_coord_mcp_entry("../evil")
 
 
+def test_entry_with_peer_pointers_and_encryption_mode(tmp_path: Path) -> None:
+    entry = antigravity_coord_mcp_entry("alpha", allow_peer_pointers=True, encryption_mode="required")
+    assert entry["env"] == {
+        "AGENTTEAMS_COORD_TEAM": "alpha",
+        "AGENTTEAMS_COORD_ALLOW_POINTERS": "1",
+        "AGENTTEAMS_COORD_ENCRYPTION": "required",
+    }
+    with pytest.raises(ValueError):
+        antigravity_coord_mcp_entry("alpha", encryption_mode="bogus")
+
+    repo = _repo(tmp_path)
+    res = _run(tmp_path, repo, allow_peer_pointers=True, encryption_mode="optional")
+    assert res["repos"][0]["workspace_mcp"]["changed"] is True
+    assert res["repos"][0]["antigravity_mcp"]["changed"] is True
+    mcp_data = json.loads((repo / ".mcp.json").read_text(encoding="utf-8"))
+    agy_data = json.loads((repo / ".agents" / "mcp_config.json").read_text(encoding="utf-8"))
+    expected = {
+        "AGENTTEAMS_COORD_TEAM": "alpha",
+        "AGENTTEAMS_COORD_ALLOW_POINTERS": "1",
+        "AGENTTEAMS_COORD_ENCRYPTION": "optional",
+    }
+    assert mcp_data["mcpServers"]["agentteams-coord"]["env"] == expected
+    assert agy_data["mcpServers"]["agentteams-coord"]["env"] == expected
+
+
 def test_writes_merges_and_is_idempotent(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     cfg = repo / ".agents" / "mcp_config.json"

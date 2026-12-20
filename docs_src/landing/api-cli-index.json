@@ -1,14 +1,14 @@
 {
   "name": "agentteams",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "description": "Generate a complete, coordinated AI agent team for any project from a single description file.",
   "license": "MIT",
   "repo_url": "https://github.com/jlcatonjr/agentteams",
   "site_url": "https://jlcatonjr.github.io/agentteams/",
   "stats": {
     "api_modules": 202,
-    "cli_flags": 252,
-    "total_symbols": 979
+    "cli_flags": 254,
+    "total_symbols": 981
   },
   "modules": [
     {
@@ -1928,7 +1928,23 @@
           "name": "--allow-peer-pointers",
           "signature": "agentteams --allow-peer-pointers",
           "kind": "cli-flag",
-          "summary": "With --serve-mcp coord / coord-read: enable the SHA-256-pinned coord_read_pointer tool (forwards AGENTTEAMS_COORD_ALLOW_POINTERS=1).",
+          "summary": "With --serve-mcp coord / coord-read or --enable-coord: enable the SHA-256-pinned coord_read_pointer tool (forwards AGENTTEAMS_COORD_ALLOW_POINTERS=1).",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--encryption-mode",
+          "signature": "agentteams --encryption-mode",
+          "kind": "cli-flag",
+          "summary": "With --serve-mcp coord / coord-read or --enable-coord: set the coordination encryption mode (off, optional, or required; forwards AGENTTEAMS_COORD_ENCRYPTION). Note: coord / coord-read never downgrade this setting from repo-writable brief.json, and pinned --te",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--allow-multi-team-decrypt",
+          "signature": "agentteams --allow-multi-team-decrypt",
+          "kind": "cli-flag",
+          "summary": "With --serve-mcp coord / coord-read --multi-team: allow decryption on an unpinned --multi-team server under optional / required encryption modes (forwards AGENTTEAMS_COORD_ALLOW_MULTI_TEAM_DECRYPT=1).",
           "doc_href": "./cli-reference/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
         },
@@ -6229,9 +6245,9 @@
         },
         {
           "name": "decrypt_envelope",
-          "signature": "decrypt_envelope(envelope, *, keyring_dir, team, mode=\"optional\")",
+          "signature": "decrypt_envelope(envelope, *, keyring_dir, team, mode=\"optional\", pinned_team=None)",
           "kind": "function",
-          "summary": "Decrypt an encrypted Maildir bus envelope, verify canonical header binding and optional/required ML-DSA-87 sender signatures, and return decrypted subject/body with the Constitutional C-4 inert-data notice.",
+          "summary": "Decrypt an encrypted Maildir or bus.db bus envelope (enc_version 1, 2, or 3 — supporting dual-party sender/receiver decryption on v3), verify canonical header binding and optional/required ML-DSA-87 sender signatures, and return decrypted subject/body with the",
           "doc_href": "./api-reference/coord/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/coord.py"
         },
@@ -6245,15 +6261,15 @@
         },
         {
           "name": "reclaim_expired",
-          "signature": "reclaim_expired(bus_dir, *, team, max_attempts=3, now=None)",
+          "signature": "reclaim_expired(bus_dir, *, team, max_attempts=3, now=None, encryption=None)",
           "kind": "function",
-          "summary": "Return expired cur/ leases to new/ for retry, or stamp dlq_reason and move them to dlq/ once attempt >= max_attempts (emitting a loop-proof dlq-bounce except for non-routable system senders such as coord-watchdog).",
+          "summary": "Return expired cur/ leases to new/ for retry, or stamp dlq_reason and move them to dlq/ once attempt >= max_attempts (emitting a loop-proof, optionally encrypted dlq-bounce except for non-routable system senders such as coord-watchdog).",
           "doc_href": "./api-reference/coord/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/coord.py"
         },
         {
           "name": "ack_message",
-          "signature": "ack_message(bus_dir, *, team, msg_id, receipt_dir=None, outcome=\"closed\", notify_sender=None, reply_body=\"\")",
+          "signature": "ack_message(bus_dir, *, team, msg_id, receipt_dir=None, outcome=\"closed\", notify_sender=None, reply_body=\"\", encryption=None)",
           "kind": "function",
           "summary": "Move a claimed message from cur/ to done/ (with _coord_bus.ack_message also accepting encryption, agent, instance_id, and force to verify claimed_by lease ownership) and optionally emit a durable Markdown receipt under <receipt_dir>/archive/<week>/. CLI flags:",
           "doc_href": "./api-reference/coord/",
@@ -6269,7 +6285,7 @@
         },
         {
           "name": "verify_handoff_authority",
-          "signature": "verify_handoff_authority(source, workspace_root, *, key=None)",
+          "signature": "verify_handoff_authority(source, workspace_root, *, key=None, keyring_dir=None, encryption_mode=\"off\")",
           "kind": "function",
           "summary": "Verify whether a handoff file or Maildir envelope carries a valid signed management directive (directive_id) against references/management-directives.log.csv and references/authorized-managers.txt (fail-closed to tier-6-inert). The whole ledger's header and ha",
           "doc_href": "./api-reference/coord/",
@@ -6277,7 +6293,7 @@
         },
         {
           "name": "hook_check",
-          "signature": "hook_check(coord_dir, *, team, bus_dir=None, workspace_root=None, agent=None, provider=\"\", record_seen=False)",
+          "signature": "hook_check(coord_dir, *, team, bus_dir=None, workspace_root=None, agent=None, provider=\"\", record_seen=False, encryption_mode=None)",
           "kind": "function",
           "summary": "Fail-open turn-boundary inbox check for SessionStart / UserPromptSubmit hooks; emits an empty notice (\"\") when the inbox is empty, optionally filters by agent (or AGENTTEAMS_AGENT_ID), and records a cross-provider session heartbeat in active-sessions.json when",
           "doc_href": "./api-reference/coord/",
@@ -6285,7 +6301,7 @@
         },
         {
           "name": "dispatch_next",
-          "signature": "dispatch_next(bus_dir, *, team, workspace_root, runner_cmd=None, dry_run=True, require_directive=True, key=None)",
+          "signature": "dispatch_next(bus_dir, *, team, workspace_root, runner_cmd=None, dry_run=True, require_directive=True, quarantine_unsigned=True, key=None, msg_path=None, encryption_mode=None, keyring_dir=None)",
           "kind": "function",
           "summary": "Peek (when dry_run=True) or claim the oldest Maildir new/ message and optionally invoke runner_cmd without shell=True; refuses unverified messages fail-closed when require_directive=True.",
           "doc_href": "./api-reference/coord/",
@@ -6301,7 +6317,7 @@
         },
         {
           "name": "CoordServerConfig",
-          "signature": "CoordServerConfig(*, bus_dir=None, pinned_team=None, multi_team=False, allowed_teams=None, read_only=False, allow_peer_pointers=False, peer_base_dir=None, home_dir=None)",
+          "signature": "CoordServerConfig(*, bus_dir=None, pinned_team=None, pinned_agent=None, instance_id=None, multi_team=False, allowed_teams=None, team_roots=None, read_only=False, exclusive_profile=False, allow_peer_pointers=False, peer_base_dir=None, home_dir=None, encryption_mode=None, allow_multi_team_decrypt=False)",
           "kind": "function",
           "summary": "Immutable launch-time policy object binding Maildir bus_dir, pinned or allowlisted team identity, read-only mode, and optional SHA-256-pinned peer pointer confinement.",
           "doc_href": "./api-reference/coord/",
@@ -6349,9 +6365,9 @@
         },
         {
           "name": "antigravity_coord_mcp_entry",
-          "signature": "antigravity_coord_mcp_entry(team_id)",
+          "signature": "antigravity_coord_mcp_entry(team_id, *, allow_peer_pointers=False, encryption_mode=None)",
           "kind": "function",
-          "summary": "Returns the entry: the launch command of agentteams/templates/mcp/agentteams-coord.json (agentteams --serve-mcp coord) plus --project . and env.AGENTTEAMS_COORD_TEAM, the same shape as the inert .agents/mcp_config.agentteams.json example. It holds no interpret",
+          "summary": "Returns the entry: the launch command of agentteams/templates/mcp/agentteams-coord.json (agentteams --serve-mcp coord) plus --project . and env.AGENTTEAMS_COORD_TEAM (plus optional AGENTTEAMS_COORD_ALLOW_POINTERS=1 and AGENTTEAMS_COORD_ENCRYPTION), the same sh",
           "doc_href": "./api-reference/coord/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/coord.py"
         }

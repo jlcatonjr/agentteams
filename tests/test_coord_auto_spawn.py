@@ -169,6 +169,9 @@ def test_resolve_auto_spawn_runner_rejects_forbidden_flags_and_finds_auto(
     with pytest.raises(ValueError, match="forbidden auto-spawn runner flag"):
         _coord_auto_spawn.resolve_auto_spawn_runner(["claude", "--dangerously-skip-permissions"])
 
+    with pytest.raises(ValueError, match="arbitrary commands are refused"):
+        _coord_auto_spawn.resolve_auto_spawn_runner(["/usr/bin/env", "sh"])
+
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     fake_claude = _make_fake_cli(bin_dir, "claude")
@@ -177,7 +180,9 @@ def test_resolve_auto_spawn_runner_rejects_forbidden_flags_and_finds_auto(
     assert resolved is not None
     assert resolved[0] == str(fake_claude)
     assert "-p" in resolved
-    assert "--allowedTools" in resolved
+    assert "--restricted" in resolved
+    assert "--strict-mcp-config" in resolved
+    assert "--disallowedTools" in resolved
     assert resolved[-1] == "--"
 
 
@@ -286,13 +291,17 @@ def test_poll_once_management_to_subordinate_auto_spawns_when_unregistered(
         spawned.append({"argv": argv, "cwd": kwargs.get("cwd")})
         return _FakeProc(pid=888881)
 
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    _make_fake_cli(bin_dir, "claude")
+    monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
     results = coord_daemon.poll_once(
         bus,
         {"infrastructure-management": mgmt, "mathagents": sub},
         grace_seconds=0.0,
         dry_run=False,
         idle_wakeup=True,
-        auto_spawn_runner=[str(fake_cli), "-p"],
+        auto_spawn_runner=["claude"],
         auto_spawn_popen=fake_popen,
         now=mtime + 60.0,
     )
@@ -344,6 +353,10 @@ def test_poll_once_unanchored_project_id_auto_spawns_instead_of_misrouting(
         spawned.append({"argv": argv, "cwd": kwargs.get("cwd")})
         return _FakeProc(pid=888882)
 
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    _make_fake_cli(bin_dir, "claude")
+    monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
     results = coord_daemon.poll_once(
         bus,
         {"infrastructure-management": mgmt, "mathagents": sub},
@@ -351,14 +364,14 @@ def test_poll_once_unanchored_project_id_auto_spawns_instead_of_misrouting(
         dry_run=False,
         idle_wakeup=True,
         wakeup_http_post=fake_post,
-        auto_spawn_runner=[str(fake_cli), "-p"],
+        auto_spawn_runner=["claude"],
         auto_spawn_popen=fake_popen,
         now=mtime + 60.0,
     )
     (row,) = [r for r in results if r.get("message_id")]
     assert row["action"] == "auto-spawn-wakeup"
     assert row["woken"] is True
-    assert row["spawn_trigger"] == "missing project_id for Antigravity workspace anchoring"
+    assert "Invariant I-1" in row["spawn_trigger"]
     assert len(spawned) == 1
     assert all(not u.endswith("/CreateConversation") for u in http_calls)
 
@@ -404,15 +417,23 @@ def test_poll_once_denies_auto_spawn_for_non_management_or_non_subordinate(
 
 
 def test_generate_launchd_plist_includes_auto_spawn_runner(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="Invariant I-1"):
+        coord_daemon.generate_launchd_plist(
+            teams_file=tmp_path / "teams.json",
+            bus_dir=tmp_path / "bus",
+            idle_wakeup=True,
+            auto_spawn_runner=["auto"],
+            execute=True,
+        )
     xml = coord_daemon.generate_launchd_plist(
         teams_file=tmp_path / "teams.json",
         bus_dir=tmp_path / "bus",
-        idle_wakeup=True,
         auto_spawn_runner=["auto"],
         execute=True,
     )
     assert "<string>--auto-spawn-runner</string>" in xml
     assert "<string>auto</string>" in xml
+    assert "<string>--idle-wakeup</string>" not in xml
 
 
 def test_runner_quota_failover_switches_claude_to_codex(
@@ -441,4 +462,4 @@ def test_runner_quota_failover_switches_claude_to_codex(
     assert resolved is not None
     assert resolved[0] == str(fake_codex)
     assert resolved[1:4] == ["exec", "--sandbox", "read-only"]
-    assert 'mcp_servers.agentteams-coord.tools.coord_claim.approval_mode="approve"' in resolved
+    assert not any("coord_claim" in tok for tok in resolved)

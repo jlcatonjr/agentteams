@@ -51,7 +51,7 @@ The handoff-only control-flow backbone (agents-list edges omitted):
 | `primary-producer` | domain | No | read, edit, search |
 | `quality-auditor` | domain | No | read, search |
 | `reference-manager` | domain | No | read, edit, search, retrieval |
-| `repo-liaison` | governance | No | read, edit, search, execute, agent |
+| `repo-liaison` | governance | No | read, search |
 | `security` | governance | No | read, search |
 | `sugarscape-expert` | workstream_expert | No | read, search, agent |
 | `team-builder` | governance | Yes | read, edit, search, execute, todo |
@@ -297,9 +297,9 @@ flowchart LR
     reference_manager -->|"Run Conflict Audit"| conflict_auditor
     reference_manager -->|"Return to Orchestrator"| orchestrator
     reference_manager -.-> conflict_auditor
-    repo_liaison -->|"Conflict Audit After Cross-Repo Change"| conflict_auditor
+    repo_liaison -->|"Conflict Audit After Liaison Assessment"| conflict_auditor
     repo_liaison -->|"Return to Orchestrator"| orchestrator
-    repo_liaison -->|"Security Review for Cross-Repo Write"| security
+    repo_liaison -->|"Security Review for Cross-Repo Coordination"| security
     security -->|"Return to Orchestrator"| orchestrator
     sugarscape_expert -->|"Vet Brief Before Drafting"| adversarial
     sugarscape_expert -->|"Return to Orchestrator"| orchestrator
@@ -453,9 +453,9 @@ digraph "ProjectRepositories Agent Team" {
     "quality-auditor" -> "primary-producer" [style=solid, label="Route Corrections to Primary Producer"];
     "reference-manager" -> "conflict-auditor" [style=solid, label="Run Conflict Audit"];
     "reference-manager" -> "orchestrator" [style=solid, label="Return to Orchestrator"];
-    "repo-liaison" -> "conflict-auditor" [style=solid, label="Conflict Audit After Cross-Repo Change"];
+    "repo-liaison" -> "conflict-auditor" [style=solid, label="Conflict Audit After Liaison Assessment"];
     "repo-liaison" -> "orchestrator" [style=solid, label="Return to Orchestrator"];
-    "repo-liaison" -> "security" [style=solid, label="Security Review for Cross-Repo Write"];
+    "repo-liaison" -> "security" [style=solid, label="Security Review for Cross-Repo Coordination"];
     "security" -> "orchestrator" [style=solid, label="Return to Orchestrator"];
     "sugarscape-expert" -> "adversarial" [style=solid, label="Vet Brief Before Drafting"];
     "sugarscape-expert" -> "orchestrator" [style=solid, label="Return to Orchestrator"];
@@ -695,10 +695,7 @@ digraph "ProjectRepositories Agent Team" {
       "user_invokable": false,
       "tools": [
         "read",
-        "edit",
-        "search",
-        "execute",
-        "agent"
+        "search"
       ]
     },
     "security": {
@@ -1572,7 +1569,7 @@ digraph "ProjectRepositories Agent Team" {
       "source": "repo-liaison",
       "target": "conflict-auditor",
       "edge_type": "handoff",
-      "label": "Conflict Audit After Cross-Repo Change"
+      "label": "Conflict Audit After Liaison Assessment"
     },
     {
       "source": "repo-liaison",
@@ -1584,7 +1581,7 @@ digraph "ProjectRepositories Agent Team" {
       "source": "repo-liaison",
       "target": "security",
       "edge_type": "handoff",
-      "label": "Security Review for Cross-Repo Write"
+      "label": "Security Review for Cross-Repo Coordination"
     },
     {
       "source": "security",

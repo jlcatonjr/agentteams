@@ -7,12 +7,12 @@ SECTION MANIFEST
 | retired_entries | FENCED       |
 -->
 
-<!-- AGENTTEAMS:BEGIN registry_header v=2 -->
+<!-- AGENTTEAMS:BEGIN registry_header v=3 -->
 # Adjacent Repository Registry — {PROJECT_NAME}
 
 This file is the authoritative registry of repositories adjacent to **{PROJECT_NAME}** whose agent infrastructure may be affected by — or may affect — activity in this project.
 
-Maintained by `@repo-liaison`. Every cross-repository update must be recorded here.
+Audited by `@repo-liaison` (read-only) and updated locally by `@agent-updater` / `@orchestrator`. Every cross-repository update must be recorded here.
 
 > **Path notation:** record repository paths with tilde (`~/`) notation (e.g. `~/repos/foo`), never absolute home-directory paths. The `@security` OPSEC rule flags home-directory prefixes in committed files, so an absolute path here becomes a standing scan finding.
 

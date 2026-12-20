@@ -48,7 +48,7 @@ The handoff-only control-flow backbone (agents-list edges omitted):
 | `output-compiler` | domain | No | read, edit, execute |
 | `primary-producer` | domain | No | read, edit, search |
 | `quality-auditor` | domain | No | read, search |
-| `repo-liaison` | governance | No | read, edit, search, execute, agent |
+| `repo-liaison` | governance | No | read, search |
 | `security` | governance | No | read, search |
 | `tasks-api-expert` | workstream_expert | No | read, search, agent |
 | `team-builder` | governance | Yes | read, edit, search, execute, todo |
@@ -256,9 +256,9 @@ flowchart LR
     quality_auditor -->|"Route Corrections to Primary Producer"| primary_producer
     quality_auditor -.-> cohesion_repairer
     quality_auditor -.-> primary_producer
-    repo_liaison -->|"Conflict Audit After Cross-Repo Change"| conflict_auditor
+    repo_liaison -->|"Conflict Audit After Liaison Assessment"| conflict_auditor
     repo_liaison -->|"Return to Orchestrator"| orchestrator
-    repo_liaison -->|"Security Review for Cross-Repo Write"| security
+    repo_liaison -->|"Security Review for Cross-Repo Coordination"| security
     security -->|"Return to Orchestrator"| orchestrator
     tasks_api_expert -->|"Vet Brief Before Drafting"| adversarial
     tasks_api_expert -->|"Return to Orchestrator"| orchestrator
@@ -381,9 +381,9 @@ digraph "WebAppBackend Agent Team" {
     "quality-auditor" -> "cohesion-repairer" [style=solid, label="Route Cohesion Failures"];
     "quality-auditor" -> "orchestrator" [style=solid, label="Return to Orchestrator"];
     "quality-auditor" -> "primary-producer" [style=solid, label="Route Corrections to Primary Producer"];
-    "repo-liaison" -> "conflict-auditor" [style=solid, label="Conflict Audit After Cross-Repo Change"];
+    "repo-liaison" -> "conflict-auditor" [style=solid, label="Conflict Audit After Liaison Assessment"];
     "repo-liaison" -> "orchestrator" [style=solid, label="Return to Orchestrator"];
-    "repo-liaison" -> "security" [style=solid, label="Security Review for Cross-Repo Write"];
+    "repo-liaison" -> "security" [style=solid, label="Security Review for Cross-Repo Coordination"];
     "security" -> "orchestrator" [style=solid, label="Return to Orchestrator"];
     "tasks-api-expert" -> "adversarial" [style=solid, label="Vet Brief Before Drafting"];
     "tasks-api-expert" -> "orchestrator" [style=solid, label="Return to Orchestrator"];
@@ -587,10 +587,7 @@ digraph "WebAppBackend Agent Team" {
       "user_invokable": false,
       "tools": [
         "read",
-        "edit",
-        "search",
-        "execute",
-        "agent"
+        "search"
       ]
     },
     "security": {
@@ -1303,7 +1300,7 @@ digraph "WebAppBackend Agent Team" {
       "source": "repo-liaison",
       "target": "conflict-auditor",
       "edge_type": "handoff",
-      "label": "Conflict Audit After Cross-Repo Change"
+      "label": "Conflict Audit After Liaison Assessment"
     },
     {
       "source": "repo-liaison",
@@ -1315,7 +1312,7 @@ digraph "WebAppBackend Agent Team" {
       "source": "repo-liaison",
       "target": "security",
       "edge_type": "handoff",
-      "label": "Security Review for Cross-Repo Write"
+      "label": "Security Review for Cross-Repo Coordination"
     },
     {
       "source": "security",

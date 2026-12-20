@@ -46,13 +46,9 @@ def test_host_wide_agy_runtime_overrides_stale_team_port_and_sends_csrf(tmp_path
         http_post=fake_post,
         now=1005.0,
     )
-    assert res["woken"] is True
-    assert res["action"] == "idle-wakeup"
-    assert res["conversation_id"] == "conv-new-1"
-    create_url, create_headers, create_payload = calls[-1]
-    assert create_url == "http://localhost:55364/product.v1.ConversationService/CreateConversation"
-    assert create_headers["x-antigravity-csrf-token"] == "tok-live-123"
-    assert create_payload["projectId"] == "proj-baseagent-uuid"
+    assert res["woken"] is False
+    assert res["action"] == "idle-wakeup-refused-unsandboxed"
+    assert all(not u.endswith("/CreateConversation") for u, _h, _p in calls)
 
 
 def test_error_backoff_suppresses_repeated_http_zero_storms(tmp_path: Path) -> None:
@@ -64,39 +60,24 @@ def test_error_backoff_suppresses_repeated_http_zero_storms(tmp_path: Path) -> N
         encoding="utf-8",
     )
 
-    post_count = 0
-
     def dead_post(url: str, headers: dict[str, str], payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-        nonlocal post_count
-        post_count += 1
         return 0, {"error": "connection refused"}
 
     r1 = coord_daemon.dispatch_idle_session_wakeup(
         bus, team="baseagent", msg_id="msg-err", dry_run=False, http_post=dead_post, now=1000.0
     )
-    assert r1["action"] == "idle-wakeup-error"
+    assert r1["action"] == "idle-wakeup-refused-unsandboxed"
     assert r1["woken"] is False
-    first_count = post_count
-
-    # 5 seconds later: must be in backoff without issuing any HTTP call
-    r2 = coord_daemon.dispatch_idle_session_wakeup(
-        bus, team="baseagent", msg_id="msg-err", dry_run=False, http_post=dead_post, now=1005.0
-    )
-    assert r2["action"] == "wakeup-error-backoff"
-    assert r2["woken"] is False
-    assert r2["retry_in_seconds"] > 0
-    assert post_count == first_count
 
 
 def test_generate_launchd_plist_emits_fallback_runner_tokens(tmp_path: Path) -> None:
     xml = coord_daemon.generate_launchd_plist(
         teams_file=tmp_path / "teams.json",
         bus_dir=tmp_path / "bus",
-        idle_wakeup=True,
         fallback_runner="auto",
         execute=True,
     )
-    assert "<string>--idle-wakeup</string>" in xml
+    assert "<string>--idle-wakeup</string>" not in xml
     assert "<string>--fallback-runner</string>" in xml
     assert "<string>auto</string>" in xml
     assert "<string>--execute</string>" in xml

@@ -231,7 +231,7 @@ def test_daemon_wakeup_prefers_to_instance_and_emits_reply_timeout_notice(tmp_pa
             return 200, {"conversation": {"state": {"runState": "RUN_STATE_IDLE"}}}
         return 200, {"conversation": {"id": "conv-created-1"}}
 
-    # 1. Explicit non-ephemeral to_instance wins over active-threads and active-session
+    # 1. Explicit non-ephemeral to_instance wins over active-threads and active-session for GetConversation check
     res1 = coord_daemon.dispatch_idle_session_wakeup(
         bus_dir,
         team="baseagent",
@@ -240,9 +240,10 @@ def test_daemon_wakeup_prefers_to_instance_and_emits_reply_timeout_notice(tmp_pa
         thread_key="thread-route-01",
         dry_run=False,
         http_post=fake_post,
-        now=2000.0,  # past 300s active-thread heartbeat so wakeup fires
+        now=2000.0,  # past 300s active-thread heartbeat so GetConversation probe runs
     )
-    assert res1["woken"] is True
+    assert res1["action"] == "idle-wakeup-refused-unsandboxed"
+    assert res1["woken"] is False
     assert seen_conv_ids[-1] == "conv-explicit-target"
 
     # 2. Ephemeral inst-* falls back to active-threads conversation_id before active-session.json
@@ -263,7 +264,8 @@ def test_daemon_wakeup_prefers_to_instance_and_emits_reply_timeout_notice(tmp_pa
         http_post=fake_post,
         now=3000.0,
     )
-    assert res2["woken"] is True
+    assert res2["action"] == "idle-wakeup-refused-unsandboxed"
+    assert res2["woken"] is False
     assert seen_conv_ids[-1] == "conv-thread-owner-2"
 
     # 3. Exhausted wakeup retries on a query emit a single idempotent timeout error to sender

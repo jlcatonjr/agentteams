@@ -44,32 +44,15 @@ def test_stale_watchdog_3h_threshold_and_clock_reset_antigravity(tmp_path: Path)
     assert res_early == []
     assert calls == []
 
-    # Exactly 3h later -> STALE and pinged with 4-step prompt
+    # Exactly 3h later -> STALE; Antigravity CreateConversation is refused (Invariant I-1 / R2)
     t_ping = 10_000.0 + 10_800.0
     res_stale = _coord_stale_watchdog.sweep_stale_sessions(
         bus_dir, {"team-a": team_root}, dry_run=False, http_post=fake_post, now=t_ping
     )
     assert len(res_stale) >= 1
-    assert all(r["pinged"] is True for r in res_stale)
+    assert all(r["action"] == "stale-ping-refused-unsandboxed" and r["pinged"] is False for r in res_stale)
     create_calls = [p for url, p in calls if url.endswith("/CreateConversation")]
-    assert len(create_calls) >= 1
-    prompt_text = create_calls[0]["prompt"][0]["text"]
-    assert "1)" in prompt_text and "2)" in prompt_text and "3)" in prompt_text and "4)" in prompt_text
-
-    # 5 minutes after ping -> clock was reset, so NOT stale
-    calls.clear()
-    res_after = _coord_stale_watchdog.sweep_stale_sessions(
-        bus_dir, {"team-a": team_root}, dry_run=False, http_post=fake_post, now=t_ping + 300.0
-    )
-    assert res_after == []
-    assert calls == []
-
-    # Another full 3h after ping -> stale again
-    res_again = _coord_stale_watchdog.sweep_stale_sessions(
-        bus_dir, {"team-a": team_root}, dry_run=False, http_post=fake_post, now=t_ping + 10_800.0
-    )
-    assert len(res_again) >= 1
-    assert all(r["pinged"] is True for r in res_again)
+    assert create_calls == []
 
 
 def test_stale_watchdog_all_providers_bus_reminder_and_5min_cadence(tmp_path: Path) -> None:
@@ -145,8 +128,9 @@ def test_stale_watchdog_skips_running_antigravity_session_and_plist_flag(tmp_pat
     )
     assert any(r.get("action") == "stale-skip-running" for r in res)
 
-    plist = coord_daemon.generate_launchd_plist(idle_wakeup=True, stale_watchdog=True, execute=True)
+    plist = coord_daemon.generate_launchd_plist(stale_watchdog=True, execute=True)
     assert "<string>--stale-watchdog</string>" in plist
+    assert "<string>--idle-wakeup</string>" not in plist
 
 
 def test_stale_watchdog_skips_antigravity_bus_reminder_when_runtime_offline(

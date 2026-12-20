@@ -227,7 +227,8 @@ standing-checklist principle Workflow 11 already applies to its own closeout gat
 5. Surviving list (a) items → hand to the `@agent-updater` step of the immediately-following
    Standard Doc-Sync Closeout as extra instructions (its existing "a workflow step may attach a
    workflow-specific instruction" convention).
-6. Surviving list (b) items → invoke `@repo-liaison` → append one row per item to
+6. Surviving list (b) items → invoke `@repo-liaison` (Protocol 5, read-only) to audit/deduplicate
+   and draft CSV rows → `@orchestrator` / `@agent-updater` appends one row per item locally to
    `references/agentteams-remediation-log.csv` (`status` always starts `open`; never edit an
    existing row). Destination and self-referential exception:
    `references/retrospective-remediation.reference.md`.
@@ -453,7 +454,7 @@ carry an appended handoff:
 
 1. Invoke `@repo-liaison` → Protocol 1 (Assess Cross-Repository Impact); receive Impact Report
 2. Review Impact Report — decide which updates are approved
-3. If approved updates exist → invoke `@repo-liaison` → Protocol 2 (Update Adjacent Repo Docs); requires `@security` clearance on each write
+3. Direct cross-repository edits by `@repo-liaison` are retired (Protocol 2 retired under Invariant I-2). If approved updates exist for an adjacent repo without an orchestrator, prepare an operator handoff script (requires `@security` C-5 clearance on each cross-repo write) or transmit via Protocol 3; `@orchestrator` / `@agent-updater` records changelog rows in `references/adjacent-repos-changelog.csv`.
 4. If the adjacent repository has its own orchestrator → invoke `@repo-liaison` → Protocol 3 (Orchestrator-to-Orchestrator Coordination). **Role-conditional surfacing:** if *this* orchestrator is acting as a **delegate** of a prime that spawned it, route the Coordination Request **up to that prime** (→ Workflow 12), not to the user; if this orchestrator is the **initiator / peer / standalone** (the ordinary case), surface the Coordination Request to the user as before. See `references/orchestrator-spawn-authority.reference.md`.
 5. After all updates: invoke `@conflict-auditor` → verify internal consistency
 6. → **Standard Doc-Sync Closeout** — during its `@agent-updater` step, also update `references/adjacent-repos.md` with changelog entries

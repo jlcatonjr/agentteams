@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import os
+import re
+import stat
 import time
 from pathlib import Path
 from typing import Any
 
 from agentteams import _coord_bus, coord
+from agentteams._coord_team_discovery import load_team_roots_file
 from agentteams.mcp_servers._stdio import ToolError
 
 SERVER_NAME = "agentteams-coord"
@@ -38,7 +41,7 @@ _TOOL_ALLOWED_KEYS: dict[str, frozenset[str]] = {
     "coord_inbox": frozenset({"team", "agent", "include_local", "verify_authority"}),
     "coord_wait": frozenset({"team", "correlation_id", "timeout_seconds", "poll_interval"}),
     "coord_verify_authority": frozenset({"team", "msg_id", "bucket"}),
-    "coord_read_pointer": frozenset({"artifact_path", "expected_sha256"}),
+    "coord_read_pointer": frozenset({"artifact_path", "expected_sha256", "from_team", "msg_id", "team"}),
     "coord_thread_status": frozenset({"team", "correlation_id", "msg_id"}),
     "coord_enqueue": frozenset(
         {
@@ -172,6 +175,9 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                     "properties": {
                         "artifact_path": {"type": "string", "minLength": 3, "maxLength": MAX_POINTER_PATH_CHARS},
                         "expected_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                        "from_team": {"type": "string", "minLength": 1, "maxLength": 121},
+                        "msg_id": {"type": "string", "minLength": 1, "maxLength": 121},
+                        "team": {"type": "string", "minLength": 1, "maxLength": 121},
                     },
                 },
             }
@@ -356,6 +362,100 @@ def _opt_str(arguments: dict[str, Any], key: str, *, max_len: int) -> str:
     return val.strip()
 
 
+_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,120}$")
+_MSG_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
+_OPSEC_ABS_HOME_RE = re.compile(
+    r"(?:(?<![A-Za-z0-9_])/(?:Users|home)/[A-Za-z0-9._-]+(?:/|\b)|[A-Za-z]:\\\\?Users\\\\?[A-Za-z0-9._-]+(?:\\\\?|\b))",
+    re.IGNORECASE,
+)
+
+
+def _validate_slug(value: Any, label: str) -> str:
+    if not isinstance(value, str):
+        raise ToolError(f"{label} must be a string")
+    cleaned = value.strip()
+    if not cleaned or ".." in cleaned or not _SLUG_RE.fullmatch(cleaned):
+        raise ToolError(f"invalid {label} {value!r}: must match ^[a-z0-9][a-z0-9._-]{{0,120}}$ without '..'")
+    return cleaned
+
+
+def _validate_msg_id(value: Any) -> str:
+    if not isinstance(value, str):
+        raise ToolError("msg_id must be a string")
+    cleaned = value.strip()
+    if not cleaned or "/" in cleaned or "\\" in cleaned or ".." in cleaned or not _MSG_ID_RE.fullmatch(cleaned):
+        raise ToolError(f"invalid msg_id {value!r}")
+    return cleaned
+
+
+def _validate_status(value: Any) -> str:
+    if not isinstance(value, str) or value.strip() not in coord.STATUSES:
+        raise ToolError(f"status must be one of: {', '.join(coord.STATUSES)}")
+    return value.strip()
+
+
+def _assert_opsec(*texts: str) -> None:
+    for text in texts:
+        if text and _OPSEC_ABS_HOME_RE.search(text):
+            raise ToolError(
+                "OPSEC refusal: absolute local home path detected; use '~/' notation instead."
+            )
+
+
+def _check_not_symlink(path: Path, label: str) -> None:
+    if path.is_symlink():
+        raise ToolError(f"refusing symlink for {label}")
+
+
+def _read_fd_bounded(fd: int, label: str, *, max_bytes: int) -> bytes:
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode):
+        raise ToolError(f"{label} is not a regular file")
+    if st.st_size > max_bytes:
+        raise ToolError(f"{label} exceeds {max_bytes} byte limit")
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = os.read(fd, 16384)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise ToolError(f"{label} exceeds {max_bytes} byte limit")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _read_regular_nofollow(path: Path, *, max_bytes: int) -> bytes:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(path), flags)
+    except OSError as exc:
+        raise ToolError(f"cannot open {path.name} safely ({type(exc).__name__})") from None
+    try:
+        return _read_fd_bounded(fd, path.name, max_bytes=max_bytes)
+    finally:
+        os.close(fd)
+
+
+def _parse_allowed_teams(raw: str | None) -> frozenset[str] | None:
+    if raw is None:
+        return None
+    parts = [t.strip() for t in raw.split(",") if t.strip()]
+    if not parts:
+        raise ToolError("allowed_teams must list at least one valid team slug")
+    return frozenset(_validate_slug(t, "allowed_team") for t in parts)
+
+
+def _load_team_roots(path: Path | None) -> dict[str, Path] | None:
+    if path is None:
+        return None
+    try:
+        return load_team_roots_file(path.expanduser(), require_mode_0600=True)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from None
+
+
 def _log_server_error(bus_dir: Path | None, message: str) -> None:
     """Append a timestamped error line to ``0o600`` ``O_NOFOLLOW`` ``mcp-server.err.log`` (SH-3)."""
     target_dir = (bus_dir or (Path.home() / ".agentteams" / "bus")).expanduser()
@@ -480,6 +580,61 @@ def _build_thread_status(
     }
 
 
+def _verify_pointer_origin(
+    candidate_abs: str,
+    cfg: Any,
+    *,
+    root: Path | None,
+    infer_team: Any,
+    from_team: str | None = None,
+    msg_id: str | None = None,
+    team_arg: str | None = None,
+) -> None:
+    """Verify pointer artifact origin against registered ``team_roots`` and optional ``from_team`` / ``msg_id``."""
+    from agentteams import _coord_backend
+    from agentteams._coord_team_discovery import validate_team_slug
+
+    team_roots: dict[str, Path] = dict(getattr(cfg, "team_roots", None) or {})
+    expected_team = validate_team_slug(from_team, "from_team") if from_team is not None else None
+    if msg_id is not None:
+        safe_msg_id = _validate_msg_id(msg_id)
+        recv_team = (
+            getattr(cfg, "pinned_team", None)
+            or (validate_team_slug(team_arg, "team") if team_arg is not None else None)
+            or (infer_team(root) if (infer_team is not None and root is not None) else None)
+        )
+        if not recv_team:
+            raise ToolError("receiving team is required when verifying pointer msg_id origin")
+        backend = _coord_backend.get_backend(cfg.bus_dir, recv_team)
+        env = backend.get(safe_msg_id, "cur") or backend.get(safe_msg_id, "new")
+        if env is None:
+            raise ToolError(f"claimed or pending message {safe_msg_id!r} not found for pointer origin verification")
+        env_from = str(env.get("from") or "").strip()
+        if not env_from:
+            raise ToolError(f"message {safe_msg_id!r} has no 'from' team for pointer origin verification")
+        env_from_slug = validate_team_slug(env_from, "from")
+        if expected_team is not None and expected_team != env_from_slug:
+            raise ToolError(f"pointer from_team {expected_team!r} does not match message sender {env_from_slug!r}")
+        expected_team = env_from_slug
+
+    if not team_roots:
+        return
+
+    real_candidate = Path(os.path.realpath(candidate_abs))
+    if expected_team is not None:
+        reg_root = team_roots.get(expected_team)
+        if reg_root is None:
+            raise ToolError(f"sender team {expected_team!r} is not registered in team_roots; refusing pointer")
+        if not real_candidate.is_relative_to(Path(os.path.realpath(reg_root))):
+            raise ToolError(
+                f"pointer artifact path does not match registered root for team {expected_team!r}; refusing"
+            )
+        return
+
+    if not any(real_candidate.is_relative_to(Path(os.path.realpath(r))) for r in team_roots.values()):
+        raise ToolError("pointer artifact is outside all registered team_roots; refusing")
+
+
 def _read_peer_pointer_impl(
     artifact_path: Any,
     expected_sha256: Any,
@@ -487,8 +642,15 @@ def _read_peer_pointer_impl(
     *,
     validate_pointer_args: Any,
     read_fd_bounded: Any,
+    root: Path | None = None,
+    infer_team: Any = None,
+    from_team: Any = None,
+    msg_id: Any = None,
+    team: Any = None,
 ) -> dict[str, Any]:
     import hashlib
+
+    from agentteams import _coord_crypto
 
     if not cfg.allow_peer_pointers:
         raise ToolError("coord_read_pointer is disabled (launch with --allow-peer-pointers to enable)")
@@ -515,6 +677,16 @@ def _read_peer_pointer_impl(
         rel_posix.startswith(prefix) for rel_posix in candidates_posix for prefix in ALLOWED_POINTER_SUBDIRS
     ):
         raise ToolError("pointer path is outside allowlisted handoff subdirectories; refusing")
+
+    _verify_pointer_origin(
+        candidate_abs,
+        cfg,
+        root=root,
+        infer_team=infer_team,
+        from_team=from_team,
+        msg_id=msg_id,
+        team_arg=team,
+    )
 
     dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
     leaf_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
@@ -548,6 +720,55 @@ def _read_peer_pointer_impl(
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         raise ToolError("pointer artifact is not valid UTF-8 text") from None
+
+    if (
+        getattr(cfg, "encryption_mode", "off") != "off"
+        and _coord_crypto._BODY_ENC_BEGIN in text
+        and _coord_crypto._BODY_ENC_END in text
+    ):
+        # Plaintext SHA-256-pinned git-tracked handoff specs remain readable under mode="required"
+        # because expected_sha256 is AAD-bound + ML-DSA-87-signed inside the v3 bus envelope;
+        # encrypted AGENTTEAMS-ENC blocks always decrypt fail-closed for the pinned party only.
+        if getattr(cfg, "multi_team", False):
+            raise ToolError("refusing pointer decryption in unpinned --multi-team mode")
+        viewer_team = getattr(cfg, "pinned_team", None) or (
+            infer_team(root) if (infer_team is not None and root is not None) else None
+        )
+        if not viewer_team:
+            raise ToolError("pinned team is required to decrypt encrypted pointer artifact")
+        parsed = coord._parse_handoff_text(Path(ap), text)
+        parties = {p for p in (str(parsed.get("from") or "").strip(), str(parsed.get("to") or "").strip()) if p}
+        if not parties or viewer_team not in parties:
+            raise ToolError(f"team {viewer_team!r} is neither sender nor recipient of pointer artifact")
+        try:
+            keyring_dir = _coord_crypto.resolve_keyring_dir(os.environ.get(_coord_crypto.KEYRING_DIR_ENV))
+            dec = _coord_crypto.decrypt_handoff_body_text(
+                parsed,
+                keyring_dir=keyring_dir,
+                team=viewer_team,
+                mode=cfg.encryption_mode,
+                pinned_team=getattr(cfg, "pinned_team", None),
+            )
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise ToolError(str(exc)) from None
+        if parsed.get("format") == "yaml":
+            decrypted_text = (
+                coord._dump_front_matter(parsed["meta"], coord._FRONT_MATTER_ORDER)
+                + "\n"
+                + dec["body"].lstrip("\n")
+            )
+        else:
+            decrypted_text = dec["body"]
+        return {
+            "artifact_path": ap,
+            "sha256": actual_sha,
+            "bytes": len(raw),
+            "content_authority": "tier-6-inert",
+            "decrypted": True,
+            "signature_verified": bool(dec.get("signature_verified")),
+            "c4_notice": dec["c4_notice"],
+            "content": decrypted_text,
+        }
 
     return {
         "artifact_path": ap,

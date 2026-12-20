@@ -260,11 +260,30 @@ class DualBackend(MaildirBackend):
 
     def nack(self, *, msg_id: str, reason: str, retry_after_seconds: int = 0, permanent: bool = False,
              agent: str = "", instance_id: str = "", force: bool = False,
-             now: _dt.datetime | None = None) -> dict[str, Any]:
-        """NACK in Maildir, then mirror the envelope and any dlq-bounce."""
+             now: _dt.datetime | None = None, encryption: dict[str, Any] | None = None) -> dict[str, Any]:
+        """NACK in Maildir, then mirror the envelope and any dlq-bounce.
+
+        Args:
+            msg_id: Claimed message id.
+            reason: Non-empty NACK reason.
+            retry_after_seconds: Delay before requeued message becomes claimable.
+            permanent: Move to ``dlq`` and bounce when True.
+            agent: Caller agent role.
+            instance_id: Caller instance id.
+            force: Skip ownership check when True.
+            now: Optional aware UTC clock override.
+            encryption: Optional encryption configuration for any ``dlq-bounce``.
+
+        Returns:
+            NACK action summary dict.
+
+        Raises:
+            FileNotFoundError, ValueError: Propagated from :meth:`MaildirBackend.nack`.
+        """
         res = super().nack(
             msg_id=msg_id, reason=reason, retry_after_seconds=retry_after_seconds,
             permanent=permanent, agent=agent, instance_id=instance_id, force=force, now=now,
+            encryption=encryption,
         )
         items = [(self.team, str(res.get("id") or msg_id), "recipient")]
         if res.get("bounced_to"):
@@ -282,26 +301,64 @@ class DualBackend(MaildirBackend):
         self._mirror("renew", [(self.team, str(res.get("id") or msg_id), "recipient")])
         return res
 
-    def expire(self, *, now: _dt.datetime | None = None) -> dict[str, Any]:
-        """Expire TTLs in Maildir, then mirror each dead-lettered envelope and its bounce."""
-        res = super().expire(now=now)
+    def expire(self, *, now: _dt.datetime | None = None,
+               encryption: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Expire TTLs in Maildir, then mirror each dead-lettered envelope and its bounce.
+
+        Args:
+            now: Optional aware UTC clock override.
+            encryption: Optional encryption configuration for any ``dlq-bounce``.
+
+        Returns:
+            Expiry summary dict.
+
+        Raises:
+            ValueError: If arguments are invalid.
+        """
+        res = super().expire(now=now, encryption=encryption)
         items = [(self.team, str(i), "recipient") for i in res.get("expired") or []]
         items += [(str(b["bounced_to"]), str(b["bounce_msg_id"]), "sender") for b in res.get("bounced") or []]
         self._mirror("expire", items)
         return res
 
-    def reclaim(self, *, max_attempts: int = 3, now: _dt.datetime | None = None) -> dict[str, Any]:
-        """Reclaim leases in Maildir, then mirror every moved envelope and every bounce."""
-        res = super().reclaim(max_attempts=max_attempts, now=now)
+    def reclaim(self, *, max_attempts: int = 3, now: _dt.datetime | None = None,
+                encryption: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Reclaim leases in Maildir, then mirror every moved envelope and every bounce.
+
+        Args:
+            max_attempts: Dead-letter threshold on claim attempts.
+            now: Optional aware UTC clock override.
+            encryption: Optional encryption configuration for any ``dlq-bounce``.
+
+        Returns:
+            Reclaim summary dict.
+
+        Raises:
+            ValueError: If arguments are invalid.
+        """
+        res = super().reclaim(max_attempts=max_attempts, now=now, encryption=encryption)
         dead = [str(i) for i in res.get("dead_lettered") or []]
         items = [(self.team, str(i), "recipient") for i in [*(res.get("reclaimed") or []), *dead]]
         self._mirror("reclaim", items)
         self._mirror_bounces("reclaim", dead)
         return res
 
-    def dead_letter(self, msg_path: Path, *, reason: str) -> dict[str, Any] | None:
-        """Dead-letter a pending envelope in Maildir, then mirror it and any bounce to ``bus.db``."""
-        bounce = super().dead_letter(msg_path, reason=reason)
+    def dead_letter(self, msg_path: Path, *, reason: str,
+                    encryption: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        """Dead-letter a pending envelope in Maildir, then mirror it and any bounce to ``bus.db``.
+
+        Args:
+            msg_path: Non-symlink envelope file in ``new/``.
+            reason: Non-empty dead-letter reason.
+            encryption: Optional encryption configuration for any ``dlq-bounce``.
+
+        Returns:
+            ``{"bounced_to", "bounce_msg_id"}`` when bounced, else ``None``.
+
+        Raises:
+            ValueError: Propagated from :meth:`MaildirBackend.dead_letter`.
+        """
+        bounce = super().dead_letter(msg_path, reason=reason, encryption=encryption)
         items = [(self.team, msg_path.stem, "recipient")]
         if bounce and bounce.get("bounced_to") and bounce.get("bounce_msg_id"):
             items.append((str(bounce["bounced_to"]), str(bounce["bounce_msg_id"]), "sender"))

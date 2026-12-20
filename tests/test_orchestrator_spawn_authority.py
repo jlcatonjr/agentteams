@@ -125,7 +125,7 @@ def test_feature_carries_no_new_unfenced_constitutional_rule():
 
 def test_repo_liaison_protocols_bumped_and_delegate_branch_additive():
     text = LIAISON.read_text(encoding="utf-8")
-    assert "<!-- AGENTTEAMS:BEGIN protocols v=2 -->" in text
+    assert "<!-- AGENTTEAMS:BEGIN protocols v=3 -->" in text
     # delegate branch: funnel up to prime
     assert "route the Coordination Request **up to that prime**" in text
     # peer path preserved

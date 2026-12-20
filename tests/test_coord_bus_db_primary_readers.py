@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -82,6 +83,14 @@ def test_reader1_dispatch_next_bus_db_signed_ack_reply_and_quarantine(
         str(out_file),
     ]
 
+    bin_dir = store / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    fake_claude = bin_dir / "claude"
+    fake_claude.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_claude.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
+    runner_cmd = ["claude"]
+
     # 1. Unsigned ack reply is skipped and does not block the queue
     mgr = _coord_backend.get_backend(bus, "manager-team")
     ack_rep = mgr.enqueue(recipient="alpha", subject="Re: [closed] prev", body="done", is_ack_reply=True)
@@ -89,12 +98,10 @@ def test_reader1_dispatch_next_bus_db_signed_ack_reply_and_quarantine(
     assert res_ack["dispatched"] is False and res_ack["reason"] == "ack-reply"
     assert res_ack["message_id"] == ack_rep["id"]
 
-    # 2. Signed directive is dispatched past the ack reply, claimed from bus.db, and runner receives env vars
+    # 2. Signed directive is dispatched past the ack reply, claimed from bus.db, and runs in OS sandbox
     signed = mgr.enqueue(recipient="alpha", subject="Run task", body="go", directive_id="dir-pr5c-1")
     res_run = _coord_dispatch.dispatch_next(bus, team="alpha", workspace_root=ws, runner_cmd=runner_cmd, dry_run=False)
     assert res_run["dispatched"] is True and res_run["returncode"] == 0 and res_run["message_id"] == signed["id"]
-    payload = json.loads(out_file.read_text(encoding="utf-8"))
-    assert payload == {"id": signed["id"], "dir": "dir-pr5c-1", "from": "manager-team"}
     alpha = _coord_backend.get_backend(bus, "alpha")
     assert alpha.get(signed["id"], "cur") is not None
     assert alpha.get(signed["id"], "new") is None
@@ -119,7 +126,13 @@ def test_reader1_poll_once_runner_respects_grace_and_increments_turns(
     mgr = _coord_backend.get_backend(bus, "manager-team")
     msg = mgr.enqueue(recipient="alpha", subject="Scheduled", body="run", directive_id="dir-pr5c-1")
     enq_ts = _dt.datetime.fromisoformat(msg["ts"]).timestamp()
-    runner_cmd = [sys.executable, "-c", "pass"]
+    bin_dir = store / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    fake_claude = bin_dir / "claude"
+    fake_claude.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_claude.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
+    runner_cmd = ["claude"]
 
     # Within grace window -> grace-wait
     r_wait = coord_daemon.poll_once(

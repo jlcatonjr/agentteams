@@ -37,6 +37,7 @@ __all__ = [
     "record_team_project",
     "read_team_project",
     "resolve_wakeup_endpoint",
+    "drain_workspace_outbox",
 ]
 
 
@@ -356,6 +357,34 @@ def validate_daemon_program_args(
     return {"ok": True, "python": py, "unsupported_flags": [], "reason": ""}
 
 
+_UNHARDENED_LAUNCHD_FLAGS: frozenset[str] = frozenset({
+    "--idle-wakeup",
+    "--stale-watchdog",
+    "--stale-triage",
+    "--runner",
+})
+
+
+def _check_launchd_hardening(program_args: list[str]) -> list[str]:
+    """Return hardening warnings for legacy unsandboxed flags in a launchd plist."""
+    from agentteams._coord_worker_sandbox import ALLOWED_RUNNER_PRESETS
+
+    warnings: list[str] = []
+    for idx, tok in enumerate(program_args):
+        flag = tok.split("=", 1)[0]
+        if flag in _UNHARDENED_LAUNCHD_FLAGS:
+            warnings.append(
+                f"unhardened flag {flag} violates Invariant I-1 (re-generate via `agentteams.coord_daemon --emit-launchd-plist`)"
+            )
+        elif flag == "--auto-spawn-runner":
+            val = tok.split("=", 1)[1] if "=" in tok else (program_args[idx + 1] if idx + 1 < len(program_args) else "")
+            if val.strip().lower() not in ALLOWED_RUNNER_PRESETS:
+                warnings.append(
+                    f"arbitrary --auto-spawn-runner value {val!r} violates Invariant I-2 (must be one of {', '.join(ALLOWED_RUNNER_PRESETS)})"
+                )
+    return warnings
+
+
 def inspect_launchd_plist(
     plist_path: Path,
     *,
@@ -366,14 +395,14 @@ def inspect_launchd_plist(
     import plistlib
 
     if plist_path.is_symlink():
-        return {"present": True, "ok": False, "unsupported_flags": [], "reason": "refusing symlinked plist"}
+        return {"present": True, "ok": False, "unsupported_flags": [], "hardening_warnings": [], "reason": "refusing symlinked plist"}
     if not plist_path.is_file():
-        return {"present": False, "ok": True, "unsupported_flags": [], "reason": ""}
+        return {"present": False, "ok": True, "unsupported_flags": [], "hardening_warnings": [], "reason": ""}
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
         fd = os.open(str(plist_path), flags)
     except OSError as exc:
-        return {"present": True, "ok": False, "unsupported_flags": [], "reason": f"unreadable plist: {exc}"}
+        return {"present": True, "ok": False, "unsupported_flags": [], "hardening_warnings": [], "reason": f"unreadable plist: {exc}"}
     try:
         raw = os.read(fd, 64 * 1024)
     finally:
@@ -381,12 +410,87 @@ def inspect_launchd_plist(
     try:
         parsed = plistlib.loads(raw)
     except (ValueError, plistlib.InvalidFileException) as exc:
-        return {"present": True, "ok": False, "unsupported_flags": [], "reason": f"invalid plist XML: {exc}"}
+        return {"present": True, "ok": False, "unsupported_flags": [], "hardening_warnings": [], "reason": f"invalid plist XML: {exc}"}
     prog_args = parsed.get("ProgramArguments") if isinstance(parsed, dict) else None
     if not isinstance(prog_args, list) or not all(isinstance(x, str) for x in prog_args):
-        return {"present": True, "ok": False, "unsupported_flags": [], "reason": "missing ProgramArguments array"}
+        return {"present": True, "ok": False, "unsupported_flags": [], "hardening_warnings": [], "reason": "missing ProgramArguments array"}
     res = validate_daemon_program_args(prog_args, timeout=timeout, run_fn=run_fn)
-    return {"present": True, **res}
+    hardening_warnings = _check_launchd_hardening(prog_args)
+    if hardening_warnings and res.get("ok"):
+        res = {
+            **res,
+            "ok": False,
+            "reason": "; ".join(hardening_warnings),
+        }
+    return {"present": True, "hardening_warnings": hardening_warnings, **res}
+
+
+def drain_workspace_outbox(
+    bus_dir: Path,
+    *,
+    team: str,
+    workspace_root: Path,
+    dry_run: bool = False,
+    encryption_mode: str | None = None,
+) -> list[dict[str, Any]]:
+    """Rule S-2 safe workspace-local ``<repo>/.agentteams/outbox/`` drain (SH-4)."""
+    from agentteams import _coord_backend, _coord_bus, _coord_crypto
+
+    at_dir = workspace_root / ".agentteams"
+    outbox_dir = at_dir / "outbox"
+    if at_dir.is_symlink() or outbox_dir.is_symlink() or not outbox_dir.is_dir():
+        return []
+
+    sent_dir = outbox_dir / "sent"
+    drained: list[dict[str, Any]] = []
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    for item in sorted(outbox_dir.glob("*.json")):
+        if item.is_symlink() or not item.is_file():
+            continue
+        try:
+            fd = os.open(str(item), flags)
+        except OSError:
+            fd = -1
+        if fd < 0:
+            continue
+        try:
+            raw = os.read(fd, 256 * 1024)
+        finally:
+            os.close(fd)
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            payload = None
+        if not isinstance(payload, dict):
+            continue
+        recipient = str(payload.get("to") or payload.get("recipient") or "").strip()
+        subject = str(payload.get("subject") or "").strip()
+        body = str(payload.get("body") or "").strip()
+        if not recipient or not subject or not body:
+            continue
+        if dry_run:
+            drained.append({"file": item.name, "sender": team, "to": recipient, "dry_run": True})
+            continue
+        key = str(payload.get("idempotency_key") or "")
+        if key.strip().startswith(_coord_bus.ACK_REPLY_KEY_PREFIX):
+            key = f"outbox:{key.strip()}"
+        eff_enc_mode = _coord_crypto.resolve_encryption_mode(encryption_mode, default="off")
+        enq = _coord_backend.get_backend(bus_dir, team).enqueue(
+            recipient=recipient,
+            subject=subject,
+            body=body,
+            handoff_id=str(payload.get("handoff_id") or ""),
+            status=str(payload.get("status") or "open"),
+            directive_id=str(payload.get("directive_id") or ""),
+            idempotency_key=key,
+            to_agent=str(payload.get("to_agent") or ""),
+            from_agent=str(payload.get("from_agent") or ""),
+            encryption=_coord_crypto.encryption_config_for_mode(eff_enc_mode, encrypt_bus=True),
+        )
+        sent_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.replace(str(item), str(sent_dir / item.name))
+        drained.append({"file": item.name, "sender": team, "to": recipient, "enqueued": str(enq["path"])})
+    return drained
 
 
 def generate_launchd_plist(
@@ -398,14 +502,31 @@ def generate_launchd_plist(
     grace_seconds: float = 30.0,
     poll_interval: float = 5.0,
     idle_wakeup: bool = False,
-    fallback_runner: str | None = None,
+    fallback_runner: str | None = "claude",
     auto_spawn_runner: list[str] | None = None,
-    stale_watchdog: bool = True,
+    stale_watchdog: bool = False,
     stale_triage: bool = False,
-    execute: bool = False,
+    execute: bool = True,
     validate_interpreter: bool = False,
 ) -> str:
-    """Return a user-level macOS ``launchd`` plist XML for ``agentteams.coord_daemon``."""
+    """Return a hardened user-level macOS ``launchd`` plist XML for ``agentteams.coord_daemon``.
+
+    Refuses ``idle_wakeup=True`` (Invariant I-1) and arbitrary ``auto_spawn_runner`` commands (Invariant I-2).
+    """
+    from agentteams._coord_worker_sandbox import ALLOWED_RUNNER_PRESETS
+
+    if idle_wakeup:
+        raise ValueError(
+            "Refusing to emit unhardened launchd plist with --idle-wakeup (Invariant I-1); "
+            "use hardened --fallback-runner claude or passive Mode 1 hooks"
+        )
+    if auto_spawn_runner:
+        norm = [str(tok).strip().lower() for tok in auto_spawn_runner if str(tok).strip()]
+        if len(norm) != 1 or norm[0] not in ALLOWED_RUNNER_PRESETS:
+            raise ValueError(
+                f"Refusing to emit launchd plist with arbitrary --auto-spawn-runner {auto_spawn_runner!r} "
+                f"(must be one of {', '.join(ALLOWED_RUNNER_PRESETS)})"
+            )
     py = python_executable or sys.executable
     tf = str((teams_file or default_teams_file()).expanduser())
     bd = str((bus_dir or (Path.home() / ".agentteams" / "bus")).expanduser())
@@ -414,8 +535,6 @@ def generate_launchd_plist(
         "--team-roots-file", tf, "--bus-dir", bd,
         "--grace-seconds", str(grace_seconds), "--poll-interval", str(poll_interval),
     ]
-    if idle_wakeup:
-        prog_args.append("--idle-wakeup")
     if fallback_runner:
         prog_args.extend(["--fallback-runner", str(fallback_runner)])
     if auto_spawn_runner:
@@ -431,13 +550,17 @@ def generate_launchd_plist(
         check = validate_daemon_program_args(prog_args)
         if not check["ok"]:
             raise ValueError(f"Refusing to emit broken launchd plist: {check['reason']}")
-    args_xml = "\n".join(f"    <string>{a}</string>" for a in prog_args)
+    from xml.sax.saxutils import escape as _xml_escape
+
+    args_xml = "\n".join(f"    <string>{_xml_escape(str(a))}</string>" for a in prog_args)
+    safe_label = _xml_escape(str(label))
+    safe_bd = _xml_escape(str(bd))
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>{label}</string>
+  <string>{safe_label}</string>
   <key>ProgramArguments</key>
   <array>
 {args_xml}
@@ -447,9 +570,9 @@ def generate_launchd_plist(
   <key>KeepAlive</key>
   <true/>
   <key>StandardOutPath</key>
-  <string>{bd}/coord-daemon.out.log</string>
+  <string>{safe_bd}/coord-daemon.out.log</string>
   <key>StandardErrorPath</key>
-  <string>{bd}/coord-daemon.err.log</string>
+  <string>{safe_bd}/coord-daemon.err.log</string>
 </dict>
 </plist>
 """

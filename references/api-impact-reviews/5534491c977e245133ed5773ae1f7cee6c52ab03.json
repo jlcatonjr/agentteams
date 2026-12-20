@@ -1,0 +1,8 @@
+{
+  "patch_id": "5534491c977e245133ed5773ae1f7cee6c52ab03",
+  "commit": "d06dc1aafef5a5733a3d8e9f42779b5ad7278131",
+  "subject": "security(coord): enforce Invariants I-1 & I-2 message-agent sandboxing (R1-R4)",
+  "impact": "1 modules added, 5 symbols added, 3 symbols changed",
+  "note": "R1-R4 message-agent sandboxing: internal _coord_worker_sandbox helper, optional encryption_mode on fallback_runner, hardened defaults on generate_launchd_plist",
+  "recorded_at": "2026-12-20T14:48:46Z"
+}

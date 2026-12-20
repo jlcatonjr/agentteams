@@ -1620,7 +1620,22 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         dest="allow_peer_pointers",
         default=False,
-        help="With --serve-mcp coord/coord-read: enable SHA-256-pinned coord_read_pointer tool.",
+        help="With --serve-mcp coord/coord-read or --enable-coord: enable SHA-256-pinned coord_read_pointer tool.",
+    )
+    parser.add_argument(
+        "--encryption-mode",
+        metavar="MODE",
+        dest="coord_encryption_mode",
+        choices=("off", "optional", "required"),
+        default=None,
+        help="With --serve-mcp coord/coord-read or --enable-coord: encryption mode (off|optional|required; forwards AGENTTEAMS_COORD_ENCRYPTION).",
+    )
+    parser.add_argument(
+        "--allow-multi-team-decrypt",
+        action="store_true",
+        dest="allow_multi_team_decrypt",
+        default=False,
+        help="With --serve-mcp coord/coord-read --multi-team: allow decryption under optional/required encryption modes.",
     )
     parser.add_argument(
         "--serve-mcp",

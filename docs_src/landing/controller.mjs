@@ -113,7 +113,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
 
   // Copy install command
   const copyBtn = $("#copy-install");
-  const installCmd = 'pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.1"';
+  const installCmd = 'pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.2"';
   if (copyBtn) {
     copyBtn.addEventListener("click", async () => {
       try {

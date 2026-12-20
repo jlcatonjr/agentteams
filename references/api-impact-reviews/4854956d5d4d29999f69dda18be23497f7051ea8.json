@@ -1,0 +1,8 @@
+{
+  "patch_id": "4854956d5d4d29999f69dda18be23497f7051ea8",
+  "commit": "aefd0b9a6e84f05b4615d3d8ff0a954c4159bdc9",
+  "subject": "feat(coord): complete sender/receiver PQ-HPKE E2EE (Gaps A-F)",
+  "impact": "1 modules added, 25 symbols added, 20 symbols removed, 36 symbols changed, 52 cli added, 49 cli removed",
+  "note": "Reviewed internal coord E2EE modules (_coord_keyring, _coord_fleet, _coord_runtime, _coord_crypto, _coord_bus, _coord_busdb_backend, _bus_db, _bus_db_ops, _coord_backend, _coord_dispatch, coord_daemon, mcp_servers/coord); all external signatures backward-compatible; updated docs_src/api-reference/{coord,coord-daemon}.md, cli-reference.md, agentteams.1, api-cli-index.json",
+  "recorded_at": "2026-12-20T13:39:31Z"
+}

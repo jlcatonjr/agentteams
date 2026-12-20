@@ -8,6 +8,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from agentteams import _coord_bus, _coord_dispatch, coord, coord_agy_hook, coord_daemon
 from agentteams.mcp_servers import coord as coord_mcp
 
@@ -174,7 +176,7 @@ def test_poll_once_idle_wakeup_avoids_hol_blocking(tmp_path: Path) -> None:
             return 200, {"conversation": {"state": {"runState": "RUN_STATE_IDLE"}}}
         return 200, {"conversation": {"id": "new-conv"}}
 
-    # First poll wakes one of the two messages
+    # Invariant I-1 (R2): unsandboxed CreateConversation is refused; zero CreateConversation calls.
     res1 = coord_daemon.poll_once(
         bus,
         {"alpha": root},
@@ -184,22 +186,9 @@ def test_poll_once_idle_wakeup_avoids_hol_blocking(tmp_path: Path) -> None:
         wakeup_cooldown_seconds=0.0,
         wakeup_http_post=fake_post,
     )
-    assert res1[0]["woken"] is True
-
-    # Second poll (with first msg still unclaimed in new/) must NOT HOL-block the second msg!
-    res2 = coord_daemon.poll_once(
-        bus,
-        {"alpha": root},
-        grace_seconds=30.0,
-        dry_run=False,
-        idle_wakeup=True,
-        wakeup_cooldown_seconds=0.0,
-        wakeup_http_post=fake_post,
-    )
-    assert res2[0]["woken"] is True
-    assert {res1[0]["message_id"], res2[0]["message_id"]} == {id1, id2}
-    woken_by_id = {r["message_id"]: r for r in (res1[0], res2[0])}
-    assert "(target agent: repo-liaison)" in woken_by_id[id2]["prompt"]
+    assert res1[0]["action"] == "idle-wakeup-refused-unsandboxed"
+    assert res1[0]["woken"] is False
+    assert all(not u.endswith("/CreateConversation") for u, _ in calls)
 
 
 def test_register_active_session_preserves_ls_address(tmp_path: Path) -> None:
@@ -232,11 +221,18 @@ def test_register_active_session_preserves_ls_address(tmp_path: Path) -> None:
 
 
 def test_generate_launchd_plist_supports_idle_wakeup_and_execute(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="Invariant I-1"):
+        coord_daemon.generate_launchd_plist(
+            teams_file=tmp_path / "teams.json",
+            bus_dir=tmp_path / "bus",
+            idle_wakeup=True,
+            execute=True,
+        )
     plist = coord_daemon.generate_launchd_plist(
         teams_file=tmp_path / "teams.json",
         bus_dir=tmp_path / "bus",
-        idle_wakeup=True,
         execute=True,
     )
-    assert "<string>--idle-wakeup</string>" in plist
+    assert "<string>--idle-wakeup</string>" not in plist
+    assert "<string>--fallback-runner</string>" in plist
     assert "<string>--execute</string>" in plist

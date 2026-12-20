@@ -357,7 +357,7 @@ def enqueue_message(
     }
 
     if use_enc:
-        enc_ver = 2 if any(envelope.get(f) for f in _V2_ROUTING_FIELDS) else 1
+        enc_ver = _coord_crypto._DEFAULT_ENC_VERSION
         enc_block = _coord_crypto.maybe_encrypt_envelope(
             envelope, subject=subject.strip(), body=body.strip(),
             recipient=clean_recipient, sender=clean_sender, enc_version=enc_ver, encryption=enc_cfg,
@@ -379,14 +379,16 @@ def decrypt_envelope(
     keyring_dir: Path | str,
     team: str,
     mode: str = "optional",
+    pinned_team: str | None = None,
 ) -> dict[str, Any]:
     """Decrypt an encrypted Maildir bus envelope and attach the Constitutional C-4 inert-data notice.
 
     Args:
         envelope: Parsed JSON envelope dict from ``new/``, ``cur/``, or ``done/``.
         keyring_dir: Keyring root directory.
-        team: Recipient team slug whose private KEM key decrypts the payload.
+        team: Recipient or sender team slug whose private KEM key decrypts the payload.
         mode: ``"off"``, ``"optional"``, or ``"required"`` (fails closed on plaintext or missing signature).
+        pinned_team: Optional server-pinned team slug enforced on private key access.
 
     Returns:
         Copy of *envelope* with decrypted ``subject`` and ``body``, plus ``c4_notice``,
@@ -419,6 +421,7 @@ def decrypt_envelope(
         header=envelope,
         sender=str(envelope.get("from") or ""),
         require_signature=(mode == "required"),
+        pinned_team=pinned_team,
     )
     decoded = json.loads(plaintext.decode("utf-8"))
     return {
@@ -514,60 +517,6 @@ def claim_message(
     return None
 
 
-def _maybe_enqueue_dlq_bounce(
-    bus_dir: Path,
-    *,
-    team: str,
-    payload: dict[str, Any],
-    reason: str,
-) -> dict[str, str] | None:
-    """Enqueue a loop-proof ``dlq-bounce`` notification back to *payload*'s sender (P3).
-
-    Strict non-bounce rule: never bounce envelopes with ``message_type == "dlq-bounce"``
-    or ``is_ack_reply == True``, and never self-bounce when ``from == team``.
-    """
-    from agentteams import coord
-
-    if str(payload.get("message_type") or "").strip() == "dlq-bounce":
-        return None
-    if bool(payload.get("is_ack_reply")):
-        return None
-    orig_sender = str(payload.get("from") or "").strip()
-    if not orig_sender or orig_sender == team or not _coord_identity.is_routable_sender(orig_sender):
-        return None
-    try:
-        clean_sender = coord._validate_slug(orig_sender, "from")
-    except ValueError:
-        return None
-
-    msg_id = str(payload.get("id") or "").strip()
-    if not msg_id:
-        return None
-    orig_subject = str(payload.get("subject") or msg_id).strip()
-    orig_handoff = str(payload.get("handoff_id") or "").strip()
-    orig_corr = str(payload.get("correlation_id") or "").strip()
-    orig_from_agent = str(payload.get("from_agent") or "").strip()
-    orig_to_agent = str(payload.get("to_agent") or "").strip()
-    clean_reason = reason.strip()[:MAX_NACK_REASON_CHARS] or "dead-lettered"
-
-    bounce_path = enqueue_message(
-        bus_dir,
-        recipient=clean_sender,
-        sender=team,
-        subject=f"[dlq-bounce] {orig_subject}"[:300],
-        body=f"Message `{msg_id}` addressed to `{team}` moved to `dlq/` ({clean_reason}).",
-        handoff_id=orig_handoff,
-        status="blocked",
-        idempotency_key=f"dlq-bounce:{team}:{msg_id}",
-        in_reply_to=msg_id,
-        correlation_id=orig_corr,
-        message_type="dlq-bounce",
-        from_agent=orig_to_agent,
-        to_agent=orig_from_agent,
-    )
-    return {"bounced_to": clean_sender, "bounce_msg_id": bounce_path.stem}
-
-
 def renew_lease(
     bus_dir: Path,
     *,
@@ -626,9 +575,10 @@ def nack_message(
     instance_id: str = "",
     force: bool = False,
     now: _dt.datetime | None = None,
+    encryption: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Explicitly NACK a claimed ``cur/<msg_id>.json`` envelope back to ``new/`` (with ``not_before``) or ``dlq/`` (P1)."""
-    from agentteams import coord
+    """Explicitly NACK a claimed ``cur/<msg_id>.json`` envelope back to ``new/`` or ``dlq/`` (P1)."""
+    from agentteams import _coord_backend, coord
 
     clean_team = coord._validate_slug(team, "team")
     clean_id = _validate_msg_id(msg_id)
@@ -663,8 +613,9 @@ def nack_message(
         os.replace(cur_path, dest)
         _fsync_dir(dirs["cur"])
         _fsync_dir(dirs["dlq"])
-        bounce = _maybe_enqueue_dlq_bounce(
-            bus_dir, team=clean_team, payload=payload, reason=f"permanent-nack: {clean_reason}"
+        bounce = _coord_backend._maybe_enqueue_dlq_bounce(
+            bus_dir, team=clean_team, payload=payload, reason=f"permanent-nack: {clean_reason}",
+            encryption=encryption,
         )
         return {
             "id": clean_id,
@@ -700,9 +651,10 @@ def expire_new_messages(
     *,
     team: str,
     now: _dt.datetime | None = None,
+    encryption: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Move past-``expires_at`` envelopes from ``new/`` to ``dlq/`` and emit ``dlq-bounce`` notifications (P2/P3)."""
-    from agentteams import coord
+    from agentteams import _coord_backend, coord
 
     clean_team = coord._validate_slug(team, "team")
     dirs = _ensure_maildir(bus_dir / clean_team)
@@ -732,7 +684,9 @@ def expire_new_messages(
         _fsync_dir(dirs["new"])
         _fsync_dir(dirs["dlq"])
         expired.append(msg_id)
-        bounce = _maybe_enqueue_dlq_bounce(bus_dir, team=clean_team, payload=payload, reason="ttl-expired")
+        bounce = _coord_backend._maybe_enqueue_dlq_bounce(
+            bus_dir, team=clean_team, payload=payload, reason="ttl-expired", encryption=encryption,
+        )
         if bounce:
             bounced.append(bounce)
 
@@ -745,9 +699,10 @@ def reclaim_expired(
     team: str,
     max_attempts: int = 3,
     now: _dt.datetime | None = None,
+    encryption: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Reclaim expired ``cur/`` leases back to ``new/``, dead-letter after *max_attempts* with bounce, and expire past-TTL ``new/`` items."""
-    from agentteams import coord
+    from agentteams import _coord_backend, coord
 
     clean_team = coord._validate_slug(team, "team")
     dirs = _ensure_maildir(bus_dir / clean_team)
@@ -778,11 +733,12 @@ def reclaim_expired(
             _fsync_dir(dirs["cur"])
             _fsync_dir(dirs["dlq"])
             dead_lettered.append(msg_id)
-            bounce = _maybe_enqueue_dlq_bounce(
+            bounce = _coord_backend._maybe_enqueue_dlq_bounce(
                 bus_dir,
                 team=clean_team,
                 payload=payload,
                 reason=f"max-attempts-exceeded ({attempt})",
+                encryption=encryption,
             )
             if bounce:
                 bounced.append(bounce)
@@ -793,7 +749,7 @@ def reclaim_expired(
             _fsync_dir(dirs["new"])
             reclaimed.append(msg_id)
 
-    ttl_res = expire_new_messages(bus_dir, team=clean_team, now=ref_now)
+    ttl_res = expire_new_messages(bus_dir, team=clean_team, now=ref_now, encryption=encryption)
     dead_lettered.extend(ttl_res["expired"])
     bounced.extend(ttl_res["bounced"])
 

@@ -65,7 +65,17 @@ def verify_handoff_authority(
         }
 
     enc_block = raw_src.get("encryption") if isinstance(raw_src, dict) else None
-    if isinstance(enc_block, dict) and (encryption_mode == "required" or keyring_dir is not None):
+    if isinstance(enc_block, dict) and (
+        encryption_mode == "required" or keyring_dir is not None or bool(enc_block.get("sig_b64"))
+    ):
+        top_ver = raw_src.get("enc_version")
+        if top_ver is not None and (isinstance(top_ver, bool) or top_ver != enc_block.get("enc_version")):
+            return {
+                "authority_tier": "tier-6-inert",
+                "authorized": False,
+                "directive_id": directive_id,
+                "reason": "encrypted directive_id binding failed: envelope enc_version mismatch",
+            }
         sender = str(raw_src.get("from") or "").strip()
         if not sender:
             return {
@@ -75,9 +85,12 @@ def verify_handoff_authority(
                 "reason": "encrypted envelope missing sender for directive_id-to-ciphertext signature binding",
             }
         try:
+            eff_keyring = _coord_crypto.resolve_keyring_dir(
+                keyring_dir if keyring_dir is not None else (os.environ.get(_coord_crypto.KEYRING_DIR_ENV) or None)
+            )
             _coord_crypto.verify_detached_signature(
                 enc_block,
-                keyring_dir=keyring_dir if keyring_dir is not None else _coord_crypto.DEFAULT_KEYRING_DIR,
+                keyring_dir=eff_keyring,
                 sender=sender,
                 header=raw_src,
             )
@@ -170,12 +183,29 @@ def hook_check(
     agent: str | None = None,
     provider: str = "",
     record_seen: bool = False,
+    encryption_mode: str | None = None,
 ) -> dict[str, Any]:
     """Fail-open turn-boundary inbox check for SessionStart / UserPromptSubmit hooks.
 
     Reads the inbox, optionally filters by *agent* (or ``AGENTTEAMS_AGENT_ID``), records a
     cross-provider session heartbeat in ``active-sessions.json`` when *provider* is present,
     and with *record_seen* writes the ``<team>.hook-seen`` stamp when nothing is pending.
+
+    Args:
+        coord_dir: Optional local coordination directory.
+        team: Recipient team slug.
+        bus_dir: Optional Maildir bus root directory.
+        workspace_root: Optional workspace root for directive verification.
+        agent: Optional agent role filter.
+        provider: Optional provider identifier for session heartbeat.
+        record_seen: Persist ``<team>.hook-seen`` watermark when inbox is empty.
+        encryption_mode: Optional encryption mode forwarded to directive verification.
+
+    Returns:
+        Dict with ``team``, ``count``, ``items``, and ``notice``.
+
+    Raises:
+        ValueError: If *encryption_mode* is invalid.
     """
     from agentteams import _coord_identity, coord
 
@@ -209,8 +239,9 @@ def hook_check(
         except (OSError, ValueError) as exc:
             _LOG.debug("hook-seen stamp not written for %s: %s", team, exc)
     if workspace_root is not None:
-        from agentteams import _coord_backend, _coord_bus
+        from agentteams import _coord_backend, _coord_bus, _coord_crypto
 
+        eff_enc_mode = _coord_crypto.resolve_encryption_mode(encryption_mode, default="off")
         for item in items:
             src: Path | dict[str, Any]
             if (item["source"] == "bus" and bus_dir is not None and _coord_backend.bus_db_primary_selected()
@@ -220,7 +251,8 @@ def hook_check(
                 src = _coord_bus._read_bus_json(Path(item["path"]))
             else:
                 src = Path(item["path"])
-            item["authority"] = verify_handoff_authority(src, workspace_root)
+            v_kwargs: dict[str, Any] = {"encryption_mode": eff_enc_mode} if eff_enc_mode != "off" else {}
+            item["authority"] = verify_handoff_authority(src, workspace_root, **v_kwargs)
             item["authority_tier"] = item["authority"]["authority_tier"]
 
     if not items:
@@ -273,9 +305,33 @@ def dispatch_next(
     quarantine_unsigned: bool = True,
     key: str | None = None,
     msg_path: Path | None = None,
+    encryption_mode: str | None = None,
+    keyring_dir: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Verify authority BEFORE claiming the oldest ``new/`` message; quarantine unverified envelopes."""
-    from agentteams import _coord_backend, _coord_bus, coord
+    """Verify authority BEFORE claiming the oldest ``new/`` message; quarantine unverified envelopes.
+
+    Args:
+        bus_dir: Maildir bus root directory.
+        team: Consumer team slug.
+        workspace_root: Target workspace root holding management-directives ledger.
+        runner_cmd: Optional runner argv executed after claim.
+        dry_run: Preview without claiming or quarantining when True.
+        require_directive: Require verified management directive before claiming.
+        quarantine_unsigned: Quarantine unverified envelopes when True.
+        key: Optional explicit HMAC verification key override.
+        msg_path: Optional specific ``new/`` envelope path to inspect.
+        encryption_mode: Optional encryption mode forwarded to directive verification.
+        keyring_dir: Optional keyring root directory override.
+
+    Returns:
+        Dispatch status dict.
+
+    Raises:
+        ValueError: If *team* or *encryption_mode* is invalid.
+    """
+    from agentteams import _coord_backend, _coord_bus, _coord_crypto, coord
+
+    eff_enc_mode = _coord_crypto.resolve_encryption_mode(encryption_mode, default="off")
 
     clean_team = coord._validate_slug(team, "team")
     new_dir = bus_dir / clean_team / "new"
@@ -325,7 +381,12 @@ def dispatch_next(
     if require_directive and is_unsigned_ack_reply_envelope(envelope):
         return {"dispatched": False, "reason": "ack-reply", "message_id": head_path.stem, "dry_run": dry_run}
     msg_id = str(envelope.get("id") or head_path.stem)
-    auth = verify_handoff_authority(envelope, workspace_root, key=key)
+    verify_kwargs: dict[str, Any] = {"key": key}
+    if keyring_dir is not None:
+        verify_kwargs["keyring_dir"] = keyring_dir
+    if eff_enc_mode != "off":
+        verify_kwargs["encryption_mode"] = eff_enc_mode
+    auth = verify_handoff_authority(envelope, workspace_root, **verify_kwargs)
 
     if require_directive and not auth["authorized"]:
         if dry_run or (not quarantine_unsigned and not auth.get("directive_id")):
@@ -356,21 +417,43 @@ def dispatch_next(
             "authority": auth,
         }
 
+    from agentteams import _coord_worker_sandbox
+
+    resolved = _coord_worker_sandbox.resolve_hardened_runner(runner_cmd)
+    if resolved is None:
+        return {
+            "dispatched": False,
+            "reason": "runner-unavailable",
+            "message_id": msg_id,
+            "authority": auth,
+            "dry_run": False,
+        }
+    _preset, hardened_argv = resolved
+
     claimed = backend.claim_specific(head_path)
     if claimed is None:
         return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
     envelope = claimed
 
-    env = dict(os.environ)
-    env.update({
-        "AGENTTEAMS_COORD_MSG_ID": str(envelope.get("id") or msg_id),
-        "AGENTTEAMS_COORD_HANDOFF_ID": str(envelope.get("handoff_id") or ""),
-        "AGENTTEAMS_COORD_DIRECTIVE_ID": str(envelope.get("directive_id") or ""),
-        "AGENTTEAMS_COORD_SENDER": str(envelope.get("from") or ""),
-        "AGENTTEAMS_COORD_TO_AGENT": str(envelope.get("to_agent") or ""),
-        "AGENTTEAMS_COORD_FROM_AGENT": str(envelope.get("from_agent") or ""),
-    })
-    proc = subprocess.run(list(runner_cmd), cwd=str(workspace_root), env=env, check=False)
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix="agentteams-dispatch-") as tmp_str:
+        tmp_dir = Path(tmp_str)
+        with _coord_worker_sandbox.sandboxed_worker_context(
+            hardened_argv,
+            workspace_root=workspace_root,
+            tmp_dir=tmp_dir,
+            bus_dir=bus_dir,
+            extra_env={
+                "AGENTTEAMS_COORD_MSG_ID": str(envelope.get("id") or msg_id),
+                "AGENTTEAMS_COORD_HANDOFF_ID": str(envelope.get("handoff_id") or ""),
+                "AGENTTEAMS_COORD_DIRECTIVE_ID": str(envelope.get("directive_id") or ""),
+                "AGENTTEAMS_COORD_SENDER": str(envelope.get("from") or ""),
+                "AGENTTEAMS_COORD_TO_AGENT": str(envelope.get("to_agent") or ""),
+                "AGENTTEAMS_COORD_FROM_AGENT": str(envelope.get("from_agent") or ""),
+            },
+        ) as (sandboxed_argv, env):
+            proc = subprocess.run(sandboxed_argv, cwd=str(workspace_root), env=env, check=False)
     return {
         "dispatched": True,
         "returncode": proc.returncode,

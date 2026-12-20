@@ -220,24 +220,18 @@ def _deliver_stale_ping(
                     "conversation_id": conversation_id,
                     "pinged": False,
                 }
-        create_url = f"http://{resolved_ls}/product.v1.ConversationService/CreateConversation"
-        payload: dict[str, Any] = {
-            "title": f"Stale session check: {team} ({target_id})",
-            "tags": ["agentteams-coord", "stale-watchdog", team, f"provider:{provider}"],
-            "prompt": [{"text": prompt}],
-        }
-        if project_id:
-            payload["projectId"] = project_id
-        status, _resp = poster(create_url, headers, payload)
-        ok = 200 <= status < 300
+        # Invariant I-1 (R2): NEVER spawn an unsandboxed full-privilege Antigravity conversation from stale sweeps.
         return {
             "team": team,
-            "action": "stale-ping" if ok else "stale-ping-error",
+            "action": "stale-ping-refused-unsandboxed",
             "target_id": target_id,
             "provider": provider,
-            "delivery": "antigravity-conversation",
-            "http_status": status,
-            "pinged": ok,
+            "delivery": "refused-unsandboxed",
+            "pinged": False,
+            "reason": (
+                "refusing unsandboxed Antigravity CreateConversation stale ping (Invariant I-1); "
+                "use passive .stale-digest.json"
+            ),
         }
 
     if provider == "antigravity":
