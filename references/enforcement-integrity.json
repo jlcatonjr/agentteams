@@ -51,7 +51,7 @@
     "agentteams/cli/key_retirement_verb.py": "c338f020e1cb8df10e67e6c9af5c81a2a4df6622b237694670bc0c0a41277fc1",
     "agentteams/cli/managed_merge.py": "07624dec320dfd214726d239f27580ea5ef00c773bd082559893d49f4863882e",
     "agentteams/cli/managed_merge_commands.py": "651fea39c1d1fc61ea07c66142339164f2111901ce89bcdea46df2506547099f",
-    "agentteams/cli/management_directives.py": "2eb9a585c8beb90c5a538f06014ec076ef9be062d3e7cc3e8b1ceb70cfe9f72b",
+    "agentteams/cli/management_directives.py": "6b46850c63310313fdc5ecdced0271e6f7a796930836b29548965ba2bc221580",
     "agentteams/cli/mcp_grant_commands.py": "aee2323312a1c825d674f2fc339e5afdc963d30d3b3147dc604905a37ee59d68",
     "agentteams/cli/merge_authorization_switch.py": "ff33932f35441f7b0c2b1f532e7bb97959ae40a8cf2150cf0f3be0098a576a16",
     "agentteams/cli/merge_pr_main.py": "711b5268110436075f5c809d5c6aed9eb1a364566d472560d60fa56c8d8e07f6",
