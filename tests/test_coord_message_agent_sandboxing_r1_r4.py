@@ -390,3 +390,53 @@ def test_r1_repo_liaison_handoff_labels_retired() -> None:
     text = tmpl_path.read_text(encoding="utf-8")
     assert "Security Review for Cross-Repo Write" not in text
     assert "Conflict Audit After Cross-Repo Change" not in text
+
+
+# --- Surface roster & directive ledger resolution (Part 2 post-production fix) ---
+
+
+def test_surface_roster_and_directive_ledger_resolution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import datetime, timedelta, timezone
+    from agentteams.cli import management_directives as md
+
+    repo = tmp_path / "managed-repo"
+    claude_refs = repo / ".claude" / "agents" / "references"
+    claude_refs.mkdir(parents=True)
+    (claude_refs / "authorized-managers.txt").write_text("infrastructure-management\n", encoding="utf-8")
+
+    # 1. Surface roster resolves cleanly when top-level references/authorized-managers.txt is absent
+    assert md.resolve_directive_team_root(repo) == repo / ".claude" / "agents"
+    assert "infrastructure-management" in md._read_manager_roster(repo)
+
+    # 2. Issuing a directive against repo root writes ledger into the resolved surface dir and verifies via _coord_dispatch
+    strong_key = "k9x2m7p4q8r1s6t3u5v0w2y4z8a1b3c5d7e9f0g2"
+    monkeypatch.setenv(md.MGMT_KEY_ENV, strong_key)
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    expires = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    rec = md.issue_directive(
+        root=repo,
+        directive_id="dir-surface-001",
+        manager_team="infrastructure-management",
+        managed_team="mathagents",
+        task_scope="audit-readonly-status",
+        expires_at=expires,
+        max_uses=1,
+        approver="operator",
+        timestamp=now_iso,
+        key=strong_key,
+    )
+    assert (claude_refs / "management-directives.log.csv").is_file()
+    auth = _coord_dispatch.verify_handoff_authority(
+        {"directive_id": rec["directive_id"], "from": "infrastructure-management"},
+        repo,
+        key=strong_key,
+    )
+    assert auth["authorized"] is True
+    assert auth["directive_id"] == "dir-surface-001"
+
+    # 3. Conflicting rosters across surfaces fail closed
+    gh_refs = repo / ".github" / "agents" / "references"
+    gh_refs.mkdir(parents=True)
+    (gh_refs / "authorized-managers.txt").write_text("other-manager\n", encoding="utf-8")
+    with pytest.raises(md.MgmtDirectiveError, match="disagrees across surfaces"):
+        md.resolve_directive_team_root(repo)

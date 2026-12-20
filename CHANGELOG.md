@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.3] - 2026-12-20
+
+### Fixed (Surface-Aware Management Directive Roster & Ledger Resolution)
+
+- **Resolve surface `authorized-managers.txt` and `management-directives.log.csv` under `--project <repo>` (`agentteams/cli/_directive_paths.py`, `agentteams/cli/management_directives.py`, `agentteams/_coord_dispatch.py`):** When `--project <repo>` points to a repository root without a top-level `references/authorized-managers.txt`, `--issue-directive`, `--verify-directives`, and `coord_daemon` / `_coord_dispatch.verify_handoff_authority()` now resolve the rendered surface directories (`.claude/agents`, `.github/agents`, `.goose/recipes`, `.codex/agents`, `.grok/agents`, `.agents/agents`, `.agentteams/canonical`), refuse symlinks, and fail closed if multiple surfaces hold conflicting rosters.
+
 ## [1.7.2] - 2026-12-20
 
 ### Security (Cross-Repository Message-Agent Sandboxing & Least-Privilege Confinement — Invariants I-1 & I-2, R1–R4)

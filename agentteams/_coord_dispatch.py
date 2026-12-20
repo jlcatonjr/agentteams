@@ -52,6 +52,7 @@ def verify_handoff_authority(
         MGMT_DIRECTIVES_LOG_REL,
         MgmtDirectiveError,
         _read_directive_rows,
+        resolve_directive_team_root,
         validate_directive,
     )
 
@@ -112,10 +113,14 @@ def verify_handoff_authority(
     def refuse(reason: str) -> dict[str, Any]:
         return {"authority_tier": "tier-6-inert", "authorized": False, "directive_id": directive_id, "reason": reason}
 
-    if not (workspace_root / MGMT_DIRECTIVES_LOG_REL).is_file():
+    try:
+        effective_root = resolve_directive_team_root(workspace_root)
+    except MgmtDirectiveError as exc:
+        return refuse(str(exc))
+    if not (effective_root / MGMT_DIRECTIVES_LOG_REL).is_file():
         return refuse(f"directives ledger missing at {MGMT_DIRECTIVES_LOG_REL}")
     try:  # checks the header and the hash chain, so a removed or edited row refuses the whole ledger
-        rows = _read_directive_rows(workspace_root)
+        rows = _read_directive_rows(effective_root)
     except MgmtDirectiveError as exc:
         return refuse(str(exc))
     matches = [row for row in rows if row["directive_id"].strip() == directive_id]

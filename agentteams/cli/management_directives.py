@@ -360,32 +360,20 @@ def directive_authorizes(record: dict[str, str], task_scope: str) -> bool:
     return row_scope == requested
 
 
+def resolve_directive_team_root(root: Path) -> Path:
+    """Resolve the directory holding ``authorized-managers.txt`` and ``management-directives.log.csv``."""
+    from agentteams.cli._directive_paths import resolve_directive_team_root as _resolve
+
+    return _resolve(
+        root, roster_rel=AUTHORIZED_MANAGERS_REL, ledger_rel=MGMT_DIRECTIVES_LOG_REL, error_cls=MgmtDirectiveError
+    )
+
+
 def _read_manager_roster(root: Path) -> set[str]:
-    """Return the normalized authorized-manager team ids from the roster (empty set if none).
+    """Return the normalized authorized-manager team ids from the roster (empty set if none)."""
+    from agentteams.cli._directive_paths import parse_roster_file
 
-    A line is a manager id only when it is non-blank and not a ``#`` comment. Each id is
-    normalized by stripping surrounding whitespace, a leading ``@``, and lowercasing — so
-    ``@Team-Ops`` and ``team-ops`` compare equal. An absent or unreadable file returns an
-    empty set (fail-closed — an empty roster accepts nothing).
-
-    Args:
-        root: The managed workspace root.
-
-    Returns:
-        The normalized manager-team ids named on the roster.
-    """
-    roster_path = root / AUTHORIZED_MANAGERS_REL
-    if not roster_path.exists():
-        return set()
-    try:
-        raw = roster_path.read_text(encoding="utf-8")
-    except OSError:
-        return set()
-    return {
-        line.strip().lstrip("@").lower()
-        for line in raw.splitlines()
-        if line.strip() and not line.strip().startswith("#")
-    }
+    return parse_roster_file(resolve_directive_team_root(root) / AUTHORIZED_MANAGERS_REL)
 
 
 def _roster_names_a_manager(root: Path) -> bool:
@@ -655,7 +643,8 @@ def _read_directive_rows(root: Path) -> list[dict[str, str]]:
     Raises:
         MgmtDirectiveError: The ledger exists but its header is malformed, or its chain is broken.
     """
-    log_path = root / MGMT_DIRECTIVES_LOG_REL
+    effective_root = resolve_directive_team_root(root)
+    log_path = effective_root / MGMT_DIRECTIVES_LOG_REL
     if not log_path.exists():
         return []
     columns, rows = _load_directive_ledger(log_path)
@@ -783,7 +772,8 @@ def verify_handoff_directive(
     """
     scope = (task_scope or "").strip()
     wanted_id = (directive_id or "").strip()
-    log_path = root / MGMT_DIRECTIVES_LOG_REL
+    effective_root = resolve_directive_team_root(root)
+    log_path = effective_root / MGMT_DIRECTIVES_LOG_REL
     if not log_path.is_file():
         return HandoffDirectiveVerdict(
             False, VERDICT_NO_LEDGER, f"no directive ledger at {log_path}",
@@ -926,7 +916,8 @@ def _append_directive_row(root: Path, record: dict[str, str]) -> None:
         root: The managed workspace root.
         record: The fully-signed directive row to append.
     """
-    log_path = root / MGMT_DIRECTIVES_LOG_REL
+    effective_root = resolve_directive_team_root(root)
+    log_path = effective_root / MGMT_DIRECTIVES_LOG_REL
     existing = _read_directive_rows(root) if log_path.exists() else []
     log_path.parent.mkdir(parents=True, exist_ok=True)
     rows = existing + [record]
@@ -948,6 +939,7 @@ __all__ = [
     "directive_authorizes",
     "directive_row_failures",
     "issue_directive",
+    "resolve_directive_team_root",
     "scope_is_allowed",
     "scope_names_refused_effect",
     "sign_directive",
