@@ -108,7 +108,6 @@ PER_AGENT_OVERRIDES: dict[str, frozenset[str]] = {
     "agent-updater": frozenset({"edit", "agent"}),
     "agent-refactor": frozenset({"edit", "agent"}),
     "conflict-resolution": frozenset({"edit"}),
-    "repo-liaison": frozenset({"edit", "execute", "agent"}),
     # domain widenings
     "primary-producer": frozenset({"edit"}),
     "output-compiler": frozenset({"edit", "execute"}),

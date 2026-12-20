@@ -103,7 +103,7 @@ def test_idle_wakeup_refuses_unanchored_session_and_supports_bounded_retry(
     assert res_no_sess["woken"] is False
     assert calls == []
 
-    # Register active-session.json, then test bounded retry (max_wakeup_attempts=2)
+    # Register active-session.json: unsandboxed CreateConversation is refused (Invariant I-1 / R2)
     coord_agy_hook.register_active_session(
         bus_dir, team="team-x", workspace_root=ws, conversation_id="conv-1", ls_address="127.0.0.1:41234", project_id="p1"
     )
@@ -111,28 +111,9 @@ def test_idle_wakeup_refuses_unanchored_session_and_supports_bounded_retry(
         bus_dir, team="team-x", msg_id="m1", dry_run=False, wakeup_retry_seconds=300.0,
         max_wakeup_attempts=2, http_post=fake_post, now=1_000.0,
     )
-    assert r1["woken"] is True
-
-    # Within retry window -> suppressed
-    r2 = coord_daemon.dispatch_idle_session_wakeup(
-        bus_dir, team="team-x", msg_id="m1", dry_run=False, wakeup_retry_seconds=300.0,
-        max_wakeup_attempts=2, http_post=fake_post, now=1_100.0,
-    )
-    assert r2["action"] == "wakeup-dedup"
-
-    # Past retry window -> 2nd attempt fires
-    r3 = coord_daemon.dispatch_idle_session_wakeup(
-        bus_dir, team="team-x", msg_id="m1", dry_run=False, wakeup_retry_seconds=300.0,
-        max_wakeup_attempts=2, http_post=fake_post, now=1_400.0,
-    )
-    assert r3["woken"] is True
-
-    # Attempts exhausted (2/2) -> suppressed even past retry window
-    r4 = coord_daemon.dispatch_idle_session_wakeup(
-        bus_dir, team="team-x", msg_id="m1", dry_run=False, wakeup_retry_seconds=300.0,
-        max_wakeup_attempts=2, http_post=fake_post, now=2_000.0,
-    )
-    assert r4["action"] == "wakeup-dedup"
+    assert r1["action"] == "idle-wakeup-refused-unsandboxed"
+    assert r1["woken"] is False
+    assert all(not u.endswith("/CreateConversation") for u in calls)
 
 
 def test_mcp_two_level_agent_identity_claim_ownership_and_ack_swap(tmp_path: Path) -> None:

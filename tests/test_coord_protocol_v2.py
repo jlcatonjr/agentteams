@@ -209,7 +209,7 @@ def test_p5_persistent_task_owner_suppresses_duplicate_conversations(tmp_path: P
         calls.append((url, payload))
         return 200, {"conversation": {"id": "conv-persistent-1"}}
 
-    # First message on thread-42 -> spawns ONE persistent conversation
+    # First message on thread-42 -> refuses unsandboxed CreateConversation (Invariant I-1 / R2)
     r1 = coord_daemon.dispatch_idle_session_wakeup(
         bus_dir,
         team="team-b",
@@ -221,14 +221,14 @@ def test_p5_persistent_task_owner_suppresses_duplicate_conversations(tmp_path: P
         http_post=fake_post,
         now=1000.0,
     )
-    assert r1["action"] == "idle-wakeup"
-    assert r1["woken"] is True
-    assert r1["conversation_id"] == "conv-persistent-1"
-    assert "coord_wait(team='team-b', correlation_id='thread-42')" in r1["prompt"]
-    assert len(calls) == 1
-    assert "thread:thread-42" in calls[0][1]["tags"]
+    assert r1["action"] == "idle-wakeup-refused-unsandboxed"
+    assert r1["woken"] is False
+    assert calls == []
 
-    # Second message on same thread-42 -> routed to existing persistent agent, ZERO new CreateConversation
+    # Register an active thread (Mode 1) -> subsequent message routes to persistent agent, ZERO CreateConversation
+    _coord_threads.register_thread_session(
+        bus_dir, team="team-b", thread_key="thread-42", conversation_id="conv-persistent-1", now=1000.0
+    )
     r2 = coord_daemon.dispatch_idle_session_wakeup(
         bus_dir,
         team="team-b",
@@ -243,7 +243,7 @@ def test_p5_persistent_task_owner_suppresses_duplicate_conversations(tmp_path: P
     assert r2["action"] == "routed-to-persistent-agent"
     assert r2["woken"] is False
     assert r2["conversation_id"] == "conv-persistent-1"
-    assert len(calls) == 1
+    assert calls == []
 
     # Retire thread on terminal close -> next message on thread can spawn fresh session
     assert _coord_threads.retire_thread_session(bus_dir, team="team-b", thread_key="thread-42", outcome="closed")

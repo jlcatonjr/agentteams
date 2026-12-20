@@ -417,21 +417,43 @@ def dispatch_next(
             "authority": auth,
         }
 
+    from agentteams import _coord_worker_sandbox
+
+    resolved = _coord_worker_sandbox.resolve_hardened_runner(runner_cmd)
+    if resolved is None:
+        return {
+            "dispatched": False,
+            "reason": "runner-unavailable",
+            "message_id": msg_id,
+            "authority": auth,
+            "dry_run": False,
+        }
+    _preset, hardened_argv = resolved
+
     claimed = backend.claim_specific(head_path)
     if claimed is None:
         return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
     envelope = claimed
 
-    env = dict(os.environ)
-    env.update({
-        "AGENTTEAMS_COORD_MSG_ID": str(envelope.get("id") or msg_id),
-        "AGENTTEAMS_COORD_HANDOFF_ID": str(envelope.get("handoff_id") or ""),
-        "AGENTTEAMS_COORD_DIRECTIVE_ID": str(envelope.get("directive_id") or ""),
-        "AGENTTEAMS_COORD_SENDER": str(envelope.get("from") or ""),
-        "AGENTTEAMS_COORD_TO_AGENT": str(envelope.get("to_agent") or ""),
-        "AGENTTEAMS_COORD_FROM_AGENT": str(envelope.get("from_agent") or ""),
-    })
-    proc = subprocess.run(list(runner_cmd), cwd=str(workspace_root), env=env, check=False)
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix="agentteams-dispatch-") as tmp_str:
+        tmp_dir = Path(tmp_str)
+        env = _coord_worker_sandbox.scrub_worker_env(
+            {
+                "AGENTTEAMS_COORD_MSG_ID": str(envelope.get("id") or msg_id),
+                "AGENTTEAMS_COORD_HANDOFF_ID": str(envelope.get("handoff_id") or ""),
+                "AGENTTEAMS_COORD_DIRECTIVE_ID": str(envelope.get("directive_id") or ""),
+                "AGENTTEAMS_COORD_SENDER": str(envelope.get("from") or ""),
+                "AGENTTEAMS_COORD_TO_AGENT": str(envelope.get("to_agent") or ""),
+                "AGENTTEAMS_COORD_FROM_AGENT": str(envelope.get("from_agent") or ""),
+            },
+            tmp_dir=tmp_dir,
+        )
+        sandboxed_argv = _coord_worker_sandbox.build_worker_sandbox_argv(
+            hardened_argv, workspace_root=workspace_root, tmp_dir=tmp_dir, bus_dir=bus_dir
+        )
+        proc = subprocess.run(sandboxed_argv, cwd=str(workspace_root), env=env, check=False)
     return {
         "dispatched": True,
         "returncode": proc.returncode,

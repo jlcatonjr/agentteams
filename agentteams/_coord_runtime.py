@@ -357,6 +357,33 @@ def validate_daemon_program_args(
     return {"ok": True, "python": py, "unsupported_flags": [], "reason": ""}
 
 
+_UNHARDENED_LAUNCHD_FLAGS: frozenset[str] = frozenset({
+    "--idle-wakeup",
+    "--stale-watchdog",
+    "--stale-triage",
+})
+
+
+def _check_launchd_hardening(program_args: list[str]) -> list[str]:
+    """Return hardening warnings for legacy unsandboxed flags in a launchd plist."""
+    from agentteams._coord_worker_sandbox import ALLOWED_RUNNER_PRESETS
+
+    warnings: list[str] = []
+    for idx, tok in enumerate(program_args):
+        flag = tok.split("=", 1)[0]
+        if flag in _UNHARDENED_LAUNCHD_FLAGS:
+            warnings.append(
+                f"unhardened flag {flag} violates Invariant I-1 (re-generate via `agentteams.coord_daemon --emit-launchd-plist`)"
+            )
+        elif flag == "--auto-spawn-runner":
+            val = tok.split("=", 1)[1] if "=" in tok else (program_args[idx + 1] if idx + 1 < len(program_args) else "")
+            if val.strip().lower() not in ALLOWED_RUNNER_PRESETS:
+                warnings.append(
+                    f"arbitrary --auto-spawn-runner value {val!r} violates Invariant I-2 (must be one of {', '.join(ALLOWED_RUNNER_PRESETS)})"
+                )
+    return warnings
+
+
 def inspect_launchd_plist(
     plist_path: Path,
     *,
@@ -367,14 +394,14 @@ def inspect_launchd_plist(
     import plistlib
 
     if plist_path.is_symlink():
-        return {"present": True, "ok": False, "unsupported_flags": [], "reason": "refusing symlinked plist"}
+        return {"present": True, "ok": False, "unsupported_flags": [], "hardening_warnings": [], "reason": "refusing symlinked plist"}
     if not plist_path.is_file():
-        return {"present": False, "ok": True, "unsupported_flags": [], "reason": ""}
+        return {"present": False, "ok": True, "unsupported_flags": [], "hardening_warnings": [], "reason": ""}
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
         fd = os.open(str(plist_path), flags)
     except OSError as exc:
-        return {"present": True, "ok": False, "unsupported_flags": [], "reason": f"unreadable plist: {exc}"}
+        return {"present": True, "ok": False, "unsupported_flags": [], "hardening_warnings": [], "reason": f"unreadable plist: {exc}"}
     try:
         raw = os.read(fd, 64 * 1024)
     finally:
@@ -382,12 +409,19 @@ def inspect_launchd_plist(
     try:
         parsed = plistlib.loads(raw)
     except (ValueError, plistlib.InvalidFileException) as exc:
-        return {"present": True, "ok": False, "unsupported_flags": [], "reason": f"invalid plist XML: {exc}"}
+        return {"present": True, "ok": False, "unsupported_flags": [], "hardening_warnings": [], "reason": f"invalid plist XML: {exc}"}
     prog_args = parsed.get("ProgramArguments") if isinstance(parsed, dict) else None
     if not isinstance(prog_args, list) or not all(isinstance(x, str) for x in prog_args):
-        return {"present": True, "ok": False, "unsupported_flags": [], "reason": "missing ProgramArguments array"}
+        return {"present": True, "ok": False, "unsupported_flags": [], "hardening_warnings": [], "reason": "missing ProgramArguments array"}
     res = validate_daemon_program_args(prog_args, timeout=timeout, run_fn=run_fn)
-    return {"present": True, **res}
+    hardening_warnings = _check_launchd_hardening(prog_args)
+    if hardening_warnings and res.get("ok"):
+        res = {
+            **res,
+            "ok": False,
+            "reason": "; ".join(hardening_warnings),
+        }
+    return {"present": True, "hardening_warnings": hardening_warnings, **res}
 
 
 def drain_workspace_outbox(
@@ -467,14 +501,31 @@ def generate_launchd_plist(
     grace_seconds: float = 30.0,
     poll_interval: float = 5.0,
     idle_wakeup: bool = False,
-    fallback_runner: str | None = None,
+    fallback_runner: str | None = "claude",
     auto_spawn_runner: list[str] | None = None,
-    stale_watchdog: bool = True,
+    stale_watchdog: bool = False,
     stale_triage: bool = False,
-    execute: bool = False,
+    execute: bool = True,
     validate_interpreter: bool = False,
 ) -> str:
-    """Return a user-level macOS ``launchd`` plist XML for ``agentteams.coord_daemon``."""
+    """Return a hardened user-level macOS ``launchd`` plist XML for ``agentteams.coord_daemon``.
+
+    Refuses ``idle_wakeup=True`` (Invariant I-1) and arbitrary ``auto_spawn_runner`` commands (Invariant I-2).
+    """
+    from agentteams._coord_worker_sandbox import ALLOWED_RUNNER_PRESETS
+
+    if idle_wakeup:
+        raise ValueError(
+            "Refusing to emit unhardened launchd plist with --idle-wakeup (Invariant I-1); "
+            "use hardened --fallback-runner claude or passive Mode 1 hooks"
+        )
+    if auto_spawn_runner:
+        norm = [str(tok).strip().lower() for tok in auto_spawn_runner if str(tok).strip()]
+        if len(norm) != 1 or norm[0] not in ALLOWED_RUNNER_PRESETS:
+            raise ValueError(
+                f"Refusing to emit launchd plist with arbitrary --auto-spawn-runner {auto_spawn_runner!r} "
+                f"(must be one of {', '.join(ALLOWED_RUNNER_PRESETS)})"
+            )
     py = python_executable or sys.executable
     tf = str((teams_file or default_teams_file()).expanduser())
     bd = str((bus_dir or (Path.home() / ".agentteams" / "bus")).expanduser())
@@ -483,8 +534,6 @@ def generate_launchd_plist(
         "--team-roots-file", tf, "--bus-dir", bd,
         "--grace-seconds", str(grace_seconds), "--poll-interval", str(poll_interval),
     ]
-    if idle_wakeup:
-        prog_args.append("--idle-wakeup")
     if fallback_runner:
         prog_args.extend(["--fallback-runner", str(fallback_runner)])
     if auto_spawn_runner:

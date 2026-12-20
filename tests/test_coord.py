@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -381,21 +382,20 @@ def test_verify_handoff_authority_and_dispatch_fail_closed_and_verified(
     assert peek["authority"]["authorized"] is True
     assert verified_path.is_file()
 
-    # Execute runs runner_cmd with safe env and zero shell=True
-    env_out = tmp_path / "env.json"
-    cmd_env = [
-        "python3", "-c",
-        (
-            "import json, os; from pathlib import Path; "
-            f"Path({str(env_out)!r}).write_text(json.dumps({{'msg': os.environ['AGENTTEAMS_COORD_MSG_ID'], 'dir': os.environ['AGENTTEAMS_COORD_DIRECTIVE_ID']}}))"
-        ),
-    ]
-    executed = coord.dispatch_next(bus_dir, team="managed-team", workspace_root=ws, runner_cmd=cmd_env, dry_run=False)
+    # Arbitrary command arrays are refused under Invariant I-2 (R3)
+    with pytest.raises(ValueError, match="arbitrary commands are refused"):
+        coord.dispatch_next(bus_dir, team="managed-team", workspace_root=ws, runner_cmd=["python3", "-c", "pass"], dry_run=False)
+
+    # Hardened preset ("claude") executes inside OS sandbox with scrubbed env
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake_claude = bin_dir / "claude"
+    fake_claude.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_claude.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
+    executed = coord.dispatch_next(bus_dir, team="managed-team", workspace_root=ws, runner_cmd=["claude"], dry_run=False)
     assert executed["dispatched"] is True
     assert executed["returncode"] == 0
-    captured = json.loads(env_out.read_text(encoding="utf-8"))
-    assert captured["dir"] == "dir-2026-w49-001"
-    assert captured["msg"] == executed["message_id"]
 
 
 def test_p0_dispatch_quarantines_unverified_without_stranding_in_cur(tmp_path: Path) -> None:
@@ -581,7 +581,13 @@ def test_v141_dispatch_next_exact_target_claim_prevents_toctou(tmp_path: Path, m
 
     monkeypatch.setattr(_coord_dispatch, "verify_handoff_authority", _fake_verify)
 
-    res = coord.dispatch_next(bus_dir, team="team-b", workspace_root=ws, runner_cmd=["true"], dry_run=False)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    fake_claude = bin_dir / "claude"
+    fake_claude.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_claude.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
+    res = coord.dispatch_next(bus_dir, team="team-b", workspace_root=ws, runner_cmd=["claude"], dry_run=False)
     assert res["dispatched"] is False
     assert res["reason"] == "empty"
     # Unverified envelope B must still sit untouched in new/, NEVER claimed!

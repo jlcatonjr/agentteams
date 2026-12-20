@@ -197,7 +197,7 @@ def _check_p5_persistent_task_owner(bus_dir: Path, tmp_root: Path) -> dict[str, 
             return 200, {"conversation": {"id": "conv-owner-99"}}
         return 200, {}
 
-    # 1st message -> spawns ONE persistent session, zero C-4 body/subject leakage
+    # 1st message -> Invariant I-1 (R2): refuses unsandboxed CreateConversation
     r1 = coord_daemon.poll_once(
         bus_dir,
         {"team-p5": tmp_root},
@@ -208,9 +208,13 @@ def _check_p5_persistent_task_owner(bus_dir: Path, tmp_root: Path) -> dict[str, 
         wakeup_http_post=fake_post,
         now=5000.0,
     )
-    assert any(x.get("action") == "idle-wakeup" and x.get("woken") is True for x in r1)
-    assert len(created) == 1
-    assert secret_marker not in created[0]["prompt"][0]["text"]
+    assert any(x.get("action") == "idle-wakeup-refused-unsandboxed" and x.get("woken") is False for x in r1)
+    assert created == []
+
+    # Register persistent thread (Mode 1) -> 2nd message routed to persistent agent, ZERO CreateConversation
+    _coord_threads.register_thread_session(
+        bus_dir, team="team-p5", thread_key="task-99", conversation_id="conv-owner-99", now=5000.0
+    )
     assert _mode_ok(team_dir / _coord_threads.ACTIVE_THREADS_FILENAME, 0o600)
 
     # 2nd message on same thread -> suppressed CreateConversation, routed to persistent agent
@@ -233,7 +237,7 @@ def _check_p5_persistent_task_owner(bus_dir: Path, tmp_root: Path) -> dict[str, 
         now=5030.0,
     )
     assert any(x.get("action") == "routed-to-persistent-agent" for x in r2)
-    assert len(created) == 1
+    assert created == []
 
     # Terminal coord_ack retires thread
     cfg = coord_mcp.CoordServerConfig(bus_dir=bus_dir, multi_team=True)
@@ -308,7 +312,8 @@ def _check_stale_watchdog(bus_dir: Path, tmp_root: Path) -> dict[str, Any]:
         now=t_3h,
     )
     pinged_providers = {r["provider"] for r in res if r.get("pinged")}
-    assert pinged_providers == {"antigravity", "claude", "codex", "goose"}
+    assert pinged_providers == {"claude", "codex", "goose"}
+    assert any(r.get("provider") == "antigravity" and r.get("action") == "stale-ping-refused-unsandboxed" for r in res)
     assert _mode_ok(bus_dir / _coord_stale_watchdog.STALE_WATCHDOG_STATE_FILENAME, 0o600)
 
     # +5m after ping -> clock reset prevents duplicate ping
@@ -322,9 +327,10 @@ def _check_stale_watchdog(bus_dir: Path, tmp_root: Path) -> dict[str, Any]:
     )
     assert [r for r in res_5m if r.get("pinged")] == []
 
-    # launchd plist includes --stale-watchdog
-    plist = coord_daemon.generate_launchd_plist(idle_wakeup=True, stale_watchdog=True, execute=True)
+    # launchd plist includes --stale-watchdog when requested and never --idle-wakeup
+    plist = coord_daemon.generate_launchd_plist(stale_watchdog=True, execute=True)
     assert "<string>--stale-watchdog</string>" in plist
+    assert "<string>--idle-wakeup</string>" not in plist
     return {"check": "stale_watchdog_all_providers_3h_5m", "passed": True}
 
 

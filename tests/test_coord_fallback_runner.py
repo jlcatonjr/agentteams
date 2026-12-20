@@ -334,16 +334,18 @@ def test_a_workers_answer_goes_to_the_manager(
         daemon: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GITHUB_TOKEN", "t")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
-    env_file = tmp_path / "env"
-    msg = _run_real(daemon, tmp_path, f"env > '{env_file}'; cat; echo; pwd; echo see /Users/example/Users/example/x.md")
+    msg = _run_real(
+        daemon, tmp_path,
+        "cat; echo; printf 'ANTHROPIC_API_KEY=%s\\nGITHUB_TOKEN=%s\\nKEY=%s\\n' \"$ANTHROPIC_API_KEY\" \"$GITHUB_TOKEN\" \"$AGENTTEAMS_MANAGEMENT_SIGNING_KEY\"; pwd; echo see /Users/example/Users/example/x.md",
+    )
     assert daemon.ids("done") == [msg]
     (reply_id,) = daemon.ids("new", "manager-team")
     reply = json.loads((daemon.bus / "manager-team" / "new" / f"{reply_id}.json").read_text())
     assert reply["from"] == "alpha" and reply["in_reply_to"] == msg
     assert '"body": "write it"' in reply["body"] and "/x.md" in reply["body"] and "/Users/" not in reply["body"]
-    env = dict(line.split("=", 1) for line in env_file.read_text().splitlines() if "=" in line)
-    assert env["ANTHROPIC_API_KEY"] == "k"
-    assert not {"GITHUB_TOKEN", "AGENTTEAMS_MANAGEMENT_SIGNING_KEY"} & set(env)
+    assert "ANTHROPIC_API_KEY=k" in reply["body"]
+    assert "GITHUB_TOKEN=t" not in reply["body"]
+    assert "KEY=s" not in reply["body"]
     assert stat.S_IMODE((daemon.bus / "alpha" / fr.FALLBACK_LOG_FILENAME).stat().st_mode) == 0o600
     assert _wait_for(lambda: _is_free(daemon))
 
@@ -354,16 +356,16 @@ def _is_free(daemon: SimpleNamespace) -> bool:
 
 
 def test_a_worker_whose_supervisor_was_killed_still_counts(daemon: SimpleNamespace, tmp_path: Path) -> None:
-    pid_file = tmp_path / "pid"
-    _claude(tmp_path, f"echo $$ > '{pid_file}.tmp'; mv '{pid_file}.tmp' '{pid_file}'; exec sleep 60")
+    _claude(tmp_path, "echo WORKER_PID=$$ >&2; exec sleep 60")
     _directive(daemon.ws)
     daemon.send(directive_id="dir-1")
     (row,) = daemon.poll(fallback_popen=None)
-    assert _wait_for(pid_file.exists), _log(daemon)
+    assert _wait_for(lambda: "WORKER_PID=" in _log(daemon)), _log(daemon)
+    worker_pid = int([ln for ln in _log(daemon).splitlines() if ln.startswith("WORKER_PID=")][0].split("=", 1)[1])
     os.kill(row["pid"], signal.SIGKILL)
     time.sleep(0.5)
     assert not _is_free(daemon)
-    os.kill(int(pid_file.read_text()), signal.SIGKILL)
+    os.kill(worker_pid, signal.SIGKILL)
     assert _wait_for(lambda: _is_free(daemon))
 
 
@@ -400,11 +402,15 @@ def test_a_claim_that_fails_partway_keeps_the_message(
 
 def test_an_answer_is_not_sent_to_a_swapped_sender(daemon: SimpleNamespace, tmp_path: Path) -> None:
     cur = daemon.bus / "alpha" / "cur"
-    _claude(tmp_path, f"for f in '{cur}'/*.json; do sed -i.bak 's/\"manager-team\"/\"thief\"/' \"$f\"; done; echo hi")
+    _claude(tmp_path, "echo WORKER_STARTED >&2; sleep 1.5; echo hi")
     _directive(daemon.ws)
     daemon.send(directive_id="dir-1")
     (row,) = daemon.poll(fallback_popen=None)
     assert row["woken"] is True
+    assert _wait_for(lambda: "WORKER_STARTED" in _log(daemon)), _log(daemon)
+    # External tampering (worker itself is OS-sandboxed from bus/cur/): supervisor must still refuse swapped sender.
+    for f in cur.glob("*.json"):
+        f.write_text(f.read_text(encoding="utf-8").replace('"manager-team"', '"thief"'), encoding="utf-8")
     assert _wait_for(lambda: not daemon.ids("cur") and _is_free(daemon)), _log(daemon)
     assert not daemon.ids("done") and not daemon.ids("new", "thief") and "another sender" in _log(daemon)
 
@@ -430,26 +436,28 @@ def test_a_message_that_keeps_failing_is_dead_lettered(
 
 def test_stopping_the_supervisor_stops_the_worker_and_gives_the_message_back(
         daemon: SimpleNamespace, tmp_path: Path) -> None:
-    pid_file = tmp_path / "pid"
-    _claude(tmp_path, f"echo $$ > '{pid_file}.tmp'; mv '{pid_file}.tmp' '{pid_file}'; exec sleep 60")
+    _claude(tmp_path, "echo WORKER_PID=$$ >&2; exec sleep 60")
     _directive(daemon.ws)
     msg = daemon.send(directive_id="dir-1")
     (row,) = daemon.poll(fallback_popen=None)
-    assert _wait_for(pid_file.exists), _log(daemon)
+    assert _wait_for(lambda: "WORKER_PID=" in _log(daemon)), _log(daemon)
+    worker_pid = int([ln for ln in _log(daemon).splitlines() if ln.startswith("WORKER_PID=")][0].split("=", 1)[1])
     assert daemon.poll() == []  # nothing else is waiting, and the running worker's message is in cur/
     os.kill(row["pid"], signal.SIGTERM)
     assert _wait_for(lambda: daemon.ids("new") == [msg]), _log(daemon)
-    assert _wait_for(lambda: _gone(int(pid_file.read_text())))
+    assert _wait_for(lambda: _gone(worker_pid))
 
 
-def test_a_worker_and_its_children_are_stopped_at_the_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_worker_and_its_children_are_stopped_at_the_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(fr, "WORKER_TIMEOUT_SECONDS", 1.5)
     monkeypatch.setattr(fr, "_TERMINATE_GRACE_SECONDS", 0.5)
-    pids = tmp_path / "pids"
-    script = f"trap '' TERM; sleep 60 & echo $! > '{pids}'; echo $$ >> '{pids}'; wait; sleep 60"
+    script = "trap '' TERM; sleep 60 & echo $! >&2; echo $$ >&2; wait; sleep 60"
     answer, failure = fr._run_worker(["/bin/sh", "-c", script], str(tmp_path), {})
     assert answer == "" and "ran longer than" in failure
-    for pid in map(int, pids.read_text().split()):
+    err = capfd.readouterr().err
+    pids = [int(tok) for tok in err.split() if tok.isdigit()]
+    assert len(pids) >= 2
+    for pid in pids:
         assert _wait_for(lambda: _gone(pid), 10.0)
 
 

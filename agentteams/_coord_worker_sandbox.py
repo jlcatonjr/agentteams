@@ -1,0 +1,317 @@
+"""_coord_worker_sandbox.py — Mandatory OS sandbox, hardened runner presets, and env scrubbing for Mode 2 message workers.
+
+Implements Invariant I-1 (Mode 2 OS-sandboxed spawn strictly confined to the target repository) and Invariant I-2
+(read-only + supervisor-brokered message transmission only, zero direct bus/key access inside the worker OS sandbox,
+and strict environment allowlisting).
+
+Reuses :mod:`agentteams._sandbox_profiles` for Seatbelt SBPL (macOS) and ``bwrap`` (Linux) confinement. Fails closed
+with :class:`agentteams._sandbox_profiles.ConfinementError` when no OS sandbox is available on the host.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import shutil
+import sys
+from pathlib import Path
+
+from agentteams._sandbox_profiles import ConfinementError, bwrap_argv, seatbelt_profile
+
+_LOG = logging.getLogger(__name__)
+
+#: The only runner presets accepted by Mode 2 headless message agents. Arbitrary command arrays are refused.
+ALLOWED_RUNNER_PRESETS: tuple[str, ...] = ("auto", "claude", "codex")
+
+#: Extra bin directories searched after PATH (launchd starts with a minimal PATH).
+EXTRA_BIN_DIRS: tuple[str, ...] = ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin")
+
+#: Strict environment allowlist for headless message workers. Never inherits signing keys or host tokens.
+WORKER_ENV_NAMES: frozenset[str] = frozenset({
+    "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TMPDIR", "TZ", "PATH",
+    "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
+    "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+    "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY",
+})
+WORKER_ENV_PREFIXES: tuple[str, ...] = ("LC_", "ANTHROPIC_")
+
+#: Default /dev nodes writable inside macOS Seatbelt.
+_DEV_WRITES: tuple[str, ...] = ("/dev/null", "/dev/tty", "/dev/dtracehelper")
+
+#: Home-relative credential stores always read-denied inside the worker OS sandbox.
+_HOME_DENY_READS: tuple[str, ...] = (
+    ".ssh", ".aws", ".gnupg", ".kube", ".docker",
+    ".netrc", ".npmrc", ".pypirc", ".git-credentials",
+)
+
+#: Default executable search roots allowed by Seatbelt process-exec*.
+_DEFAULT_EXEC_ROOTS: tuple[str, ...] = (
+    "/usr/bin", "/bin", "/usr/sbin", "/sbin",
+    "/usr/local", "/opt/homebrew", "/System/Library",
+)
+
+__all__ = [
+    "ALLOWED_RUNNER_PRESETS",
+    "ConfinementError",
+    "EXTRA_BIN_DIRS",
+    "WORKER_ENV_NAMES",
+    "WORKER_ENV_PREFIXES",
+    "build_worker_sandbox_argv",
+    "resolve_hardened_runner",
+    "scrub_worker_env",
+]
+
+
+def _search_dirs(extra: tuple[str, ...] = EXTRA_BIN_DIRS) -> list[str]:
+    """Return absolute directories from PATH followed by *extra* (never relative entries)."""
+    dirs = [*os.environ.get("PATH", "").split(os.pathsep), *map(os.path.expanduser, extra)]
+    seen: set[str] = set()
+    out: list[str] = []
+    for d in dirs:
+        if d and os.path.isabs(d) and d not in seen:
+            seen.add(d)
+            out.append(d)
+    return out
+
+
+def scrub_worker_env(
+    extra: dict[str, str] | None = None,
+    *,
+    tmp_dir: Path | None = None,
+    extra_bin_dirs: tuple[str, ...] = EXTRA_BIN_DIRS,
+) -> dict[str, str]:
+    """Return a strictly allowlisted environment for a headless message worker.
+
+    Drops all daemon/host secrets (``AGENTTEAMS_MANAGEMENT_SIGNING_KEY``, ``AGENTTEAMS_DECISION_*``,
+    ``GITHUB_TOKEN``, etc.) and merges only explicit non-secret *extra* variables.
+    """
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k in WORKER_ENV_NAMES or k.startswith(WORKER_ENV_PREFIXES)
+    }
+    env["PATH"] = os.pathsep.join(_search_dirs(extra_bin_dirs))
+    if tmp_dir is not None:
+        env["TMPDIR"] = str(tmp_dir)
+    if extra:
+        for k, v in extra.items():
+            env[str(k)] = str(v)
+    return env
+
+
+def resolve_hardened_runner(
+    configured: list[str] | str | None,
+    *,
+    prompt: str = "",
+    extra_bin_dirs: tuple[str, ...] = EXTRA_BIN_DIRS,
+    skip_runners: set[str] | None = None,
+) -> tuple[str, list[str]] | None:
+    """Resolve a fixed, least-privilege headless runner preset (``auto``, ``claude``, or ``codex``).
+
+    Arbitrary command arrays or executables are refused (Invariant I-2 / R3).
+
+    Returns:
+        ``(preset_name, argv)`` or ``None`` if no matching executable is installed.
+
+    Raises:
+        ValueError: If *configured* is not one of :data:`ALLOWED_RUNNER_PRESETS`.
+    """
+    from agentteams._coord_fallback_runner import build_worker_argv
+
+    if not configured:
+        return None
+    if isinstance(configured, str):
+        tokens = [configured.strip().lower()]
+    else:
+        tokens = [str(tok).strip().lower() for tok in configured if str(tok).strip()]
+
+    if len(tokens) != 1 or tokens[0] not in ALLOWED_RUNNER_PRESETS:
+        raise ValueError(
+            f"headless runner must be one of {', '.join(ALLOWED_RUNNER_PRESETS)} "
+            f"(arbitrary commands are refused under Invariant I-2), got {configured!r}"
+        )
+
+    preset = tokens[0]
+    search_path = os.pathsep.join(_search_dirs(extra_bin_dirs))
+    skipped = {s.strip().lower() for s in (skip_runners or set()) if s.strip()}
+
+    def _claude_cmd() -> list[str] | None:
+        claude_bin = shutil.which("claude", path=search_path)
+        if not claude_bin:
+            return None
+        if prompt:
+            return build_worker_argv(claude_bin, prompt)
+        # Return prefix ending with "--" when prompt will be appended by caller.
+        return build_worker_argv(claude_bin, "")[:-1]
+
+    def _codex_cmd() -> list[str] | None:
+        codex_bin = shutil.which("codex", path=search_path)
+        if not codex_bin:
+            return None
+        base = [codex_bin, "exec", "--sandbox", "read-only"]
+        return [*base, prompt] if prompt else base
+
+    if preset == "claude":
+        cmd = _claude_cmd()
+        return ("claude", cmd) if cmd else None
+    if preset == "codex":
+        cmd = _codex_cmd()
+        return ("codex", cmd) if cmd else None
+
+    # preset == "auto"
+    candidates: list[tuple[str, list[str]]] = []
+    c_cmd = _claude_cmd()
+    if c_cmd:
+        candidates.append(("claude", c_cmd))
+    x_cmd = _codex_cmd()
+    if x_cmd:
+        candidates.append(("codex", x_cmd))
+    for name, cmd in candidates:
+        if name not in skipped:
+            return (name, cmd)
+    return candidates[0] if candidates else None
+
+
+def _sibling_repo_paths(
+    workspace_root: Path,
+    *,
+    exclude_paths: tuple[Path, ...] = (),
+) -> list[str]:
+    """Return sibling directory paths beside *workspace_root* to read-deny inside the worker sandbox."""
+    real_ws = workspace_root.resolve()
+    parent = real_ws.parent
+    if not parent.is_dir() or parent == real_ws:
+        return []
+    if str(parent) in ("/", "/tmp", "/private/tmp", "/var", "/private/var"):
+        return []
+    excluded = [p.resolve() for p in exclude_paths]
+    siblings: list[str] = []
+    try:
+        for entry in sorted(parent.iterdir()):
+            if entry.is_symlink():
+                continue
+            try:
+                real_entry = entry.resolve()
+            except OSError as exc:
+                _LOG.debug("skipping unresolvable sibling path %s: %s", entry, exc)
+                continue
+            if real_entry == real_ws:
+                continue
+            if any(ex == real_entry or real_entry in ex.parents for ex in excluded):
+                continue
+            if entry.is_dir():
+                siblings.append(str(entry))
+    except OSError:
+        return []
+    return siblings
+
+
+def collect_worker_deny_reads(
+    workspace_root: Path,
+    *,
+    bus_dir: Path | None = None,
+    keyring_dir: Path | None = None,
+    exclude_paths: tuple[Path, ...] = (),
+) -> tuple[str, list[str]]:
+    """Return ``(key_dir, deny_reads)`` for the worker OS sandbox.
+
+    Always denies ``~/.config/agentteams/keys``, ``~/.agentteams/bus`` (and explicit *bus_dir*),
+    credential stores (``~/.ssh``, ``~/.aws``, ``~/.gnupg``, etc.), and sibling repositories.
+    """
+    home = Path.home()
+    key_dir = str((keyring_dir or (home / ".config" / "agentteams" / "keys")).expanduser())
+    deny: list[str] = [
+        str((home / ".agentteams" / "bus").expanduser()),
+    ]
+    if bus_dir is not None:
+        bus_str = str(bus_dir.expanduser())
+        if bus_str not in deny:
+            deny.append(bus_str)
+    for rel in _HOME_DENY_READS:
+        deny.append(str(home / rel))
+    deny.extend(_sibling_repo_paths(workspace_root, exclude_paths=exclude_paths))
+    return key_dir, deny
+
+
+def build_worker_sandbox_argv(
+    inner_argv: list[str],
+    *,
+    workspace_root: Path,
+    tmp_dir: Path,
+    bus_dir: Path | None = None,
+    keyring_dir: Path | None = None,
+    deny_network: bool = False,
+    allow_loopback_port: int | None = None,
+    platform_override: str | None = None,
+) -> list[str]:
+    """Wrap *inner_argv* in a mandatory OS sandbox (Seatbelt on macOS, ``bwrap`` on Linux).
+
+    Enforces:
+    - Zero filesystem writes outside *tmp_dir* (``workspace_root`` is strictly read-only).
+    - Total read+write denial of ``~/.config/agentteams/keys/**`` and ``~/.agentteams/bus/**``.
+    - Read denial of host credential stores (``~/.ssh``, ``~/.aws``, ``~/.gnupg``, etc.) and sibling repos.
+    - Fail-closed :class:`ConfinementError` if no OS sandbox is available.
+    """
+    if not inner_argv or not inner_argv[0]:
+        raise ValueError("inner_argv must be a non-empty command list")
+
+    plat = (platform_override or sys.platform).lower()
+    exe_path = Path(inner_argv[0])
+    key_dir, deny_reads = collect_worker_deny_reads(
+        workspace_root, bus_dir=bus_dir, keyring_dir=keyring_dir,
+        exclude_paths=(tmp_dir, exe_path.parent),
+    )
+
+    if plat == "darwin":
+        sandbox_exec = shutil.which("sandbox-exec") or (
+            "/usr/bin/sandbox-exec" if os.path.isfile("/usr/bin/sandbox-exec") else None
+        )
+        if not sandbox_exec:
+            raise ConfinementError("macOS sandbox-exec is unavailable; refusing unconfined worker")
+        home = Path.home()
+        exec_paths = [
+            p for p in (
+                *_DEFAULT_EXEC_ROOTS,
+                str(Path(sys.executable).resolve().parent),
+                str(home / ".local"),
+                str(home / ".nvm"),
+                str(home / ".volta"),
+            )
+            if os.path.exists(p)
+        ]
+        # Allow the directory containing the resolved worker executable (e.g. node/claude/codex).
+        exe_parent = str(Path(inner_argv[0]).resolve().parent)
+        if exe_parent not in exec_paths and os.path.exists(exe_parent):
+            exec_paths.append(exe_parent)
+        profile = seatbelt_profile(
+            root=workspace_root,
+            exec_paths=exec_paths,
+            write_roots=(),
+            tmp_dir=tmp_dir,
+            exec_literals=(inner_argv[0],),
+            protected_rel=(),
+            key_dir=key_dir,
+            dev_writes=_DEV_WRITES,
+            deny_reads=deny_reads,
+            deny_network=deny_network,
+            allow_loopback_port=allow_loopback_port,
+        )
+        return [sandbox_exec, "-p", profile, "--", *inner_argv]
+
+    if plat.startswith("linux"):
+        bwrap_bin = shutil.which("bwrap")
+        if not bwrap_bin:
+            raise ConfinementError("Linux bwrap is unavailable; refusing unconfined worker")
+        prefix = bwrap_argv(
+            root=workspace_root,
+            write_roots=(),
+            tmp_dir=tmp_dir,
+            cwd=workspace_root,
+            protected_rel=(),
+            key_dir=key_dir,
+            deny_reads=deny_reads,
+            deny_network=deny_network,
+        )
+        return [*prefix, "--", *inner_argv]
+
+    raise ConfinementError(f"unsupported platform {plat!r} for OS-sandboxed message worker; refusing unconfined execution")
