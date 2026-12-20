@@ -48,7 +48,7 @@ The handoff-only control-flow backbone (agents-list edges omitted):
 | `output-compiler` | domain | No | read, edit, execute |
 | `primary-producer` | domain | No | read, edit, search |
 | `quality-auditor` | domain | No | read, search |
-| `repo-liaison` | governance | No | read, edit, search, execute, agent |
+| `repo-liaison` | governance | No | read, search |
 | `security` | governance | No | read, search |
 | `tasks-api-expert` | workstream_expert | No | read, search, agent |
 | `team-builder` | governance | Yes | read, edit, search, execute, todo |
@@ -587,10 +587,7 @@ digraph "WebAppBackend Agent Team" {
       "user_invokable": false,
       "tools": [
         "read",
-        "edit",
-        "search",
-        "execute",
-        "agent"
+        "search"
       ]
     },
     "security": {

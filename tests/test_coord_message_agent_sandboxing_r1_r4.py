@@ -195,3 +195,163 @@ def test_r4_enable_coord_merges_claude_keyring_bus_denies_and_doctor_verifies(tm
     (repo / ".claude" / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
     lines_warn, _ = doctor._ide_overlays(repo)
     assert any("keyring/bus permissions.deny" in ln for ln in lines_warn)
+
+
+def test_r1_orchestrator_workflows_retires_protocol_2_and_reassigns_log() -> None:
+    wf_path = (
+        Path(__file__).resolve().parent.parent
+        / "agentteams"
+        / "templates"
+        / "universal"
+        / "orchestrator-workflows.reference.template.md"
+    )
+    text = wf_path.read_text(encoding="utf-8")
+    assert "Protocol 2 retired under Invariant I-2" in text
+    assert "invoke `@repo-liaison` → Protocol 2 (Update Adjacent Repo Docs)" not in text
+    assert "invoke `@repo-liaison` (Protocol 5, read-only) to audit/deduplicate" in text
+
+
+@pytest.mark.parametrize("mode", [None, "grant"])
+def test_r1_goose_repo_liaison_strips_developer_and_sub_recipe_inheritance(mode: str | None) -> None:
+    from agentteams import analyze
+    from agentteams.frameworks.goose import GooseAdapter
+
+    desc: dict[str, Any] = {
+        "project_goal": "Test project goal long enough for manifest validation",
+        "project_name": "GooseR1",
+        "components": [{"slug": "core", "name": "Core"}],
+    }
+    if mode is not None:
+        desc["goose_tool_scoping"] = mode
+    manifest = analyze.build_manifest(desc, framework="goose")
+    adapter = GooseAdapter()
+
+    liaison_md = "---\nname: Repo Liaison\ndescription: Read-only liaison\ntools: ['read', 'search']\n---\nBody.\n"
+    liaison_yaml = adapter.render_agent_file(liaison_md, "repo-liaison", manifest)
+    assert "name: developer" not in liaison_yaml
+    assert "name: summon" not in liaison_yaml
+    if mode is None:
+        assert "extensions: []" in liaison_yaml
+    else:
+        assert "agentteams_readfs" in liaison_yaml
+
+    orch_md = "---\nname: Orchestrator\ndescription: Orch\ntools: ['read', 'edit', 'search', 'execute', 'agent']\n---\nBody.\n"
+    orch_yaml = adapter.render_agent_file(orch_md, "orchestrator", manifest)
+    assert "repo-liaison.yaml" not in orch_yaml
+
+
+def test_r3_codex_preset_disables_mcp_servers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    fake_codex = tmp_path / "codex"
+    fake_codex.write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
+    fake_codex.chmod(0o755)
+    monkeypatch.setattr(_coord_worker_sandbox.shutil, "which", lambda name, path=None: str(fake_codex) if name == "codex" else None)
+
+    preset, argv = _coord_worker_sandbox.resolve_hardened_runner(["codex"], prompt="check")
+    assert preset == "codex"
+    assert "--sandbox" in argv and "read-only" in argv
+    assert "mcp_servers={}" in argv
+    assert "mcp_servers.agentteams-coord.enabled=false" in argv
+
+
+def test_r3_worker_egress_proxy_blocks_unlisted_hosts_and_wires_seatbelt(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import socket
+
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://custom.llm.internal:8443/v1")
+    hosts = _coord_worker_sandbox.resolve_allowed_egress_hosts()
+    assert "api.anthropic.com:443" in hosts
+    assert "api.openai.com:443" in hosts
+    assert "custom.llm.internal:8443" in hosts
+
+    with _coord_worker_sandbox.worker_egress_proxy(frozenset({"api.anthropic.com:443"})) as port:
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+            sock.sendall(b"CONNECT evil.example:443 HTTP/1.1\r\nHost: evil.example:443\r\n\r\n")
+            resp = sock.recv(1024)
+        assert b"403 Forbidden" in resp
+
+    ws = tmp_path / "ws"
+    wt = tmp_path / "tmp"
+    ws.mkdir()
+    wt.mkdir()
+    if os.uname().sysname == "Darwin":
+        with _coord_worker_sandbox.sandboxed_worker_context(
+            ["/bin/echo", "ok"], workspace_root=ws, tmp_dir=wt
+        ) as (sandboxed_argv, env):
+            assert sandboxed_argv[0].endswith("sandbox-exec")
+            profile = sandboxed_argv[2]
+            assert "(deny network*)" in profile
+            assert '(allow network* (remote ip "localhost:' in profile
+            assert env.get("HTTPS_PROXY", "").startswith("http://127.0.0.1:")
+            assert env.get("https_proxy") == env.get("HTTPS_PROXY")
+
+
+def test_r1_coord_read_pointer_verifies_registered_team_root_and_origin(tmp_path: Path) -> None:
+    import hashlib
+    from agentteams.mcp_servers import coord as coord_mcp
+    from agentteams.mcp_servers._stdio import ToolError
+
+    home = tmp_path / "home"
+    repos = home / "githubrepositories"
+    alpha_repo = repos / "alpha"
+    beta_repo = repos / "beta"
+    unregistered_repo = repos / "unregistered"
+    for r in (alpha_repo, beta_repo, unregistered_repo):
+        (r / "references" / "cross-orchestrator-requests").mkdir(parents=True)
+
+    alpha_doc = alpha_repo / "references" / "cross-orchestrator-requests" / "a.md"
+    alpha_doc.write_text("from alpha", encoding="utf-8")
+    alpha_sha = hashlib.sha256(b"from alpha").hexdigest()
+
+    unreg_doc = unregistered_repo / "references" / "cross-orchestrator-requests" / "u.md"
+    unreg_doc.write_text("from unregistered", encoding="utf-8")
+    unreg_sha = hashlib.sha256(b"from unregistered").hexdigest()
+
+    bus_dir = home / ".agentteams" / "bus"
+    cfg_alpha = coord_mcp.CoordServerConfig(
+        bus_dir=bus_dir, pinned_team="alpha", team_roots={"alpha": alpha_repo, "beta": beta_repo}, home_dir=home,
+    )
+    coord_mcp.dispatch_tool(
+        "coord_enqueue",
+        {"recipient": "beta", "subject": "hi", "body": "see pointer"},
+        alpha_repo,
+        cfg_alpha,
+    )
+    cfg = coord_mcp.CoordServerConfig(
+        bus_dir=bus_dir,
+        pinned_team="beta",
+        team_roots={"alpha": alpha_repo, "beta": beta_repo},
+        allow_peer_pointers=True,
+        peer_base_dir=repos,
+        home_dir=home,
+    )
+    claimed_res = coord_mcp.dispatch_tool("coord_claim", {"lease_seconds": 120}, beta_repo, cfg)
+    assert claimed_res["claimed"] is True
+    claimed = claimed_res["message"]
+
+    # Unregistered team root is refused when team_roots is configured
+    with pytest.raises(ToolError, match="outside all registered team_roots"):
+        coord_mcp.dispatch_tool(
+            "coord_read_pointer",
+            {"artifact_path": "~/githubrepositories/unregistered/references/cross-orchestrator-requests/u.md", "expected_sha256": unreg_sha},
+            beta_repo,
+            cfg,
+        )
+
+    # Wrong from_team is refused
+    with pytest.raises(ToolError, match="does not match registered root"):
+        coord_mcp.dispatch_tool(
+            "coord_read_pointer",
+            {"artifact_path": "~/githubrepositories/alpha/references/cross-orchestrator-requests/a.md", "expected_sha256": alpha_sha, "from_team": "beta"},
+            beta_repo,
+            cfg,
+        )
+
+    # Matching claimed msg_id origin succeeds
+    res = coord_mcp.dispatch_tool(
+        "coord_read_pointer",
+        {"artifact_path": "~/githubrepositories/alpha/references/cross-orchestrator-requests/a.md", "expected_sha256": alpha_sha, "msg_id": claimed["id"]},
+        beta_repo,
+        cfg,
+    )
+    assert res["content"] == "from alpha"

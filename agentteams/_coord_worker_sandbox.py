@@ -10,11 +10,18 @@ with :class:`agentteams._sandbox_profiles.ConfinementError` when no OS sandbox i
 
 from __future__ import annotations
 
+import contextlib
+import importlib.util
 import logging
 import os
+import re
 import shutil
 import sys
+import threading
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
 
 from agentteams._sandbox_profiles import ConfinementError, bwrap_argv, seatbelt_profile
 
@@ -57,8 +64,11 @@ __all__ = [
     "WORKER_ENV_NAMES",
     "WORKER_ENV_PREFIXES",
     "build_worker_sandbox_argv",
+    "resolve_allowed_egress_hosts",
     "resolve_hardened_runner",
+    "sandboxed_worker_context",
     "scrub_worker_env",
+    "worker_egress_proxy",
 ]
 
 
@@ -148,7 +158,16 @@ def resolve_hardened_runner(
         codex_bin = shutil.which("codex", path=search_path)
         if not codex_bin:
             return None
-        base = [codex_bin, "exec", "--sandbox", "read-only"]
+        base = [
+            codex_bin,
+            "exec",
+            "--sandbox",
+            "read-only",
+            "-c",
+            "mcp_servers={}",
+            "-c",
+            "mcp_servers.agentteams-coord.enabled=false",
+        ]
         return [*base, prompt] if prompt else base
 
     if preset == "claude":
@@ -315,3 +334,139 @@ def build_worker_sandbox_argv(
         return [*prefix, "--", *inner_argv]
 
     raise ConfinementError(f"unsupported platform {plat!r} for OS-sandboxed message worker; refusing unconfined execution")
+
+
+_DEFAULT_EGRESS_HOSTS: frozenset[str] = frozenset({"api.anthropic.com:443", "api.openai.com:443"})
+_SAFE_HOST_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
+
+
+def resolve_allowed_egress_hosts() -> frozenset[str]:
+    """Return allowed ``host:port`` endpoints for the supervisor-owned Mode 2 egress CONNECT proxy."""
+    hosts = set(_DEFAULT_EGRESS_HOSTS)
+    for var in ("ANTHROPIC_BASE_URL", "OPENAI_BASE_URL"):
+        raw = os.environ.get(var, "").strip()
+        if not raw:
+            continue
+        parsed = urlparse(raw)
+        host = (parsed.hostname or "").strip().lower()
+        if not host or not _SAFE_HOST_RE.fullmatch(host):
+            continue
+        try:
+            port = parsed.port or (80 if parsed.scheme == "http" else 443)
+        except ValueError as exc:
+            _LOG.debug("ignoring unparseable %s URL port: %s", var, exc)
+            continue
+        if 1 <= port <= 65535:
+            hosts.add(f"{host}:{port}")
+    return frozenset(hosts)
+
+
+def _load_egress_proxy_module() -> Any:
+    """Load the shipped allowlisting CONNECT proxy from ``data/vulnscan_tools/egress_proxy.py``."""
+    import agentteams
+
+    path = Path(agentteams.__file__).resolve().parent / "data" / "vulnscan_tools" / "egress_proxy.py"
+    spec = importlib.util.spec_from_file_location("agentteams_coord_worker_egress_proxy", path)
+    if spec is None or spec.loader is None:
+        raise ConfinementError(f"egress proxy unavailable at {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@contextlib.contextmanager
+def worker_egress_proxy(allow: frozenset[str] | None = None) -> Iterator[int]:
+    """Run a supervisor-owned loopback CONNECT proxy allowing only *allow* ``host:port`` targets."""
+    endpoints = allow if allow is not None else resolve_allowed_egress_hosts()
+    if not endpoints:
+        raise ConfinementError("worker egress proxy requires at least one allowed endpoint")
+    mod = _load_egress_proxy_module()
+    handler = type("CoordWorkerAllowHandler", (mod.Handler,), {"allow": endpoints})
+    srv = mod.Server(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+    try:
+        yield int(srv.server_address[1])
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def _loopback_base_url_port() -> int | None:
+    """Return the port when ``ANTHROPIC_BASE_URL`` or ``OPENAI_BASE_URL`` targets a local loopback server."""
+    for var in ("ANTHROPIC_BASE_URL", "OPENAI_BASE_URL"):
+        raw = os.environ.get(var, "").strip()
+        if not raw:
+            continue
+        parsed = urlparse(raw)
+        host = (parsed.hostname or "").strip().lower()
+        if host in ("127.0.0.1", "localhost", "::1"):
+            try:
+                port = parsed.port
+            except ValueError as exc:
+                _LOG.debug("ignoring unparseable %s loopback port: %s", var, exc)
+                continue
+            if port is not None and 1 <= port <= 65535:
+                return int(port)
+    return None
+
+
+@contextlib.contextmanager
+def sandboxed_worker_context(
+    inner_argv: list[str],
+    *,
+    workspace_root: Path,
+    tmp_dir: Path,
+    bus_dir: Path | None = None,
+    keyring_dir: Path | None = None,
+    extra_env: dict[str, str] | None = None,
+    extra_bin_dirs: tuple[str, ...] = EXTRA_BIN_DIRS,
+    platform_override: str | None = None,
+) -> Iterator[tuple[list[str], dict[str, str]]]:
+    """Build OS-sandboxed argv and scrubbed env, pairing Seatbelt ``deny_network`` with a loopback egress proxy."""
+    plat = (platform_override or sys.platform).lower()
+    merged_extra = dict(extra_env or {})
+    if plat == "darwin":
+        local_port = _loopback_base_url_port()
+        if local_port is not None:
+            env = scrub_worker_env(merged_extra, tmp_dir=tmp_dir, extra_bin_dirs=extra_bin_dirs)
+            sandboxed_argv = build_worker_sandbox_argv(
+                inner_argv,
+                workspace_root=workspace_root,
+                tmp_dir=tmp_dir,
+                bus_dir=bus_dir,
+                keyring_dir=keyring_dir,
+                deny_network=True,
+                allow_loopback_port=local_port,
+                platform_override=platform_override,
+            )
+            yield sandboxed_argv, env
+            return
+        with worker_egress_proxy() as egress_port:
+            proxy_url = f"http://127.0.0.1:{egress_port}"
+            merged_extra["HTTPS_PROXY"] = proxy_url
+            merged_extra["https_proxy"] = proxy_url
+            env = scrub_worker_env(merged_extra, tmp_dir=tmp_dir, extra_bin_dirs=extra_bin_dirs)
+            sandboxed_argv = build_worker_sandbox_argv(
+                inner_argv,
+                workspace_root=workspace_root,
+                tmp_dir=tmp_dir,
+                bus_dir=bus_dir,
+                keyring_dir=keyring_dir,
+                deny_network=True,
+                allow_loopback_port=egress_port,
+                platform_override=platform_override,
+            )
+            yield sandboxed_argv, env
+        return
+
+    env = scrub_worker_env(merged_extra, tmp_dir=tmp_dir, extra_bin_dirs=extra_bin_dirs)
+    sandboxed_argv = build_worker_sandbox_argv(
+        inner_argv,
+        workspace_root=workspace_root,
+        tmp_dir=tmp_dir,
+        bus_dir=bus_dir,
+        keyring_dir=keyring_dir,
+        deny_network=False,
+        platform_override=platform_override,
+    )
+    yield sandboxed_argv, env

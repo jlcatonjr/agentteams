@@ -301,6 +301,14 @@ class GooseAdapter(FrameworkAdapter):
         else:
             extensions, allowlists, scoped_stdio = _scoped_builtin_extensions(manifest), None, []
             may_delegate = True
+        if agent_slug == "repo-liaison":
+            # Invariant I-2 (R1): never grant Goose `developer` (write/edit/shell) or `summon` to repo-liaison,
+            # even in legacy mode; grant mode emits read-only `agentteams_readfs`, legacy mode emits `extensions: []`.
+            extensions = [e for e in extensions if e not in ("developer", "summon")]
+            if isinstance(allowlists, dict):
+                allowlists.pop("developer", None)
+                allowlists.pop("summon", None)
+            may_delegate = False
         # Operator MCP servers, agentteams_runner and the coordination server: one source shared with the
         # orchestrator's delegation table (goose_recipe_grants.recipe_extras).
         extras, mcp_notes = _recipe_extras(manifest, agent_slug, _declared_tools(content))
@@ -819,6 +827,9 @@ def _sub_recipe_exclusions(manifest: dict[str, Any], team: frozenset[str]) -> fr
               f"regenerated. Re-run with --overwrite or delete {slug}.yaml to retire it.", file=sys.stderr)
     excluded -= legacy
     excluded.update(_RESERVED_SLUGS)
+    # Invariant I-2 (R1): Goose delegates inherit the orchestrator's extensions (including `developer`), so
+    # exclude `repo-liaison` from orchestrator `sub_recipes` to prevent delegate tool inheritance.
+    excluded.add("repo-liaison")
     backed = _recipe_backed_slugs(manifest)
     if backed is not None:
         for slug in sorted(team - excluded - backed):

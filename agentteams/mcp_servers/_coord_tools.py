@@ -41,7 +41,7 @@ _TOOL_ALLOWED_KEYS: dict[str, frozenset[str]] = {
     "coord_inbox": frozenset({"team", "agent", "include_local", "verify_authority"}),
     "coord_wait": frozenset({"team", "correlation_id", "timeout_seconds", "poll_interval"}),
     "coord_verify_authority": frozenset({"team", "msg_id", "bucket"}),
-    "coord_read_pointer": frozenset({"artifact_path", "expected_sha256"}),
+    "coord_read_pointer": frozenset({"artifact_path", "expected_sha256", "from_team", "msg_id", "team"}),
     "coord_thread_status": frozenset({"team", "correlation_id", "msg_id"}),
     "coord_enqueue": frozenset(
         {
@@ -175,6 +175,9 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                     "properties": {
                         "artifact_path": {"type": "string", "minLength": 3, "maxLength": MAX_POINTER_PATH_CHARS},
                         "expected_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                        "from_team": {"type": "string", "minLength": 1, "maxLength": 121},
+                        "msg_id": {"type": "string", "minLength": 1, "maxLength": 121},
+                        "team": {"type": "string", "minLength": 1, "maxLength": 121},
                     },
                 },
             }
@@ -577,6 +580,61 @@ def _build_thread_status(
     }
 
 
+def _verify_pointer_origin(
+    candidate_abs: str,
+    cfg: Any,
+    *,
+    root: Path | None,
+    infer_team: Any,
+    from_team: str | None = None,
+    msg_id: str | None = None,
+    team_arg: str | None = None,
+) -> None:
+    """Verify pointer artifact origin against registered ``team_roots`` and optional ``from_team`` / ``msg_id``."""
+    from agentteams import _coord_backend
+    from agentteams._coord_team_discovery import validate_team_slug
+
+    team_roots: dict[str, Path] = dict(getattr(cfg, "team_roots", None) or {})
+    expected_team = validate_team_slug(from_team, "from_team") if from_team is not None else None
+    if msg_id is not None:
+        safe_msg_id = _validate_msg_id(msg_id)
+        recv_team = (
+            getattr(cfg, "pinned_team", None)
+            or (validate_team_slug(team_arg, "team") if team_arg is not None else None)
+            or (infer_team(root) if (infer_team is not None and root is not None) else None)
+        )
+        if not recv_team:
+            raise ToolError("receiving team is required when verifying pointer msg_id origin")
+        backend = _coord_backend.get_backend(cfg.bus_dir, recv_team)
+        env = backend.get(safe_msg_id, "cur") or backend.get(safe_msg_id, "new")
+        if env is None:
+            raise ToolError(f"claimed or pending message {safe_msg_id!r} not found for pointer origin verification")
+        env_from = str(env.get("from") or "").strip()
+        if not env_from:
+            raise ToolError(f"message {safe_msg_id!r} has no 'from' team for pointer origin verification")
+        env_from_slug = validate_team_slug(env_from, "from")
+        if expected_team is not None and expected_team != env_from_slug:
+            raise ToolError(f"pointer from_team {expected_team!r} does not match message sender {env_from_slug!r}")
+        expected_team = env_from_slug
+
+    if not team_roots:
+        return
+
+    real_candidate = Path(os.path.realpath(candidate_abs))
+    if expected_team is not None:
+        reg_root = team_roots.get(expected_team)
+        if reg_root is None:
+            raise ToolError(f"sender team {expected_team!r} is not registered in team_roots; refusing pointer")
+        if not real_candidate.is_relative_to(Path(os.path.realpath(reg_root))):
+            raise ToolError(
+                f"pointer artifact path does not match registered root for team {expected_team!r}; refusing"
+            )
+        return
+
+    if not any(real_candidate.is_relative_to(Path(os.path.realpath(r))) for r in team_roots.values()):
+        raise ToolError("pointer artifact is outside all registered team_roots; refusing")
+
+
 def _read_peer_pointer_impl(
     artifact_path: Any,
     expected_sha256: Any,
@@ -586,6 +644,9 @@ def _read_peer_pointer_impl(
     read_fd_bounded: Any,
     root: Path | None = None,
     infer_team: Any = None,
+    from_team: Any = None,
+    msg_id: Any = None,
+    team: Any = None,
 ) -> dict[str, Any]:
     import hashlib
 
@@ -616,6 +677,16 @@ def _read_peer_pointer_impl(
         rel_posix.startswith(prefix) for rel_posix in candidates_posix for prefix in ALLOWED_POINTER_SUBDIRS
     ):
         raise ToolError("pointer path is outside allowlisted handoff subdirectories; refusing")
+
+    _verify_pointer_origin(
+        candidate_abs,
+        cfg,
+        root=root,
+        infer_team=infer_team,
+        from_team=from_team,
+        msg_id=msg_id,
+        team_arg=team,
+    )
 
     dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
     leaf_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)

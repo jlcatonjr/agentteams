@@ -429,26 +429,29 @@ def _run_worker(
 
     with tempfile.TemporaryDirectory(prefix="agentteams-worker-") as tmp_str:
         tmp_dir = Path(tmp_str)
-        env = _coord_worker_sandbox.scrub_worker_env(tmp_dir=tmp_dir, extra_bin_dirs=_EXTRA_BIN_DIRS)
-        sandboxed_argv = _coord_worker_sandbox.build_worker_sandbox_argv(
-            argv, workspace_root=Path(cwd), tmp_dir=tmp_dir, bus_dir=bus_dir
-        )
-        with tempfile.TemporaryFile() as data, tempfile.TemporaryFile() as out:
-            data.write(json.dumps(message).encode("utf-8"))
-            data.seek(0)
-            proc = subprocess.Popen(sandboxed_argv, cwd=cwd, env=env, stdin=data, stdout=out, start_new_session=True,
-                                    pass_fds=locks)  # if the supervisor is killed, the worker still counts as running
-            try:
-                code = _wait(proc)
-            finally:
-                on_term = signal.signal(signal.SIGTERM, signal.SIG_IGN)  # nothing may cut this clean-up short
-                for sig in (signal.SIGTERM, signal.SIGKILL):  # itself unless it ended, and anything it left behind
-                    _signal_group(proc.pid, sig)
-                    with contextlib.suppress(subprocess.TimeoutExpired):
-                        proc.wait(timeout=_TERMINATE_GRACE_SECONDS)
-                signal.signal(signal.SIGTERM, on_term)
-            out.seek(0)
-            answer = out.read(4 * _MAX_ANSWER_CHARS).decode("utf-8", errors="replace").strip()
+        with _coord_worker_sandbox.sandboxed_worker_context(
+            argv,
+            workspace_root=Path(cwd),
+            tmp_dir=tmp_dir,
+            bus_dir=bus_dir,
+            extra_bin_dirs=_EXTRA_BIN_DIRS,
+        ) as (sandboxed_argv, env):
+            with tempfile.TemporaryFile() as data, tempfile.TemporaryFile() as out:
+                data.write(json.dumps(message).encode("utf-8"))
+                data.seek(0)
+                proc = subprocess.Popen(sandboxed_argv, cwd=cwd, env=env, stdin=data, stdout=out, start_new_session=True,
+                                        pass_fds=locks)  # if the supervisor is killed, the worker still counts as running
+                try:
+                    code = _wait(proc)
+                finally:
+                    on_term = signal.signal(signal.SIGTERM, signal.SIG_IGN)  # nothing may cut this clean-up short
+                    for sig in (signal.SIGTERM, signal.SIGKILL):  # itself unless it ended, and anything it left behind
+                        _signal_group(proc.pid, sig)
+                        with contextlib.suppress(subprocess.TimeoutExpired):
+                            proc.wait(timeout=_TERMINATE_GRACE_SECONDS)
+                    signal.signal(signal.SIGTERM, on_term)
+                out.seek(0)
+                answer = out.read(4 * _MAX_ANSWER_CHARS).decode("utf-8", errors="replace").strip()
     while coord._OPSEC_ABS_HOME_RE.search(answer):  # the bus refuses a message that names a home directory
         answer = coord._OPSEC_ABS_HOME_RE.sub("~/", answer)
     if code is None:
