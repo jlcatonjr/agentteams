@@ -43,8 +43,10 @@ def _make_signed_envelope(
     pq_avail = _coord_keyring.pq_crypto_available()
     pq_ok = pq_avail[0] if isinstance(pq_avail, tuple) else bool(pq_avail)
     if pq_ok:
-        _coord_keyring.generate_team_keys(kdir, sender)
-        _coord_keyring.generate_team_keys(kdir, recipient)
+        if not (kdir / sender / "keymeta-x25519-mlkem768.json").exists():
+            _coord_keyring.generate_team_keys(kdir, sender)
+        if not (kdir / recipient / "keymeta-x25519-mlkem768.json").exists():
+            _coord_keyring.generate_team_keys(kdir, recipient)
         header = {
             "id": msg_id,
             "ts": "2026-12-20T23:00:00Z",
@@ -55,11 +57,13 @@ def _make_signed_envelope(
             "status": "open",
         }
         enc_block = _coord_crypto.encrypt_payload(
-            {"subject": "SECRET SUBJECT", "body": "SECRET BODY"},
+            json.dumps({"subject": "SECRET SUBJECT", "body": "SECRET BODY"}).encode("utf-8"),
             keyring_dir=kdir,
+            recipient=recipient,
             sender=sender,
-            recipients=[recipient, sender],
             header=header,
+            sign=True,
+            enc_version=3,
         )
         return kdir, {**header, "enc_version": 3, "encryption": enc_block}
 

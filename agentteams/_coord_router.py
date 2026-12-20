@@ -173,7 +173,7 @@ def verify_gate1_crypto_auth(
         str(keyring_dir) if keyring_dir is not None else os.environ.get(_coord_crypto.KEYRING_DIR_ENV)
     )
     try:
-        _coord_crypto.verify_detached_signature(
+        verified = _coord_crypto.verify_detached_signature(
             enc_block, keyring_dir=eff_keyring, sender=sender, header=envelope
         )
     except (OSError, ValueError, FileNotFoundError, RuntimeError) as exc:
@@ -182,6 +182,13 @@ def verify_gate1_crypto_auth(
             "auth_kind": "none",
             "sender": sender,
             "reason": f"ML-DSA-87 verification failed (Gate 1 fail-closed): {exc}",
+        }
+    if not verified:
+        return {
+            "authorized": False,
+            "auth_kind": "none",
+            "sender": sender,
+            "reason": "ML-DSA-87 verification returned falsy (Gate 1 fail-closed)",
         }
 
     return {
