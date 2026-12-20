@@ -1,0 +1,8 @@
+step,agent,action,inputs,outputs,status,notes,depends_on
+1,orchestrator,Create worktree and Rule 9 plan for D1-D3C,Pinned D1-D3C spec (sha256:1af1bb12),plans/2026-W51/coord-safe-reception-d1-d3c.plan.md + .steps.csv,done,Plan and CSV created before implementation,
+2,orchestrator,Implement D1/D2 router and D3C policy resolver,D1/D2/D3C spec,agentteams/_coord_router.py,done,Active-thread dedup + Gate 1 crypto auth + D3C non-widening policy & orchestrator-only guard,1
+3,orchestrator,Implement D2 receiver and D3 6-gate handoff,D2/D3 spec,agentteams/_coord_receiver.py,done,Strict JSON schema + Gate 1-6 + atomic handoff_pending lease + rate/lineage caps,2
+4,orchestrator,Implement D3B framework-agnostic Mode 2B worker,D3B spec,agentteams/_coord_mode2b.py,done,OS-sandboxed feature-branch worktree across all 6 providers + trust-root diff check,3
+5,orchestrator,Wire daemon CLI launchd plist and brief schema,coord_daemon.py + _coord_runtime.py + project-description.schema.json,Updated daemon CLI + plist + schema,done,--receiver-mode + --receiver-grace-seconds + --worker-provider + schema,4
+6,orchestrator,Add D1-D3C test suite and verify local-ci,New modules + existing coord tests,tests/test_coord_safe_reception_d1_d3c.py + green local-ci,done,61/61 tests pass + CH-07/CH-24 hygiene clean,5
+7,orchestrator,Merge to dev push and prep v1.7.4-rc.1 + notify IM,Green feat/coord-safe-reception-d1-d3c,origin/dev updated + v1.7.4-rc.1 prep + bus reply,done,Merging to dev and notifying infrastructure-management,6

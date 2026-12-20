@@ -827,6 +827,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--stale-check-interval", type=float, default=_coord_stale_watchdog.DEFAULT_STALE_SWEEP_INTERVAL_SECONDS,
                     help="Interval in seconds between stale-session sweeps (default 300s / 5 minutes)")
     ap.add_argument("--emit-launchd-plist", action="store_true", help="Print user-level launchd plist and exit")
+    ap.add_argument("--receiver-mode", choices=("off", "readonly-only", "operator-gated-handoff"), default="readonly-only",
+                    help="D2/D3 safe-reception mode (default: readonly-only; operator-gated-handoff requires all 6 deterministic gates)")
+    ap.add_argument("--receiver-grace-seconds", type=float, default=10.0,
+                    help="Grace window in seconds before D2 receiver intake runs when no active listener claims a message (default: 10.0)")
+    ap.add_argument("--worker-provider", choices=("auto", "claude", "codex", "goose", "grok", "copilot", "wasm"), default="auto",
+                    help="D3B framework-agnostic OS-sandboxed Mode 2B worker provider (default: auto)")
     ap.add_argument("--encryption-mode", default=None, help="Encryption mode (off|optional|required; default AGENTTEAMS_COORD_ENCRYPTION or off)")
     args = ap.parse_args(argv)
 
@@ -840,6 +846,7 @@ def main(argv: list[str] | None = None) -> int:
                 idle_wakeup=args.idle_wakeup, fallback_runner=args.fallback_runner or "claude",
                 auto_spawn_runner=args.auto_spawn_runner,
                 stale_watchdog=args.stale_watchdog, stale_triage=args.stale_triage,
+                receiver_mode=args.receiver_mode, worker_provider=args.worker_provider,
                 execute=args.execute or True, validate_interpreter=True,
             )
         )
