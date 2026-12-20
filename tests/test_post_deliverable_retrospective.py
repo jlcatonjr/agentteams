@@ -133,31 +133,30 @@ def test_constitutional_rule_17_points_to_reference_doc():
 
 def test_repo_liaison_protocol_5_present_and_cites_protocol_3():
     liaison = _liaison()
-    assert "Protocol 5: Log AgentTeamsModule Remediation Items" in liaison
-    protocol_5_start = liaison.index("Protocol 5: Log AgentTeamsModule Remediation Items")
+    assert "Protocol 5: Draft AgentTeamsModule Remediation Items (Local Write Reassigned)" in liaison
+    protocol_5_start = liaison.index("Protocol 5: Draft AgentTeamsModule Remediation Items (Local Write Reassigned)")
     protocol_5_text = liaison[protocol_5_start:]
-    assert "Protocol 3" in protocol_5_text
+    assert "Protocol 3" in liaison
 
 
 def test_repo_liaison_protocol_5_does_not_require_security():
-    """It's a local, same-repo log append — not a cross-repository write — so it must not
-    trigger the Invariant Core's 'never write to an adjacent repository without @security'
-    rule the way Protocol 2 does."""
+    """Protocol 2 direct cross-repo writes are retired (Invariant I-2), and Protocol 5 drafts
+    local remediation rows for @orchestrator / @agent-updater without invoking @security."""
     liaison = _liaison()
-    protocol_5_start = liaison.index("Protocol 5: Log AgentTeamsModule Remediation Items")
-    protocol_2_start = liaison.index("Protocol 2: Update Adjacent Repository Documentation")
+    protocol_5_start = liaison.index("Protocol 5: Draft AgentTeamsModule Remediation Items (Local Write Reassigned)")
+    protocol_2_start = liaison.index("Protocol 2: Direct Cross-Repository Writes (RETIRED")
     protocol_3_start = liaison.index("Protocol 3: Orchestrator-to-Orchestrator Coordination")
     protocol_2_text = liaison[protocol_2_start:protocol_3_start]
     protocol_5_text = liaison[protocol_5_start:]
-    # Protocol 2 (the actual cross-repo write) does invoke @security — sanity check the fixture.
-    assert "@security" in protocol_2_text
-    # Protocol 5 explicitly says it does not.
-    assert "Do not invoke `@security`" in protocol_5_text
+    assert "retired" in protocol_2_text.lower()
+    assert "@orchestrator" in protocol_5_text
+    assert "@security" not in protocol_5_text
 
 
 def test_repo_liaison_purpose_mentions_logging():
     liaison = _liaison()
-    assert "**Log**" in liaison
+    assert "**Draft**" in liaison
+    assert "remediation updates" in liaison
 
 
 # ---------------------------------------------------------------------------

@@ -51,7 +51,7 @@ The handoff-only control-flow backbone (agents-list edges omitted):
 | `primary-producer` | domain | No | read, edit, search |
 | `quality-auditor` | domain | No | read, search |
 | `reference-manager` | domain | No | read, edit, search, retrieval |
-| `repo-liaison` | governance | No | read, edit, search, execute, agent |
+| `repo-liaison` | governance | No | read, search |
 | `security` | governance | No | read, search |
 | `sugarscape-expert` | workstream_expert | No | read, search, agent |
 | `team-builder` | governance | Yes | read, edit, search, execute, todo |
@@ -695,10 +695,7 @@ digraph "ProjectRepositories Agent Team" {
       "user_invokable": false,
       "tools": [
         "read",
-        "edit",
-        "search",
-        "execute",
-        "agent"
+        "search"
       ]
     },
     "security": {
