@@ -10,7 +10,10 @@ Uses only public APIs from pinned ``cryptography==50.0.2`` (OpenSSL 4.0.3):
   the canonical header (including ``id`` and ``directive_id``) together with ``ciphertext_sha256``
   to prevent ``directive_id`` replay across encrypted envelopes.
 - Keyring isolation: private keys live in ``0o700`` directories with ``0o600`` file modes
-  outside any git repository (default ``~/.config/agentteams/keys/<team>/``).
+  outside any git repository (default ``~/.config/agentteams/keys/<team>/``). A pinned
+  ``--team <slug>`` ``agentteams-coord`` MCP server only ever opens ``keys/<team>/*.priv.key``
+  (for private/signing keys) and ``keys/<peer>/*.pub.key`` (for public keys), never flat
+  operator keys or other teams' private keys.
 - Constitutional C-4: every decryption path returns an explicit Tier-6 inert-data notice.
 """
 
@@ -26,12 +29,36 @@ import os
 from pathlib import Path
 from typing import Any
 
+from agentteams._coord_keyring import (  # noqa: F401 - re-export keyring primitives
+    DEFAULT_KEYRING_DIR,
+    KEM_ALGS,
+    KEYRING_DIR_ENV,
+    _assert_pinned_team,
+    _ensure_team_key_dir,
+    _load_recipient_private,
+    _load_recipient_public,
+    _load_signing_private,
+    _load_signing_public,
+    _read_key_bytes,
+    _write_key_file,
+    assert_keyring_outside_git,
+    generate_team_keys,
+    inspect_team_keys,
+    pq_crypto_available,
+    provision_keyring,
+    resolve_keyring_dir,
+)
 from agentteams.atomicio import read_regular_nofollow
 
 _LOG = logging.getLogger(__name__)
 
-#: Default keyring root outside all repository git trees.
-DEFAULT_KEYRING_DIR: Path = Path.home() / ".config" / "agentteams" / "keys"
+
+def _require_pq_crypto() -> None:
+    ok, detail = pq_crypto_available()
+    if not ok:
+        raise RuntimeError(
+            f"Vetted PQ cryptography (cryptography==50.0.2 with OpenSSL PQ-HPKE/ML-DSA-87) is unavailable: {detail}"
+        )
 
 #: Allowed encryption enforcement modes.
 ENCRYPTION_MODES: tuple[str, ...] = ("off", "optional", "required")
@@ -39,11 +66,8 @@ ENCRYPTION_MODES: tuple[str, ...] = ("off", "optional", "required")
 #: Environment variable selecting the default coordination encryption mode.
 ENCRYPTION_MODE_ENV: str = "AGENTTEAMS_COORD_ENCRYPTION"
 
-#: Environment variable overriding the keyring directory for CLI/MCP encryption.
-KEYRING_DIR_ENV: str = "AGENTTEAMS_COORD_KEYRING_DIR"
-
-#: Allowed post-quantum KEM identifiers.
-KEM_ALGS: tuple[str, ...] = ("x25519-mlkem768", "ml-kem-1024")
+#: Environment variable permitting decryption on an unpinned ``--multi-team`` MCP server.
+ALLOW_MULTI_TEAM_DECRYPT_ENV: str = "AGENTTEAMS_COORD_ALLOW_MULTI_TEAM_DECRYPT"
 
 #: Allowed RFC 9180 AEAD identifiers.
 AEAD_ALGS: tuple[str, ...] = ("aes-256-gcm", "chacha20-poly1305")
@@ -55,6 +79,7 @@ C4_DECRYPTED_NOTICE: str = (
 )
 
 _ENC_VERSION = 1
+_DEFAULT_ENC_VERSION = 3
 _SIG_DOMAIN = b"agentteams-coord-sig-v1\n"
 _HEADER_FIELDS: tuple[str, ...] = (
     "enc_version",
@@ -75,6 +100,14 @@ _HEADER_FIELDS_V2: tuple[str, ...] = (
     "message_type",
     "priority",
     "expires_at",
+)
+_HEADER_FIELDS_V3: tuple[str, ...] = (
+    *_HEADER_FIELDS_V2,
+    "to_agent",
+    "from_agent",
+    "to_instance",
+    "from_instance",
+    "artifacts",
 )
 
 
@@ -102,7 +135,7 @@ def normalize_encryption_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     if aead not in AEAD_ALGS:
         raise ValueError(f"Invalid AEAD {aead!r}; expected one of: {', '.join(AEAD_ALGS)}")
     keyring_raw = str(raw.get("keyring_dir") or "~/.config/agentteams/keys").strip()
-    return {
+    out: dict[str, Any] = {
         "mode": mode,
         "encrypt_bus": bool(raw.get("encrypt_bus", False)),
         "encrypt_events": bool(raw.get("encrypt_events", False)),
@@ -111,6 +144,12 @@ def normalize_encryption_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
         "aead": aead,
         "keyring_dir": keyring_raw,
     }
+    raw_pinned = raw.get("pinned_team")
+    if raw_pinned is not None and str(raw_pinned).strip():
+        from agentteams import coord
+
+        out["pinned_team"] = coord._validate_slug(str(raw_pinned), "pinned_team")
+    return out
 
 
 def resolve_encryption_mode(
@@ -128,9 +167,25 @@ def resolve_encryption_mode(
 def encryption_config_for_mode(
     mode: str | None = None, *, encrypt_bus: bool = False, encrypt_events: bool = False,
     encrypt_handoff_body: bool = False, keyring_dir: Path | str | None = None,
-    environ: Mapping[str, str] | None = None,
+    environ: Mapping[str, str] | None = None, pinned_team: str | None = None,
 ) -> dict[str, Any] | None:
-    """Return a normalized encryption config dict for *mode*, or ``None`` when mode is ``"off"``."""
+    """Return a normalized encryption config dict for *mode*, or ``None`` when mode is ``"off"``.
+
+    Args:
+        mode: Explicit mode or ``None`` to read ``AGENTTEAMS_COORD_ENCRYPTION``.
+        encrypt_bus: Enable Maildir/bus.db envelope encryption.
+        encrypt_events: Enable ``.events.jsonl`` event summary encryption.
+        encrypt_handoff_body: Enable bilateral handoff body encryption.
+        keyring_dir: Optional keyring root override.
+        environ: Optional environment mapping.
+        pinned_team: Optional server-pinned team slug enforced on private key access.
+
+    Returns:
+        Normalized configuration dict, or ``None`` when resolved mode is ``"off"``.
+
+    Raises:
+        ValueError: If *mode* or *pinned_team* is invalid.
+    """
     resolved_mode = resolve_encryption_mode(mode, environ=environ)
     if resolved_mode == "off":
         return None
@@ -142,6 +197,8 @@ def encryption_config_for_mode(
     }
     if kr is not None:
         cfg["keyring_dir"] = str(kr)
+    if pinned_team is not None and str(pinned_team).strip():
+        cfg["pinned_team"] = str(pinned_team).strip()
     return normalize_encryption_config(cfg)
 
 
@@ -163,7 +220,8 @@ def maybe_encrypt_envelope(
     try:
         return encrypt_payload(
             secret_bytes, keyring_dir=cfg["keyring_dir"], recipient=recipient, header=envelope,
-            kem=cfg["kem"], aead=cfg["aead"], sender=sender, sign=(cfg["mode"] == "required"), enc_version=enc_version,
+            kem=cfg["kem"], aead=cfg["aead"], sender=sender, sign=(cfg["mode"] == "required"),
+            enc_version=enc_version, pinned_team=cfg.get("pinned_team"),
         )
     except (FileNotFoundError, RuntimeError) as exc:
         if cfg["mode"] == "required":
@@ -174,265 +232,32 @@ def maybe_encrypt_envelope(
 
 def decrypt_claimed_if_needed(
     envelope: dict[str, Any], *, team: str, mode: str, environ: Mapping[str, str] | None = None,
+    pinned_team: str | None = None,
 ) -> dict[str, Any]:
-    """Decrypt a claimed bus envelope when required or when encrypted under a non-off *mode*."""
+    """Decrypt a claimed bus envelope when required or when encrypted under a non-off *mode*.
+
+    Args:
+        envelope: Claimed envelope dict.
+        team: Viewer/consumer team slug.
+        mode: Resolved encryption mode (``"off"``, ``"optional"``, or ``"required"``).
+        environ: Optional environment mapping for ``AGENTTEAMS_COORD_KEYRING_DIR``.
+        pinned_team: Optional server-pinned team slug enforced on private key access.
+
+    Returns:
+        Decrypted copy of *envelope* with C-4 metadata, or *envelope* unchanged when decryption does not apply.
+
+    Raises:
+        ValueError, FileNotFoundError, RuntimeError: Propagated from :func:`agentteams._coord_bus.decrypt_envelope`.
+    """
     if mode == "required" or (mode != "off" and isinstance(envelope.get("encryption"), dict)):
         from agentteams import _coord_bus
 
         env = os.environ if environ is None else environ
         return _coord_bus.decrypt_envelope(
             envelope, keyring_dir=resolve_keyring_dir(env.get(KEYRING_DIR_ENV)), team=team, mode=mode,
+            pinned_team=pinned_team,
         )
     return envelope
-
-
-def resolve_keyring_dir(keyring_dir: Path | str | None) -> Path:
-    """Expand *keyring_dir* (defaulting to :data:`DEFAULT_KEYRING_DIR`).
-
-    Args:
-        keyring_dir: Path, string with optional ``~/``, or ``None``.
-
-    Returns:
-        Expanded :class:`pathlib.Path`.
-
-    Raises:
-        Nothing.
-    """
-    if keyring_dir is None:
-        return DEFAULT_KEYRING_DIR
-    return Path(str(keyring_dir)).expanduser()
-
-
-def assert_keyring_outside_git(keyring_dir: Path) -> None:
-    """Refuse keyring paths located inside any git working tree.
-
-    Args:
-        keyring_dir: Candidate keyring root directory.
-
-    Returns:
-        None.
-
-    Raises:
-        ValueError: If *keyring_dir* or any ancestor contains a ``.git`` entry.
-    """
-    resolved = keyring_dir.expanduser().resolve()
-    for parent in (resolved, *resolved.parents):
-        if (parent / ".git").exists():
-            raise ValueError(
-                f"Keyring directory {keyring_dir} must not live inside a git repository (found .git at {parent})."
-            )
-
-
-def pq_crypto_available() -> tuple[bool, str]:
-    """Return ``(True, version)`` when vetted PQ-HPKE + ML-DSA-87 support is available, else ``(False, reason)``.
-
-    Args:
-        None.
-
-    Returns:
-        Tuple of ``(available, detail)``.
-
-    Raises:
-        Nothing.
-    """
-    try:
-        import cryptography
-        from cryptography.exceptions import UnsupportedAlgorithm
-        from cryptography.hazmat.primitives.asymmetric import mldsa, mlkem, x25519
-        from cryptography.hazmat.primitives.hpke import AEAD, KDF, KEM, MLKEM768X25519PrivateKey, Suite
-
-        _ = (AEAD.AES_256_GCM, KDF.HKDF_SHA256, KEM.MLKEM768_X25519, KEM.MLKEM1024, Suite)
-        _ = (MLKEM768X25519PrivateKey, mlkem.MLKEM768PrivateKey, mlkem.MLKEM1024PrivateKey, mldsa.MLDSA87PrivateKey, x25519.X25519PrivateKey)
-    except (ImportError, AttributeError, OSError) as exc:
-        return False, str(exc)
-    try:
-        # Lightweight backend capability probe
-        mlkem.MLKEM768PrivateKey.generate()
-        return True, getattr(cryptography, "__version__", "unknown")
-    except (UnsupportedAlgorithm, RuntimeError, OSError) as exc:
-        return False, str(exc)
-
-
-def _require_pq_crypto() -> None:
-    ok, detail = pq_crypto_available()
-    if not ok:
-        raise RuntimeError(
-            f"Vetted PQ cryptography (cryptography==50.0.2 with OpenSSL PQ-HPKE/ML-DSA-87) is unavailable: {detail}"
-        )
-
-
-def _write_key_file(path: Path, data: bytes, *, mode: int) -> None:
-    """Write a key file with explicit permissions and ``O_NOFOLLOW`` protection."""
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(str(path), flags, mode)
-    try:
-        os.write(fd, data)
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-    os.chmod(path, mode)
-
-
-def _ensure_team_key_dir(keyring_dir: Path, team: str) -> Path:
-    from agentteams import coord
-
-    clean_team = coord._validate_slug(team, "team")
-    root = resolve_keyring_dir(keyring_dir)
-    assert_keyring_outside_git(root)
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    os.chmod(root, 0o700)
-    team_dir = root / clean_team
-    team_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    os.chmod(team_dir, 0o700)
-    return team_dir
-
-
-def generate_team_keys(
-    keyring_dir: Path | str,
-    team: str,
-    *,
-    kem: str = "x25519-mlkem768",
-    overwrite: bool = False,
-) -> dict[str, Any]:
-    """Generate ``0o600`` PQ-HPKE KEM and FIPS 204 ``ML-DSA-87`` signing keys for *team*.
-
-    Args:
-        keyring_dir: Keyring root directory (must be outside any git repo).
-        team: Team slug.
-        kem: ``"x25519-mlkem768"`` or ``"ml-kem-1024"``.
-        overwrite: Replace existing keys when True.
-
-    Returns:
-        Key metadata dict (``team``, ``kem``, ``kid``, ``sig_alg``, ``sig_kid``, ``key_dir``).
-
-    Raises:
-        ValueError: If *kem* or *team* is invalid or *keyring_dir* is inside a git repo.
-        FileExistsError: If keys already exist and *overwrite* is False.
-        RuntimeError: If PQ cryptography is unavailable.
-    """
-    _require_pq_crypto()
-    if kem not in KEM_ALGS:
-        raise ValueError(f"Unsupported KEM {kem!r}; expected one of: {', '.join(KEM_ALGS)}")
-
-    from cryptography.hazmat.primitives import serialization
-    from cryptography.hazmat.primitives.asymmetric import mldsa, mlkem, x25519
-
-    team_dir = _ensure_team_key_dir(resolve_keyring_dir(keyring_dir), team)
-    meta_path = team_dir / f"keymeta-{kem}.json"
-    if meta_path.exists() and not overwrite:
-        raise FileExistsError(f"Keys for {team!r} ({kem}) already exist at {team_dir}")
-
-    raw_enc = serialization.Encoding.Raw
-    raw_priv = serialization.PrivateFormat.Raw
-    raw_pub = serialization.PublicFormat.Raw
-    no_enc = serialization.NoEncryption()
-
-    pub_hash = hashlib.sha256()
-    if kem == "x25519-mlkem768":
-        km = mlkem.MLKEM768PrivateKey.generate()
-        kx = x25519.X25519PrivateKey.generate()
-        km_pub = km.public_key().public_bytes_raw()
-        kx_pub = kx.public_key().public_bytes(raw_enc, raw_pub)
-        _write_key_file(team_dir / "kem-mlkem768.priv.key", km.private_bytes_raw(), mode=0o600)
-        _write_key_file(team_dir / "kem-mlkem768.pub.key", km_pub, mode=0o644)
-        _write_key_file(team_dir / "kem-x25519.priv.key", kx.private_bytes(raw_enc, raw_priv, no_enc), mode=0o600)
-        _write_key_file(team_dir / "kem-x25519.pub.key", kx_pub, mode=0o644)
-        pub_hash.update(km_pub)
-        pub_hash.update(kx_pub)
-    else:
-        k1 = mlkem.MLKEM1024PrivateKey.generate()
-        k1_pub = k1.public_key().public_bytes_raw()
-        _write_key_file(team_dir / "kem-mlkem1024.priv.key", k1.private_bytes_raw(), mode=0o600)
-        _write_key_file(team_dir / "kem-mlkem1024.pub.key", k1_pub, mode=0o644)
-        pub_hash.update(k1_pub)
-
-    sig_priv_path = team_dir / "sig-mldsa87.priv.key"
-    sig_pub_path = team_dir / "sig-mldsa87.pub.key"
-    if overwrite or not sig_priv_path.is_file():
-        sig_key = mldsa.MLDSA87PrivateKey.generate()
-        sig_pub_bytes = sig_key.public_key().public_bytes_raw()
-        _write_key_file(sig_priv_path, sig_key.private_bytes_raw(), mode=0o600)
-        _write_key_file(sig_pub_path, sig_pub_bytes, mode=0o644)
-    else:
-        sig_pub_bytes = read_regular_nofollow(sig_pub_path, max_bytes=65536)
-
-    kid = pub_hash.hexdigest()[:16]
-    sig_kid = hashlib.sha256(sig_pub_bytes).hexdigest()[:16]
-    meta = {
-        "team": team,
-        "kem": kem,
-        "kid": kid,
-        "sig_alg": "ml-dsa-87",
-        "sig_kid": sig_kid,
-        "created_at": _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
-    }
-    _write_key_file(meta_path, (json.dumps(meta, indent=2) + "\n").encode("utf-8"), mode=0o644)
-    return {**meta, "key_dir": str(team_dir)}
-
-
-def _read_key_bytes(path: Path) -> bytes:
-    if not path.is_file():
-        raise FileNotFoundError(f"Key file not found: {path}")
-    return read_regular_nofollow(path, max_bytes=131_072)
-
-
-def _load_recipient_public(keyring_dir: Path, team: str, *, kem: str) -> tuple[Any, str]:
-    from cryptography.hazmat.primitives.asymmetric import mlkem, x25519
-    from cryptography.hazmat.primitives.hpke import MLKEM768X25519PublicKey
-
-    from agentteams import coord
-
-    clean_team = coord._validate_slug(team, "team")
-    team_dir = resolve_keyring_dir(keyring_dir) / clean_team
-    pub_hash = hashlib.sha256()
-    if kem == "x25519-mlkem768":
-        km_bytes = _read_key_bytes(team_dir / "kem-mlkem768.pub.key")
-        kx_bytes = _read_key_bytes(team_dir / "kem-x25519.pub.key")
-        pub_hash.update(km_bytes)
-        pub_hash.update(kx_bytes)
-        km_pub = mlkem.MLKEM768PublicKey.from_public_bytes(km_bytes)
-        kx_pub = x25519.X25519PublicKey.from_public_bytes(kx_bytes)
-        return MLKEM768X25519PublicKey(km_pub, kx_pub), pub_hash.hexdigest()[:16]
-    k1_bytes = _read_key_bytes(team_dir / "kem-mlkem1024.pub.key")
-    pub_hash.update(k1_bytes)
-    return mlkem.MLKEM1024PublicKey.from_public_bytes(k1_bytes), pub_hash.hexdigest()[:16]
-
-
-def _load_recipient_private(keyring_dir: Path, team: str, *, kem: str) -> Any:
-    from cryptography.hazmat.primitives.asymmetric import mlkem, x25519
-    from cryptography.hazmat.primitives.hpke import MLKEM768X25519PrivateKey
-
-    from agentteams import coord
-
-    clean_team = coord._validate_slug(team, "team")
-    team_dir = resolve_keyring_dir(keyring_dir) / clean_team
-    if kem == "x25519-mlkem768":
-        km_priv = mlkem.MLKEM768PrivateKey.from_seed_bytes(_read_key_bytes(team_dir / "kem-mlkem768.priv.key"))
-        kx_priv = x25519.X25519PrivateKey.from_private_bytes(_read_key_bytes(team_dir / "kem-x25519.priv.key"))
-        return MLKEM768X25519PrivateKey(km_priv, kx_priv)
-    return mlkem.MLKEM1024PrivateKey.from_seed_bytes(_read_key_bytes(team_dir / "kem-mlkem1024.priv.key"))
-
-
-def _load_signing_private(keyring_dir: Path, team: str) -> tuple[Any, str]:
-    from cryptography.hazmat.primitives.asymmetric import mldsa
-
-    from agentteams import coord
-
-    clean_team = coord._validate_slug(team, "team")
-    team_dir = resolve_keyring_dir(keyring_dir) / clean_team
-    priv = mldsa.MLDSA87PrivateKey.from_seed_bytes(_read_key_bytes(team_dir / "sig-mldsa87.priv.key"))
-    pub_bytes = _read_key_bytes(team_dir / "sig-mldsa87.pub.key")
-    return priv, hashlib.sha256(pub_bytes).hexdigest()[:16]
-
-
-def _load_signing_public(keyring_dir: Path, team: str) -> Any:
-    from cryptography.hazmat.primitives.asymmetric import mldsa
-
-    from agentteams import coord
-
-    clean_team = coord._validate_slug(team, "team")
-    team_dir = resolve_keyring_dir(keyring_dir) / clean_team
-    return mldsa.MLDSA87PublicKey.from_public_bytes(_read_key_bytes(team_dir / "sig-mldsa87.pub.key"))
 
 
 def _build_suite(kem: str, aead: str) -> Any:
@@ -454,17 +279,62 @@ def _build_suite(kem: str, aead: str) -> Any:
     return Suite(kem_enum, kdf_enum, aead_map[aead])
 
 
+def _build_aead_cipher(aead: str, key: bytes) -> Any:
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM, ChaCha20Poly1305
+
+    if aead == "aes-256-gcm":
+        return AESGCM(key)
+    if aead == "chacha20-poly1305":
+        return ChaCha20Poly1305(key)
+    raise ValueError(f"Unsupported AEAD {aead!r}")
+
+
+def _parse_enc_version(enc_block: dict[str, Any]) -> int:
+    """Validate and return ``enc_version`` from *enc_block*, refusing bool/str/0 coercion."""
+    raw = enc_block.get("enc_version")
+    if raw is None:
+        return _ENC_VERSION
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw not in (1, 2, 3):
+        raise ValueError(f"Unsupported enc_version {raw!r}; expected 1, 2, or 3")
+    return raw
+
+
 def canonical_header_bytes(header: dict[str, Any]) -> bytes:
     """Serialize canonical routing header fields for RFC 9180 §8.1 ``info`` and signature binding.
 
     ``enc_version == 1`` binds :data:`_HEADER_FIELDS` (strict v1 backward compatibility);
-    ``enc_version >= 2`` binds :data:`_HEADER_FIELDS_V2` including Envelope v2 routing fields.
+    ``enc_version == 2`` binds :data:`_HEADER_FIELDS_V2` including Envelope v2 routing fields;
+    ``enc_version >= 3`` binds :data:`_HEADER_FIELDS_V3` including agent/instance addressing and ``artifacts``.
+
+    Args:
+        header: Envelope or handoff routing header mapping.
+
+    Returns:
+        Canonical compact UTF-8 JSON bytes sorted by key.
+
+    Raises:
+        ValueError, TypeError: If ``enc_version`` is invalid or ``artifacts`` is not JSON-serializable.
     """
-    enc_ver = int(header.get("enc_version") or _ENC_VERSION)
-    fields = _HEADER_FIELDS_V2 if enc_ver >= 2 else _HEADER_FIELDS
-    canonical: dict[str, Any] = {
-        field: str(header.get(field) if header.get(field) is not None else "") for field in fields
-    }
+    raw_ver = header.get("enc_version")
+    if raw_ver is None:
+        enc_ver = _ENC_VERSION
+    elif isinstance(raw_ver, bool) or not isinstance(raw_ver, int) or raw_ver < 1:
+        raise ValueError(f"Invalid enc_version {raw_ver!r}; expected positive integer")
+    else:
+        enc_ver = raw_ver
+    if enc_ver >= 3:
+        fields = _HEADER_FIELDS_V3
+    elif enc_ver == 2:
+        fields = _HEADER_FIELDS_V2
+    else:
+        fields = _HEADER_FIELDS
+    canonical: dict[str, Any] = {}
+    for field in fields:
+        if field == "artifacts":
+            raw_arts = header.get("artifacts") or []
+            canonical[field] = json.dumps(raw_arts, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        else:
+            canonical[field] = str(header.get(field) if header.get(field) is not None else "")
     canonical["enc_version"] = enc_ver
     return json.dumps(canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
@@ -479,7 +349,8 @@ def encrypt_payload(
     aead: str = "aes-256-gcm",
     sender: str | None = None,
     sign: bool = False,
-    enc_version: int = _ENC_VERSION,
+    enc_version: int = _DEFAULT_ENC_VERSION,
+    pinned_team: str | None = None,
 ) -> dict[str, Any]:
     """Encrypt *plaintext* with RFC 9180 PQ-HPKE, binding *header* via ``info`` and optionally signing with ML-DSA-87.
 
@@ -490,23 +361,25 @@ def encrypt_payload(
         header: Routing header dict (``id``, ``ts``, ``from``, ``to``, ``status``, ``handoff_id``, ``directive_id``).
         kem: ``"x25519-mlkem768"`` or ``"ml-kem-1024"``.
         aead: ``"aes-256-gcm"`` or ``"chacha20-poly1305"``.
-        sender: Sender team slug (required when *sign* is True).
+        sender: Sender team slug (required when *sign* is True; also wrapped in ``v3`` envelopes).
         sign: Attach a detached ``ML-DSA-87`` signature binding *header* + ``ciphertext_sha256``.
-        enc_version: Envelope encryption header version (``1`` for v1 AAD, ``2`` for v2 routing-field AAD).
+        enc_version: Envelope encryption header version (``1``, ``2``, or ``3`` for dual-party CEK + v3 AAD).
+        pinned_team: Optional server-pinned team slug enforced on private signing-key loads.
 
     Returns:
         Serializable encryption metadata dict (``enc_version``, ``alg``, ``kem``, ``aead``,
-        ``kid``, ``ciphertext_b64``, ``ciphertext_sha256``, and optional ``sig_*`` fields).
+        ``kid``, ``ciphertext_b64``, ``ciphertext_sha256``, ``v3`` ``nonce_b64``/``recipients``,
+        and optional ``sig_*`` fields).
 
     Raises:
         RuntimeError: If PQ cryptography is unavailable.
         FileNotFoundError: If required recipient/sender keys are missing.
-        ValueError: If *kem*/*aead* are invalid or *sign* is True without *sender*.
+        ValueError: If *kem*/*aead*/*enc_version* are invalid or *sign* is True without *sender*.
     """
     _require_pq_crypto()
-    ver = int(enc_version)
-    if ver not in (1, 2):
-        raise ValueError(f"Unsupported enc_version {enc_version!r}; expected 1 or 2")
+    if isinstance(enc_version, bool) or not isinstance(enc_version, int) or enc_version not in (1, 2, 3):
+        raise ValueError(f"Unsupported enc_version {enc_version!r}; expected 1, 2, or 3")
+    ver = enc_version
     root = resolve_keyring_dir(keyring_dir)
     pub_key, kid = _load_recipient_public(root, recipient, kem=kem)
     alg = f"{kem}/{aead}"
@@ -514,22 +387,51 @@ def encrypt_payload(
     info = canonical_header_bytes(bound_header)
 
     suite = _build_suite(kem, aead)
-    ciphertext = suite.encrypt(plaintext, pub_key, info=info)
-    ct_sha256 = hashlib.sha256(ciphertext).hexdigest()
+    extra: dict[str, Any] = {}
+    if ver >= 3:
+        from agentteams import coord
 
+        cek = os.urandom(32)
+        nonce = os.urandom(12)
+        ciphertext = _build_aead_cipher(aead, cek).encrypt(nonce, plaintext, info)
+
+        clean_recipient = coord._validate_slug(recipient, "recipient")
+        recipients_map: dict[str, dict[str, str]] = {
+            clean_recipient: {
+                "kid": kid,
+                "enc_cek_b64": base64.b64encode(suite.encrypt(cek, pub_key, info=info)).decode("ascii"),
+            }
+        }
+        if sender and str(sender).strip():
+            clean_sender = coord._validate_slug(str(sender), "sender")
+            if clean_sender != clean_recipient:
+                sender_pub, sender_kid = _load_recipient_public(root, clean_sender, kem=kem)
+                recipients_map[clean_sender] = {
+                    "kid": sender_kid,
+                    "enc_cek_b64": base64.b64encode(suite.encrypt(cek, sender_pub, info=info)).decode("ascii"),
+                }
+        extra = {
+            "nonce_b64": base64.b64encode(nonce).decode("ascii"),
+            "recipients": recipients_map,
+        }
+    else:
+        ciphertext = suite.encrypt(plaintext, pub_key, info=info)
+
+    ct_sha256 = hashlib.sha256(ciphertext).hexdigest()
     result: dict[str, Any] = {
         "enc_version": ver,
         "alg": alg,
         "kem": kem,
         "aead": aead,
         "kid": kid,
+        **extra,
         "ciphertext_b64": base64.b64encode(ciphertext).decode("ascii"),
         "ciphertext_sha256": ct_sha256,
     }
     if sign:
         if not sender:
             raise ValueError("sender is required when detached ML-DSA-87 signing is enabled.")
-        sig_priv, sig_kid = _load_signing_private(root, sender)
+        sig_priv, sig_kid = _load_signing_private(root, sender, pinned_team=pinned_team)
         sig_input = _SIG_DOMAIN + info + b"\n" + ct_sha256.encode("ascii")
         sig = sig_priv.sign(sig_input)
         result["sig_alg"] = "ml-dsa-87"
@@ -580,7 +482,7 @@ def verify_detached_signature(
 
     bound_header = {
         **header,
-        "enc_version": int(enc_block.get("enc_version") or _ENC_VERSION),
+        "enc_version": _parse_enc_version(enc_block),
         "alg": str(enc_block.get("alg") or ""),
         "kid": str(enc_block.get("kid") or ""),
     }
@@ -602,6 +504,8 @@ def decrypt_payload(
     header: dict[str, Any],
     sender: str | None = None,
     require_signature: bool = False,
+    pinned_team: str | None = None,
+    viewer_team: str | None = None,
 ) -> tuple[bytes, dict[str, Any]]:
     """Decrypt an RFC 9180 PQ-HPKE block, verify header/signature binding, and return plaintext + C-4 metadata.
 
@@ -612,6 +516,8 @@ def decrypt_payload(
         header: Routing header dict (must match what was bound at encryption time).
         sender: Sender team slug (required when verifying a detached signature).
         require_signature: Fail closed if no valid ``ML-DSA-87`` signature is attached.
+        pinned_team: Optional server-pinned team slug enforced on private key access.
+        viewer_team: Optional viewer team slug overriding *recipient* for dual-party ``v3`` blocks.
 
     Returns:
         Tuple of ``(plaintext_bytes, meta)`` where *meta* always includes ``c4_notice``
@@ -652,19 +558,50 @@ def decrypt_payload(
             header=header,
         )
 
+    ver = _parse_enc_version(enc_block)
+    viewer = (viewer_team or recipient or "").strip()
+    if not viewer:
+        raise ValueError("Viewer/recipient team slug is required for decryption.")
+
     bound_header = {
         **header,
-        "enc_version": int(enc_block.get("enc_version") or _ENC_VERSION),
+        "enc_version": ver,
         "alg": alg,
         "kid": kid,
     }
     info = canonical_header_bytes(bound_header)
-    priv_key = _load_recipient_private(resolve_keyring_dir(keyring_dir), recipient, kem=kem)
+    priv_key = _load_recipient_private(resolve_keyring_dir(keyring_dir), viewer, kem=kem, pinned_team=pinned_team)
     suite = _build_suite(kem, aead)
-    try:
-        plaintext = suite.decrypt(ciphertext, priv_key, info=info)
-    except (InvalidTag, ValueError) as exc:
-        raise ValueError("PQ-HPKE decryption failed: ciphertext or authenticated header was tampered.") from exc
+    if ver >= 3:
+        from agentteams import coord
+
+        clean_viewer = coord._validate_slug(viewer, "viewer_team")
+        hdr_from = str(header.get("from") or "").strip()
+        hdr_to = str(header.get("to") or "").strip()
+        allowed_parties = {p for p in (hdr_from, hdr_to) if p}
+        if not allowed_parties or clean_viewer not in allowed_parties:
+            raise ValueError(f"Team {clean_viewer!r} is neither sender nor recipient of this envelope.")
+        recipients_map = enc_block.get("recipients")
+        if not isinstance(recipients_map, dict):
+            raise ValueError("v3 encryption block missing recipients mapping.")
+        slot = recipients_map.get(clean_viewer)
+        if not isinstance(slot, dict) or not str(slot.get("enc_cek_b64") or "").strip():
+            raise ValueError(f"No wrapped CEK slot for team {clean_viewer!r} in v3 encryption block.")
+        nonce_b64 = str(enc_block.get("nonce_b64") or "").strip()
+        if not nonce_b64:
+            raise ValueError("v3 encryption block missing nonce_b64.")
+        try:
+            enc_cek = base64.b64decode(str(slot["enc_cek_b64"]).encode("ascii"), validate=True)
+            nonce = base64.b64decode(nonce_b64.encode("ascii"), validate=True)
+            cek = suite.decrypt(enc_cek, priv_key, info=info)
+            plaintext = _build_aead_cipher(aead, cek).decrypt(nonce, ciphertext, info)
+        except (InvalidTag, ValueError) as exc:
+            raise ValueError("PQ-HPKE decryption failed: ciphertext or authenticated header was tampered.") from exc
+    else:
+        try:
+            plaintext = suite.decrypt(ciphertext, priv_key, info=info)
+        except (InvalidTag, ValueError) as exc:
+            raise ValueError("PQ-HPKE decryption failed: ciphertext or authenticated header was tampered.") from exc
 
     return plaintext, {
         "c4_notice": C4_DECRYPTED_NOTICE,
@@ -699,7 +636,7 @@ def maybe_encrypt_event(
 
     Returns:
         Original *event* when encryption is disabled, or an encrypted event dict with
-        ``enc_version: 1``, ``summary: "[encrypted]"``, and ``encryption``.
+        ``enc_version: 3``, ``summary: "[encrypted]"``, and ``encryption``.
 
     Raises:
         RuntimeError: Under ``mode="required"`` if PQ crypto is unavailable.
@@ -728,6 +665,8 @@ def maybe_encrypt_event(
             aead=cfg["aead"],
             sender=str(event.get("sender") or ""),
             sign=(cfg["mode"] == "required"),
+            enc_version=_DEFAULT_ENC_VERSION,
+            pinned_team=cfg.get("pinned_team"),
         )
     except (FileNotFoundError, RuntimeError) as exc:
         if cfg["mode"] == "required":
@@ -736,7 +675,7 @@ def maybe_encrypt_event(
         return event
     return {
         **event,
-        "enc_version": _ENC_VERSION,
+        "enc_version": _DEFAULT_ENC_VERSION,
         "to": recipient,
         "summary": "[encrypted]",
         "encryption": enc_block,
@@ -842,6 +781,8 @@ def maybe_encrypt_handoff_body(
             aead=cfg["aead"],
             sender=str(meta.get("from") or ""),
             sign=(cfg["mode"] == "required"),
+            enc_version=_DEFAULT_ENC_VERSION,
+            pinned_team=cfg.get("pinned_team"),
         )
     except (FileNotFoundError, RuntimeError) as exc:
         if cfg["mode"] == "required":
@@ -864,14 +805,16 @@ def decrypt_handoff_body_text(
     keyring_dir: Path | str,
     team: str,
     mode: str = "optional",
+    pinned_team: str | None = None,
 ) -> dict[str, Any]:
     """Decrypt an encrypted bilateral handoff body and attach the C-4 inert-data notice.
 
     Args:
         parsed: Result of ``coord.parse_handoff(path)``.
         keyring_dir: Keyring root directory.
-        team: Recipient team slug.
+        team: Recipient or sender team slug.
         mode: Encryption enforcement mode.
+        pinned_team: Optional server-pinned team slug enforced on private key access.
 
     Returns:
         Dict with ``body``, ``c4_notice``, ``authority_tier``, and ``signature_verified``.
@@ -913,6 +856,7 @@ def decrypt_handoff_body_text(
         header=header,
         sender=str(parsed.get("from") or ""),
         require_signature=(mode == "required"),
+        pinned_team=pinned_team,
     )
     return {
         "body": pt.decode("utf-8"),

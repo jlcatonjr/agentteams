@@ -524,8 +524,21 @@ class MaildirBackend(_WaitMixin):
         self._notify(self.team)
         return dest
 
-    def dead_letter(self, msg_path: Path, *, reason: str) -> dict[str, Any] | None:
-        """Move a pending ``new/`` envelope to ``dlq/`` and enqueue a loop-proof bounce to its sender."""
+    def dead_letter(self, msg_path: Path, *, reason: str,
+                    encryption: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        """Move a pending ``new/`` envelope to ``dlq/`` and enqueue a loop-proof bounce to its sender.
+
+        Args:
+            msg_path: Non-symlink envelope file in ``new/``.
+            reason: Non-empty dead-letter reason.
+            encryption: Optional encryption configuration for the ``dlq-bounce`` notification.
+
+        Returns:
+            ``{"bounced_to", "bounce_msg_id"}`` when bounced, else ``None``.
+
+        Raises:
+            ValueError: If *msg_path* is outside ``new/`` or symlinked.
+        """
         from agentteams import _coord_bus
 
         new_dir = self.bucket_dir(self.bus_dir, self.team, "new")
@@ -535,8 +548,8 @@ class MaildirBackend(_WaitMixin):
         dlq_dir = self.bucket_dir(self.bus_dir, self.team, "dlq")
         dlq_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.replace(str(msg_path), str(dlq_dir / msg_path.name))
-        bounce = _coord_bus._maybe_enqueue_dlq_bounce(
-            self.bus_dir, team=self.team, payload=envelope, reason=reason,
+        bounce = _maybe_enqueue_dlq_bounce(
+            self.bus_dir, team=self.team, payload=envelope, reason=reason, encryption=encryption,
         )
         self._notify(self.team, str(bounce["bounced_to"]) if bounce else "")
         return bounce
@@ -569,14 +582,32 @@ class MaildirBackend(_WaitMixin):
 
     def nack(self, *, msg_id: str, reason: str, retry_after_seconds: int = 0, permanent: bool = False,
              agent: str = "", instance_id: str = "", force: bool = False,
-             now: _dt.datetime | None = None) -> dict[str, Any]:
-        """NACK a claimed envelope (see ``_coord_bus.nack_message``)."""
+             now: _dt.datetime | None = None, encryption: dict[str, Any] | None = None) -> dict[str, Any]:
+        """NACK a claimed envelope (see ``_coord_bus.nack_message``).
+
+        Args:
+            msg_id: Claimed message id.
+            reason: Non-empty NACK reason.
+            retry_after_seconds: Delay before requeued message becomes claimable.
+            permanent: Move to ``dlq/`` and bounce when True.
+            agent: Caller agent role.
+            instance_id: Caller instance id.
+            force: Skip lease ownership check when True.
+            now: Optional aware UTC clock override.
+            encryption: Optional encryption configuration for any ``dlq-bounce``.
+
+        Returns:
+            NACK action summary dict.
+
+        Raises:
+            FileNotFoundError, ValueError: Propagated from :func:`agentteams._coord_bus.nack_message`.
+        """
         from agentteams import _coord_bus
 
         res = _coord_bus.nack_message(
             self.bus_dir, team=self.team, msg_id=msg_id, reason=reason,
             retry_after_seconds=retry_after_seconds, permanent=permanent,
-            agent=agent, instance_id=instance_id, force=force, now=now,
+            agent=agent, instance_id=instance_id, force=force, now=now, encryption=encryption,
         )
         self._notify(self.team, str(res.get("bounced_to") or ""))
         return res
@@ -591,20 +622,47 @@ class MaildirBackend(_WaitMixin):
             agent=agent, instance_id=instance_id, force=force, now=now,
         )
 
-    def expire(self, *, now: _dt.datetime | None = None) -> dict[str, Any]:
-        """Dead-letter past-TTL ``new/`` envelopes (see ``_coord_bus.expire_new_messages``)."""
+    def expire(self, *, now: _dt.datetime | None = None,
+               encryption: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Dead-letter past-TTL ``new/`` envelopes (see ``_coord_bus.expire_new_messages``).
+
+        Args:
+            now: Optional aware UTC clock override.
+            encryption: Optional encryption configuration for any ``dlq-bounce``.
+
+        Returns:
+            Expiry summary dict.
+
+        Raises:
+            ValueError: If arguments are invalid.
+        """
         from agentteams import _coord_bus
 
-        res = _coord_bus.expire_new_messages(self.bus_dir, team=self.team, now=now)
+        res = _coord_bus.expire_new_messages(self.bus_dir, team=self.team, now=now, encryption=encryption)
         if res.get("expired") or res.get("bounced"):
             self._notify(self.team, *(str(b.get("bounced_to") or "") for b in res.get("bounced") or []))
         return res
 
-    def reclaim(self, *, max_attempts: int = 3, now: _dt.datetime | None = None) -> dict[str, Any]:
-        """Reclaim expired leases (see ``_coord_bus.reclaim_expired``)."""
+    def reclaim(self, *, max_attempts: int = 3, now: _dt.datetime | None = None,
+                encryption: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Reclaim expired leases (see ``_coord_bus.reclaim_expired``).
+
+        Args:
+            max_attempts: Dead-letter threshold on claim attempts.
+            now: Optional aware UTC clock override.
+            encryption: Optional encryption configuration for any ``dlq-bounce``.
+
+        Returns:
+            Reclaim summary dict.
+
+        Raises:
+            ValueError: If arguments are invalid.
+        """
         from agentteams import _coord_bus
 
-        res = _coord_bus.reclaim_expired(self.bus_dir, team=self.team, max_attempts=max_attempts, now=now)
+        res = _coord_bus.reclaim_expired(
+            self.bus_dir, team=self.team, max_attempts=max_attempts, now=now, encryption=encryption,
+        )
         dead = [str(i) for i in res.get("dead_lettered") or []]
         if res.get("reclaimed") or dead:
             self._notify(self.team, *self._dead_letter_senders(dead))
@@ -617,6 +675,62 @@ class MaildirBackend(_WaitMixin):
     def eligible(self, *, correlation_id: str = "", now: _dt.datetime | None = None) -> list[dict[str, Any]]:
         """Return claimable ``new/`` envelopes in claim order."""
         return [env for _, env in self.eligible_paths(correlation_id=correlation_id, now=now)]
+
+
+def _maybe_enqueue_dlq_bounce(
+    bus_dir: Path,
+    *,
+    team: str,
+    payload: dict[str, Any],
+    reason: str,
+    encryption: dict[str, Any] | None = None,
+) -> dict[str, str] | None:
+    """Enqueue a loop-proof ``dlq-bounce`` notification back to *payload*'s sender (P3)."""
+    from agentteams import _coord_bus, _coord_identity, coord
+
+    if str(payload.get("message_type") or "").strip() == "dlq-bounce":
+        return None
+    if bool(payload.get("is_ack_reply")):
+        return None
+    orig_sender = str(payload.get("from") or "").strip()
+    if not orig_sender or orig_sender == team or not _coord_identity.is_routable_sender(orig_sender):
+        return None
+    try:
+        clean_sender = coord._validate_slug(orig_sender, "from")
+    except ValueError:
+        return None
+
+    msg_id = str(payload.get("id") or "").strip()
+    if not msg_id:
+        return None
+    orig_subject = str(payload.get("subject") or msg_id).strip()
+    orig_handoff = str(payload.get("handoff_id") or "").strip()
+    orig_corr = str(payload.get("correlation_id") or "").strip()
+    orig_from_agent = str(payload.get("from_agent") or "").strip()
+    orig_to_agent = str(payload.get("to_agent") or "").strip()
+    clean_reason = reason.strip()[:_coord_bus.MAX_NACK_REASON_CHARS] or "dead-lettered"
+
+    try:
+        bounce_path = _coord_bus.enqueue_message(
+            bus_dir,
+            recipient=clean_sender,
+            sender=team,
+            subject=f"[dlq-bounce] {orig_subject}"[:300],
+            body=f"Message `{msg_id}` addressed to `{team}` moved to `dlq/` ({clean_reason}).",
+            handoff_id=orig_handoff,
+            status="blocked",
+            idempotency_key=f"dlq-bounce:{team}:{msg_id}",
+            encryption=encryption,
+            in_reply_to=msg_id,
+            correlation_id=orig_corr,
+            message_type="dlq-bounce",
+            from_agent=orig_to_agent,
+            to_agent=orig_from_agent,
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        _LOG.warning("dlq-bounce could not be enqueued for %s (%s)", clean_sender, type(exc).__name__)
+        return None
+    return {"bounced_to": clean_sender, "bounce_msg_id": bounce_path.stem}
 
 
 def inbox_pairs(bus_dir: Path, team: str, *, environ: Mapping[str, str] | None = None) -> list[tuple[Path, dict[str, Any]]]:

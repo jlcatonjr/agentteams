@@ -37,6 +37,7 @@ __all__ = [
     "record_team_project",
     "read_team_project",
     "resolve_wakeup_endpoint",
+    "drain_workspace_outbox",
 ]
 
 
@@ -387,6 +388,74 @@ def inspect_launchd_plist(
         return {"present": True, "ok": False, "unsupported_flags": [], "reason": "missing ProgramArguments array"}
     res = validate_daemon_program_args(prog_args, timeout=timeout, run_fn=run_fn)
     return {"present": True, **res}
+
+
+def drain_workspace_outbox(
+    bus_dir: Path,
+    *,
+    team: str,
+    workspace_root: Path,
+    dry_run: bool = False,
+    encryption_mode: str | None = None,
+) -> list[dict[str, Any]]:
+    """Rule S-2 safe workspace-local ``<repo>/.agentteams/outbox/`` drain (SH-4)."""
+    from agentteams import _coord_backend, _coord_bus, _coord_crypto
+
+    at_dir = workspace_root / ".agentteams"
+    outbox_dir = at_dir / "outbox"
+    if at_dir.is_symlink() or outbox_dir.is_symlink() or not outbox_dir.is_dir():
+        return []
+
+    sent_dir = outbox_dir / "sent"
+    drained: list[dict[str, Any]] = []
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    for item in sorted(outbox_dir.glob("*.json")):
+        if item.is_symlink() or not item.is_file():
+            continue
+        try:
+            fd = os.open(str(item), flags)
+        except OSError:
+            fd = -1
+        if fd < 0:
+            continue
+        try:
+            raw = os.read(fd, 256 * 1024)
+        finally:
+            os.close(fd)
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            payload = None
+        if not isinstance(payload, dict):
+            continue
+        recipient = str(payload.get("to") or payload.get("recipient") or "").strip()
+        subject = str(payload.get("subject") or "").strip()
+        body = str(payload.get("body") or "").strip()
+        if not recipient or not subject or not body:
+            continue
+        if dry_run:
+            drained.append({"file": item.name, "sender": team, "to": recipient, "dry_run": True})
+            continue
+        key = str(payload.get("idempotency_key") or "")
+        if key.strip().startswith(_coord_bus.ACK_REPLY_KEY_PREFIX):
+            key = f"outbox:{key.strip()}"
+        eff_enc_mode = _coord_crypto.resolve_encryption_mode(encryption_mode, default="off")
+        enq = _coord_backend.get_backend(bus_dir, team).enqueue(
+            recipient=recipient,
+            subject=subject,
+            body=body,
+            handoff_id=str(payload.get("handoff_id") or ""),
+            status=str(payload.get("status") or "open"),
+            directive_id=str(payload.get("directive_id") or ""),
+            idempotency_key=key,
+            to_agent=str(payload.get("to_agent") or ""),
+            from_agent=str(payload.get("from_agent") or ""),
+            encryption=_coord_crypto.encryption_config_for_mode(eff_enc_mode, encrypt_bus=True),
+        )
+        sent_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.replace(str(item), str(sent_dir / item.name))
+        drained.append({"file": item.name, "sender": team, "to": recipient, "enqueued": str(enq["path"])})
+    return drained
 
 
 def generate_launchd_plist(

@@ -63,11 +63,12 @@ def _encrypt_fields(
         return envelope
     secret = json.dumps({"subject": envelope["subject"], "body": envelope["body"]}, ensure_ascii=False,
                         separators=(",", ":")).encode("utf-8")
-    enc_ver = 2 if any(envelope.get(f) for f in _coord_bus._V2_ROUTING_FIELDS) else 1
+    enc_ver = _coord_crypto._DEFAULT_ENC_VERSION
     try:
         block = _coord_crypto.encrypt_payload(
             secret, keyring_dir=cfg["keyring_dir"], recipient=recipient, header=envelope, kem=cfg["kem"],
             aead=cfg["aead"], sender=sender, sign=(cfg["mode"] == "required"), enc_version=enc_ver,
+            pinned_team=cfg.get("pinned_team"),
         )
     except (FileNotFoundError, RuntimeError):
         if cfg["mode"] == "required":
@@ -255,25 +256,42 @@ class BusDbBackend(_WaitMixin):
             ValueError: If ``sender`` or another unknown keyword is passed, or a field is invalid.
             FileNotFoundError, RuntimeError: In ``required`` encryption mode without usable keys.
         """
-        from agentteams import _bus_db, _coord_bus, coord
+        from agentteams import _bus_db, _coord_bus, _coord_identity, coord
 
         if "sender" in fields:
             raise ValueError("sender comes from the bound team, never from caller input (C1)")
         if fields:
             raise ValueError(f"unexpected enqueue field(s): {', '.join(sorted(fields))}")
         clean_key = idempotency_key.strip()
+        clean_to_agent = coord._validate_slug(to_agent, "to_agent") if to_agent.strip() else ""
+        clean_from_agent = coord._validate_slug(from_agent, "from_agent") if from_agent.strip() else ""
+        clean_to_inst = _coord_identity.validate_instance_id(to_instance, "to_instance") if to_instance.strip() else ""
+        clean_from_inst = (
+            _coord_identity.validate_instance_id(from_instance, "from_instance") if from_instance.strip() else ""
+        )
+        clean_artifacts = _coord_bus._validate_artifacts(artifacts)
         clean_expires = (_coord_bus._format_utc_iso(_coord_bus._parse_utc_iso(expires_at, "expires_at"))
                          if expires_at.strip() else "")
-        coord._assert_opsec(subject, body, handoff_id, directive_id, clean_key, to_agent.strip(),
-                            from_agent.strip(), in_reply_to.strip(), correlation_id.strip())
+        coord._assert_opsec(subject, body, handoff_id, directive_id, clean_key, clean_to_agent,
+                            clean_from_agent, in_reply_to.strip(), correlation_id.strip())
         msg_id = f"{_dt.datetime.now(_dt.timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:8]}"
         header: dict[str, Any] = {
             "id": msg_id, "ts": coord._utc_now_iso(), "from": self.team,
             "to": coord._validate_slug(recipient, "recipient"), "subject": subject.strip(), "body": body.strip(),
             "handoff_id": handoff_id.strip(), "status": coord._validate_status(status), "attempt": 0,
-            **{k: v for k, v in (("directive_id", directive_id.strip()), ("correlation_id", correlation_id.strip()),
-                                 ("in_reply_to", in_reply_to.strip()), ("message_type", message_type.strip()),
-                                 ("priority", priority.strip()), ("expires_at", clean_expires)) if v},
+            **{k: v for k, v in (
+                ("directive_id", directive_id.strip()),
+                ("correlation_id", correlation_id.strip()),
+                ("in_reply_to", in_reply_to.strip()),
+                ("message_type", message_type.strip()),
+                ("priority", priority.strip()),
+                ("expires_at", clean_expires),
+                ("to_agent", clean_to_agent),
+                ("from_agent", clean_from_agent),
+                ("to_instance", clean_to_inst),
+                ("from_instance", clean_from_inst),
+                ("artifacts", clean_artifacts),
+            ) if v},
         }
         env = _encrypt_fields(header, encryption, recipient=header["to"], sender=self.team)
         res = _bus_db.enqueue_bus_db(
@@ -283,8 +301,8 @@ class BusDbBackend(_WaitMixin):
             notify_dir=self.notify_dir, correlation_id=header.get("correlation_id", ""),
             in_reply_to=header.get("in_reply_to", ""), message_type=header.get("message_type", ""),
             priority=header.get("priority", ""), expires_at=clean_expires, is_ack_reply=is_ack_reply,
-            artifacts=artifacts, to_agent=to_agent.strip(), from_agent=from_agent.strip(),
-            to_instance=to_instance.strip(), from_instance=from_instance.strip(),
+            artifacts=clean_artifacts or None, to_agent=clean_to_agent, from_agent=clean_from_agent,
+            to_instance=clean_to_inst, from_instance=clean_from_inst,
             enc_version=env.get("enc_version"), ts=header["ts"],
         )
         stored = self._row(str(res["id"]), recipient=str(res["to"])) or {"id": res["id"]}
@@ -351,7 +369,8 @@ class BusDbBackend(_WaitMixin):
                                                  notify_dir=self.notify_dir)
         return dest
 
-    def dead_letter(self, msg_path: Path, *, reason: str) -> dict[str, Any] | None:
+    def dead_letter(self, msg_path: Path, *, reason: str,
+                    encryption: dict[str, Any] | None = None) -> dict[str, Any] | None:
         """Move a pending ``new`` message to ``dlq`` in ``bus.db`` and bounce it to its sender.
 
         An undrained peer file in Maildir ``new/`` is drained into ``bus.db`` first.
@@ -359,6 +378,7 @@ class BusDbBackend(_WaitMixin):
         Args:
             msg_path: ``<bus_dir>/<team>/new/<id>.json``.
             reason: Non-empty dead-letter reason.
+            encryption: Optional encryption configuration for the ``dlq-bounce`` notification.
 
         Returns:
             ``{"bounced_to", "bounce_msg_id"}`` when a bounce was enqueued, or None.
@@ -373,7 +393,7 @@ class BusDbBackend(_WaitMixin):
             msg_id = _bus_db_ops.drain_one(self.bus_dir, self.db_path, team=self.team, msg_file=msg_path,
                                            notify_dir=self.notify_dir)[1] or msg_id
         return _bus_db_ops.dead_letter_new_bus_db(self.db_path, team=self.team, msg_id=msg_id, reason=reason,
-                                                  notify_dir=self.notify_dir)
+                                                  notify_dir=self.notify_dir, encryption=encryption)
 
     def get(self, msg_id: str, bucket: str) -> dict[str, Any] | None:
         """Return the bound team's message *msg_id* in state *bucket*, or None.
@@ -456,13 +476,32 @@ class BusDbBackend(_WaitMixin):
 
     def nack(self, *, msg_id: str, reason: str, retry_after_seconds: int = 0, permanent: bool = False,
              agent: str = "", instance_id: str = "", force: bool = False,
-             now: _dt.datetime | None = None) -> dict[str, Any]:
-        """NACK a claimed message, checking the owner (see ``_bus_db.nack_bus_db``)."""
+             now: _dt.datetime | None = None, encryption: dict[str, Any] | None = None) -> dict[str, Any]:
+        """NACK a claimed message, checking the owner (see ``_bus_db.nack_bus_db``).
+
+        Args:
+            msg_id: Claimed message id.
+            reason: Non-empty NACK reason.
+            retry_after_seconds: Delay before requeued message becomes claimable.
+            permanent: Move to ``dlq`` and bounce when True.
+            agent: Caller agent role.
+            instance_id: Caller instance id.
+            force: Skip ownership check when True.
+            now: Optional aware UTC clock override.
+            encryption: Optional encryption configuration for any ``dlq-bounce``.
+
+        Returns:
+            NACK action summary dict.
+
+        Raises:
+            ValueError, FileNotFoundError: Propagated from :func:`agentteams._bus_db.nack_bus_db`.
+        """
         from agentteams import _bus_db
 
         return _bus_db.nack_bus_db(self.db_path, team=self.team, msg_id=msg_id, reason=reason,
                                    retry_after_seconds=retry_after_seconds, permanent=permanent, agent=agent,
-                                   instance_id=instance_id, force=force, now=now, notify_dir=self.notify_dir)
+                                   instance_id=instance_id, force=force, now=now, notify_dir=self.notify_dir,
+                                   encryption=encryption)
 
     def renew(self, *, msg_id: str, extend_seconds: int = 300, agent: str = "", instance_id: str = "",
               force: bool = False, now: _dt.datetime | None = None) -> dict[str, Any]:
@@ -472,18 +511,45 @@ class BusDbBackend(_WaitMixin):
         return _bus_db.renew_lease_bus_db(self.db_path, team=self.team, msg_id=msg_id, extend_seconds=extend_seconds,
                                           agent=agent, instance_id=instance_id, force=force, now=now)
 
-    def expire(self, *, now: _dt.datetime | None = None) -> dict[str, Any]:
-        """Dead-letter past-TTL messages (see ``_bus_db.expire_bus_db``)."""
+    def expire(self, *, now: _dt.datetime | None = None,
+               encryption: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Dead-letter past-TTL messages (see ``_bus_db.expire_bus_db``).
+
+        Args:
+            now: Optional aware UTC clock override.
+            encryption: Optional encryption configuration for any ``dlq-bounce``.
+
+        Returns:
+            Expiry summary dict.
+
+        Raises:
+            ValueError: If arguments are invalid.
+        """
         from agentteams import _bus_db
 
-        return _bus_db.expire_bus_db(self.db_path, team=self.team, now=now, notify_dir=self.notify_dir)
+        return _bus_db.expire_bus_db(
+            self.db_path, team=self.team, now=now, notify_dir=self.notify_dir, encryption=encryption,
+        )
 
-    def reclaim(self, *, max_attempts: int = 3, now: _dt.datetime | None = None) -> dict[str, Any]:
-        """Reclaim expired leases, then expire TTLs (see ``_bus_db_ops.reclaim_bus_db``)."""
+    def reclaim(self, *, max_attempts: int = 3, now: _dt.datetime | None = None,
+                encryption: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Reclaim expired leases, then expire TTLs (see ``_bus_db_ops.reclaim_bus_db``).
+
+        Args:
+            max_attempts: Dead-letter threshold on claim attempts.
+            now: Optional aware UTC clock override.
+            encryption: Optional encryption configuration for any ``dlq-bounce``.
+
+        Returns:
+            Reclaim summary dict.
+
+        Raises:
+            ValueError: If arguments are invalid.
+        """
         from agentteams import _bus_db_ops
 
         return _bus_db_ops.reclaim_bus_db(self.db_path, team=self.team, max_attempts=max_attempts, now=now,
-                                          notify_dir=self.notify_dir)
+                                          notify_dir=self.notify_dir, encryption=encryption)
 
     def inbox(self) -> list[dict[str, Any]]:
         """Return every pending message in id order (read-only; empty when no database exists)."""

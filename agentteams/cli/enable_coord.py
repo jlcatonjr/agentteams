@@ -246,7 +246,12 @@ def _ensure_agy_rule_always_on(
     return {"path": str(agy_rule_path), "changed": True, "action": "added-frontmatter"}
 
 
-def coord_mcp_entry(team_id: str) -> dict[str, Any]:
+def coord_mcp_entry(
+    team_id: str,
+    *,
+    allow_peer_pointers: bool = False,
+    encryption_mode: str | None = None,
+) -> dict[str, Any]:
     """Return the portable ``agentteams-coord`` ``mcpServers`` entry for one team.
 
     Uses the launch command of ``agentteams/templates/mcp/agentteams-coord.json``
@@ -255,18 +260,27 @@ def coord_mcp_entry(team_id: str) -> dict[str, Any]:
 
     Args:
         team_id: The team slug to pin the server to.
+        allow_peer_pointers: When True, emit ``AGENTTEAMS_COORD_ALLOW_POINTERS=1`` in ``env``.
+        encryption_mode: Optional encryption mode (``off|optional|required``) to pin in ``env``.
 
     Returns:
         The ``mcpServers`` entry as a dict.
 
     Raises:
-        ValueError: If ``team_id`` is not a valid team slug.
+        ValueError: If ``team_id`` or ``encryption_mode`` is invalid.
     """
     slug = validate_team_slug(team_id, "team_id")
+    env: dict[str, str] = {"AGENTTEAMS_COORD_TEAM": slug}
+    if allow_peer_pointers:
+        env["AGENTTEAMS_COORD_ALLOW_POINTERS"] = "1"
+    if encryption_mode is not None:
+        from agentteams import _coord_crypto
+
+        env[_coord_crypto.ENCRYPTION_MODE_ENV] = _coord_crypto.resolve_encryption_mode(encryption_mode)
     return {
         "command": "agentteams",
         "args": ["--serve-mcp", "coord", "--project", "."],
-        "env": {"AGENTTEAMS_COORD_TEAM": slug},
+        "env": env,
     }
 
 
@@ -274,6 +288,8 @@ def _emit_workspace_mcp_config(
     repo_root: Path,
     team_id: str,
     *,
+    allow_peer_pointers: bool = False,
+    encryption_mode: str | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Merge the portable ``agentteams-coord`` entry into per-workspace ``.mcp.json`` (R3).
@@ -295,7 +311,9 @@ def _emit_workspace_mcp_config(
     if not isinstance(servers, dict):
         raise ValueError(f"{mcp_path} 'mcpServers' must be a JSON object")
 
-    desired = coord_mcp_entry(team_id)
+    desired = coord_mcp_entry(
+        team_id, allow_peer_pointers=allow_peer_pointers, encryption_mode=encryption_mode,
+    )
     changed = servers.get("agentteams-coord") != desired
     if changed:
         servers["agentteams-coord"] = desired
@@ -308,7 +326,12 @@ def _emit_workspace_mcp_config(
 ANTIGRAVITY_MCP_CONFIG_REL = Path(".agents") / "mcp_config.json"
 
 
-def antigravity_coord_mcp_entry(team_id: str) -> dict[str, Any]:
+def antigravity_coord_mcp_entry(
+    team_id: str,
+    *,
+    allow_peer_pointers: bool = False,
+    encryption_mode: str | None = None,
+) -> dict[str, Any]:
     """Return the live Antigravity ``agentteams-coord`` MCP server entry for one team.
 
     Uses the portable launch command and arguments of ``agentteams/templates/mcp/agentteams-coord.json``
@@ -318,20 +341,26 @@ def antigravity_coord_mcp_entry(team_id: str) -> dict[str, Any]:
 
     Args:
         team_id: The team slug to pin the server to.
+        allow_peer_pointers: When True, emit ``AGENTTEAMS_COORD_ALLOW_POINTERS=1`` in ``env``.
+        encryption_mode: Optional encryption mode (``off|optional|required``) to pin in ``env``.
 
     Returns:
         The ``mcpServers`` entry as a dict.
 
     Raises:
-        ValueError: If ``team_id`` is not a valid team slug.
+        ValueError: If ``team_id`` or ``encryption_mode`` is invalid.
     """
-    return coord_mcp_entry(team_id)
+    return coord_mcp_entry(
+        team_id, allow_peer_pointers=allow_peer_pointers, encryption_mode=encryption_mode,
+    )
 
 
 def _emit_antigravity_mcp_config(
     repo_root: Path,
     team_id: str,
     *,
+    allow_peer_pointers: bool = False,
+    encryption_mode: str | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Merge the live ``agentteams-coord`` entry into ``.agents/mcp_config.json``.
@@ -355,7 +384,9 @@ def _emit_antigravity_mcp_config(
     servers = data.setdefault("mcpServers", {})
     if not isinstance(servers, dict):
         raise ValueError(f"{mcp_path} 'mcpServers' must be a JSON object")
-    desired = antigravity_coord_mcp_entry(team_id)
+    desired = antigravity_coord_mcp_entry(
+        team_id, allow_peer_pointers=allow_peer_pointers, encryption_mode=encryption_mode,
+    )
     changed = servers.get("agentteams-coord") != desired
     if changed:
         servers["agentteams-coord"] = desired
@@ -394,9 +425,15 @@ def enable_coord_fleet(
     backfill_team_id: bool = False,
     emit_workspace_mcp: bool = True,
     configure_global_agy: bool = True,
+    allow_peer_pointers: bool = False,
+    encryption_mode: str | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Idempotently provision ``agentteams-coord`` across one or more repositories."""
+    if encryption_mode is not None:
+        from agentteams import _coord_crypto
+
+        encryption_mode = _coord_crypto.resolve_encryption_mode(encryption_mode)
     base_home = (home_dir or Path.home()).expanduser()
     tf_path = (teams_file or default_teams_file(base_home)).expanduser()
 
@@ -445,12 +482,18 @@ def enable_coord_fleet(
         claude_res = _merge_claude_settings_hooks(root, team_id, dry_run=dry_run)
         copilot_res = _merge_copilot_hooks(root, team_id, dry_run=dry_run)
         mcp_res = (
-            _emit_workspace_mcp_config(root, team_id, dry_run=dry_run)
+            _emit_workspace_mcp_config(
+                root, team_id,
+                allow_peer_pointers=allow_peer_pointers, encryption_mode=encryption_mode, dry_run=dry_run,
+            )
             if emit_workspace_mcp
             else {"path": None, "changed": False}
         )
         agy_mcp_res = (
-            _emit_antigravity_mcp_config(root, team_id, dry_run=dry_run)
+            _emit_antigravity_mcp_config(
+                root, team_id,
+                allow_peer_pointers=allow_peer_pointers, encryption_mode=encryption_mode, dry_run=dry_run,
+            )
             if emit_workspace_mcp
             else {"path": None, "changed": False}
         )
@@ -499,6 +542,8 @@ def run_enable_coord_cli(args: Any) -> int:
         teams_file=Path(args.team_roots_file) if getattr(args, "team_roots_file", None) else None,
         explicit_team=getattr(args, "team_id", None),
         backfill_team_id=bool(getattr(args, "backfill_team_id", False)),
+        allow_peer_pointers=bool(getattr(args, "allow_peer_pointers", False)),
+        encryption_mode=getattr(args, "coord_encryption_mode", None),
         dry_run=bool(getattr(args, "dry_run", False)),
     )
     print(json.dumps(report, indent=2))

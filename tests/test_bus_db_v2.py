@@ -185,11 +185,12 @@ def test_migration_failure_rolls_back_every_column(tmp_path: Path, monkeypatch: 
 # --- encryption -----------------------------------------------------------------------------
 
 
-def test_enc_version_1_and_2_accepted_others_refused() -> None:
+def test_enc_version_1_2_and_3_accepted_others_refused() -> None:
     assert _bus_db.validate_encrypted_envelope(_ct(), "") == 1
     assert _bus_db.validate_encrypted_envelope(_ct(ver=1), "") == 1
     assert _bus_db.validate_encrypted_envelope(_ct(ver=2), "", routing={"priority": "high"}) == 2
-    for ver in (0, 3, True, "2", 2.0, 1.0):
+    assert _bus_db.validate_encrypted_envelope(_ct(ver=3), "", routing={"priority": "high"}) == 3
+    for ver in (0, 4, True, "2", 2.0, 1.0):
         with pytest.raises(_bus_db.InvalidEnvelopeError, match="enc_version"):
             _bus_db.validate_encrypted_envelope(_ct(ver=ver), "")  # type: ignore[arg-type]
 
@@ -413,3 +414,22 @@ def test_plaintext_row_still_strips_ids_and_expiry(tmp_path: Path) -> None:
                            correlation_id=" c1", in_reply_to="m-0 ", expires_at=" 2099-01-01T00:00:00Z ")
     row = _state(db, "m-1")
     assert (row["correlation_id"], row["in_reply_to"], row["expires_at"]) == ("c1", "m-0", "2099-01-01T00:00:00Z")
+
+
+@pytest.mark.parametrize("ver", [1, 2])
+@pytest.mark.parametrize(
+    "v3_kw",
+    [
+        {"to_agent": "orchestrator"},
+        {"from_agent": "security"},
+        {"to_instance": "inst-1"},
+        {"from_instance": "inst-2"},
+        {"artifacts": [{"path": "~/a.md", "sha256": _SHA}]},
+    ],
+)
+def test_v1_and_v2_refuse_unauthenticated_v3_fields(tmp_path: Path, ver: int, v3_kw: dict[str, object]) -> None:
+    with pytest.raises(_bus_db.InvalidEnvelopeError, match="expected enc_version 3"):
+        _bus_db.enqueue_bus_db(
+            tmp_path / "bus.db", encryption=_ct(ver=ver), msg_id="m-1",
+            ts="2026-12-15T10:00:00Z", **_ENC_KW, **v3_kw,  # type: ignore[arg-type]
+        )

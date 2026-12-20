@@ -2843,7 +2843,15 @@ With `--serve-mcp coord` / `coord-read --multi-team`: comma-separated allowlist 
 
 ### `--allow-peer-pointers`
 
-With `--serve-mcp coord` / `coord-read`: enable the SHA-256-pinned `coord_read_pointer` tool (forwards `AGENTTEAMS_COORD_ALLOW_POINTERS=1`).
+With `--serve-mcp coord` / `coord-read` or `--enable-coord`: enable the SHA-256-pinned `coord_read_pointer` tool (forwards `AGENTTEAMS_COORD_ALLOW_POINTERS=1`).
+
+### `--encryption-mode`
+
+With `--serve-mcp coord` / `coord-read` or `--enable-coord`: set the coordination encryption mode (`off`, `optional`, or `required`; forwards `AGENTTEAMS_COORD_ENCRYPTION`). Note: `coord` / `coord-read` never downgrade this setting from repo-writable `brief.json`, and pinned `--team` servers only ever open `keys/<team>/*.priv.key` and `keys/<peer>/*.pub.key` under `~/.config/agentteams/keys/`.
+
+### `--allow-multi-team-decrypt`
+
+With `--serve-mcp coord` / `coord-read --multi-team`: allow decryption on an unpinned `--multi-team` server under `optional` / `required` encryption modes (forwards `AGENTTEAMS_COORD_ALLOW_MULTI_TEAM_DECRYPT=1`).
 
 ### `--local-ci`
 

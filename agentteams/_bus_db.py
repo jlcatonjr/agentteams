@@ -79,8 +79,8 @@ DEFAULT_BUS_DB_REL = Path(".agentteams") / "bus.db"
 DEFAULT_NOTIFY_DIR_REL = Path(".agentteams") / "notify"
 DEFAULT_DONE_RETENTION_SECONDS = 7 * 24 * 3600
 ENCRYPTED_SUBJECT = "[encrypted]"
-#: ``encryption.enc_version`` values accepted (``_coord_crypto``: 1 = v1 AAD, 2 = v2 routing-field AAD).
-ENC_VERSIONS: tuple[int, ...] = (1, 2)
+#: ``encryption.enc_version`` values accepted (``_coord_crypto``: 1 = v1 AAD, 2 = v2 routing-field AAD, 3 = v3 dual-party + full header AAD).
+ENC_VERSIONS: tuple[int, ...] = (1, 2, 3)
 
 _LOG = logging.getLogger(__name__)
 
@@ -265,10 +265,11 @@ def validate_encrypted_envelope(
 ) -> int:
     """Fail closed unless *encryption* carries verifiable ciphertext and *body* holds no plaintext.
 
-    Accepts ``enc_version`` 1 (v1 AAD) and 2 (v2 AAD, which also binds the routing fields
-    ``correlation_id``, ``in_reply_to``, ``message_type``, ``priority`` and ``expires_at``; see
-    :func:`agentteams._coord_crypto.canonical_header_bytes`). A block without ``enc_version``
-    is v1, as in ``_coord_crypto``.
+    Accepts ``enc_version`` 1 (v1 AAD), 2 (v2 AAD, which also binds the routing fields
+    ``correlation_id``, ``in_reply_to``, ``message_type``, ``priority`` and ``expires_at``), and 3
+    (v3 AAD, which additionally binds ``to_agent``, ``from_agent``, ``to_instance``, ``from_instance``
+    and ``artifacts`` with dual-party CEK wrapping; see :func:`agentteams._coord_crypto.canonical_header_bytes`).
+    A block without ``enc_version`` is v1, as in ``_coord_crypto``.
 
     Args:
         encryption: The envelope's ``encryption`` block.
@@ -277,10 +278,10 @@ def validate_encrypted_envelope(
             refused: those fields would travel outside the AAD, unauthenticated.
 
     Returns:
-        The block's ``enc_version`` (1 or 2).
+        The block's ``enc_version`` (1, 2, or 3).
 
     Raises:
-        InvalidEnvelopeError: If the block is not a dict, ``enc_version`` is not 1 or 2,
+        InvalidEnvelopeError: If the block is not a dict, ``enc_version`` is not 1, 2, or 3,
             ``ciphertext_b64`` is missing or not strict base64, ``ciphertext_sha256`` does not
             match the decoded bytes, *body* is non-empty, or a v1 block carries v2 routing fields.
     """
@@ -288,7 +289,7 @@ def validate_encrypted_envelope(
         raise InvalidEnvelopeError("encryption block must be a JSON object")
     raw_ver = encryption.get("enc_version", 1)
     if not _is_enc_version(raw_ver):
-        raise InvalidEnvelopeError(f"unsupported enc_version {raw_ver!r}; expected 1 or 2")
+        raise InvalidEnvelopeError(f"unsupported enc_version {raw_ver!r}; expected 1, 2, or 3")
     ct_b64 = encryption.get("ciphertext_b64")
     ct_sha = encryption.get("ciphertext_sha256")
     if not isinstance(ct_b64, str) or not ct_b64 or not isinstance(ct_sha, str):
@@ -303,6 +304,12 @@ def validate_encrypted_envelope(
         raise InvalidEnvelopeError("encrypted envelope must not carry a body; ciphertext belongs in encryption")
     if raw_ver == 1 and routing is not None and any(routing.get(f) for f in _V2_ROUTING_FIELDS):
         raise InvalidEnvelopeError("enc_version 1 does not authenticate v2 routing fields; expected enc_version 2")
+    if raw_ver in (1, 2) and routing is not None and any(
+        routing.get(f) for f in ("to_agent", "from_agent", "to_instance", "from_instance", "artifacts")
+    ):
+        raise InvalidEnvelopeError(
+            f"enc_version {raw_ver} does not authenticate v3 addressing/artifacts fields; expected enc_version 3"
+        )
     return int(raw_ver)
 
 
@@ -361,7 +368,7 @@ def _prepare_row(
         if encryption is not None:
             enc_ver = validate_encrypted_envelope(encryption, body, routing=v2)
             if enc_version is not None and not _is_enc_version(enc_version):
-                raise InvalidEnvelopeError(f"unsupported envelope enc_version {enc_version!r}; expected 1 or 2")
+                raise InvalidEnvelopeError(f"unsupported envelope enc_version {enc_version!r}; expected 1, 2, or 3")
             if enc_version is not None and enc_version != enc_ver:
                 raise InvalidEnvelopeError(f"envelope enc_version {enc_version!r} != encryption block {enc_ver}")
             # The AAD binds id and ts: a generated value could never decrypt.
@@ -372,8 +379,16 @@ def _prepare_row(
         mtype = _verbatim_enum(v2.get("message_type"), "message_type", MESSAGE_TYPES, verbatim=bound)
         prio = _verbatim_enum(v2.get("priority"), "priority", PRIORITIES, verbatim=bound)
         if bound:  # _validate_msg_id strips; an AAD-bound id must already be exact
-            for label, val in (("id", msg_id), ("correlation_id", v2.get("correlation_id")),
-                               ("in_reply_to", v2.get("in_reply_to"))):
+            verbatim_fields = [("id", msg_id), ("correlation_id", v2.get("correlation_id")),
+                               ("in_reply_to", v2.get("in_reply_to"))]
+            if enc_ver >= 3:
+                verbatim_fields.extend([
+                    ("to_agent", v2.get("to_agent")),
+                    ("from_agent", v2.get("from_agent")),
+                    ("to_instance", v2.get("to_instance")),
+                    ("from_instance", v2.get("from_instance")),
+                ])
+            for label, val in verbatim_fields:
                 if str(val or "") != str(val or "").strip():
                     raise InvalidEnvelopeError(f"{label} {val!r} is AAD-bound and must be stored verbatim")
         artifacts = _validate_artifacts(v2.get("artifacts") or None)
@@ -471,7 +486,7 @@ def enqueue_bus_db(
         status: Envelope status.
         directive_id: Optional directive id.
         idempotency_key: Optional key, scoped to ``(sender, recipient)``.
-        encryption: Optional PQ-HPKE block (``enc_version`` 1 or 2).
+        encryption: Optional PQ-HPKE block (``enc_version`` 1, 2, or 3).
         msg_id: Optional explicit message id (Maildir id rules).
         notify_dir: Optional watermark directory.
         correlation_id: Optional v2 conversation id.
@@ -653,31 +668,6 @@ def renew_lease_bus_db(
     }
 
 
-def _dlq_bounce(conn: sqlite3.Connection, row: sqlite3.Row, *, team: str, reason: str) -> dict[str, str] | None:
-    """Insert a loop-proof ``dlq-bounce`` to *row*'s sender on *conn* (``_coord_bus`` P3 rules)."""
-    if row["message_type"] == "dlq-bounce" or row["is_ack_reply"]:
-        return None
-    sender = str(row["sender"] or "").strip()
-    if not sender or sender == team or not is_routable_sender(sender):  # no bounce to coord-watchdog
-        return None
-    msg_id = str(row["id"])
-    clean_reason = reason.strip()[:MAX_NACK_REASON_CHARS] or "dead-lettered"
-    try:
-        bounce = _prepare_row(
-            recipient=sender, sender=team, subject=f"[dlq-bounce] {row['subject'] or msg_id}"[:300],
-            body=f"Message `{msg_id}` addressed to `{team}` moved to `dlq/` ({clean_reason}).",
-            msg_id=None, encryption=None, enc_version=None, handoff_id=str(row["handoff_id"] or ""),
-            status="blocked", directive_id="", idempotency_key=f"dlq-bounce:{team}:{msg_id}",
-            v2={"in_reply_to": msg_id, "correlation_id": row["correlation_id"], "message_type": "dlq-bounce",
-                "from_agent": row["to_agent"], "to_agent": row["from_agent"]},
-        )
-    except InvalidEnvelopeError as exc:
-        _LOG.warning("bus.db: no dlq-bounce for %s: %s", msg_id, exc)
-        return None
-    result = _insert_row(conn, bounce)
-    return {"bounced_to": sender, "bounce_msg_id": str(result["id"])}
-
-
 def nack_bus_db(
     db_path: Path,
     *,
@@ -691,6 +681,7 @@ def nack_bus_db(
     force: bool = False,
     now: _dt.datetime | None = None,
     notify_dir: Path | None = None,
+    encryption: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """NACK a claimed ``cur`` message back to ``new`` (optionally delayed) or into ``dlq``.
 
@@ -710,6 +701,7 @@ def nack_bus_db(
         force: Skip the ownership check.
         now: Optional clock override (aware UTC datetime), for tests.
         notify_dir: Optional watermark directory.
+        encryption: Optional encryption configuration for any ``dlq-bounce`` notification.
 
     Returns:
         ``{"id", "team", "action": "requeued", "reason", "not_before"}`` or
@@ -761,7 +753,9 @@ def nack_bus_db(
             _refresh_watermark(conn, notify_dir, clean_team)
             return {"id": clean_id, "team": clean_team, "action": "requeued", "reason": clean_reason,
                     "not_before": not_before}
-        bounce = _dlq_bounce(conn, row, team=clean_team, reason=dlq_reason)
+        from agentteams._bus_db_ops import _dlq_bounce
+
+        bounce = _dlq_bounce(conn, row, team=clean_team, reason=dlq_reason, encryption=encryption)
         if bounce:
             _refresh_watermark(conn, notify_dir, bounce["bounced_to"])
     return {
@@ -780,6 +774,7 @@ def expire_bus_db(
     team: str,
     now: _dt.datetime | None = None,
     notify_dir: Path | None = None,
+    encryption: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Dead-letter *team*'s ``new`` messages past ``expires_at`` and bounce them to their senders.
 
@@ -790,6 +785,7 @@ def expire_bus_db(
         team: Recipient team slug.
         now: Optional clock override (aware UTC datetime), for tests.
         notify_dir: Optional watermark directory.
+        encryption: Optional encryption configuration for any ``dlq-bounce`` notification.
 
     Returns:
         ``{"expired": [ids], "bounced": [{"bounced_to", "bounce_msg_id"}]}`` (empty when no database exists).
@@ -812,9 +808,11 @@ def expire_bus_db(
             """,
             (time.time(), clean_team, now_iso),
         ).fetchall()
+        from agentteams._bus_db_ops import _dlq_bounce
+
         rows = sorted(rows, key=lambda r: (r["created_at"], r["id"]))
         for row in rows:
-            bounce = _dlq_bounce(conn, row, team=clean_team, reason="ttl-expired")
+            bounce = _dlq_bounce(conn, row, team=clean_team, reason="ttl-expired", encryption=encryption)
             if bounce:
                 bounced.append(bounce)
         # Every watermark is written after the one commit that dead-letters and bounces.

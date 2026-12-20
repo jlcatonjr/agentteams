@@ -145,6 +145,10 @@ def _main_dispatch(
             os.environ["AGENTTEAMS_COORD_ALLOW_POINTERS"] = "1"
         if getattr(args, "team_roots_file", None):
             os.environ["AGENTTEAMS_COORD_TEAM_ROOTS_FILE"] = str(args.team_roots_file)
+        if getattr(args, "coord_encryption_mode", None):
+            os.environ["AGENTTEAMS_COORD_ENCRYPTION"] = str(args.coord_encryption_mode)
+        if getattr(args, "allow_multi_team_decrypt", False):
+            os.environ["AGENTTEAMS_COORD_ALLOW_MULTI_TEAM_DECRYPT"] = "1"
         from agentteams.mcp_servers import run_server
         return run_server(args.serve_mcp, Path(getattr(args, "project", None) or os.getcwd()).resolve())
 

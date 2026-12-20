@@ -408,7 +408,7 @@ def open_handoff(
     )
     body, body_encrypted = _coord_crypto.maybe_encrypt_handoff_body(body, meta=meta, encryption=encryption)
     if body_encrypted:
-        meta["enc_version"] = "1"
+        meta["enc_version"] = str(_coord_crypto._DEFAULT_ENC_VERSION)
     replace_no_follow(handoff_path, _dump_front_matter(meta, _FRONT_MATTER_ORDER) + "\n" + body)
 
     ev_path = active_dir / events_name
@@ -677,9 +677,26 @@ def reclaim_expired(
     team: str,
     max_attempts: int = 3,
     now: _dt.datetime | None = None,
+    encryption: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Reclaim expired ``cur/`` leases back to ``new/``, or move to ``dlq/`` after *max_attempts*."""
-    return _coord_backend.get_backend(bus_dir, team).reclaim(max_attempts=max_attempts, now=now)
+    """Reclaim expired ``cur/`` leases back to ``new/``, or move to ``dlq/`` after *max_attempts*.
+
+    Args:
+        bus_dir: Maildir bus root directory.
+        team: Consumer team slug.
+        max_attempts: Dead-letter threshold on claim attempts.
+        now: Optional aware UTC clock override.
+        encryption: Optional encryption configuration for any ``dlq-bounce`` notification.
+
+    Returns:
+        Dict with ``reclaimed`` and ``dead_lettered`` message id lists.
+
+    Raises:
+        ValueError: If *team* is invalid.
+    """
+    return _coord_backend.get_backend(bus_dir, team).reclaim(
+        max_attempts=max_attempts, now=now, encryption=encryption,
+    )
 
 
 def ack_message(
@@ -691,10 +708,30 @@ def ack_message(
     outcome: str = "closed",
     notify_sender: bool | None = None,
     reply_body: str = "",
+    encryption: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Ack ``cur/`` -> ``done/``, reply to the sender on completion outcomes, optionally write a receipt."""
-    return _coord_backend.get_backend(bus_dir, team).ack(msg_id=msg_id, receipt_dir=receipt_dir, outcome=outcome,
-                                                         notify_sender=notify_sender, reply_body=reply_body)
+    """Ack ``cur/`` -> ``done/``, reply to the sender on completion outcomes, optionally write a receipt.
+
+    Args:
+        bus_dir: Maildir bus root directory.
+        team: Consumer team slug.
+        msg_id: Claimed message id.
+        receipt_dir: Optional coordination directory for Markdown receipt.
+        outcome: Completion status outcome.
+        notify_sender: Override completion-reply behavior.
+        reply_body: Optional completion summary body.
+        encryption: Optional encryption configuration for the completion reply.
+
+    Returns:
+        Ack result dict including ``id``, ``status``, ``receipt_path``, and ``reply``.
+
+    Raises:
+        FileNotFoundError, ValueError: If message is not claimed or arguments fail validation.
+    """
+    return _coord_backend.get_backend(bus_dir, team).ack(
+        msg_id=msg_id, receipt_dir=receipt_dir, outcome=outcome,
+        notify_sender=notify_sender, reply_body=reply_body, encryption=encryption,
+    )
 
 
 wait_for_change = _coord_dispatch.wait_for_change
@@ -703,6 +740,7 @@ hook_check = _coord_dispatch.hook_check
 dispatch_next = _coord_dispatch.dispatch_next
 
 from agentteams._coord_fleet import (  # noqa: E402
+    build_coord_parser,
     dispatch_fleet_command,
     fleet_status,
     format_fleet_status_table,
@@ -716,139 +754,7 @@ from agentteams._coord_fleet import (  # noqa: E402
 # ---------------------------------------------------------------------------
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="python -m agentteams.coord",
-        description="Structured file-backed cross-agent & cross-repository coordination CLI.",
-    )
-    sub = parser.add_subparsers(dest="command", required=True)
-
-    p_open = sub.add_parser("open", help="Create a new structured handoff in <dir>/active/")
-    p_open.add_argument("--dir", required=True, type=Path, help="Coordination root directory")
-    p_open.add_argument("--slug", required=True, help="Short lowercase hyphenated slug")
-    p_open.add_argument("--from", dest="sender", required=True, help="Sender team_id")
-    p_open.add_argument("--to", dest="recipient", required=True, help="Recipient team_id")
-    p_open.add_argument("--title", required=True, help="Request title")
-    p_open.add_argument("--branch", default="", help="Target branch or worktree")
-    p_open.add_argument("--context", default="", help="Context text")
-    p_open.add_argument("--plan", default="", help="Requested changes text")
-    p_open.add_argument("--acceptance", default="", help="Acceptance criteria text")
-    p_open.add_argument("--date", default=None, help="Override YYYY-MM-DD date")
-    p_open.add_argument("--log-csv", type=Path, default=None, help="Optional adjacent-repos-coordination-log.csv")
-    p_open.add_argument("--directive-id", default="", help="Optional signed management directive ID")
-
-    p_reply = sub.add_parser("reply", help="Append an event to a handoff and update status")
-    p_reply.add_argument("path", type=Path, help="Path to handoff Markdown file")
-    p_reply.add_argument("--from", dest="sender", required=True, help="Sender team_id")
-    p_reply.add_argument("--summary", required=True, help="Update summary")
-    p_reply.add_argument("--status", default=None, choices=STATUSES, help="New status")
-    p_reply.add_argument("--branch", default="", help="Branch name")
-    p_reply.add_argument("--commit", default="", help="Commit SHA")
-    p_reply.add_argument("--artifact", dest="artifacts", action="append", default=[], help="Referenced artifact path")
-    p_reply.add_argument("--auto-archive", action="store_true", help="Archive automatically on terminal status")
-    p_reply.add_argument("--log-csv", type=Path, default=None, help="Optional adjacent-repos-coordination-log.csv")
-
-    p_inbox = sub.add_parser("inbox", help="List open handoffs and Maildir messages for a team")
-    p_inbox.add_argument("--dir", type=Path, default=None, help="Coordination root directory")
-    p_inbox.add_argument("--bus-dir", type=Path, default=None, help="Optional neutral Maildir bus directory")
-    p_inbox.add_argument("--team", default=None, help="Filter to recipient team_id")
-    p_inbox.add_argument("--agent", default=None, help="Filter to target agent_id (plus team broadcasts)")
-    p_inbox.add_argument("--include-terminal", action="store_true", help="Include closed/blocked/resolved items")
-    p_inbox.add_argument("--active-only", action="store_true", help="Scan only <dir>/active/ (skip flat legacy files)")
-
-    p_status = sub.add_parser("status", help="Inspect current handoff status and latest event")
-    p_status.add_argument("path", type=Path, help="Path to handoff Markdown file")
-
-    p_archive = sub.add_parser("archive", help="Archive a terminal handoff into <dir>/archive/<week>/")
-    p_archive.add_argument("path", type=Path, help="Path to handoff Markdown file")
-    p_archive.add_argument("--dir", type=Path, default=None, help="Coordination root directory")
-
-    p_wait = sub.add_parser("wait", help="Wait reactively (0 LLM tokens) for a handoff update or new inbox item")
-    p_wait.add_argument("--path", type=Path, default=None, help="Specific handoff file to watch")
-    p_wait.add_argument("--dir", type=Path, default=None, help="Coordination root directory")
-    p_wait.add_argument("--bus-dir", type=Path, default=None, help="Optional Maildir bus directory")
-    p_wait.add_argument("--team", default=None, help="Filter inbox watch to team_id")
-    p_wait.add_argument("--since-seq", type=int, default=None, help="Wake when event seq exceeds this number")
-    p_wait.add_argument("--since-sha256", default=None, help="Wake when file digest differs from this hash")
-    p_wait.add_argument("--timeout", type=float, default=120.0, help="Max wait duration in seconds")
-    p_wait.add_argument("--poll-interval", type=float, default=0.25, help="Local sleep interval in seconds")
-
-    p_enq = sub.add_parser("enqueue", help="Atomically enqueue a message onto a Maildir bus")
-    p_enq.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Bus root directory")
-    p_enq.add_argument("--from", dest="sender", required=True, help="Sender team_id")
-    p_enq.add_argument("--to", dest="recipient", required=True, help="Recipient team_id")
-    p_enq.add_argument("--to-agent", default="", help="Optional target agent_id within recipient team")
-    p_enq.add_argument("--from-agent", default="", help="Optional sender agent_id")
-    p_enq.add_argument("--subject", required=True, help="Message subject")
-    p_enq.add_argument("--body", required=True, help="Message body")
-    p_enq.add_argument("--handoff-id", default="", help="Optional linked handoff ID")
-    p_enq.add_argument("--status", default="open", choices=STATUSES)
-    p_enq.add_argument("--directive-id", default="", help="Optional signed management directive ID")
-    p_enq.add_argument("--idempotency-key", default="", help="Optional deduplication key")
-
-    p_claim = sub.add_parser("claim", help="Atomically claim the next queued message for a team")
-    p_claim.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Bus root directory")
-    p_claim.add_argument("--team", required=True, help="Consumer team_id")
-    p_claim.add_argument("--agent", default=None, help="Optional consumer agent_id filter")
-    p_claim.add_argument("--lease-seconds", type=int, default=300, help="Lease TTL in seconds")
-
-    p_rec = sub.add_parser("reclaim", help="Reclaim expired cur/ leases to new/ or dlq/")
-    p_rec.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Bus root directory")
-    p_rec.add_argument("--team", required=True, help="Consumer team_id")
-    p_rec.add_argument("--max-attempts", type=int, default=3, help="Dead-letter after this many attempts")
-
-    p_rep = sub.add_parser("repair", help="Reconcile stale .md projections and split archives from WAL")
-    p_rep.add_argument("--dir", required=True, type=Path, help="Coordination root directory")
-    p_rep.add_argument("--log-csv", type=Path, default=None, help="Optional adjacent-repos-coordination-log.csv")
-
-    p_ack = sub.add_parser("ack", help="Acknowledge a claimed message and optionally emit a durable receipt")
-    p_ack.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Bus root directory")
-    p_ack.add_argument("--team", required=True, help="Consumer team_id")
-    p_ack.add_argument("--id", dest="msg_id", required=True, help="Message ID")
-    p_ack.add_argument("--receipt-dir", type=Path, default=None, help="Coordination dir for durable receipt")
-    p_ack.add_argument("--outcome", default="closed", choices=STATUSES)
-    p_ack.add_argument("--notify-sender", action=argparse.BooleanOptionalAction, default=None,
-                       help="Reply to the sender (default: on for resolved-pending-merge, closed, blocked)")
-    p_ack.add_argument("--reply-body", default="", help="Completion summary for the reply (commit, PR, result)")
-
-    p_va = sub.add_parser("verify-authority", help="Verify whether a handoff carries a signed management directive")
-    p_va.add_argument("path", type=Path, help="Path to handoff Markdown or Maildir JSON file")
-    p_va.add_argument("--workspace", required=True, type=Path, help="Managed workspace root")
-
-    p_hc = sub.add_parser("hook-check", help="Passive turn-boundary inbox check (0 output when empty)")
-    p_hc.add_argument("--team", default=None, help="Recipient team_id (auto-discovered from --workspace if omitted)")
-    p_hc.add_argument("--dir", type=Path, default=None, help="Coordination root directory")
-    p_hc.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Maildir bus directory")
-    p_hc.add_argument("--workspace", type=Path, default=None, help="Optional workspace root for directive verification")
-    p_hc.add_argument("--agent", default=None, help="Optional agent role slug filter (or AGENTTEAMS_AGENT_ID)")
-    p_hc.add_argument("--provider", default="", help="Optional provider name for active-sessions.json heartbeat")
-    p_hc.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
-    p_hc.add_argument(
-        "--format",
-        dest="output_format",
-        choices=("text", "json", "antigravity"),
-        default="text",
-        help="Output format (text, json, or antigravity protojson injectSteps)",
-    )
-
-    register_fleet_subparsers(sub, DEFAULT_BUS_DIR)
-
-    p_bd = sub.add_parser("backend-diff", help="Compare Maildir with bus.db (dual mode); exit 1 on a difference")
-    p_bd.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Maildir bus directory")
-    p_bd.add_argument("--team", default=None, help="Compare only this team_id")
-    p_bd.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
-    _bus_db_transfer.register_export_subparser(sub, DEFAULT_BUS_DIR)
-
-    p_disp = sub.add_parser("dispatch", help="Opt-in Maildir dispatcher for sleeping repos (fail-closed)")
-    p_disp.add_argument("--team", required=True, help="Recipient team_id")
-    p_disp.add_argument("--workspace", required=True, type=Path, help="Target workspace root")
-    p_disp.add_argument("--bus-dir", type=Path, default=DEFAULT_BUS_DIR, help="Maildir bus directory")
-    p_disp.add_argument("--runner-cmd", nargs="+", default=None, help="Runner command + args (no shell)")
-    p_disp.add_argument("--execute", action="store_true", help="Claim and execute (default is dry-run)")
-    p_disp.add_argument("--allow-unverified", action="store_true", help="Allow dispatch without signed directive")
-
-    for _p in (p_open, p_reply, p_enq, p_va):
-        _p.add_argument("--encryption-mode", default=None, help="Encryption mode (off|optional|required; default AGENTTEAMS_COORD_ENCRYPTION or off)")
-    return parser
+    return build_coord_parser(DEFAULT_BUS_DIR, STATUSES)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -900,14 +806,20 @@ def main(argv: list[str] | None = None) -> int:
                    else {"enqueued_id": str(env["id"]), "store": "bus.db"})
         elif args.command == "claim":
             res = claim_message(args.bus_dir, team=args.team, lease_seconds=args.lease_seconds, agent=args.agent)
+            if res is not None:
+                res = _coord_crypto.decrypt_claimed_if_needed(res, team=args.team, mode=enc_mode)
         elif args.command == "reclaim":
-            res = reclaim_expired(args.bus_dir, team=args.team, max_attempts=args.max_attempts)
+            res = reclaim_expired(
+                args.bus_dir, team=args.team, max_attempts=args.max_attempts,
+                encryption=_coord_crypto.encryption_config_for_mode(enc_mode, encrypt_bus=True),
+            )
         elif args.command == "repair":
             res = repair_handoff(args.dir, log_csv=args.log_csv)
         elif args.command == "ack":
             res = ack_message(
                 args.bus_dir, team=args.team, msg_id=args.msg_id, receipt_dir=args.receipt_dir,
                 outcome=args.outcome, notify_sender=args.notify_sender, reply_body=args.reply_body,
+                encryption=_coord_crypto.encryption_config_for_mode(enc_mode, encrypt_bus=True),
             )
         elif args.command == "verify-authority":
             src: Path | dict[str, Any] = json.loads(args.path.read_text(encoding="utf-8")) if args.path.suffix == ".json" else args.path
@@ -937,6 +849,10 @@ def main(argv: list[str] | None = None) -> int:
             return _coord_dual.run_backend_diff_cli(args.bus_dir, team=args.team, as_json=args.as_json)
         elif args.command == "export-maildir":
             return _bus_db_transfer.run_export_maildir_cli(args.bus_dir, team=args.team, as_json=args.as_json)
+        elif args.command == "keygen":
+            from agentteams import _coord_keyring
+
+            res = _coord_keyring.run_keygen_cli(args)
         elif args.command == "dispatch":
             res = dispatch_next(
                 args.bus_dir,
@@ -945,6 +861,7 @@ def main(argv: list[str] | None = None) -> int:
                 runner_cmd=args.runner_cmd,
                 dry_run=not args.execute,
                 require_directive=not args.allow_unverified,
+                encryption_mode=enc_mode,
             )
             print(json.dumps(res, indent=2, ensure_ascii=False))
             return 3 if res.get("reason") == "unverified-directive" else 0
