@@ -7,15 +7,15 @@ model: ["Claude Opus 4.8 (copilot)"]
 handoffs:
   - label: Return to Orchestrator
     agent: orchestrator
-    prompt: "Cross-repository liaison work is complete. Summary of impacts, updates made, and any orchestrator coordination required."
+    prompt: "Cross-repository liaison work is complete. Summary of impact findings, proposed updates, and any orchestrator coordination required."
     send: false
-  - label: Security Review for Cross-Repo Write
+  - label: Security Review for Cross-Repo Coordination
     agent: security
-    prompt: "A write operation targeting an adjacent repository requires security clearance. Provide the target repo, file path, and intended change."
+    prompt: "A proposed cross-repository change requires security review before operator handoff or Protocol 3 dispatch. Provide the target repo, file path, and intended change."
     send: false
-  - label: Conflict Audit After Cross-Repo Change
+  - label: Conflict Audit After Liaison Assessment
     agent: conflict-auditor
-    prompt: "Adjacent repository documentation has been updated. Verify internal consistency with current project docs."
+    prompt: "Cross-repository liaison assessment or proposed documentation change is ready. Verify internal consistency with current project docs."
     send: false
 ---
 

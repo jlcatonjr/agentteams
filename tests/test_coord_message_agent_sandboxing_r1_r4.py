@@ -355,3 +355,38 @@ def test_r1_coord_read_pointer_verifies_registered_team_root_and_origin(tmp_path
         cfg,
     )
     assert res["content"] == "from alpha"
+
+
+def test_r4_launchd_plist_xml_escapes_and_flags_legacy_runner(tmp_path: Path) -> None:
+    xml = _coord_runtime.generate_launchd_plist(
+        label="com.test&<demo>", teams_file=tmp_path / "teams.json", bus_dir=tmp_path / "bus"
+    )
+    assert "<string>com.test&amp;&lt;demo&gt;</string>" in xml
+    warnings = _coord_runtime._check_launchd_hardening(["python3", "-m", "agentteams.coord_daemon", "--runner", "claude"])
+    assert any("--runner" in w for w in warnings)
+
+
+def test_r3_nested_sibling_repo_group_denies_grandparent_siblings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_home = tmp_path / "home"
+    repos_root = fake_home / "githubrepositories"
+    group_dir = repos_root / "vk"
+    target = group_dir / "portal"
+    sibling_in_group = group_dir / "collector"
+    sibling_top = repos_root / "infrastructureManagement"
+    for d in (target, sibling_in_group, sibling_top):
+        d.mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+    _key_dir, denies = _coord_worker_sandbox.collect_worker_deny_reads(target)
+    assert str(sibling_in_group) in denies
+    assert str(sibling_top) in denies
+    assert str(target) not in denies
+    assert str(group_dir) not in denies
+
+
+def test_r1_repo_liaison_handoff_labels_retired() -> None:
+    tmpl_path = Path(__file__).resolve().parent.parent / "agentteams" / "templates" / "universal" / "repo-liaison.template.md"
+    text = tmpl_path.read_text(encoding="utf-8")
+    assert "Security Review for Cross-Repo Write" not in text
+    assert "Conflict Audit After Cross-Repo Change" not in text
