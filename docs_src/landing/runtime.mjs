@@ -913,7 +913,7 @@ export const AUDIENCES = {
     summary:
       "Describe your project once in brief.json and emit a full 4-tier agent team for Claude Code, VS Code Copilot, Goose, or Codex — with section fencing so future upgrades never overwrite your custom notes.",
     snippet: `# Install pinned release tag (Python 3.11+)
-pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.1"
+pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.2"
 
 # Generate a team from brief.json
 agentteams --description brief.json --project . --framework claude

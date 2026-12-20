@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-20
+
 ### Security (Cross-Repository Message-Agent Sandboxing & Least-Privilege Confinement — Invariants I-1 & I-2, R1–R4)
 
 - **R1 — Read-only `@repo-liaison` across all 6 surfaces (`agentteams/templates/universal/repo-liaison.template.md`, `agentteams/rank_conformance.py`, `adjacent-repos.reference.template.md`, `retrospective-remediation.reference.template.md`):** Narrowed `@repo-liaison` to `tools: ['read', 'search']` (removing `edit`, `execute`, `agent` and removing `"repo-liaison"` from `PER_AGENT_OVERRIDES`), retired Protocol 2 direct cross-repository writes in favor of `agentteams-coord` proposals, and reassigned all four local tracking writes to `@orchestrator` / `@agent-updater`.
