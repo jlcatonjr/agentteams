@@ -364,12 +364,20 @@ def _sanitize_envelope_for_client(env: dict[str, Any], auth: dict[str, Any]) -> 
 
 
 def _read_peer_pointer(
-    artifact_path: Any, expected_sha256: Any, cfg: CoordServerConfig, *, root: Path | None = None,
+    artifact_path: Any,
+    expected_sha256: Any,
+    cfg: CoordServerConfig,
+    *,
+    root: Path | None = None,
+    from_team: Any = None,
+    msg_id: Any = None,
+    team: Any = None,
 ) -> dict[str, Any]:
     return _read_peer_pointer_impl(
         artifact_path, expected_sha256, cfg,
         validate_pointer_args=_validate_pointer_args, read_fd_bounded=_read_fd_bounded,
         root=root, infer_team=_infer_team_from_root,
+        from_team=from_team, msg_id=msg_id, team=team,
     )
 
 
@@ -779,7 +787,15 @@ def _dispatch_inner(
         return _verify_authority(env, _root_for_team(root, cfg, team), encryption_mode=cfg.encryption_mode)
 
     if name == "coord_read_pointer":
-        return _read_peer_pointer(arguments.get("artifact_path"), arguments.get("expected_sha256"), cfg, root=root)
+        return _read_peer_pointer(
+            arguments.get("artifact_path"),
+            arguments.get("expected_sha256"),
+            cfg,
+            root=root,
+            from_team=arguments.get("from_team"),
+            msg_id=arguments.get("msg_id"),
+            team=arguments.get("team"),
+        )
 
     if name == "coord_thread_status":
         team = _resolve_team(arguments, cfg, root, "team")

@@ -17,7 +17,7 @@
     "agentteams/agent_doc_sync.py": "fbcdd2db4a87e36bddf9eccd48bc8d1bcf4e62c52b31c5b62f0adfcc79ec1208",
     "agentteams/agents_md_order.py": "d7eee68f1fd82426cfac5f2a358c12c13672e64b31f8d6485c99ab52c0757031",
     "agentteams/atomicio.py": "84f301909d08b585f8999f301069d75953ee0fb947d02c6fc75774e5f71a199b",
-    "agentteams/audit_agent_contract.py": "9e7d859cc86d9316b7db2a82e9aeff00aebcd59009580e019da12fb6ece0e8fc",
+    "agentteams/audit_agent_contract.py": "9408d3912bf5d5acd87afae71bebb16da1f36b783009828c8b024e08d8730e12",
     "agentteams/branch_cleanup.py": "c479f18086b4a0766fb0f577731013a616e5cf802ec2f76161b46e1bf6f53350",
     "agentteams/branch_inventory.py": "f928ca26a0e72eab5ae5d65ff77521bffb13c76b546e95bfb1888204e5194f14",
     "agentteams/branch_model.py": "cfefa3f2e8932619e07a7bc48ff7ec7d167b874f8c235ef1b1fb39c3be7e72f5",
