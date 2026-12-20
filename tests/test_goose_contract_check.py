@@ -205,8 +205,10 @@ def test_full_legacy_team_warns_exactly_the_read_only_agents():
 
     files, declared, ext = _team("goose", None)
     warned = {f.file for f in _check_goose_recipe_grants(files, agent_ext=ext, grant_mode=False)}
+    # repo-liaison.yaml unconditionally strips developer/summon under Invariant I-2 (R1) even in legacy mode,
+    # so it carries no developer grant to warn about.
     expected = {name for name, (tools, content) in declared.items()
-                if _READONLY_BODY_RE.search(content) and tools <= {"read", "search"}}
+                if _READONLY_BODY_RE.search(content) and tools <= {"read", "search"} and name != "repo-liaison.yaml"}
     assert expected and warned == expected
     # Not circular: a hardcoded floor the regex must keep matching.
     assert {"security.yaml", "adversarial.yaml", "code-hygiene.yaml"} <= warned
