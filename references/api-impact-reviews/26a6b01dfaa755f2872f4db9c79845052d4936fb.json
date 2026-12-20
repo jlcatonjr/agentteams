@@ -1,0 +1,8 @@
+{
+  "patch_id": "26a6b01dfaa755f2872f4db9c79845052d4936fb",
+  "commit": "03b541dcde4e2da0e99f9c9c752efd494cb614d8",
+  "subject": "feat(coord): implement D1-D3C safe cross-repo reception, 6-gate handoff, Mode 2B & D3C policy",
+  "impact": "3 modules added, 20 symbols added, 1 symbols changed, 3 cli added, 1 schemas changed",
+  "note": "Add D1-D3C modules (_coord_router, _coord_receiver, _coord_mode2b), daemon --receiver-mode/--worker-provider flags, and coordination_protocol.receiver schema",
+  "recorded_at": "2026-12-20T23:45:15Z"
+}
