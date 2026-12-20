@@ -1,0 +1,8 @@
+{
+  "patch_id": "9c875463137bda5999aa6436ae2b7d0be88d498e",
+  "commit": "50e74f94bf85b03c17da60152d50923a242d43ae",
+  "subject": "fix(directives): resolve surface authorized-managers.txt and directive ledger under --project repo root",
+  "impact": "1 modules added, 3 symbols added, 1 symbols changed",
+  "note": "Add resolve_directive_team_root helper (_directive_paths.py) for surface-aware roster/ledger lookup",
+  "recorded_at": "2026-12-20T21:48:28Z"
+}
