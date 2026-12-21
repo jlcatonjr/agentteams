@@ -171,6 +171,15 @@ def _lookup_verified_project_id(
                 return ""
         except OSError:
             return ""
+        for other_team, other_entry in data.items():
+            if other_team == team or not isinstance(other_entry, dict):
+                continue
+            if str(other_entry.get("project_id") or "").strip() == pid:
+                _LOG.warning(
+                    "Gate 3 refused: project_id %r is shared by %s and %s in %s",
+                    pid, team, other_team, tp_path,
+                )
+                return ""
         return pid
     return ""
 

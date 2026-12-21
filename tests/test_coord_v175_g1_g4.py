@@ -205,7 +205,9 @@ def test_g2_coalesces_multiple_pending_messages_on_same_thread(tmp_path: Path, m
 # G3: Zero-touch Gate 3 (team-projects.json) & Gate 4 (.agents/mcp_config.json)
 # ---------------------------------------------------------------------------
 
-def test_g3_upsert_verified_team_project_and_enable_coord_antigravity_host(tmp_path: Path) -> None:
+def test_g3_upsert_verified_team_project_and_enable_coord_antigravity_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     fake_home = tmp_path / "home"
     (fake_home / ".gemini" / "antigravity").mkdir(parents=True)
     bus_dir = fake_home / ".agentteams" / "bus"
@@ -230,9 +232,10 @@ def test_g3_upsert_verified_team_project_and_enable_coord_antigravity_host(tmp_p
     assert rep2["repos"][0]["antigravity_mcp"]["action"] == "skipped-no-antigravity"
     assert not (repo2 / ".agents").exists()
 
-    # upsert_verified_team_project ignores outside-of-project and mismatched workspace_root,
-    # and writes 0o600 verified entry when workspace matches teams.json.
+    # upsert_verified_team_project ignores outside-of-project, mismatched workspace_root,
+    # and calls from outside the registered workspace CWD; writes 0o600 when inside repo.
     tf = fake_home / ".agentteams" / "teams.json"
+    monkeypatch.chdir(repo)
     assert _coord_runtime.upsert_verified_team_project(
         bus_dir, team="mathagents", workspace_root=repo, project_id="outside-of-project", teams_file=tf,
     ) is None
@@ -245,6 +248,83 @@ def test_g3_upsert_verified_team_project_and_enable_coord_antigravity_host(tmp_p
     assert out_path == fake_home / ".agentteams" / "team-projects.json"
     assert (os.stat(out_path).st_mode & 0o777) == 0o600
     assert _coord_receiver._lookup_verified_project_id(bus_dir, "mathagents", repo) == "proj-math-1"
+
+
+def test_g3b_upsert_cwd_containment_and_unique_project_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_home = tmp_path / "home"
+    bus_dir = fake_home / ".agentteams" / "bus"
+    bus_dir.mkdir(parents=True)
+
+    repo_at, _ = _setup_repo(tmp_path, "agentteams", agents_dir=False)
+    repo_im, _ = _setup_repo(tmp_path, "infrastructure-management", agents_dir=False)
+    repo_other, _ = _setup_repo(tmp_path, "mathagents", agents_dir=False)
+    (repo_at / "brief.json").write_text(json.dumps({"team_id": "agentteams"}), encoding="utf-8")
+    (repo_im / "brief.json").write_text(json.dumps({"team_id": "infrastructure-management"}), encoding="utf-8")
+    (repo_other / "brief.json").write_text(json.dumps({"team_id": "mathagents"}), encoding="utf-8")
+
+    enable_coord.enable_coord_fleet(
+        [repo_at, repo_im, repo_other], home_dir=fake_home, configure_global_agy=False,
+    )
+    tf = fake_home / ".agentteams" / "teams.json"
+    tp = fake_home / ".agentteams" / "team-projects.json"
+
+    # (a) Refuse upsert when CWD is outside teams.json[team] (e.g. another repo or parent dir),
+    #     even if workspace_root=repo_at is passed explicitly.
+    monkeypatch.chdir(repo_im)
+    assert _coord_runtime.upsert_verified_team_project(
+        bus_dir, team="agentteams", workspace_root=repo_at, project_id="proj-im-leak", teams_file=tf,
+    ) is None
+    assert not tp.exists()
+
+    monkeypatch.chdir(tmp_path)
+    assert _coord_runtime.upsert_verified_team_project(
+        bus_dir, team="agentteams", workspace_root=repo_at, project_id="proj-parent-leak", teams_file=tf,
+    ) is None
+    assert not tp.exists()
+
+    # Missing teams.json also refuses (fail closed).
+    monkeypatch.chdir(repo_at)
+    assert _coord_runtime.upsert_verified_team_project(
+        bus_dir, team="agentteams", workspace_root=repo_at, project_id="proj-at", teams_file=tmp_path / "missing-teams.json",
+    ) is None
+
+    # Inside a subdirectory of teams.json[team] succeeds.
+    subdir = repo_at / "agentteams"
+    subdir.mkdir()
+    monkeypatch.chdir(subdir)
+    out = _coord_runtime.upsert_verified_team_project(
+        bus_dir, team="agentteams", workspace_root=repo_at, project_id="proj-at", teams_file=tf,
+    )
+    assert out == tp
+
+    # (b) Refuse assigning a project_id already owned by another team.
+    monkeypatch.chdir(repo_im)
+    assert _coord_runtime.upsert_verified_team_project(
+        bus_dir, team="infrastructure-management", workspace_root=repo_im, project_id="proj-at", teams_file=tf,
+    ) is None
+    assert _coord_runtime.upsert_verified_team_project(
+        bus_dir, team="infrastructure-management", workspace_root=repo_im, project_id="proj-im", teams_file=tf,
+    ) == tp
+
+    # (c) _lookup_verified_project_id fails closed if two teams share the same project_id.
+    assert _coord_receiver._lookup_verified_project_id(bus_dir, "agentteams", repo_at) == "proj-at"
+    assert _coord_receiver._lookup_verified_project_id(bus_dir, "infrastructure-management", repo_im) == "proj-im"
+
+    monkeypatch.chdir(repo_other)
+    assert _coord_runtime.upsert_verified_team_project(
+        bus_dir, team="mathagents", workspace_root=repo_other, project_id="proj-other", teams_file=tf,
+    ) == tp
+
+    corrupted = json.loads(tp.read_text(encoding="utf-8"))
+    corrupted["infrastructure-management"]["project_id"] = "proj-at"
+    tp.write_text(json.dumps(corrupted, indent=2), encoding="utf-8")
+
+    assert _coord_receiver._lookup_verified_project_id(bus_dir, "agentteams", repo_at) == ""
+    assert _coord_receiver._lookup_verified_project_id(bus_dir, "infrastructure-management", repo_im) == ""
+    # Unrelated team with a unique project_id still resolves cleanly.
+    assert _coord_receiver._lookup_verified_project_id(bus_dir, "mathagents", repo_other) == "proj-other"
 
 
 # ---------------------------------------------------------------------------

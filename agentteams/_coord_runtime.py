@@ -272,7 +272,9 @@ def upsert_verified_team_project(
     """Auto-upsert verified ``(team -> {project_id, workspace_root})`` into ``~/.agentteams/team-projects.json``.
 
     Writes atomically (mode ``0o600``) ONLY when *project_id* is non-empty and not
-    ``"outside-of-project"`` AND *workspace_root* matches ``teams.json[team]`` (when registered).
+    ``"outside-of-project"``, ``teams.json[team]`` matches *workspace_root*,
+    ``Path.cwd().resolve()`` is equal to or inside ``teams.json[team].resolve()``,
+    and *project_id* is not already owned by another team.
     """
     from agentteams._coord_team_discovery import load_team_roots_file
 
@@ -286,26 +288,44 @@ def upsert_verified_team_project(
         return None
 
     tf = (teams_file or default_teams_file()).expanduser()
-    if tf.is_file() and not tf.is_symlink():
-        try:
-            team_roots = load_team_roots_file(tf, require_mode_0600=False)
-        except (OSError, ValueError) as exc:
-            _LOG.debug("upsert_verified_team_project: unreadable teams.json %s: %s", tf, exc)
-            return None
-        registered = team_roots.get(team_key)
-        if registered is None:
-            return None
-        try:
-            if registered.expanduser().resolve() != resolved_ws:
-                return None
-        except OSError:
-            return None
+    if not tf.is_file() or tf.is_symlink():
+        return None
+    try:
+        team_roots = load_team_roots_file(tf, require_mode_0600=False)
+    except (OSError, ValueError) as exc:
+        _LOG.debug("upsert_verified_team_project: unreadable teams.json %s: %s", tf, exc)
+        return None
+    registered = team_roots.get(team_key)
+    if registered is None:
+        return None
+    try:
+        registered_root = registered.expanduser().resolve()
+        cwd_resolved = Path.cwd().resolve()
+    except OSError:
+        return None
+    if registered_root != resolved_ws:
+        return None
+    if not cwd_resolved.is_relative_to(registered_root):
+        _LOG.debug(
+            "upsert_verified_team_project: refusing write for %s from outside cwd %s (expected inside %s)",
+            team_key, cwd_resolved, registered_root,
+        )
+        return None
 
     target = (team_projects_file or (bus_dir.parent / TEAM_PROJECTS_FILENAME)).expanduser()
     parent_dir = target.parent
     _assert_no_symlinks(parent_dir, target)
     existing = _read_json_nofollow(parent_dir, target)
     data: dict[str, Any] = dict(existing) if isinstance(existing, dict) else {}
+    for other_team, other_entry in data.items():
+        if other_team == team_key or not isinstance(other_entry, dict):
+            continue
+        if str(other_entry.get("project_id") or "").strip() == proj_id:
+            _LOG.warning(
+                "upsert_verified_team_project: refusing duplicate project_id %r for %s (already owned by %s)",
+                proj_id, team_key, other_team,
+            )
+            return None
     desired = {"project_id": proj_id, "workspace_root": str(resolved_ws)}
     if data.get(team_key) == desired:
         return target
