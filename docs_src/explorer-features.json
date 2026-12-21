@@ -328,6 +328,11 @@
       "feature": "ide-overlays",
       "integrated_in_tab": "topology",
       "modules": ["agentteams.ide_android_studio", "agentteams.ide_overlays"]
+    },
+    {
+      "feature": "feature-catalog-and-onboard",
+      "integrated_in_tab": "overview",
+      "modules": ["agentteams.feature_catalog", "agentteams.onboard"]
     }
   ]
 }
