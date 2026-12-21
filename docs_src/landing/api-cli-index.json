@@ -8,7 +8,7 @@
   "stats": {
     "api_modules": 203,
     "cli_flags": 256,
-    "total_symbols": 988
+    "total_symbols": 990
   },
   "modules": [
     {
@@ -9554,6 +9554,14 @@
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/explorer_sync.py"
         },
         {
+          "name": "ExplorerSyncReport.as_dict",
+          "signature": "ExplorerSyncReport.as_dict()",
+          "kind": "function",
+          "summary": "Return a JSON-serializable dictionary representation of the report.",
+          "doc_href": "./api-reference/explorer-sync/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/explorer_sync.py"
+        },
+        {
           "name": "check_explorer_feature_sync",
           "signature": "check_explorer_feature_sync(project_root, *, manifest_rel=\"docs_src/explorer-features.json\")",
           "kind": "function",
@@ -9582,6 +9590,14 @@
           "signature": "format_explorer_report(report)",
           "kind": "function",
           "summary": "Format a human-readable summary of ExplorerSyncReport.",
+          "doc_href": "./api-reference/explorer-sync/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/explorer_sync.py"
+        },
+        {
+          "name": "main",
+          "signature": "main(argv=None)",
+          "kind": "function",
+          "summary": "CLI entrypoint for python -m agentteams.explorer_sync.",
           "doc_href": "./api-reference/explorer-sync/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/explorer_sync.py"
         }
