@@ -6,9 +6,9 @@
   "repo_url": "https://github.com/jlcatonjr/agentteams",
   "site_url": "https://jlcatonjr.github.io/agentteams/",
   "stats": {
-    "api_modules": 203,
+    "api_modules": 205,
     "cli_flags": 262,
-    "total_symbols": 996
+    "total_symbols": 1007
   },
   "modules": [
     {
@@ -9648,6 +9648,116 @@
           "summary": "CLI entrypoint for python -m agentteams.explorer_sync.",
           "doc_href": "./api-reference/explorer-sync/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/explorer_sync.py"
+        }
+      ]
+    },
+    {
+      "module": "agentteams.feature_catalog",
+      "slug": "feature-catalog",
+      "group": "Multi-framework pinned sync",
+      "role": "--list-features: machine-readable brief feature catalog, 6 onboarding groups, defaults, and operator_only trust-root markers",
+      "doc_href": "./api-reference/feature-catalog/",
+      "source_path": "agentteams/feature_catalog.py",
+      "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/feature_catalog.py",
+      "symbols": [
+        {
+          "name": "FeatureEntry",
+          "signature": "FeatureEntry",
+          "kind": "class",
+          "summary": "Frozen dataclass describing one brief schema feature (key, group, title, summary, type, choices, default, recommended, impact, operator_only, quick_setup_default).",
+          "doc_href": "./api-reference/feature-catalog/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/feature_catalog.py"
+        },
+        {
+          "name": "FEATURE_GROUPS",
+          "signature": "FEATURE_GROUPS",
+          "kind": "constant",
+          "summary": "Ordered tuple of (group_id, title, summary) defining the 6 guided onboarding feature groups.",
+          "doc_href": "./api-reference/feature-catalog/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/feature_catalog.py"
+        },
+        {
+          "name": "FEATURE_CATALOG",
+          "signature": "FEATURE_CATALOG",
+          "kind": "constant",
+          "summary": "Tuple of FeatureEntry records covering every top-level and coordination-receiver property in project-description.schema.json.",
+          "doc_href": "./api-reference/feature-catalog/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/feature_catalog.py"
+        },
+        {
+          "name": "entries_by_key",
+          "signature": "entries_by_key()",
+          "kind": "function",
+          "summary": "Return a dict[str, FeatureEntry] mapping each catalog key to its FeatureEntry.",
+          "doc_href": "./api-reference/feature-catalog/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/feature_catalog.py"
+        },
+        {
+          "name": "operator_only_keys",
+          "signature": "operator_only_keys()",
+          "kind": "function",
+          "summary": "Return a frozenset[str] of feature keys marked operator_only=True (never written by agents inside automated sessions).",
+          "doc_href": "./api-reference/feature-catalog/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/feature_catalog.py"
+        },
+        {
+          "name": "list_features_payload",
+          "signature": "list_features_payload(*, group=None)",
+          "kind": "function",
+          "summary": "Return a JSON-serializable dictionary of feature groups and entries, optionally filtered to a single group.",
+          "doc_href": "./api-reference/feature-catalog/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/feature_catalog.py"
+        },
+        {
+          "name": "format_features_table",
+          "signature": "format_features_table(*, group=None)",
+          "kind": "function",
+          "summary": "Format the catalog (or one group) as a readable terminal table.",
+          "doc_href": "./api-reference/feature-catalog/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/feature_catalog.py"
+        },
+        {
+          "name": "run_list_features_cli",
+          "signature": "run_list_features_cli(args)",
+          "kind": "function",
+          "summary": "CLI entrypoint handling --list-features and --list-features-group.",
+          "doc_href": "./api-reference/feature-catalog/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/feature_catalog.py"
+        }
+      ]
+    },
+    {
+      "module": "agentteams.onboard",
+      "slug": "onboard",
+      "group": "Multi-framework pinned sync",
+      "role": "--onboard: guided Quick Setup and 6-group onboarding wizard plus multi-surface agentteams-onboard skill renderer",
+      "doc_href": "./api-reference/onboard/",
+      "source_path": "agentteams/onboard.py",
+      "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/onboard.py",
+      "symbols": [
+        {
+          "name": "render_onboard_skill",
+          "signature": "render_onboard_skill()",
+          "kind": "function",
+          "summary": "Render the canonical agentteams-onboard/SKILL.md markdown document shipped to generated teams.",
+          "doc_href": "./api-reference/onboard/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/onboard.py"
+        },
+        {
+          "name": "onboard_skill_rel_path",
+          "signature": "onboard_skill_rel_path(framework_id, output_dir=None)",
+          "kind": "function",
+          "summary": "Return the repo-relative path where agentteams-onboard/SKILL.md should be emitted for framework_id, or None if unsupported.",
+          "doc_href": "./api-reference/onboard/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/onboard.py"
+        },
+        {
+          "name": "run_onboard_cli",
+          "signature": "run_onboard_cli(args, *, input_fn=input, out_fn=print)",
+          "kind": "function",
+          "summary": "Run the interactive or --defaults onboarding wizard, writing the resulting brief JSON without touching operator_only keys.",
+          "doc_href": "./api-reference/onboard/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/onboard.py"
         }
       ]
     },
