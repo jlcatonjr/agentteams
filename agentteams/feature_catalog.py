@@ -179,7 +179,7 @@ FEATURE_CATALOG: tuple[FeatureEntry, ...] = (
     _e("coordination_protocol", "cross_repo_bus", "Coordination Protocol Settings",
        "Configures coordination_dir, Maildir bus_dir, listener polling, receiver, and PQ encryption.", "object", recommended={}),
     _e("coordination_protocol.queue_mode", "cross_repo_bus", "Coordination Queue Mode",
-       "Selects bilateral Markdown handoffs or atomic Maildir tmp/new/cur queue.", "enum",
+       "Selects bilateral Markdown handoffs or atomic Maildir queue.", "enum",
        choices=("bilateral", "maildir"), default="bilateral", recommended="maildir"),
     _e("coordination_protocol.event_log_format", "cross_repo_bus", "Handoff Event Log Format",
        "Selects append-only .events.jsonl WAL or legacy Markdown event logs.", "enum",
@@ -346,8 +346,8 @@ FEATURE_CATALOG: tuple[FeatureEntry, ...] = (
     _e("framework_conformance_check", "git_and_ci", "Framework Conformance Check",
        "Emits <=24h provider-adapter conformance check instructions in framework-watch reference.", "boolean",
        default=False, recommended=False),
-    _e("legacy_plan_folder", "git_and_ci", "Legacy tmp/ Plan Folder Mode",
-       "Uses legacy gitignored tmp/by-week/ plans instead of committed plans/YYYY-Www/.", "boolean",
+    _e("legacy_plan_folder", "git_and_ci", "Legacy Plan Folder Mode",
+       "Uses legacy undated/local plan folder instead of committed plans/YYYY-Www/.", "boolean",
        default=False, recommended=False, impact="governance"),
 
     # --- Group 5: knowledge_and_docs ---
