@@ -1,0 +1,8 @@
+{
+  "patch_id": "70eae680fd16d26b8549c9bafd4e344975dea952",
+  "commit": "63be2500cd1ed8b5efb82a14c2c1c53f821ee72a",
+  "subject": "feat(v1.7.7): H5 supervisor-brokered Mode 2B execution, flock dedup & CWE-918 loopback proxy",
+  "impact": "1 modules added, 12 symbols added, 1 symbols changed",
+  "note": "Internal supervisor-brokered Mode 2B module (_coord_mode2b_supervisor) and CWE-918 loopback CONNECT proxy helpers (_coord_worker_sandbox); no breaking public API or CLI changes.",
+  "recorded_at": "2026-12-21T21:03:48Z"
+}
