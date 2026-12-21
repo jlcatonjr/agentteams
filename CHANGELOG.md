@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Message Bus landing tab & `--check-docs-sync` (`agentteams/explorer_sync.py`, `agentteams/cli/app.py`, `agentteams/cli/parser.py`, `docs_src/landing/`, `docs_src/api-reference/explorer-sync.md`):**
   added the Message Bus tab to the interactive landing Explorer, added `explorer_sync` (`ExplorerSyncReport.as_dict`, `main`) and the `--check-docs-sync` CLI flag, refreshed `agentteams.1`, `docs_src/landing/api-cli-index.json`, and `references/architecture-graph.md`, and forward-merged `v1.7.6`.
 
+### Fixed (v1.7.7 H5 — Supervisor-Brokered Mode 2B Execution, Lease Deduplication & CWE-918 Loopback Proxy)
+
+- **Supervisor-brokered Mode 2B lifecycle & `flock` lease deduplication (`agentteams/_coord_mode2b_supervisor.py`, `agentteams/_coord_daemon_receiver.py`, `agentteams/_coord_launchd.py`):** replaced fire-and-forget Mode 2B spawns with a detached supervisor holding per-team (`.mode2b.lock`) and global concurrency (`.mode2b-slot-N.lock`) `flock` locks from before atomic `new/` → `cur/` claim through final `ack`/`nack`, supervisor-side E2EE decryption outside the OS sandbox, `stdin`-only Tier-6 payload delivery (zero `$TMPDIR` envelope files), `os.killpg` timeout cleanup, orphan worktree pruning, `verify_mode2b_trust_root_diff`, Rule S-1/S-8 stdout scanning with `[untrusted_worker_output]` framing and supervisor-pinned signed `ML-DSA-87` replies, and sanitized `mode2b-error` logging + `nack` backoff (never falling through to GUI `CreateConversation`).
+- **Unconditional `deny_network=True` & CWE-918 loopback `CONNECT` allowlist proxy (`agentteams/_coord_worker_sandbox.py`):** added `mode2b_egress_proxy()`, `resolve_mode2b_egress_hosts()`, `is_blocked_egress_ip()`, and `mode2b_sandbox_context()` enforcing port-443-only LLM API egress with DNS resolution blocking RFC-1918, loopback, link-local, and cloud-metadata (`169.254.169.254`) IPs (`allow_loopback_port=None` for offline `wasm`, fail-closed on sandbox/proxy errors).
+
 ### Fixed (coord dashboard CI counter & viewer: unified Local + GitHub Actions tracking)
 
 - **Unified Local + GitHub Actions CI counter and modal viewer** (`agentteams/_coord_dashboard_ci.py`, `agentteams/coord_dashboard.py`):
