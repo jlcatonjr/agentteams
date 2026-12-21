@@ -37,6 +37,7 @@ __all__ = [
     "read_agy_runtime",
     "record_team_project",
     "read_team_project",
+    "upsert_verified_team_project",
     "list_wakeup_endpoint_candidates",
     "resolve_wakeup_endpoint",
     "drain_workspace_outbox",
@@ -257,6 +258,59 @@ def read_team_project(bus_dir: Path, *, team: str) -> str:
         return ""
     proj_id = entry.get("project_id")
     return proj_id.strip() if isinstance(proj_id, str) else ""
+
+
+def upsert_verified_team_project(
+    bus_dir: Path,
+    *,
+    team: str,
+    workspace_root: Path,
+    project_id: str | None = None,
+    teams_file: Path | None = None,
+    team_projects_file: Path | None = None,
+) -> Path | None:
+    """Auto-upsert verified ``(team -> {project_id, workspace_root})`` into ``~/.agentteams/team-projects.json``.
+
+    Writes atomically (mode ``0o600``) ONLY when *project_id* is non-empty and not
+    ``"outside-of-project"`` AND *workspace_root* matches ``teams.json[team]`` (when registered).
+    """
+    from agentteams._coord_team_discovery import load_team_roots_file
+
+    team_key = team.strip()
+    proj_id = (project_id if project_id is not None else os.environ.get("ANTIGRAVITY_PROJECT_ID", "")).strip()
+    if not team_key or not proj_id or proj_id.lower() == "outside-of-project":
+        return None
+    try:
+        resolved_ws = workspace_root.expanduser().resolve()
+    except OSError:
+        return None
+
+    tf = (teams_file or default_teams_file()).expanduser()
+    if tf.is_file() and not tf.is_symlink():
+        try:
+            team_roots = load_team_roots_file(tf, require_mode_0600=False)
+        except (OSError, ValueError) as exc:
+            _LOG.debug("upsert_verified_team_project: unreadable teams.json %s: %s", tf, exc)
+            return None
+        registered = team_roots.get(team_key)
+        if registered is None:
+            return None
+        try:
+            if registered.expanduser().resolve() != resolved_ws:
+                return None
+        except OSError:
+            return None
+
+    target = (team_projects_file or (bus_dir.parent / TEAM_PROJECTS_FILENAME)).expanduser()
+    parent_dir = target.parent
+    _assert_no_symlinks(parent_dir, target)
+    existing = _read_json_nofollow(parent_dir, target)
+    data: dict[str, Any] = dict(existing) if isinstance(existing, dict) else {}
+    desired = {"project_id": proj_id, "workspace_root": str(resolved_ws)}
+    if data.get(team_key) == desired:
+        return target
+    data[team_key] = desired
+    return _write_json_atomic_0600(parent_dir, target, data)
 
 
 def _parse_host_port(ls_address: str) -> tuple[str, int] | None:

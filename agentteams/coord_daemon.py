@@ -730,6 +730,16 @@ def poll_once(
                     if rec_res is None:
                         continue
                     if rec_res.get("decision") in ("handoff_spawned", "mode2b_spawned"):
+                        # G2: annotate coalesced sibling messages sharing (team, thread_key).
+                        spawned_thread = str(cand_env.get("correlation_id") or cand_env.get("handoff_id") or "").strip()
+                        if spawned_thread:
+                            coalesced = [
+                                str(env_by_path[c].get("id") or c.stem)
+                                for c in candidates
+                                if str(env_by_path[c].get("correlation_id") or env_by_path[c].get("handoff_id") or "").strip() == spawned_thread
+                            ]
+                            if len(coalesced) > 1:
+                                rec_res = {**rec_res, "coalesced_msg_ids": coalesced}
                         spawned_item = rec_res
                         break
                     if fallback_item is None:

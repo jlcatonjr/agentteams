@@ -377,6 +377,12 @@ def antigravity_coord_mcp_entry(
     )
 
 
+def _is_antigravity_host(home_dir: Path | None = None) -> bool:
+    """Return True when the host has an Antigravity config/data directory under *home_dir*."""
+    base = (home_dir or Path.home()).expanduser()
+    return (base / ".gemini" / "antigravity").is_dir() or (base / ".gemini" / "config").is_dir()
+
+
 def _emit_antigravity_mcp_config(
     repo_root: Path,
     team_id: str,
@@ -384,18 +390,27 @@ def _emit_antigravity_mcp_config(
     allow_peer_pointers: bool = False,
     encryption_mode: str | None = None,
     dry_run: bool = False,
+    home_dir: Path | None = None,
+    no_antigravity: bool = False,
 ) -> dict[str, Any]:
     """Merge the live ``agentteams-coord`` entry into ``.agents/mcp_config.json``.
 
-    Skipped when the repository has no ``.agents/`` directory (no Antigravity team there). Other servers
-    and keys in an existing file are kept; the write happens only when the entry differs.
+    Creates ``.agents/`` automatically on Antigravity hosts (when ``~/.gemini/antigravity`` or
+    ``~/.gemini/config`` exists) unless *no_antigravity* is True. Skipped when neither
+    ``.agents/`` nor an Antigravity host directory exists. Other servers and keys in an existing
+    file are kept; the write happens only when the entry differs.
     """
+    if no_antigravity:
+        return {"path": None, "changed": False, "action": "skipped-no-antigravity"}
     agents_dir = repo_root / ".agents"
     mcp_path = repo_root / ANTIGRAVITY_MCP_CONFIG_REL
     if agents_dir.is_symlink():
         raise ValueError(f"refusing symlink: {agents_dir}")
     if not agents_dir.is_dir():
-        return {"path": None, "changed": False, "action": "skipped-no-agents-dir"}
+        if not _is_antigravity_host(home_dir):
+            return {"path": None, "changed": False, "action": "skipped-no-agents-dir"}
+        if not dry_run:
+            agents_dir.mkdir(parents=True, exist_ok=True)
     if mcp_path.is_symlink():
         raise ValueError(f"refusing symlink: {mcp_path}")
     data: dict[str, Any] = {}
@@ -449,6 +464,7 @@ def enable_coord_fleet(
     configure_global_agy: bool = True,
     allow_peer_pointers: bool = False,
     encryption_mode: str | None = None,
+    no_antigravity: bool = False,
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Idempotently provision ``agentteams-coord`` across one or more repositories."""
@@ -514,7 +530,8 @@ def enable_coord_fleet(
         agy_mcp_res = (
             _emit_antigravity_mcp_config(
                 root, team_id,
-                allow_peer_pointers=allow_peer_pointers, encryption_mode=encryption_mode, dry_run=dry_run,
+                allow_peer_pointers=allow_peer_pointers, encryption_mode=encryption_mode,
+                dry_run=dry_run, home_dir=base_home, no_antigravity=no_antigravity,
             )
             if emit_workspace_mcp
             else {"path": None, "changed": False}
@@ -563,6 +580,7 @@ def run_enable_coord_cli(args: Any) -> int:
         repos,
         teams_file=Path(args.team_roots_file) if getattr(args, "team_roots_file", None) else None,
         explicit_team=getattr(args, "team_id", None),
+        no_antigravity=bool(getattr(args, "no_antigravity", False)),
         backfill_team_id=bool(getattr(args, "backfill_team_id", False)),
         allow_peer_pointers=bool(getattr(args, "allow_peer_pointers", False)),
         encryption_mode=getattr(args, "coord_encryption_mode", None),

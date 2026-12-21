@@ -86,7 +86,8 @@ def sweep_d2_d3_receiver(
             "grace_seconds": receiver_grace_seconds, "reason": "receiver-grace-window",
         }
 
-    # Skip envelopes already staged in active handoff_pending.
+    # Skip envelopes already staged in active handoff_pending OR sharing an active (team, thread_key) handoff (G2).
+    corr_id = str(envelope.get("correlation_id") or envelope.get("handoff_id") or "").strip()
     pending_state = _coord_receiver._read_json_nofollow(_coord_receiver._handoff_state_path(bus_dir, team)) or {}
     staged_entry = pending_state.get(msg_id)
     if isinstance(staged_entry, dict) and now <= float(staged_entry.get("expires_at") or 0.0):
@@ -94,9 +95,19 @@ def sweep_d2_d3_receiver(
             "team": team, "action": "skipped_policy", "decision": "skipped_policy",
             "message_id": msg_id, "reason": "already-staged-in-handoff-pending",
         }
+    for active_mid, active_entry in pending_state.items():
+        if not isinstance(active_entry, dict) or now > float(active_entry.get("expires_at") or 0.0):
+            continue
+        active_thread = str(active_entry.get("thread_key") or "").strip()
+        if corr_id and active_thread == corr_id:
+            return {
+                "team": team, "action": "skipped_policy", "decision": "skipped_policy",
+                "message_id": msg_id, "coalesced_with": active_mid,
+                "conversation_id": str(active_entry.get("spawned_conversation_id") or ""),
+                "reason": "coalesced-active-handoff-pending",
+            }
 
     post_fn = http_post or default_http_post
-    corr_id = str(envelope.get("correlation_id") or envelope.get("handoff_id") or "").strip()
     resolved_ls, resolved_csrf, _ = _coord_runtime.resolve_wakeup_endpoint(bus_dir, team=team, now=now)
     project_id = _coord_receiver._lookup_verified_project_id(
         bus_dir, team, workspace_root, team_projects_file=team_projects_file

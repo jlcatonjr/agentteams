@@ -2805,6 +2805,10 @@ Path to a `0o600` `O_NOFOLLOW` `teams.json` file mapping `team_id` to canonical 
 
 With `--enable-coord`: backfill an explicit `"team_id"` into the repository's brief descriptor when missing (never inferred from `.git/config`).
 
+### `--no-antigravity`
+
+With `--enable-coord`: suppress automatic creation of `.agents/mcp_config.json` on Antigravity hosts (when `~/.gemini/antigravity` or `~/.gemini/config` exists).
+
 ### `--coord-status`
 
 Display a single-table fleet dashboard across `~/.agentteams/bus/*/` showing `new/` count and oldest age, `cur/` active leases, `dlq/` count, descriptor `team_id` health, and `coord-daemon` heartbeat status.

@@ -1,0 +1,7 @@
+step,agent,action,inputs,outputs,status,notes
+1,orchestrator,Claim 20261221T155653Z-103bf1ce00462 and read G1-G4 spec,coord_inbox,claimed 20261221T155653Z-103bf1ce00462,done,Closed superseded 20261221T154514Z-db5a733462caa
+2,primary-producer,Implement G1 Gate 6 per-pair scoping and G4 rostered-manager feature-branch mode,agentteams/_coord_receiver.py,agentteams/_coord_receiver.py,done,Per-(sender,recipient) cap + no double-charge + authorized-managers.txt check
+3,primary-producer,Implement G2 thread coalescing and CLI coord inbox Maildir parity,_coord_daemon_receiver.py;coord_daemon.py;coord.py,updated coalescing and CLI inbox,done,Coalesced per (team,thread_key) and defaulted --bus-dir to ~/.agentteams/bus
+4,primary-producer,Implement G3 auto-upsert team-projects.json and auto-create .agents/mcp_config.json,_coord_runtime.py;coord.py;coord_agy_hook.py;mcp_servers/coord.py;enable_coord.py,zero-touch Gate 3 and Gate 4 onboarding,done,Honors --no-antigravity and teams.json verification
+5,primary-producer,Add G1-G4 regression tests and run local-CI,tests/test_coord_v175_g1_g4.py;tests/test_enable_coord_antigravity.py,passing tests and 5/5 local-ci,done,66 targeted tests + 5/5 clean-room local-ci PASS
+6,orchestrator,Commit and push dev prep v1.7.5-rc.3 and reply on bus,dev branch;bus thread,commit SHA;v1.7.5-rc.3;bus reply,done,Pushed dev and provided operator SSH tag command for v1.7.5-rc.3
