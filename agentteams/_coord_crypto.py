@@ -206,6 +206,32 @@ def _warn_optional_plaintext_fallback(channel: str, recipient: str, exc: BaseExc
     _LOG.warning("coord encryption mode='optional' falling back to plaintext for %s to %r (%s)", channel, recipient, reason)
 
 
+def _should_default_sign(cfg: dict[str, Any], *, sender: str, enc_version: int) -> bool:
+    """Return True when detached ML-DSA-87 signing should be enabled by default.
+
+    Under ``mode="required"`` signing is always requested (fail-closed if key is absent/corrupt).
+    Under ``mode="optional"`` with ``enc_version >= 3``, signing is enabled automatically whenever
+    ``<keyring_dir>/<sender>/sig-mldsa87.priv.key`` exists as a regular non-symlink file (and
+    matches ``pinned_team`` if configured).
+    """
+    if cfg["mode"] == "required":
+        return True
+    if enc_version < 3 or not sender or not str(sender).strip():
+        return False
+    from agentteams import coord
+
+    try:
+        clean_sender = coord._validate_slug(str(sender), "sender")
+        pinned = cfg.get("pinned_team")
+        if pinned is not None and str(pinned).strip():
+            if clean_sender != coord._validate_slug(str(pinned), "pinned_team"):
+                return False
+    except ValueError:
+        return False
+    sig_priv = resolve_keyring_dir(cfg["keyring_dir"]) / clean_sender / "sig-mldsa87.priv.key"
+    return not sig_priv.is_symlink() and sig_priv.is_file()
+
+
 def maybe_encrypt_envelope(
     envelope: dict[str, Any], *, subject: str, body: str, recipient: str, sender: str,
     enc_version: int, encryption: dict[str, Any] | None = None,
@@ -215,10 +241,11 @@ def maybe_encrypt_envelope(
     if cfg["mode"] not in ("optional", "required") or not cfg["encrypt_bus"]:
         return None
     secret_bytes = json.dumps({"subject": subject, "body": body}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    want_sign = _should_default_sign(cfg, sender=sender, enc_version=enc_version)
     try:
         return encrypt_payload(
             secret_bytes, keyring_dir=cfg["keyring_dir"], recipient=recipient, header=envelope,
-            kem=cfg["kem"], aead=cfg["aead"], sender=sender, sign=(cfg["mode"] == "required"),
+            kem=cfg["kem"], aead=cfg["aead"], sender=sender, sign=want_sign,
             enc_version=enc_version, pinned_team=cfg.get("pinned_team"),
         )
     except (FileNotFoundError, RuntimeError) as exc:
@@ -662,7 +689,7 @@ def maybe_encrypt_event(
             kem=cfg["kem"],
             aead=cfg["aead"],
             sender=str(event.get("sender") or ""),
-            sign=(cfg["mode"] == "required"),
+            sign=_should_default_sign(cfg, sender=str(event.get("sender") or ""), enc_version=_DEFAULT_ENC_VERSION),
             enc_version=_DEFAULT_ENC_VERSION,
             pinned_team=cfg.get("pinned_team"),
         )
@@ -778,7 +805,7 @@ def maybe_encrypt_handoff_body(
             kem=cfg["kem"],
             aead=cfg["aead"],
             sender=str(meta.get("from") or ""),
-            sign=(cfg["mode"] == "required"),
+            sign=_should_default_sign(cfg, sender=str(meta.get("from") or ""), enc_version=_DEFAULT_ENC_VERSION),
             enc_version=_DEFAULT_ENC_VERSION,
             pinned_team=cfg.get("pinned_team"),
         )

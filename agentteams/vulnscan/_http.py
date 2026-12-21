@@ -63,7 +63,9 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         raise FeedError(f"refusing redirect {code} from {req.full_url} to {newurl}")
 
 
-_OPENER = urllib.request.build_opener(_NoRedirect)
+from agentteams._ssl_context import build_ssl_context
+
+_OPENER = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=build_ssl_context()))
 
 
 def _host(url: str) -> str:

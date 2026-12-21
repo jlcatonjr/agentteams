@@ -199,8 +199,17 @@ def _fetch_json_request(req: urllib.request.Request, timeout: int = 12) -> dict:
     """
     host = (urllib.parse.urlparse(req.full_url).hostname or "").lower()
     feed = f"{_FEED_NAMES.get(host, 'security feed')} ({host})"
+    from agentteams._ssl_context import fallback_ssl_context
+
+    ssl_ctx = fallback_ssl_context()
+    open_kwargs: dict[str, object] = {"timeout": timeout}
+    if ssl_ctx is not None:
+        import inspect
+
+        if "context" in inspect.signature(urllib.request.urlopen).parameters:
+            open_kwargs["context"] = ssl_ctx
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, **open_kwargs) as resp:
             effective_url = resp.geturl()
             scheme = urllib.parse.urlparse(effective_url).scheme.lower()
             if scheme != "https":

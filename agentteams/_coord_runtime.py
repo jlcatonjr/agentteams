@@ -507,7 +507,9 @@ def generate_launchd_plist(
     stale_watchdog: bool = False,
     stale_triage: bool = False,
     receiver_mode: str = "readonly-only",
+    receiver_grace_seconds: float | None = None,
     worker_provider: str | None = None,
+    encryption_mode: str | None = None,
     execute: bool = True,
     validate_interpreter: bool = False,
 ) -> str:
@@ -515,6 +517,7 @@ def generate_launchd_plist(
 
     Refuses ``idle_wakeup=True`` (Invariant I-1) and arbitrary ``auto_spawn_runner`` commands (Invariant I-2).
     """
+    from agentteams._coord_crypto import ENCRYPTION_MODES
     from agentteams._coord_mode2b import WORKER_PROVIDERS
     from agentteams._coord_receiver import RECEIVER_MODES
     from agentteams._coord_worker_sandbox import ALLOWED_RUNNER_PRESETS
@@ -523,6 +526,13 @@ def generate_launchd_plist(
         raise ValueError(f"receiver_mode must be one of {', '.join(RECEIVER_MODES)}, got {receiver_mode!r}")
     if worker_provider is not None and worker_provider not in WORKER_PROVIDERS:
         raise ValueError(f"worker_provider must be one of {', '.join(WORKER_PROVIDERS)}, got {worker_provider!r}")
+    if encryption_mode is not None and str(encryption_mode).strip():
+        clean_enc = str(encryption_mode).strip().lower()
+        if clean_enc not in ENCRYPTION_MODES:
+            raise ValueError(f"encryption_mode must be one of {', '.join(ENCRYPTION_MODES)}, got {encryption_mode!r}")
+        encryption_mode = clean_enc
+    else:
+        encryption_mode = None
 
     if idle_wakeup:
         raise ValueError(
@@ -555,8 +565,12 @@ def generate_launchd_plist(
         prog_args.append("--stale-triage")
     if receiver_mode and receiver_mode != "readonly-only":
         prog_args.extend(["--receiver-mode", str(receiver_mode)])
-    if worker_provider and worker_provider != "auto":
+    if receiver_grace_seconds is not None:
+        prog_args.extend(["--receiver-grace-seconds", str(receiver_grace_seconds)])
+    if worker_provider:
         prog_args.extend(["--worker-provider", str(worker_provider)])
+    if encryption_mode:
+        prog_args.extend(["--encryption-mode", str(encryption_mode)])
     if execute:
         prog_args.append("--execute")
     if validate_interpreter:
