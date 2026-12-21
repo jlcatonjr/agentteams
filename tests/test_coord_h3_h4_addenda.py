@@ -270,9 +270,13 @@ def test_h4_daemon_routing_prefers_native_then_headless_mode2b_for_orchestrator_
         spawned_cmds.append((argv, kwargs))
         return _FakeProc()
 
+    env_ba = _signed_env("baseagent", "20261221T200000Z-ba1", "corr-ba-1")
+    (bus_dir / "baseagent" / "new").mkdir(parents=True, exist_ok=True)
+    (bus_dir / "baseagent" / "new" / "20261221T200000Z-ba1.json").write_text(json.dumps(env_ba), encoding="utf-8")
+
     res_ba = _coord_daemon_receiver.sweep_d2_d3_receiver(
         bus_dir, team="baseagent", workspace_root=ba_ws,
-        envelope=_signed_env("baseagent", "20261221T200000Z-ba1", "corr-ba-1"),
+        envelope=env_ba,
         team_roots=team_roots, receiver_mode="operator-gated-handoff",
         receiver_grace_seconds=0.0, worker_provider="auto", age=30.0,
         dry_run=False, now=1_800_000_000.0,
@@ -288,7 +292,11 @@ def test_h4_daemon_routing_prefers_native_then_headless_mode2b_for_orchestrator_
     assert res_ba["policy"]["explicit_gui_opt_in"] is False
     assert not any(u.endswith("/CreateConversation") for u in gui_calls)
     assert len(spawned_cmds) == 1
-    assert "NEVER ask the user directly" in spawned_cmds[0][0][-1]
+    assert "agentteams._coord_mode2b_supervisor" in spawned_cmds[0][0]
+    job_ba = spawned_cmds[0][1]["job"]
+    assert "NEVER ask the user directly" in job_ba["inner_argv"][-1]
+    assert not (bus_dir / "baseagent" / "new" / "20261221T200000Z-ba1.json").exists()
+    assert (bus_dir / "baseagent" / "cur" / "20261221T200000Z-ba1.json").is_file()
 
     # 2. Active native listener (active-threads.json) routes silently before Mode 2B.
     _coord_threads.register_thread_session(

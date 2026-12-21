@@ -12,13 +12,17 @@ from __future__ import annotations
 
 import contextlib
 import importlib.util
+import ipaddress
 import logging
 import os
 import re
+import select
 import shutil
+import socket
+import socketserver
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -64,8 +68,12 @@ __all__ = [
     "WORKER_ENV_NAMES",
     "WORKER_ENV_PREFIXES",
     "build_worker_sandbox_argv",
+    "is_blocked_egress_ip",
+    "mode2b_egress_proxy",
+    "mode2b_sandbox_context",
     "resolve_allowed_egress_hosts",
     "resolve_hardened_runner",
+    "resolve_mode2b_egress_hosts",
     "sandboxed_worker_context",
     "scrub_worker_env",
     "worker_egress_proxy",
@@ -487,3 +495,255 @@ def sandboxed_worker_context(
         platform_override=platform_override,
     )
     yield sandboxed_argv, env
+
+
+_CGNAT_NET = ipaddress.IPv4Network("100.64.0.0/10")
+_CONNECT_443_RE = re.compile(r"CONNECT ([A-Za-z0-9.-]{1,253}):(\d{1,5}) HTTP/1\.[01]\r?\n")
+_PROXY_IDLE_SECONDS = 300
+
+
+def is_blocked_egress_ip(ip_str: str) -> bool:
+    """Return True if *ip_str* is private (RFC-1918), loopback, link-local/metadata, or otherwise non-public (CWE-918)."""
+    try:
+        addr = ipaddress.ip_address(ip_str.strip())
+    except ValueError:
+        return True
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    if (
+        addr.is_private
+        or addr.is_loopback
+        or addr.is_link_local
+        or addr.is_multicast
+        or addr.is_reserved
+        or addr.is_unspecified
+    ):
+        return True
+    if isinstance(addr, ipaddress.IPv4Address) and addr in _CGNAT_NET:
+        return True
+    return False
+
+
+def resolve_mode2b_egress_hosts(provider: str | None = None) -> frozenset[str]:
+    """Return strictly port-443 LLM API ``host:443`` endpoints allowed for a Mode 2B worker.
+
+    Offline providers (``wasm``) return an empty frozenset (no proxy, ``allow_loopback_port=None``).
+    Non-443 ports and IP literals are always refused fail-closed.
+    """
+    clean = str(provider or "").strip().lower()
+    if clean == "wasm":
+        return frozenset()
+    if clean == "claude":
+        hosts = {"api.anthropic.com:443"}
+    elif clean == "codex":
+        hosts = {"api.openai.com:443"}
+    else:
+        hosts = {"api.anthropic.com:443", "api.openai.com:443"}
+
+    for var in ("ANTHROPIC_BASE_URL", "OPENAI_BASE_URL"):
+        raw = os.environ.get(var, "").strip()
+        if not raw:
+            continue
+        parsed = urlparse(raw)
+        if parsed.scheme.lower() != "https":
+            continue
+        host = (parsed.hostname or "").strip().lower()
+        if not host or not _SAFE_HOST_RE.fullmatch(host):
+            continue
+        try:
+            ipaddress.ip_address(host)
+            continue  # Refuse raw IP literals in env overrides.
+        except ValueError:
+            pass
+        try:
+            port = parsed.port or 443
+        except ValueError:
+            continue
+        if port == 443:
+            hosts.add(f"{host}:443")
+    return frozenset(hosts)
+
+
+def _pipe_sockets(a: socket.socket, b: socket.socket) -> None:
+    peers = {a: b, b: a}
+    while True:
+        ready, _, _ = select.select(list(peers), [], [], _PROXY_IDLE_SECONDS)
+        if not ready:
+            return
+        for s in ready:
+            data = s.recv(65536)
+            if not data:
+                return
+            peers[s].sendall(data)
+
+
+class _Mode2BProxyServer(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+@contextlib.contextmanager
+def mode2b_egress_proxy(
+    allow: frozenset[str] | None = None,
+    *,
+    provider: str | None = None,
+    resolver: Callable[[str, int], list[Any]] | None = None,
+    connector: Callable[[tuple[str, int], float], socket.socket] | None = None,
+) -> Iterator[int]:
+    """Run a supervisor-owned loopback CONNECT proxy with port-443 allowlisting and CWE-918 SSRF defense.
+
+    Rejects:
+    - Any non-CONNECT request or non-443 port (403).
+    - Any host not in *allow* (403).
+    - Any target whose DNS resolution yields an RFC-1918, loopback, link-local, cloud-metadata
+      (``169.254.169.254``), or non-public IP address (403).
+    Connects directly to the validated resolved IP to eliminate DNS-rebinding TOCTOU.
+    """
+    raw_allow = allow if allow is not None else resolve_mode2b_egress_hosts(provider)
+    endpoints = frozenset(
+        ep.strip().lower() for ep in raw_allow if ep.strip().lower().endswith(":443")
+    )
+    if not endpoints:
+        raise ConfinementError("Mode 2B egress proxy requires at least one allowlisted :443 endpoint")
+
+    resolve_fn = resolver or (lambda h, p: socket.getaddrinfo(h, p, type=socket.SOCK_STREAM))
+    connect_fn = connector or (lambda addr, timeout: socket.create_connection(addr, timeout=timeout))
+
+    class _Mode2BConnectHandler(socketserver.StreamRequestHandler):
+        rbufsize = 0
+
+        def _forbid(self) -> None:
+            self.wfile.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+
+        def handle(self) -> None:
+            line = self.rfile.readline(1024).decode("latin-1", errors="replace")
+            for _ in range(100):
+                header = self.rfile.readline(8192)
+                if header in (b"\r\n", b"\n", b""):
+                    break
+            m = _CONNECT_443_RE.fullmatch(line)
+            if not m:
+                self._forbid()
+                return
+            host, port = m.group(1).lower(), int(m.group(2))
+            if port != 443 or f"{host}:{port}" not in endpoints:
+                self._forbid()
+                return
+            # Refuse direct blocked IP literals even if somehow listed.
+            try:
+                ipaddress.ip_address(host)
+                if is_blocked_egress_ip(host):
+                    self._forbid()
+                    return
+            except ValueError:
+                pass
+            try:
+                infos = resolve_fn(host, port)
+            except OSError:
+                self._forbid()
+                return
+            if not infos:
+                self._forbid()
+                return
+            validated_ips: list[str] = []
+            for info in infos:
+                sockaddr = info[4]
+                ip_str = str(sockaddr[0])
+                if is_blocked_egress_ip(ip_str):
+                    self._forbid()
+                    return
+                if ip_str not in validated_ips:
+                    validated_ips.append(ip_str)
+            if not validated_ips:
+                self._forbid()
+                return
+            try:
+                upstream = connect_fn((validated_ips[0], port), 20.0)
+            except OSError:
+                self.wfile.write(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                return
+            with upstream:
+                upstream.settimeout(None)
+                self.wfile.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                _pipe_sockets(self.connection, upstream)
+
+    try:
+        srv = _Mode2BProxyServer(("127.0.0.1", 0), _Mode2BConnectHandler)
+    except OSError as exc:
+        raise ConfinementError(f"Mode 2B loopback CONNECT proxy failed to bind: {exc}") from exc
+    thread = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    thread.start()
+    try:
+        yield int(srv.server_address[1])
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+@contextlib.contextmanager
+def mode2b_sandbox_context(
+    inner_argv: list[str],
+    *,
+    workspace_root: Path,
+    tmp_dir: Path,
+    provider: str,
+    readonly: bool = True,
+    worktree_dir: Path | None = None,
+    bus_dir: Path | None = None,
+    keyring_dir: Path | None = None,
+    extra_env: dict[str, str] | None = None,
+    extra_bin_dirs: tuple[str, ...] = EXTRA_BIN_DIRS,
+    platform_override: str | None = None,
+    egress_allow: frozenset[str] | None = None,
+) -> Iterator[tuple[list[str], dict[str, str], int | None]]:
+    """Build Mode 2B OS-sandboxed argv and scrubbed env with unconditional ``deny_network=True``.
+
+    - Never falls back to ``deny_network=False`` (H5c).
+    - Offline providers (``wasm``) run with ``allow_loopback_port=None`` and no proxy.
+    - Networked providers bind :func:`mode2b_egress_proxy` on ``127.0.0.1:<port>`` and pass
+      ``allow_loopback_port=<port>`` + ``HTTPS_PROXY=http://127.0.0.1:<port>``.
+    - Always injects ``CI=1`` and ``NO_BROWSER=1`` for headless non-interactive execution.
+    """
+    from agentteams import _coord_mode2b
+
+    merged_extra = dict(extra_env or {})
+    merged_extra["CI"] = "1"
+    merged_extra["NO_BROWSER"] = "1"
+
+    def _build_argv(port: int | None) -> list[str]:
+        if readonly:
+            return build_worker_sandbox_argv(
+                inner_argv,
+                workspace_root=workspace_root,
+                tmp_dir=tmp_dir,
+                bus_dir=bus_dir,
+                keyring_dir=keyring_dir,
+                deny_network=True,
+                allow_loopback_port=port,
+                platform_override=platform_override,
+            )
+        if worktree_dir is None:
+            raise ConfinementError("writable Mode 2B sandbox requires worktree_dir")
+        return _coord_mode2b.build_mode2b_sandbox_argv(
+            inner_argv,
+            workspace_root=workspace_root,
+            worktree_dir=worktree_dir,
+            tmp_dir=tmp_dir,
+            bus_dir=bus_dir,
+            keyring_dir=keyring_dir,
+            deny_network=True,
+            allow_loopback_port=port,
+            platform_override=platform_override,
+        )
+
+    if str(provider or "").strip().lower() == "wasm":
+        env = scrub_worker_env(merged_extra, tmp_dir=tmp_dir, extra_bin_dirs=extra_bin_dirs)
+        yield _build_argv(None), env, None
+        return
+
+    with mode2b_egress_proxy(allow=egress_allow, provider=provider) as proxy_port:
+        proxy_url = f"http://127.0.0.1:{proxy_port}"
+        merged_extra["HTTPS_PROXY"] = proxy_url
+        merged_extra["https_proxy"] = proxy_url
+        env = scrub_worker_env(merged_extra, tmp_dir=tmp_dir, extra_bin_dirs=extra_bin_dirs)
+        yield _build_argv(proxy_port), env, proxy_port
