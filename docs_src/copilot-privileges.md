@@ -206,7 +206,7 @@ Sandboxing restricts what terminal commands can read, write, or reach on the net
 ```json
 {
   "chat.agent.sandbox.FileSystem.mac": {
-    "allowRead": ["/Users/me/.config/myapp"],
+    "allowRead": ["~/.config/myapp"],
     "allowWrite": ["."],
     "denyWrite": ["./secrets/"],
     "denyRead": ["/etc/passwd"]

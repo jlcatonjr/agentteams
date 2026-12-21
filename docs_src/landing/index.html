@@ -316,7 +316,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
     <a href="#/overview" class="brand" data-go="overview">
       <span class="brand-dot" aria-hidden="true"></span>
       <strong>agentteams</strong>
-      <span class="meta-tag" id="ver-pill">v1.7.6</span>
+      <span class="meta-tag" id="ver-pill">v1.7.7</span>
       <span class="v-sep" aria-hidden="true"></span>
       <span class="meta-tag" id="api-stat-pill">C-1..C-5 // GOVERNED</span>
     </a>
@@ -326,6 +326,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
       <button type="button" data-view="wasm">WASM Sandbox</button>
       <button type="button" data-view="labs">Feature Labs</button>
       <button type="button" data-view="ci">Local CI</button>
+      <button type="button" data-view="bus">Message Bus</button>
       <button type="button" data-view="governance">Governance</button>
       <button type="button" data-view="api">CLI &amp; API</button>
       <button type="button" data-view="docs">Book &amp; Guides</button>
@@ -359,7 +360,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
           <button type="button" class="btn" data-go="api">CLI &amp; API</button>
         </div>
         <div class="install-bar">
-          <div class="install-code"><code><span class="prompt">$</span>pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.6"</code></div>
+          <div class="install-code"><code><span class="prompt">$</span>pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.7"</code></div>
           <button type="button" class="btn sm" id="copy-install">Copy</button>
         </div>
 
@@ -785,6 +786,94 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
     </div>
   </section>
 
+  <!-- VIEW 5B: PROVIDER-AGNOSTIC MESSAGE BUS (agentteams-coord) -->
+  <section id="view-bus" class="view" hidden>
+    <div id="sec-bus-arch" class="sec-head">
+      <div>
+        <span class="meta-label">CROSS-REPOSITORY COORDINATION // ENC_VERSION=3 · R1–R4 · D1–D3C</span>
+        <h2 tabindex="-1">Provider-Agnostic Message Bus (<code class="mono">agentteams-coord</code>)</h2>
+        <p>Inspect how <dfn data-term="agentteams-coord">agentteams-coord</dfn> exchanges <dfn data-term="Rule S-2">Rule S-2</dfn> SHA-256 pointers over an atomic POSIX Maildir bus with <dfn data-term="PQ-HPKE + ML-DSA-87">PQ-HPKE + ML-DSA-87</dfn> envelopes, <dfn data-term="C-4 content is data">C-4 content is data</dfn> reception gates, and OS-confined <dfn data-term="Mode 2B">Mode 2B</dfn> workers.</p>
+      </div>
+      <div style="display:flex;gap:0.25rem;flex-wrap:wrap;align-items:center;" role="group" aria-label="Message Bus explanation depth" id="b-depth-tabs">
+        <span class="meta-tag" style="margin:0 0.15rem;">Depth</span>
+        <button type="button" class="btn sm primary" data-b-depth="overview" aria-pressed="true">Overview</button>
+        <button type="button" class="btn sm" data-b-depth="developer" aria-pressed="false">Developer</button>
+        <button type="button" class="btn sm" data-b-depth="architect" aria-pressed="false">Architect</button>
+      </div>
+    </div>
+
+    <div class="grid-4" style="margin-bottom:1.1rem;">
+      <div class="card">
+        <div class="kpi"><small>Envelope Crypto</small><strong>enc_version=3</strong></div>
+        <p style="font-size:0.82rem;"><code>x25519-mlkem768</code> PQ-HPKE + <code>AES-256-GCM</code> with detached <code>ML-DSA-87</code> signing and key-pinned decryption.</p>
+      </div>
+      <div class="card">
+        <div class="kpi"><small>Agent Confinement</small><strong>R1–R4 / I-1..I-2</strong></div>
+        <p style="font-size:0.82rem;">Read-only <code>@repo-liaison</code> (<code>tools: ['read', 'search']</code>) and Seatbelt/<code>bwrap</code> OS-sandboxed Mode 2 workers.</p>
+      </div>
+      <div class="card">
+        <div class="kpi"><small>Zero-Latency Reception</small><strong>D1–D3C (6 Gates)</strong></div>
+        <p style="font-size:0.82rem;"><code>active-threads.json</code> + G5 runState routing, 6-gate <code>operator-gated-handoff</code>, and Mode 2B branch workers.</p>
+      </div>
+      <div class="card">
+        <div class="kpi"><small>Write-Policy Guard</small><strong>orchestrator-only</strong></div>
+        <p style="font-size:0.82rem;">Refuses direct Mode 2B writes on <code>orchestrator-only</code> repos and supports independent <code>false/false</code> kill switches.</p>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-bottom:1.05rem;">
+      <span class="meta-label" style="margin-bottom:0.55rem;">WORKED COORDINATION TRACES // CLICK A SCENARIO TO HIGHLIGHT CONTROLS</span>
+      <div id="b-scenarios" style="display:flex;gap:0.45rem;flex-wrap:wrap;margin-bottom:0.75rem;" role="group" aria-label="Select worked Message Bus scenario"></div>
+      <div id="b-scenario-out" class="proof-out" role="status" aria-live="polite"></div>
+    </div>
+
+    <!-- Fixed Component & Related-Elements Dock (zero layout shift) -->
+    <div class="wasm-dock" aria-label="Message Bus components and related elements">
+      <div class="wasm-dock-head">
+        <span class="meta-tag">MESSAGE BUS COMPONENTS &amp; RELATED CONTROLS (FIXED POSITION)</span>
+        <span class="dock-legend">
+          <span><i style="background:var(--primary-bg);border:1px solid var(--border-strong);"></i>Selected</span>
+          <span><i style="background:var(--accent);"></i>Directly related</span>
+        </span>
+      </div>
+      <div id="b-pill-strip" class="wasm-dock-row" role="group" aria-label="Select Message Bus component"></div>
+    </div>
+
+    <div class="models-layout">
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.55rem;">
+          <span class="meta-label" style="margin:0;">COORDINATION BOUNDARY MAP (HOVER FOR TOOLTIP · CLICK TO INSPECT)</span>
+          <span id="b-trail" class="meta-tag">YOU ARE HERE // MAILDIR BUS (POSIX)</span>
+        </div>
+        <div id="b-svg-slot"></div>
+      </div>
+
+      <div class="panel">
+        <span class="meta-label" style="margin-bottom:0.5rem;">COMPONENT INSPECTOR</span>
+        <div id="b-inspector"></div>
+      </div>
+    </div>
+
+    <details class="table-twin">
+      <summary>Compare all 9 Message Bus primitives, sandboxing invariants &amp; reception gates (accessible table)</summary>
+      <div id="b-compare-table"></div>
+    </details>
+
+    <div class="ceiling-banner">
+      <strong>Trust boundary</strong>
+      All decrypted peer payloads and <code>coord_read_pointer</code> artifacts carry Tier-6 inert status (C-4) unless backed by a verified signed directive in <code>references/management-directives.log.csv</code>.
+    </div>
+
+    <div class="action-group-docs">
+      <span class="docs-label">Read doc pages</span>
+      <a class="doc-link" href="./cross-repository-coordination-guide/">Cross-Repository Coordination Guide ↗</a>
+      <a class="doc-link" href="./api-reference/coord/">Coord CLI &amp; Bus Reference ↗</a>
+      <a class="doc-link" href="./api-reference/coord-daemon/">Coord Daemon &amp; Reception Reference ↗</a>
+      <a class="doc-link" href="./api-reference/coord-dashboard/">Coord Dashboard Reference ↗</a>
+      <a class="doc-link" href="./api-reference/message-bus/">Library MessageBus Reference ↗</a>
+    </div>
+  </section>
+
   <!-- VIEW 6: GOVERNANCE SANDBOX -->
   <section id="view-governance" class="view" hidden>
     <div class="sec-head">
@@ -917,7 +1006,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
 </div>
 
 <footer class="foot">
-  <span>agentteams <span id="foot-ver">v1.7.6</span> // MIT · Python 3.11+</span>
+  <span>agentteams <span id="foot-ver">v1.7.7</span> // MIT · Python 3.11+</span>
   <span>Obsidian Signal · zero external requests · <a href="./getting-started/">MkDocs Guides</a> · <a href="https://jlcatonjr.github.io/researchteam/" target="_blank" rel="noopener noreferrer">ResearchTeam</a></span>
 </footer>
 

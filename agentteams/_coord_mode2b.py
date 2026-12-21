@@ -58,6 +58,7 @@ __all__ = [
     "build_mode2b_sandbox_argv",
     "is_trust_root_path",
     "resolve_mode2b_provider",
+    "resolve_mode2b_readonly_provider",
     "verify_mode2b_trust_root_diff",
 ]
 
@@ -117,6 +118,28 @@ def resolve_mode2b_provider(
 
     argv = _for_name(clean)
     return (clean, argv) if argv is not None else None
+
+
+def resolve_mode2b_readonly_provider(
+    provider: str,
+    *,
+    prompt: str,
+    extra_bin_dirs: tuple[str, ...] = _coord_worker_sandbox.EXTRA_BIN_DIRS,
+) -> tuple[str, list[str]] | None:
+    """Resolve a headless read-only/proposal runner for ``orchestrator-only`` or non-directive Mode 2B tasks.
+
+    Delegates ``auto``/``claude``/``codex`` to :func:`_coord_worker_sandbox.resolve_hardened_runner`
+    (read-only tool/sandbox flags) and falls back to :func:`resolve_mode2b_provider` for other
+    allowlisted providers (always wrapped in read-only OS sandbox ``write_roots=()`` by caller).
+    """
+    clean = str(provider or "").strip().lower()
+    if clean not in WORKER_PROVIDERS:
+        raise ValueError(f"Mode 2B worker provider must be one of {', '.join(WORKER_PROVIDERS)}, got {provider!r}")
+    if clean in ("auto", "claude", "codex"):
+        return _coord_worker_sandbox.resolve_hardened_runner(
+            clean, prompt=prompt, extra_bin_dirs=extra_bin_dirs,
+        )
+    return resolve_mode2b_provider(clean, prompt=prompt, extra_bin_dirs=extra_bin_dirs)
 
 
 def build_mode2b_sandbox_argv(

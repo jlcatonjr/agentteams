@@ -153,6 +153,12 @@ def _main_dispatch(
         return run_server(args.serve_mcp, Path(getattr(args, "project", None) or os.getcwd()).resolve())
 
     # --enable-coord / --coord-status / --coord-watch: standalone coordination CLI commands (R2/R4/R5).
+    if getattr(args, "list_features", False):
+        from agentteams.feature_catalog import run_list_features_cli
+        return run_list_features_cli(args)
+    if getattr(args, "onboard", False):
+        from agentteams.onboard import run_onboard_cli
+        return run_onboard_cli(args)
     if getattr(args, "enable_coord", False):
         from agentteams.cli.enable_coord import run_enable_coord_cli
         return run_enable_coord_cli(args)
@@ -199,6 +205,9 @@ def _main_dispatch(
     if getattr(args, "sync_agent_docs", False):
         from agentteams.cli.agent_doc_sync_switch import run_agent_doc_sync_cli
         return run_agent_doc_sync_cli(args)
+    if getattr(args, "check_docs_sync", False):
+        from agentteams.cli.docs_sync_switch import run_docs_sync_cli
+        return run_docs_sync_cli(args)
     if (getattr(args, "knowledge_refresh", False) or getattr(args, "knowledge_session", None) is not None
             or getattr(args, "knowledge_hook_digest", False)):
         # standalone too: agent files and git only, no brief (--knowledge-session branches inside)

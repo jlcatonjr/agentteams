@@ -63,7 +63,8 @@ def test_entry_with_peer_pointers_and_encryption_mode(tmp_path: Path) -> None:
         "AGENTTEAMS_COORD_ENCRYPTION": "optional",
     }
     assert mcp_data["mcpServers"]["agentteams-coord"]["env"] == expected
-    assert agy_data["mcpServers"]["agentteams-coord"]["env"] == expected
+    assert agy_data["mcpServers"]["agentteams-coord-alpha"]["env"] == expected
+    assert "agentteams-coord" not in agy_data["mcpServers"]
 
 
 def test_writes_merges_and_is_idempotent(tmp_path: Path) -> None:
@@ -74,7 +75,8 @@ def test_writes_merges_and_is_idempotent(tmp_path: Path) -> None:
     assert r1["repos"][0]["antigravity_mcp"]["changed"] is True
     data = json.loads(cfg.read_text(encoding="utf-8"))
     assert data["keep"] == 1 and data["mcpServers"]["other"] == {"command": "x"}
-    assert data["mcpServers"]["agentteams-coord"] == antigravity_coord_mcp_entry("alpha")
+    assert data["mcpServers"]["agentteams-coord-alpha"] == antigravity_coord_mcp_entry("alpha")
+    assert "agentteams-coord" not in data["mcpServers"]
     before = cfg.read_text(encoding="utf-8")
     r2 = _run(tmp_path, repo)
     assert r2["repos"][0]["antigravity_mcp"]["changed"] is False

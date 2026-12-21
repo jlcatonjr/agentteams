@@ -256,6 +256,11 @@ def _build_final_rendered(
     for extra_path, extra_content in adapter.extra_output_files(manifest):
         final.append((extra_path, extra_content))
 
+    from agentteams.onboard import onboard_skill_rel_path, render_onboard_skill
+    onboard_rel = onboard_skill_rel_path(adapter.framework_id, output_dir=output_dir)
+    if onboard_rel and not any(p == onboard_rel for p, _ in final):
+        final.append((onboard_rel, render_onboard_skill()))
+
     # Centralized .vscode/tasks.json generation for frameworks that opt in.
     tasks_result = _emit_vscode_tasks(manifest, adapter, output_dir)
     if tasks_result is not None:

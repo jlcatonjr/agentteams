@@ -228,7 +228,7 @@ def test_rendered_team_carries_the_pin_and_no_other_machine_path(tmp_path: Path)
     brief = tmp_path / "brief.json"
     brief.write_text((REPO / "examples/software-project/brief.json").read_text())
     proc = subprocess.run([sys.executable, str(REPO / "build_team.py"), "--description", str(brief),
-                           "--framework", "claude", "--output", str(out), "--project", str(project), "--yes",
+                           "--framework", "claude", "--output", str(out), "--project", str(project), "--no-coord", "--yes",
                            *seed_offline_intel(out, "claude")], capture_output=True, text=True, timeout=300)
     assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
     hooks = project / ".claude" / "hooks"
@@ -414,7 +414,7 @@ def test_m3_render_with_an_operator_gitignore_writes_no_pin(tmp_path: Path) -> N
     brief = tmp_path / "brief.json"
     brief.write_text((REPO / "examples/software-project/brief.json").read_text())
     proc = subprocess.run([sys.executable, str(REPO / "build_team.py"), "--description", str(brief),
-                           "--framework", "claude", "--output", str(out), "--project", str(project), "--yes",
+                           "--framework", "claude", "--output", str(out), "--project", str(project), "--no-coord", "--yes",
                            *seed_offline_intel(out, "claude")], capture_output=True, text=True, timeout=300)
     assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
     assert (project / ".claude/hooks/.gitignore").read_text() == "*.log\n"

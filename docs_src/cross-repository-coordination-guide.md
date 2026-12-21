@@ -148,3 +148,15 @@ The `@repo-liaison` assessment (Protocol 1) and `@security` clearance are sequen
 ### Adjacent repo has its own orchestrator but is not in the registry
 
 **Fix:** Add the repo to the registry with `orchestrator_present = true` and `update_scope = manual_review`. Route all proposed changes for it through Protocol 3 until you have confirmed the other orchestrator's policy.
+
+---
+
+## Automated Cross-Orchestrator Maildir Bus (Default-On in `v1.7.7+`)
+
+Every fresh `agentteams` generation (and `agentteams --onboard`) provisions automated Maildir bus coordination by default (`auto_enable_coord: true` in `brief.json`, opt out via `--no-coord` or `"auto_enable_coord": false`):
+
+- **Per-workspace wiring:** emits `.mcp.json`, `.agents/mcp_config.json` (under team-namespaced key `agentteams-coord-<team_id>` on Antigravity hosts, removing any legacy `agentteams-coord` key), Claude/Copilot turn hooks, and registers the workspace in `~/.agentteams/teams.json` (skipped safely in CI, temp dirs, or read-only `$HOME`, and refusing silent `team_id` collisions without `--force`).
+- **Native-only operator interaction & Mode 2B default:** `coord_receiver.default_handoff_mode` defaults to `mode2b_sandboxed_branch_worker` (Option 1 headless OS-sandboxed worker; headless read-only/proposal mode for `orchestrator-only` repos and non-directive `ML-DSA-87` messages). Active native listeners receive messages silently; Option 2 GUI handoff (`operator_gated_gui_handoff`) is an explicit opt-in fallback, and coord sessions are prohibited from prompting the user directly.
+- **Passive preservation:** repositories with `"coord_receiver": {"mode2b_sandboxed_branch_worker": false, "operator_gated_gui_handoff": false}` (or un-enrolled repositories during `--update --merge`) keep their passive posture and never silently gain active auto-receivers.
+- **Hardened daemon plist defaults:** `python3 -m agentteams.coord_daemon --emit-launchd-plist` defaults to `--receiver-mode operator-gated-handoff --receiver-grace-seconds 10.0 --worker-provider auto --encryption-mode optional` without `--idle-wakeup` (Invariant I-1), keeping `--execute` an explicit operator opt-in flag.
+- **Host Readiness Summary (Rule 11(c)):** post-install checks report PQ keyring, launchd daemon, `team-projects.json`, and `authorized-managers.txt` status, printing copy-pasteable operator-only commands for `coord keygen` or trust-root edits without ever running them inside an agent session.

@@ -31,6 +31,7 @@ from agentteams import (
     _coord_daemon_receiver,
     _coord_dispatch,
     _coord_fallback_runner,
+    _coord_launchd,
     _coord_runtime,
     _coord_stale_watchdog,
     _coord_threads,
@@ -706,7 +707,7 @@ def poll_once(
             # Iterate all eligible candidates in new/ so an old Gate-1-failed unsigned envelope
             # never head-of-line blocks newer ML-DSA-87-signed messages behind it.
             if receiver_mode != "off" and not idle_wakeup and not runner_cmd:
-                fallback_item: dict[str, Any] | None = None
+                failures: list[dict[str, Any]] = []
                 spawned_item: dict[str, Any] | None = None
                 for cand in candidates:
                     if not use_bus_db and not cand.exists():
@@ -742,8 +743,8 @@ def poll_once(
                                 rec_res = {**rec_res, "coalesced_msg_ids": coalesced}
                         spawned_item = rec_res
                         break
-                    if fallback_item is None:
-                        fallback_item = rec_res
+                    failures.append(rec_res)
+                fallback_item = _coord_launchd.select_receiver_fallback(failures)
                 if spawned_item is not None:
                     results.append(spawned_item)
                 elif fallback_item is not None:
@@ -891,13 +892,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--stale-check-interval", type=float, default=_coord_stale_watchdog.DEFAULT_STALE_SWEEP_INTERVAL_SECONDS,
                     help="Interval in seconds between stale-session sweeps (default 300s / 5 minutes)")
     ap.add_argument("--emit-launchd-plist", action="store_true", help="Print user-level launchd plist and exit")
-    ap.add_argument("--receiver-mode", choices=("off", "readonly-only", "operator-gated-handoff"), default="readonly-only",
-                    help="D2/D3 safe-reception mode (default: readonly-only; operator-gated-handoff requires all 6 deterministic gates)")
+    ap.add_argument("--receiver-mode", choices=("off", "readonly-only", "operator-gated-handoff"), default="operator-gated-handoff",
+                    help="D2/D3 safe-reception mode (default: operator-gated-handoff)")
     ap.add_argument("--receiver-grace-seconds", type=float, default=10.0,
                     help="Grace window in seconds before D2 receiver intake runs when no active listener claims a message (default: 10.0)")
     ap.add_argument("--worker-provider", choices=("auto", "claude", "codex", "goose", "grok", "copilot", "wasm"), default="auto",
                     help="D3B framework-agnostic OS-sandboxed Mode 2B worker provider (default: auto)")
-    ap.add_argument("--encryption-mode", default=None, help="Encryption mode (off|optional|required; default AGENTTEAMS_COORD_ENCRYPTION or off)")
+    ap.add_argument("--encryption-mode", default=None, help="Encryption mode (off|optional|required; default AGENTTEAMS_COORD_ENCRYPTION or off; optional in --emit-launchd-plist)")
     args = ap.parse_args(argv)
 
     bus_dir = (args.bus_dir or (Path.home() / ".agentteams" / "bus")).expanduser()
@@ -913,8 +914,8 @@ def main(argv: list[str] | None = None) -> int:
                 receiver_mode=args.receiver_mode,
                 receiver_grace_seconds=args.receiver_grace_seconds,
                 worker_provider=args.worker_provider,
-                encryption_mode=args.encryption_mode,
-                execute=args.execute or True, validate_interpreter=True,
+                encryption_mode=args.encryption_mode or "optional",
+                execute=bool(args.execute), validate_interpreter=True,
             )
         )
         return 0
@@ -953,7 +954,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         for item in res:
             if _should_log_daemon_item(item):
-                sys.stderr.write(json.dumps({"cycle": cycle, **item}) + "\n")
+                safe = _coord_launchd.sanitize_daemon_log_item({"cycle": cycle, **item})
+                sys.stderr.write(json.dumps(safe) + "\n")
+                for detail in item.get("failure_details") or ():
+                    if isinstance(detail, dict):
+                        sys.stderr.write(json.dumps(_coord_launchd.sanitize_daemon_log_item({"cycle": cycle, **detail})) + "\n")
                 sys.stderr.flush()
         time.sleep(max(0.5, args.poll_interval))
 

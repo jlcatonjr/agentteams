@@ -180,7 +180,7 @@ def _run_generate_inner(
         print(f"Error building manifest: {exc}", file=sys.stderr)
         return 1
     _apply_placeholder_policy(manifest, strict_manual_placeholders=strict_manual_placeholders, description=description)
-    manifest["no_vscode_tasks"] = bool(getattr(args, "no_vscode_tasks", False))
+    from agentteams.cli import coord_provision as _cp; _cp.apply_cli_opts(manifest, args, description)
 
     project_name = manifest["project_name"]
     project_type = manifest["project_type"]

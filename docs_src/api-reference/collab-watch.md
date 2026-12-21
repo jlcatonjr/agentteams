@@ -175,15 +175,15 @@ The config's notice-draft policy (all optional, so an existing config stays vali
   "allowed_targets": [{"repo": "octo-org/example-team", "kind": "issue", "number": 7},
                       {"repo": "octo-org/example", "kind": "pull", "number": 19}],
   "allowed_recipients": ["octo-coauthor"],
-  "drafts_dir": "/home/user/.local/state/agentteams-collab-watch/drafts",
-  "governance_dir": "/home/user/team/.github/agents"
+  "drafts_dir": "~/.local/state/agentteams-collab-watch/drafts",
+  "governance_dir": "~/team/.github/agents"
 }
 ```
 
 ```bash
 python -m agentteams.collab_watch --config config.json draft --repo octo-org/example-team --kind issue --number 7 \
   --recipient octo-coauthor --body-file note.md
-send.sh /home/user/.local/state/agentteams-collab-watch/drafts/<digest>.json   # the operator, in a terminal
+send.sh ~/.local/state/agentteams-collab-watch/drafts/<digest>.json   # the operator, in a terminal
 ```
 
 ### `draft`

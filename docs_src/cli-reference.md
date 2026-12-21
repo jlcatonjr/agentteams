@@ -1228,7 +1228,7 @@ Search for newly disclosed AI-adversary techniques and write candidate strings �
 triage only** — to `references/redteam-freshness-candidates.md`.
 
 **Operator command, not part of the standing audit or any cycle phase.** Requires
-`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.6"` (never from PyPI); without it, exits `2` with a clear message. Uses
+`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.7"` (never from PyPI); without it, exits `2` with a clear message. Uses
 `agentteams.research.search` (a small, fixed, declared query set — never open-ended) but not
 `agentteams.research.verify`'s automated corroboration, which needs a caller-supplied LLM chat
 function this command has no plumbing for. Results are raw search output, never claimed as
@@ -2791,7 +2791,7 @@ python -m agentteams.operator_script_check FILE_OR_DIR [FILE_OR_DIR ...]
 
 ### `--enable-coord`
 
-Idempotently provision `agentteams-coord` across `--project` (or `--enable-coord-repos`): maintains `0o600` `O_NOFOLLOW` `~/.agentteams/teams.json`, merges active Claude/Copilot/Antigravity hooks, ensures `trigger: always_on` on `~/.gemini/config/rules/agentteams-coord.md`, and emits per-workspace `.mcp.json` with the portable `agentteams --serve-mcp coord --project .` entry and `AGENTTEAMS_COORD_TEAM` pinned in `env` (no interpreter or home path, so the file can be committed; an older absolute-interpreter entry is replaced in place). When the repository has an `.agents/` directory it also merges a live `agentteams-coord` entry into Antigravity's workspace MCP config, `.agents/mcp_config.json` (`agentteams --serve-mcp coord --project .` with `AGENTTEAMS_COORD_TEAM=<slug>`; no interpreter or home path, so the file can be committed). Other servers in that file are kept, symlinks are refused, and `--dry-run` writes nothing. The Antigravity plugin bundle is not emitted yet (deferred).
+Idempotently provision `agentteams-coord` across `--project` (or `--enable-coord-repos`): maintains `0o600` `O_NOFOLLOW` `~/.agentteams/teams.json`, merges active Claude/Copilot/Antigravity hooks, ensures `trigger: always_on` on `~/.gemini/config/rules/agentteams-coord.md`, and emits per-workspace `.mcp.json` with the portable `agentteams --serve-mcp coord --project .` entry and `AGENTTEAMS_COORD_TEAM` pinned in `env` (no interpreter or home path, so the file can be committed; an older absolute-interpreter entry is replaced in place). When the repository has an `.agents/` directory (or on an Antigravity host unless `--no-antigravity` is passed) it also merges a live team-namespaced `agentteams-coord-<slug>` entry into Antigravity's workspace MCP config, `.agents/mcp_config.json` (`agentteams --serve-mcp coord --project .` with `AGENTTEAMS_COORD_TEAM=<slug>`, removing any legacy generic `agentteams-coord` key; no interpreter or home path, so the file can be committed). Other servers in that file are kept, symlinks are refused, and `--dry-run` writes nothing. The Antigravity plugin bundle is not emitted yet (deferred).
 
 ### `--enable-coord-repos`
 
@@ -2808,6 +2808,30 @@ With `--enable-coord`: backfill an explicit `"team_id"` into the repository's br
 ### `--no-antigravity`
 
 With `--enable-coord`: suppress automatic creation of `.agents/mcp_config.json` on Antigravity hosts (when `~/.gemini/antigravity` or `~/.gemini/config` exists).
+
+### `--no-coord`
+
+Opt out of default-on automatic cross-orchestrator message bus provisioning during team generation and updates (`--description` / `--project`).
+
+### `--list-features`
+
+List every brief feature toggle and configuration setting from `project-description.schema.json` grouped into the 6 progressive onboarding categories (supports `--json`).
+
+### `--list-features-group`
+
+With `--list-features`: filter output to a single feature group id (`core_and_surfaces`, `cross_repo_bus`, `security_and_sandboxing`, `git_and_ci`, `knowledge_and_docs`, or `mcp_and_recipes`).
+
+### `--onboard`
+
+Run the guided onboarding workflow to configure `brief.json` across the 6 feature groups (Quick Setup by default, or Full Guided Walkthrough) and provision automated message bus config while enforcing Rule 11(c) (`operator_only` keys are never written automatically).
+
+### `--defaults`
+
+With `--onboard`: run non-interactive Quick Setup using recommended defaults (including default-on automated message bus; safe for CI/automation).
+
+### `--output-brief`
+
+With `--onboard`: explicit path where the generated or updated `brief.json` should be written (defaults to existing brief or `<project>/.agentteams/brief.json`).
 
 ### `--coord-status`
 
@@ -2908,3 +2932,7 @@ With `--local-ci`: also execute the configured unprivileged `linux_container` le
 ### `--require-linux-container`
 
 With `--local-ci`: require the unprivileged `linux_container` leg to execute and pass (fails closed if `linux_container` is not configured or Docker is unavailable).
+
+### `--check-docs-sync`
+
+Standalone read-only gate verifying `docs_src/explorer-features.json` against the HTML explorer entry and public modules, index freshness (`build_landing_index.py --check` / `build_api_site.py --check`), API-reference parity (`check_api_doc_parity.py --check`), and public-site exposure patterns under `--project` (default `.`). Exits `1` on any drift or unregistered subsystem.

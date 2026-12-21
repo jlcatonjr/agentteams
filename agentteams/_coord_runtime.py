@@ -7,6 +7,8 @@ Provides atomic ``0o600`` ``O_NOFOLLOW`` persistence and resolution for:
 
 from __future__ import annotations
 
+import contextlib
+import http.client
 import json
 import logging
 import os
@@ -15,26 +17,38 @@ import socket
 import sys
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
+
+try:
+    import fcntl as _fcntl
+except ImportError:  # Windows
+    _fcntl = None  # type: ignore[assignment]
 
 from agentteams._coord_team_discovery import default_teams_file
 
 _LOG = logging.getLogger(__name__)
 
 AGY_RUNTIME_FILENAME = ".agy-runtime.json"
+ACTIVE_SESSION_FILENAME = "active-session.json"
 TEAM_PROJECTS_FILENAME = "team-projects.json"
 DEFAULT_RUNTIME_MAX_AGE_SECONDS = 86400.0
 DEFAULT_RUNTIME_REFRESH_INTERVAL_SECONDS = 300.0
+_LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "::1", "localhost"})
 _MAX_JSON_BYTES = 64 * 1024
 
 __all__ = [
     "AGY_RUNTIME_FILENAME",
+    "ACTIVE_SESSION_FILENAME",
     "TEAM_PROJECTS_FILENAME",
     "DEFAULT_RUNTIME_MAX_AGE_SECONDS",
     "DEFAULT_RUNTIME_REFRESH_INTERVAL_SECONDS",
+    "is_loopback_ls_address",
+    "validate_loopback_ls_address",
+    "probe_antigravity_ls_health",
     "publish_agy_runtime",
     "maybe_refresh_agy_runtime",
     "read_agy_runtime",
+    "record_active_session",
     "record_team_project",
     "read_team_project",
     "upsert_verified_team_project",
@@ -104,6 +118,73 @@ def _write_json_atomic_0600(bus_dir: Path, target: Path, payload: dict[str, Any]
     return target
 
 
+@contextlib.contextmanager
+def _file_lock(target: Path) -> Iterator[None]:
+    """Acquire a non-symlink advisory lock next to *target* for atomic read-modify-write."""
+    lock_path = target.with_name(f".{target.name}.lock")
+    if lock_path.is_symlink() or _fcntl is None:
+        yield
+        return
+    lock_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        _fcntl.flock(fd, _fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            _fcntl.flock(fd, _fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
+def _process_started_at(pid: int | None = None) -> float | None:
+    """Return best-effort process start epoch or None (portable across macOS/Linux)."""
+    if pid is None or pid <= 0:
+        return None
+    proc_stat = Path(f"/proc/{pid}/stat")
+    if proc_stat.is_file():
+        try:
+            return float(proc_stat.stat().st_ctime)
+        except OSError:
+            return None
+    return None
+
+
+def _should_keep_existing_endpoint(
+    prev: dict[str, Any] | None,
+    *,
+    new_addr: str,
+    new_csrf: str = "",
+    new_pid: int | None = None,
+    new_started_at: float | None = None,
+    probe_fn: Callable[[str], bool] | None = None,
+) -> bool:
+    """Return True when *prev* holds a reachable/newer Antigravity endpoint that *new_addr* must not overwrite."""
+    if not isinstance(prev, dict):
+        return False
+    prev_addr = str(prev.get("ls_address") or "").strip()
+    if not prev_addr or not is_loopback_ls_address(prev_addr):
+        return False
+    if prev_addr == new_addr:
+        return False
+    checker = probe_fn or probe_antigravity_ls_health
+    prev_alive = checker(prev_addr)
+    if not prev_alive:
+        return False
+    new_alive = checker(new_addr)
+    if not new_alive:
+        return True
+    prev_started = prev.get("process_started_at")
+    if (
+        isinstance(prev_started, (int, float))
+        and not isinstance(prev_started, bool)
+        and new_started_at is not None
+        and float(new_started_at) < float(prev_started)
+    ):
+        return True
+    return False
+
+
 def publish_agy_runtime(
     bus_dir: Path,
     *,
@@ -111,11 +192,15 @@ def publish_agy_runtime(
     csrf_token: str | None = None,
     source: str = "",
     now: float | None = None,
+    pid: int | None = None,
+    process_started_at: float | None = None,
+    probe_fn: Callable[[str], bool] | None = None,
 ) -> Path | None:
     """Publish host-wide Antigravity LS runtime endpoint to ``<bus_dir>/.agy-runtime.json``.
 
-    Preserves a previously stored ``csrf_token`` only when the existing ``ls_address``
-    matches the new one and no new ``csrf_token`` is provided.
+    Validates loopback-only ``ls_address`` (CWE-918), pairs ``csrf_token`` + PID/start-time,
+    never overwrites a reachable Antigravity endpoint with an unreachable one, and preserves
+    a previously stored ``csrf_token`` only when the existing ``ls_address`` matches.
     """
     ls_addr = (
         ls_address if ls_address is not None else os.environ.get("ANTIGRAVITY_LS_ADDRESS", "")
@@ -125,23 +210,41 @@ def publish_agy_runtime(
     ).strip()
     if not ls_addr:
         return None
+    ls_addr = validate_loopback_ls_address(ls_addr)
 
     target = bus_dir / AGY_RUNTIME_FILENAME
     _assert_no_symlinks(bus_dir, target)
+    bus_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    eff_pid = pid if pid is not None else os.getppid()
+    eff_started = process_started_at if process_started_at is not None else _process_started_at(eff_pid)
 
-    if not csrf:
+    with _file_lock(target):
         prev = _read_json_nofollow(bus_dir, target)
-        if isinstance(prev, dict) and str(prev.get("ls_address") or "").strip() == ls_addr:
+        if _should_keep_existing_endpoint(
+            prev,
+            new_addr=ls_addr,
+            new_csrf=csrf,
+            new_pid=eff_pid,
+            new_started_at=eff_started,
+            probe_fn=probe_fn,
+        ):
+            _LOG.debug("publish_agy_runtime: keeping reachable %s over %s", prev.get("ls_address"), ls_addr)  # type: ignore[union-attr]
+            return None
+
+        if not csrf and isinstance(prev, dict) and str(prev.get("ls_address") or "").strip() == ls_addr:
             csrf = str(prev.get("csrf_token") or "").strip()
 
-    current_ts = time.time() if now is None else float(now)
-    payload = {
-        "ls_address": ls_addr,
-        "csrf_token": csrf,
-        "source": str(source).strip(),
-        "updated_at": current_ts,
-    }
-    return _write_json_atomic_0600(bus_dir, target, payload)
+        current_ts = time.time() if now is None else float(now)
+        payload: dict[str, Any] = {
+            "ls_address": ls_addr,
+            "csrf_token": csrf,
+            "source": str(source).strip(),
+            "updated_at": current_ts,
+            "pid": eff_pid,
+        }
+        if eff_started is not None:
+            payload["process_started_at"] = float(eff_started)
+        return _write_json_atomic_0600(bus_dir, target, payload)
 
 
 def maybe_refresh_agy_runtime(
@@ -208,6 +311,87 @@ def read_agy_runtime(
         "source": str(data.get("source") or "").strip(),
         "updated_at": float(raw_ts) if valid_ts else 0.0,
     }
+
+
+def record_active_session(
+    bus_dir: Path,
+    *,
+    team: str,
+    workspace_root: Path,
+    conversation_id: str | None = None,
+    ls_address: str | None = None,
+    csrf_token: str | None = None,
+    project_id: str | None = None,
+    source: str = "",
+    probe_fn: Callable[[str], bool] | None = None,
+    now: float | None = None,
+) -> Path | None:
+    """Atomically write ``0o600`` ``O_NOFOLLOW`` ``<bus_dir>/<team>/active-session.json`` (no secrets).
+
+    Validates loopback-only ``ls_address``, runs the fast Antigravity health probe before
+    overwriting an existing reachable endpoint, and publishes ``.agy-runtime.json`` with
+    the paired ``csrf_token`` when ``ls_address`` is supplied.
+    """
+    conv_id = (conversation_id if conversation_id is not None else os.environ.get("ANTIGRAVITY_CONVERSATION_ID", "")).strip()
+    raw_ls = (ls_address if ls_address is not None else os.environ.get("ANTIGRAVITY_LS_ADDRESS", "")).strip()
+    proj_id = (project_id if project_id is not None else os.environ.get("ANTIGRAVITY_PROJECT_ID", "")).strip()
+    fresh_ls_addr = validate_loopback_ls_address(raw_ls) if raw_ls else ""
+    ls_addr = fresh_ls_addr
+    if not conv_id and not ls_addr:
+        return None
+
+    team_dir = bus_dir / team
+    if bus_dir.is_symlink() or team_dir.is_symlink():
+        raise ValueError(f"refusing symlink: {team_dir}")
+    team_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    target = team_dir / ACTIVE_SESSION_FILENAME
+    if target.is_symlink():
+        raise ValueError(f"refusing symlink: {target}")
+
+    current_ts = time.time() if now is None else float(now)
+    with _file_lock(target):
+        prev = _read_json_nofollow(team_dir, target)
+        if isinstance(prev, dict) and str(prev.get("workspace_root") or "") == str(workspace_root):
+            if not conv_id:
+                conv_id = str(prev.get("conversation_id") or "").strip()
+            if not proj_id:
+                proj_id = str(prev.get("project_id") or "").strip()
+            prev_ls = str(prev.get("ls_address") or "").strip()
+            if not ls_addr:
+                ls_addr = prev_ls
+            elif _should_keep_existing_endpoint(prev, new_addr=ls_addr, probe_fn=probe_fn):
+                ls_addr = prev_ls
+                fresh_ls_addr = ""
+
+        if not fresh_ls_addr and not ls_addr:
+            runtime = read_agy_runtime(bus_dir, now=current_ts)
+            if runtime is not None and runtime.get("ls_address") and is_loopback_ls_address(str(runtime["ls_address"])):
+                ls_addr = str(runtime["ls_address"]).strip()
+
+        if not proj_id:
+            proj_id = read_team_project(bus_dir, team=team)
+        else:
+            record_team_project(bus_dir, team=team, project_id=proj_id, now=current_ts)
+            upsert_verified_team_project(bus_dir, team=team, workspace_root=workspace_root, project_id=proj_id)
+
+        if fresh_ls_addr:
+            publish_agy_runtime(
+                bus_dir,
+                ls_address=fresh_ls_addr,
+                csrf_token=csrf_token,
+                source=source or f"agy-hook:{team}",
+                now=current_ts,
+                probe_fn=probe_fn,
+            )
+
+        payload = {
+            "conversation_id": conv_id,
+            "ls_address": ls_addr,
+            "project_id": proj_id,
+            "workspace_root": str(workspace_root),
+            "registered_at": current_ts,
+        }
+        return _write_json_atomic_0600(team_dir, target, payload)
 
 
 def record_team_project(
@@ -334,10 +518,13 @@ def upsert_verified_team_project(
 
 
 def _parse_host_port(ls_address: str) -> tuple[str, int] | None:
-    """Parse ``host:port`` or ``[ipv6]:port`` into ``(host, port)``."""
+    """Parse ``host:port`` or ``[ipv6]:port`` into ``(host, port)`` (rejecting non-HTTP schemes)."""
     raw = ls_address.strip()
     if "://" in raw:
-        raw = raw.split("://", 1)[1]
+        scheme, rest = raw.split("://", 1)
+        if scheme.lower() != "http":
+            return None
+        raw = rest
     raw = raw.split("/", 1)[0].strip()
     if not raw:
         return None
@@ -358,10 +545,63 @@ def _parse_host_port(ls_address: str) -> tuple[str, int] | None:
     return host, port
 
 
-def _is_tcp_endpoint_reachable(ls_address: str, *, timeout: float = 0.25) -> bool:
-    """Return True if *ls_address* accepts a short loopback TCP connection."""
+def is_loopback_ls_address(ls_address: str) -> bool:
+    """Return True iff *ls_address* parses to a strict loopback host (``127.0.0.1``, ``::1``, or ``localhost``)."""
     parsed = _parse_host_port(ls_address)
     if parsed is None:
+        return False
+    host, _ = parsed
+    return host.strip().lower() in _LOOPBACK_HOSTS
+
+
+def validate_loopback_ls_address(ls_address: str) -> str:
+    """Validate that *ls_address* targets loopback (CWE-918 SSRF defense); raise ``ValueError`` otherwise."""
+    cleaned = ls_address.strip()
+    if not cleaned:
+        return ""
+    if not is_loopback_ls_address(cleaned):
+        raise ValueError(f"refusing non-loopback ANTIGRAVITY_LS_ADDRESS: {ls_address!r}")
+    return cleaned
+
+
+def probe_antigravity_ls_health(
+    ls_address: str,
+    *,
+    csrf_token: str = "",
+    timeout: float = 0.2,
+) -> bool:
+    """Fast loopback health/identity probe confirming an Antigravity ConnectRPC LS endpoint."""
+    parsed = _parse_host_port(ls_address)
+    if parsed is None or not is_loopback_ls_address(ls_address):
+        return False
+    host, port = parsed
+    headers = {"Content-Type": "application/json", "Connect-Protocol-Version": "1"}
+    if csrf_token.strip():
+        headers["x-antigravity-csrf-token"] = csrf_token.strip()
+    conn: http.client.HTTPConnection | None = None
+    try:
+        conn = http.client.HTTPConnection(host, port, timeout=timeout)
+        conn.request("POST", "/product.v1.ConversationService/GetConversation", body=b"{}", headers=headers)
+        resp = conn.getresponse()
+        ctype = str(resp.getheader("Content-Type") or "").lower()
+        body = resp.read(2048)
+        if resp.status in (200, 400, 401, 403, 404, 415):
+            return ("json" in ctype or "proto" in ctype or "connect" in ctype or body.lstrip().startswith(b"{"))
+        return False
+    except (OSError, http.client.HTTPException, ValueError):
+        return False
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except OSError as exc:
+                _LOG.debug("probe_antigravity_ls_health close failed: %s", exc)
+
+
+def _is_tcp_endpoint_reachable(ls_address: str, *, timeout: float = 0.25) -> bool:
+    """Return True if *ls_address* is loopback and accepts a short TCP connection."""
+    parsed = _parse_host_port(ls_address)
+    if parsed is None or not is_loopback_ls_address(ls_address):
         return False
     host, port = parsed
     try:
@@ -380,11 +620,12 @@ def list_wakeup_endpoint_candidates(
     csrf_token: str | None = None,
     max_age_seconds: float = DEFAULT_RUNTIME_MAX_AGE_SECONDS,
     now: float | None = None,
+    probe_fn: Callable[[str], bool] | None = None,
 ) -> list[tuple[str, str]]:
-    """Return deduplicated ``(ls_address, csrf_token)`` candidates sorted by freshness descending.
+    """Return deduplicated loopback ``(ls_address, csrf_token)`` candidates.
 
-    Collects explicit overrides, ``ANTIGRAVITY_LS_ADDRESS``, ``.agy-runtime.json``, and all
-    ``<bus_dir>/*/active-session.json`` files (sorted by mtime / ``registered_at`` descending).
+    Sorts reachable loopback endpoints strictly ahead of unreachable ones and prunes
+    dead ports whenever a newer reachable endpoint is present.
     """
     current_ts = time.time() if now is None else float(now)
     runtime = read_agy_runtime(bus_dir, max_age_seconds=max_age_seconds, now=current_ts)
@@ -402,14 +643,14 @@ def list_wakeup_endpoint_candidates(
         return env_csrf
 
     raw_candidates: list[tuple[float, str, str]] = []
-    if ls_address and ls_address.strip():
+    if ls_address and ls_address.strip() and is_loopback_ls_address(ls_address):
         addr = ls_address.strip()
         raw_candidates.append((float("inf"), addr, _csrf_for(addr)))
-    if runtime is not None and runtime.get("ls_address"):
+    if runtime is not None and runtime.get("ls_address") and is_loopback_ls_address(str(runtime["ls_address"])):
         r_addr = str(runtime["ls_address"]).strip()
         r_ts = float(runtime.get("updated_at") or 0.0)
         raw_candidates.append((r_ts, r_addr, str(runtime.get("csrf_token") or "") or _csrf_for(r_addr)))
-    if env_ls:
+    if env_ls and is_loopback_ls_address(env_ls):
         raw_candidates.append((-1.0, env_ls, _csrf_for(env_ls)))
 
     # Scan <bus_dir>/*/active-session.json sorted by mtime/registered_at descending.
@@ -426,7 +667,7 @@ def list_wakeup_endpoint_candidates(
             if not isinstance(data, dict):
                 continue
             s_addr = str(data.get("ls_address") or "").strip()
-            if not s_addr:
+            if not s_addr or not is_loopback_ls_address(s_addr):
                 continue
             try:
                 mtime = float(sess_path.stat().st_mtime)
@@ -441,20 +682,29 @@ def list_wakeup_endpoint_candidates(
 
     sess = session if isinstance(session, dict) else {}
     sess_ls = str(sess.get("ls_address") or "").strip()
-    if sess_ls:
+    if sess_ls and is_loopback_ls_address(sess_ls):
         reg_raw = sess.get("registered_at")
         reg_ts = float(reg_raw) if isinstance(reg_raw, (int, float)) and not isinstance(reg_raw, bool) else -2.0
         raw_candidates.append((reg_ts, sess_ls, _csrf_for(sess_ls)))
 
     raw_candidates.sort(key=lambda item: item[0], reverse=True)
-    deduped: list[tuple[str, str]] = []
+    unique: list[tuple[float, str, str]] = []
     seen: set[str] = set()
-    for _, addr, tok in raw_candidates:
+    for ts_val, addr, tok in raw_candidates:
         if addr in seen:
             continue
         seen.add(addr)
-        deduped.append((addr, tok))
-    return deduped
+        unique.append((ts_val, addr, tok))
+
+    checker = probe_fn or _is_tcp_endpoint_reachable
+    evaluated = [(ts_val, addr, tok, bool(checker(addr))) for ts_val, addr, tok in unique]
+    reachable = [item for item in evaluated if item[3]]
+    if reachable:
+        newest_live_ts = max(item[0] for item in reachable)
+        kept = [item for item in evaluated if item[3] or item[0] >= newest_live_ts]
+        kept.sort(key=lambda item: (1 if item[3] else 0, item[0]), reverse=True)
+        return [(addr, tok) for _, addr, tok, _ in kept]
+    return [(addr, tok) for _, addr, tok, _ in evaluated]
 
 
 def resolve_wakeup_endpoint(
@@ -470,6 +720,7 @@ def resolve_wakeup_endpoint(
 ) -> tuple[str, str, str]:
     """Resolve ``(ls_address, csrf_token, project_id)`` preferring the freshest reachable endpoint."""
     sess = session if isinstance(session, dict) else {}
+    checker = probe_fn or _is_tcp_endpoint_reachable
     candidates = list_wakeup_endpoint_candidates(
         bus_dir,
         team=team,
@@ -478,18 +729,17 @@ def resolve_wakeup_endpoint(
         csrf_token=csrf_token,
         max_age_seconds=max_age_seconds,
         now=now,
+        probe_fn=checker,
     )
 
     resolved_ls = ""
     resolved_csrf = (csrf_token or "").strip()
     if candidates:
-        checker = probe_fn or _is_tcp_endpoint_reachable
         for cand_ls, cand_csrf in candidates:
             if checker(cand_ls):
                 resolved_ls, resolved_csrf = cand_ls, (resolved_csrf or cand_csrf)
                 break
         if not resolved_ls:
-            # Fall back to freshest candidate when no port is TCP-listening (e.g., mocked HTTP tests).
             resolved_ls, cand_csrf = candidates[0]
             resolved_csrf = resolved_csrf or cand_csrf
 
@@ -500,137 +750,14 @@ def resolve_wakeup_endpoint(
     return resolved_ls, resolved_csrf, resolved_project_id
 
 
-_CLI_FLAG_RE = re.compile(r"--[a-z][a-z0-9-]*")
-
-
-def probe_daemon_supported_flags(
-    python_executable: str,
-    *,
-    timeout: float = 10.0,
-    run_fn: Any = None,
-) -> set[str] | None:
-    """Probe ``python_executable -I -m agentteams.coord_daemon --help`` from ``/`` so CWD never masks the wheel."""
-    import subprocess
-
-    runner = run_fn or subprocess.run
-    cwd = "/" if os.name == "posix" else str(Path.home())
-    try:
-        proc = runner(
-            [python_executable, "-I", "-m", "agentteams.coord_daemon", "--help"],
-            cwd=cwd,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        _LOG.debug("probe_daemon_supported_flags failed for %s: %s", python_executable, exc)
-        return None
-    if getattr(proc, "returncode", 1) != 0:
-        return None
-    return set(_CLI_FLAG_RE.findall(str(getattr(proc, "stdout", "") or "")))
-
-
-def validate_daemon_program_args(
-    program_args: list[str],
-    *,
-    timeout: float = 10.0,
-    run_fn: Any = None,
-) -> dict[str, Any]:
-    """Verify every ``--flag`` in a LaunchAgent ``ProgramArguments`` list is supported by its target interpreter."""
-    if not program_args:
-        return {"ok": False, "python": "", "unsupported_flags": [], "reason": "empty ProgramArguments"}
-    py = str(program_args[0]).strip()
-    try:
-        mod_idx = program_args.index("agentteams.coord_daemon")
-    except ValueError:
-        return {"ok": False, "python": py, "unsupported_flags": [], "reason": "missing agentteams.coord_daemon module"}
-    requested = sorted({arg.split("=", 1)[0] for arg in program_args[mod_idx + 1 :] if str(arg).startswith("--")})
-    supported = probe_daemon_supported_flags(py, timeout=timeout, run_fn=run_fn)
-    if supported is None:
-        return {
-            "ok": False,
-            "python": py,
-            "unsupported_flags": requested,
-            "reason": f"target interpreter cannot run agentteams.coord_daemon in isolated mode (-I): {py}",
-        }
-    unsupported = [flag for flag in requested if flag not in supported]
-    if unsupported:
-        return {
-            "ok": False,
-            "python": py,
-            "unsupported_flags": unsupported,
-            "reason": f"unsupported coord_daemon flag(s) for installed wheel: {', '.join(unsupported)}",
-        }
-    return {"ok": True, "python": py, "unsupported_flags": [], "reason": ""}
-
-
-_UNHARDENED_LAUNCHD_FLAGS: frozenset[str] = frozenset({
-    "--idle-wakeup",
-    "--stale-watchdog",
-    "--stale-triage",
-    "--runner",
-})
-
-
-def _check_launchd_hardening(program_args: list[str]) -> list[str]:
-    """Return hardening warnings for legacy unsandboxed flags in a launchd plist."""
-    from agentteams._coord_worker_sandbox import ALLOWED_RUNNER_PRESETS
-
-    warnings: list[str] = []
-    for idx, tok in enumerate(program_args):
-        flag = tok.split("=", 1)[0]
-        if flag in _UNHARDENED_LAUNCHD_FLAGS:
-            warnings.append(
-                f"unhardened flag {flag} violates Invariant I-1 (re-generate via `agentteams.coord_daemon --emit-launchd-plist`)"
-            )
-        elif flag == "--auto-spawn-runner":
-            val = tok.split("=", 1)[1] if "=" in tok else (program_args[idx + 1] if idx + 1 < len(program_args) else "")
-            if val.strip().lower() not in ALLOWED_RUNNER_PRESETS:
-                warnings.append(
-                    f"arbitrary --auto-spawn-runner value {val!r} violates Invariant I-2 (must be one of {', '.join(ALLOWED_RUNNER_PRESETS)})"
-                )
-    return warnings
-
-
-def inspect_launchd_plist(
-    plist_path: Path,
-    *,
-    timeout: float = 10.0,
-    run_fn: Any = None,
-) -> dict[str, Any]:
-    """Read a macOS LaunchAgent plist with ``O_NOFOLLOW`` and validate its ``ProgramArguments`` against its Python."""
-    import plistlib
-
-    if plist_path.is_symlink():
-        return {"present": True, "ok": False, "unsupported_flags": [], "hardening_warnings": [], "reason": "refusing symlinked plist"}
-    if not plist_path.is_file():
-        return {"present": False, "ok": True, "unsupported_flags": [], "hardening_warnings": [], "reason": ""}
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        fd = os.open(str(plist_path), flags)
-    except OSError as exc:
-        return {"present": True, "ok": False, "unsupported_flags": [], "hardening_warnings": [], "reason": f"unreadable plist: {exc}"}
-    try:
-        raw = os.read(fd, 64 * 1024)
-    finally:
-        os.close(fd)
-    try:
-        parsed = plistlib.loads(raw)
-    except (ValueError, plistlib.InvalidFileException) as exc:
-        return {"present": True, "ok": False, "unsupported_flags": [], "hardening_warnings": [], "reason": f"invalid plist XML: {exc}"}
-    prog_args = parsed.get("ProgramArguments") if isinstance(parsed, dict) else None
-    if not isinstance(prog_args, list) or not all(isinstance(x, str) for x in prog_args):
-        return {"present": True, "ok": False, "unsupported_flags": [], "hardening_warnings": [], "reason": "missing ProgramArguments array"}
-    res = validate_daemon_program_args(prog_args, timeout=timeout, run_fn=run_fn)
-    hardening_warnings = _check_launchd_hardening(prog_args)
-    if hardening_warnings and res.get("ok"):
-        res = {
-            **res,
-            "ok": False,
-            "reason": "; ".join(hardening_warnings),
-        }
-    return {"present": True, "hardening_warnings": hardening_warnings, **res}
+from agentteams._coord_launchd import (  # noqa: E402, F401
+    _UNHARDENED_LAUNCHD_FLAGS,
+    _check_launchd_hardening,
+    generate_launchd_plist,
+    inspect_launchd_plist,
+    probe_daemon_supported_flags,
+    validate_daemon_program_args,
+)
 
 
 def drain_workspace_outbox(
@@ -699,115 +826,3 @@ def drain_workspace_outbox(
         os.replace(str(item), str(sent_dir / item.name))
         drained.append({"file": item.name, "sender": team, "to": recipient, "enqueued": str(enq["path"])})
     return drained
-
-
-def generate_launchd_plist(
-    *,
-    label: str = "com.agentteams.coord-daemon",
-    python_executable: str | None = None,
-    teams_file: Path | None = None,
-    bus_dir: Path | None = None,
-    grace_seconds: float = 30.0,
-    poll_interval: float = 5.0,
-    idle_wakeup: bool = False,
-    fallback_runner: str | None = "claude",
-    auto_spawn_runner: list[str] | None = None,
-    stale_watchdog: bool = False,
-    stale_triage: bool = False,
-    receiver_mode: str = "readonly-only",
-    receiver_grace_seconds: float | None = None,
-    worker_provider: str | None = None,
-    encryption_mode: str | None = None,
-    execute: bool = True,
-    validate_interpreter: bool = False,
-) -> str:
-    """Return a hardened user-level macOS ``launchd`` plist XML for ``agentteams.coord_daemon``.
-
-    Refuses ``idle_wakeup=True`` (Invariant I-1) and arbitrary ``auto_spawn_runner`` commands (Invariant I-2).
-    """
-    from agentteams._coord_crypto import ENCRYPTION_MODES
-    from agentteams._coord_mode2b import WORKER_PROVIDERS
-    from agentteams._coord_receiver import RECEIVER_MODES
-    from agentteams._coord_worker_sandbox import ALLOWED_RUNNER_PRESETS
-
-    if receiver_mode not in RECEIVER_MODES:
-        raise ValueError(f"receiver_mode must be one of {', '.join(RECEIVER_MODES)}, got {receiver_mode!r}")
-    if worker_provider is not None and worker_provider not in WORKER_PROVIDERS:
-        raise ValueError(f"worker_provider must be one of {', '.join(WORKER_PROVIDERS)}, got {worker_provider!r}")
-    if encryption_mode is not None and str(encryption_mode).strip():
-        clean_enc = str(encryption_mode).strip().lower()
-        if clean_enc not in ENCRYPTION_MODES:
-            raise ValueError(f"encryption_mode must be one of {', '.join(ENCRYPTION_MODES)}, got {encryption_mode!r}")
-        encryption_mode = clean_enc
-    else:
-        encryption_mode = None
-
-    if idle_wakeup:
-        raise ValueError(
-            "Refusing to emit unhardened launchd plist with --idle-wakeup (Invariant I-1); "
-            "use hardened --fallback-runner claude or passive Mode 1 hooks"
-        )
-    if auto_spawn_runner:
-        norm = [str(tok).strip().lower() for tok in auto_spawn_runner if str(tok).strip()]
-        if len(norm) != 1 or norm[0] not in ALLOWED_RUNNER_PRESETS:
-            raise ValueError(
-                f"Refusing to emit launchd plist with arbitrary --auto-spawn-runner {auto_spawn_runner!r} "
-                f"(must be one of {', '.join(ALLOWED_RUNNER_PRESETS)})"
-            )
-    py = python_executable or sys.executable
-    tf = str((teams_file or default_teams_file()).expanduser())
-    bd = str((bus_dir or (Path.home() / ".agentteams" / "bus")).expanduser())
-    prog_args = [
-        py, "-m", "agentteams.coord_daemon",
-        "--team-roots-file", tf, "--bus-dir", bd,
-        "--grace-seconds", str(grace_seconds), "--poll-interval", str(poll_interval),
-    ]
-    if fallback_runner:
-        prog_args.extend(["--fallback-runner", str(fallback_runner)])
-    if auto_spawn_runner:
-        prog_args.append("--auto-spawn-runner")
-        prog_args.extend(str(tok) for tok in auto_spawn_runner)
-    if stale_watchdog:
-        prog_args.append("--stale-watchdog")
-    if stale_triage:
-        prog_args.append("--stale-triage")
-    if receiver_mode and receiver_mode != "readonly-only":
-        prog_args.extend(["--receiver-mode", str(receiver_mode)])
-    if receiver_grace_seconds is not None:
-        prog_args.extend(["--receiver-grace-seconds", str(receiver_grace_seconds)])
-    if worker_provider:
-        prog_args.extend(["--worker-provider", str(worker_provider)])
-    if encryption_mode:
-        prog_args.extend(["--encryption-mode", str(encryption_mode)])
-    if execute:
-        prog_args.append("--execute")
-    if validate_interpreter:
-        check = validate_daemon_program_args(prog_args)
-        if not check["ok"]:
-            raise ValueError(f"Refusing to emit broken launchd plist: {check['reason']}")
-    from xml.sax.saxutils import escape as _xml_escape
-
-    args_xml = "\n".join(f"    <string>{_xml_escape(str(a))}</string>" for a in prog_args)
-    safe_label = _xml_escape(str(label))
-    safe_bd = _xml_escape(str(bd))
-    return f"""<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key>
-  <string>{safe_label}</string>
-  <key>ProgramArguments</key>
-  <array>
-{args_xml}
-  </array>
-  <key>RunAtLoad</key>
-  <true/>
-  <key>KeepAlive</key>
-  <true/>
-  <key>StandardOutPath</key>
-  <string>{safe_bd}/coord-daemon.out.log</string>
-  <key>StandardErrorPath</key>
-  <string>{safe_bd}/coord-daemon.err.log</string>
-</dict>
-</plist>
-"""

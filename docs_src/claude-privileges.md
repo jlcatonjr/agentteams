@@ -59,7 +59,7 @@ Rules in `permissions.allow` are **always approved without prompting**, regardle
       "Bash(git *)",
       "Bash(npm run *)",
       "Bash(python3 -m pytest *)",
-      "Read(//Users/me/shared-data/**)",
+      "Read(//<HOME>/shared-data/**)",
       "Edit(src/**)"
     ]
   }
@@ -122,7 +122,7 @@ Patterns use shell-style globs applied to the tool's first argument (the command
 **Absolute paths require a `//` prefix** (single slash is relative to the project root):
 
 ```json
-"Read(//Users/you/githubrepositories/shared/**)"
+"Read(//<HOME>/githubrepositories/shared/**)"
 ```
 
 Omitting the argument entirely matches all uses of that tool:
@@ -142,8 +142,8 @@ By default Claude can only read files within the current working directory. Gran
 {
   "permissions": {
     "additionalDirectories": [
-      "/Users/me/shared-libs",
-      "/Users/me/other-project/src"
+      "~/shared-libs",
+      "~/other-project/src"
     ]
   }
 }

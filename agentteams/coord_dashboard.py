@@ -316,15 +316,14 @@ def render_html(
 
     stale_limit = _fmt_age(float(snap.get("stale_after_seconds") or DEFAULT_STALE_SECONDS))
     stale_total = int(totals.get("stale") or 0)
-    stale_summary = (
-        f' · <span class="badge-err">STALE: {stale_total}</span>' if stale_total else ""
-    )
+    ci_total = int(totals.get("ci_executing") or 0)
+    stale_summary = (f' · <span class="badge-err">STALE: {stale_total}</span>' if stale_total else "") + (f' · <span class="badge-live">CI: {ci_total}</span>' if ci_total else "")
 
     trs: list[str] = []
     for row in snap["teams"]:
         team = str(row["team"])
         esc_team = html.escape(team, quote=True)
-        active = "1" if (row["new"] > 0 or row["cur"] > 0) else "0"
+        active = "1" if (row["new"] > 0 or row["cur"] > 0 or int(row.get("ci_executing", 0)) > 0) else "0"
         if row["mapped"]:
             team_cell = (
                 f'<button class="team-btn" data-team="{esc_team}" '
@@ -663,12 +662,12 @@ function refreshSnapshot() {{
       if (qCnt) qCnt.textContent = String((t.new || 0) + (t.cur || 0));
       const tEl = document.getElementById("hdrTotals");
       const staleLabel = "stale".toUpperCase();
-      if (tEl) tEl.innerHTML = "Teams: " + (t.teams || 0) + " (mapped: " + (t.mapped || 0) + ") · NEW: " + (t.new || 0) + " · CUR: " + (t.cur || 0) + " · DONE: " + (t.done || 0) + " · DLQ: " + (t.dlq || 0) + ((t.stale || 0) ? (" · <span class=\\"badge-err\\">" + staleLabel + ": " + t.stale + "</span>") : "");
+      if (tEl) tEl.innerHTML = "Teams: " + (t.teams || 0) + " (mapped: " + (t.mapped || 0) + ") · NEW: " + (t.new || 0) + " · CUR: " + (t.cur || 0) + " · DONE: " + (t.done || 0) + " · DLQ: " + (t.dlq || 0) + ((t.stale || 0) ? (" · <span class=\\"badge-err\\">" + staleLabel + ": " + t.stale + "</span>") : "") + ((t.ci_executing || 0) ? (" · <span class=\\"badge-live\\">CI: " + t.ci_executing + "</span>") : "");
       const tbody = document.getElementById("rows");
       if (tbody && Array.isArray(snap.teams)) {{
         tbody.innerHTML = snap.teams.map(row => {{
           const team = String(row.team || "");
-          const act = (row.new > 0 || row.cur > 0) ? "1" : "0";
+          const act = (row.new > 0 || row.cur > 0 || Number(row.ci_executing || 0) > 0) ? "1" : "0";
           const btn = row.mapped ? ("<button class=\\"team-btn\\" data-team=\\"" + escHtml(team) + "\\" onclick=\\"focusTeam(this.dataset.team)\\">" + escHtml(team) + "</button>") : ("<span class=\\"muted\\">" + escHtml(team) + "</span>");
           const nCls = row.new > 0 ? "badge-warn" : "badge-ok";
           const sBadge = row.stale ? (" <span class=\\"badge-err\\">" + staleLabel + "</span>") : "";

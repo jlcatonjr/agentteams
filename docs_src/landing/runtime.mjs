@@ -69,6 +69,12 @@ export const GLOSSARY = {
     "Option A local CI (agentteams --local-ci): clones HEAD into a scrubbed temporary checkout with GIT_CONFIG_NOSYSTEM=1, runs host checks plus an optional @sha256:-pinned non-root Linux container (--network=none, --read-only, --cap-drop=ALL), and writes a SHA-bound receipt verified by the pre-push hook.",
   "main-release-only cloud CI":
     "Default integration-model cloud CI posture (cloud_ci_policy: main-release-only): 0 cloud CI runs on dev pushes/PRs, 3 Linux-only checks on PRs hitting main/release/**, 0 duplicate post-merge push:main runs, and full macOS/Python 3.12 matrix only on signed v* release tags.",
+  "agentteams-coord":
+    "Provider-agnostic cross-repository coordination CLI, MCP server, and daemon (agentteams.coord / agentteams.coord_daemon) built on an atomic POSIX Maildir bus (~/.agentteams/bus) with zero-token reactive wait.",
+  "PQ-HPKE + ML-DSA-87":
+    "Post-quantum hybrid encryption (enc_version=3: x25519-mlkem768 KEM + AES-256-GCM AEAD) paired with detached ML-DSA-87 signatures over Maildir bus envelopes and bilateral handoff logs.",
+  "Mode 2B":
+    "Framework-agnostic OS-sandboxed feature-branch worktree runner (agentteams._coord_mode2b) confined via Seatbelt or bubblewrap with total deny on keys/bus/sibling repos and post-run trust-root diff verification.",
 };
 
 export const WASM_NODES = {
@@ -362,7 +368,20 @@ export const WASM_SCENARIOS = {
   },
 };
 
-export function renderWasmExplorerSvg(selectedId, hoveredId, scenarioId) {
+function _renderNodeGraphSvg({
+  title,
+  ariaLabel,
+  nodes,
+  nodeOrder,
+  layout,
+  edgeSpecs,
+  dataAttr,
+  nodeClass,
+  selectedId,
+  hoveredId,
+  scenario,
+  blockedOverlay = "",
+}) {
   const cs = getComputedStyle(document.documentElement);
   const bg = cs.getPropertyValue("--code-bg").trim() || "#08080a";
   const panel = cs.getPropertyValue("--bg-elev").trim() || "#0b0b0d";
@@ -375,40 +394,9 @@ export function renderWasmExplorerSvg(selectedId, hoveredId, scenarioId) {
   const err = cs.getPropertyValue("--err").trim() || "#fb7185";
 
   const focusId = hoveredId || selectedId;
-  const focusNode = WASM_NODES[focusId];
+  const focusNode = nodes[focusId];
   const relatedSet = new Set(focusNode ? [focusId, ...focusNode.relates] : []);
-  const scenario = scenarioId ? WASM_SCENARIOS[scenarioId] : null;
   const scenSet = new Set(scenario ? scenario.activeNodes : []);
-
-  // 3x3 layout inside viewBox 0..780 x 0..430 with dedicated horizontal/vertical corridors
-  const layout = {
-    stage0: { x: 24, y: 80, w: 196, h: 62 },
-    os_sandbox: { x: 292, y: 80, w: 196, h: 62 },
-    wasmtime: { x: 560, y: 80, w: 196, h: 62 },
-    lockfile: { x: 24, y: 192, w: 196, h: 62 },
-    protocol: { x: 292, y: 192, w: 196, h: 62 },
-    capabilities: { x: 560, y: 192, w: 196, h: 62 },
-    endo: { x: 24, y: 318, w: 196, h: 62 },
-    tools: { x: 292, y: 318, w: 196, h: 62 },
-    inheritance: { x: 560, y: 318, w: 196, h: 62 },
-  };
-
-  // Explicit corridor-routed edges so zero lines cross unrelated node boxes
-  const edgeSpecs = [
-    { a: "stage0", b: "os_sandbox", d: "M 220 111 L 292 111", label: "R1 confine", lx: 256, ly: 103 },
-    { a: "stage0", b: "lockfile", d: "M 122 142 L 122 192", label: "verify lock", lx: 122, ly: 171 },
-    { a: "stage0", b: "protocol", d: "M 220 128 L 292 206", label: "events", lx: 252, ly: 175 },
-    { a: "os_sandbox", b: "wasmtime", d: "M 488 111 L 560 111", label: "host guard", lx: 524, ly: 103 },
-    { a: "protocol", b: "wasmtime", d: "M 488 206 L 560 128", label: "JSON pipe", lx: 526, ly: 175 },
-    { a: "wasmtime", b: "capabilities", d: "M 658 142 L 658 192", label: "WASI caps", lx: 658, ly: 171 },
-    { a: "capabilities", b: "tools", d: "M 560 238 L 488 334", label: "narrow", lx: 528, ly: 294 },
-    { a: "capabilities", b: "inheritance", d: "M 658 254 L 658 318", label: "child_grant", lx: 658, ly: 290 },
-    { a: "protocol", b: "tools", d: "M 390 254 L 390 318", label: "op check", lx: 390, ly: 290 },
-    { a: "tools", b: "inheritance", d: "M 488 349 L 560 349", label: "delegate", lx: 524, ly: 341 },
-    { a: "lockfile", b: "capabilities", d: "M 220 238 L 256 238 L 256 276 L 524 276 L 524 238 L 560 238", label: "hash grants", lx: 390, ly: 268 },
-    { a: "endo", b: "capabilities", d: "M 220 334 L 244 334 L 244 294 L 542 294 L 542 246 L 560 246", label: "SES POLA", lx: 312, ly: 288 },
-    { a: "endo", b: "wasmtime", d: "M 122 380 L 122 408 L 768 408 L 768 111 L 756 111", label: "--wasm-substrate", lx: 445, ly: 400 },
-  ];
 
   const edgesHtml = edgeSpecs
     .map(({ a, b, d, label, lx, ly }) => {
@@ -424,30 +412,71 @@ export function renderWasmExplorerSvg(selectedId, hoveredId, scenarioId) {
     })
     .join("");
 
-  const nodesHtml = WASM_NODE_ORDER.map((id) => {
-    const n = WASM_NODES[id];
-    const b = layout[id];
-    const isSelected = id === selectedId;
-    const isHovered = id === hoveredId;
-    const isRelated = relatedSet.has(id);
-    const inScenario = scenSet.has(id);
-    const stroke = isSelected || isHovered ? accent : inScenario ? (scenario.cls === "err" ? err : scenario.cls === "warn" ? warn : ok) : isRelated ? text : border;
-    const sw = isSelected || isHovered ? 2.4 : inScenario ? 1.9 : 1.2;
-    const op = focusId && !isRelated && !inScenario ? 0.48 : 1;
-    const shortLabel = n.label.length > 22 ? n.label.slice(0, 21) + "…" : n.label;
-    return `
-      <g class="wasm-node" data-wasm-node="${esc(id)}" tabindex="0" role="button" aria-pressed="${isSelected}" aria-label="${esc(n.label)} — ${esc(n.tag)}" style="cursor:pointer;" opacity="${op}">
-        <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="9" fill="${panel}" stroke="${stroke}" stroke-width="${sw}"/>
-        ${isSelected || inScenario ? `<circle cx="${b.x + b.w - 13}" cy="${b.y + 13}" r="3.8" fill="${isSelected ? accent : scenario?.cls === "err" ? err : scenario?.cls === "warn" ? warn : ok}"/>` : ""}
-        <text x="${b.x + 12}" y="${b.y + 23}" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.8" letter-spacing="0.06em">${esc(n.tag)}</text>
-        <text x="${b.x + 12}" y="${b.y + 44}" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">${esc(shortLabel)}</text>
-      </g>`;
-  }).join("");
+  const nodesHtml = nodeOrder
+    .map((id) => {
+      const n = nodes[id];
+      const b = layout[id];
+      const isSelected = id === selectedId;
+      const isHovered = id === hoveredId;
+      const isRelated = relatedSet.has(id);
+      const inScenario = scenSet.has(id);
+      const stroke = isSelected || isHovered ? accent : inScenario ? (scenario.cls === "err" ? err : scenario.cls === "warn" ? warn : ok) : isRelated ? text : border;
+      const sw = isSelected || isHovered ? 2.4 : inScenario ? 1.9 : 1.2;
+      const op = focusId && !isRelated && !inScenario ? 0.48 : 1;
+      const shortLabel = n.label.length > 22 ? n.label.slice(0, 21) + "…" : n.label;
+      return `
+        <g class="${esc(nodeClass)}" ${dataAttr}="${esc(id)}" tabindex="0" role="button" aria-pressed="${isSelected}" aria-label="${esc(n.label)} — ${esc(n.tag)}" style="cursor:pointer;" opacity="${op}">
+          <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="9" fill="${panel}" stroke="${stroke}" stroke-width="${sw}"/>
+          ${isSelected || inScenario ? `<circle cx="${b.x + b.w - 13}" cy="${b.y + 13}" r="3.8" fill="${isSelected ? accent : scenario?.cls === "err" ? err : scenario?.cls === "warn" ? warn : ok}"/>` : ""}
+          <text x="${b.x + 12}" y="${b.y + 23}" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.8" letter-spacing="0.06em">${esc(n.tag)}</text>
+          <text x="${b.x + 12}" y="${b.y + 44}" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">${esc(shortLabel)}</text>
+        </g>`;
+    })
+    .join("");
 
   const headerRight = scenario ? `${scenario.label.toUpperCase()} // ${scenario.verdict}` : "HOVER OR CLICK ANY ELEMENT TO TRACE RELATIONSHIPS";
   const headerRightColor = scenario ? (scenario.cls === "err" ? err : scenario.cls === "warn" ? warn : ok) : muted;
 
-  const blockedEdgesHtml =
+  return `<svg class="nonspatial-svg" viewBox="0 0 780 430" role="img" aria-label="${esc(ariaLabel)}">
+    <rect x="0" y="0" width="780" height="430" fill="${bg}"/>
+    <text x="24" y="27" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" letter-spacing="0.08em">${esc(title)}</text>
+    <text x="756" y="27" text-anchor="end" fill="${headerRightColor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600">${esc(headerRight)}</text>
+    <line x1="24" y1="40" x2="756" y2="40" stroke="${border}" stroke-width="1"/>
+    ${edgesHtml}
+    ${typeof blockedOverlay === "function" ? blockedOverlay({ err }) : blockedOverlay}
+    ${nodesHtml}
+  </svg>`;
+}
+
+export function renderWasmExplorerSvg(selectedId, hoveredId, scenarioId) {
+  const layout = {
+    stage0: { x: 24, y: 80, w: 196, h: 62 },
+    os_sandbox: { x: 292, y: 80, w: 196, h: 62 },
+    wasmtime: { x: 560, y: 80, w: 196, h: 62 },
+    lockfile: { x: 24, y: 192, w: 196, h: 62 },
+    protocol: { x: 292, y: 192, w: 196, h: 62 },
+    capabilities: { x: 560, y: 192, w: 196, h: 62 },
+    endo: { x: 24, y: 318, w: 196, h: 62 },
+    tools: { x: 292, y: 318, w: 196, h: 62 },
+    inheritance: { x: 560, y: 318, w: 196, h: 62 },
+  };
+  const edgeSpecs = [
+    { a: "stage0", b: "os_sandbox", d: "M 220 111 L 292 111", label: "R1 confine", lx: 256, ly: 103 },
+    { a: "stage0", b: "lockfile", d: "M 122 142 L 122 192", label: "verify lock", lx: 122, ly: 171 },
+    { a: "stage0", b: "protocol", d: "M 220 128 L 292 206", label: "events", lx: 252, ly: 175 },
+    { a: "os_sandbox", b: "wasmtime", d: "M 488 111 L 560 111", label: "host guard", lx: 524, ly: 103 },
+    { a: "protocol", b: "wasmtime", d: "M 488 206 L 560 128", label: "JSON pipe", lx: 526, ly: 175 },
+    { a: "wasmtime", b: "capabilities", d: "M 658 142 L 658 192", label: "WASI caps", lx: 658, ly: 171 },
+    { a: "capabilities", b: "tools", d: "M 560 238 L 488 334", label: "narrow", lx: 528, ly: 294 },
+    { a: "capabilities", b: "inheritance", d: "M 658 254 L 658 318", label: "child_grant", lx: 658, ly: 290 },
+    { a: "protocol", b: "tools", d: "M 390 254 L 390 318", label: "op check", lx: 390, ly: 290 },
+    { a: "tools", b: "inheritance", d: "M 488 349 L 560 349", label: "delegate", lx: 524, ly: 341 },
+    { a: "lockfile", b: "capabilities", d: "M 220 238 L 256 238 L 256 276 L 524 276 L 524 238 L 560 238", label: "hash grants", lx: 390, ly: 268 },
+    { a: "endo", b: "capabilities", d: "M 220 334 L 244 334 L 244 294 L 542 294 L 542 246 L 560 246", label: "SES POLA", lx: 312, ly: 288 },
+    { a: "endo", b: "wasmtime", d: "M 122 380 L 122 408 L 768 408 L 768 111 L 756 111", label: "--wasm-substrate", lx: 445, ly: 400 },
+  ];
+  const scenario = scenarioId ? WASM_SCENARIOS[scenarioId] : null;
+  const blockedOverlay = ({ err }) =>
     scenarioId === "injection"
       ? `<path d="M 658 80 L 658 64 L 122 64 L 122 80" fill="none" stroke="${err}" stroke-width="2.2" stroke-dasharray="6 4"/>
          <text data-edge-label="blocked-injection" x="390" y="57" text-anchor="middle" fill="${err}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5" font-weight="600">✕ KEY EXFIL &amp; NETWORK BLOCKED</text>`
@@ -455,16 +484,302 @@ export function renderWasmExplorerSvg(selectedId, hoveredId, scenarioId) {
         ? `<path d="M 730 318 L 730 254" fill="none" stroke="${err}" stroke-width="2.2" stroke-dasharray="6 4"/>
            <text data-edge-label="blocked-escalation" x="726" y="308" text-anchor="end" fill="${err}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.8" font-weight="600">✕ WIDEN DROPPED</text>`
         : "";
+  return _renderNodeGraphSvg({
+    title: "WASM SANDBOX SECURITY ARCHITECTURE",
+    ariaLabel:
+      "Interactive WASM sandbox security architecture connecting Stage 0, OS confinement, Rust Wasmtime, Protocol v1, Capabilities, Tools, Inheritance, Team Lock, and Endo.js SES",
+    nodes: WASM_NODES,
+    nodeOrder: WASM_NODE_ORDER,
+    layout,
+    edgeSpecs,
+    dataAttr: "data-wasm-node",
+    nodeClass: "wasm-node",
+    selectedId,
+    hoveredId,
+    scenario,
+    blockedOverlay,
+  });
+}
 
-  return `<svg class="nonspatial-svg" viewBox="0 0 780 430" role="img" aria-label="Interactive WASM sandbox security architecture connecting Stage 0, OS confinement, Rust Wasmtime, Protocol v1, Capabilities, Tools, Inheritance, Team Lock, and Endo.js SES">
-    <rect x="0" y="0" width="780" height="430" fill="${bg}"/>
-    <text x="24" y="27" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" letter-spacing="0.08em">WASM SANDBOX SECURITY ARCHITECTURE</text>
-    <text x="756" y="27" text-anchor="end" fill="${headerRightColor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600">${esc(headerRight)}</text>
-    <line x1="24" y1="40" x2="756" y2="40" stroke="${border}" stroke-width="1"/>
-    ${edgesHtml}
-    ${blockedEdgesHtml}
-    ${nodesHtml}
-  </svg>`;
+export const BUS_NODES = {
+  maildir_bus: {
+    id: "maildir_bus",
+    label: "Maildir Bus (POSIX)",
+    tag: "TRANSPORT",
+    category: "Atomic IPC",
+    relates: ["pq_crypto", "opsec_pointers", "gate1_router", "worker_sandbox"],
+    apiQuery: "coord",
+    docHref: "./api-reference/coord/",
+    brief: "Atomic 0o600 Maildir queues (new/, cur/, done/, dlq/) with O_NOFOLLOW reads, optional bus.db mirror, and coord_dashboard telemetry.",
+    depths: {
+      overview:
+        "Peer repositories never reach into each other's folders. Instead, they drop sealed messages into a private local postbox (~/.agentteams/bus) with atomic rename-based delivery and zero-token wait.",
+      developer:
+        "Implemented in agentteams/coord.py and _coord_bus.py with MaildirBackend / bus.db dual-mode parity (backend-diff, export-maildir) and live CI/queue tracking via coord_dashboard.py.",
+      architect:
+        "Enforces symlink refusal (O_NOFOLLOW), bounded lease claims (cur/ + reclaim), idempotency deduplication, and dead-letter bounces (dlq/) without head-of-line blocking across peers.",
+    },
+  },
+  pq_crypto: {
+    id: "pq_crypto",
+    label: "PQ-HPKE + ML-DSA-87",
+    tag: "ENC_VERSION=3",
+    category: "Post-Quantum Crypto",
+    relates: ["maildir_bus", "gate1_router", "worker_sandbox"],
+    apiQuery: "_coord_crypto",
+    docHref: "./api-reference/coord/",
+    brief: "RFC 9180 x25519-mlkem768 hybrid KEM + AES-256-GCM envelopes paired with detached ML-DSA-87 signatures using pinned team keys.",
+    depths: {
+      overview:
+        "Every cross-repo message is sealed so only the recipient team can read it, and signed so recipients know exactly which peer sent it — using post-quantum cryptography.",
+      developer:
+        "Uses cryptography==50.0.2 in agentteams/_coord_crypto.py (`agentteams.coord keygen`). Supports modes off, optional, and required; default ML-DSA-87 signing engages automatically when team keys exist.",
+      architect:
+        "Server instances pin decryption to their bound team key (preventing cross-team decryption oracle access), and Gate 1 verifies the sender's ML-DSA-87 signature against ~/.config/agentteams/keys/.",
+    },
+  },
+  opsec_pointers: {
+    id: "opsec_pointers",
+    label: "Rule S-2 SHA-256 Pointers",
+    tag: "OPSEC / C-4",
+    category: "Data Boundary",
+    relates: ["maildir_bus", "repo_liaison", "d3_gates"],
+    apiQuery: "validate_opsec_text",
+    docHref: "./cross-repository-coordination-guide/",
+    brief: "Exchanges ~/-relative artifact_path + SHA-256 digests verified by coord_read_pointer; blocks local home paths and secrets fail-closed.",
+    depths: {
+      overview:
+        "Large specs stay committed inside the sender's own repo. The bus carries only a short ~/-relative pointer and cryptographic SHA-256 fingerprint, never local machine paths or tokens.",
+      developer:
+        "validate_opsec_text() rejects /Users/..., /home/..., and C:\\Users\\... on enqueue/reply. coord_read_pointer() enforces allowlisted handoff subdirectories, O_NOFOLLOW, 64 KiB cap, and exact SHA-256 match.",
+      architect:
+        "Couples origin verification (from_team/msg_id against registered team_roots) with Tier-6 inert stamping (C-4 Content is data) so read artifacts cannot inject instructions.",
+    },
+  },
+  repo_liaison: {
+    id: "repo_liaison",
+    label: "Read-Only @repo-liaison",
+    tag: "R1 / INVARIANT I-1",
+    category: "Least Privilege",
+    relates: ["opsec_pointers", "worker_sandbox", "policy_guard"],
+    apiQuery: "rank_conformance",
+    docHref: "./cross-repository-coordination-guide/",
+    brief: "Cross-repo messenger narrowed to tools: ['read', 'search'] across all 6 surfaces; Protocol 2 direct cross-repo writes retired.",
+    depths: {
+      overview:
+        "The cross-repo liaison agent can read and search specifications, never edit files or run shell commands — eliminating cross-repository write escalation.",
+      developer:
+        "Updated across Copilot, Claude, Goose, Codex, Grok, and agents-md templates in v1.7.2 (R1): removed edit/execute/agent tools, stripped Goose developer/summon extensions, and routed local tracking writes to @orchestrator.",
+      architect:
+        "Enforces Invariant I-1 (zero write/exec capability on peer-facing liaison roles) while preserving read-only pointer inspection via coord_read_pointer.",
+    },
+  },
+  worker_sandbox: {
+    id: "worker_sandbox",
+    label: "Mode 2 Worker Sandbox",
+    tag: "R2–R4 / INVARIANT I-2",
+    category: "OS Confinement",
+    relates: ["maildir_bus", "pq_crypto", "repo_liaison", "mode2b_worker"],
+    apiQuery: "_coord_worker_sandbox",
+    docHref: "./agentteams-sandboxing-guide/",
+    brief: "Seatbelt/bwrap confinement mounting workspace read-only, denying keys/bus/sibling repos, scrubbing env, and brokering E2EE outside.",
+    depths: {
+      overview:
+        "Automated background workers run inside a strict OS fence that blocks access to private keys, the message bus, and every other repository on your machine.",
+      developer:
+        "Implemented in agentteams/_coord_worker_sandbox.py and _coord_fallback_runner.py (R3): preset-only runners (auto, claude, codex), loopback egress proxy, env allowlist, and supervisor-brokered PQ-HPKE decryption.",
+      architect:
+        "Enforces Invariant I-2: fails closed if Seatbelt or bubblewrap is unavailable, disables codex MCP server inheritance (-c mcp_servers={}), and prevents coord-watchdog pings from self-triggering wakeups (R2).",
+    },
+  },
+  gate1_router: {
+    id: "gate1_router",
+    label: "D1/D2 Router & Gate 1",
+    tag: "D1–D2 / G5",
+    category: "Reception Control",
+    relates: ["maildir_bus", "pq_crypto", "d3_gates"],
+    apiQuery: "_coord_router",
+    docHref: "./api-reference/coord-daemon/",
+    brief: "Verifies canonical peer + ML-DSA-87 / directive (Gate 1), deduplicates active-threads.json, and checks G5 GetConversation runState.",
+    depths: {
+      overview:
+        "Before waking any session, the daemon verifies the sender's cryptographic identity and checks whether an existing conversation already owns the thread.",
+      developer:
+        "verify_gate1_crypto_auth() + rank_conversation_candidates() in agentteams/_coord_router.py, paired with query_conversation_run_state() (G5) and zero-tool sandboxed Receiver classification.",
+      architect:
+        "Prevents conversation proliferation and idle-thread stalls: active RUN_STATE_RUNNING sessions keep ownership, while RUN_STATE_IDLE or 404 threads spawn bounded continuation handoffs.",
+    },
+  },
+  d3_gates: {
+    id: "d3_gates",
+    label: "D3 6-Gate Handoff",
+    tag: "D3 / GATES 1–6",
+    category: "Supervisor Gates",
+    relates: ["gate1_router", "opsec_pointers", "mode2b_worker", "policy_guard"],
+    apiQuery: "_coord_receiver",
+    docHref: "./api-reference/coord-daemon/",
+    brief: "Six deterministic fail-closed gates: crypto auth, projectId anchor, confinement audit, C-4 prompt, 120s handoff_pending lease, and loop caps.",
+    depths: {
+      overview:
+        "Six independent supervisor checks must pass in sequence before any cross-repo handoff reaches an active agent session.",
+      developer:
+        "evaluate_d3_gates() and execute_operator_gated_handoff() in agentteams/_coord_receiver.py bind msg_id to the spawned conversationId via .handoff-pending.json (120s TTL) with non-double-charged retry tracking.",
+      architect:
+        "Audits target runtime confinement (refusing global --multi-team in host MCP configs), validates static C-4 prompts by regex, and enforces per-sender rate and lineage_depth caps.",
+    },
+  },
+  mode2b_worker: {
+    id: "mode2b_worker",
+    label: "D3B Mode 2B Worker",
+    tag: "D3B / WORKTREE",
+    category: "Branch Execution",
+    relates: ["d3_gates", "worker_sandbox", "policy_guard"],
+    apiQuery: "_coord_mode2b",
+    docHref: "./api-reference/coord-daemon/",
+    brief: "Framework-agnostic OS-confined feature-branch worktree runner across 7 providers with post-run trust-root diff verification.",
+    depths: {
+      overview:
+        "When policy permits autonomous branch work, Mode 2B executes inside an isolated feature-branch worktree with OS denial on trust roots and keys.",
+      developer:
+        "Implemented in agentteams/_coord_mode2b.py supporting auto, claude, codex, goose, grok, copilot, and wasm providers (--worker-provider), plus verify_mode2b_trust_root_diff() after completion.",
+      architect:
+        "Never pushes or merges to main, master, or release/*; fails closed if any trust root (authorized-managers.txt, signing keys, security-decisions.log.csv, constitution) is modified.",
+    },
+  },
+  policy_guard: {
+    id: "policy_guard",
+    label: "D3C Policy & Guards",
+    tag: "D3C / FAIL-CLOSED",
+    category: "Governance Policy",
+    relates: ["repo_liaison", "d3_gates", "mode2b_worker"],
+    apiQuery: "resolve_receiver_policy",
+    docHref: "./api-reference/coord-daemon/",
+    brief: "C-3 non-widening receiver policy, false/false passive Mode 1 kill switches, and automatic write_policy == 'orchestrator-only' refusal.",
+    depths: {
+      overview:
+        "Repository-level policy switches guarantee a daemon can only narrow (never widen) receiver authority, and cleanly disable autonomous branch writes on orchestrator-only repos.",
+      developer:
+        "resolve_receiver_policy() in agentteams/_coord_router.py honors coordination_protocol.receiver in brief.json, refusing Mode 2B whenever write_policy == 'orchestrator-only'.",
+      architect:
+        "Independently switches off Mode 2B and operator-gated GUI handoffs (false/false kill switches) to fall back to passive Mode 1 Maildir polling without code changes.",
+    },
+  },
+};
+
+export const BUS_NODE_ORDER = [
+  "maildir_bus",
+  "pq_crypto",
+  "opsec_pointers",
+  "repo_liaison",
+  "worker_sandbox",
+  "gate1_router",
+  "d3_gates",
+  "mode2b_worker",
+  "policy_guard",
+];
+
+export const BUS_DOCK_SHORT = {
+  maildir_bus: "Maildir Bus",
+  pq_crypto: "PQ-HPKE/DSA",
+  opsec_pointers: "Rule S-2",
+  repo_liaison: "@repo-liaison",
+  worker_sandbox: "Worker Sandbox",
+  gate1_router: "D1/D2 Router",
+  d3_gates: "D3 6-Gate",
+  mode2b_worker: "Mode 2B",
+  policy_guard: "D3C Guard",
+};
+
+export const BUS_SCENARIOS = {
+  e2ee: {
+    id: "e2ee",
+    label: "1. PQ-HPKE + ML-DSA-87 (enc_version=3)",
+    verdict: "VERIFIED (C-4 INERT)",
+    cls: "ok",
+    activeNodes: ["maildir_bus", "pq_crypto", "opsec_pointers", "gate1_router"],
+    summary:
+      "Sender signs envelope with ML-DSA-87 and encrypts CEK via x25519-mlkem768 (enc_version=3). Recipient claims atomically into cur/, decrypts with its pinned team key, verifies SHA-256 pointers via coord_read_pointer, and stamps Tier-6 inert status.",
+    cli: "python -m agentteams.coord enqueue --from infrastructure-management --to agentteams --encryption-mode optional",
+  },
+  sandbox: {
+    id: "sandbox",
+    label: "2. R1–R4 Worker Sandbox & @repo-liaison",
+    verdict: "CONFINED (I-1 / I-2)",
+    cls: "ok",
+    activeNodes: ["repo_liaison", "worker_sandbox", "maildir_bus", "pq_crypto"],
+    summary:
+      "@repo-liaison holds read/search tools only (I-1). Mode 2 workers execute inside Seatbelt/bwrap with workspace read-only, keys/bus/siblings denied, env scrubbed, egress proxied over loopback, and PQ-HPKE decrypted by the supervisor (I-2).",
+    cli: "agentteams --enable-coord --project .",
+  },
+  handoff: {
+    id: "handoff",
+    label: "3. D1–D3C 6-Gate Handoff & Mode 2B",
+    verdict: "6-GATE PASS",
+    cls: "warn",
+    activeNodes: ["gate1_router", "d3_gates", "mode2b_worker", "worker_sandbox"],
+    summary:
+      "Gate 1 verifies canonical peer + ML-DSA-87; D1/D2 checks active-threads.json & G5 GetConversation runState; D3 evaluates projectId anchor, confinement audit, C-4 prompt, and 120s handoff_pending lease; Mode 2B executes on an isolated feature branch and checks trust-root diffs.",
+    cli: "python -m agentteams.coord_daemon --receiver-mode operator-gated-handoff --worker-provider auto --execute",
+  },
+  orch_only: {
+    id: "orch_only",
+    label: "4. orchestrator-only Guard & Kill Switches",
+    verdict: "MODE 2B REFUSED",
+    cls: "err",
+    activeNodes: ["policy_guard", "d3_gates", "repo_liaison"],
+    summary:
+      "When a repo sets write_policy == 'orchestrator-only' (e.g., baseAgent) or flips receiver kill switches to false/false, resolve_receiver_policy() refuses direct Mode 2B branch workers fail-closed and drops back cleanly to passive Mode 1 / operator-gated routing.",
+    cli: "agentteams --coord-status --json",
+  },
+};
+
+export function renderBusExplorerSvg(selectedId, hoveredId, scenarioId) {
+  const layout = {
+    maildir_bus: { x: 24, y: 80, w: 196, h: 62 },
+    pq_crypto: { x: 292, y: 80, w: 196, h: 62 },
+    gate1_router: { x: 560, y: 80, w: 196, h: 62 },
+    opsec_pointers: { x: 24, y: 192, w: 196, h: 62 },
+    worker_sandbox: { x: 292, y: 192, w: 196, h: 62 },
+    d3_gates: { x: 560, y: 192, w: 196, h: 62 },
+    repo_liaison: { x: 24, y: 318, w: 196, h: 62 },
+    mode2b_worker: { x: 292, y: 318, w: 196, h: 62 },
+    policy_guard: { x: 560, y: 318, w: 196, h: 62 },
+  };
+  const edgeSpecs = [
+    { a: "maildir_bus", b: "pq_crypto", d: "M 220 111 L 292 111", label: "enc_v3", lx: 256, ly: 103 },
+    { a: "pq_crypto", b: "gate1_router", d: "M 488 111 L 560 111", label: "ML-DSA-87", lx: 524, ly: 103 },
+    { a: "maildir_bus", b: "opsec_pointers", d: "M 122 142 L 122 192", label: "SHA-256", lx: 122, ly: 171 },
+    { a: "opsec_pointers", b: "repo_liaison", d: "M 122 254 L 122 318", label: "read-only", lx: 122, ly: 290 },
+    { a: "pq_crypto", b: "worker_sandbox", d: "M 390 142 L 390 192", label: "broker E2EE", lx: 390, ly: 171 },
+    { a: "gate1_router", b: "d3_gates", d: "M 658 142 L 658 192", label: "D1/D2/G5", lx: 658, ly: 171 },
+    { a: "worker_sandbox", b: "mode2b_worker", d: "M 390 254 L 390 318", label: "Seatbelt/bwrap", lx: 390, ly: 290 },
+    { a: "d3_gates", b: "mode2b_worker", d: "M 560 238 L 488 334", label: "handoff_pending", lx: 524, ly: 294 },
+    { a: "d3_gates", b: "policy_guard", d: "M 658 254 L 658 318", label: "C-3 policy", lx: 658, ly: 290 },
+    { a: "mode2b_worker", b: "policy_guard", d: "M 488 349 L 560 349", label: "diff guard", lx: 524, ly: 341 },
+    { a: "opsec_pointers", b: "d3_gates", d: "M 220 238 L 256 238 L 256 276 L 524 276 L 524 238 L 560 238", label: "C-4 inert", lx: 390, ly: 268 },
+    { a: "repo_liaison", b: "policy_guard", d: "M 122 380 L 122 408 L 658 408 L 658 380", label: "I-1 / orchestrator-only", lx: 390, ly: 400 },
+  ];
+  const scenario = scenarioId ? BUS_SCENARIOS[scenarioId] : null;
+  const blockedOverlay = ({ err }) =>
+    scenarioId === "orch_only"
+      ? `<path d="M 488 334 L 560 334" fill="none" stroke="${err}" stroke-width="2.2" stroke-dasharray="6 4"/>
+         <text data-edge-label="blocked-mode2b" x="524" y="324" text-anchor="middle" fill="${err}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.6" font-weight="600">✕ MODE 2B REFUSED</text>`
+      : "";
+  return _renderNodeGraphSvg({
+    title: "PROVIDER-AGNOSTIC MESSAGE BUS & RECEPTION",
+    ariaLabel:
+      "Interactive Message Bus architecture connecting Maildir Bus, PQ-HPKE + ML-DSA-87, Rule S-2 Pointers, Read-Only @repo-liaison, Worker Sandbox, D1/D2 Router, D3 6-Gate Handoff, Mode 2B Worker, and D3C Policy Guard",
+    nodes: BUS_NODES,
+    nodeOrder: BUS_NODE_ORDER,
+    layout,
+    edgeSpecs,
+    dataAttr: "data-bus-node",
+    nodeClass: "bus-node",
+    selectedId,
+    hoveredId,
+    scenario,
+    blockedOverlay,
+  });
 }
 
 // Lab A: Section Fencing & Safe --update --merge Simulator
@@ -913,7 +1228,7 @@ export const AUDIENCES = {
     summary:
       "Describe your project once in brief.json and emit a full 4-tier agent team for Claude Code, VS Code Copilot, Goose, or Codex — with section fencing so future upgrades never overwrite your custom notes.",
     snippet: `# Install pinned release tag (Python 3.11+)
-pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.6"
+pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.7"
 
 # Generate a team from brief.json
 agentteams --description brief.json --project . --framework claude

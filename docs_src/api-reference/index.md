@@ -236,6 +236,9 @@ This reference defines the **supported public API surface** (documented modules 
 | [`branch_inventory`](branch-inventory.md) | `--branch-inventory`: read-only branch classification (ancestry, Merged-by-PR via the GitHub API, holds) and a leased deletion plan |
 | [`branch_model`](branch-model.md) | Brief `git_workflow`: trunk or integration-branch model; the integration rows and reference; the integration branch the branch tools keep |
 | [`local_ci`](local-ci.md) | Clean-room local CI runner, C-4 config trust anchoring, SHA-bound attestation receipts, and unprivileged Linux container leg |
+| [`explorer_sync`](explorer-sync.md) | `--check-docs-sync`: fail-closed Obsidian explorer tab registry (`docs_src/explorer-features.json`), index freshness, API parity, and exposure gate |
+| [`feature_catalog`](feature-catalog.md) | `--list-features`: machine-readable brief feature catalog, 6 onboarding groups, defaults, and `operator_only` trust-root markers |
+| [`onboard`](onboard.md) | `--onboard`: guided Quick Setup and 6-group onboarding wizard plus multi-surface `agentteams-onboard` skill renderer |
 | [`agent_runtime`](agent-runtime.md) | Brief `agent_runtime`: model and reasoning effort per role (orchestrator, subagents, per agent) on every provider; default effort medium |
 | [`github_management`](github-management.md) | Brief `github_management`: the constitution's GitHub management section (gh/git by role; never consent to a gate prompt) |
 | [`release_required_checks`](release-required-checks.md) | `python -m agentteams.release_required_checks`: switch the default branch's required checks when a release renames a CI job (fingerprint-approved `--apply`, backup and `--restore`) |

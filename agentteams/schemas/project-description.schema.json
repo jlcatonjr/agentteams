@@ -974,6 +974,40 @@
         }
       }
     },
+    "auto_enable_coord": {
+      "type": "boolean",
+      "default": true,
+      "description": "Automatically provision cross-orchestrator message bus config (.mcp.json, .agents/mcp_config.json, hooks, and ~/.agentteams/teams.json registration) during generation (default true). Set false (or pass --no-coord) to opt out."
+    },
+    "coord_receiver": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Automated cross-orchestrator bus reception and encryption controls for this repository (C-3 non-widening relative to host daemon policy). Setting both mode2b_sandboxed_branch_worker and operator_gated_gui_handoff to false explicitly selects passive mode.",
+      "properties": {
+        "mode2b_sandboxed_branch_worker": {
+          "type": "boolean",
+          "default": true,
+          "description": "Allow D3B OS-sandboxed feature-branch worker on verified management collaboration directives (default true unless write_policy is 'orchestrator-only')."
+        },
+        "operator_gated_gui_handoff": {
+          "type": "boolean",
+          "default": true,
+          "description": "Allow D3 6-gate operator-gated GUI handoff staging (default true when enabled on host daemon)."
+        },
+        "default_handoff_mode": {
+          "type": "string",
+          "enum": ["mode2b_sandboxed_branch_worker", "operator_gated_gui_handoff"],
+          "default": "mode2b_sandboxed_branch_worker",
+          "description": "Preferred handoff mode when both options are enabled (default 'mode2b_sandboxed_branch_worker', headless OS-sandboxed worker; 'operator_gated_gui_handoff' is opt-in fallback)."
+        },
+        "encryption_mode": {
+          "type": "string",
+          "enum": ["optional", "required", "off"],
+          "default": "optional",
+          "description": "Default Maildir bus PQ encryption mode provisioned for this team (default 'optional')."
+        }
+      }
+    },
     "user_facing_surfaces": {
       "description": "Declares that this project ships user-facing surfaces (screens, web/desktop/mobile UI, interactive prompts, notifications, or human-operated reports) and opts into the ux-auditor archetype and references/experiential-ux.reference.md. Accepts either true or a non-empty list of surface names; false or an empty list does not select ux-auditor.",
       "oneOf": [

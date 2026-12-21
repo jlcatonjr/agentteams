@@ -27,7 +27,15 @@ def _setup_antigravity_confined_repo(tmp_path: Path, name: str, team: str) -> tu
     repo = tmp_path / "repos" / name
     (repo / ".agents").mkdir(parents=True)
     (repo / ".agents" / "mcp_config.json").write_text(
-        json.dumps({"mcpServers": {"agentteams-coord": {"command": "agentteams", "args": ["--serve-mcp", "coord", "--project", "."]}}}),
+        json.dumps({
+            "mcpServers": {
+                f"agentteams-coord-{team}": {
+                    "command": "agentteams",
+                    "args": ["--serve-mcp", "coord", "--project", "."],
+                    "env": {"AGENTTEAMS_COORD_TEAM": team},
+                }
+            }
+        }),
         encoding="utf-8",
     )
     global_cfg = tmp_path / "gemini_mcp_config.json"

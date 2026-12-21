@@ -1,14 +1,14 @@
 {
   "name": "agentteams",
-  "version": "1.7.6",
+  "version": "1.7.7",
   "description": "Generate a complete, coordinated AI agent team for any project from a single description file.",
   "license": "MIT",
   "repo_url": "https://github.com/jlcatonjr/agentteams",
   "site_url": "https://jlcatonjr.github.io/agentteams/",
   "stats": {
-    "api_modules": 202,
-    "cli_flags": 255,
-    "total_symbols": 982
+    "api_modules": 205,
+    "cli_flags": 262,
+    "total_symbols": 1007
   },
   "modules": [
     {
@@ -1861,6 +1861,54 @@
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
         },
         {
+          "name": "--no-coord",
+          "signature": "agentteams --no-coord",
+          "kind": "cli-flag",
+          "summary": "Opt out of default-on automatic cross-orchestrator message bus provisioning during team generation and updates (--description / --project).",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--list-features",
+          "signature": "agentteams --list-features",
+          "kind": "cli-flag",
+          "summary": "List every brief feature toggle and configuration setting from project-description.schema.json grouped into the 6 progressive onboarding categories (supports --json).",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--list-features-group",
+          "signature": "agentteams --list-features-group",
+          "kind": "cli-flag",
+          "summary": "With --list-features: filter output to a single feature group id (core_and_surfaces, cross_repo_bus, security_and_sandboxing, git_and_ci, knowledge_and_docs, or mcp_and_recipes).",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--onboard",
+          "signature": "agentteams --onboard",
+          "kind": "cli-flag",
+          "summary": "Run the guided onboarding workflow to configure brief.json across the 6 feature groups (Quick Setup by default, or Full Guided Walkthrough) and provision automated message bus config while enforcing Rule 11(c) (operator_only keys are never written automaticall",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--defaults",
+          "signature": "agentteams --defaults",
+          "kind": "cli-flag",
+          "summary": "With --onboard: run non-interactive Quick Setup using recommended defaults (including default-on automated message bus; safe for CI/automation).",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--output-brief",
+          "signature": "agentteams --output-brief",
+          "kind": "cli-flag",
+          "summary": "With --onboard: explicit path where the generated or updated brief.json should be written (defaults to existing brief or <project>/.agentteams/brief.json).",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
           "name": "--coord-status",
           "signature": "agentteams --coord-status",
           "kind": "cli-flag",
@@ -2057,6 +2105,14 @@
           "signature": "agentteams --require-linux-container",
           "kind": "cli-flag",
           "summary": "With --local-ci: require the unprivileged linux_container leg to execute and pass (fails closed if linux_container is not configured or Docker is unavailable).",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--check-docs-sync",
+          "signature": "agentteams --check-docs-sync",
+          "kind": "cli-flag",
+          "summary": "Standalone read-only gate verifying docs_src/explorer-features.json against the HTML explorer entry and public modules, index freshness (build_landing_index.py --check / build_api_site.py --check), API-reference parity (check_api_doc_parity.py --check), and pu",
           "doc_href": "./cli-reference/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
         }
@@ -9525,6 +9581,183 @@
           "summary": "Clean-room local CI runner, C-4 config trust anchoring, SHA-bound attestation receipts, and unprivileged Linux container leg",
           "doc_href": "./api-reference/local-ci/",
           "source_url": ""
+        }
+      ]
+    },
+    {
+      "module": "agentteams.explorer_sync",
+      "slug": "explorer-sync",
+      "group": "Multi-framework pinned sync",
+      "role": "--check-docs-sync: fail-closed Obsidian explorer tab registry (docs_src/explorer-features.json), index freshness, API parity, and exposure gate",
+      "doc_href": "./api-reference/explorer-sync/",
+      "source_path": "agentteams/explorer_sync.py",
+      "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/explorer_sync.py",
+      "symbols": [
+        {
+          "name": "ExplorerSyncReport",
+          "signature": "ExplorerSyncReport",
+          "kind": "class",
+          "summary": "Dataclass holding the validation verdict (ok, declared_tabs, html_views, missing_tab_views, missing_integrated_targets, unregistered_modules, stale_module_refs, exposure_hits, errors).",
+          "doc_href": "./api-reference/explorer-sync/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/explorer_sync.py"
+        },
+        {
+          "name": "ExplorerSyncReport.as_dict",
+          "signature": "ExplorerSyncReport.as_dict()",
+          "kind": "function",
+          "summary": "Return a JSON-serializable dictionary representation of the report.",
+          "doc_href": "./api-reference/explorer-sync/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/explorer_sync.py"
+        },
+        {
+          "name": "check_explorer_feature_sync",
+          "signature": "check_explorer_feature_sync(project_root, *, manifest_rel=\"docs_src/explorer-features.json\")",
+          "kind": "function",
+          "summary": "Validate docs_src/explorer-features.json against the HTML explorer entry page (data-view=\"...\" / id=\"view-...\"), discovered public modules and subpackages, and public-site exposure patterns. Fails closed on unregistered modules, missing tab views, stale module",
+          "doc_href": "./api-reference/explorer-sync/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/explorer_sync.py"
+        },
+        {
+          "name": "check_docs_sync",
+          "signature": "check_docs_sync(project_root)",
+          "kind": "function",
+          "summary": "Run check_explorer_feature_sync(project_root) together with scripts/build_landing_index.py --check / scripts/build_api_site.py --check and scripts/check_api_doc_parity.py --check when present.",
+          "doc_href": "./api-reference/explorer-sync/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/explorer_sync.py"
+        },
+        {
+          "name": "scan_public_exposure",
+          "signature": "scan_public_exposure(paths, project_root)",
+          "kind": "function",
+          "summary": "Scan explorer assets for absolute local home paths or credential-shaped tokens.",
+          "doc_href": "./api-reference/explorer-sync/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/explorer_sync.py"
+        },
+        {
+          "name": "format_explorer_report",
+          "signature": "format_explorer_report(report)",
+          "kind": "function",
+          "summary": "Format a human-readable summary of ExplorerSyncReport.",
+          "doc_href": "./api-reference/explorer-sync/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/explorer_sync.py"
+        },
+        {
+          "name": "main",
+          "signature": "main(argv=None)",
+          "kind": "function",
+          "summary": "CLI entrypoint for python -m agentteams.explorer_sync.",
+          "doc_href": "./api-reference/explorer-sync/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/explorer_sync.py"
+        }
+      ]
+    },
+    {
+      "module": "agentteams.feature_catalog",
+      "slug": "feature-catalog",
+      "group": "Multi-framework pinned sync",
+      "role": "--list-features: machine-readable brief feature catalog, 6 onboarding groups, defaults, and operator_only trust-root markers",
+      "doc_href": "./api-reference/feature-catalog/",
+      "source_path": "agentteams/feature_catalog.py",
+      "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/feature_catalog.py",
+      "symbols": [
+        {
+          "name": "FeatureEntry",
+          "signature": "FeatureEntry",
+          "kind": "class",
+          "summary": "Frozen dataclass describing one brief schema feature (key, group, title, summary, type, choices, default, recommended, impact, operator_only, quick_setup_default).",
+          "doc_href": "./api-reference/feature-catalog/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/feature_catalog.py"
+        },
+        {
+          "name": "FEATURE_GROUPS",
+          "signature": "FEATURE_GROUPS",
+          "kind": "constant",
+          "summary": "Ordered tuple of (group_id, title, summary) defining the 6 guided onboarding feature groups.",
+          "doc_href": "./api-reference/feature-catalog/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/feature_catalog.py"
+        },
+        {
+          "name": "FEATURE_CATALOG",
+          "signature": "FEATURE_CATALOG",
+          "kind": "constant",
+          "summary": "Tuple of FeatureEntry records covering every top-level and coordination-receiver property in project-description.schema.json.",
+          "doc_href": "./api-reference/feature-catalog/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/feature_catalog.py"
+        },
+        {
+          "name": "entries_by_key",
+          "signature": "entries_by_key()",
+          "kind": "function",
+          "summary": "Return a dict[str, FeatureEntry] mapping each catalog key to its FeatureEntry.",
+          "doc_href": "./api-reference/feature-catalog/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/feature_catalog.py"
+        },
+        {
+          "name": "operator_only_keys",
+          "signature": "operator_only_keys()",
+          "kind": "function",
+          "summary": "Return a frozenset[str] of feature keys marked operator_only=True (never written by agents inside automated sessions).",
+          "doc_href": "./api-reference/feature-catalog/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/feature_catalog.py"
+        },
+        {
+          "name": "list_features_payload",
+          "signature": "list_features_payload(*, group=None)",
+          "kind": "function",
+          "summary": "Return a JSON-serializable dictionary of feature groups and entries, optionally filtered to a single group.",
+          "doc_href": "./api-reference/feature-catalog/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/feature_catalog.py"
+        },
+        {
+          "name": "format_features_table",
+          "signature": "format_features_table(*, group=None)",
+          "kind": "function",
+          "summary": "Format the catalog (or one group) as a readable terminal table.",
+          "doc_href": "./api-reference/feature-catalog/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/feature_catalog.py"
+        },
+        {
+          "name": "run_list_features_cli",
+          "signature": "run_list_features_cli(args)",
+          "kind": "function",
+          "summary": "CLI entrypoint handling --list-features and --list-features-group.",
+          "doc_href": "./api-reference/feature-catalog/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/feature_catalog.py"
+        }
+      ]
+    },
+    {
+      "module": "agentteams.onboard",
+      "slug": "onboard",
+      "group": "Multi-framework pinned sync",
+      "role": "--onboard: guided Quick Setup and 6-group onboarding wizard plus multi-surface agentteams-onboard skill renderer",
+      "doc_href": "./api-reference/onboard/",
+      "source_path": "agentteams/onboard.py",
+      "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/onboard.py",
+      "symbols": [
+        {
+          "name": "render_onboard_skill",
+          "signature": "render_onboard_skill()",
+          "kind": "function",
+          "summary": "Render the canonical agentteams-onboard/SKILL.md markdown document shipped to generated teams.",
+          "doc_href": "./api-reference/onboard/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/onboard.py"
+        },
+        {
+          "name": "onboard_skill_rel_path",
+          "signature": "onboard_skill_rel_path(framework_id, output_dir=None)",
+          "kind": "function",
+          "summary": "Return the repo-relative path where agentteams-onboard/SKILL.md should be emitted for framework_id, or None if unsupported.",
+          "doc_href": "./api-reference/onboard/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/onboard.py"
+        },
+        {
+          "name": "run_onboard_cli",
+          "signature": "run_onboard_cli(args, *, input_fn=input, out_fn=print)",
+          "kind": "function",
+          "summary": "Run the interactive or --defaults onboarding wizard, writing the resulting brief JSON without touching operator_only keys.",
+          "doc_href": "./api-reference/onboard/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/onboard.py"
         }
       ]
     },

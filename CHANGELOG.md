@@ -6,6 +6,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.7] - 2026-12-21
+
+### Added (Default-On Automated Bus, Guided Onramp, Feature Catalog, H1–H4 & Message Bus Explorer Sync)
+
+- **Default-on automated coordination, feature catalog & guided onramp (`agentteams/cli/coord_provision.py`, `agentteams/feature_catalog.py`, `agentteams/onboard.py`, `.github/skills/agentteams-onboard/SKILL.md`):** enabled `auto_enable_coord` by default (opt-out `--no-coord`), added `--list-features [--json]` / `--list-features-group` with 100% schema coverage gate and `operator_only` markers, and added `--onboard` + multi-surface `agentteams-onboard` skill.
+- **H1–H4 daemon reliability, Antigravity MCP key namespacing & Mode 2B default (`agentteams/_coord_runtime.py`, `agentteams/_coord_launchd.py`, `agentteams/_coord_daemon_receiver.py`, `agentteams/_coord_receiver.py`, `agentteams/_coord_mode2b.py`, `agentteams/cli/enable_coord.py`):** added loopback validation, fast ConnectRPC health probe, Rule S-1 daemon log allowlist, namespaced `agentteams-coord-<team_id>` Antigravity MCP keys with Gate 4 team-pinning, and Option 1 Mode 2B default with headless read-only/proposal routing and non-interactive bus-only prompts.
+- **Message Bus landing tab & `--check-docs-sync` (`agentteams/explorer_sync.py`, `agentteams/cli/app.py`, `agentteams/cli/parser.py`, `docs_src/landing/`, `docs_src/api-reference/explorer-sync.md`):**
+  added the Message Bus tab to the interactive landing Explorer, added `explorer_sync` (`ExplorerSyncReport.as_dict`, `main`) and the `--check-docs-sync` CLI flag, refreshed `agentteams.1`, `docs_src/landing/api-cli-index.json`, `docs_src/explorer-features.json`, and `references/architecture-graph.md`, and forward-merged `v1.7.6`.
+
+### Fixed (v1.7.7 H5 — Supervisor-Brokered Mode 2B Execution, Lease Deduplication & CWE-918 Loopback Proxy)
+
+- **Supervisor-brokered Mode 2B lifecycle & `flock` lease deduplication (`agentteams/_coord_mode2b_supervisor.py`, `agentteams/_coord_daemon_receiver.py`, `agentteams/_coord_launchd.py`):** replaced fire-and-forget Mode 2B spawns with a detached supervisor holding per-team (`.mode2b.lock`) and global concurrency (`.mode2b-slot-N.lock`) `flock` locks from before atomic `new/` → `cur/` claim through final `ack`/`nack`, supervisor-side E2EE decryption outside the OS sandbox, `stdin`-only Tier-6 payload delivery (zero `$TMPDIR` envelope files), `os.killpg` timeout cleanup, orphan worktree pruning, `verify_mode2b_trust_root_diff`, Rule S-1/S-8 stdout scanning with `[untrusted_worker_output]` framing and supervisor-pinned signed `ML-DSA-87` replies, and sanitized `mode2b-error` logging + `nack` backoff (never falling through to GUI `CreateConversation`).
+- **Unconditional `deny_network=True` & CWE-918 loopback `CONNECT` allowlist proxy (`agentteams/_coord_worker_sandbox.py`):** added `mode2b_egress_proxy()`, `resolve_mode2b_egress_hosts()`, `is_blocked_egress_ip()`, and `mode2b_sandbox_context()` enforcing port-443-only LLM API egress with DNS resolution blocking RFC-1918, loopback, link-local, and cloud-metadata (`169.254.169.254`) IPs (`allow_loopback_port=None` for offline `wasm`, fail-closed on sandbox/proxy errors).
+
+### Fixed (coord dashboard CI counter & viewer: unified Local + GitHub Actions tracking)
+
+- **Unified Local + GitHub Actions CI counter and modal viewer** (`agentteams/_coord_dashboard_ci.py`, `agentteams/coord_dashboard.py`):
+  added a cached, non-blocking GitHub Actions poller (`gh api repos/<owner>/<repo>/actions/runs?per_page=12`, 25 s TTL,
+  `AGENTTEAMS_DASHBOARD_CLOUD_CI=0` opt-out) and repo-metadata cache so `# CIs Executing` and the CI modal accurately count
+  and display both live local CI runs and active/recent GitHub Actions workflows with direct run links.
+- **Dashboard header totals & Active-filter alignment** (`agentteams/coord_dashboard.py`): displayed `CI: N` in `hdrTotals`
+  when CIs are executing and included `ci_executing > 0` in `data-active` so "Active queues only" no longer hides repos
+  with active CIs.
+- **Local CI active-state pending container checks** (`agentteams/local_ci.py`): included configured `container.*` checks in
+  `pending_names` during host checks so active modal progress and ETAs reflect the full run.
+
 ## [1.7.6] - 2026-12-21
 
 ### Fixed (Immutable Release Tag Superseding Mis-Pointed `v1.7.5`)
