@@ -703,19 +703,41 @@ def poll_once(
                 continue
 
             # D2/D3/Mode 2B safe-reception routing (wired into the runtime poll loop).
+            # Iterate all eligible candidates in new/ so an old Gate-1-failed unsigned envelope
+            # never head-of-line blocks newer ML-DSA-87-signed messages behind it.
             if receiver_mode != "off" and not idle_wakeup and not runner_cmd:
-                rec_res = _coord_daemon_receiver.sweep_d2_d3_receiver(
-                    bus_dir, team=team, workspace_root=root, envelope=envelope,
-                    team_roots=team_roots, receiver_mode=receiver_mode,
-                    receiver_grace_seconds=receiver_grace_seconds,
-                    worker_provider=worker_provider, age=age, dry_run=dry_run, now=current_ts,
-                    default_http_post=_default_http_post,
-                    keyring_dir=keyring_dir, team_projects_file=team_projects_file,
-                    global_agy_mcp_path=global_agy_mcp_path,
-                    http_post=wakeup_http_post, mode2b_popen=mode2b_popen,
-                )
-                if rec_res is not None:
-                    results.append(rec_res)
+                fallback_item: dict[str, Any] | None = None
+                spawned_item: dict[str, Any] | None = None
+                for cand in candidates:
+                    if not use_bus_db and not cand.exists():
+                        continue
+                    cand_env = env_by_path[cand]
+                    try:
+                        cand_age = max(0.0, current_ts - _arrival_ts(cand, cand_env))
+                    except (OSError, ValueError) as exc:
+                        _LOG.debug("skipping envelope with unreadable arrival time %s: %s", cand.name, exc)
+                        continue
+                    rec_res = _coord_daemon_receiver.sweep_d2_d3_receiver(
+                        bus_dir, team=team, workspace_root=root, envelope=cand_env,
+                        team_roots=team_roots, receiver_mode=receiver_mode,
+                        receiver_grace_seconds=receiver_grace_seconds,
+                        worker_provider=worker_provider, age=cand_age, dry_run=dry_run, now=current_ts,
+                        default_http_post=_default_http_post,
+                        keyring_dir=keyring_dir, team_projects_file=team_projects_file,
+                        global_agy_mcp_path=global_agy_mcp_path,
+                        http_post=wakeup_http_post, mode2b_popen=mode2b_popen,
+                    )
+                    if rec_res is None:
+                        continue
+                    if rec_res.get("decision") in ("handoff_spawned", "mode2b_spawned"):
+                        spawned_item = rec_res
+                        break
+                    if fallback_item is None:
+                        fallback_item = rec_res
+                if spawned_item is not None:
+                    results.append(spawned_item)
+                elif fallback_item is not None:
+                    results.append(fallback_item)
                 continue
 
             if age < grace_seconds:

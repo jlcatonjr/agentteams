@@ -1,0 +1,7 @@
+step,agent,action,inputs,outputs,status,notes
+1,orchestrator,Claim 20261221T153215Z-77fdb277ae442 and inspect code paths,coord_inbox,claimed 20261221T153215Z-77fdb277ae442,done,Closed superseded 20261221T153038Z-ee2962e545e09
+2,primary-producer,Implement Fix A freshest reachable ls_address and session refresh,_coord_runtime.py;_coord_daemon_receiver.py;coord.py;mcp_servers/coord.py,updated endpoint resolution and refresh,done,Sorted */active-session.json by mtime desc and skipped dead ports / retried http_status==0
+3,primary-producer,Implement Fix B eliminate head-of-line blocking in new/,agentteams/coord_daemon.py,agentteams/coord_daemon.py,done,Iterated all eligible candidates in receiver sweep
+4,primary-producer,Implement Fix C include resp error in handoff-error,agentteams/_coord_receiver.py,agentteams/_coord_receiver.py,done,Included error and ls_address in handoff-error return dict
+5,primary-producer,Add regression tests for A-C and run local-CI,tests/test_coord_v175_f1_f3.py,tests/test_coord_v175_f1_f3.py,done,54 targeted tests + 5/5 clean-room local-ci PASS
+6,orchestrator,Commit and push dev prep v1.7.5-rc.2 and reply on bus,dev branch;bus thread,commit SHA;v1.7.5-rc.2;bus reply,done,Pushed dev and provided operator SSH tag command for v1.7.5-rc.2

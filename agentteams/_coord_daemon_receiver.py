@@ -241,14 +241,28 @@ def sweep_d2_d3_receiver(
                 "spawned": False, "dry_run": True, "message_id": msg_id,
                 "project_id": gate_res["project_id"], "policy": policy,
             }
-        ho = _coord_receiver.execute_operator_gated_handoff(
-            bus_dir, team=team, workspace_root=workspace_root, envelope=envelope,
-            receiver_output=receiver_out, team_roots=team_roots,
-            ls_address=resolved_ls, csrf_token=resolved_csrf,
-            receiver_mode=receiver_mode, http_post=post_fn,
-            keyring_dir=keyring_dir, team_projects_file=team_projects_file,
-            global_agy_mcp_path=global_agy_mcp_path, now=now,
-        )
+        endpoints = _coord_runtime.list_wakeup_endpoint_candidates(bus_dir, team=team, now=now)
+        ordered_endpoints: list[tuple[str, str]] = []
+        if resolved_ls:
+            ordered_endpoints.append((resolved_ls, resolved_csrf))
+        for cand_ls, cand_csrf in endpoints:
+            if cand_ls != resolved_ls:
+                ordered_endpoints.append((cand_ls, cand_csrf))
+        if not ordered_endpoints:
+            ordered_endpoints = [("", "")]
+
+        ho: dict[str, Any] = {}
+        for try_ls, try_csrf in ordered_endpoints:
+            ho = _coord_receiver.execute_operator_gated_handoff(
+                bus_dir, team=team, workspace_root=workspace_root, envelope=envelope,
+                receiver_output=receiver_out, team_roots=team_roots,
+                ls_address=try_ls, csrf_token=try_csrf,
+                receiver_mode=receiver_mode, http_post=post_fn,
+                keyring_dir=keyring_dir, team_projects_file=team_projects_file,
+                global_agy_mcp_path=global_agy_mcp_path, now=now,
+            )
+            if ho.get("spawned") or not (ho.get("action") == "handoff-error" and ho.get("http_status") == 0):
+                break
         decision = "handoff_spawned" if ho.get("spawned") else "gate_failed"
         return {"team": team, "decision": decision, "message_id": msg_id, "policy": policy, **ho}
 

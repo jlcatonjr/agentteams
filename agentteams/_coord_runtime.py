@@ -11,10 +11,11 @@ import json
 import logging
 import os
 import re
+import socket
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from agentteams._coord_team_discovery import default_teams_file
 
@@ -36,6 +37,7 @@ __all__ = [
     "read_agy_runtime",
     "record_team_project",
     "read_team_project",
+    "list_wakeup_endpoint_candidates",
     "resolve_wakeup_endpoint",
     "drain_workspace_outbox",
 ]
@@ -257,6 +259,130 @@ def read_team_project(bus_dir: Path, *, team: str) -> str:
     return proj_id.strip() if isinstance(proj_id, str) else ""
 
 
+def _parse_host_port(ls_address: str) -> tuple[str, int] | None:
+    """Parse ``host:port`` or ``[ipv6]:port`` into ``(host, port)``."""
+    raw = ls_address.strip()
+    if "://" in raw:
+        raw = raw.split("://", 1)[1]
+    raw = raw.split("/", 1)[0].strip()
+    if not raw:
+        return None
+    if raw.startswith("["):
+        if "]:" not in raw:
+            return None
+        host, port_s = raw[1:].split("]:", 1)
+    else:
+        if ":" not in raw:
+            return None
+        host, port_s = raw.rsplit(":", 1)
+    try:
+        port = int(port_s)
+    except ValueError:
+        return None
+    if not host or not (1 <= port <= 65535):
+        return None
+    return host, port
+
+
+def _is_tcp_endpoint_reachable(ls_address: str, *, timeout: float = 0.25) -> bool:
+    """Return True if *ls_address* accepts a short loopback TCP connection."""
+    parsed = _parse_host_port(ls_address)
+    if parsed is None:
+        return False
+    host, port = parsed
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def list_wakeup_endpoint_candidates(
+    bus_dir: Path,
+    *,
+    team: str = "",
+    session: dict[str, Any] | None = None,
+    ls_address: str | None = None,
+    csrf_token: str | None = None,
+    max_age_seconds: float = DEFAULT_RUNTIME_MAX_AGE_SECONDS,
+    now: float | None = None,
+) -> list[tuple[str, str]]:
+    """Return deduplicated ``(ls_address, csrf_token)`` candidates sorted by freshness descending.
+
+    Collects explicit overrides, ``ANTIGRAVITY_LS_ADDRESS``, ``.agy-runtime.json``, and all
+    ``<bus_dir>/*/active-session.json`` files (sorted by mtime / ``registered_at`` descending).
+    """
+    current_ts = time.time() if now is None else float(now)
+    runtime = read_agy_runtime(bus_dir, max_age_seconds=max_age_seconds, now=current_ts)
+    env_ls = os.environ.get("ANTIGRAVITY_LS_ADDRESS", "").strip()
+    env_csrf = os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "").strip()
+    explicit_csrf = (csrf_token or "").strip()
+
+    def _csrf_for(addr: str) -> str:
+        if explicit_csrf and (not ls_address or addr == (ls_address or "").strip()):
+            return explicit_csrf
+        if runtime is not None and addr == runtime["ls_address"] and runtime.get("csrf_token"):
+            return str(runtime["csrf_token"])
+        if env_ls and addr == env_ls and env_csrf:
+            return env_csrf
+        return env_csrf
+
+    raw_candidates: list[tuple[float, str, str]] = []
+    if ls_address and ls_address.strip():
+        addr = ls_address.strip()
+        raw_candidates.append((float("inf"), addr, _csrf_for(addr)))
+    if runtime is not None and runtime.get("ls_address"):
+        r_addr = str(runtime["ls_address"]).strip()
+        r_ts = float(runtime.get("updated_at") or 0.0)
+        raw_candidates.append((r_ts, r_addr, str(runtime.get("csrf_token") or "") or _csrf_for(r_addr)))
+    if env_ls:
+        raw_candidates.append((-1.0, env_ls, _csrf_for(env_ls)))
+
+    # Scan <bus_dir>/*/active-session.json sorted by mtime/registered_at descending.
+    if bus_dir.is_dir() and not bus_dir.is_symlink():
+        try:
+            entries = list(bus_dir.iterdir())
+        except OSError:
+            entries = []
+        for child in entries:
+            if child.is_symlink() or not child.is_dir():
+                continue
+            sess_path = child / "active-session.json"
+            data = _read_json_nofollow(bus_dir, sess_path)
+            if not isinstance(data, dict):
+                continue
+            s_addr = str(data.get("ls_address") or "").strip()
+            if not s_addr:
+                continue
+            try:
+                mtime = float(sess_path.stat().st_mtime)
+            except OSError:
+                mtime = 0.0
+            reg_raw = data.get("registered_at")
+            reg_ts = float(reg_raw) if isinstance(reg_raw, (int, float)) and not isinstance(reg_raw, bool) else 0.0
+            freshness = max(mtime, reg_ts)
+            if max_age_seconds > 0 and freshness > 0.0 and (current_ts - freshness) > max_age_seconds:
+                continue
+            raw_candidates.append((freshness, s_addr, _csrf_for(s_addr)))
+
+    sess = session if isinstance(session, dict) else {}
+    sess_ls = str(sess.get("ls_address") or "").strip()
+    if sess_ls:
+        reg_raw = sess.get("registered_at")
+        reg_ts = float(reg_raw) if isinstance(reg_raw, (int, float)) and not isinstance(reg_raw, bool) else -2.0
+        raw_candidates.append((reg_ts, sess_ls, _csrf_for(sess_ls)))
+
+    raw_candidates.sort(key=lambda item: item[0], reverse=True)
+    deduped: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for _, addr, tok in raw_candidates:
+        if addr in seen:
+            continue
+        seen.add(addr)
+        deduped.append((addr, tok))
+    return deduped
+
+
 def resolve_wakeup_endpoint(
     bus_dir: Path,
     *,
@@ -266,24 +392,32 @@ def resolve_wakeup_endpoint(
     csrf_token: str | None = None,
     max_age_seconds: float = DEFAULT_RUNTIME_MAX_AGE_SECONDS,
     now: float | None = None,
+    probe_fn: Callable[[str], bool] | None = None,
 ) -> tuple[str, str, str]:
-    """Resolve ``(ls_address, csrf_token, project_id)`` with strict endpoint/CSRF matching."""
-    runtime = read_agy_runtime(bus_dir, max_age_seconds=max_age_seconds, now=now)
+    """Resolve ``(ls_address, csrf_token, project_id)`` preferring the freshest reachable endpoint."""
     sess = session if isinstance(session, dict) else {}
+    candidates = list_wakeup_endpoint_candidates(
+        bus_dir,
+        team=team,
+        session=sess,
+        ls_address=ls_address,
+        csrf_token=csrf_token,
+        max_age_seconds=max_age_seconds,
+        now=now,
+    )
 
-    resolved_ls = (ls_address or "").strip()
-    if not resolved_ls and runtime is not None:
-        resolved_ls = runtime["ls_address"]
-    if not resolved_ls:
-        resolved_ls = os.environ.get("ANTIGRAVITY_LS_ADDRESS", "").strip()
-    if not resolved_ls:
-        resolved_ls = str(sess.get("ls_address") or "").strip()
-
+    resolved_ls = ""
     resolved_csrf = (csrf_token or "").strip()
-    if not resolved_csrf and runtime is not None and resolved_ls and resolved_ls == runtime["ls_address"]:
-        resolved_csrf = runtime["csrf_token"]
-    if not resolved_csrf:
-        resolved_csrf = os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "").strip()
+    if candidates:
+        checker = probe_fn or _is_tcp_endpoint_reachable
+        for cand_ls, cand_csrf in candidates:
+            if checker(cand_ls):
+                resolved_ls, resolved_csrf = cand_ls, (resolved_csrf or cand_csrf)
+                break
+        if not resolved_ls:
+            # Fall back to freshest candidate when no port is TCP-listening (e.g., mocked HTTP tests).
+            resolved_ls, cand_csrf = candidates[0]
+            resolved_csrf = resolved_csrf or cand_csrf
 
     resolved_project_id = str(sess.get("project_id") or "").strip()
     if not resolved_project_id:

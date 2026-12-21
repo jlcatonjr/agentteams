@@ -483,7 +483,14 @@ def execute_operator_gated_handoff(
     url = f"http://{ls_address}/product.v1.ConversationService/CreateConversation"
     status, resp = http_post(url, headers, payload)
     if not (200 <= int(status) < 300):
-        return {"action": "handoff-error", "spawned": False, "http_status": int(status)}
+        err_detail = str(resp.get("error") or "") if isinstance(resp, dict) else ""
+        return {
+            "action": "handoff-error",
+            "spawned": False,
+            "http_status": int(status),
+            "ls_address": ls_address,
+            "error": err_detail,
+        }
 
     spawned_id = str(((resp.get("conversation") or resp).get("id")) or "").strip()
     if not spawned_id:

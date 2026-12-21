@@ -834,6 +834,17 @@ def main(argv: list[str] | None = None) -> int:
             if not team_id:
                 res = {"team": None, "count": 0, "items": [], "notice": advisory or ""}
             else:
+                if os.environ.get("ANTIGRAVITY_LS_ADDRESS") or os.environ.get("ANTIGRAVITY_CONVERSATION_ID"):
+                    from agentteams import coord_agy_hook
+
+                    try:
+                        coord_agy_hook.register_active_session(
+                            (args.bus_dir or (Path.home() / ".agentteams" / "bus")).expanduser(),
+                            team=team_id,
+                            workspace_root=(args.workspace or Path.cwd()).resolve(),
+                        )
+                    except (OSError, ValueError) as exc:
+                        logging.getLogger(__name__).debug("hook-check active-session refresh skipped: %s", exc)
                 res = hook_check(args.dir, team=team_id, bus_dir=args.bus_dir, workspace_root=args.workspace, agent=args.agent, provider=args.provider, record_seen=True)
             if args.as_json or args.output_format == "json":
                 print(json.dumps(res, indent=2, ensure_ascii=False))

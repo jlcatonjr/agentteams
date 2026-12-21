@@ -359,3 +359,168 @@ def test_f3_security_refs_passes_fallback_context_to_urlopen(monkeypatch: pytest
     data = security_refs._fetch_json_request(req, timeout=12)
     assert "vulnerabilities" in data
     assert seen["context"] is sentinel_ctx
+
+
+# ---------------------------------------------------------------------------
+# v1.7.5-rc.2 Live-Soak Fixes A, B, C
+# ---------------------------------------------------------------------------
+
+def test_rc2_fix_a_resolve_wakeup_endpoint_prefers_freshest_reachable_port(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fix A: skip dead pre-reload port in .agy-runtime.json in favor of freshest reachable active-session.json."""
+    monkeypatch.delenv("ANTIGRAVITY_LS_ADDRESS", raising=False)
+    monkeypatch.delenv("ANTIGRAVITY_CSRF_TOKEN", raising=False)
+    bus_dir = tmp_path / "bus"
+    bus_dir.mkdir(parents=True)
+
+    # Stale pre-reload runtime port (dead)
+    _coord_runtime.publish_agy_runtime(bus_dir, ls_address="127.0.0.1:49674", csrf_token="old-tok", source="old", now=1000.0)
+    # Fresher peer active-session.json with live port
+    im_dir = bus_dir / "infrastructure-management"
+    im_dir.mkdir(parents=True)
+    (im_dir / "active-session.json").write_text(
+        json.dumps({"ls_address": "127.0.0.1:61002", "registered_at": 2000.0}),
+        encoding="utf-8",
+    )
+
+    ls_addr, _, _ = _coord_runtime.resolve_wakeup_endpoint(
+        bus_dir,
+        team="agentteams",
+        now=2010.0,
+        probe_fn=lambda addr: addr == "127.0.0.1:61002",
+    )
+    assert ls_addr == "127.0.0.1:61002"
+
+    # Even if .agy-runtime.json had a newer timestamp than active-session.json, dead port is skipped.
+    _coord_runtime.publish_agy_runtime(bus_dir, ls_address="127.0.0.1:49674", csrf_token="old-tok", source="old", now=3000.0)
+    ls_addr2, _, _ = _coord_runtime.resolve_wakeup_endpoint(
+        bus_dir,
+        team="agentteams",
+        now=3010.0,
+        probe_fn=lambda addr: addr == "127.0.0.1:61002",
+    )
+    assert ls_addr2 == "127.0.0.1:61002"
+
+
+@pytest.mark.skipif(not _pq_available(), reason="requires cryptography>=50.0.2 PQ-HPKE/ML-DSA-87")
+def test_rc2_fix_a_b_c_no_hol_blocking_retry_on_http0_and_error_detail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fixes A, B, C:
+    - B: Old unsigned message in new/ failing Gate 1 never blocks newer ML-DSA-87-signed message behind it.
+    - A: On http_status==0 (connection refused) from stale endpoint, daemon retries next freshest endpoint.
+    - C: handoff-error includes resp.get('error') and ls_address.
+    """
+    monkeypatch.delenv("ANTIGRAVITY_LS_ADDRESS", raising=False)
+    monkeypatch.delenv("ANTIGRAVITY_CSRF_TOKEN", raising=False)
+    bus_dir = tmp_path / "bus"
+    kdir = tmp_path / "keys"
+    _coord_keyring.generate_team_keys(kdir, "infrastructure-management")
+    _coord_keyring.generate_team_keys(kdir, "baseagent")
+    monkeypatch.setenv(_coord_crypto.KEYRING_DIR_ENV, str(kdir))
+
+    im_ws, _ = _setup_confined_repo(tmp_path, "infrastructure-management")
+    ba_ws, global_cfg = _setup_confined_repo(tmp_path, "baseagent", write_policy="orchestrator-only")
+    team_roots = {"infrastructure-management": im_ws, "baseagent": ba_ws}
+
+    tp_file = bus_dir.parent / _coord_receiver.TEAM_PROJECTS_FILENAME
+    tp_file.write_text(
+        json.dumps({"baseagent": {"project_id": "proj-ba-hol", "workspace_root": str(ba_ws)}}),
+        encoding="utf-8",
+    )
+
+    # Plant an OLD pre-v1.7.5 unsigned message first in baseagent/new/ (Fix B: must not head-of-line block).
+    new_dir = bus_dir / "baseagent" / "new"
+    new_dir.mkdir(parents=True)
+    (new_dir / "20261221T010000Z-old-unsigned.json").write_text(
+        json.dumps({
+            "id": "20261221T010000Z-old-unsigned",
+            "ts": "2026-12-21T01:00:00Z",
+            "from": "infrastructure-management",
+            "to": "baseagent",
+            "subject": "Legacy unsigned",
+            "body": "Should fail Gate 1 without blocking newer signed messages.",
+            "status": "open",
+        }),
+        encoding="utf-8",
+    )
+
+    # Enqueue a NEWER ML-DSA-87-signed message behind it.
+    rc = coord.main([
+        "enqueue",
+        "--bus-dir", str(bus_dir),
+        "--from", "infrastructure-management",
+        "--to", "baseagent",
+        "--subject", "Signed message behind unsigned",
+        "--body", "Must spawn despite older unsigned message.",
+        "--handoff-id", "2026-W52-hol-test",
+        "--encryption-mode", "optional",
+    ])
+    assert rc == 0
+
+    # Configure two candidate endpoints (neither TCP-listening so we deterministically exercise http_status==0 retry):
+    # first returns http_status=0 (Connection refused), second returns 200.
+    monkeypatch.setattr(_coord_runtime, "_is_tcp_endpoint_reachable", lambda addr, timeout=0.25: False)
+    now_ts = 1_800_000_000.0
+    _coord_runtime.publish_agy_runtime(bus_dir, ls_address="127.0.0.1:49674", csrf_token="tok-1", source="stale", now=now_ts - 10.0)
+    (bus_dir / "infrastructure-management").mkdir(parents=True, exist_ok=True)
+    (bus_dir / "infrastructure-management" / "active-session.json").write_text(
+        json.dumps({"ls_address": "127.0.0.1:49675", "registered_at": now_ts - 20.0}),
+        encoding="utf-8",
+    )
+
+    # First verify Fix C directly: http_status=0 returns error detail + ls_address.
+    signed_files = [p for p in sorted(new_dir.glob("*.json")) if "old-unsigned" not in p.name]
+    assert len(signed_files) == 1
+    signed_env = json.loads(signed_files[0].read_text(encoding="utf-8"))
+    err_res = _coord_receiver.execute_operator_gated_handoff(
+        bus_dir,
+        team="baseagent",
+        workspace_root=ba_ws,
+        envelope=signed_env,
+        receiver_output={"action": "handoff_new_conversation", "target_agent": "orchestrator", "task_category": "integration_test", "c4_injection_detected": False},
+        team_roots=team_roots,
+        ls_address="127.0.0.1:49674",
+        csrf_token="tok-1",
+        http_post=lambda url, headers, payload: (0, {"error": "<urlopen error [Errno 61] Connection refused>"}),
+        keyring_dir=kdir,
+        team_projects_file=tp_file,
+        global_agy_mcp_path=global_cfg,
+    )
+    assert err_res["action"] == "handoff-error"
+    assert err_res["http_status"] == 0
+    assert "Connection refused" in err_res["error"]
+    assert err_res["ls_address"] == "127.0.0.1:49674"
+
+    # Now run poll_once: Fix B skips old-unsigned, Fix A retries 61002 after 49674 returns http_status=0.
+    attempted_urls: list[str] = []
+
+    def fake_post(url: str, headers: dict[str, str], payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        attempted_urls.append(url)
+        if "49674" in url:
+            return 0, {"error": "Connection refused"}
+        if url.endswith("/ListConversations"):
+            return 200, {"conversations": []}
+        if url.endswith("/CreateConversation"):
+            return 200, {"conversation": {"id": "conv-hol-retry-1"}}
+        return 404, {}
+
+    res = coord_daemon.poll_once(
+        bus_dir,
+        team_roots,
+        dry_run=False,
+        receiver_mode="operator-gated-handoff",
+        receiver_grace_seconds=0.0,
+        keyring_dir=kdir,
+        team_projects_file=tp_file,
+        global_agy_mcp_path=global_cfg,
+        wakeup_http_post=fake_post,
+        now=now_ts,
+    )
+    ba_items = [r for r in res if r.get("team") == "baseagent"]
+    assert len(ba_items) == 1
+    assert ba_items[0]["decision"] == "handoff_spawned"
+    assert ba_items[0]["spawned"] is True
+    assert ba_items[0]["conversation_id"] == "conv-hol-retry-1"
+    assert any("49674" in u for u in attempted_urls)
+    assert any("49675" in u and u.endswith("/CreateConversation") for u in attempted_urls)
+
