@@ -322,3 +322,123 @@ def test_g4_rostered_manager_feature_branch_vs_non_rostered_and_orchestrator_onl
     assert g_peer["allowed"] is True
     assert g_peer["rostered_manager"] is False
     assert g_peer["execution_mode"] == "plan-only"
+
+
+# ---------------------------------------------------------------------------
+# G5: Multi-Turn Idle-Thread runState Wakeup (v1.7.5-rc.4)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.skipif(not _pq_available(), reason="requires cryptography>=50.0.2 PQ-HPKE/ML-DSA-87")
+def test_g5_idle_thread_runstate_continuation_vs_running_and_same_msg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """G5 E2E:
+    (a) RUN_STATE_RUNNING skips cleanly without spawning.
+    (b) RUN_STATE_IDLE + same initial_msg_id skips without re-spawning.
+    (c) RUN_STATE_IDLE + newer Gate-1-verified msg_id (arrival_ts > last_heartbeat) spawns continuation
+        handoff (bypassing Gate 6 same-thread guard) and updates active-threads.json.
+    """
+    from agentteams import _coord_threads
+
+    monkeypatch.delenv("ANTIGRAVITY_LS_ADDRESS", raising=False)
+    monkeypatch.delenv("ANTIGRAVITY_CSRF_TOKEN", raising=False)
+    monkeypatch.setattr(_coord_runtime, "_is_tcp_endpoint_reachable", lambda addr, timeout=0.25: False)
+
+    bus_dir = tmp_path / "bus"
+    kdir = tmp_path / "keys"
+    _coord_keyring.generate_team_keys(kdir, "infrastructure-management")
+    _coord_keyring.generate_team_keys(kdir, "agentteams")
+    monkeypatch.setenv(_coord_crypto.KEYRING_DIR_ENV, str(kdir))
+
+    im_ws, _ = _setup_repo(tmp_path, "infrastructure-management")
+    at_ws, global_cfg = _setup_repo(tmp_path, "agentteams", authorized_managers=["infrastructure-management"])
+    team_roots = {"infrastructure-management": im_ws, "agentteams": at_ws}
+    tp_file = bus_dir.parent / _coord_receiver.TEAM_PROJECTS_FILENAME
+    tp_file.write_text(json.dumps({"agentteams": {"project_id": "proj-at-g5", "workspace_root": str(at_ws)}}), encoding="utf-8")
+
+    t0 = 1_800_000_000.0
+    _coord_runtime.publish_agy_runtime(bus_dir, ls_address="127.0.0.1:49680", csrf_token="tok-g5", source="test", now=t0)
+
+    # Simulate Turn 1 already spawned & registered in active-threads.json + Gate 6 thread_spawns.
+    _coord_threads.register_thread_session(
+        bus_dir, team="agentteams", thread_key="thread-g5",
+        conversation_id="conv-turn1", initial_msg_id="20261221T160000Z-turn1", now=t0,
+    )
+    _coord_receiver._check_and_record_gate6(
+        bus_dir, team="agentteams", sender="infrastructure-management",
+        correlation_id="thread-g5", lineage_depth=0, msg_id="20261221T160000Z-turn1",
+        rostered_manager=True, record=True, now=t0,
+    )
+
+    def _plant_signed(msg_id: str, ts_iso: str, mtime: float) -> Path:
+        header = {
+            "id": msg_id, "ts": ts_iso, "from": "infrastructure-management", "to": "agentteams",
+            "handoff_id": "thread-g5", "correlation_id": "thread-g5", "status": "open",
+        }
+        enc = _coord_crypto.encrypt_payload(
+            json.dumps({"subject": "Turn", "body": "Body"}).encode("utf-8"),
+            keyring_dir=kdir, recipient="agentteams", sender="infrastructure-management",
+            header=header, sign=True, enc_version=3,
+        )
+        p = bus_dir / "agentteams" / "new" / f"{msg_id}.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({**header, "enc_version": 3, "encryption": enc}), encoding="utf-8")
+        os.utime(p, (mtime, mtime))
+        return p
+
+    # (c-pre) Same initial_msg_id in new/ while conv-turn1 is IDLE -> MUST skip (never re-spawn same msg).
+    p_same = _plant_signed("20261221T160000Z-turn1", "2026-12-21T16:00:00Z", t0 + 10.0)
+    spawns: list[dict[str, Any]] = []
+
+    def make_post(run_state: str):
+        def _post(url: str, headers: dict[str, str], payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+            if url.endswith("/GetConversation"):
+                return 200, {"conversation": {"id": payload["conversationId"], "state": {"runState": run_state}}}
+            if url.endswith("/CreateConversation"):
+                spawns.append(payload)
+                return 200, {"conversation": {"id": f"conv-turn2-{len(spawns)}"}}
+            return 200, {"conversations": []}
+        return _post
+
+    res_same = coord_daemon.poll_once(
+        bus_dir, team_roots, dry_run=False, receiver_mode="operator-gated-handoff",
+        receiver_grace_seconds=0.0, keyring_dir=kdir, team_projects_file=tp_file,
+        global_agy_mcp_path=global_cfg, wakeup_http_post=make_post("RUN_STATE_IDLE"), now=t0 + 20.0,
+    )
+    assert res_same[0]["decision"] == "skipped_policy"
+    assert len(spawns) == 0
+    p_same.unlink()
+
+    # Now plant a NEWER Turn 2 signed message (arrival_ts = t0 + 30 > last_heartbeat = t0).
+    # Use a timestamp corresponding to t0 + 30 so _arrival_ts() > t0.
+    import datetime as _dt
+    turn2_iso = _dt.datetime.fromtimestamp(t0 + 30.0, tz=_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _plant_signed("20261221T160500Z-turn2", turn2_iso, t0 + 30.0)
+
+    # (a) RUN_STATE_RUNNING -> skips cleanly without spawning.
+    res_running = coord_daemon.poll_once(
+        bus_dir, team_roots, dry_run=False, receiver_mode="operator-gated-handoff",
+        receiver_grace_seconds=0.0, keyring_dir=kdir, team_projects_file=tp_file,
+        global_agy_mcp_path=global_cfg, wakeup_http_post=make_post("RUN_STATE_RUNNING"), now=t0 + 40.0,
+    )
+    assert res_running[0]["decision"] == "skipped_policy"
+    assert "RUN_STATE_RUNNING" in res_running[0]["reason"]
+    assert len(spawns) == 0
+
+    # (b) RUN_STATE_IDLE + newer msg_id -> spawns continuation handoff and updates active-threads.json!
+    res_idle = coord_daemon.poll_once(
+        bus_dir, team_roots, dry_run=False, receiver_mode="operator-gated-handoff",
+        receiver_grace_seconds=0.0, keyring_dir=kdir, team_projects_file=tp_file,
+        global_agy_mcp_path=global_cfg, wakeup_http_post=make_post("RUN_STATE_IDLE"), now=t0 + 50.0,
+    )
+    assert res_idle[0]["decision"] == "handoff_spawned"
+    assert res_idle[0]["spawned"] is True
+    assert res_idle[0]["conversation_id"] == "conv-turn2-1"
+    assert len(spawns) == 1
+
+    updated_thread = _coord_threads.get_active_thread(bus_dir, team="agentteams", thread_key="thread-g5", now=t0 + 55.0)
+    assert updated_thread is not None
+    assert updated_thread["conversation_id"] == "conv-turn2-1"
+    assert updated_thread["initial_msg_id"] == "20261221T160500Z-turn2"
+    assert updated_thread["last_heartbeat"] == t0 + 50.0
+

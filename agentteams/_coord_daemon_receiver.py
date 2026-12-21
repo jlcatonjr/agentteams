@@ -113,11 +113,13 @@ def sweep_d2_d3_receiver(
         bus_dir, team, workspace_root, team_projects_file=team_projects_file
     )
 
-    # D1: Active coord_wait / active-threads.json listener owns this thread.
+    # D1 + G5: Active coord_wait / active-threads.json listener owns this thread unless confirmed IDLE/404 with newer msg.
+    endpoints = _coord_runtime.list_wakeup_endpoint_candidates(bus_dir, team=team, now=now)
+    arrival_ts = now - max(0.0, age)
     ranked = _coord_router.rank_conversation_candidates(
         bus_dir, team, correlation_id=corr_id, to_agent=str(envelope.get("to_agent") or ""),
         project_id=project_id, ls_address=resolved_ls, csrf_token=resolved_csrf,
-        http_post=post_fn, now=now,
+        http_post=post_fn, now=now, msg_id=msg_id, arrival_ts=arrival_ts, endpoints=endpoints,
     )
     if ranked["score"] == 1:
         return {
@@ -125,6 +127,7 @@ def sweep_d2_d3_receiver(
             "message_id": msg_id, "reason": ranked["reason"],
             "conversation_id": ranked.get("conversation_id", ""),
         }
+    allow_continuation = bool(ranked.get("allow_thread_continuation"))
 
     # Gate 1: Unconditional fail-closed cryptographic authentication.
     g1 = _coord_router.verify_gate1_crypto_auth(
@@ -238,6 +241,7 @@ def sweep_d2_d3_receiver(
             receiver_output=receiver_out, team_roots=team_roots, receiver_mode=receiver_mode,
             runtime="antigravity", keyring_dir=keyring_dir,
             team_projects_file=team_projects_file, global_agy_mcp_path=global_agy_mcp_path,
+            allow_thread_continuation=allow_continuation,
             now=now,
         )
         if not gate_res["allowed"]:
@@ -252,7 +256,6 @@ def sweep_d2_d3_receiver(
                 "spawned": False, "dry_run": True, "message_id": msg_id,
                 "project_id": gate_res["project_id"], "policy": policy,
             }
-        endpoints = _coord_runtime.list_wakeup_endpoint_candidates(bus_dir, team=team, now=now)
         ordered_endpoints: list[tuple[str, str]] = []
         if resolved_ls:
             ordered_endpoints.append((resolved_ls, resolved_csrf))
@@ -270,7 +273,8 @@ def sweep_d2_d3_receiver(
                 ls_address=try_ls, csrf_token=try_csrf,
                 receiver_mode=receiver_mode, http_post=post_fn,
                 keyring_dir=keyring_dir, team_projects_file=team_projects_file,
-                global_agy_mcp_path=global_agy_mcp_path, now=now,
+                global_agy_mcp_path=global_agy_mcp_path,
+                allow_thread_continuation=allow_continuation, now=now,
             )
             if ho.get("spawned") or not (ho.get("action") == "handoff-error" and ho.get("http_status") == 0):
                 break

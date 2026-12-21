@@ -370,6 +370,7 @@ def _check_and_record_gate6(
     lineage_depth: int,
     msg_id: str = "",
     rostered_manager: bool = False,
+    allow_thread_continuation: bool = False,
     max_per_hour: int = DEFAULT_SENDER_MAX_PER_HOUR,
     global_max_per_hour: int | None = None,
     max_lineage_depth: int = DEFAULT_MAX_LINEAGE_DEPTH,
@@ -409,7 +410,7 @@ def _check_and_record_gate6(
         return False, f"Gate 6 refused: sender {sender!r} exceeded global rate limit ({eff_global}/hour)"
 
     thread_key = f"{team}:{correlation_id}" if correlation_id else ""
-    if thread_key and thread_key in thread_map:
+    if thread_key and thread_key in thread_map and not allow_thread_continuation:
         return False, f"Gate 6 refused: conversation already spawned for ({team}, {correlation_id})"
 
     if record:
@@ -442,6 +443,7 @@ def evaluate_d3_gates(
     team_projects_file: Path | None = None,
     global_agy_mcp_path: Path | None = None,
     lineage_depth: int = 0,
+    allow_thread_continuation: bool = False,
     max_per_hour: int = DEFAULT_SENDER_MAX_PER_HOUR,
     max_lineage_depth: int = DEFAULT_MAX_LINEAGE_DEPTH,
     now: float | None = None,
@@ -501,6 +503,7 @@ def evaluate_d3_gates(
     g6_ok, g6_reason = _check_and_record_gate6(
         bus_dir, team=team, sender=sender, correlation_id=corr_id,
         lineage_depth=lineage_depth, msg_id=msg_id, rostered_manager=rostered,
+        allow_thread_continuation=allow_thread_continuation,
         max_per_hour=max_per_hour, max_lineage_depth=max_lineage_depth, record=False, now=now,
     )
     if not g6_ok:
@@ -536,6 +539,7 @@ def execute_operator_gated_handoff(
     team_projects_file: Path | None = None,
     global_agy_mcp_path: Path | None = None,
     lineage_depth: int = 0,
+    allow_thread_continuation: bool = False,
     max_per_hour: int = DEFAULT_SENDER_MAX_PER_HOUR,
     max_lineage_depth: int = DEFAULT_MAX_LINEAGE_DEPTH,
     handoff_ttl_seconds: float = DEFAULT_HANDOFF_TTL_SECONDS,
@@ -547,6 +551,7 @@ def execute_operator_gated_handoff(
         receiver_output=receiver_output, team_roots=team_roots, receiver_mode=receiver_mode,
         runtime="antigravity", keyring_dir=keyring_dir, team_projects_file=team_projects_file,
         global_agy_mcp_path=global_agy_mcp_path, lineage_depth=lineage_depth,
+        allow_thread_continuation=allow_thread_continuation,
         max_per_hour=max_per_hour, max_lineage_depth=max_lineage_depth, now=now,
     )
     if not gate_res["allowed"]:
@@ -594,8 +599,21 @@ def execute_operator_gated_handoff(
         bus_dir, team=team, sender=gate_res["sender"], correlation_id=gate_res["correlation_id"],
         lineage_depth=lineage_depth, msg_id=gate_res["msg_id"],
         rostered_manager=bool(gate_res.get("rostered_manager")),
+        allow_thread_continuation=allow_thread_continuation,
         max_per_hour=max_per_hour, max_lineage_depth=max_lineage_depth, record=True, now=now,
     )
+    if allow_thread_continuation and gate_res["correlation_id"]:
+        from agentteams import _coord_threads
+
+        _coord_threads.register_thread_session(
+            bus_dir,
+            team=team,
+            thread_key=gate_res["correlation_id"],
+            conversation_id=spawned_id,
+            to_agent=gate_res["target_agent"],
+            initial_msg_id=gate_res["msg_id"],
+            now=now,
+        )
     return {
         "action": "operator-gated-handoff",
         "spawned": True,

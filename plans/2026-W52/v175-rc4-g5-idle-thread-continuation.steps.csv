@@ -1,0 +1,6 @@
+step,agent,action,inputs,outputs,status,notes
+1,orchestrator,Claim 20261221T161905Z-486d6e59f00f6 and read Addendum section 4,coord_inbox,claimed 20261221T161905Z-486d6e59f00f6,done,Closed superseded b442c7a867ecf
+2,primary-producer,Implement query_conversation_run_state and G5 check in _coord_router.py,agentteams/_coord_router.py,agentteams/_coord_router.py,done,Queries GetConversation on freshest reachable ls_address
+3,primary-producer,Wire allow_thread_continuation and active-threads update in _coord_receiver.py and _coord_daemon_receiver.py,_coord_receiver.py;_coord_daemon_receiver.py,_coord_receiver.py;_coord_daemon_receiver.py,done,Bypasses Gate 6 thread guard only on confirmed IDLE/404 + newer msg_id
+4,primary-producer,Add G5 unit and E2E tests and run local-CI,tests/test_coord_v175_g1_g4.py,tests/test_coord_v175_g1_g4.py,done,Covered RUNNING skip, IDLE+newer spawn, IDLE+same skip + 5/5 local-ci
+5,orchestrator,Commit and push dev prep v1.7.5-rc.4 and reply on bus,dev branch;bus thread,commit SHA;v1.7.5-rc.4;bus reply,done,Pushed dev and provided operator SSH tag command for v1.7.5-rc.4
