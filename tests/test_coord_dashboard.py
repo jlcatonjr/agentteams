@@ -446,3 +446,79 @@ def test_dashboard_local_ci_column_tooltip_modal_and_api(tmp_path: Path, monkeyp
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_dashboard_ci_combines_local_and_github_actions_and_active_filter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    import subprocess
+    from agentteams import _coord_dashboard_ci, coord_dashboard
+
+    assert _coord_dashboard_ci._parse_github_slug("https://github.com/jlcatonjr/agentteams.git") == "jlcatonjr/agentteams"
+    assert _coord_dashboard_ci._parse_github_slug("git@github.com:jlcatonjr/researchteam.git") == "jlcatonjr/researchteam"
+    assert _coord_dashboard_ci._parse_github_slug("ssh://git@github.com/org/repo") == "org/repo"
+    assert _coord_dashboard_ci._parse_github_slug("https://gitlab.com/org/repo.git") is None
+
+    bus = tmp_path / "bus"
+    (bus / "demo" / "new").mkdir(parents=True)
+    repo = tmp_path / "demo-repo"
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-b", "main"], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "remote", "add", "origin", "https://github.com/jlcatonjr/demo.git"],
+        check=True,
+        capture_output=True,
+    )
+    teams_file = tmp_path / "teams.json"
+    teams_file.write_text(json.dumps({"teams": {"demo": str(repo)}}), encoding="utf-8")
+
+    state_root = tmp_path / "local-ci-state"
+    monkeypatch.setattr(_coord_dashboard_ci, "_default_state_root", lambda receipt_dir=None: receipt_dir or state_root)
+    _coord_dashboard_ci._REPO_META_CACHE.clear()
+    _coord_dashboard_ci._CLOUD_CI_CACHE.clear()
+
+    sample_cloud = _coord_dashboard_ci._parse_cloud_runs_payload({
+        "workflow_runs": [
+            {
+                "id": 101,
+                "name": "CI",
+                "head_branch": "v1.7.1",
+                "head_sha": "abcdef1234567890",
+                "status": "in_progress",
+                "conclusion": None,
+                "run_started_at": "2026-12-19T17:00:00Z",
+                "html_url": "https://github.com/jlcatonjr/demo/actions/runs/101",
+            },
+            {
+                "id": 100,
+                "name": "CI",
+                "head_branch": "main",
+                "head_sha": "111111222222",
+                "status": "completed",
+                "conclusion": "success",
+                "updated_at": "2026-12-19T16:00:00Z",
+                "html_url": "javascript:alert(1)",
+            },
+        ]
+    })
+    assert sample_cloud["cloud_executing_count"] == 1
+    assert sample_cloud["cloud_active_runs"][0]["html_url"] == "https://github.com/jlcatonjr/demo/actions/runs/101"
+    assert sample_cloud["cloud_recent_runs"][0]["html_url"] == ""
+
+    monkeypatch.setattr(_coord_dashboard_ci, "_fetch_github_actions_runs", lambda slug, timeout=5.0: sample_cloud)
+    # Seed cache via detail call (sync) and verify snapshot + HTML rendering
+    detail = _coord_dashboard_ci.get_team_local_ci_detail("demo", {"demo": repo}, include_cloud=True)
+    assert detail["github_repo"] == "jlcatonjr/demo"
+    assert detail["cloud_executing_count"] == 1
+    assert detail["executing_count"] == 1
+
+    snap = coord_dashboard.collect_snapshot(bus, teams_file)
+    assert snap["totals"]["ci_executing"] == 1
+    (row,) = [r for r in snap["teams"] if r["team"] == "demo"]
+    assert row["ci_executing"] == 1
+    assert "[GHA] CI" in row["ci_tooltip"]
+
+    html_doc = coord_dashboard.render_html(snap, refresh_sec=30, server_url="http://127.0.0.1:0/", csrf_token="tok")
+    assert 'data-active="1"' in html_doc
+    assert "CI: 1" in html_doc

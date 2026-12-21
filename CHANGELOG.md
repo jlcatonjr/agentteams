@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (coord dashboard CI counter & viewer: unified Local + GitHub Actions tracking)
+
+- **Unified Local + GitHub Actions CI counter and modal viewer** (`agentteams/_coord_dashboard_ci.py`, `agentteams/coord_dashboard.py`):
+  added a cached, non-blocking GitHub Actions poller (`gh api repos/<owner>/<repo>/actions/runs?per_page=12`, 25 s TTL,
+  `AGENTTEAMS_DASHBOARD_CLOUD_CI=0` opt-out) and repo-metadata cache so `# CIs Executing` and the CI modal accurately count
+  and display both live local CI runs and active/recent GitHub Actions workflows with direct run links.
+- **Dashboard header totals & Active-filter alignment** (`agentteams/coord_dashboard.py`): displayed `CI: N` in `hdrTotals`
+  when CIs are executing and included `ci_executing > 0` in `data-active` so "Active queues only" no longer hides repos
+  with active CIs.
+- **Local CI active-state pending container checks** (`agentteams/local_ci.py`): included configured `container.*` checks in
+  `pending_names` during host checks so active modal progress and ETAs reflect the full run.
+
 ## [1.7.4] - 2026-12-20
 
 ### Added (D1–D3C Safe Cross-Repository Reception, Valid-Agent Routing, 6-Gate Handoff & Framework-Agnostic Mode 2B)
