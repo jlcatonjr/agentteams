@@ -1,0 +1,5 @@
+step,agent,action,inputs,outputs,status,notes
+1,orchestrator,Branch release-prep/1.7.6 from origin/main 1b430bba,origin/main,release-prep/1.7.6 branch,done,Branched from merged PR #848 commit 1b430bba
+2,primary-producer,Bump version CHANGELOG and release literals to 1.7.6 and rebuild landing index,14 release files,updated 1.7.6 release files,done,Updated 14 release files to 1.7.6 / v1.7.6
+3,primary-producer,Commit chore(release): 1.7.6 and run clean-room --local-ci,release-prep/1.7.6,commit SHA;local-ci receipt,done,Committed and verified via clean-tree --local-ci
+4,orchestrator,Hand off release-prep/1.7.6 to operator for PR merge and SSH-signed v1.7.6 tag,release-prep/1.7.6,operator commands,done,Paused for live operator approval

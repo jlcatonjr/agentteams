@@ -18,6 +18,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Local CI active-state pending container checks** (`agentteams/local_ci.py`): included configured `container.*` checks in
   `pending_names` during host checks so active modal progress and ETAs reflect the full run.
 
+## [1.7.6] - 2026-12-21
+
+### Fixed (Immutable Release Tag Superseding Mis-Pointed `v1.7.5`)
+
+- **Immutable release tag for `1.7.5` changes:** Tag `v1.7.5` was accidentally cut on `c91554f0` (`v1.7.4`) prior to PR #848 merging, and repository tag-protection rules (`GH013`) properly enforce tag immutability. `v1.7.6` is the immutable SSH-signed release tag shipping all F1–F3, live-soak A–C, G1–G5, and G3b changes listed under `1.7.5` below.
+
+## [1.7.5] - 2026-12-21
+
+### Added & Fixed (Safe Cross-Repository Auto-Reception Wiring, Full-Automation Fixes & G3b Project-ID Guard — F1–F3, A–C, G1–G5, G3b)
+
+- **F1–F3 Wiring (`agentteams/_coord_bus.py`, `agentteams/_coord_daemon_receiver.py`, `agentteams/_coord_runtime.py`, `agentteams/_ssl_context.py`, `agentteams/coord_daemon.py`):** Enabled default `ML-DSA-87` detached signing when team keys exist, wired the D2/D3/Mode 2B receiver sweep into `coord_daemon.poll_once()` and `generate_launchd_plist()` / `inspect_launchd_plist()`, extracted `_coord_daemon_receiver.py`, and added macOS SSL trust-store fallback in `_ssl_context.py`.
+- **Live-Soak Hardening A–C (`agentteams/_coord_runtime.py`, `agentteams/_coord_daemon_receiver.py`):** Added freshest reachable `ls_address` candidate probing with retry (`list_wakeup_endpoint_candidates()`), eliminated head-of-line blocking across `new/` envelopes during receiver sweeps, and improved handoff-error logging.
+- **G1–G4 Full-Automation Fixes (`agentteams/_coord_runtime.py`, `agentteams/_coord_receiver.py`, `agentteams/cli/enable_coord.py`, `agentteams/coord.py`, `agentteams/coord_agy_hook.py`, `agentteams/mcp_servers/coord.py`):** Added zero-touch Gate 3 `upsert_verified_team_project()`, Antigravity `.agents/mcp_config.json` auto-creation in `--enable-coord` (suppressible via `--no-antigravity`), rostered-manager `is_rostered_manager()` feature-branch execution mode on non-`orchestrator-only` repos, and non-double-charged Gate 6 retry accounting.
+- **G5 Multi-Turn Idle-Thread Continuation (`agentteams/_coord_router.py`, `agentteams/_coord_receiver.py`, `agentteams/_coord_daemon_receiver.py`):** Added `query_conversation_run_state()` (`ConversationService/GetConversation`) so newer messages on an active thread whose conversation is `RUN_STATE_IDLE` (or 404) spawn a continuation handoff and refresh `active-threads.json`, while `RUN_STATE_RUNNING` / `RUN_STATE_CANCELLING` and duplicate `initial_msg_id` skip cleanly.
+- **G3b CWD Containment & Unique `project_id` Guard (`agentteams/_coord_runtime.py`, `agentteams/_coord_receiver.py`):** Hardened `upsert_verified_team_project()` to fail closed unless `teams.json` exists with a matching `workspace_root`, `Path.cwd().resolve()` is equal to or inside `teams.json[team].resolve()`, and `project_id` is not already owned by another team; hardened `_lookup_verified_project_id()` to fail closed (`""`) if two teams share the same `project_id`.
+
 ## [1.7.4] - 2026-12-20
 
 ### Added (D1–D3C Safe Cross-Repository Reception, Valid-Agent Routing, 6-Gate Handoff & Framework-Agnostic Mode 2B)
