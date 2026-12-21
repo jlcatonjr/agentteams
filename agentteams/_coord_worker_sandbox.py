@@ -553,11 +553,12 @@ def resolve_mode2b_egress_hosts(provider: str | None = None) -> frozenset[str]:
         try:
             ipaddress.ip_address(host)
             continue  # Refuse raw IP literals in env overrides.
-        except ValueError:
-            pass
+        except ValueError as exc:
+            _LOG.debug("base URL host %s is not an IP literal: %s", host, exc)
         try:
             port = parsed.port or 443
-        except ValueError:
+        except ValueError as exc:
+            _LOG.debug("ignoring unparseable port in %s: %s", var, exc)
             continue
         if port == 443:
             hosts.add(f"{host}:443")
@@ -635,8 +636,8 @@ def mode2b_egress_proxy(
                 if is_blocked_egress_ip(host):
                     self._forbid()
                     return
-            except ValueError:
-                pass
+            except ValueError as exc:
+                _LOG.debug("CONNECT host %s is a DNS hostname: %s", host, exc)
             try:
                 infos = resolve_fn(host, port)
             except OSError:

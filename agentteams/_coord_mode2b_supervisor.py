@@ -287,7 +287,8 @@ def prune_orphan_mode2b_worktrees(workspace_root: Path, *, exclude_dir: Path | N
             continue
         try:
             real_entry = entry.resolve()
-        except OSError:
+        except OSError as exc:
+            _LOG.debug("skipping unresolvable worktree %s: %s", entry, exc)
             continue
         if excluded is not None and real_entry == excluded:
             continue
@@ -347,10 +348,8 @@ def _wait_with_pipes(
         try:
             proc.stdin.write(stdin_bytes)
             proc.stdin.flush()
-        except BrokenPipeError:
-            pass
-        except OSError:
-            pass
+        except OSError as exc:
+            _LOG.debug("worker stdin closed while writing payload: %s", exc)
         finally:
             with contextlib.suppress(OSError):
                 proc.stdin.close()
@@ -367,8 +366,8 @@ def _wait_with_pipes(
                 if total < max_bytes:
                     sink.append(chunk[: max_bytes - total])
                     total += len(chunk)
-        except OSError:
-            pass
+        except OSError as exc:
+            _LOG.debug("worker output stream closed: %s", exc)
         finally:
             with contextlib.suppress(OSError):
                 stream.close()
