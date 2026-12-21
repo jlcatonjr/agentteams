@@ -109,6 +109,9 @@ def register_active_session(
         proj_id = _coord_runtime.read_team_project(bus_dir, team=team)
     else:
         _coord_runtime.record_team_project(bus_dir, team=team, project_id=proj_id)
+        _coord_runtime.upsert_verified_team_project(
+            bus_dir, team=team, workspace_root=workspace_root, project_id=proj_id
+        )
     if fresh_ls_addr:
         _coord_runtime.publish_agy_runtime(bus_dir, ls_address=fresh_ls_addr, source=f"agy-hook:{team}")
 

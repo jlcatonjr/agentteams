@@ -1,0 +1,5 @@
+step,agent,action,inputs,outputs,status,notes
+1,orchestrator,Claim 20261221T164630Z-2a5a0ee86aa3b and branch release-prep/1.7.5 from dev,bus message;dev branch,release-prep/1.7.5 branch,done,Claimed GO message and branched from 42b4d82c
+2,primary-producer,Bump version to 1.7.5 update CHANGELOG and release literals and rebuild landing index,14 release files,updated release files,done,Updated 14 release files matching chore(release): 1.7.4 contract
+3,primary-producer,Run release-literal install-source landing-index coord tests and local-ci,release-prep/1.7.5,test results;local-ci receipt,done,All release-literal and packaging checks pass; running clean-room --local-ci on commit
+4,orchestrator,Commit release-prep/1.7.5 ack message reply on bus and hand off to operator,release-prep/1.7.5;bus thread,commit SHA;bus reply;operator commands,done,Committed chore(release): 1.7.5; paused for live operator PR/merge to main and SSH tag signing

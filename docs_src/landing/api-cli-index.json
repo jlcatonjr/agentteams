@@ -1,14 +1,14 @@
 {
   "name": "agentteams",
-  "version": "1.7.4",
+  "version": "1.7.5",
   "description": "Generate a complete, coordinated AI agent team for any project from a single description file.",
   "license": "MIT",
   "repo_url": "https://github.com/jlcatonjr/agentteams",
   "site_url": "https://jlcatonjr.github.io/agentteams/",
   "stats": {
     "api_modules": 202,
-    "cli_flags": 254,
-    "total_symbols": 981
+    "cli_flags": 255,
+    "total_symbols": 982
   },
   "modules": [
     {
@@ -1849,6 +1849,14 @@
           "signature": "agentteams --backfill-team-id",
           "kind": "cli-flag",
           "summary": "With --enable-coord: backfill an explicit \"team_id\" into the repository's brief descriptor when missing (never inferred from .git/config).",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--no-antigravity",
+          "signature": "agentteams --no-antigravity",
+          "kind": "cli-flag",
+          "summary": "With --enable-coord: suppress automatic creation of .agents/mcp_config.json on Antigravity hosts (when ~/.gemini/antigravity or ~/.gemini/config exists).",
           "doc_href": "./cli-reference/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
         },

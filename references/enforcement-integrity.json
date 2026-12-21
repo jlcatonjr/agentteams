@@ -239,7 +239,7 @@
     "agentteams/user_verify_keys.py": "b4040cb37ed6ba7bc65dd332f9c377741b70fe6a02fc4ff2e0be01e6b07e2240",
     "agentteams/vulnscan/__init__.py": "56da35715486dc48c1cbae8e970da4a37fc53f01b2bccd892c6b212356f35c9b",
     "agentteams/vulnscan/__main__.py": "6c463ebf1c2d04fa133c68fd11ef249f303f836145bdd08271cf37adf07b03d7",
-    "agentteams/vulnscan/_http.py": "3548f6dc4a6e4c1f135520abd501c1123c4a3359233fb7f58178470bc187031d",
+    "agentteams/vulnscan/_http.py": "3edf1de1a625bde5af92694ecb06ecb497d0dd550a86468f84d33cebd0bddf8a",
     "agentteams/vulnscan/actions.py": "fd4074922b21d411453bee7725c00c780ecbd22ea54575b142c97a292d8ec0e2",
     "agentteams/vulnscan/agent_driver_base.py": "cab914b7cc0ba1e97c0a96dab90b18515957ee53e2921f21d0ba0f32e0a6bf98",
     "agentteams/vulnscan/agent_drivers.py": "b0eca4d623de142ed6bace35897d0fa1bcad7edce55d1851d57c7f2cec557074",

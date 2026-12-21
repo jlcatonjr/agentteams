@@ -28,6 +28,7 @@ from typing import Any, Callable
 from agentteams import (
     _coord_auto_spawn,
     _coord_backend,
+    _coord_daemon_receiver,
     _coord_dispatch,
     _coord_fallback_runner,
     _coord_runtime,
@@ -568,7 +569,14 @@ def _record_team_triage(
 
 def _should_log_daemon_item(item: dict[str, Any]) -> bool:
     action = str(item.get("action") or "")
-    return bool(action.endswith(("-error", "-refused")) or action in ("fallback-worker-busy", "fallback-concurrency-cap") or item.get("woken") or item.get("dispatched"))
+    decision = str(item.get("decision") or "")
+    return bool(
+        decision in ("gate_failed", "mode2b_spawned", "handoff_spawned", "skipped_policy")
+        or action.endswith(("-error", "-refused"))
+        or action in ("fallback-worker-busy", "fallback-concurrency-cap")
+        or item.get("woken")
+        or item.get("dispatched")
+    )
 
 
 def poll_once(
@@ -599,6 +607,13 @@ def poll_once(
     reclaim_interval_seconds: float = DEFAULT_RECLAIM_INTERVAL_SECONDS,
     now: float | None = None,
     encryption_mode: str | None = None,
+    receiver_mode: str = "off",
+    receiver_grace_seconds: float = 10.0,
+    worker_provider: str = "auto",
+    keyring_dir: Path | str | None = None,
+    team_projects_file: Path | None = None,
+    global_agy_mcp_path: Path | None = None,
+    mode2b_popen: Callable[..., Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Run one non-blocking daemon sweep across *team_roots* (with SH-2 reclaim, SH-4 outbox drain, and *encryption_mode*)."""
     from agentteams import _coord_crypto
@@ -686,6 +701,55 @@ def poll_once(
             except (OSError, ValueError) as exc:
                 _LOG.debug("skipping envelope with unreadable arrival time %s: %s", head.name, exc)
                 continue
+
+            # D2/D3/Mode 2B safe-reception routing (wired into the runtime poll loop).
+            # Iterate all eligible candidates in new/ so an old Gate-1-failed unsigned envelope
+            # never head-of-line blocks newer ML-DSA-87-signed messages behind it.
+            if receiver_mode != "off" and not idle_wakeup and not runner_cmd:
+                fallback_item: dict[str, Any] | None = None
+                spawned_item: dict[str, Any] | None = None
+                for cand in candidates:
+                    if not use_bus_db and not cand.exists():
+                        continue
+                    cand_env = env_by_path[cand]
+                    try:
+                        cand_age = max(0.0, current_ts - _arrival_ts(cand, cand_env))
+                    except (OSError, ValueError) as exc:
+                        _LOG.debug("skipping envelope with unreadable arrival time %s: %s", cand.name, exc)
+                        continue
+                    rec_res = _coord_daemon_receiver.sweep_d2_d3_receiver(
+                        bus_dir, team=team, workspace_root=root, envelope=cand_env,
+                        team_roots=team_roots, receiver_mode=receiver_mode,
+                        receiver_grace_seconds=receiver_grace_seconds,
+                        worker_provider=worker_provider, age=cand_age, dry_run=dry_run, now=current_ts,
+                        default_http_post=_default_http_post,
+                        keyring_dir=keyring_dir, team_projects_file=team_projects_file,
+                        global_agy_mcp_path=global_agy_mcp_path,
+                        http_post=wakeup_http_post, mode2b_popen=mode2b_popen,
+                    )
+                    if rec_res is None:
+                        continue
+                    if rec_res.get("decision") in ("handoff_spawned", "mode2b_spawned"):
+                        # G2: annotate coalesced sibling messages sharing (team, thread_key).
+                        spawned_thread = str(cand_env.get("correlation_id") or cand_env.get("handoff_id") or "").strip()
+                        if spawned_thread:
+                            coalesced = [
+                                str(env_by_path[c].get("id") or c.stem)
+                                for c in candidates
+                                if str(env_by_path[c].get("correlation_id") or env_by_path[c].get("handoff_id") or "").strip() == spawned_thread
+                            ]
+                            if len(coalesced) > 1:
+                                rec_res = {**rec_res, "coalesced_msg_ids": coalesced}
+                        spawned_item = rec_res
+                        break
+                    if fallback_item is None:
+                        fallback_item = rec_res
+                if spawned_item is not None:
+                    results.append(spawned_item)
+                elif fallback_item is not None:
+                    results.append(fallback_item)
+                continue
+
             if age < grace_seconds:
                 results.append({"team": team, "action": "grace-wait", "message_id": head.stem, "age_seconds": round(age, 2), "grace_seconds": grace_seconds})
                 continue
@@ -846,7 +910,10 @@ def main(argv: list[str] | None = None) -> int:
                 idle_wakeup=args.idle_wakeup, fallback_runner=args.fallback_runner or "claude",
                 auto_spawn_runner=args.auto_spawn_runner,
                 stale_watchdog=args.stale_watchdog, stale_triage=args.stale_triage,
-                receiver_mode=args.receiver_mode, worker_provider=args.worker_provider,
+                receiver_mode=args.receiver_mode,
+                receiver_grace_seconds=args.receiver_grace_seconds,
+                worker_provider=args.worker_provider,
+                encryption_mode=args.encryption_mode,
                 execute=args.execute or True, validate_interpreter=True,
             )
         )
@@ -877,6 +944,9 @@ def main(argv: list[str] | None = None) -> int:
             stale_sweep_interval_seconds=max(10.0, args.stale_check_interval),
             triage_state=triage_state,
             encryption_mode=args.encryption_mode,
+            receiver_mode=args.receiver_mode,
+            receiver_grace_seconds=args.receiver_grace_seconds,
+            worker_provider=args.worker_provider,
         )
         if args.once:
             print(json.dumps({"cycle": cycle, "results": res}, indent=2))

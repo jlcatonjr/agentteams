@@ -1,0 +1,7 @@
+step,agent,action,inputs,outputs,status,notes
+1,orchestrator,Claim bus messages and read pinned specs,coord_inbox,claimed 20261221T150838Z-c25e83398960e and 20261221T134752Z-51f22fe6e28e5,done,Deduped 20261221T132228Z-270b644421e32
+2,primary-producer,Implement F1 default ML-DSA-87 signing for enc_version>=3,agentteams/_coord_crypto.py,agentteams/_coord_crypto.py,done,Enabled sign=True when sig-mldsa87.priv.key exists
+3,primary-producer,Implement F2 D2/D3/Mode2B poll loop wiring and launchd plist flags,agentteams/coord_daemon.py;agentteams/_coord_runtime.py,agentteams/coord_daemon.py;agentteams/_coord_runtime.py,done,Wired Gate 1..6 + Mode 2B + structured logging + plist args
+4,primary-producer,Implement F3 macOS /etc/ssl/cert.pem SSLContext fallback,agentteams/security_refs.py;agentteams/vulnscan/_http.py,agentteams/_ssl_context.py;agentteams/security_refs.py;agentteams/vulnscan/_http.py,done,Preserves full TLS verification
+5,primary-producer,Add E2E coord enqueue -> coord_daemon --once and F1-F3 tests and run pytest,tests/test_coord_safe_reception_d1_d3c.py;tests/test_security_refs.py,tests/test_coord_v175_f1_f3.py,done,586 existing + 15 targeted + PQ-crypto 50.0.2 E2E PASS
+6,orchestrator,Commit on dev prep v1.7.5-rc.1 and reply on bus,dev branch;bus messages,commit SHA;v1.7.5-rc.1;bus replies,done,Committed and pushed dev; ready for/cut v1.7.5-rc.1 and replied on bus

@@ -776,7 +776,8 @@ def main(argv: list[str] | None = None) -> int:
                 encryption=_coord_crypto.encryption_config_for_mode(enc_mode, encrypt_events=True),
             )
         elif args.command == "inbox":
-            res = list_inbox(args.dir, team=args.team, include_terminal=args.include_terminal, bus_dir=args.bus_dir, active_only=args.active_only, agent=args.agent)
+            eff_bus_dir = args.bus_dir if args.bus_dir is not None else (Path.home() / ".agentteams" / "bus")
+            res = list_inbox(args.dir, team=args.team, include_terminal=args.include_terminal, bus_dir=eff_bus_dir, active_only=args.active_only, agent=args.agent)
         elif args.command == "status":
             res = handoff_status(args.path)
         elif args.command == "archive":
@@ -834,6 +835,16 @@ def main(argv: list[str] | None = None) -> int:
             if not team_id:
                 res = {"team": None, "count": 0, "items": [], "notice": advisory or ""}
             else:
+                if os.environ.get("ANTIGRAVITY_LS_ADDRESS") or os.environ.get("ANTIGRAVITY_CONVERSATION_ID") or os.environ.get("ANTIGRAVITY_PROJECT_ID"):
+                    from agentteams import _coord_runtime, coord_agy_hook
+
+                    eff_bus = (args.bus_dir or (Path.home() / ".agentteams" / "bus")).expanduser()
+                    eff_ws = (args.workspace or Path.cwd()).resolve()
+                    try:
+                        coord_agy_hook.register_active_session(eff_bus, team=team_id, workspace_root=eff_ws)
+                        _coord_runtime.upsert_verified_team_project(eff_bus, team=team_id, workspace_root=eff_ws)
+                    except (OSError, ValueError) as exc:
+                        logging.getLogger(__name__).debug("hook-check active-session refresh skipped: %s", exc)
                 res = hook_check(args.dir, team=team_id, bus_dir=args.bus_dir, workspace_root=args.workspace, agent=args.agent, provider=args.provider, record_seen=True)
             if args.as_json or args.output_format == "json":
                 print(json.dumps(res, indent=2, ensure_ascii=False))

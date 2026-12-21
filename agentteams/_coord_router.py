@@ -36,6 +36,7 @@ VALID_HANDOFF_MODES: tuple[str, ...] = (
 __all__ = [
     "DEFAULT_ACTIVE_HEARTBEAT_SECONDS",
     "VALID_HANDOFF_MODES",
+    "query_conversation_run_state",
     "rank_conversation_candidates",
     "resolve_receiver_policy",
     "verify_gate1_crypto_auth",
@@ -200,6 +201,34 @@ def verify_gate1_crypto_auth(
     }
 
 
+def query_conversation_run_state(
+    conversation_id: str,
+    *,
+    ls_address: str,
+    csrf_token: str = "",
+    http_post: Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
+) -> tuple[int, str]:
+    """Query Antigravity ``ConversationService/GetConversation`` and return ``(http_status, run_state)``."""
+    cid = conversation_id.strip()
+    if not cid or not ls_address or http_post is None:
+        return 0, ""
+    headers = {"Content-Type": "application/json", "Connect-Protocol-Version": "1"}
+    if csrf_token:
+        headers["x-antigravity-csrf-token"] = csrf_token
+    url = f"http://{ls_address}/product.v1.ConversationService/GetConversation"
+    try:
+        status, resp = http_post(url, headers, {"conversationId": cid})
+    except (OSError, ValueError, RuntimeError) as exc:
+        _LOG.debug("GetConversation failed for conversation=%s: %s", cid, exc)
+        return 0, ""
+    code = int(status)
+    if not (200 <= code < 300) or not isinstance(resp, dict):
+        return code, ""
+    conv = resp.get("conversation") if isinstance(resp.get("conversation"), dict) else resp
+    state = conv.get("state") if isinstance(conv.get("state"), dict) else {}
+    return code, str(state.get("runState") or "").strip()
+
+
 def rank_conversation_candidates(
     bus_dir: Path,
     team: str,
@@ -212,13 +241,16 @@ def rank_conversation_candidates(
     heartbeat_seconds: float = DEFAULT_ACTIVE_HEARTBEAT_SECONDS,
     http_post: Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
     now: float | None = None,
+    msg_id: str = "",
+    arrival_ts: float | None = None,
+    endpoints: list[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
-    """Deterministically rank existing conversations for *team* (D1 + D2 candidate scoring).
+    """Deterministically rank existing conversations for *team* (D1 + D2 candidate scoring + G5 idle-thread check).
 
     Returns a dict with ``score`` (1, 2, or 3), ``action``, and ``conversation_id``:
     - Score 1 (``routed-to-active-listener``): fresh ``active-threads.json`` heartbeat or running thread owner.
     - Score 2 (``defer-busy-orchestrator``): active running conversation in *project_id* matching *to_agent*.
-    - Score 3 (``proceed-to-receiver``): no active/suited conversation exists; proceed to Mode 2 Receiver.
+    - Score 3 (``proceed-to-receiver`` / ``continue-idle-thread``): no running owner; proceed to Receiver/Handoff.
     """
     current_ts = time.time() if now is None else float(now)
     clean_thread = correlation_id.strip()
@@ -229,10 +261,50 @@ def rank_conversation_candidates(
             bus_dir, team=team, thread_key=clean_thread, stale_after_seconds=heartbeat_seconds, now=current_ts
         )
         if active is not None:
+            cid = str(active.get("conversation_id") or "").strip()
+            last_hb = float(active.get("last_heartbeat") or 0.0)
+            init_mid = str(active.get("initial_msg_id") or "").strip()
+            clean_mid = msg_id.strip()
+            is_newer_msg = bool(
+                clean_mid and clean_mid != init_mid and arrival_ts is not None and float(arrival_ts) > last_hb
+            )
+            if is_newer_msg and cid and http_post is not None:
+                ordered_eps: list[tuple[str, str]] = []
+                if ls_address:
+                    ordered_eps.append((ls_address, csrf_token))
+                for ep_ls, ep_csrf in (endpoints or []):
+                    if ep_ls and ep_ls != ls_address:
+                        ordered_eps.append((ep_ls, ep_csrf))
+                status_code, run_state = 0, ""
+                for ep_ls, ep_csrf in ordered_eps:
+                    status_code, run_state = query_conversation_run_state(
+                        cid, ls_address=ep_ls, csrf_token=ep_csrf, http_post=http_post
+                    )
+                    if status_code != 0:
+                        break
+                if run_state in ("RUN_STATE_RUNNING", "RUN_STATE_CANCELLING"):
+                    return {
+                        "score": 1,
+                        "action": "routed-to-active-listener",
+                        "conversation_id": cid,
+                        "thread_key": clean_thread,
+                        "run_state": run_state,
+                        "reason": f"agent is actively running ({run_state})",
+                    }
+                if run_state == "RUN_STATE_IDLE" or status_code == 404:
+                    return {
+                        "score": 3,
+                        "action": "continue-idle-thread",
+                        "conversation_id": cid,
+                        "thread_key": clean_thread,
+                        "prior_run_state": "NOT_FOUND" if status_code == 404 else run_state,
+                        "allow_thread_continuation": True,
+                        "reason": f"prior thread conversation {cid} is {'not found (404)' if status_code == 404 else run_state}; newer message {clean_mid} arrived",
+                    }
             return {
                 "score": 1,
                 "action": "routed-to-active-listener",
-                "conversation_id": str(active.get("conversation_id") or ""),
+                "conversation_id": cid,
                 "thread_key": clean_thread,
                 "reason": "active-threads.json fresh heartbeat for correlation_id",
             }

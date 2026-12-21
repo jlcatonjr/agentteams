@@ -1,0 +1,6 @@
+step,agent,action,inputs,outputs,status,notes
+1,orchestrator,Claim thread messages register thread and branch from dev,bus messages;dev branch,fix/g3b-project-id-guard branch;active-threads.json,done,Claimed 3 messages and registered 0d50d8b6-4fe8-4c18-9db9-11de2eb6a0d1
+2,primary-producer,Implement CWD containment and unique project_id guard in upsert_verified_team_project,agentteams/_coord_runtime.py,agentteams/_coord_runtime.py,done,Refuse outside teams.json[team] CWD and duplicate project_id
+3,primary-producer,Implement duplicate project_id fail-closed guard in _lookup_verified_project_id,agentteams/_coord_receiver.py,agentteams/_coord_receiver.py,done,Return empty string when two teams share same project_id
+4,primary-producer,Add unit tests for all 3 G3b invariants and run tests + local-ci,tests/test_coord_v175_g1_g4.py,tests/test_coord_v175_g1_g4.py,done,7/7 G1-G5/G3b tests and 528/528 coord tests passed; running --local-ci next
+5,orchestrator,Commit on feature branch ack messages and reply on bus,fix/g3b-project-id-guard;bus thread,commit SHA;bus reply,done,Committed on fix/g3b-project-id-guard; acked messages and replied on bus for live operator merge/tag approval

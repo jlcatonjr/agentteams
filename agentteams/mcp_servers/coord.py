@@ -867,10 +867,15 @@ def serve_stdio(
     effective_root = root if root is not None else Path.cwd()
 
     def _sync_runtime(*, force: bool = False) -> None:
-        from agentteams import _coord_runtime
+        from agentteams import _coord_runtime, coord_agy_hook
+        bdir = cfg.bus_dir or (Path.home() / ".agentteams" / "bus")
         try:
             fn = _coord_runtime.publish_agy_runtime if force else _coord_runtime.maybe_refresh_agy_runtime
-            fn(cfg.bus_dir or (Path.home() / ".agentteams" / "bus"), source="mcp-coord")
+            fn(bdir, source="mcp-coord")
+            if cfg.pinned_team and (os.environ.get("ANTIGRAVITY_LS_ADDRESS") or os.environ.get("ANTIGRAVITY_CONVERSATION_ID")):
+                coord_agy_hook.register_active_session(bdir, team=cfg.pinned_team, workspace_root=effective_root)
+            if cfg.pinned_team and os.environ.get("ANTIGRAVITY_PROJECT_ID"):
+                _coord_runtime.upsert_verified_team_project(bdir, team=cfg.pinned_team, workspace_root=effective_root)
         except (OSError, ValueError) as exc:
             _log_server_error(cfg.bus_dir, f"agy runtime publish skipped: {exc}")
     def _handler(tool_name: str, args: dict[str, Any], _root: Path) -> Any:

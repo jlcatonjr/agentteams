@@ -1549,6 +1549,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help="With --enable-coord: backfill explicit team_id into repo briefs when missing.",
     )
     parser.add_argument(
+        "--no-antigravity",
+        action="store_true",
+        dest="no_antigravity",
+        default=False,
+        help="With --enable-coord: do not auto-create .agents/mcp_config.json on Antigravity hosts.",
+    )
+    parser.add_argument(
         "--coord-status",
         action="store_true",
         dest="coord_status",

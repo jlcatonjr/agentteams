@@ -1228,7 +1228,7 @@ Search for newly disclosed AI-adversary techniques and write candidate strings �
 triage only** — to `references/redteam-freshness-candidates.md`.
 
 **Operator command, not part of the standing audit or any cycle phase.** Requires
-`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.4"` (never from PyPI); without it, exits `2` with a clear message. Uses
+`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.5"` (never from PyPI); without it, exits `2` with a clear message. Uses
 `agentteams.research.search` (a small, fixed, declared query set — never open-ended) but not
 `agentteams.research.verify`'s automated corroboration, which needs a caller-supplied LLM chat
 function this command has no plumbing for. Results are raw search output, never claimed as
@@ -2804,6 +2804,10 @@ Path to a `0o600` `O_NOFOLLOW` `teams.json` file mapping `team_id` to canonical 
 ### `--backfill-team-id`
 
 With `--enable-coord`: backfill an explicit `"team_id"` into the repository's brief descriptor when missing (never inferred from `.git/config`).
+
+### `--no-antigravity`
+
+With `--enable-coord`: suppress automatic creation of `.agents/mcp_config.json` on Antigravity hosts (when `~/.gemini/antigravity` or `~/.gemini/config` exists).
 
 ### `--coord-status`
 
