@@ -396,13 +396,40 @@
       "detail": "Launch the Goose bridge orchestrator recipe in its own terminal."
     },
     {
+      "label": "script: build_docs_site",
+      "type": "shell",
+      "command": "bash scripts/build_docs_site.sh",
+      "group": {
+        "kind": "build",
+        "isDefault": false
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      },
+      "problemMatcher": [],
+      "detail": "AGENTTEAMS"
+    },
+    {
       "label": "script: check-durable-tmp-refs",
       "type": "shell",
       "command": "bash scripts/check-durable-tmp-refs.sh",
       "group": {
         "kind": "test",
-        "isDefault": true
+        "isDefault": false
       },
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      },
+      "problemMatcher": [],
+      "detail": "AGENTTEAMS"
+    },
+    {
+      "label": "script: ci-bwrap-setup",
+      "type": "shell",
+      "command": "bash scripts/ci-bwrap-setup.sh",
+      "group": "none",
       "presentation": {
         "reveal": "always",
         "panel": "shared"
@@ -415,6 +442,21 @@
       "type": "shell",
       "command": "bash scripts/goose-proxy-watchdog.sh",
       "group": "none",
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      },
+      "problemMatcher": [],
+      "detail": "AGENTTEAMS"
+    },
+    {
+      "label": "script: install-sandbox-deps",
+      "type": "shell",
+      "command": "bash scripts/install-sandbox-deps.sh",
+      "group": {
+        "kind": "build",
+        "isDefault": false
+      },
       "presentation": {
         "reveal": "always",
         "panel": "shared"
@@ -474,6 +516,54 @@
       "label": "script: run_redteam_audit",
       "type": "shell",
       "command": "bash scripts/run_redteam_audit.sh",
+      "group": "none",
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      },
+      "problemMatcher": [],
+      "detail": "AGENTTEAMS"
+    },
+    {
+      "label": "script: setup-dev-venv",
+      "type": "shell",
+      "command": "bash scripts/setup-dev-venv.sh",
+      "group": "none",
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      },
+      "problemMatcher": [],
+      "detail": "AGENTTEAMS"
+    },
+    {
+      "label": "script: validate-coord-protocol-v2",
+      "type": "shell",
+      "command": "bash scripts/validate-coord-protocol-v2.sh",
+      "group": "none",
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      },
+      "problemMatcher": [],
+      "detail": "AGENTTEAMS"
+    },
+    {
+      "label": "script: vulnscan-acceptance",
+      "type": "shell",
+      "command": "bash scripts/vulnscan-acceptance.sh",
+      "group": "none",
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      },
+      "problemMatcher": [],
+      "detail": "AGENTTEAMS"
+    },
+    {
+      "label": "script: vulnscan-gateway-probe",
+      "type": "shell",
+      "command": "bash scripts/vulnscan-gateway-probe.sh",
       "group": "none",
       "presentation": {
         "reveal": "always",
@@ -639,6 +729,19 @@
       "detail": "AGENTTEAMS"
     },
     {
+      "label": "Goose: Devops Bloat",
+      "type": "shell",
+      "command": "zsh -c '. ~/.config/goose/goose-backend.sh && goose-or run --recipe .goose/recipes/devops-bloat.yaml'",
+      "group": "none",
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "focus": true
+      },
+      "problemMatcher": [],
+      "detail": "AGENTTEAMS"
+    },
+    {
       "label": "Goose: Format Converter",
       "type": "shell",
       "command": "zsh -c '. ~/.config/goose/goose-backend.sh && goose-or run --recipe .goose/recipes/format-converter.yaml'",
@@ -668,6 +771,19 @@
       "label": "Goose: Git Operations",
       "type": "shell",
       "command": "zsh -c '. ~/.config/goose/goose-backend.sh && goose-or run --recipe .goose/recipes/git-operations.yaml'",
+      "group": "none",
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "focus": true
+      },
+      "problemMatcher": [],
+      "detail": "AGENTTEAMS"
+    },
+    {
+      "label": "Goose: Injection Test Designer",
+      "type": "shell",
+      "command": "zsh -c '. ~/.config/goose/goose-backend.sh && goose-or run --recipe .goose/recipes/injection-test-designer.yaml'",
       "group": "none",
       "presentation": {
         "reveal": "always",
@@ -925,6 +1041,19 @@
       "detail": "AGENTTEAMS"
     },
     {
+      "label": "Goose: Visual Designer",
+      "type": "shell",
+      "command": "zsh -c '. ~/.config/goose/goose-backend.sh && goose-or run --recipe .goose/recipes/visual-designer.yaml'",
+      "group": "none",
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "focus": true
+      },
+      "problemMatcher": [],
+      "detail": "AGENTTEAMS"
+    },
+    {
       "label": "Goose: Work Summarizer",
       "type": "shell",
       "command": "zsh -c '. ~/.config/goose/goose-backend.sh && goose-or run --recipe .goose/recipes/work-summarizer.yaml'",
@@ -962,9 +1091,21 @@
       "detail": "AGENTTEAMS"
     },
     {
-      "label": "agentteams: fleet update (all)",
+      "label": "agentteams: fleet preview (all, dry-run)",
       "type": "shell",
-      "command": "agentteams --fleet . --fleet-frameworks all --update --merge",
+      "command": "agentteams --fleet . --fleet-frameworks all --update --merge --dry-run",
+      "group": "none",
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      },
+      "problemMatcher": [],
+      "detail": "AGENTTEAMS"
+    },
+    {
+      "label": "agentteams: knowledge refresh",
+      "type": "shell",
+      "command": "agentteams --knowledge-refresh",
       "group": "none",
       "presentation": {
         "reveal": "always",

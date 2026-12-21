@@ -2908,3 +2908,7 @@ With `--local-ci`: also execute the configured unprivileged `linux_container` le
 ### `--require-linux-container`
 
 With `--local-ci`: require the unprivileged `linux_container` leg to execute and pass (fails closed if `linux_container` is not configured or Docker is unavailable).
+
+### `--check-docs-sync`
+
+Standalone read-only gate verifying `docs_src/explorer-features.json` against the HTML explorer entry and public modules, index freshness (`build_landing_index.py --check` / `build_api_site.py --check`), API-reference parity (`check_api_doc_parity.py --check`), and public-site exposure patterns under `--project` (default `.`). Exits `1` on any drift or unregistered subsystem.

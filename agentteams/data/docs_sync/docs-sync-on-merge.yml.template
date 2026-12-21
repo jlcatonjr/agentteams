@@ -1,0 +1,66 @@
+# Reusable P2 Post-Merge & Post-Release Explorer Docs Sync Workflow Template
+# Placeholders: {INDEX_BUILD_CMD}, {SYNC_PATHS}
+name: Explorer & API Docs Sync on Merge
+
+on:
+  push:
+    branches:
+      - main
+  release:
+    types: [published]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: docs-sync-on-merge
+  cancel-in-progress: false
+
+jobs:
+  docs-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.11"
+      - run: {INDEX_BUILD_CMD}
+      - id: diff
+        run: |
+          if [[ -n "$(git status --porcelain -- {SYNC_PATHS})" ]]; then
+            echo "has_diffs=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_diffs=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.diff.outputs.has_diffs == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "chore/docs-explorer-sync"
+          git add -- {SYNC_PATHS} 2>/dev/null || true
+          git diff --cached --quiet || {
+            git commit -m "chore(docs): sync Obsidian explorer index and API assets"
+            git push --force-with-lease origin "chore/docs-explorer-sync"
+            gh pr list --state open --base main --head "chore/docs-explorer-sync" --json number --jq '.[0].number // empty' | grep -q . || \
+              gh pr create --base main --head "chore/docs-explorer-sync" --title "chore(docs): sync Obsidian explorer index & API assets" --body "Automated post-merge/release explorer sync (P2)."
+          }
+      - id: feature_sync
+        run: |
+          set +e
+          python scripts/check_explorer_feature_sync.py --check --json > feature-sync.json
+          echo "exit_code=$?" >> "$GITHUB_OUTPUT"
+      - if: steps.feature_sync.outputs.exit_code != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create "docs-feature-sync" --color "f59e0b" --force || true
+          gh issue list --state open --label "docs-feature-sync" --json number --jq '.[0].number // empty' | grep -q . || \
+            gh issue create --title "docs-feature-sync: unregistered module or explorer tab drift" --label "docs-feature-sync" --body-file feature-sync.json
