@@ -1,0 +1,8 @@
+{
+  "patch_id": "1705fbcad38e236ac17df156fe3e393f55ce7d27",
+  "commit": "69a591895d0dc2942d4c07cffa0ea8e12ddb2276",
+  "subject": "feat(docs): add Message Bus landing tab and P1-P3 Explorer/API doc sync",
+  "impact": "3 modules added, 10 symbols added, 5 cli added, 4 structural added",
+  "note": "Reviewed explorer_sync, cli/docs_sync_switch (--check-docs-sync), and check_explorer_feature_sync.py: explorer_sync API documented in docs_src/api-reference/explorer-sync.md; --check-docs-sync documented in docs_src/cli-reference.md and agentteams.1.",
+  "recorded_at": "2026-12-21T18:29:33Z"
+}
