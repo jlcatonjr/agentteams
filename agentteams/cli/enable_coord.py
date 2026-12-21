@@ -118,9 +118,9 @@ def _merge_claude_settings_hooks(
     if not isinstance(hooks, dict):
         raise ValueError(f"{settings_path} 'hooks' must be a JSON object")
 
-    py = "python3"
+    py = sys.executable
     guard = watermark_guard(team_id, f"${{CLAUDE_PROJECT_DIR}}/{_guard_coord_rel(repo_root)}")
-    cmd = guard + f'{py} -m agentteams.coord hook-check --team {team_id} --workspace "${{CLAUDE_PROJECT_DIR}}"'
+    cmd = guard + f'"{py}" -m agentteams.coord hook-check --team {team_id} --workspace "${{CLAUDE_PROJECT_DIR}}"'
     entry = {"matcher": "*", "hooks": [{"type": "command", "command": cmd, "timeout": 10}]}
 
     changed = False
@@ -172,9 +172,9 @@ def _merge_copilot_hooks(
     hook_path = repo_root / ".github" / "hooks" / "agentteams-coord.json"
     if hook_path.is_symlink():
         raise ValueError(f"refusing symlink: {hook_path}")
-    py = "python3"
+    py = sys.executable
     cmd = watermark_guard(team_id, _guard_coord_rel(repo_root)) + (
-        f'{py} -m agentteams.coord hook-check --team {team_id} --workspace .'
+        f'"{py}" -m agentteams.coord hook-check --team {team_id} --workspace .'
     )
     payload = {
         "version": 1,
