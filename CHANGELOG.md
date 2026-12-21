@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.4] - 2026-12-20
+
+### Added (D1–D3C Safe Cross-Repository Reception, Valid-Agent Routing, 6-Gate Handoff & Framework-Agnostic Mode 2B)
+
+- **D1/D2 Candidate Router & Gate 1 Crypto Pre-Filter (`agentteams/_coord_router.py`):** Added `rank_conversation_candidates()` (`active-threads.json` fresh-heartbeat dedup + `projectId`-filtered `ListConversations` ranking), unconditionally fail-closed `verify_gate1_crypto_auth()` (canonical `teams.json` peer + verified `ML-DSA-87` signature or verified signed directive), and D3C `resolve_receiver_policy()` (dual-option `mode2b_sandboxed_branch_worker` default + `operator_gated_gui_handoff`, C-3 non-widening relative to host daemon policy, independent `false`/`false` passive Mode 1 kill switches, and automatic `write_policy == "orchestrator-only"` refusal of direct Mode 2B writes).
+- **D2 Sandboxed Receiver & D3 6-Gate `operator-gated-handoff` (`agentteams/_coord_receiver.py`):** Added zero-file-read non-directive Receiver argv (`--tools ""`), strict Receiver JSON schema validation, 6 deterministic fail-closed supervisor gates (`evaluate_d3_gates()` including `team-projects.json` `projectId` anchoring, target-runtime confinement audit refusing global `--multi-team` in `~/.gemini/config/mcp_config.json`, regex-validated C-4-static prompt, atomic `handoff_pending` lease transfer with 120s TTL, and per-sender rate + `lineage_depth` loop caps), and `execute_operator_gated_handoff()`.
+- **D3B Framework-Agnostic Mode 2B Worker (`agentteams/_coord_mode2b.py`):** Added OS-kernel-confined (`_sandbox_profiles` Seatbelt / `bwrap`) feature-branch worktree runner across all allowlisted providers (`auto`, `claude`, `codex`, `goose`, `grok`, `copilot`, `wasm`) with total OS deny on keys/bus/siblings/trust roots and post-run `verify_mode2b_trust_root_diff()`.
+- **Daemon CLI, Launchd Plist & Brief Schema (`coord_daemon.py`, `_coord_runtime.py`, `project-description.schema.json`):** Added `--receiver-mode {off,readonly-only,operator-gated-handoff}`, `--receiver-grace-seconds`, `--worker-provider`, and `coordination_protocol.receiver` schema properties.
+
 ## [1.7.3] - 2026-12-20
 
 ### Fixed (Surface-Aware Management Directive Roster & Ledger Resolution)
