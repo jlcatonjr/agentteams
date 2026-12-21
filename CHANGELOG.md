@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.6] - 2026-12-21
+
+### Fixed (Immutable Release Tag Superseding Mis-Pointed `v1.7.5`)
+
+- **Immutable release tag for `1.7.5` changes:** Tag `v1.7.5` was accidentally cut on `c91554f0` (`v1.7.4`) prior to PR #848 merging, and repository tag-protection rules (`GH013`) properly enforce tag immutability. `v1.7.6` is the immutable SSH-signed release tag shipping all F1–F3, live-soak A–C, G1–G5, and G3b changes listed under `1.7.5` below.
+
 ## [1.7.5] - 2026-12-21
 
 ### Added & Fixed (Safe Cross-Repository Auto-Reception Wiring, Full-Automation Fixes & G3b Project-ID Guard — F1–F3, A–C, G1–G5, G3b)
