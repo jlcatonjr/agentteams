@@ -14,6 +14,7 @@ from agentteams import (
     _coord_receiver,
     _coord_router,
     _coord_runtime,
+    _coord_worker_sandbox,
 )
 
 
@@ -150,9 +151,10 @@ def sweep_d2_d3_receiver(
         }
 
     # D3C: Resolve dual-option policy (C-3 non-widening + write_policy == "orchestrator-only" guard).
+    # H4: Option 1 (mode2b_sandboxed_branch_worker) is always the host default; GUI handoff is opt-in only.
     host_gui_handoff = receiver_mode == "operator-gated-handoff"
     host_mode2b = receiver_mode in ("readonly-only", "operator-gated-handoff")
-    host_default = "operator_gated_gui_handoff" if host_gui_handoff else "mode2b_sandboxed_branch_worker"
+    host_default = "mode2b_sandboxed_branch_worker"
     policy = _coord_router.resolve_receiver_policy(
         workspace_root,
         host_mode2b=host_mode2b,
@@ -166,19 +168,23 @@ def sweep_d2_d3_receiver(
             "policy": policy,
         }
 
-    # Option 1 (Mode 2B): OS-sandboxed feature-branch worker.
-    if policy["selected_mode"] == "mode2b_sandboxed_branch_worker" and policy["mode2b_sandboxed_branch_worker"]:
+    explicit_gui = bool(policy.get("explicit_gui_opt_in"))
+
+    # Option 1 (Mode 2B): OS-sandboxed headless worker (writable branch for directives,
+    # read-only/proposal for orchestrator-only repos or non-directive ML-DSA-87 messages).
+    if not explicit_gui and (policy["mode2b_sandboxed_branch_worker"] or policy["orchestrator_only_guarded"]):
         m2b = _coord_mode2b.check_mode2b_eligibility(
             workspace_root, envelope, team_roots=team_roots,
             host_mode2b=host_mode2b, host_gui_handoff=host_gui_handoff,
             keyring_dir=keyring_dir,
         )
-        if m2b["eligible"]:
+        if policy["mode2b_sandboxed_branch_worker"] and m2b["eligible"]:
             try:
                 prompt = _coord_receiver.build_handoff_static_prompt(
                     msg_id=msg_id, sender=str(envelope.get("from") or ""), team=team,
                     correlation_id=corr_id, to_agent=receiver_out["target_agent"],
                     task_category=receiver_out["task_category"],
+                    execution_mode="feature-branch",
                 )
             except ValueError as exc:
                 return {
@@ -215,27 +221,69 @@ def sweep_d2_d3_receiver(
                     keyring_dir=Path(keyring_dir) if keyring_dir is not None else None,
                 )
                 popen_fn = mode2b_popen or subprocess.Popen
-                proc = popen_fn(sandbox_argv, cwd=str(wt_dir), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                popen_kw: dict[str, Any] = {"cwd": str(wt_dir), "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+                if mode2b_popen is None:
+                    popen_kw["env"] = _coord_worker_sandbox.scrub_worker_env(tmp_dir=tmp_dir)
+                proc = popen_fn(sandbox_argv, **popen_kw)
                 return {
                     "team": team, "action": "mode2b-spawned", "decision": "mode2b_spawned",
                     "spawned": True, "pid": getattr(proc, "pid", None), "provider": prov_name,
                     "worktree": str(wt_dir), "message_id": msg_id, "policy": policy,
                 }
-            if not policy["operator_gated_gui_handoff"]:
-                return {
-                    "team": team, "action": "skipped_policy", "decision": "skipped_policy",
-                    "message_id": msg_id, "reason": f"mode2b provider {worker_provider!r} unavailable",
-                    "policy": policy,
-                }
-        elif not policy["operator_gated_gui_handoff"]:
             return {
                 "team": team, "action": "skipped_policy", "decision": "skipped_policy",
-                "message_id": msg_id, "reason": m2b.get("reason", "mode2b ineligible"),
+                "message_id": msg_id, "reason": f"mode2b provider {worker_provider!r} unavailable",
                 "policy": policy,
             }
 
-    # Option 2 (operator-gated-handoff): 6 deterministic supervisor gates + ConversationService spawn.
-    if receiver_mode == "operator-gated-handoff" and policy["operator_gated_gui_handoff"]:
+        # Headless read-only/proposal mode (orchestrator-only repos or non-directive ML-DSA-87 messages).
+        try:
+            ro_prompt = _coord_receiver.build_handoff_static_prompt(
+                msg_id=msg_id, sender=str(envelope.get("from") or ""), team=team,
+                correlation_id=corr_id, to_agent=receiver_out["target_agent"],
+                task_category=receiver_out["task_category"],
+                execution_mode="readonly-proposal",
+            )
+        except ValueError as exc:
+            return {
+                "team": team, "action": "receiver-gate-failed", "decision": "gate_failed",
+                "gate": 5, "message_id": msg_id, "reason": str(exc), "policy": policy,
+            }
+        ro_resolved = _coord_mode2b.resolve_mode2b_readonly_provider(worker_provider, prompt=ro_prompt)
+        if ro_resolved is None:
+            return {
+                "team": team, "action": "skipped_policy", "decision": "skipped_policy",
+                "message_id": msg_id,
+                "reason": m2b.get("reason") or f"mode2b readonly provider {worker_provider!r} unavailable",
+                "policy": policy,
+            }
+        ro_prov, ro_inner_argv = ro_resolved
+        if dry_run:
+            return {
+                "team": team, "action": "mode2b-readonly-dry-run", "decision": "mode2b_spawned",
+                "spawned": False, "dry_run": True, "readonly": True, "provider": ro_prov,
+                "message_id": msg_id, "policy": policy,
+            }
+        safe_id = re.sub(r"[^A-Za-z0-9._-]+", "-", msg_id)[:64] or "msg"
+        tmp_dir = Path(tempfile.mkdtemp(prefix=f"coord-m2b-ro-{safe_id}-"))
+        ro_sandbox_argv = _coord_worker_sandbox.build_worker_sandbox_argv(
+            ro_inner_argv, workspace_root=workspace_root, tmp_dir=tmp_dir,
+            bus_dir=bus_dir, keyring_dir=Path(keyring_dir) if keyring_dir is not None else None,
+            deny_network=True,
+        )
+        popen_fn = mode2b_popen or subprocess.Popen
+        popen_kw = {"cwd": str(workspace_root), "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+        if mode2b_popen is None:
+            popen_kw["env"] = _coord_worker_sandbox.scrub_worker_env(tmp_dir=tmp_dir)
+        proc = popen_fn(ro_sandbox_argv, **popen_kw)
+        return {
+            "team": team, "action": "mode2b-readonly-spawned", "decision": "mode2b_spawned",
+            "spawned": True, "readonly": True, "pid": getattr(proc, "pid", None),
+            "provider": ro_prov, "message_id": msg_id, "policy": policy,
+        }
+
+    # Option 2 (operator-gated-handoff): explicit opt-in fallback only (6 gates + ConversationService spawn).
+    if explicit_gui and receiver_mode == "operator-gated-handoff" and policy["operator_gated_gui_handoff"]:
         gate_res = _coord_receiver.evaluate_d3_gates(
             bus_dir, team=team, workspace_root=workspace_root, envelope=envelope,
             receiver_output=receiver_out, team_roots=team_roots, receiver_mode=receiver_mode,

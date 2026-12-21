@@ -996,9 +996,9 @@
         },
         "default_handoff_mode": {
           "type": "string",
-          "enum": ["operator_gated_gui_handoff", "mode2b_sandboxed_branch_worker"],
-          "default": "operator_gated_gui_handoff",
-          "description": "Preferred handoff mode when both options are enabled (default 'operator_gated_gui_handoff')."
+          "enum": ["mode2b_sandboxed_branch_worker", "operator_gated_gui_handoff"],
+          "default": "mode2b_sandboxed_branch_worker",
+          "description": "Preferred handoff mode when both options are enabled (default 'mode2b_sandboxed_branch_worker', headless OS-sandboxed worker; 'operator_gated_gui_handoff' is opt-in fallback)."
         },
         "encryption_mode": {
           "type": "string",

@@ -44,17 +44,31 @@ def _setup_repo(
     write_policy: str | None = None,
     authorized_managers: list[str] | None = None,
     agents_dir: bool = True,
+    brief_extra: dict[str, Any] | None = None,
 ) -> tuple[Path, Path]:
     repo = tmp_path / "repos" / name
     repo.mkdir(parents=True, exist_ok=True)
     if agents_dir:
         (repo / ".agents").mkdir(parents=True, exist_ok=True)
         (repo / ".agents" / "mcp_config.json").write_text(
-            json.dumps({"mcpServers": {"agentteams-coord": {"command": "agentteams", "args": ["--serve-mcp", "coord", "--project", "."]}}}),
+            json.dumps({
+                "mcpServers": {
+                    f"agentteams-coord-{name}": {
+                        "command": "agentteams",
+                        "args": ["--serve-mcp", "coord", "--project", "."],
+                        "env": {"AGENTTEAMS_COORD_TEAM": name},
+                    }
+                }
+            }),
             encoding="utf-8",
         )
-    if write_policy is not None:
-        (repo / "brief.json").write_text(json.dumps({"write_policy": write_policy}), encoding="utf-8")
+    if write_policy is not None or brief_extra:
+        brief: dict[str, Any] = {}
+        if write_policy is not None:
+            brief["write_policy"] = write_policy
+        if brief_extra:
+            brief.update(brief_extra)
+        (repo / "brief.json").write_text(json.dumps(brief), encoding="utf-8")
     if authorized_managers is not None:
         refs = repo / "references"
         refs.mkdir(parents=True, exist_ok=True)
@@ -149,7 +163,12 @@ def test_g2_coalesces_multiple_pending_messages_on_same_thread(tmp_path: Path, m
     monkeypatch.setenv(_coord_crypto.KEYRING_DIR_ENV, str(kdir))
 
     im_ws, _ = _setup_repo(tmp_path, "infrastructure-management")
-    ba_ws, global_cfg = _setup_repo(tmp_path, "baseagent", write_policy="orchestrator-only")
+    ba_ws, global_cfg = _setup_repo(
+        tmp_path,
+        "baseagent",
+        write_policy="orchestrator-only",
+        brief_extra={"coord_receiver": {"default_handoff_mode": "operator_gated_gui_handoff"}},
+    )
     team_roots = {"infrastructure-management": im_ws, "baseagent": ba_ws}
     tp_file = bus_dir.parent / _coord_receiver.TEAM_PROJECTS_FILENAME
     tp_file.write_text(json.dumps({"baseagent": {"project_id": "proj-ba-g2", "workspace_root": str(ba_ws)}}), encoding="utf-8")
@@ -390,7 +409,8 @@ def test_g4_rostered_manager_feature_branch_vs_non_rostered_and_orchestrator_onl
     )
     assert g_ba["allowed"] is True
     assert g_ba["execution_mode"] == "plan-only"
-    assert "STOP for live operator approval" in g_ba["prompt"]
+    assert "NEVER ask the user directly" in g_ba["prompt"]
+    assert "reply strictly over the message bus" in g_ba["prompt"]
 
     # 3. Non-rostered peer (baseagent -> agentteams): stays plan-only!
     g_peer = _coord_receiver.evaluate_d3_gates(
@@ -431,7 +451,12 @@ def test_g5_idle_thread_runstate_continuation_vs_running_and_same_msg(
     monkeypatch.setenv(_coord_crypto.KEYRING_DIR_ENV, str(kdir))
 
     im_ws, _ = _setup_repo(tmp_path, "infrastructure-management")
-    at_ws, global_cfg = _setup_repo(tmp_path, "agentteams", authorized_managers=["infrastructure-management"])
+    at_ws, global_cfg = _setup_repo(
+        tmp_path,
+        "agentteams",
+        authorized_managers=["infrastructure-management"],
+        brief_extra={"coord_receiver": {"default_handoff_mode": "operator_gated_gui_handoff"}},
+    )
     team_roots = {"infrastructure-management": im_ws, "agentteams": at_ws}
     tp_file = bus_dir.parent / _coord_receiver.TEAM_PROJECTS_FILENAME
     tp_file.write_text(json.dumps({"agentteams": {"project_id": "proj-at-g5", "workspace_root": str(at_ws)}}), encoding="utf-8")

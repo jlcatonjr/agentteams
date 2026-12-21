@@ -103,9 +103,17 @@ def resolve_receiver_policy(
         eff_mode2b = False
         orchestrator_only_guarded = True
 
-    pref = str(rec.get("default_handoff_mode") or host_default).strip()
+    raw_pref = str(rec.get("default_handoff_mode") or "").strip()
+    pref = raw_pref or host_default
     if pref not in VALID_HANDOFF_MODES:
         pref = host_default
+
+    explicit_gui_opt_in = bool(
+        eff_gui and (
+            raw_pref == "operator_gated_gui_handoff"
+            or (not repo_mode2b and repo_gui)
+        )
+    )
 
     if not eff_mode2b and not eff_gui:
         selected = "passive"
@@ -121,6 +129,7 @@ def resolve_receiver_policy(
         "operator_gated_gui_handoff": eff_gui,
         "default_handoff_mode": pref,
         "selected_mode": selected,
+        "explicit_gui_opt_in": explicit_gui_opt_in,
         "write_policy": write_policy,
         "orchestrator_only_guarded": orchestrator_only_guarded,
     }

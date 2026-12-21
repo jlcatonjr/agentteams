@@ -163,7 +163,7 @@ def _apply_quick_setup_defaults(brief: dict[str, Any], project_root: Path, *, no
             out["coord_receiver"] = {
                 "mode2b_sandboxed_branch_worker": True,
                 "operator_gated_gui_handoff": True,
-                "default_handoff_mode": "operator_gated_gui_handoff",
+                "default_handoff_mode": "mode2b_sandboxed_branch_worker",
                 "encryption_mode": "optional",
             }
     else:
