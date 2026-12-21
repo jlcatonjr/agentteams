@@ -1,0 +1,8 @@
+{
+  "patch_id": "7c7d61dfdb536e991ce7aa9f9cd512f72ab66b24",
+  "commit": "cceb045c3228b86ddcba8da00315c447dcc16eb2",
+  "subject": "feat(v1.7.7): H3 namespaced Antigravity MCP key & H4 Mode 2B default / bus-only contract",
+  "impact": "2 symbols added, 2 symbols changed, 1 schemas changed",
+  "note": "H3+H4 v1.7.7 addenda: antigravity_coord_server_key and resolve_mode2b_readonly_provider are additive; audit_runtime_confinement adds optional team kwarg (backwards-compatible); project-description.schema.json restores coord_receiver.default_handoff_mode default to mode2b_sandboxed_branch_worker; docs updated.",
+  "recorded_at": "2026-12-21T19:45:25Z"
+}
