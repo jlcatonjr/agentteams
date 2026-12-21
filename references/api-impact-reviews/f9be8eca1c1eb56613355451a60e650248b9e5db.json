@@ -1,0 +1,8 @@
+{
+  "patch_id": "f9be8eca1c1eb56613355451a60e650248b9e5db",
+  "commit": "75044dad68b4b251cfcae9445fe98becddf8923c",
+  "subject": "feat(v1.7.7): H1/H2 daemon reliability, default-on coord, feature catalog & guided onramp",
+  "impact": "4 modules added, 24 symbols added, 4 symbols removed, 4 symbols changed, 6 cli added, 1 schemas changed, 1 structural added",
+  "note": "WS1-WS5 v1.7.7: _coord_runtime re-exports launchd helpers from _coord_launchd for backwards compatibility; list_wakeup_endpoint_candidates/publish_agy_runtime/enable_coord_fleet additions are optional kwargs; CLI flags documented in cli-reference.md, agentteams.1, and api-cli-index.json.",
+  "recorded_at": "2026-12-21T19:29:27Z"
+}
