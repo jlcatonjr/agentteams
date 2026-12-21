@@ -30,6 +30,11 @@ import {
   evaluateCiCostModel,
   evaluateLocalCiGate,
   renderCiMatrixTableHtml,
+  BUS_NODES,
+  BUS_NODE_ORDER,
+  BUS_DOCK_SHORT,
+  BUS_SCENARIOS,
+  renderBusExplorerSvg,
 } from "./runtime.mjs";
 
 export function mountLanding({ defaultTheme = "dark" } = {}) {
@@ -55,6 +60,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
       syncThemeLabel();
       redrawTopology();
       redrawWasmExplorer();
+      redrawBusExplorer();
     });
   }
 
@@ -70,8 +76,8 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     timer: null,
   };
 
-  // 8-View Routing
-  const VIEWS = ["overview", "topology", "wasm", "labs", "ci", "governance", "api", "docs"];
+  // 9-View Routing
+  const VIEWS = ["overview", "topology", "wasm", "labs", "ci", "bus", "governance", "api", "docs"];
   function showView(v, pushHash = true) {
     if (!VIEWS.includes(v)) v = "overview";
     VIEWS.forEach((id) => {
@@ -90,8 +96,9 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
       renderInteropLab();
     }
     if (v === "ci") renderCiView();
+    if (v === "bus") redrawBusExplorer();
     if (pushHash) {
-      const nextHash = `#/${v}${v === "topology" ? "/" + sim.topoId : v === "wasm" ? "/" + wasmState.selectedId : ""}`;
+      const nextHash = `#/${v}${v === "topology" ? "/" + sim.topoId : v === "wasm" ? "/" + wasmState.selectedId : v === "bus" ? "/" + busState.selectedId : ""}`;
       if (location.hash !== nextHash) history.pushState(null, "", nextHash);
     }
     const h = $(`#view-${v} h1, #view-${v} h2`);
@@ -461,11 +468,11 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
 
   let suppressTipUntil = 0;
 
-  function showNodeTooltip(anchorEl, node) {
+  function showNodeTooltip(anchorEl, node, catalog = WASM_NODES) {
     if (Date.now() < suppressTipUntil) return;
     const tipEl = $("#gloss-tip");
     if (!tipEl || !node) return;
-    const relNames = node.relates.map((rid) => WASM_NODES[rid]?.label).filter(Boolean).join(" · ");
+    const relNames = node.relates.map((rid) => catalog[rid]?.label).filter(Boolean).join(" · ");
     tipEl.innerHTML = `<b>${esc(node.label)} [${esc(node.tag)}]</b>${esc(node.brief)}<div style="margin-top:0.35rem;font-size:0.76rem;color:var(--tip-accent);font-family:var(--mono);">Relates to → ${esc(relNames)}</div>`;
     tipEl.hidden = false;
     anchorEl.setAttribute("aria-describedby", "gloss-tip");
@@ -800,6 +807,15 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     { label: "Feature Lab: Section Fencing & Safe --update --merge", tag: "fencing", run: () => showView("labs") },
     { label: "Feature Lab: Multi-Framework CAI Interop Matrix", tag: "interop", run: () => showView("labs") },
     { label: "Local CI & Cloud Cost Minimization (Option A, Main-Only CI, Auto-Merge)", tag: "local-ci", run: () => showView("ci") },
+    { label: "Provider-Agnostic Message Bus (enc_version=3, R1–R4, D1–D3C)", tag: "bus", run: () => showView("bus") },
+    ...BUS_NODE_ORDER.map((id) => ({
+      label: `Message Bus: ${BUS_NODES[id].label}`,
+      tag: "bus",
+      run: () => {
+        busState.selectedId = id;
+        showView("bus");
+      },
+    })),
     { label: "Constitutional Gate & Decision-Log Sandbox", tag: "C-1..C-5", run: () => showView("governance") },
     { label: "CLI & Public API Browser", tag: "index", run: () => showView("api") },
     { label: "Book, Guides & ResearchTeam Ecosystem", tag: "docs", run: () => showView("docs") },
@@ -1128,12 +1144,203 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     el.addEventListener("change", renderCiGate);
   });
 
+  // --- Provider-Agnostic Message Bus Explorer ---
+  const busState = {
+    selectedId: "maildir_bus",
+    hoveredId: null,
+    depth: "overview",
+    scenarioId: "e2ee",
+  };
+
+  const busPillStrip = $("#b-pill-strip");
+  if (busPillStrip) {
+    BUS_NODE_ORDER.forEach((id) => {
+      const n = BUS_NODES[id];
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "dock-btn";
+      b.dataset.bPill = id;
+      b.title = n.label;
+      b.innerHTML = `<span class="rel-dot" aria-hidden="true"></span><span>${esc(BUS_DOCK_SHORT[id] || n.label)}</span>`;
+      b.addEventListener("click", () => {
+        suppressTipUntil = Date.now() + 250;
+        busState.hoveredId = null;
+        hideNodeTooltip(b);
+        busState.selectedId = id;
+        redrawBusExplorer();
+      });
+      b.addEventListener("mouseenter", () => showNodeTooltip(b, BUS_NODES[id], BUS_NODES));
+      b.addEventListener("focus", () => {
+        if (b.matches(":focus-visible")) showNodeTooltip(b, BUS_NODES[id], BUS_NODES);
+      });
+      b.addEventListener("mouseleave", () => hideNodeTooltip(b));
+      b.addEventListener("blur", () => hideNodeTooltip(b));
+      busPillStrip.appendChild(b);
+    });
+  }
+
+  function renderBusScenarios() {
+    const box = $("#b-scenarios");
+    if (!box) return;
+    box.innerHTML = Object.values(BUS_SCENARIOS)
+      .map(
+        (sc) =>
+          `<button type="button" class="btn sm${sc.id === busState.scenarioId ? " primary" : ""}" data-b-scen="${esc(sc.id)}" aria-pressed="${sc.id === busState.scenarioId}">${esc(sc.label)}</button>`
+      )
+      .join("");
+    box.querySelectorAll("[data-b-scen]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        busState.scenarioId = btn.dataset.bScen;
+        const sc = BUS_SCENARIOS[busState.scenarioId];
+        if (sc && sc.activeNodes.length) busState.selectedId = sc.activeNodes[0];
+        redrawBusExplorer();
+      });
+    });
+    const sc = BUS_SCENARIOS[busState.scenarioId];
+    const out = $("#b-scenario-out");
+    if (out && sc) {
+      out.className = "proof-out " + sc.cls;
+      out.innerHTML = `<strong>${esc(sc.verdict)}</strong> — ${esc(sc.summary)}<span class="log-py">CLI: ${esc(sc.cli)}</span>`;
+    }
+  }
+
+  function redrawBusExplorer() {
+    renderBusScenarios();
+    const slot = $("#b-svg-slot");
+    const sel = BUS_NODES[busState.selectedId] || BUS_NODES.maildir_bus;
+    const relSet = new Set(sel.relates || []);
+    if ($("#b-trail")) $("#b-trail").textContent = `YOU ARE HERE // ${sel.label.toUpperCase()}`;
+    if (slot) {
+      slot.innerHTML = renderBusExplorerSvg(busState.selectedId, busState.hoveredId, busState.scenarioId);
+      slot.querySelectorAll(".bus-node").forEach((g) => {
+        const nid = g.dataset.busNode;
+        const node = BUS_NODES[nid];
+        const select = () => {
+          suppressTipUntil = Date.now() + 250;
+          busState.selectedId = nid;
+          busState.hoveredId = null;
+          hideNodeTooltip(g);
+          redrawBusExplorer();
+        };
+        g.addEventListener("click", select);
+        g.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            select();
+          }
+        });
+        g.addEventListener("mouseenter", () => {
+          busState.hoveredId = nid;
+          showNodeTooltip(g, node, BUS_NODES);
+        });
+        g.addEventListener("focus", () => {
+          if (g.matches(":focus-visible")) {
+            busState.hoveredId = nid;
+            showNodeTooltip(g, node, BUS_NODES);
+          }
+        });
+        g.addEventListener("mouseleave", () => {
+          busState.hoveredId = null;
+          hideNodeTooltip(g);
+        });
+        g.addEventListener("blur", () => {
+          busState.hoveredId = null;
+          hideNodeTooltip(g);
+        });
+      });
+    }
+    if (busPillStrip) {
+      busPillStrip.querySelectorAll("[data-b-pill]").forEach((b) => {
+        const id = b.dataset.bPill;
+        const active = id === busState.selectedId;
+        const related = !active && relSet.has(id);
+        b.setAttribute("aria-pressed", String(active));
+        b.dataset.rel = String(related);
+      });
+    }
+    const insp = $("#b-inspector");
+    if (insp && sel) {
+      const depthText = sel.depths[busState.depth] || sel.depths.overview;
+      insp.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.4rem;">
+          <span class="meta-tag">${esc(sel.category)} // ${esc(sel.tag)}</span>
+          <span class="meta-tag">DEPTH: ${esc(busState.depth.toUpperCase())}</span>
+        </div>
+        <h3 style="margin:0 0 0.55rem;font-size:1.18rem;">${esc(sel.label)}</h3>
+        <p style="margin:0 0 0.85rem;color:var(--text-2);font-size:0.92rem;">${esc(depthText)}</p>
+        <div style="margin-bottom:0.85rem;">
+          <span class="meta-label" style="margin-bottom:0.35rem;">RELATED CONTROLS (HIGHLIGHTED IN DOCK ABOVE)</span>
+          <div style="display:flex;gap:0.35rem;flex-wrap:wrap;">
+            ${sel.relates
+              .map((rid) => {
+                const rn = BUS_NODES[rid];
+                return rn ? `<code>${esc(BUS_DOCK_SHORT[rid] || rn.label)}</code>` : "";
+              })
+              .join("")}
+          </div>
+        </div>
+        <div>
+          <span class="meta-tag" style="display:block;margin-bottom:0.35rem;">Open in this app</span>
+          <div class="action-group-app">
+            <button type="button" class="btn sm primary" id="b-jump-api">▶ Search API: ${esc(sel.apiQuery)}</button>
+            <button type="button" class="btn sm primary" id="b-jump-gov">▶ Test in Governance Sandbox</button>
+          </div>
+        </div>
+        <div class="action-group-docs">
+          <span class="docs-label">Read doc page</span>
+          <a class="doc-link" href="${esc(sel.docHref)}">Reference Doc ↗</a>
+        </div>
+      `;
+      $("#b-jump-api")?.addEventListener("click", () => jumpToApiQuery(sel.apiQuery));
+      $("#b-jump-gov")?.addEventListener("click", () => showView("governance"));
+    }
+    const tbl = $("#b-compare-table");
+    if (tbl && !tbl.dataset.built) {
+      tbl.dataset.built = "1";
+      tbl.innerHTML = `<div class="table-scroll">
+        <table class="series-table">
+          <thead>
+            <tr>
+              <th style="text-align:left;">Component</th>
+              <th style="text-align:left;">Layer / Role</th>
+              <th style="text-align:left;">Invariant / Control</th>
+              <th style="text-align:left;">Relates To</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${BUS_NODE_ORDER.map((id) => {
+              const n = BUS_NODES[id];
+              return `<tr>
+                <td style="text-align:left;"><strong>${esc(n.label)}</strong></td>
+                <td style="text-align:left;">${esc(n.category)}</td>
+                <td style="text-align:left;">${esc(n.brief)}</td>
+                <td style="text-align:left;">${esc(n.relates.map((r) => BUS_NODES[r]?.label).join(", "))}</td>
+              </tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>`;
+    }
+  }
+  $$("[data-b-depth]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      busState.depth = btn.dataset.bDepth;
+      $$("[data-b-depth]").forEach((b) => {
+        const on = b.dataset.bDepth === busState.depth;
+        b.setAttribute("aria-pressed", String(on));
+        b.classList.toggle("primary", on);
+      });
+      redrawBusExplorer();
+    });
+  });
+
   // Boot & Hash Deep-Link Hydration
   initTopology("software");
   setWasmMode("guided");
   renderFenceLab();
   renderInteropLab();
   renderCiView();
+  redrawBusExplorer();
   syncGateSummary();
   runGateCheck("read-audit");
 
@@ -1147,6 +1354,8 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
       initTopology(h.parts[1]);
     } else if (h.view === "wasm" && h.parts[1] && WASM_NODES[h.parts[1]]) {
       wasmState.selectedId = h.parts[1];
+    } else if (h.view === "bus" && h.parts[1] && BUS_NODES[h.parts[1]]) {
+      busState.selectedId = h.parts[1];
     }
     showView(h.view, false);
   }

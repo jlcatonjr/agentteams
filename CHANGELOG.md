@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Message Bus landing tab & Explorer/API doc sync — P1–P3)
+
+- **Message Bus landing tab & `--check-docs-sync` (`agentteams/explorer_sync.py`, `agentteams/cli/app.py`, `agentteams/cli/parser.py`, `docs_src/landing/`, `docs_src/api-reference/explorer-sync.md`):**
+  added the Message Bus tab to the interactive landing Explorer, added `explorer_sync` (`ExplorerSyncReport.as_dict`, `main`) and the `--check-docs-sync` CLI flag, refreshed `agentteams.1`, `docs_src/landing/api-cli-index.json`, and `references/architecture-graph.md`, and forward-merged `v1.7.6`.
+
 ### Fixed (coord dashboard CI counter & viewer: unified Local + GitHub Actions tracking)
 
 - **Unified Local + GitHub Actions CI counter and modal viewer** (`agentteams/_coord_dashboard_ci.py`, `agentteams/coord_dashboard.py`):

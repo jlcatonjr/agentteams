@@ -205,6 +205,9 @@ def _main_dispatch(
     if getattr(args, "sync_agent_docs", False):
         from agentteams.cli.agent_doc_sync_switch import run_agent_doc_sync_cli
         return run_agent_doc_sync_cli(args)
+    if getattr(args, "check_docs_sync", False):
+        from agentteams.cli.docs_sync_switch import run_docs_sync_cli
+        return run_docs_sync_cli(args)
     if (getattr(args, "knowledge_refresh", False) or getattr(args, "knowledge_session", None) is not None
             or getattr(args, "knowledge_hook_digest", False)):
         # standalone too: agent files and git only, no brief (--knowledge-session branches inside)

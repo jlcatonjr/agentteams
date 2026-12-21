@@ -23,10 +23,12 @@ def _validate_option_combinations(parser: argparse.ArgumentParser, args: argpars
     """Validate explicit incompatible option pairs and mode-specific constraints."""
     from agentteams.cli.agent_doc_sync_switch import validate_agent_doc_sync_args
     from agentteams.cli.branch_switch import validate_branch_args
+    from agentteams.cli.docs_sync_switch import validate_docs_sync_args
     from agentteams.cli.knowledge_switch import validate_knowledge_args
     from agentteams.cli.local_ci_switch import validate_local_ci_args
 
     validate_agent_doc_sync_args(parser, args)
+    validate_docs_sync_args(parser, args)
     validate_knowledge_args(parser, args)
     validate_branch_args(parser, args)
     validate_local_ci_args(parser, args)
