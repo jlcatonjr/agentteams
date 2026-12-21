@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.4] - 2026-12-20
+
 ### Added (D1–D3C Safe Cross-Repository Reception, Valid-Agent Routing, 6-Gate Handoff & Framework-Agnostic Mode 2B)
 
 - **D1/D2 Candidate Router & Gate 1 Crypto Pre-Filter (`agentteams/_coord_router.py`):** Added `rank_conversation_candidates()` (`active-threads.json` fresh-heartbeat dedup + `projectId`-filtered `ListConversations` ranking), unconditionally fail-closed `verify_gate1_crypto_auth()` (canonical `teams.json` peer + verified `ML-DSA-87` signature or verified signed directive), and D3C `resolve_receiver_policy()` (dual-option `mode2b_sandboxed_branch_worker` default + `operator_gated_gui_handoff`, C-3 non-widening relative to host daemon policy, independent `false`/`false` passive Mode 1 kill switches, and automatic `write_policy == "orchestrator-only"` refusal of direct Mode 2B writes).
