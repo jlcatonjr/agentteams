@@ -4,19 +4,112 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "agentteams/**"
+      - "docs_src/**"
+      - "scripts/**"
+      - "mkdocs.yml"
+      - "pyproject.toml"
+      - ".github/workflows/docs.yml"
+  release:
+    types: [published]
   workflow_dispatch: {}
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  verify:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install MkDocs dependencies
+        run: pip install -r .github/docs-requirements.txt
+
+      - name: Index & API freshness gate (P1)
+        run: python scripts/build_landing_index.py --check
+
+      - name: API doc parity gate (P1)
+        run: python scripts/check_api_doc_parity.py --check
+
+      - name: Major-feature tab registry & exposure gate (P3)
+        run: python scripts/check_explorer_feature_sync.py --check
+
+      - name: Build docs
+        run: mkdocs build --strict --site-dir _site
+
+      - name: Ensure book SPA assets are deployed (docs_src is authoritative)
+        run: |
+          mkdir -p _site/book
+          rsync -a --delete docs_src/book/ _site/book/
+
+      - name: Mark Pages artifact as static (no Jekyll)
+        run: touch _site/.nojekyll
+
+      - name: Validate built Pages HTML and inbound links
+        run: |
+          python scripts/check_docs_site.py pages _site
+          python scripts/check_docs_site.py inbound _site
+
+      - name: Public-site exposure scan (fail-closed)
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+
+          bad_patterns = (
+              ("macos-home", re.compile(r"/Users/[A-Za-z0-9_-]+")),
+              ("linux-home", re.compile(r"/home/[A-Za-z0-9_-]+")),
+              ("windows-home", re.compile(r"C:\\\\?Users\\\\?[A-Za-z0-9_-]+")),
+              ("github-pat", re.compile(r"ghp_[A-Za-z0-9]{20,}")),
+              ("api-sk-token", re.compile(r"sk-[A-Za-z0-9]{20,}")),
+          )
+          hits = []
+          for root_dir in (Path("docs_src/landing"), Path("_site")):
+              if not root_dir.exists():
+                  continue
+              for p in sorted(root_dir.rglob("*")):
+                  if p.is_symlink() or not p.is_file() or p.suffix not in {".html", ".js", ".mjs", ".json", ".css"}:
+                      continue
+                  text = p.read_text(encoding="utf-8", errors="replace")
+                  for label, pat in bad_patterns:
+                      m = pat.search(text)
+                      if m:
+                          hits.append(f"{p} [{label}]: {m.group(0)}")
+          if hits:
+              raise SystemExit("Exposure scan failed:\n" + "\n".join(hits[:20]))
+          print("Exposure scan passed (0 hits).")
+          PY
+
+      - name: Validate Pages artifact contents
+        run: |
+          test -s _site/index.html
+          test -f _site/.nojekyll
+          file_count=$(find _site -type f | wc -l | tr -d ' ')
+          test "$file_count" -gt 10
+
   deploy:
+    needs: verify
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -33,24 +126,17 @@ jobs:
       - name: Install MkDocs dependencies
         run: pip install -r .github/docs-requirements.txt
 
-      - name: Build docs
-        run: mkdocs build --strict --site-dir _site
-
-      - name: Ensure book SPA assets are deployed (docs_src is authoritative)
+      - name: Build and verify docs artifact
         run: |
+          python scripts/build_landing_index.py --check
+          python scripts/check_api_doc_parity.py --check
+          python scripts/check_explorer_feature_sync.py --check
+          mkdocs build --strict --site-dir _site
           mkdir -p _site/book
           rsync -a --delete docs_src/book/ _site/book/
-
-      - name: Mark Pages artifact as static (no Jekyll)
-        run: |
           touch _site/.nojekyll
-
-      - name: Validate Pages artifact contents
-        run: |
-          test -s _site/index.html
-          test -f _site/.nojekyll
-          file_count=$(find _site -type f | wc -l | tr -d ' ')
-          test "$file_count" -gt 10
+          python scripts/check_docs_site.py pages _site
+          python scripts/check_docs_site.py inbound _site
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9   # v5.0.0

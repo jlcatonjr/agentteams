@@ -23,6 +23,7 @@ from agentteams.cli.package_switch import add_package_arguments
 from agentteams.cli.sync_switch import add_sync_arguments
 from agentteams.mcp_servers import SERVERS as _MCP_SERVERS
 from agentteams.cli.agent_doc_sync_switch import add_agent_doc_sync_arguments
+from agentteams.cli.docs_sync_switch import add_docs_sync_arguments
 from agentteams.cli.knowledge_switch import add_knowledge_arguments
 from agentteams.cli.branch_switch import add_branch_arguments
 from agentteams.cli.local_ci_switch import add_local_ci_arguments
@@ -2177,6 +2178,7 @@ def _build_parser() -> argparse.ArgumentParser:
     add_fleet_arguments(parser)
     add_sync_arguments(parser)
     add_agent_doc_sync_arguments(parser)
+    add_docs_sync_arguments(parser)
     add_knowledge_arguments(parser)
     add_branch_arguments(parser)
     add_local_ci_arguments(parser)

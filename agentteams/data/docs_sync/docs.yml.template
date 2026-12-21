@@ -1,0 +1,45 @@
+# Reusable P1 Docs Verification & Pages Deploy Workflow Template (Obsidian Explorer Sync Protocol)
+# Placeholders: {PACKAGE_DIR}, {INDEX_CHECK_CMD}, {PARITY_CHECK_LINE}
+name: Deploy Docs
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "{PACKAGE_DIR}/**"
+      - "docs_src/**"
+      - "scripts/**"
+      - "mkdocs.yml"
+      - "pyproject.toml"
+      - ".github/workflows/docs.yml"
+  release:
+    types: [published]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.11"
+      - run: pip install -r .github/docs-requirements.txt
+      - run: {INDEX_CHECK_CMD}
+      - run: {PARITY_CHECK_LINE}
+      - run: python scripts/check_explorer_feature_sync.py --check
+      - run: mkdocs build --strict --site-dir _site

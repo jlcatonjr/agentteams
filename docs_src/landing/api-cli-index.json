@@ -6,9 +6,9 @@
   "repo_url": "https://github.com/jlcatonjr/agentteams",
   "site_url": "https://jlcatonjr.github.io/agentteams/",
   "stats": {
-    "api_modules": 202,
-    "cli_flags": 261,
-    "total_symbols": 988
+    "api_modules": 203,
+    "cli_flags": 262,
+    "total_symbols": 996
   },
   "modules": [
     {
@@ -2105,6 +2105,14 @@
           "signature": "agentteams --require-linux-container",
           "kind": "cli-flag",
           "summary": "With --local-ci: require the unprivileged linux_container leg to execute and pass (fails closed if linux_container is not configured or Docker is unavailable).",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--check-docs-sync",
+          "signature": "agentteams --check-docs-sync",
+          "kind": "cli-flag",
+          "summary": "Standalone read-only gate verifying docs_src/explorer-features.json against the HTML explorer entry and public modules, index freshness (build_landing_index.py --check / build_api_site.py --check), API-reference parity (check_api_doc_parity.py --check), and pu",
           "doc_href": "./cli-reference/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
         }
@@ -9573,6 +9581,73 @@
           "summary": "Clean-room local CI runner, C-4 config trust anchoring, SHA-bound attestation receipts, and unprivileged Linux container leg",
           "doc_href": "./api-reference/local-ci/",
           "source_url": ""
+        }
+      ]
+    },
+    {
+      "module": "agentteams.explorer_sync",
+      "slug": "explorer-sync",
+      "group": "Multi-framework pinned sync",
+      "role": "--check-docs-sync: fail-closed Obsidian explorer tab registry (docs_src/explorer-features.json), index freshness, API parity, and exposure gate",
+      "doc_href": "./api-reference/explorer-sync/",
+      "source_path": "agentteams/explorer_sync.py",
+      "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/explorer_sync.py",
+      "symbols": [
+        {
+          "name": "ExplorerSyncReport",
+          "signature": "ExplorerSyncReport",
+          "kind": "class",
+          "summary": "Dataclass holding the validation verdict (ok, declared_tabs, html_views, missing_tab_views, missing_integrated_targets, unregistered_modules, stale_module_refs, exposure_hits, errors).",
+          "doc_href": "./api-reference/explorer-sync/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/explorer_sync.py"
+        },
+        {
+          "name": "ExplorerSyncReport.as_dict",
+          "signature": "ExplorerSyncReport.as_dict()",
+          "kind": "function",
+          "summary": "Return a JSON-serializable dictionary representation of the report.",
+          "doc_href": "./api-reference/explorer-sync/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/explorer_sync.py"
+        },
+        {
+          "name": "check_explorer_feature_sync",
+          "signature": "check_explorer_feature_sync(project_root, *, manifest_rel=\"docs_src/explorer-features.json\")",
+          "kind": "function",
+          "summary": "Validate docs_src/explorer-features.json against the HTML explorer entry page (data-view=\"...\" / id=\"view-...\"), discovered public modules and subpackages, and public-site exposure patterns. Fails closed on unregistered modules, missing tab views, stale module",
+          "doc_href": "./api-reference/explorer-sync/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/explorer_sync.py"
+        },
+        {
+          "name": "check_docs_sync",
+          "signature": "check_docs_sync(project_root)",
+          "kind": "function",
+          "summary": "Run check_explorer_feature_sync(project_root) together with scripts/build_landing_index.py --check / scripts/build_api_site.py --check and scripts/check_api_doc_parity.py --check when present.",
+          "doc_href": "./api-reference/explorer-sync/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/explorer_sync.py"
+        },
+        {
+          "name": "scan_public_exposure",
+          "signature": "scan_public_exposure(paths, project_root)",
+          "kind": "function",
+          "summary": "Scan explorer assets for absolute local home paths or credential-shaped tokens.",
+          "doc_href": "./api-reference/explorer-sync/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/explorer_sync.py"
+        },
+        {
+          "name": "format_explorer_report",
+          "signature": "format_explorer_report(report)",
+          "kind": "function",
+          "summary": "Format a human-readable summary of ExplorerSyncReport.",
+          "doc_href": "./api-reference/explorer-sync/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/explorer_sync.py"
+        },
+        {
+          "name": "main",
+          "signature": "main(argv=None)",
+          "kind": "function",
+          "summary": "CLI entrypoint for python -m agentteams.explorer_sync.",
+          "doc_href": "./api-reference/explorer-sync/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/explorer_sync.py"
         }
       ]
     },

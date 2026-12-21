@@ -1,0 +1,127 @@
+name: Explorer & API Docs Sync on Merge
+
+on:
+  push:
+    branches:
+      - main
+  release:
+    types: [published]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: docs-sync-on-merge
+  cancel-in-progress: false
+
+jobs:
+  docs-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Regenerate deterministic landing index
+        run: python scripts/build_landing_index.py
+
+      - name: Detect generated diffs
+        id: diff
+        run: |
+          changed=$(git status --porcelain -- docs_src/landing/ docs_src/explorer/ docs_src/api-reference/)
+          if [[ -n "$changed" ]]; then
+            echo "has_diffs=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_diffs=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open or update chore/docs-explorer-sync PR against main
+        if: steps.diff.outputs.has_diffs == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          branch="chore/docs-explorer-sync"
+          git checkout -B "$branch"
+          git add -- docs_src/landing/ docs_src/explorer/ docs_src/api-reference/ 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "No staged diffs to push."
+            exit 0
+          fi
+          git commit -m "chore(docs): sync Obsidian explorer index and API assets"
+          git push --force-with-lease origin "$branch"
+          existing=$(gh pr list --state open --base main --head "$branch" --json number --jq '.[0].number // empty')
+          if [[ -n "$existing" ]]; then
+            gh pr comment "$existing" --body "Updated generated Obsidian explorer/API docs sync from \`${{ github.sha }}\`."
+          else
+            gh pr create \
+              --base main \
+              --head "$branch" \
+              --title "chore(docs): sync Obsidian explorer index & API assets" \
+              --body "Automated post-merge/release explorer sync (P2). Reviews regenerated \`docs_src/landing/\` / \`docs_src/api-reference/\` diffs before merging to \`main\`."
+          fi
+
+      - name: Check major-feature tab registry (P3)
+        id: feature_sync
+        run: |
+          set +e
+          python scripts/check_explorer_feature_sync.py --check --json > feature-sync.json
+          rc=$?
+          set -e
+          echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
+
+      - name: Open or update docs-feature-sync advisory issue on unregistered feature
+        if: steps.feature_sync.outputs.exit_code != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          body_file="$(mktemp)"
+          python - <<'PY' > "$body_file"
+          import json
+          from pathlib import Path
+          data = json.loads(Path("feature-sync.json").read_text(encoding="utf-8"))
+          print("## Unregistered Feature / Explorer Tab Drift Detected (`docs_src/explorer-features.json`)")
+          print()
+          if data.get("unregistered_modules"):
+              print("### Unregistered public modules")
+              for m in data["unregistered_modules"]:
+                  print(f"- `{m}`")
+              print()
+          if data.get("missing_tab_views"):
+              print("### Missing HTML views for declared `tabs[]`")
+              for t in data["missing_tab_views"]:
+                  print(f"- `{t}`")
+              print()
+          if data.get("stale_module_refs"):
+              print("### Stale module references")
+              for s in data["stale_module_refs"]:
+                  print(f"- `{s}`")
+              print()
+          if data.get("errors"):
+              print("### Errors")
+              for e in data["errors"]:
+                  print(f"- {e}")
+              print()
+          print("Assign each new subsystem to a dedicated tab in `tabs[]` or an existing tab in `integrated_features[]` in `docs_src/explorer-features.json`.")
+          PY
+          gh label create "docs-feature-sync" --description "Obsidian explorer tab & API doc feature-sync advisory" --color "f59e0b" --force || true
+          existing=$(gh issue list --state open --label "docs-feature-sync" --json number --jq '.[0].number // empty')
+          if [[ -n "$existing" ]]; then
+            gh issue edit "$existing" --body-file "$body_file"
+          else
+            gh issue create \
+              --title "docs-feature-sync: unregistered module or explorer tab drift on main" \
+              --label "docs-feature-sync" \
+              --body-file "$body_file"
+          fi
