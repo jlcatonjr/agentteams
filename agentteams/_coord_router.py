@@ -82,13 +82,21 @@ def resolve_receiver_policy(
     brief = _load_repo_brief(workspace_root)
     write_policy = str(brief.get("write_policy") or "").strip().lower()
     cp = brief.get("coordination_protocol") if isinstance(brief.get("coordination_protocol"), dict) else {}
-    rec = cp.get("receiver") if isinstance(cp.get("receiver"), dict) else {}
+    cp_rec = cp.get("receiver") if isinstance(cp.get("receiver"), dict) else {}
+    top_rec = brief.get("coord_receiver") if isinstance(brief.get("coord_receiver"), dict) else {}
+    rec = {**cp_rec, **top_rec}
 
     # C-3 non-widening: repo brief can only disable (False) what host enables.
-    repo_mode2b = rec.get("mode2b_sandboxed_branch_worker", True)
-    repo_gui = rec.get("operator_gated_gui_handoff", True)
-    eff_mode2b = bool(host_mode2b) and (repo_mode2b is not False)
-    eff_gui = bool(host_gui_handoff) and (repo_gui is not False)
+    repo_mode2b = (
+        cp_rec.get("mode2b_sandboxed_branch_worker", True) is not False
+        and top_rec.get("mode2b_sandboxed_branch_worker", True) is not False
+    )
+    repo_gui = (
+        cp_rec.get("operator_gated_gui_handoff", True) is not False
+        and top_rec.get("operator_gated_gui_handoff", True) is not False
+    )
+    eff_mode2b = bool(host_mode2b) and repo_mode2b
+    eff_gui = bool(host_gui_handoff) and repo_gui
 
     orchestrator_only_guarded = False
     if write_policy == "orchestrator-only" and eff_mode2b and not proposal_runner_adapter:

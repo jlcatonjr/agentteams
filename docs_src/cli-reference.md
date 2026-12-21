@@ -2809,6 +2809,30 @@ With `--enable-coord`: backfill an explicit `"team_id"` into the repository's br
 
 With `--enable-coord`: suppress automatic creation of `.agents/mcp_config.json` on Antigravity hosts (when `~/.gemini/antigravity` or `~/.gemini/config` exists).
 
+### `--no-coord`
+
+Opt out of default-on automatic cross-orchestrator message bus provisioning during team generation and updates (`--description` / `--project`).
+
+### `--list-features`
+
+List every brief feature toggle and configuration setting from `project-description.schema.json` grouped into the 6 progressive onboarding categories (supports `--json`).
+
+### `--list-features-group`
+
+With `--list-features`: filter output to a single feature group id (`core_and_surfaces`, `cross_repo_bus`, `security_and_sandboxing`, `git_and_ci`, `knowledge_and_docs`, or `mcp_and_recipes`).
+
+### `--onboard`
+
+Run the guided onboarding workflow to configure `brief.json` across the 6 feature groups (Quick Setup by default, or Full Guided Walkthrough) and provision automated message bus config while enforcing Rule 11(c) (`operator_only` keys are never written automatically).
+
+### `--defaults`
+
+With `--onboard`: run non-interactive Quick Setup using recommended defaults (including default-on automated message bus; safe for CI/automation).
+
+### `--output-brief`
+
+With `--onboard`: explicit path where the generated or updated `brief.json` should be written (defaults to existing brief or `<project>/.agentteams/brief.json`).
+
 ### `--coord-status`
 
 Display a single-table fleet dashboard across `~/.agentteams/bus/*/` showing `new/` count and oldest age, `cur/` active leases, `dlq/` count, descriptor `team_id` health, and `coord-daemon` heartbeat status.

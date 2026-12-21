@@ -757,11 +757,49 @@ def _build_parser() -> argparse.ArgumentParser:
     return build_coord_parser(DEFAULT_BUS_DIR, STATUSES)
 
 
+def _maybe_refresh_agy_from_cli_env(bus_dir: Path | None, *, command: str) -> None:
+    """H1: Opportunistically persist a live, loopback, health-verified Antigravity LS endpoint from CLI env.
+
+    Strictly preserves G3b CWD containment: only refreshes the team whose registered root in
+    ``teams.json`` contains ``Path.cwd()``. Never pollutes ``team-projects.json`` across CWDs.
+    """
+    raw_ls = os.environ.get("ANTIGRAVITY_LS_ADDRESS", "").strip()
+    if not raw_ls:
+        return
+    from agentteams import _coord_runtime
+    from agentteams._coord_team_discovery import default_teams_file, discover_team_id, load_team_roots_file
+
+    csrf = os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "").strip()
+    if not _coord_runtime.is_loopback_ls_address(raw_ls):
+        return
+    if not _coord_runtime.probe_antigravity_ls_health(raw_ls, csrf_token=csrf):
+        return
+    eff_bus = (bus_dir or DEFAULT_BUS_DIR).expanduser()
+    try:
+        _coord_runtime.publish_agy_runtime(eff_bus, ls_address=raw_ls, csrf_token=csrf, source=f"cli-coord:{command}")
+        cwd_resolved = Path.cwd().resolve()
+        disc = discover_team_id(cwd_resolved)
+        if disc.team_id:
+            tf = default_teams_file().expanduser()
+            if tf.is_file() and not tf.is_symlink():
+                roots = load_team_roots_file(tf, require_mode_0600=False)
+                reg_root = roots.get(disc.team_id)
+                if reg_root is not None and cwd_resolved.is_relative_to(reg_root.expanduser().resolve()):
+                    _coord_runtime.record_active_session(
+                        eff_bus, team=disc.team_id, workspace_root=reg_root.expanduser().resolve(),
+                        ls_address=raw_ls, csrf_token=csrf, source=f"cli-coord:{command}",
+                    )
+    except (OSError, ValueError):
+        return
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for ``python -m agentteams.coord``."""
     args = _build_parser().parse_args(argv)
     try:
         enc_mode = _coord_crypto.resolve_encryption_mode(getattr(args, "encryption_mode", None)) if hasattr(args, "encryption_mode") else "off"
+        if args.command in ("enqueue", "inbox", "claim", "wait", "status"):
+            _maybe_refresh_agy_from_cli_env(getattr(args, "bus_dir", None), command=args.command)
         if args.command == "open":
             res = open_handoff(
                 args.dir, slug=args.slug, sender=args.sender, recipient=args.recipient, title=args.title,

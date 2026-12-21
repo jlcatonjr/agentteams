@@ -22,11 +22,15 @@ Idempotently:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
+
+_LOG = logging.getLogger(__name__)
 
 from agentteams._coord_team_discovery import (
     TEAM_DESCRIPTOR_CANDIDATES,
@@ -453,6 +457,41 @@ def _backfill_brief_team_id(
     return {"path": None, "changed": False}
 
 
+def _global_home_write_guard_reason(
+    repos: list[Path],
+    *,
+    home_dir: Path | None,
+    teams_file: Path | None,
+) -> str | None:
+    """Return a skip reason when global ``$HOME`` writes should be suppressed (CI/pytest/tempdir/unwritable)."""
+    if home_dir is not None or teams_file is not None:
+        return None
+    if os.environ.get("CI"):
+        return "CI environment detected"
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return "PYTEST_CURRENT_TEST environment detected"
+    temp_roots = []
+    for raw_tmp in (tempfile.gettempdir(), "/tmp", "/private/tmp"):
+        try:
+            temp_roots.append(Path(raw_tmp).resolve())
+        except OSError as exc:
+            _LOG.debug("temp root resolve skipped for %s: %s", raw_tmp, exc)
+    for repo in repos:
+        try:
+            resolved = repo.expanduser().resolve()
+        except OSError as exc:
+            _LOG.debug("repo resolve skipped for %s: %s", repo, exc)
+            continue
+        if any(resolved.is_relative_to(tr) for tr in temp_roots):
+            return "target repository is inside a system temporary directory"
+    home_path = Path.home().expanduser()
+    at_dir = home_path / ".agentteams"
+    probe_dir = at_dir if at_dir.exists() else home_path
+    if not os.access(probe_dir, os.W_OK):
+        return f"$HOME is unwritable ({probe_dir})"
+    return None
+
+
 def enable_coord_fleet(
     repos: list[Path],
     *,
@@ -465,6 +504,7 @@ def enable_coord_fleet(
     allow_peer_pointers: bool = False,
     encryption_mode: str | None = None,
     no_antigravity: bool = False,
+    force: bool = False,
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Idempotently provision ``agentteams-coord`` across one or more repositories."""
@@ -474,10 +514,14 @@ def enable_coord_fleet(
         encryption_mode = _coord_crypto.resolve_encryption_mode(encryption_mode)
     base_home = (home_dir or Path.home()).expanduser()
     tf_path = (teams_file or default_teams_file(base_home)).expanduser()
+    skip_global_reason = _global_home_write_guard_reason(repos, home_dir=home_dir, teams_file=teams_file)
 
     existing_map: dict[str, Path] = {}
     if tf_path.is_file():
-        existing_map = load_team_roots_file(tf_path, require_mode_0600=True)
+        try:
+            existing_map = load_team_roots_file(tf_path, require_mode_0600=True)
+        except (OSError, ValueError):
+            existing_map = {}
 
     updated_map: dict[str, str | Path] = dict(existing_map)
     repo_reports: list[dict[str, Any]] = []
@@ -509,6 +553,20 @@ def enable_coord_fleet(
                 "status": "skipped-no-team-id",
                 "advisory": disc.advisory
                 or "No descriptor with explicit 'team_id' found; pass --team <slug> or --backfill-team-id.",
+            })
+            continue
+
+        existing_root = existing_map.get(team_id)
+        if existing_root is not None and existing_root.expanduser().resolve() != root and not force:
+            repo_reports.append({
+                "repo": str(root),
+                "team_id": team_id,
+                "status": "refused-team-id-collision",
+                "existing_root": str(existing_root),
+                "advisory": (
+                    f"team_id {team_id!r} already points to {existing_root}; "
+                    "pass --force to overwrite."
+                ),
             })
             continue
 
@@ -549,20 +607,27 @@ def enable_coord_fleet(
             "antigravity_mcp": agy_mcp_res,
         })
 
-    if updated_map and not dry_run:
-        save_team_roots_file(tf_path, updated_map)
+    if updated_map and not dry_run and skip_global_reason is None:
+        try:
+            save_team_roots_file(tf_path, updated_map)
+        except OSError as exc:
+            skip_global_reason = f"unwritable teams_file {tf_path}: {exc}"
 
     global_agy: dict[str, Any] = {}
-    if configure_global_agy:
-        agy_hooks_path = base_home / ".gemini" / "config" / "hooks.json"
-        agy_rule_path = base_home / ".gemini" / "config" / "rules" / "agentteams-coord.md"
-        global_agy["hooks"] = _merge_agy_hooks(agy_hooks_path, dry_run=dry_run)
-        global_agy["rule"] = _ensure_agy_rule_always_on(agy_rule_path, dry_run=dry_run)
+    if configure_global_agy and skip_global_reason is None:
+        try:
+            agy_hooks_path = base_home / ".gemini" / "config" / "hooks.json"
+            agy_rule_path = base_home / ".gemini" / "config" / "rules" / "agentteams-coord.md"
+            global_agy["hooks"] = _merge_agy_hooks(agy_hooks_path, dry_run=dry_run)
+            global_agy["rule"] = _ensure_agy_rule_always_on(agy_rule_path, dry_run=dry_run)
+        except OSError as exc:
+            global_agy["skipped"] = str(exc)
 
     return {
         "dry_run": dry_run,
         "teams_file": str(tf_path),
         "teams_count": len(updated_map),
+        **({"global_home_writes_skipped": skip_global_reason} if skip_global_reason else {}),
         "repos": repo_reports,
         "global_agy": global_agy,
     }
@@ -570,6 +635,8 @@ def enable_coord_fleet(
 
 def run_enable_coord_cli(args: Any) -> int:
     """CLI handler for ``agentteams --enable-coord``."""
+    from agentteams.cli.coord_provision import build_host_readiness_summary, format_host_readiness_summary
+
     raw_repos = getattr(args, "enable_coord_repos", None)
     if raw_repos:
         repos = [Path(p) for p in raw_repos]
@@ -584,10 +651,18 @@ def run_enable_coord_cli(args: Any) -> int:
         backfill_team_id=bool(getattr(args, "backfill_team_id", False)),
         allow_peer_pointers=bool(getattr(args, "allow_peer_pointers", False)),
         encryption_mode=getattr(args, "coord_encryption_mode", None),
+        force=bool(getattr(args, "agent_check_force", False)),
         dry_run=bool(getattr(args, "dry_run", False)),
     )
+    if len(repos) == 1 and report["repos"]:
+        r0 = report["repos"][0]
+        if r0.get("team_id"):
+            report["readiness"] = build_host_readiness_summary(r0["team_id"], repos[0].expanduser().resolve())
     print(json.dumps(report, indent=2))
-    return 0
+    if "readiness" in report and not getattr(args, "json", False):
+        print(format_host_readiness_summary(report["readiness"]), file=sys.stderr)
+    has_collision = any(r.get("status") == "refused-team-id-collision" for r in report["repos"])
+    return 1 if has_collision else 0
 
 
 __all__ = ["antigravity_coord_mcp_entry", "enable_coord_fleet", "run_enable_coord_cli"]
