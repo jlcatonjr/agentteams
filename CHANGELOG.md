@@ -6,10 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added (Message Bus landing tab & Explorer/API doc sync — P1–P3)
+## [1.7.7] - 2026-12-21
 
+### Added (Default-On Automated Bus, Guided Onramp, Feature Catalog, H1–H4 & Message Bus Explorer Sync)
+
+- **Default-on automated coordination, feature catalog & guided onramp (`agentteams/cli/coord_provision.py`, `agentteams/feature_catalog.py`, `agentteams/onboard.py`, `.github/skills/agentteams-onboard/SKILL.md`):** enabled `auto_enable_coord` by default (opt-out `--no-coord`), added `--list-features [--json]` / `--list-features-group` with 100% schema coverage gate and `operator_only` markers, and added `--onboard` + multi-surface `agentteams-onboard` skill.
+- **H1–H4 daemon reliability, Antigravity MCP key namespacing & Mode 2B default (`agentteams/_coord_runtime.py`, `agentteams/_coord_launchd.py`, `agentteams/_coord_daemon_receiver.py`, `agentteams/_coord_receiver.py`, `agentteams/_coord_mode2b.py`, `agentteams/cli/enable_coord.py`):** added loopback validation, fast ConnectRPC health probe, Rule S-1 daemon log allowlist, namespaced `agentteams-coord-<team_id>` Antigravity MCP keys with Gate 4 team-pinning, and Option 1 Mode 2B default with headless read-only/proposal routing and non-interactive bus-only prompts.
 - **Message Bus landing tab & `--check-docs-sync` (`agentteams/explorer_sync.py`, `agentteams/cli/app.py`, `agentteams/cli/parser.py`, `docs_src/landing/`, `docs_src/api-reference/explorer-sync.md`):**
-  added the Message Bus tab to the interactive landing Explorer, added `explorer_sync` (`ExplorerSyncReport.as_dict`, `main`) and the `--check-docs-sync` CLI flag, refreshed `agentteams.1`, `docs_src/landing/api-cli-index.json`, and `references/architecture-graph.md`, and forward-merged `v1.7.6`.
+  added the Message Bus tab to the interactive landing Explorer, added `explorer_sync` (`ExplorerSyncReport.as_dict`, `main`) and the `--check-docs-sync` CLI flag, refreshed `agentteams.1`, `docs_src/landing/api-cli-index.json`, `docs_src/explorer-features.json`, and `references/architecture-graph.md`, and forward-merged `v1.7.6`.
 
 ### Fixed (v1.7.7 H5 — Supervisor-Brokered Mode 2B Execution, Lease Deduplication & CWE-918 Loopback Proxy)
 

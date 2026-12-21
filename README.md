@@ -39,10 +39,10 @@ Long AI sessions fail in predictable ways: instructions fade as context grows, a
 
 ## Quick Start
 
-Requires **Python 3.11+** (one core dependency, `jsonschema`; MIT licensed). Install the latest signed release (`v1.7.6`):
+Requires **Python 3.11+** (one core dependency, `jsonschema`; MIT licensed). Install the latest signed release (`v1.7.7`):
 
 ```bash
-pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.6"
+pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.7"
 agentteams --description brief.json --project /path/to/your/project --framework claude
 agentteams --description brief.json --project /path/to/your/project --framework claude --check
 ```
