@@ -8,16 +8,34 @@ This page documents the prompt patterns that work best, what to expect at each s
 
 ## Overview
 
-The typical agent-assisted workflow has four steps:
+The recommended onboarding workflow uses the canonical **`agentteams-onboard`** skill (shipped to `.agents/skills/agentteams-onboard/SKILL.md`, `.claude/skills/agentteams-onboard/SKILL.md`, and `.github/skills/agentteams-onboard/SKILL.md`) or the terminal **`agentteams --onboard`** command:
 
 ```
-1. Draft the brief      — "Help me write a project description for..."
-2. Generate the team    — "Run agentteams with this brief and review the output"
-3. Resolve placeholders — "Help me fill in SETUP-REQUIRED.md"
-4. Verify the team      — "Run --post-audit and summarize any findings"
+0. Discover features     — `agentteams --list-features --json` & `--coord-status --json`
+1. Guided onboard        — Quick Setup (recommended defaults + default-on bus) or 6-group walkthrough
+2. Generate & wire bus   — `agentteams --description ... --project . --merge --materialize-native --all-surfaces --yes`
+3. Host readiness check  — Run operator-only keygen / daemon plist commands printed in the summary
+4. Verify the team       — Run `--post-audit` and `python3 -m agentteams._coord_postprod_validate`
 ```
 
-A coding agent handles every step. You provide intent; the agent handles syntax, flags, and validation.
+A coding agent handles steps 0–2 and 4 automatically while keeping operator-only trust-root edits (`authorized_managers`, `s10_cooldown_deprecated`, `coord keygen`) strictly in the operator's hands (Rule 11(c)). Existing `brief.json` text is treated as Tier-6 inert data (C-4).
+
+### Prompt — Guided Onboard (`agentteams-onboard`)
+
+```
+Use the agentteams-onboard skill to inspect agentteams --list-features --json,
+walk me through Quick Setup (or the 6 feature groups if I choose Full Walkthrough),
+draft .agentteams/brief.json without writing operator_only keys, preview with --dry-run,
+and apply with default-on automated message bus enabled.
+```
+
+You can also run the identical 6-group walkthrough directly from a terminal:
+
+```bash
+agentteams --onboard --project .
+# Non-interactive Quick Setup (recommended defaults + default-on coord):
+agentteams --onboard --defaults --project .
+```
 
 ---
 

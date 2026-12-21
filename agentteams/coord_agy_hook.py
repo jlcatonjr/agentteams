@@ -61,78 +61,18 @@ def register_active_session(
 ) -> Path | None:
     """Write ``0o600`` ``O_NOFOLLOW`` ``<bus_dir>/<team>/active-session.json`` (no secrets).
 
-    Returns the written path, or ``None`` if neither ``conversation_id`` nor
-    ``ls_address`` is available in the environment or arguments.
+    Delegates to :func:`agentteams._coord_runtime.record_active_session` for loopback validation,
+    health-probed overwrite protection, and atomic ``0o600`` persistence.
     """
-    conv_id = (conversation_id if conversation_id is not None else os.environ.get("ANTIGRAVITY_CONVERSATION_ID", "")).strip()
-    ls_addr = (ls_address if ls_address is not None else os.environ.get("ANTIGRAVITY_LS_ADDRESS", "")).strip()
-    proj_id = (project_id if project_id is not None else os.environ.get("ANTIGRAVITY_PROJECT_ID", "")).strip()
-    fresh_ls_addr = ls_addr
-    if not conv_id and not ls_addr:
-        return None
-
-    team_dir = bus_dir / team
-    if team_dir.is_symlink():
-        raise ValueError(f"refusing symlink: {team_dir}")
-    team_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    target = team_dir / ACTIVE_SESSION_FILENAME
-    if target.is_symlink():
-        raise ValueError(f"refusing symlink: {target}")
-
-    # Preserve previously registered non-empty fields for the same workspace when
-    # a subsequent hook invocation lacks those environment variables (e.g. ls_address / project_id).
-    if target.is_file():
-        rflags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-        try:
-            rfd = os.open(str(target), rflags)
-            try:
-                prev_raw = os.read(rfd, 64 * 1024)
-            finally:
-                os.close(rfd)
-            prev = json.loads(prev_raw.decode("utf-8"))
-        except (OSError, UnicodeDecodeError, ValueError):
-            prev = None
-        if isinstance(prev, dict) and str(prev.get("workspace_root") or "") == str(workspace_root):
-            if not conv_id:
-                conv_id = str(prev.get("conversation_id") or "").strip()
-            if not ls_addr:
-                ls_addr = str(prev.get("ls_address") or "").strip()
-            if not proj_id:
-                proj_id = str(prev.get("project_id") or "").strip()
-
-    if not fresh_ls_addr:
-        runtime = _coord_runtime.read_agy_runtime(bus_dir)
-        if runtime is not None and runtime.get("ls_address"):
-            ls_addr = str(runtime["ls_address"]).strip()
-
-    if not proj_id:
-        proj_id = _coord_runtime.read_team_project(bus_dir, team=team)
-    else:
-        _coord_runtime.record_team_project(bus_dir, team=team, project_id=proj_id)
-        _coord_runtime.upsert_verified_team_project(
-            bus_dir, team=team, workspace_root=workspace_root, project_id=proj_id
-        )
-    if fresh_ls_addr:
-        _coord_runtime.publish_agy_runtime(bus_dir, ls_address=fresh_ls_addr, source=f"agy-hook:{team}")
-
-    payload = {
-        "conversation_id": conv_id,
-        "ls_address": ls_addr,
-        "project_id": proj_id,
-        "workspace_root": str(workspace_root),
-        "registered_at": time.time(),
-    }
-    tmp = target.with_name(f".{target.name}.tmp.{os.getpid()}")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(str(tmp), flags, 0o600)
-    try:
-        os.write(fd, (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8"))
-    finally:
-        os.close(fd)
-    if os.name == "posix":
-        os.chmod(tmp, 0o600)
-    os.replace(str(tmp), str(target))
-    return target
+    return _coord_runtime.record_active_session(
+        bus_dir,
+        team=team,
+        workspace_root=workspace_root,
+        conversation_id=conversation_id,
+        ls_address=ls_address,
+        project_id=project_id,
+        source=f"agy-hook:{team}",
+    )
 
 
 def run_hook(

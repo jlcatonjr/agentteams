@@ -82,22 +82,38 @@ def resolve_receiver_policy(
     brief = _load_repo_brief(workspace_root)
     write_policy = str(brief.get("write_policy") or "").strip().lower()
     cp = brief.get("coordination_protocol") if isinstance(brief.get("coordination_protocol"), dict) else {}
-    rec = cp.get("receiver") if isinstance(cp.get("receiver"), dict) else {}
+    cp_rec = cp.get("receiver") if isinstance(cp.get("receiver"), dict) else {}
+    top_rec = brief.get("coord_receiver") if isinstance(brief.get("coord_receiver"), dict) else {}
+    rec = {**cp_rec, **top_rec}
 
     # C-3 non-widening: repo brief can only disable (False) what host enables.
-    repo_mode2b = rec.get("mode2b_sandboxed_branch_worker", True)
-    repo_gui = rec.get("operator_gated_gui_handoff", True)
-    eff_mode2b = bool(host_mode2b) and (repo_mode2b is not False)
-    eff_gui = bool(host_gui_handoff) and (repo_gui is not False)
+    repo_mode2b = (
+        cp_rec.get("mode2b_sandboxed_branch_worker", True) is not False
+        and top_rec.get("mode2b_sandboxed_branch_worker", True) is not False
+    )
+    repo_gui = (
+        cp_rec.get("operator_gated_gui_handoff", True) is not False
+        and top_rec.get("operator_gated_gui_handoff", True) is not False
+    )
+    eff_mode2b = bool(host_mode2b) and repo_mode2b
+    eff_gui = bool(host_gui_handoff) and repo_gui
 
     orchestrator_only_guarded = False
     if write_policy == "orchestrator-only" and eff_mode2b and not proposal_runner_adapter:
         eff_mode2b = False
         orchestrator_only_guarded = True
 
-    pref = str(rec.get("default_handoff_mode") or host_default).strip()
+    raw_pref = str(rec.get("default_handoff_mode") or "").strip()
+    pref = raw_pref or host_default
     if pref not in VALID_HANDOFF_MODES:
         pref = host_default
+
+    explicit_gui_opt_in = bool(
+        eff_gui and (
+            raw_pref == "operator_gated_gui_handoff"
+            or (not repo_mode2b and repo_gui)
+        )
+    )
 
     if not eff_mode2b and not eff_gui:
         selected = "passive"
@@ -113,6 +129,7 @@ def resolve_receiver_policy(
         "operator_gated_gui_handoff": eff_gui,
         "default_handoff_mode": pref,
         "selected_mode": selected,
+        "explicit_gui_opt_in": explicit_gui_opt_in,
         "write_policy": write_policy,
         "orchestrator_only_guarded": orchestrator_only_guarded,
     }

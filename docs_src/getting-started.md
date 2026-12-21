@@ -50,9 +50,24 @@ pip install -e .
 
 ---
 
-## Prefer a conversational setup?
+## Prefer a guided or conversational setup?
 
-If you'd rather describe your project in plain language and have a coding agent draft the brief and run the commands for you, see [Agent-Assisted Setup](agent-assisted-setup.md). That page documents the prompts to use with GitHub Copilot, Claude, or any capable chat model.
+Run the built-in guided onramp from any terminal:
+
+```bash
+# Interactive Quick Setup or 6-group feature walkthrough:
+agentteams --onboard --project /path/to/your/project
+
+# Non-interactive Quick Setup (recommended defaults + default-on message bus):
+agentteams --onboard --defaults --project /path/to/your/project
+
+# Inspect every brief toggle and recommended default:
+agentteams --list-features
+```
+
+Or ask any coding agent (Antigravity, Claude Code, Copilot, Codex, Goose) to run the `/agentteams-onboard` skill. See [Agent-Assisted Setup](agent-assisted-setup.md) for guided prompt patterns.
+
+By default, team generation provisions automated cross-orchestrator Maildir bus wiring (`.mcp.json`, `.agents/mcp_config.json`, turn hooks, and `~/.agentteams/teams.json` registration) and prints a Rule 11(c) Host Readiness Summary. Pass `--no-coord` (or set `"auto_enable_coord": false` in `brief.json`) to opt out.
 
 ---
 

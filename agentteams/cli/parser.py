@@ -1557,6 +1557,48 @@ def _build_parser() -> argparse.ArgumentParser:
         help="With --enable-coord: do not auto-create .agents/mcp_config.json on Antigravity hosts.",
     )
     parser.add_argument(
+        "--no-coord",
+        action="store_true",
+        dest="no_coord",
+        default=False,
+        help="Opt out of automatic cross-orchestrator message bus provisioning during team generation/update.",
+    )
+    parser.add_argument(
+        "--list-features",
+        action="store_true",
+        dest="list_features",
+        default=False,
+        help="List every brief feature toggle and configuration setting grouped by onboarding category (supports --json).",
+    )
+    parser.add_argument(
+        "--list-features-group",
+        metavar="GROUP",
+        dest="list_features_group",
+        default=None,
+        help="With --list-features: filter to one feature group id.",
+    )
+    parser.add_argument(
+        "--onboard",
+        action="store_true",
+        dest="onboard",
+        default=False,
+        help="Run guided onboarding to configure brief.json across the 6 feature groups and provision coord.",
+    )
+    parser.add_argument(
+        "--defaults",
+        action="store_true",
+        dest="onboard_defaults",
+        default=False,
+        help="With --onboard: non-interactive Quick Setup using recommended defaults (safe for CI/automation).",
+    )
+    parser.add_argument(
+        "--output-brief",
+        metavar="PATH",
+        dest="output_brief",
+        default=None,
+        help="With --onboard: target path for the generated/updated brief.json.",
+    )
+    parser.add_argument(
         "--coord-status",
         action="store_true",
         dest="coord_status",

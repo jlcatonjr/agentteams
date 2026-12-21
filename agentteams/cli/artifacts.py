@@ -816,6 +816,9 @@ def _emit_host_mcp_artifacts_if_enabled(manifest: dict, project_root: Path) -> N
     from agentteams.cli.wasm_sandbox_switch import report_wasm_enforcement
 
     report_wasm_enforcement(manifest, project_root)  # WASM plan P13: per-provider verdict + [WASM-ENFORCEMENT]
+    from agentteams.cli.coord_provision import auto_provision_coord
+
+    auto_provision_coord(manifest, project_root)
 
 
 def _emit_grok_config_if_enabled(manifest: dict, project_root: Path) -> None:

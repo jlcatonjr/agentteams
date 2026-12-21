@@ -153,6 +153,12 @@ def _main_dispatch(
         return run_server(args.serve_mcp, Path(getattr(args, "project", None) or os.getcwd()).resolve())
 
     # --enable-coord / --coord-status / --coord-watch: standalone coordination CLI commands (R2/R4/R5).
+    if getattr(args, "list_features", False):
+        from agentteams.feature_catalog import run_list_features_cli
+        return run_list_features_cli(args)
+    if getattr(args, "onboard", False):
+        from agentteams.onboard import run_onboard_cli
+        return run_onboard_cli(args)
     if getattr(args, "enable_coord", False):
         from agentteams.cli.enable_coord import run_enable_coord_cli
         return run_enable_coord_cli(args)

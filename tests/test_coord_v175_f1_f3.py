@@ -46,7 +46,15 @@ def _setup_confined_repo(
     repo = tmp_path / "repos" / name
     (repo / ".agents").mkdir(parents=True, exist_ok=True)
     (repo / ".agents" / "mcp_config.json").write_text(
-        json.dumps({"mcpServers": {"agentteams-coord": {"command": "agentteams", "args": ["--serve-mcp", "coord", "--project", "."]}}}),
+        json.dumps({
+            "mcpServers": {
+                f"agentteams-coord-{name}": {
+                    "command": "agentteams",
+                    "args": ["--serve-mcp", "coord", "--project", "."],
+                    "env": {"AGENTTEAMS_COORD_TEAM": name},
+                }
+            }
+        }),
         encoding="utf-8",
     )
     if write_policy is not None or brief_extra:
@@ -170,9 +178,14 @@ def test_f2_e2e_coord_enqueue_to_daemon_once_operator_gated_handoff(
     _coord_keyring.generate_team_keys(kdir, "baseagent")
     monkeypatch.setenv(_coord_crypto.KEYRING_DIR_ENV, str(kdir))
 
-    # baseAgent has write_policy == "orchestrator-only" -> Mode 2B guarded, falls back to Option 2.
+    # baseAgent with explicit opt-in to Option 2 GUI handoff fallback.
     im_ws, _ = _setup_confined_repo(tmp_path, "infrastructure-management")
-    ba_ws, global_cfg = _setup_confined_repo(tmp_path, "baseagent", write_policy="orchestrator-only")
+    ba_ws, global_cfg = _setup_confined_repo(
+        tmp_path,
+        "baseagent",
+        write_policy="orchestrator-only",
+        brief_extra={"coord_receiver": {"default_handoff_mode": "operator_gated_gui_handoff"}},
+    )
 
     teams_file = tmp_path / "teams.json"
     teams_file.write_text(
@@ -217,8 +230,8 @@ def test_f2_e2e_coord_enqueue_to_daemon_once_operator_gated_handoff(
     monkeypatch.setattr(
         _coord_receiver,
         "audit_runtime_confinement",
-        lambda ws, *, runtime="antigravity", global_agy_mcp_path=None: orig_audit(
-            ws, runtime=runtime, global_agy_mcp_path=global_cfg
+        lambda ws, *, team=None, runtime="antigravity", global_agy_mcp_path=None: orig_audit(
+            ws, team=team, runtime=runtime, global_agy_mcp_path=global_cfg
         ),
     )
 
@@ -419,7 +432,12 @@ def test_rc2_fix_a_b_c_no_hol_blocking_retry_on_http0_and_error_detail(
     monkeypatch.setenv(_coord_crypto.KEYRING_DIR_ENV, str(kdir))
 
     im_ws, _ = _setup_confined_repo(tmp_path, "infrastructure-management")
-    ba_ws, global_cfg = _setup_confined_repo(tmp_path, "baseagent", write_policy="orchestrator-only")
+    ba_ws, global_cfg = _setup_confined_repo(
+        tmp_path,
+        "baseagent",
+        write_policy="orchestrator-only",
+        brief_extra={"coord_receiver": {"default_handoff_mode": "operator_gated_gui_handoff"}},
+    )
     team_roots = {"infrastructure-management": im_ws, "baseagent": ba_ws}
 
     tp_file = bus_dir.parent / _coord_receiver.TEAM_PROJECTS_FILENAME

@@ -259,8 +259,8 @@ Entrypoint invoked by `agentteams.mcp_servers.run_server()` for `coord` and `coo
 
 ## Antigravity live MCP config (`agentteams --enable-coord`)
 
-`agentteams/cli/enable_coord.py` merges a live `agentteams-coord` server into Antigravity's workspace MCP config,
-`.agents/mcp_config.json`, for each repository that already has an `.agents/` directory (an Antigravity team).
+`agentteams/cli/enable_coord.py` merges a live team-namespaced `agentteams-coord-<team_id>` server into Antigravity's workspace MCP config,
+`.agents/mcp_config.json` (and removes any legacy generic `agentteams-coord` key to prevent multi-workspace key collisions), for each repository that already has an `.agents/` directory (or on an Antigravity host unless `--no-antigravity` is passed).
 The location is the workspace path the Antigravity adapter lists (`FORMAT_SPECS["antigravity"]`) and names in its
 runtime notes; the global `~/.gemini/config/mcp_config.json` is not written.
 
