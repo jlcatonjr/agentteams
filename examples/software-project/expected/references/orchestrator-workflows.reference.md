@@ -721,7 +721,7 @@ scanner (`python -m agentteams.vulnscan`) under its signed grant.
 4. Project agents never get remediation tools and never call the scanner's executor. Coverage and
    freshness are read-only: `python -m agentteams.vulnscan status --project .` (Rule S-VM).
 
-### Workflow 15: Guided Onboarding (`agentteams-onboard`)
+### Guided Onboarding (`agentteams-onboard`)
 
 **Trigger:** "Onboard agentteams" / "Configure brief.json" / "Walk me through agentteams features".
 
