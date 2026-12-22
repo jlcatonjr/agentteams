@@ -1,0 +1,8 @@
+{
+  "patch_id": "77e7b0a0d2e84b4f9f8d7be2c7f0f762ee433b9f",
+  "commit": "88de43ae44d98eed17b4633c9dbefeb99855c94a",
+  "subject": "feat(coord): implement v1.7.9 R1-R4 existing-agent discovery, multi-LS GUI routing & Mode 2B pointer verification",
+  "impact": "6 symbols added, 8 symbols changed",
+  "note": "Reviewed v1.7.9 R1-R4 internal coordination API additions and optional keyword parameters: upsert_active_session, read_active_sessions, check_handoff_attempt_budget, record_handoff_spawn_attempt, verify_and_read_pointer_bytes, resolve_mode2b_pointer_artifacts, coord_list_sessions MCP tool, and backward-compatible keyword extensions on execute_operator_gated_handoff/stage_handoff_pending/spawn_mode2b_worker/run_mode2b_supervisor_job/record_provider_session; documented in docs_src/api-reference/coord.md and synced in docs_src/landing/api-cli-index.json.",
+  "recorded_at": "2026-12-22T18:58:36Z"
+}
