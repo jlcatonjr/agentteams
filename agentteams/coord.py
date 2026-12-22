@@ -797,7 +797,20 @@ def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for ``python -m agentteams.coord``."""
     args = _build_parser().parse_args(argv)
     try:
-        enc_mode = _coord_crypto.resolve_encryption_mode(getattr(args, "encryption_mode", None)) if hasattr(args, "encryption_mode") else "off"
+        raw_enc_mode = getattr(args, "encryption_mode", None)
+        allow_unsigned = bool(getattr(args, "allow_unsigned_insecure", False))
+        if args.command in ("open", "reply", "enqueue"):
+            enc_mode = _coord_crypto.resolve_outbound_encryption_mode(
+                raw_enc_mode, sender=args.sender, allow_unsigned_insecure=allow_unsigned,
+            )
+        elif args.command in ("ack", "reclaim"):
+            enc_mode = _coord_crypto.resolve_outbound_encryption_mode(
+                raw_enc_mode, sender=args.team, allow_unsigned_insecure=allow_unsigned,
+            )
+        elif hasattr(args, "encryption_mode"):
+            enc_mode = _coord_crypto.resolve_encryption_mode(raw_enc_mode)
+        else:
+            enc_mode = "off"
         if args.command in ("enqueue", "inbox", "claim", "wait", "status"):
             _maybe_refresh_agy_from_cli_env(getattr(args, "bus_dir", None), command=args.command)
         if args.command == "open":
@@ -831,6 +844,8 @@ def main(argv: list[str] | None = None) -> int:
                 since_sha256=args.since_sha256,
                 timeout_seconds=args.timeout,
                 poll_interval=args.poll_interval,
+                ignore_existing=args.ignore_existing,
+                after_ts=args.after_ts,
             )
             print(json.dumps(res, indent=2, ensure_ascii=False))
             return 0 if res.get("changed") else 2

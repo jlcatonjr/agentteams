@@ -60,6 +60,7 @@ from agentteams.mcp_servers._coord_tools import (
     _log_server_error,
     _opt_bool,
     _opt_str,
+    _outbound_encryption,
     _parse_allowed_teams,
     _read_fd_bounded,
     _read_peer_pointer_impl,
@@ -247,7 +248,8 @@ class CoordServerConfig:
     __slots__ = (
         "bus_dir", "pinned_team", "pinned_agent", "instance_id", "multi_team", "allowed_teams",
         "team_roots", "read_only", "exclusive_profile", "allow_peer_pointers", "peer_base_dir",
-        "home_dir", "encryption_mode", "allow_multi_team_decrypt", "_instance_id_explicit",
+        "home_dir", "encryption_mode", "allow_multi_team_decrypt", "allow_unsigned_insecure",
+        "_configured_encryption_mode", "_instance_id_explicit",
     )
 
     def __init__(
@@ -267,6 +269,7 @@ class CoordServerConfig:
         home_dir: Path | None = None,
         encryption_mode: str | None = None,
         allow_multi_team_decrypt: bool = False,
+        allow_unsigned_insecure: bool = False,
     ) -> None:
         if pinned_team and multi_team:
             raise ToolError("--team and --multi-team are mutually exclusive")
@@ -294,8 +297,19 @@ class CoordServerConfig:
         self.exclusive_profile = bool(exclusive_profile)
         self.allow_peer_pointers = bool(allow_peer_pointers)
         self.peer_base_dir = (peer_base_dir or (self.home_dir / "githubrepositories")).expanduser()
+        self.allow_unsigned_insecure = bool(allow_unsigned_insecure)
+        self._configured_encryption_mode = encryption_mode
+        eff_kr = os.environ.get(_coord_crypto.KEYRING_DIR_ENV) or str(self.home_dir / ".config" / "agentteams" / "keys")
         try:
-            self.encryption_mode = _coord_crypto.resolve_encryption_mode(encryption_mode, default="off")
+            if self.pinned_team and not self.multi_team:
+                self.encryption_mode = _coord_crypto.resolve_outbound_encryption_mode(
+                    encryption_mode,
+                    sender=self.pinned_team,
+                    allow_unsigned_insecure=self.allow_unsigned_insecure,
+                    keyring_dir=eff_kr,
+                )
+            else:
+                self.encryption_mode = _coord_crypto.resolve_encryption_mode(encryption_mode, default="off")
         except ValueError as exc:
             raise ToolError(str(exc)) from None
         self.allow_multi_team_decrypt = bool(allow_multi_team_decrypt)
@@ -521,26 +535,13 @@ def _dispatch_inner(
         artifacts = [{"path": ap, "sha256": ah}] if (ap and ah) else None
         try:
             env = _backend(cfg, sender).enqueue(  # C1: the sender is the bound team
-                recipient=recipient,
-                subject=subject.strip(),
-                body=body.strip(),
-                handoff_id=handoff_id,
-                status=status,
-                directive_id=directive_id,
-                idempotency_key=idempotency_key,
-                artifacts=artifacts,
-                to_agent=to_agent,
-                from_agent=from_agent,
-                to_instance=to_instance,
-                from_instance=sender_instance,
-                in_reply_to=in_reply_to,
-                correlation_id=correlation_id,
-                message_type=message_type,
-                priority=priority,
-                expires_at=expires_at,
-                encryption=_coord_crypto.encryption_config_for_mode(
-                    cfg.encryption_mode, encrypt_bus=True, pinned_team=cfg.pinned_team,
-                ),
+                recipient=recipient, subject=subject.strip(), body=body.strip(),
+                handoff_id=handoff_id, status=status, directive_id=directive_id,
+                idempotency_key=idempotency_key, artifacts=artifacts,
+                to_agent=to_agent, from_agent=from_agent, to_instance=to_instance, from_instance=sender_instance,
+                in_reply_to=in_reply_to, correlation_id=correlation_id, message_type=message_type,
+                priority=priority, expires_at=expires_at,
+                encryption=_outbound_encryption(cfg, sender),
             )
         except (OSError, ValueError, RuntimeError) as exc:
             raise ToolError(str(exc)) from None
@@ -640,9 +641,7 @@ def _dispatch_inner(
             return _backend(cfg, team).nack(
                 msg_id=msg_id, reason=reason, retry_after_seconds=retry_after_seconds, permanent=permanent,
                 agent=cfg.pinned_agent or _coord_identity.DEFAULT_AGENT_ROLE, instance_id=cfg.instance_id, force=force,
-                encryption=_coord_crypto.encryption_config_for_mode(
-                    cfg.encryption_mode, encrypt_bus=True, pinned_team=cfg.pinned_team,
-                ),
+                encryption=_outbound_encryption(cfg, team),
             )
         except (FileNotFoundError, OSError, ValueError) as exc:
             raise ToolError(str(exc)) from None
@@ -689,11 +688,8 @@ def _dispatch_inner(
         try:
             res = backend.ack(
                 msg_id=msg_id, receipt_dir=receipt_dir, outcome=outcome,
-                notify_sender=notify_sender, reply_body=reply_body,
-                reply_artifacts=reply_artifacts,
-                encryption=_coord_crypto.encryption_config_for_mode(
-                    cfg.encryption_mode, encrypt_bus=True, pinned_team=cfg.pinned_team,
-                ),
+                notify_sender=notify_sender, reply_body=reply_body, reply_artifacts=reply_artifacts,
+                encryption=_outbound_encryption(cfg, team),
                 agent=cfg.pinned_agent or _coord_identity.DEFAULT_AGENT_ROLE, instance_id=cfg.instance_id,
                 force=_opt_bool(arguments, "force", False),
             )
@@ -724,9 +720,7 @@ def _dispatch_inner(
         try:
             return _backend(cfg, team).reclaim(
                 max_attempts=max_attempts,
-                encryption=_coord_crypto.encryption_config_for_mode(
-                    cfg.encryption_mode, encrypt_bus=True, pinned_team=cfg.pinned_team,
-                ),
+                encryption=_outbound_encryption(cfg, team),
             )
         except (OSError, ValueError) as exc:
             raise ToolError(str(exc)) from None
@@ -839,6 +833,7 @@ def _config_from_env(*, force_read_only: bool = False) -> CoordServerConfig:
         peer_base_dir=Path(peer_base_env).expanduser() if peer_base_env else None,
         encryption_mode=os.environ.get(_coord_crypto.ENCRYPTION_MODE_ENV),
         allow_multi_team_decrypt=os.environ.get(_coord_crypto.ALLOW_MULTI_TEAM_DECRYPT_ENV) == "1",
+        allow_unsigned_insecure=os.environ.get("AGENTTEAMS_COORD_ALLOW_UNSIGNED_INSECURE") == "1",
     )
 
 
@@ -915,8 +910,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--allow-peer-pointers", action="store_true", help="Enable SHA-256-pinned coord_read_pointer tool")
     ap.add_argument("--peer-base-dir", type=Path, default=None, help="Allowed base dir for peer pointers (default ~/githubrepositories)")
     ap.add_argument("--home-dir", type=Path, default=None, help="Home dir for '~/' pointer expansion (default Path.home())")
-    ap.add_argument("--encryption-mode", default=None, help="Encryption mode (off|optional|required; default AGENTTEAMS_COORD_ENCRYPTION or off)")
+    ap.add_argument("--encryption-mode", default=None, help="Encryption mode (off|optional|required; default AGENTTEAMS_COORD_ENCRYPTION, or optional when sender ML-DSA-87 key exists)")
     ap.add_argument("--allow-multi-team-decrypt", action="store_true", help="Allow decryption on a --multi-team server under optional/required encryption modes")
+    ap.add_argument("--allow-unsigned-insecure", action="store_true", help="Debug flag: allow unsigned outbound envelopes even when sender ML-DSA-87 key exists")
     args = ap.parse_args(argv)
 
     try:
@@ -928,6 +924,7 @@ def main(argv: list[str] | None = None) -> int:
             allow_peer_pointers=args.allow_peer_pointers, peer_base_dir=args.peer_base_dir,
             home_dir=args.home_dir, encryption_mode=args.encryption_mode,
             allow_multi_team_decrypt=args.allow_multi_team_decrypt,
+            allow_unsigned_insecure=args.allow_unsigned_insecure,
         )
     except ToolError as exc:
         _log_server_error(args.bus_dir, f"configuration error: {exc}")

@@ -22,9 +22,9 @@ KEM_ALGS: tuple[str, ...] = ("x25519-mlkem768", "ml-kem-1024")
 
 
 def resolve_keyring_dir(keyring_dir: Path | str | None) -> Path:
-    """Expand *keyring_dir* (defaulting to :data:`DEFAULT_KEYRING_DIR`)."""
+    """Expand *keyring_dir* (defaulting to ``Path.home() / '.config' / 'agentteams' / 'keys'``)."""
     if keyring_dir is None:
-        return DEFAULT_KEYRING_DIR
+        return Path.home() / ".config" / "agentteams" / "keys"
     return Path(str(keyring_dir)).expanduser()
 
 

@@ -404,6 +404,8 @@ Each section's procedure is in `.github/agents/references/orchestrator-workflows
 
 **Mandatory:** report an `agentteams-coord` task's completion, block or PR to its assigner (`coord_ack` + `reply_body`; coordination reference §5).
 
+**Zero-Missed-Messages (mandatory):** drain/ack processed `new/` items (`coord_claim` + `coord_ack`) and launch a background `python3 -m agentteams.coord wait --bus-dir ~/.agentteams/bus --team <self_team> --ignore-existing --timeout 600 --poll-interval 2` whenever awaiting peer replies; re-arm until terminal status (coordination reference §6).
+
 ### Workflow 10: Plan Documentation and Review
 
 **Trigger:** "Show plan status" / "Review plan progress" / "Update plan steps"

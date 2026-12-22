@@ -328,6 +328,8 @@ def generate_launchd_plist(
   <array>
 {args_xml}
   </array>
+  <key>WorkingDirectory</key>
+  <string>/tmp</string>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>

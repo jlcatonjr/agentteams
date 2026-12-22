@@ -16,14 +16,14 @@ python -m agentteams.coord reply PATH --from SENDER --summary TEXT [--status STA
 python -m agentteams.coord inbox [--dir DIR] [--team TEAM] [--bus-dir BUS] [--include-terminal] [--active-only]
 python -m agentteams.coord status PATH
 python -m agentteams.coord archive PATH [--dir DIR]
-python -m agentteams.coord wait [--path PATH | --dir DIR --team TEAM] [--since-seq N] [--timeout SEC]
-python -m agentteams.coord enqueue --bus-dir BUS --from SENDER --to TARGET --subject SUBJ --body TEXT [--encryption-mode off|optional|required]
+python -m agentteams.coord wait [--path PATH | --dir DIR --team TEAM] [--since-seq N] [--ignore-existing] [--after-ts ISO8601] [--timeout SEC]
+python -m agentteams.coord enqueue --bus-dir BUS --from SENDER --to TARGET --subject SUBJ --body TEXT [--encryption-mode off|optional|required] [--allow-unsigned-insecure]
 python -m agentteams.coord claim --bus-dir BUS --team TEAM [--encryption-mode off|optional|required]
-python -m agentteams.coord ack --bus-dir BUS --team TEAM --id MSG_ID [--receipt-dir DIR] [--outcome STATUS] [--notify-sender | --no-notify-sender] [--reply-body TEXT] [--encryption-mode off|optional|required]
+python -m agentteams.coord ack --bus-dir BUS --team TEAM --id MSG_ID [--receipt-dir DIR] [--outcome STATUS] [--notify-sender | --no-notify-sender] [--reply-body TEXT] [--encryption-mode off|optional|required] [--allow-unsigned-insecure]
 python -m agentteams.coord verify-authority PATH --workspace ROOT [--encryption-mode off|optional|required]
 python -m agentteams.coord hook-check --team TEAM [--dir DIR] [--bus-dir BUS] [--workspace ROOT] [--agent AGENT] [--provider PROVIDER] [--json] [--format text|json|antigravity]
 python -m agentteams.coord dispatch --team TEAM --workspace ROOT [--bus-dir BUS] [--runner-cmd CMD ...] [--execute] [--encryption-mode off|optional|required]
-python -m agentteams.coord reclaim --bus-dir BUS --team TEAM [--max-attempts 3] [--encryption-mode off|optional|required]
+python -m agentteams.coord reclaim --bus-dir BUS --team TEAM [--max-attempts 3] [--encryption-mode off|optional|required] [--allow-unsigned-insecure]
 python -m agentteams.coord keygen [--team TEAM | --teams-file PATH] [--keyring-dir DIR] [--kem x25519-mlkem768|ml-kem-1024] [--overwrite] [--status]
 python -m agentteams.coord repair --dir DIR [--log-csv CSV]
 python -m agentteams.coord backend-diff [--bus-dir BUS] [--team TEAM] [--json]
@@ -125,9 +125,9 @@ Move a claimed message from `cur/` to `done/` (with `_coord_bus.ack_message` als
 
 `agentteams.mcp_servers.coord` accepts `--agent <slug>` (or `AGENTTEAMS_AGENT_ID`) and resolves a per-session `instance_id` (from `ANTIGRAVITY_CONVERSATION_ID`, `CLAUDE_SESSION_ID`, `CODEX_SESSION_ID`, `COPILOT_SESSION_ID`, `GOOSE_SESSION_ID`, `AGENTTEAMS_INSTANCE_ID`, or a process-scoped `inst-<uuid8>`). Every MCP `coord_enqueue` defaults `from_agent` to `pinned_agent` or `DEFAULT_AGENT_ROLE` (`"orchestrator"`) alongside `from_instance`; `coord_claim` stamps `claimed_by` (`agent` + `instance_id`); `coord_inbox` and `coord_claim` return the resolved `agent` and `instance_id`; `coord_renew_lease`, `coord_nack`, and `coord_ack` verify claim ownership unless `force=True`: the same `instance_id` owns the claim whatever agent it was claimed for, another instance is refused, and agents are compared only when an instance id is missing.
 
-### `wait_for_change(*, handoff_path=None, coord_dir=None, bus_dir=None, team=None, since_seq=None, since_sha256=None, timeout_seconds=120.0, poll_interval=0.25)`
+### `wait_for_change(*, handoff_path=None, coord_dir=None, bus_dir=None, team=None, since_seq=None, since_sha256=None, timeout_seconds=120.0, poll_interval=0.25, ignore_existing=False, after_ts=None)`
 
-Block locally in Python (0 LLM tokens while idle) until `handoff_path` advances past `since_seq` / `since_sha256` / enters a terminal status, or an inbox/bus item arrives. Returns `{"changed": False, "timeout": True}` on timeout.
+Block locally in Python (0 LLM tokens while idle) until `handoff_path` advances past `since_seq` / `since_sha256` / enters a terminal status, or an inbox/bus item arrives. Pass `ignore_existing=True` (CLI `--ignore-existing`) to skip items already in `new/` when `wait` starts, and `after_ts` (CLI `--after-ts <ISO8601>`) to filter out bus messages with `ts <= after_ts`. Returns `{"changed": False, "timeout": True}` on timeout.
 
 **Kernel wake (macOS).** Where `select.kqueue` exists, a bus wait registers `EVFILT_VNODE` on the team's `new/`
 folder, the notify folder and the team's watermark before each check, so an enqueue wakes it at once instead of at
@@ -184,7 +184,7 @@ CLI entrypoint returning exit code `0` on success, `1` on validation/OPSEC/file 
 
 > *Source: `agentteams/mcp_servers/coord.py` — served via `agentteams --serve-mcp coord` (bus-write opt-in) or `agentteams --serve-mcp coord-read` (strictly read-only).*
 
-### `CoordServerConfig(*, bus_dir=None, pinned_team=None, pinned_agent=None, instance_id=None, multi_team=False, allowed_teams=None, team_roots=None, read_only=False, exclusive_profile=False, allow_peer_pointers=False, peer_base_dir=None, home_dir=None, encryption_mode=None, allow_multi_team_decrypt=False)`
+### `CoordServerConfig(*, bus_dir=None, pinned_team=None, pinned_agent=None, instance_id=None, multi_team=False, allowed_teams=None, team_roots=None, read_only=False, exclusive_profile=False, allow_peer_pointers=False, peer_base_dir=None, home_dir=None, encryption_mode=None, allow_multi_team_decrypt=False, allow_unsigned_insecure=False)`
 
 Immutable launch-time policy object binding Maildir `bus_dir`, pinned or allowlisted team identity, read-only mode, and optional SHA-256-pinned peer pointer confinement.
 

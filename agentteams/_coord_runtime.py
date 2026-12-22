@@ -767,6 +767,7 @@ def drain_workspace_outbox(
     workspace_root: Path,
     dry_run: bool = False,
     encryption_mode: str | None = None,
+    allow_unsigned_insecure: bool = False,
 ) -> list[dict[str, Any]]:
     """Rule S-2 safe workspace-local ``<repo>/.agentteams/outbox/`` drain (SH-4)."""
     from agentteams import _coord_backend, _coord_bus, _coord_crypto
@@ -809,7 +810,11 @@ def drain_workspace_outbox(
         key = str(payload.get("idempotency_key") or "")
         if key.strip().startswith(_coord_bus.ACK_REPLY_KEY_PREFIX):
             key = f"outbox:{key.strip()}"
-        eff_enc_mode = _coord_crypto.resolve_encryption_mode(encryption_mode, default="off")
+        eff_enc_mode = _coord_crypto.resolve_outbound_encryption_mode(
+            encryption_mode,
+            sender=team,
+            allow_unsigned_insecure=allow_unsigned_insecure,
+        )
         enq = _coord_backend.get_backend(bus_dir, team).enqueue(
             recipient=recipient,
             subject=subject,

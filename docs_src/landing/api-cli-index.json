@@ -1,6 +1,6 @@
 {
   "name": "agentteams",
-  "version": "1.7.7",
+  "version": "1.7.8.dev0",
   "description": "Generate a complete, coordinated AI agent team for any project from a single description file.",
   "license": "MIT",
   "repo_url": "https://github.com/jlcatonjr/agentteams",
@@ -6341,9 +6341,9 @@
         },
         {
           "name": "wait_for_change",
-          "signature": "wait_for_change(*, handoff_path=None, coord_dir=None, bus_dir=None, team=None, since_seq=None, since_sha256=None, timeout_seconds=120.0, poll_interval=0.25)",
+          "signature": "wait_for_change(*, handoff_path=None, coord_dir=None, bus_dir=None, team=None, since_seq=None, since_sha256=None, timeout_seconds=120.0, poll_interval=0.25, ignore_existing=False, after_ts=None)",
           "kind": "function",
-          "summary": "Block locally in Python (0 LLM tokens while idle) until handoff_path advances past since_seq / since_sha256 / enters a terminal status, or an inbox/bus item arrives. Returns {\"changed\": False, \"timeout\": True} on timeout.",
+          "summary": "Block locally in Python (0 LLM tokens while idle) until handoff_path advances past since_seq / since_sha256 / enters a terminal status, or an inbox/bus item arrives. Pass ignore_existing=True (CLI --ignore-existing) to skip items already in new/ when wait star",
           "doc_href": "./api-reference/coord/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/coord.py"
         },
@@ -6381,7 +6381,7 @@
         },
         {
           "name": "CoordServerConfig",
-          "signature": "CoordServerConfig(*, bus_dir=None, pinned_team=None, pinned_agent=None, instance_id=None, multi_team=False, allowed_teams=None, team_roots=None, read_only=False, exclusive_profile=False, allow_peer_pointers=False, peer_base_dir=None, home_dir=None, encryption_mode=None, allow_multi_team_decrypt=False)",
+          "signature": "CoordServerConfig(*, bus_dir=None, pinned_team=None, pinned_agent=None, instance_id=None, multi_team=False, allowed_teams=None, team_roots=None, read_only=False, exclusive_profile=False, allow_peer_pointers=False, peer_base_dir=None, home_dir=None, encryption_mode=None, allow_multi_team_decrypt=False, allow_unsigned_insecure=False)",
           "kind": "function",
           "summary": "Immutable launch-time policy object binding Maildir bus_dir, pinned or allowlisted team identity, read-only mode, and optional SHA-256-pinned peer pointer confinement.",
           "doc_href": "./api-reference/coord/",

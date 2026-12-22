@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import csv
+import datetime as _dt
 import io
 import json
 import logging
@@ -574,6 +575,27 @@ def _inbox_dir_snapshot(
     return tuple(snap)
 
 
+def _filter_items_after_ts(items: list[dict[str, Any]], after_dt: _dt.datetime) -> list[dict[str, Any]]:
+    from agentteams import _coord_bus
+
+    kept: list[dict[str, Any]] = []
+    for item in items:
+        if item.get("source") != "bus":
+            kept.append(item)
+            continue
+        raw_ts = str(item.get("date") or "").strip()
+        if not raw_ts:
+            continue
+        try:
+            item_dt = _coord_bus._parse_utc_iso(raw_ts, "ts")
+        except ValueError:
+            kept.append(item)
+            continue
+        if item_dt > after_dt:
+            kept.append(item)
+    return kept
+
+
 def wait_for_change(
     *,
     handoff_path: Path | None = None,
@@ -584,6 +606,8 @@ def wait_for_change(
     since_sha256: str | None = None,
     timeout_seconds: float = 120.0,
     poll_interval: float = 0.25,
+    ignore_existing: bool = False,
+    after_ts: str | None = None,
 ) -> dict[str, Any]:
     """Block in Python (0 LLM tokens) until an update arrives.
 
@@ -601,17 +625,23 @@ def wait_for_change(
         since_sha256: For *handoff_path*: return once the digest differs.
         timeout_seconds: Seconds before giving up.
         poll_interval: Seconds between checks without a kernel watch.
+        ignore_existing: Ignore items already present at wait start; wake only on new arrivals.
+        after_ts: Ignore bus messages whose ``ts`` is ``<=`` this ISO-8601 UTC timestamp.
 
     Returns:
         ``{"changed": True, ...}`` with the new state or items, or ``{"changed": False, "timeout": True}``.
 
     Raises:
-        ValueError: If no path to watch is given.
+        ValueError: If no path to watch is given or *after_ts* is not valid ISO-8601 UTC.
     """
-    from agentteams import _coord_notify, coord
+    from agentteams import _coord_bus, _coord_notify, coord
 
     if handoff_path is None and coord_dir is None and bus_dir is None:
         raise ValueError("Provide handoff_path, coord_dir, or bus_dir to wait_for_change().")
+
+    after_dt: _dt.datetime | None = None
+    if after_ts is not None and str(after_ts).strip():
+        after_dt = _coord_bus._parse_utc_iso(str(after_ts), "after_ts")
 
     deadline = time.monotonic() + max(0.0, timeout_seconds)
     baseline_ids: set[str] | None = None
@@ -651,11 +681,24 @@ def wait_for_change(
                 if cur_snap != last_snap:
                     last_snap = cur_snap
                     current = coord.list_inbox(coord_dir, team=team, include_terminal=False, bus_dir=bus_dir)
-                    current_ids = {f"{item['source']}:{item['id']}:{item['last_seq'] if 'last_seq' in item else item['status']}" for item in current}
+                    if after_dt is not None:
+                        current = _filter_items_after_ts(current, after_dt)
+                    item_keys = [
+                        f"{item['source']}:{item['id']}:{item['last_seq'] if 'last_seq' in item else item['status']}"
+                        for item in current
+                    ]
+                    current_ids = set(item_keys)
                     if baseline_ids is None:
-                        if current:
+                        if current and not ignore_existing:
                             return {"changed": True, "items": current}
                         baseline_ids = current_ids
+                    elif ignore_existing:
+                        new_ids = current_ids - baseline_ids
+                        if new_ids:
+                            return {
+                                "changed": True,
+                                "items": [it for it, k in zip(current, item_keys) if k in new_ids],
+                            }
                     elif current_ids != baseline_ids and current:
                         return {"changed": True, "items": current}
 
