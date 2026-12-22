@@ -1,0 +1,8 @@
+{
+  "patch_id": "c80b3dfc46a5f1c0350df84d8ac8a9d5bc135412",
+  "commit": "832a0847ec59f32303716feb9bdb3289879efe82",
+  "subject": "feat(coord): implement v1.7.8 Zero-Missed-Messages protocol (wait filters, ML-DSA-87 default signing, launchd WorkingDirectory=/tmp)",
+  "impact": "2 symbols added, 4 symbols changed, 5 cli added",
+  "note": "Reviewed v1.7.8 Zero-Missed-Messages API additions: wait_for_change(ignore_existing, after_ts), resolve_outbound_encryption_mode, sender_has_signing_key, CoordServerConfig/drain_workspace_outbox/poll_once allow_unsigned_insecure, and --ignore-existing/--after-ts/--allow-unsigned-insecure CLI flags; all documented in docs_src/api-reference/coord.md and coord-daemon.md.",
+  "recorded_at": "2026-12-22T03:57:15Z"
+}
