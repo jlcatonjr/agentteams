@@ -190,7 +190,7 @@ Immutable launch-time policy object binding Maildir `bus_dir`, pinned or allowli
 
 ### `dispatch_tool(name, arguments, root, cfg)`
 
-Validate arguments against the tool allowlist, enforce `--read-only` and team pinning, and execute one `coord_*` MCP tool (`coord_inbox`, `coord_wait`, `coord_verify_authority`, `coord_read_pointer`, `coord_enqueue`, `coord_claim`, `coord_ack`, `coord_reclaim`).
+Validate arguments against the tool allowlist, enforce `--read-only` and team pinning, and execute one `coord_*` MCP tool (`coord_inbox`, `coord_wait`, `coord_verify_authority`, `coord_read_pointer`, `coord_thread_status`, `coord_list_sessions`, `coord_enqueue`, `coord_claim`, `coord_renew_lease`, `coord_nack`, `coord_ack`, `coord_reclaim`). `coord_list_sessions` is read-only and returns live session metadata (`team`, `agent`, `instance_id`, `conversation_id`, `provider`, `role`, `run_state`, `routable_gui`, `last_activity_ts`) from hardened `0o600` `active-sessions.json` files for canonical `teams.json` slugs (`content_authority: "tier-6-inert"`), omitting all host paths, ports, and CSRF tokens.
 
 ### `call(name, arguments, root)`
 

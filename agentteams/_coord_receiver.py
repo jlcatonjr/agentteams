@@ -55,8 +55,12 @@ DEFAULT_GLOBAL_SENDER_MAX_PER_HOUR = 24
 DEFAULT_ROSTERED_GLOBAL_SENDER_MAX_PER_HOUR = 36
 DEFAULT_MAX_LINEAGE_DEPTH = 4
 HANDOFF_STATE_FILENAME = ".handoff-pending.json"
+HANDOFF_ATTEMPTS_FILENAME = "handoff-attempts.json"
 GATE6_STATE_FILENAME = ".receiver-gate6.json"
 TEAM_PROJECTS_FILENAME = "team-projects.json"
+MAX_HANDOFF_ATTEMPTS = 3
+HANDOFF_ATTEMPT_BACKOFF_SECONDS: tuple[int, ...] = (120, 300, 900)
+HANDOFF_ATTEMPT_PRUNE_SECONDS = 7 * 86400.0
 
 __all__ = [
     "ALLOWED_RECEIVER_ACTIONS",
@@ -66,15 +70,20 @@ __all__ = [
     "DEFAULT_SENDER_MAX_PER_HOUR",
     "DEFAULT_GLOBAL_SENDER_MAX_PER_HOUR",
     "DEFAULT_ROSTERED_GLOBAL_SENDER_MAX_PER_HOUR",
+    "HANDOFF_ATTEMPTS_FILENAME",
+    "HANDOFF_ATTEMPT_BACKOFF_SECONDS",
+    "MAX_HANDOFF_ATTEMPTS",
     "RECEIVER_MODES",
     "audit_runtime_confinement",
     "build_handoff_static_prompt",
     "build_non_directive_receiver_argv",
+    "check_handoff_attempt_budget",
     "claim_handoff_pending",
     "evaluate_d3_gates",
     "execute_operator_gated_handoff",
     "is_rostered_manager",
     "reap_expired_handoffs",
+    "record_handoff_spawn_attempt",
     "stage_handoff_pending",
     "validate_receiver_output",
 ]
@@ -318,6 +327,168 @@ def _handoff_state_path(bus_dir: Path, team: str) -> Path:
     return bus_dir / team / HANDOFF_STATE_FILENAME
 
 
+def _handoff_attempts_path(bus_dir: Path, team: str) -> Path:
+    return bus_dir / team / HANDOFF_ATTEMPTS_FILENAME
+
+
+def _prune_handoff_attempts(
+    state: dict[str, Any],
+    *,
+    now: float,
+    prune_seconds: float = HANDOFF_ATTEMPT_PRUNE_SECONDS,
+) -> tuple[dict[str, dict[str, Any]], bool]:
+    cleaned: dict[str, dict[str, Any]] = {}
+    changed = False
+    for mid, raw in state.items():
+        if not isinstance(raw, dict):
+            changed = True
+            continue
+        last_ts = float(raw.get("updated_at") or raw.get("next_eligible_ts") or 0.0)
+        if last_ts > 0.0 and (now - last_ts) > prune_seconds:
+            changed = True
+            continue
+        cleaned[str(mid)] = dict(raw)
+    return cleaned, changed
+
+
+def check_handoff_attempt_budget(
+    bus_dir: Path,
+    *,
+    team: str,
+    msg_id: str,
+    envelope: dict[str, Any] | None = None,
+    dry_run: bool = False,
+    max_attempts: int = MAX_HANDOFF_ATTEMPTS,
+    now: float | None = None,
+) -> dict[str, Any] | None:
+    """Check persistent per-``msg_id`` handoff attempt tracker (independent of ``reap_expired_handoffs``).
+
+    Returns ``None`` when *msg_id* is eligible to proceed, or a ``skipped_policy`` dict when
+    in backoff or when ``attempts >= max_attempts`` (emitting one idempotent timeout notice).
+    """
+    clean_id = msg_id.strip()
+    if not clean_id:
+        return None
+    ts = time.time() if now is None else float(now)
+    path = _handoff_attempts_path(bus_dir, team)
+    raw_state = _read_json_nofollow(path) or {}
+    state, pruned = _prune_handoff_attempts(raw_state, now=ts)
+    entry = state.get(clean_id)
+    if not isinstance(entry, dict):
+        if pruned and not dry_run:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            replace_no_follow(path, json.dumps(state, indent=2, sort_keys=True) + "\n", mode=0o600)
+        return None
+
+    attempts = int(entry.get("attempts") or 0)
+    next_eligible = float(entry.get("next_eligible_ts") or 0.0)
+    notice_emitted = bool(entry.get("timeout_notice_emitted"))
+
+    if attempts >= max_attempts:
+        if ts < next_eligible:
+            if pruned and not dry_run:
+                path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                replace_no_follow(path, json.dumps(state, indent=2, sort_keys=True) + "\n", mode=0o600)
+            return {
+                "team": team,
+                "action": "handoff-attempt-backoff",
+                "decision": "skipped_policy",
+                "message_id": clean_id,
+                "attempts": attempts,
+                "retry_after_seconds": max(1, int(round(next_eligible - ts))),
+                "reason": "handoff-attempt-backoff",
+            }
+        notice_info: dict[str, Any] | None = None
+        if not notice_emitted and not dry_run:
+            env = envelope if isinstance(envelope, dict) else {}
+            from agentteams import _coord_threads
+
+            mtype = str(env.get("message_type") or "").strip() or "proposal"
+            if mtype not in ("query", "proposal"):
+                mtype = "proposal"
+            notice_info = _coord_threads.maybe_notify_reply_timeout(
+                bus_dir,
+                team=team,
+                msg_id=clean_id,
+                sender=str(env.get("from") or ""),
+                thread_key=str(env.get("correlation_id") or env.get("handoff_id") or clean_id),
+                from_agent=str(env.get("from_agent") or ""),
+                to_agent=str(env.get("to_agent") or "orchestrator"),
+                from_instance=str(env.get("from_instance") or ""),
+                message_type=mtype,
+                attempts=attempts,
+            )
+            entry["timeout_notice_emitted"] = True
+            entry["updated_at"] = ts
+            state[clean_id] = entry
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            replace_no_follow(path, json.dumps(state, indent=2, sort_keys=True) + "\n", mode=0o600)
+        elif pruned and not dry_run:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            replace_no_follow(path, json.dumps(state, indent=2, sort_keys=True) + "\n", mode=0o600)
+        res: dict[str, Any] = {
+            "team": team,
+            "action": "handoff-max-attempts-exhausted",
+            "decision": "skipped_policy",
+            "message_id": clean_id,
+            "attempts": attempts,
+            "timeout_notice_emitted": bool(entry.get("timeout_notice_emitted")),
+            "reason": f"max handoff attempts ({max_attempts}) exhausted for {clean_id}",
+        }
+        if notice_info:
+            res.update(notice_info)
+        return res
+
+    if ts < next_eligible:
+        if pruned and not dry_run:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            replace_no_follow(path, json.dumps(state, indent=2, sort_keys=True) + "\n", mode=0o600)
+        return {
+            "team": team,
+            "action": "handoff-attempt-backoff",
+            "decision": "skipped_policy",
+            "message_id": clean_id,
+            "attempts": attempts,
+            "retry_after_seconds": max(1, int(round(next_eligible - ts))),
+            "reason": "handoff-attempt-backoff",
+        }
+
+    if pruned and not dry_run:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        replace_no_follow(path, json.dumps(state, indent=2, sort_keys=True) + "\n", mode=0o600)
+    return None
+
+
+def record_handoff_spawn_attempt(
+    bus_dir: Path,
+    *,
+    team: str,
+    msg_id: str,
+    backoff_schedule: tuple[int, ...] = HANDOFF_ATTEMPT_BACKOFF_SECONDS,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Increment persistent handoff attempt counter for *msg_id* after an actual spawn."""
+    clean_id = msg_id.strip()
+    ts = time.time() if now is None else float(now)
+    path = _handoff_attempts_path(bus_dir, team)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    raw_state = _read_json_nofollow(path) or {}
+    state, _ = _prune_handoff_attempts(raw_state, now=ts)
+    prev = state.get(clean_id) if isinstance(state.get(clean_id), dict) else {}
+    attempts = int(prev.get("attempts") or 0) + 1
+    idx = min(max(0, attempts - 1), len(backoff_schedule) - 1)
+    delay = float(backoff_schedule[idx]) if backoff_schedule else 120.0
+    entry = {
+        "attempts": attempts,
+        "next_eligible_ts": ts + delay,
+        "timeout_notice_emitted": bool(prev.get("timeout_notice_emitted", False)),
+        "updated_at": ts,
+    }
+    state[clean_id] = entry
+    replace_no_follow(path, json.dumps(state, indent=2, sort_keys=True) + "\n", mode=0o600)
+    return entry
+
+
 def stage_handoff_pending(
     bus_dir: Path,
     *,
@@ -325,6 +496,7 @@ def stage_handoff_pending(
     msg_id: str,
     spawned_conversation_id: str,
     thread_key: str = "",
+    project_id: str = "",
     ttl_seconds: float = DEFAULT_HANDOFF_TTL_SECONDS,
     now: float | None = None,
 ) -> dict[str, Any]:
@@ -337,6 +509,7 @@ def stage_handoff_pending(
         "msg_id": msg_id,
         "spawned_conversation_id": spawned_conversation_id,
         "thread_key": thread_key,
+        "project_id": project_id,
         "staged_at": ts,
         "expires_at": ts + float(ttl_seconds),
     }
@@ -524,12 +697,15 @@ def evaluate_d3_gates(
     # Gate 5: Regex-validated C-4-static prompt (G4: feature-branch mode for rostered ML-DSA-87 managers on non-orchestrator-only repos).
     msg_id = str(envelope.get("id") or "")
     sender = str(envelope.get("from") or "")
-    corr_id = str(envelope.get("correlation_id") or envelope.get("handoff_id") or "")
+    corr_id = str(envelope.get("correlation_id") or envelope.get("handoff_id") or "").strip()
     rostered = g1.get("auth_kind") == "ml-dsa-87" and is_rostered_manager(sender, workspace_root)
     policy = _coord_router.resolve_receiver_policy(
         workspace_root, host_mode2b=True, host_gui_handoff=True, host_default="mode2b_sandboxed_branch_worker"
     )
-    exec_mode = "feature-branch" if (rostered and policy.get("write_policy") != "orchestrator-only") else "plan-only"
+    write_policy = str(policy.get("write_policy") or "")
+    exec_mode = "feature-branch" if (rostered and write_policy != "orchestrator-only") else "plan-only"
+    if write_policy == "orchestrator-only":
+        assert exec_mode == "plan-only", "orchestrator-only write_policy must lock execution_mode to plan-only"
     try:
         prompt = build_handoff_static_prompt(
             msg_id=msg_id, sender=sender, team=team, correlation_id=corr_id,
@@ -560,6 +736,7 @@ def evaluate_d3_gates(
         "correlation_id": corr_id,
         "rostered_manager": rostered,
         "execution_mode": exec_mode,
+        "write_policy": write_policy,
     }
 
 
@@ -573,6 +750,7 @@ def execute_operator_gated_handoff(
     team_roots: dict[str, Path],
     ls_address: str,
     csrf_token: str = "",
+    endpoints: list[tuple[str, str]] | None = None,
     receiver_mode: str = "operator-gated-handoff",
     http_post: Callable[[str, dict[str, str], dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
     keyring_dir: Path | str | None = None,
@@ -597,16 +775,26 @@ def execute_operator_gated_handoff(
     if not gate_res["allowed"]:
         return {"action": "handoff-refused", "spawned": False, **gate_res}
 
-    if not ls_address or http_post is None:
+    corr_id = str(gate_res.get("correlation_id") or "").strip()
+    if not corr_id:
+        return {
+            "action": "handoff-refused",
+            "spawned": False,
+            "allowed": False,
+            "gate": 5,
+            "reason": "Gate 5 refused: correlation_id (or handoff_id) is required for CreateConversation thread tagging",
+        }
+
+    ordered_eps = _coord_router._dedup_ls_endpoints(ls_address, csrf_token, endpoints)
+    if not ordered_eps or http_post is None:
         return {"action": "handoff-error", "spawned": False, "reason": "missing Antigravity LS endpoint"}
 
-    headers = {"Content-Type": "application/json", "Connect-Protocol-Version": "1"}
-    if csrf_token:
-        headers["x-antigravity-csrf-token"] = csrf_token
-    tags = ["agentteams-coord", "operator-gated-handoff", team]
-    if gate_res["correlation_id"]:
-        tags.append(f"thread:{gate_res['correlation_id']}")
+    tags = ["role:orchestrator", f"thread:{corr_id}", "agentteams-coord", "operator-gated-handoff", team]
     perm_mode = "default" if gate_res.get("execution_mode") == "feature-branch" else "plan-only"
+    if gate_res.get("write_policy") == "orchestrator-only":
+        assert gate_res.get("execution_mode") == "plan-only" and perm_mode == "plan-only", (
+            "orchestrator-only write_policy must lock execution_mode and permissionMode to plan-only"
+        )
     payload = {
         "title": f"Coord handoff ({gate_res['task_category']}): {team} ({gate_res['msg_id']})",
         "projectId": gate_res["project_id"],
@@ -614,25 +802,41 @@ def execute_operator_gated_handoff(
         "permissionMode": perm_mode,
         "prompt": [{"text": gate_res["prompt"]}],
     }
-    url = f"http://{ls_address}/product.v1.ConversationService/CreateConversation"
-    status, resp = http_post(url, headers, payload)
-    if not (200 <= int(status) < 300):
-        err_detail = str(resp.get("error") or "") if isinstance(resp, dict) else ""
-        return {
+
+    last_err: dict[str, Any] = {}
+    resp: dict[str, Any] = {}
+    used_ls = ""
+    for try_ls, try_csrf in ordered_eps:
+        headers = {"Content-Type": "application/json", "Connect-Protocol-Version": "1"}
+        if try_csrf:
+            headers["x-antigravity-csrf-token"] = try_csrf
+        url = f"http://{try_ls}/product.v1.ConversationService/CreateConversation"
+        status, cur_resp = http_post(url, headers, payload)
+        if 200 <= int(status) < 300:
+            resp = cur_resp if isinstance(cur_resp, dict) else {}
+            used_ls = try_ls
+            break
+        err_detail = str(cur_resp.get("error") or "") if isinstance(cur_resp, dict) else ""
+        last_err = {
             "action": "handoff-error",
             "spawned": False,
             "http_status": int(status),
-            "ls_address": ls_address,
+            "ls_address": try_ls,
             "error": err_detail,
         }
+        if int(status) != 0:
+            return last_err
+    else:
+        return last_err or {"action": "handoff-error", "spawned": False, "http_status": 0, "reason": "all Antigravity LS endpoints unreachable"}
 
     spawned_id = str(((resp.get("conversation") or resp).get("id")) or "").strip()
     if not spawned_id:
-        return {"action": "handoff-error", "spawned": False, "reason": "CreateConversation returned no conversation id"}
+        return {"action": "handoff-error", "spawned": False, "ls_address": used_ls, "reason": "CreateConversation returned no conversation id"}
 
     staged = stage_handoff_pending(
         bus_dir, team=team, msg_id=gate_res["msg_id"],
-        spawned_conversation_id=spawned_id, thread_key=gate_res["correlation_id"],
+        spawned_conversation_id=spawned_id, thread_key=corr_id,
+        project_id=gate_res["project_id"],
         ttl_seconds=handoff_ttl_seconds, now=now,
     )
     _check_and_record_gate6(

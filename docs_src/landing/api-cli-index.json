@@ -6391,7 +6391,7 @@
           "name": "dispatch_tool",
           "signature": "dispatch_tool(name, arguments, root, cfg)",
           "kind": "function",
-          "summary": "Validate arguments against the tool allowlist, enforce --read-only and team pinning, and execute one coord_ MCP tool (coord_inbox, coord_wait, coord_verify_authority, coord_read_pointer, coord_enqueue, coord_claim, coord_ack, coord_reclaim).",
+          "summary": "Validate arguments against the tool allowlist, enforce --read-only and team pinning, and execute one coord_ MCP tool (coord_inbox, coord_wait, coord_verify_authority, coord_read_pointer, coord_thread_status, coord_list_sessions, coord_enqueue, coord_claim, coo",
           "doc_href": "./api-reference/coord/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/coord.py"
         },

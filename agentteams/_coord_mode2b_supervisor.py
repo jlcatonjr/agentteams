@@ -54,9 +54,15 @@ from agentteams import (
     _coord_mode2b,
     _coord_worker_sandbox,
 )
-from agentteams._coord_team_discovery import validate_team_slug
+from agentteams._coord_team_discovery import default_teams_file, load_team_roots_file, validate_team_slug
 from agentteams._coord_threads import _SAFE_KEY_RE
 from agentteams._sandbox_profiles import ConfinementError
+from agentteams.mcp_servers._coord_tools import (
+    MAX_POINTER_ARTIFACTS,
+    MAX_POINTER_BYTES,
+    MAX_POINTER_TOTAL_BYTES,
+    verify_and_read_pointer_bytes,
+)
 
 _LOG = logging.getLogger(__name__)
 
@@ -105,6 +111,7 @@ __all__ = [
     "build_mode2b_worker_prompt",
     "log_mode2b_error",
     "prune_orphan_mode2b_worktrees",
+    "resolve_mode2b_pointer_artifacts",
     "run_mode2b_supervisor_job",
     "scan_and_frame_worker_output",
     "spawn_mode2b_worker",
@@ -146,6 +153,104 @@ def _try_lock(paths: list[Path]) -> Iterator[int | None]:
             os.close(fd)
         return
     yield None
+
+
+def _collect_raw_envelope_pointers(decrypted: dict[str, Any]) -> tuple[bool, list[tuple[Any, Any]], str]:
+    """Extract ``(path, sha256)`` pointer pairs from *decrypted*, failing closed on malformed fields."""
+    pairs: list[tuple[Any, Any]] = []
+    seen_paths: set[str] = set()
+
+    has_top_path = "artifact_path" in decrypted and decrypted.get("artifact_path") not in (None, "")
+    has_top_sha = "artifact_sha256" in decrypted and decrypted.get("artifact_sha256") not in (None, "")
+    if has_top_path or has_top_sha:
+        top_p = decrypted.get("artifact_path")
+        top_s = decrypted.get("artifact_sha256")
+        if not isinstance(top_p, str) or not isinstance(top_s, str) or not top_p.strip() or not top_s.strip():
+            return False, [], "missing-pointer-sha256-or-path"
+        pairs.append((top_p, top_s))
+        seen_paths.add(top_p.strip())
+
+    raw_arts = decrypted.get("artifacts")
+    if raw_arts is not None:
+        if not isinstance(raw_arts, list):
+            return False, [], "invalid-artifacts-list"
+        for item in raw_arts:
+            if not isinstance(item, dict):
+                return False, [], "invalid-artifact-entry"
+            ap = item.get("path")
+            ah = item.get("sha256")
+            if not isinstance(ap, str) or not isinstance(ah, str) or not ap.strip() or not ah.strip():
+                return False, [], "missing-pointer-sha256-or-path"
+            if ap.strip() in seen_paths:
+                continue
+            seen_paths.add(ap.strip())
+            pairs.append((ap, ah))
+
+    if len(pairs) > MAX_POINTER_ARTIFACTS:
+        return False, [], "exceeds-max-pointer-artifacts"
+    return True, pairs, ""
+
+
+def resolve_mode2b_pointer_artifacts(
+    decrypted: dict[str, Any],
+    *,
+    bus_dir: Path,
+    home_dir: Path | None = None,
+    team_roots: dict[str, Path] | None = None,
+    teams_file: Path | None = None,
+) -> tuple[bool, str, str]:
+    """Verify and resolve up to 4 Rule S-2 pointer artifacts for Mode 2B delivery (R4).
+
+    Returns:
+        ``(ok, fenced_block, sanitized_reason_code)`` — never includes host paths in ``sanitized_reason_code``.
+    """
+    ok_extract, pairs, extract_err = _collect_raw_envelope_pointers(decrypted)
+    if not ok_extract:
+        return False, "", extract_err
+    if not pairs:
+        return True, "", ""
+
+    eff_home = (home_dir or Path.home()).expanduser()
+    roots: dict[str, Path] = dict(team_roots) if team_roots else {}
+    if not roots:
+        tf = (teams_file or (bus_dir.parent / "teams.json")).expanduser()
+        if not tf.is_file() or tf.is_symlink():
+            tf = default_teams_file().expanduser()
+        if tf.is_file() and not tf.is_symlink():
+            try:
+                roots = load_team_roots_file(tf, require_mode_0600=False)
+            except (OSError, ValueError):
+                return False, "", "unreadable-teams-allowlist"
+    if not roots:
+        return False, "", "missing-team-roots-allowlist"
+
+    sender_team = str(decrypted.get("from") or "").strip() or None
+    total_bytes = 0
+    blocks: list[str] = []
+    for idx, (ap, ah) in enumerate(pairs, start=1):
+        ok, res = verify_and_read_pointer_bytes(
+            str(ap),
+            str(ah),
+            home_dir=eff_home,
+            peer_base_dir=None,
+            team_roots=roots,
+            expected_sender_team=sender_team,
+            max_bytes=MAX_POINTER_BYTES,
+            scan_secrets=True,
+        )
+        if not ok:
+            return False, "", str(res.get("reason_code") or "pointer-verification-failed")
+        art_bytes = int(res["bytes"])
+        total_bytes += art_bytes
+        if total_bytes > MAX_POINTER_TOTAL_BYTES:
+            return False, "", "pointer-exceeds-total-size-cap"
+        blocks.append(
+            f"[C-4 INERT POINTER ARTIFACT — Tier 6 | index={idx} | sha256={res['sha256']} | bytes={art_bytes}]\n"
+            f"{res['text']}\n"
+            f"[/C-4 INERT POINTER ARTIFACT]"
+        )
+
+    return True, "\n\n".join(blocks), ""
 
 
 def build_mode2b_worker_prompt(
@@ -413,6 +518,7 @@ def spawn_mode2b_worker(
     readonly: bool,
     policy: dict[str, Any],
     keyring_dir: Path | str | None = None,
+    team_roots: dict[str, Path] | None = None,
     encryption_mode: str = "optional",
     max_concurrent: int = DEFAULT_MODE2B_MAX_CONCURRENT,
     mode2b_popen: Callable[..., Any] | None = None,
@@ -481,6 +587,7 @@ def spawn_mode2b_worker(
                 "inner_argv": list(inner_argv),
                 "readonly": bool(readonly),
                 "keyring_dir": str(Path(keyring_dir).resolve()) if keyring_dir is not None else None,
+                "team_roots": {k: str(Path(v).resolve()) for k, v in team_roots.items()} if team_roots else None,
                 "encryption_mode": encryption_mode,
                 "locks": [team_lock, slot],
                 "already_claimed": True,
@@ -547,6 +654,8 @@ def run_mode2b_supervisor_job(
     platform_override: str | None = None,
     egress_allow: frozenset[str] | None = None,
     max_attempts: int = WORKER_MAX_ATTEMPTS,
+    home_dir: Path | None = None,
+    teams_file: Path | None = None,
 ) -> int:
     """Execute one Mode 2B supervisor job end-to-end: decrypt, run sandboxed, scan, sign-reply, ack/nack."""
     bus_dir = Path(job["bus_dir"])
@@ -597,7 +706,55 @@ def run_mode2b_supervisor_job(
             )
             return 1
 
-    stdin_payload = json.dumps({
+    # R4: Fail-closed supervisor-brokered pointer verification BEFORE launching the Mode 2B worker.
+    raw_job_roots = job.get("team_roots")
+    job_team_roots = (
+        {str(k): Path(str(v)) for k, v in raw_job_roots.items()}
+        if isinstance(raw_job_roots, dict)
+        else None
+    )
+    ok_ptrs, fenced_ptrs, ptr_reason = resolve_mode2b_pointer_artifacts(
+        decrypted,
+        bus_dir=bus_dir,
+        home_dir=home_dir,
+        team_roots=job_team_roots,
+        teams_file=teams_file,
+    )
+    if not ok_ptrs:
+        log_mode2b_error(
+            bus_dir,
+            team=team,
+            msg_id=msg_id,
+            provider=provider,
+            rc=None,
+            reason=f"pointer-blocked:{ptr_reason}",
+        )
+        enc_cfg_blocked: dict[str, Any] = {
+            "mode": encryption_mode if encryption_mode != "off" else "optional",
+            "encrypt_bus": True,
+        }
+        if keyring_dir is not None:
+            enc_cfg_blocked["keyring_dir"] = str(keyring_dir)
+        blocked_body = (
+            "[supervisor-brokered Mode 2B — pointer verification failed closed]\n"
+            f"status=blocked reason={ptr_reason}\n"
+            "Mode 2B worker was NOT spawned because an attached artifact pointer failed "
+            "fail-closed verification."
+        )
+        with contextlib.suppress(OSError, ValueError, RuntimeError):
+            _coord_bus.ack_message(
+                bus_dir,
+                team=team,
+                msg_id=msg_id,
+                outcome="blocked",
+                notify_sender=True,
+                reply_body=blocked_body,
+                encryption=enc_cfg_blocked,
+                instance_id=instance,
+            )
+        return 1
+
+    stdin_obj: dict[str, Any] = {
         "c4_notice": _C4_INERT_NOTICE,
         "authority_tier": "tier-6-inert",
         "id": msg_id,
@@ -608,7 +765,16 @@ def run_mode2b_supervisor_job(
         "handoff_id": pinned_handoff_id,
         "correlation_id": pinned_corr_id,
         "artifacts": decrypted.get("artifacts") if isinstance(decrypted.get("artifacts"), list) else [],
-    }).encode("utf-8")
+    }
+    if fenced_ptrs:
+        stdin_obj["verified_pointer_artifacts_tier6"] = fenced_ptrs
+    stdin_payload = json.dumps(stdin_obj).encode("utf-8")
+
+    effective_argv = list(inner_argv)
+    if fenced_ptrs and effective_argv:
+        # Also append the [C-4 INERT POINTER ARTIFACT — Tier 6] fence directly to the prompt arg
+        # while preserving Invariant I-2 (zero MCP tools, zero temp files in repo).
+        effective_argv[-1] = f"{effective_argv[-1]}\n\n{fenced_ptrs}"
 
     wt_dir: Path | None = None
     safe_id = re.sub(r"[^A-Za-z0-9._-]+", "-", msg_id)[:64] or "msg"
@@ -640,7 +806,7 @@ def run_mode2b_supervisor_job(
             tmp_dir = Path(tmp_str)
             try:
                 ctx = _coord_worker_sandbox.mode2b_sandbox_context(
-                    inner_argv,
+                    effective_argv,
                     workspace_root=workspace_root,
                     tmp_dir=tmp_dir,
                     provider=provider,
