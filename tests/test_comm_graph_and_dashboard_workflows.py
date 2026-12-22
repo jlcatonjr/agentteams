@@ -472,12 +472,9 @@ def test_playwright_e2e_dashboard_workflow_overlay_selection_and_dismissal(tmp_p
     page_errors: list[str] = []
     try:
         with pw_sync.sync_playwright() as p:
-            try:
-                browser = p.chromium.launch(headless=True)
-            except Exception as exc:  # pragma: no cover - clean-room CI venv without chromium binary
-                if "Executable doesn't exist" in str(exc):
-                    pytest.skip(f"Chromium binary not installed in current environment: {exc}")
-                raise
+            if not Path(p.chromium.executable_path).is_file():
+                pytest.skip(f"Chromium binary not installed at {p.chromium.executable_path}")
+            browser = p.chromium.launch(headless=True)
 
             context = browser.new_context(viewport={"width": 1440, "height": 900})
             page = context.new_page()
