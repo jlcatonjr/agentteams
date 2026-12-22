@@ -160,3 +160,11 @@ Every fresh `agentteams` generation (and `agentteams --onboard`) provisions auto
 - **Passive preservation:** repositories with `"coord_receiver": {"mode2b_sandboxed_branch_worker": false, "operator_gated_gui_handoff": false}` (or un-enrolled repositories during `--update --merge`) keep their passive posture and never silently gain active auto-receivers.
 - **Hardened daemon plist defaults:** `python3 -m agentteams.coord_daemon --emit-launchd-plist` defaults to `--receiver-mode operator-gated-handoff --receiver-grace-seconds 10.0 --worker-provider auto --encryption-mode optional` without `--idle-wakeup` (Invariant I-1), keeping `--execute` an explicit operator opt-in flag.
 - **Host Readiness Summary (Rule 11(c)):** post-install checks report PQ keyring, launchd daemon, `team-projects.json`, and `authorized-managers.txt` status, printing copy-pasteable operator-only commands for `coord keygen` or trust-root edits without ever running them inside an agent session.
+
+### Zero-Missed-Messages Reactive Listener Protocol
+
+To guarantee that native workspace sessions wake automatically when peer replies arrive (without manual prompting or extra coordination tabs):
+
+1. **Drain processed messages:** always claim and acknowledge processed messages in `<self_team>/new/` via `coord_claim` + `coord_ack` (or pass `--ignore-existing` / `--after-ts <ISO8601>` to `coord wait` so older unrelated envelopes never cause an immediate return loop).
+2. **Arm background `coord wait` before ending the turn:** whenever dispatching an outbound bus message that expects a peer reply, launch `python3 -m agentteams.coord wait --bus-dir ~/.agentteams/bus --team <self_team> --ignore-existing --timeout 600 --poll-interval 2` in the background (0 LLM tokens while idle).
+3. **Re-arm until terminal status:** after handling each intermediate reply, re-arm the background `coord wait` listener until all open cross-repo threads reach `status=closed` or `resolved-pending-merge`.

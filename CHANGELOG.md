@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.8] - 2026-12-21
+
+### Added & Fixed (Zero-Missed-Messages Standard Protocol)
+
+- **`coord wait` watermark & timestamp filtering (`agentteams/_coord_dispatch.py`, `agentteams/_coord_fleet.py`, `agentteams/coord.py`):** added `--ignore-existing` and `--after-ts <ISO8601>` to `wait_for_change()` / `python -m agentteams.coord wait` so reactive listeners ignore older envelopes still in `new/` and wake strictly on newly arriving messages (keeping default behavior backward-compatible).
+- **Mandatory Zero-Missed-Messages reactive listener protocol (`agentteams/templates/universal/orchestrator.template.md`, `agentteams/templates/universal/cross-agent-coordination.reference.template.md`, `agentteams/cli/enable_coord.py`, `docs_src/cross-repository-coordination-guide.md`):** standardized draining/acking processed `new/` messages, launching a background `python3 -m agentteams.coord wait --bus-dir ~/.agentteams/bus --team <self_team> --ignore-existing --timeout 600 --poll-interval 2` whenever awaiting peer replies, and re-arming until terminal status.
+- **Default `ML-DSA-87` signing across all outbound send paths (`agentteams/_coord_busdb_backend.py`, `agentteams/_coord_crypto.py`, `agentteams/_coord_keyring.py`, `agentteams/coord.py`, `agentteams/mcp_servers/coord.py`, `agentteams/_coord_runtime.py`, `agentteams/coord_daemon.py`):** fixed `_coord_busdb_backend.py` to call `_coord_crypto._should_default_sign()`, added `sender_has_signing_key()` / `resolve_outbound_encryption_mode()`, and defaulted all CLI, MCP, outbox-drain, and daemon outbound sends to `optional` (`ML-DSA-87` signed) whenever the sender holds `sig-mldsa87.priv.key` (requiring `--allow-unsigned-insecure` to emit unsigned envelopes).
+- **macOS `launchd` `WorkingDirectory=/tmp` default (`agentteams/_coord_launchd.py`):** `generate_launchd_plist()` now emits `<key>WorkingDirectory</key><string>/tmp</string>` by default so `coord_daemon` avoids `cwd=/` `pipx-inside-cwd` trust rejections on `management-hmac.key`.
+
 ## [1.7.7] - 2026-12-21
 
 ### Added (Default-On Automated Bus, Guided Onramp, Feature Catalog, H1–H4 & Message Bus Explorer Sync)

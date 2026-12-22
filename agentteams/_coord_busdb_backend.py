@@ -64,10 +64,11 @@ def _encrypt_fields(
     secret = json.dumps({"subject": envelope["subject"], "body": envelope["body"]}, ensure_ascii=False,
                         separators=(",", ":")).encode("utf-8")
     enc_ver = _coord_crypto._DEFAULT_ENC_VERSION
+    want_sign = _coord_crypto._should_default_sign(cfg, sender=sender, enc_version=enc_ver)
     try:
         block = _coord_crypto.encrypt_payload(
             secret, keyring_dir=cfg["keyring_dir"], recipient=recipient, header=envelope, kem=cfg["kem"],
-            aead=cfg["aead"], sender=sender, sign=(cfg["mode"] == "required"), enc_version=enc_ver,
+            aead=cfg["aead"], sender=sender, sign=want_sign, enc_version=enc_ver,
             pinned_team=cfg.get("pinned_team"),
         )
     except (FileNotFoundError, RuntimeError):

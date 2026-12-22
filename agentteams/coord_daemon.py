@@ -615,6 +615,7 @@ def poll_once(
     team_projects_file: Path | None = None,
     global_agy_mcp_path: Path | None = None,
     mode2b_popen: Callable[..., Any] | None = None,
+    allow_unsigned_insecure: bool = False,
 ) -> list[dict[str, Any]]:
     """Run one non-blocking daemon sweep across *team_roots* (with SH-2 reclaim, SH-4 outbox drain, and *encryption_mode*)."""
     from agentteams import _coord_crypto
@@ -648,10 +649,13 @@ def poll_once(
         try:
             # SH-2: periodic expired lease reclaim + TTL expiry (P2/P3)
             backend = _coord_backend.get_backend(bus_dir, team)
+            team_send_enc_mode = _coord_crypto.resolve_outbound_encryption_mode(
+                encryption_mode, sender=team, allow_unsigned_insecure=allow_unsigned_insecure, keyring_dir=keyring_dir,
+            )
             if not dry_run and reclaim_due and (use_bus_db or any(MaildirBackend.bucket_dir(bus_dir, team, b).is_dir() for b in ("cur", "new"))):
                 reclaimed = backend.reclaim(
                     max_attempts=max_auto_turns,
-                    encryption=_coord_crypto.encryption_config_for_mode(eff_enc_mode, encrypt_bus=True),
+                    encryption=_coord_crypto.encryption_config_for_mode(team_send_enc_mode, encrypt_bus=True, keyring_dir=keyring_dir),
                 )
                 last_reclaim_ts = current_ts
                 if reclaimed.get("reclaimed") or reclaimed.get("dead_lettered"):
@@ -660,7 +664,8 @@ def poll_once(
             # SH-4: Rule S-2 workspace-local outbox drain
             if root.is_dir() and not root.is_symlink():
                 outbox_res = drain_workspace_outbox(
-                    bus_dir, team=team, workspace_root=root, dry_run=dry_run, encryption_mode=eff_enc_mode,
+                    bus_dir, team=team, workspace_root=root, dry_run=dry_run,
+                    encryption_mode=encryption_mode, allow_unsigned_insecure=allow_unsigned_insecure,
                 )
                 if outbox_res:
                     results.append({"team": team, "action": "outbox-drain", "items": outbox_res})
@@ -810,7 +815,7 @@ def poll_once(
                 bounce = None if dry_run else backend.dead_letter(
                     head,
                     reason=f"max-auto-turns-exceeded ({turns_used})",
-                    encryption=_coord_crypto.encryption_config_for_mode(eff_enc_mode, encrypt_bus=True),
+                    encryption=_coord_crypto.encryption_config_for_mode(team_send_enc_mode, encrypt_bus=True, keyring_dir=keyring_dir),
                 )
                 results.append({
                     "team": team, "action": "dlq-max-auto-turns", "message_id": head.stem,
@@ -899,25 +904,21 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--worker-provider", choices=("auto", "claude", "codex", "goose", "grok", "copilot", "wasm"), default="auto",
                     help="D3B framework-agnostic OS-sandboxed Mode 2B worker provider (default: auto)")
     ap.add_argument("--encryption-mode", default=None, help="Encryption mode (off|optional|required; default AGENTTEAMS_COORD_ENCRYPTION or off; optional in --emit-launchd-plist)")
+    ap.add_argument("--allow-unsigned-insecure", action="store_true", help="Debug flag: allow unsigned outbound envelopes even when sender ML-DSA-87 key exists")
     args = ap.parse_args(argv)
 
     bus_dir = (args.bus_dir or (Path.home() / ".agentteams" / "bus")).expanduser()
     tf = (args.team_roots_file or default_teams_file()).expanduser()
 
     if args.emit_launchd_plist:
-        sys.stdout.write(
-            generate_launchd_plist(
-                teams_file=tf, bus_dir=bus_dir, grace_seconds=args.grace_seconds, poll_interval=args.poll_interval,
-                idle_wakeup=args.idle_wakeup, fallback_runner=args.fallback_runner or "claude",
-                auto_spawn_runner=args.auto_spawn_runner,
-                stale_watchdog=args.stale_watchdog, stale_triage=args.stale_triage,
-                receiver_mode=args.receiver_mode,
-                receiver_grace_seconds=args.receiver_grace_seconds,
-                worker_provider=args.worker_provider,
-                encryption_mode=args.encryption_mode or "optional",
-                execute=bool(args.execute), validate_interpreter=True,
-            )
-        )
+        sys.stdout.write(generate_launchd_plist(
+            teams_file=tf, bus_dir=bus_dir, grace_seconds=args.grace_seconds, poll_interval=args.poll_interval,
+            idle_wakeup=args.idle_wakeup, fallback_runner=args.fallback_runner or "claude",
+            auto_spawn_runner=args.auto_spawn_runner, stale_watchdog=args.stale_watchdog, stale_triage=args.stale_triage,
+            receiver_mode=args.receiver_mode, receiver_grace_seconds=args.receiver_grace_seconds,
+            worker_provider=args.worker_provider, encryption_mode=args.encryption_mode or "optional",
+            execute=bool(args.execute), validate_interpreter=True,
+        ))
         return 0
 
     team_roots = load_team_roots_file(tf, require_mode_0600=True) if tf.is_file() else {}
@@ -948,6 +949,7 @@ def main(argv: list[str] | None = None) -> int:
             receiver_mode=args.receiver_mode,
             receiver_grace_seconds=args.receiver_grace_seconds,
             worker_provider=args.worker_provider,
+            allow_unsigned_insecure=args.allow_unsigned_insecure,
         )
         if args.once:
             print(json.dumps({"cycle": cycle, "results": res}, indent=2))

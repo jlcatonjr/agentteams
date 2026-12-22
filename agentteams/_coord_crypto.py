@@ -206,6 +206,52 @@ def _warn_optional_plaintext_fallback(channel: str, recipient: str, exc: BaseExc
     _LOG.warning("coord encryption mode='optional' falling back to plaintext for %s to %r (%s)", channel, recipient, reason)
 
 
+def sender_has_signing_key(sender: str, *, keyring_dir: Path | str | None = None) -> bool:
+    """Return True when *sender* has a regular, non-symlink ``sig-mldsa87.priv.key``."""
+    if not sender or not str(sender).strip():
+        return False
+    from agentteams import coord
+
+    try:
+        clean_sender = coord._validate_slug(str(sender), "sender")
+    except ValueError:
+        return False
+    sig_priv = resolve_keyring_dir(keyring_dir) / clean_sender / "sig-mldsa87.priv.key"
+    return not sig_priv.is_symlink() and sig_priv.is_file()
+
+
+def resolve_outbound_encryption_mode(
+    mode: str | None = None,
+    *,
+    sender: str = "",
+    allow_unsigned_insecure: bool = False,
+    environ: Mapping[str, str] | None = None,
+    keyring_dir: Path | str | None = None,
+) -> str:
+    """Resolve outbound bus encryption mode, defaulting to ``'optional'`` when *sender* has an ML-DSA-87 key.
+
+    When *mode* and ``AGENTTEAMS_COORD_ENCRYPTION`` are unset, senders with a provisioned
+    ``sig-mldsa87.priv.key`` default to ``'optional'`` (signing every envelope via
+    :func:`_should_default_sign`), while unprovisioned bootstrap senders fall back to ``'off'``.
+    Refuses explicit ``'off'`` when *sender* holds a signing key unless *allow_unsigned_insecure* is True.
+    """
+    env = os.environ if environ is None else environ
+    raw = mode if mode is not None else env.get(ENCRYPTION_MODE_ENV)
+    eff_kr = keyring_dir if keyring_dir is not None else (env.get(KEYRING_DIR_ENV) or None)
+    has_key = bool(sender and sender_has_signing_key(sender, keyring_dir=eff_kr))
+    if raw is not None:
+        cleaned = resolve_encryption_mode(raw, environ=env)
+        if cleaned == "off" and has_key and not allow_unsigned_insecure:
+            raise ValueError(
+                f"Refusing unsigned outbound envelope for {sender!r} when ML-DSA-87 signing key exists; "
+                "pass --allow-unsigned-insecure to override"
+            )
+        return cleaned
+    if allow_unsigned_insecure:
+        return "off"
+    return "optional" if has_key else "off"
+
+
 def _should_default_sign(cfg: dict[str, Any], *, sender: str, enc_version: int) -> bool:
     """Return True when detached ML-DSA-87 signing should be enabled by default.
 

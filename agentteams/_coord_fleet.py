@@ -323,6 +323,16 @@ def build_coord_parser(default_bus_dir: Path, statuses: tuple[str, ...]) -> argp
     p_wait.add_argument("--since-sha256", default=None, help="Wake when file digest differs from this hash")
     p_wait.add_argument("--timeout", type=float, default=120.0, help="Max wait duration in seconds")
     p_wait.add_argument("--poll-interval", type=float, default=0.25, help="Local sleep interval in seconds")
+    p_wait.add_argument(
+        "--ignore-existing",
+        action="store_true",
+        help="Ignore messages already in new/ when wait starts; wake only on newly arriving messages",
+    )
+    p_wait.add_argument(
+        "--after-ts",
+        default=None,
+        help="Ignore bus messages whose ts is <= this ISO-8601 UTC timestamp",
+    )
 
     p_enq = sub.add_parser("enqueue", help="Atomically enqueue a message onto a Maildir bus")
     p_enq.add_argument("--bus-dir", type=Path, default=default_bus_dir, help="Bus root directory")
@@ -406,7 +416,10 @@ def build_coord_parser(default_bus_dir: Path, statuses: tuple[str, ...]) -> argp
 
     for _p in (p_open, p_reply, p_enq, p_claim, p_ack, p_rec, p_va, p_disp):
         _p.add_argument("--encryption-mode", default=None,
-                        help="Encryption mode (off|optional|required; default AGENTTEAMS_COORD_ENCRYPTION or off)")
+                        help="Encryption mode (off|optional|required; default AGENTTEAMS_COORD_ENCRYPTION, or optional when sender ML-DSA-87 key exists)")
+    for _p in (p_open, p_reply, p_enq, p_ack, p_rec):
+        _p.add_argument("--allow-unsigned-insecure", action="store_true",
+                        help="Debug flag: allow unsigned outbound envelopes even when sender ML-DSA-87 key exists")
     return parser
 
 

@@ -777,3 +777,19 @@ def _read_peer_pointer_impl(
         "content_authority": "tier-6-inert",
         "content": text,
     }
+
+
+def _outbound_encryption(cfg: Any, sender: str) -> dict[str, Any] | None:
+    """Resolve per-send encryption config, defaulting to ``optional`` (ML-DSA-87 signed) when *sender* has a key."""
+    from agentteams import _coord_crypto
+
+    eff_kr = os.environ.get(_coord_crypto.KEYRING_DIR_ENV) or str(cfg.home_dir / ".config" / "agentteams" / "keys")
+    mode = _coord_crypto.resolve_outbound_encryption_mode(
+        cfg._configured_encryption_mode,
+        sender=sender,
+        allow_unsigned_insecure=cfg.allow_unsigned_insecure,
+        keyring_dir=eff_kr,
+    )
+    return _coord_crypto.encryption_config_for_mode(
+        mode, encrypt_bus=True, pinned_team=cfg.pinned_team, keyring_dir=eff_kr,
+    )
