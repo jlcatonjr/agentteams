@@ -57,7 +57,7 @@ from agentteams import (
 from agentteams._coord_team_discovery import default_teams_file, load_team_roots_file, validate_team_slug
 from agentteams._coord_threads import _SAFE_KEY_RE
 from agentteams._sandbox_profiles import ConfinementError
-from agentteams.mcp_servers._coord_tools import (
+from agentteams.mcp_servers._coord_pointer import (
     MAX_POINTER_ARTIFACTS,
     MAX_POINTER_BYTES,
     MAX_POINTER_TOTAL_BYTES,
