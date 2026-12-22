@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title id="viewer-title">Agent Communications Explorer (agent-comm-graph/v1)</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --card: #161b22;
+      --fg: #e6edf3;
+      --muted: #8b949e;
+      --border: #30363d;
+      --card-border: #21262d;
+      --primary: #58a6ff;
+      --primary-fg: #0d1117;
+      --secondary: #21262d;
+      --secondary-fg: #c9d1d9;
+      --link: #58a6ff;
+      --chart-1: #58a6ff;
+      --chart-2: #3fb950;
+      --chart-3: #d29922;
+      --chart-4: #bc8cff;
+      --chart-5: #f778ba;
+      --error: #f85149;
+    }
+    html.light {
+      --bg: #f6f8fa;
+      --card: #ffffff;
+      --fg: #1f2328;
+      --muted: #656d76;
+      --border: #d0d7de;
+      --card-border: #d8dee4;
+      --primary: #0969da;
+      --primary-fg: #ffffff;
+      --secondary: #eaeef2;
+      --secondary-fg: #1f2328;
+      --link: #0969da;
+      --chart-1: #0969da;
+      --chart-2: #1a7f37;
+      --chart-3: #9a6700;
+      --chart-4: #8250df;
+      --chart-5: #bf3989;
+      --error: #cf222e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 0;
+      background: var(--bg); color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 14px; line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap { max-width: 1600px; margin: 0 auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    .title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    h1 { margin: 0; font-size: 18px; font-weight: 600; }
+    .pill {
+      display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px;
+      font-size: 12px; font-weight: 500; background: var(--secondary); color: var(--secondary-fg);
+      border: 1px solid var(--border);
+    }
+    .sub { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+    .badge {
+      padding: 4px 10px; border-radius: 6px; background: var(--card); border: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .btn {
+      padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--card); color: var(--fg); font-size: 12px; font-weight: 500;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+    }
+    .btn:hover { border-color: var(--primary); }
+    .btn.active { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+    .btn:disabled { opacity: 0.4; cursor: default; }
+    .controls {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px;
+    }
+    .ctrl-left, .ctrl-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    select, input[type="search"] {
+      padding: 5px 10px; font-size: 12px; border-radius: 6px;
+      border: 1px solid var(--border); background: var(--bg); color: var(--fg);
+      outline: none;
+    }
+    select:focus, input[type="search"]:focus { border-color: var(--primary); }
+    input[type="search"] { width: 240px; max-width: 100%; }
+    .panel {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+    }
+    .panel-bar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--card-border); font-size: 12px; color: var(--muted);
+    }
+    .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+    .dot { width: 10px; height: 10px; border-radius: 999px; display: inline-block; }
+    .graph-scroll { width: 100%; overflow-x: auto; padding: 12px; }
+    footer {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 8px; font-size: 12px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .node-group { cursor: pointer; transition: opacity 150ms ease; }
+    .node-rect { transition: stroke-width 150ms ease, filter 150ms ease; }
+    .node-group:hover .node-rect { filter: brightness(1.1); }
+    .edge-path { fill: none; transition: opacity 150ms ease, stroke-width 150ms ease; }
+    .dimmed { opacity: 0.2; }
+    .highlighted-edge { opacity: 1 !important; stroke-width: 2.5px !important; }
+
+    /* Hover Tooltip */
+    #hover-tooltip {
+      position: fixed; z-index: 60; pointer-events: none; display: none;
+      max-width: 360px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--card); box-shadow: 0 12px 30px rgba(0,0,0,0.35);
+      padding: 12px; font-size: 12px;
+    }
+    #hover-tooltip.open { display: block; }
+    .tt-head {
+      display: flex; justify-content: space-between; gap: 8px;
+      padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--card-border);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .tt-row { margin: 3px 0; }
+    .tt-lbl { color: var(--muted); font-weight: 600; }
+    .tt-foot {
+      margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--card-border);
+      display: flex; justify-content: space-between; gap: 8px; color: var(--muted);
+    }
+
+    /* Full Message Page Modal (Click Outside to Dismiss) */
+    #modal-backdrop {
+      position: fixed; inset: 0; z-index: 50; display: none;
+      align-items: center; justify-content: center; padding: 20px;
+      background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(2px);
+    }
+    #modal-backdrop.open { display: flex; }
+    #modal-page {
+      width: 100%; max-width: 780px; max-height: 88vh;
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.45);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .m-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 12px 16px; background: var(--bg); border-bottom: 1px solid var(--card-border);
+    }
+    .m-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .m-title { margin: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .m-meta {
+      padding: 12px 16px; border-bottom: 1px solid var(--card-border);
+      display: flex; flex-direction: column; gap: 10px; font-size: 12px;
+    }
+    .m-parties { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+    .m-box { padding: 8px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); }
+    .m-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px 16px; }
+    .m-bar {
+      padding: 8px 16px; background: var(--bg); border-bottom: 1px solid var(--card-border);
+      display: flex; align-items: center; justify-content: space-between; font-size: 12px;
+    }
+    .m-body { padding: 16px; overflow-y: auto; flex: 1; background: var(--bg); }
+    pre.msg-body {
+      margin: 0; white-space: pre-wrap; word-break: break-word;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12.5px; line-height: 1.6; color: var(--fg);
+    }
+    .link-btn {
+      background: none; border: none; padding: 0; color: var(--link);
+      text-decoration: underline; cursor: pointer; font-family: ui-monospace, monospace; font-size: 12px;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+    /* Unified Context Strip (UX-audited progressive disclosure) */
+    .context-strip {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      overflow: hidden;
+    }
+    .context-bar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; padding: 10px 14px;
+    }
+    .overview-text {
+      flex: 1 1 420px; margin: 0; font-size: 13px; line-height: 1.45; color: var(--fg);
+    }
+    .tab-strip {
+      display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    }
+    .tab-btn {
+      padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--fg); font-size: 12px; font-weight: 500;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    }
+    .tab-btn:hover { border-color: var(--primary); }
+    .tab-btn[aria-expanded="true"] {
+      background: var(--primary); color: var(--primary-fg); border-color: var(--primary);
+    }
+    .context-drawer {
+      display: none; border-top: 1px solid var(--card-border);
+      background: var(--bg); padding: 12px 14px;
+      max-height: 280px; overflow-y: auto;
+    }
+    .context-drawer.open { display: block; }
+    .drawer-section-title {
+      margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted);
+      text-transform: uppercase; letter-spacing: 0.04em;
+    }
+    .dynamics-list {
+      margin: 0 0 12px; padding-left: 18px; display: flex; flex-direction: column; gap: 4px;
+      font-size: 12.5px; color: var(--fg);
+    }
+    .group-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 10px;
+    }
+    .group-card {
+      text-align: left; width: 100%; background: var(--card); border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px 12px; cursor: pointer; color: var(--fg);
+      display: flex; flex-direction: column; gap: 5px; transition: border-color 140ms ease, box-shadow 140ms ease;
+    }
+    .group-card:hover { border-color: var(--primary); }
+    .group-card[aria-pressed="true"] {
+      border-color: var(--primary); box-shadow: 0 0 0 2px rgba(88, 166, 255, 0.25);
+    }
+    .group-top {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    }
+    .motif-badge {
+      display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px;
+      font-size: 11px; font-weight: 600; background: var(--secondary); color: var(--secondary-fg);
+      border: 1px solid var(--border);
+    }
+    .group-count { font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace; }
+    .group-title { font-weight: 600; font-size: 12.5px; color: var(--fg); }
+    .group-summary { font-size: 12px; color: var(--muted); line-height: 1.45; margin: 0; }
+    .group-takeaway {
+      font-size: 11.5px; color: var(--primary); margin: 2px 0 0; font-weight: 500;
+    }
+    .roles-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 10px;
+    }
+    .role-box {
+      background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .role-title {
+      font-weight: 600; font-size: 12.5px; margin-bottom: 4px;
+      display: flex; align-items: center; gap: 6px;
+    }
+    .role-desc { color: var(--muted); font-size: 12px; line-height: 1.45; margin: 0; }
+    .focus-pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px;
+      background: var(--primary); color: var(--primary-fg); font-size: 12px; font-weight: 600;
+    }
+    .focus-pill button {
+      background: none; border: none; color: inherit; cursor: pointer; font-weight: 700;
+      padding: 0 2px; font-size: 13px; line-height: 1;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <div class="title-row">
+          <h1 id="app-heading">Agent Communications Explorer</h1>
+          <span id="header-pill" class="pill"></span>
+        </div>
+        <p id="header-subtitle" class="sub"></p>
+      </div>
+      <div class="actions">
+        <label style="display:inline-flex;align-items:center;gap:6px;color:var(--muted);">
+          <span id="dataset-label">Session:</span>
+          <select id="dataset-select" style="font-weight:600;"></select>
+        </label>
+        <button id="theme-btn" class="btn" type="button">Light / Dark</button>
+        <label class="btn">
+          Load JSON
+          <input id="json-upload" type="file" accept=".json,application/json" style="display:none" />
+        </label>
+        <div id="summary-badges" class="actions"></div>
+      </div>
+    </header>
+
+    <!-- Unified Context Strip: Plain-English Overview + Collapsible Tabs -->
+    <section class="context-strip" aria-label="Workflow interpretation and agent roles">
+      <div class="context-bar">
+        <p id="overview-headline" class="overview-text"></p>
+        <div class="tab-strip" role="tablist" aria-label="Interpretation panels">
+          <button id="tab-dynamics" class="tab-btn" type="button" aria-expanded="false">Dynamics &amp; Chapters</button>
+          <button id="tab-patterns" class="tab-btn" type="button" aria-expanded="false">Interaction Patterns</button>
+          <button id="tab-roles" class="tab-btn" type="button" aria-expanded="false">Agent Roles</button>
+        </div>
+      </div>
+      <div id="context-drawer" class="context-drawer"></div>
+    </section>
+
+    <section class="controls">
+      <div class="ctrl-left">
+        <div id="filter-bar" class="actions"></div>
+        <select id="period-filter"><option value="all">All Periods</option></select>
+      </div>
+      <div class="ctrl-right">
+        <input id="search-input" type="search" placeholder="Search messages, agents, or IDs..." />
+        <button id="reset-btn" class="btn" type="button">Reset</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-bar">
+        <div id="legend-bar" class="legend"></div>
+        <div id="focus-pill-wrap"></div>
+        <span>Hover any node for From / To / Time / Message &middot; Click node for full page</span>
+      </div>
+      <div class="graph-scroll">
+        <svg id="comm-svg" role="img" aria-label="Interactive directed graph of agent communications"></svg>
+      </div>
+    </section>
+
+    <footer>
+      <span id="prov-line"></span>
+      <span id="visible-count"></span>
+    </footer>
+  </div>
+
+  <!-- Full Message Page Modal (Click outside boundaries to dismiss) -->
+  <div id="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="insp-title">
+    <div id="modal-page">
+      <div class="m-head">
+        <div class="m-title-wrap">
+          <span id="insp-badge" class="pill mono">—</span>
+          <h2 id="insp-title" class="m-title">Message</h2>
+        </div>
+        <div class="actions">
+          <button id="prev-btn" class="btn" type="button">&larr; Prev</button>
+          <button id="next-btn" class="btn" type="button">Next &rarr;</button>
+          <button id="close-modal-btn" class="btn" type="button" title="Close (Esc)">&#x2715;</button>
+        </div>
+      </div>
+      <div class="m-meta">
+        <div class="m-parties">
+          <div class="m-box"><div class="tt-lbl">From</div><div id="insp-from" class="mono"></div></div>
+          <div class="m-box"><div class="tt-lbl">To</div><div id="insp-to" class="mono"></div></div>
+        </div>
+        <div class="m-grid">
+          <div><span class="tt-lbl">Time: </span><span id="insp-time" class="mono"></span></div>
+          <div><span class="tt-lbl">Channel: </span><span id="insp-channel"></span></div>
+          <div><span class="tt-lbl">Lifecycle / OPSEC: </span><span id="insp-auth" class="mono"></span></div>
+          <div><span class="tt-lbl">Message ID: </span><span id="insp-id" class="mono"></span></div>
+          <div id="insp-reply-row" style="display:none; grid-column: 1 / -1;">
+            <span class="tt-lbl">Previous / In Reply To: </span>
+            <button id="insp-reply-link" class="link-btn" type="button"></button>
+          </div>
+        </div>
+      </div>
+      <div class="m-bar">
+        <strong>Full Message Text</strong>
+        <div class="actions">
+          <span style="color:var(--muted)">Click outside this page (or press Esc) to close</span>
+          <button id="copy-btn" class="btn" type="button">Copy text</button>
+        </div>
+      </div>
+      <div class="m-body">
+        <pre id="insp-body" class="msg-body"></pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Hover Tooltip -->
+  <div id="hover-tooltip">
+    <div class="tt-head">
+      <strong id="tt-step"></strong>
+      <span id="tt-time" style="color:var(--muted)"></span>
+    </div>
+    <div class="tt-row"><span class="tt-lbl">From: </span><span id="tt-from" class="mono"></span></div>
+    <div class="tt-row"><span class="tt-lbl">To: </span><span id="tt-to" class="mono"></span></div>
+    <div class="tt-row" style="margin-top:6px"><span class="tt-lbl">Message:</span><div id="tt-summary" style="margin-top:2px"></div></div>
+    <div class="tt-foot">
+      <span id="tt-auth" class="mono"></span>
+      <span style="color:var(--link); font-weight:600;">Click for full text &rarr;</span>
+    </div>
+  </div>
+
+  <script id="embedded-datasets" type="application/json">[]</script>
+  <script>
+    const EMBEDDED_DATASETS = JSON.parse(
+      document.getElementById("embedded-datasets")?.textContent || "[]"
+    );
+    const datasets = new Map();
+    let currentDataset = EMBEDDED_DATASETS[0] || null;
+    const datasetSelect = document.getElementById("dataset-select");
+
+    const NODE_W = 178, NODE_H = 54, LEFT_PAD = 195, COL_GAP = 198;
+    let activeFilter = "all", activePeriod = "all", searchQuery = "", selectedId = null;
+    let activeTab = null, focusedGroup = null, focusNote = "";
+
+    const svg = document.getElementById("comm-svg");
+    const graphScroll = document.querySelector(".graph-scroll");
+    const tooltip = document.getElementById("hover-tooltip");
+    const modalBackdrop = document.getElementById("modal-backdrop");
+    const modalPage = document.getElementById("modal-page");
+    const periodSelect = document.getElementById("period-filter");
+    const drawerEl = document.getElementById("context-drawer");
+    const focusPillWrap = document.getElementById("focus-pill-wrap");
+
+    function safeCssColor(c, fallback = "var(--primary)") {
+      const s = String(c || "").trim();
+      return /^(var\(--[a-zA-Z0-9_-]+\)|#[0-9a-fA-F]{3,8}|rgb\([0-9,\s]+\)|hsl\([0-9%,\s]+\))$/.test(s) ? s : fallback;
+    }
+
+    function svgEl(tag, attrs = {}) {
+      const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+      return el;
+    }
+
+    function accentColor(n) {
+      if (n.blocked) return "var(--error)";
+      const c = (currentDataset.categories || []).find(x => x.id === n.category);
+      return c ? safeCssColor(c.color, "var(--chart-1)") : "var(--chart-1)";
+    }
+
+    function matchesFilter(n) {
+      if (focusedGroup && !focusedGroup.nodeSet.has(n.id)) return false;
+      if (activeFilter !== "all" && n.category !== activeFilter) return false;
+      if (activePeriod !== "all" && n.phase !== activePeriod) return false;
+      if (!searchQuery) return true;
+      return `${n.id} ${n.step} ${n.shortLabel} ${n.from} ${n.to} ${n.time} ${n.summary} ${n.fullText}`.toLowerCase().includes(searchQuery);
+    }
+
+    function clearGroupFocus() {
+      focusedGroup = null;
+      focusNote = "";
+      renderContextStrip();
+      renderFocusPill();
+      renderGraph();
+    }
+
+    function toggleGroupFocus(item) {
+      if (focusedGroup && focusedGroup.id === item.id) {
+        clearGroupFocus();
+        return;
+      }
+      const nodeSet = new Set(item.nodeIds || []);
+      const members = (currentDataset.nodes || []).filter(n => nodeSet.has(n.id));
+      const cleared = [];
+      if (activeFilter !== "all" && members.some(n => n.category !== activeFilter)) {
+        activeFilter = "all";
+        cleared.push("category");
+      }
+      if (activePeriod !== "all" && members.some(n => n.phase !== activePeriod)) {
+        activePeriod = "all";
+        cleared.push("period");
+      }
+      if (searchQuery && members.some(n => !`${n.id} ${n.step} ${n.shortLabel} ${n.from} ${n.to} ${n.time} ${n.summary} ${n.fullText}`.toLowerCase().includes(searchQuery))) {
+        searchQuery = "";
+        document.getElementById("search-input").value = "";
+        cleared.push("search");
+      }
+      focusedGroup = { id: item.id, title: item.title, kindLabel: item.kindLabel || "Chapter", nodeIds: item.nodeIds, nodeSet };
+      focusNote = cleared.length ? ` (cleared ${cleared.join("/")} filter)` : "";
+      renderChrome();
+      renderGraph();
+
+      if (members.length && graphScroll) {
+        const firstCol = Math.min(...members.map(m => m.col));
+        const targetX = Math.max(0, LEFT_PAD + firstCol * COL_GAP - Math.floor(graphScroll.clientWidth * 0.25));
+        graphScroll.scrollTo({ left: targetX, behavior: "smooth" });
+      }
+    }
+
+    function renderFocusPill() {
+      focusPillWrap.textContent = "";
+      if (!focusedGroup) return;
+      const pill = document.createElement("span");
+      pill.className = "focus-pill";
+      const lbl = document.createElement("span");
+      lbl.textContent = `Focus: ${focusedGroup.title} (${focusedGroup.nodeIds.length} nodes)${focusNote}`;
+      pill.appendChild(lbl);
+      const x = document.createElement("button");
+      x.type = "button";
+      x.title = "Clear group focus";
+      x.setAttribute("aria-label", "Clear group focus");
+      x.textContent = "×";
+      x.addEventListener("click", clearGroupFocus);
+      pill.appendChild(x);
+      focusPillWrap.appendChild(pill);
+    }
+
+    function renderContextStrip() {
+      const ds = currentDataset;
+      const interp = ds.interpretation || {};
+      document.getElementById("overview-headline").textContent = interp.overview || ds.rolesSummary || ds.subtitle || "";
+
+      const hasDynamics = Boolean((interp.emergentDynamics && interp.emergentDynamics.length) || (interp.chapters && interp.chapters.length));
+      const hasPatterns = Boolean(interp.groups && interp.groups.length);
+      const hasRoles = Boolean(ds.agentRoles && ds.agentRoles.length);
+      const tabs = [
+        ["dynamics", "tab-dynamics", hasDynamics],
+        ["patterns", "tab-patterns", hasPatterns],
+        ["roles", "tab-roles", hasRoles],
+      ];
+      if ((activeTab === "dynamics" && !hasDynamics) || (activeTab === "patterns" && !hasPatterns) || (activeTab === "roles" && !hasRoles)) {
+        activeTab = null;
+      }
+      tabs.forEach(([key, elId, show]) => {
+        const btn = document.getElementById(elId);
+        if (!btn) return;
+        btn.style.display = show ? "" : "none";
+        btn.setAttribute("aria-expanded", activeTab === key ? "true" : "false");
+      });
+
+      if (!activeTab) {
+        drawerEl.classList.remove("open");
+        drawerEl.textContent = "";
+        return;
+      }
+
+      drawerEl.classList.add("open");
+      drawerEl.textContent = "";
+
+      if (activeTab === "dynamics") {
+        const h1 = document.createElement("div");
+        h1.className = "drawer-section-title";
+        h1.textContent = "Emergent Dynamics Between Agent Types";
+        drawerEl.appendChild(h1);
+        const ul = document.createElement("ul");
+        ul.className = "dynamics-list";
+        (interp.emergentDynamics || []).forEach(txt => {
+          const li = document.createElement("li");
+          li.textContent = String(txt || "");
+          ul.appendChild(li);
+        });
+        drawerEl.appendChild(ul);
+
+        const h2 = document.createElement("div");
+        h2.className = "drawer-section-title";
+        h2.textContent = "Workflow Chapters (Click Any Chapter to Focus on Graph)";
+        drawerEl.appendChild(h2);
+        const grid = document.createElement("div");
+        grid.className = "group-grid";
+        (interp.chapters || []).forEach(ch => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "group-card";
+          btn.setAttribute("aria-pressed", focusedGroup && focusedGroup.id === ch.id ? "true" : "false");
+          const top = document.createElement("div");
+          top.className = "group-top";
+          const badge = document.createElement("span");
+          badge.className = "motif-badge";
+          badge.textContent = "Chapter";
+          const cnt = document.createElement("span");
+          cnt.className = "group-count";
+          cnt.textContent = `${(ch.nodeIds || []).length} nodes`;
+          top.appendChild(badge);
+          top.appendChild(cnt);
+          const title = document.createElement("div");
+          title.className = "group-title";
+          title.textContent = String(ch.title || "");
+          const sum = document.createElement("p");
+          sum.className = "group-summary";
+          sum.textContent = String(ch.summary || "");
+          btn.appendChild(top);
+          btn.appendChild(title);
+          btn.appendChild(sum);
+          btn.addEventListener("click", () => toggleGroupFocus(ch));
+          grid.appendChild(btn);
+        });
+        drawerEl.appendChild(grid);
+      } else if (activeTab === "patterns") {
+        const h = document.createElement("div");
+        h.className = "drawer-section-title";
+        h.textContent = "Grouped Interaction Patterns (Click Any Pattern to Highlight & Scroll)";
+        drawerEl.appendChild(h);
+        const grid = document.createElement("div");
+        grid.className = "group-grid";
+        (interp.groups || []).forEach(g => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "group-card";
+          btn.setAttribute("aria-pressed", focusedGroup && focusedGroup.id === g.id ? "true" : "false");
+          const top = document.createElement("div");
+          top.className = "group-top";
+          const badge = document.createElement("span");
+          badge.className = "motif-badge";
+          badge.textContent = String(g.kindLabel || g.kind || "Pattern");
+          const cnt = document.createElement("span");
+          cnt.className = "group-count";
+          cnt.textContent = `${(g.nodeIds || []).length} nodes`;
+          top.appendChild(badge);
+          top.appendChild(cnt);
+          const title = document.createElement("div");
+          title.className = "group-title";
+          title.textContent = String(g.title || "");
+          const sum = document.createElement("p");
+          sum.className = "group-summary";
+          sum.textContent = String(g.summary || "");
+          const take = document.createElement("p");
+          take.className = "group-takeaway";
+          take.textContent = String(g.takeaway || "");
+          btn.appendChild(top);
+          btn.appendChild(title);
+          btn.appendChild(sum);
+          btn.appendChild(take);
+          btn.addEventListener("click", () => toggleGroupFocus(g));
+          grid.appendChild(btn);
+        });
+        drawerEl.appendChild(grid);
+      } else if (activeTab === "roles") {
+        const h = document.createElement("div");
+        h.className = "drawer-section-title";
+        h.textContent = "Agent Types & Roles in This Session";
+        drawerEl.appendChild(h);
+        const grid = document.createElement("div");
+        grid.className = "roles-grid";
+        (ds.agentRoles || []).forEach(r => {
+          const box = document.createElement("div");
+          box.className = "role-box";
+          const rt = document.createElement("div");
+          rt.className = "role-title";
+          const dot = document.createElement("span");
+          dot.className = "dot";
+          dot.style.background = safeCssColor(r.color, "var(--primary)");
+          rt.appendChild(dot);
+          rt.appendChild(document.createTextNode(String(r.title || "")));
+          const rd = document.createElement("p");
+          rd.className = "role-desc";
+          rd.textContent = String(r.desc || "");
+          box.appendChild(rt);
+          box.appendChild(rd);
+          grid.appendChild(box);
+        });
+        drawerEl.appendChild(grid);
+      }
+    }
+
+    function ensureLanesForNodes(ds) {
+      if (!Array.isArray(ds.lanes)) ds.lanes = [];
+      const laneMap = new Map(ds.lanes.map(l => [l.id, l]));
+      (ds.nodes || []).forEach(n => {
+        const lid = n.lane || "unassigned";
+        if (!laneMap.has(lid)) {
+          const nextY = ds.lanes.length ? Math.max(...ds.lanes.map(l => l.y)) + 126 : 78;
+          const synth = { id: lid, label: lid, sub: "Auto-synthesized lane", y: nextY };
+          ds.lanes.push(synth);
+          laneMap.set(lid, synth);
+          console.warn(`[comm-graph] Synthesized missing lane "${lid}" for node "${n.id}"`);
+        }
+      });
+      return laneMap;
+    }
+
+    function nodeCoords(n, laneMap) {
+      const lane = laneMap.get(n.lane) || laneMap.values().next().value || { y: 78 };
+      const col = Number.isFinite(n.col) ? n.col : 0;
+      const x = LEFT_PAD + col * COL_GAP;
+      const y = lane.y + (n.laneOffset || 0) - NODE_H / 2;
+      return { x, y, cx: x + NODE_W / 2, cy: y + NODE_H / 2 };
+    }
+
+    function renderChrome() {
+      const ds = currentDataset;
+      document.getElementById("header-pill").textContent = ds.title;
+      document.getElementById("header-subtitle").textContent = ds.subtitle || "";
+      renderContextStrip();
+      renderFocusPill();
+      const p = ds.provenance || {};
+      document.getElementById("prov-line").textContent = `model=${p.model || "—"} · arm=${p.arm || "—"} · seed=${p.seed || "—"} · bus_sha256=${(p.bus_sha256 || "").slice(0, 12)}… · opsec=${p.opsec_status || "clean"}`;
+
+      const badgesEl = document.getElementById("summary-badges");
+      badgesEl.textContent = "";
+      (ds.badges || []).forEach(b => {
+        const s = document.createElement("span");
+        s.className = "badge";
+        const st = document.createElement("strong");
+        st.className = "mono";
+        st.textContent = String(b.value ?? "");
+        s.appendChild(st);
+        s.appendChild(document.createTextNode(" " + String(b.label ?? "")));
+        badgesEl.appendChild(s);
+      });
+
+      const filterBar = document.getElementById("filter-bar");
+      filterBar.textContent = "";
+      const cats = [{ id: "all", label: `All (${ds.nodes.length})` }].concat(
+        (ds.categories || []).map(c => ({ id: c.id, label: `${c.label} (${ds.nodes.filter(n => n.category === c.id).length})` }))
+      );
+      cats.forEach(c => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = c.label;
+        btn.className = activeFilter === c.id ? "btn active" : "btn";
+        btn.addEventListener("click", () => { activeFilter = c.id; renderChrome(); renderGraph(); });
+        filterBar.appendChild(btn);
+      });
+
+      const phases = [...new Set(ds.nodes.map(n => n.phase).filter(Boolean))];
+      periodSelect.textContent = "";
+      const allOpt = document.createElement("option");
+      allOpt.value = "all";
+      allOpt.textContent = `All Periods (${phases.length})`;
+      periodSelect.appendChild(allOpt);
+      phases.forEach(ph => {
+        const o = document.createElement("option");
+        o.value = ph; o.textContent = ph;
+        if (ph === activePeriod) o.selected = true;
+        periodSelect.appendChild(o);
+      });
+
+      const legendBar = document.getElementById("legend-bar");
+      legendBar.textContent = "";
+      (ds.categories || []).forEach(c => {
+        const sp = document.createElement("span");
+        sp.className = "legend-item";
+        const dot = document.createElement("span");
+        dot.className = "dot";
+        dot.style.background = safeCssColor(c.color, "var(--chart-1)");
+        const tx = document.createElement("span");
+        tx.textContent = String(c.label || "");
+        sp.appendChild(dot);
+        sp.appendChild(tx);
+        legendBar.appendChild(sp);
+      });
+    }
+
+    function renderGraph() {
+      const ds = currentDataset;
+      if (!ds) return;
+      const laneMap = ensureLanesForNodes(ds);
+      const nodeMap = new Map((ds.nodes || []).map(n => [n.id, n]));
+      const maxCol = Math.max(1, ...(ds.nodes || []).map(n => (Number.isFinite(n.col) ? n.col : 0)));
+      const svgW = LEFT_PAD + (maxCol + 1) * COL_GAP + 40;
+      const svgH = (ds.lanes.length ? Math.max(...ds.lanes.map(l => l.y)) : 78) + 84;
+
+      svg.textContent = "";
+      svg.setAttribute("width", svgW);
+      svg.setAttribute("height", svgH);
+      svg.setAttribute("viewBox", `0 0 ${svgW} ${svgH}`);
+
+      const defs = svgEl("defs");
+      ["arrow-muted", "arrow-hi"].forEach(id => {
+        const m = svgEl("marker", { id, viewBox: "0 0 10 10", refX: "8", refY: "5", markerWidth: "6", markerHeight: "6", orient: "auto-start-reverse" });
+        m.appendChild(svgEl("path", { d: "M 0 1 L 10 5 L 0 9 z", fill: id === "arrow-hi" ? "var(--primary)" : "var(--muted)" }));
+        defs.appendChild(m);
+      });
+      svg.appendChild(defs);
+
+      ds.lanes.forEach((lane, idx) => {
+        svg.appendChild(svgEl("rect", {
+          x: 0, y: lane.y - 56, width: svgW, height: 118, rx: 6,
+          fill: idx % 2 === 0 ? "var(--bg)" : "transparent",
+          stroke: "var(--card-border)", "stroke-width": "1"
+        }));
+        const t = svgEl("text", { x: 14, y: lane.y - 6, fill: "var(--fg)", "font-size": "12", "font-weight": "600" });
+        t.textContent = lane.label;
+        svg.appendChild(t);
+        const s = svgEl("text", { x: 14, y: lane.y + 12, fill: "var(--muted)", "font-size": "12" });
+        s.textContent = lane.sub || "";
+        svg.appendChild(s);
+      });
+
+      const edgesLayer = svgEl("g");
+      (ds.edges || []).forEach(e => {
+        const na = nodeMap.get(e.from), nb = nodeMap.get(e.to);
+        if (!na || !nb) return;
+        const a = nodeCoords(na, laneMap), b = nodeCoords(nb, laneMap);
+        const sx = a.x + NODE_W, sy = a.cy, ex = b.x - 4, ey = b.cy;
+        const dx = Math.max(32, Math.abs(ex - sx) * 0.5);
+        const d = `M ${sx} ${sy} C ${sx + dx} ${sy}, ${ex - dx} ${ey}, ${ex} ${ey}`;
+        const vis = matchesFilter(na) && matchesFilter(nb);
+        const hi = selectedId && (e.from === selectedId || e.to === selectedId);
+        edgesLayer.appendChild(svgEl("path", {
+          d, class: `edge-path ${vis ? "" : "dimmed"} ${hi ? "highlighted-edge" : ""}`,
+          stroke: hi ? "var(--primary)" : "var(--muted)",
+          "stroke-width": hi ? "2.4" : "1.5", opacity: hi ? "1" : "0.55",
+          "marker-end": hi ? "url(#arrow-hi)" : "url(#arrow-muted)"
+        }));
+        if (e.label) {
+          const cleanLbl = String(e.label).replace(/\s+/g, " ").trim();
+          const shortLbl = cleanLbl.length > 18 ? cleanLbl.slice(0, 17) + "…" : cleanLbl;
+          const mx = (sx + ex) / 2, my = (sy + ey) / 2 - 6;
+          const pillW = Math.min(148, shortLbl.length * 7.2 + 12);
+          edgesLayer.appendChild(svgEl("rect", { x: mx - pillW / 2, y: my - 12, width: pillW, height: 16, rx: 4, fill: "var(--card)", opacity: vis ? "0.9" : "0.2" }));
+          const lbl = svgEl("text", { x: mx, y: my, "text-anchor": "middle", fill: "var(--muted)", "font-size": "12", class: vis ? "" : "dimmed" });
+          lbl.textContent = shortLbl;
+          edgesLayer.appendChild(lbl);
+        }
+      });
+      svg.appendChild(edgesLayer);
+
+      let shown = 0;
+      const nodesLayer = svgEl("g");
+      ds.nodes.forEach(n => {
+        const pos = nodeCoords(n, laneMap);
+        const vis = matchesFilter(n);
+        if (vis) shown++;
+        const isSel = selectedId === n.id;
+        const accent = accentColor(n);
+        const g = svgEl("g", { class: `node-group ${vis ? "" : "dimmed"}`, tabindex: "0", role: "button", "data-node-id": String(n.id) });
+        g.appendChild(svgEl("rect", { class: "node-rect", x: pos.x, y: pos.y, width: NODE_W, height: NODE_H, rx: 8, fill: "var(--card)", stroke: isSel ? "var(--primary)" : accent, "stroke-width": isSel ? "2.8" : "1.6" }));
+        g.appendChild(svgEl("rect", { x: pos.x, y: pos.y, width: 6, height: NODE_H, rx: 3, fill: accent }));
+        const title = svgEl("text", { x: pos.x + 14, y: pos.y + 22, fill: "var(--fg)", "font-size": "12", "font-weight": "600" });
+        title.textContent = `${n.step}. ${String(n.shortLabel || "").slice(0, 19)}`;
+        g.appendChild(title);
+        const sub = svgEl("text", { x: pos.x + 14, y: pos.y + 40, fill: "var(--muted)", "font-size": "12" });
+        sub.textContent = String(n.subLabel || "").slice(0, 23);
+        g.appendChild(sub);
+
+        g.addEventListener("mouseenter", ev => showTooltip(n, ev));
+        g.addEventListener("mousemove", positionTooltip);
+        g.addEventListener("mouseleave", hideTooltip);
+        g.addEventListener("click", () => selectNode(n.id));
+        g.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); selectNode(n.id); } });
+        nodesLayer.appendChild(g);
+      });
+      svg.appendChild(nodesLayer);
+      document.getElementById("visible-count").textContent = `Showing ${shown} / ${ds.nodes.length} messages`;
+    }
+
+    function showTooltip(n, ev) {
+      if (modalBackdrop.classList.contains("open")) return;
+      document.getElementById("tt-step").textContent = `#${n.step} · ${n.shortLabel}`;
+      document.getElementById("tt-time").textContent = n.time || "";
+      document.getElementById("tt-from").textContent = n.from || "";
+      document.getElementById("tt-to").textContent = n.to || "";
+      document.getElementById("tt-summary").textContent = n.summary || "";
+      document.getElementById("tt-auth").textContent = n.auth || "";
+      tooltip.classList.add("open");
+      positionTooltip(ev);
+    }
+
+    function positionTooltip(ev) {
+      const pad = 14, rect = tooltip.getBoundingClientRect();
+      let left = ev.clientX + pad, top = ev.clientY + pad;
+      if (left + rect.width > window.innerWidth - 12) left = ev.clientX - rect.width - pad;
+      if (top + rect.height > window.innerHeight - 12) top = ev.clientY - rect.height - pad;
+      tooltip.style.left = `${Math.max(8, left)}px`;
+      tooltip.style.top = `${Math.max(8, top)}px`;
+    }
+
+    function hideTooltip() { tooltip.classList.remove("open"); }
+
+    function closeModal() {
+      modalBackdrop.classList.remove("open");
+      selectedId = null;
+      renderGraph();
+    }
+
+    function selectNode(id) {
+      const ds = currentDataset;
+      const n = ds.nodes.find(x => x.id === id);
+      if (!n) return;
+      selectedId = id;
+      hideTooltip();
+
+      document.getElementById("insp-badge").textContent = `#${n.step}`;
+      document.getElementById("insp-title").textContent = n.shortLabel || "";
+      document.getElementById("insp-from").textContent = n.from || "";
+      document.getElementById("insp-to").textContent = n.to || "";
+      document.getElementById("insp-time").textContent = n.time || "";
+      document.getElementById("insp-channel").textContent = n.channel || "";
+      document.getElementById("insp-auth").textContent = n.auth || "—";
+      document.getElementById("insp-id").textContent = n.msgId || "";
+      document.getElementById("insp-body").textContent = n.fullText || "";
+
+      const replyRow = document.getElementById("insp-reply-row");
+      const replyLink = document.getElementById("insp-reply-link");
+      const parent = n.inReplyTo ? ds.nodes.find(x => x.id === n.inReplyTo) : null;
+      if (parent) {
+        replyLink.textContent = `#${parent.step} — ${parent.shortLabel} (${parent.msgId})`;
+        replyLink.onclick = () => selectNode(parent.id);
+        replyRow.style.display = "block";
+      } else {
+        replyRow.style.display = "none";
+      }
+
+      const idx = ds.nodes.findIndex(x => x.id === id);
+      document.getElementById("prev-btn").disabled = idx <= 0;
+      document.getElementById("next-btn").disabled = idx >= ds.nodes.length - 1;
+      modalBackdrop.classList.add("open");
+      renderGraph();
+    }
+
+    modalBackdrop.addEventListener("click", ev => { if (!modalPage.contains(ev.target)) closeModal(); });
+    document.getElementById("close-modal-btn").addEventListener("click", closeModal);
+    document.addEventListener("keydown", ev => {
+      if (ev.key === "Escape") {
+        if (modalBackdrop.classList.contains("open")) closeModal();
+        else if (focusedGroup) clearGroupFocus();
+        else if (window.parent && window.parent !== window) {
+          const target = (window.location.origin && window.location.origin !== "null") ? window.location.origin : "*";
+          window.parent.postMessage({ type: "comm-graph:escape" }, target);
+        }
+      }
+    });
+    [["dynamics", "tab-dynamics"], ["patterns", "tab-patterns"], ["roles", "tab-roles"]].forEach(([key, elId]) => {
+      document.getElementById(elId).addEventListener("click", () => {
+        activeTab = activeTab === key ? null : key;
+        renderContextStrip();
+      });
+    });
+    document.getElementById("prev-btn").addEventListener("click", () => {
+      const i = currentDataset.nodes.findIndex(x => x.id === selectedId);
+      if (i > 0) selectNode(currentDataset.nodes[i - 1].id);
+    });
+    document.getElementById("next-btn").addEventListener("click", () => {
+      const i = currentDataset.nodes.findIndex(x => x.id === selectedId);
+      if (i >= 0 && i < currentDataset.nodes.length - 1) selectNode(currentDataset.nodes[i + 1].id);
+    });
+    document.getElementById("copy-btn").addEventListener("click", () => {
+      navigator.clipboard?.writeText(document.getElementById("insp-body").textContent || "");
+    });
+    document.getElementById("theme-btn").addEventListener("click", () => {
+      document.documentElement.classList.toggle("light");
+    });
+    periodSelect.addEventListener("change", ev => { activePeriod = ev.target.value; renderGraph(); });
+    document.getElementById("search-input").addEventListener("input", ev => { searchQuery = ev.target.value.trim().toLowerCase(); renderGraph(); });
+    document.getElementById("reset-btn").addEventListener("click", () => {
+      activeFilter = "all"; activePeriod = "all"; searchQuery = "";
+      focusedGroup = null; focusNote = "";
+      document.getElementById("search-input").value = "";
+      renderChrome(); renderGraph();
+    });
+    document.getElementById("json-upload").addEventListener("change", async ev => {
+      const f = ev.target.files?.[0];
+      if (!f) return;
+      try {
+        const ds = JSON.parse(await f.text());
+        if (!ds.lanes || !ds.nodes) throw new Error("Missing lanes or nodes");
+        currentDataset = ds; activeFilter = "all"; activePeriod = "all"; searchQuery = ""; selectedId = null;
+        renderChrome(); renderGraph();
+      } catch (err) { alert("Invalid agent-comm-graph/v1 JSON: " + err.message); }
+    });
+
+    function registerDataset(ds) {
+      datasets.set(ds.id, ds);
+      if (![...datasetSelect.options].some(o => o.value === ds.id)) {
+        const o = document.createElement("option");
+        o.value = ds.id; o.textContent = ds.title;
+        datasetSelect.appendChild(o);
+      }
+    }
+    function activateDataset(id) {
+      const ds = datasets.get(id);
+      if (!ds) return;
+      currentDataset = ds;
+      activeFilter = "all"; activePeriod = "all"; searchQuery = ""; selectedId = null;
+      focusedGroup = null; focusNote = "";
+      document.getElementById("search-input").value = "";
+      datasetSelect.value = id;
+      renderChrome();
+      renderGraph();
+    }
+    function renderEmptyState() {
+      document.getElementById("header-pill").textContent = "Standard Template · agent-comm-graph/v1";
+      document.getElementById("header-subtitle").textContent = "Zero-dependency offline template. Click Load JSON above to inspect a dataset, or render with python -m agentteams.comm_graph.";
+      document.getElementById("overview-headline").textContent = "No embedded datasets in raw template — click Load JSON to inspect any agent-comm-graph/v1 file.";
+      ["tab-dynamics", "tab-patterns", "tab-roles"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = "none";
+      });
+      document.getElementById("visible-count").textContent = "0 datasets loaded";
+    }
+
+    datasetSelect.addEventListener("change", ev => activateDataset(ev.target.value));
+    EMBEDDED_DATASETS.forEach(registerDataset);
+    if (EMBEDDED_DATASETS.length > 0) {
+      activateDataset(EMBEDDED_DATASETS[0].id);
+    } else {
+      renderEmptyState();
+    }
+  </script>
+</body>
+</html>

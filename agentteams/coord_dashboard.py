@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from agentteams import _coord_backend, _coord_bus, _coord_dashboard_ci, _coord_stale_digest, coord_daemon
+from agentteams import _coord_backend, _coord_bus, _coord_dashboard_ci, _coord_dashboard_workflows, _coord_stale_digest, coord_daemon
 from agentteams._coord_backend import MaildirBackend
 from agentteams._coord_team_discovery import default_teams_file, load_team_roots_file
 from agentteams._ide_launcher import (
@@ -209,8 +209,11 @@ def collect_snapshot(
         team_names |= list_bus_db_teams(bdir)
 
     rows: list[dict[str, Any]] = []
-    totals = {"teams": 0, "mapped": 0, "new": 0, "cur": 0, "done": 0, "dlq": 0, "quarantine": 0, "stale": 0, "ci_executing": 0}
+    totals = {"teams": 0, "mapped": 0, "new": 0, "cur": 0, "done": 0, "dlq": 0, "quarantine": 0, "stale": 0, "ci_executing": 0, "workflows": 0}
     ci_map = _coord_dashboard_ci.collect_team_local_ci({k: Path(v) for k, v in teams_map.items()})
+    wf_scan = _coord_dashboard_workflows.collect_workflows(bdir, tfile, now=now)
+    wf_summary = wf_scan["team_summary"]
+    totals["workflows"] = sum(1 for w in wf_scan["workflows"] if not w["unthreaded"])
     for team in sorted(team_names):
         counts: dict[str, int] = {}
         oldest_new: float | None = None
@@ -259,6 +262,7 @@ def collect_snapshot(
         ci_info = ci_map.get(team) or {}
         ci_exec = int(ci_info.get("executing_count", 0))
         totals["ci_executing"] += ci_exec
+        wf_info = wf_summary.get(team) or {}
         rows.append(
             {
                 "team": team,
@@ -276,6 +280,8 @@ def collect_snapshot(
                 "quarantine": counts["quarantine"],
                 "ci_executing": ci_exec,
                 "ci_tooltip": str(ci_info.get("tooltip") or f"{team}: 0 local CIs executing"),
+                "workflow_count": int(wf_info.get("workflow_count", 0)),
+                "first_workflow_id": str(wf_info.get("first_workflow_id", "")),
             }
         )
 
@@ -349,6 +355,7 @@ def render_html(
             f"<td>{row['done']}</td>"
             f'<td><span class="{dlq_cls}">{row["dlq"]}</span></td>'
             f"<td>{row['quarantine']}</td>"
+            f"{_coord_dashboard_workflows.render_workflow_cell_html(team, int(row.get('workflow_count', 0)), str(row.get('first_workflow_id', '')))}"
             f"{_coord_dashboard_ci.render_ci_cell_html(team, int(row.get('ci_executing', 0)), str(row.get('ci_tooltip', '')))}"
             "</tr>"
         )
@@ -395,7 +402,7 @@ def render_html(
   .digest-hdr {{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; }}
   .digest-hdr h2 {{ margin:0; font-size:15px; }}
   .link-btn {{ background:none; border:none; color:var(--accent); cursor:pointer; padding:2px 4px; font-size:13px; text-decoration:underline; }}
-{_coord_dashboard_ci.CI_MODAL_CSS}
+{_coord_dashboard_ci.CI_MODAL_CSS}{_coord_dashboard_workflows.WORKFLOW_CSS}
 </style>
 </head>
 <body>
@@ -410,6 +417,7 @@ def render_html(
   </div>
   <nav class="tabs" role="tablist" aria-label="Dashboard views">
     <button id="tabQueues" class="tab-btn" role="tab" tabindex="0" aria-selected="true" aria-controls="viewQueues" onclick="selectTab('queues')">Fleet Queues <span id="queuesTabCount" class="tab-count">{totals['new'] + totals['cur']}</span></button>
+    {_coord_dashboard_workflows.render_workflow_tab_button_html(int(totals.get('workflows', 0)))}
     <button id="tabDirty" class="tab-btn" role="tab" tabindex="-1" aria-selected="false" aria-controls="viewDirty" onclick="selectTab('dirty')">Dirty Worktrees <span id="dirtyTabCount" class="tab-count">0</span></button>
     <div style="margin-left:auto; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
       <label for="ideSelect" class="meta">Target IDE:</label>
@@ -431,7 +439,7 @@ def render_html(
   </div>
   <table>
     <thead>
-      <tr><th>Team</th><th>New</th><th>Oldest</th><th>Cur</th><th>Done</th><th>DLQ</th><th>Quar</th><th># CIs Executing</th></tr>
+      <tr><th>Team</th><th>New</th><th>Oldest</th><th>Cur</th><th>Done</th><th>DLQ</th><th>Quar</th><th>Workflows</th><th># CIs Executing</th></tr>
     </thead>
     <tbody id="rows">
       {"".join(trs)}
@@ -453,8 +461,9 @@ def render_html(
   </div>
   <div id="dirtyBody" class="meta"></div>
 </section>
+{_coord_dashboard_workflows.WORKFLOW_PANEL_HTML}
 </main>
-{_coord_dashboard_ci.CI_MODAL_HTML}
+{_coord_dashboard_ci.CI_MODAL_HTML}{_coord_dashboard_workflows.WORKFLOW_OVERLAY_HTML}
 <script>
 const SERVER_URL = {json.dumps(resolved_url)};
 const CSRF_TOKEN = {json.dumps(csrf_token)};
@@ -464,25 +473,22 @@ let autoRefreshPaused = false;
 let activeTab = "queues";
 let lastDirtyItems = [];
 function selectTab(tab, pushHash) {{
-  activeTab = (tab === "dirty") ? "dirty" : "queues";
-  const qBtn = document.getElementById("tabQueues");
-  const dBtn = document.getElementById("tabDirty");
-  const qView = document.getElementById("viewQueues");
-  const dView = document.getElementById("viewDirty");
-  if (qBtn) {{ qBtn.setAttribute("aria-selected", activeTab === "queues" ? "true" : "false"); qBtn.tabIndex = activeTab === "queues" ? 0 : -1; }}
-  if (dBtn) {{ dBtn.setAttribute("aria-selected", activeTab === "dirty" ? "true" : "false"); dBtn.tabIndex = activeTab === "dirty" ? 0 : -1; }}
-  if (qView) qView.hidden = activeTab !== "queues";
-  if (dView) dView.hidden = activeTab !== "dirty";
-  const targetHash = "#" + (activeTab === "dirty" ? "dirty-worktrees" : "queues");
-  if (pushHash !== false && window.location.hash !== targetHash) {{
-    history.pushState(null, "", targetHash);
+  activeTab = (tab === "dirty" || tab === "workflows") ? tab : "queues";
+  const map = [["queues", "tabQueues", "viewQueues", "queues"], ["workflows", "tabWorkflows", "viewWorkflows", "workflows"], ["dirty", "tabDirty", "viewDirty", "dirty-worktrees"]];
+  for (const [key, bId, vId] of map) {{
+    const btn = document.getElementById(bId), view = document.getElementById(vId);
+    if (btn) {{ btn.setAttribute("aria-selected", activeTab === key ? "true" : "false"); btn.tabIndex = activeTab === key ? 0 : -1; }}
+    if (view) view.hidden = activeTab !== key;
   }}
+  const targetHash = "#" + (activeTab === "dirty" ? "dirty-worktrees" : activeTab);
+  if (pushHash !== false && window.location.hash !== targetHash) history.pushState(null, "", targetHash);
 }}
 function refreshNow() {{
   const st = document.getElementById("focusStatus");
   if (st) st.textContent = "Refreshing dashboard...";
   refreshSnapshot();
   loadStaleDigest();
+  if (typeof loadWorkflows === "function") loadWorkflows();
   setTimeout(() => {{ if (st && st.textContent === "Refreshing dashboard...") st.textContent = "Dashboard refreshed."; }}, 400);
 }}
 function toggleAutoRefresh() {{
@@ -518,24 +524,18 @@ function focusTeam(team) {{
 function toggleActive() {{
   onlyActive = !onlyActive;
   const btn = document.getElementById("btnActive");
-  if (btn) {{
-    btn.classList.toggle("active", onlyActive);
-    btn.setAttribute("aria-pressed", onlyActive ? "true" : "false");
-  }}
+  if (btn) {{ btn.classList.toggle("active", onlyActive); btn.setAttribute("aria-pressed", onlyActive ? "true" : "false"); }}
   applyFilter();
 }}
 function clearQueueFilter() {{
-  const qEl = document.getElementById("q");
-  if (qEl) qEl.value = "";
+  const qEl = document.getElementById("q"); if (qEl) qEl.value = "";
   if (onlyActive) toggleActive(); else applyFilter();
 }}
 function applyFilter() {{
   const q = (document.getElementById("q").value || "").toLowerCase();
   let visible = 0;
   for (const tr of document.querySelectorAll("#rows tr")) {{
-    const matchText = tr.dataset.team.includes(q);
-    const matchActive = !onlyActive || tr.dataset.active === "1";
-    const show = matchText && matchActive;
+    const show = tr.dataset.team.includes(q) && (!onlyActive || tr.dataset.active === "1");
     tr.style.display = show ? "" : "none";
     if (show) visible++;
   }}
@@ -543,30 +543,20 @@ function applyFilter() {{
   if (emptyEl) emptyEl.hidden = !(visible === 0 && (q || onlyActive));
 }}
 function clearDirtyFilter() {{
-  const dqEl = document.getElementById("dirtyQ");
-  if (dqEl) dqEl.value = "";
-  applyDirtyFilter();
+  const dqEl = document.getElementById("dirtyQ"); if (dqEl) dqEl.value = ""; applyDirtyFilter();
 }}
 function applyDirtyFilter() {{
   const q = ((document.getElementById("dirtyQ") || {{}}).value || "").toLowerCase();
   let visible = 0;
   for (const tr of document.querySelectorAll("#dirtyRows tr")) {{
-    const hay = (tr.dataset.hay || "").toLowerCase();
-    const show = hay.includes(q);
+    const show = (tr.dataset.hay || "").toLowerCase().includes(q);
     tr.style.display = show ? "" : "none";
     if (show) visible++;
   }}
   const emptyEl = document.getElementById("dirtyFilterEmpty");
   if (emptyEl) emptyEl.hidden = !(visible === 0 && q && lastDirtyItems.length > 0);
 }}
-function escHtml(val) {{
-  return String(val == null ? "" : val)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}}
+function escHtml(val) {{ return String(val == null ? "" : val).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }}
 function fmtDigestAge(it) {{
   if (typeof it.age === "string" && it.age.trim()) return it.age.trim();
   const secs = typeof it.age_seconds === "number" ? it.age_seconds : (typeof it.age_hours === "number" ? it.age_hours * 3600 : null);
@@ -585,10 +575,7 @@ function renderDirtyWorktrees(dirtyItems) {{
   if (countEl) countEl.textContent = String(dirtyItems.length);
   if (metaEl) metaEl.textContent = dirtyItems.length ? (dirtyItems.length + " repositories with uncommitted changes (click a team to open in Target IDE)") : "All scanned repositories have clean worktrees.";
   if (!bodyEl) return;
-  if (!dirtyItems.length) {{
-    bodyEl.textContent = "No dirty worktrees detected.";
-    return;
-  }}
+  if (!dirtyItems.length) {{ bodyEl.textContent = "No dirty worktrees detected."; return; }}
   const sorted = dirtyItems.slice().sort((a, b) => (Number(b.dirty_count || 0) - Number(a.dirty_count || 0)) || String(a.team || "").localeCompare(String(b.team || "")));
   const rows = sorted.map(it => {{
     const team = String(it.team || "unknown");
@@ -675,7 +662,8 @@ function refreshSnapshot() {{
           const ciN = Number(row.ci_executing || 0);
           const ciCls = ciN > 0 ? "ci-pill ci-pill-active" : "ci-pill ci-pill-idle";
           const ciTip = escHtml(String(row.ci_tooltip || ""));
-          return "<tr data-team=\\"" + escHtml(team.toLowerCase()) + "\\" data-active=\\"" + act + "\\"><td>" + btn + "</td><td><span class=\\"" + nCls + "\\">" + row.new + "</span></td><td>" + escHtml(row.oldest_new) + sBadge + "</td><td>" + row.cur + "</td><td>" + row.done + "</td><td><span class=\\"" + dCls + "\\">" + row.dlq + "</span></td><td>" + row.quarantine + "</td><td><button class=\\"" + ciCls + "\\" data-team=\\"" + escHtml(team) + "\\" title=\\"" + ciTip + "\\" onclick=\\"openCiModal(this.dataset.team)\\">" + ciN + "</button></td></tr>";
+          const wfCell = typeof renderWfCellJs === "function" ? renderWfCellJs(team, row.workflow_count, row.first_workflow_id) : "0";
+          return "<tr data-team=\\"" + escHtml(team.toLowerCase()) + "\\" data-active=\\"" + act + "\\"><td>" + btn + "</td><td><span class=\\"" + nCls + "\\">" + row.new + "</span></td><td>" + escHtml(row.oldest_new) + sBadge + "</td><td>" + row.cur + "</td><td>" + row.done + "</td><td><span class=\\"" + dCls + "\\">" + row.dlq + "</span></td><td>" + row.quarantine + "</td><td>" + wfCell + "</td><td><button class=\\"" + ciCls + "\\" data-team=\\"" + escHtml(team) + "\\" title=\\"" + ciTip + "\\" onclick=\\"openCiModal(this.dataset.team)\\">" + ciN + "</button></td></tr>";
         }}).join("");
         applyFilter();
         if (typeof refreshCiModal === "function") refreshCiModal();
@@ -686,25 +674,30 @@ function refreshSnapshot() {{
 document.querySelector(".tabs").addEventListener("keydown", (e) => {{
   if (e.key === "ArrowRight" || e.key === "ArrowLeft") {{
     e.preventDefault();
-    const next = activeTab === "queues" ? "dirty" : "queues";
+    const order = ["queues", "workflows", "dirty"], ids = {{ queues: "tabQueues", workflows: "tabWorkflows", dirty: "tabDirty" }};
+    const next = order[(order.indexOf(activeTab) + (e.key === "ArrowRight" ? 1 : 2)) % 3];
     selectTab(next);
-    document.getElementById(next === "dirty" ? "tabDirty" : "tabQueues").focus();
+    document.getElementById(ids[next]).focus();
   }}
 }});
-window.addEventListener("hashchange", () => {{
-  selectTab(window.location.hash === "#dirty-worktrees" ? "dirty" : "queues", false);
-}});
-if (window.location.hash === "#dirty-worktrees") selectTab("dirty", false);
+function syncHashTab() {{
+  const h = window.location.hash;
+  selectTab(h === "#dirty-worktrees" ? "dirty" : (h === "#workflows" ? "workflows" : "queues"), false);
+}}
+window.addEventListener("hashchange", syncHashTab);
+syncHashTab();
 loadStaleDigest();
 if (REFRESH_SEC > 0) {{
   setInterval(() => {{
-    if (!autoRefreshPaused) {{
+    if (!autoRefreshPaused && !(typeof wfOverlayOpen !== "undefined" && wfOverlayOpen)) {{
       refreshSnapshot();
       loadStaleDigest();
+      if (typeof loadWorkflows === "function") loadWorkflows();
     }}
   }}, REFRESH_SEC * 1000);
 }}
 {_coord_dashboard_ci.CI_MODAL_JS}
+{_coord_dashboard_workflows.WORKFLOW_JS}
 </script>
 </body>
 </html>
@@ -809,6 +802,8 @@ def create_dashboard_server(
     csrf_token: str | None = None,
     focus_fn: Any = None,
     stale_after_seconds: float = DEFAULT_STALE_SECONDS,
+    decrypt_workflows: bool = False,
+    keyring_dir: Path | None = None,
 ) -> tuple[_ReusableThreadingHTTPServer, str]:
     """Build a loopback-only HTTP server and return ``(httpd, csrf_token)``."""
     if host not in LOOPBACK_HOSTS:
@@ -826,36 +821,45 @@ def create_dashboard_server(
             actual_port = self.server.server_address[1]
             return f"http://{host}:{actual_port}/"
 
+        def _send_resp(self, code: int, body: bytes, ctype: str, extra: dict[str, str] | None = None) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
         def do_GET(self) -> None:
+            actual_port = int(self.server.server_address[1])
+            if not _coord_dashboard_workflows.check_loopback_host(self.headers.get("Host"), actual_port):
+                self._send_resp(403, b'{"error":"forbidden host"}', "application/json; charset=utf-8")
+                return
             parsed = urlparse(self.path)
+            wf_res = _coord_dashboard_workflows.handle_workflow_get(
+                parsed.path, parsed.query, bus_dir=bdir, teams_file=tfile, decrypt_workflows=decrypt_workflows, keyring_dir=keyring_dir,
+            )
+            if wf_res is not None:
+                self._send_resp(*wf_res)
+                return
+            extra: dict[str, str] = {}
+            ctype = "application/json; charset=utf-8"
             if parsed.path == "/api/stale-digest":
-                digest = _coord_stale_digest.read_stale_digest(bdir)
-                body = json.dumps(digest, indent=2).encode("utf-8")
-                ctype = "application/json; charset=utf-8"
+                body = json.dumps(_coord_stale_digest.read_stale_digest(bdir), indent=2).encode("utf-8")
             elif parsed.path == "/api/local-ci":
                 team_q = (parse_qs(parsed.query).get("team") or [""])[0].strip()
                 tmap = load_team_roots_file(tfile, require_mode_0600=False) if (tfile.is_file() and not tfile.is_symlink()) else {}
                 body = json.dumps(_coord_dashboard_ci.get_team_local_ci_detail(team_q, tmap), indent=2).encode("utf-8")
-                ctype = "application/json; charset=utf-8"
             elif parsed.path == "/api/snapshot":
-                snap = collect_snapshot(bdir, tfile, stale_after_seconds=stale_after_seconds)
-                body = json.dumps(snap, indent=2).encode("utf-8")
-                ctype = "application/json; charset=utf-8"
+                body = json.dumps(collect_snapshot(bdir, tfile, stale_after_seconds=stale_after_seconds), indent=2).encode("utf-8")
             else:
                 snap = collect_snapshot(bdir, tfile, stale_after_seconds=stale_after_seconds)
-                body = render_html(
-                    snap,
-                    refresh_sec=refresh_sec,
-                    server_url=self._server_url(),
-                    csrf_token=token,
-                ).encode("utf-8")
+                body = render_html(snap, refresh_sec=refresh_sec, server_url=self._server_url(), csrf_token=token).encode("utf-8")
                 ctype = "text/html; charset=utf-8"
-            self.send_response(200)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
+                extra["Content-Security-Policy"] = _coord_dashboard_workflows.DASHBOARD_CSP
+            self._send_resp(200, body, ctype, extra)
 
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
@@ -913,17 +917,14 @@ def serve_dashboard(
     refresh_sec: int = DEFAULT_REFRESH_SECONDS,
     open_browser: bool = True,
     stale_after_seconds: float = DEFAULT_STALE_SECONDS,
+    decrypt_workflows: bool = False,
 ) -> int:
     """Run the local Fleet Queue Dashboard HTTP server on ``http://<host>:<port>/``."""
     bdir = (bus_dir or DEFAULT_BUS_DIR).expanduser()
     _stop_existing_dashboard(bdir)
     httpd, _ = create_dashboard_server(
-        bus_dir=bdir,
-        teams_file=teams_file,
-        host=host,
-        port=port,
-        refresh_sec=refresh_sec,
-        stale_after_seconds=stale_after_seconds,
+        bus_dir=bdir, teams_file=teams_file, host=host, port=port, refresh_sec=refresh_sec,
+        stale_after_seconds=stale_after_seconds, decrypt_workflows=decrypt_workflows,
     )
     actual_port = httpd.server_address[1]
     server_url = f"http://{host}:{actual_port}/"
@@ -957,15 +958,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Flag a team STALE when its oldest unclaimed task is older than this; automatic replies count only if blocked (default 15; 0 disables)",
     )
     ap.add_argument("--no-open", action="store_true", help="Do not open the dashboard URL in the browser")
+    ap.add_argument("--decrypt-workflows", action="store_true", help="Decrypt PQ-encrypted workflow bodies in-memory locally")
     args = ap.parse_args(argv)
     return serve_dashboard(
-        bus_dir=args.bus_dir,
-        teams_file=args.teams_file,
-        host=args.host,
-        port=args.port,
-        refresh_sec=args.refresh,
-        open_browser=not args.no_open,
-        stale_after_seconds=args.stale_minutes * 60,
+        bus_dir=args.bus_dir, teams_file=args.teams_file, host=args.host, port=args.port,
+        refresh_sec=args.refresh, open_browser=not args.no_open, stale_after_seconds=args.stale_minutes * 60,
+        decrypt_workflows=bool(args.decrypt_workflows),
     )
 
 

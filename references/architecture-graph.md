@@ -3,9 +3,9 @@
 
 > **Auto-generated.** Regenerated on every commit that touches the `agentteams` package. Do not edit manually — changes will be overwritten.
 
-- Modules mapped: **656**
-- Packages: **15**
-- Internal import edges: **2695**
+- Modules mapped: **659**
+- Packages: **16**
+- Internal import edges: **2704**
 - Distinct external dependencies: **12**
 
 ---
@@ -22,9 +22,10 @@ Inter-package import dependencies (module-level detail in the tables below).
 
 | Package | Modules | Depends on |
 | --- | --- | --- |
-| `agentteams` | 297 | `agentteams.cli`, `agentteams.enrich`, `agentteams.frameworks`, `agentteams.mcp_servers`, `agentteams.model_providers`, `agentteams.redteam`, `agentteams.research`, `agentteams.vulnscan`, `agentteams.wasm_agent` |
+| `agentteams` | 299 | `agentteams.cli`, `agentteams.enrich`, `agentteams.frameworks`, `agentteams.mcp_servers`, `agentteams.model_providers`, `agentteams.redteam`, `agentteams.research`, `agentteams.vulnscan`, `agentteams.wasm_agent` |
 | `agentteams.cli` | 98 | `agentteams`, `agentteams.frameworks`, `agentteams.redteam`, `agentteams.vulnscan`, `agentteams.wasm_agent` |
 | `agentteams.collab_watch` | 35 | `agentteams`, `agentteams.cli` |
+| `agentteams.comm_graph` | 1 | `agentteams` |
 | `agentteams.data` | 8 | — |
 | `agentteams.data.vulnscan_tools` | 2 | — |
 | `agentteams.data.wasm_probes` | 1 | — |
@@ -60,24 +61,25 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams._api_surface` | — | `agentteams._api_impact_categories`, `agentteams.api_impact` |
 | `agentteams._archetype_placeholders` | — | `agentteams.cli.render_pipeline`, `agentteams.enrich._fills` |
 | `agentteams._bus_db` | `agentteams._bus_db_ops`, `agentteams._bus_db_rows`, `agentteams._bus_db_schema`, `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_identity`, `agentteams._coord_notify`, `agentteams._coord_team_discovery`, `agentteams._local_db`, `agentteams.coord` | `agentteams._bus_db_ops`, `agentteams._bus_db_transfer`, `agentteams._coord_busdb_backend`, `agentteams._coord_dual`, `agentteams._coord_notify` |
-| `agentteams._bus_db_ops` | `agentteams._bus_db`, `agentteams._bus_db_rows`, `agentteams._bus_db_schema`, `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_busdb_backend`, `agentteams._coord_dual`, `agentteams._coord_identity`, `agentteams._coord_team_discovery` | `agentteams._bus_db`, `agentteams._bus_db_transfer`, `agentteams._coord_busdb_backend`, `agentteams._coord_dual`, `agentteams._coord_fleet`, `agentteams.coord_dashboard` |
+| `agentteams._bus_db_ops` | `agentteams._bus_db`, `agentteams._bus_db_rows`, `agentteams._bus_db_schema`, `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_busdb_backend`, `agentteams._coord_dual`, `agentteams._coord_identity`, `agentteams._coord_team_discovery` | `agentteams._bus_db`, `agentteams._bus_db_transfer`, `agentteams._coord_busdb_backend`, `agentteams._coord_dashboard_workflows`, `agentteams._coord_dual`, `agentteams._coord_fleet`, `agentteams.coord_dashboard` |
 | `agentteams._bus_db_rows` | `agentteams._coord_identity` | `agentteams._bus_db`, `agentteams._bus_db_ops`, `agentteams._bus_db_transfer` |
 | `agentteams._bus_db_schema` | — | `agentteams._bus_db`, `agentteams._bus_db_ops` |
 | `agentteams._bus_db_transfer` | `agentteams._bus_db`, `agentteams._bus_db_ops`, `agentteams._bus_db_rows`, `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_dual`, `agentteams._coord_notify`, `agentteams._coord_team_discovery` | `agentteams._coord_busdb_backend`, `agentteams._coord_fleet`, `agentteams.cli.app`, `agentteams.coord`, `agentteams.coord_daemon` |
 | `agentteams._bwrap_survivors` | `agentteams._sandbox_profiles` | `agentteams.confinement` |
 | `agentteams._coord_auto_spawn` | `agentteams._coord_identity`, `agentteams._coord_team_discovery`, `agentteams._coord_worker_sandbox`, `agentteams.atomicio`, `agentteams.cli.artifacts`, `agentteams.cli.management_directives` | `agentteams.coord_daemon` |
-| `agentteams._coord_backend` | `agentteams._coord_bus`, `agentteams._coord_busdb_backend`, `agentteams._coord_dual`, `agentteams._coord_identity`, `agentteams._coord_notify`, `agentteams.atomicio`, `agentteams.coord`, `agentteams.sandbox_handoff` | `agentteams._bus_db`, `agentteams._bus_db_ops`, `agentteams._bus_db_transfer`, `agentteams._coord_bus`, `agentteams._coord_busdb_backend`, `agentteams._coord_dispatch`, `agentteams._coord_dual`, `agentteams._coord_fallback_runner`, `agentteams._coord_fleet`, `agentteams._coord_memory`, `agentteams._coord_mode2b_supervisor`, `agentteams._coord_notify`, `agentteams._coord_postprod_validate`, `agentteams._coord_runtime`, `agentteams._coord_stale_triage`, `agentteams._coord_stale_watchdog`, `agentteams._coord_threads`, `agentteams.coord`, `agentteams.coord_daemon`, `agentteams.coord_dashboard`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers.coord`, `agentteams.mcp_servers.hub`, `agentteams.message_bus` |
-| `agentteams._coord_bus` | `agentteams._coord_backend`, `agentteams._coord_crypto`, `agentteams._coord_identity`, `agentteams._coord_notify`, `agentteams.atomicio`, `agentteams.coord` | `agentteams._bus_db`, `agentteams._bus_db_ops`, `agentteams._bus_db_transfer`, `agentteams._coord_backend`, `agentteams._coord_busdb_backend`, `agentteams._coord_crypto`, `agentteams._coord_dispatch`, `agentteams._coord_fallback_runner`, `agentteams._coord_memory`, `agentteams._coord_mode2b_supervisor`, `agentteams._coord_postprod_validate`, `agentteams._coord_runtime`, `agentteams._coord_stale_watchdog`, `agentteams._coord_threads`, `agentteams.coord`, `agentteams.coord_dashboard`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers.coord` |
+| `agentteams._coord_backend` | `agentteams._coord_bus`, `agentteams._coord_busdb_backend`, `agentteams._coord_dual`, `agentteams._coord_identity`, `agentteams._coord_notify`, `agentteams.atomicio`, `agentteams.coord`, `agentteams.sandbox_handoff` | `agentteams._bus_db`, `agentteams._bus_db_ops`, `agentteams._bus_db_transfer`, `agentteams._coord_bus`, `agentteams._coord_busdb_backend`, `agentteams._coord_dashboard_workflows`, `agentteams._coord_dispatch`, `agentteams._coord_dual`, `agentteams._coord_fallback_runner`, `agentteams._coord_fleet`, `agentteams._coord_memory`, `agentteams._coord_mode2b_supervisor`, `agentteams._coord_notify`, `agentteams._coord_postprod_validate`, `agentteams._coord_runtime`, `agentteams._coord_stale_triage`, `agentteams._coord_stale_watchdog`, `agentteams._coord_threads`, `agentteams.coord`, `agentteams.coord_daemon`, `agentteams.coord_dashboard`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers.coord`, `agentteams.mcp_servers.hub`, `agentteams.message_bus` |
+| `agentteams._coord_bus` | `agentteams._coord_backend`, `agentteams._coord_crypto`, `agentteams._coord_identity`, `agentteams._coord_notify`, `agentteams.atomicio`, `agentteams.coord` | `agentteams._bus_db`, `agentteams._bus_db_ops`, `agentteams._bus_db_transfer`, `agentteams._coord_backend`, `agentteams._coord_busdb_backend`, `agentteams._coord_crypto`, `agentteams._coord_dashboard_workflows`, `agentteams._coord_dispatch`, `agentteams._coord_fallback_runner`, `agentteams._coord_memory`, `agentteams._coord_mode2b_supervisor`, `agentteams._coord_postprod_validate`, `agentteams._coord_runtime`, `agentteams._coord_stale_watchdog`, `agentteams._coord_threads`, `agentteams.coord`, `agentteams.coord_dashboard`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers.coord` |
 | `agentteams._coord_busdb_backend` | `agentteams._bus_db`, `agentteams._bus_db_ops`, `agentteams._bus_db_transfer`, `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_crypto`, `agentteams._coord_identity`, `agentteams._coord_notify`, `agentteams._coord_team_discovery`, `agentteams._local_db`, `agentteams.coord` | `agentteams._bus_db_ops`, `agentteams._coord_backend` |
 | `agentteams._coord_crypto` | `agentteams._coord_bus`, `agentteams._coord_keyring`, `agentteams.coord` | `agentteams._coord_bus`, `agentteams._coord_busdb_backend`, `agentteams._coord_dispatch`, `agentteams._coord_fallback_runner`, `agentteams._coord_fleet`, `agentteams._coord_launchd`, `agentteams._coord_postprod_validate`, `agentteams._coord_router`, `agentteams._coord_runtime`, `agentteams.cli.enable_coord`, `agentteams.coord`, `agentteams.coord_daemon`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers.coord` |
 | `agentteams._coord_daemon_receiver` | `agentteams._coord_dispatch`, `agentteams._coord_mode2b`, `agentteams._coord_mode2b_supervisor`, `agentteams._coord_receiver`, `agentteams._coord_router`, `agentteams._coord_runtime` | `agentteams.coord_daemon` |
 | `agentteams._coord_dashboard_ci` | `agentteams.local_ci` | `agentteams.coord_dashboard` |
+| `agentteams._coord_dashboard_workflows` | `agentteams._bus_db_ops`, `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_keyring`, `agentteams._coord_team_discovery`, `agentteams._coord_threads`, `agentteams.comm_graph` | `agentteams.coord_dashboard` |
 | `agentteams._coord_dispatch` | `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_crypto`, `agentteams._coord_identity`, `agentteams._coord_notify`, `agentteams._coord_team_discovery`, `agentteams._coord_worker_sandbox`, `agentteams.atomicio`, `agentteams.cli.management_directives`, `agentteams.coord` | `agentteams._coord_daemon_receiver`, `agentteams._coord_router`, `agentteams.cli.enable_coord`, `agentteams.coord`, `agentteams.coord_agy_hook`, `agentteams.coord_daemon`, `agentteams.mcp_servers.coord` |
 | `agentteams._coord_dual` | `agentteams._bus_db`, `agentteams._bus_db_ops`, `agentteams._coord_backend`, `agentteams._coord_team_discovery`, `agentteams._local_db` | `agentteams._bus_db_ops`, `agentteams._bus_db_transfer`, `agentteams._coord_backend`, `agentteams._coord_notify`, `agentteams.cli.app`, `agentteams.coord`, `agentteams.coord_daemon` |
 | `agentteams._coord_fallback_runner` | `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_crypto`, `agentteams._coord_team_discovery`, `agentteams._coord_threads`, `agentteams._coord_worker_sandbox`, `agentteams.atomicio`, `agentteams.coord` | `agentteams._coord_receiver`, `agentteams._coord_worker_sandbox`, `agentteams.coord_daemon` |
 | `agentteams._coord_fleet` | `agentteams._bus_db_ops`, `agentteams._bus_db_transfer`, `agentteams._coord_backend`, `agentteams._coord_crypto`, `agentteams._coord_runtime`, `agentteams._coord_team_discovery`, `agentteams.coord_daemon` | `agentteams.coord` |
 | `agentteams._coord_identity` | `agentteams.atomicio`, `agentteams.coord`, `agentteams.sandbox_handoff` | `agentteams._bus_db`, `agentteams._bus_db_ops`, `agentteams._bus_db_rows`, `agentteams._coord_auto_spawn`, `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_busdb_backend`, `agentteams._coord_dispatch`, `agentteams._coord_threads`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers.coord` |
-| `agentteams._coord_keyring` | `agentteams._coord_team_discovery`, `agentteams.atomicio`, `agentteams.coord` | `agentteams._coord_crypto`, `agentteams._coord_mode2b_supervisor`, `agentteams.coord` |
+| `agentteams._coord_keyring` | `agentteams._coord_team_discovery`, `agentteams.atomicio`, `agentteams.coord` | `agentteams._coord_crypto`, `agentteams._coord_dashboard_workflows`, `agentteams._coord_mode2b_supervisor`, `agentteams.coord` |
 | `agentteams._coord_launchd` | `agentteams._coord_crypto`, `agentteams._coord_mode2b`, `agentteams._coord_receiver`, `agentteams._coord_team_discovery`, `agentteams._coord_worker_sandbox` | `agentteams._coord_mode2b_supervisor`, `agentteams._coord_runtime`, `agentteams.cli.coord_provision`, `agentteams.coord_daemon` |
 | `agentteams._coord_memory` | `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams.coord` | `agentteams.message_bus` |
 | `agentteams._coord_mode2b` | `agentteams._coord_router`, `agentteams._coord_threads`, `agentteams._coord_worker_sandbox`, `agentteams._sandbox_profiles` | `agentteams._coord_daemon_receiver`, `agentteams._coord_launchd`, `agentteams._coord_mode2b_supervisor`, `agentteams._coord_worker_sandbox` |
@@ -90,8 +92,8 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams._coord_stale_digest` | — | `agentteams.coord_dashboard` |
 | `agentteams._coord_stale_triage` | `agentteams._coord_backend`, `agentteams._coord_runtime`, `agentteams._coord_threads`, `agentteams.atomicio`, `agentteams.coord_daemon` | `agentteams._coord_stale_watchdog` |
 | `agentteams._coord_stale_watchdog` | `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_runtime`, `agentteams._coord_stale_triage`, `agentteams._coord_threads`, `agentteams.coord_daemon` | `agentteams._coord_postprod_validate`, `agentteams.coord_daemon` |
-| `agentteams._coord_team_discovery` | — | `agentteams._bus_db`, `agentteams._bus_db_ops`, `agentteams._bus_db_transfer`, `agentteams._coord_auto_spawn`, `agentteams._coord_busdb_backend`, `agentteams._coord_dispatch`, `agentteams._coord_dual`, `agentteams._coord_fallback_runner`, `agentteams._coord_fleet`, `agentteams._coord_keyring`, `agentteams._coord_launchd`, `agentteams._coord_mode2b_supervisor`, `agentteams._coord_notify`, `agentteams._coord_receiver`, `agentteams._coord_router`, `agentteams._coord_runtime`, `agentteams.cli.coord_provision`, `agentteams.cli.enable_coord`, `agentteams.coord`, `agentteams.coord_agy_hook`, `agentteams.coord_daemon`, `agentteams.coord_dashboard`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers.coord`, `agentteams.onboard` |
-| `agentteams._coord_threads` | `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_identity` | `agentteams._coord_fallback_runner`, `agentteams._coord_mode2b`, `agentteams._coord_mode2b_supervisor`, `agentteams._coord_postprod_validate`, `agentteams._coord_receiver`, `agentteams._coord_router`, `agentteams._coord_stale_triage`, `agentteams._coord_stale_watchdog`, `agentteams.coord_daemon`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers.coord` |
+| `agentteams._coord_team_discovery` | — | `agentteams._bus_db`, `agentteams._bus_db_ops`, `agentteams._bus_db_transfer`, `agentteams._coord_auto_spawn`, `agentteams._coord_busdb_backend`, `agentteams._coord_dashboard_workflows`, `agentteams._coord_dispatch`, `agentteams._coord_dual`, `agentteams._coord_fallback_runner`, `agentteams._coord_fleet`, `agentteams._coord_keyring`, `agentteams._coord_launchd`, `agentteams._coord_mode2b_supervisor`, `agentteams._coord_notify`, `agentteams._coord_receiver`, `agentteams._coord_router`, `agentteams._coord_runtime`, `agentteams.cli.coord_provision`, `agentteams.cli.enable_coord`, `agentteams.coord`, `agentteams.coord_agy_hook`, `agentteams.coord_daemon`, `agentteams.coord_dashboard`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers.coord`, `agentteams.onboard` |
+| `agentteams._coord_threads` | `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_identity` | `agentteams._coord_dashboard_workflows`, `agentteams._coord_fallback_runner`, `agentteams._coord_mode2b`, `agentteams._coord_mode2b_supervisor`, `agentteams._coord_postprod_validate`, `agentteams._coord_receiver`, `agentteams._coord_router`, `agentteams._coord_stale_triage`, `agentteams._coord_stale_watchdog`, `agentteams.coord_daemon`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers.coord` |
 | `agentteams._coord_worker_sandbox` | `agentteams`, `agentteams._coord_fallback_runner`, `agentteams._coord_mode2b`, `agentteams._sandbox_profiles` | `agentteams._coord_auto_spawn`, `agentteams._coord_dispatch`, `agentteams._coord_fallback_runner`, `agentteams._coord_launchd`, `agentteams._coord_mode2b`, `agentteams._coord_mode2b_supervisor` |
 | `agentteams._emit_build_state` | `agentteams.drift` | `agentteams.emit` |
 | `agentteams._fleet_bridge` | `agentteams.fences` | `agentteams.fleet` |
@@ -297,6 +299,8 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.collab_watch.wheel_record` | `agentteams.collab_watch.snapshot` | `agentteams.collab_watch.install` |
 | `agentteams.collab_watch.workspace` | `agentteams.collab_watch.budget`, `agentteams.collab_watch.pins`, `agentteams.collab_watch.proc` | `agentteams.collab_watch.publish`, `agentteams.collab_watch.publish_git`, `agentteams.collab_watch.respond` |
 | `agentteams.collab_watch.writes` | `agentteams.collab_watch.budget`, `agentteams.collab_watch.config`, `agentteams.collab_watch.fetch`, `agentteams.collab_watch.proc` | `agentteams.collab_watch.outputs`, `agentteams.collab_watch.publish`, `agentteams.collab_watch.send` |
+| `agentteams.comm_graph` | — | `agentteams._coord_dashboard_workflows`, `agentteams.comm_graph.__main__` |
+| `agentteams.comm_graph.__main__` | `agentteams.comm_graph` | — |
 | `agentteams.confinement` | `agentteams._bwrap_survivors`, `agentteams._sandbox_profiles`, `agentteams.atomicio`, `agentteams.frameworks._sandbox_emit`, `agentteams.runner_wasm` | `agentteams.cli.proposal_commands`, `agentteams.cli.standalone_modes`, `agentteams.mcp_direct_grants`, `agentteams.memory_index_surfaces`, `agentteams.proposal_policy`, `agentteams.proposal_runner`, `agentteams.proposals`, `agentteams.runner_wasm`, `agentteams.surface_matrix` |
 | `agentteams.control_plane_field` | `agentteams.host_features`, `agentteams.sandbox_state` | `agentteams.analyze`, `agentteams.doctor`, `agentteams.multi_sync` |
 | `agentteams.control_plane_io` | `agentteams.frameworks._sandbox_emit`, `agentteams.sandbox_state` | `agentteams.cli.generate_helpers`, `agentteams.multi_sync`, `agentteams.projection_marker` |
@@ -304,7 +308,7 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.coord` | `agentteams._bus_db_transfer`, `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_crypto`, `agentteams._coord_dispatch`, `agentteams._coord_dual`, `agentteams._coord_fleet`, `agentteams._coord_keyring`, `agentteams._coord_runtime`, `agentteams._coord_team_discovery`, `agentteams.atomicio`, `agentteams.coord_agy_hook`, `agentteams.sandbox_handoff` | `agentteams._bus_db`, `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_busdb_backend`, `agentteams._coord_crypto`, `agentteams._coord_dispatch`, `agentteams._coord_fallback_runner`, `agentteams._coord_identity`, `agentteams._coord_keyring`, `agentteams._coord_memory`, `agentteams._coord_mode2b_supervisor`, `agentteams.analyze`, `agentteams.cli.app`, `agentteams.mcp_servers._coord_tools`, `agentteams.mcp_servers.coord` |
 | `agentteams.coord_agy_hook` | `agentteams._coord_dispatch`, `agentteams._coord_runtime`, `agentteams._coord_team_discovery` | `agentteams.coord`, `agentteams.mcp_servers.coord` |
 | `agentteams.coord_daemon` | `agentteams._bus_db_transfer`, `agentteams._coord_auto_spawn`, `agentteams._coord_backend`, `agentteams._coord_crypto`, `agentteams._coord_daemon_receiver`, `agentteams._coord_dispatch`, `agentteams._coord_dual`, `agentteams._coord_fallback_runner`, `agentteams._coord_launchd`, `agentteams._coord_runtime`, `agentteams._coord_stale_watchdog`, `agentteams._coord_team_discovery`, `agentteams._coord_threads` | `agentteams._coord_fleet`, `agentteams._coord_postprod_validate`, `agentteams._coord_stale_triage`, `agentteams._coord_stale_watchdog`, `agentteams.cli.coord_provision`, `agentteams.coord_dashboard` |
-| `agentteams.coord_dashboard` | `agentteams._bus_db_ops`, `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_dashboard_ci`, `agentteams._coord_stale_digest`, `agentteams._coord_team_discovery`, `agentteams._ide_launcher`, `agentteams.coord_daemon` | `agentteams.cli.app` |
+| `agentteams.coord_dashboard` | `agentteams._bus_db_ops`, `agentteams._coord_backend`, `agentteams._coord_bus`, `agentteams._coord_dashboard_ci`, `agentteams._coord_dashboard_workflows`, `agentteams._coord_stale_digest`, `agentteams._coord_team_discovery`, `agentteams._ide_launcher`, `agentteams.coord_daemon` | `agentteams.cli.app` |
 | `agentteams.copilot_body_limit` | `agentteams.frameworks.copilot_vscode`, `agentteams.user_regions`, `agentteams.yaml_frontmatter` | `agentteams.cli.generate_helpers`, `agentteams.doctor` |
 | `agentteams.data.agentteams-runner-mcp` | — | — |
 | `agentteams.data.agentteams-wasm-mcp` | — | — |
@@ -736,6 +740,8 @@ flowchart LR
     class agentteams_cli sub
     agentteams_collab_watch["agentteams.collab_watch"]
     class agentteams_collab_watch sub
+    agentteams_comm_graph["agentteams.comm_graph"]
+    class agentteams_comm_graph sub
     agentteams_data["agentteams.data"]
     class agentteams_data sub
     agentteams_data_vulnscan_tools["agentteams.data.vulnscan_tools"]
@@ -776,6 +782,7 @@ flowchart LR
     agentteams_cli --> agentteams_wasm_agent
     agentteams_collab_watch --> agentteams
     agentteams_collab_watch --> agentteams_cli
+    agentteams_comm_graph --> agentteams
     agentteams_enrich --> agentteams
     agentteams_enrich --> agentteams_frameworks
     agentteams_frameworks --> agentteams
@@ -805,6 +812,7 @@ digraph "agentteams architecture" {
     "agentteams" [fillcolor="#e8eefb"];
     "agentteams.cli" [fillcolor="#eef6ee"];
     "agentteams.collab_watch" [fillcolor="#eef6ee"];
+    "agentteams.comm_graph" [fillcolor="#eef6ee"];
     "agentteams.data" [fillcolor="#eef6ee"];
     "agentteams.data.vulnscan_tools" [fillcolor="#eef6ee"];
     "agentteams.data.wasm_probes" [fillcolor="#eef6ee"];
@@ -833,6 +841,7 @@ digraph "agentteams architecture" {
     "agentteams.cli" -> "agentteams.wasm_agent";
     "agentteams.collab_watch" -> "agentteams";
     "agentteams.collab_watch" -> "agentteams.cli";
+    "agentteams.comm_graph" -> "agentteams";
     "agentteams.enrich" -> "agentteams";
     "agentteams.enrich" -> "agentteams.frameworks";
     "agentteams.frameworks" -> "agentteams";
@@ -1111,6 +1120,22 @@ digraph "agentteams architecture" {
       "is_package": false,
       "imports_internal": [
         "agentteams.local_ci"
+      ],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams._coord_dashboard_workflows": {
+      "package": "agentteams",
+      "path": "agentteams/_coord_dashboard_workflows.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams._bus_db_ops",
+        "agentteams._coord_backend",
+        "agentteams._coord_bus",
+        "agentteams._coord_keyring",
+        "agentteams._coord_team_discovery",
+        "agentteams._coord_threads",
+        "agentteams.comm_graph"
       ],
       "external": [],
       "repo_local": []
@@ -4230,6 +4255,24 @@ digraph "agentteams architecture" {
       "external": [],
       "repo_local": []
     },
+    "agentteams.comm_graph": {
+      "package": "agentteams",
+      "path": "agentteams/comm_graph/__init__.py",
+      "is_package": true,
+      "imports_internal": [],
+      "external": [],
+      "repo_local": []
+    },
+    "agentteams.comm_graph.__main__": {
+      "package": "agentteams.comm_graph",
+      "path": "agentteams/comm_graph/__main__.py",
+      "is_package": false,
+      "imports_internal": [
+        "agentteams.comm_graph"
+      ],
+      "external": [],
+      "repo_local": []
+    },
     "agentteams.confinement": {
       "package": "agentteams",
       "path": "agentteams/confinement.py",
@@ -4349,6 +4392,7 @@ digraph "agentteams architecture" {
         "agentteams._coord_backend",
         "agentteams._coord_bus",
         "agentteams._coord_dashboard_ci",
+        "agentteams._coord_dashboard_workflows",
         "agentteams._coord_stale_digest",
         "agentteams._coord_team_discovery",
         "agentteams._ide_launcher",
@@ -9441,6 +9485,10 @@ digraph "agentteams architecture" {
       "target": "agentteams.cli"
     },
     {
+      "source": "agentteams.comm_graph",
+      "target": "agentteams"
+    },
+    {
       "source": "agentteams.enrich",
       "target": "agentteams"
     },
@@ -9813,6 +9861,34 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams._coord_dashboard_ci",
       "target": "agentteams.local_ci"
+    },
+    {
+      "source": "agentteams._coord_dashboard_workflows",
+      "target": "agentteams._bus_db_ops"
+    },
+    {
+      "source": "agentteams._coord_dashboard_workflows",
+      "target": "agentteams._coord_backend"
+    },
+    {
+      "source": "agentteams._coord_dashboard_workflows",
+      "target": "agentteams._coord_bus"
+    },
+    {
+      "source": "agentteams._coord_dashboard_workflows",
+      "target": "agentteams._coord_keyring"
+    },
+    {
+      "source": "agentteams._coord_dashboard_workflows",
+      "target": "agentteams._coord_team_discovery"
+    },
+    {
+      "source": "agentteams._coord_dashboard_workflows",
+      "target": "agentteams._coord_threads"
+    },
+    {
+      "source": "agentteams._coord_dashboard_workflows",
+      "target": "agentteams.comm_graph"
     },
     {
       "source": "agentteams._coord_dispatch",
@@ -14255,6 +14331,10 @@ digraph "agentteams architecture" {
       "target": "agentteams.collab_watch.proc"
     },
     {
+      "source": "agentteams.comm_graph.__main__",
+      "target": "agentteams.comm_graph"
+    },
+    {
       "source": "agentteams.confinement",
       "target": "agentteams._bwrap_survivors"
     },
@@ -14457,6 +14537,10 @@ digraph "agentteams architecture" {
     {
       "source": "agentteams.coord_dashboard",
       "target": "agentteams._coord_dashboard_ci"
+    },
+    {
+      "source": "agentteams.coord_dashboard",
+      "target": "agentteams._coord_dashboard_workflows"
     },
     {
       "source": "agentteams.coord_dashboard",
