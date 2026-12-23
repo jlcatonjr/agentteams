@@ -2167,7 +2167,7 @@ export function renderHierarchyMotifSvg(roleId) {
   </svg>`;
 }
 
-export function renderHierarchyConceptSvg(selectedId, hoveredId, scenarioId, flowStageIdx = null) {
+export function renderHierarchyConceptSvg(selectedId, hoveredId, scenarioId, flowStageIdx = null, markerPrefix = "ha") {
   const palette = themeTokens();
   const { bg, panel, border, text, muted, accent, ok, warn, err } = palette;
   const focusId = hoveredId || selectedId;
@@ -2221,7 +2221,7 @@ export function renderHierarchyConceptSvg(selectedId, hoveredId, scenarioId, flo
     const mKey = isActive ? toneKey : "def";
     const op = flowEdges ? (isActive ? 1 : 0.25) : focusId && !isActive ? 0.34 : 0.94;
     const haloPath = e.halo ? `<path d="${e.d}" fill="none" stroke="${bg}" stroke-width="5.2" aria-hidden="true"/>` : "";
-    const pathEl = `<path data-hier-edge="${esc(e.id)}" data-edge-a="${esc(e.a)}" data-edge-b="${esc(e.b)}" data-edge-dashed="${e.dashed ? "true" : "false"}" d="${e.d}" fill="none" stroke="${stroke}" stroke-width="${isActive ? 2.15 : 1.3}" ${e.dashed ? 'stroke-dasharray="5 3.5"' : ""} marker-end="url(#ha-arr-${mKey})" opacity="${op}"/>`;
+    const pathEl = `<path data-hier-edge="${esc(e.id)}" data-edge-a="${esc(e.a)}" data-edge-b="${esc(e.b)}" data-edge-dashed="${e.dashed ? "true" : "false"}" d="${e.d}" fill="none" stroke="${stroke}" stroke-width="${isActive ? 2.15 : 1.3}" ${e.dashed ? 'stroke-dasharray="5 3.5"' : ""} marker-end="url(#${markerPrefix}-arr-${mKey})" opacity="${op}"/>`;
     const pill = e.label ? `<g data-edge-pill="${esc(e.id)}" data-edge-a="${esc(e.a)}" data-edge-b="${esc(e.b)}" opacity="${op}">${hierPillLabel(e.lx, e.ly, e.label, bg, isActive ? text : muted, isActive, isActive ? stroke : border, e.anchor)}</g>` : "";
     const badge = e.num ? hierBadge(e.bx, e.by, e.num, Boolean(flowEdges && flowEdges.has(e.id)), toneColor, bg, text, muted, border) : "";
     return { path: `${haloPath}${pathEl}`, overlay: `${pill}${badge}` };
@@ -2267,8 +2267,8 @@ export function renderHierarchyConceptSvg(selectedId, hoveredId, scenarioId, flo
       : "SINGLE-HOP PROTOCOL // CLICK ANY NODE";
   const headerRightColor = flowStage ? toneColor : scenario ? toneColor : muted;
 
-  return `<svg class="nonspatial-svg" data-marker-prefix="ha" viewBox="0 0 780 450" role="img" aria-label="Graph A: Single-hop Hierarchical Management and @repo-liaison Protocol connecting all 9 roles across Management Repo, Neutral Maildir Bus with Operator Keys, and Managed Repo Cluster">
-    ${hierMarkerDefs("ha", palette)}
+  return `<svg class="nonspatial-svg" data-marker-prefix="${esc(markerPrefix)}" viewBox="0 0 780 450" role="img" aria-label="Graph A: Single-hop Hierarchical Management and @repo-liaison Protocol connecting all 9 roles across Management Repo, Neutral Maildir Bus with Operator Keys, and Managed Repo Cluster">
+    ${hierMarkerDefs(markerPrefix, palette)}
     <rect x="0" y="0" width="780" height="450" fill="${bg}"/>
     <text x="20" y="24" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.4" letter-spacing="0.08em">GRAPH A // CONCEPT &amp; @REPO-LIAISON PROTOCOL</text>
     <text x="760" y="24" text-anchor="end" fill="${headerRightColor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.2" font-weight="600">${esc(headerRight)}</text>
@@ -2291,7 +2291,7 @@ export function renderHierarchyConceptSvg(selectedId, hoveredId, scenarioId, flo
   </svg>`;
 }
 
-export function renderHierarchyScalingSvg(selectedId, hoveredId, scenarioId, flowStageIdx = null) {
+export function renderHierarchyScalingSvg(selectedId, hoveredId, scenarioId, flowStageIdx = null, markerPrefix = "hb") {
   const palette = themeTokens();
   const { bg, panel, border, text, muted, accent, ok, warn, err } = palette;
   const focusId = hoveredId || selectedId;
@@ -2354,7 +2354,7 @@ export function renderHierarchyScalingSvg(selectedId, hoveredId, scenarioId, flo
       const stroke = isActive ? toneColor : border;
       const mKey = isActive ? toneKey : "def";
       const op = flowEdges ? (isActive ? 1 : 0.25) : focusId && !isActive ? 0.34 : 0.94;
-      const pathEl = `<path data-hier-edge="${esc(e.id)}" data-edge-a="${esc(e.a)}" data-edge-b="${esc(e.b)}" data-edge-dashed="${e.dashed ? "true" : "false"}" data-edge-noarrow="${e.noArrow ? "true" : "false"}" d="${e.d}" fill="none" stroke="${stroke}" stroke-width="${isActive ? 2.15 : 1.3}" ${e.dashed ? 'stroke-dasharray="5 3.5"' : ""} ${e.noArrow ? "" : `marker-end="url(#hb-arr-${mKey})"`} opacity="${op}"/>`;
+      const pathEl = `<path data-hier-edge="${esc(e.id)}" data-edge-a="${esc(e.a)}" data-edge-b="${esc(e.b)}" data-edge-dashed="${e.dashed ? "true" : "false"}" data-edge-noarrow="${e.noArrow ? "true" : "false"}" d="${e.d}" fill="none" stroke="${stroke}" stroke-width="${isActive ? 2.15 : 1.3}" ${e.dashed ? 'stroke-dasharray="5 3.5"' : ""} ${e.noArrow ? "" : `marker-end="url(#${markerPrefix}-arr-${mKey})"`} opacity="${op}"/>`;
       const pill = e.label ? `<g data-edge-pill="${esc(e.id)}" data-edge-a="${esc(e.a)}" data-edge-b="${esc(e.b)}" opacity="${op}">${hierPillLabel(e.lx, e.ly, e.label, bg, isActive ? text : muted, isActive, isActive ? stroke : border)}</g>` : "";
       const badge = e.num ? hierBadge(e.bx, e.by, e.num, Boolean(flowEdges && flowEdges.has(e.id)), toneColor, bg, text, muted, border) : "";
       return `${pathEl}${pill}${badge}`;
@@ -2411,8 +2411,8 @@ export function renderHierarchyScalingSvg(selectedId, hoveredId, scenarioId, flo
       : "3-TIER NON-TRANSITIVE DELEGATION";
   const headerRightColor = flowStage ? toneColor : scenario ? toneColor : muted;
 
-  return `<svg class="nonspatial-svg" data-marker-prefix="hb" viewBox="0 0 780 486" role="img" aria-label="Graph B: Multi-Tier Fleet Scaling Tree showing all 9 roles including @repo-liaison, Rule S-2 Specs, Roster &amp; HMAC Gate, Operator, root-fleet-manager, domain-alpha-manager, domain-beta-manager, direct leaf platform-lib-c1, domain leaf teams, directional arrows, and 6-stage cascade flow">
-    ${hierMarkerDefs("hb", palette)}
+  return `<svg class="nonspatial-svg" data-marker-prefix="${esc(markerPrefix)}" viewBox="0 0 780 486" role="img" aria-label="Graph B: Multi-Tier Fleet Scaling Tree showing all 9 roles including @repo-liaison, Rule S-2 Specs, Roster &amp; HMAC Gate, Operator, root-fleet-manager, domain-alpha-manager, domain-beta-manager, direct leaf platform-lib-c1, domain leaf teams, directional arrows, and 6-stage cascade flow">
+    ${hierMarkerDefs(markerPrefix, palette)}
     <rect x="0" y="0" width="780" height="486" fill="${bg}"/>
     <text x="20" y="24" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.4" letter-spacing="0.08em">GRAPH B // MULTI-TIER FLEET SCALING (NON-TRANSITIVE)</text>
     <text x="760" y="24" text-anchor="end" fill="${headerRightColor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.2" font-weight="600">${esc(headerRight)}</text>
