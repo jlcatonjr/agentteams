@@ -6,9 +6,9 @@
   "repo_url": "https://github.com/jlcatonjr/agentteams",
   "site_url": "https://jlcatonjr.github.io/agentteams/",
   "stats": {
-    "api_modules": 208,
+    "api_modules": 209,
     "cli_flags": 262,
-    "total_symbols": 1012
+    "total_symbols": 1017
   },
   "modules": [
     {
@@ -4120,6 +4120,57 @@
           "summary": "The completed run directories (those with a summary.json), oldest first.",
           "doc_href": "./api-reference/vulnscan/",
           "source_url": ""
+        }
+      ]
+    },
+    {
+      "module": "agentteams.app_tester_runner",
+      "slug": "app-tester-runner",
+      "group": "Audit & security support",
+      "role": "Lazy-Playwright G1–G12 application-tester runtime harness (bounded IdP auth, matrix/env/persona preflight, explore/monitor CLI)",
+      "doc_href": "./api-reference/app-tester-runner/",
+      "source_path": "agentteams/app_tester_runner.py",
+      "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/app_tester_runner.py",
+      "symbols": [
+        {
+          "name": "run_app_tester",
+          "signature": "run_app_tester(cfg, *, mode=\"explore\", output_dir=None, clearance_file=None, monitor_ledger_dir=None, server_correlation_path=None, strict_parity=False, vault_backend=None, env_resolver=None, force_blocked=False)",
+          "kind": "function",
+          "summary": "Execute a bounded explore or monitor application-tester run against cfg and write validated JSON/Markdown evidence artifacts (capability_check.json, coverage.json, harness_parity.json, retention_audit.json, run_report.json, summary.md, and masked screenshots u",
+          "doc_href": "./api-reference/app-tester-runner/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/app_tester_runner.py"
+        },
+        {
+          "name": "build_harness_parity",
+          "signature": "build_harness_parity(cfg, *, strict_parity=False)",
+          "kind": "function",
+          "summary": "Compute the harness_parity.json contract payload comparing the live runner SHA-256 and git SHA against any pinned expected_harness_git_sha and manifest_path.",
+          "doc_href": "./api-reference/app-tester-runner/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/app_tester_runner.py"
+        },
+        {
+          "name": "build_retention_audit",
+          "signature": "build_retention_audit(*, retention_days=30, output_dir=None, mode=\"dry-run\")",
+          "kind": "function",
+          "summary": "Emit a CH-19 retention_audit.json payload confined to outputs/app-tester/.",
+          "doc_href": "./api-reference/app-tester-runner/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/app_tester_runner.py"
+        },
+        {
+          "name": "monitor_exit_code",
+          "signature": "monitor_exit_code(verdict)",
+          "kind": "function",
+          "summary": "Map a G10 monitor verdict to process exit code: 0 for \"PASS\", 1 for \"PASS_WITH_NOTES\", and 2 for \"FAIL\" or \"INCONCLUSIVE\".",
+          "doc_href": "./api-reference/app-tester-runner/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/app_tester_runner.py"
+        },
+        {
+          "name": "main",
+          "signature": "main(argv=None)",
+          "kind": "function",
+          "summary": "CLI entry point for python -m agentteams.app_tester_runner supporting --mode explore|monitor, --config, --output-dir, --clearance-file, --monitor-ledger-dir, --server-correlation, --strict-parity, --interval-s (>= 10), and --json.",
+          "doc_href": "./api-reference/app-tester-runner/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/app_tester_runner.py"
         }
       ]
     },

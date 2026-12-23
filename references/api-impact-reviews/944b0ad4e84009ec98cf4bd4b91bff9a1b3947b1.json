@@ -1,0 +1,8 @@
+{
+  "patch_id": "944b0ad4e84009ec98cf4bd4b91bff9a1b3947b1",
+  "commit": "96262caac164ba9876e1c64568fda8dfd2b5c1ce",
+  "subject": "feat(application-tester): field-harden G1-G12 runtime harness and G12 guardrail",
+  "impact": "2 modules added, 31 symbols added, 3 symbols removed, 9 cli added, 1 schemas changed, 1 structural added",
+  "note": "Documented agentteams.app_tester_runner in docs_src/api-reference/app-tester-runner.md, index.md, mkdocs.yml, landing/api-cli-index.json, and explorer-features.json; private _application_tester/_application_tester_contracts re-exports verified.",
+  "recorded_at": "2026-12-23T16:54:39Z"
+}

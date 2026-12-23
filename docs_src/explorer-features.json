@@ -331,6 +331,11 @@
       "modules": ["agentteams.local_ci"]
     },
     {
+      "feature": "application-tester",
+      "integrated_in_tab": "ci",
+      "modules": ["agentteams.app_tester_runner"]
+    },
+    {
       "feature": "docs-sync",
       "integrated_in_tab": "ci",
       "modules": ["agentteams.explorer_sync"]
