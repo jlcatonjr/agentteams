@@ -39,6 +39,7 @@ import textwrap
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from agentteams._agents_md_reference_projection import project_reference_sections
 from agentteams.user_regions import HEADINGS, _next_heading, find_region, reindent, skip_banner
 
 _NOTES_HEADING, _RULES_HEADING = HEADINGS
@@ -434,7 +435,7 @@ def project(root: Path, *, configured: str | None = None, frozen: object = None,
         if provider == "codex":
             trial, *_ = _place(text, "PROJECTED-RULES", _block("PROJECTED-RULES", source, source_sha, content, mode),
                                heading=_RULES_HEADING, add_region=True)
-            if len(trial.encode("utf-8")) > CODEX_BUDGET_BYTES:
+            if len(trial.encode("utf-8")) > CODEX_BUDGET_BYTES or "<!-- PROJECTED-SECTION:BEGIN " in text:
                 mode = "reference"
                 content = projection_content(source, body, mode)
         new, status, detail = _place(text, "PROJECTED-RULES",
@@ -442,6 +443,16 @@ def project(root: Path, *, configured: str | None = None, frozen: object = None,
                                      heading=_RULES_HEADING, add_region=True)
         if mode == "reference":
             detail = (detail + "; " if detail else "") + "a reference (a copy would exceed Codex's 32 KiB budget)"
+        if provider == "codex" and status != "refused":
+            slimmed, ref_sections = project_reference_sections(
+                new, source=source, source_text=source_text, budget_bytes=CODEX_BUDGET_BYTES,
+            )
+            if slimmed != new:
+                new = slimmed
+                if status == "current":
+                    status = "updated"
+                if ref_sections:
+                    detail = (detail + "; " if detail else "") + f"reference-projected: {', '.join(ref_sections)}"
         if write and status in ("updated", "added"):
             path.write_text(new, encoding="utf-8")
         report.outcomes.append(Outcome(rel, status, detail, _diff(text, content) if status == "updated" else ""))
@@ -536,5 +547,5 @@ def sync_pointers(root: Path, *, configured: str | None = None, frozen: object =
 
 
 __all__ = ["ANTIGRAVITY_BUDGET_BYTES", "CODEX_BUDGET_BYTES", "POINTER_AGENTS", "SOURCE_CANDIDATES", "Outcome", "Report", "find_source",
-           "pointer_files", "project", "projection_content", "rules_body", "sync_pointers", "table_of_contents",
+           "pointer_files", "project", "project_reference_sections", "projection_content", "rules_body", "sync_pointers", "table_of_contents",
            "targets", "frozen_targets"]

@@ -1,0 +1,8 @@
+{
+  "patch_id": "b9aee6e2aa5baaab12dbbb897465b562ae9d534c",
+  "commit": "0aa4e174f7888fa30a3c6e0848a21656ed1794f7",
+  "subject": "feat(template): add opt-in Playwright application-tester specialist agent (M4)",
+  "impact": "1 modules added, 8 symbols added, 1 schemas changed, 1 structural added",
+  "note": "M4 opt-in application-tester archetype: private helper _application_tester.py, brief schema/catalog opt-in (default false), domain template across all 7 surfaces, zero breaking changes.",
+  "recorded_at": "2026-12-23T04:23:41Z"
+}

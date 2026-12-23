@@ -1,0 +1,8 @@
+{
+  "patch_id": "b8190e651b6a4e02a861c870791c2af705881795",
+  "commit": "f97a90aae0767d2d7dfa0637e63223a41c0f3b6f",
+  "subject": "refactor(hygiene): split _coord_pointer helper to keep _coord_tools under CH-07 ceiling",
+  "impact": "1 modules added, 3 symbols added, 1 symbols removed",
+  "note": "Extracted internal agentteams/mcp_servers/_coord_pointer.py helper (verify_and_read_pointer_bytes, list_sessions_impl) and re-exported in _coord_tools.py to keep _coord_tools.py under the 1000-line CH-07 ceiling; landing index rebuilt.",
+  "recorded_at": "2026-12-22T19:04:10Z"
+}

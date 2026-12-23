@@ -207,6 +207,7 @@ def test_pinned_anti_spoofing_and_read_only_mode(tmp_path: Path) -> None:
         "coord_verify_authority",
         "coord_read_pointer",
         "coord_thread_status",
+        "coord_list_sessions",
     }
 
     cfg_ro = coord_mcp.CoordServerConfig(bus_dir=bus_dir, pinned_team="team-a", read_only=True)

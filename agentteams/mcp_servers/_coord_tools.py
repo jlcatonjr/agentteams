@@ -11,6 +11,16 @@ from typing import Any
 
 from agentteams import _coord_bus, coord
 from agentteams._coord_team_discovery import load_team_roots_file
+from agentteams.mcp_servers._coord_pointer import (
+    ALLOWED_POINTER_SUBDIRS,
+    MAX_POINTER_ARTIFACTS,
+    MAX_POINTER_BYTES,
+    MAX_POINTER_PATH_CHARS,
+    MAX_POINTER_TOTAL_BYTES,
+    _is_denied_pointer_segment,
+    list_sessions_impl as _list_sessions_impl,
+    verify_and_read_pointer_bytes,
+)
 from agentteams.mcp_servers._stdio import ToolError
 
 SERVER_NAME = "agentteams-coord"
@@ -20,21 +30,21 @@ MAX_ENVELOPE_BYTES = 1024 * 1024
 MAX_SUBJECT_CHARS = 300
 MAX_BODY_CHARS = 32 * 1024
 MAX_META_STR_CHARS = 160
-MAX_POINTER_PATH_CHARS = 400
-MAX_POINTER_BYTES = 64 * 1024
 MIN_LEASE_SECONDS = 30
 MAX_LEASE_SECONDS = 3600
 MAX_WAIT_SECONDS = 120.0
 MIN_POLL_INTERVAL = 0.25
 MAX_POLL_INTERVAL = 5.0
 
-ALLOWED_POINTER_SUBDIRS: tuple[str, ...] = (
-    "references/cross-orchestrator-requests/",
-    "references/handoffs/",
-)
-
 READ_ONLY_TOOLS: frozenset[str] = frozenset(
-    {"coord_inbox", "coord_wait", "coord_verify_authority", "coord_read_pointer", "coord_thread_status"}
+    {
+        "coord_inbox",
+        "coord_wait",
+        "coord_verify_authority",
+        "coord_read_pointer",
+        "coord_thread_status",
+        "coord_list_sessions",
+    }
 )
 
 _TOOL_ALLOWED_KEYS: dict[str, frozenset[str]] = {
@@ -43,6 +53,7 @@ _TOOL_ALLOWED_KEYS: dict[str, frozenset[str]] = {
     "coord_verify_authority": frozenset({"team", "msg_id", "bucket"}),
     "coord_read_pointer": frozenset({"artifact_path", "expected_sha256", "from_team", "msg_id", "team"}),
     "coord_thread_status": frozenset({"team", "correlation_id", "msg_id"}),
+    "coord_list_sessions": frozenset({"team"}),
     "coord_enqueue": frozenset(
         {
             "sender",
@@ -154,6 +165,21 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                     "team": {"type": "string", "minLength": 1, "maxLength": 121},
                     "correlation_id": {"type": "string", "minLength": 1, "maxLength": 121},
                     "msg_id": {"type": "string", "minLength": 1, "maxLength": 121},
+                },
+            },
+        },
+        {
+            "name": "coord_list_sessions",
+            "description": (
+                "List active cross-provider session metadata from hardened active-sessions.json for all "
+                "registered canonical peer teams (or an optional canonical team slug from teams.json). "
+                "Read-only, Tier-6 inert data, zero host paths, ports, or tokens."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "team": {"type": "string", "minLength": 1, "maxLength": 121},
                 },
             },
         },
@@ -655,6 +681,8 @@ def _read_peer_pointer_impl(
     if not cfg.allow_peer_pointers:
         raise ToolError("coord_read_pointer is disabled (launch with --allow-peer-pointers to enable)")
     ap, ah = validate_pointer_args(artifact_path, expected_sha256)
+    if _is_denied_pointer_segment(tuple(ap[2:].split("/"))):
+        raise ToolError("pointer path touches denied sensitive file or directory; refusing")
 
     home_abs = os.path.abspath(str(cfg.home_dir))
     base_abs = os.path.abspath(str(cfg.peer_base_dir))
@@ -688,38 +716,31 @@ def _read_peer_pointer_impl(
         team_arg=team,
     )
 
-    dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
-    leaf_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        cur_fd = os.open(base_abs, dir_flags)
-    except OSError:
-        raise ToolError("peer_base_dir cannot be opened safely") from None
-    try:
-        for seg in base_rel_parts[:-1]:
-            try:
-                next_fd = os.open(seg, dir_flags, dir_fd=cur_fd)
-            except OSError:
-                raise ToolError("pointer artifact unavailable or symlinked") from None
-            os.close(cur_fd)
-            cur_fd = next_fd
-        try:
-            leaf_fd = os.open(base_rel_parts[-1], leaf_flags, dir_fd=cur_fd)
-        except OSError:
-            raise ToolError("pointer artifact unavailable or symlinked") from None
-        try:
-            raw = read_fd_bounded(leaf_fd, "pointer artifact", max_bytes=MAX_POINTER_BYTES)
-        finally:
-            os.close(leaf_fd)
-    finally:
-        os.close(cur_fd)
+    ok, verified = verify_and_read_pointer_bytes(
+        ap,
+        ah,
+        home_dir=Path(home_abs),
+        peer_base_dir=Path(base_abs),
+        max_bytes=MAX_POINTER_BYTES,
+        scan_secrets=False,
+    )
+    if not ok:
+        code = str(verified.get("reason_code") or "")
+        if code == "pointer-sha256-mismatch":
+            raise ToolError("SHA-256 mismatch on pointer artifact; refusing to return content")
+        if code == "pointer-exceeds-file-size-cap":
+            raise ToolError(f"pointer artifact exceeds {MAX_POINTER_BYTES} byte limit")
+        if code == "pointer-not-regular-file":
+            raise ToolError("pointer artifact is not a regular file")
+        if code in ("pointer-invalid-utf8", "pointer-binary-nul-byte"):
+            raise ToolError("pointer artifact is not valid UTF-8 text")
+        if code == "pointer-root-unavailable":
+            raise ToolError("peer_base_dir cannot be opened safely")
+        raise ToolError("pointer artifact unavailable or symlinked")
 
-    actual_sha = hashlib.sha256(raw).hexdigest()
-    if actual_sha != ah:
-        raise ToolError("SHA-256 mismatch on pointer artifact; refusing to return content")
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        raise ToolError("pointer artifact is not valid UTF-8 text") from None
+    actual_sha = str(verified["sha256"])
+    text = str(verified["text"])
+    raw_len = int(verified["bytes"])
 
     if (
         getattr(cfg, "encryption_mode", "off") != "off"
@@ -762,7 +783,7 @@ def _read_peer_pointer_impl(
         return {
             "artifact_path": ap,
             "sha256": actual_sha,
-            "bytes": len(raw),
+            "bytes": raw_len,
             "content_authority": "tier-6-inert",
             "decrypted": True,
             "signature_verified": bool(dec.get("signature_verified")),
@@ -773,7 +794,7 @@ def _read_peer_pointer_impl(
     return {
         "artifact_path": ap,
         "sha256": actual_sha,
-        "bytes": len(raw),
+        "bytes": raw_len,
         "content_authority": "tier-6-inert",
         "content": text,
     }

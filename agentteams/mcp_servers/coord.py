@@ -56,6 +56,7 @@ from agentteams.mcp_servers._coord_tools import (
     _build_thread_status,
     _check_allowed_keys,
     _check_not_symlink,
+    _list_sessions_impl,
     _load_team_roots,
     _log_server_error,
     _opt_bool,
@@ -811,6 +812,14 @@ def _dispatch_inner(
             read_envelope=_read_envelope,
         )
 
+    if name == "coord_list_sessions":
+        req_team = _opt_str(arguments, "team", max_len=121)
+        return _list_sessions_impl(
+            cfg.bus_dir,
+            requested_team=req_team,
+            team_roots=cfg.team_roots or None,
+        )
+
     raise ToolError(f"unknown tool {name!r}")
 
 
@@ -867,10 +876,27 @@ def serve_stdio(
         try:
             fn = _coord_runtime.publish_agy_runtime if force else _coord_runtime.maybe_refresh_agy_runtime
             fn(bdir, source="mcp-coord")
-            if cfg.pinned_team and (os.environ.get("ANTIGRAVITY_LS_ADDRESS") or os.environ.get("ANTIGRAVITY_CONVERSATION_ID")):
-                coord_agy_hook.register_active_session(bdir, team=cfg.pinned_team, workspace_root=effective_root)
-            if cfg.pinned_team and os.environ.get("ANTIGRAVITY_PROJECT_ID"):
-                _coord_runtime.upsert_verified_team_project(bdir, team=cfg.pinned_team, workspace_root=effective_root)
+            sync_team = cfg.pinned_team or (None if cfg.multi_team else _infer_team_from_root(effective_root))
+            env_prov, env_sid = _coord_identity.detect_provider_from_env()
+            agy_conv = os.environ.get("ANTIGRAVITY_CONVERSATION_ID", "").strip()
+            if sync_team and (os.environ.get("ANTIGRAVITY_LS_ADDRESS") or agy_conv):
+                coord_agy_hook.register_active_session(bdir, team=sync_team, workspace_root=effective_root)
+            if sync_team and os.environ.get("ANTIGRAVITY_PROJECT_ID"):
+                _coord_runtime.upsert_verified_team_project(bdir, team=sync_team, workspace_root=effective_root)
+            if sync_team and not cfg.read_only:
+                verified_conv = agy_conv or (_resolve_session_conversation_id(cfg, sync_team) if not force else "")
+                eff_prov = env_prov or ("antigravity" if (os.environ.get("ANTIGRAVITY_LS_ADDRESS") or agy_conv) else "mcp")
+                _coord_identity.upsert_active_session(
+                    bdir,
+                    team=sync_team,
+                    provider=eff_prov,
+                    instance_id=verified_conv or env_sid or cfg.instance_id,
+                    conversation_id=verified_conv,
+                    agent=cfg.pinned_agent or _coord_identity.DEFAULT_AGENT_ROLE,
+                    role=cfg.pinned_agent or _coord_identity.DEFAULT_AGENT_ROLE,
+                    run_state="idle" if force else "active",
+                    routable_gui=bool(verified_conv),
+                )
         except (OSError, ValueError) as exc:
             _log_server_error(cfg.bus_dir, f"agy runtime publish skipped: {exc}")
     def _handler(tool_name: str, args: dict[str, Any], _root: Path) -> Any:

@@ -220,13 +220,16 @@ def hook_check(
     eff_provider = provider.strip() or env_prov
     if eff_provider and bus_dir is not None:
         try:
-            _coord_identity.record_provider_session(
+            _coord_identity.upsert_active_session(
                 bus_dir,
                 team=team,
                 provider=eff_provider,
-                workspace_root=workspace_root,
-                session_id=env_sid,
-                agent_role=resolved_agent or "",
+                instance_id=env_sid,
+                conversation_id=env_sid if eff_provider == "antigravity" else "",
+                agent=resolved_agent or _coord_identity.DEFAULT_AGENT_ROLE,
+                role=resolved_agent or "",
+                run_state="active",
+                routable_gui=bool(eff_provider == "antigravity" and env_sid),
             )
         except (OSError, ValueError) as exc:
             _LOG.debug("skipping active-sessions.json heartbeat for %s: %s", team, exc)

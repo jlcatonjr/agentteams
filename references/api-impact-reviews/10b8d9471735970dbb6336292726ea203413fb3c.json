@@ -1,0 +1,8 @@
+{
+  "patch_id": "10b8d9471735970dbb6336292726ea203413fb3c",
+  "commit": "2db8b9fa033ef02647f566385c50503ededc2853",
+  "subject": "fix(dashboard): allow prose URLs in comm_graph and add sort/non-null table controls",
+  "impact": "1 modules added, 2 symbols added, 2 symbols removed",
+  "note": "Reviewed CH-07 carve of private UI helper _coord_dashboard_workflows_ui.py (re-exported via _coord_dashboard_workflows.py) and template-shell-only external URL check in agentteams.comm_graph.render_viewer_html.",
+  "recorded_at": "2026-12-23T02:50:50Z"
+}

@@ -120,32 +120,29 @@ def build_stale_session_prompt(
 
 
 def _read_provider_sessions(bus_dir: Path, team: str) -> list[dict[str, Any]]:
-    """Collect active session records from ``active-session.json`` and optional ``active-sessions.json``."""
-    from agentteams import coord_daemon
+    """Collect active session records from ``active-session.json`` and hardened ``active-sessions.json``."""
+    from agentteams import _coord_identity, coord_daemon
 
     sessions: list[dict[str, Any]] = []
     single = coord_daemon.read_active_session(bus_dir, team)
     if single is not None:
         p = bus_dir / team / coord_daemon.ACTIVE_SESSION_FILENAME
         mtime = p.stat().st_mtime if p.is_file() else 0.0
-        sessions.append({"provider": "antigravity", **single, "_mtime": mtime})
+        sanitized_single = {k: v for k, v in single.items() if k != "workspace_root"}
+        sessions.append({"provider": "antigravity", **sanitized_single, "_mtime": mtime})
 
     multi_path = bus_dir / team / ACTIVE_SESSIONS_FILENAME
     if multi_path.is_file() and not multi_path.is_symlink():
-        try:
-            raw = json.loads(multi_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            raw = None
         mtime = multi_path.stat().st_mtime
-        entries: list[Any] = []
-        if isinstance(raw, list):
-            entries = raw
-        elif isinstance(raw, dict):
-            val = raw.get("sessions")
-            entries = val if isinstance(val, list) else list(raw.values())
+        try:
+            entries = _coord_identity.read_active_sessions(
+                bus_dir, team=team, max_age_seconds=0.0
+            )
+        except (OSError, ValueError):
+            entries = []
         for item in entries:
             if isinstance(item, dict):
-                sessions.append({**item, "_mtime": mtime})
+                sessions.append({k: v for k, v in item.items() if k != "workspace_root"} | {"_mtime": mtime})
     return sessions
 
 
@@ -355,7 +352,12 @@ def sweep_stale_sessions(
         # 2. Provider sessions (active-session.json & active-sessions.json across all providers)
         for idx, sess in enumerate(team_sessions):
             provider = str(sess.get("provider") or ("antigravity" if sess.get("ls_address") else "unknown")).strip()
-            sess_id = str(sess.get("conversation_id") or sess.get("session_id") or f"idx-{idx}").strip()
+            sess_id = str(
+                sess.get("conversation_id")
+                or sess.get("instance_id")
+                or sess.get("session_id")
+                or f"idx-{idx}"
+            ).strip()
             target_id = f"session:{provider}:{sess_id}"
             ping_key = f"{team}:{target_id}"
             explicit_ts = max(

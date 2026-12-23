@@ -247,7 +247,7 @@
         "type": "string",
         "pattern": "^[a-z][a-z0-9-]*$"
       },
-      "x-agentteams-known-archetypes": ["agentteams-updater", "cohesion-repairer", "content-enricher", "devops-bloat", "format-converter", "module-doc-author", "module-doc-validator", "output-compiler", "post-production-auditor", "pr-manager", "pr-notifier", "primary-producer", "quality-auditor", "reference-manager", "research-analyst", "retrieval-integrator", "style-guardian", "technical-validator", "tool-doc-researcher", "ux-auditor", "visual-designer", "vuln-remediation", "work-summarizer"]
+      "x-agentteams-known-archetypes": ["agentteams-updater", "application-tester", "cohesion-repairer", "content-enricher", "devops-bloat", "format-converter", "module-doc-author", "module-doc-validator", "output-compiler", "post-production-auditor", "pr-manager", "pr-notifier", "primary-producer", "quality-auditor", "reference-manager", "research-analyst", "retrieval-integrator", "style-guardian", "technical-validator", "tool-doc-researcher", "ux-auditor", "visual-designer", "vuln-remediation", "work-summarizer"]
     },
     "capabilities": {
       "type": "array",
@@ -645,6 +645,33 @@
       "description": "The project-relative instruction file whose '## Project-Specific Rules' region is the one source of the project's rules (for example .claude/CLAUDE.md). Every generate and --update, and --sync-project-rules, keeps a generated copy of it in every other enabled provider's entry file: .github/copilot-instructions.md, CLAUDE.md or .claude/CLAUDE.md, AGENTS.override.md (else AGENTS.md; a binding reference past Codex's 32 KiB budget) and .goosehints; frozen surfaces are skipped. --check fails when a copy drifts. Must be one of .claude/CLAUDE.md, CLAUDE.md, .github/copilot-instructions.md, AGENTS.md. Absent: the source the existing copies record, else the only one of those files whose region holds rules; two such files, or copies recording a source that no longer holds rules, are refused until this key names one. See docs_src/api-reference/rules-projection.md.",
       "examples": [".claude/CLAUDE.md"]
     },
+    "reference_tools": {
+      "type": "object",
+      "description": "Controls which reference-tier tools emit references/ref-*.md files and which dependency manifests are scanned under existing_project_path.",
+      "additionalProperties": false,
+      "properties": {
+        "exclude": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Case-insensitive tool names, slugs, or fnmatch globs (e.g. 'vue', 'primevue', '@primevue/*') omitted from ref-*.md emission."
+        },
+        "include_only": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Optional allowlist of tool names, slugs, or fnmatch globs; when non-empty, only matching tools emit ref-*.md."
+        },
+        "declared_only": {
+          "type": "boolean",
+          "default": false,
+          "description": "When true, dependency-manifest scanning does not emit ref-*.md files for undeclared reference-tier libraries; only tools explicitly declared in brief.tools[] qualify."
+        },
+        "exclude_manifests": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Manifest filenames (e.g. 'package.json') or project-relative path prefixes (e.g. 'docs/') skipped during existing_project_path manifest scanning."
+        }
+      }
+    },
     "memory_index_extra_files": {
       "type": "array",
       "description": "Optional named Markdown files merged into the durable memory index. Each entry is a project-relative path to one .md file; globs, absolute paths, directories, missing files and files whose real path leaves the project are skipped. Use it to index checked documents one by one (for example deliverables under Projects/) where an open folder or glob in memory_index_extra_dirs would also index, and commit snippets of, every later file there. See docs_src/api-reference/memory-index.md.",
@@ -1015,6 +1042,69 @@
         {
           "type": "array",
           "items": { "type": "string", "minLength": 1 }
+        }
+      ]
+    },
+    "application_tester": {
+      "description": "Opt-in Playwright application-tester / debugger specialist agent (default false so non-UI, CLI, and ETL repositories emit zero unused scaffolding). Accepts true, false, or a configuration object overriding base_url, manifest_path, auth_probe_url, silent_204_api_prefixes, get_denylist, crawl bounds, and retention_days.",
+      "default": false,
+      "oneOf": [
+        { "type": "boolean" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true,
+              "description": "Enable or disable the application-tester archetype (default true when a config object is supplied)."
+            },
+            "base_url": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Default non-production base URL for headless Playwright runs (defaults to {MANUAL:APP_TESTER_BASE_URL})."
+            },
+            "manifest_path": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Repository-relative path to the route/interaction manifest (defaults to {MANUAL:APP_TESTER_MANIFEST_PATH})."
+            },
+            "auth_probe_url": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Endpoint probed during auth-degradation preflight (capability_check.json)."
+            },
+            "silent_204_api_prefixes": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "description": "API path prefixes where an unexpected HTTP 204 response is classified as SILENT_204_REFUSAL."
+            },
+            "get_denylist": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "description": "GET path patterns blocked during crawls (e.g. /logout, /signout, /export)."
+            },
+            "max_steps": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Maximum discovery/walk steps per run (default 200)."
+            },
+            "max_depth": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Maximum navigation depth from start URL (default 4)."
+            },
+            "max_duration_s": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Maximum wall-clock run duration in seconds (default 300)."
+            },
+            "retention_days": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Screenshot retention window in days for CH-19 retention_audit.json (default 30)."
+            }
+          }
         }
       ]
     }

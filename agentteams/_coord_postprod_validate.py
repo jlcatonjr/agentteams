@@ -255,14 +255,60 @@ def _check_p5_persistent_task_owner(bus_dir: Path, tmp_root: Path) -> dict[str, 
 def _check_stale_watchdog(bus_dir: Path, tmp_root: Path) -> dict[str, Any]:
     team_dir = bus_dir / "team-stale"
     team_dir.mkdir(parents=True, exist_ok=True)
+    (team_dir / "active-session.json").write_text(
+        json.dumps(
+            {
+                "conversation_id": "c-ag",
+                "ls_address": "127.0.0.1:4242",
+                "registered_at": 1000.0,
+            }
+        ),
+        encoding="utf-8",
+    )
     (team_dir / "active-sessions.json").write_text(
         json.dumps(
             {
                 "sessions": [
-                    {"provider": "antigravity", "conversation_id": "c-ag", "ls_address": "127.0.0.1:4242", "last_activity_ts": 1000.0},
-                    {"provider": "claude", "session_id": "c-cl", "last_activity_ts": 1000.0},
-                    {"provider": "codex", "session_id": "c-cx", "last_activity_ts": 1000.0},
-                    {"provider": "goose", "session_id": "c-gs", "last_activity_ts": 1000.0},
+                    {
+                        "provider": "antigravity",
+                        "conversation_id": "c-ag",
+                        "instance_id": "c-ag",
+                        "team": "team-stale",
+                        "agent": "orchestrator",
+                        "run_state": "idle",
+                        "routable_gui": True,
+                        "last_activity_ts": 1000.0,
+                    },
+                    {
+                        "provider": "claude",
+                        "conversation_id": "",
+                        "instance_id": "c-cl",
+                        "team": "team-stale",
+                        "agent": "orchestrator",
+                        "run_state": "idle",
+                        "routable_gui": False,
+                        "last_activity_ts": 1000.0,
+                    },
+                    {
+                        "provider": "codex",
+                        "conversation_id": "",
+                        "instance_id": "c-cx",
+                        "team": "team-stale",
+                        "agent": "orchestrator",
+                        "run_state": "idle",
+                        "routable_gui": False,
+                        "last_activity_ts": 1000.0,
+                    },
+                    {
+                        "provider": "goose",
+                        "conversation_id": "",
+                        "instance_id": "c-gs",
+                        "team": "team-stale",
+                        "agent": "orchestrator",
+                        "run_state": "idle",
+                        "routable_gui": False,
+                        "last_activity_ts": 1000.0,
+                    },
                 ]
             }
         ),
@@ -336,7 +382,17 @@ def _check_stale_watchdog(bus_dir: Path, tmp_root: Path) -> dict[str, Any]:
 
 def _check_mcp_and_template_propagation() -> dict[str, Any]:
     names = {t["name"] for t in _tool_defs(read_only=False)}
-    required_tools = {"coord_inbox", "coord_wait", "coord_enqueue", "coord_claim", "coord_renew_lease", "coord_nack", "coord_ack", "coord_reclaim"}
+    required_tools = {
+        "coord_inbox",
+        "coord_wait",
+        "coord_list_sessions",
+        "coord_enqueue",
+        "coord_claim",
+        "coord_renew_lease",
+        "coord_nack",
+        "coord_ack",
+        "coord_reclaim",
+    }
     assert required_tools.issubset(names), f"missing MCP tools: {required_tools - names}"
     tmpl = Path(__file__).resolve().parent / "templates" / "universal" / "cross-agent-coordination.reference.template.md"
     text = tmpl.read_text(encoding="utf-8")

@@ -6,6 +6,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.9] - 2026-12-23
+
+### Added (Opt-In Playwright Application Tester / Debugger Agent Template — M4)
+
+- **Opt-in `application-tester` specialist archetype (`agentteams/templates/domain/application-tester.template.md`, `agentteams/_application_tester.py`, `agentteams/analyze.py`, `agentteams/schemas/project-description.schema.json`, `agentteams/feature_catalog.py`, `agentteams/manifest_format.py`, `agentteams/audit.py`, `agentteams/audit_agent_contract.py`, `agentteams/graph.py`, `agentteams/graph_inputs.py`, `tests/test_application_tester_template.py`):**
+  - Added optional `application_tester` (`boolean | object`, default `false`) in `brief.json` schema and `FEATURE_CATALOG` so non-UI/CLI/ETL repositories emit zero unused scaffolding while UI repositories opt in across all 7 surfaces (`.github/agents/`, `.claude/agents/`, `.agents/`, `.codex/agents/`, `.goose/recipes/`, `.grok/agents/`, `.agents/agents/`).
+  - Enforced strict C-3 read-only capability bounds (`tools: ['read', 'search', 'execute']`, no `edit`), C-4 content-is-data framing, no-fabricated-PASS `INCONCLUSIVE` capping, standardized JSON contracts (`capability_check.json`, `harness_parity.json`, `retention_audit.json`), crawl/same-origin/SSRF/GET-denylist/mutation/header-redaction guards, `{MANUAL:APP_TESTER_BASE_URL}` / `{MANUAL:APP_TESTER_MANIFEST_PATH}` slots, and pure-unit + `@pytest.mark.browser` smoke tests.
+
+### Added & Fixed (VisualKnowledge Cascade Remediation — U1–U6)
+
+- **VisualKnowledge cascade remediation U1–U6 (`agentteams/frameworks/_agents_md_ownership.py`, `agentteams/_agents_md_reference_projection.py`, `agentteams/rules_projection.py`, `agentteams/frameworks/structural_merge.py`, `agentteams/cli/all_surfaces_switch.py`, `agentteams/ingest.py`, `agentteams/analyze_tools.py`, `agentteams/analyze.py`, `agentteams/feature_catalog.py`, `agentteams/schemas/project-description.schema.json`):**
+  - **U1 (`--framework agents-md` safe adoption):** adopts legacy or cross-surface fenced root `AGENTS.md` files carrying agentteams template fences while preserving user text outside fences and leaving hand-written or pointer-only files untouched.
+  - **U2 (extended Codex reference-mode projection):** projects `## Project Constitutional Rules (extensions)`, `## Project Layout`, and project-local fenced blocks into hash-checked `PROJECTED-SECTION` reference blocks when `AGENTS.md` exceeds Codex's `32,768 B` budget.
+  - **U3 (Antigravity `24,000 B` governance budget reordering):** automatically reorders merged `AGENTS.md` governance fences via `agents_md_order.reorder` + `verify_reorder` during `--update --merge` so constitutional rules sit within Antigravity's first `24,000 B`.
+  - **U4 (`reference_tools` brief scoping):** adds optional `reference_tools` (`exclude`, `include_only`, `declared_only`, `exclude_manifests`) in `brief.json` and `feature_catalog.py` so backend-only repos can suppress irrelevant `ref-*.md` tool references.
+  - **U5 & U6 (`--doctor` surface-drift FAIL escalation & multi-surface parity):** escalates diverging `agentteams_version` across installed surfaces to a `--doctor` `FAIL` (keeping all-unknown advisory) and verifies `auto_merge_on_green_ci: false` and byte-identical `.claude/CLAUDE.md` / `.github/copilot-instructions.md` parity across all 7 surfaces.
+
+### Added (Existing-Agent Discovery, Multi-LS GUI Routing & Mode 2B Pointer Verification)
+
+- **Existing-agent discovery, multi-LS GUI routing & Mode 2B pointer verification (#855, `agentteams/_coord_daemon_receiver.py`, `agentteams/_coord_router.py`, `agentteams/_coord_receiver.py`, `agentteams/_coord_identity.py`, `agentteams/_coord_mode2b_supervisor.py`, `agentteams/mcp_servers/_coord_pointer.py`, `agentteams/mcp_servers/_coord_tools.py`, `agentteams/mcp_servers/coord.py`):**
+  - **R1 (`operator_gated_gui_handoff`):** honors `selected_mode == "operator_gated_gui_handoff"` for `orchestrator-only` repos with verified `project_id` while preserving C-3 non-widening (`plan-only` lock) and limiting fail-closed Mode 2B fallback strictly to missing `project_id` or unreachable LS endpoints (`http_status == 0`).
+  - **R2 (multi-LS discovery & loop-breaker):** queries all deduplicated LS endpoints filtered by verified `projectId`, defers busy orchestrators (`score == 2`), serializes active handoffs by `project_id` and `thread_key`, and persists bounded retry state (`handoff-attempts.json`, `MAX_HANDOFF_ATTEMPTS = 3`).
+  - **R3 (hardened `active-sessions.json` & `coord_list_sessions`):** drops `workspace_root` OPSEC leakage via closed-allowlist `upsert_active_session` heartbeats and exposes read-only `coord_list_sessions` MCP discovery (`content_authority: "tier-6-inert"`).
+  - **R4 (supervisor-brokered Mode 2B pointer verification):** extracts shared `O_NOFOLLOW` `dir_fd` pointer verification (`_coord_pointer.py`) with SHA-256, allowlisted handoff subdirs, size/UTF-8/Rule S-1 secret checks, and `[C-4 INERT POINTER ARTIFACT — Tier 6]` framing.
+
+### Added (Communications Graph & Dashboard Workflow Overlay)
+
+- **Layer 1 `agentteams.comm_graph` package & Fleet Queue Dashboard Workflow Conversations Overlay (#854, `agentteams/comm_graph/`, `agentteams/_coord_dashboard_workflows.py`, `agentteams/_coord_dashboard_workflows_ui.py`, `agentteams/coord_dashboard.py`):** added the offline, zero-CDN, OPSEC-gated `agent-comm-graph/v1` viewer package (`validate_dataset`, `render_viewer_html`, HTML-escaped DOM against Tier-6 XSS, 3-step `Esc` cascade, template-shell-scoped external URL check allowing plain-text `https://` links in message prose) and integrated hardened workflow conversation routes (`/api/workflows` with `has_graph`, `/api/workflows/graph`, `/workflows/view` with clean `500` error fallback), per-repo pills, disabled `View Graph` state when unavailable, clickable ascending/descending column sorting (`aria-sort`), right-click non-null column filter context menus, and sandboxed iframe overlay into `agentteams --coord-dashboard` with all 12 security/adversarial/UX mitigations and Playwright E2E coverage.
+
 ## [1.7.8] - 2026-12-21
 
 ### Added & Fixed (Zero-Missed-Messages Standard Protocol)

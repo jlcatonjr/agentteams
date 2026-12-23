@@ -23,6 +23,7 @@ from agentteams.control_plane_field import manifest_fields as _cpp_manifest_fiel
 from agentteams.frameworks._goose_egress import checked_goose_egress  # SEC-2026-11-24 C7
 from agentteams import agent_refactor_codes as _agent_refactor_codes, branch_model as _branch_model, coord as _coord
 from agentteams import github_management as _github_management, plan_paths as _plan_paths, _ux_auditor
+from agentteams import _application_tester
 from agentteams.output_plan import _plan_output_files  # noqa: F401,E402
 
 from agentteams import tool_metadata_catalog
@@ -389,6 +390,9 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
     if _has_user_facing_surfaces_opt_in(description) is True and "ux-auditor" not in archetypes:
         archetypes = [*archetypes, "ux-auditor"]
 
+    if _application_tester.is_enabled(description) and "application-tester" not in archetypes:
+        archetypes = [*archetypes, "application-tester"]
+
     # A research-type project with no research capability declared is the single most common way
     # this framework ships a literature-review team that cannot look anything up: measured
     # 2026-07-30, neither of the two downstream research teams had the flag set, so the
@@ -407,7 +411,10 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
     tool_agents = detect_tool_agents(description.get("tools", []))
 
     # Reference-tier tools
-    reference_tools = detect_reference_tools(description.get("tools", []))
+    reference_tools = detect_reference_tools(
+        description.get("tools", []),
+        policy=description.get("reference_tools"),
+    )
 
     # Auto-include tool-doc-researcher when any tool has missing metadata
     if _has_unknown_tool_metadata(tool_agents, reference_tools):
@@ -546,6 +553,7 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
     auto_resolved.update(_github_management.placeholders(description, archetypes)  # names only rostered PR roles
                          | _plan_paths.placeholders(description))  # plans/ unless legacy_plan_folder opts out
     auto_resolved.update(_ux_auditor_placeholders(archetypes))
+    auto_resolved.update(_application_tester.placeholders(description, archetypes))
 
     # Manual-required placeholders (unfilled MANUAL tokens)
     manual_required = _collect_manual_required(auto_resolved)
@@ -807,6 +815,11 @@ def select_archetypes(description: dict[str, Any]) -> list[str]:
     ):
         selected.append("ux-auditor")
         seen.add("ux-auditor")
+
+    # application-tester: strictly opt-in via application_tester in brief (default False).
+    if "application-tester" not in seen and _application_tester.should_select_application_tester(description):
+        selected.append("application-tester")
+        seen.add("application-tester")
 
     # Always include primary-producer and quality-auditor
     for required in ("primary-producer", "quality-auditor"):

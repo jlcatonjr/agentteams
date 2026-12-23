@@ -1,14 +1,14 @@
 {
   "name": "agentteams",
-  "version": "1.7.8",
+  "version": "1.7.9",
   "description": "Generate a complete, coordinated AI agent team for any project from a single description file.",
   "license": "MIT",
   "repo_url": "https://github.com/jlcatonjr/agentteams",
   "site_url": "https://jlcatonjr.github.io/agentteams/",
   "stats": {
-    "api_modules": 205,
+    "api_modules": 206,
     "cli_flags": 262,
-    "total_symbols": 1007
+    "total_symbols": 1010
   },
   "modules": [
     {
@@ -2274,9 +2274,9 @@
         },
         {
           "name": "detect_reference_tools",
-          "signature": "detect_reference_tools(tools)",
+          "signature": "detect_reference_tools(tools, *, policy=None)",
           "kind": "function",
-          "summary": "Return tool specs for tools classified as reference-tier.",
+          "summary": "Return tool specs for tools classified as reference-tier, optionally gated by a reference_tools brief policy (exclude, include_only).",
           "doc_href": "./api-reference/analyze-tools/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/analyze_tools.py"
         }
@@ -6391,7 +6391,7 @@
           "name": "dispatch_tool",
           "signature": "dispatch_tool(name, arguments, root, cfg)",
           "kind": "function",
-          "summary": "Validate arguments against the tool allowlist, enforce --read-only and team pinning, and execute one coord_ MCP tool (coord_inbox, coord_wait, coord_verify_authority, coord_read_pointer, coord_enqueue, coord_claim, coord_ack, coord_reclaim).",
+          "summary": "Validate arguments against the tool allowlist, enforce --read-only and team pinning, and execute one coord_ MCP tool (coord_inbox, coord_wait, coord_verify_authority, coord_read_pointer, coord_thread_status, coord_list_sessions, coord_enqueue, coord_claim, coo",
           "doc_href": "./api-reference/coord/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/coord.py"
         },
@@ -6479,7 +6479,7 @@
       "module": "agentteams.coord_dashboard",
       "slug": "coord-dashboard",
       "group": "Manifest & documentation",
-      "role": "--coord-dashboard: loopback-only Fleet Queue Dashboard HTTP server with hardened active/last-used IDE launcher",
+      "role": "--coord-dashboard: loopback-only Fleet Queue Dashboard HTTP server with workflow conversations overlay and hardened active/last-used IDE launcher",
       "doc_href": "./api-reference/coord-dashboard/",
       "source_path": "",
       "source_url": "",
@@ -6488,8 +6488,43 @@
           "name": "coord_dashboard",
           "signature": "agentteams.coord_dashboard",
           "kind": "module",
-          "summary": "--coord-dashboard: loopback-only Fleet Queue Dashboard HTTP server with hardened active/last-used IDE launcher",
+          "summary": "--coord-dashboard: loopback-only Fleet Queue Dashboard HTTP server with workflow conversations overlay and hardened active/last-used IDE launcher",
           "doc_href": "./api-reference/coord-dashboard/",
+          "source_url": ""
+        }
+      ]
+    },
+    {
+      "module": "agentteams.comm_graph",
+      "slug": "comm-graph",
+      "group": "Manifest & documentation",
+      "role": "Layer 1 standard agent-comm-graph/v1 offline HTML communications graph template engine and validator",
+      "doc_href": "./api-reference/comm-graph/",
+      "source_path": "",
+      "source_url": "",
+      "symbols": [
+        {
+          "name": "validate_dataset",
+          "signature": "validate_dataset(ds, *, max_edge_label=18)",
+          "kind": "function",
+          "summary": "Validate structural integrity and Rule S-8 OPSEC invariants of an agent-comm-graph/v1 dataset dictionary (schema, id, title, lanes, nodes, lane/node/edge referential integrity, optional interpretation.chapters[].nodeIds and interpretation.groups[].nodeIds, and",
+          "doc_href": "./api-reference/comm-graph/",
+          "source_url": ""
+        },
+        {
+          "name": "render_viewer_html",
+          "signature": "render_viewer_html(datasets, *, viewer_title=\"Agent Communications Explorer (agent-comm-graph/v1)\", app_heading=\"Agent Communications Explorer\", dataset_label=\"Session:\", template_path=DEFAULT_TEMPLATE_PATH)",
+          "kind": "function",
+          "summary": "Validate every dataset in datasets and render a standalone offline HTML viewer with embedded JSON datasets, Unified Context Strip (max-height: 280px), Orthogonal Focus Overlay (aria-pressed, Active Focus Pill, smooth scroll), hover tooltip, click-to-open full-",
+          "doc_href": "./api-reference/comm-graph/",
+          "source_url": ""
+        },
+        {
+          "name": "main",
+          "signature": "main(argv=None)",
+          "kind": "function",
+          "summary": "CLI entry point (python -m agentteams.comm_graph --out viewer.html dataset1.json [...]).",
+          "doc_href": "./api-reference/comm-graph/",
           "source_url": ""
         }
       ]

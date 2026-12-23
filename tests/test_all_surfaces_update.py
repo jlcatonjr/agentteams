@@ -124,19 +124,21 @@ def test_single_surface_drift_warning_reports_drifted_peers_and_respects_json(tm
     assert capsys.readouterr().err == ""
 
 
-def test_doctor_surface_version_drift_warns_only_when_drifted(tmp_path: Path, capsys) -> None:
+def test_doctor_surface_version_drift_fails_when_drifted(tmp_path: Path, capsys) -> None:
     _seed_surface(tmp_path, ".github/agents", framework="copilot-vscode", version="1.6.0")
     _seed_surface(tmp_path, ".claude/agents", framework="claude", version="1.6.0")
     assert surface_version_drift_lines(tmp_path) == ([], 0)
+    assert run_doctor(str(tmp_path)) == 0
+    capsys.readouterr()
 
     _seed_surface(tmp_path, ".goose/recipes", framework="goose", version="1.4.1")
     lines, fails = surface_version_drift_lines(tmp_path)
-    assert fails == 0
-    assert any("Surface version drift detected across 3 installed surfaces" in line for line in lines)
+    assert fails == 1
+    assert any("FAIL Surface version drift detected across 3 installed surfaces" in line for line in lines)
     assert any("goose (.goose/recipes: 1.4.1)" in line for line in lines)
 
     rc = run_doctor(str(tmp_path))
-    assert rc == 0
+    assert rc == 1
     out = capsys.readouterr().out
     assert "Surface version drift" in out
     assert "goose (.goose/recipes: 1.4.1)" in out
@@ -251,7 +253,7 @@ def test_corrupt_build_log_warns_to_stderr_and_surfaces_in_drift_lines(tmp_path:
 
     lines, fails = surface_version_drift_lines(tmp_path)
     err = capsys.readouterr().err
-    assert fails == 0
+    assert fails == 1
     assert "unreadable/corrupt build-log.json" in err
     assert any("unreadable/corrupt build-log.json" in line for line in lines)
-    assert any("Surface version drift detected across 2 installed surfaces" in line for line in lines)
+    assert any("FAIL Surface version drift detected across 2 installed surfaces" in line for line in lines)

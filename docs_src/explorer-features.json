@@ -307,7 +307,7 @@
     {
       "feature": "coord-dashboard",
       "integrated_in_tab": "bus",
-      "modules": ["agentteams.coord_dashboard", "agentteams._coord_dashboard_ci"]
+      "modules": ["agentteams.coord_dashboard", "agentteams._coord_dashboard_ci", "agentteams._coord_dashboard_workflows", "agentteams._coord_dashboard_workflows_ui", "agentteams.comm_graph"]
     },
     {
       "feature": "local-ci",

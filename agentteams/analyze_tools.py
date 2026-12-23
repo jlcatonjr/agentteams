@@ -11,6 +11,7 @@ Pure and stdlib-only; depends only on leaf helpers (``_utils._slugify_tool_name`
 
 from __future__ import annotations
 
+from fnmatch import fnmatch
 from typing import Any
 
 from agentteams import tool_metadata_catalog
@@ -180,15 +181,45 @@ def detect_tool_agents(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return agents
 
 
-def detect_reference_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Return tool specs for tools classified as reference-tier.
+def _matches_tool_patterns(name: str, slug: str, patterns: list[str]) -> bool:
+    """Return True when *name* or *slug* matches any case-insensitive exact/glob pattern."""
+    name_l = name.lower()
+    slug_l = slug.lower()
+    bare_slug = slug_l.removeprefix("ref-")
+    for raw in patterns:
+        pat = str(raw).strip().lower()
+        if not pat:
+            continue
+        if (
+            name_l == pat
+            or slug_l == pat
+            or bare_slug == pat
+            or fnmatch(name_l, pat)
+            or fnmatch(slug_l, pat)
+            or fnmatch(bare_slug, pat)
+        ):
+            return True
+    return False
+
+
+def detect_reference_tools(
+    tools: list[dict[str, Any]],
+    *,
+    policy: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Return tool specs for tools classified as reference-tier, optionally gated by *policy*.
 
     Args:
         tools: List of tool dicts from the project description.
+        policy: Optional ``reference_tools`` brief config (``exclude``, ``include_only``).
 
     Returns:
         List of tool dicts for reference-tier tools.
     """
+    cfg = policy if isinstance(policy, dict) else {}
+    exclude_pats = [str(p) for p in (cfg.get("exclude") or []) if str(p).strip()]
+    include_only_pats = [str(p) for p in (cfg.get("include_only") or []) if str(p).strip()]
+
     refs = []
     for tool in tools:
         tool = _merge_known_tool_metadata(tool)
@@ -198,8 +229,13 @@ def detect_reference_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
         name = (tool.get("name") or "").strip()
         if not name:
             continue
+        slug = f"ref-{_slugify_tool_name(name)}"
+        if include_only_pats and not _matches_tool_patterns(name, slug, include_only_pats):
+            continue
+        if exclude_pats and _matches_tool_patterns(name, slug, exclude_pats):
+            continue
         refs.append({
-            "slug": f"ref-{_slugify_tool_name(name)}",
+            "slug": slug,
             "tool_name": name,
             "tool_version": tool.get("version", ""),
             "tool_category": tool.get("category", "other"),
