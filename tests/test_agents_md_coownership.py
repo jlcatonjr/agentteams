@@ -274,7 +274,6 @@ def _neutral(tmp_path: Path, existing: str | None) -> tuple[Path, list[tuple[str
     (GROK_AGENTS_MD_NOTICE + "\n\n# Team\n", "Grok Build"),
     (GOOSE_AGENTS_MD_NOTICE + "\n\n# Team\n", "Goose"),
     ("# My hand-written instructions\n", "hand-written"),
-    (_FENCED_GOOSE, "hand-written"),
 ])
 def test_agents_md_leaves_another_owners_file_untouched(tmp_path: Path, existing: str, label: str) -> None:
     root, kept, notices = _neutral(tmp_path, existing)
@@ -283,6 +282,12 @@ def test_agents_md_leaves_another_owners_file_untouched(tmp_path: Path, existing
     for mode in ({}, {"overwrite": True}, {"merge": True}):
         emit_all(kept, output_dir=root / ".agents", yes=True, **mode)
         assert (root / "AGENTS.md").read_text(encoding="utf-8") == existing
+
+
+def test_agents_md_adopts_legacy_fenced_file_with_notice(tmp_path: Path) -> None:
+    root, kept, notices = _neutral(tmp_path, _FENCED_GOOSE)
+    assert "../AGENTS.md" in dict(kept)
+    assert len(notices) == 1 and "adopted it" in notices[0]
 
 
 def test_agents_md_rerender_keeps_a_grok_runtime_fence(tmp_path: Path) -> None:

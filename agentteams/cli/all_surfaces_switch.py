@@ -246,7 +246,7 @@ def surface_version_drift_lines(project_root: Path) -> tuple[list[str], int]:
     if len(rows) >= 2:
         known_versions = {ver for _, _, ver, _ in rows if ver is not None}
         has_missing = any(ver is None for _, _, ver, _ in rows)
-        if len(known_versions) > 1 or has_missing:
+        if len(known_versions) > 1 or (len(known_versions) >= 1 and has_missing):
             summary = ", ".join(
                 f"{fw} ({_rel_pos(d, root)}: {ver or 'unknown'})"
                 for fw, d, ver, _ in rows
@@ -257,6 +257,16 @@ def surface_version_drift_lines(project_root: Path) -> tuple[list[str], int]:
                 "agentteams --description <brief> --project <dir> --all-surfaces --update --merge",
             ])
             return lines, 1
+        if has_missing:
+            summary = ", ".join(
+                f"{fw} ({_rel_pos(d, root)}: {ver or 'unknown'})"
+                for fw, d, ver, _ in rows
+            )
+            lines.extend([
+                f"  !  WARN Surface version drift detected across {len(rows)} installed surfaces: {summary}",
+                "  ℹ  Re-align all surfaces together: "
+                "agentteams --description <brief> --project <dir> --all-surfaces --update --merge",
+            ])
     return lines, 0
 
 
