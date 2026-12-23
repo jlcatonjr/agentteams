@@ -132,7 +132,8 @@ dfn { font-style: normal; border-bottom: 1.5px dotted var(--accent); cursor: hel
 .hero h1 { font-size: clamp(2.15rem, 4.2vw, 3.45rem); font-weight: 600; line-height: 1.05; letter-spacing: -0.04em; margin: 0 0 1.05rem; }
 .hero .lede { font-size: 1.03rem; color: var(--text-2); max-width: 54ch; margin: 0 0 1.4rem; line-height: 1.6; }
 
-.hero-cta { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 1.35rem; }
+.hero-cta { display: flex; flex-wrap: wrap; gap: 0.48rem; margin-bottom: 1.35rem; }
+.hero-cta .btn { padding: 0.56rem 0.96rem; font-size: 0.84rem; }
 .btn {
   display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.6rem 1.15rem;
   border-radius: 999px; font: 500 0.86rem/1 var(--sans); border: 1px solid var(--border-strong);
@@ -200,6 +201,7 @@ dfn { font-style: normal; border-bottom: 1.5px dotted var(--accent); cursor: hel
 
 .ceiling-banner { margin-top: 1.25rem; border: 1px solid var(--border); border-left: 2px solid var(--accent); border-radius: 8px; background: var(--bg-elev); padding: 1rem 1.2rem; font-size: 0.89rem; color: var(--text-2); }
 .ceiling-banner strong { color: var(--text); font-family: var(--mono); font-size: 0.8rem; letter-spacing: 0.05em; text-transform: uppercase; margin-right: 0.35rem; }
+.ceiling-banner a { display: inline-block; min-height: 24px; line-height: 1.5; padding: 2px 0; vertical-align: baseline; }
 
 .aud-tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 1.05rem; }
 .aud-tabs button { background: transparent; border: 1px solid var(--border); color: var(--muted); padding: 0.42rem 0.88rem; border-radius: 999px; font: 500 0.83rem/1 var(--sans); cursor: pointer; }
@@ -281,7 +283,7 @@ input[type="range"] { padding: 0; border: 0; background: transparent; accent-col
 .dock-btn[aria-pressed="true"] .rel-dot { opacity: 0; }
 
 /* Rev 7: 9-Card Hierarchy Role Dock with Embedded Prototypical Mini-Graphs (0px shift) */
-.h-dock-row { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 0.4rem; }
+.h-dock-row, .hier-motif-dock { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 0.4rem; }
 .h-dock-card {
   position: relative;
   flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0.28rem;
@@ -373,11 +375,21 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
 .h-stage-btn[aria-pressed="true"] .h-stage-num { background: var(--accent); border-color: var(--accent); color: #09090b; }
 .h-stage-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* Overview Interactive Hierarchy Embed Footer */
+.ov-h-mode-tabs { display: flex; gap: 0.35rem; flex-wrap: wrap; align-items: center; }
+.ov-h-stage-foot {
+  margin-top: 1.05rem; padding: 0.78rem 1rem; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--bg-panel);
+  display: flex; justify-content: space-between; align-items: center; gap: 0.65rem 1rem; flex-wrap: wrap;
+}
+.ov-h-stage-foot .action-group-app { margin-top: 0; }
+.ov-h-stage-foot .ov-h-doc-handoff { display: inline-flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+
 @media (max-width: 960px) {
   .hero, .models-layout, .api-grid, .bento-3, .grid-3, .grid-2, .stage-canvas-wrap { grid-template-columns: 1fr; }
   .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wasm-dock-row { grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); }
-  .h-dock-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .h-dock-row, .hier-motif-dock { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .h-flow-stages { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
@@ -396,7 +408,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
   .h-dock-card .h-card-label { font-size: 0.67rem; }
 }
 @media (max-width: 360px) {
-  .h-dock-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .h-dock-row, .hier-motif-dock { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .h-dock-card:last-child:nth-child(odd) { grid-column: 1 / -1; width: 100%; max-width: calc(50% - 0.2rem); justify-self: center; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -453,6 +465,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
         </p>
         <div class="hero-cta">
           <button type="button" class="btn primary" data-go="start">Get Started →</button>
+          <button type="button" class="btn" id="ov-hero-bus-cta" data-scroll-to="#sec-overview-hierarchy">Message Bus &amp; Fleet</button>
           <button type="button" class="btn" data-go="wasm">WASM Sandbox</button>
           <button type="button" class="btn" data-go="topology">Topology Lab</button>
           <button type="button" class="btn" data-go="api">CLI &amp; API</button>
@@ -553,10 +566,95 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
       </div>
     </section>
 
+    <section id="sec-overview-hierarchy" class="sec">
+      <div class="sec-head">
+        <div>
+          <span class="meta-label">03 // Hierarchical Fleet Management &amp; Message Bus</span>
+          <h2 tabindex="-1">Scale from one governed repo to a multi-tier fleet</h2>
+          <p>Explore single-hop <code>@repo-liaison</code> handoffs, non-transitive bilateral rosters, the 6-stage lifecycle cascade, and sandboxed <code>agent-comm-graph/v1</code> workflow graphs right from Overview.</p>
+        </div>
+        <div class="ov-h-mode-tabs" id="ov-h-mode-tabs" role="group" aria-label="Select Overview hierarchy view mode">
+          <button type="button" class="btn sm primary" data-ov-h-mode="concept" aria-pressed="true">Graph A: Concept &amp; @repo-liaison</button>
+          <button type="button" class="btn sm" data-ov-h-mode="scaling" aria-pressed="false">Graph B: Multi-Tier Fleet Scaling</button>
+          <button type="button" class="btn sm" data-ov-h-mode="workflow" aria-pressed="false">Live Workflow Graph (comm_graph)</button>
+        </div>
+      </div>
+
+      <div id="ov-h-graph-panel">
+        <div id="ov-h-flow-bar" class="panel h-flow-bar" aria-label="Overview 6-stage hierarchical cascade flow stepper">
+          <div class="h-flow-head">
+            <span class="meta-label" style="margin:0;">6-STAGE HIERARCHICAL CASCADE FLOW // STEP THROUGH END-TO-END LIFECYCLE</span>
+            <div class="h-flow-controls">
+              <button type="button" class="btn sm" id="ov-h-step">Step</button>
+              <button type="button" class="btn sm primary" id="ov-h-play" aria-pressed="false">Play</button>
+              <button type="button" class="btn sm" id="ov-h-reset">Reset</button>
+            </div>
+          </div>
+          <div id="ov-h-flow-stages" class="h-flow-stages" role="group" aria-label="Select Overview cascade stage 1 through 6"></div>
+          <div id="ov-h-status" class="proof-out" role="status" aria-live="polite"></div>
+        </div>
+
+        <div class="wasm-dock" aria-label="Overview Hierarchy components and related elements">
+          <div class="wasm-dock-head">
+            <span class="meta-tag">HIERARCHY ROLES &amp; AUTHORITY CONTROLS (9-NODE FIXED DOCK)</span>
+            <span class="dock-legend">
+              <span><i style="background:var(--primary-bg);border:1px solid var(--border-strong);"></i>Selected</span>
+              <span><i style="background:var(--accent);"></i>Hovered / Directly related</span>
+            </span>
+          </div>
+          <div id="ov-h-pill-strip" class="wasm-dock-row h-dock-row hier-motif-dock" role="group" aria-label="Select Overview Hierarchy component"></div>
+        </div>
+
+        <div class="models-layout">
+          <div class="panel">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.55rem;">
+              <span class="meta-label" style="margin:0;">HIERARCHY ARCHITECTURE MAP (HOVER FOR TOOLTIP · CLICK TO INSPECT)</span>
+              <span id="ov-h-trail" class="meta-tag">YOU ARE HERE // ROOT MANAGER</span>
+            </div>
+            <div id="ov-h-svg-slot"></div>
+          </div>
+
+          <div class="panel">
+            <span class="meta-label" style="margin-bottom:0.5rem;">HIERARCHY INSPECTOR</span>
+            <div id="ov-h-inspector"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="ov-h-workflow-panel" class="panel wf-embed-panel" hidden>
+        <div class="wf-embed-head">
+          <span class="meta-label" style="margin:0;">LIVE INTERACTIVE WORKFLOW COMMUNICATIONS GRAPH // 100% SYNTHETIC DATA &middot; SANDBOXED IFRAME</span>
+          <div class="wf-embed-controls">
+            <button type="button" class="btn sm" id="ov-h-open-overlay" aria-haspopup="dialog" aria-controls="wf-overlay-backdrop">&#x2922; Expand Overlay (92vw &times; 88vh)</button>
+          </div>
+        </div>
+        <iframe
+          id="ov-h-wf-frame"
+          class="wf-embed-frame"
+          data-src="./landing/workflow-graph-demo.html"
+          sandbox="allow-scripts"
+          title="Interactive synthetic agent-comm-graph/v1 workflow communications explorer on Overview"
+        ></iframe>
+        <p style="margin:0.65rem 0 0;font-size:0.83rem;color:var(--text-2);">
+          <strong>Lazy-loaded synthetic <code>agentteams.comm_graph</code> viewer:</strong> Isolated inside <code>sandbox="allow-scripts"</code> (never <code>allow-same-origin</code>). Switch between <code>2026-W20-alpha-schema-rollout</code> and <code>2026-W21-sovereignty-refusal-drill</code>, filter edges, hover for causal highlights, or expand the 92vw &times; 88vh overlay.
+        </p>
+      </div>
+
+      <div class="ov-h-stage-foot">
+        <div class="action-group-app">
+          <button type="button" class="btn sm primary" data-go-hash="#/bus/hierarchy">Open Full Message Bus &amp; Hierarchy Lab →</button>
+          <button type="button" class="btn sm" data-go-hash="#/bus/workflows">Inspect Workflow Graphs &amp; Traces →</button>
+        </div>
+        <div class="ov-h-doc-handoff">
+          <a class="doc-link" href="./cross-repository-coordination-guide/">Cross-Repository Coordination Guide ↗</a>
+        </div>
+      </div>
+    </section>
+
     <section class="sec">
       <div class="sec-head">
         <div>
-          <span class="meta-label">03 // Connected Ecosystem</span>
+          <span class="meta-label">04 // Connected Ecosystem</span>
           <h2>Interconnected frameworks in the Obsidian Signal suite</h2>
           <p><code>agentteams</code> provides the constitutional team generator and Layer-1 governance substrate shared across scholarly research and capability-isolated simulation repos.</p>
         </div>

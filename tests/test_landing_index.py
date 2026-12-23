@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -274,6 +275,117 @@ def test_getting_started_tab_ide_selector_and_dropin_pdfs() -> None:
         assert f"{ide_id}:" in runtime or f'"{ide_id}"' in runtime, f"missing IDE entry {ide_id!r}"
     assert "renderStartView" in controller
 
+
+def test_overview_hierarchy_embed_marker_prefixes_and_iframe_hygiene() -> None:
+    """Overview #sec-overview-hierarchy reuses shared renderers with distinct IDs and lazy sandboxed iframe."""
+    html = (LANDING_DIR / "index.html").read_text(encoding="utf-8")
+    runtime = (LANDING_DIR / "runtime.mjs").read_text(encoding="utf-8")
+    controller = (LANDING_DIR / "controller.mjs").read_text(encoding="utf-8")
+
+    # Hero CTA + renumbered Ecosystem section + Overview Hierarchy markers
+    for marker in (
+        'id="ov-hero-bus-cta"',
+        "Message Bus &amp; Fleet",
+        'id="sec-overview-hierarchy"',
+        "03 // Hierarchical Fleet Management &amp; Message Bus",
+        "04 // Connected Ecosystem",
+        'id="ov-h-mode-tabs"',
+        'data-ov-h-mode="concept"',
+        'data-ov-h-mode="scaling"',
+        'data-ov-h-mode="workflow"',
+        'id="ov-h-graph-panel"',
+        'id="ov-h-flow-bar"',
+        'id="ov-h-step"',
+        'id="ov-h-play"',
+        'id="ov-h-reset"',
+        'id="ov-h-flow-stages"',
+        'id="ov-h-status"',
+        'id="ov-h-pill-strip"',
+        'id="ov-h-svg-slot"',
+        'id="ov-h-trail"',
+        'id="ov-h-inspector"',
+        'id="ov-h-workflow-panel"',
+        'id="ov-h-open-overlay"',
+        'id="ov-h-wf-frame"',
+        'data-src="./landing/workflow-graph-demo.html"',
+        'data-go-hash="#/bus/hierarchy"',
+        'data-go-hash="#/bus/workflows"',
+        './cross-repository-coordination-guide/',
+        ".hier-motif-dock",
+    ):
+        assert marker in html, f"missing Overview hierarchy embed marker {marker!r}"
+
+    # Overview section must appear between 02 // Entry Paths and 04 // Connected Ecosystem.
+    pos_entry = html.index("02 // Entry Paths")
+    pos_ov_h = html.index('id="sec-overview-hierarchy"')
+    pos_eco = html.index("04 // Connected Ecosystem")
+    assert pos_entry < pos_ov_h < pos_eco, "expected #sec-overview-hierarchy between Entry Paths and Connected Ecosystem"
+
+    # Zero duplicate HTML id attributes across the entire document.
+    all_ids = re.findall(r'\bid="([^"]+)"', html)
+    dups = sorted({x for x in all_ids if all_ids.count(x) > 1})
+    assert not dups, f"duplicate HTML id attributes in index.html: {dups}"
+
+    # Every iframe (including #ov-h-wf-frame) enforces sandbox="allow-scripts" with zero allow-same-origin.
+    iframe_tags = re.findall(r"<iframe\b[^>]*>", html, re.I)
+    assert len(iframe_tags) >= 3, f"expected bus inline, overlay, and overview iframes, found {len(iframe_tags)}"
+    ov_iframe_matches = [t for t in iframe_tags if 'id="ov-h-wf-frame"' in t]
+    assert len(ov_iframe_matches) == 1
+    ov_iframe = ov_iframe_matches[0]
+    assert 'data-src="./landing/workflow-graph-demo.html"' in ov_iframe
+    assert not re.search(r'(?<!data-)src="', ov_iframe), f"#ov-h-wf-frame must lazy-load via data-src only: {ov_iframe}"
+    for tag in iframe_tags:
+        assert 'sandbox="allow-scripts"' in tag, f"iframe must enforce sandbox=\"allow-scripts\": {tag}"
+        assert "allow-same-origin" not in tag.lower(), f"iframe must NEVER grant allow-same-origin: {tag}"
+
+    # Pure-Python static verification (runs even on scrubbed CI runners without node on PATH).
+    assert 'markerPrefix = "ha"' in runtime
+    assert 'markerPrefix = "hb"' in runtime
+    assert "hierMarkerDefs(markerPrefix, palette)" in runtime
+    assert "url(#${markerPrefix}-arr-${mKey})" in runtime
+    graph_a_block = runtime[runtime.index("export function renderHierarchyConceptSvg") : runtime.index("export function renderHierarchyScalingSvg")]
+    graph_b_block = runtime[runtime.index("export function renderHierarchyScalingSvg") : runtime.index("export const START_STARTER_PROMPT")]
+    assert "ha-arr-" not in graph_a_block and 'hierMarkerDefs("ha"' not in graph_a_block
+    assert "hb-arr-" not in graph_b_block and 'hierMarkerDefs("hb"' not in graph_b_block
+    assert '"ov-ha"' in controller
+    assert '"ov-hb"' in controller
+    assert "redrawOvHierarchyExplorer" in controller
+    assert "stopOvHierarchyPlay" in controller
+    assert "syncWfFrameTheme(ovWfFrame)" in controller
+
+    # Optional Node ESM check when node is available on PATH.
+    node_bin = shutil.which("node")
+    if node_bin:
+        mjs_url = (LANDING_DIR / "runtime.mjs").resolve().as_uri()
+        node_script = (
+            'globalThis.document = { documentElement: {} };\n'
+            'globalThis.getComputedStyle = () => ({ getPropertyValue: () => "" });\n'
+            f'import {{ renderHierarchyConceptSvg, renderHierarchyScalingSvg }} from "{mjs_url}";\n'
+            'const ids = (svg) => [...svg.matchAll(/\\bid="([^"]+)"/g)].map(m => m[1]);\n'
+            'const refs = (svg) => [...svg.matchAll(/marker-end="url\\(#([^)]+)\\)"/g)].map(m => m[1]);\n'
+            'const a = renderHierarchyConceptSvg("root_mgr", null, null, null, "ha");\n'
+            'const b = renderHierarchyScalingSvg("root_mgr", null, null, null, "hb");\n'
+            'const oa = renderHierarchyConceptSvg("root_mgr", null, null, null, "ov-ha");\n'
+            'const ob = renderHierarchyScalingSvg("root_mgr", null, null, null, "ov-hb");\n'
+            'console.log(JSON.stringify({\n'
+            '  ha: ids(a), hb: ids(b), ovHa: ids(oa), ovHb: ids(ob),\n'
+            '  ra: refs(a), rb: refs(b), roa: refs(oa), rob: refs(ob),\n'
+            '}));\n'
+        )
+        res = subprocess.run([node_bin, "--input-type=module", "-e", node_script], capture_output=True, text=True, check=False)
+        assert res.returncode == 0, f"Node ESM check failed:\n{res.stderr}"
+        parsed = json.loads(res.stdout)
+        combined = parsed["ha"] + parsed["hb"] + parsed["ovHa"] + parsed["ovHb"]
+        assert len(parsed["ha"]) == 5 and len(parsed["hb"]) == 5
+        assert len(parsed["ovHa"]) == 5 and len(parsed["ovHb"]) == 5
+        assert len(combined) == len(set(combined)), f"marker ID collision detected: {combined}"
+        assert all(i.startswith("ov-ha-arr-") for i in parsed["ovHa"])
+        assert all(i.startswith("ov-hb-arr-") for i in parsed["ovHb"])
+        assert parsed["roa"] and set(parsed["roa"]).issubset(set(parsed["ovHa"]))
+        assert parsed["rob"] and set(parsed["rob"]).issubset(set(parsed["ovHb"]))
+        assert parsed["ra"] and set(parsed["ra"]).issubset(set(parsed["ha"]))
+        assert parsed["rb"] and set(parsed["rb"]).issubset(set(parsed["hb"]))
+
     startup_html = (LANDING_DIR / "guides" / "agentteams-startup-guide.html").read_text(encoding="utf-8")
     for op_key in (
         "authorized_managers",
@@ -313,6 +425,10 @@ def test_public_synthetic_allowlist_and_generic_exposure_guard() -> None:
     assert start_sec_match, "expected #view-start section in index.html"
     start_section = start_sec_match.group(0)
 
+    ov_h_match = re.search(r'<section id="sec-overview-hierarchy"[^>]*>.*?</section>', html, re.S)
+    assert ov_h_match, "expected #sec-overview-hierarchy section in index.html"
+    ov_h_section = ov_h_match.group(0)
+
     bus_runtime_start = runtime.index("export const BUS_NODES")
     bus_runtime_end = runtime.index("// Lab A: Section Fencing")
     bus_runtime_block = runtime[bus_runtime_start:bus_runtime_end]
@@ -320,6 +436,7 @@ def test_public_synthetic_allowlist_and_generic_exposure_guard() -> None:
     track_ab_runtime_block = runtime[track_ab_runtime_start:]
 
     scoped_texts = {
+        "index.html#sec-overview-hierarchy": ov_h_section,
         "index.html#view-bus": bus_section,
         "index.html#view-start": start_section,
         "runtime.mjs#BUS": bus_runtime_block,
