@@ -17,7 +17,8 @@
     "agentteams/agent_doc_sync.py": "fbcdd2db4a87e36bddf9eccd48bc8d1bcf4e62c52b31c5b62f0adfcc79ec1208",
     "agentteams/agents_md_order.py": "d7eee68f1fd82426cfac5f2a358c12c13672e64b31f8d6485c99ab52c0757031",
     "agentteams/atomicio.py": "84f301909d08b585f8999f301069d75953ee0fb947d02c6fc75774e5f71a199b",
-    "agentteams/audit_agent_contract.py": "c525ab3b94db89c3f29efc1425a47a6957fe253cb311080fcc4ec694ddb42117",
+    "agentteams/audit_agent_contract.py": "db96b1368bbe39a6fd4986a81ce23ada4d0f00d78bbb52cd5227fe34ade39b09",
+    "agentteams/auto_governance.py": "59b35ffc81a6d9de2aea8ebad38366026ad8d923ba72539fb65eead60db0d57e",
     "agentteams/branch_cleanup.py": "c479f18086b4a0766fb0f577731013a616e5cf802ec2f76161b46e1bf6f53350",
     "agentteams/branch_inventory.py": "f928ca26a0e72eab5ae5d65ff77521bffb13c76b546e95bfb1888204e5194f14",
     "agentteams/branch_model.py": "cfefa3f2e8932619e07a7bc48ff7ec7d167b874f8c235ef1b1fb39c3be7e72f5",
@@ -179,6 +180,7 @@
     "agentteams/front_matter_merge.py": "4bc7694ebc29d2e841d07c8faee4d05433f33eadb570d1810cb4553c112689b9",
     "agentteams/front_matter_reconcile.py": "34b23b0ffd3b0441c13836f53cac2deda5ae971d6b107219a9c821d08843c759",
     "agentteams/front_matter_widening.py": "b8200d921e4f2eb172c1c78c4539ff661e94114a7fdfd2f7e871aa1d7cf70107",
+    "agentteams/frozen_team_spec.py": "05bb8a09034f51234dd99bccb58c428500b4fe65aea6c95745e4c65d3fc486ed",
     "agentteams/gate_policy.py": "018b18e03cc20f23e558156b2681a7c8cb45ed56430118132825aa174aa972a9",
     "agentteams/git_exec.py": "1e827e675f1c004c5d058a5aa4dc0cf55ac60485284f5c7c5abdda8b76e3345f",
     "agentteams/gitdirs.py": "7d140d2d0752f65376b45e9026f4e067b6ccc13e33895625aaac24706eb37954",
@@ -187,7 +189,7 @@
     "agentteams/grok_config_emit.py": "0079ad386c9b9fe4d50d2a6a64c8e2593d3b3d94b20e66e00a593bb4f21d9d14",
     "agentteams/hook_guard.py": "b472ba8ab2f2509765177fb0615ca5aa78bf99ca1e1ba8c8f2e9fdf538c708fb",
     "agentteams/host_features.py": "abeefd00f539f687a1028543d03e4d53fe004613ea2b9bc824cc113f2c6c98bd",
-    "agentteams/integrity.py": "0b83aabc912b6785ebe1fdaa4aef44ddd33f8a453df01324bcd9f6b2ddc6e19f",
+    "agentteams/integrity.py": "84655540668028eeafe8517caabc51f1f61814fa4afa4e971fb60ad6a804df4f",
     "agentteams/launcher_lineage.py": "7d6489b640fd9e2196e4afa1bc286e196db736bec9f7bea5d73b4c487313ac60",
     "agentteams/learned_blocks.py": "6e951de2980b753646d4bcd9f06b3f72df1a9cfdd5b1fdc6a2878d9b9802cf30",
     "agentteams/manifest_format.py": "8eb6148a13dcb9b7c58423713e7b92d93f6765fbfc1c776ff60c0ee554d62ab4",
@@ -359,7 +361,7 @@
     "agentteams/wasm_runtime.py": "acd2421105c908e8d15030da7b8fccc7bb16e320b7deef5f7f4852750e78c93f",
     "agentteams/wasm_session.py": "cb5fac017c410be4349ab316c761de214c0f8debbba87713c23102e296a1fd2d",
     "agentteams/whole_body_migration.py": "c835f39ca646a36a9cfcb9d17b19b105f552b09dce2efcd59fcf305969163311",
-    "agentteams/write_policy.py": "45630c29b61c104c88e5d6471bba5508dc119cb69db72f2a6aa31b527c0bcdab"
+    "agentteams/write_policy.py": "d28aef567698763a07c75d73f78e0a78b62e41be98f5d53bb1bd2f8560230f51"
   },
   "note": "SHA-256 of the modules that enforce C-1..C-5. Regenerate deliberately, with `agentteams --write-integrity-manifest`, only after an intended change to a control. See agentteams/integrity.py for what this does and does not guarantee.",
   "version": 1
