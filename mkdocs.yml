@@ -306,6 +306,7 @@ nav:
               - coord_agy_hook: api-reference/coord-agy-hook.md
               - coord_daemon: api-reference/coord-daemon.md
               - coord_dashboard: api-reference/coord-dashboard.md
+              - comm_graph: api-reference/comm-graph.md
               - message_bus: api-reference/message-bus.md
               - hook_guard: api-reference/hook-guard.md
               - mcp_need: api-reference/mcp-need.md

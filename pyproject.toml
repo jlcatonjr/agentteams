@@ -123,7 +123,7 @@ exclude = [
 ]
 
 [tool.setuptools.package-data]
-"agentteams" = ["templates/**", "schemas/**", "data/**"]
+"agentteams" = ["templates/**", "schemas/**", "data/**", "comm_graph/**"]
 
 # The `**` globs above would also ship bytecode a test run left in the source tree (MANIFEST.in's
 # global-exclude covers only the sdist). A shipped .pyc is recorded in the wheel's RECORD, Python then

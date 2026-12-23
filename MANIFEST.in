@@ -6,7 +6,8 @@ include SECURITY.md
 include pyproject.toml
 include agentteams.1
 include build_team.py
-recursive-include agentteams *.py *.md *.json *.yaml *.yml *.toml *.txt
+recursive-include agentteams *.py *.md *.json *.yaml *.yml *.toml *.txt *.html
+recursive-include agentteams/comm_graph *
 recursive-include agentteams/templates *
 recursive-include agentteams/schemas *
 recursive-include schemas *.json

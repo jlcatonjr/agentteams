@@ -1,0 +1,8 @@
+{
+  "patch_id": "a4dee472c446b80b07dbdf7e7724873f6756e20f",
+  "commit": "9805450bd9778b3aa65e662b5e1289c656cda4f8",
+  "subject": "feat(dashboard): add Layer 1 comm_graph package and workflow viewer overlay",
+  "impact": "3 modules added, 12 symbols added, 2 symbols changed, 6 cli added, 2 structural added",
+  "note": "Reviewed additive Layer 1 agentteams.comm_graph package and backward-compatible decrypt_workflows/keyring_dir keyword parameters on coord_dashboard server builders.",
+  "recorded_at": "2026-12-22T23:20:22Z"
+}

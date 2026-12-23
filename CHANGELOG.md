@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Communications Graph & Dashboard Workflow Overlay)
+
+- **Layer 1 `agentteams.comm_graph` package & Fleet Queue Dashboard Workflow Conversations Overlay (`agentteams/comm_graph/`, `agentteams/_coord_dashboard_workflows.py`, `agentteams/coord_dashboard.py`):** added the offline, zero-CDN, OPSEC-gated `agent-comm-graph/v1` viewer package (`validate_dataset`, `render_viewer_html`, HTML-escaped DOM against Tier-6 XSS, 3-step `Esc` cascade) and integrated hardened workflow conversation routes (`/api/workflows`, `/api/workflows/graph`, `/workflows/view`), per-repo pills, and sandboxed iframe overlay into `agentteams --coord-dashboard` with all 12 security/adversarial/UX mitigations and Playwright E2E coverage.
+
 ## [1.7.8] - 2026-12-21
 
 ### Added & Fixed (Zero-Missed-Messages Standard Protocol)
