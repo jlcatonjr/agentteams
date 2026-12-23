@@ -437,6 +437,13 @@ def _plan_output_files(
             "type": "reference",
             "component_slug": None,
         })
+    if "application-tester" in archetypes:
+        files.append({
+            "path": "references/application-tester-contracts.reference.md",
+            "template": f"{agents_dir}application-tester-contracts.reference.template.md",
+            "type": "reference",
+            "component_slug": None,
+        })
 
     # Workstream experts
     for comp in components:

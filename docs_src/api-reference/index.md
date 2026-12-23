@@ -51,6 +51,7 @@ This reference defines the **supported public API surface** (documented modules 
 |--------|------|
 | [`scan`](scan.md) | Proactive security scan for generated agent files |
 | [`vulnscan`](vulnscan.md) | Daily vulnerability scanning and agent-driven remediation under operator-signed grants: architecture, CLI, MCP tools, files, ledger, Python API (setup: [walkthrough](../vulnscan-automation-walkthrough.md)) |
+| [`app_tester_runner`](app-tester-runner.md) | Lazy-Playwright G1–G12 application-tester runtime harness (bounded IdP auth, matrix/env/persona preflight, explore/monitor CLI) |
 | [`scan-operational`](scan-operational.md) | Which pipeline-written JSON (incl. listed memory-index shards) the scanner exempts; integrity-pinned |
 | [`launcher_lineage`](launcher-lineage.md) | Which released version a derived `sandbox/confine-run.sh` is: current, older (security fix missed?), modified or missing |
 | [`env_hygiene`](env-hygiene.md) | `.env` files are gitignored and kept out of Docker build contexts (audit + append-only `--fix`) |

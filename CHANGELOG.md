@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Field-Hardened Application Tester G1–G12 & Lazy-Playwright Harness)
+
+- **Field-hardened `application-tester` runtime & guardrails (`agentteams/app_tester_runner.py`, `agentteams/_application_tester.py`, `agentteams/_application_tester_contracts.py`, `agentteams/templates/domain/application-tester.template.md`, `agentteams/templates/universal/application-tester-contracts.reference.template.md`, `agentteams/output_plan.py`, `agentteams/schemas/project-description.schema.json`, `agentteams/templates/universal/orchestrator.template.md`, `agentteams/templates/universal/orchestrator-workflows.reference.template.md`):**
+  - Added stdlib-only lazy-Playwright runtime harness `python -m agentteams.app_tester_runner` supporting `--mode explore` and `--mode monitor` (`G10`) while keeping base `agentteams` installs dependency-free (`BLOCKED`/`INCONCLUSIVE` when Playwright/Chromium is unavailable).
+  - Enforced phase-aware bounded hosted-IdP `auth` (`G1`: `idp_origins`, `idp_form_actions`, `auth_max_posts`, `auth_timeout_s`, `auth_max_sessions`, 1 OTP attempt per session), navigation vs. `api_origins` subrequest split (`G2`), pre-mutation `ignore_paths` beacon classification (`G3`), listener attachment before initial `page.goto()` and `min_data_calls` / `EMPTY_COVERAGE` gating (`G4`), deterministic pairwise/exhaustive/explicit path matrix selection (`G5`), Rule S-8 address-family environment probing (`G6`), observed DOM `privilege_markers` / `PERSONA_MISMATCH` (`G7`), reference-only `test_identities` + OS keychain RFC 6238 TOTP generation (`G8`), `server_correlation.json` skew/window verification (`G9`), replay/`FLAKY` vs. `REPRODUCIBLE` verdict lattice (`G11`), and `staff_ui_visible`/`tenant` run-report tags plus `available_workflows` (`v=21`) / `workflow_procedures` (`v=4`) rollback-output guardrail (`G12`).
+  - Added conditional Tier-4 contracts reference `references/application-tester-contracts.reference.md` and render-time `APP_TESTER_MONITOR_SECTION` injection across all 7 surfaces (`<= 22,000` chars) with zero impact on `v1.7.9` non-opt-in briefs.
+
 ### Added (Obsidian Signal Explorer Hierarchy, Workflows & Getting Started)
 
 - **Obsidian Signal Explorer (`docs_src/landing/index.html`, `docs_src/landing/runtime.mjs`, `docs_src/landing/controller.mjs`, `docs_src/landing/workflow-graph-demo.html`, `docs_src/landing/workflow-graph-preview.png`, `docs_src/landing/guides/`, `agentteams/comm_graph/comm_graph_template.html`):**

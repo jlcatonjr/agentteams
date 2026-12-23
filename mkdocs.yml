@@ -291,6 +291,7 @@ nav:
               - model-routing: api-reference/model-routing.md
               - eval-suite: api-reference/eval-suite.md
               - eval-adapters: api-reference/eval-adapters.md
+              - app-tester-runner: api-reference/app-tester-runner.md
           - Manifest & documentation:
               - frameworks: api-reference/frameworks.md
               - man: api-reference/man.md

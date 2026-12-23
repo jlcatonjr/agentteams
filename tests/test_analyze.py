@@ -1482,3 +1482,33 @@ def test_build_manifest_unresolved_tool_list_empty_when_all_known():
     manifest = build_manifest(description)
     resolved = manifest["auto_resolved_placeholders"]
     assert resolved["UNRESOLVED_TOOL_LIST"] == "No tools with missing metadata."
+
+
+def test_build_manifest_application_tester_conditional_reference_and_monitor_injection():
+    """Opt-in application_tester emits Tier-4 contracts ref and injects G10 monitor section only when enabled."""
+    base_desc = {
+        "project_name": "WebApp",
+        "project_goal": "Interactive portal.",
+        "deliverables": ["Web app"],
+        "tools": [{"name": "Python", "category": "language"}],
+        "components": [],
+        "application_tester": {"enabled": True, "idp_origins": ["https://idp.example.test"], "min_data_calls": 2},
+    }
+    manifest_off_mon = build_manifest(base_desc)
+    paths_off = {f["path"] for f in manifest_off_mon["output_files"]}
+    assert "application-tester.agent.md" in paths_off
+    assert "references/application-tester-contracts.reference.md" in paths_off
+    assert manifest_off_mon["auto_resolved_placeholders"]["APP_TESTER_MONITOR_SECTION"] == ""
+    assert manifest_off_mon["auto_resolved_placeholders"]["APP_TESTER_MIN_DATA_CALLS"] == "2"
+
+    base_desc["application_tester"]["monitor_mode"] = {
+        "enabled": True,
+        "interval_s": 30,
+        "target_path_id": "/health",
+        "clearance_id": "MON-2026-W52-001",
+    }
+    manifest_on_mon = build_manifest(base_desc)
+    mon_section = manifest_on_mon["auto_resolved_placeholders"]["APP_TESTER_MONITOR_SECTION"]
+    assert "Post-Deploy Monitor Mode (`--mode monitor`, G10)" in mon_section
+    assert "MON-2026-W52-001" in mon_section
+    assert "`30s`" in mon_section
