@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agentteams v1.7.9 — Editor, Provider &amp; GitHub Setup Guide</title>
+<style>
+  @page { size: letter; margin: 0.34in 0.38in; }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-size: 8.5pt; line-height: 1.32; color: #161b22; background: #ffffff;
+  }
+  .page { width: 100%; page-break-after: always; break-after: page; }
+  .page:last-child { page-break-after: auto; break-after: auto; }
+  .banner {
+    display: flex; justify-content: space-between; align-items: flex-start;
+    border-bottom: 2px solid #0f172a; padding-bottom: 5pt; margin-bottom: 7pt;
+  }
+  .banner h1 { margin: 0 0 1.5pt; font-size: 13.5pt; color: #0f172a; letter-spacing: -0.01em; }
+  .banner .sub { margin: 0; font-size: 8pt; color: #475569; }
+  .pill {
+    display: inline-block; padding: 2pt 6pt; border-radius: 999px;
+    background: #0f172a; color: #f8fafc; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 7.2pt; font-weight: 600; white-space: nowrap;
+  }
+  h2 {
+    margin: 7pt 0 3.5pt; font-size: 9.8pt; color: #0f172a;
+    border-left: 3px solid #2563eb; padding-left: 5.5pt;
+  }
+  h3 { margin: 5pt 0 2pt; font-size: 8.6pt; color: #1e293b; }
+  p { margin: 0 0 4pt; }
+  ul, ol { margin: 2pt 0 5pt; padding-left: 14pt; }
+  li { margin-bottom: 2pt; }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 7.6pt; background: #f1f5f9; padding: 0.5pt 2.5pt; border-radius: 3pt; color: #0f172a;
+  }
+  pre {
+    margin: 3.5pt 0 5pt; padding: 5pt 7pt; border-radius: 4pt;
+    background: #0f172a; color: #e2e8f0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 7.3pt; line-height: 1.3; white-space: pre-wrap; word-break: break-word;
+  }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 7pt; margin-bottom: 5pt; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6pt; margin-bottom: 5pt; }
+  .card {
+    border: 1px solid #cbd5e1; border-radius: 5pt; padding: 5pt 6.5pt; background: #f8fafc;
+  }
+  .card strong.title { display: block; font-size: 8.5pt; color: #0f172a; margin-bottom: 2pt; }
+  .callout {
+    border: 1px solid #93c5fd; border-left: 3.5px solid #2563eb;
+    background: #eff6ff; border-radius: 5pt; padding: 5pt 7pt; margin: 5pt 0;
+  }
+  .stop-box {
+    border: 1px solid #fca5a5; border-left: 3.5px solid #dc2626;
+    background: #fef2f2; border-radius: 5pt; padding: 5pt 7pt; margin: 5pt 0;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 7.7pt; margin: 3pt 0 5pt; }
+  th, td { border: 1px solid #cbd5e1; padding: 2.8pt 4.5pt; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; color: #0f172a; font-weight: 600; }
+  .url { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 7.1pt; color: #1d4ed8; }
+  .foot {
+    margin-top: 6pt; padding-top: 3.5pt; border-top: 1px solid #e2e8f0;
+    display: flex; justify-content: space-between; font-size: 7.2pt; color: #64748b;
+  }
+</style>
+</head>
+<body>
+
+<section class="page">
+  <div class="banner">
+    <div>
+      <h1>Editor, Provider &amp; GitHub Setup Guide</h1>
+      <p class="sub">Prerequisites &amp; IDE preparation for governed <code>agentteams</code> workflows (VS Code · Positron · Android Studio · Antigravity)</p>
+    </div>
+    <span class="pill">agentteams v1.7.9 · Page 1/2</span>
+  </div>
+
+  <div class="callout">
+    <strong>Zero-Guesswork Setup:</strong> Install one editor, Python 3.11+, Git, GitHub CLI (<code>gh</code>), and your preferred AI coding assistant below. Or attach this 2-page PDF to any AI chat and follow <strong>Page 2 (Drop-In Assistant Brief)</strong> to verify each prerequisite step by step.
+  </div>
+
+  <h2>1. Choose Your Editor / IDE</h2>
+  <div class="grid-3">
+    <div class="card">
+      <strong class="title">Visual Studio Code</strong>
+      <p>Native <code>.github/agents/</code> (<code>copilot-vscode</code>), <code>.claude/agents/</code>, <code>.vscode/mcp.json</code>, and generated <code>.vscode/tasks.json</code>.</p>
+      <p><strong>macOS tip:</strong> Run Command Palette &rarr; <code>Shell Command: Install 'code' command in PATH</code>.</p>
+      <span class="url">code.visualstudio.com/download</span>
+    </div>
+    <div class="card">
+      <strong class="title">Posit Positron (2026.12.0+)</strong>
+      <p>Code OSS data-science IDE for Python &amp; R. Runs VS Code extensions and uses <code>agentteams --ide positron --project . --team-id &lt;slug&gt;</code>.</p>
+      <p><strong>MCP contract:</strong> Copy inert <code>.positron/mcp.agentteams.example.json</code> into repo-local <code>.vscode/mcp.json</code> (<code>trust</code>/<code>includeTools</code> omitted per Code OSS schema; restrict tools in Positron's picker and keep auto-approve off).</p>
+      <span class="url">positron.posit.co/download.html</span>
+    </div>
+    <div class="card">
+      <strong class="title">Android Studio (2026.2.3+)</strong>
+      <p>JetBrains IDE for Android/Kotlin. Pair <code>--framework claude</code> with the official <strong>Claude Code [Beta]</strong> plugin (ID <code>27310</code>) or use integrated Terminal (WSL on Windows).</p>
+      <p><strong>Overlay:</strong> Run <code>agentteams --ide android-studio --project . --team-id &lt;slug&gt;</code> for IDE-global <code>mcp.json</code> (<code>trust: false</code>, pinned <code>AGENTTEAMS_COORD_TEAM</code>) and <code>.aiexclude</code> examples.</p>
+      <span class="url">developer.android.com/studio</span>
+    </div>
+  </div>
+
+  <h2>2. Core Runtime, Git &amp; Official Download Directory</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:24%;">Tool / Component</th>
+        <th style="width:22%;">Minimum Version</th>
+        <th style="width:32%;">Official Download / Docs URL</th>
+        <th style="width:22%;">Verify Command</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Python</strong></td>
+        <td>3.11 or later</td>
+        <td><span class="url">https://www.python.org/downloads/</span></td>
+        <td><code>python3 --version</code></td>
+      </tr>
+      <tr>
+        <td><strong>Git</strong></td>
+        <td>2.28 or later</td>
+        <td><span class="url">https://git-scm.com/downloads</span></td>
+        <td><code>git --version</code></td>
+      </tr>
+      <tr>
+        <td><strong>GitHub Account &amp; CLI</strong></td>
+        <td>Latest <code>gh</code></td>
+        <td><span class="url">https://github.com/signup</span> · <span class="url">https://cli.github.com/</span></td>
+        <td><code>gh auth status</code></td>
+      </tr>
+      <tr>
+        <td><strong>Google Antigravity</strong></td>
+        <td>Native <code>--framework antigravity</code></td>
+        <td><span class="url">https://antigravity.google/</span></td>
+        <td><code>agy --version</code></td>
+      </tr>
+      <tr>
+        <td><strong>Claude Code</strong></td>
+        <td>CLI / JetBrains <code>27310</code></td>
+        <td><span class="url">https://docs.anthropic.com/en/docs/claude-code</span><br><span class="url">https://plugins.jetbrains.com/plugin/27310-claude-code</span></td>
+        <td><code>claude --version</code></td>
+      </tr>
+      <tr>
+        <td><strong>GitHub Copilot</strong></td>
+        <td>VS Code / Positron ext</td>
+        <td><span class="url">https://code.visualstudio.com/docs/copilot/setup</span></td>
+        <td>Copilot Chat panel</td>
+      </tr>
+      <tr>
+        <td><strong>Codex / Goose / Grok</strong></td>
+        <td>Optional beta adapters</td>
+        <td><span class="url">https://developers.openai.com/codex</span> · <span class="url">https://block.github.io/goose/</span> · <span class="url">https://docs.x.ai/</span></td>
+        <td><code>codex</code> / <code>goose</code></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>3. Quick Verification &amp; Security Hygiene Checklist</h2>
+  <div class="grid-2">
+    <div class="card">
+      <strong class="title">Terminal Readiness Check</strong>
+      <pre>python3 --version    # >= 3.11
+git --version        # >= 2.28
+gh auth status       # authenticated via HTTPS or SSH
+pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.9"
+agentteams --version # 1.7.9</pre>
+    </div>
+    <div class="card">
+      <strong class="title">IDE Safety Reminders (Before Generating Teams)</strong>
+      <ul>
+        <li><strong>Positron:</strong> <code>~/.posit/assistant/settings.json</code> holds no MCP config; use repo-local <code>.vscode/mcp.json</code> and keep tool auto-approve <strong>off</strong>.</li>
+        <li><strong>Android Studio:</strong> <code>.aiexclude</code> governs Gemini in Android Studio only; review <code>build.gradle(.kts)</code> edits before Gradle sync.</li>
+        <li><strong>Credentials:</strong> Never paste API keys or PATs into chat, <code>brief.json</code>, or committed files.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="foot">
+    <span>agentteams v1.7.9 · Editor, Provider &amp; GitHub Setup Guide</span>
+    <span>Next: Page 2 (Drop-In Assistant Brief) · Then: agentteams Startup Guide PDF</span>
+  </div>
+</section>
+
+<section class="page">
+  <div class="banner">
+    <div>
+      <h1>Drop-In Assistant Brief: Guided Environment Setup</h1>
+      <p class="sub">Attach this PDF to any AI assistant to verify and install your editor, Python 3.11+, Git, GitHub CLI, and AI provider</p>
+    </div>
+    <span class="pill">Page 2/2 · Assistant Instructions</span>
+  </div>
+
+  <div class="callout">
+    <strong>How the human uses this page:</strong> Drag-and-drop this PDF into your AI chat along with your operating system (macOS / Linux / Windows) and preferred editor (VS Code, Posit Positron, Android Studio, or Google Antigravity).
+  </div>
+
+  <h2>Instructions for the AI Assistant</h2>
+  <p>Act as a patient, fail-closed setup coach. Guide the operator through verifying and installing prerequisites for <code>agentteams v1.7.9</code> without running unapproved system modifications or requesting raw secrets.</p>
+
+  <ol>
+    <li><strong>Step 1 — Collect Environment Basics (1 question at a time):</strong> Confirm the user's OS, preferred IDE (VS Code, Posit Positron, Android Studio, Google Antigravity, or Terminal-only), and preferred AI coding provider (Claude Code, GitHub Copilot, Antigravity, Codex, Goose, or Grok).</li>
+    <li><strong>Step 2 — Check Installed Runtimes (Read-Only First):</strong> Provide read-only version checks for Python 3.11+, Git 2.28+, and GitHub CLI (<code>gh auth status</code>). If any tool is missing or outdated, link only to the official download URLs listed on Page 1.</li>
+    <li><strong>Step 3 — Configure the Chosen Editor Safely:</strong>
+      <ul>
+        <li><em>VS Code:</em> Confirm workspace trust and (on macOS) <code>code</code> CLI in PATH.</li>
+        <li><em>Posit Positron:</em> Confirm version <code>2026.12.0+</code>; remind the user that MCP lives in repo-local <code>.vscode/mcp.json</code> (never <code>~/.posit/assistant/settings.json</code>) with auto-approve kept off.</li>
+        <li><em>Android Studio:</em> Confirm version <code>2026.2.3+</code>; recommend the official <strong>Claude Code [Beta]</strong> JetBrains plugin (ID <code>27310</code>) or integrated Terminal (WSL on Windows), and note that Android Studio's <code>mcp.json</code> is IDE-global (keep <code>"trust": false</code> and explicit <code>includeTools</code>).</li>
+        <li><em>Google Antigravity:</em> Confirm native <code>.agents/</code> workspace discovery and <code>--framework antigravity</code>.</li>
+      </ul>
+    </li>
+    <li><strong>Step 4 — Install <code>agentteams v1.7.9</code> (Pinned Tag):</strong> Recommend installing inside a virtual environment or user environment from the signed release tag:
+      <pre>pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.9"
+agentteams --version</pre>
+    </li>
+    <li><strong>Step 5 — Hand Off to the Project Startup Guide:</strong> Once <code>agentteams --version</code> prints <code>1.7.9</code> and <code>gh auth status</code> succeeds, instruct the user to open their project folder (e.g., <code>~/projects/my-app</code>) and attach <strong>PDF 2: <code>agentteams</code> Project Startup Guide (<code>v1.7.9</code>)</strong> to generate their governed AI agent team.</li>
+  </ol>
+
+  <div class="stop-box">
+    <strong>Mandatory Human Approval STOP Checkpoints:</strong>
+    <ul>
+      <li><strong>STOP A (Package / System Installs):</strong> Never run global installers, <code>brew</code>/<code>apt</code>/<code>winget</code> commands, or shell profile edits without showing the exact command and waiting for explicit approval.</li>
+      <li><strong>STOP B (Authentication &amp; Keys):</strong> Never ask the user to paste tokens, SSH keys, or passwords into chat. Always direct the user to run <code>gh auth login</code> or provider sign-in directly in their own terminal/browser.</li>
+      <li><strong>STOP C (IDE-Global Files):</strong> Never write directly to <code>~/</code>, <code>&lt;AndroidStudioConfigDir&gt;/mcp.json</code>, or host-global IDE settings; generate inert examples with <code>agentteams --ide &lt;target&gt;</code> instead.</li>
+    </ul>
+  </div>
+
+  <h2>Copy-Ready Message for the User to Paste Alongside This PDF</h2>
+  <pre>Please follow Page 2 of the attached agentteams Editor Setup Guide PDF.
+- My OS: [macOS / Linux / Windows (WSL)]
+- My preferred editor: [VS Code / Posit Positron / Android Studio / Google Antigravity / Terminal]
+- My AI coding tool: [Claude Code / GitHub Copilot / Antigravity / Codex / Goose / Grok]
+Check what I already have installed one step at a time, give me official download links for anything missing, and stop for my approval before running any install commands.</pre>
+
+  <div class="foot">
+    <span>agentteams v1.7.9 · Drop-In Assistant Brief</span>
+    <span>Constitutional Core C-1..C-5 · Zero Secrets · Official URLs Only</span>
+  </div>
+</section>
+
+</body>
+</html>

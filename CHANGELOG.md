@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Obsidian Signal Explorer Hierarchy, Workflows & Getting Started)
+
+- **Obsidian Signal Explorer (`docs_src/landing/index.html`, `docs_src/landing/runtime.mjs`, `docs_src/landing/controller.mjs`, `docs_src/landing/workflow-graph-demo.html`, `docs_src/landing/workflow-graph-preview.png`, `docs_src/landing/guides/`, `agentteams/comm_graph/comm_graph_template.html`):**
+  - Added `#sec-bus-hierarchy`: Graph A single-hop `@repo-liaison` & directive protocol and Graph B multi-tier sub-manager scaling with 9-role node parity, directional arrowheads, 6-stage flow stepper, 9 prototypical `88×30` role mini-graphs inside `HIERARCHY ROLES & AUTHORITY CONTROLS` plus expanded `340×76` inspector wiring motifs, and live zero-shift bidirectional hover/focus/click highlighting.
+  - Added `#sec-bus-workflows`: live interactive `agentteams.comm_graph` embed (2 synthetic sessions) isolated in `<iframe sandbox="allow-scripts">` (no `allow-same-origin`), `92vw × 88vh` overlay preview, and synthetic `workflow-graph-preview.png`.
+  - Added top-level `Getting Started` (`#/start`) tab with VS Code, Posit Positron, Android Studio, Google Antigravity, and CLI setup picker plus 2-page US Letter PDF/HTML guides (`agentteams-startup-guide.pdf`, `agentteams-editor-setup-guide.pdf`).
+
+### Fixed (`agentteams/explorer_sync.py`)
+
+- **Recursive landing asset exposure scan (`agentteams/explorer_sync.py`):** switched `check_explorer_feature_sync()` from `iterdir()` to `rglob("*")` (skipping symlinks and non-files) so nested `docs_src/landing/**` guides and assets are included in public-exposure scans.
+
 ## [1.7.9] - 2026-12-23
 
 ### Added (Opt-In Playwright Application Tester / Debugger Agent Template — M4)

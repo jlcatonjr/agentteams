@@ -35,6 +35,21 @@ import {
   BUS_DOCK_SHORT,
   BUS_SCENARIOS,
   renderBusExplorerSvg,
+  HIERARCHY_NODES,
+  HIERARCHY_NODE_ORDER,
+  HIERARCHY_DOCK_SHORT,
+  HIERARCHY_SCENARIOS,
+  HIERARCHY_FLOW_STAGES,
+  HIERARCHY_AUTHORITY_AXES,
+  renderHierarchyMiniGraphSvg,
+  renderHierarchyMotifSvg,
+  renderHierarchyConceptSvg,
+  renderHierarchyScalingSvg,
+  START_STARTER_PROMPT,
+  START_IDES,
+  START_PROVIDERS,
+  START_DOWNLOAD_GROUPS,
+  renderStartSetupPlan,
 } from "./runtime.mjs";
 
 export function mountLanding({ defaultTheme = "dark" } = {}) {
@@ -61,6 +76,8 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
       redrawTopology();
       redrawWasmExplorer();
       redrawBusExplorer();
+      redrawHierarchyExplorer();
+      syncWfThemes();
     });
   }
 
@@ -76,9 +93,9 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     timer: null,
   };
 
-  // 9-View Routing
-  const VIEWS = ["overview", "topology", "wasm", "labs", "ci", "bus", "governance", "api", "docs"];
-  function showView(v, pushHash = true) {
+  // 10-View Routing
+  const VIEWS = ["overview", "start", "topology", "wasm", "labs", "ci", "bus", "governance", "api", "docs"];
+  function showView(v, pushHash = true, { subHash = "" } = {}) {
     if (!VIEWS.includes(v)) v = "overview";
     VIEWS.forEach((id) => {
       const el = $(`#view-${id}`);
@@ -89,16 +106,31 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
       else b.removeAttribute("aria-current");
     });
     if (v !== "overview" && v !== "topology") stopPlay();
+    if (v !== "bus") stopHierarchyPlay();
     if (v === "overview" || v === "topology") redrawTopology();
+    if (v === "start") renderStartView();
     if (v === "wasm") redrawWasmExplorer();
     if (v === "labs") {
       renderFenceLab();
       renderInteropLab();
     }
     if (v === "ci") renderCiView();
-    if (v === "bus") redrawBusExplorer();
+    if (v === "bus") {
+      redrawBusExplorer();
+      redrawHierarchyExplorer();
+    }
     if (pushHash) {
-      const nextHash = `#/${v}${v === "topology" ? "/" + sim.topoId : v === "wasm" ? "/" + wasmState.selectedId : v === "bus" ? "/" + busState.selectedId : ""}`;
+      const isBusSubsection =
+        v === "bus" &&
+        (subHash ||
+          location.hash === "#/bus/hierarchy" ||
+          location.hash === "#/bus/hierarchy/scaling" ||
+          location.hash === "#/bus/workflows");
+      const nextHash = subHash
+        ? subHash
+        : isBusSubsection
+          ? location.hash
+          : `#/${v}${v === "topology" ? "/" + sim.topoId : v === "wasm" ? "/" + wasmState.selectedId : v === "bus" ? "/" + busState.selectedId : ""}`;
       if (location.hash !== nextHash) history.pushState(null, "", nextHash);
     }
     const h = $(`#view-${v} h1, #view-${v} h2`);
@@ -468,7 +500,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
 
   let suppressTipUntil = 0;
 
-  function showNodeTooltip(anchorEl, node, catalog = WASM_NODES) {
+  function showNodeTooltip(anchorEl, node, catalog = WASM_NODES, { preferAbove = false } = {}) {
     if (Date.now() < suppressTipUntil) return;
     const tipEl = $("#gloss-tip");
     if (!tipEl || !node) return;
@@ -477,8 +509,13 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     tipEl.hidden = false;
     anchorEl.setAttribute("aria-describedby", "gloss-tip");
     const r = anchorEl.getBoundingClientRect();
+    const topbarH = ($(".topbar")?.getBoundingClientRect().height || 52) + 6;
+    const tipH = tipEl.offsetHeight;
+    const placeAbove = preferAbove
+      ? r.top - tipH - 8 >= topbarH
+      : r.bottom + 8 + tipH > window.innerHeight && r.top - tipH - 8 >= topbarH;
     tipEl.style.left = Math.min(window.innerWidth - 344, Math.max(12, r.left)) + "px";
-    tipEl.style.top = (r.bottom + 8 + 145 > window.innerHeight ? Math.max(12, r.top - tipEl.offsetHeight - 8) : r.bottom + 8) + "px";
+    tipEl.style.top = (placeAbove ? Math.max(topbarH, r.top - tipH - 8) : r.bottom + 8) + "px";
   }
 
   function hideNodeTooltip(anchorEl) {
@@ -787,6 +824,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
   }
 
   const baseCmdItems = [
+    { label: "Getting Started · Drop-In PDFs & IDE Setup (VS Code, Positron, Android Studio)", tag: "start", run: () => showView("start") },
     ...TOPOLOGY_ORDER.map((id) => ({
       label: `Topology: ${TOPOLOGIES[id].label}`,
       tag: "topology",
@@ -808,6 +846,32 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     { label: "Feature Lab: Multi-Framework CAI Interop Matrix", tag: "interop", run: () => showView("labs") },
     { label: "Local CI & Cloud Cost Minimization (Option A, Main-Only CI, Auto-Merge)", tag: "local-ci", run: () => showView("ci") },
     { label: "Provider-Agnostic Message Bus (enc_version=3, R1–R4, D1–D3C)", tag: "bus", run: () => showView("bus") },
+    {
+      label: "Message Bus · Hierarchical Management & @repo-liaison",
+      tag: "hierarchy",
+      run: () => {
+        hierState.graphMode = "concept";
+        showView("bus", true, { subHash: "#/bus/hierarchy" });
+        $("#sec-bus-hierarchy")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      },
+    },
+    {
+      label: "Message Bus · Multi-Tier Sub-Manager Scaling Graph",
+      tag: "scaling",
+      run: () => {
+        hierState.graphMode = "scaling";
+        showView("bus", true, { subHash: "#/bus/hierarchy/scaling" });
+        $("#sec-bus-hierarchy")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      },
+    },
+    {
+      label: "Message Bus · Workflow Communications Graphs (comm_graph)",
+      tag: "workflows",
+      run: () => {
+        showView("bus", true, { subHash: "#/bus/workflows" });
+        $("#sec-bus-workflows")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      },
+    },
     ...BUS_NODE_ORDER.map((id) => ({
       label: `Message Bus: ${BUS_NODES[id].label}`,
       tag: "bus",
@@ -1331,16 +1395,729 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
         b.classList.toggle("primary", on);
       });
       redrawBusExplorer();
+      redrawHierarchyExplorer();
     });
+  });
+
+  // =========================================================================
+  // TRACK A: HIERARCHICAL TEAM MANAGEMENT EXPLORER (#sec-bus-hierarchy)
+  // =========================================================================
+  const hierState = {
+    graphMode: "concept",
+    selectedId: "root_mgr",
+    hoveredId: null,
+    scenarioId: "liaison_spec",
+    flowStageIdx: null,
+    flowTimer: null,
+  };
+
+  function stopHierarchyPlay() {
+    if (hierState.flowTimer) {
+      clearInterval(hierState.flowTimer);
+      hierState.flowTimer = null;
+    }
+    const playBtn = $("#h-flow-play");
+    if (playBtn) {
+      playBtn.setAttribute("aria-pressed", "false");
+      playBtn.textContent = "Play";
+    }
+  }
+
+  function stepHierarchyFlow() {
+    if (hierState.flowStageIdx === null) hierState.flowStageIdx = 0;
+    else hierState.flowStageIdx = (hierState.flowStageIdx + 1) % HIERARCHY_FLOW_STAGES.length;
+    const st = HIERARCHY_FLOW_STAGES[hierState.flowStageIdx];
+    if (st && st.nodes.length) hierState.selectedId = st.nodes[0];
+    if (hierState.flowStageIdx >= 3 && hierState.graphMode === "concept") {
+      hierState.graphMode = "scaling";
+    }
+    redrawHierarchyExplorer();
+  }
+
+  function toggleHierarchyPlay() {
+    if (hierState.flowTimer) {
+      stopHierarchyPlay();
+      return;
+    }
+    const playBtn = $("#h-flow-play");
+    if (playBtn) {
+      playBtn.setAttribute("aria-pressed", "true");
+      playBtn.textContent = "Pause";
+    }
+    if (hierState.flowStageIdx === null) {
+      hierState.flowStageIdx = 0;
+      redrawHierarchyExplorer();
+    }
+    hierState.flowTimer = setInterval(stepHierarchyFlow, 1600);
+  }
+
+  $("#h-flow-step")?.addEventListener("click", () => {
+    stopHierarchyPlay();
+    stepHierarchyFlow();
+  });
+  $("#h-flow-play")?.addEventListener("click", toggleHierarchyPlay);
+  $("#h-flow-reset")?.addEventListener("click", () => {
+    stopHierarchyPlay();
+    hierState.flowStageIdx = null;
+    hierState.selectedId = "root_mgr";
+    redrawHierarchyExplorer();
+  });
+
+  function renderHierarchyFlowBar() {
+    const box = $("#h-flow-stages");
+    if (box) {
+      box.innerHTML = HIERARCHY_FLOW_STAGES.map((st) => {
+        const active = hierState.flowStageIdx === st.idx;
+        return `<button type="button" class="h-stage-btn" data-h-stage="${st.idx}" aria-pressed="${active}" title="Stage ${esc(st.num)}: ${esc(st.title)}">
+          <span class="h-stage-num" aria-hidden="true">${esc(st.num)}</span>
+          <span class="h-stage-label">${esc(st.short)}</span>
+        </button>`;
+      }).join("");
+      box.querySelectorAll("[data-h-stage]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          stopHierarchyPlay();
+          const idx = Number(btn.dataset.hStage);
+          hierState.flowStageIdx = idx;
+          const st = HIERARCHY_FLOW_STAGES[idx];
+          if (st && st.nodes.length) hierState.selectedId = st.nodes[0];
+          redrawHierarchyExplorer();
+        });
+      });
+    }
+    const out = $("#h-flow-status");
+    if (out) {
+      if (hierState.flowStageIdx === null) {
+        out.className = "proof-out";
+        out.innerHTML =
+          `<strong>All 6 stages shown</strong> — Click <em>Step</em>, <em>Play</em>, or any numbered stage pill (1–6) to trace the hierarchical cascade on the SVG.`;
+      } else {
+        const st = HIERARCHY_FLOW_STAGES[hierState.flowStageIdx];
+        out.className = "proof-out " + (st.cls || "ok");
+        out.innerHTML = `<strong>Stage ${esc(st.num)} / 6: ${esc(st.title)}</strong> (${esc(st.graphHint)}) — ${esc(st.detail)}`;
+      }
+    }
+  }
+
+  function hierPalette() {
+    const cs = getComputedStyle(document.documentElement);
+    return {
+      border: cs.getPropertyValue("--border-strong").trim() || "rgba(255,255,255,0.22)",
+      text: cs.getPropertyValue("--text").trim() || "#fafafa",
+      muted: cs.getPropertyValue("--muted").trim() || "#94949f",
+      accent: cs.getPropertyValue("--accent").trim() || "#f59e0b",
+      ok: cs.getPropertyValue("--ok").trim() || "#34d399",
+      warn: cs.getPropertyValue("--warn").trim() || "#fbbf24",
+      err: cs.getPropertyValue("--err").trim() || "#fb7185",
+    };
+  }
+
+  function syncHierarchyHighlight() {
+    const hoveredId = hierState.hoveredId;
+    const activeId = hoveredId || hierState.selectedId;
+    const activeNode = HIERARCHY_NODES[activeId] || HIERARCHY_NODES.root_mgr;
+    const relSet = new Set(activeNode.relates || []);
+
+    if ($("#h-trail")) {
+      if (hoveredId && HIERARCHY_NODES[hoveredId]) {
+        $("#h-trail").textContent = `PREVIEWING // ${HIERARCHY_NODES[hoveredId].label.toUpperCase()}`;
+      } else {
+        const st =
+          typeof hierState.flowStageIdx === "number"
+            ? HIERARCHY_FLOW_STAGES[hierState.flowStageIdx]
+            : null;
+        const sel = HIERARCHY_NODES[hierState.selectedId] || HIERARCHY_NODES.root_mgr;
+        $("#h-trail").textContent = st
+          ? `STAGE ${st.num}/6 // ${st.short.toUpperCase()}`
+          : `YOU ARE HERE // ${sel.label.toUpperCase()}`;
+      }
+    }
+
+    if (hierPillStrip) {
+      hierPillStrip.querySelectorAll("[data-h-pill]").forEach((b) => {
+        const id = b.dataset.hPill;
+        const isSelected = id === hierState.selectedId;
+        const isHovered = id === hoveredId;
+        const isRel = id !== activeId && relSet.has(id);
+        b.setAttribute("aria-pressed", String(isSelected));
+        b.dataset.hovered = String(isHovered);
+        b.dataset.rel = String(isRel);
+      });
+    }
+
+    const svg = $("#h-svg-slot svg");
+    if (!svg) return;
+    const { border, text, muted, accent, ok, warn, err } = hierPalette();
+    const prefix = svg.dataset.markerPrefix || "ha";
+    const flowStage =
+      typeof hierState.flowStageIdx === "number" && HIERARCHY_FLOW_STAGES[hierState.flowStageIdx]
+        ? HIERARCHY_FLOW_STAGES[hierState.flowStageIdx]
+        : null;
+    const scenario = hierState.scenarioId ? HIERARCHY_SCENARIOS[hierState.scenarioId] : null;
+    const activeTone = flowStage ? flowStage.cls : scenario ? scenario.cls : "";
+    const toneKey = activeTone === "err" ? "err" : activeTone === "warn" ? "warn" : activeTone === "ok" ? "ok" : "accent";
+    const toneColor = toneKey === "err" ? err : toneKey === "warn" ? warn : toneKey === "ok" ? ok : accent;
+    const scenSet = flowStage ? new Set(flowStage.nodes) : new Set(scenario ? scenario.activeNodes : []);
+    const flowEdges = flowStage ? new Set(flowStage.edges) : null;
+
+    svg.querySelectorAll(".hier-node[data-hier-node]").forEach((g) => {
+      const id = g.dataset.hierNode;
+      const rect = g.querySelector("rect");
+      const dot = g.querySelector("[data-node-dot]");
+      if (hoveredId) {
+        const isHot = id === hoveredId;
+        const isRel = relSet.has(id);
+        const isSel = id === hierState.selectedId;
+        const stroke = isHot ? accent : isRel ? accent : isSel ? text : border;
+        const sw = isHot ? 2.5 : isRel ? 1.85 : 1.1;
+        g.setAttribute("opacity", isHot || isRel || isSel ? "1" : "0.3");
+        if (rect) {
+          rect.setAttribute("stroke", stroke);
+          rect.setAttribute("stroke-width", String(sw));
+        }
+        if (dot) {
+          dot.setAttribute("fill", accent);
+          dot.setAttribute("opacity", isHot || isRel ? "1" : "0");
+        }
+      } else {
+        const isSel = id === hierState.selectedId;
+        const inHighlight = scenSet.has(id);
+        const isRel = id === activeId || relSet.has(id);
+        const isLeaf = rect && Number(rect.getAttribute("height")) <= 45 && id === "leaf_sovereign";
+        const stroke = inHighlight ? toneColor : isSel || isRel ? accent : border;
+        const sw = isLeaf ? (inHighlight || isSel || isRel ? 1.7 : 1) : isSel || (flowStage && inHighlight) ? 2.3 : inHighlight || isRel ? 1.8 : 1.1;
+        const op = flowStage ? (inHighlight ? "1" : "0.42") : !isRel && !inHighlight ? "0.48" : "1";
+        g.setAttribute("opacity", op);
+        if (rect) {
+          rect.setAttribute("stroke", stroke);
+          rect.setAttribute("stroke-width", String(sw));
+        }
+        if (dot) {
+          dot.setAttribute("fill", inHighlight ? toneColor : accent);
+          dot.setAttribute("opacity", isSel || inHighlight ? "1" : "0");
+        }
+      }
+    });
+
+    svg.querySelectorAll("[data-hier-edge]").forEach((p) => {
+      const eid = p.dataset.hierEdge;
+      const a = p.dataset.edgeA;
+      const b = p.dataset.edgeB;
+      const noArrow = p.dataset.edgeNoarrow === "true";
+      let isActive;
+      let stroke;
+      let mKey;
+      let op;
+      if (hoveredId) {
+        isActive = a === hoveredId || b === hoveredId;
+        stroke = isActive ? accent : border;
+        mKey = isActive ? "accent" : "def";
+        op = isActive ? "1" : "0.18";
+      } else {
+        isActive = flowEdges
+          ? flowEdges.has(eid) ||
+            (eid === "roster_to_beta" && flowEdges.has("roster_to_sub")) ||
+            (eid === "beta_to_leaf" && flowEdges.has("sub_to_leaf"))
+          : a === activeId || b === activeId || (scenSet.size > 0 && scenSet.has(a) && scenSet.has(b));
+        stroke = isActive ? toneColor : border;
+        mKey = isActive ? toneKey : "def";
+        op = flowEdges ? (isActive ? "1" : "0.25") : !isActive ? "0.34" : "0.94";
+      }
+      p.setAttribute("stroke", stroke);
+      p.setAttribute("stroke-width", isActive ? "2.15" : "1.3");
+      p.setAttribute("opacity", op);
+      if (!noArrow) p.setAttribute("marker-end", `url(#${prefix}-arr-${mKey})`);
+    });
+
+    svg.querySelectorAll("[data-edge-pill]").forEach((g) => {
+      const eid = g.dataset.edgePill;
+      const a = g.dataset.edgeA;
+      const b = g.dataset.edgeB;
+      const pillRect = g.querySelector("rect");
+      const pillText = g.querySelector("text");
+      let isActive;
+      let stroke;
+      let op;
+      if (hoveredId) {
+        isActive =
+          a === hoveredId ||
+          b === hoveredId ||
+          (prefix === "ha" &&
+            hoveredId === "sub_mgr_beta" &&
+            (eid === "roster_to_sub" || eid === "sub_to_leaf"));
+        stroke = isActive ? accent : border;
+        op = isActive ? "1" : "0.2";
+      } else {
+        isActive = flowEdges
+          ? flowEdges.has(eid)
+          : a === activeId || b === activeId || (scenSet.size > 0 && scenSet.has(a) && scenSet.has(b));
+        stroke = isActive ? toneColor : border;
+        op = flowEdges ? (isActive ? "1" : "0.25") : !isActive ? "0.34" : "0.94";
+      }
+      g.setAttribute("opacity", op);
+      if (pillRect) {
+        pillRect.setAttribute("stroke", stroke);
+        pillRect.setAttribute("stroke-width", isActive ? "0.9" : "0.55");
+      }
+      if (pillText) {
+        pillText.setAttribute("fill", isActive ? text : muted);
+        pillText.setAttribute("font-weight", isActive ? "600" : "500");
+      }
+    });
+  }
+
+  const hierPillStrip = $("#h-pill-strip");
+  if (hierPillStrip) {
+    HIERARCHY_NODE_ORDER.forEach((id) => {
+      const n = HIERARCHY_NODES[id];
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "dock-btn h-dock-card";
+      b.dataset.hPill = id;
+      b.dataset.hovered = "false";
+      b.dataset.rel = "false";
+      b.title = n.label;
+      b.innerHTML = `${renderHierarchyMiniGraphSvg(id)}<span class="h-card-meta"><span class="rel-dot" aria-hidden="true"></span><span class="h-card-label">${esc(HIERARCHY_DOCK_SHORT[id] || n.label)}</span></span>`;
+      b.addEventListener("click", () => {
+        suppressTipUntil = Date.now() + 250;
+        hierState.hoveredId = null;
+        hideNodeTooltip(b);
+        hierState.selectedId = id;
+        redrawHierarchyExplorer();
+      });
+      b.addEventListener("mouseenter", () => {
+        hierState.hoveredId = id;
+        syncHierarchyHighlight();
+        showNodeTooltip(b, HIERARCHY_NODES[id], HIERARCHY_NODES, { preferAbove: true });
+      });
+      b.addEventListener("focus", () => {
+        if (b.matches(":focus-visible")) {
+          hierState.hoveredId = id;
+          syncHierarchyHighlight();
+          showNodeTooltip(b, HIERARCHY_NODES[id], HIERARCHY_NODES, { preferAbove: true });
+        }
+      });
+      b.addEventListener("mouseleave", () => {
+        hierState.hoveredId = null;
+        syncHierarchyHighlight();
+        hideNodeTooltip(b);
+      });
+      b.addEventListener("blur", () => {
+        hierState.hoveredId = null;
+        syncHierarchyHighlight();
+        hideNodeTooltip(b);
+      });
+      hierPillStrip.appendChild(b);
+    });
+  }
+
+  $$("[data-h-graph]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      hierState.graphMode = btn.dataset.hGraph === "scaling" ? "scaling" : "concept";
+      redrawHierarchyExplorer();
+    });
+  });
+
+  function renderHierarchyScenarios() {
+    const box = $("#h-scenarios");
+    if (!box) return;
+    box.innerHTML = Object.values(HIERARCHY_SCENARIOS)
+      .map(
+        (sc) =>
+          `<button type="button" class="btn sm${sc.id === hierState.scenarioId ? " primary" : ""}" data-h-scen="${esc(sc.id)}" aria-pressed="${sc.id === hierState.scenarioId}">${esc(sc.label)}</button>`
+      )
+      .join("");
+    box.querySelectorAll("[data-h-scen]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        stopHierarchyPlay();
+        hierState.flowStageIdx = null;
+        hierState.scenarioId = btn.dataset.hScen;
+        const sc = HIERARCHY_SCENARIOS[hierState.scenarioId];
+        if (sc?.preferredGraph) hierState.graphMode = sc.preferredGraph;
+        if (sc && sc.activeNodes.length) hierState.selectedId = sc.activeNodes[0];
+        redrawHierarchyExplorer();
+      });
+    });
+    const sc = HIERARCHY_SCENARIOS[hierState.scenarioId];
+    const out = $("#h-scenario-out");
+    if (out && sc) {
+      out.className = "proof-out " + sc.cls;
+      out.innerHTML = `<strong>${esc(sc.verdict)}</strong> — ${esc(sc.summary)}<span class="log-py">CLI: ${esc(sc.cli)}</span>`;
+    }
+  }
+
+  function redrawHierarchyExplorer() {
+    renderHierarchyScenarios();
+    renderHierarchyFlowBar();
+    $$("[data-h-graph]").forEach((b) => {
+      const on = b.dataset.hGraph === hierState.graphMode;
+      b.setAttribute("aria-pressed", String(on));
+      b.classList.toggle("primary", on);
+    });
+    const slot = $("#h-svg-slot");
+    const sel = HIERARCHY_NODES[hierState.selectedId] || HIERARCHY_NODES.root_mgr;
+    const prevSvgFocus = document.activeElement?.closest?.("#h-svg-slot [data-hier-node]")?.dataset.hierNode || null;
+    if (slot) {
+      slot.innerHTML =
+        hierState.graphMode === "scaling"
+          ? renderHierarchyScalingSvg(hierState.selectedId, hierState.hoveredId, hierState.scenarioId, hierState.flowStageIdx)
+          : renderHierarchyConceptSvg(hierState.selectedId, hierState.hoveredId, hierState.scenarioId, hierState.flowStageIdx);
+      slot.querySelectorAll(".hier-node").forEach((g) => {
+        const nid = g.dataset.hierNode;
+        const node = HIERARCHY_NODES[nid];
+        if (!node) return;
+        const select = () => {
+          suppressTipUntil = Date.now() + 250;
+          hierState.selectedId = nid;
+          hierState.hoveredId = null;
+          hideNodeTooltip(g);
+          redrawHierarchyExplorer();
+        };
+        g.addEventListener("click", select);
+        g.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            select();
+          }
+        });
+        g.addEventListener("mouseenter", () => {
+          hierState.hoveredId = nid;
+          syncHierarchyHighlight();
+          showNodeTooltip(g, node, HIERARCHY_NODES);
+        });
+        g.addEventListener("focus", () => {
+          if (g.matches(":focus-visible")) {
+            hierState.hoveredId = nid;
+            syncHierarchyHighlight();
+            showNodeTooltip(g, node, HIERARCHY_NODES);
+          }
+        });
+        g.addEventListener("mouseleave", () => {
+          hierState.hoveredId = null;
+          syncHierarchyHighlight();
+          hideNodeTooltip(g);
+        });
+        g.addEventListener("blur", () => {
+          hierState.hoveredId = null;
+          syncHierarchyHighlight();
+          hideNodeTooltip(g);
+        });
+      });
+      if (prevSvgFocus) {
+        const restored = slot.querySelector(`.hier-node[data-hier-node="${prevSvgFocus}"]`);
+        if (restored) restored.focus({ preventScroll: true });
+      }
+    }
+    syncHierarchyHighlight();
+    const insp = $("#h-inspector");
+    if (insp && sel) {
+      const depthText = sel.depths[busState.depth] || sel.depths.overview;
+      insp.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.4rem;">
+          <span class="meta-tag">${esc(sel.category)} // ${esc(sel.tag)}</span>
+          <span class="meta-tag">DEPTH: ${esc(busState.depth.toUpperCase())}</span>
+        </div>
+        <h3 style="margin:0 0 0.5rem;font-size:1.15rem;">${esc(sel.label)}</h3>
+        <div class="h-motif-wrap">${renderHierarchyMotifSvg(sel.id)}</div>
+        <p style="margin:0 0 0.85rem;color:var(--text-2);font-size:0.92rem;">${esc(depthText)}</p>
+        <div style="margin-bottom:0.85rem;">
+          <span class="meta-label" style="margin-bottom:0.35rem;">RELATED CONTROLS (HIGHLIGHTED IN DOCK ABOVE)</span>
+          <div style="display:flex;gap:0.35rem;flex-wrap:wrap;">
+            ${sel.relates
+              .map((rid) => {
+                const rn = HIERARCHY_NODES[rid];
+                return rn ? `<code>${esc(HIERARCHY_DOCK_SHORT[rid] || rn.label)}</code>` : "";
+              })
+              .join("")}
+          </div>
+        </div>
+        <div>
+          <span class="meta-tag" style="display:block;margin-bottom:0.35rem;">Open in this app</span>
+          <div class="action-group-app">
+            <button type="button" class="btn sm primary" id="h-jump-api">▶ Search API: ${esc(sel.apiQuery)}</button>
+            <button type="button" class="btn sm primary" id="h-jump-gov">▶ Test in Governance Sandbox</button>
+          </div>
+        </div>
+        <div class="action-group-docs">
+          <span class="docs-label">Read doc page</span>
+          <a class="doc-link" href="${esc(sel.docHref)}">Coordination Guide ↗</a>
+        </div>
+      `;
+      $("#h-jump-api")?.addEventListener("click", () => jumpToApiQuery(sel.apiQuery));
+      $("#h-jump-gov")?.addEventListener("click", () => showView("governance"));
+    }
+    const tbl = $("#h-compare-table");
+    if (tbl && !tbl.dataset.built) {
+      tbl.dataset.built = "1";
+      tbl.innerHTML = `<div class="table-scroll" style="margin-bottom:0.9rem;">
+        <table class="series-table">
+          <thead>
+            <tr>
+              <th style="text-align:left;">Authority Axis (Non-Conflatable)</th>
+              <th style="text-align:left;">On-Disk Artifact / Module</th>
+              <th style="text-align:left;">Binding Invariant</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${HIERARCHY_AUTHORITY_AXES.map(
+              (a) => `<tr>
+                <td style="text-align:left;"><strong>${esc(a.axis)}</strong></td>
+                <td style="text-align:left;"><code>${esc(a.artifact)}</code></td>
+                <td style="text-align:left;">${esc(a.invariant)}</td>
+              </tr>`
+            ).join("")}
+          </tbody>
+        </table>
+      </div>
+      <div class="table-scroll">
+        <table class="series-table">
+          <thead>
+            <tr>
+              <th style="text-align:left;">Hierarchy Role</th>
+              <th style="text-align:left;">Layer</th>
+              <th style="text-align:left;">Responsibility &amp; On-Disk Artifacts</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${HIERARCHY_NODE_ORDER.map((id) => {
+              const n = HIERARCHY_NODES[id];
+              return `<tr>
+                <td style="text-align:left;"><strong>${esc(n.label)}</strong></td>
+                <td style="text-align:left;">${esc(n.category)}</td>
+                <td style="text-align:left;">${esc(n.brief)}</td>
+              </tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>`;
+    }
+  }
+
+  // =========================================================================
+  // TRACK B: GETTING STARTED TAB (#view-start)
+  // =========================================================================
+  const startState = {
+    ideId: "vscode",
+    providerId: "claude",
+  };
+
+  const starterPre = $("#s-starter-prompt");
+  if (starterPre) starterPre.textContent = START_STARTER_PROMPT;
+
+  const copyPromptBtn = $("#s-copy-prompt");
+  if (copyPromptBtn) {
+    copyPromptBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(START_STARTER_PROMPT);
+        copyPromptBtn.textContent = "Copied Starter Prompt";
+      } catch {
+        copyPromptBtn.textContent = "Copy Starter Prompt";
+      }
+      setTimeout(() => {
+        copyPromptBtn.textContent = "Copy Starter Prompt";
+      }, 1800);
+    });
+  }
+
+  function renderStartView() {
+    const ideBox = $("#s-ide-picker");
+    if (ideBox) {
+      ideBox.innerHTML =
+        `<span class="meta-tag" style="margin:0 0.25rem 0 0;">1. Editor / IDE</span>` +
+        Object.values(START_IDES)
+          .map(
+            (ide) =>
+              `<button type="button" class="btn sm${ide.id === startState.ideId ? " primary" : ""}" data-s-ide="${esc(ide.id)}" aria-pressed="${ide.id === startState.ideId}">${esc(ide.label)} <span style="opacity:0.75;font-size:0.72rem;">(${esc(ide.badge)})</span></button>`
+          )
+          .join("");
+      ideBox.querySelectorAll("[data-s-ide]").forEach((b) => {
+        b.addEventListener("click", () => {
+          startState.ideId = b.dataset.sIde;
+          renderStartView();
+        });
+      });
+    }
+
+    const provBox = $("#s-provider-picker");
+    if (provBox) {
+      provBox.innerHTML =
+        `<span class="meta-tag" style="margin:0 0.25rem 0 0;">2. AI Provider</span>` +
+        Object.values(START_PROVIDERS)
+          .map(
+            (p) =>
+              `<button type="button" class="btn sm${p.id === startState.providerId ? " primary" : ""}" data-s-prov="${esc(p.id)}" aria-pressed="${p.id === startState.providerId}">${esc(p.label)}</button>`
+          )
+          .join("");
+      provBox.querySelectorAll("[data-s-prov]").forEach((b) => {
+        b.addEventListener("click", () => {
+          startState.providerId = b.dataset.sProv;
+          renderStartView();
+        });
+      });
+    }
+
+    const out = $("#s-setup-out");
+    if (out) {
+      const plan = renderStartSetupPlan(startState.ideId, startState.providerId);
+      out.innerHTML = `
+        <div class="grid-2" style="gap:0.85rem;">
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;flex-wrap:wrap;margin-bottom:0.4rem;">
+              <strong>${esc(plan.ide.label)} + ${esc(plan.prov.label)}</strong>
+              <span class="meta-tag" style="margin:0;">--framework ${esc(plan.prov.framework)}</span>
+            </div>
+            <p style="font-size:0.85rem;color:var(--text-2);margin:0 0 0.45rem;">${esc(plan.ide.summary)}</p>
+            <p style="font-size:0.82rem;color:var(--text-2);margin:0 0 0.45rem;"><strong>Provider surface:</strong> ${esc(plan.prov.summary)}</p>
+            <p style="font-size:0.81rem;color:var(--muted);margin:0 0 0.65rem;"><strong>Important note:</strong> ${esc(plan.ide.caveat)}</p>
+            <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
+              <a class="doc-link" href="${esc(plan.ide.downloadUrl)}" target="_blank" rel="noopener noreferrer">${esc(plan.ide.downloadLabel)}</a>
+              <a class="doc-link" href="${esc(plan.prov.docsUrl)}" target="_blank" rel="noopener noreferrer">${esc(plan.prov.label)} Docs ↗</a>
+              ${plan.prov.extraUrl ? `<a class="doc-link" href="${esc(plan.prov.extraUrl)}" target="_blank" rel="noopener noreferrer">${esc(plan.prov.extraLabel)}</a>` : ""}
+            </div>
+          </div>
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;margin-bottom:0.45rem;">
+              <span class="meta-label" style="margin:0;">TAILORED SETUP COMMANDS</span>
+              <button type="button" class="btn sm" id="s-copy-cli">Copy Commands</button>
+            </div>
+            <pre style="margin:0;font-size:0.78rem;white-space:pre-wrap;"><code>${esc(plan.cliBlock)}</code></pre>
+          </div>
+        </div>
+      `;
+      const copyCli = $("#s-copy-cli");
+      if (copyCli) {
+        copyCli.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(plan.cliBlock);
+            copyCli.textContent = "Copied";
+          } catch {
+            copyCli.textContent = "Copy Commands";
+          }
+          setTimeout(() => {
+            copyCli.textContent = "Copy Commands";
+          }, 1500);
+        });
+      }
+    }
+
+    const dlGrid = $("#s-downloads-grid");
+    if (dlGrid && !dlGrid.dataset.built) {
+      dlGrid.dataset.built = "1";
+      dlGrid.innerHTML = START_DOWNLOAD_GROUPS.map(
+        (grp) => `
+          <div class="card">
+            <span class="meta-label" style="margin:0 0 0.5rem;">${esc(grp.group.toUpperCase())}</span>
+            <ul style="margin:0;padding-left:1.05rem;font-size:0.83rem;display:grid;gap:0.4rem;">
+              ${grp.items
+                .map(
+                  (it) =>
+                    `<li><a class="doc-link" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer" style="padding:0;border:none;background:none;">${esc(it.name)} ↗</a><br><span style="color:var(--muted);font-size:0.77rem;">${esc(it.note)}</span></li>`
+                )
+                .join("")}
+            </ul>
+          </div>`
+      ).join("");
+    }
+  }
+
+  // =========================================================================
+  // WORKFLOW COMMUNICATIONS GRAPH EMBED & OVERLAY (#sec-bus-workflows)
+  // =========================================================================
+  const WF_DEMO_SRC = "./landing/workflow-graph-demo.html";
+  const wfInlineFrame = $("#wf-inline-frame");
+  const wfOverlayFrame = $("#wf-overlay-frame");
+  const wfOverlayBackdrop = $("#wf-overlay-backdrop");
+  const wfOpenOverlayBtn = $("#wf-open-overlay");
+  const wfCloseOverlayBtn = $("#wf-overlay-close");
+  const wfModeInteractiveBtn = $("#wf-mode-interactive");
+  const wfModeSnapshotBtn = $("#wf-mode-snapshot");
+  const wfInteractivePanel = $("#wf-interactive-panel");
+  const wfStaticPanel = $("#wf-static-panel");
+  let wfPrevFocus = null;
+  let wfBackdropDownTarget = null;
+
+  function syncWfFrameTheme(frame) {
+    if (!frame || !frame.contentWindow) return;
+    try {
+      frame.contentWindow.postMessage(
+        { type: "comm-graph:theme", theme: isDark() ? "dark" : "light" },
+        "*"
+      );
+    } catch {
+      // Ignore detached or sandboxed frame errors.
+    }
+  }
+  function syncWfThemes() {
+    syncWfFrameTheme(wfInlineFrame);
+    syncWfFrameTheme(wfOverlayFrame);
+  }
+  wfInlineFrame?.addEventListener("load", () => syncWfFrameTheme(wfInlineFrame));
+  wfOverlayFrame?.addEventListener("load", () => syncWfFrameTheme(wfOverlayFrame));
+
+  function setWfMode(mode) {
+    const showInteractive = mode !== "snapshot";
+    if (wfInteractivePanel) wfInteractivePanel.hidden = !showInteractive;
+    if (wfStaticPanel) wfStaticPanel.hidden = showInteractive;
+    if (wfModeInteractiveBtn) {
+      wfModeInteractiveBtn.setAttribute("aria-pressed", String(showInteractive));
+      wfModeInteractiveBtn.classList.toggle("primary", showInteractive);
+    }
+    if (wfModeSnapshotBtn) {
+      wfModeSnapshotBtn.setAttribute("aria-pressed", String(!showInteractive));
+      wfModeSnapshotBtn.classList.toggle("primary", !showInteractive);
+    }
+    if (showInteractive) syncWfFrameTheme(wfInlineFrame);
+  }
+  wfModeInteractiveBtn?.addEventListener("click", () => setWfMode("interactive"));
+  wfModeSnapshotBtn?.addEventListener("click", () => setWfMode("snapshot"));
+
+  function openWfOverlay() {
+    if (!wfOverlayBackdrop) return;
+    wfPrevFocus = document.activeElement;
+    if (wfOverlayFrame && !wfOverlayFrame.getAttribute("src")) {
+      wfOverlayFrame.setAttribute("src", WF_DEMO_SRC);
+    }
+    wfOverlayBackdrop.hidden = false;
+    syncWfFrameTheme(wfOverlayFrame);
+    wfCloseOverlayBtn?.focus({ preventScroll: true });
+  }
+  function closeWfOverlay() {
+    if (!wfOverlayBackdrop || wfOverlayBackdrop.hidden) return;
+    wfOverlayBackdrop.hidden = true;
+    const prev = wfPrevFocus;
+    wfPrevFocus = null;
+    if (prev && typeof prev.focus === "function") prev.focus({ preventScroll: true });
+  }
+  wfOpenOverlayBtn?.addEventListener("click", openWfOverlay);
+  wfCloseOverlayBtn?.addEventListener("click", closeWfOverlay);
+  wfOverlayBackdrop?.addEventListener("mousedown", (ev) => {
+    wfBackdropDownTarget = ev.target;
+  });
+  wfOverlayBackdrop?.addEventListener("mouseup", (ev) => {
+    if (ev.target === wfOverlayBackdrop && wfBackdropDownTarget === wfOverlayBackdrop) {
+      closeWfOverlay();
+    }
+    wfBackdropDownTarget = null;
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && wfOverlayBackdrop && !wfOverlayBackdrop.hidden) {
+      closeWfOverlay();
+    }
+  });
+  window.addEventListener("message", (ev) => {
+    if (ev.data?.type === "comm-graph:escape" && wfOverlayFrame && ev.source === wfOverlayFrame.contentWindow) {
+      closeWfOverlay();
+    }
   });
 
   // Boot & Hash Deep-Link Hydration
   initTopology("software");
+  renderStartView();
   setWasmMode("guided");
   renderFenceLab();
   renderInteropLab();
   renderCiView();
   redrawBusExplorer();
+  redrawHierarchyExplorer();
   syncGateSummary();
   runGateCheck("read-audit");
 
@@ -1352,10 +2129,39 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     const h = parseExplorerHash("overview");
     if (h.view === "topology" && h.parts[1] && TOPOLOGIES[h.parts[1]]) {
       initTopology(h.parts[1]);
-    } else if (h.view === "wasm" && h.parts[1] && WASM_NODES[h.parts[1]]) {
+      showView("topology", false);
+      return;
+    }
+    if (h.view === "wasm" && h.parts[1] && WASM_NODES[h.parts[1]]) {
       wasmState.selectedId = h.parts[1];
-    } else if (h.view === "bus" && h.parts[1] && BUS_NODES[h.parts[1]]) {
-      busState.selectedId = h.parts[1];
+      showView("wasm", false);
+      return;
+    }
+    if (h.view === "bus") {
+      if (h.parts[1] === "hierarchy") {
+        hierState.graphMode = h.parts[2] === "scaling" ? "scaling" : "concept";
+        showView("bus", false);
+        const sec = $("#sec-bus-hierarchy");
+        if (sec) {
+          sec.scrollIntoView({ behavior: "smooth", block: "start" });
+          sec.querySelector("h3")?.focus({ preventScroll: true });
+        }
+        return;
+      }
+      if (h.parts[1] === "workflows") {
+        showView("bus", false);
+        const sec = $("#sec-bus-workflows");
+        if (sec) {
+          sec.scrollIntoView({ behavior: "smooth", block: "start" });
+          sec.querySelector("h3")?.focus({ preventScroll: true });
+        }
+        return;
+      }
+      if (h.parts[1] && BUS_NODES[h.parts[1]]) {
+        busState.selectedId = h.parts[1];
+      }
+      showView("bus", false);
+      return;
     }
     showView(h.view, false);
   }

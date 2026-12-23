@@ -2,6 +2,8 @@
 
 `agentteams` supports Android Studio **2026.2.3+** via an **IDE overlay** (`--ide android-studio`) and **`--doctor` workspace diagnostics**, paired with existing multi-agent frameworks (`claude`, `codex`, `antigravity`).
 
+> **Official Downloads:** [Android Studio (`2026.2.3+`)](https://developer.android.com/studio) · [Claude Code JetBrains / Android Studio Plugin (`27310`)](https://plugins.jetbrains.com/plugin/27310-claude-code) · [Posit Positron IDE](https://positron.posit.co/download.html) · Back to [Getting Started](getting-started.md) and [Multi-IDE Overlays](ide-overlays-guide.md).
+
 ## Why an IDE Overlay (Not a Bespoke Multi-Agent Adapter)
 
 Android Studio's built-in Gemini agent (`android-studio-agent-v2`) does not execute isolated per-role subagents with `tools:` grants or `PreToolUse` hooks. Flattening multi-agent roles into `AGENTS.md` would weaken Constitutional Core C-3 and C-5. Instead, the overlay emits inert Android Studio configuration examples alongside your existing `claude` / `codex` / `antigravity` team.

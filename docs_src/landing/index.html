@@ -85,29 +85,30 @@ dfn { font-style: normal; border-bottom: 1.5px dotted var(--accent); cursor: hel
   border-bottom: 1px solid var(--border);
 }
 .topbar-inner {
-  max-width: 1400px; margin: 0 auto; padding: 0.64rem 1.15rem;
-  display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;
+  max-width: 1420px; margin: 0 auto; padding: 0.58rem 0.9rem;
+  display: flex; align-items: center; gap: 0.32rem; flex-wrap: wrap;
 }
-.brand { display: flex; align-items: center; gap: 0.6rem; color: var(--text); text-decoration: none; }
+.brand { display: flex; align-items: center; gap: 0.45rem; min-height: 28px; min-width: 0; color: var(--text); text-decoration: none; flex-shrink: 1; }
 .brand-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent); }
-.brand strong { font-size: 1rem; font-weight: 600; letter-spacing: -0.02em; }
-.meta-tag { font: 500 0.72rem/1 var(--mono); letter-spacing: 0.06em; color: var(--muted); text-transform: uppercase; }
+.brand strong { font-size: 0.96rem; font-weight: 600; letter-spacing: -0.02em; }
+.meta-tag { font: 500 0.70rem/1 var(--mono); letter-spacing: 0.05em; color: var(--muted); text-transform: uppercase; }
+.topbar .meta-tag { white-space: nowrap; }
 .v-sep { width: 1px; height: 14px; background: var(--border-strong); display: inline-block; }
 
-.mode-nav { display: flex; gap: 0.08rem; margin-left: auto; flex-wrap: wrap; }
+.mode-nav { display: flex; gap: 0.02rem; margin-left: auto; flex-wrap: wrap; }
 .mode-nav button {
   background: transparent; border: 1px solid transparent; color: var(--muted);
-  padding: 0.4rem 0.54rem; border-radius: 999px; font: 500 0.79rem/1 var(--sans); cursor: pointer;
-  transition: color 0.15s, border-color 0.15s, background 0.15s;
+  padding: 0.34rem 0.38rem; min-height: 28px; border-radius: 999px; font: 500 0.73rem/1 var(--sans); cursor: pointer;
+  white-space: nowrap; transition: color 0.15s, border-color 0.15s, background 0.15s;
 }
 .mode-nav button:hover { color: var(--text); }
 .mode-nav button[aria-current="page"] { color: var(--text); border-color: var(--border-strong); background: var(--bg-hover); }
 
-.top-actions { display: flex; align-items: center; gap: 0.35rem; }
+.top-actions { display: flex; align-items: center; gap: 0.28rem; flex-shrink: 0; }
 .pill-ctl {
   background: transparent; border: 1px solid var(--border-strong); color: var(--text-2);
-  padding: 0.36rem 0.62rem; border-radius: 999px; font: 500 0.74rem/1 var(--mono); cursor: pointer;
-  display: inline-flex; align-items: center; gap: 0.35rem; text-decoration: none;
+  padding: 0.34rem 0.5rem; min-height: 28px; border-radius: 999px; font: 500 0.71rem/1 var(--mono); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 0.28rem; text-decoration: none; white-space: nowrap;
 }
 .pill-ctl:hover { border-color: var(--text); color: var(--text); text-decoration: none; }
 
@@ -115,7 +116,7 @@ dfn { font-style: normal; border-bottom: 1.5px dotted var(--accent); cursor: hel
 .global-alert { background: var(--err-soft); border: 1px solid var(--err); color: var(--err); padding: 0.75rem 1rem; border-radius: 10px; margin-bottom: 1.25rem; font-size: 0.88rem; }
 
 .hero {
-  position: relative;
+  position: relative; overflow-x: clip;
   display: grid; grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr); gap: 2.75rem; align-items: start;
   padding: 2rem 0 3rem; border-bottom: 1px solid var(--border);
 }
@@ -166,7 +167,7 @@ dfn { font-style: normal; border-bottom: 1.5px dotted var(--accent); cursor: hel
 .stage-card { background: var(--bg-elev); border: 1px solid var(--border-strong); border-radius: 14px; overflow: hidden; box-shadow: 0 28px 64px -32px rgba(0, 0, 0, 0.8); }
 .stage-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; padding: 0.72rem 0.95rem; border-bottom: 1px solid var(--border); background: var(--bg-panel); }
 .stage-tabs { display: flex; gap: 0.2rem; flex-wrap: wrap; }
-.stage-tabs button { background: transparent; border: 1px solid transparent; color: var(--muted); padding: 0.3rem 0.56rem; border-radius: 999px; font: 500 0.73rem/1 var(--mono); cursor: pointer; }
+.stage-tabs button { background: transparent; border: 1px solid transparent; color: var(--muted); padding: 0.32rem 0.56rem; min-height: 26px; border-radius: 999px; font: 500 0.73rem/1 var(--mono); cursor: pointer; }
 .stage-tabs button:hover { color: var(--text); }
 .stage-tabs button[aria-pressed="true"] { color: var(--text); border-color: var(--border-strong); background: var(--bg-hover); }
 .stage-body { padding: 0.95rem; display: grid; gap: 0.75rem; }
@@ -261,7 +262,7 @@ input[type="range"] { padding: 0; border: 0; background: transparent; accent-col
   display: grid; gap: 0.55rem;
 }
 .wasm-dock-head { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
-.dock-legend { display: inline-flex; align-items: center; gap: 0.85rem; font: 500 0.72rem/1 var(--mono); color: var(--muted); }
+.dock-legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.85rem; font: 500 0.72rem/1.35 var(--mono); color: var(--muted); }
 .dock-legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
 .dock-legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 .wasm-dock-row { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 0.4rem; }
@@ -279,6 +280,49 @@ input[type="range"] { padding: 0; border: 0; background: transparent; accent-col
 .dock-btn[data-rel="true"] .rel-dot { opacity: 1; }
 .dock-btn[aria-pressed="true"] .rel-dot { opacity: 0; }
 
+/* Rev 7: 9-Card Hierarchy Role Dock with Embedded Prototypical Mini-Graphs (0px shift) */
+.h-dock-row { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 0.4rem; }
+.h-dock-card {
+  position: relative;
+  flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0.28rem;
+  min-height: 60px; padding: 0.38rem 0.3rem 0.4rem; border-radius: 8px;
+  --hm-edge: var(--border-strong); --hm-node: var(--muted); --hm-focus-stroke: var(--text-2); --hm-focus-fill: var(--bg-hover); --hm-detail: var(--muted);
+}
+.h-dock-card .rel-dot { position: absolute; top: 4px; left: 4px; width: 5px; height: 5px; }
+.h-dock-card .h-card-meta { display: flex; align-items: center; justify-content: center; width: 100%; min-width: 0; }
+.h-dock-card .h-card-label { font: 500 0.72rem/1.15 var(--sans); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.h-mini-svg { width: 100%; max-width: 88px; height: 30px; display: block; margin: 0 auto; overflow: visible; flex-shrink: 0; }
+.h-mini-svg .hm-edge { fill: none; stroke: var(--hm-edge); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.h-mini-svg .hm-edge-dash { stroke-dasharray: 2.8 2; }
+.h-mini-svg .hm-arrow { fill: var(--hm-edge); }
+.h-mini-svg .hm-node { fill: var(--bg-elev); stroke: var(--hm-node); stroke-width: 1.15; }
+.h-mini-svg .hm-focus { fill: var(--hm-focus-fill); stroke: var(--hm-focus-stroke); stroke-width: 1.5; }
+.h-mini-svg .hm-focus-line { fill: none; stroke: var(--hm-focus-stroke); stroke-width: 1.15; stroke-linecap: round; stroke-linejoin: round; }
+.h-mini-svg .hm-focus-dot { fill: var(--hm-focus-stroke); }
+.h-mini-svg .hm-detail { fill: none; stroke: var(--hm-detail); stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; }
+.h-mini-svg .hm-detail-dot { fill: var(--hm-detail); }
+.h-dock-card[data-rel="true"] {
+  border-color: color-mix(in srgb, var(--accent) 62%, transparent);
+  background: var(--accent-soft); color: var(--text);
+  --hm-edge: var(--accent); --hm-node: var(--accent); --hm-focus-stroke: var(--accent); --hm-focus-fill: color-mix(in srgb, var(--accent) 22%, var(--bg-elev)); --hm-detail: var(--text-2);
+}
+.h-dock-card:hover, .h-dock-card[data-hovered="true"] {
+  border-color: var(--accent); background: var(--accent-soft); color: var(--text);
+  --hm-edge: var(--accent); --hm-node: var(--text-2); --hm-focus-stroke: var(--accent); --hm-focus-fill: color-mix(in srgb, var(--accent) 28%, var(--bg-elev)); --hm-detail: var(--text);
+}
+.h-dock-card[aria-pressed="true"] {
+  background: var(--primary-bg); border-color: var(--primary-bg); color: var(--primary-ink);
+  --hm-edge: var(--primary-ink); --hm-node: color-mix(in srgb, var(--primary-ink) 72%, transparent); --hm-focus-stroke: var(--primary-ink); --hm-focus-fill: var(--accent); --hm-detail: var(--primary-ink);
+}
+.h-dock-card[aria-pressed="true"] .hm-node { fill: var(--primary-bg); }
+.h-dock-card[aria-pressed="true"][data-hovered="true"], .h-dock-card[aria-pressed="true"]:hover {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.h-dock-card[data-hovered="true"] .rel-dot { opacity: 1; }
+.h-dock-card[aria-pressed="true"] .rel-dot { opacity: 0; }
+.h-motif-wrap { margin: 0 0 0.72rem; }
+.h-motif-svg { width: 100%; height: auto; display: block; border: 1px solid var(--border); border-radius: 8px; background: var(--code-bg); }
+
 /* Distinct Action Taxonomy: In-App Interactive Actions vs. External Documentation Page Links */
 .action-group-app { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; margin-top: 0.35rem; }
 .action-group-docs {
@@ -287,21 +331,73 @@ input[type="range"] { padding: 0; border: 0; background: transparent; accent-col
 }
 .action-group-docs .docs-label { font: 600 0.7rem/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 a.doc-link {
-  display: inline-flex; align-items: center; gap: 0.25rem;
+  display: inline-flex; align-items: center; gap: 0.25rem; min-height: 24px; padding: 0.1rem 0;
   font: 500 0.82rem/1.3 var(--sans); color: var(--text-2);
   text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px;
 }
 a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
 
 .foot { max-width: 1320px; margin: 0 auto; padding: 1.75rem 1.25rem 3.5rem; border-top: 1px solid var(--border); color: var(--muted); font: 0.82rem/1.5 var(--mono); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; }
+.foot a { display: inline-flex; align-items: center; min-height: 24px; }
+
+/* Live Interactive Workflow Graph Embed & Full-Screen Overlay */
+.wf-embed-panel { margin: 0 0 1.1rem; padding: 0.85rem; }
+.wf-embed-head { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.65rem; }
+.wf-embed-controls { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.wf-embed-frame { display: block; width: 100%; height: 780px; border: 1px solid var(--border); border-radius: 10px; background: var(--code-bg); }
+.wf-overlay-backdrop { position: fixed; inset: 0; z-index: 120; background: rgba(0, 0, 0, 0.78); backdrop-filter: blur(5px); display: flex; align-items: center; justify-content: center; padding: 2vh 2vw; }
+.wf-overlay-dialog { width: min(92vw, 1560px); height: 88vh; background: var(--bg-elev); border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: 0 28px 72px rgba(0, 0, 0, 0.68); display: flex; flex-direction: column; overflow: hidden; }
+.wf-overlay-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; padding: 0.7rem 1rem; border-bottom: 1px solid var(--border); background: var(--bg-panel); }
+.wf-overlay-frame { flex: 1 1 auto; width: 100%; border: 0; background: var(--code-bg); }
+
+/* Hierarchy 6-Stage Flow Stepper */
+.h-flow-bar { margin-bottom: 1.05rem; display: grid; gap: 0.65rem; }
+.h-flow-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.h-flow-controls { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
+.h-flow-stages { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.4rem; }
+.h-stage-btn {
+  display: inline-flex; align-items: center; justify-content: flex-start; gap: 0.4rem;
+  min-width: 0; min-height: 34px; padding: 0.42rem 0.55rem; border-radius: 8px;
+  font: 500 0.76rem/1.2 var(--sans); text-align: left;
+  background: var(--code-bg); border: 1px solid var(--border); color: var(--text-2);
+  cursor: pointer; transition: border-color 0.14s, background 0.14s, color 0.14s;
+}
+.h-stage-btn:hover { border-color: var(--border-strong); color: var(--text); }
+.h-stage-btn[aria-pressed="true"] { background: var(--primary-bg); border-color: var(--primary-bg); color: var(--primary-ink); font-weight: 600; }
+.h-stage-num {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 20px; height: 20px; border-radius: 50%;
+  font: 700 0.72rem/1 var(--mono);
+  background: var(--bg-hover); border: 1px solid var(--border-strong); color: var(--text);
+}
+.h-stage-btn[aria-pressed="true"] .h-stage-num { background: var(--accent); border-color: var(--accent); color: #09090b; }
+.h-stage-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (max-width: 960px) {
   .hero, .models-layout, .api-grid, .bento-3, .grid-3, .grid-2, .stage-canvas-wrap { grid-template-columns: 1fr; }
   .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wasm-dock-row { grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); }
+  .h-dock-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .h-flow-stages { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .topbar-inner { padding: 0.48rem 0.75rem; gap: 0.35rem; }
+  .topbar .meta-tag { white-space: normal; }
+  .mode-nav { order: 3; width: 100%; margin-left: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding-bottom: 0.1rem; }
+  .top-actions { margin-left: auto; }
+}
+@media (max-width: 420px) {
+  .brand .v-sep, #api-stat-pill { display: none; }
 }
 @media (max-width: 520px) {
   .grid-4 { grid-template-columns: 1fr; }
+  .h-flow-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .h-dock-card { padding: 0.34rem 0.22rem 0.38rem; }
+  .h-dock-card .h-card-label { font-size: 0.67rem; }
+}
+@media (max-width: 360px) {
+  .h-dock-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .h-dock-card:last-child:nth-child(odd) { grid-column: 1 / -1; width: 100%; max-width: calc(50% - 0.2rem); justify-self: center; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
@@ -322,6 +418,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
     </a>
     <nav class="mode-nav" aria-label="Workspace views">
       <button type="button" data-view="overview" aria-current="page">Overview</button>
+      <button type="button" data-view="start">Getting Started</button>
       <button type="button" data-view="topology">Topology Lab</button>
       <button type="button" data-view="wasm">WASM Sandbox</button>
       <button type="button" data-view="labs">Feature Labs</button>
@@ -355,7 +452,8 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
           powering both software teams and the <dfn data-term="two-layer update">ResearchTeam</dfn> scholarly workflow.
         </p>
         <div class="hero-cta">
-          <button type="button" class="btn primary" data-go="wasm">Explore WASM Sandbox →</button>
+          <button type="button" class="btn primary" data-go="start">Get Started →</button>
+          <button type="button" class="btn" data-go="wasm">WASM Sandbox</button>
           <button type="button" class="btn" data-go="topology">Topology Lab</button>
           <button type="button" class="btn" data-go="api">CLI &amp; API</button>
         </div>
@@ -491,6 +589,79 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
         </article>
       </div>
     </section>
+  </section>
+
+  <!-- VIEW 1B: GETTING STARTED (DROP-IN PDF GUIDES & IDE CONFIGURATOR) -->
+  <section id="view-start" class="view" hidden>
+    <div class="sec-head">
+      <div>
+        <span class="meta-label">01 // EFFORTLESS ONBOARDING · V1.7.9 · DROP-IN PDF GUIDES</span>
+        <h2 tabindex="-1">Getting Started: The Effortless Drop-in PDF Workflow (No Manual Config Required)</h2>
+        <p>Start a governed 4-tier AI agent team on any machine in minutes — download a 2-page US Letter PDF, drag-and-drop it into your coding agent, or configure your <dfn data-term="IDE overlay">IDE overlay</dfn> for VS Code, Posit Positron, Android Studio, or Google Antigravity.</p>
+      </div>
+    </div>
+
+    <div class="grid-3" style="margin-bottom:1.15rem;">
+      <div class="card">
+        <span class="meta-label" style="margin:0 0 0.35rem;">STEP 1 // PREREQUISITES</span>
+        <h3 style="margin:0 0 0.45rem;font-size:1.02rem;">Install Your Editor &amp; Tools</h3>
+        <p style="font-size:0.86rem;color:var(--text-2);margin:0;">Install <strong>VS Code</strong>, <strong>Posit Positron</strong> (<code>2026.12.0+</code>), <strong>Android Studio</strong> (<code>2026.2.3+</code>), or <strong>Google Antigravity</strong>, plus <strong>Python 3.11+</strong>, <strong>Git</strong>, <strong>GitHub CLI (<code>gh</code>)</strong>, and your AI coding assistant using the official links below.</p>
+      </div>
+      <div class="card">
+        <span class="meta-label" style="margin:0 0 0.35rem;">STEP 2 // DROP-IN PDF GUIDES</span>
+        <h3 style="margin:0 0 0.45rem;font-size:1.02rem;">Save the PDF &amp; Drop Into Your Agent</h3>
+        <p style="font-size:0.84rem;color:var(--text-2);margin:0 0 0.65rem;">&ldquo;Save the PDF and drag-and-drop (or attach) it directly into your AI coding agent&rsquo;s chat as instructions &mdash; together with a 1&ndash;3 sentence description of your project (or planned project) and its folder location on your computer.&rdquo;</p>
+        <div style="display:flex;flex-direction:column;gap:0.45rem;">
+          <div style="display:flex;gap:0.4rem;flex-wrap:wrap;align-items:center;">
+            <a class="btn sm primary" href="./landing/guides/agentteams-editor-setup-guide.pdf" download="agentteams-editor-setup-guide.pdf">📄 PDF 1: Editor &amp; GitHub Setup</a>
+            <a class="doc-link" href="./landing/guides/agentteams-editor-setup-guide.html" target="_blank" rel="noopener noreferrer">Open HTML ↗</a>
+          </div>
+          <div style="display:flex;gap:0.4rem;flex-wrap:wrap;align-items:center;">
+            <a class="btn sm primary" href="./landing/guides/agentteams-startup-guide.pdf" download="agentteams-startup-guide.pdf">📄 PDF 2: Startup Guide (v1.7.9)</a>
+            <a class="doc-link" href="./landing/guides/agentteams-startup-guide.html" target="_blank" rel="noopener noreferrer">Open HTML ↗</a>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <span class="meta-label" style="margin:0 0 0.35rem;">STEP 3 // 3 HUMAN APPROVAL STOPS</span>
+        <h3 style="margin:0 0 0.45rem;font-size:1.02rem;">Approve Checkpoints or Run <code>--onboard</code></h3>
+        <p style="font-size:0.86rem;color:var(--text-2);margin:0 0 0.5rem;">Every guide pauses at 3 mandatory stops: approving <code>.agentteams/brief.json</code>, reviewing <code>--dry-run</code>, and confirming <code>SETUP-REQUIRED.md</code> host commands.</p>
+        <p style="font-size:0.82rem;color:var(--muted);margin:0;">Prefer a terminal? Run <code>agentteams --onboard --project .</code> or invoke the <code>/agentteams-onboard</code> skill in chat.</p>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-bottom:1.15rem;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.55rem;">
+        <span class="meta-label" style="margin:0;">COPY-READY STARTER MESSAGE // PASTE ALONGSIDE THE ATTACHED PDF</span>
+        <button type="button" class="btn sm primary" id="s-copy-prompt">Copy Starter Prompt</button>
+      </div>
+      <pre id="s-starter-prompt" style="margin:0;white-space:pre-wrap;font-size:0.82rem;"></pre>
+    </div>
+
+    <div class="panel" style="margin-bottom:1.15rem;">
+      <span class="meta-label" style="margin-bottom:0.55rem;">INTERACTIVE IDE &amp; PROVIDER SETUP SELECTOR</span>
+      <div style="display:grid;gap:0.65rem;margin-bottom:0.85rem;">
+        <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;" role="group" aria-label="Select Editor or IDE" id="s-ide-picker"></div>
+        <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;" role="group" aria-label="Select AI Coding Provider" id="s-provider-picker"></div>
+      </div>
+      <div id="s-setup-out"></div>
+    </div>
+
+    <div class="sec-head" style="margin-top:1.4rem;">
+      <div>
+        <span class="meta-label">OFFICIAL DOWNLOAD DIRECTORY // VERIFIED EXTERNAL LINKS</span>
+        <h3 style="margin:0;font-size:1.18rem;">Editors, Runtimes, Git Tools &amp; AI Providers</h3>
+      </div>
+    </div>
+    <div id="s-downloads-grid" class="grid-3" style="margin-bottom:1.15rem;"></div>
+
+    <div class="action-group-docs">
+      <span class="docs-label">Read doc pages</span>
+      <a class="doc-link" href="./getting-started/">Getting Started Guide ↗</a>
+      <a class="doc-link" href="./agent-assisted-setup/">Agent-Assisted Setup Guide ↗</a>
+      <a class="doc-link" href="./ide-overlays-guide/">Multi-IDE Overlays Guide ↗</a>
+      <a class="doc-link" href="./android-studio-guide/">Android Studio Integration Guide ↗</a>
+    </div>
   </section>
 
   <!-- VIEW 2: TOPOLOGY LAB -->
@@ -859,6 +1030,160 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
       <div id="b-compare-table"></div>
     </details>
 
+    <!-- SUBSECTION A: HIERARCHICAL TEAM MANAGEMENT & MULTI-TIER SCALING -->
+    <div id="sec-bus-hierarchy" class="sec-head" style="margin-top:2rem;">
+      <div>
+        <span class="meta-label">HIERARCHICAL FLEET MANAGEMENT // IS_MANAGEMENT_REPO · @REPO-LIAISON · NON-TRANSITIVE</span>
+        <h3 tabindex="-1" style="margin:0 0 0.35rem;font-size:1.3rem;">Hierarchical Team Management &amp; Multi-Tier Scaling</h3>
+        <p>Replace O(N&sup2;) peer drift with a <dfn data-term="management repository">management repository</dfn>, a read-only <dfn data-term="repo-liaison">@repo-liaison</dfn> boundary messenger, <dfn data-term="bilateral roster">bilateral roster</dfn> verification, and non-transitive <dfn data-term="delegated sub-manager">delegated sub-manager</dfn> clusters.</p>
+      </div>
+      <div style="display:flex;gap:0.35rem;flex-wrap:wrap;align-items:center;" role="group" aria-label="Select hierarchy graph view" id="h-graph-toggle">
+        <button type="button" class="btn sm primary" data-h-graph="concept" aria-pressed="true">Graph A: Concept &amp; Liaison Protocol</button>
+        <button type="button" class="btn sm" data-h-graph="scaling" aria-pressed="false">Graph B: Multi-Tier Fleet Scaling</button>
+      </div>
+    </div>
+
+    <div class="grid-4" style="margin-bottom:1.1rem;">
+      <div class="card">
+        <div class="kpi"><small>Management Role</small><strong>is_management_repo</strong></div>
+        <p style="font-size:0.82rem;">Centralizes <code>adjacent-repos.md</code>, metaplans, and run reports while granting zero extra local tool privileges.</p>
+      </div>
+      <div class="card">
+        <div class="kpi"><small>Boundary Messenger</small><strong>@repo-liaison · R1 / I-2</strong></div>
+        <p style="font-size:0.82rem;">Narrowed to <code>tools: ['read', 'search']</code>; verifies <code>SHA-256</code> pointers via <code>coord_read_pointer</code> (Protocol 2 retired).</p>
+      </div>
+      <div class="card">
+        <div class="kpi"><small>Bilateral Authority</small><strong>Non-Transitive</strong></div>
+        <p style="font-size:0.82rem;"><code>O_NOFOLLOW</code> check on sender + receiver <code>authorized-managers.txt</code>; HMAC directives allow exact benign scopes only.</p>
+      </div>
+      <div class="card">
+        <div class="kpi"><small>Query Funnel</small><strong>Hub &amp; Spoke</strong></div>
+        <p style="font-size:0.82rem;">Subordinate teams route <code>coord_ack(outcome="blocked")</code> upward so sub-managers self-resolve before escalating.</p>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-bottom:1.05rem;">
+      <span class="meta-label" style="margin-bottom:0.55rem;">WORKED HIERARCHY TRACES // CLICK A SCENARIO TO TRACE AUTHORITY &amp; SOVEREIGNTY</span>
+      <div id="h-scenarios" style="display:flex;gap:0.45rem;flex-wrap:wrap;margin-bottom:0.75rem;" role="group" aria-label="Select worked Hierarchy scenario"></div>
+      <div id="h-scenario-out" class="proof-out" role="status" aria-live="polite"></div>
+    </div>
+
+    <div id="h-flow-bar" class="panel h-flow-bar" aria-label="6-stage hierarchical cascade flow stepper">
+      <div class="h-flow-head">
+        <span class="meta-label" style="margin:0;">6-STAGE HIERARCHICAL CASCADE FLOW // STEP THROUGH END-TO-END LIFECYCLE</span>
+        <div class="h-flow-controls">
+          <button type="button" class="btn sm" id="h-flow-step">Step</button>
+          <button type="button" class="btn sm primary" id="h-flow-play" aria-pressed="false">Play</button>
+          <button type="button" class="btn sm" id="h-flow-reset">Reset</button>
+        </div>
+      </div>
+      <div id="h-flow-stages" class="h-flow-stages" role="group" aria-label="Select cascade stage 1 through 6"></div>
+      <div id="h-flow-status" class="proof-out" role="status" aria-live="polite"></div>
+    </div>
+
+    <div class="wasm-dock" aria-label="Hierarchy components and related elements">
+      <div class="wasm-dock-head">
+        <span class="meta-tag">HIERARCHY ROLES &amp; AUTHORITY CONTROLS (9-NODE FIXED DOCK)</span>
+        <span class="dock-legend">
+          <span><i style="background:var(--primary-bg);border:1px solid var(--border-strong);"></i>Selected</span>
+          <span><i style="background:var(--accent);"></i>Hovered / Directly related</span>
+        </span>
+      </div>
+      <div id="h-pill-strip" class="h-dock-row" role="group" aria-label="Select Hierarchy component"></div>
+    </div>
+
+    <div class="models-layout">
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.55rem;">
+          <span class="meta-label" style="margin:0;">HIERARCHY ARCHITECTURE MAP (HOVER FOR TOOLTIP · CLICK TO INSPECT)</span>
+          <span id="h-trail" class="meta-tag">YOU ARE HERE // ROOT MANAGER</span>
+        </div>
+        <div id="h-svg-slot"></div>
+      </div>
+
+      <div class="panel">
+        <span class="meta-label" style="margin-bottom:0.5rem;">HIERARCHY INSPECTOR</span>
+        <div id="h-inspector"></div>
+      </div>
+    </div>
+
+    <details class="table-twin">
+      <summary>Compare the Four Non-Conflatable Authority Axes &amp; Hierarchy Roles (accessible table)</summary>
+      <div id="h-compare-table"></div>
+    </details>
+
+    <!-- SUBSECTION B: WORKFLOW COMMUNICATIONS GRAPHS (comm_graph & DASHBOARD OVERLAY) -->
+    <div id="sec-bus-workflows" class="sec-head" style="margin-top:2rem;">
+      <div>
+        <span class="meta-label">WORKFLOW COMMUNICATIONS GRAPHS // AGENT-COMM-GRAPH/V1 · COORD_DASHBOARD OVERLAY</span>
+        <h3 tabindex="-1" style="margin:0 0 0.35rem;font-size:1.3rem;">Live Workflow Communications Graphs (<code class="mono">comm_graph</code> &amp; Dashboard Overlay)</h3>
+        <p>Turn multi-repository Maildir bus traffic and governance audits into inspectable, zero-external-request <dfn data-term="agent-comm-graph/v1">agent-comm-graph/v1</dfn> swimlane DAGs inside the sandboxed <code>coord_dashboard</code> Workflow Viewer overlay.</p>
+      </div>
+    </div>
+
+    <div class="panel wf-embed-panel">
+      <div class="wf-embed-head">
+        <span class="meta-label" style="margin:0;">LIVE INTERACTIVE WORKFLOW COMMUNICATIONS GRAPH // 100% SYNTHETIC DATA &middot; SANDBOXED IFRAME</span>
+        <div class="wf-embed-controls" role="group" aria-label="Workflow graph display mode">
+          <button type="button" class="btn sm primary" id="wf-mode-interactive" aria-pressed="true">Interactive Graph</button>
+          <button type="button" class="btn sm" id="wf-mode-snapshot" aria-pressed="false">Static Snapshot PNG</button>
+          <button type="button" class="btn sm" id="wf-open-overlay" aria-haspopup="dialog" aria-controls="wf-overlay-backdrop">&#x2922; Expand Overlay (92vw &times; 88vh)</button>
+        </div>
+      </div>
+
+      <div id="wf-interactive-panel">
+        <iframe
+          id="wf-inline-frame"
+          class="wf-embed-frame"
+          src="./landing/workflow-graph-demo.html"
+          sandbox="allow-scripts"
+          loading="lazy"
+          title="Interactive synthetic agent-comm-graph/v1 workflow communications explorer"
+        ></iframe>
+        <p style="margin:0.65rem 0 0;font-size:0.83rem;color:var(--text-2);">
+          <strong>Interactive <code>agentteams.comm_graph</code> viewer (2 synthetic sessions):</strong> Switch between <code>2026-W20-alpha-schema-rollout</code> (4-lane cascade + upward query funnel) and <code>2026-W21-sovereignty-refusal-drill</code> (Rule 11(c) &amp; C-5 mechanical refusals) via <em>Session</em>, open <em>Dynamics &amp; Chapters</em>, <em>Interaction Patterns</em>, or <em>Agent Roles</em>, filter by category/period/search, hover for causal highlights, and click any node for the full modal with parent-jump. Isolated inside <code>sandbox="allow-scripts"</code> (no <code>allow-same-origin</code>). <em>All depicted team slugs, message IDs, hashes, and timestamps are 100% synthetic examples.</em>
+        </p>
+      </div>
+
+      <figure id="wf-static-panel" style="margin:0;" hidden>
+        <img
+          src="./landing/workflow-graph-preview.png"
+          width="1440"
+          height="820"
+          loading="lazy"
+          alt="Rendered agent-comm-graph/v1 workflow communications graph showing 4 synthetic swimlanes: root-fleet-manager, domain-alpha-manager, service-team-a1, and service-team-a2 across a 10-step schema rollout and upward query funnel"
+          style="display:block;width:100%;height:auto;border-radius:8px;border:1px solid var(--border);"
+        />
+        <figcaption style="margin-top:0.65rem;font-size:0.83rem;color:var(--text-2);">
+          <strong>Static snapshot rendered from <code>agentteams.comm_graph.render_viewer_html()</code>:</strong> Four synthetic swimlanes (<code>root-fleet-manager</code> &rarr; <code>domain-alpha-manager</code> &rarr; <code>service-team-a1</code> / <code>service-team-a2</code>) illustrating category filter pills, motif chapters (<code>handoff-chain</code>, <code>fan-out</code>, <code>call-and-response</code>, <code>convergence</code>), and concise lane sub-labels. <em>All depicted team slugs, message IDs, hashes, and timestamps are 100% synthetic examples.</em>
+        </figcaption>
+      </figure>
+    </div>
+
+    <div class="grid-3" style="margin-bottom:1.1rem;">
+      <div class="card">
+        <span class="meta-label" style="margin:0 0 0.35rem;">LAYER-1 ENGINE // AGENTTEAMS.COMM_GRAPH</span>
+        <h4 style="margin:0 0 0.4rem;font-size:0.98rem;">Swimlane DAG &amp; Motif Chapters</h4>
+        <p style="font-size:0.83rem;color:var(--text-2);margin:0;">Renders zero-dependency offline HTML graphs with <code>call-and-response</code>, <code>handoff-chain</code>, <code>fan-out</code>, <code>convergence</code>, and <code>retry-cluster</code> motifs, hover edge dimming, modal <code>&larr; Prev / Next &rarr;</code> stepping, and fail-closed <code>validate_dataset()</code> OPSEC checks (rejecting raw home paths and external URLs).</p>
+      </div>
+      <div class="card">
+        <span class="meta-label" style="margin:0 0 0.35rem;">LIVE DASHBOARD // --COORD-DASHBOARD</span>
+        <h4 style="margin:0 0 0.4rem;font-size:0.98rem;">Sandboxed Overlay Confinement</h4>
+        <p style="font-size:0.83rem;color:var(--text-2);margin:0;">Groups Maildir / <code>bus.db</code> envelopes across <code>dlq &gt; cur &gt; new &gt; done</code> (14-day TTL) into per-team <strong>Workflows</strong> pills and a sortable <strong>Workflows</strong> tab. Opens in a <code>92vw &times; 88vh</code> <code>&lt;iframe sandbox="allow-scripts"&gt;</code> (never <code>allow-same-origin</code>), <code>connect-src 'none'</code> CSP, metadata-only E2EE default, and 3-step <code>Esc</code> dismissal.</p>
+      </div>
+      <div class="card">
+        <span class="meta-label" style="margin:0 0 0.35rem;">CLI &amp; PYTHON RENDERING</span>
+        <h4 style="margin:0 0 0.4rem;font-size:0.98rem;">Inspect Live or Offline</h4>
+        <pre style="margin:0;font-size:0.76rem;white-space:pre-wrap;"><code># Launch live coord_dashboard with Workflows tab:
+agentteams --coord-dashboard
+
+# Render a standalone offline viewer from JSON:
+python -m agentteams.comm_graph \
+  --out workflow-viewer.html \
+  synthetic-workflow.json</code></pre>
+      </div>
+    </div>
+
     <div class="ceiling-banner">
       <strong>Trust boundary</strong>
       All decrypted peer payloads and <code>coord_read_pointer</code> artifacts carry Tier-6 inert status (C-4) unless backed by a verified signed directive in <code>references/management-directives.log.csv</code>.
@@ -870,6 +1195,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
       <a class="doc-link" href="./api-reference/coord/">Coord CLI &amp; Bus Reference ↗</a>
       <a class="doc-link" href="./api-reference/coord-daemon/">Coord Daemon &amp; Reception Reference ↗</a>
       <a class="doc-link" href="./api-reference/coord-dashboard/">Coord Dashboard Reference ↗</a>
+      <a class="doc-link" href="./api-reference/comm-graph/">Workflow Comm Graph Reference ↗</a>
       <a class="doc-link" href="./api-reference/message-bus/">Library MessageBus Reference ↗</a>
     </div>
   </section>
@@ -1002,6 +1328,27 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
     <label for="cmd-input" class="sr-only">Jump to a topology, CLI flag, API symbol, view, or guide</label>
     <input id="cmd-input" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="cmd-list" placeholder="Jump to any topology, CLI flag, API symbol, or view… (↑↓ + Enter, Esc)">
     <ul id="cmd-list" class="cmd-list" role="listbox"></ul>
+  </div>
+</div>
+
+<div id="wf-overlay-backdrop" class="wf-overlay-backdrop" hidden>
+  <div id="wf-overlay-dialog" class="wf-overlay-dialog" role="dialog" aria-modal="true" aria-labelledby="wf-overlay-title">
+    <div class="wf-overlay-head">
+      <div>
+        <span class="meta-label" style="margin:0;">COORD_DASHBOARD OVERLAY PREVIEW // SANDBOX="ALLOW-SCRIPTS"</span>
+        <h3 id="wf-overlay-title" style="margin:0.15rem 0 0;font-size:0.98rem;">Workflow Communications Graph &mdash; Expanded View (92vw &times; 88vh)</h3>
+      </div>
+      <div style="display:flex;align-items:center;gap:0.5rem;">
+        <span class="meta-tag" style="margin:0;">Esc &times;3 or click outside to close</span>
+        <button type="button" class="btn sm" id="wf-overlay-close" aria-label="Close workflow graph overlay">&#x2715; Close</button>
+      </div>
+    </div>
+    <iframe
+      id="wf-overlay-frame"
+      class="wf-overlay-frame"
+      sandbox="allow-scripts"
+      title="Expanded interactive synthetic agent-comm-graph/v1 workflow communications explorer"
+    ></iframe>
   </div>
 </div>
 
