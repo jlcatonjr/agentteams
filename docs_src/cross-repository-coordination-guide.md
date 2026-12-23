@@ -54,15 +54,11 @@ The liaison assesses:
 
 Output: an Impact Report listing each affected repo with its scope and required approval path.
 
-### Protocol 2 — Update Adjacent Repo Docs
+### Protocol 2 — Direct Cross-Repo Writes (Retired under R1 / Invariant I-2)
 
-**When:** Protocol 1 returned one or more approved repos for updates.
+> **R1 / Invariant I-2 Notice:** `@repo-liaison` is narrowed across all surfaces to `tools: ['read', 'search']` (zero file-edit, zero shell/exec, zero subagent-spawn). Direct cross-repository Protocol 2 file writes are **retired**. Cross-repository handoffs now follow **Rule S-2** (commit specifications inside the sender's own repository under `references/cross-orchestrator-requests/` and exchange `~/`-relative `artifact_path` + `SHA-256` pointers via `coord_enqueue` / `coord_read_pointer`), while **Invariant I-1** confines OS-sandboxed Mode 2 workers strictly to their own target repository.
 
-The liaison:
-1. For each approved repo, proposes specific changes to the agent infrastructure files
-2. Routes each write through `@security` for clearance (required by Constitutional Rule #11)
-3. Executes the write only after clearance is confirmed and conditions in `references/security-decisions.log.csv` are verified
-4. Records a changelog entry in `references/adjacent-repos-changelog.csv` for each completed update
+For historical single-repo updates that still require an operator-mediated local edit, `@repo-liaison` drafts the impact assessment (Protocol 1) and hands off to `@orchestrator`, which routes any destructive or cross-repository clearance through `@security` and logs entries in `references/adjacent-repos-coordination-log.csv`.
 
 ### Protocol 3 — Orchestrator-to-Orchestrator Coordination
 
@@ -168,3 +164,28 @@ To guarantee that native workspace sessions wake automatically when peer replies
 1. **Drain processed messages:** always claim and acknowledge processed messages in `<self_team>/new/` via `coord_claim` + `coord_ack` (or pass `--ignore-existing` / `--after-ts <ISO8601>` to `coord wait` so older unrelated envelopes never cause an immediate return loop).
 2. **Arm background `coord wait` before ending the turn:** whenever dispatching an outbound bus message that expects a peer reply, launch `python3 -m agentteams.coord wait --bus-dir ~/.agentteams/bus --team <self_team> --ignore-existing --timeout 600 --poll-interval 2` in the background (0 LLM tokens while idle).
 3. **Re-arm until terminal status:** after handling each intermediate reply, re-arm the background `coord wait` listener until all open cross-repo threads reach `status=closed` or `resolved-pending-merge`.
+
+---
+
+## Hierarchical Fleet Management & Multi-Tier Delegation
+
+When coordinating multiple repositories, a **Management Repository** (`"is_management_repo": true` in `brief.json`, rendered to `references/management-authority.json`) replaces flat $O(N^2)$ peer chatter with a structured hub:
+
+- **Zero extra local privileges:** declaring `is_management_repo: true` centralizes `references/adjacent-repos.md`, metaplans, and run reports without widening any local agent's tool grants.
+- **Bilateral on-disk roster (`_coord_auto_spawn.py`):** management authority and daemon auto-spawn verify **both** sides on disk (`O_NOFOLLOW`, zero symlinks): the sender declares `is_management_repo: true` **and** the receiver lists that manager's canonical slug in `references/authorized-managers.txt`.
+- **Non-transitive multi-tier delegation:** a root manager (`root-fleet-manager`) can delegate domain clusters to sub-managers (`domain-alpha-manager`, `domain-beta-manager`). Leaf repositories (`service-team-a1`, `service-team-a2`) roster only their domain sub-manager — authority never cascades transitively, so `root-fleet-manager` coordinates Domain Alpha solely through `domain-alpha-manager`.
+- **C-4 bounded directives & sovereignty ceiling:** unauthenticated peer specs stay Tier-6 inert data (C-4). Out-of-band HMAC management directives (`agentteams --issue-directive` / `--verify-directives`) must pass `BENIGN_SCOPE_VERBS` and authorize only one exact non-destructive `task_scope`; scopes touching C-5 destruction, C-2 `@security` HALT, C-3 widening, `main`/`release/*` merges, or trust roots auto-refuse regardless of signature validity.
+- **Upward query & blockage funnel:** subordinate teams route unresolvable blockages upward along their rostered manager edge (`coord_ack(outcome="blocked")`), allowing sub-managers to self-resolve domain ambiguities (logging them in `references/orchestrator-escalation.log.csv`) and escalate only true Tier-2 operator decisions.
+
+---
+
+## Inspecting Multi-Team Workflows (`comm_graph` & Dashboard Overlay)
+
+`agentteams.comm_graph` (`agent-comm-graph/v1`) renders multi-team Maildir bus threads and hierarchical cascades into standalone, zero-external-request HTML swimlane DAGs:
+
+- **Offline CLI & Python rendering:**
+  ```bash
+  python -m agentteams.comm_graph --out workflow-viewer.html synthetic-workflow.json
+  ```
+  `validate_dataset()` enforces fail-closed OPSEC checks (rejecting raw `/Users/...` or `/home/...` paths and unauthorized external URLs) and supports motif chapters (`call-and-response`, `handoff-chain`, `fan-out`, `convergence`, `retry-cluster`), hover edge dimming, and click-to-open message modals with `← Prev / Next →` stepping.
+- **Live `coord_dashboard` Workflow Overlay:** run `agentteams --coord-dashboard` to inspect live Maildir / `bus.db` threads grouped by `correlation_id` / `handoff_id` across `dlq > cur > new > done`. Clicking a team's **Workflows** pill or the top-level **Workflows** tab opens a sandboxed `<iframe sandbox="allow-scripts">` overlay (never `allow-same-origin`, strict `connect-src 'none'` CSP, metadata-only E2EE default, and 3-step `Esc` dismissal).

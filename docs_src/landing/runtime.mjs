@@ -75,6 +75,18 @@ export const GLOSSARY = {
     "Post-quantum hybrid encryption (enc_version=3: x25519-mlkem768 KEM + AES-256-GCM AEAD) paired with detached ML-DSA-87 signatures over Maildir bus envelopes and bilateral handoff logs.",
   "Mode 2B":
     "Framework-agnostic OS-sandboxed feature-branch worktree runner (agentteams._coord_mode2b) confined via Seatbelt or bubblewrap with total deny on keys/bus/sibling repos and post-run trust-root diff verification.",
+  "management repository":
+    "A designated coordination hub declaring is_management_repo: true in brief.json (rendered to references/management-authority.json) that centralizes fleet registries, metaplans, and escalation logs without widening local agent tool grants.",
+  "bilateral roster":
+    "Two-sided on-disk verification (O_NOFOLLOW, zero symlinks) required for management authority and daemon auto-spawn: sender holds is_management_repo: true AND receiver explicitly lists that manager's canonical slug in references/authorized-managers.txt.",
+  "repo-liaison":
+    "Least-privilege cross-repository boundary messenger narrowed to tools: ['read', 'search'] across all surfaces (R1 / Invariant I-2). Audits adjacent-repos.md, verifies SHA-256 pointers via coord_read_pointer, and drafts Protocol 3 Coordination Requests.",
+  "delegated sub-manager":
+    "An intermediate management repository (e.g., domain-alpha-manager) rostered under a root manager that coordinates a domain cluster of leaf repos via explicit, non-transitive per-hop rosters.",
+  "agent-comm-graph/v1":
+    "Layer-1 zero-dependency offline swimlane DAG specification (agentteams.comm_graph) rendering multi-team Maildir bus threads, motif chapters, hover edge highlighting, and click-to-inspect modals with fail-closed OPSEC validation.",
+  "IDE overlay":
+    "Inert, repo-local IDE configuration examples emitted by agentteams --ide <target> (such as positron or android-studio) without modifying live host IDE profiles or home-directory configs.",
 };
 
 export const WASM_NODES = {
@@ -559,7 +571,7 @@ export const BUS_NODES = {
   repo_liaison: {
     id: "repo_liaison",
     label: "Read-Only @repo-liaison",
-    tag: "R1 / INVARIANT I-1",
+    tag: "R1 / INVARIANT I-2",
     category: "Least Privilege",
     relates: ["opsec_pointers", "worker_sandbox", "policy_guard"],
     apiQuery: "rank_conformance",
@@ -571,13 +583,13 @@ export const BUS_NODES = {
       developer:
         "Updated across Copilot, Claude, Goose, Codex, Grok, and agents-md templates in v1.7.2 (R1): removed edit/execute/agent tools, stripped Goose developer/summon extensions, and routed local tracking writes to @orchestrator.",
       architect:
-        "Enforces Invariant I-1 (zero write/exec capability on peer-facing liaison roles) while preserving read-only pointer inspection via coord_read_pointer.",
+        "Enforces Invariant I-2 (read-only peer-facing liaison roles + supervisor-brokered messaging) while Invariant I-1 confines Mode 2 OS-sandboxed workers strictly to the target repository.",
     },
   },
   worker_sandbox: {
     id: "worker_sandbox",
     label: "Mode 2 Worker Sandbox",
-    tag: "R2–R4 / INVARIANT I-2",
+    tag: "R2–R4 / INVARIANT I-1",
     category: "OS Confinement",
     relates: ["maildir_bus", "pq_crypto", "repo_liaison", "mode2b_worker"],
     apiQuery: "_coord_worker_sandbox",
@@ -589,7 +601,7 @@ export const BUS_NODES = {
       developer:
         "Implemented in agentteams/_coord_worker_sandbox.py and _coord_fallback_runner.py (R3): preset-only runners (auto, claude, codex), loopback egress proxy, env allowlist, and supervisor-brokered PQ-HPKE decryption.",
       architect:
-        "Enforces Invariant I-2: fails closed if Seatbelt or bubblewrap is unavailable, disables codex MCP server inheritance (-c mcp_servers={}), and prevents coord-watchdog pings from self-triggering wakeups (R2).",
+        "Enforces Invariant I-1 (target-workspace OS confinement via Seatbelt/bubblewrap) and I-2 (supervisor-brokered messaging), disables codex MCP server inheritance (-c mcp_servers={}), and prevents coord-watchdog pings from self-triggering wakeups (R2).",
     },
   },
   gate1_router: {
@@ -699,7 +711,7 @@ export const BUS_SCENARIOS = {
     activeNodes: ["maildir_bus", "pq_crypto", "opsec_pointers", "gate1_router"],
     summary:
       "Sender signs envelope with ML-DSA-87 and encrypts CEK via x25519-mlkem768 (enc_version=3). Recipient claims atomically into cur/, decrypts with its pinned team key, verifies SHA-256 pointers via coord_read_pointer, and stamps Tier-6 inert status.",
-    cli: "python -m agentteams.coord enqueue --from infrastructure-management --to agentteams --encryption-mode optional",
+    cli: "python -m agentteams.coord enqueue --from root-fleet-manager --to service-team-a1 --encryption-mode optional",
   },
   sandbox: {
     id: "sandbox",
@@ -708,7 +720,7 @@ export const BUS_SCENARIOS = {
     cls: "ok",
     activeNodes: ["repo_liaison", "worker_sandbox", "maildir_bus", "pq_crypto"],
     summary:
-      "@repo-liaison holds read/search tools only (I-1). Mode 2 workers execute inside Seatbelt/bwrap with workspace read-only, keys/bus/siblings denied, env scrubbed, egress proxied over loopback, and PQ-HPKE decrypted by the supervisor (I-2).",
+      "@repo-liaison holds read/search tools only (I-2). Mode 2 workers execute inside Seatbelt/bwrap confined to the target repo (I-1) with keys/bus/siblings denied, env scrubbed, egress proxied over loopback, and PQ-HPKE decrypted by the supervisor.",
     cli: "agentteams --enable-coord --project .",
   },
   handoff: {
@@ -728,7 +740,7 @@ export const BUS_SCENARIOS = {
     cls: "err",
     activeNodes: ["policy_guard", "d3_gates", "repo_liaison"],
     summary:
-      "When a repo sets write_policy == 'orchestrator-only' (e.g., baseAgent) or flips receiver kill switches to false/false, resolve_receiver_policy() refuses direct Mode 2B branch workers fail-closed and drops back cleanly to passive Mode 1 / operator-gated routing.",
+      "When a repo sets write_policy == 'orchestrator-only' (e.g., analytics-team-b1) or flips receiver kill switches to false/false, resolve_receiver_policy() refuses direct Mode 2B branch workers fail-closed and drops back cleanly to passive Mode 1 / operator-gated routing.",
     cli: "agentteams --coord-status --json",
   },
 };
@@ -1656,4 +1668,645 @@ export function renderCiMatrixTableHtml() {
       </tbody>
     </table>
   </div>`;
+}
+
+// =========================================================================
+// TRACK A: HIERARCHICAL TEAM MANAGEMENT & MULTI-TIER SCALING (#sec-bus-hierarchy)
+// =========================================================================
+
+export const HIERARCHY_NODES = {
+  operator_tier: {
+    id: "operator_tier",
+    label: "Operator Keys (Tier-2)",
+    tag: "HUMAN ROOT",
+    category: "Tier-2 Sovereignty",
+    relates: ["root_mgr", "bilateral_roster", "escalation_funnel"],
+    apiQuery: "sign_decision",
+    docHref: "./cross-repository-coordination-guide/",
+    brief: "Holds out-of-band Ed25519 decision key and AGENTTEAMS_MANAGEMENT_SIGNING_KEY; sole authority for C-5 destruction and default-branch merges.",
+    depths: {
+      overview:
+        "The human operator sits above every repository, holding the signing keys and answering only escalated judgment calls or main/release approvals.",
+      developer:
+        "Issues bounded HMAC management directives (`agentteams --issue-directive` using AGENTTEAMS_MANAGEMENT_SIGNING_KEY) and Ed25519 trust-root decisions (`agentteams --sign-decision`).",
+      architect:
+        "Strict Tier-2 ceiling: even a validly signed HMAC directive is strictly weaker than a live operator instruction and cannot pierce C-2 HALT, C-5 destruction, or trust-root protections.",
+    },
+  },
+  root_mgr: {
+    id: "root_mgr",
+    label: "Root Manager (root-fleet-manager)",
+    tag: "IS_MANAGEMENT_REPO",
+    category: "Tier-1 Hub",
+    relates: ["operator_tier", "mgmt_liaison", "s2_spec_ledger", "sub_mgr_alpha", "sub_mgr_beta", "leaf_sovereign"],
+    apiQuery: "_coord_auto_spawn",
+    docHref: "./cross-repository-coordination-guide/",
+    brief: "Centralizes fleet registry (adjacent-repos.md), metaplans, and run reports via is_management_repo: true with zero extra local tool privileges.",
+    depths: {
+      overview:
+        "A management repository replaces messy O(N^2) repo-to-repo chatter with a single organized hub for fleet registries, cross-repo plans, and status rollups.",
+      developer:
+        "Declares `is_management_repo: true` in brief.json (rendered to `references/management-authority.json`). Coordinates domain sub-managers (`domain-alpha-manager`, `domain-beta-manager`) and direct leafs (`platform-lib-c1`).",
+      architect:
+        "Declaring `is_management_repo: true` grants zero extra local filesystem or shell privileges; every peer hop still requires bilateral on-disk roster verification.",
+    },
+  },
+  mgmt_liaison: {
+    id: "mgmt_liaison",
+    label: "Read-Only @repo-liaison",
+    tag: "R1 / INVARIANT I-2",
+    category: "Boundary Messenger",
+    relates: ["root_mgr", "s2_spec_ledger", "bilateral_roster", "leaf_sovereign"],
+    apiQuery: "liaison_logs",
+    docHref: "./cross-repository-coordination-guide/",
+    brief: "Narrowed to tools: ['read', 'search'] across all surfaces; audits adjacent-repos.md, verifies SHA-256 pointers, and drafts Protocol 3 requests.",
+    depths: {
+      overview:
+        "@repo-liaison is the read-only boundary scout: it inspects specifications and checks impact across repositories, while @orchestrator handles all local commits and bus dispatches.",
+      developer:
+        "Executes Protocol 1 (Impact Assessment) and drafts Protocol 3 (Coordination Request). Protocol 2 direct cross-repo writes are retired; reads peer specs exclusively via `coord_read_pointer` (SHA-256 + O_NOFOLLOW).",
+      architect:
+        "Enforces Invariant I-2 (read/search-only + supervisor-brokered messaging) alongside Invariant I-1 (target-workspace OS confinement for Mode 2 workers).",
+    },
+  },
+  s2_spec_ledger: {
+    id: "s2_spec_ledger",
+    label: "Rule S-2 Specs & Logs",
+    tag: "SHA-256 / LEDGER",
+    category: "Audit Trail",
+    relates: ["root_mgr", "mgmt_liaison", "bilateral_roster"],
+    apiQuery: "handoff_payloads",
+    docHref: "./cross-repository-coordination-guide/",
+    brief: "Local cross-orchestrator-requests/*.md specs, adjacent-repos-coordination-log.csv, and ~/-relative SHA-256 pointers over enc_version=3 Maildir.",
+    depths: {
+      overview:
+        "Every cross-repo specification stays committed inside the sender's own repo; only a compact ~/-relative path and SHA-256 hash cross the Maildir bus.",
+      developer:
+        "@orchestrator commits specs under `references/cross-orchestrator-requests/`, records outbound/inbound rows in `references/adjacent-repos-coordination-log.csv`, and sends `enc_version=3` envelopes.",
+      architect:
+        "Preserves Rule S-2 (no cross-repo file writes) and Rule S-8 (zero local home paths). Unauthenticated specs remain Tier-6 inert data under C-4.",
+    },
+  },
+  bilateral_roster: {
+    id: "bilateral_roster",
+    label: "Bilateral Roster & HMAC Gate",
+    tag: "NON-TRANSITIVE / C-4",
+    category: "Authority Gate",
+    relates: ["operator_tier", "s2_spec_ledger", "mgmt_liaison", "sub_mgr_alpha", "leaf_sovereign"],
+    apiQuery: "_coord_auto_spawn",
+    docHref: "./cross-repository-coordination-guide/",
+    brief: "Verifies both sides on disk (O_NOFOLLOW): sender is_management_repo AND receiver authorized-managers.txt + BENIGN_SCOPE_VERBS HMAC check.",
+    depths: {
+      overview:
+        "No manager can unilaterally command another repo. Both sides must agree on disk, and signed directives only unlock one exact non-destructive task.",
+      developer:
+        "`_coord_auto_spawn.py` checks `management-authority.json` and `references/authorized-managers.txt` (O_NOFOLLOW). `coord_verify_authority` validates HMAC directives against `references/management-directives.log.csv` and `BENIGN_SCOPE_VERBS`.",
+      architect:
+        "Mode 2B (`_coord_mode2b.py`) permits isolated feature-branch writes only with a verified directive on non-`orchestrator-only` repos; destructive, C-2 HALT, C-3 widening, and trust-root scopes auto-refuse regardless of signature.",
+    },
+  },
+  sub_mgr_alpha: {
+    id: "sub_mgr_alpha",
+    label: "Domain Alpha Sub-Manager",
+    tag: "DELEGATED TIER-2",
+    category: "Domain Cluster A",
+    relates: ["root_mgr", "bilateral_roster", "leaf_sovereign", "escalation_funnel"],
+    apiQuery: "_coord_auto_spawn",
+    docHref: "./cross-repository-coordination-guide/",
+    brief: "domain-alpha-manager (is_management_repo: true, authorized_managers: ['root-fleet-manager']) delegating to service-team-a1 and service-team-a2.",
+    depths: {
+      overview:
+        "As fleets grow, a domain sub-manager coordinates its own cluster of service repositories so the root manager does not have to micromanage every leaf.",
+      developer:
+        "`domain-alpha-manager` rosters `root-fleet-manager` in its own `authorized-managers.txt`, while `service-team-a1` and `service-team-a2` roster only `domain-alpha-manager`.",
+      architect:
+        "Non-transitive delegation boundary: `root-fleet-manager` cannot bypass `domain-alpha-manager` to command `service-team-a1` directly, containing blast radius to one domain.",
+    },
+  },
+  sub_mgr_beta: {
+    id: "sub_mgr_beta",
+    label: "Domain Beta Sub-Manager",
+    tag: "DELEGATED TIER-2",
+    category: "Domain Cluster B",
+    relates: ["root_mgr", "leaf_sovereign", "escalation_funnel"],
+    apiQuery: "_coord_auto_spawn",
+    docHref: "./cross-repository-coordination-guide/",
+    brief: "domain-beta-manager (is_management_repo: true, authorized_managers: ['root-fleet-manager']) delegating to analytics-team-b1 and pipeline-team-b2.",
+    depths: {
+      overview:
+        "A second independent domain sub-manager isolates analytics and data-pipeline teams behind their own per-hop roster and escalation boundary.",
+      developer:
+        "`analytics-team-b1` (e.g., `orchestrator-only` write policy) and `pipeline-team-b2` list `domain-beta-manager` in `references/authorized-managers.txt`.",
+      architect:
+        "Each domain enforces its own receiver policy and write-policy guards independently while rolling concise status summaries back up to `root-fleet-manager`.",
+    },
+  },
+  leaf_sovereign: {
+    id: "leaf_sovereign",
+    label: "Managed Leafs (Sovereign)",
+    tag: "C-1..C-5 CEILING",
+    category: "Execution Tier",
+    relates: ["root_mgr", "sub_mgr_alpha", "sub_mgr_beta", "bilateral_roster", "escalation_funnel"],
+    apiQuery: "_coord_mode2b",
+    docHref: "./cross-repository-coordination-guide/",
+    brief: "service-team-a1/a2, analytics-team-b1, pipeline-team-b2, and direct leaf platform-lib-c1 retain full local @security and constitutional sovereignty.",
+    depths: {
+      overview:
+        "Managed repositories stay completely free of fleet metadata and always retain final local control through their own @orchestrator and @security agents.",
+      developer:
+        "Leaf repos execute bounded feature-branch work under local `@security`, `@code-hygiene`, `@conflict-auditor`, and clean-room `agentteams --local-ci` before replying over the bus.",
+      architect:
+        "Peer sovereignty invariant: a local `@security` HALT (C-2) or `orchestrator-only` policy always overrides any inbound manager proposal or HMAC directive.",
+    },
+  },
+  escalation_funnel: {
+    id: "escalation_funnel",
+    label: "Upward Query & Blockage Funnel",
+    tag: "HUB & SPOKE UX",
+    category: "Escalation Path",
+    relates: ["operator_tier", "sub_mgr_alpha", "sub_mgr_beta", "leaf_sovereign"],
+    apiQuery: "coord",
+    docHref: "./cross-repository-coordination-guide/",
+    brief: "Routes coord_ack(outcome='blocked') upward along rostered manager edges so sub-managers self-resolve domain ambiguities before escalating to the operator.",
+    depths: {
+      overview:
+        "Instead of ten leaf sessions interrupting the human operator at once, blockages flow upward to the team's manager, which resolves routine questions and escalates only true Tier-2 decisions.",
+      developer:
+        "Uses dynamic non-symlink `authorized-managers.txt ∩ teams.json` lookup (Workflow 12/14) and logs ambiguous self-resolutions in `references/orchestrator-escalation.log.csv` for session-close review.",
+      architect:
+        "Eliminates operator prompt fatigue across multi-tier fleets while guaranteeing C-5 destructive actions and default-branch merges always surface to live Tier-2 approval.",
+    },
+  },
+};
+
+export const HIERARCHY_NODE_ORDER = [
+  "operator_tier",
+  "root_mgr",
+  "mgmt_liaison",
+  "s2_spec_ledger",
+  "bilateral_roster",
+  "sub_mgr_alpha",
+  "sub_mgr_beta",
+  "leaf_sovereign",
+  "escalation_funnel",
+];
+
+export const HIERARCHY_DOCK_SHORT = {
+  operator_tier: "Operator Keys",
+  root_mgr: "Root Manager",
+  mgmt_liaison: "@repo-liaison",
+  s2_spec_ledger: "Specs & Logs",
+  bilateral_roster: "Roster & HMAC",
+  sub_mgr_alpha: "Sub-Manager A",
+  sub_mgr_beta: "Sub-Manager B",
+  leaf_sovereign: "Managed Leafs",
+  escalation_funnel: "Query Funnel",
+};
+
+export const HIERARCHY_SCENARIOS = {
+  liaison_spec: {
+    id: "liaison_spec",
+    label: "1. @repo-liaison Impact & Pointer Handoff (Tier-6)",
+    verdict: "PROPOSAL DELIVERED (C-4 INERT)",
+    cls: "ok",
+    preferredGraph: "concept",
+    activeNodes: ["root_mgr", "mgmt_liaison", "s2_spec_ledger", "leaf_sovereign"],
+    summary:
+      "Read-only @repo-liaison (tools: ['read', 'search']) audits adjacent-repos.md and drafts a Protocol 3 spec. @orchestrator commits it locally and dispatches an enc_version=3 Rule S-2 SHA-256 pointer; receiver verifies via coord_read_pointer and stamps Tier-6 inert data (C-4).",
+    cli: "python -m agentteams.coord enqueue --from root-fleet-manager --to domain-alpha-manager --artifact-path ~/workspaces/root-fleet-manager/references/cross-orchestrator-requests/2026-W20-schema-v2.md",
+  },
+  signed_directive: {
+    id: "signed_directive",
+    label: "2. Signed Directive & Bilateral Auto-Spawn",
+    verdict: "AUTHORIZED EXACT SCOPE",
+    cls: "ok",
+    preferredGraph: "concept",
+    activeNodes: ["operator_tier", "root_mgr", "bilateral_roster", "leaf_sovereign"],
+    summary:
+      "Bilateral handshake verifies sender is_management_repo: true AND receiver authorized-managers.txt (O_NOFOLLOW). HMAC directive passes BENIGN_SCOPE_VERBS + denylist and authorizes only its exact non-destructive task_scope on an isolated feature branch.",
+    cli: "agentteams --verify-directives --project . && python -m agentteams.coord_daemon --execute",
+  },
+  multi_tier_cascade: {
+    id: "multi_tier_cascade",
+    label: "3. Multi-Tier Sub-Manager Cascade & Query Funnel",
+    verdict: "DELEGATED WAVE + FUNNEL",
+    cls: "warn",
+    preferredGraph: "scaling",
+    activeNodes: ["root_mgr", "sub_mgr_alpha", "sub_mgr_beta", "leaf_sovereign", "escalation_funnel"],
+    summary:
+      "root-fleet-manager delegates Domain Alpha to domain-alpha-manager and Domain Beta to domain-beta-manager (non-transitive rosters). When service-team-a2 hits a schema ambiguity, coord_ack(outcome='blocked') funnels upward to domain-alpha-manager, which self-resolves and logs to orchestrator-escalation.log.csv.",
+    cli: "python -m agentteams.coord ack --team service-team-a2 --outcome blocked --reason 'schema nullability ambiguity'",
+  },
+  sovereignty_refusal: {
+    id: "sovereignty_refusal",
+    label: "4. Sovereignty Refusal (Destructive / Trust-Root Scope)",
+    verdict: "AUTO-REFUSED (SOVEREIGNTY INTACT)",
+    cls: "err",
+    preferredGraph: "concept",
+    activeNodes: ["operator_tier", "bilateral_roster", "leaf_sovereign"],
+    summary:
+      "Any directive attempting C-5 destruction, piercing a C-2 @security HALT, widening C-3 tools, merging to main/release/*, or editing authorized-managers.txt / constitution is mechanically auto-refused regardless of HMAC signature validity.",
+    cli: "agentteams --verify-directives --scope 'merge-main-force' --project .  # -> REFUSED",
+  },
+};
+
+export const HIERARCHY_AUTHORITY_AXES = [
+  {
+    axis: "Management-authority",
+    artifact: "references/management-authority.json + references/authorized-managers.txt",
+    invariant: "Bilateral O_NOFOLLOW check + out-of-band HMAC directive (exact non-destructive task_scope only; never Tier-2).",
+  },
+  {
+    axis: "Spawner-authority",
+    artifact: "agentteams/_coord_auto_spawn.py + _coord_receiver.py (D3 6-Gate)",
+    invariant: "Controls whether a daemon may wake a receiver session or Mode 2B branch worker; honors orchestrator-only and false/false kill switches.",
+  },
+  {
+    axis: "Registry-primary",
+    artifact: "references/adjacent-repos.md + ~/.agentteams/teams.json",
+    invariant: "Centralizes fleet inventory in management repos without granting any cross-repo filesystem or shell privilege.",
+  },
+  {
+    axis: "Peer-sovereignty",
+    artifact: "Local @orchestrator + @security (C-1..C-5) + references/security-decisions.log.csv",
+    invariant: "Every managed repo retains unconditional local veto (C-2 HALT) and non-transitive per-hop roster ownership.",
+  },
+];
+
+export function renderHierarchyConceptSvg(selectedId, hoveredId, scenarioId) {
+  const { bg, panel, border, text, muted, accent, ok, warn, err } = themeTokens();
+  const focusId = hoveredId || selectedId;
+  const focusNode = focusId ? HIERARCHY_NODES[focusId] : null;
+  const relSet = new Set(focusNode ? focusNode.relates : []);
+  const scenario = scenarioId ? HIERARCHY_SCENARIOS[scenarioId] : null;
+  const scenSet = new Set(scenario ? scenario.activeNodes : []);
+
+  const nodes = [
+    { id: "root_mgr", x: 34, y: 102, w: 204, h: 60, sub: "is_management_repo: true" },
+    { id: "mgmt_liaison", x: 34, y: 184, w: 204, h: 60, sub: "tools: ['read', 'search'] · I-2" },
+    { id: "s2_spec_ledger", x: 34, y: 266, w: 204, h: 60, sub: "cross-orchestrator-requests/" },
+    { id: "operator_tier", x: 288, y: 102, w: 204, h: 60, sub: "Ed25519 + HMAC Signing Key" },
+    { id: "escalation_funnel", x: 288, y: 296, w: 204, h: 60, sub: "Reply / Blockage Escalation" },
+    { id: "bilateral_roster", x: 542, y: 102, w: 204, h: 60, sub: "authorized-managers.txt" },
+    { id: "sub_mgr_alpha", x: 542, y: 184, w: 204, h: 60, sub: "coord_read_pointer · C-4" },
+    { id: "leaf_sovereign", x: 542, y: 266, w: 204, h: 60, sub: "Local @orchestrator + @security" },
+  ];
+
+  const edges = [
+    { a: "root_mgr", b: "bilateral_roster", d: "M 238 122 L 542 122", label: "Rule S-2 Pointer + ML-DSA-87", lx: 390, ly: 88, dashed: false },
+    { a: "operator_tier", b: "bilateral_roster", d: "M 492 140 L 542 140", label: "HMAC Directive", lx: 517, ly: 158, dashed: false },
+    { a: "s2_spec_ledger", b: "sub_mgr_alpha", d: "M 238 296 L 266 296 L 266 214 L 542 214", label: "SHA-256 Verified (Tier-6)", lx: 390, ly: 206, dashed: false },
+    { a: "leaf_sovereign", b: "escalation_funnel", d: "M 542 326 L 492 326", label: "blocked / query", lx: 517, ly: 342, dashed: true },
+    { a: "escalation_funnel", b: "root_mgr", d: "M 288 326 L 254 326 L 254 148 L 238 148", label: "Upward Funnel", lx: 270, ly: 244, dashed: true },
+    { a: "bilateral_roster", b: "leaf_sovereign", d: "M 644 162 L 644 184 M 644 244 L 644 266", label: "Sovereignty Gate", lx: 644, ly: 258, dashed: false },
+  ];
+
+  const edgesHtml = edges
+    .map((e) => {
+      const active =
+        (focusId && (e.a === focusId || e.b === focusId)) ||
+        (scenSet.size && scenSet.has(e.a) && scenSet.has(e.b));
+      const stroke = active ? (scenario?.cls === "err" ? err : scenario?.cls === "warn" ? warn : accent) : border;
+      return `<path d="${e.d}" fill="none" stroke="${stroke}" stroke-width="${active ? 2.1 : 1.25}" ${e.dashed ? 'stroke-dasharray="5 4"' : ""} opacity="${focusId && !active ? 0.35 : 0.92}"/>
+        <text x="${e.lx}" y="${e.ly}" text-anchor="middle" fill="${active ? text : muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.2">${esc(e.label)}</text>`;
+    })
+    .join("");
+
+  const nodesHtml = nodes
+    .map((b) => {
+      const n = HIERARCHY_NODES[b.id];
+      const isSelected = b.id === selectedId;
+      const inScenario = scenSet.has(b.id);
+      const isRelated = b.id === focusId || relSet.has(b.id);
+      const stroke = isSelected
+        ? accent
+        : inScenario
+          ? scenario.cls === "err"
+            ? err
+            : scenario.cls === "warn"
+              ? warn
+              : ok
+          : isRelated
+            ? accent
+            : border;
+      const sw = isSelected ? 2.4 : inScenario || isRelated ? 1.8 : 1.1;
+      const op = focusId && !isRelated && !inScenario ? 0.48 : 1;
+      const titleTxt = n.label.length > 24 ? n.label.slice(0, 23) + "…" : n.label;
+      return `<g class="hier-node" data-hier-node="${esc(b.id)}" tabindex="0" role="button" aria-pressed="${isSelected}" aria-label="${esc(n.label)} — ${esc(n.tag)}" style="cursor:pointer;" opacity="${op}">
+        <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="8" fill="${panel}" stroke="${stroke}" stroke-width="${sw}"/>
+        ${isSelected || inScenario ? `<circle cx="${b.x + b.w - 11}" cy="${b.y + 11}" r="3.4" fill="${isSelected ? accent : scenario?.cls === "err" ? err : scenario?.cls === "warn" ? warn : ok}"/>` : ""}
+        <text x="${b.x + 10}" y="${b.y + 18}" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.1" letter-spacing="0.05em">${esc(n.tag)}</text>
+        <text x="${b.x + 10}" y="${b.y + 35}" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.2" font-weight="600">${esc(titleTxt)}</text>
+        <text x="${b.x + 10}" y="${b.y + 50}" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.0">${esc(b.sub)}</text>
+      </g>`;
+    })
+    .join("");
+
+  const blockedOverlay =
+    scenarioId === "sovereignty_refusal"
+      ? `<rect x="272" y="176" width="236" height="28" rx="6" fill="${bg}" stroke="${err}" stroke-width="1.8" stroke-dasharray="5 3"/>
+         <text data-edge-label="blocked-sovereignty" x="390" y="194" text-anchor="middle" fill="${err}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700">✕ AUTO-REFUSED (C-2/C-5 SOVEREIGNTY)</text>`
+      : "";
+
+  const headerRight = scenario ? `${scenario.verdict}` : "SINGLE-HOP PROTOCOL // CLICK ANY NODE";
+  const headerRightColor = scenario ? (scenario.cls === "err" ? err : scenario.cls === "warn" ? warn : ok) : muted;
+
+  return `<svg class="nonspatial-svg" viewBox="0 0 780 430" role="img" aria-label="Graph A: Single-hop Hierarchical Management and @repo-liaison Protocol connecting Management Repo, Neutral Maildir Bus with Operator Keys, and Managed Repo">
+    <rect x="0" y="0" width="780" height="430" fill="${bg}"/>
+    <text x="20" y="26" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.6" letter-spacing="0.08em">GRAPH A // CONCEPT &amp; @REPO-LIAISON PROTOCOL</text>
+    <text x="760" y="26" text-anchor="end" fill="${headerRightColor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.6" font-weight="600">${esc(headerRight)}</text>
+    <line x1="20" y1="38" x2="760" y2="38" stroke="${border}" stroke-width="1"/>
+    <rect x="20" y="54" width="232" height="316" rx="10" fill="none" stroke="${border}" stroke-dasharray="4 3"/>
+    <text x="32" y="74" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.2" font-weight="600">MANAGEMENT REPO</text>
+    <text x="32" y="88" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.2">root-fleet-manager</text>
+    <rect x="274" y="54" width="232" height="316" rx="10" fill="none" stroke="${border}" stroke-dasharray="2 3"/>
+    <text x="390" y="74" text-anchor="middle" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.0" font-weight="600">NEUTRAL MAILDIR BUS &amp; KEYS</text>
+    <rect x="528" y="54" width="232" height="316" rx="10" fill="none" stroke="${border}" stroke-dasharray="4 3"/>
+    <text x="540" y="74" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.2" font-weight="600">MANAGED REPO</text>
+    <text x="540" y="88" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.2">domain-alpha-manager / service-team-a1</text>
+    ${edgesHtml}
+    ${nodesHtml}
+    ${blockedOverlay}
+    <text x="390" y="406" text-anchor="middle" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.5">Solid: Downward Rule S-2 Pointer / HMAC Directive · Dashed: Upward Reply &amp; Blockage Escalation Funnel</text>
+  </svg>`;
+}
+
+export function renderHierarchyScalingSvg(selectedId, hoveredId, scenarioId) {
+  const { bg, panel, border, text, muted, accent, ok, warn, err } = themeTokens();
+  const focusId = hoveredId || selectedId;
+  const focusNode = focusId ? HIERARCHY_NODES[focusId] : null;
+  const relSet = new Set(focusNode ? focusNode.relates : []);
+  const scenario = scenarioId ? HIERARCHY_SCENARIOS[scenarioId] : null;
+  const scenSet = new Set(scenario ? scenario.activeNodes : []);
+
+  const boxes = [
+    { id: "operator_tier", x: 245, y: 52, w: 290, h: 46, title: "Operator (Tier-2 Live Decisions & Keys)", sub: "Ed25519 + AGENTTEAMS_MANAGEMENT_SIGNING_KEY" },
+    { id: "root_mgr", x: 225, y: 128, w: 330, h: 50, title: "root-fleet-manager (Root Management Repo)", sub: "is_management_repo: true · Fleet Metaplans" },
+    { id: "sub_mgr_alpha", x: 34, y: 224, w: 228, h: 52, title: "domain-alpha-manager", sub: "authorized_managers: [root-fleet-manager]" },
+    { id: "sub_mgr_beta", x: 286, y: 224, w: 228, h: 52, title: "domain-beta-manager", sub: "authorized_managers: [root-fleet-manager]" },
+    { id: "leaf_sovereign", x: 544, y: 224, w: 208, h: 52, title: "platform-lib-c1 (Direct Leaf)", sub: "authorized_managers: [root-fleet-manager]" },
+    { id: "escalation_funnel", x: 544, y: 314, w: 208, h: 74, title: "Upward Query Funnel", sub: "coord_ack(blocked) -> rostered manager" },
+  ];
+
+  const leafBadges = [
+    { x: 42, y: 316, w: 100, h: 42, title: "service-team-a1", sub: "Leaf · Domain A", bind: "leaf_sovereign" },
+    { x: 152, y: 316, w: 100, h: 42, title: "service-team-a2", sub: "Leaf · Domain A", bind: "leaf_sovereign" },
+    { x: 294, y: 316, w: 100, h: 42, title: "analytics-team-b1", sub: "orchestrator-only", bind: "leaf_sovereign" },
+    { x: 404, y: 316, w: 100, h: 42, title: "pipeline-team-b2", sub: "Leaf · Domain B", bind: "leaf_sovereign" },
+  ];
+
+  const edges = [
+    { a: "operator_tier", b: "root_mgr", d: "M 390 98 L 390 128", dashed: false },
+    { a: "root_mgr", b: "sub_mgr_alpha", d: "M 285 178 L 148 224", dashed: false },
+    { a: "root_mgr", b: "sub_mgr_beta", d: "M 390 178 L 400 224", dashed: false },
+    { a: "root_mgr", b: "leaf_sovereign", d: "M 495 178 L 648 224", dashed: false },
+    { a: "sub_mgr_alpha", b: "leaf_sovereign", d: "M 110 276 L 92 316 M 185 276 L 202 316", dashed: false },
+    { a: "sub_mgr_beta", b: "leaf_sovereign", d: "M 362 276 L 344 316 M 438 276 L 454 316", dashed: false },
+    { a: "leaf_sovereign", b: "escalation_funnel", d: "M 202 358 L 202 394 L 648 394 L 648 388", dashed: true },
+    { a: "escalation_funnel", b: "sub_mgr_alpha", d: "M 164 224 L 304 178", dashed: true },
+  ];
+
+  const edgesHtml = edges
+    .map((e) => {
+      const active =
+        (focusId && (e.a === focusId || e.b === focusId)) ||
+        (scenSet.size && scenSet.has(e.a) && scenSet.has(e.b));
+      const stroke = active ? (scenario?.cls === "err" ? err : scenario?.cls === "warn" ? warn : accent) : border;
+      return `<path d="${e.d}" fill="none" stroke="${stroke}" stroke-width="${active ? 2.1 : 1.25}" ${e.dashed ? 'stroke-dasharray="5 4"' : ""} opacity="${focusId && !active ? 0.35 : 0.92}"/>`;
+    })
+    .join("");
+
+  const boxesHtml = boxes
+    .map((b) => {
+      const n = HIERARCHY_NODES[b.id];
+      const isSelected = b.id === selectedId;
+      const inScenario = scenSet.has(b.id);
+      const isRelated = b.id === focusId || relSet.has(b.id);
+      const stroke = isSelected
+        ? accent
+        : inScenario
+          ? scenario.cls === "err"
+            ? err
+            : scenario.cls === "warn"
+              ? warn
+              : ok
+          : isRelated
+            ? accent
+            : border;
+      const sw = isSelected ? 2.3 : inScenario || isRelated ? 1.8 : 1.1;
+      const op = focusId && !isRelated && !inScenario ? 0.48 : 1;
+      return `<g class="hier-node" data-hier-node="${esc(b.id)}" tabindex="0" role="button" aria-pressed="${isSelected}" aria-label="${esc(n.label)}" style="cursor:pointer;" opacity="${op}">
+        <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="8" fill="${panel}" stroke="${stroke}" stroke-width="${sw}"/>
+        <text x="${b.x + 10}" y="${b.y + 21}" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" font-weight="600">${esc(b.title)}</text>
+        <text x="${b.x + 10}" y="${b.y + 37}" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="7.9">${esc(b.sub)}</text>
+      </g>`;
+    })
+    .join("");
+
+  const leavesHtml = leafBadges
+    .map((lb) => {
+      const active = selectedId === lb.bind || scenSet.has(lb.bind);
+      return `<g class="hier-node" data-hier-node="${esc(lb.bind)}" tabindex="0" role="button" aria-label="${esc(lb.title)}" style="cursor:pointer;">
+        <rect x="${lb.x}" y="${lb.y}" width="${lb.w}" height="${lb.h}" rx="6" fill="${panel}" stroke="${active ? accent : border}" stroke-width="${active ? 1.7 : 1}"/>
+        <text x="${lb.x + 7}" y="${lb.y + 18}" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.4" font-weight="600">${esc(lb.title)}</text>
+        <text x="${lb.x + 7}" y="${lb.y + 32}" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="7.4">${esc(lb.sub)}</text>
+      </g>`;
+    })
+    .join("");
+
+  const blockedOverlay =
+    scenarioId === "sovereignty_refusal"
+      ? `<rect x="272" y="186" width="236" height="26" rx="6" fill="${bg}" stroke="${err}" stroke-width="1.8" stroke-dasharray="5 3"/>
+         <text data-edge-label="blocked-sovereignty" x="390" y="203" text-anchor="middle" fill="${err}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.8" font-weight="700">✕ AUTO-REFUSED (C-2/C-5 SOVEREIGNTY)</text>`
+      : "";
+
+  const headerRight = scenario ? `${scenario.verdict}` : "3-TIER NON-TRANSITIVE DELEGATION";
+  const headerRightColor = scenario ? (scenario.cls === "err" ? err : scenario.cls === "warn" ? warn : ok) : muted;
+
+  return `<svg class="nonspatial-svg" viewBox="0 0 780 450" role="img" aria-label="Graph B: Multi-Tier Fleet Scaling Tree showing Operator, root-fleet-manager, domain-alpha-manager, domain-beta-manager, direct leaf platform-lib-c1, and domain leaf teams">
+    <rect x="0" y="0" width="780" height="450" fill="${bg}"/>
+    <text x="20" y="26" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.6" letter-spacing="0.08em">GRAPH B // MULTI-TIER FLEET SCALING (NON-TRANSITIVE)</text>
+    <text x="760" y="26" text-anchor="end" fill="${headerRightColor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.6" font-weight="600">${esc(headerRight)}</text>
+    <line x1="20" y1="38" x2="760" y2="38" stroke="${border}" stroke-width="1"/>
+    <rect x="24" y="212" width="244" height="162" rx="10" fill="none" stroke="${border}" stroke-dasharray="5 4"/>
+    <text x="34" y="368" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="7.6">DOMAIN ALPHA BOUNDARY (rosters domain-alpha-manager only)</text>
+    <rect x="278" y="212" width="244" height="162" rx="10" fill="none" stroke="${border}" stroke-dasharray="5 4"/>
+    <text x="288" y="368" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="7.6">DOMAIN BETA BOUNDARY (rosters domain-beta-manager only)</text>
+    ${edgesHtml}
+    ${boxesHtml}
+    ${leavesHtml}
+    ${blockedOverlay}
+    <text x="390" y="420" text-anchor="middle" fill="${warn}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.4" font-weight="600">Non-transitive roster: root-fleet-manager routes via sub-manager, never bypassing domain boundary</text>
+    <text x="390" y="436" text-anchor="middle" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.1">Solid downward: Rostered Directive / Rule S-2 Spec · Dashed upward: Upward Blockage &amp; Query Funnel</text>
+  </svg>`;
+}
+
+// =========================================================================
+// TRACK B: GETTING STARTED TAB (#view-start)
+// =========================================================================
+
+export const START_STARTER_PROMPT = `Please follow the attached agentteams Startup Guide PDF for my project.
+- Project location: ~/projects/my-app (create and git-init this folder if it does not exist yet)
+- What the project does: [1–3 sentences describing your existing or planned project and its main deliverables]
+- My editor & AI tool: [VS Code / Posit Positron / Android Studio] with [Claude Code / GitHub Copilot / Antigravity / Codex / Goose]
+Interview me one question at a time for anything missing, and stop at the approval checkpoints before writing brief.json or generating files.`;
+
+export const START_IDES = {
+  vscode: {
+    id: "vscode",
+    label: "VS Code",
+    badge: "Native",
+    downloadUrl: "https://code.visualstudio.com/download",
+    downloadLabel: "Download VS Code ↗",
+    summary:
+      "Native .github/agents/ (copilot-vscode), .claude/agents/, .vscode/mcp.json, and generated .vscode/tasks.json.",
+    caveat:
+      "macOS tip: run Command Palette -> `Shell Command: Install 'code' command in PATH` so terminal workflows can launch VS Code directly.",
+    overlayCmd: "agentteams --onboard --project ~/projects/my-app",
+  },
+  positron: {
+    id: "positron",
+    label: "Posit Positron",
+    badge: "New · 2026.12.0+",
+    downloadUrl: "https://positron.posit.co/download.html",
+    downloadLabel: "Download Posit Positron ↗",
+    summary:
+      "Code OSS-based data-science IDE for Python & R (verified Positron.app 2026.12.0-353). Runs VS Code extensions and pairs with `agentteams --ide positron`.",
+    caveat:
+      "Copy inert `.positron/mcp.agentteams.example.json` into repo-local `.vscode/mcp.json` (`trust` / `includeTools` omitted per Code OSS `vscode://schemas/mcp` contract; restrict tools in Positron's tool picker and keep auto-approve off; `~/.posit/assistant/settings.json` holds no MCP config).",
+    overlayCmd: "agentteams --ide positron --project ~/projects/my-app --team-id my-project",
+  },
+  "android-studio": {
+    id: "android-studio",
+    label: "Android Studio",
+    badge: "New · 2026.2.3+",
+    downloadUrl: "https://developer.android.com/studio",
+    downloadLabel: "Download Android Studio ↗",
+    summary:
+      "JetBrains-based Android/Kotlin IDE (verified 2026.2.3+). Pair `--framework claude` with the official Claude Code [Beta] JetBrains plugin (Marketplace ID 27310) or run `claude` / `codex` / `goose` in the integrated Terminal (WSL on Windows).",
+    caveat:
+      "Emits inert `.android-studio/mcp.agentteams.example.json` (`trust: false`, pinned `AGENTTEAMS_COORD_TEAM`, `includeTools` allowlist for IDE-global `<AndroidStudioConfigDir>/mcp.json`) and `.android-studio/aiexclude.agentteams.example` (`*.jks`, `*.keystore`, `local.properties`, `google-services.json`, `.agentteams/`). Note: `.aiexclude` governs Gemini in Android Studio only, and review `build.gradle(.kts)` edits before Gradle sync.",
+    overlayCmd: "agentteams --ide android-studio --project ~/projects/my-app --team-id my-project",
+  },
+  antigravity: {
+    id: "antigravity",
+    label: "Google Antigravity",
+    badge: "Native",
+    downloadUrl: "https://antigravity.google/",
+    downloadLabel: "Open Google Antigravity ↗",
+    summary:
+      "Native `--framework antigravity` emitting `.agents/agents/*.md`, `.agents/skills/` (including `/agentteams-onboard`), `AGENTS.md`, and team-namespaced `.agents/mcp_config.json`.",
+    caveat:
+      "Use `/agentteams-onboard` directly in chat to run the guided 6-group feature walkthrough without writing brief.json by hand.",
+    overlayCmd: "agentteams --description .agentteams/brief.json --project ~/projects/my-app --framework antigravity --merge",
+  },
+  terminal: {
+    id: "terminal",
+    label: "Terminal / CLI Only",
+    badge: "All Providers",
+    downloadUrl: "https://www.python.org/downloads/",
+    downloadLabel: "Download Python 3.11+ ↗",
+    summary:
+      "Direct CLI workflow for `claude`, `copilot-cli`, `codex`, `goose`, `grok`, or vendor-free `wasm` — works over SSH or headless containers.",
+    caveat:
+      "Run `agentteams --onboard --defaults --project .` for instant Quick Setup with default-on automated Maildir coordination (`--no-coord` to opt out).",
+    overlayCmd: "agentteams --onboard --project ~/projects/my-app",
+  },
+};
+
+export const START_PROVIDERS = {
+  claude: {
+    id: "claude",
+    label: "Claude Code",
+    framework: "claude",
+    docsUrl: "https://docs.anthropic.com/en/docs/claude-code",
+    extraUrl: "https://plugins.jetbrains.com/plugin/27310-claude-code",
+    extraLabel: "Claude Code JetBrains Plugin (27310) ↗",
+    summary: "Emits `.claude/agents/*.md`, `CLAUDE.md`, `.claude/skills/agentteams-onboard/`, and PreToolUse constitutional hooks.",
+  },
+  copilot: {
+    id: "copilot",
+    label: "GitHub Copilot",
+    framework: "copilot-vscode",
+    docsUrl: "https://code.visualstudio.com/docs/copilot/setup",
+    summary: "Emits `.github/agents/*.agent.md`, `.github/copilot-instructions.md`, and `.vscode/tasks.json` for VS Code or Positron.",
+  },
+  antigravity: {
+    id: "antigravity",
+    label: "Google Antigravity",
+    framework: "antigravity",
+    docsUrl: "https://antigravity.google/",
+    summary: "Emits `.agents/agents/*.md`, `.agents/skills/`, `AGENTS.md`, and team-namespaced `.agents/mcp_config.json`.",
+  },
+  codex: {
+    id: "codex",
+    label: "OpenAI Codex",
+    framework: "codex",
+    docsUrl: "https://developers.openai.com/codex",
+    summary: "Emits `.codex/agents/*.toml` (with read-only sandbox_mode defaults) and co-owned `AGENTS.md`.",
+  },
+  goose: {
+    id: "goose",
+    label: "Block Goose",
+    framework: "goose",
+    docsUrl: "https://block.github.io/goose/",
+    summary: "Emits `.goose/recipes/*.yaml` with native sub_recipes and co-owned `AGENTS.md`.",
+  },
+  grok: {
+    id: "grok",
+    label: "xAI Grok",
+    framework: "grok",
+    docsUrl: "https://docs.x.ai/",
+    summary: "Emits `.grok/agents/*.md` with exact-toolset front matter and co-owned `AGENTS.md`.",
+  },
+};
+
+export const START_DOWNLOAD_GROUPS = [
+  {
+    group: "Editors & IDEs",
+    items: [
+      { name: "Visual Studio Code", url: "https://code.visualstudio.com/download", note: "Native Copilot, Claude & .vscode/mcp.json" },
+      { name: "Posit Positron IDE", url: "https://positron.posit.co/download.html", note: "Data-science Code OSS IDE (2026.12.0+, --ide positron)" },
+      { name: "Android Studio", url: "https://developer.android.com/studio", note: "Android/Kotlin JetBrains IDE (2026.2.3+, --ide android-studio)" },
+      { name: "Google Antigravity", url: "https://antigravity.google/", note: "Native --framework antigravity & Agent Skills" },
+    ],
+  },
+  {
+    group: "Core Runtime & Git Tools",
+    items: [
+      { name: "Python 3.11+", url: "https://www.python.org/downloads/", note: "Required runtime for agentteams v1.7.9" },
+      { name: "Git 2.28+", url: "https://git-scm.com/downloads", note: "Required for worktrees, hooks & local CI" },
+      { name: "GitHub Account Signup", url: "https://github.com/signup", note: "Free account for PRs, CI & releases" },
+      { name: "GitHub CLI (gh)", url: "https://cli.github.com/", note: "PR checks, status & merge verification" },
+    ],
+  },
+  {
+    group: "AI Coding Providers & Extensions",
+    items: [
+      { name: "Claude Code CLI & Docs", url: "https://docs.anthropic.com/en/docs/claude-code", note: "Primary CLI + PreToolUse constitutional hooks" },
+      { name: "Claude Code JetBrains / Android Studio Plugin (27310)", url: "https://plugins.jetbrains.com/plugin/27310-claude-code", note: "Official plugin for Android Studio & JetBrains IDEs" },
+      { name: "GitHub Copilot in VS Code", url: "https://code.visualstudio.com/docs/copilot/setup", note: "Works in VS Code and Posit Positron" },
+      { name: "OpenAI Codex", url: "https://developers.openai.com/codex", note: "Beta adapter (--framework codex)" },
+      { name: "Block Goose", url: "https://block.github.io/goose/", note: "Beta adapter (--framework goose)" },
+      { name: "xAI Grok", url: "https://docs.x.ai/", note: "Beta adapter (--framework grok)" },
+    ],
+  },
+];
+
+export function renderStartSetupPlan(ideId, providerId) {
+  const ide = START_IDES[ideId] || START_IDES.vscode;
+  const prov = START_PROVIDERS[providerId] || START_PROVIDERS.claude;
+  const cmds = [
+    'pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.9"',
+    `agentteams --onboard --project ~/projects/my-app --framework ${prov.framework}`,
+  ];
+  if (ide.id === "positron" || ide.id === "android-studio") {
+    cmds.push(ide.overlayCmd);
+  }
+  cmds.push("agentteams --doctor --project ~/projects/my-app");
+  return {
+    ide,
+    prov,
+    cliBlock: cmds.join("\n"),
+  };
 }

@@ -29,6 +29,20 @@
       "promoted_release": "v1.0.0"
     },
     {
+      "id": "start",
+      "label": "Getting Started",
+      "modules": [
+        "agentteams.onboard",
+        "agentteams.feature_catalog",
+        "agentteams.ide_overlays",
+        "agentteams.ide_android_studio",
+        "agentteams._ide_launcher",
+        "agentteams.vscode_tasks"
+      ],
+      "cli_groups": ["--onboard", "--list-features", "--ide"],
+      "promoted_release": "v1.7.9"
+    },
+    {
       "id": "topology",
       "label": "Topology Lab",
       "modules": [
@@ -48,7 +62,6 @@
         "agentteams.memory_index_surfaces",
         "agentteams.code_index",
         "agentteams.code_sources",
-        "agentteams.vscode_tasks",
         "agentteams.surface_matrix",
         "agentteams.rank_conformance",
         "agentteams.audit_agent_contract"
@@ -181,7 +194,8 @@
         "agentteams._coord_router",
         "agentteams._coord_receiver",
         "agentteams._coord_mode2b",
-        "agentteams._coord_worker_sandbox"
+        "agentteams._coord_worker_sandbox",
+        "agentteams._coord_auto_spawn"
       ],
       "cli_groups": ["coord", "--enable-coord", "--coord-status", "--coord-dashboard", "--coord-watch"],
       "promoted_release": "v1.7.4"
@@ -323,16 +337,6 @@
       "feature": "cai-interop",
       "integrated_in_tab": "labs",
       "modules": ["agentteams.interop", "agentteams.interop_grant_check", "agentteams.interop_helpers", "agentteams.interop_write_policy"]
-    },
-    {
-      "feature": "ide-overlays",
-      "integrated_in_tab": "topology",
-      "modules": ["agentteams.ide_android_studio", "agentteams.ide_overlays"]
-    },
-    {
-      "feature": "feature-catalog-and-onboard",
-      "integrated_in_tab": "overview",
-      "modules": ["agentteams.feature_catalog", "agentteams.onboard"]
     }
   ]
 }

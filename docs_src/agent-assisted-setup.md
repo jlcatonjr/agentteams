@@ -6,6 +6,22 @@ This page documents the prompt patterns that work best, what to expect at each s
 
 ---
 
+## Fastest Path: Attach the 2-Page Startup Guide PDF
+
+Download the 2-page US Letter **[`agentteams v1.7.9` Project Startup Guide PDF](landing/guides/agentteams-startup-guide.pdf)** (or open the interactive [Getting Started tab](index.md#/start)), drag-and-drop it into your coding agent's chat, and paste this 3-line starter message:
+
+```text
+Please follow the attached agentteams Startup Guide PDF for my project.
+- Project location: ~/projects/my-app (create and git-init this folder if it does not exist yet)
+- What the project does: [1–3 sentences describing your existing or planned project and its main deliverables]
+- My editor & AI tool: [VS Code / Posit Positron / Android Studio] with [Claude Code / GitHub Copilot / Antigravity / Codex / Goose]
+Interview me one question at a time for anything missing, and stop at the approval checkpoints before writing brief.json or generating files.
+```
+
+The PDF enforces 3 mandatory human approval STOP checkpoints (approving `.agentteams/brief.json` with zero operator-only keys, reviewing `--dry-run`, and confirming `SETUP-REQUIRED.md` host commands) and pairs cleanly with the `/agentteams-onboard` skill workflow below.
+
+---
+
 ## Overview
 
 The recommended onboarding workflow uses the canonical **`agentteams-onboard`** skill (shipped to `.agents/skills/agentteams-onboard/SKILL.md`, `.claude/skills/agentteams-onboard/SKILL.md`, and `.github/skills/agentteams-onboard/SKILL.md`) or the terminal **`agentteams --onboard`** command:
