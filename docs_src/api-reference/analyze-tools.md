@@ -40,11 +40,11 @@ Specialist-tier tools (databases, CLIs, build systems, infra) become operational
 
 ---
 
-### `detect_reference_tools(tools)`
+### `detect_reference_tools(tools, *, policy=None)`
 
 > *Source: `agentteams/analyze_tools.py`*
 
-Return tool specs for tools classified as reference-tier.
+Return tool specs for tools classified as reference-tier, optionally gated by a `reference_tools` brief `policy` (`exclude`, `include_only`).
 
 **Args:**
 

@@ -1,0 +1,8 @@
+{
+  "patch_id": "9f98b5575542aacffed3cc326af31bd3fa9bdbe8",
+  "commit": "160b4a27f070a8c2571ff67dd908a4236632d9c6",
+  "subject": "feat(cascade): implement VisualKnowledge remediation U1-U6 for v1.7.9",
+  "impact": "1 modules added, 2 symbols added, 2 symbols changed, 1 schemas changed",
+  "note": "U1-U6 VK cascade remediation: added _agents_md_reference_projection.project_reference_sections, optional policy kwarg on detect_reference_tools, and reference_tools schema field; updated API reference docs and landing index.",
+  "recorded_at": "2026-12-23T02:27:29Z"
+}
