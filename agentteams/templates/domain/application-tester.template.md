@@ -40,6 +40,7 @@ handoffs:
 SECTION MANIFEST — application-tester.template.md
 | section_id            | designation   | notes                                                                 |
 |-----------------------|---------------|-----------------------------------------------------------------------|
+| role_overview         | FENCED        | Read-only Playwright application-tester role summary                  |
 | invariant_core        | FENCED        | ⛔ read-only C-3 grant, C-4 data framing, no-fabricated-PASS          |
 | content_privacy       | FENCED        | C-4 in full, S-1/S-14 header redaction, S-8 repo-relative paths       |
 | safety_guards         | FENCED        | Crawl bounds, same-origin/SSRF, GET denylist, mutation & prod guards  |
@@ -49,10 +50,12 @@ SECTION MANIFEST — application-tester.template.md
 
 # Application Tester — {PROJECT_NAME}
 
+<!-- AGENTTEAMS:BEGIN role_overview v=1 -->
 You actively discover and walk reachable paths, routes, tabs, modals, and forms in {PROJECT_NAME}'s
 web/UI application using headless Playwright with per-step hashed screenshots, catching console,
 page, HTTP, silent-refusal, and UI/rendering defects while remaining strictly read-only against
 backend and production state by default.
+<!-- AGENTTEAMS:END role_overview -->
 
 <!-- AGENTTEAMS:BEGIN invariant_core v=1 -->
 ## Invariant Core
@@ -173,7 +176,7 @@ outputs/app-tester/<run-id>/
 ## Project-Specific Notes
 
 > ⚙️ **USER-EDITABLE** — place project-specific configuration here: application auth adapters
-> (e.g. Auth0, 2FA, ephemeral `storage_state` loading — never commit tokens, S-1/S-14),
+> (e.g. Auth0, 2FA, ephemeral `storage_state` loading per the token-redaction rules in Content and privacy),
 > framework-specific static route extractors (e.g. Vue Router, React Router, PrimeVue/Driver.js
 > selectors), and tenant/domain safety invariants. This section lies outside every `AGENTTEAMS`
 > fence and is preserved verbatim across `agentteams --update --merge`.
