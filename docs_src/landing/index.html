@@ -262,7 +262,7 @@ input[type="range"] { padding: 0; border: 0; background: transparent; accent-col
   display: grid; gap: 0.55rem;
 }
 .wasm-dock-head { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
-.dock-legend { display: inline-flex; align-items: center; gap: 0.85rem; font: 500 0.72rem/1 var(--mono); color: var(--muted); }
+.dock-legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.85rem; font: 500 0.72rem/1.35 var(--mono); color: var(--muted); }
 .dock-legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
 .dock-legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 .wasm-dock-row { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 0.4rem; }
@@ -279,6 +279,49 @@ input[type="range"] { padding: 0; border: 0; background: transparent; accent-col
 .dock-btn .rel-dot { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: var(--accent); display: inline-block; opacity: 0; transition: opacity 0.14s; }
 .dock-btn[data-rel="true"] .rel-dot { opacity: 1; }
 .dock-btn[aria-pressed="true"] .rel-dot { opacity: 0; }
+
+/* Rev 7: 9-Card Hierarchy Role Dock with Embedded Prototypical Mini-Graphs (0px shift) */
+.h-dock-row { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 0.4rem; }
+.h-dock-card {
+  position: relative;
+  flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0.28rem;
+  min-height: 60px; padding: 0.38rem 0.3rem 0.4rem; border-radius: 8px;
+  --hm-edge: var(--border-strong); --hm-node: var(--muted); --hm-focus-stroke: var(--text-2); --hm-focus-fill: var(--bg-hover); --hm-detail: var(--muted);
+}
+.h-dock-card .rel-dot { position: absolute; top: 4px; left: 4px; width: 5px; height: 5px; }
+.h-dock-card .h-card-meta { display: flex; align-items: center; justify-content: center; width: 100%; min-width: 0; }
+.h-dock-card .h-card-label { font: 500 0.72rem/1.15 var(--sans); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.h-mini-svg { width: 100%; max-width: 88px; height: 30px; display: block; margin: 0 auto; overflow: visible; flex-shrink: 0; }
+.h-mini-svg .hm-edge { fill: none; stroke: var(--hm-edge); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.h-mini-svg .hm-edge-dash { stroke-dasharray: 2.8 2; }
+.h-mini-svg .hm-arrow { fill: var(--hm-edge); }
+.h-mini-svg .hm-node { fill: var(--bg-elev); stroke: var(--hm-node); stroke-width: 1.15; }
+.h-mini-svg .hm-focus { fill: var(--hm-focus-fill); stroke: var(--hm-focus-stroke); stroke-width: 1.5; }
+.h-mini-svg .hm-focus-line { fill: none; stroke: var(--hm-focus-stroke); stroke-width: 1.15; stroke-linecap: round; stroke-linejoin: round; }
+.h-mini-svg .hm-focus-dot { fill: var(--hm-focus-stroke); }
+.h-mini-svg .hm-detail { fill: none; stroke: var(--hm-detail); stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; }
+.h-mini-svg .hm-detail-dot { fill: var(--hm-detail); }
+.h-dock-card[data-rel="true"] {
+  border-color: color-mix(in srgb, var(--accent) 62%, transparent);
+  background: var(--accent-soft); color: var(--text);
+  --hm-edge: var(--accent); --hm-node: var(--accent); --hm-focus-stroke: var(--accent); --hm-focus-fill: color-mix(in srgb, var(--accent) 22%, var(--bg-elev)); --hm-detail: var(--text-2);
+}
+.h-dock-card:hover, .h-dock-card[data-hovered="true"] {
+  border-color: var(--accent); background: var(--accent-soft); color: var(--text);
+  --hm-edge: var(--accent); --hm-node: var(--text-2); --hm-focus-stroke: var(--accent); --hm-focus-fill: color-mix(in srgb, var(--accent) 28%, var(--bg-elev)); --hm-detail: var(--text);
+}
+.h-dock-card[aria-pressed="true"] {
+  background: var(--primary-bg); border-color: var(--primary-bg); color: var(--primary-ink);
+  --hm-edge: var(--primary-ink); --hm-node: color-mix(in srgb, var(--primary-ink) 72%, transparent); --hm-focus-stroke: var(--primary-ink); --hm-focus-fill: var(--accent); --hm-detail: var(--primary-ink);
+}
+.h-dock-card[aria-pressed="true"] .hm-node { fill: var(--primary-bg); }
+.h-dock-card[aria-pressed="true"][data-hovered="true"], .h-dock-card[aria-pressed="true"]:hover {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.h-dock-card[data-hovered="true"] .rel-dot { opacity: 1; }
+.h-dock-card[aria-pressed="true"] .rel-dot { opacity: 0; }
+.h-motif-wrap { margin: 0 0 0.72rem; }
+.h-motif-svg { width: 100%; height: auto; display: block; border: 1px solid var(--border); border-radius: 8px; background: var(--code-bg); }
 
 /* Distinct Action Taxonomy: In-App Interactive Actions vs. External Documentation Page Links */
 .action-group-app { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; margin-top: 0.35rem; }
@@ -334,6 +377,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
   .hero, .models-layout, .api-grid, .bento-3, .grid-3, .grid-2, .stage-canvas-wrap { grid-template-columns: 1fr; }
   .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wasm-dock-row { grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); }
+  .h-dock-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .h-flow-stages { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
@@ -348,6 +392,12 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
 @media (max-width: 520px) {
   .grid-4 { grid-template-columns: 1fr; }
   .h-flow-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .h-dock-card { padding: 0.34rem 0.22rem 0.38rem; }
+  .h-dock-card .h-card-label { font-size: 0.67rem; }
+}
+@media (max-width: 360px) {
+  .h-dock-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .h-dock-card:last-child:nth-child(odd) { grid-column: 1 / -1; width: 100%; max-width: calc(50% - 0.2rem); justify-self: center; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
@@ -1036,10 +1086,10 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
         <span class="meta-tag">HIERARCHY ROLES &amp; AUTHORITY CONTROLS (9-NODE FIXED DOCK)</span>
         <span class="dock-legend">
           <span><i style="background:var(--primary-bg);border:1px solid var(--border-strong);"></i>Selected</span>
-          <span><i style="background:var(--accent);"></i>Directly related</span>
+          <span><i style="background:var(--accent);"></i>Hovered / Directly related</span>
         </span>
       </div>
-      <div id="h-pill-strip" class="wasm-dock-row" role="group" aria-label="Select Hierarchy component"></div>
+      <div id="h-pill-strip" class="h-dock-row" role="group" aria-label="Select Hierarchy component"></div>
     </div>
 
     <div class="models-layout">
