@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Existing-Agent Discovery, Multi-LS GUI Routing & Mode 2B Pointer Verification)
+
+- **Existing-agent discovery, multi-LS GUI routing & Mode 2B pointer verification (#855, `agentteams/_coord_daemon_receiver.py`, `agentteams/_coord_router.py`, `agentteams/_coord_receiver.py`, `agentteams/_coord_identity.py`, `agentteams/_coord_mode2b_supervisor.py`, `agentteams/mcp_servers/_coord_pointer.py`, `agentteams/mcp_servers/_coord_tools.py`, `agentteams/mcp_servers/coord.py`):**
+  - **R1 (`operator_gated_gui_handoff`):** honors `selected_mode == "operator_gated_gui_handoff"` for `orchestrator-only` repos with verified `project_id` while preserving C-3 non-widening (`plan-only` lock) and limiting fail-closed Mode 2B fallback strictly to missing `project_id` or unreachable LS endpoints (`http_status == 0`).
+  - **R2 (multi-LS discovery & loop-breaker):** queries all deduplicated LS endpoints filtered by verified `projectId`, defers busy orchestrators (`score == 2`), serializes active handoffs by `project_id` and `thread_key`, and persists bounded retry state (`handoff-attempts.json`, `MAX_HANDOFF_ATTEMPTS = 3`).
+  - **R3 (hardened `active-sessions.json` & `coord_list_sessions`):** drops `workspace_root` OPSEC leakage via closed-allowlist `upsert_active_session` heartbeats and exposes read-only `coord_list_sessions` MCP discovery (`content_authority: "tier-6-inert"`).
+  - **R4 (supervisor-brokered Mode 2B pointer verification):** extracts shared `O_NOFOLLOW` `dir_fd` pointer verification (`_coord_pointer.py`) with SHA-256, allowlisted handoff subdirs, size/UTF-8/Rule S-1 secret checks, and `[C-4 INERT POINTER ARTIFACT — Tier 6]` framing.
+
 ### Added (Communications Graph & Dashboard Workflow Overlay)
 
 - **Layer 1 `agentteams.comm_graph` package & Fleet Queue Dashboard Workflow Conversations Overlay (`agentteams/comm_graph/`, `agentteams/_coord_dashboard_workflows.py`, `agentteams/coord_dashboard.py`):** added the offline, zero-CDN, OPSEC-gated `agent-comm-graph/v1` viewer package (`validate_dataset`, `render_viewer_html`, HTML-escaped DOM against Tier-6 XSS, 3-step `Esc` cascade) and integrated hardened workflow conversation routes (`/api/workflows`, `/api/workflows/graph`, `/workflows/view`), per-repo pills, and sandboxed iframe overlay into `agentteams --coord-dashboard` with all 12 security/adversarial/UX mitigations and Playwright E2E coverage.

@@ -32,7 +32,21 @@ _SESSION_ENV_VARS: tuple[tuple[str, str], ...] = (
 )
 
 ACTIVE_SESSIONS_FILENAME = "active-sessions.json"
-MAX_RECORDED_SESSIONS = 20
+MAX_RECORDED_SESSIONS = 32
+MAX_ACTIVE_SESSIONS_BYTES = 64 * 1024
+ACTIVE_SESSION_MAX_AGE_SECONDS = 24 * 3600.0
+_ACTIVE_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}\Z")
+ACTIVE_SESSION_ALLOWED_KEYS: frozenset[str] = frozenset({
+    "conversation_id",
+    "instance_id",
+    "team",
+    "agent",
+    "provider",
+    "run_state",
+    "routable_gui",
+    "last_activity_ts",
+    "role",
+})
 
 
 def is_routable_sender(sender: str) -> bool:
@@ -171,6 +185,238 @@ def detect_provider_from_env(env: dict[str, str] | None = None) -> tuple[str, st
     return "", ""
 
 
+def _validate_session_field_id(value: str, label: str, *, allow_empty: bool = False) -> str:
+    cleaned = str(value or "").strip()
+    if not cleaned:
+        if allow_empty:
+            return ""
+        raise ValueError(f"Invalid {label} {value!r}: must be non-empty")
+    if "/" in cleaned or "\\" in cleaned or ".." in cleaned or not _ACTIVE_SESSION_ID_RE.fullmatch(cleaned):
+        raise ValueError(
+            f"Invalid {label} {value!r}: must match ^[A-Za-z0-9._:-]{{1,128}}$ without path traversal"
+        )
+    return cleaned
+
+
+def _sanitize_active_session_entry(
+    raw: dict[str, Any],
+    *,
+    default_team: str = "",
+    now: float | None = None,
+    max_age_seconds: float = ACTIVE_SESSION_MAX_AGE_SECONDS,
+) -> dict[str, Any] | None:
+    """Validate and project one ``active-sessions.json`` entry to the closed allowlist schema."""
+    if not isinstance(raw, dict):
+        return None
+    extra = set(raw.keys()) - ACTIVE_SESSION_ALLOWED_KEYS
+    if extra:
+        return None
+    ts_raw = raw.get("last_activity_ts")
+    if isinstance(ts_raw, bool) or not isinstance(ts_raw, (int, float)):
+        return None
+    last_ts = float(ts_raw)
+    ref_now = time.time() if now is None else float(now)
+    if max_age_seconds > 0 and (ref_now - last_ts) > max_age_seconds:
+        return None
+    routable = raw.get("routable_gui", False)
+    if not isinstance(routable, bool):
+        return None
+    try:
+        conv_id = _validate_session_field_id(str(raw.get("conversation_id") or ""), "conversation_id", allow_empty=True)
+        inst_id = _validate_session_field_id(str(raw.get("instance_id") or ""), "instance_id", allow_empty=False)
+        team_val = validate_agent_role(str(raw.get("team") or default_team), "team")
+        agent_val = validate_agent_role(str(raw.get("agent") or DEFAULT_AGENT_ROLE), "agent")
+        prov_val = _validate_session_field_id(str(raw.get("provider") or "").lower(), "provider", allow_empty=False)
+        run_state = _validate_session_field_id(str(raw.get("run_state") or "idle"), "run_state", allow_empty=False)
+        role_raw = str(raw.get("role") or "").strip()
+        role_val = _validate_session_field_id(role_raw, "role", allow_empty=False) if role_raw else ""
+    except ValueError:
+        return None
+    if not conv_id:
+        routable = False
+    out: dict[str, Any] = {
+        "conversation_id": conv_id,
+        "instance_id": inst_id,
+        "team": team_val,
+        "agent": agent_val,
+        "provider": prov_val,
+        "run_state": run_state,
+        "routable_gui": routable,
+        "last_activity_ts": last_ts,
+    }
+    if role_val:
+        out["role"] = role_val
+    return out
+
+
+def read_active_sessions(
+    bus_dir: Path,
+    *,
+    team: str,
+    now: float | None = None,
+    max_age_seconds: float = ACTIVE_SESSION_MAX_AGE_SECONDS,
+) -> list[dict[str, Any]]:
+    """Read ``<bus_dir>/<team>/active-sessions.json`` safely (``O_NOFOLLOW``, <= 64 KiB, closed allowlist)."""
+    clean_team = validate_agent_role(team, "team")
+    if bus_dir.is_symlink():
+        raise ValueError(f"refusing symlink: {bus_dir}")
+    team_dir = bus_dir / clean_team
+    if team_dir.is_symlink() or not team_dir.is_dir():
+        return []
+    target = team_dir / ACTIVE_SESSIONS_FILENAME
+    if target.is_symlink() or not target.is_file():
+        return []
+
+    rflags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        rfd = os.open(str(target), rflags)
+        try:
+            st = os.fstat(rfd)
+            if st.st_size > MAX_ACTIVE_SESSIONS_BYTES:
+                return []
+            raw = os.read(rfd, MAX_ACTIVE_SESSIONS_BYTES + 1)
+        finally:
+            os.close(rfd)
+    except OSError:
+        return []
+    if len(raw) > MAX_ACTIVE_SESSIONS_BYTES:
+        return []
+    try:
+        parsed = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return []
+
+    raw_list: list[Any]
+    if isinstance(parsed, dict) and isinstance(parsed.get("sessions"), list):
+        raw_list = parsed["sessions"]
+    elif isinstance(parsed, list):
+        raw_list = parsed
+    else:
+        return []
+
+    ref_now = time.time() if now is None else float(now)
+    valid: list[dict[str, Any]] = []
+    for item in raw_list:
+        if not isinstance(item, dict):
+            continue
+        # Tolerate legacy pre-R3 entries during migration by projecting only allowlisted fields
+        # when legacy keys (session_id / workspace_root) are present on disk, while direct schema
+        # writes enforce strict rejection.
+        candidate = item
+        if "session_id" in item or "workspace_root" in item:
+            candidate = {
+                "conversation_id": str(item.get("conversation_id") or ""),
+                "instance_id": str(item.get("instance_id") or item.get("session_id") or ""),
+                "team": str(item.get("team") or clean_team),
+                "agent": str(item.get("agent") or DEFAULT_AGENT_ROLE),
+                "provider": str(item.get("provider") or "unknown"),
+                "run_state": str(item.get("run_state") or "idle"),
+                "routable_gui": bool(item.get("routable_gui", False)) and bool(item.get("conversation_id")),
+                "last_activity_ts": item.get("last_activity_ts", 0.0),
+                **({"role": str(item["role"])} if item.get("role") else {}),
+            }
+        cleaned = _sanitize_active_session_entry(
+            candidate, default_team=clean_team, now=ref_now, max_age_seconds=max_age_seconds
+        )
+        if cleaned is not None:
+            valid.append(cleaned)
+    valid.sort(key=lambda s: float(s.get("last_activity_ts") or 0.0))
+    return valid[-MAX_RECORDED_SESSIONS:]
+
+
+def upsert_active_session(
+    bus_dir: Path,
+    *,
+    team: str,
+    provider: str,
+    instance_id: str = "",
+    conversation_id: str = "",
+    agent: str = DEFAULT_AGENT_ROLE,
+    role: str = "",
+    run_state: str = "idle",
+    routable_gui: bool = False,
+    extra_fields: dict[str, Any] | None = None,
+    now: float | None = None,
+) -> Path:
+    """Atomically upsert a hardened session heartbeat in ``<bus_dir>/<team>/active-sessions.json``.
+
+    Enforces:
+    - ``0o600`` atomic write via ``replace_no_follow`` in ``0o700`` team directory.
+    - Closed allowlist schema (never persists ``workspace_root``, ``ls_address``, or ``csrf_token``).
+    - Strict regex ``^[A-Za-z0-9._:-]{1,128}$`` on IDs; ``routable_gui`` forced ``False`` without ``conversation_id``.
+    - Max ``32`` entries per team, max ``64 KiB`` file size, and automatic pruning of entries stale ``> 24h``.
+    """
+    from agentteams.atomicio import replace_no_follow
+
+    if extra_fields:
+        unknown = sorted(set(extra_fields.keys()) - ACTIVE_SESSION_ALLOWED_KEYS)
+        if unknown:
+            raise ValueError(f"active-sessions.json rejects unknown field(s): {unknown}")
+
+    clean_team = validate_agent_role(team, "team")
+    clean_prov = _validate_session_field_id(provider.strip().lower(), "provider", allow_empty=False)
+    clean_conv = _validate_session_field_id(conversation_id, "conversation_id", allow_empty=True)
+    raw_inst = instance_id.strip() or clean_conv or f"{clean_prov}-pid-{os.getppid()}"
+    clean_inst = _validate_session_field_id(raw_inst, "instance_id", allow_empty=False)
+    clean_agent = validate_agent_role(agent.strip() or DEFAULT_AGENT_ROLE, "agent")
+    clean_state = _validate_session_field_id(run_state.strip() or "idle", "run_state", allow_empty=False)
+    clean_role = _validate_session_field_id(role.strip(), "role", allow_empty=False) if role.strip() else ""
+    if not isinstance(routable_gui, bool):
+        raise ValueError("routable_gui must be a boolean")
+    eff_routable = bool(routable_gui and clean_conv)
+
+    if bus_dir.is_symlink():
+        raise ValueError(f"refusing symlink: {bus_dir}")
+    bus_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    team_dir = bus_dir / clean_team
+    if team_dir.is_symlink():
+        raise ValueError(f"refusing symlink: {team_dir}")
+    team_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if os.name == "posix":
+        os.chmod(team_dir, 0o700)
+    target = team_dir / ACTIVE_SESSIONS_FILENAME
+    if target.is_symlink():
+        raise ValueError(f"refusing symlink: {target}")
+
+    ts = time.time() if now is None else float(now)
+    existing = read_active_sessions(bus_dir, team=clean_team, now=ts)
+
+    entry: dict[str, Any] = {
+        "conversation_id": clean_conv,
+        "instance_id": clean_inst,
+        "team": clean_team,
+        "agent": clean_agent,
+        "provider": clean_prov,
+        "run_state": clean_state,
+        "routable_gui": eff_routable,
+        "last_activity_ts": ts,
+    }
+    if clean_role:
+        entry["role"] = clean_role
+
+    updated = [
+        s for s in existing
+        if not (
+            str(s.get("provider") or "") == clean_prov
+            and str(s.get("instance_id") or "") == clean_inst
+        )
+    ]
+    updated.append(entry)
+    updated.sort(key=lambda s: float(s.get("last_activity_ts") or 0.0))
+    if len(updated) > MAX_RECORDED_SESSIONS:
+        updated = updated[-MAX_RECORDED_SESSIONS:]
+
+    rendered = json.dumps({"sessions": updated}, indent=2, sort_keys=True) + "\n"
+    while len(rendered.encode("utf-8")) > MAX_ACTIVE_SESSIONS_BYTES and len(updated) > 1:
+        updated = updated[1:]
+        rendered = json.dumps({"sessions": updated}, indent=2, sort_keys=True) + "\n"
+    if len(rendered.encode("utf-8")) > MAX_ACTIVE_SESSIONS_BYTES:
+        raise ValueError(f"active-sessions.json payload exceeds {MAX_ACTIVE_SESSIONS_BYTES} bytes")
+
+    replace_no_follow(target, rendered, mode=0o600)
+    return target
+
+
 def record_provider_session(
     bus_dir: Path,
     *,
@@ -178,69 +424,30 @@ def record_provider_session(
     provider: str,
     workspace_root: Path | None = None,
     session_id: str = "",
+    conversation_id: str = "",
     agent_role: str = "",
+    run_state: str = "idle",
+    routable_gui: bool = False,
     now: float | None = None,
 ) -> Path | None:
-    """Atomically upsert a cross-provider session heartbeat in ``<bus_dir>/<team>/active-sessions.json``."""
+    """Backward-compatible wrapper around :func:`upsert_active_session` (never persists *workspace_root*)."""
+    del workspace_root  # R3 OPSEC: workspace_root is dropped from active-sessions.json
     clean_prov = provider.strip().lower()
     if not clean_prov:
         return None
-    team_dir = bus_dir / team
-    if team_dir.is_symlink():
-        raise ValueError(f"refusing symlink: {team_dir}")
-    team_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    target = team_dir / ACTIVE_SESSIONS_FILENAME
-    if target.is_symlink():
-        raise ValueError(f"refusing symlink: {target}")
-
-    sessions: list[dict[str, Any]] = []
-    if target.is_file():
-        rflags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-        try:
-            rfd = os.open(str(target), rflags)
-            try:
-                raw = os.read(rfd, 256 * 1024)
-            finally:
-                os.close(rfd)
-            parsed = json.loads(raw.decode("utf-8"))
-            if isinstance(parsed, dict) and isinstance(parsed.get("sessions"), list):
-                sessions = [s for s in parsed["sessions"] if isinstance(s, dict)]
-            elif isinstance(parsed, list):
-                sessions = [s for s in parsed if isinstance(s, dict)]
-        except (OSError, UnicodeDecodeError, ValueError) as exc:
-            _LOG.debug("ignoring unreadable active-sessions.json %s: %s", target, exc)
-
-    ts = time.time() if now is None else float(now)
-    sid = session_id.strip() or f"{clean_prov}-pid-{os.getppid()}"
-    entry: dict[str, Any] = {
-        "provider": clean_prov,
-        "session_id": sid,
-        "last_activity_ts": ts,
-    }
-    if workspace_root is not None:
-        entry["workspace_root"] = str(workspace_root)
-    if agent_role.strip():
-        entry["agent"] = agent_role.strip()
-
-    updated = [
-        s for s in sessions
-        if not (str(s.get("provider") or "") == clean_prov and str(s.get("session_id") or "") == sid)
-    ]
-    updated.append(entry)
-    if len(updated) > MAX_RECORDED_SESSIONS:
-        updated = sorted(updated, key=lambda s: float(s.get("last_activity_ts") or 0.0))[-MAX_RECORDED_SESSIONS:]
-
-    tmp = target.with_name(f".{target.name}.tmp.{os.getpid()}")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(str(tmp), flags, 0o600)
-    try:
-        os.write(fd, (json.dumps({"sessions": updated}, indent=2, sort_keys=True) + "\n").encode("utf-8"))
-    finally:
-        os.close(fd)
-    if os.name == "posix":
-        os.chmod(tmp, 0o600)
-    os.replace(str(tmp), str(target))
-    return target
+    conv = conversation_id.strip() or (session_id.strip() if clean_prov == "antigravity" else "")
+    return upsert_active_session(
+        bus_dir,
+        team=team,
+        provider=clean_prov,
+        instance_id=session_id.strip(),
+        conversation_id=conv,
+        agent=agent_role.strip() or DEFAULT_AGENT_ROLE,
+        role=agent_role.strip(),
+        run_state=run_state,
+        routable_gui=bool(routable_gui and conv),
+        now=now,
+    )
 
 
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -318,15 +525,21 @@ def write_ack_receipt(
 
 __all__ = [
     "ACTIVE_SESSIONS_FILENAME",
+    "ACTIVE_SESSION_ALLOWED_KEYS",
+    "ACTIVE_SESSION_MAX_AGE_SECONDS",
     "AgentIdentity",
     "DEFAULT_AGENT_ROLE",
+    "MAX_ACTIVE_SESSIONS_BYTES",
+    "MAX_RECORDED_SESSIONS",
     "NON_ROUTABLE_SYSTEM_SENDERS",
     "check_claim_owner",
     "detect_provider_from_env",
     "is_routable_sender",
+    "read_active_sessions",
     "record_provider_session",
     "resolve_agent_identity",
     "stamp_claimed_by",
+    "upsert_active_session",
     "validate_agent_role",
     "validate_artifacts",
     "validate_instance_id",

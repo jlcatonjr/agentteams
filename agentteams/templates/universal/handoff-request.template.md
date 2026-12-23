@@ -27,6 +27,13 @@ SECTION MANIFEST — handoff-request.template.md
 
 <Summarize why this request is needed, relevant background, and repo-relative or `~/` paths to supporting documents.>
 
+## Participant Sessions (Optional)
+
+| Team | Agent | Session / Instance ID | Role / Notes |
+|---|---|---|---|
+| `<sender-team>` | `orchestrator` | `<opaque-instance-or-conversation-id>` | Requesting session (from `coord_list_sessions`) |
+| `<target-team>` | `orchestrator` | `<opaque-instance-or-conversation-id>` | Target session (no local paths, ports, or tokens) |
+
 ---
 
 ## Plan / Requested Changes

@@ -246,6 +246,26 @@ def query_conversation_run_state(
     return code, str(state.get("runState") or "").strip()
 
 
+def _dedup_ls_endpoints(
+    ls_address: str,
+    csrf_token: str,
+    endpoints: list[tuple[str, str]] | None,
+) -> list[tuple[str, str]]:
+    """Return deduplicated ``(ls_address, csrf_token)`` pairs preserving ``ls_address`` first."""
+    ordered: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    clean_primary = ls_address.strip()
+    if clean_primary:
+        ordered.append((clean_primary, csrf_token))
+        seen.add(clean_primary)
+    for ep_ls, ep_csrf in (endpoints or []):
+        clean_ep = str(ep_ls or "").strip()
+        if clean_ep and clean_ep not in seen:
+            ordered.append((clean_ep, ep_csrf))
+            seen.add(clean_ep)
+    return ordered
+
+
 def rank_conversation_candidates(
     bus_dir: Path,
     team: str,
@@ -286,12 +306,7 @@ def rank_conversation_candidates(
                 clean_mid and clean_mid != init_mid and arrival_ts is not None and float(arrival_ts) > last_hb
             )
             if is_newer_msg and cid and http_post is not None:
-                ordered_eps: list[tuple[str, str]] = []
-                if ls_address:
-                    ordered_eps.append((ls_address, csrf_token))
-                for ep_ls, ep_csrf in (endpoints or []):
-                    if ep_ls and ep_ls != ls_address:
-                        ordered_eps.append((ep_ls, ep_csrf))
+                ordered_eps = _dedup_ls_endpoints(ls_address, csrf_token, endpoints)
                 status_code, run_state = 0, ""
                 for ep_ls, ep_csrf in ordered_eps:
                     status_code, run_state = query_conversation_run_state(
@@ -326,21 +341,25 @@ def rank_conversation_candidates(
                 "reason": "active-threads.json fresh heartbeat for correlation_id",
             }
 
-    # Score 1b / Score 2: query ConversationService/ListConversations filtered strictly to projectId
-    if project_id and ls_address and http_post is not None:
-        headers = {"Content-Type": "application/json", "Connect-Protocol-Version": "1"}
-        if csrf_token:
-            headers["x-antigravity-csrf-token"] = csrf_token
-        url = f"http://{ls_address}/product.v1.ConversationService/ListConversations"
-        try:
-            status, resp = http_post(url, headers, {"projectId": project_id})
-        except (OSError, ValueError, RuntimeError) as exc:
-            _LOG.debug("ListConversations failed for team=%s: %s", team, exc)
-            status, resp = 0, {}
-
-        if 200 <= int(status) < 300 and isinstance(resp, dict):
-            convs = resp.get("conversations") or []
-            for conv in convs:
+    # Score 1b / Score 2: query ConversationService/ListConversations across ALL candidate LS endpoints
+    # filtered strictly to projectId == verified_project_id and annotations.archived != True.
+    ordered_list_eps = _dedup_ls_endpoints(ls_address, csrf_token, endpoints)
+    if project_id and ordered_list_eps and http_post is not None:
+        all_convs: list[dict[str, Any]] = []
+        seen_conv_ids: set[str] = set()
+        for ep_ls, ep_csrf in ordered_list_eps:
+            headers = {"Content-Type": "application/json", "Connect-Protocol-Version": "1"}
+            if ep_csrf:
+                headers["x-antigravity-csrf-token"] = ep_csrf
+            url = f"http://{ep_ls}/product.v1.ConversationService/ListConversations"
+            try:
+                status, resp = http_post(url, headers, {"projectId": project_id})
+            except (OSError, ValueError, RuntimeError) as exc:
+                _LOG.debug("ListConversations failed for team=%s on %s: %s", team, ep_ls, exc)
+                status, resp = 0, {}
+            if not (200 <= int(status) < 300) or not isinstance(resp, dict):
+                continue
+            for conv in (resp.get("conversations") or []):
                 if not isinstance(conv, dict):
                     continue
                 if str(conv.get("projectId") or "") != project_id:
@@ -348,9 +367,9 @@ def rank_conversation_candidates(
                 ann = conv.get("annotations") if isinstance(conv.get("annotations"), dict) else {}
                 if ann.get("archived") is True:
                     continue
+                cid = str(conv.get("id") or "")
                 tags = [str(t) for t in (conv.get("tags") or [])]
                 run_state = str(((conv.get("state") or {}).get("runState")) or "")
-                cid = str(conv.get("id") or "")
                 if clean_thread and f"thread:{clean_thread}" in tags and run_state == "RUN_STATE_RUNNING":
                     return {
                         "score": 1,
@@ -359,24 +378,23 @@ def rank_conversation_candidates(
                         "thread_key": clean_thread,
                         "reason": "running conversation tagged with thread:<correlation_id>",
                     }
-            for conv in convs:
-                if not isinstance(conv, dict):
+                if cid and cid in seen_conv_ids:
                     continue
-                if str(conv.get("projectId") or "") != project_id:
-                    continue
-                ann = conv.get("annotations") if isinstance(conv.get("annotations"), dict) else {}
-                if ann.get("archived") is True:
-                    continue
-                run_state = str(((conv.get("state") or {}).get("runState")) or "")
-                cid = str(conv.get("id") or "")
-                if run_state == "RUN_STATE_RUNNING":
-                    return {
-                        "score": 2,
-                        "action": "defer-busy-orchestrator",
-                        "conversation_id": cid,
-                        "retry_after_seconds": 30,
-                        "reason": f"running conversation in projectId {project_id}",
-                    }
+                if cid:
+                    seen_conv_ids.add(cid)
+                all_convs.append(conv)
+
+        for conv in all_convs:
+            run_state = str(((conv.get("state") or {}).get("runState")) or "")
+            cid = str(conv.get("id") or "")
+            if run_state == "RUN_STATE_RUNNING":
+                return {
+                    "score": 2,
+                    "action": "defer-busy-orchestrator",
+                    "conversation_id": cid,
+                    "retry_after_seconds": 30,
+                    "reason": f"running conversation in projectId {project_id}",
+                }
 
     return {
         "score": 3,

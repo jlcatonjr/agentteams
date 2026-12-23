@@ -58,6 +58,8 @@ def _make_signed_envelope(
 
 
 def _setup_orchestrator_only_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    monkeypatch.delenv("ANTIGRAVITY_LS_ADDRESS", raising=False)
+    monkeypatch.delenv("ANTIGRAVITY_CSRF_TOKEN", raising=False)
     bus_dir = tmp_path / "bus"
     kdir = tmp_path / "keys"
     _coord_keyring.generate_team_keys(kdir, "infrastructure-management")
@@ -72,7 +74,15 @@ def _setup_orchestrator_only_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyP
     ):
         (ws / ".agents").mkdir(parents=True)
         (ws / ".agents" / "mcp_config.json").write_text(
-            json.dumps({"mcpServers": {f"agentteams-coord-{slug}": {"command": "agentteams"}}}),
+            json.dumps({
+                "mcpServers": {
+                    f"agentteams-coord-{slug}": {
+                        "command": "agentteams",
+                        "args": ["--serve-mcp", "coord", "--project", "."],
+                        "env": {"AGENTTEAMS_COORD_TEAM": slug},
+                    }
+                }
+            }),
             encoding="utf-8",
         )
         (ws / "brief.json").write_text(json.dumps(brief), encoding="utf-8")

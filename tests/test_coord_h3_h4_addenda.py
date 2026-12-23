@@ -254,13 +254,18 @@ def test_h4_daemon_routing_prefers_native_then_headless_mode2b_for_orchestrator_
 
     def fail_if_gui_called(url: str, headers: dict[str, str], payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         gui_calls.append(url)
-        return 200, {"conversations": []}
+        if url.endswith("/CreateConversation"):
+            return 0, {"error": "Antigravity LS offline"}
+        return 0, {}
+
+    monkeypatch.delenv("ANTIGRAVITY_LS_ADDRESS", raising=False)
+    monkeypatch.delenv("ANTIGRAVITY_CSRF_TOKEN", raising=False)
 
     # Pretend a hardened headless runner binary exists without executing a real subprocess.
     monkeypatch.setattr(_coord_mode2b, "resolve_mode2b_readonly_provider", lambda prov, prompt: ("claude", ["/usr/bin/true", prompt]))
 
     # 1. orchestrator-only repo (baseagent) with receiver_mode="operator-gated-handoff":
-    #    host_default is mode2b_sandboxed_branch_worker and routes to headless Mode 2B read-only/proposal (NO GUI tab).
+    #    when no reachable Antigravity LS endpoint responds (status 0), falls back fail-closed to headless Mode 2B read-only/proposal.
     spawned_cmds: list[tuple[list[str], dict[str, Any]]] = []
 
     class _FakeProc:
@@ -290,7 +295,6 @@ def test_h4_daemon_routing_prefers_native_then_headless_mode2b_for_orchestrator_
     assert res_ba["readonly"] is True
     assert res_ba["policy"]["default_handoff_mode"] == "mode2b_sandboxed_branch_worker"
     assert res_ba["policy"]["explicit_gui_opt_in"] is False
-    assert not any(u.endswith("/CreateConversation") for u in gui_calls)
     assert len(spawned_cmds) == 1
     assert "agentteams._coord_mode2b_supervisor" in spawned_cmds[0][0]
     job_ba = spawned_cmds[0][1]["job"]

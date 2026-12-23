@@ -391,7 +391,25 @@ def record_active_session(
             "workspace_root": str(workspace_root),
             "registered_at": current_ts,
         }
-        return _write_json_atomic_0600(team_dir, target, payload)
+        written = _write_json_atomic_0600(team_dir, target, payload)
+        try:
+            from agentteams import _coord_identity
+
+            _coord_identity.upsert_active_session(
+                bus_dir,
+                team=team,
+                provider="antigravity",
+                instance_id=conv_id or f"antigravity-{team}",
+                conversation_id=conv_id,
+                agent=_coord_identity.DEFAULT_AGENT_ROLE,
+                role=_coord_identity.DEFAULT_AGENT_ROLE,
+                run_state="active",
+                routable_gui=bool(conv_id),
+                now=current_ts,
+            )
+        except (OSError, ValueError) as exc:
+            _LOG.debug("active-sessions.json sync skipped for %s: %s", team, exc)
+        return written
 
 
 def record_team_project(

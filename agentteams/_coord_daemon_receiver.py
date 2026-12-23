@@ -48,6 +48,69 @@ def classify_d2_envelope(envelope: dict[str, Any]) -> dict[str, Any]:
     })
 
 
+def _spawn_readonly_mode2b_fallback(
+    bus_dir: Path,
+    *,
+    team: str,
+    workspace_root: Path,
+    envelope: dict[str, Any],
+    team_roots: dict[str, Path],
+    msg_id: str,
+    corr_id: str,
+    receiver_out: dict[str, Any],
+    worker_provider: str,
+    dry_run: bool,
+    policy: dict[str, Any],
+    keyring_dir: Path | str | None,
+    mode2b_popen: Callable[..., Any] | None,
+    fallback_reason: str = "",
+) -> dict[str, Any]:
+    """Fail-closed read-only Mode 2B fallback (or passive ``skipped_policy`` when runner unavailable)."""
+    try:
+        ro_prompt = _coord_mode2b_supervisor.build_mode2b_worker_prompt(
+            msg_id=msg_id,
+            sender=str(envelope.get("from") or ""),
+            team=team,
+            correlation_id=corr_id,
+            to_agent=receiver_out["target_agent"],
+            task_category=receiver_out["task_category"],
+            execution_mode="readonly-proposal",
+        )
+    except ValueError as exc:
+        return {
+            "team": team, "action": "receiver-gate-failed", "decision": "gate_failed",
+            "gate": 5, "message_id": msg_id, "reason": str(exc), "policy": policy,
+        }
+    ro_resolved = _coord_mode2b.resolve_mode2b_readonly_provider(worker_provider, prompt=ro_prompt)
+    if ro_resolved is None:
+        return {
+            "team": team, "action": "skipped_policy", "decision": "skipped_policy",
+            "message_id": msg_id,
+            "reason": fallback_reason or f"mode2b readonly provider {worker_provider!r} unavailable",
+            "policy": policy,
+        }
+    ro_prov, ro_inner_argv = ro_resolved
+    if dry_run:
+        return {
+            "team": team, "action": "mode2b-readonly-dry-run", "decision": "mode2b_spawned",
+            "spawned": False, "dry_run": True, "readonly": True, "provider": ro_prov,
+            "message_id": msg_id, "policy": policy,
+        }
+    return _coord_mode2b_supervisor.spawn_mode2b_worker(
+        bus_dir,
+        team=team,
+        workspace_root=workspace_root,
+        envelope=envelope,
+        provider=ro_prov,
+        inner_argv=ro_inner_argv,
+        readonly=True,
+        policy=policy,
+        keyring_dir=keyring_dir,
+        team_roots=team_roots,
+        mode2b_popen=mode2b_popen,
+    )
+
+
 def sweep_d2_d3_receiver(
     bus_dir: Path,
     *,
@@ -78,6 +141,14 @@ def sweep_d2_d3_receiver(
     if not dry_run:
         _coord_receiver.reap_expired_handoffs(bus_dir, team=team, now=now)
 
+    # R2: Persistent per-msg_id handoff attempt tracker & backoff (checked before grace window;
+    # survives reap_expired_handoffs and is independent of Gate 6 hourly quota).
+    attempt_block = _coord_receiver.check_handoff_attempt_budget(
+        bus_dir, team=team, msg_id=msg_id, envelope=envelope, dry_run=dry_run, now=now
+    )
+    if attempt_block is not None:
+        return attempt_block
+
     if age < receiver_grace_seconds:
         return {
             "team": team, "action": "grace-wait", "decision": "skipped_policy",
@@ -85,7 +156,14 @@ def sweep_d2_d3_receiver(
             "grace_seconds": receiver_grace_seconds, "reason": "receiver-grace-window",
         }
 
-    # Skip envelopes already staged in active handoff_pending OR sharing an active (team, thread_key) handoff (G2).
+    post_fn = http_post or default_http_post
+    resolved_ls, resolved_csrf, _ = _coord_runtime.resolve_wakeup_endpoint(bus_dir, team=team, now=now)
+    project_id = _coord_receiver._lookup_verified_project_id(
+        bus_dir, team, workspace_root, team_projects_file=team_projects_file
+    )
+
+    # Skip envelopes already staged in active handoff_pending OR sharing an active (team, thread_key)
+    # OR sharing an active verified project_id (<= 1 active handoff_pending per projectId / conversation_id).
     corr_id = str(envelope.get("correlation_id") or envelope.get("handoff_id") or "").strip()
     pending_state = _coord_receiver._read_json_nofollow(_coord_receiver._handoff_state_path(bus_dir, team)) or {}
     staged_entry = pending_state.get(msg_id)
@@ -98,6 +176,7 @@ def sweep_d2_d3_receiver(
         if not isinstance(active_entry, dict) or now > float(active_entry.get("expires_at") or 0.0):
             continue
         active_thread = str(active_entry.get("thread_key") or "").strip()
+        active_proj = str(active_entry.get("project_id") or "").strip()
         if corr_id and active_thread == corr_id:
             return {
                 "team": team, "action": "skipped_policy", "decision": "skipped_policy",
@@ -105,12 +184,14 @@ def sweep_d2_d3_receiver(
                 "conversation_id": str(active_entry.get("spawned_conversation_id") or ""),
                 "reason": "coalesced-active-handoff-pending",
             }
-
-    post_fn = http_post or default_http_post
-    resolved_ls, resolved_csrf, _ = _coord_runtime.resolve_wakeup_endpoint(bus_dir, team=team, now=now)
-    project_id = _coord_receiver._lookup_verified_project_id(
-        bus_dir, team, workspace_root, team_projects_file=team_projects_file
-    )
+        if project_id and (not active_proj or active_proj == project_id):
+            return {
+                "team": team, "action": "skipped_policy", "decision": "skipped_policy",
+                "message_id": msg_id, "serialized_with": active_mid,
+                "conversation_id": str(active_entry.get("spawned_conversation_id") or ""),
+                "project_id": project_id,
+                "reason": "serialized-active-project-handoff-pending",
+            }
 
     # D1 + G5: Active coord_wait / active-threads.json listener owns this thread unless confirmed IDLE/404 with newer msg.
     endpoints = _coord_runtime.list_wakeup_endpoint_candidates(bus_dir, team=team, now=now)
@@ -125,6 +206,12 @@ def sweep_d2_d3_receiver(
             "team": team, "action": "skipped_policy", "decision": "skipped_policy",
             "message_id": msg_id, "reason": ranked["reason"],
             "conversation_id": ranked.get("conversation_id", ""),
+        }
+    if ranked["score"] == 2:
+        return {
+            "team": team, "action": "defer-busy-orchestrator", "decision": "skipped_policy",
+            "message_id": msg_id, "retry_after_seconds": int(ranked.get("retry_after_seconds", 30)),
+            "conversation_id": ranked.get("conversation_id", ""), "reason": ranked["reason"],
         }
     allow_continuation = bool(ranked.get("allow_thread_continuation"))
 
@@ -166,10 +253,16 @@ def sweep_d2_d3_receiver(
             "policy": policy,
         }
 
-    explicit_gui = bool(policy.get("explicit_gui_opt_in"))
+    gui_selected = (
+        receiver_mode == "operator-gated-handoff"
+        and policy["operator_gated_gui_handoff"] is True
+        and policy["selected_mode"] == "operator_gated_gui_handoff"
+        and bool(project_id)
+    )
+    explicit_gui = bool(policy.get("explicit_gui_opt_in")) or gui_selected
 
     # Option 1 (Mode 2B): supervisor-brokered OS-sandboxed headless worker (writable branch for directives,
-    # read-only/proposal for orchestrator-only repos or non-directive ML-DSA-87 messages).
+    # read-only/proposal for orchestrator-only repos lacking a verified GUI project_id or non-directive ML-DSA-87 messages).
     if not explicit_gui and (policy["mode2b_sandboxed_branch_worker"] or policy["orchestrator_only_guarded"]):
         m2b = _coord_mode2b.check_mode2b_eligibility(
             workspace_root, envelope, team_roots=team_roots,
@@ -210,6 +303,7 @@ def sweep_d2_d3_receiver(
                     readonly=False,
                     policy=policy,
                     keyring_dir=keyring_dir,
+                    team_roots=team_roots,
                     mode2b_popen=mode2b_popen,
                 )
             return {
@@ -218,48 +312,24 @@ def sweep_d2_d3_receiver(
                 "policy": policy,
             }
 
-        # Headless read-only/proposal mode (orchestrator-only repos or non-directive ML-DSA-87 messages).
-        try:
-            ro_prompt = _coord_mode2b_supervisor.build_mode2b_worker_prompt(
-                msg_id=msg_id, sender=str(envelope.get("from") or ""), team=team,
-                correlation_id=corr_id, to_agent=receiver_out["target_agent"],
-                task_category=receiver_out["task_category"],
-                execution_mode="readonly-proposal",
-            )
-        except ValueError as exc:
-            return {
-                "team": team, "action": "receiver-gate-failed", "decision": "gate_failed",
-                "gate": 5, "message_id": msg_id, "reason": str(exc), "policy": policy,
-            }
-        ro_resolved = _coord_mode2b.resolve_mode2b_readonly_provider(worker_provider, prompt=ro_prompt)
-        if ro_resolved is None:
-            return {
-                "team": team, "action": "skipped_policy", "decision": "skipped_policy",
-                "message_id": msg_id,
-                "reason": m2b.get("reason") or f"mode2b readonly provider {worker_provider!r} unavailable",
-                "policy": policy,
-            }
-        ro_prov, ro_inner_argv = ro_resolved
-        if dry_run:
-            return {
-                "team": team, "action": "mode2b-readonly-dry-run", "decision": "mode2b_spawned",
-                "spawned": False, "dry_run": True, "readonly": True, "provider": ro_prov,
-                "message_id": msg_id, "policy": policy,
-            }
-        return _coord_mode2b_supervisor.spawn_mode2b_worker(
+        return _spawn_readonly_mode2b_fallback(
             bus_dir,
             team=team,
             workspace_root=workspace_root,
             envelope=envelope,
-            provider=ro_prov,
-            inner_argv=ro_inner_argv,
-            readonly=True,
+            team_roots=team_roots,
+            msg_id=msg_id,
+            corr_id=corr_id,
+            receiver_out=receiver_out,
+            worker_provider=worker_provider,
+            dry_run=dry_run,
             policy=policy,
             keyring_dir=keyring_dir,
             mode2b_popen=mode2b_popen,
+            fallback_reason=str(m2b.get("reason") or ""),
         )
 
-    # Option 2 (operator-gated-handoff): explicit opt-in fallback only (6 gates + ConversationService spawn).
+    # Option 2 (operator-gated-handoff): visible Antigravity GUI conversation (6 gates + multi-LS CreateConversation).
     if explicit_gui and receiver_mode == "operator-gated-handoff" and policy["operator_gated_gui_handoff"]:
         gate_res = _coord_receiver.evaluate_d3_gates(
             bus_dir, team=team, workspace_root=workspace_root, envelope=envelope,
@@ -270,10 +340,36 @@ def sweep_d2_d3_receiver(
             now=now,
         )
         if not gate_res["allowed"]:
+            if int(gate_res.get("gate") or 0) == 3 and (
+                policy["mode2b_sandboxed_branch_worker"] or policy["orchestrator_only_guarded"]
+            ):
+                return _spawn_readonly_mode2b_fallback(
+                    bus_dir,
+                    team=team,
+                    workspace_root=workspace_root,
+                    envelope=envelope,
+                    team_roots=team_roots,
+                    msg_id=msg_id,
+                    corr_id=corr_id,
+                    receiver_out=receiver_out,
+                    worker_provider=worker_provider,
+                    dry_run=dry_run,
+                    policy=policy,
+                    keyring_dir=keyring_dir,
+                    mode2b_popen=mode2b_popen,
+                    fallback_reason=str(gate_res.get("reason") or ""),
+                )
             return {
                 "team": team, "action": "receiver-gate-failed", "decision": "gate_failed",
                 "gate": gate_res.get("gate", 0), "message_id": msg_id,
                 "reason": gate_res.get("reason", ""), "policy": policy,
+            }
+        if not corr_id:
+            return {
+                "team": team, "action": "receiver-gate-failed", "decision": "gate_failed",
+                "gate": 5, "message_id": msg_id,
+                "reason": "Gate 5 refused: correlation_id (or handoff_id) is required for CreateConversation thread tagging",
+                "policy": policy,
             }
         if dry_run:
             return {
@@ -281,30 +377,52 @@ def sweep_d2_d3_receiver(
                 "spawned": False, "dry_run": True, "message_id": msg_id,
                 "project_id": gate_res["project_id"], "policy": policy,
             }
-        ordered_endpoints: list[tuple[str, str]] = []
-        if resolved_ls:
-            ordered_endpoints.append((resolved_ls, resolved_csrf))
-        for cand_ls, cand_csrf in endpoints:
-            if cand_ls != resolved_ls:
-                ordered_endpoints.append((cand_ls, cand_csrf))
-        if not ordered_endpoints:
-            ordered_endpoints = [("", "")]
-
-        ho: dict[str, Any] = {}
-        for try_ls, try_csrf in ordered_endpoints:
+        ordered_endpoints = _coord_router._dedup_ls_endpoints(resolved_ls, resolved_csrf, endpoints)
+        if ordered_endpoints:
             ho = _coord_receiver.execute_operator_gated_handoff(
                 bus_dir, team=team, workspace_root=workspace_root, envelope=envelope,
                 receiver_output=receiver_out, team_roots=team_roots,
-                ls_address=try_ls, csrf_token=try_csrf,
+                ls_address=ordered_endpoints[0][0], csrf_token=ordered_endpoints[0][1],
+                endpoints=ordered_endpoints[1:],
                 receiver_mode=receiver_mode, http_post=post_fn,
                 keyring_dir=keyring_dir, team_projects_file=team_projects_file,
                 global_agy_mcp_path=global_agy_mcp_path,
                 allow_thread_continuation=allow_continuation, now=now,
             )
-            if ho.get("spawned") or not (ho.get("action") == "handoff-error" and ho.get("http_status") == 0):
-                break
-        decision = "handoff_spawned" if ho.get("spawned") else "gate_failed"
-        return {"team": team, "decision": decision, "message_id": msg_id, "policy": policy, **ho}
+            all_ls_down = bool(
+                not ho.get("spawned") and ho.get("action") == "handoff-error" and int(ho.get("http_status", -1)) == 0
+            )
+        else:
+            ho = {
+                "action": "handoff-error",
+                "spawned": False,
+                "http_status": 0,
+                "reason": "missing Antigravity LS endpoint",
+            }
+            all_ls_down = True
+
+        if ho.get("spawned"):
+            _coord_receiver.record_handoff_spawn_attempt(bus_dir, team=team, msg_id=msg_id, now=now)
+            return {"team": team, "decision": "handoff_spawned", "message_id": msg_id, "policy": policy, **ho}
+
+        if all_ls_down and (policy["mode2b_sandboxed_branch_worker"] or policy["orchestrator_only_guarded"]):
+            return _spawn_readonly_mode2b_fallback(
+                bus_dir,
+                team=team,
+                workspace_root=workspace_root,
+                envelope=envelope,
+                team_roots=team_roots,
+                msg_id=msg_id,
+                corr_id=corr_id,
+                receiver_out=receiver_out,
+                worker_provider=worker_provider,
+                dry_run=dry_run,
+                policy=policy,
+                keyring_dir=keyring_dir,
+                mode2b_popen=mode2b_popen,
+                fallback_reason=str(ho.get("error") or ho.get("reason") or "all Antigravity LS endpoints unreachable"),
+            )
+        return {"team": team, "decision": "gate_failed", "message_id": msg_id, "policy": policy, **ho}
 
     return {
         "team": team, "action": "skipped_policy", "decision": "skipped_policy",
