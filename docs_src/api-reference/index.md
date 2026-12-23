@@ -51,6 +51,7 @@ This reference defines the **supported public API surface** (documented modules 
 |--------|------|
 | [`scan`](scan.md) | Proactive security scan for generated agent files |
 | [`vulnscan`](vulnscan.md) | Daily vulnerability scanning and agent-driven remediation under operator-signed grants: architecture, CLI, MCP tools, files, ledger, Python API (setup: [walkthrough](../vulnscan-automation-walkthrough.md)) |
+| [`app_tester_runner`](app-tester-runner.md) | Lazy-Playwright G1–G12 application-tester runtime harness (bounded IdP auth, matrix/env/persona preflight, explore/monitor CLI) |
 | [`scan-operational`](scan-operational.md) | Which pipeline-written JSON (incl. listed memory-index shards) the scanner exempts; integrity-pinned |
 | [`launcher_lineage`](launcher-lineage.md) | Which released version a derived `sandbox/confine-run.sh` is: current, older (security fix missed?), modified or missing |
 | [`env_hygiene`](env-hygiene.md) | `.env` files are gitignored and kept out of Docker build contexts (audit + append-only `--fix`) |
@@ -65,6 +66,8 @@ This reference defines the **supported public API surface** (documented modules 
 | [`remediate`](remediate.md) | Auto-correct audit findings via standalone Copilot CLI |
 | [`security-refs`](security-refs.md) | Build live security intelligence placeholders for templates |
 | [`security-refs-data`](security-refs-data.md) | Static OWASP / LLM-reference / control-evidence tables for `security_refs` |
+| [`auto_governance`](auto-governance.md) | Zero-token `DeterministicSecurityGate`, 1-pass revision state machine, C-4 peer-inbox framing, and tick draining for `secure-auto` teams |
+| [`frozen_team_spec`](frozen-team-spec.md) | Offline frozen team-spec compiler (`brief_schema` + hub-and-spoke topology) and canonical SHA-256 `spec_digest` verifier |
 | [`framework-research`](framework-research.md) | Detect upstream framework drift; transmit via `--update --merge`; supervised-PR auto-update path |
 | [`framework-conformance`](framework-conformance.md) | Standard ≤24h agent-infra conformance check — route `@framework-adapters-expert` on real drift (`agentteams --agent-check`) |
 | [`framework-freshness`](framework-freshness.md) | Cross-framework render-staleness scan — report which provider renders lag the current templates (`--framework-freshness`) |

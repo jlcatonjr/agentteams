@@ -263,6 +263,9 @@ nav:
               - framework-freshness: api-reference/framework-freshness.md
               - vulnscan: api-reference/vulnscan.md
               - security-refs-data: api-reference/security-refs-data.md
+              - app-tester-runner: api-reference/app-tester-runner.md
+              - auto-governance: api-reference/auto-governance.md
+              - frozen-team-spec: api-reference/frozen-team-spec.md
           - Enhancement & enrichment:
               - enrich: api-reference/enrich.md
               - memory-index: api-reference/memory-index.md

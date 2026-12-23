@@ -577,8 +577,12 @@
     },
     "write_policy": {
       "type": "string",
-      "enum": ["orchestrator-only"],
-      "description": "Orchestrator-only-writes pilot, carried from the project description only when set to \"orchestrator-only\" (absent means default). Turns on the AR_WRITE_POLICY audit check."
+      "enum": ["orchestrator-only", "secure-auto"],
+      "description": "Write policy carried from the project description only when opted in (\"orchestrator-only\" or \"secure-auto\"; absent means default). Turns on the AR_WRITE_POLICY audit check."
+    },
+    "write_privilege_policy": {
+      "type": "object",
+      "description": "Structured WritePrivilegePolicy parameters carried from the brief when explicitly opted in."
     },
     "coordination_write_roots": {
       "type": "array",

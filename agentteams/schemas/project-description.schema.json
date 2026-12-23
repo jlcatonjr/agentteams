@@ -496,7 +496,7 @@
         "type": "string"
       }
     },
-    "write_policy": {"type": "string", "enum": ["default", "orchestrator-only"], "description": "Orchestrator-only-writes pilot (opt-in). \"orchestrator-only\": non-orchestrator agents are narrowed to read-only tools and return typed change/deletion proposals and command requests carrying a dispatch nonce. The orchestrator queues them for the out-of-session runner (agentteams --serve-requests, started by the operator outside every agent session), which alone holds the ledger key (a 0600 file in ~/.config/agentteams/keys) and applies them under the policy below, running commands and gates in an OS sandbox (confined_programs). Turns on the AR_WRITE_POLICY audit check and forces goose_tool_scoping \"grant\". Allowed on claude (goose is refused: Goose delegates inherit the orchestrator's write/edit/shell extensions, so the policy can't be enforced there; biographies pilot 1, agentteams #204) and, historically, goose with privilege_profile not \"cooperative\" (their session sandbox keeps the key file from the orchestrator), and on codex only when the codex:sandbox host feature is in effect (an explicit privilege_profile \"confined\" or \"exclusive\") AND Codex is launched through .codex/confined-run.example.sh, whose agentteams launcher masks the key directory and turns on a generated PreToolUse role gate (.agentteams/bin/codex-role-gate.py, wired by .codex/hooks.json) that limits spawned agents to the read-only agentteams_readfs tools (harness-level); generation can't verify that launch. Generation refuses it elsewhere."},
+    "write_policy": {"type": "string", "enum": ["default", "orchestrator-only", "secure-auto"], "description": "Write-privilege policy (opt-in; absent or \"default\" renders byte-identically to v1.7.9). \"orchestrator-only\": non-orchestrator agents are narrowed to read-only tools and return typed change/deletion proposals and command requests carrying a dispatch nonce (`claude`, or `codex` via confined-run). \"secure-auto\": sandboxed auto mode restricted exclusively to `--framework wasm` (guest writes confined to `/scratch`, `GOVERNANCE_READ_ONLY_SLUGS` strictly read-only, `DeterministicSecurityGate` + `halt-or-consensus` sub-plan audit; refuses all unconfined host surfaces even when `wasm_sandbox.enabled` is true)."},
     "mcp_catalog": {"type": "array", "uniqueItems": true, "items": {"type": "string", "enum": ["agentteams-recall", "agentteams-gitread", "agentteams-knowledge", "github-read", "github-write", "fetch"]}, "description": "MCP catalogue opt-ins (agentteams/templates/mcp/). The first-party read-only servers agentteams-recall and agentteams-gitread are on by default wherever an MCP host-feature token is set; list them here only to opt in on Codex (which ignores scope). github-read, github-write and fetch are opt-in templates, emitted inert with their security metadata until the operator activates them. Each server is scoped to its role scope intersected with the roster. Under write_policy orchestrator-only nothing from the catalogue is emitted (the GitHub servers wait for P5). A GitHub id also brings in the pr-manager, pr-notifier and devops-bloat agents."},
     "mcp_catalog_exclude": {"type": "array", "uniqueItems": true, "items": {"type": "string", "enum": ["agentteams-recall", "agentteams-gitread", "agentteams-knowledge", "github-read", "github-write", "fetch"]}, "description": "MCP catalogue ids to leave out, including the default-on ones."},
     "git_workflow": {"type": "object", "additionalProperties": false, "description": "Branch model (opt-in; absent means trunk). \"trunk\": feature branches merge to the default branch through PRs (today's behaviour, byte-identical render). \"integration\": feature branches merge locally into integration_branch behind a local quality gate, and the default branch advances only through a release PR (integration_branch to default, merged with a merge commit) or a hotfix PR, so cloud CI and deploys run once per release instead of once per feature. Adds references/integration-branch.reference.md and integration rows to git-operations, pr-manager and the merge and branch-lifecycle references; the branch tools then never propose integration_branch for deletion.", "properties": {"branch_model": {"type": "string", "enum": ["trunk", "integration"], "default": "trunk"}, "integration_branch": {"type": "string", "default": "dev", "pattern": "^(?!-)(?!main$)(?!master$)(?!.*\\.\\.)(?!.*(?:\\.lock(?:/|$)|/\\.|/$|//|@\\{))[A-Za-z0-9._/-]{1,200}$", "description": "Integration branch name (default dev). Must not be main or master. Validated in code by the same rule as vulnerability_scanning.base_branch, plus no '..'."}, "release_cadence": {"type": "string", "enum": ["milestone", "weekly", "on-demand"], "default": "milestone", "description": "When the release PR is opened: at a release milestone, weekly, or on demand."}, "cloud_ci_policy": {"type": "string", "enum": ["main-release-only", "standard"], "default": "main-release-only", "description": "Cloud CI trigger policy for integration-model teams (default main-release-only: zero cloud CI on integration_branch pushes/PRs and zero duplicate post-merge push runs; cloud CI runs only on PRs targeting the default/release branch, v* tags, and workflow_dispatch)."}, "local_ci_pre_push": {"type": "string", "enum": ["block", "warn", "off"], "default": "block", "description": "Default git config agentteams.localCiPrePush mode for integration-model teams (default block: fail closed on unreceipted pushes)."}}},
@@ -506,7 +506,21 @@
     "pr_management": {"type": "boolean", "description": "Add the pr-manager and pr-notifier agents (pull-request lifecycle and reviewer notification) and the devops-bloat agent (advisory review of process cost). Also implied by opting into github-read or github-write in mcp_catalog. Default false."},
     "mcp_grants": {"type": "object", "description": "Orchestrator-only-writes (R2/R5, mcp-mediated-agent-writes): agents that write and execute only through the first-party agentteams_runner MCP server, which queues for the runner. Each entry grants exact tool names, and an approval mode: staged (the orchestrator approves each write; default) or direct, which only requests direct writes: the runner applies them directly only with a verified operator-signed grant (R5); without one they stay staged. The runner then refuses that agent's artifacts on the orchestrator's queue. Requires write_policy orchestrator-only; the orchestrator can't be named.", "propertyNames": {"pattern": "^[a-z0-9][a-z0-9-]*$"}, "additionalProperties": {"type": "object", "additionalProperties": false, "required": ["tools"], "properties": {"tools": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "enum": ["write_file", "delete_file", "run_command", "request_status", "read_file_hashed"]}}, "approval": {"type": "string", "enum": ["staged", "direct"]}}}},
     "control_plane_protect": {"type": "boolean", "description": "Opt-in: write-protect the session control plane (.agentteams/ and the agent files: Claude denyWrite + Edit rules, the Goose Seatbelt deny) for every framework this brief renders, without the orchestrator-only tool narrowing. Use it with write_policy_frameworks, whose scoped-out frameworks are otherwise unprotected natively (hub sync already protects them). Takes effect only where an OS sandbox is requested, and only once the emitted settings are merged or the profile is wired; Codex already protects .agentteams in its runner, and Grok gets no rule (advisory). With it on, agent files change only through agentteams --update run outside the session. Only true has an effect: false is the same as absent; any non-boolean value is refused."},
-    "write_policy_frameworks": {"type": "array", "minItems": 1, "items": {"type": "string", "enum": ["claude", "goose", "codex"]}, "description": "Orchestrator-only-writes pilot (P5a): the frameworks the switch covers when one brief emits several. Each listed framework renders under write_policy; every other framework renders as if the switch were off and is outside the pilot's guarantee. codex is supported only when Codex is launched through .codex/confined-run.example.sh (codex:sandbox, from an explicit confined/exclusive privilege_profile); generation can't verify the launch. goose stays a valid value for compatibility but is refused at render (agentteams #204). Unset: the switch applies to the framework being generated and is refused off claude/goose/codex."},
+    "write_policy_frameworks": {"type": "array", "minItems": 1, "items": {"type": "string", "enum": ["claude", "goose", "codex", "wasm"]}, "description": "Frameworks covered when one brief renders multiple targets. Under \"orchestrator-only\", admits only subsets of claude/goose/codex (wasm is refused). Under \"secure-auto\", admits only [\"wasm\"] so multi-surface briefs can opt wasm into secure-auto while leaving host surfaces un-opted."},
+    "write_privilege_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Structured write-privilege and deterministic security gate policy (v1.7.10). Render briefs allow runtime_sandbox in [\"none\", \"wasm\"] only; in-process \"endojs\" compartments are configured strictly via the Python API.",
+      "properties": {
+        "runtime_sandbox": {"type": "string", "enum": ["none", "wasm"], "default": "none"},
+        "orchestrator_only_writes": {"type": "boolean", "default": true},
+        "secure_auto": {"type": "boolean", "default": false},
+        "auto_security_gate": {"type": "string", "enum": ["llm", "deterministic-pola"]},
+        "audit_cadence": {"type": "string", "enum": ["per-step", "sub-plan"]},
+        "sub_plan_max_steps": {"type": "integer", "minimum": 1, "maximum": 10, "default": 3},
+        "revision_trigger": {"type": "string", "enum": ["any-objection", "halt-or-consensus"]}
+      }
+    },
     "agent_policies": {"type": "object", "description": "Per-agent policy for --apply-proposal / --run-request. write_scopes: files, directories ending in '/', or patterns (P5b: '*', '?' and '[...]' match within one segment and never match a dot-segment (a trailing '/' covers everything below, dot-files included), e.g. 'reports/dossiers/*/strategy.md'; the first segment literal; no '**', '..' or control plane) the agent may change via proposals (never the brief itself). commands: allowed command requests, each an exact argv prefix plus one regex per remaining argument (fullmatch; patterns admitting options or parent/absolute paths are refused), with an optional pinned cwd, variadic last pattern, owned writes and stdin gates.", "additionalProperties": {"type": "object", "additionalProperties": false, "properties": {"write_scopes": {"type": "array", "items": {"type": "string"}}, "commands": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["prefix"], "properties": {"prefix": {"type": "array", "minItems": 1, "items": {"type": "string"}}, "args": {"type": "array", "items": {"type": "string"}}, "cwd": {"type": "string", "description": "Pinned working directory (project-relative, default \".\"); a request must use exactly this."}, "variadic": {"type": "boolean", "description": "When true, the last argument pattern matches one or more trailing arguments."}, "writes": {"type": "array", "items": {"type": "string"}, "description": "Globs this command may change (e.g. a protected record its script owns); expected_writes outside them must be in the agent's write_scopes."}, "stdin_gates": {"type": "array", "items": {"type": "string"}, "description": "Gates run on stdin_from_content before it is piped; without this key, stdin content is refused."}, "timeout": {"type": "integer", "minimum": 1, "maximum": 7200, "description": "Seconds before the command is killed (P5a; default 600)."}}}}}}},
     "proposal_gates": {"type": "object", "description": "Pre-write gates run on the proposed content: {name: {glob, argv, exec?}}. glob is fnmatch on the lowercased path, so '*' crosses '/' (unlike a write_scopes pattern, where '*' matches one segment). exec (P4b): the programs the gate may run inside the runner's sandbox (default: its own program and a shebang interpreter). P5c: set it in the operator-owned confined file's reserved gate_exec key instead, to keep machine paths out of the committed brief; setting both is refused. In argv, {file} (a temporary copy of the proposed content) and {path} (the destination, context only) must be whole arguments; shells are refused. A non-zero exit refuses the proposal.", "additionalProperties": {"type": "object", "additionalProperties": false, "required": ["argv"], "properties": {"glob": {"type": "string"}, "argv": {"type": "array", "minItems": 1, "items": {"type": "string"}}, "exec": {"type": "array", "items": {"type": "string"}}}}},
     "confined_programs": {"type": "object", "description": "Orchestrator-only-writes pilot (P4b): per-agent OS sandbox for the commands the out-of-session runner runs for that agent: {agent: {exec, write}} or, P12, {agent: {sandbox: \"wasm\", wasm: {languages, read, scratch, limits}}}. exec: absolute or ~/ paths (programs or toolchain roots, matched as subpaths; macOS only, decision C) the command may execute. write: project-relative directories it may write (never the project root, .agentteams, .agentteams-queue, .git or the control plane; never containing an exec path). Changes inside write roots count as declared. An agent without an entry gets no --run-request. P5b: prefer the operator-owned file ~/.config/agentteams/confined/<project>-<hash>.json (agentteams --confined-path / --install-confined), which keeps machine paths out of the committed brief; the runner reads it instead of this block and refuses when both are set.", "additionalProperties": {"oneOf": [{"type": "object", "additionalProperties": false, "properties": {"sandbox": {"type": "string", "enum": ["os"], "description": "P12: the default runner sandbox (an OS sandbox around a native program). May be omitted."}, "exec": {"type": "array", "items": {"type": "string"}, "minItems": 1}, "write": {"type": "array", "items": {"type": "string"}}, "allow_unresolved_launcher_with_package_store": {"type": "boolean", "description": "macOS: let a run proceed when its program (or lake, which runs git) needs an xcrun launcher that could not be resolved AND a write root covers a package store (.lake/packages, node_modules, ...). The runner refuses that combination otherwise; each condition alone only warns."}}, "required": ["exec"]}, {"type": "object", "additionalProperties": false, "required": ["sandbox", "wasm"], "properties": {"sandbox": {"type": "string", "enum": ["wasm"], "description": "P12 (D2 strong mode): the runner runs this agent's queued commands only as WASM guests (argv[0] wasm:module | wasm:python | wasm:javascript, argv[1] a project-relative guest file under wasm.read), as the pinned wasmtime inside a fresh Seatbelt/bwrap wrap. No exec list (the only program is the pinned wasmtime) and no write roots. Moving an entry back to os is the constraint-relaxing wasm-to-os-switch effect (Ed25519-signed decision when governed)."}, "wasm": {"type": "object", "additionalProperties": false, "required": ["languages"], "properties": {"languages": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "enum": ["module", "python", "javascript"]}}, "read": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*/?$"}, "description": "Project-relative directories preopened read-only at /project/<rel> (never the ledger, .git, the control plane or a secret). Granting one is a C-3 capability change (@security)."}, "scratch": {"type": "boolean", "description": "Preopen a private writable /scratch, the runner-created .agentteams/wasm/scratch/<agent>/ (R8/R11). Its changes count as declared only when an OS sandbox bounded the run."}, "limits": {"type": "object", "additionalProperties": false, "properties": {"fuel": {"type": "integer", "minimum": 1}, "memory_mib": {"type": "integer", "minimum": 1}, "timeout_s": {"type": "integer", "minimum": 1, "description": "Never exceeds the matched command entry's timeout or the MCP channel cap (proposal_runner.MCP_COMMAND_TIMEOUT)."}}}}}}}]}},
@@ -1046,7 +1060,7 @@
       ]
     },
     "application_tester": {
-      "description": "Opt-in Playwright application-tester / debugger specialist agent (default false so non-UI, CLI, and ETL repositories emit zero unused scaffolding). Accepts true, false, or a configuration object overriding base_url, manifest_path, auth_probe_url, silent_204_api_prefixes, get_denylist, crawl bounds, and retention_days.",
+      "description": "Opt-in Playwright application-tester / debugger specialist agent (default false so non-UI, CLI, and ETL repositories emit zero unused scaffolding). Accepts true, false, or a configuration object overriding base_url, manifest_path, auth_probe_url, bounded IdP auth phase settings, api_origins, ignore_paths beacons, min_data_calls, pairwise/symptom path matrix, reference-only test_identities, monitor_mode, silent_204_api_prefixes, get_denylist, crawl bounds, and retention_days.",
       "default": false,
       "oneOf": [
         { "type": "boolean" },
@@ -1074,10 +1088,53 @@
               "minLength": 1,
               "description": "Endpoint probed during auth-degradation preflight (capability_check.json)."
             },
+            "idp_origins": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "description": "G1: Off-origin hosted IdP origins allowed ONLY while phase == 'auth'."
+            },
+            "idp_form_actions": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "description": "G1: Hosted IdP form POST action URL prefixes (origin + path) allowed ONLY while phase == 'auth'."
+            },
+            "auth_max_posts": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 4,
+              "description": "G1: Maximum POST requests permitted per bounded auth phase (default 4)."
+            },
+            "auth_timeout_s": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 60,
+              "description": "G1: Maximum wall-clock seconds per bounded auth phase (default 60)."
+            },
+            "auth_max_sessions": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "description": "G1: Maximum distinct auth phases permitted in a single run (default 1)."
+            },
+            "api_origins": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "description": "G2: Separate-origin API origins allowed for subrequests (top-level navigation remains blocked)."
+            },
+            "ignore_paths": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "description": "G3: Browser beacon/telemetry path or origin+path prefixes counted as ignored (omit key for ['/csp-report']; explicit [] turns ignoring off)."
+            },
+            "min_data_calls": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "G4: Optional minimum non-ignored API/data call floor; runs below it emit EMPTY_COVERAGE and cap verdict at INCONCLUSIVE."
+            },
             "silent_204_api_prefixes": {
               "type": "array",
               "items": { "type": "string", "minLength": 1 },
-              "description": "API path prefixes where an unexpected HTTP 204 response is classified as SILENT_204_REFUSAL."
+              "description": "API path or origin+path prefixes where an unexpected HTTP 204 response is classified as SILENT_204_REFUSAL."
             },
             "get_denylist": {
               "type": "array",
@@ -1103,6 +1160,92 @@
               "type": "integer",
               "minimum": 1,
               "description": "Screenshot retention window in days for CH-19 retention_audit.json (default 30)."
+            },
+            "matrix": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "G5: Multi-dimension path matrix and pairwise/symptom selection settings.",
+              "properties": {
+                "dimensions": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": { "type": "string", "minLength": 1 }
+                  },
+                  "description": "Dimension names mapped to candidate coordinate values."
+                },
+                "symptom_cells": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": { "type": "string" }
+                  },
+                  "description": "Mandatory cells implicated by reported defects/symptoms."
+                },
+                "strategy": {
+                  "type": "string",
+                  "enum": ["pairwise", "exhaustive", "explicit"],
+                  "default": "pairwise",
+                  "description": "Cell selection strategy (default pairwise)."
+                },
+                "max_cells": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "default": 32,
+                  "description": "Maximum cells per run (default 32; symptom_cells exceeding this fail closed)."
+                }
+              }
+            },
+            "privilege_markers": {
+              "type": "object",
+              "description": "G7: Per-persona forbidden/required/staff DOM selector markers for PERSONA_MISMATCH and staff_ui_visible tagging."
+            },
+            "test_identities": {
+              "type": "array",
+              "description": "G8: Reference-only test identity descriptors (inline secrets rejected).",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id"],
+                "properties": {
+                  "id": { "type": "string", "minLength": 1 },
+                  "username_env": {
+                    "type": "string",
+                    "pattern": "^[A-Z][A-Z0-9_]{2,127}$"
+                  },
+                  "password_env": {
+                    "type": "string",
+                    "pattern": "^[A-Z][A-Z0-9_]{2,127}$"
+                  },
+                  "totp_keychain_service": { "type": "string", "minLength": 1 },
+                  "totp_keychain_account": { "type": "string", "minLength": 1 },
+                  "expected_persona": { "type": "string", "minLength": 1 },
+                  "tenant": { "type": "string", "minLength": 1 },
+                  "factor_owner": { "type": "string", "minLength": 1 },
+                  "factor_removal_date": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  }
+                }
+              }
+            },
+            "monitor_mode": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "G10: Optional post-deploy single-path monitor configuration (rendered at generate time when enabled).",
+              "properties": {
+                "enabled": { "type": "boolean", "default": false },
+                "target_path_id": { "type": "string", "minLength": 1 },
+                "interval_s": { "type": "integer", "minimum": 10, "default": 60 },
+                "clearance_id": { "type": "string", "minLength": 1 },
+                "max_uses": { "type": "integer", "minimum": 1 },
+                "expires_at": { "type": "string", "minLength": 1 }
+              }
+            },
+            "privilege_markers": {
+              "type": "object",
+              "description": "G7/G12: Per-persona CSS selectors used to verify observed UI privileges match expected_persona."
             }
           }
         }

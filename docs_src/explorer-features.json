@@ -218,6 +218,8 @@
         "agentteams.user_verify_keys",
         "agentteams.audit",
         "agentteams.audit_types",
+        "agentteams.auto_governance",
+        "agentteams.frozen_team_spec",
         "agentteams.advisory",
         "agentteams.ai_bad_habits",
         "agentteams.budget",
@@ -327,6 +329,11 @@
       "feature": "local-ci",
       "integrated_in_tab": "ci",
       "modules": ["agentteams.local_ci"]
+    },
+    {
+      "feature": "application-tester",
+      "integrated_in_tab": "ci",
+      "modules": ["agentteams.app_tester_runner"]
     },
     {
       "feature": "docs-sync",

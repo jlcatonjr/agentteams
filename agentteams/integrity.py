@@ -77,8 +77,10 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/data/codex-role-gate.py",  # C-3 on Codex: the PreToolUse role gate (write_policy orchestrator-only);
                                            # a silent widening lets every spawned agent write
     "agentteams/cli/proposal_commands.py",  # the CLI that hands artifacts to proposals.py
-    "agentteams/write_policy.py",  # orchestrator-only-writes pilot: narrows generated agents' tools (C-3)
-    "agentteams/audit_agent_contract.py",  # R6: AR_WRITE_POLICY decides which agentteams_runner grants are canonical
+    "agentteams/write_policy.py",  # orchestrator-only & secure-auto write policy (C-3)
+    "agentteams/audit_agent_contract.py",  # R6/F9: AR_WRITE_POLICY decides canonical grants under orchestrator-only & secure-auto
+    "agentteams/auto_governance.py",  # M2: zero-token DeterministicSecurityGate, 1-pass revision, C-4 framing
+    "agentteams/frozen_team_spec.py",  # M2: offline frozen team spec compiler & SHA-256 verifier
     "agentteams/confinement.py",  # orchestrator-only-writes pilot: the runner's OS sandbox (C-3/C-5 boundary)
     "agentteams/_bwrap_survivors.py",  # #262: the in-sandbox survivor check confinement.py wraps bwrap runs in
     "agentteams/_sandbox_profiles.py",  # the Seatbelt/bwrap builders confinement.py imports (WASM P02 R2);
