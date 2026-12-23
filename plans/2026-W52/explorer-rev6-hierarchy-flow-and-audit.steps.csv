@@ -1,0 +1,9 @@
+step,agent,action,inputs,outputs,status,depends_on,notes
+1,orchestrator,Write Rev 6 plan and steps CSV and check header,Rev 6 spec,plans/2026-W52/explorer-rev6-hierarchy-flow-and-audit.plan.md;plans/2026-W52/explorer-rev6-hierarchy-flow-and-audit.steps.csv,done,,Supersedes untracked Rev 5 plan
+2,orchestrator,Add directional SVG markers collision-free Graph A/B coords and 6-Stage Flow Stepper,docs_src/landing/runtime.mjs;docs_src/landing/index.html;docs_src/landing/controller.mjs,docs_src/landing/runtime.mjs;docs_src/landing/index.html;docs_src/landing/controller.mjs,done,1,10/10 arrowed edges; zero overlap; Step/Play/Reset
+3,orchestrator,Expand tests/test_landing_index.py for arrowheads and 6-Stage Flow Stepper and run static checks,tests/test_landing_index.py,tests/test_landing_index.py,done,2,13 passed; themeTokens guard added
+4,orchestrator,Build site with mkdocs build --strict and inspect link INFO output,mkdocs.yml;docs_src/,/tmp/at-rev6-site,done,2,Fixed index.md#/start INFO warnings in getting-started.md and agent-assisted-setup.md
+5,orchestrator,Run live Playwright application-tester matrix and ux-auditor checks with hashed screenshots,/tmp/at-rev6-site,tmp/app-tester-explorer/,done,4,14 hashed screenshots; gitignored artifacts
+6,orchestrator,Fix every defect surfaced by application-tester and ux-auditor rebuild and re-verify 0 defects,audit findings,updated docs_src/ and re-verified tmp/app-tester-explorer/,done,5,0 errors; 0px dock drift; 0px overflow 1440/768/375/320; 0 contrast/focus issues
+7,orchestrator,Run pytest static checks mkdocs strict OPSEC grep commit and clean-tree local-ci,all changed files,clean commit + local-ci receipt,done,6,No external sender repo names or home paths
+8,orchestrator,Ack bus message and reply via coord_enqueue resolved-pending-merge with HEAD SHA,verified HEAD SHA,coord bus reply,done,7,Hold merge to dev/main

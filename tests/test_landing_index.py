@@ -34,6 +34,7 @@ def test_promote_landing_hook_promotes_and_unlinks(tmp_path: Path) -> None:
     (landing_dir / "index.html").write_text("obsidian signal root", encoding="utf-8")
     (landing_dir / "controller.mjs").write_text("export {};", encoding="utf-8")
     (landing_dir / "workflow-graph-preview.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (landing_dir / "workflow-graph-demo.html").write_text("<!doctype html><html></html>", encoding="utf-8")
     (guides_dir / "agentteams-editor-setup-guide.pdf").write_bytes(b"%PDF-1.4\n")
     (guides_dir / "agentteams-startup-guide.pdf").write_bytes(b"%PDF-1.4\n")
 
@@ -43,6 +44,7 @@ def test_promote_landing_hook_promotes_and_unlinks(tmp_path: Path) -> None:
     assert not (landing_dir / "index.html").exists(), "duplicate /landing/index.html must be unlinked"
     assert (landing_dir / "controller.mjs").is_file(), "landing JS assets must remain intact"
     assert (landing_dir / "workflow-graph-preview.png").is_file(), "workflow preview PNG must remain intact"
+    assert (landing_dir / "workflow-graph-demo.html").is_file(), "workflow demo HTML must remain intact"
     assert (guides_dir / "agentteams-editor-setup-guide.pdf").is_file(), "editor setup PDF must remain intact"
     assert (guides_dir / "agentteams-startup-guide.pdf").is_file(), "startup guide PDF must remain intact"
 
@@ -122,29 +124,70 @@ def test_bus_hierarchy_and_workflow_graph_subsections() -> None:
         'data-h-graph="concept"',
         'data-h-graph="scaling"',
         'id="h-scenarios"',
+        'id="h-flow-bar"',
+        'id="h-flow-stages"',
+        'id="h-flow-step"',
+        'id="h-flow-play"',
+        'id="h-flow-reset"',
+        'id="h-flow-status"',
         'id="h-pill-strip"',
         'id="h-svg-slot"',
         'id="h-inspector"',
         'id="h-compare-table"',
         'id="sec-bus-workflows"',
+        'id="wf-inline-frame"',
+        'src="./landing/workflow-graph-demo.html"',
+        'sandbox="allow-scripts"',
+        'id="wf-mode-interactive"',
+        'id="wf-mode-snapshot"',
+        'id="wf-open-overlay"',
+        'id="wf-overlay-backdrop"',
+        'id="wf-overlay-frame"',
         './landing/workflow-graph-preview.png',
     ):
         assert marker in html, f"missing Track A HTML marker {marker!r}"
+
+    iframe_tags = re.findall(r"<iframe\b[^>]*>", html, re.I)
+    assert len(iframe_tags) >= 2, f"expected inline and overlay iframes, found {len(iframe_tags)}"
+    for tag in iframe_tags:
+        assert 'sandbox="allow-scripts"' in tag, f"iframe must enforce sandbox=\"allow-scripts\": {tag}"
+        assert "allow-same-origin" not in tag.lower(), f"iframe must NEVER grant allow-same-origin: {tag}"
 
     for sym in (
         "HIERARCHY_NODES",
         "HIERARCHY_NODE_ORDER",
         "HIERARCHY_DOCK_SHORT",
         "HIERARCHY_SCENARIOS",
+        "HIERARCHY_FLOW_STAGES",
         "HIERARCHY_AUTHORITY_AXES",
         "renderHierarchyConceptSvg",
         "renderHierarchyScalingSvg",
+        "function themeTokens(",
+        "marker-end=",
+        "<marker id=",
     ):
         assert sym in runtime, f"missing Track A runtime symbol {sym!r}"
 
     assert "redrawHierarchyExplorer" in controller
+    assert "renderHierarchyFlowBar" in controller
+    assert "stopHierarchyPlay" in controller
     assert "#/bus/hierarchy" in controller
     assert "#/bus/workflows" in controller
+    assert "comm-graph:escape" in controller
+    assert "comm-graph:theme" in controller
+    assert "openWfOverlay" in controller
+    assert "closeWfOverlay" in controller
+
+    demo_html_path = LANDING_DIR / "workflow-graph-demo.html"
+    assert demo_html_path.is_file() and demo_html_path.stat().st_size > 0
+    demo_html = demo_html_path.read_text(encoding="utf-8")
+    assert "2026-W20-alpha-schema-rollout" in demo_html
+    assert "2026-W21-sovereignty-refusal-drill" in demo_html
+    assert "comm-graph:theme" in demo_html
+    assert "comm-graph:escape" in demo_html
+    assert not re.search(r"https?://(?!www\.w3\.org/2000/svg\b)", demo_html, re.I), (
+        "workflow-graph-demo.html must contain zero external URLs"
+    )
 
     preview_png = LANDING_DIR / "workflow-graph-preview.png"
     assert preview_png.is_file() and preview_png.stat().st_size > 0
@@ -215,6 +258,7 @@ def test_public_synthetic_allowlist_and_generic_exposure_guard() -> None:
     coord_guide = (REPO_ROOT / "docs_src" / "cross-repository-coordination-guide.md").read_text(encoding="utf-8")
     editor_guide = (LANDING_DIR / "guides" / "agentteams-editor-setup-guide.html").read_text(encoding="utf-8")
     startup_guide = (LANDING_DIR / "guides" / "agentteams-startup-guide.html").read_text(encoding="utf-8")
+    workflow_demo = (LANDING_DIR / "workflow-graph-demo.html").read_text(encoding="utf-8")
 
     bus_sec_match = re.search(r'<section id="view-bus"[^>]*>.*?</section>', html, re.S)
     assert bus_sec_match, "expected #view-bus section in index.html"
@@ -241,6 +285,7 @@ def test_public_synthetic_allowlist_and_generic_exposure_guard() -> None:
         "docs_src/cross-repository-coordination-guide.md": coord_guide,
         "guides/agentteams-editor-setup-guide.html": editor_guide,
         "guides/agentteams-startup-guide.html": startup_guide,
+        "landing/workflow-graph-demo.html": workflow_demo,
     }
 
     generic_ban_patterns = (

@@ -39,6 +39,7 @@ import {
   HIERARCHY_NODE_ORDER,
   HIERARCHY_DOCK_SHORT,
   HIERARCHY_SCENARIOS,
+  HIERARCHY_FLOW_STAGES,
   HIERARCHY_AUTHORITY_AXES,
   renderHierarchyConceptSvg,
   renderHierarchyScalingSvg,
@@ -74,6 +75,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
       redrawWasmExplorer();
       redrawBusExplorer();
       redrawHierarchyExplorer();
+      syncWfThemes();
     });
   }
 
@@ -102,6 +104,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
       else b.removeAttribute("aria-current");
     });
     if (v !== "overview" && v !== "topology") stopPlay();
+    if (v !== "bus") stopHierarchyPlay();
     if (v === "overview" || v === "topology") redrawTopology();
     if (v === "start") renderStartView();
     if (v === "wasm") redrawWasmExplorer();
@@ -1397,7 +1400,96 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     selectedId: "root_mgr",
     hoveredId: null,
     scenarioId: "liaison_spec",
+    flowStageIdx: null,
+    flowTimer: null,
   };
+
+  function stopHierarchyPlay() {
+    if (hierState.flowTimer) {
+      clearInterval(hierState.flowTimer);
+      hierState.flowTimer = null;
+    }
+    const playBtn = $("#h-flow-play");
+    if (playBtn) {
+      playBtn.setAttribute("aria-pressed", "false");
+      playBtn.textContent = "Play";
+    }
+  }
+
+  function stepHierarchyFlow() {
+    if (hierState.flowStageIdx === null) hierState.flowStageIdx = 0;
+    else hierState.flowStageIdx = (hierState.flowStageIdx + 1) % HIERARCHY_FLOW_STAGES.length;
+    const st = HIERARCHY_FLOW_STAGES[hierState.flowStageIdx];
+    if (st && st.nodes.length) hierState.selectedId = st.nodes[0];
+    if (hierState.flowStageIdx >= 3 && hierState.graphMode === "concept") {
+      hierState.graphMode = "scaling";
+    }
+    redrawHierarchyExplorer();
+  }
+
+  function toggleHierarchyPlay() {
+    if (hierState.flowTimer) {
+      stopHierarchyPlay();
+      return;
+    }
+    const playBtn = $("#h-flow-play");
+    if (playBtn) {
+      playBtn.setAttribute("aria-pressed", "true");
+      playBtn.textContent = "Pause";
+    }
+    if (hierState.flowStageIdx === null) {
+      hierState.flowStageIdx = 0;
+      redrawHierarchyExplorer();
+    }
+    hierState.flowTimer = setInterval(stepHierarchyFlow, 1600);
+  }
+
+  $("#h-flow-step")?.addEventListener("click", () => {
+    stopHierarchyPlay();
+    stepHierarchyFlow();
+  });
+  $("#h-flow-play")?.addEventListener("click", toggleHierarchyPlay);
+  $("#h-flow-reset")?.addEventListener("click", () => {
+    stopHierarchyPlay();
+    hierState.flowStageIdx = null;
+    hierState.selectedId = "root_mgr";
+    redrawHierarchyExplorer();
+  });
+
+  function renderHierarchyFlowBar() {
+    const box = $("#h-flow-stages");
+    if (box) {
+      box.innerHTML = HIERARCHY_FLOW_STAGES.map((st) => {
+        const active = hierState.flowStageIdx === st.idx;
+        return `<button type="button" class="h-stage-btn" data-h-stage="${st.idx}" aria-pressed="${active}" title="Stage ${esc(st.num)}: ${esc(st.title)}">
+          <span class="h-stage-num" aria-hidden="true">${esc(st.num)}</span>
+          <span class="h-stage-label">${esc(st.short)}</span>
+        </button>`;
+      }).join("");
+      box.querySelectorAll("[data-h-stage]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          stopHierarchyPlay();
+          const idx = Number(btn.dataset.hStage);
+          hierState.flowStageIdx = idx;
+          const st = HIERARCHY_FLOW_STAGES[idx];
+          if (st && st.nodes.length) hierState.selectedId = st.nodes[0];
+          redrawHierarchyExplorer();
+        });
+      });
+    }
+    const out = $("#h-flow-status");
+    if (out) {
+      if (hierState.flowStageIdx === null) {
+        out.className = "proof-out";
+        out.innerHTML =
+          `<strong>All 6 stages shown</strong> — Click <em>Step</em>, <em>Play</em>, or any numbered stage pill (1–6) to trace the hierarchical cascade on the SVG.`;
+      } else {
+        const st = HIERARCHY_FLOW_STAGES[hierState.flowStageIdx];
+        out.className = "proof-out " + (st.cls || "ok");
+        out.innerHTML = `<strong>Stage ${esc(st.num)} / 6: ${esc(st.title)}</strong> (${esc(st.graphHint)}) — ${esc(st.detail)}`;
+      }
+    }
+  }
 
   const hierPillStrip = $("#h-pill-strip");
   if (hierPillStrip) {
@@ -1447,6 +1539,8 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
       .join("");
     box.querySelectorAll("[data-h-scen]").forEach((btn) => {
       btn.addEventListener("click", () => {
+        stopHierarchyPlay();
+        hierState.flowStageIdx = null;
         hierState.scenarioId = btn.dataset.hScen;
         const sc = HIERARCHY_SCENARIOS[hierState.scenarioId];
         if (sc?.preferredGraph) hierState.graphMode = sc.preferredGraph;
@@ -1464,6 +1558,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
 
   function redrawHierarchyExplorer() {
     renderHierarchyScenarios();
+    renderHierarchyFlowBar();
     $$("[data-h-graph]").forEach((b) => {
       const on = b.dataset.hGraph === hierState.graphMode;
       b.setAttribute("aria-pressed", String(on));
@@ -1473,13 +1568,19 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     const sel = HIERARCHY_NODES[hierState.selectedId] || HIERARCHY_NODES.root_mgr;
     const relSet = new Set(sel.relates || []);
     if ($("#h-trail")) {
-      $("#h-trail").textContent = `YOU ARE HERE // ${sel.label.toUpperCase()}`;
+      const st =
+        typeof hierState.flowStageIdx === "number"
+          ? HIERARCHY_FLOW_STAGES[hierState.flowStageIdx]
+          : null;
+      $("#h-trail").textContent = st
+        ? `STAGE ${st.num}/6 // ${st.short.toUpperCase()}`
+        : `YOU ARE HERE // ${sel.label.toUpperCase()}`;
     }
     if (slot) {
       slot.innerHTML =
         hierState.graphMode === "scaling"
-          ? renderHierarchyScalingSvg(hierState.selectedId, hierState.hoveredId, hierState.scenarioId)
-          : renderHierarchyConceptSvg(hierState.selectedId, hierState.hoveredId, hierState.scenarioId);
+          ? renderHierarchyScalingSvg(hierState.selectedId, hierState.hoveredId, hierState.scenarioId, hierState.flowStageIdx)
+          : renderHierarchyConceptSvg(hierState.selectedId, hierState.hoveredId, hierState.scenarioId, hierState.flowStageIdx);
       slot.querySelectorAll(".hier-node").forEach((g) => {
         const nid = g.dataset.hierNode;
         const node = HIERARCHY_NODES[nid];
@@ -1736,6 +1837,96 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
       ).join("");
     }
   }
+
+  // =========================================================================
+  // WORKFLOW COMMUNICATIONS GRAPH EMBED & OVERLAY (#sec-bus-workflows)
+  // =========================================================================
+  const WF_DEMO_SRC = "./landing/workflow-graph-demo.html";
+  const wfInlineFrame = $("#wf-inline-frame");
+  const wfOverlayFrame = $("#wf-overlay-frame");
+  const wfOverlayBackdrop = $("#wf-overlay-backdrop");
+  const wfOpenOverlayBtn = $("#wf-open-overlay");
+  const wfCloseOverlayBtn = $("#wf-overlay-close");
+  const wfModeInteractiveBtn = $("#wf-mode-interactive");
+  const wfModeSnapshotBtn = $("#wf-mode-snapshot");
+  const wfInteractivePanel = $("#wf-interactive-panel");
+  const wfStaticPanel = $("#wf-static-panel");
+  let wfPrevFocus = null;
+  let wfBackdropDownTarget = null;
+
+  function syncWfFrameTheme(frame) {
+    if (!frame || !frame.contentWindow) return;
+    try {
+      frame.contentWindow.postMessage(
+        { type: "comm-graph:theme", theme: isDark() ? "dark" : "light" },
+        "*"
+      );
+    } catch {
+      // Ignore detached or sandboxed frame errors.
+    }
+  }
+  function syncWfThemes() {
+    syncWfFrameTheme(wfInlineFrame);
+    syncWfFrameTheme(wfOverlayFrame);
+  }
+  wfInlineFrame?.addEventListener("load", () => syncWfFrameTheme(wfInlineFrame));
+  wfOverlayFrame?.addEventListener("load", () => syncWfFrameTheme(wfOverlayFrame));
+
+  function setWfMode(mode) {
+    const showInteractive = mode !== "snapshot";
+    if (wfInteractivePanel) wfInteractivePanel.hidden = !showInteractive;
+    if (wfStaticPanel) wfStaticPanel.hidden = showInteractive;
+    if (wfModeInteractiveBtn) {
+      wfModeInteractiveBtn.setAttribute("aria-pressed", String(showInteractive));
+      wfModeInteractiveBtn.classList.toggle("primary", showInteractive);
+    }
+    if (wfModeSnapshotBtn) {
+      wfModeSnapshotBtn.setAttribute("aria-pressed", String(!showInteractive));
+      wfModeSnapshotBtn.classList.toggle("primary", !showInteractive);
+    }
+    if (showInteractive) syncWfFrameTheme(wfInlineFrame);
+  }
+  wfModeInteractiveBtn?.addEventListener("click", () => setWfMode("interactive"));
+  wfModeSnapshotBtn?.addEventListener("click", () => setWfMode("snapshot"));
+
+  function openWfOverlay() {
+    if (!wfOverlayBackdrop) return;
+    wfPrevFocus = document.activeElement;
+    if (wfOverlayFrame && !wfOverlayFrame.getAttribute("src")) {
+      wfOverlayFrame.setAttribute("src", WF_DEMO_SRC);
+    }
+    wfOverlayBackdrop.hidden = false;
+    syncWfFrameTheme(wfOverlayFrame);
+    wfCloseOverlayBtn?.focus({ preventScroll: true });
+  }
+  function closeWfOverlay() {
+    if (!wfOverlayBackdrop || wfOverlayBackdrop.hidden) return;
+    wfOverlayBackdrop.hidden = true;
+    const prev = wfPrevFocus;
+    wfPrevFocus = null;
+    if (prev && typeof prev.focus === "function") prev.focus({ preventScroll: true });
+  }
+  wfOpenOverlayBtn?.addEventListener("click", openWfOverlay);
+  wfCloseOverlayBtn?.addEventListener("click", closeWfOverlay);
+  wfOverlayBackdrop?.addEventListener("mousedown", (ev) => {
+    wfBackdropDownTarget = ev.target;
+  });
+  wfOverlayBackdrop?.addEventListener("mouseup", (ev) => {
+    if (ev.target === wfOverlayBackdrop && wfBackdropDownTarget === wfOverlayBackdrop) {
+      closeWfOverlay();
+    }
+    wfBackdropDownTarget = null;
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && wfOverlayBackdrop && !wfOverlayBackdrop.hidden) {
+      closeWfOverlay();
+    }
+  });
+  window.addEventListener("message", (ev) => {
+    if (ev.data?.type === "comm-graph:escape" && wfOverlayFrame && ev.source === wfOverlayFrame.contentWindow) {
+      closeWfOverlay();
+    }
+  });
 
   // Boot & Hash Deep-Link Hydration
   initTopology("software");

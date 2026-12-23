@@ -1,7 +1,7 @@
 # Getting Started
 
 > **Fastest Path — Drop-In 2-Page PDF Guides & Interactive Getting Started Tab:**
-> Open the interactive **[Getting Started Explorer (`#/start`)](index.md#/start)** to pick your editor and AI provider, or download the 2-page US Letter drop-in guides directly:
+> Open the interactive <strong><a href="../#/start">Getting Started Explorer (<code>#/start</code>)</a></strong> to pick your editor and AI provider, or download the 2-page US Letter drop-in guides directly:
 > - **Editor, Provider & GitHub Setup Guide:** [`agentteams-editor-setup-guide.pdf`](landing/guides/agentteams-editor-setup-guide.pdf)
 > - **`agentteams v1.7.9` Project Startup Guide:** [`agentteams-startup-guide.pdf`](landing/guides/agentteams-startup-guide.pdf)
 >

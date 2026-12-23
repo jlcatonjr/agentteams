@@ -380,6 +380,21 @@ export const WASM_SCENARIOS = {
   },
 };
 
+function themeTokens() {
+  const cs = getComputedStyle(document.documentElement);
+  return {
+    bg: cs.getPropertyValue("--code-bg").trim() || "#08080a",
+    panel: cs.getPropertyValue("--bg-elev").trim() || "#0b0b0d",
+    border: cs.getPropertyValue("--border-strong").trim() || "rgba(255,255,255,0.22)",
+    text: cs.getPropertyValue("--text").trim() || "#fafafa",
+    muted: cs.getPropertyValue("--muted").trim() || "#94949f",
+    accent: cs.getPropertyValue("--accent").trim() || "#f59e0b",
+    ok: cs.getPropertyValue("--ok").trim() || "#34d399",
+    warn: cs.getPropertyValue("--warn").trim() || "#fbbf24",
+    err: cs.getPropertyValue("--err").trim() || "#fb7185",
+  };
+}
+
 function _renderNodeGraphSvg({
   title,
   ariaLabel,
@@ -394,16 +409,7 @@ function _renderNodeGraphSvg({
   scenario,
   blockedOverlay = "",
 }) {
-  const cs = getComputedStyle(document.documentElement);
-  const bg = cs.getPropertyValue("--code-bg").trim() || "#08080a";
-  const panel = cs.getPropertyValue("--bg-elev").trim() || "#0b0b0d";
-  const border = cs.getPropertyValue("--border-strong").trim() || "rgba(255,255,255,0.22)";
-  const text = cs.getPropertyValue("--text").trim() || "#fafafa";
-  const muted = cs.getPropertyValue("--muted").trim() || "#94949f";
-  const accent = cs.getPropertyValue("--accent").trim() || "#f59e0b";
-  const ok = cs.getPropertyValue("--ok").trim() || "#34d399";
-  const warn = cs.getPropertyValue("--warn").trim() || "#fbbf24";
-  const err = cs.getPropertyValue("--err").trim() || "#fb7185";
+  const { bg, panel, border, text, muted, accent, ok, warn, err } = themeTokens();
 
   const focusId = hoveredId || selectedId;
   const focusNode = nodes[focusId];
@@ -1933,146 +1939,305 @@ export const HIERARCHY_AUTHORITY_AXES = [
   },
 ];
 
-export function renderHierarchyConceptSvg(selectedId, hoveredId, scenarioId) {
-  const { bg, panel, border, text, muted, accent, ok, warn, err } = themeTokens();
+export const HIERARCHY_FLOW_STAGES = [
+  {
+    idx: 0,
+    num: "1",
+    short: "Liaison Spec",
+    title: "Liaison Impact & Spec",
+    detail:
+      "Read-only @repo-liaison (tools: ['read', 'search'], R1 / Invariant I-2) audits adjacent-repos.md and drafts a Protocol 1/3 spec committed locally in root-fleet-manager.",
+    nodes: ["root_mgr", "mgmt_liaison", "s2_spec_ledger"],
+    edges: ["liaison_to_spec", "spec_to_root"],
+    cls: "ok",
+    graphHint: "Graph A / B",
+  },
+  {
+    idx: 1,
+    num: "2",
+    short: "Root Dispatch",
+    title: "Root -> Sub-Manager Dispatch",
+    detail:
+      "root-fleet-manager (@orchestrator) enqueues an enc_version=3 Rule S-2 SHA-256 pointer + bounded HMAC directive to domain-alpha-manager / domain-beta-manager (or direct leaf platform-lib-c1).",
+    nodes: ["root_mgr", "operator_tier", "bilateral_roster", "sub_mgr_alpha", "sub_mgr_beta"],
+    edges: ["root_to_roster", "root_to_alpha", "root_to_beta", "root_to_direct"],
+    cls: "ok",
+    graphHint: "Graph A / B",
+  },
+  {
+    idx: 2,
+    num: "3",
+    short: "Roster & Canary",
+    title: "Bilateral Roster & Canary Gate",
+    detail:
+      "Receiver verifies sender is_management_repo: true AND local authorized-managers.txt (O_NOFOLLOW), checks BENIGN_SCOPE_VERBS + canary fixture, and records @security PASS.",
+    nodes: ["operator_tier", "bilateral_roster", "sub_mgr_alpha", "sub_mgr_beta"],
+    edges: ["operator_to_roster", "roster_to_sub", "op_to_root", "root_to_alpha", "root_to_beta"],
+    cls: "ok",
+    graphHint: "Graph A / B",
+  },
+  {
+    idx: 3,
+    num: "4",
+    short: "Leaf Fan-Out",
+    title: "Sub-Manager -> Leaf Fan-Out",
+    detail:
+      "Delegated sub-managers fan out verified Tier-6 pointers inside their non-transitive domain boundaries to service-team-a1/a2 and analytics-team-b1 / pipeline-team-b2.",
+    nodes: ["s2_spec_ledger", "sub_mgr_alpha", "sub_mgr_beta", "leaf_sovereign"],
+    edges: ["spec_to_sub", "sub_to_leaf", "alpha_to_a1", "alpha_to_a2", "beta_to_b1", "beta_to_b2"],
+    cls: "ok",
+    graphHint: "Graph B recommended",
+  },
+  {
+    idx: 4,
+    num: "5",
+    short: "Upward Funnel",
+    title: "Leaf Blockage -> Upward Query Funnel",
+    detail:
+      "When a leaf hits ambiguity, coord_ack(outcome='blocked') routes upward along its rostered manager edge. Sub-manager self-resolves and logs orchestrator-escalation.log.csv without interrupting the operator.",
+    nodes: ["leaf_sovereign", "escalation_funnel", "sub_mgr_alpha", "sub_mgr_beta"],
+    edges: ["leaf_to_funnel", "funnel_to_root", "a2_to_funnel", "b2_to_funnel"],
+    cls: "warn",
+    graphHint: "Graph B recommended",
+  },
+  {
+    idx: 5,
+    num: "6",
+    short: "CI & Rollup",
+    title: "Leaf Local-CI & Consolidated Hub Rollup",
+    detail:
+      "Leaf teams complete clean-room agentteams --local-ci on isolated feature branches; sub-manager converges leaf receipts into one consolidated rollup reply to root-fleet-manager.",
+    nodes: ["leaf_sovereign", "escalation_funnel", "root_mgr"],
+    edges: ["leaf_to_rollup", "funnel_to_root_rollup"],
+    cls: "ok",
+    graphHint: "Graph A / B",
+  },
+];
+
+function hierMarkerDefs(prefix, palette) {
+  const entries = [
+    ["def", palette.border],
+    ["accent", palette.accent],
+    ["ok", palette.ok],
+    ["warn", palette.warn],
+    ["err", palette.err],
+  ];
+  return `<defs>${entries
+    .map(
+      ([name, color]) =>
+        `<marker id="${prefix}-arr-${name}" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto-start-reverse"><path d="M 1 1.4 L 9 5 L 1 8.6 z" fill="${color}"/></marker>`
+    )
+    .join("")}</defs>`;
+}
+
+function hierBadge(x, y, num, active, color, bg, text, muted, border) {
+  const r = active ? 9 : 7.8;
+  const fill = active ? color : bg;
+  const stroke = active ? color : border;
+  const ink = active ? bg : muted;
+  return `<g class="hier-step-badge" aria-hidden="true">
+    <circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${active ? 1.8 : 1.1}"/>
+    <text x="${x}" y="${y + 3}" text-anchor="middle" fill="${ink}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="${active ? 8.8 : 7.8}" font-weight="700">${esc(num)}</text>
+  </g>`;
+}
+
+function hierPillLabel(x, y, label, bg, color, active, border, anchor = "middle") {
+  const w = Math.max(42, label.length * 4.9 + 10);
+  const rx = anchor === "start" ? x - 4 : anchor === "end" ? x - w + 4 : x - w / 2;
+  return `<g aria-hidden="true">
+    <rect x="${rx.toFixed(1)}" y="${(y - 9.5).toFixed(1)}" width="${w.toFixed(1)}" height="13.5" rx="3.5" fill="${bg}" stroke="${active ? color : border}" stroke-width="${active ? 0.9 : 0.55}" opacity="0.96"/>
+    <text x="${x}" y="${y}" text-anchor="${anchor}" fill="${color}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="7.8" font-weight="${active ? 600 : 500}">${esc(label)}</text>
+  </g>`;
+}
+
+export function renderHierarchyConceptSvg(selectedId, hoveredId, scenarioId, flowStageIdx = null) {
+  const palette = themeTokens();
+  const { bg, panel, border, text, muted, accent, ok, warn, err } = palette;
   const focusId = hoveredId || selectedId;
   const focusNode = focusId ? HIERARCHY_NODES[focusId] : null;
   const relSet = new Set(focusNode ? focusNode.relates : []);
   const scenario = scenarioId ? HIERARCHY_SCENARIOS[scenarioId] : null;
-  const scenSet = new Set(scenario ? scenario.activeNodes : []);
+  const flowStage =
+    typeof flowStageIdx === "number" && HIERARCHY_FLOW_STAGES[flowStageIdx]
+      ? HIERARCHY_FLOW_STAGES[flowStageIdx]
+      : null;
+  const activeTone = flowStage ? flowStage.cls : scenario ? scenario.cls : "";
+  const scenSet = flowStage ? new Set(flowStage.nodes) : new Set(scenario ? scenario.activeNodes : []);
+  const flowEdges = flowStage ? new Set(flowStage.edges) : null;
 
   const nodes = [
-    { id: "root_mgr", x: 34, y: 102, w: 204, h: 60, sub: "is_management_repo: true" },
-    { id: "mgmt_liaison", x: 34, y: 184, w: 204, h: 60, sub: "tools: ['read', 'search'] · I-2" },
-    { id: "s2_spec_ledger", x: 34, y: 266, w: 204, h: 60, sub: "cross-orchestrator-requests/" },
-    { id: "operator_tier", x: 288, y: 102, w: 204, h: 60, sub: "Ed25519 + HMAC Signing Key" },
-    { id: "escalation_funnel", x: 288, y: 296, w: 204, h: 60, sub: "Reply / Blockage Escalation" },
-    { id: "bilateral_roster", x: 542, y: 102, w: 204, h: 60, sub: "authorized-managers.txt" },
-    { id: "sub_mgr_alpha", x: 542, y: 184, w: 204, h: 60, sub: "coord_read_pointer · C-4" },
-    { id: "leaf_sovereign", x: 542, y: 266, w: 204, h: 60, sub: "Local @orchestrator + @security" },
+    { id: "root_mgr", x: 32, y: 112, w: 202, h: 58, shortTitle: "Root Manager", sub: "is_management_repo: true" },
+    { id: "s2_spec_ledger", x: 32, y: 200, w: 202, h: 58, shortTitle: "Rule S-2 Specs & Logs", sub: "cross-orchestrator-requests/" },
+    { id: "mgmt_liaison", x: 32, y: 288, w: 202, h: 58, shortTitle: "Read-Only @repo-liaison", sub: "tools: ['read', 'search'] · I-2" },
+    { id: "operator_tier", x: 288, y: 196, w: 204, h: 58, shortTitle: "Operator Keys (Tier-2)", sub: "Ed25519 + HMAC Signing Key" },
+    { id: "escalation_funnel", x: 288, y: 288, w: 204, h: 58, shortTitle: "Upward Query Funnel", sub: "Reply / Blockage Escalation" },
+    { id: "bilateral_roster", x: 546, y: 112, w: 202, h: 58, shortTitle: "Roster & HMAC Gate", sub: "authorized-managers.txt" },
+    { id: "sub_mgr_alpha", x: 546, y: 200, w: 202, h: 58, shortTitle: "Domain Alpha Sub-Mgr", sub: "coord_read_pointer · C-4" },
+    { id: "leaf_sovereign", x: 546, y: 288, w: 202, h: 58, shortTitle: "Managed Leafs (Sovereign)", sub: "Local @orchestrator + @security" },
   ];
 
   const edges = [
-    { a: "root_mgr", b: "bilateral_roster", d: "M 238 122 L 542 122", label: "Rule S-2 Pointer + ML-DSA-87", lx: 390, ly: 88, dashed: false },
-    { a: "operator_tier", b: "bilateral_roster", d: "M 492 140 L 542 140", label: "HMAC Directive", lx: 517, ly: 158, dashed: false },
-    { a: "s2_spec_ledger", b: "sub_mgr_alpha", d: "M 238 296 L 266 296 L 266 214 L 542 214", label: "SHA-256 Verified (Tier-6)", lx: 390, ly: 206, dashed: false },
-    { a: "leaf_sovereign", b: "escalation_funnel", d: "M 542 326 L 492 326", label: "blocked / query", lx: 517, ly: 342, dashed: true },
-    { a: "escalation_funnel", b: "root_mgr", d: "M 288 326 L 254 326 L 254 148 L 238 148", label: "Upward Funnel", lx: 270, ly: 244, dashed: true },
-    { a: "bilateral_roster", b: "leaf_sovereign", d: "M 644 162 L 644 184 M 644 244 L 644 266", label: "Sovereignty Gate", lx: 644, ly: 258, dashed: false },
+    { id: "liaison_to_spec", a: "mgmt_liaison", b: "s2_spec_ledger", d: "M 133 288 L 133 260", label: "P1/P3 spec", lx: 146, ly: 277, anchor: "start", dashed: false, bx: 113, by: 274, num: "1" },
+    { id: "spec_to_root", a: "s2_spec_ledger", b: "root_mgr", d: "M 133 200 L 133 172", label: "commit S-2", lx: 146, ly: 189, anchor: "start", dashed: false },
+    { id: "root_to_roster", a: "root_mgr", b: "bilateral_roster", d: "M 234 132 L 544 132", label: "Rule S-2 Pointer + ML-DSA-87", lx: 390, ly: 121, anchor: "middle", dashed: false, bx: 292, by: 132, num: "2" },
+    { id: "operator_to_roster", a: "operator_tier", b: "bilateral_roster", d: "M 492 214 L 518 214 L 518 156 L 544 156", label: "HMAC scope", lx: 472, ly: 173, anchor: "middle", dashed: false, bx: 518, by: 185, num: "3" },
+    { id: "roster_to_sub", a: "bilateral_roster", b: "sub_mgr_alpha", d: "M 647 170 L 647 198", label: "Bilateral Gate", lx: 660, ly: 188, anchor: "start", dashed: false, bx: 627, by: 184, num: "3" },
+    { id: "spec_to_sub", a: "s2_spec_ledger", b: "sub_mgr_alpha", d: "M 234 242 L 262 242 L 262 271 L 520 271 L 520 242 L 544 242", label: "SHA-256 Verified (Tier-6 · C-4)", lx: 390, ly: 274, anchor: "middle", dashed: false, bx: 506, by: 271, num: "4", halo: true },
+    { id: "sub_to_leaf", a: "sub_mgr_alpha", b: "leaf_sovereign", d: "M 647 258 L 647 286", label: "Sovereignty Gate", lx: 660, ly: 276, anchor: "start", dashed: false, bx: 627, by: 272, num: "4" },
+    { id: "leaf_to_funnel", a: "leaf_sovereign", b: "escalation_funnel", d: "M 546 317 L 494 317", label: "blocked", lx: 519, ly: 304, anchor: "middle", dashed: true, bx: 519, by: 334, num: "5" },
+    { id: "funnel_to_root", a: "escalation_funnel", b: "root_mgr", d: "M 288 308 L 254 308 L 254 156 L 236 156", label: "Upward Funnel", lx: 254, ly: 175, anchor: "middle", dashed: true, bx: 254, by: 214, num: "5" },
+    { id: "leaf_to_rollup", a: "leaf_sovereign", b: "escalation_funnel", d: "M 647 346 L 647 370 L 390 370 L 390 348", label: "Local-CI & Hub Rollup", lx: 518, ly: 373, anchor: "middle", dashed: true, bx: 622, by: 370, num: "6" },
   ];
 
-  const edgesHtml = edges
-    .map((e) => {
-      const active =
-        (focusId && (e.a === focusId || e.b === focusId)) ||
+  const toneKey = activeTone === "err" ? "err" : activeTone === "warn" ? "warn" : activeTone === "ok" ? "ok" : "accent";
+  const toneColor = toneKey === "err" ? err : toneKey === "warn" ? warn : toneKey === "ok" ? ok : accent;
+
+  const edgeParts = edges.map((e) => {
+    const isActive = flowEdges
+      ? flowEdges.has(e.id)
+      : (focusId && (e.a === focusId || e.b === focusId)) ||
         (scenSet.size && scenSet.has(e.a) && scenSet.has(e.b));
-      const stroke = active ? (scenario?.cls === "err" ? err : scenario?.cls === "warn" ? warn : accent) : border;
-      return `<path d="${e.d}" fill="none" stroke="${stroke}" stroke-width="${active ? 2.1 : 1.25}" ${e.dashed ? 'stroke-dasharray="5 4"' : ""} opacity="${focusId && !active ? 0.35 : 0.92}"/>
-        <text x="${e.lx}" y="${e.ly}" text-anchor="middle" fill="${active ? text : muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.2">${esc(e.label)}</text>`;
-    })
-    .join("");
+    const stroke = isActive ? toneColor : border;
+    const mKey = isActive ? toneKey : "def";
+    const op = flowEdges ? (isActive ? 1 : 0.25) : focusId && !isActive ? 0.34 : 0.94;
+    const haloPath = e.halo ? `<path d="${e.d}" fill="none" stroke="${bg}" stroke-width="5.2"/>` : "";
+    const pathEl = `<path d="${e.d}" fill="none" stroke="${stroke}" stroke-width="${isActive ? 2.15 : 1.3}" ${e.dashed ? 'stroke-dasharray="5 3.5"' : ""} marker-end="url(#ha-arr-${mKey})" opacity="${op}"/>`;
+    const pill = hierPillLabel(e.lx, e.ly, e.label, bg, isActive ? text : muted, isActive, isActive ? stroke : border, e.anchor);
+    const badge = e.num ? hierBadge(e.bx, e.by, e.num, Boolean(flowEdges && flowEdges.has(e.id)), toneColor, bg, text, muted, border) : "";
+    return { path: `${haloPath}${pathEl}`, overlay: `${pill}${badge}` };
+  });
+  const edgesHtml = edgeParts.map((ep) => ep.path).join("");
+  const edgeOverlaysHtml = edgeParts.map((ep) => ep.overlay).join("");
 
   const nodesHtml = nodes
     .map((b) => {
       const n = HIERARCHY_NODES[b.id];
       const isSelected = b.id === selectedId;
-      const inScenario = scenSet.has(b.id);
+      const inHighlight = scenSet.has(b.id);
       const isRelated = b.id === focusId || relSet.has(b.id);
-      const stroke = isSelected
-        ? accent
-        : inScenario
-          ? scenario.cls === "err"
+      const stroke = inHighlight
+        ? flowStage
+          ? toneColor
+          : scenario?.cls === "err"
             ? err
-            : scenario.cls === "warn"
+            : scenario?.cls === "warn"
               ? warn
               : ok
+        : isSelected
+          ? accent
           : isRelated
             ? accent
             : border;
-      const sw = isSelected ? 2.4 : inScenario || isRelated ? 1.8 : 1.1;
-      const op = focusId && !isRelated && !inScenario ? 0.48 : 1;
-      const titleTxt = n.label.length > 24 ? n.label.slice(0, 23) + "…" : n.label;
+      const sw = isSelected || (flowStage && inHighlight) ? 2.3 : inHighlight || isRelated ? 1.8 : 1.1;
+      const op = flowStage ? (inHighlight ? 1 : 0.42) : focusId && !isRelated && !inHighlight ? 0.48 : 1;
+      const titleTxt = b.shortTitle || n.label;
       return `<g class="hier-node" data-hier-node="${esc(b.id)}" tabindex="0" role="button" aria-pressed="${isSelected}" aria-label="${esc(n.label)} — ${esc(n.tag)}" style="cursor:pointer;" opacity="${op}">
         <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="8" fill="${panel}" stroke="${stroke}" stroke-width="${sw}"/>
-        ${isSelected || inScenario ? `<circle cx="${b.x + b.w - 11}" cy="${b.y + 11}" r="3.4" fill="${isSelected ? accent : scenario?.cls === "err" ? err : scenario?.cls === "warn" ? warn : ok}"/>` : ""}
-        <text x="${b.x + 10}" y="${b.y + 18}" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.1" letter-spacing="0.05em">${esc(n.tag)}</text>
-        <text x="${b.x + 10}" y="${b.y + 35}" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.2" font-weight="600">${esc(titleTxt)}</text>
-        <text x="${b.x + 10}" y="${b.y + 50}" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.0">${esc(b.sub)}</text>
+        ${isSelected || inHighlight ? `<circle cx="${b.x + b.w - 11}" cy="${b.y + 11}" r="3.4" fill="${inHighlight ? toneColor : accent}"/>` : ""}
+        <text x="${b.x + 10}" y="${b.y + 17}" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="7.9" letter-spacing="0.04em">${esc(n.tag)}</text>
+        <text x="${b.x + 10}" y="${b.y + 34}" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.6" font-weight="600">${esc(titleTxt)}</text>
+        <text x="${b.x + 10}" y="${b.y + 49}" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="7.8">${esc(b.sub)}</text>
       </g>`;
     })
     .join("");
 
   const blockedOverlay =
-    scenarioId === "sovereignty_refusal"
-      ? `<rect x="272" y="176" width="236" height="28" rx="6" fill="${bg}" stroke="${err}" stroke-width="1.8" stroke-dasharray="5 3"/>
-         <text data-edge-label="blocked-sovereignty" x="390" y="194" text-anchor="middle" fill="${err}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700">✕ AUTO-REFUSED (C-2/C-5 SOVEREIGNTY)</text>`
+    !flowStage && scenarioId === "sovereignty_refusal"
+      ? `<rect x="272" y="146" width="236" height="28" rx="6" fill="${bg}" stroke="${err}" stroke-width="1.8" stroke-dasharray="5 3"/>
+         <text data-edge-label="blocked-sovereignty" x="390" y="164" text-anchor="middle" fill="${err}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700">✕ AUTO-REFUSED (C-2/C-5 SOVEREIGNTY)</text>`
       : "";
 
-  const headerRight = scenario ? `${scenario.verdict}` : "SINGLE-HOP PROTOCOL // CLICK ANY NODE";
-  const headerRightColor = scenario ? (scenario.cls === "err" ? err : scenario.cls === "warn" ? warn : ok) : muted;
+  const headerRight = flowStage
+    ? `STAGE ${flowStage.num}/6 // ${flowStage.short.toUpperCase()}`
+    : scenario
+      ? `${scenario.verdict}`
+      : "SINGLE-HOP PROTOCOL // CLICK ANY NODE";
+  const headerRightColor = flowStage ? toneColor : scenario ? toneColor : muted;
 
-  return `<svg class="nonspatial-svg" viewBox="0 0 780 430" role="img" aria-label="Graph A: Single-hop Hierarchical Management and @repo-liaison Protocol connecting Management Repo, Neutral Maildir Bus with Operator Keys, and Managed Repo">
-    <rect x="0" y="0" width="780" height="430" fill="${bg}"/>
-    <text x="20" y="26" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.6" letter-spacing="0.08em">GRAPH A // CONCEPT &amp; @REPO-LIAISON PROTOCOL</text>
-    <text x="760" y="26" text-anchor="end" fill="${headerRightColor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.6" font-weight="600">${esc(headerRight)}</text>
-    <line x1="20" y1="38" x2="760" y2="38" stroke="${border}" stroke-width="1"/>
-    <rect x="20" y="54" width="232" height="316" rx="10" fill="none" stroke="${border}" stroke-dasharray="4 3"/>
-    <text x="32" y="74" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.2" font-weight="600">MANAGEMENT REPO</text>
-    <text x="32" y="88" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.2">root-fleet-manager</text>
-    <rect x="274" y="54" width="232" height="316" rx="10" fill="none" stroke="${border}" stroke-dasharray="2 3"/>
-    <text x="390" y="74" text-anchor="middle" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.0" font-weight="600">NEUTRAL MAILDIR BUS &amp; KEYS</text>
-    <rect x="528" y="54" width="232" height="316" rx="10" fill="none" stroke="${border}" stroke-dasharray="4 3"/>
-    <text x="540" y="74" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.2" font-weight="600">MANAGED REPO</text>
-    <text x="540" y="88" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.2">domain-alpha-manager / service-team-a1</text>
+  return `<svg class="nonspatial-svg" viewBox="0 0 780 450" role="img" aria-label="Graph A: Single-hop Hierarchical Management and @repo-liaison Protocol connecting Management Repo, Neutral Maildir Bus with Operator Keys, and Managed Repo">
+    ${hierMarkerDefs("ha", palette)}
+    <rect x="0" y="0" width="780" height="450" fill="${bg}"/>
+    <text x="20" y="24" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.4" letter-spacing="0.08em">GRAPH A // CONCEPT &amp; @REPO-LIAISON PROTOCOL</text>
+    <text x="760" y="24" text-anchor="end" fill="${headerRightColor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.2" font-weight="600">${esc(headerRight)}</text>
+    <line x1="20" y1="36" x2="760" y2="36" stroke="${border}" stroke-width="1"/>
+    <rect x="20" y="52" width="226" height="334" rx="10" fill="none" stroke="${border}" stroke-dasharray="4 3"/>
+    <text x="32" y="70" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.1" font-weight="600">MANAGEMENT REPO</text>
+    <text x="32" y="83" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.0">root-fleet-manager</text>
+    <rect x="276" y="52" width="228" height="334" rx="10" fill="none" stroke="${border}" stroke-dasharray="2 3"/>
+    <text x="390" y="70" text-anchor="middle" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.9" font-weight="600">NEUTRAL MAILDIR BUS &amp; KEYS</text>
+    <text x="390" y="83" text-anchor="middle" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="7.9">Out-of-Band Operator Keys</text>
+    <rect x="534" y="52" width="226" height="334" rx="10" fill="none" stroke="${border}" stroke-dasharray="4 3"/>
+    <text x="546" y="70" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.1" font-weight="600">MANAGED REPO</text>
+    <text x="546" y="83" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.0">domain-alpha / service-team-a1</text>
     ${edgesHtml}
     ${nodesHtml}
+    ${edgeOverlaysHtml}
     ${blockedOverlay}
-    <text x="390" y="406" text-anchor="middle" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.5">Solid: Downward Rule S-2 Pointer / HMAC Directive · Dashed: Upward Reply &amp; Blockage Escalation Funnel</text>
+    <text x="390" y="414" text-anchor="middle" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.3">Solid arrow: Downward / Internal Handoff · Dashed arrow: Upward Reply, Blockage Funnel &amp; Hub Rollup</text>
+    <text x="390" y="432" text-anchor="middle" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.0">Badges 1–6 trace the 6-stage lifecycle above · Click any node to inspect its invariants</text>
   </svg>`;
 }
 
-export function renderHierarchyScalingSvg(selectedId, hoveredId, scenarioId) {
-  const { bg, panel, border, text, muted, accent, ok, warn, err } = themeTokens();
+export function renderHierarchyScalingSvg(selectedId, hoveredId, scenarioId, flowStageIdx = null) {
+  const palette = themeTokens();
+  const { bg, panel, border, text, muted, accent, ok, warn, err } = palette;
   const focusId = hoveredId || selectedId;
   const focusNode = focusId ? HIERARCHY_NODES[focusId] : null;
   const relSet = new Set(focusNode ? focusNode.relates : []);
   const scenario = scenarioId ? HIERARCHY_SCENARIOS[scenarioId] : null;
-  const scenSet = new Set(scenario ? scenario.activeNodes : []);
+  const flowStage =
+    typeof flowStageIdx === "number" && HIERARCHY_FLOW_STAGES[flowStageIdx]
+      ? HIERARCHY_FLOW_STAGES[flowStageIdx]
+      : null;
+  const activeTone = flowStage ? flowStage.cls : scenario ? scenario.cls : "";
+  const scenSet = flowStage ? new Set(flowStage.nodes) : new Set(scenario ? scenario.activeNodes : []);
+  const flowEdges = flowStage ? new Set(flowStage.edges) : null;
+  const toneKey = activeTone === "err" ? "err" : activeTone === "warn" ? "warn" : activeTone === "ok" ? "ok" : "accent";
+  const toneColor = toneKey === "err" ? err : toneKey === "warn" ? warn : toneKey === "ok" ? ok : accent;
 
   const boxes = [
-    { id: "operator_tier", x: 245, y: 52, w: 290, h: 46, title: "Operator (Tier-2 Live Decisions & Keys)", sub: "Ed25519 + AGENTTEAMS_MANAGEMENT_SIGNING_KEY" },
-    { id: "root_mgr", x: 225, y: 128, w: 330, h: 50, title: "root-fleet-manager (Root Management Repo)", sub: "is_management_repo: true · Fleet Metaplans" },
-    { id: "sub_mgr_alpha", x: 34, y: 224, w: 228, h: 52, title: "domain-alpha-manager", sub: "authorized_managers: [root-fleet-manager]" },
-    { id: "sub_mgr_beta", x: 286, y: 224, w: 228, h: 52, title: "domain-beta-manager", sub: "authorized_managers: [root-fleet-manager]" },
-    { id: "leaf_sovereign", x: 544, y: 224, w: 208, h: 52, title: "platform-lib-c1 (Direct Leaf)", sub: "authorized_managers: [root-fleet-manager]" },
-    { id: "escalation_funnel", x: 544, y: 314, w: 208, h: 74, title: "Upward Query Funnel", sub: "coord_ack(blocked) -> rostered manager" },
+    { id: "operator_tier", x: 235, y: 48, w: 310, h: 46, title: "Operator (Tier-2 Live Decisions & Keys)", sub: "Ed25519 + AGENTTEAMS_MANAGEMENT_SIGNING_KEY" },
+    { id: "root_mgr", x: 215, y: 124, w: 350, h: 50, title: "root-fleet-manager (Root Management Repo)", sub: "is_management_repo: true · Fleet Metaplans" },
+    { id: "sub_mgr_alpha", x: 34, y: 232, w: 222, h: 50, title: "domain-alpha-manager", sub: "authorized: [root-fleet-manager]" },
+    { id: "sub_mgr_beta", x: 296, y: 232, w: 222, h: 50, title: "domain-beta-manager", sub: "authorized: [root-fleet-manager]" },
+    { id: "leaf_sovereign", x: 550, y: 232, w: 196, h: 50, title: "platform-lib-c1 (Direct Leaf)", sub: "authorized: [root-fleet-manager]" },
+    { id: "escalation_funnel", x: 550, y: 318, w: 196, h: 64, title: "Upward Query Funnel", sub: "coord_ack(blocked) -> manager" },
   ];
 
   const leafBadges = [
-    { x: 42, y: 316, w: 100, h: 42, title: "service-team-a1", sub: "Leaf · Domain A", bind: "leaf_sovereign" },
-    { x: 152, y: 316, w: 100, h: 42, title: "service-team-a2", sub: "Leaf · Domain A", bind: "leaf_sovereign" },
-    { x: 294, y: 316, w: 100, h: 42, title: "analytics-team-b1", sub: "orchestrator-only", bind: "leaf_sovereign" },
-    { x: 404, y: 316, w: 100, h: 42, title: "pipeline-team-b2", sub: "Leaf · Domain B", bind: "leaf_sovereign" },
+    { x: 34, y: 318, w: 105, h: 44, title: "service-team-a1", sub: "Leaf · Domain A", bind: "leaf_sovereign" },
+    { x: 151, y: 318, w: 105, h: 44, title: "service-team-a2", sub: "Leaf · Domain A", bind: "leaf_sovereign" },
+    { x: 296, y: 318, w: 105, h: 44, title: "analytics-team-b1", sub: "orchestrator-only", bind: "leaf_sovereign" },
+    { x: 413, y: 318, w: 105, h: 44, title: "pipeline-team-b2", sub: "Leaf · Domain B", bind: "leaf_sovereign" },
   ];
 
   const edges = [
-    { a: "operator_tier", b: "root_mgr", d: "M 390 98 L 390 128", dashed: false },
-    { a: "root_mgr", b: "sub_mgr_alpha", d: "M 285 178 L 148 224", dashed: false },
-    { a: "root_mgr", b: "sub_mgr_beta", d: "M 390 178 L 400 224", dashed: false },
-    { a: "root_mgr", b: "leaf_sovereign", d: "M 495 178 L 648 224", dashed: false },
-    { a: "sub_mgr_alpha", b: "leaf_sovereign", d: "M 110 276 L 92 316 M 185 276 L 202 316", dashed: false },
-    { a: "sub_mgr_beta", b: "leaf_sovereign", d: "M 362 276 L 344 316 M 438 276 L 454 316", dashed: false },
-    { a: "leaf_sovereign", b: "escalation_funnel", d: "M 202 358 L 202 394 L 648 394 L 648 388", dashed: true },
-    { a: "escalation_funnel", b: "sub_mgr_alpha", d: "M 164 224 L 304 178", dashed: true },
+    { id: "op_to_root", a: "operator_tier", b: "root_mgr", d: "M 390 94 L 390 122", dashed: false },
+    { id: "root_to_alpha", a: "root_mgr", b: "sub_mgr_alpha", d: "M 278 174 L 147 230", dashed: false, bx: 210, by: 202, num: "2" },
+    { id: "root_to_beta", a: "root_mgr", b: "sub_mgr_beta", d: "M 390 174 L 407 230", dashed: false, bx: 398, by: 202, num: "3" },
+    { id: "root_to_direct", a: "root_mgr", b: "leaf_sovereign", d: "M 505 174 L 648 230", dashed: false },
+    { id: "alpha_to_a1", a: "sub_mgr_alpha", b: "leaf_sovereign", d: "M 105 282 L 87 316", dashed: false },
+    { id: "alpha_to_a2", a: "sub_mgr_alpha", b: "leaf_sovereign", d: "M 185 282 L 203 316", dashed: false, bx: 145, by: 300, num: "4" },
+    { id: "beta_to_b1", a: "sub_mgr_beta", b: "leaf_sovereign", d: "M 367 282 L 349 316", dashed: false },
+    { id: "beta_to_b2", a: "sub_mgr_beta", b: "leaf_sovereign", d: "M 447 282 L 465 316", dashed: false, bx: 407, by: 300, num: "4" },
+    { id: "a2_to_funnel", a: "leaf_sovereign", b: "escalation_funnel", d: "M 204 362 L 204 412 L 648 412 L 648 384", dashed: true, label: "blocked / query -> rostered manager", lx: 382, ly: 415, bx: 536, by: 412, num: "5" },
+    { id: "b2_to_funnel", a: "leaf_sovereign", b: "escalation_funnel", d: "M 466 362 L 466 412", dashed: true, noArrow: true },
+    { id: "funnel_to_root_rollup", a: "escalation_funnel", b: "root_mgr", d: "M 746 350 L 764 350 L 764 149 L 567 149", dashed: true, bx: 764, by: 256, num: "6" },
   ];
 
   const edgesHtml = edges
     .map((e) => {
-      const active =
-        (focusId && (e.a === focusId || e.b === focusId)) ||
-        (scenSet.size && scenSet.has(e.a) && scenSet.has(e.b));
-      const stroke = active ? (scenario?.cls === "err" ? err : scenario?.cls === "warn" ? warn : accent) : border;
-      return `<path d="${e.d}" fill="none" stroke="${stroke}" stroke-width="${active ? 2.1 : 1.25}" ${e.dashed ? 'stroke-dasharray="5 4"' : ""} opacity="${focusId && !active ? 0.35 : 0.92}"/>`;
+      const isActive = flowEdges
+        ? flowEdges.has(e.id)
+        : (focusId && (e.a === focusId || e.b === focusId)) ||
+          (scenSet.size && scenSet.has(e.a) && scenSet.has(e.b));
+      const stroke = isActive ? toneColor : border;
+      const mKey = isActive ? toneKey : "def";
+      const op = flowEdges ? (isActive ? 1 : 0.25) : focusId && !isActive ? 0.34 : 0.94;
+      const pathEl = `<path d="${e.d}" fill="none" stroke="${stroke}" stroke-width="${isActive ? 2.15 : 1.3}" ${e.dashed ? 'stroke-dasharray="5 3.5"' : ""} ${e.noArrow ? "" : `marker-end="url(#hb-arr-${mKey})"`} opacity="${op}"/>`;
+      const pill = e.label ? hierPillLabel(e.lx, e.ly, e.label, bg, isActive ? text : muted, isActive, isActive ? stroke : border) : "";
+      const badge = e.num ? hierBadge(e.bx, e.by, e.num, Boolean(flowEdges && flowEdges.has(e.id)), toneColor, bg, text, muted, border) : "";
+      return `${pathEl}${pill}${badge}`;
     })
     .join("");
 
@@ -2080,64 +2245,71 @@ export function renderHierarchyScalingSvg(selectedId, hoveredId, scenarioId) {
     .map((b) => {
       const n = HIERARCHY_NODES[b.id];
       const isSelected = b.id === selectedId;
-      const inScenario = scenSet.has(b.id);
+      const inHighlight = scenSet.has(b.id);
       const isRelated = b.id === focusId || relSet.has(b.id);
-      const stroke = isSelected
-        ? accent
-        : inScenario
-          ? scenario.cls === "err"
-            ? err
-            : scenario.cls === "warn"
-              ? warn
-              : ok
+      const stroke = inHighlight
+        ? toneColor
+        : isSelected
+          ? accent
           : isRelated
             ? accent
             : border;
-      const sw = isSelected ? 2.3 : inScenario || isRelated ? 1.8 : 1.1;
-      const op = focusId && !isRelated && !inScenario ? 0.48 : 1;
+      const sw = isSelected || (flowStage && inHighlight) ? 2.3 : inHighlight || isRelated ? 1.8 : 1.1;
+      const op = flowStage ? (inHighlight ? 1 : 0.42) : focusId && !isRelated && !inHighlight ? 0.48 : 1;
+      const titleSize = b.title.length > 34 ? "9.3" : "9.7";
       return `<g class="hier-node" data-hier-node="${esc(b.id)}" tabindex="0" role="button" aria-pressed="${isSelected}" aria-label="${esc(n.label)}" style="cursor:pointer;" opacity="${op}">
         <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="8" fill="${panel}" stroke="${stroke}" stroke-width="${sw}"/>
-        <text x="${b.x + 10}" y="${b.y + 21}" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" font-weight="600">${esc(b.title)}</text>
-        <text x="${b.x + 10}" y="${b.y + 37}" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="7.9">${esc(b.sub)}</text>
+        <text x="${b.x + 10}" y="${b.y + 21}" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="${titleSize}" font-weight="600">${esc(b.title)}</text>
+        <text x="${b.x + 10}" y="${b.y + 37}" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="7.8">${esc(b.sub)}</text>
       </g>`;
     })
     .join("");
 
   const leavesHtml = leafBadges
     .map((lb) => {
-      const active = selectedId === lb.bind || scenSet.has(lb.bind);
-      return `<g class="hier-node" data-hier-node="${esc(lb.bind)}" tabindex="0" role="button" aria-label="${esc(lb.title)}" style="cursor:pointer;">
-        <rect x="${lb.x}" y="${lb.y}" width="${lb.w}" height="${lb.h}" rx="6" fill="${panel}" stroke="${active ? accent : border}" stroke-width="${active ? 1.7 : 1}"/>
-        <text x="${lb.x + 7}" y="${lb.y + 18}" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.4" font-weight="600">${esc(lb.title)}</text>
-        <text x="${lb.x + 7}" y="${lb.y + 32}" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="7.4">${esc(lb.sub)}</text>
+      const active = flowStage ? scenSet.has(lb.bind) : selectedId === lb.bind || scenSet.has(lb.bind);
+      const stroke = active ? toneColor : border;
+      const op = flowStage ? (active ? 1 : 0.42) : 1;
+      return `<g class="hier-node" data-hier-node="${esc(lb.bind)}" tabindex="0" role="button" aria-label="${esc(lb.title)}" style="cursor:pointer;" opacity="${op}">
+        <rect x="${lb.x}" y="${lb.y}" width="${lb.w}" height="${lb.h}" rx="6" fill="${panel}" stroke="${stroke}" stroke-width="${active ? 1.7 : 1}"/>
+        <text x="${lb.x + lb.w / 2}" y="${lb.y + 18}" text-anchor="middle" fill="${text}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="7.8" font-weight="600">${esc(lb.title)}</text>
+        <text x="${lb.x + lb.w / 2}" y="${lb.y + 33}" text-anchor="middle" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="7.2">${esc(lb.sub)}</text>
       </g>`;
     })
     .join("");
 
+  const stage1Chip = `${hierBadge(197, 149, "1", Boolean(flowEdges && flowEdges.has("op_to_root") === false && flowStage?.idx === 0), toneColor, bg, text, muted, border)}${hierPillLabel(132, 152, "@repo-liaison spec", bg, flowStage?.idx === 0 ? text : muted, flowStage?.idx === 0, flowStage?.idx === 0 ? toneColor : border)}`;
+
   const blockedOverlay =
-    scenarioId === "sovereignty_refusal"
+    !flowStage && scenarioId === "sovereignty_refusal"
       ? `<rect x="272" y="186" width="236" height="26" rx="6" fill="${bg}" stroke="${err}" stroke-width="1.8" stroke-dasharray="5 3"/>
          <text data-edge-label="blocked-sovereignty" x="390" y="203" text-anchor="middle" fill="${err}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.8" font-weight="700">✕ AUTO-REFUSED (C-2/C-5 SOVEREIGNTY)</text>`
       : "";
 
-  const headerRight = scenario ? `${scenario.verdict}` : "3-TIER NON-TRANSITIVE DELEGATION";
-  const headerRightColor = scenario ? (scenario.cls === "err" ? err : scenario.cls === "warn" ? warn : ok) : muted;
+  const headerRight = flowStage
+    ? `STAGE ${flowStage.num}/6 // ${flowStage.short.toUpperCase()}`
+    : scenario
+      ? `${scenario.verdict}`
+      : "3-TIER NON-TRANSITIVE DELEGATION";
+  const headerRightColor = flowStage ? toneColor : scenario ? toneColor : muted;
 
-  return `<svg class="nonspatial-svg" viewBox="0 0 780 450" role="img" aria-label="Graph B: Multi-Tier Fleet Scaling Tree showing Operator, root-fleet-manager, domain-alpha-manager, domain-beta-manager, direct leaf platform-lib-c1, and domain leaf teams">
-    <rect x="0" y="0" width="780" height="450" fill="${bg}"/>
-    <text x="20" y="26" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.6" letter-spacing="0.08em">GRAPH B // MULTI-TIER FLEET SCALING (NON-TRANSITIVE)</text>
-    <text x="760" y="26" text-anchor="end" fill="${headerRightColor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.6" font-weight="600">${esc(headerRight)}</text>
-    <line x1="20" y1="38" x2="760" y2="38" stroke="${border}" stroke-width="1"/>
-    <rect x="24" y="212" width="244" height="162" rx="10" fill="none" stroke="${border}" stroke-dasharray="5 4"/>
-    <text x="34" y="368" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="7.6">DOMAIN ALPHA BOUNDARY (rosters domain-alpha-manager only)</text>
-    <rect x="278" y="212" width="244" height="162" rx="10" fill="none" stroke="${border}" stroke-dasharray="5 4"/>
-    <text x="288" y="368" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="7.6">DOMAIN BETA BOUNDARY (rosters domain-beta-manager only)</text>
+  return `<svg class="nonspatial-svg" viewBox="0 0 780 486" role="img" aria-label="Graph B: Multi-Tier Fleet Scaling Tree showing Operator, root-fleet-manager, domain-alpha-manager, domain-beta-manager, direct leaf platform-lib-c1, domain leaf teams, directional arrows, and 6-stage cascade flow">
+    ${hierMarkerDefs("hb", palette)}
+    <rect x="0" y="0" width="780" height="486" fill="${bg}"/>
+    <text x="20" y="24" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.4" letter-spacing="0.08em">GRAPH B // MULTI-TIER FLEET SCALING (NON-TRANSITIVE)</text>
+    <text x="760" y="24" text-anchor="end" fill="${headerRightColor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.2" font-weight="600">${esc(headerRight)}</text>
+    <line x1="20" y1="36" x2="760" y2="36" stroke="${border}" stroke-width="1"/>
+    <rect x="22" y="218" width="246" height="172" rx="10" fill="none" stroke="${border}" stroke-dasharray="5 4"/>
+    <text x="34" y="380" text-anchor="start" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="7.1">DOMAIN ALPHA · sub-mgr roster</text>
+    <rect x="284" y="218" width="246" height="172" rx="10" fill="none" stroke="${border}" stroke-dasharray="5 4"/>
+    <text x="296" y="380" text-anchor="start" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="7.1">DOMAIN BETA · sub-mgr roster</text>
     ${edgesHtml}
     ${boxesHtml}
     ${leavesHtml}
+    ${stage1Chip}
     ${blockedOverlay}
-    <text x="390" y="420" text-anchor="middle" fill="${warn}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.4" font-weight="600">Non-transitive roster: root-fleet-manager routes via sub-manager, never bypassing domain boundary</text>
-    <text x="390" y="436" text-anchor="middle" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.1">Solid downward: Rostered Directive / Rule S-2 Spec · Dashed upward: Upward Blockage &amp; Query Funnel</text>
+    <text x="390" y="448" text-anchor="middle" fill="${warn}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.3" font-weight="600">Non-transitive roster: root-fleet-manager routes via sub-manager, never bypassing domain boundary</text>
+    <text x="390" y="466" text-anchor="middle" fill="${muted}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.0">Solid arrow: Downward Directive / Spec · Dashed arrow: Upward Query Funnel &amp; Hub Rollup</text>
   </svg>`;
 }
 

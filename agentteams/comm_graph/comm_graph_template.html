@@ -273,9 +273,9 @@
         <p id="header-subtitle" class="sub"></p>
       </div>
       <div class="actions">
-        <label style="display:inline-flex;align-items:center;gap:6px;color:var(--muted);">
+        <label for="dataset-select" style="display:inline-flex;align-items:center;gap:6px;color:var(--muted);">
           <span id="dataset-label">Session:</span>
-          <select id="dataset-select" style="font-weight:600;"></select>
+          <select id="dataset-select" aria-label="Select workflow session" style="font-weight:600;"></select>
         </label>
         <button id="theme-btn" class="btn" type="button">Light / Dark</button>
         <label class="btn">
@@ -302,10 +302,10 @@
     <section class="controls">
       <div class="ctrl-left">
         <div id="filter-bar" class="actions"></div>
-        <select id="period-filter"><option value="all">All Periods</option></select>
+        <select id="period-filter" aria-label="Filter by workflow phase"><option value="all">All Periods</option></select>
       </div>
       <div class="ctrl-right">
-        <input id="search-input" type="search" placeholder="Search messages, agents, or IDs..." />
+        <input id="search-input" type="search" aria-label="Search messages, agents, or IDs" placeholder="Search messages, agents, or IDs..." />
         <button id="reset-btn" class="btn" type="button">Reset</button>
       </div>
     </section>
@@ -394,7 +394,7 @@
     let currentDataset = EMBEDDED_DATASETS[0] || null;
     const datasetSelect = document.getElementById("dataset-select");
 
-    const NODE_W = 178, NODE_H = 54, LEFT_PAD = 195, COL_GAP = 198;
+    const NODE_W = 160, NODE_H = 54, LEFT_PAD = 186, COL_GAP = 180;
     let activeFilter = "all", activePeriod = "all", searchQuery = "", selectedId = null;
     let activeTab = null, focusedGroup = null, focusNote = "";
 
@@ -764,12 +764,13 @@
       });
 
       const edgesLayer = svgEl("g");
+      const edgeLabelsLayer = svgEl("g");
       (ds.edges || []).forEach(e => {
         const na = nodeMap.get(e.from), nb = nodeMap.get(e.to);
         if (!na || !nb) return;
         const a = nodeCoords(na, laneMap), b = nodeCoords(nb, laneMap);
         const sx = a.x + NODE_W, sy = a.cy, ex = b.x - 4, ey = b.cy;
-        const dx = Math.max(32, Math.abs(ex - sx) * 0.5);
+        const dx = Math.max(28, Math.abs(ex - sx) * 0.5);
         const d = `M ${sx} ${sy} C ${sx + dx} ${sy}, ${ex - dx} ${ey}, ${ex} ${ey}`;
         const vis = matchesFilter(na) && matchesFilter(nb);
         const hi = selectedId && (e.from === selectedId || e.to === selectedId);
@@ -781,13 +782,25 @@
         }));
         if (e.label) {
           const cleanLbl = String(e.label).replace(/\s+/g, " ").trim();
-          const shortLbl = cleanLbl.length > 18 ? cleanLbl.slice(0, 17) + "…" : cleanLbl;
-          const mx = (sx + ex) / 2, my = (sy + ey) / 2 - 6;
-          const pillW = Math.min(148, shortLbl.length * 7.2 + 12);
-          edgesLayer.appendChild(svgEl("rect", { x: mx - pillW / 2, y: my - 12, width: pillW, height: 16, rx: 4, fill: "var(--card)", opacity: vis ? "0.9" : "0.2" }));
-          const lbl = svgEl("text", { x: mx, y: my, "text-anchor": "middle", fill: "var(--muted)", "font-size": "12", class: vis ? "" : "dimmed" });
+          const shortLbl = cleanLbl.length > 16 ? cleanLbl.slice(0, 15) + "…" : cleanLbl;
+          const sameLaneShort = Math.abs(sy - ey) < 6 && Math.abs(ex - sx) < 60;
+          const mx = (sx + ex) / 2;
+          let my = sameLaneShort ? Math.min(a.y, b.y) - 6 : (sy + ey) / 2 - 4;
+          const pillW = Math.min(132, shortLbl.length * 6.5 + 12);
+          const allNodeRects = ds.nodes.map(n => {
+            const p = nodeCoords(n, laneMap);
+            return { x1: p.x - 4, y1: p.y - 4, x2: p.x + NODE_W + 4, y2: p.y + NODE_H + 4, rawY: p.y };
+          });
+          for (let tries = 0; tries < 2; tries++) {
+            const px1 = mx - pillW / 2, px2 = mx + pillW / 2, py1 = my - 11, py2 = my + 4;
+            const hit = allNodeRects.find(r => px1 < r.x2 && px2 > r.x1 && py1 < r.y2 && py2 > r.y1);
+            if (!hit) break;
+            my = (py1 + py2) / 2 < hit.rawY + NODE_H / 2 ? hit.rawY - 7 : hit.rawY + NODE_H + 17;
+          }
+          edgeLabelsLayer.appendChild(svgEl("rect", { x: mx - pillW / 2, y: my - 11, width: pillW, height: 15, rx: 4, fill: "var(--card)", stroke: hi ? "var(--primary)" : "var(--card-border)", "stroke-width": "0.8", opacity: vis ? "0.95" : "0.2" }));
+          const lbl = svgEl("text", { x: mx, y: my - 0.5, "text-anchor": "middle", fill: hi ? "var(--fg)" : "var(--muted)", "font-size": "10.5", class: vis ? "" : "dimmed" });
           lbl.textContent = shortLbl;
-          edgesLayer.appendChild(lbl);
+          edgeLabelsLayer.appendChild(lbl);
         }
       });
       svg.appendChild(edgesLayer);
@@ -803,11 +816,11 @@
         const g = svgEl("g", { class: `node-group ${vis ? "" : "dimmed"}`, tabindex: "0", role: "button", "data-node-id": String(n.id) });
         g.appendChild(svgEl("rect", { class: "node-rect", x: pos.x, y: pos.y, width: NODE_W, height: NODE_H, rx: 8, fill: "var(--card)", stroke: isSel ? "var(--primary)" : accent, "stroke-width": isSel ? "2.8" : "1.6" }));
         g.appendChild(svgEl("rect", { x: pos.x, y: pos.y, width: 6, height: NODE_H, rx: 3, fill: accent }));
-        const title = svgEl("text", { x: pos.x + 14, y: pos.y + 22, fill: "var(--fg)", "font-size": "12", "font-weight": "600" });
-        title.textContent = `${n.step}. ${String(n.shortLabel || "").slice(0, 19)}`;
+        const title = svgEl("text", { x: pos.x + 12, y: pos.y + 22, fill: "var(--fg)", "font-size": "11", "font-weight": "600" });
+        title.textContent = `${n.step}. ${String(n.shortLabel || "").slice(0, 17)}`;
         g.appendChild(title);
-        const sub = svgEl("text", { x: pos.x + 14, y: pos.y + 40, fill: "var(--muted)", "font-size": "12" });
-        sub.textContent = String(n.subLabel || "").slice(0, 23);
+        const sub = svgEl("text", { x: pos.x + 12, y: pos.y + 40, fill: "var(--muted)", "font-size": "10.8" });
+        sub.textContent = String(n.subLabel || "").slice(0, 21);
         g.appendChild(sub);
 
         g.addEventListener("mouseenter", ev => showTooltip(n, ev));
@@ -818,6 +831,7 @@
         nodesLayer.appendChild(g);
       });
       svg.appendChild(nodesLayer);
+      svg.appendChild(edgeLabelsLayer);
       document.getElementById("visible-count").textContent = `Showing ${shown} / ${ds.nodes.length} messages`;
     }
 
@@ -916,6 +930,12 @@
     });
     document.getElementById("theme-btn").addEventListener("click", () => {
       document.documentElement.classList.toggle("light");
+    });
+    window.addEventListener("message", ev => {
+      if (ev.source !== window.parent) return;
+      if (ev.data && ev.data.type === "comm-graph:theme") {
+        document.documentElement.classList.toggle("light", ev.data.theme === "light");
+      }
     });
     periodSelect.addEventListener("change", ev => { activePeriod = ev.target.value; renderGraph(); });
     document.getElementById("search-input").addEventListener("input", ev => { searchQuery = ev.target.value.trim().toLowerCase(); renderGraph(); });
