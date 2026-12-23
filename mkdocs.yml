@@ -263,6 +263,7 @@ nav:
               - framework-freshness: api-reference/framework-freshness.md
               - vulnscan: api-reference/vulnscan.md
               - security-refs-data: api-reference/security-refs-data.md
+              - app-tester-runner: api-reference/app-tester-runner.md
           - Enhancement & enrichment:
               - enrich: api-reference/enrich.md
               - memory-index: api-reference/memory-index.md
@@ -291,7 +292,6 @@ nav:
               - model-routing: api-reference/model-routing.md
               - eval-suite: api-reference/eval-suite.md
               - eval-adapters: api-reference/eval-adapters.md
-              - app-tester-runner: api-reference/app-tester-runner.md
           - Manifest & documentation:
               - frameworks: api-reference/frameworks.md
               - man: api-reference/man.md
