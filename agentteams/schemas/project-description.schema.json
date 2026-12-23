@@ -247,7 +247,7 @@
         "type": "string",
         "pattern": "^[a-z][a-z0-9-]*$"
       },
-      "x-agentteams-known-archetypes": ["agentteams-updater", "cohesion-repairer", "content-enricher", "devops-bloat", "format-converter", "module-doc-author", "module-doc-validator", "output-compiler", "post-production-auditor", "pr-manager", "pr-notifier", "primary-producer", "quality-auditor", "reference-manager", "research-analyst", "retrieval-integrator", "style-guardian", "technical-validator", "tool-doc-researcher", "ux-auditor", "visual-designer", "vuln-remediation", "work-summarizer"]
+      "x-agentteams-known-archetypes": ["agentteams-updater", "application-tester", "cohesion-repairer", "content-enricher", "devops-bloat", "format-converter", "module-doc-author", "module-doc-validator", "output-compiler", "post-production-auditor", "pr-manager", "pr-notifier", "primary-producer", "quality-auditor", "reference-manager", "research-analyst", "retrieval-integrator", "style-guardian", "technical-validator", "tool-doc-researcher", "ux-auditor", "visual-designer", "vuln-remediation", "work-summarizer"]
     },
     "capabilities": {
       "type": "array",
@@ -1042,6 +1042,69 @@
         {
           "type": "array",
           "items": { "type": "string", "minLength": 1 }
+        }
+      ]
+    },
+    "application_tester": {
+      "description": "Opt-in Playwright application-tester / debugger specialist agent (default false so non-UI, CLI, and ETL repositories emit zero unused scaffolding). Accepts true, false, or a configuration object overriding base_url, manifest_path, auth_probe_url, silent_204_api_prefixes, get_denylist, crawl bounds, and retention_days.",
+      "default": false,
+      "oneOf": [
+        { "type": "boolean" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true,
+              "description": "Enable or disable the application-tester archetype (default true when a config object is supplied)."
+            },
+            "base_url": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Default non-production base URL for headless Playwright runs (defaults to {MANUAL:APP_TESTER_BASE_URL})."
+            },
+            "manifest_path": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Repository-relative path to the route/interaction manifest (defaults to {MANUAL:APP_TESTER_MANIFEST_PATH})."
+            },
+            "auth_probe_url": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Endpoint probed during auth-degradation preflight (capability_check.json)."
+            },
+            "silent_204_api_prefixes": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "description": "API path prefixes where an unexpected HTTP 204 response is classified as SILENT_204_REFUSAL."
+            },
+            "get_denylist": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "description": "GET path patterns blocked during crawls (e.g. /logout, /signout, /export)."
+            },
+            "max_steps": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Maximum discovery/walk steps per run (default 200)."
+            },
+            "max_depth": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Maximum navigation depth from start URL (default 4)."
+            },
+            "max_duration_s": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Maximum wall-clock run duration in seconds (default 300)."
+            },
+            "retention_days": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Screenshot retention window in days for CH-19 retention_audit.json (default 30)."
+            }
+          }
         }
       ]
     }

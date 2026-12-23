@@ -363,6 +363,7 @@ def _format_domain_agent_list(agent_slugs: list[str]) -> str:
         "output-compiler": "assembles components into the final deliverable package",
         "visual-designer": "creates and revises diagrams and figures",
         "ux-auditor": "read-only user experience and accessibility auditor against the experiential-UX catalogue",
+        "application-tester": "read-only headless Playwright application tester and debugger with auth-degradation, parity, SSRF, and mutation guards",
     }
     for slug in _dedupe_keep_order(agent_slugs):
         desc = descriptions.get(slug, "specialized domain agent")

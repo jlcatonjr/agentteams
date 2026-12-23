@@ -256,7 +256,7 @@ def _classify_agent_type(slug: str) -> str:
         "primary-producer", "quality-auditor", "style-guardian", "technical-validator",
         "format-converter", "output-compiler", "reference-manager", "visual-designer",
         "cohesion-repairer", "work-summarizer", "content-enricher",
-        "module-doc-author", "module-doc-validator", "ux-auditor",
+        "module-doc-author", "module-doc-validator", "ux-auditor", "application-tester",
     })
     if slug in _GOVERNANCE_SLUGS:
         return "governance"
