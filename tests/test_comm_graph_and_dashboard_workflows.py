@@ -182,7 +182,9 @@ def test_comm_graph_validate_and_render_enforces_edge_truncation_and_opsec(tmp_p
     assert "Sample Workflow Session" in out_path.read_text(encoding="utf-8")
 
 
-def test_comm_graph_rejects_invalid_chapter_node_ids_home_paths_and_external_urls() -> None:
+def test_comm_graph_rejects_invalid_chapter_node_ids_home_paths_and_shell_urls_but_allows_prose_urls(
+    tmp_path: Path,
+) -> None:
     bad_chapter = _sample_dataset()
     bad_chapter["interpretation"]["chapters"][0]["nodeIds"] = ["N1", "N-MISSING"]
     with pytest.raises(ValueError, match="invalid nodeIds"):
@@ -193,10 +195,23 @@ def test_comm_graph_rejects_invalid_chapter_node_ids_home_paths_and_external_url
     with pytest.raises(ValueError, match="OPSEC violation"):
         validate_dataset(bad_home)
 
-    bad_url = _sample_dataset()
-    bad_url["nodes"][0]["fullText"] = "External link https://example.com/tracker.js"
+    # B1: plain-text https:// PR/issue URLs inside inert dataset message prose MUST succeed!
+    prose_url_ds = _sample_dataset()
+    prose_url_ds["nodes"][0]["fullText"] = "See PR https://github.com/org/repo/pull/1 for details."
+    prose_html = render_viewer_html([prose_url_ds])
+    assert "https://github.com/org/repo/pull/1" in prose_html
+
+    # External URLs inside the HTML template shell itself MUST still fail closed!
+    bad_tpl = tmp_path / "bad_template.html"
+    bad_tpl.write_text(
+        DEFAULT_TEMPLATE_PATH.read_text(encoding="utf-8").replace(
+            "</head>",
+            '<script src="https://cdn.example.com/tracker.js"></script></head>',
+        ),
+        encoding="utf-8",
+    )
     with pytest.raises(ValueError, match="Offline violation"):
-        render_viewer_html([bad_url])
+        render_viewer_html([_sample_dataset()], template_path=bad_tpl)
 
 
 def test_wheel_bundles_comm_graph_template_and_schema(tmp_path: Path) -> None:
@@ -436,11 +451,11 @@ def test_playwright_e2e_dashboard_workflow_overlay_selection_and_dismissal(tmp_p
             "correlation_id": "2026-W51-single-wf",
             "message_type": "proposal",
             "subject": "Single repo workflow proposal",
-            "body": "Proposal body for single workflow.",
+            "body": "Proposal body referencing https://github.com/org/repo/pull/1 in plain text.",
         },
     )
 
-    # repo-multi participates in 2 workflows
+    # repo-multi participates in 2 workflows (2 messages in alpha, 1 message in beta so Messages sort is deterministic)
     for idx, cid in enumerate(("2026-W51-multi-alpha", "2026-W51-multi-beta"), start=1):
         _write_env(
             bus_dir,
@@ -454,9 +469,25 @@ def test_playwright_e2e_dashboard_workflow_overlay_selection_and_dismissal(tmp_p
                 "correlation_id": cid,
                 "message_type": "query",
                 "subject": f"Multi workflow {cid}",
-                "body": f"Body for {cid}",
+                "body": f"Body for {cid} https://github.com/org/repo/issues/{idx}",
             },
         )
+    _write_env(
+        bus_dir,
+        "repo-peer",
+        "done",
+        "20261222T200130Z-multi1-reply",
+        {
+            "from": "repo-peer",
+            "to": "repo-multi",
+            "ts": "2026-12-22T20:01:30Z",
+            "correlation_id": "2026-W51-multi-alpha",
+            "in_reply_to": "20261222T200100Z-multi1",
+            "message_type": "reply",
+            "subject": "Reply on multi-alpha",
+            "body": "Follow-up reply with https://github.com/org/repo/pull/42",
+        },
+    )
 
     httpd, _csrf = coord_dashboard.create_dashboard_server(
         bus_dir=bus_dir,
@@ -548,9 +579,146 @@ def test_playwright_e2e_dashboard_workflow_overlay_selection_and_dismissal(tmp_p
             assert page.locator("#wfTeamFilter").input_value() == ""
             assert page.locator("#wfRows tr").count() == 3
 
+            # F2: Clickable column header sorting on Workflows table (Messages ascending -> descending)
+            msg_th = page.locator('#wfTable th[data-col="2"]')
+            assert msg_th.get_attribute("aria-sort") == "none"
+            msg_th.click()
+            assert msg_th.get_attribute("aria-sort") == "ascending"
+            asc_counts = [
+                int(page.locator("#wfRows tr").nth(i).locator("td").nth(2).get_attribute("data-sort-val") or "0")
+                for i in range(3)
+            ]
+            assert asc_counts == sorted(asc_counts) and asc_counts[-1] == 2
+
+            msg_th.click()
+            assert msg_th.get_attribute("aria-sort") == "descending"
+            desc_counts = [
+                int(page.locator("#wfRows tr").nth(i).locator("td").nth(2).get_attribute("data-sort-val") or "0")
+                for i in range(3)
+            ]
+            assert desc_counts == sorted(desc_counts, reverse=True) and desc_counts[0] == 2
+
+            # F1: Inject a synthetic has_graph=false row into allWorkflows and verify disabled greyed-out View Graph
+            page.evaluate(
+                """() => {
+                    allWorkflows.push({
+                        workflow_id: "2026-W51-no-graph-conv",
+                        unthreaded: false,
+                        teams: ["repo-zero"],
+                        message_count: 0,
+                        has_graph: false,
+                        new: 0, cur: 0, done: 0, dlq: 0,
+                        status: "closed",
+                        encrypted: false,
+                        age_seconds: null,
+                        age: "-"
+                    });
+                    renderWorkflowsTable();
+                }"""
+            )
+            disabled_btn = page.locator("#wfRows button.wf-pill-disabled")
+            assert disabled_btn.count() == 1
+            assert disabled_btn.is_disabled()
+            assert disabled_btn.get_attribute("title") == "No graph available for this conversation"
+
+            # F3: Right-click Action / Age column header -> "Only show non-null rows" filters out null/disabled row
+            action_th = page.locator('#wfTable th[data-col="5"]')
+            action_th.click(button="right")
+            ctx_menu = page.locator("#col-ctx-menu.open")
+            ctx_menu.wait_for(state="visible", timeout=2000)
+            ctx_menu.locator('button[role="menuitemcheckbox"]').click()
+            assert page.locator("#wfRows tr:visible").count() == 3
+            assert page.locator("#wfColFilterPills .col-filter-pill").count() == 1
+
+            # Clear via pill button -> all 4 rows visible again
+            page.locator("#wfColFilterPills .col-filter-pill button").click()
+            assert page.locator("#wfRows tr:visible").count() == 4
+
+            # Switch back to Fleet Queues and test right-click non-null filter on "New" column (filters out 0-new repos)
+            page.locator("#tabQueues").click()
+            assert page.locator("#rows tr:visible").count() == 4
+            queue_new_th = page.locator('#queueTable th[data-col="1"]')
+            queue_new_th.click(button="right")
+            page.locator('#col-ctx-menu.open button[role="menuitemcheckbox"]').click()
+            # Only repo-single has new=1; the other 3 repos have new=0
+            assert page.locator("#rows tr:visible").count() == 1
+            assert page.locator("#rows tr:visible").first.get_attribute("data-team") == "repo-single"
+
+            # Also verify Fleet Queues column sort on Workflows column (ascending -> descending)
+            page.locator("#queueColFilterPills .col-filter-pill button").click()
+            assert page.locator("#rows tr:visible").count() == 4
+            queue_wf_th = page.locator('#queueTable th[data-col="7"]')
+            queue_wf_th.click()
+            assert queue_wf_th.get_attribute("aria-sort") == "ascending"
+            queue_wf_th.click()
+            assert queue_wf_th.get_attribute("aria-sort") == "descending"
+            assert page.locator("#rows tr").first.get_attribute("data-team") in ("repo-multi", "repo-peer")
+
             browser.close()
     finally:
         httpd.shutdown()
         httpd.server_close()
 
     assert page_errors == [], f"Unexpected browser page errors: {page_errors}"
+
+
+def test_workflow_view_returns_clean_500_on_unexpected_render_error_and_api_exposes_has_graph(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _coord_dashboard_workflows.clear_workflow_cache()
+    bus_dir = tmp_path / "bus"
+    teams_file = tmp_path / "teams.json"
+    repo_a = tmp_path / "repo-a"
+    repo_a.mkdir()
+    teams_file.write_text(json.dumps({"team-a": str(repo_a)}), encoding="utf-8")
+    _write_env(
+        bus_dir,
+        "team-a",
+        "done",
+        "20261222T210000Z-url1",
+        {
+            "from": "team-a",
+            "to": "team-a",
+            "ts": "2026-12-22T21:00:00Z",
+            "correlation_id": "2026-W51-url-check",
+            "subject": "Review https://github.com/org/repo/pull/1",
+            "body": "Merged https://github.com/org/repo/pull/1 cleanly.",
+        },
+    )
+
+    httpd, _csrf = coord_dashboard.create_dashboard_server(
+        bus_dir=bus_dir,
+        teams_file=teams_file,
+        host="127.0.0.1",
+        port=0,
+    )
+    port = int(httpd.server_address[1])
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        # /api/workflows includes has_graph: True
+        code, _hdrs, raw = _http_get(port, "/api/workflows")
+        assert code == 200
+        api_doc = json.loads(raw.decode("utf-8"))
+        assert api_doc["workflows"][0]["has_graph"] is True
+
+        # /workflows/view renders 200 even with https://github.com/... in subject & body
+        code, hdrs, raw = _http_get(port, "/workflows/view?correlation_id=2026-W51-url-check")
+        assert code == 200
+        assert "https://github.com/org/repo/pull/1" in raw.decode("utf-8")
+        assert hdrs.get("x-content-type-options") == "nosniff"
+
+        # Simulated unexpected render ValueError returns a clean 500 HTML response (never ERR_EMPTY_RESPONSE)
+        def _boom(*_args: Any, **_kwargs: Any) -> str:
+            raise ValueError("simulated render failure")
+
+        monkeypatch.setattr(_coord_dashboard_workflows, "render_viewer_html", _boom)
+        code, hdrs, raw = _http_get(port, "/workflows/view?correlation_id=2026-W51-url-check")
+        assert code == 500
+        assert hdrs.get("cache-control") == "no-store"
+        assert hdrs.get("x-content-type-options") == "nosniff"
+        assert "Unable to render workflow graph" in raw.decode("utf-8")
+    finally:
+        httpd.shutdown()
+        httpd.server_close()

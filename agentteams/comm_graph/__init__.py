@@ -124,11 +124,13 @@ def render_viewer_html(
         template_path: Path to the HTML viewer template (defaults to :data:`DEFAULT_TEMPLATE_PATH`).
 
     Returns:
-        Self-contained HTML document string with embedded JSON datasets and zero external URLs.
+        Self-contained HTML document string with embedded JSON datasets and zero external
+        resource URLs in the HTML/CSS/JS viewer shell.
 
     Raises:
         ValueError: If *datasets* is empty, any dataset fails :func:`validate_dataset`,
-            template slots are missing, or the rendered HTML violates OPSEC/offline checks.
+            template slots are missing, the HTML template shell embeds external URLs, or
+            the rendered HTML violates Rule S-8 OPSEC home-path checks.
     """
     ds_list = list(datasets)
     if not ds_list:
@@ -137,6 +139,12 @@ def render_viewer_html(
         validate_dataset(ds)
 
     tpl = Path(template_path).read_text(encoding="utf-8")
+    if _EXTERNAL_URL_RE.search(tpl):
+        raise ValueError("Offline violation: external http(s):// URL in viewer template shell")
+    for label_val in (viewer_title, app_heading, dataset_label):
+        if _EXTERNAL_URL_RE.search(str(label_val)):
+            raise ValueError("Offline violation: external http(s):// URL in viewer header metadata")
+
     safe_json = json.dumps(ds_list, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
     rendered, n1 = re.subn(
         r'<title id="viewer-title">.*?</title>',
@@ -171,8 +179,6 @@ def render_viewer_html(
 
     if _HOME_PATH_RE.search(rendered):
         raise ValueError("OPSEC violation: raw home path in rendered HTML")
-    if _EXTERNAL_URL_RE.search(rendered):
-        raise ValueError("Offline violation: external http(s):// URL in rendered HTML")
     return rendered
 
 

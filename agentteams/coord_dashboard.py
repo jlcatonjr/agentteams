@@ -346,11 +346,12 @@ def render_html(
             else ""
         )
         dlq_cls = "badge-err" if row["dlq"] > 0 else "badge-ok"
+        oldest_sec_attr = "" if row.get("oldest_new_seconds") is None else str(int(row["oldest_new_seconds"]))
         trs.append(
             f'<tr data-team="{html.escape(team.lower(), quote=True)}" data-active="{active}">'
             f"<td>{team_cell}</td>"
             f'<td><span class="{new_cls}">{row["new"]}</span></td>'
-            f"<td>{html.escape(str(row['oldest_new']))}{stale_badge}</td>"
+            f'<td data-sort-val="{oldest_sec_attr}">{html.escape(str(row["oldest_new"]))}{stale_badge}</td>'
             f"<td>{row['cur']}</td>"
             f"<td>{row['done']}</td>"
             f'<td><span class="{dlq_cls}">{row["dlq"]}</span></td>'
@@ -435,12 +436,11 @@ def render_html(
   <div class="controls">
     <input id="q" type="search" placeholder="Filter teams..." aria-label="Filter teams" oninput="applyFilter()">
     <button id="btnActive" class="ctrl-btn" aria-pressed="false" onclick="toggleActive()">Active queues only</button>
+    <span id="queueColFilterPills"></span>
     <span id="queueFilterEmpty" class="meta" hidden>No teams match filter. <button class="link-btn" onclick="clearQueueFilter()">Clear filter</button></span>
   </div>
-  <table>
-    <thead>
-      <tr><th>Team</th><th>New</th><th>Oldest</th><th>Cur</th><th>Done</th><th>DLQ</th><th>Quar</th><th>Workflows</th><th># CIs Executing</th></tr>
-    </thead>
+  <table id="queueTable">
+    {_coord_dashboard_workflows.QUEUE_THEAD_HTML}
     <tbody id="rows">
       {"".join(trs)}
     </tbody>
@@ -529,18 +529,21 @@ function toggleActive() {{
 }}
 function clearQueueFilter() {{
   const qEl = document.getElementById("q"); if (qEl) qEl.value = "";
+  if (typeof clearAllColumnNonNullFilters === "function") clearAllColumnNonNullFilters("queues");
   if (onlyActive) toggleActive(); else applyFilter();
 }}
 function applyFilter() {{
   const q = (document.getElementById("q").value || "").toLowerCase();
+  const hasColF = typeof tableState !== "undefined" && tableState.queues && tableState.queues.nonNullCols.size > 0;
   let visible = 0;
   for (const tr of document.querySelectorAll("#rows tr")) {{
-    const show = tr.dataset.team.includes(q) && (!onlyActive || tr.dataset.active === "1");
+    const colOk = !hasColF || (typeof rowPassesColumnNonNullFilters === "function" ? rowPassesColumnNonNullFilters("queues", tr) : true);
+    const show = tr.dataset.team.includes(q) && (!onlyActive || tr.dataset.active === "1") && colOk;
     tr.style.display = show ? "" : "none";
     if (show) visible++;
   }}
   const emptyEl = document.getElementById("queueFilterEmpty");
-  if (emptyEl) emptyEl.hidden = !(visible === 0 && (q || onlyActive));
+  if (emptyEl) emptyEl.hidden = !(visible === 0 && (q || onlyActive || hasColF));
 }}
 function clearDirtyFilter() {{
   const dqEl = document.getElementById("dirtyQ"); if (dqEl) dqEl.value = ""; applyDirtyFilter();
@@ -569,25 +572,17 @@ function fmtDigestAge(it) {{
 }}
 function renderDirtyWorktrees(dirtyItems) {{
   lastDirtyItems = dirtyItems;
-  const countEl = document.getElementById("dirtyTabCount");
-  const metaEl = document.getElementById("dirtyMeta");
-  const bodyEl = document.getElementById("dirtyBody");
+  const countEl = document.getElementById("dirtyTabCount"), metaEl = document.getElementById("dirtyMeta"), bodyEl = document.getElementById("dirtyBody");
   if (countEl) countEl.textContent = String(dirtyItems.length);
   if (metaEl) metaEl.textContent = dirtyItems.length ? (dirtyItems.length + " repositories with uncommitted changes (click a team to open in Target IDE)") : "All scanned repositories have clean worktrees.";
   if (!bodyEl) return;
   if (!dirtyItems.length) {{ bodyEl.textContent = "No dirty worktrees detected."; return; }}
   const sorted = dirtyItems.slice().sort((a, b) => (Number(b.dirty_count || 0) - Number(a.dirty_count || 0)) || String(a.team || "").localeCompare(String(b.team || "")));
   const rows = sorted.map(it => {{
-    const team = String(it.team || "unknown");
-    const branch = String(it.branch || it.anchor || "—");
-    const cnt = Number(it.dirty_count || 0);
+    const team = String(it.team || "unknown"), branch = String(it.branch || it.anchor || "—"), cnt = Number(it.dirty_count || 0);
     const cntHtml = cnt >= 10 ? ("<span class=\\"badge-warn\\">" + cnt + " files</span>") : ("<span class=\\"badge-ok\\">" + (cnt > 0 ? (cnt + " file" + (cnt === 1 ? "" : "s")) : "modified") + "</span>");
-    const ws = String(it.workspace_rel || it.path || "—");
-    const hay = escHtml((team + " " + branch + " " + ws).toLowerCase());
-    return "<tr data-hay=\\"" + hay + "\\"><td><button class=\\"team-btn\\" data-team=\\"" + escHtml(team) + "\\" onclick=\\"focusTeam(this.dataset.team)\\">" + escHtml(team) + "</button></td>"
-      + "<td class=\\"muted\\">" + escHtml(branch) + "</td>"
-      + "<td>" + cntHtml + "</td>"
-      + "<td class=\\"muted\\">" + escHtml(ws) + "</td></tr>";
+    const ws = String(it.workspace_rel || it.path || "—"), hay = escHtml((team + " " + branch + " " + ws).toLowerCase());
+    return "<tr data-hay=\\"" + hay + "\\"><td><button class=\\"team-btn\\" data-team=\\"" + escHtml(team) + "\\" onclick=\\"focusTeam(this.dataset.team)\\">" + escHtml(team) + "</button></td><td class=\\"muted\\">" + escHtml(branch) + "</td><td>" + cntHtml + "</td><td class=\\"muted\\">" + escHtml(ws) + "</td></tr>";
   }}).join("");
   bodyEl.innerHTML = "<table><thead><tr><th>Team</th><th>Branch</th><th>Modified</th><th>Workspace</th></tr></thead><tbody id=\\"dirtyRows\\">" + rows + "</tbody></table>";
   applyDirtyFilter();
@@ -663,8 +658,10 @@ function refreshSnapshot() {{
           const ciCls = ciN > 0 ? "ci-pill ci-pill-active" : "ci-pill ci-pill-idle";
           const ciTip = escHtml(String(row.ci_tooltip || ""));
           const wfCell = typeof renderWfCellJs === "function" ? renderWfCellJs(team, row.workflow_count, row.first_workflow_id) : "0";
-          return "<tr data-team=\\"" + escHtml(team.toLowerCase()) + "\\" data-active=\\"" + act + "\\"><td>" + btn + "</td><td><span class=\\"" + nCls + "\\">" + row.new + "</span></td><td>" + escHtml(row.oldest_new) + sBadge + "</td><td>" + row.cur + "</td><td>" + row.done + "</td><td><span class=\\"" + dCls + "\\">" + row.dlq + "</span></td><td>" + row.quarantine + "</td><td>" + wfCell + "</td><td><button class=\\"" + ciCls + "\\" data-team=\\"" + escHtml(team) + "\\" title=\\"" + ciTip + "\\" onclick=\\"openCiModal(this.dataset.team)\\">" + ciN + "</button></td></tr>";
+          const oldSec = row.oldest_new_seconds == null ? "" : String(Number(row.oldest_new_seconds));
+          return "<tr data-team=\\"" + escHtml(team.toLowerCase()) + "\\" data-active=\\"" + act + "\\"><td>" + btn + "</td><td><span class=\\"" + nCls + "\\">" + row.new + "</span></td><td data-sort-val=\\"" + oldSec + "\\">" + escHtml(row.oldest_new) + sBadge + "</td><td>" + row.cur + "</td><td>" + row.done + "</td><td><span class=\\"" + dCls + "\\">" + row.dlq + "</span></td><td>" + row.quarantine + "</td><td data-sort-val=\\"" + Number(row.workflow_count || 0) + "\\">" + wfCell + "</td><td><button class=\\"" + ciCls + "\\" data-team=\\"" + escHtml(team) + "\\" title=\\"" + ciTip + "\\" onclick=\\"openCiModal(this.dataset.team)\\">" + ciN + "</button></td></tr>";
         }}).join("");
+        if (typeof applyTableSort === "function") applyTableSort("queues");
         applyFilter();
         if (typeof refreshCiModal === "function") refreshCiModal();
       }}

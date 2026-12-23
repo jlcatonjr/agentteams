@@ -15,7 +15,7 @@ Validate structural integrity and Rule S-8 OPSEC invariants of an `agent-comm-gr
 
 ### `render_viewer_html(datasets, *, viewer_title="Agent Communications Explorer (agent-comm-graph/v1)", app_heading="Agent Communications Explorer", dataset_label="Session:", template_path=DEFAULT_TEMPLATE_PATH)`
 
-Validate every dataset in `datasets` and render a standalone offline HTML viewer with embedded JSON datasets, Unified Context Strip (`max-height: 280px`), Orthogonal Focus Overlay (`aria-pressed`, Active Focus Pill, smooth scroll), hover tooltip, click-to-open full-message modal, 3-step `Esc` cascade (`postMessage({type: "comm-graph:escape"})`), and fail-closed OPSEC/offline checks (`0` raw home paths and `0` external `http(s)://` URLs).
+Validate every dataset in `datasets` and render a standalone offline HTML viewer with embedded JSON datasets, Unified Context Strip (`max-height: 280px`), Orthogonal Focus Overlay (`aria-pressed`, Active Focus Pill, smooth scroll), hover tooltip, click-to-open full-message modal, 3-step `Esc` cascade (`postMessage({type: "comm-graph:escape"})`), and fail-closed OPSEC/offline checks (`0` raw home paths across rendered HTML and `0` external `http(s)://` URLs in the HTML template shell, while preserving plain-text URLs inside inert `#embedded-datasets` message prose).
 
 ### `main(argv=None)`
 

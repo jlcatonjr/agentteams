@@ -297,12 +297,14 @@ def collect_workflows(
                 latest_status = str(env["status"])
         last_ts = recs[-1]["ts"] if recs else 0.0
         age_sec = max(0.0, now_ts - last_ts) if last_ts else 0.0
+        has_graph = any(isinstance(r.get("env"), dict) and str(r["env"].get("id") or "").strip() for r in recs) and bool(participants)
         workflows.append(
             {
                 "workflow_id": wf_id,
                 "unthreaded": wf_unthreaded[wf_id],
                 "teams": participants,
                 "message_count": len(recs),
+                "has_graph": has_graph,
                 "new": buckets["new"],
                 "cur": buckets["cur"],
                 "done": buckets["done"],
@@ -310,7 +312,8 @@ def collect_workflows(
                 "status": "blocked" if buckets["dlq"] > 0 else latest_status,
                 "encrypted": encrypted_any,
                 "last_ts": last_ts,
-                "age": _fmt_age(age_sec),
+                "age_seconds": int(age_sec) if last_ts else None,
+                "age": _fmt_age(age_sec) if last_ts else "-",
                 "records": recs,
             }
         )
@@ -625,228 +628,37 @@ def handle_workflow_get(
     if wf is None:
         return 404, b'{"error":"workflow not found"}', "application/json; charset=utf-8", {}
 
-    graph = build_workflow_graph(wf, decrypt_workflows=decrypt_workflows, keyring_dir=keyring_dir)
-    if path == "/api/workflows/graph":
-        return 200, json.dumps(graph).encode("utf-8"), "application/json; charset=utf-8", {}
-
-    html_out = render_viewer_html(
-        [graph],
-        viewer_title=f"Workflow · {cid}",
-        app_heading="Workflow Communications Graph",
-        dataset_label="Workflow:",
-    )
+    if not wf.get("has_graph", bool(wf.get("records"))):
+        return 404, b'{"error":"no graph available"}', "application/json; charset=utf-8", {}
+    try:
+        graph = build_workflow_graph(wf, decrypt_workflows=decrypt_workflows, keyring_dir=keyring_dir)
+        if path == "/api/workflows/graph":
+            return 200, json.dumps(graph).encode("utf-8"), "application/json; charset=utf-8", {}
+        html_out = render_viewer_html(
+            [graph],
+            viewer_title=f"Workflow · {cid}",
+            app_heading="Workflow Communications Graph",
+            dataset_label="Workflow:",
+        )
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        _LOG.warning("workflow view render failed for %s: %s", cid, exc)
+        if path == "/api/workflows/graph":
+            return 500, b'{"error":"graph render failed"}', "application/json; charset=utf-8", {}
+        err_html = (
+            "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Workflow Render Error</title></head>"
+            "<body style='background:#0d1117;color:#e6edf3;font-family:sans-serif;padding:24px;'>"
+            "<h1>Unable to render workflow graph</h1><p>An internal rendering error occurred.</p></body></html>"
+        )
+        return 500, err_html.encode("utf-8"), "text/html; charset=utf-8", {"Content-Security-Policy": VIEWER_CSP}
     return 200, html_out.encode("utf-8"), "text/html; charset=utf-8", {"Content-Security-Policy": VIEWER_CSP}
 
 
-def render_workflow_cell_html(team: str, count: int, first_wf_id: str) -> str:
-    """Render the ``Fleet Queues`` per-repo ``Workflows`` table cell."""
-    if count <= 0:
-        return '<td><span class="muted">0</span></td>'
-    esc_team = html.escape(team, quote=True)
-    if count == 1 and first_wf_id:
-        esc_wf = html.escape(first_wf_id, quote=True)
-        return (
-            f'<td><button class="wf-pill" type="button" data-team="{esc_team}" data-wf="{esc_wf}" '
-            f'onclick="openWorkflowOverlay(this.dataset.wf, this.dataset.team, this)" '
-            f'title="Open workflow {esc_wf}">1 workflow</button></td>'
-        )
-    return (
-        f'<td><button class="wf-pill" type="button" data-team="{esc_team}" '
-        f'onclick="openRepoWorkflowsTab(this.dataset.team)" '
-        f'title="View {int(count)} workflows for {esc_team}">{int(count)} workflows</button></td>'
-    )
-
-
-WORKFLOW_CSS: str = """
-  .wf-pill { background:rgba(88,166,255,.12); border:1px solid var(--accent); color:var(--accent); padding:3px 10px; min-height:26px; border-radius:999px; font-size:12px; font-weight:600; cursor:pointer; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
-  .wf-pill:hover { background:rgba(88,166,255,.22); }
-  .badge-enc { background:rgba(210,153,34,.18); color:var(--warn); padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; }
-  #wf-overlay-backdrop { position:fixed; inset:0; z-index:90; display:none; align-items:center; justify-content:center; background:rgba(0,0,0,0.72); backdrop-filter:blur(3px); padding:24px; }
-  #wf-overlay-backdrop.open { display:flex; }
-  #wf-overlay-page { width:min(92vw, 1560px); height:88vh; background:var(--panel); border:1px solid var(--border); border-radius:14px; box-shadow:0 28px 80px rgba(0,0,0,0.65); display:flex; flex-direction:column; overflow:hidden; }
-  .wf-ov-hdr { height:44px; flex:0 0 44px; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:0 14px; background:var(--bg); border-bottom:1px solid var(--border); }
-  .wf-ov-left, .wf-ov-right { display:flex; align-items:center; gap:8px; min-width:0; }
-  .repo-pill { background:rgba(88,166,255,.15); border:1px solid var(--accent); color:var(--accent); padding:2px 9px; border-radius:999px; font-size:12px; font-weight:600; white-space:nowrap; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
-  #wf-switcher { max-width:520px; height:30px; min-height:30px; padding:2px 8px; font-size:12px; }
-  #wf-overlay-frame { flex:1; width:100%; border:0; background:var(--bg); }
-"""
-
-
-def render_workflow_tab_button_html(initial_count: int) -> str:
-    """Render the ``Workflows`` top-level navigation tab button."""
-    return (
-        '<button id="tabWorkflows" class="tab-btn" role="tab" tabindex="-1" aria-selected="false" '
-        'aria-controls="viewWorkflows" onclick="selectTab(\'workflows\')">Workflows '
-        f'<span id="wfTabCount" class="tab-count">{int(initial_count)}</span></button>'
-    )
-
-
-WORKFLOW_PANEL_HTML: str = """
-<section id="viewWorkflows" class="view-panel" role="tabpanel" aria-labelledby="tabWorkflows" hidden>
-  <div class="controls">
-    <label class="meta" style="display:inline-flex;align-items:center;gap:6px;">Repo:
-      <select id="wfTeamFilter" aria-label="Filter workflows by repository" onchange="renderWorkflowsTable()">
-        <option value="">All repositories</option>
-      </select>
-    </label>
-    <input id="wfSearch" type="search" placeholder="Filter workflow ID or team..." aria-label="Filter workflow ID or team" oninput="renderWorkflowsTable()">
-    <button id="wfUnthreadedBtn" class="ctrl-btn" type="button" aria-pressed="false" onclick="toggleUnthreaded()">Include unthreaded</button>
-    <span id="wfEmptyState" class="meta" hidden></span>
-  </div>
-  <table>
-    <thead><tr><th>Workflow ID</th><th>Teams</th><th>Messages</th><th>Status</th><th>Age</th><th>Action</th></tr></thead>
-    <tbody id="wfRows"></tbody>
-  </table>
-</section>
-"""
-
-WORKFLOW_OVERLAY_HTML: str = """
-<div id="wf-overlay-backdrop" role="dialog" aria-modal="true" aria-label="Workflow Communications Viewer">
-  <div id="wf-overlay-page">
-    <div class="wf-ov-hdr">
-      <div class="wf-ov-left">
-        <span id="wf-ov-repo" class="repo-pill">All repos</span>
-        <select id="wf-switcher" aria-label="Switch workflow in this repository" onchange="switchOverlayWorkflow(this.value)"></select>
-      </div>
-      <div class="wf-ov-right">
-        <button id="wf-ov-refresh" class="ctrl-btn" type="button" onclick="refreshOverlayFrame()">Refresh</button>
-        <a id="wf-ov-newtab" class="ctrl-btn" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Open in tab &#8599;</a>
-        <button id="wf-ov-close" class="ctrl-btn" type="button" onclick="closeWorkflowOverlay()">Close (Esc) &#10005;</button>
-      </div>
-    </div>
-    <iframe id="wf-overlay-frame" sandbox="allow-scripts" title="Workflow Communications Graph"></iframe>
-  </div>
-</div>
-"""
-
-WORKFLOW_JS: str = """
-let allWorkflows = [], allWorkflowTeams = [], showUnthreaded = false, wfOverlayOpen = false;
-let wfLastFocusedEl = null, wfBackdropMouseDown = false, activeOverlayTeam = "", activeOverlayWf = "";
-const wfBackdrop = document.getElementById("wf-overlay-backdrop");
-const wfOverlayFrame = document.getElementById("wf-overlay-frame");
-const wfSwitcherEl = document.getElementById("wf-switcher");
-
-function renderWfCellJs(team, cnt, firstWf) {
-  const n = Number(cnt || 0);
-  if (n <= 0) return '<span class="muted">0</span>';
-  if (n === 1 && firstWf) return '<button class="wf-pill" type="button" data-team="' + escHtml(team) + '" data-wf="' + escHtml(firstWf) + '" onclick="openWorkflowOverlay(this.dataset.wf, this.dataset.team, this)">1 workflow</button>';
-  return '<button class="wf-pill" type="button" data-team="' + escHtml(team) + '" onclick="openRepoWorkflowsTab(this.dataset.team)">' + n + ' workflows</button>';
-}
-function openRepoWorkflowsTab(team) {
-  selectTab("workflows");
-  const sel = document.getElementById("wfTeamFilter");
-  if (sel) {
-    if (team && ![...sel.options].some(o => o.value === team)) {
-      const opt = document.createElement("option"); opt.value = team; opt.textContent = team; sel.appendChild(opt);
-    }
-    sel.value = team || "";
-  }
-  renderWorkflowsTable();
-}
-function toggleUnthreaded() {
-  showUnthreaded = !showUnthreaded;
-  const btn = document.getElementById("wfUnthreadedBtn");
-  if (btn) { btn.classList.toggle("active", showUnthreaded); btn.setAttribute("aria-pressed", showUnthreaded ? "true" : "false"); }
-  updateWfTabCount(); renderWorkflowsTable();
-}
-function updateWfTabCount() {
-  const cntEl = document.getElementById("wfTabCount");
-  if (cntEl) cntEl.textContent = String(allWorkflows.filter(w => showUnthreaded || !w.unthreaded).length);
-}
-function renderWorkflowsTable() {
-  if (wfOverlayOpen) return;
-  const sel = document.getElementById("wfTeamFilter"), sEl = document.getElementById("wfSearch");
-  const emptyEl = document.getElementById("wfEmptyState"), tbody = document.getElementById("wfRows");
-  if (!tbody || !emptyEl) return;
-  const team = sel ? sel.value : "", q = ((sEl && sEl.value) || "").trim().toLowerCase();
-  const filtered = allWorkflows.filter(w => {
-    if (!showUnthreaded && w.unthreaded) return false;
-    if (team && !(w.teams || []).includes(team)) return false;
-    if (q && !(String(w.workflow_id || "").toLowerCase().includes(q) || (w.teams || []).join(" ").toLowerCase().includes(q))) return false;
-    return true;
-  });
-  if (!filtered.length) {
-    tbody.innerHTML = ""; emptyEl.hidden = false;
-    emptyEl.innerHTML = (team ? ("No workflows for " + escHtml(team) + ". ") : "No matching workflows. ") + '<button class="link-btn" type="button" onclick="resetWorkflowFilters()">Show all teams</button>';
-    return;
-  }
-  emptyEl.hidden = true;
-  tbody.innerHTML = filtered.map(w => {
-    const activeN = Number(w.new || 0) + Number(w.cur || 0);
-    const stCls = w.status === "blocked" ? "badge-err" : (activeN > 0 ? "badge-warn" : "badge-live");
-    const encTag = w.encrypted ? ' <span class="badge-enc" title="Headers and artifact pointers shown; launch with --decrypt-workflows for local in-memory body view">Encrypted · Metadata Only</span>' : "";
-    const scopeTeam = team || ((w.teams && w.teams[0]) || "");
-    return "<tr>" + '<td class="muted">' + escHtml(w.workflow_id) + encTag + "</td>" + '<td class="muted">' + escHtml((w.teams || []).join(", ")) + "</td>" + "<td>" + Number(w.message_count || 0) + ' <span class="muted">(' + activeN + " active)</span></td>" + '<td><span class="' + stCls + '">' + escHtml(w.status) + "</span></td>" + "<td>" + escHtml(w.age) + "</td>" + '<td><button class="wf-pill" type="button" data-wf="' + escHtml(w.workflow_id) + '" data-team="' + escHtml(scopeTeam) + '" onclick="openWorkflowOverlay(this.dataset.wf, this.dataset.team, this)">View Graph</button></td>' + "</tr>";
-  }).join("");
-}
-function resetWorkflowFilters() {
-  const sel = document.getElementById("wfTeamFilter"), sEl = document.getElementById("wfSearch");
-  if (sel) sel.value = ""; if (sEl) sEl.value = ""; renderWorkflowsTable();
-}
-function populateOverlaySwitcher(wfId, teamScope) {
-  if (!wfSwitcherEl) return;
-  const scoped = allWorkflows.filter(w => (!teamScope || (w.teams || []).includes(teamScope)) && (showUnthreaded || !w.unthreaded || w.workflow_id === wfId));
-  wfSwitcherEl.innerHTML = scoped.map(w => '<option value="' + escHtml(w.workflow_id) + '"' + (w.workflow_id === wfId ? " selected" : "") + ">" + escHtml(w.workflow_id + " · " + w.status + " · " + w.message_count + " msgs") + "</option>").join("");
-  if (!scoped.some(w => w.workflow_id === wfId)) {
-    const opt = document.createElement("option"); opt.value = wfId; opt.textContent = wfId; opt.selected = true; wfSwitcherEl.prepend(opt);
-  }
-}
-function openWorkflowOverlay(wfId, teamScope, triggerEl) {
-  if (!wfId || !wfBackdrop || !wfOverlayFrame) return;
-  wfLastFocusedEl = triggerEl || document.activeElement;
-  activeOverlayTeam = teamScope || ""; activeOverlayWf = wfId; wfOverlayOpen = true;
-  document.body.style.overflow = "hidden";
-  const repoEl = document.getElementById("wf-ov-repo");
-  if (repoEl) repoEl.textContent = activeOverlayTeam || "All repos";
-  populateOverlaySwitcher(wfId, activeOverlayTeam); loadOverlayFrame(wfId);
-  wfBackdrop.classList.add("open");
-  const closeBtn = document.getElementById("wf-ov-close"); if (closeBtn) closeBtn.focus();
-}
-function loadOverlayFrame(wfId) {
-  activeOverlayWf = wfId;
-  const base = SERVER_URL.endsWith("/") ? SERVER_URL : (SERVER_URL + "/");
-  const url = base + "workflows/view?correlation_id=" + encodeURIComponent(wfId);
-  wfOverlayFrame.src = url;
-  const newTab = document.getElementById("wf-ov-newtab"); if (newTab) newTab.href = url;
-}
-function switchOverlayWorkflow(wfId) { if (wfId) loadOverlayFrame(wfId); }
-function refreshOverlayFrame() { if (activeOverlayWf) loadOverlayFrame(activeOverlayWf); }
-function closeWorkflowOverlay() {
-  if (!wfOverlayOpen) return;
-  wfOverlayOpen = false;
-  if (wfBackdrop) wfBackdrop.classList.remove("open");
-  if (wfOverlayFrame) wfOverlayFrame.src = "about:blank";
-  document.body.style.overflow = "";
-  if (wfLastFocusedEl && typeof wfLastFocusedEl.focus === "function") wfLastFocusedEl.focus();
-  renderWorkflowsTable();
-}
-function loadWorkflows() {
-  if (wfOverlayOpen) return;
-  const base = SERVER_URL.endsWith("/") ? SERVER_URL : (SERVER_URL + "/");
-  fetch(base + "api/workflows?limit=200&unthreaded=1", { cache: "no-store" })
-    .then(r => r.json())
-    .then(d => {
-      allWorkflows = Array.isArray(d.workflows) ? d.workflows : [];
-      allWorkflowTeams = Array.isArray(d.teams) ? d.teams : [];
-      updateWfTabCount();
-      const sel = document.getElementById("wfTeamFilter");
-      if (sel) {
-        const prev = sel.value, known = new Set([...sel.options].map(o => o.value));
-        allWorkflowTeams.forEach(t => { if (!known.has(t)) { const o = document.createElement("option"); o.value = t; o.textContent = t; sel.appendChild(o); } });
-        if (prev) sel.value = prev;
-      }
-      if (wfOverlayOpen && activeOverlayWf) populateOverlaySwitcher(activeOverlayWf, activeOverlayTeam);
-      renderWorkflowsTable();
-    })
-    .catch(() => {});
-}
-if (wfBackdrop) {
-  wfBackdrop.addEventListener("mousedown", ev => { wfBackdropMouseDown = (ev.target === wfBackdrop); });
-  wfBackdrop.addEventListener("mouseup", ev => { if (wfBackdropMouseDown && ev.target === wfBackdrop) closeWorkflowOverlay(); wfBackdropMouseDown = false; });
-}
-document.addEventListener("keydown", ev => { if (ev.key === "Escape" && wfOverlayOpen) closeWorkflowOverlay(); });
-window.addEventListener("message", ev => {
-  if (wfOverlayOpen && wfOverlayFrame && ev.source === wfOverlayFrame.contentWindow && ev.data && ev.data.type === "comm-graph:escape") closeWorkflowOverlay();
-});
-loadWorkflows();
-"""
+from agentteams._coord_dashboard_workflows_ui import (  # noqa: E402,F401
+    QUEUE_THEAD_HTML,
+    WORKFLOW_CSS,
+    WORKFLOW_JS,
+    WORKFLOW_OVERLAY_HTML,
+    WORKFLOW_PANEL_HTML,
+    render_workflow_cell_html,
+    render_workflow_tab_button_html,
+)
