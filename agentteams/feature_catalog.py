@@ -132,6 +132,8 @@ FEATURE_CATALOG: tuple[FeatureEntry, ...] = (
        "Per-role/per-provider model names and reasoning effort overrides.", "object", recommended={}),
     _e("project_rules_source", "core_and_surfaces", "Project Rules Source",
        "Optional external rules source path projected into generated teams.", "string", recommended="(none)"),
+    _e("reference_tools", "core_and_surfaces", "Reference Tool Doc Gating",
+       "Controls ref-*.md emission via exclude/include_only filters, declared_only mode, and exclude_manifests.", "object", recommended={}),
     _e("conversion_pipeline", "core_and_surfaces", "Conversion Pipeline",
        "Optional document/format conversion pipeline identifier.", "string", recommended="(none)"),
     _e("retrieval_integration", "core_and_surfaces", "Retrieval Integration Contract",
