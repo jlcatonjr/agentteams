@@ -1,14 +1,28 @@
 # Getting Started
 
+> **Fastest Path — Drop-In 2-Page PDF Guides & Interactive Getting Started Tab:**
+> Open the interactive <strong><a href="../#/start">Getting Started Explorer (<code>#/start</code>)</a></strong> to pick your editor and AI provider, or download the 2-page US Letter drop-in guides directly:
+> - **Editor, Provider & GitHub Setup Guide:** [`agentteams-editor-setup-guide.pdf`](landing/guides/agentteams-editor-setup-guide.pdf)
+> - **`agentteams v1.7.9` Project Startup Guide:** [`agentteams-startup-guide.pdf`](landing/guides/agentteams-startup-guide.pdf)
+>
+> Save the PDF and drag-and-drop it into your coding agent's chat alongside a 1–3 sentence description of your project and its folder path (`~/projects/my-app`).
+
+## Prerequisites & Official Downloads
+
+- **Python 3.11+:** [python.org/downloads](https://www.python.org/downloads/)
+- **Git 2.28+:** [git-scm.com/downloads](https://git-scm.com/downloads)
+- **GitHub CLI (`gh`):** [cli.github.com](https://cli.github.com/)
+- **Editors & IDEs:** [Visual Studio Code](https://code.visualstudio.com/download) · [Posit Positron (`2026.12.0+`)](https://positron.posit.co/download.html) · [Android Studio (`2026.2.3+`)](https://developer.android.com/studio) · [Google Antigravity](https://antigravity.google/)
+
 ## Installation
 
 AgentTeams is not yet published to PyPI. Install directly from GitHub:
 
 ```bash
-pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.8"
+pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.9"
 ```
 
-Install the latest signed release tag (today `v1.7.8`); for a verified install from a separate tag checkout, see [Releases and branches](release-and-branching.md). `release/*` lines hold reviewed fixes queued for the next patch release: unsigned between tags, not for pinning.
+Install the latest signed release tag (today `v1.7.9`); for a verified install from a separate tag checkout, see [Releases and branches](release-and-branching.md). `release/*` lines hold reviewed fixes queued for the next patch release: unsigned between tags, not for pinning.
 
 Requires **Python 3.11 or later**. One runtime dependency (`jsonschema`); otherwise the module uses only the Python standard library.
 
@@ -68,6 +82,22 @@ agentteams --list-features
 Or ask any coding agent (Antigravity, Claude Code, Copilot, Codex, Goose) to run the `/agentteams-onboard` skill. See [Agent-Assisted Setup](agent-assisted-setup.md) for guided prompt patterns.
 
 By default, team generation provisions automated cross-orchestrator Maildir bus wiring (`.mcp.json`, `.agents/mcp_config.json`, turn hooks, and `~/.agentteams/teams.json` registration) and prints a Rule 11(c) Host Readiness Summary. Pass `--no-coord` (or set `"auto_enable_coord": false` in `brief.json`) to opt out.
+
+---
+
+## Using Posit Positron or Android Studio (`--ide`)
+
+In addition to VS Code and Google Antigravity, `agentteams v1.7.9` ships inert IDE overlays for **Posit Positron** (`2026.12.0+`) and **Android Studio** (`2026.2.3+`):
+
+```bash
+# Posit Positron (emits inert .positron/mcp.agentteams.example.json for repo-local .vscode/mcp.json):
+agentteams --ide positron --project ~/projects/my-app --team-id my-project
+
+# Android Studio (emits inert .android-studio/mcp.agentteams.example.json & aiexclude.agentteams.example):
+agentteams --ide android-studio --project ~/projects/my-app --team-id my-project
+```
+
+See the [Multi-IDE Overlays Guide](ide-overlays-guide.md) and the [Android Studio Integration Guide](android-studio-guide.md) for MCP trust/tool-restriction contracts and Gradle sync safety notes.
 
 ---
 

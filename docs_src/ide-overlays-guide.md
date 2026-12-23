@@ -2,6 +2,8 @@
 
 `agentteams --ide <target>` emits **inert example files** under `.<target>/` inside a project root without modifying live IDE profiles, `~/`, or active repository configs.
 
+> **Official IDE Downloads & Setup:** [Posit Positron IDE (`2026.12.0+`)](https://positron.posit.co/download.html) · [Android Studio (`2026.2.3+`)](https://developer.android.com/studio) · [Claude Code JetBrains Plugin (`27310`)](https://plugins.jetbrains.com/plugin/27310-claude-code) · Back to [Getting Started](getting-started.md).
+
 ## Supported Targets
 
 | Target | Wave | Directory | Emitted Files | Live-Binary Status |

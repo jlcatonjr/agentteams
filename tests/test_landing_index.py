@@ -26,18 +26,27 @@ def test_landing_index_is_up_to_date() -> None:
 
 
 def test_promote_landing_hook_promotes_and_unlinks(tmp_path: Path) -> None:
-    """on_post_build promotes landing/index.html to root and unlinks the duplicate subpath HTML."""
+    """on_post_build promotes landing/index.html to root and preserves sibling assets & guides/."""
     landing_dir = tmp_path / "landing"
-    landing_dir.mkdir()
+    guides_dir = landing_dir / "guides"
+    guides_dir.mkdir(parents=True)
     (tmp_path / "index.html").write_text("old mkdocs index", encoding="utf-8")
     (landing_dir / "index.html").write_text("obsidian signal root", encoding="utf-8")
     (landing_dir / "controller.mjs").write_text("export {};", encoding="utf-8")
+    (landing_dir / "workflow-graph-preview.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (landing_dir / "workflow-graph-demo.html").write_text("<!doctype html><html></html>", encoding="utf-8")
+    (guides_dir / "agentteams-editor-setup-guide.pdf").write_bytes(b"%PDF-1.4\n")
+    (guides_dir / "agentteams-startup-guide.pdf").write_bytes(b"%PDF-1.4\n")
 
     on_post_build({"site_dir": str(tmp_path)})
 
     assert (tmp_path / "index.html").read_text(encoding="utf-8") == "obsidian signal root"
     assert not (landing_dir / "index.html").exists(), "duplicate /landing/index.html must be unlinked"
     assert (landing_dir / "controller.mjs").is_file(), "landing JS assets must remain intact"
+    assert (landing_dir / "workflow-graph-preview.png").is_file(), "workflow preview PNG must remain intact"
+    assert (landing_dir / "workflow-graph-demo.html").is_file(), "workflow demo HTML must remain intact"
+    assert (guides_dir / "agentteams-editor-setup-guide.pdf").is_file(), "editor setup PDF must remain intact"
+    assert (guides_dir / "agentteams-startup-guide.pdf").is_file(), "startup guide PDF must remain intact"
 
 
 def test_landing_glossary_terms_and_exposure() -> None:
@@ -102,3 +111,224 @@ def test_landing_ux_patterns_and_action_taxonomy() -> None:
     assert "renderBusExplorerSvg" in runtime
     assert "renderCiView" in controller
     assert "redrawBusExplorer" in controller
+
+
+def test_bus_hierarchy_and_workflow_graph_subsections() -> None:
+    """Track A: #sec-bus-hierarchy, #sec-bus-workflows, dual SVG renderers, and synthetic preview PNG."""
+    html = (LANDING_DIR / "index.html").read_text(encoding="utf-8")
+    runtime = (LANDING_DIR / "runtime.mjs").read_text(encoding="utf-8")
+    controller = (LANDING_DIR / "controller.mjs").read_text(encoding="utf-8")
+
+    for marker in (
+        'id="sec-bus-hierarchy"',
+        'data-h-graph="concept"',
+        'data-h-graph="scaling"',
+        'id="h-scenarios"',
+        'id="h-flow-bar"',
+        'id="h-flow-stages"',
+        'id="h-flow-step"',
+        'id="h-flow-play"',
+        'id="h-flow-reset"',
+        'id="h-flow-status"',
+        'id="h-pill-strip"',
+        'id="h-svg-slot"',
+        'id="h-inspector"',
+        'id="h-compare-table"',
+        'id="sec-bus-workflows"',
+        'id="wf-inline-frame"',
+        'src="./landing/workflow-graph-demo.html"',
+        'sandbox="allow-scripts"',
+        'id="wf-mode-interactive"',
+        'id="wf-mode-snapshot"',
+        'id="wf-open-overlay"',
+        'id="wf-overlay-backdrop"',
+        'id="wf-overlay-frame"',
+        './landing/workflow-graph-preview.png',
+    ):
+        assert marker in html, f"missing Track A HTML marker {marker!r}"
+
+    iframe_tags = re.findall(r"<iframe\b[^>]*>", html, re.I)
+    assert len(iframe_tags) >= 2, f"expected inline and overlay iframes, found {len(iframe_tags)}"
+    for tag in iframe_tags:
+        assert 'sandbox="allow-scripts"' in tag, f"iframe must enforce sandbox=\"allow-scripts\": {tag}"
+        assert "allow-same-origin" not in tag.lower(), f"iframe must NEVER grant allow-same-origin: {tag}"
+
+    for sym in (
+        "HIERARCHY_NODES",
+        "HIERARCHY_NODE_ORDER",
+        "HIERARCHY_DOCK_SHORT",
+        "HIERARCHY_SCENARIOS",
+        "HIERARCHY_FLOW_STAGES",
+        "HIERARCHY_AUTHORITY_AXES",
+        "renderHierarchyConceptSvg",
+        "renderHierarchyScalingSvg",
+        "function themeTokens(",
+        "marker-end=",
+        "<marker id=",
+    ):
+        assert sym in runtime, f"missing Track A runtime symbol {sym!r}"
+
+    assert "redrawHierarchyExplorer" in controller
+    assert "renderHierarchyFlowBar" in controller
+    assert "stopHierarchyPlay" in controller
+    assert "#/bus/hierarchy" in controller
+    assert "#/bus/workflows" in controller
+    assert "comm-graph:escape" in controller
+    assert "comm-graph:theme" in controller
+    assert "openWfOverlay" in controller
+    assert "closeWfOverlay" in controller
+
+    demo_html_path = LANDING_DIR / "workflow-graph-demo.html"
+    assert demo_html_path.is_file() and demo_html_path.stat().st_size > 0
+    demo_html = demo_html_path.read_text(encoding="utf-8")
+    assert "2026-W20-alpha-schema-rollout" in demo_html
+    assert "2026-W21-sovereignty-refusal-drill" in demo_html
+    assert "comm-graph:theme" in demo_html
+    assert "comm-graph:escape" in demo_html
+    assert not re.search(r"https?://(?!www\.w3\.org/2000/svg\b)", demo_html, re.I), (
+        "workflow-graph-demo.html must contain zero external URLs"
+    )
+
+    preview_png = LANDING_DIR / "workflow-graph-preview.png"
+    assert preview_png.is_file() and preview_png.stat().st_size > 0
+    assert preview_png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+    res = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "scripts" / "build_workflow_graph_preview.py"), "--check"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, f"workflow graph preview check failed:\n{res.stdout}\n{res.stderr}"
+
+
+def test_getting_started_tab_ide_selector_and_dropin_pdfs() -> None:
+    """Track B: #view-start, IDE configurator data, Rule 11(c) guard, and 2-page US Letter PDFs."""
+    html = (LANDING_DIR / "index.html").read_text(encoding="utf-8")
+    runtime = (LANDING_DIR / "runtime.mjs").read_text(encoding="utf-8")
+    controller = (LANDING_DIR / "controller.mjs").read_text(encoding="utf-8")
+
+    for marker in (
+        'data-view="start"',
+        'id="view-start"',
+        './landing/guides/agentteams-editor-setup-guide.pdf',
+        './landing/guides/agentteams-startup-guide.pdf',
+        './landing/guides/agentteams-editor-setup-guide.html',
+        './landing/guides/agentteams-startup-guide.html',
+        'id="s-ide-picker"',
+        'id="s-provider-picker"',
+        'id="s-starter-prompt"',
+        'id="s-downloads-grid"',
+    ):
+        assert marker in html, f"missing Track B HTML marker {marker!r}"
+
+    for sym in ("START_IDES", "START_PROVIDERS", "START_DOWNLOAD_GROUPS", "renderStartSetupPlan"):
+        assert sym in runtime, f"missing Track B runtime symbol {sym!r}"
+    for ide_id in ("vscode", "positron", "android-studio", "antigravity", "terminal"):
+        assert f"{ide_id}:" in runtime or f'"{ide_id}"' in runtime, f"missing IDE entry {ide_id!r}"
+    assert "renderStartView" in controller
+
+    startup_html = (LANDING_DIR / "guides" / "agentteams-startup-guide.html").read_text(encoding="utf-8")
+    for op_key in (
+        "authorized_managers",
+        "is_management_repo",
+        "s10_cooldown_deprecated",
+        "s10_cooldown_exempt_repos",
+    ):
+        assert op_key in startup_html, f"Rule 11(c) operator-only key {op_key!r} must be forbidden in startup guide"
+
+    res = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "scripts" / "build_startup_guide_pdfs.py"), "--check"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, f"startup guide PDF check failed:\n{res.stdout}\n{res.stderr}"
+
+
+def test_public_synthetic_allowlist_and_generic_exposure_guard() -> None:
+    """Enforce zero-leak generic structural bans and positive synthetic team allowlist across scoped blocks."""
+    html = (LANDING_DIR / "index.html").read_text(encoding="utf-8")
+    runtime = (LANDING_DIR / "runtime.mjs").read_text(encoding="utf-8")
+    controller = (LANDING_DIR / "controller.mjs").read_text(encoding="utf-8")
+    preview_script = (REPO_ROOT / "scripts" / "build_workflow_graph_preview.py").read_text(encoding="utf-8")
+    pdf_script = (REPO_ROOT / "scripts" / "build_startup_guide_pdfs.py").read_text(encoding="utf-8")
+    coord_guide = (REPO_ROOT / "docs_src" / "cross-repository-coordination-guide.md").read_text(encoding="utf-8")
+    editor_guide = (LANDING_DIR / "guides" / "agentteams-editor-setup-guide.html").read_text(encoding="utf-8")
+    startup_guide = (LANDING_DIR / "guides" / "agentteams-startup-guide.html").read_text(encoding="utf-8")
+    workflow_demo = (LANDING_DIR / "workflow-graph-demo.html").read_text(encoding="utf-8")
+
+    bus_sec_match = re.search(r'<section id="view-bus"[^>]*>.*?</section>', html, re.S)
+    assert bus_sec_match, "expected #view-bus section in index.html"
+    bus_section = bus_sec_match.group(0)
+
+    start_sec_match = re.search(r'<section id="view-start"[^>]*>.*?</section>', html, re.S)
+    assert start_sec_match, "expected #view-start section in index.html"
+    start_section = start_sec_match.group(0)
+
+    bus_runtime_start = runtime.index("export const BUS_NODES")
+    bus_runtime_end = runtime.index("// Lab A: Section Fencing")
+    bus_runtime_block = runtime[bus_runtime_start:bus_runtime_end]
+    track_ab_runtime_start = runtime.index("export const HIERARCHY_NODES")
+    track_ab_runtime_block = runtime[track_ab_runtime_start:]
+
+    scoped_texts = {
+        "index.html#view-bus": bus_section,
+        "index.html#view-start": start_section,
+        "runtime.mjs#BUS": bus_runtime_block,
+        "runtime.mjs#TRACK_AB": track_ab_runtime_block,
+        "controller.mjs": controller,
+        "scripts/build_workflow_graph_preview.py": preview_script,
+        "scripts/build_startup_guide_pdfs.py": pdf_script,
+        "docs_src/cross-repository-coordination-guide.md": coord_guide,
+        "guides/agentteams-editor-setup-guide.html": editor_guide,
+        "guides/agentteams-startup-guide.html": startup_guide,
+        "landing/workflow-graph-demo.html": workflow_demo,
+    }
+
+    generic_ban_patterns = (
+        r"\bvk-[a-z0-9_-]+\b",
+        r"\b[a-z0-9_-]+[-_]collectors\b",
+        r"/Users/[A-Za-z0-9_-]+",
+        r"/home/[A-Za-z0-9_-]+",
+        r"C:\\Users\\[A-Za-z0-9_-]+",
+    )
+    for name, text in scoped_texts.items():
+        # Scripts legitimately define regex literals that match /Users/ or /home/ for OPSEC checking.
+        patterns = generic_ban_patterns[:2] if name.startswith("scripts/") else generic_ban_patterns
+        for pat in patterns:
+            m = re.search(pat, text)
+            assert m is None, f"generic exposure pattern {pat!r} matched {m.group(0)!r} in {name}"
+
+    allowed_synthetic_slugs = {
+        "root-fleet-manager",
+        "domain-alpha-manager",
+        "domain-beta-manager",
+        "service-team-a1",
+        "service-team-a2",
+        "analytics-team-b1",
+        "pipeline-team-b2",
+        "platform-lib-c1",
+        "my-project",
+        "my-app",
+        "team-alpha",
+        "team-beta",
+        "agentteams",
+    }
+
+    cli_slug_re = re.compile(r"(?:--from|--to|--team|--team-id)\s+([a-z0-9][a-z0-9_-]+)")
+    for name in (
+        "index.html#view-bus",
+        "index.html#view-start",
+        "runtime.mjs#BUS",
+        "runtime.mjs#TRACK_AB",
+        "scripts/build_workflow_graph_preview.py",
+        "docs_src/cross-repository-coordination-guide.md",
+    ):
+        for slug in cli_slug_re.findall(scoped_texts[name]):
+            assert slug in allowed_synthetic_slugs, (
+                f"non-allowlisted team slug {slug!r} found in {name}; "
+                f"must be one of {sorted(allowed_synthetic_slugs)}"
+            )

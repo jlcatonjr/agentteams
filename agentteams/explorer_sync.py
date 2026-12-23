@@ -309,7 +309,9 @@ def check_explorer_feature_sync(
             report.unregistered_modules.append(pub)
 
     asset_paths = [manifest_path, entry_path]
-    for child in sorted(entry_path.parent.iterdir()):
+    for child in sorted(entry_path.parent.rglob("*")):
+        if child.is_symlink() or not child.is_file():
+            continue
         if child.suffix in {".html", ".mjs", ".js", ".json", ".css"}:
             asset_paths.append(child)
     report.exposure_hits = scan_public_exposure(asset_paths, root)
