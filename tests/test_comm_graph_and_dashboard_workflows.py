@@ -195,10 +195,13 @@ def test_comm_graph_rejects_invalid_chapter_node_ids_home_paths_and_shell_urls_b
     with pytest.raises(ValueError, match="OPSEC violation"):
         validate_dataset(bad_home)
 
-    # B1: plain-text https:// PR/issue URLs inside inert dataset message prose MUST succeed!
+    # B1 & F-1: plain-text https:// PR/issue URLs inside inert dataset message prose AND arbitrary viewer_title MUST succeed!
     prose_url_ds = _sample_dataset()
     prose_url_ds["nodes"][0]["fullText"] = "See PR https://github.com/org/repo/pull/1 for details."
-    prose_html = render_viewer_html([prose_url_ds])
+    prose_html = render_viewer_html(
+        [prose_url_ds],
+        viewer_title="Workflow · https://github.com/org/repo/pull/1",
+    )
     assert "https://github.com/org/repo/pull/1" in prose_html
 
     # External URLs inside the HTML template shell itself MUST still fail closed!
@@ -598,7 +601,7 @@ def test_playwright_e2e_dashboard_workflow_overlay_selection_and_dismissal(tmp_p
             ]
             assert desc_counts == sorted(desc_counts, reverse=True) and desc_counts[0] == 2
 
-            # F1: Inject a synthetic has_graph=false row into allWorkflows and verify disabled greyed-out View Graph
+            # F1 & F-3: Inject synthetic has_graph=null row (and null Age) into allWorkflows and verify disabled greyed-out View Graph + null-last sorting in both directions
             page.evaluate(
                 """() => {
                     allWorkflows.push({
@@ -606,7 +609,7 @@ def test_playwright_e2e_dashboard_workflow_overlay_selection_and_dismissal(tmp_p
                         unthreaded: false,
                         teams: ["repo-zero"],
                         message_count: 0,
-                        has_graph: false,
+                        has_graph: null,
                         new: 0, cur: 0, done: 0, dlq: 0,
                         status: "closed",
                         encrypted: false,
@@ -620,6 +623,15 @@ def test_playwright_e2e_dashboard_workflow_overlay_selection_and_dismissal(tmp_p
             assert disabled_btn.count() == 1
             assert disabled_btn.is_disabled()
             assert disabled_btn.get_attribute("title") == "No graph available for this conversation"
+
+            # Verify null Age row sorts to the bottom on BOTH ascending and descending sort
+            age_th = page.locator('#wfTable th[data-col="4"]')
+            age_th.click()
+            assert age_th.get_attribute("aria-sort") == "ascending"
+            assert page.locator("#wfRows tr").last.locator("td").first.get_attribute("data-sort-val") == "2026-W51-no-graph-conv"
+            age_th.click()
+            assert age_th.get_attribute("aria-sort") == "descending"
+            assert page.locator("#wfRows tr").last.locator("td").first.get_attribute("data-sort-val") == "2026-W51-no-graph-conv"
 
             # F3: Right-click Action / Age column header -> "Only show non-null rows" filters out null/disabled row
             action_th = page.locator('#wfTable th[data-col="5"]')
@@ -709,9 +721,9 @@ def test_workflow_view_returns_clean_500_on_unexpected_render_error_and_api_expo
         assert "https://github.com/org/repo/pull/1" in raw.decode("utf-8")
         assert hdrs.get("x-content-type-options") == "nosniff"
 
-        # Simulated unexpected render ValueError returns a clean 500 HTML response (never ERR_EMPTY_RESPONSE)
+        # Simulated unexpected AttributeError returns a clean 500 HTML response (never ERR_EMPTY_RESPONSE)
         def _boom(*_args: Any, **_kwargs: Any) -> str:
-            raise ValueError("simulated render failure")
+            raise AttributeError("simulated unexpected attribute failure")
 
         monkeypatch.setattr(_coord_dashboard_workflows, "render_viewer_html", _boom)
         code, hdrs, raw = _http_get(port, "/workflows/view?correlation_id=2026-W51-url-check")

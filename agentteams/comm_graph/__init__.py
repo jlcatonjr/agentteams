@@ -141,9 +141,6 @@ def render_viewer_html(
     tpl = Path(template_path).read_text(encoding="utf-8")
     if _EXTERNAL_URL_RE.search(tpl):
         raise ValueError("Offline violation: external http(s):// URL in viewer template shell")
-    for label_val in (viewer_title, app_heading, dataset_label):
-        if _EXTERNAL_URL_RE.search(str(label_val)):
-            raise ValueError("Offline violation: external http(s):// URL in viewer header metadata")
 
     safe_json = json.dumps(ds_list, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
     rendered, n1 = re.subn(

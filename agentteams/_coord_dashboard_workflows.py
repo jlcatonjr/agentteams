@@ -640,7 +640,19 @@ def handle_workflow_get(
             app_heading="Workflow Communications Graph",
             dataset_label="Workflow:",
         )
-    except (ValueError, KeyError, TypeError, OSError) as exc:
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        IndexError,
+        LookupError,
+        ArithmeticError,
+        AssertionError,
+        RecursionError,
+        RuntimeError,
+        OSError,
+    ) as exc:
         _LOG.warning("workflow view render failed for %s: %s", cid, exc)
         if path == "/api/workflows/graph":
             return 500, b'{"error":"graph render failed"}', "application/json; charset=utf-8", {}

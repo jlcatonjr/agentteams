@@ -198,8 +198,8 @@ function applyTableSort(tKey) {
     const ma = extractCellMeta(a, col, colType), mb = extractCellMeta(b, col, colType);
     const aMissing = ma.val === null, bMissing = mb.val === null;
     if (aMissing && bMissing) return 0;
-    if (aMissing) return st.sortDir === "asc" ? 1 : -1;
-    if (bMissing) return st.sortDir === "asc" ? -1 : 1;
+    if (aMissing) return 1;
+    if (bMissing) return -1;
     if (typeof ma.val === "number" && typeof mb.val === "number") return (ma.val - mb.val) * dir;
     return String(ma.val).localeCompare(String(mb.val)) * dir;
   });
