@@ -79,7 +79,7 @@ AGENT_TYPES = {
     # Domain (archetype names)
     "primary-producer", "quality-auditor", "style-guardian", "technical-validator",
     "format-converter", "output-compiler", "reference-manager", "visual-designer",
-    "cohesion-repairer", "ux-auditor",
+    "cohesion-repairer", "ux-auditor", "application-tester",
 }
 
 

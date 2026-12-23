@@ -136,3 +136,6 @@ exclude = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "browser: live Playwright browser smoke tests (ephemeral loopback only)",
+]

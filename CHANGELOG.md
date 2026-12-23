@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Opt-In Playwright Application Tester / Debugger Agent Template — M4)
+
+- **Opt-in `application-tester` specialist archetype (`agentteams/templates/domain/application-tester.template.md`, `agentteams/_application_tester.py`, `agentteams/analyze.py`, `agentteams/schemas/project-description.schema.json`, `agentteams/feature_catalog.py`, `agentteams/manifest_format.py`, `agentteams/audit.py`, `agentteams/audit_agent_contract.py`, `agentteams/graph.py`, `agentteams/graph_inputs.py`, `tests/test_application_tester_template.py`):**
+  - Added optional `application_tester` (`boolean | object`, default `false`) in `brief.json` schema and `FEATURE_CATALOG` so non-UI/CLI/ETL repositories emit zero unused scaffolding while UI repositories opt in across all 7 surfaces (`.github/agents/`, `.claude/agents/`, `.agents/`, `.codex/agents/`, `.goose/recipes/`, `.grok/agents/`, `.agents/agents/`).
+  - Enforced strict C-3 read-only capability bounds (`tools: ['read', 'search', 'execute']`, no `edit`), C-4 content-is-data framing, no-fabricated-PASS `INCONCLUSIVE` capping, standardized JSON contracts (`capability_check.json`, `harness_parity.json`, `retention_audit.json`), crawl/same-origin/SSRF/GET-denylist/mutation/header-redaction guards, `{MANUAL:APP_TESTER_BASE_URL}` / `{MANUAL:APP_TESTER_MANIFEST_PATH}` slots, and pure-unit + `@pytest.mark.browser` smoke tests.
+
 ### Added & Fixed (VisualKnowledge Cascade Remediation — U1–U6)
 
 - **VisualKnowledge cascade remediation U1–U6 (`agentteams/frameworks/_agents_md_ownership.py`, `agentteams/_agents_md_reference_projection.py`, `agentteams/rules_projection.py`, `agentteams/frameworks/structural_merge.py`, `agentteams/cli/all_surfaces_switch.py`, `agentteams/ingest.py`, `agentteams/analyze_tools.py`, `agentteams/analyze.py`, `agentteams/feature_catalog.py`, `agentteams/schemas/project-description.schema.json`):**
