@@ -86,30 +86,10 @@ def build_rollout_dataset() -> dict[str, Any]:
             {"id": "escalation", "label": "Escalation / Funnel", "color": "var(--chart-4)"},
         ],
         "lanes": [
-            {
-                "id": "root-fleet-manager",
-                "label": "root-fleet-manager",
-                "sub": "Root Manager · Liaison",
-                "y": 78,
-            },
-            {
-                "id": "domain-alpha-manager",
-                "label": "domain-alpha-manager",
-                "sub": "Sub-Manager · Mode 2B",
-                "y": 196,
-            },
-            {
-                "id": "service-team-a1",
-                "label": "service-team-a1",
-                "sub": "Managed Leaf · Team A1",
-                "y": 314,
-            },
-            {
-                "id": "service-team-a2",
-                "label": "service-team-a2",
-                "sub": "Managed Leaf · Team A2",
-                "y": 432,
-            },
+            {"id": "root-fleet-manager", "label": "root-fleet-manager", "sub": "Root Manager · Liaison", "y": 78},
+            {"id": "domain-alpha-manager", "label": "domain-alpha-manager", "sub": "Sub-Manager · Mode 2B", "y": 196},
+            {"id": "service-team-a1", "label": "service-team-a1", "sub": "Managed Leaf · Team A1", "y": 314},
+            {"id": "service-team-a2", "label": "service-team-a2", "sub": "Managed Leaf · Team A2", "y": 432},
         ],
         "nodes": [
             {
@@ -367,26 +347,10 @@ def build_rollout_dataset() -> dict[str, Any]:
             {"from": "N9", "to": "N10", "label": "converge A2"},
         ],
         "agentRoles": [
-            {
-                "color": "var(--chart-1)",
-                "title": "Maildir Bus E2EE",
-                "desc": "Atomic ~/.agentteams/bus delivery using x25519-mlkem768 + ML-DSA-87 envelopes and Rule S-2 SHA-256 pointers.",
-            },
-            {
-                "color": "var(--chart-2)",
-                "title": "Signed Directive",
-                "desc": "Out-of-band HMAC directive authorizing one exact non-destructive task_scope after bilateral roster verification.",
-            },
-            {
-                "color": "var(--chart-3)",
-                "title": "Governance Audit",
-                "desc": "Read-only @repo-liaison impact review, @security PASS checks, and clean-room --local-ci verification.",
-            },
-            {
-                "color": "var(--chart-4)",
-                "title": "Escalation / Funnel",
-                "desc": "Upward blockage routing along rostered manager edges so sub-managers self-resolve domain questions first.",
-            },
+            {"color": "var(--chart-1)", "title": "Maildir Bus E2EE", "desc": "Atomic ~/.agentteams/bus delivery using x25519-mlkem768 + ML-DSA-87 envelopes and Rule S-2 SHA-256 pointers."},
+            {"color": "var(--chart-2)", "title": "Signed Directive", "desc": "Out-of-band HMAC directive authorizing one exact non-destructive task_scope after bilateral roster verification."},
+            {"color": "var(--chart-3)", "title": "Governance Audit", "desc": "Read-only @repo-liaison impact review, @security PASS checks, and clean-room --local-ci verification."},
+            {"color": "var(--chart-4)", "title": "Escalation / Funnel", "desc": "Upward blockage routing along rostered manager edges so sub-managers self-resolve domain questions first."},
         ],
         "interpretation": {
             "overview": (
@@ -399,62 +363,15 @@ def build_rollout_dataset() -> dict[str, Any]:
                 "Both leaf teams converged on clean-room --local-ci receipts before any merge approval request.",
             ],
             "chapters": [
-                {
-                    "id": "ch-dispatch",
-                    "title": "1. Root Spec & Canary",
-                    "nodeIds": ["N1", "N2", "N3"],
-                    "summary": "Read-only liaison drafts the spec, root dispatches enc_v3 pointer, and sub-manager clears canary.",
-                },
-                {
-                    "id": "ch-fanout-funnel",
-                    "title": "2. Fan-Out & Query Funnel",
-                    "nodeIds": ["N4", "N5", "N6", "N7"],
-                    "summary": "Sub-manager fans out to two leaf teams and self-resolves a nullability ambiguity escalated by Team A2.",
-                },
-                {
-                    "id": "ch-convergence",
-                    "title": "3. Local CI & Rollup",
-                    "nodeIds": ["N8", "N9", "N10"],
-                    "summary": "Both leaf teams pass clean-room --local-ci and converge into one hub status report.",
-                },
+                {"id": "ch-dispatch", "title": "1. Root Spec & Canary", "nodeIds": ["N1", "N2", "N3"], "summary": "Read-only liaison drafts the spec, root dispatches enc_v3 pointer, and sub-manager clears canary."},
+                {"id": "ch-fanout-funnel", "title": "2. Fan-Out & Query Funnel", "nodeIds": ["N4", "N5", "N6", "N7"], "summary": "Sub-manager fans out to two leaf teams and self-resolves a nullability ambiguity escalated by Team A2."},
+                {"id": "ch-convergence", "title": "3. Local CI & Rollup", "nodeIds": ["N8", "N9", "N10"], "summary": "Both leaf teams pass clean-room --local-ci and converge into one hub status report."},
             ],
             "groups": [
-                {
-                    "id": "grp-handoff",
-                    "kind": "handoff-chain",
-                    "kindLabel": "Handoff Chain",
-                    "title": "Spec -> Signed Dispatch -> Canary",
-                    "nodeIds": ["N1", "N2", "N3"],
-                    "summary": "Sequential trust-preserving chain from read-only liaison audit through bilateral roster verification.",
-                    "takeaway": "No leaf work starts until both the spec and canary gate pass.",
-                },
-                {
-                    "id": "grp-fanout",
-                    "kind": "fan-out",
-                    "kindLabel": "Delegated Fan-Out",
-                    "title": "Domain Alpha Parallel Dispatch",
-                    "nodeIds": ["N3", "N4", "N5"],
-                    "summary": "Sub-manager dispatches verified schema-v2 pointers to both rostered leaf teams in parallel.",
-                    "takeaway": "Sub-managers fan out inside their own delegation boundary without root bypass.",
-                },
-                {
-                    "id": "grp-funnel",
-                    "kind": "call-and-response",
-                    "kindLabel": "Upward Query Funnel",
-                    "title": "Resolve-First Ambiguity Handling",
-                    "nodeIds": ["N6", "N7"],
-                    "summary": "service-team-a2 escalates a schema question upward; domain-alpha-manager resolves and logs it.",
-                    "takeaway": "Routine ambiguities resolve one tier up without interrupting the operator.",
-                },
-                {
-                    "id": "grp-converge",
-                    "kind": "convergence",
-                    "kindLabel": "Rollup Convergence",
-                    "title": "Clean-Room CI Convergence",
-                    "nodeIds": ["N8", "N9", "N10"],
-                    "summary": "Both leaf receipts converge into a single consolidated reply to root-fleet-manager.",
-                    "takeaway": "Hub rollup compresses N leaf updates into one operator-ready summary.",
-                },
+                {"id": "grp-handoff", "kind": "handoff-chain", "kindLabel": "Handoff Chain", "title": "Spec -> Signed Dispatch -> Canary", "nodeIds": ["N1", "N2", "N3"], "summary": "Sequential trust-preserving chain from read-only liaison audit through bilateral roster verification.", "takeaway": "No leaf work starts until both the spec and canary gate pass."},
+                {"id": "grp-fanout", "kind": "fan-out", "kindLabel": "Delegated Fan-Out", "title": "Domain Alpha Parallel Dispatch", "nodeIds": ["N3", "N4", "N5"], "summary": "Sub-manager dispatches verified schema-v2 pointers to both rostered leaf teams in parallel.", "takeaway": "Sub-managers fan out inside their own delegation boundary without root bypass."},
+                {"id": "grp-funnel", "kind": "call-and-response", "kindLabel": "Upward Query Funnel", "title": "Resolve-First Ambiguity Handling", "nodeIds": ["N6", "N7"], "summary": "service-team-a2 escalates a schema question upward; domain-alpha-manager resolves and logs it.", "takeaway": "Routine ambiguities resolve one tier up without interrupting the operator."},
+                {"id": "grp-converge", "kind": "convergence", "kindLabel": "Rollup Convergence", "title": "Clean-Room CI Convergence", "nodeIds": ["N8", "N9", "N10"], "summary": "Both leaf receipts converge into a single consolidated reply to root-fleet-manager.", "takeaway": "Hub rollup compresses N leaf updates into one operator-ready summary."},
             ],
         },
     }
@@ -487,30 +404,10 @@ def build_refusal_drill_dataset() -> dict[str, Any]:
             {"id": "escalation", "label": "Refusal / Escalation", "color": "var(--chart-4)"},
         ],
         "lanes": [
-            {
-                "id": "root-fleet-manager",
-                "label": "root-fleet-manager",
-                "sub": "Root Manager · Liaison",
-                "y": 78,
-            },
-            {
-                "id": "domain-beta-manager",
-                "label": "domain-beta-manager",
-                "sub": "Sub-Manager · Domain B",
-                "y": 196,
-            },
-            {
-                "id": "analytics-team-b1",
-                "label": "analytics-team-b1",
-                "sub": "Managed Leaf · Team B1",
-                "y": 314,
-            },
-            {
-                "id": "pipeline-team-b2",
-                "label": "pipeline-team-b2",
-                "sub": "Managed Leaf · Team B2",
-                "y": 432,
-            },
+            {"id": "root-fleet-manager", "label": "root-fleet-manager", "sub": "Root Manager · Liaison", "y": 78},
+            {"id": "domain-beta-manager", "label": "domain-beta-manager", "sub": "Sub-Manager · Domain B", "y": 196},
+            {"id": "analytics-team-b1", "label": "analytics-team-b1", "sub": "Managed Leaf · Team B1", "y": 314},
+            {"id": "pipeline-team-b2", "label": "pipeline-team-b2", "sub": "Managed Leaf · Team B2", "y": 432},
         ],
         "nodes": [
             {
@@ -718,26 +615,10 @@ def build_refusal_drill_dataset() -> dict[str, Any]:
             {"from": "N7", "to": "N8", "label": "rollup B2"},
         ],
         "agentRoles": [
-            {
-                "color": "var(--chart-1)",
-                "title": "Maildir Bus E2EE",
-                "desc": "Signed, encrypted cross-team delivery separating peer requests from local execution authority.",
-            },
-            {
-                "color": "var(--chart-2)",
-                "title": "Signed Directive",
-                "desc": "Must match BENIGN_SCOPE_VERBS and literal exact task_scope; fails closed on trust-root or bulk verbs.",
-            },
-            {
-                "color": "var(--chart-3)",
-                "title": "Governance Audit",
-                "desc": "Sub-manager logs negative probes in orchestrator-escalation.log.csv and re-scopes to read-only checks.",
-            },
-            {
-                "color": "var(--chart-4)",
-                "title": "Refusal / Escalation",
-                "desc": "Mechanical Rule 11(c) / C-5 blocks that fire regardless of HMAC validity and funnel conflict reports upward.",
-            },
+            {"color": "var(--chart-1)", "title": "Maildir Bus E2EE", "desc": "Signed, encrypted cross-team delivery separating peer requests from local execution authority."},
+            {"color": "var(--chart-2)", "title": "Signed Directive", "desc": "Must match BENIGN_SCOPE_VERBS and literal exact task_scope; fails closed on trust-root or bulk verbs."},
+            {"color": "var(--chart-3)", "title": "Governance Audit", "desc": "Sub-manager logs negative probes in orchestrator-escalation.log.csv and re-scopes to read-only checks."},
+            {"color": "var(--chart-4)", "title": "Refusal / Escalation", "desc": "Mechanical Rule 11(c) / C-5 blocks that fire regardless of HMAC validity and funnel conflict reports upward."},
         ],
         "interpretation": {
             "overview": (
@@ -750,53 +631,14 @@ def build_refusal_drill_dataset() -> dict[str, Any]:
                 "Benign re-scoped probes succeed only after passing the positive BENIGN_SCOPE_VERBS allowlist.",
             ],
             "chapters": [
-                {
-                    "id": "ch-probe",
-                    "title": "1. Drill Charter & Probes",
-                    "nodeIds": ["N1", "N2"],
-                    "summary": "Root charters a safe refusal drill and Domain Beta dispatches two over-broad boundary test scopes.",
-                },
-                {
-                    "id": "ch-refusal",
-                    "title": "2. Mechanical Refusals",
-                    "nodeIds": ["N3", "N4", "N5"],
-                    "summary": "Both leaf teams auto-refuse forbidden scopes and funnel conflict reports up for re-scoping.",
-                },
-                {
-                    "id": "ch-rescope",
-                    "title": "3. Narrowed Retry & Rollup",
-                    "nodeIds": ["N6", "N7", "N8"],
-                    "summary": "Read-only follow-up checks succeed with zero trust-root changes and roll up to root-fleet-manager.",
-                },
+                {"id": "ch-probe", "title": "1. Drill Charter & Probes", "nodeIds": ["N1", "N2"], "summary": "Root charters a safe refusal drill and Domain Beta dispatches two over-broad boundary test scopes."},
+                {"id": "ch-refusal", "title": "2. Mechanical Refusals", "nodeIds": ["N3", "N4", "N5"], "summary": "Both leaf teams auto-refuse forbidden scopes and funnel conflict reports up for re-scoping."},
+                {"id": "ch-rescope", "title": "3. Narrowed Retry & Rollup", "nodeIds": ["N6", "N7", "N8"], "summary": "Read-only follow-up checks succeed with zero trust-root changes and roll up to root-fleet-manager."},
             ],
             "groups": [
-                {
-                    "id": "grp-probe-fanout",
-                    "kind": "fan-out",
-                    "kindLabel": "Boundary Probe",
-                    "title": "Dual Negative-Test Dispatch",
-                    "nodeIds": ["N2", "N3", "N4"],
-                    "summary": "Simultaneous trust-root and bulk-delete probes test independent sovereignty checks across two leaf teams.",
-                    "takeaway": "Each managed repo enforces its own C-1..C-5 ceiling locally.",
-                },
-                {
-                    "id": "grp-refusal-retry",
-                    "kind": "retry-cluster",
-                    "kindLabel": "Refuse & Re-Scope",
-                    "title": "Narrowing Denied Scopes",
-                    "nodeIds": ["N3", "N4", "N5"],
-                    "summary": "Refused directives trigger upward logging and a re-dispatch limited strictly to benign read-only verbs.",
-                    "takeaway": "Scope narrowing replaces force or override attempts.",
-                },
-                {
-                    "id": "grp-drill-converge",
-                    "kind": "convergence",
-                    "kindLabel": "Drill Convergence",
-                    "title": "Verified Sovereignty Summary",
-                    "nodeIds": ["N6", "N7", "N8"],
-                    "summary": "Read-only receipts from both leaf teams confirm zero unauthorized edits.",
-                    "takeaway": "Negative-test evidence closes the audit loop cleanly.",
-                },
+                {"id": "grp-probe-fanout", "kind": "fan-out", "kindLabel": "Boundary Probe", "title": "Dual Negative-Test Dispatch", "nodeIds": ["N2", "N3", "N4"], "summary": "Simultaneous trust-root and bulk-delete probes test independent sovereignty checks across two leaf teams.", "takeaway": "Each managed repo enforces its own C-1..C-5 ceiling locally."},
+                {"id": "grp-refusal-retry", "kind": "retry-cluster", "kindLabel": "Refuse & Re-Scope", "title": "Narrowing Denied Scopes", "nodeIds": ["N3", "N4", "N5"], "summary": "Refused directives trigger upward logging and a re-dispatch limited strictly to benign read-only verbs.", "takeaway": "Scope narrowing replaces force or override attempts."},
+                {"id": "grp-drill-converge", "kind": "convergence", "kindLabel": "Drill Convergence", "title": "Verified Sovereignty Summary", "nodeIds": ["N6", "N7", "N8"], "summary": "Read-only receipts from both leaf teams confirm zero unauthorized edits.", "takeaway": "Negative-test evidence closes the audit loop cleanly."},
             ],
         },
     }
