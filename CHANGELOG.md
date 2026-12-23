@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added & Fixed (VisualKnowledge Cascade Remediation — U1–U6)
+
+- **VisualKnowledge cascade remediation U1–U6 (`agentteams/frameworks/_agents_md_ownership.py`, `agentteams/_agents_md_reference_projection.py`, `agentteams/rules_projection.py`, `agentteams/frameworks/structural_merge.py`, `agentteams/cli/all_surfaces_switch.py`, `agentteams/ingest.py`, `agentteams/analyze_tools.py`, `agentteams/analyze.py`, `agentteams/feature_catalog.py`, `agentteams/schemas/project-description.schema.json`):**
+  - **U1 (`--framework agents-md` safe adoption):** adopts legacy or cross-surface fenced root `AGENTS.md` files carrying agentteams template fences while preserving user text outside fences and leaving hand-written or pointer-only files untouched.
+  - **U2 (extended Codex reference-mode projection):** projects `## Project Constitutional Rules (extensions)`, `## Project Layout`, and project-local fenced blocks into hash-checked `PROJECTED-SECTION` reference blocks when `AGENTS.md` exceeds Codex's `32,768 B` budget.
+  - **U3 (Antigravity `24,000 B` governance budget reordering):** automatically reorders merged `AGENTS.md` governance fences via `agents_md_order.reorder` + `verify_reorder` during `--update --merge` so constitutional rules sit within Antigravity's first `24,000 B`.
+  - **U4 (`reference_tools` brief scoping):** adds optional `reference_tools` (`exclude`, `include_only`, `declared_only`, `exclude_manifests`) in `brief.json` and `feature_catalog.py` so backend-only repos can suppress irrelevant `ref-*.md` tool references.
+  - **U5 & U6 (`--doctor` surface-drift FAIL escalation & multi-surface parity):** escalates diverging `agentteams_version` across installed surfaces to a `--doctor` `FAIL` (keeping all-unknown advisory) and verifies `auto_merge_on_green_ci: false` and byte-identical `.claude/CLAUDE.md` / `.github/copilot-instructions.md` parity across all 7 surfaces.
+
 ### Added (Existing-Agent Discovery, Multi-LS GUI Routing & Mode 2B Pointer Verification)
 
 - **Existing-agent discovery, multi-LS GUI routing & Mode 2B pointer verification (#855, `agentteams/_coord_daemon_receiver.py`, `agentteams/_coord_router.py`, `agentteams/_coord_receiver.py`, `agentteams/_coord_identity.py`, `agentteams/_coord_mode2b_supervisor.py`, `agentteams/mcp_servers/_coord_pointer.py`, `agentteams/mcp_servers/_coord_tools.py`, `agentteams/mcp_servers/coord.py`):**

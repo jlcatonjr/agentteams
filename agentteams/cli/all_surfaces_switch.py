@@ -222,8 +222,9 @@ def _surface_versions(
 def surface_version_drift_lines(project_root: Path) -> tuple[list[str], int]:
     """``--doctor`` section: report ``agentteams_version`` drift across installed surfaces.
 
-    Advisory only (always returns ``0`` failures) so existing projects are warned
-    without breaking CI gates unexpectedly.
+    Escalates multi-surface version drift (2+ installed surfaces with divergent
+    or missing/unreadable ``agentteams_version``) to ``FAIL`` (returns ``1`` failure)
+    so ``--doctor`` enforces atomic ``--all-surfaces`` alignment.
 
     Args:
         project_root: Repository or workspace root directory.
@@ -245,7 +246,18 @@ def surface_version_drift_lines(project_root: Path) -> tuple[list[str], int]:
     if len(rows) >= 2:
         known_versions = {ver for _, _, ver, _ in rows if ver is not None}
         has_missing = any(ver is None for _, _, ver, _ in rows)
-        if len(known_versions) > 1 or has_missing:
+        if len(known_versions) > 1 or (len(known_versions) >= 1 and has_missing):
+            summary = ", ".join(
+                f"{fw} ({_rel_pos(d, root)}: {ver or 'unknown'})"
+                for fw, d, ver, _ in rows
+            )
+            lines.extend([
+                f"  ✗  FAIL Surface version drift detected across {len(rows)} installed surfaces: {summary}",
+                "  ℹ  Re-align all surfaces together: "
+                "agentteams --description <brief> --project <dir> --all-surfaces --update --merge",
+            ])
+            return lines, 1
+        if has_missing:
             summary = ", ".join(
                 f"{fw} ({_rel_pos(d, root)}: {ver or 'unknown'})"
                 for fw, d, ver, _ in rows

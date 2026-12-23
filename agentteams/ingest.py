@@ -343,8 +343,17 @@ def _supplement_from_directory(desc: dict[str, Any], project_path: Path) -> dict
         if not isinstance(t, dict):
             raise ValueError(f"Brief field 'tools[{idx}]' must be an object, got {type(t).__name__}")
     existing_names = {str(t.get("name", "")).lower() for t in tools_val}
+    ref_cfg = desc.get("reference_tools") if isinstance(desc.get("reference_tools"), dict) else {}
+    exclude_manifests = [str(p).strip() for p in (ref_cfg.get("exclude_manifests") or []) if str(p).strip()]
+    declared_only = ref_cfg.get("declared_only") is True
     added_from: Counter[str] = Counter()
     for dep, source in _manifest_tools(project_path):
+        if _manifest_excluded(source, exclude_manifests):
+            continue
+        if declared_only:
+            from agentteams.analyze_tools import classify_tool_importance
+            if classify_tool_importance(dep) == "reference":
+                continue
         if dep["name"].lower() not in existing_names:
             desc.setdefault("tools", []).append(dep)
             existing_names.add(dep["name"].lower())
@@ -529,6 +538,21 @@ def parse_dependency_manifests(project_path: Path, *, max_depth: int = 2) -> lis
         List of tool dicts with name, version (if available), and category.
     """
     return [dep for dep, _source in _manifest_tools(project_path, max_depth=max_depth)]
+
+
+def _manifest_excluded(source: str, patterns: list[str]) -> bool:
+    """Return True if manifest *source* matches any basename or path-prefix exclusion."""
+    if not patterns:
+        return False
+    norm = source.replace("\\", "/").lstrip("./")
+    base = Path(norm).name
+    for raw in patterns:
+        pat = raw.replace("\\", "/").lstrip("./").rstrip("/")
+        if not pat:
+            continue
+        if norm == pat or base == pat or norm.startswith(pat + "/"):
+            return True
+    return False
 
 
 def _manifest_tools(project_path: Path, *, max_depth: int = 2) -> list[tuple[dict[str, Any], str]]:

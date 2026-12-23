@@ -2274,9 +2274,9 @@
         },
         {
           "name": "detect_reference_tools",
-          "signature": "detect_reference_tools(tools)",
+          "signature": "detect_reference_tools(tools, *, policy=None)",
           "kind": "function",
-          "summary": "Return tool specs for tools classified as reference-tier.",
+          "summary": "Return tool specs for tools classified as reference-tier, optionally gated by a reference_tools brief policy (exclude, include_only).",
           "doc_href": "./api-reference/analyze-tools/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/analyze_tools.py"
         }

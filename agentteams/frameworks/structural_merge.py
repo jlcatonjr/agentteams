@@ -66,9 +66,33 @@ def post_merge_structural(rel_path: str, fresh: str, merged: str) -> tuple[str, 
         return merged, notices + codex_runtime_key_drift(fresh, merged)
     if Path(rel_path).name == "AGENTS.md":
         merged = strip_deployed_template_manifest(fresh, merged)
+        merged, reorder_notice = _maybe_reorder_agents_md_governance(merged)
+        if reorder_notice:
+            notices.append(reorder_notice)
         notice = duplicate_rules_notice(fresh, merged)
         return merged, notices + ([notice] if notice else [])
     return merged, notices
+
+
+def _maybe_reorder_agents_md_governance(text: str) -> tuple[str, str | None]:
+    """Move out-of-order governance fences to the top of ``AGENTS.md`` when safe and within 24,000 B."""
+    from agentteams import agents_md_order
+
+    try:
+        if not agents_md_order.governance_overruns(text):
+            return text, None
+        result = agents_md_order.reorder(text)
+        if not result.moved or result.text == text:
+            return text, None
+        agents_md_order.verify_reorder(text, result.text)
+        if agents_md_order._refusal(text, result.text, accept_truncated_project_rules=False) is not None:
+            return text, None
+    except ValueError:
+        return text, None
+    return result.text, (
+        "moved governance sections to the top so they sit within Antigravity's 24,000 B read limit "
+        f"({', '.join(result.moved)})"
+    )
 
 
 #: The top-level keys agentteams writes into a Codex custom agent (``codex.render_codex_agent_toml``).

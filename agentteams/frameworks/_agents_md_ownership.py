@@ -401,12 +401,16 @@ def agents_md_decision(target: Path, rendered: str, *, repo_root: Path) -> tuple
 
     * absent or agents-md generated: *rendered*, carrying over every co-owner fence (:data:`CO_OWNER_FENCE_IDS`)
       as :func:`goose_agents_md_decision` does;
-    * Codex, Grok or Goose generated: left untouched;
-    * hand-written or fenced without a marker: left untouched (agents-md adopts no legacy file);
+    * fenced without a framework marker and holding at least one fence outside :data:`FRAMEWORK_OWNED_FENCE_IDS`
+      (e.g. a legacy or cross-surface fenced render): adopted safely, carrying over co-owner fences and leaving
+      text outside fences to ``--merge`` / ``--overwrite``;
+    * Codex, Grok, Goose or Antigravity generated: left untouched;
+    * hand-written or carrying ONLY framework-owned pointer/co-owner fences: left untouched;
     * unsafe (symlink, unreadable, malformed fences, outside the project): never written.
 
-    ``--overwrite`` does not bypass this, as for goose and Codex. Rule 12, named: a foreign file spoofing the
-    neutral marker is adopted, the residual goose and Codex already carry.
+    ``--overwrite`` does not bypass this, as for goose and Codex. Rule 12, named: adopting a legacy-fenced file
+    mirrors :func:`goose_agents_md_decision` and emits an explicit notice; a foreign file spoofing the neutral
+    marker is the residual goose and Codex already carry.
 
     Args:
         target: The repo-root ``AGENTS.md`` path, lexically normalised (unresolved).
@@ -426,17 +430,28 @@ def agents_md_decision(target: Path, rendered: str, *, repo_root: Path) -> tuple
     if owner == UNSAFE:
         return None, f"{target}: {_UNSAFE_NOTICE}"
     keep = "--framework agents-md left it untouched (--overwrite does not change this)."
-    if owner in (CODEX, GROK, GOOSE):
+    if owner in (CODEX, GROK, GOOSE, ANTIGRAVITY):
         return None, (f"{target}: AGENTS.md was generated for {_LABELS[owner]}; {keep} Render agents-md into a "
                       "repository without another target's AGENTS.md, or remove it first.")
-    if owner != AGENTS_MD:
-        return None, (f"{target}: AGENTS.md is hand-written or fenced by another render; {keep} Remove it first "
-                      "to hand it to agents-md.")
     try:
-        carried = _co_owner_fences(target.read_text(encoding="utf-8"))
+        text = target.read_text(encoding="utf-8")
+        carried = _co_owner_fences(text)
     except (OSError, UnicodeDecodeError, ValueError) as exc:
         return None, f"{target}: left untouched ({exc})."
-    return _carry_fences(rendered, carried), None
+    notice = None
+    if owner == FENCED:
+        from agentteams.fences import _extract_fenced_regions
+
+        regions = _extract_fenced_regions(text)
+        if not isinstance(regions, dict) or not set(regions) - set(FRAMEWORK_OWNED_FENCE_IDS):
+            owner = FOREIGN
+        else:
+            notice = (f"{target}: AGENTS.md carries agentteams fences without a framework marker; "
+                      "--framework agents-md adopted it. Text outside the fences follows --merge / --overwrite.")
+    if owner not in (AGENTS_MD, FENCED):
+        return None, (f"{target}: AGENTS.md is hand-written or fenced by another render; {keep} Remove it first "
+                      "to hand it to agents-md.")
+    return _carry_fences(rendered, carried), notice
 
 
 def codex_write_policy_decision(target: Path, block: str | None, *, repo_root: Path) -> tuple[str | None, str]:

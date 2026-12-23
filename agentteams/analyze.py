@@ -407,7 +407,10 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
     tool_agents = detect_tool_agents(description.get("tools", []))
 
     # Reference-tier tools
-    reference_tools = detect_reference_tools(description.get("tools", []))
+    reference_tools = detect_reference_tools(
+        description.get("tools", []),
+        policy=description.get("reference_tools"),
+    )
 
     # Auto-include tool-doc-researcher when any tool has missing metadata
     if _has_unknown_tool_metadata(tool_agents, reference_tools):

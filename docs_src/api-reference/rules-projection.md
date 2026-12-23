@@ -28,6 +28,7 @@ source region in every other enabled provider's entry file. It runs after every 
 | `table_of_contents(body)` | The rules' titles (headings, else bold list leads, else list items). |
 | `projection_content(source, body, mode)` | The block's text: the rules (`copy`) or a binding reference (`reference`). |
 | `project(root, *, configured, frozen, write)` | Project into every target. Returns a `Report` with one `Outcome` per target (`current`, `updated`, `added`, `refused`, `skipped`); `Report.drift` is what `--check` fails on. |
+| `project_reference_sections(target_text, *, source, source_text, budget_bytes)` | When `AGENTS.md` still exceeds `CODEX_BUDGET_BYTES`, project `## Project Constitutional Rules (extensions)`, `## Project Layout`, and project-local fences (verified present in `source_text`) as hash-checked `PROJECTED-SECTION` reference blocks. |
 | `pointer_files(root)` / `sync_pointers(...)` | The `security` and `orchestrator` agent files, and a `PROJECT-RULES-POINTER` block in each one's notes. |
 
 **Safety.** The block markers (`<!-- PROJECTED-RULES:BEGIN source=… source-sha256=… copy-sha256=… -->`) are not
