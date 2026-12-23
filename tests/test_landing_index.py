@@ -160,15 +160,60 @@ def test_bus_hierarchy_and_workflow_graph_subsections() -> None:
         "HIERARCHY_SCENARIOS",
         "HIERARCHY_FLOW_STAGES",
         "HIERARCHY_AUTHORITY_AXES",
+        "renderHierarchyMiniGraphSvg",
+        "renderHierarchyMotifSvg",
         "renderHierarchyConceptSvg",
         "renderHierarchyScalingSvg",
+        'viewBox="0 0 88 30"',
+        'viewBox="0 0 340 76"',
+        'aria-hidden="true"',
+        "data-hier-edge=",
+        "data-edge-pill=",
+        "data-marker-prefix=",
         "function themeTokens(",
         "marker-end=",
         "<marker id=",
     ):
         assert sym in runtime, f"missing Track A runtime symbol {sym!r}"
 
+    # Verify all 9 roles have prototypical mini-graphs, expanded motifs, and 1:1 nodes on BOTH Graph A and Graph B.
+    role_ids = (
+        "operator_tier",
+        "root_mgr",
+        "mgmt_liaison",
+        "s2_spec_ledger",
+        "bilateral_roster",
+        "sub_mgr_alpha",
+        "sub_mgr_beta",
+        "leaf_sovereign",
+        "escalation_funnel",
+    )
+    mini_block = runtime[runtime.index("export function renderHierarchyMiniGraphSvg") : runtime.index("export function renderHierarchyMotifSvg")]
+    motif_block = runtime[runtime.index("export function renderHierarchyMotifSvg") : runtime.index("export function renderHierarchyConceptSvg")]
+    graph_a_block = runtime[runtime.index("export function renderHierarchyConceptSvg") : runtime.index("export function renderHierarchyScalingSvg")]
+    graph_b_block = runtime[runtime.index("export function renderHierarchyScalingSvg") : runtime.index("export const START_STARTER_PROMPT")]
+    mini_bodies = set()
+    for rid in role_ids:
+        m_mini = re.search(rf"\b{rid}:\s*`([^`]+)`", mini_block)
+        assert m_mini, f"missing mini-graph SVG entry for {rid!r}"
+        mini_bodies.add(m_mini.group(1))
+        assert re.search(rf"\b{rid}:\s*\n", motif_block), f"missing expanded motif SVG entry for {rid!r}"
+        assert f'id: "{rid}"' in graph_a_block, f"missing [data-hier-node] for {rid!r} in Graph A (renderHierarchyConceptSvg)"
+        assert f'id: "{rid}"' in graph_b_block, f"missing [data-hier-node] for {rid!r} in Graph B (renderHierarchyScalingSvg)"
+    assert len(mini_bodies) == 9, f"expected 9 distinct mini-graph SVGs, got {len(mini_bodies)}"
+
+    assert "h-dock-row" in html
+    assert "h-dock-card" in html
+    assert "h-mini-svg" in html
+    assert "h-motif-svg" in html
     assert "redrawHierarchyExplorer" in controller
+    assert "syncHierarchyHighlight" in controller
+    assert "data-hovered" in controller or ".hovered" in controller
+    assert "renderHierarchyMiniGraphSvg" in controller
+    assert "renderHierarchyMotifSvg" in controller
+    assert 'if ((id === "sub_mgr_alpha" || id === "sub_mgr_beta")' not in controller, (
+        "clicking sub_mgr_alpha or sub_mgr_beta must not force a jarring graph-mode jump"
+    )
     assert "renderHierarchyFlowBar" in controller
     assert "stopHierarchyPlay" in controller
     assert "#/bus/hierarchy" in controller
