@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.9] - 2026-12-23
+
 ### Added (Opt-In Playwright Application Tester / Debugger Agent Template — M4)
 
 - **Opt-in `application-tester` specialist archetype (`agentteams/templates/domain/application-tester.template.md`, `agentteams/_application_tester.py`, `agentteams/analyze.py`, `agentteams/schemas/project-description.schema.json`, `agentteams/feature_catalog.py`, `agentteams/manifest_format.py`, `agentteams/audit.py`, `agentteams/audit_agent_contract.py`, `agentteams/graph.py`, `agentteams/graph_inputs.py`, `tests/test_application_tester_template.py`):**
