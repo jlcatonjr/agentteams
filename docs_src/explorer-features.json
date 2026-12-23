@@ -218,6 +218,8 @@
         "agentteams.user_verify_keys",
         "agentteams.audit",
         "agentteams.audit_types",
+        "agentteams.auto_governance",
+        "agentteams.frozen_team_spec",
         "agentteams.advisory",
         "agentteams.ai_bad_habits",
         "agentteams.budget",

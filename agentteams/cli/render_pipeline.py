@@ -247,6 +247,8 @@ def _build_final_rendered(
     if _write_policy.enabled(manifest):
         final.append(("references/write-policy.reference.md", _write_policy.reference_doc()))
         final.append((_mcp_need.REFERENCE_PATH, _mcp_need.reference_doc()))
+    elif _write_policy.is_secure_auto(manifest):
+        final.append(("references/write-policy.reference.md", _write_policy.reference_doc("secure-auto")))
     if _wasm_policy.enabled(manifest, adapter.framework_id):
         _wasm_policy.verify_claims(manifest, adapter.framework_id)  # text never states an unwired run_wasm
         final.append((_wasm_policy.REFERENCE_PATH, _wasm_policy.reference_doc(manifest, adapter.framework_id)))

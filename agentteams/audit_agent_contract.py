@@ -30,6 +30,7 @@ from agentteams.frameworks.goose_recipe_validate import _RECIPE_VERSION_RE
 from agentteams.frameworks.goose_tool_scoping import (
     DISABLED, READFS_NAME, declared_from_marker, grant_extensions, readfs_extension,
 )
+from agentteams.write_policy import GOVERNANCE_READ_ONLY_SLUGS as _GOVERNANCE_READ_ONLY_SLUGS
 from agentteams.write_policy import ORCHESTRATOR_SLUGS as _ORCHESTRATOR_SLUGS
 from agentteams.write_policy import READ_ONLY_TOKENS as _READ_ONLY_TOKENS
 
@@ -777,6 +778,42 @@ def _write_policy_problems(content: str, agent_ext: str, framework: str, slug: s
     return errors, warnings
 
 
+_WASM_READ_ONLY_TOKENS = frozenset({"read_file", "list_dir", "search_files"})
+
+
+def _check_secure_auto_write_policy(file_map: dict[str, str], *, agent_ext: str, framework: str,
+                                    unreadable: list[str] | None) -> list[AuditFinding]:
+    """Enforce ``AR_WRITE_POLICY`` under ``write_policy == 'secure-auto'`` (`--framework wasm` only, F9)."""
+    if framework != "wasm":
+        return [AuditFinding(
+            category="AGENT_REFACTOR", code="AR_WRITE_POLICY", severity="error", file="(manifest)",
+            description=f'write_policy "secure-auto" is supported only on framework="wasm" (not {framework!r}).',
+        )]
+    findings: list[AuditFinding] = [
+        AuditFinding(
+            category="AGENT_REFACTOR", code="AR_WRITE_POLICY", severity="error", file=p,
+            description='write_policy "secure-auto": unreadable or symlinked agent file refused.',
+        ) for p in sorted(unreadable or [])
+    ]
+    ro_allowed = _READ_ONLY_TOKENS | _WASM_READ_ONLY_TOKENS
+    tester_allowed = ro_allowed | frozenset({"execute", "run_code"})
+    for rel_path, content in sorted(file_map.items()):
+        if not _is_agent_file(rel_path, agent_ext):
+            continue
+        slug = _agent_slug(rel_path, agent_ext)
+        if slug not in _GOVERNANCE_READ_ONLY_SLUGS and slug != "application-tester":
+            continue
+        allowed = tester_allowed if slug == "application-tester" else ro_allowed
+        tokens = _declared_tool_tokens(content)
+        disallowed = sorted(tokens - allowed)
+        if disallowed:
+            findings.append(AuditFinding(
+                category="AGENT_REFACTOR", code="AR_WRITE_POLICY", severity="error", file=rel_path,
+                description=f'write_policy "secure-auto": {slug!r} declares disallowed tool(s) {disallowed} outside read-only grant.',
+            ))
+    return findings
+
+
 def _check_write_policy(
     file_map: dict[str, str],
     *,
@@ -786,6 +823,7 @@ def _check_write_policy(
     unreadable: list[str] | None = None,
     mcp_grants: dict[str, Any] | None = None,
     readfs_deny: tuple[str, ...] = (),
+    policy: str | None = None,
 ) -> list[AuditFinding]:
     """Under ``write_policy: "orchestrator-only"``, check that only the orchestrator can write.
 
@@ -838,6 +876,8 @@ def _check_write_policy(
     """
     if not enabled:
         return []
+    if policy == "secure-auto":
+        return _check_secure_auto_write_policy(file_map, agent_ext=agent_ext, framework=framework, unreadable=unreadable)
     if framework == "agents-md":
         return [AuditFinding(
             category="AGENT_REFACTOR", code="AR_WRITE_POLICY", severity="error", file="AGENTS.md",

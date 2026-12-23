@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Sandboxed `secure-auto` Write Policy, Deterministic `@security` Gate & Frozen Team Spec — Track M2)
+
+- **Sandboxed `secure-auto` policy (`agentteams/write_policy.py`, `agentteams/schemas/project-description.schema.json`, `agentteams/schemas/team-manifest.schema.json`, `agentteams/audit.py`, `agentteams/audit_agent_contract.py`, `agentteams/cli/render_pipeline.py`, `agentteams/feature_catalog.py`):**
+  - Added `WritePrivilegePolicy`, `SECURE_SANDBOXES` (`{"wasm", "endojs"}`), and `GOVERNANCE_READ_ONLY_SLUGS` shared directly with `AR_WRITE_POLICY`.
+  - Briefs with `write_policy` unset or `"default"` resolve to `None` (`v1.7.9` byte-identical compatibility); unconfined `runtime_sandbox="none"` raises `PermissionError` when enabling `secure_auto=True` or `orchestrator_only_writes=False`; rendered `write_policy: "secure-auto"` is strictly restricted to `--framework wasm` (refusing host surfaces even when `wasm_sandbox.enabled` is true unless scoped out via `write_policy_frameworks: ["wasm"]`); library-only `"endojs"` is excluded from JSON brief schemas while `write_policy`/`write_privilege_policy` conflicts fail closed (`ValueError`).
+  - Under `--framework wasm` `secure-auto`, producers keep `/scratch` write tools without `orchestrator-only` proposal-queue indirection, `GOVERNANCE_READ_ONLY_SLUGS` are narrowed and audited strictly at `READ_ONLY_TOKENS`, and `application-tester` is capped at `READ_ONLY_TOKENS | {"execute"}`.
+- **Zero-token `@security` gate & frozen team spec (`agentteams/auto_governance.py`, `agentteams/frozen_team_spec.py`, `agentteams/integrity.py`):**
+  - Added stdlib-only `DeterministicSecurityGate` (reusing `agentteams/frameworks/_control_plane_protect.py`, rejecting NUL/`..`/symlink/`casefold` escapes, POLA predicates, reversal cycles, and `1..sub_plan_max_steps` overflow), `should_trigger_revision` + `evaluate_subplan_with_single_revision` (C-2 `HALT` finality, mandatory post-revision gate check, 1-pass revision cap aborting with `0` actions on second failure), C-4 `frame_peer_inbox` (C0 strip + UTF-8 truncation before XML escaping `&`, `<`, `>`, `"`, `'`), and `drain_tick_inbox`.
+  - Added stdlib-only `compile_frozen_team_spec` / `verify_frozen_team_spec` and registered both `auto_governance.py` and `frozen_team_spec.py` in `integrity.ENFORCEMENT_MODULES` (ready for operator `--write-integrity-manifest`).
+
 ### Added (Obsidian Signal Explorer Hierarchy, Workflows & Getting Started)
 
 - **Obsidian Signal Explorer (`docs_src/landing/index.html`, `docs_src/landing/runtime.mjs`, `docs_src/landing/controller.mjs`, `docs_src/landing/workflow-graph-demo.html`, `docs_src/landing/workflow-graph-preview.png`, `docs_src/landing/guides/`, `agentteams/comm_graph/comm_graph_template.html`):**
