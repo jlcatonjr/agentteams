@@ -1,0 +1,8 @@
+{
+  "patch_id": "002600c625bb76050c1289e3b97bb55c566badfe",
+  "commit": "98410de06c42060f88cc72a23648872131fe3274",
+  "subject": "feat(write-policy,governance): add sandboxed secure-auto, DeterministicSecurityGate, and frozen_team_spec",
+  "impact": "2 modules added, 19 symbols added, 1 symbols changed, 2 schemas changed",
+  "note": "Documented secure-auto write_policy, auto_governance, frozen_team_spec, explorer-features, feature_catalog, and CHANGELOG.",
+  "recorded_at": "2026-12-23T17:17:39Z"
+}
