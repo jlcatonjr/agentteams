@@ -1,0 +1,8 @@
+{
+  "patch_id": "19c1ced9093568ddf94cf1b94d6ff711d2905e47",
+  "commit": "0df21ce6348b00bd8170e40efdc5806e13f2350e",
+  "subject": "feat(v1.7.11): add message_bus governance primitives, Verdict enum, and adversarial calibration",
+  "impact": "21 symbols added, 2 symbols changed",
+  "note": "v1.7.11 B1-B3 & F1-F4: message_bus governance (TopologyPolicy, BusLimits, BusLimitError, TickBarrier, frame_untrusted, drain_inbox, export_messages) and auto_governance.Verdict (__all__) documented in docs_src/api-reference/{message-bus,auto-governance}.md and covered by tests",
+  "recorded_at": "2026-12-24T17:25:37Z"
+}
