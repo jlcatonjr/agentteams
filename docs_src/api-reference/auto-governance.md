@@ -12,6 +12,7 @@ and atomic tick-inbox draining for sandboxed `secure-auto` teams.
 | Name | Purpose |
 |---|---|
 | `PROTECTED_CONTROL_PLANE_PREFIXES` | Case-folded control-plane and trust-root relative paths refused by path normalization (`.agentteams`, `.claude`, `.codex`, `.goose`, `.git`, enforcement manifest, rosters, constitution). |
+| `Verdict` | Fail-closed governance/reviewer verdict `str` `Enum` (`PASS`, `REVISE`, `CHALLENGE`, `SECURITY_HALT`, `FORMAT_ERROR`, `INFRA_TRUNCATED`) with `blocks_execution`, `is_halt`, and `Verdict.parse()`. |
 | `GateDecision` | Frozen verdict dataclass (`verdict: "PASS" \| "HALT"`, `reasons`, `checked_steps`, `ok`). |
 | `RevisionOutcome` | Frozen outcome from `evaluate_subplan_with_single_revision` (`approved`, `verdict`, `steps_to_execute`, `revision_used`, `reasons`). |
 | `normalize_and_check_path(raw_path, *, scratch_root=None, workspace_root=None, extra_protected=())` | Rejects NUL bytes, `~`, host-absolute paths outside `scratch_root`, `..` segments, symlink escapes, and case-folded control-plane collisions. |

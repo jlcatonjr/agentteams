@@ -26,7 +26,13 @@ custom = BusFeatures.from_mapping({"priorities": True}, base=SIMULATION)
 | `BusFeatures` | Frozen dataclass of booleans; `from_mapping`, `to_dict`, `digest` |
 | `AGENTIC_DEVELOPMENT` | The default switches: today's bus |
 | `SIMULATION` | In-process, reproducible, journalled, with no automatic messages |
-| `MessageBus` | `endpoint(name)`, `advance(seconds)`, `journal()` |
+| `TopologyPolicy` | Default-deny directed edge policy (`allowed_edges`); `hub_and_spoke`, `all_to_all`, `allows`, `digest` |
+| `BusLimits` | Fail-closed `max_body_bytes`, `max_messages_per_turn`, `max_messages_per_run`, `max_pending_per_endpoint`; `to_dict`, `digest` |
+| `BusLimitError` | Subclass of `PermissionError` raised fail-closed before mutating the store |
+| `TickBarrier` | Turn barrier (`tick`, `advance()`) staging tick-`t` sends for delivery at `t+1` |
+| `frame_untrusted` | Prefix `C4_INERT_NOTICE` and delegate C0/UTF-8/XML escaping to `frame_peer_inbox` |
+| `C4_INERT_NOTICE` | General constitutional C-4 inert-data notice shared with `_coord_crypto` |
+| `MessageBus` | `endpoint(name)`, `advance(seconds)`, `journal()`, `export_messages()`, `drain_inbox(endpoint)` |
 | `FeatureDisabledError` | A switched-off feature was used |
 | `FeatureConflictError` | The store cannot honour the combination |
 
@@ -66,8 +72,12 @@ The sender is always the bound endpoint (C1). Names, ids and sizes are always va
 changes a feature. `AGENTTEAMS_COORD_BACKEND` still chooses the on-disk store when `persistent_store` is on, and the
 `exclusive` profile rules still apply there.
 
-An endpoint is a name, not a permission: code that holds the `MessageBus` can open any endpoint. A program that must
-limit who talks to whom gives each agent only its own endpoint and checks recipients itself.
+An endpoint is a name, not a permission by default: code that holds the `MessageBus` can open any endpoint.
+To enforce topology or rate bounds inside the bus itself, pass `topology=TopologyPolicy(...)`, `limits=BusLimits(...)`,
+and/or `tick_barrier=TickBarrier()` to `MessageBus(...)`. Setting any governance argument wraps `endpoint(name)` even
+when `features == AGENTIC_DEVELOPMENT`, checks C1-bound sender `team` and limits fail-closed before touching the store,
+and keeps `tick_barrier` and `max_pending_per_endpoint` in-memory only (`FeatureConflictError` with `persistent_store=True`,
+and `max_messages_per_turn` requires `tick_barrier`).
 
 ## Reproducibility
 

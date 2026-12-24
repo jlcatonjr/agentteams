@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Bounded Bus Governance, Fail-Closed Verdicts & Adversarial Calibration)
+
+- **Reusable `message_bus` governance primitives (`agentteams/message_bus.py`, `agentteams/_coord_crypto.py`, `agentteams/_coord_mode2b_supervisor.py`):**
+  - Added `TopologyPolicy` (`allowed_edges` validated `(sender, recipient)` pairs, `hub_and_spoke`, `all_to_all` without self-edges, `allows`, `digest`), `BusLimits` (`max_body_bytes`, `max_messages_per_turn`, `max_messages_per_run`, `max_pending_per_endpoint`, `to_dict`, `digest`) + `BusLimitError(PermissionError)`, `TickBarrier` (`tick`, `advance()`) + atomic `MessageBus.drain_inbox(endpoint)`, `MessageBus.export_messages()`, and `frame_untrusted` backed by shared `C4_INERT_NOTICE` in `_coord_crypto.py`.
+  - Wrapped `MessageBus.endpoint()` whenever `topology`, `limits`, or `tick_barrier` is set — even under `AGENTIC_DEVELOPMENT` — and enforced `FeatureConflictError` for persistent-store or missing-barrier conflicts and fail-closed `BusLimitError` checks prior to store mutation.
+- **Fail-closed `Verdict` enum (`agentteams/auto_governance.py`):**
+  - Added `Verdict(str, Enum)` (`PASS`, `REVISE`, `CHALLENGE`, `SECURITY_HALT`, `FORMAT_ERROR`, `INFRA_TRUNCATED`) with `blocks_execution`, `is_halt`, fail-closed `Verdict.parse(...)`, and explicit `__all__`.
+- **Adversarial calibration (`agentteams/templates/universal/adversarial.template.md`):**
+  - Added the intermediate-regression boundary rule under `## Rules` plus `Severity: HIGH | MEDIUM | LOW` and `Evidence: [...]` fields in `CHALLENGED PRESUPPOSITIONS` and updated `examples/*/expected/adversarial.agent.md`.
+
 ## [1.7.10] - 2026-12-23
 
 ### Added (Sandboxed `secure-auto` Write Policy, Deterministic `@security` Gate & Frozen Team Spec — Track M2)

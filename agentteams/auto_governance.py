@@ -10,6 +10,7 @@ import os
 import posixpath
 import re
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
 
@@ -45,6 +46,37 @@ PROTECTED_CONTROL_PLANE_PREFIXES: frozenset[str] = frozenset({
 })
 
 _TAG_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
+
+
+class Verdict(str, Enum):
+    """Deterministic governance/reviewer verdict lattice; unknown inputs fail closed to FORMAT_ERROR."""
+
+    PASS = "PASS"
+    REVISE = "REVISE"
+    CHALLENGE = "CHALLENGE"
+    SECURITY_HALT = "SECURITY_HALT"
+    FORMAT_ERROR = "FORMAT_ERROR"
+    INFRA_TRUNCATED = "INFRA_TRUNCATED"
+
+    @property
+    def blocks_execution(self) -> bool:
+        """Return True for every non-PASS verdict."""
+        return self is not Verdict.PASS
+
+    @property
+    def is_halt(self) -> bool:
+        """Return True only for terminal C-2 SECURITY_HALT."""
+        return self is Verdict.SECURITY_HALT
+
+    @classmethod
+    def parse(cls, raw: object) -> "Verdict":
+        """Parse an exact Verdict token, mapping invalid, lowercase, or padded inputs to FORMAT_ERROR."""
+        if not isinstance(raw, str):
+            return cls.FORMAT_ERROR
+        try:
+            return cls(raw)
+        except ValueError:
+            return cls.FORMAT_ERROR
 
 
 @dataclass(frozen=True)
@@ -339,3 +371,17 @@ def drain_tick_inbox(inbox: list[Any]) -> list[Any]:
     drained = list(inbox)
     inbox.clear()
     return drained
+
+
+__all__ = [
+    "PROTECTED_CONTROL_PLANE_PREFIXES",
+    "Verdict",
+    "GateDecision",
+    "RevisionOutcome",
+    "normalize_and_check_path",
+    "DeterministicSecurityGate",
+    "should_trigger_revision",
+    "evaluate_subplan_with_single_revision",
+    "frame_peer_inbox",
+    "drain_tick_inbox",
+]
