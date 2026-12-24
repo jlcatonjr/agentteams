@@ -323,7 +323,7 @@ Each section's procedure is in `.github/agents/references/orchestrator-workflows
 
 ### Workflow 0B: Coordinated Concurrency for Overlapping Work (Optional; runs after Workflow 0A)
 
-**Trigger:** A `*.steps.csv` carries steps tagged with a shared `coordinate` group label, and the operator wants that overlapping work advanced together rather than serialized; also whenever `python -m agentteams.parallel_plan <steps.csv> --json` reports `coordination_candidates`.
+**Trigger:** Opt-in `coordinate` group in `*.steps.csv` or `parallel_plan --json` `coordination_candidates`.
 
 ### Workflow 0C: Complex-Task Metaplan (Mandatory for a complex request)
 
@@ -349,9 +349,9 @@ Each section's procedure is in `.github/agents/references/orchestrator-workflows
 **Applies to:** any workflow step — numbered or ad-hoc — blocked on a decision that is the operator's to make.
 
 - **No operator present:** never wait.
-- Approvals (waiver, trust root, merge, publish, destructive/directive) decline pending; other decisions take reversible, no-clearance recommendations only.
-- Never clears HALT (C-2), clearance (C-5), or widens capabilities (C-3).
-- Never format an unsolicited rollback command as a ready-to-paste action step (see workflow reference).
+- An approval (waiver, trust root, merge, publish, destructive action, directive authorization) is declined and reported pending; any other decision takes the recommendation only when it is reversible and needs no clearance, and is otherwise skipped and reported.
+- It never clears a HALT (C-2), replaces a recorded clearance (C-5) or widens a capability (C-3).
+- Never format an unrequested rollback command as a ready-to-paste action step in status updates (see workflow reference).
 
 ### API Impact Review
 
