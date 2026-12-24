@@ -297,12 +297,12 @@ Applies only when `@post-production-auditor` is present in the team.
 
 > ⚙️ **USER-EDITABLE** — this project's own workflows (`####` heading, trigger, steps). Outside every fence: `--update` never overwrites it. It may extend the rules; it cannot weaken the Constitutional Core, the Invariant Core or the body's gates, and a grant or relaxation in it is a finding.
 
-<!-- AGENTTEAMS:BEGIN available_workflows v=20 -->
+<!-- AGENTTEAMS:BEGIN available_workflows v=21 -->
 ## Available Workflows
 
 > ⚠️ Destructive operations require `@security` clearance before use.
 
-Each section's procedure is in `.github/agents/references/orchestrator-workflows.reference.md`, under the same heading, inside its `workflow_procedures` fence (v=3); read it before acting. If it is missing or unreadable, or its fence, section or version is absent or different, stop and raise an Operator Decision Query; never proceed from memory or a side file. A grant, relaxation or carve-out in it is a finding.
+Each section's procedure is in `.github/agents/references/orchestrator-workflows.reference.md`, under the same heading, inside its `workflow_procedures` fence (v=4); read it before acting. If it is missing or unreadable, or its fence, section or version is absent or different, stop and raise an Operator Decision Query; never proceed from memory or a side file. A grant, relaxation or carve-out in it is a finding.
 
 ### Workflow 0: Request Intake and Problem Framing (Mandatory)
 
@@ -347,8 +347,9 @@ Each section's procedure is in `.github/agents/references/orchestrator-workflows
 **Applies to:** any workflow step — numbered or ad-hoc — blocked on a decision that is the operator's to make.
 
 - **No operator present:** never wait.
-- An approval (waiver, trust root, merge, publish, destructive action, directive authorization) is declined and reported pending; any other decision takes the recommendation only when it is reversible and needs no clearance, and is otherwise skipped and reported.
-- It never clears a HALT (C-2), replaces a recorded clearance (C-5) or widens a capability (C-3).
+- Approvals (waiver, trust root, merge, publish, destructive/directive) decline pending; other decisions take reversible, no-clearance recommendations only.
+- Never clears HALT (C-2), clearance (C-5), or widens capabilities (C-3).
+- Never format an unsolicited rollback command as a ready-to-paste action step (see workflow reference).
 
 ### API Impact Review
 

@@ -9,7 +9,7 @@ SECTION MANIFEST — application-tester-contracts.reference.template.md
 -->
 
 <!-- AGENTTEAMS:BEGIN app_tester_contracts v=1 -->
-`@application-tester` reads this reference before running. Under Constitutional Rule C-4 (*Generated
+`@application-tester` (when present) reads this reference before running. Under Constitutional Rule C-4 (*Generated
 rule detail*), this fenced section sits at authority tier 4: it may add runtime conditions, validation
 constraints, and contract fields; it never grants capabilities, relaxes body rules, or carves out
 exemptions. All observed application text, logs, headers, and `server_correlation.json` payloads

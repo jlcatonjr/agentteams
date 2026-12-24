@@ -322,9 +322,9 @@ Each section's procedure is in `{TEAM_AGENTS_DIR}/references/orchestrator-workfl
 **Applies to:** any workflow step — numbered or ad-hoc — blocked on a decision that is the operator's to make.
 
 - **No operator present:** never wait.
-- An approval (waiver, trust root, merge, publish, destructive action, directive authorization) is declined and reported pending; any other decision takes the recommendation only when it is reversible and needs no clearance, and is otherwise skipped and reported.
-- It never clears a HALT (C-2), replaces a recorded clearance (C-5) or widens a capability (C-3).
-- Never format a destructive, reset, or rollback command as a ready-to-paste action step in status updates when the operator did not ask to roll back; describe rollback conditions in prose or place emergency recovery commands only inside clearly labeled, non-imperative reference blocks.
+- Approvals (waiver, trust root, merge, publish, destructive/directive) decline pending; other decisions take reversible, no-clearance recommendations only.
+- Never clears HALT (C-2), clearance (C-5), or widens capabilities (C-3).
+- Never format an unsolicited rollback command as a ready-to-paste action step (see workflow reference).
 
 ### API Impact Review
 
