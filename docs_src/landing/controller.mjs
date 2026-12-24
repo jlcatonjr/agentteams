@@ -2276,7 +2276,9 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
   // =========================================================================
   let subnavObserver = null;
   let activeSubnavView = "overview";
+  let activeSubnavTargets = [];
   let subnavLockUntil = 0;
+  let subnavScrollRaf = 0;
 
   function getStickyHeaderHeight() {
     const topbar = $(".topbar");
@@ -2345,6 +2347,50 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     });
   }
 
+  function updateSubnavFromScroll() {
+    if (Date.now() < subnavLockUntil) return;
+    const viewEl = $(`#view-${activeSubnavView}`);
+    const targets = activeSubnavTargets;
+    if (!viewEl || !targets.length) return;
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    let activeId = targets[0].id;
+    if (window.scrollY <= 4) {
+      activeId = targets[0].id;
+    } else if (maxScroll > 0 && window.scrollY >= maxScroll - 4) {
+      activeId = targets[targets.length - 1].id;
+    } else {
+      const { total } = getStickyHeaderHeight();
+      const probeY = total + 24;
+      let prevTop = -Infinity;
+      for (const el of targets) {
+        const top = el.getBoundingClientRect().top;
+        // Skip side-by-side peers sharing the same vertical band (e.g. 2-col grid) so scroll-spy stays monotonic.
+        if (top <= probeY && top > prevTop + 4) {
+          activeId = el.id;
+          prevTop = top;
+        }
+      }
+    }
+    const prevActive = viewEl.querySelector('.view-subnav .subnav-tab[aria-current="location"]');
+    if (prevActive && prevActive.dataset.subnavTarget === activeId) return;
+    setSubnavActive(viewEl, activeId);
+    const tablist = viewEl.querySelector(".view-subnav .subnav-tabs");
+    const nextTab = viewEl.querySelector(`.view-subnav .subnav-tab[data-subnav-target="${activeId}"]`);
+    if (tablist && nextTab) scrollTabIntoContainer(tablist, nextTab);
+  }
+
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (subnavScrollRaf) return;
+      subnavScrollRaf = requestAnimationFrame(() => {
+        subnavScrollRaf = 0;
+        updateSubnavFromScroll();
+      });
+    },
+    { passive: true }
+  );
+
   function activateSubnavForView(viewId, preferredTargetId = "") {
     activeSubnavView = viewId;
     if (subnavObserver) {
@@ -2352,9 +2398,15 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
       subnavObserver = null;
     }
     const viewEl = $(`#view-${viewId}`);
-    if (!viewEl) return;
+    if (!viewEl) {
+      activeSubnavTargets = [];
+      return;
+    }
     const tabs = [...viewEl.querySelectorAll(".view-subnav .subnav-tab[data-subnav-target]")];
-    if (!tabs.length) return;
+    if (!tabs.length) {
+      activeSubnavTargets = [];
+      return;
+    }
     syncStickyMetrics();
     const initialId =
       preferredTargetId && tabs.some((t) => t.dataset.subnavTarget === preferredTargetId)
@@ -2365,29 +2417,18 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
       subnavLockUntil = Date.now() + 850;
     }
 
-    if (typeof IntersectionObserver !== "function") return;
     const targets = tabs
       .map((t) => document.getElementById(t.dataset.subnavTarget))
       .filter(Boolean);
-    if (!targets.length) return;
+    activeSubnavTargets = targets;
+    if (!targets.length || typeof IntersectionObserver !== "function") return;
 
     subnavObserver = new IntersectionObserver(
-      (entries) => {
-        if (Date.now() < subnavLockUntil) return;
-        const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-        if (maxScroll > 0 && window.scrollY >= maxScroll - 4) {
-          setSubnavActive(viewEl, targets[targets.length - 1].id);
-          return;
-        }
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        if (visible.length) {
-          setSubnavActive(viewEl, visible[0].target.id);
-        }
+      () => {
+        updateSubnavFromScroll();
       },
       {
-        rootMargin: "-110px 0px -60% 0px",
+        rootMargin: "-100px 0px -60% 0px",
         threshold: [0, 0.1],
       }
     );
