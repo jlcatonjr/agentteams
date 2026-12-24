@@ -537,10 +537,13 @@ def test_explorer_subnav_tabs_and_bus_decrypt_guide() -> None:
         for tid in targets:
             assert f'id="{tid}"' in block, f"{vid} subnav target #{tid} missing inside {vid}"
 
-    # CSS sticky & scroll-margin-top + controller scroll-spy & keyboard nav
+    # CSS sticky & scroll-margin-top + flush header mesh + controller scroll-spy & keyboard nav
     assert ".view-subnav {" in html
     assert "position: sticky;" in html
+    assert "top: calc(var(--topbar-h) - 1px);" in html
+    assert "overflow-x: clip;" in html
     assert "scroll-margin-top: calc(var(--topbar-h) + var(--subnav-h) + 12px);" in html
+    assert "Math.floor(topbar.getBoundingClientRect().height)" in controller
     for sym in (
         "IntersectionObserver",
         "activateSubnavForView",

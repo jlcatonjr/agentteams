@@ -2279,7 +2279,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
 
   function syncStickyMetrics() {
     const topbar = $(".topbar");
-    const topbarH = topbar ? Math.ceil(topbar.getBoundingClientRect().height) : 52;
+    const topbarH = topbar ? Math.floor(topbar.getBoundingClientRect().height) : 48;
     root.style.setProperty("--topbar-h", `${topbarH}px`);
     const activeSubnav = $(`#view-${activeSubnavView} .view-subnav`);
     const subnavH = activeSubnav ? Math.ceil(activeSubnav.getBoundingClientRect().height) : 44;
