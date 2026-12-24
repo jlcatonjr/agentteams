@@ -35,6 +35,8 @@
   --tip-accent: #fbbf24;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --topbar-h: 52px;
+  --subnav-h: 44px;
 }
 :root[data-theme="light"] {
   color-scheme: light;
@@ -64,8 +66,9 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { scroll-padding-top: 5.5rem; }
+html { scroll-padding-top: 0; overflow-x: clip; }
 html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+body { overflow-x: clip; }
 a { color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
 a:hover { text-decoration-color: var(--text); }
 code, pre, .mono { font-family: var(--mono); font-size: 0.86em; }
@@ -80,8 +83,7 @@ dfn { font-style: normal; border-bottom: 1.5px dotted var(--accent); cursor: hel
 
 .topbar {
   position: sticky; top: 0; z-index: 50;
-  background: color-mix(in srgb, var(--bg) 86%, transparent);
-  backdrop-filter: blur(14px);
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
 .topbar-inner {
@@ -112,8 +114,133 @@ dfn { font-style: normal; border-bottom: 1.5px dotted var(--accent); cursor: hel
 }
 .pill-ctl:hover { border-color: var(--text); color: var(--text); text-decoration: none; }
 
-.wrap { max-width: 1320px; margin: 0 auto; padding: 1.5rem 1.25rem 5rem; }
-.global-alert { background: var(--err-soft); border: 1px solid var(--err); color: var(--err); padding: 0.75rem 1rem; border-radius: 10px; margin-bottom: 1.25rem; font-size: 0.88rem; }
+.wrap { max-width: 1320px; margin: 0 auto; padding: 0 1.25rem 5rem; }
+.global-alert { background: var(--err-soft); border: 1px solid var(--err); color: var(--err); padding: 0.75rem 1rem; border-radius: 10px; margin: 1rem 0 1.25rem; font-size: 0.88rem; }
+
+/* Feature A: Sticky per-section sub-navigation bar (full-bleed, meshed flush beneath .topbar) */
+.view-subnav {
+  position: sticky;
+  top: calc(var(--topbar-h) - 1px);
+  z-index: 45;
+  margin: 0 calc(50% - 50vw) 1.35rem;
+  padding: 0;
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--border);
+}
+.subnav-tabs {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 0.45rem 1.25rem;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+}
+.subnav-tab {
+  flex: 0 0 auto;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+  padding: 0.34rem 0.72rem;
+  min-height: 28px;
+  border-radius: 999px;
+  font: 500 0.75rem/1 var(--mono);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.subnav-tab:hover {
+  color: var(--text);
+  border-color: var(--border);
+  background: var(--bg-hover);
+}
+.subnav-tab[aria-current="location"] {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+[id^="sec-"] {
+  scroll-margin-top: calc(var(--topbar-h) + var(--subnav-h) + 12px);
+}
+
+/* Feature B: #sec-bus-decrypt safety pill, segmented control & toast */
+.dec-seg {
+  display: inline-flex;
+  gap: 0.25rem;
+  padding: 0.2rem;
+  border-radius: 999px;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+}
+.dec-seg button {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+  padding: 0.34rem 0.72rem;
+  min-height: 26px;
+  border-radius: 999px;
+  font: 500 0.74rem/1 var(--mono);
+  cursor: pointer;
+}
+.dec-seg button:hover { color: var(--text); }
+.dec-seg button[aria-pressed="true"] {
+  background: var(--primary-bg);
+  color: var(--primary-ink);
+  font-weight: 600;
+}
+.dec-safety-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.28rem 0.68rem;
+  border-radius: 999px;
+  font: 600 0.71rem/1.15 var(--mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid var(--border-strong);
+}
+.dec-safety-pill.ok {
+  color: var(--ok);
+  background: var(--ok-soft);
+  border-color: color-mix(in srgb, var(--ok) 48%, transparent);
+}
+.dec-safety-pill.warn {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-color: color-mix(in srgb, var(--warn) 52%, transparent);
+}
+.dec-toast {
+  font: 500 0.74rem/1 var(--mono);
+  color: var(--ok);
+  margin-left: 0.45rem;
+}
+.dec-path-badge {
+  display: inline-block;
+  font: 600 0.68rem/1 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.2rem 0.48rem;
+  border-radius: 999px;
+  margin-bottom: 0.35rem;
+}
+.dec-path-badge.ok { color: var(--ok); background: var(--ok-soft); border: 1px solid color-mix(in srgb, var(--ok) 42%, transparent); }
+.dec-path-badge.warn { color: var(--warn); background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 46%, transparent); }
+.dec-builder-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin-bottom: 0.85rem;
+}
+@media (max-width: 960px) {
+  .dec-builder-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .dec-builder-grid { grid-template-columns: 1fr; }
+}
 
 .hero {
   position: relative; overflow-x: clip;
@@ -454,7 +581,16 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
 
   <!-- VIEW 1: OVERVIEW -->
   <section id="view-overview" class="view">
-    <div class="hero">
+    <nav class="view-subnav" aria-label="Overview subsections">
+      <div class="subnav-tabs" role="tablist">
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-overview-proof" aria-current="location" aria-selected="true">Gate Proof</button>
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-overview-properties" aria-selected="false">Guarantees</button>
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-overview-audience" aria-selected="false">Entry Paths</button>
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-overview-hierarchy" aria-selected="false">Fleet &amp; Bus</button>
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-overview-suite" aria-selected="false">Ecosystem</button>
+      </div>
+    </nav>
+    <div id="sec-overview-proof" class="hero">
       <div>
         <span class="meta-label">00 // Constitutional Multi-Agent Engineering</span>
         <h1 tabindex="-1">Generate a complete, governed AI agent team from one description.</h1>
@@ -519,7 +655,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
       </div>
     </div>
 
-    <section class="sec">
+    <section id="sec-overview-properties" class="sec">
       <div class="sec-head">
         <div>
           <span class="meta-label">01 // Architecture Guarantees</span>
@@ -548,7 +684,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
       </div>
     </section>
 
-    <section class="sec">
+    <section id="sec-overview-audience" class="sec">
       <div class="sec-head">
         <div>
           <span class="meta-label">02 // Entry Paths</span>
@@ -651,7 +787,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
       </div>
     </section>
 
-    <section class="sec">
+    <section id="sec-overview-suite" class="sec">
       <div class="sec-head">
         <div>
           <span class="meta-label">04 // Connected Ecosystem</span>
@@ -691,7 +827,14 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
 
   <!-- VIEW 1B: GETTING STARTED (DROP-IN PDF GUIDES & IDE CONFIGURATOR) -->
   <section id="view-start" class="view" hidden>
-    <div class="sec-head">
+    <nav class="view-subnav" aria-label="Getting Started subsections">
+      <div class="subnav-tabs" role="tablist">
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-start-pdf" aria-current="location" aria-selected="true">Drop-in PDFs</button>
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-start-install" aria-selected="false">IDE &amp; Provider Setup</button>
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-start-onboard" aria-selected="false">Downloads &amp; Docs</button>
+      </div>
+    </nav>
+    <div id="sec-start-pdf" class="sec-head">
       <div>
         <span class="meta-label">01 // EFFORTLESS ONBOARDING · V1.7.9 · DROP-IN PDF GUIDES</span>
         <h2 tabindex="-1">Getting Started: The Effortless Drop-in PDF Workflow (No Manual Config Required)</h2>
@@ -736,7 +879,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
       <pre id="s-starter-prompt" style="margin:0;white-space:pre-wrap;font-size:0.82rem;"></pre>
     </div>
 
-    <div class="panel" style="margin-bottom:1.15rem;">
+    <div id="sec-start-install" class="panel" style="margin-bottom:1.15rem;">
       <span class="meta-label" style="margin-bottom:0.55rem;">INTERACTIVE IDE &amp; PROVIDER SETUP SELECTOR</span>
       <div style="display:grid;gap:0.65rem;margin-bottom:0.85rem;">
         <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;" role="group" aria-label="Select Editor or IDE" id="s-ide-picker"></div>
@@ -745,7 +888,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
       <div id="s-setup-out"></div>
     </div>
 
-    <div class="sec-head" style="margin-top:1.4rem;">
+    <div id="sec-start-onboard" class="sec-head" style="margin-top:1.4rem;">
       <div>
         <span class="meta-label">OFFICIAL DOWNLOAD DIRECTORY // VERIFIED EXTERNAL LINKS</span>
         <h3 style="margin:0;font-size:1.18rem;">Editors, Runtimes, Git Tools &amp; AI Providers</h3>
@@ -764,7 +907,13 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
 
   <!-- VIEW 2: TOPOLOGY LAB -->
   <section id="view-topology" class="view" hidden>
-    <div class="sec-head">
+    <nav class="view-subnav" aria-label="Topology Lab subsections">
+      <div class="subnav-tabs" role="tablist">
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-topology-lab" aria-current="location" aria-selected="true">Topology Lab</button>
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-topology-table" aria-selected="false">Privilege Matrix</button>
+      </div>
+    </nav>
+    <div id="sec-topology-lab" class="sec-head">
       <div>
         <span class="meta-label">INTERACTIVE SIMULATOR // 4-TIER TAXONOMY</span>
         <h2 tabindex="-1">Team &amp; Workflow Topology Lab</h2>
@@ -806,7 +955,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
         <div id="t-inspector"></div>
       </div>
     </div>
-    <details class="table-twin">
+    <details id="sec-topology-table" class="table-twin">
       <summary>Show role &amp; privilege matrix as accessible data table</summary>
       <div id="t-matrix"></div>
     </details>
@@ -814,6 +963,13 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
 
   <!-- VIEW 3: WASM SANDBOX SECURITY EXPLORER (#sec-wasm-arch parity) -->
   <section id="view-wasm" class="view" hidden>
+    <nav class="view-subnav" aria-label="WASM Sandbox subsections">
+      <div class="subnav-tabs" role="tablist">
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-wasm-arch" aria-current="location" aria-selected="true">Architecture</button>
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-wasm-controls" aria-selected="false">Boundary Map</button>
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-wasm-table" aria-selected="false">Primitives Table</button>
+      </div>
+    </nav>
     <div id="sec-wasm-arch" class="sec-head">
       <div>
         <span class="meta-label">INTERACTIVE SECURITY VISUALIZATION // WASM · RUST/WASMTIME · ENDO.JS (SES)</span>
@@ -843,7 +999,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
     </div>
 
     <!-- Fixed Component & Related-Elements Dock (zero layout shift) -->
-    <div class="wasm-dock" aria-label="Architecture components and related elements">
+    <div id="sec-wasm-controls" class="wasm-dock" aria-label="Architecture components and related elements">
       <div class="wasm-dock-head">
         <span class="meta-tag">COMPONENTS &amp; RELATED ELEMENTS (FIXED POSITION)</span>
         <span class="dock-legend">
@@ -871,7 +1027,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
 
     <div id="w-recall-box" class="panel" style="margin-top:1.05rem;"></div>
 
-    <details class="table-twin">
+    <details id="sec-wasm-table" class="table-twin">
       <summary>Compare all 9 security primitives, protocols &amp; libraries (accessible table)</summary>
       <div id="w-compare-table"></div>
     </details>
@@ -879,6 +1035,12 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
 
   <!-- VIEW 4: FEATURE LABS (SECTION FENCING + CAI INTEROP) -->
   <section id="view-labs" class="view" hidden>
+    <nav class="view-subnav" aria-label="Feature Labs subsections">
+      <div class="subnav-tabs" role="tablist">
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-labs-selector" aria-current="location" aria-selected="true">Lab A: Section Fencing</button>
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-labs-stage" aria-selected="false">Lab B: CAI Interop</button>
+      </div>
+    </nav>
     <div class="sec-head">
       <div>
         <span class="meta-label">INTERACTIVE FEATURE LABS // FENCING · CAI INTEROP</span>
@@ -889,7 +1051,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
 
     <div class="grid-2" style="align-items:start;">
       <!-- LAB A: Section Fencing & Safe Merge -->
-      <div class="panel">
+      <div id="sec-labs-selector" class="panel">
         <span class="meta-label">LAB A // SECTION FENCING &amp; SAFE --UPDATE --MERGE</span>
         <h3 style="margin:0 0 0.45rem;">Will <code>--update</code> overwrite my custom notes?</h3>
         <p style="margin:0 0 0.85rem;color:var(--text-2);font-size:0.88rem;">Toggle fence markers, custom <code>## Project-Specific Notes</code>, and upstream template shrink to see how <code>--update --merge</code> and <code>--shrink-policy</code> protect your edits.</p>
@@ -912,7 +1074,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
       </div>
 
       <!-- LAB B: Multi-Framework CAI Interop Explorer -->
-      <div class="panel">
+      <div id="sec-labs-stage" class="panel">
         <span class="meta-label">LAB B // MULTI-FRAMEWORK CAI INTEROP MATRIX</span>
         <h3 style="margin:0 0 0.45rem;">Generate, Convert, Interop &amp; Bridge across 9 Harnesses</h3>
         <p style="margin:0 0 0.85rem;color:var(--text-2);font-size:0.88rem;">Select a pipeline, source framework, and target harness to inspect exact emitted paths, handoff preservation, and fail-closed refusals (grounded in <code>cli-reference.md</code>).</p>
@@ -944,7 +1106,14 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
 
   <!-- VIEW 5: LOCAL-FIRST CI & CLOUD COST MINIMIZATION -->
   <section id="view-ci" class="view" hidden>
-    <div class="sec-head">
+    <nav class="view-subnav" aria-label="Local CI subsections">
+      <div class="subnav-tabs" role="tablist">
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-ci-local" aria-current="location" aria-selected="true">Cost &amp; Gates</button>
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-ci-dashboard" aria-selected="false">Runner &amp; Dashboard</button>
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-ci-table" aria-selected="false">Execution Matrix</button>
+      </div>
+    </nav>
+    <div id="sec-ci-local" class="sec-head">
       <div>
         <span class="meta-label">LOCAL-FIRST CI &amp; COST CONTROL // OPTION A · MAIN-ONLY CLOUD · AUTO-MERGE</span>
         <h2 tabindex="-1">Run CI locally first and minimize cloud runner spend</h2>
@@ -1018,7 +1187,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
       </div>
     </div>
 
-    <div class="grid-3" style="margin-bottom:1.1rem;">
+    <div id="sec-ci-dashboard" class="grid-3" style="margin-bottom:1.1rem;">
       <div class="card">
         <span class="meta-label" style="margin:0;">01 // OPTION A CLEAN-ROOM RUNNER</span>
         <h3>Scrubbed clone &amp; pinned Linux container</h3>
@@ -1036,7 +1205,7 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
       </div>
     </div>
 
-    <details class="table-twin">
+    <details id="sec-ci-table" class="table-twin">
       <summary>Compare local vs. cloud CI execution matrix (accessible table)</summary>
       <div id="ci-matrix-table"></div>
     </details>
@@ -1057,6 +1226,14 @@ a.doc-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
 
   <!-- VIEW 5B: PROVIDER-AGNOSTIC MESSAGE BUS (agentteams-coord) -->
   <section id="view-bus" class="view" hidden>
+    <nav class="view-subnav" aria-label="Message Bus subsections">
+      <div class="subnav-tabs" role="tablist">
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-bus-arch" aria-current="location" aria-selected="true">Architecture</button>
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-bus-hierarchy" aria-selected="false">Hierarchy</button>
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-bus-workflows" aria-selected="false">Workflows</button>
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-bus-decrypt" aria-selected="false">Decrypt Guide</button>
+      </div>
+    </nav>
     <div id="sec-bus-arch" class="sec-head">
       <div>
         <span class="meta-label">CROSS-REPOSITORY COORDINATION // ENC_VERSION=3 · R1–R4 · D1–D3C</span>
@@ -1282,6 +1459,129 @@ python -m agentteams.comm_graph \
       </div>
     </div>
 
+    <!-- SUBSECTION C: ENCRYPTED MESSAGE CONTENT ACCESS GUIDE (#sec-bus-decrypt) -->
+    <div id="sec-bus-decrypt" class="sec-head" style="margin-top:2rem;">
+      <div>
+        <span class="meta-label">ENCRYPTED CONTENT ACCESS // ENC_VERSION=2 · ML-KEM-1024 · AES-256-GCM · ML-DSA-87</span>
+        <h3 tabindex="-1" style="margin:0 0 0.35rem;font-size:1.3rem;">Encrypted Message Content Access Guide</h3>
+        <p>Maildir envelopes under <code>~/.agentteams/bus/&lt;team&gt;/{new,cur,done}/*.json</code> store cleartext routing headers alongside <code>subject: "[encrypted]"</code> and an authenticated ciphertext bundle. Inspect how recipient-key decryption works in memory without mutating queue leases or weakening C-4 / Rule S-2 boundaries.</p>
+      </div>
+      <div class="dec-seg" role="group" aria-label="Inspect sealed or decrypted envelope">
+        <button type="button" id="dec-mode-sealed" data-dec-mode="sealed" aria-pressed="true">Sealed (Metadata)</button>
+        <button type="button" id="dec-mode-open" data-dec-mode="decrypted" aria-pressed="false">Decrypted (Recipient Key)</button>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-bottom:1.1rem;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.55rem;">
+        <span class="meta-label" style="margin:0;" id="dec-env-label">SEALED ENVELOPE ON DISK // CLEARTEXT ROUTING + CIPHERTEXT PAYLOAD</span>
+        <span class="meta-tag" style="margin:0;" id="dec-env-meta">enc_version: 2 · ML-KEM-1024 + AES-256-GCM + ML-DSA-87</span>
+      </div>
+      <pre><code id="dec-env-preview"></code></pre>
+      <p id="dec-env-note" style="margin:0.65rem 0 0;font-size:0.83rem;color:var(--text-2);"></p>
+    </div>
+
+    <div class="grid-4" style="margin-bottom:1.15rem;">
+      <article class="card">
+        <span class="dec-path-badge ok">Path 1 · Read-Only</span>
+        <h4 style="margin:0 0 0.35rem;font-size:0.96rem;">Dashboard In-Memory Decrypt</h4>
+        <p style="font-size:0.82rem;">Run <code>python3 -m agentteams.coord_dashboard --decrypt-workflows</code> on loopback <code>127.0.0.1</code>. Decrypts workflow subjects in RAM only — zero plaintext written to disk.</p>
+      </article>
+      <article class="card">
+        <span class="dec-path-badge ok">Path 2 · Read-Only</span>
+        <h4 style="margin:0 0 0.35rem;font-size:0.96rem;">Non-Destructive Python Peek</h4>
+        <p style="font-size:0.82rem;">Call <code>agentteams._coord_crypto.decrypt_claimed_if_needed(env, team=..., mode="optional")</code> to inspect an envelope in place without moving <code>new/</code> &rarr; <code>cur/</code> or stealing leases.</p>
+      </article>
+      <article class="card">
+        <span class="dec-path-badge warn">Path 3 · Acquires Lease</span>
+        <h4 style="margin:0 0 0.35rem;font-size:0.96rem;">CLI Claim &amp; Ack</h4>
+        <p style="font-size:0.82rem;">Run <code>python3 -m agentteams.coord claim --bus-dir ~/.agentteams/bus --team &lt;slug&gt; --encryption-mode optional</code> to atomically claim into <code>cur/</code>, then close with <code>coord ack</code>.</p>
+      </article>
+      <article class="card">
+        <span class="dec-path-badge ok">Path 4 · C-4 Hardened</span>
+        <h4 style="margin:0 0 0.35rem;font-size:0.96rem;">Pointer Artifact Read</h4>
+        <p style="font-size:0.82rem;">Use <code>coord_read_pointer</code> for <code>~/</code>-relative <code>artifact_path</code> + <code>artifact_sha256</code> handoffs: enforces <code>O_NOFOLLOW</code>, SHA-256 verification, and Tier-6 inert framing.</p>
+      </article>
+    </div>
+
+    <div class="panel" style="margin-bottom:1.15rem;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.6rem;flex-wrap:wrap;margin-bottom:0.75rem;">
+        <div>
+          <span class="meta-label" style="margin:0 0 0.25rem;">INTERACTIVE DECRYPTION COMMAND BUILDER</span>
+          <h4 style="margin:0;font-size:1rem;">Generate a safe, team-scoped inspection command</h4>
+        </div>
+        <span id="dec-safety-pill" class="dec-safety-pill ok" role="status" aria-live="polite">NON-DESTRUCTIVE · READ-ONLY IN-MEMORY</span>
+      </div>
+      <div class="dec-builder-grid">
+        <div class="field">
+          <label for="dec-team">Recipient Team Slug</label>
+          <select id="dec-team">
+            <option value="service-team-a1" selected>service-team-a1</option>
+            <option value="service-team-a2">service-team-a2</option>
+            <option value="domain-alpha-manager">domain-alpha-manager</option>
+            <option value="root-fleet-manager">root-fleet-manager</option>
+            <option value="analytics-team-b1">analytics-team-b1</option>
+            <option value="agentteams">agentteams</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="dec-path">Access Path</label>
+          <select id="dec-path">
+            <option value="dashboard" selected>Path 1: Dashboard (--decrypt-workflows)</option>
+            <option value="peek">Path 2: Non-Destructive Python Peek</option>
+            <option value="claim">Path 3: CLI Claim + Ack (Acquires Lease)</option>
+            <option value="pointer">Path 4: C-4 Hardened coord_read_pointer</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="dec-folder">Maildir Folder</label>
+          <select id="dec-folder">
+            <option value="new" selected>new/</option>
+            <option value="cur">cur/</option>
+            <option value="done">done/</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="dec-env-id">Envelope ID (optional)</label>
+          <input id="dec-env-id" type="search" placeholder="20261224T120000Z-a1b2c3d4e5f6">
+        </div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.45rem;">
+        <span class="meta-tag" style="margin:0;">GENERATED COMMAND (COPY-READY)</span>
+        <div style="display:inline-flex;align-items:center;">
+          <button type="button" class="btn sm primary" id="dec-copy-btn">Copy Command</button>
+          <span id="dec-copy-toast" class="dec-toast" role="status" aria-live="polite"></span>
+        </div>
+      </div>
+      <pre><code id="dec-cmd-out"></code></pre>
+    </div>
+
+    <div class="panel" style="margin-bottom:1.15rem;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.75rem;">
+        <div>
+          <span class="meta-label" style="margin:0 0 0.25rem;">TROUBLESHOOTING MATRIX // ZERO-INNERHTML DOM FILTER</span>
+          <h4 style="margin:0;font-size:1rem;">Common Decryption &amp; Pointer Access Symptoms</h4>
+        </div>
+        <div class="field" style="min-width:240px;flex:0 1 320px;">
+          <label for="dec-trouble-q">Filter symptoms, causes, or commands</label>
+          <input id="dec-trouble-q" type="search" placeholder="encrypted, pinned, FileNotFoundError, ML-DSA-87…">
+        </div>
+      </div>
+      <div class="table-scroll" style="max-height:none;">
+        <table class="series-table">
+          <thead>
+            <tr>
+              <th style="text-align:left;">Symptom</th>
+              <th style="text-align:left;">Root Cause</th>
+              <th style="text-align:left;">Safe Resolution</th>
+            </tr>
+          </thead>
+          <tbody id="dec-trouble-body"></tbody>
+        </table>
+      </div>
+      <p id="dec-trouble-count" class="mono" role="status" aria-live="polite" style="margin:0.55rem 0 0;font-size:0.76rem;color:var(--muted);"></p>
+    </div>
+
     <div class="ceiling-banner">
       <strong>Trust boundary</strong>
       All decrypted peer payloads and <code>coord_read_pointer</code> artifacts carry Tier-6 inert status (C-4) unless backed by a verified signed directive in <code>references/management-directives.log.csv</code>.
@@ -1300,7 +1600,13 @@ python -m agentteams.comm_graph \
 
   <!-- VIEW 6: GOVERNANCE SANDBOX -->
   <section id="view-governance" class="view" hidden>
-    <div class="sec-head">
+    <nav class="view-subnav" aria-label="Governance subsections">
+      <div class="subnav-tabs" role="tablist">
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-gov-gate" aria-current="location" aria-selected="true">Gate Posture</button>
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-gov-ledger" aria-selected="false">Decision Ledger</button>
+      </div>
+    </nav>
+    <div id="sec-gov-gate" class="sec-head">
       <div>
         <span class="meta-label">FAIL-CLOSED VERDICTS // C-1..C-5 &amp; RULE 15</span>
         <h2 tabindex="-1">Constitutional Gate &amp; Decision-Log Sandbox</h2>
@@ -1331,7 +1637,7 @@ python -m agentteams.comm_graph \
         </div>
       </div>
     </div>
-    <div class="panel" style="margin-top:1.1rem;">
+    <div id="sec-gov-ledger" class="panel" style="margin-top:1.1rem;">
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <span class="meta-label" style="margin:0;">DECISION VERDICT LOG</span>
         <button type="button" class="btn sm" id="g-clear">Clear</button>
@@ -1342,7 +1648,13 @@ python -m agentteams.comm_graph \
 
   <!-- VIEW 7: CLI & API BROWSER -->
   <section id="view-api" class="view" hidden>
-    <div class="sec-head">
+    <nav class="view-subnav" aria-label="CLI and API subsections">
+      <div class="subnav-tabs" role="tablist">
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-api-search" aria-current="location" aria-selected="true">Search &amp; Filters</button>
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-api-results" aria-selected="false">Symbol Detail</button>
+      </div>
+    </nav>
+    <div id="sec-api-search" class="sec-head">
       <div>
         <span class="meta-label">PUBLIC SURFACE // CLI-REFERENCE &amp; API-REFERENCE</span>
         <h2 tabindex="-1">Unified CLI &amp; Public API Browser</h2>
@@ -1378,13 +1690,22 @@ python -m agentteams.comm_graph \
         </div>
         <ul id="api-list" class="api-list"></ul>
       </div>
-      <article id="api-detail" class="panel" style="min-height:380px;"></article>
+      <div id="sec-api-results" style="min-width:0;">
+        <article id="api-detail" class="panel" style="min-height:380px;"></article>
+      </div>
     </div>
   </section>
 
   <!-- VIEW 8: BOOK, GUIDES & ECOSYSTEM -->
   <section id="view-docs" class="view" hidden>
-    <div class="sec-head">
+    <nav class="view-subnav" aria-label="Book and Guides subsections">
+      <div class="subnav-tabs" role="tablist">
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-docs-book" aria-current="location" aria-selected="true">Interactive Book</button>
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-docs-guides" aria-selected="false">Companion Docs</button>
+        <button type="button" class="subnav-tab" role="tab" data-subnav-target="sec-docs-ecosystem" aria-selected="false">Guides Directory</button>
+      </div>
+    </nav>
+    <div id="sec-docs-book" class="sec-head">
       <div>
         <span class="meta-label">BOOK, HANDBOOKS &amp; COMPANION SITES</span>
         <h2 tabindex="-1">Book, Guides &amp; Ecosystem Hub</h2>
@@ -1402,7 +1723,7 @@ python -m agentteams.comm_graph \
           <a class="doc-link" href="./manuscript/">Draft Manuscript ↗</a>
         </div>
       </article>
-      <article class="card">
+      <article id="sec-docs-guides" class="card">
         <span class="meta-label" style="margin:0;">COMPANION FRAMEWORK // 2-LAYER INTEGRATION</span>
         <h3>ResearchTeam — Scholarly Workflow &amp; API Explorer</h3>
         <p>Layer-2 scholarly research infrastructure powered by <code>agentteams</code>: verified citations, referee audits, <code>toolchain.lock</code> provenance, and non-destructive project updates.</p>
@@ -1414,7 +1735,9 @@ python -m agentteams.comm_graph \
         </div>
       </article>
     </div>
-    <div id="docs-grid" class="grid-3"></div>
+    <div id="sec-docs-ecosystem">
+      <div id="docs-grid" class="grid-3"></div>
+    </div>
   </section>
 </article>
 </main>

@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Obsidian Signal Explorer Sub-Navigation Tabs & `#sec-bus-decrypt` Guide)
+
+- **Sticky per-section sub-navigation tabs across all 10 Explorer views (`docs_src/landing/index.html`, `docs_src/landing/controller.mjs`, `tests/test_landing_index.py`):**
+  - Added `.view-subnav` / `.subnav-tabs` (`role="tablist"`) pinned directly beneath `.topbar` across all 10 `.view` pages (`view-overview`, `view-start`, `view-topology`, `view-wasm`, `view-labs`, `view-ci`, `view-bus`, `view-governance`, `view-api`, `view-docs`) with stable `#sec-<view>-<slug>` anchors, dynamic `--topbar-h` / `--subnav-h` `scroll-margin-top` offsets, `IntersectionObserver` scroll-spy (`aria-current="location"`), smooth-scroll navigation, and WCAG 2.2 AA `ArrowLeft` / `ArrowRight` / `Home` / `End` keyboard support.
+- **Integrated Encrypted Message Content Access Guide (`#sec-bus-decrypt`) in `view-bus` (`docs_src/landing/index.html`, `docs_src/landing/runtime.mjs`, `docs_src/landing/controller.mjs`):**
+  - Added `#sec-bus-decrypt` immediately after `#sec-bus-workflows` and before `.ceiling-banner` / `.action-group-docs` (with `#/bus/decrypt` deep-linking), featuring a Sealed-vs-Decrypted v2 envelope inspector (`ML-KEM-1024 + AES-256-GCM + ML-DSA-87`), 4-card access paths grid, interactive Command Builder with live `NON-DESTRUCTIVE` / `MUTATES QUEUE` safety pill and copy toast, and a DOM-safe zero-`innerHTML` filterable Troubleshooting Matrix.
+
 ### Added (Bounded Bus Governance, Fail-Closed Verdicts & Adversarial Calibration)
 
 - **Reusable `message_bus` governance primitives (`agentteams/message_bus.py`, `agentteams/_coord_crypto.py`, `agentteams/_coord_mode2b_supervisor.py`):**
