@@ -359,7 +359,11 @@ def _local_db_state(world: World, state: str) -> None:
     from agentteams import _local_db
     from agentteams import _local_db_index as ldi
 
-    git = ["git", "-C", str(world.project), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    git = [
+        "git", "-C", str(world.project),
+        "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+        "-c", "gc.auto=0", "-c", "maintenance.auto=false",
+    ]
     (world.project / ".gitignore").write_text(f"{ldi.GITIGNORE_PATTERN}\n")
     for args in (["init", "-q"], ["add", "."], ["commit", "-q", "-m", "seed"]):
         subprocess.run(git + args, check=True, capture_output=True)

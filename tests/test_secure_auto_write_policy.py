@@ -9,9 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from agentteams import analyze, audit_agent_contract, brief_schema, integrity, render, write_policy
+from agentteams import auto_governance, analyze, audit_agent_contract, brief_schema, integrity, render, write_policy
 from agentteams.auto_governance import (
     DeterministicSecurityGate,
+    Verdict,
     drain_tick_inbox,
     evaluate_subplan_with_single_revision,
     frame_peer_inbox,
@@ -346,3 +347,35 @@ def test_frame_peer_inbox_drain_frozen_spec_and_enforcement_pins():
         "agentteams/frozen_team_spec.py",
     ):
         assert rel in integrity.ENFORCEMENT_MODULES, rel
+
+
+def test_verdict_enum_and_fail_closed_parse():
+    """B2: Verdict lattice members, blocks_execution, is_halt, __all__ export, and fail-closed parse."""
+    assert "Verdict" in auto_governance.__all__
+    expected = {"PASS", "REVISE", "CHALLENGE", "SECURITY_HALT", "FORMAT_ERROR", "INFRA_TRUNCATED"}
+    assert {v.value for v in Verdict} == expected
+
+    assert Verdict.PASS.blocks_execution is False
+    for blocking in (Verdict.REVISE, Verdict.CHALLENGE, Verdict.SECURITY_HALT, Verdict.FORMAT_ERROR, Verdict.INFRA_TRUNCATED):
+        assert blocking.blocks_execution is True
+
+    assert Verdict.SECURITY_HALT.is_halt is True
+    for non_halt in (Verdict.PASS, Verdict.REVISE, Verdict.CHALLENGE, Verdict.FORMAT_ERROR, Verdict.INFRA_TRUNCATED):
+        assert non_halt.is_halt is False
+
+    for token in expected:
+        parsed = Verdict.parse(token)
+        assert isinstance(parsed, Verdict) and parsed.value == token
+
+    for bad in ("", "pass", " PASS", "PASS ", "UNKNOWN", None, 123, True, ["PASS"]):
+        assert Verdict.parse(bad) is Verdict.FORMAT_ERROR
+
+
+def test_adversarial_template_calibration_b3():
+    """B3: intermediate-regression rule + Severity/Evidence fields present in adversarial template."""
+    tpl = (REPO_ROOT / "agentteams" / "templates" / "universal" / "adversarial.template.md").read_text(
+        encoding="utf-8"
+    )
+    assert "An intermediate regression that the plan's stated sub-goal requires is not a defect." in tpl
+    assert "Severity: HIGH | MEDIUM | LOW" in tpl
+    assert "Evidence: [...]" in tpl

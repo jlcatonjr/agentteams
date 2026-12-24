@@ -50,6 +50,9 @@ import {
   START_PROVIDERS,
   START_DOWNLOAD_GROUPS,
   renderStartSetupPlan,
+  DECRYPT_ENVELOPE_SAMPLES,
+  DECRYPT_TROUBLESHOOTING_ROWS,
+  buildDecryptCommand,
 } from "./runtime.mjs";
 
 export function mountLanding({ defaultTheme = "dark" } = {}) {
@@ -121,6 +124,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     if (v === "bus") {
       redrawBusExplorer();
       redrawHierarchyExplorer();
+      renderDecryptGuide();
     }
     if (pushHash) {
       const isBusSubsection =
@@ -128,7 +132,8 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
         (subHash ||
           location.hash === "#/bus/hierarchy" ||
           location.hash === "#/bus/hierarchy/scaling" ||
-          location.hash === "#/bus/workflows");
+          location.hash === "#/bus/workflows" ||
+          location.hash === "#/bus/decrypt");
       const nextHash = subHash
         ? subHash
         : isBusSubsection
@@ -136,6 +141,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
           : `#/${v}${v === "topology" ? "/" + sim.topoId : v === "wasm" ? "/" + wasmState.selectedId : v === "bus" ? "/" + busState.selectedId : ""}`;
       if (location.hash !== nextHash) history.pushState(null, "", nextHash);
     }
+    activateSubnavForView(v);
     const h = $(`#view-${v} h1, #view-${v} h2`);
     if (h) h.focus({ preventScroll: true });
   }
@@ -157,7 +163,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
       e.preventDefault();
       const target = el.dataset.scrollTo ? $(el.dataset.scrollTo) : null;
       if (!target) return;
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
+      scrollToSection(target);
       target.querySelector("h2, h3")?.focus({ preventScroll: true });
     })
   );
@@ -173,7 +179,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
 
   // Copy install command
   const copyBtn = $("#copy-install");
-  const installCmd = 'pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.10"';
+  const installCmd = 'pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.11"';
   if (copyBtn) {
     copyBtn.addEventListener("click", async () => {
       try {
@@ -2265,6 +2271,331 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
     }
   });
 
+  // =========================================================================
+  // FEATURE A: STICKY PER-SECTION SUB-NAVIGATION TABS (.view-subnav)
+  // =========================================================================
+  let subnavObserver = null;
+  let activeSubnavView = "overview";
+  let activeSubnavTargets = [];
+  let subnavLockUntil = 0;
+  let subnavScrollRaf = 0;
+
+  function getStickyHeaderHeight() {
+    const topbar = $(".topbar");
+    const topbarH = topbar ? Math.floor(topbar.getBoundingClientRect().height) : 48;
+    const activeSubnav = $(`#view-${activeSubnavView} .view-subnav`);
+    const subnavH = activeSubnav ? Math.ceil(activeSubnav.getBoundingClientRect().height) : 44;
+    return { topbarH, subnavH, total: Math.max(0, topbarH - 1) + subnavH };
+  }
+
+  function syncStickyMetrics() {
+    const { topbarH, subnavH } = getStickyHeaderHeight();
+    root.style.setProperty("--topbar-h", `${topbarH}px`);
+    root.style.setProperty("--subnav-h", `${subnavH}px`);
+  }
+  syncStickyMetrics();
+  window.addEventListener("resize", syncStickyMetrics);
+  if (typeof ResizeObserver === "function") {
+    const topbarEl = $(".topbar");
+    if (topbarEl) new ResizeObserver(syncStickyMetrics).observe(topbarEl);
+  }
+
+  function scrollTabIntoContainer(tablist, tab) {
+    if (!tablist || !tab) return;
+    const listRect = tablist.getBoundingClientRect();
+    const tabRect = tab.getBoundingClientRect();
+    if (tabRect.left < listRect.left + 8) {
+      tablist.scrollTo({
+        left: Math.max(0, tablist.scrollLeft + (tabRect.left - listRect.left) - 12),
+        behavior: "smooth",
+      });
+    } else if (tabRect.right > listRect.right - 8) {
+      tablist.scrollTo({
+        left: tablist.scrollLeft + (tabRect.right - listRect.right) + 12,
+        behavior: "smooth",
+      });
+    }
+  }
+
+  function scrollToSection(targetEl, { behavior = "smooth" } = {}) {
+    if (!targetEl) return;
+    if (targetEl.tagName === "DETAILS") targetEl.open = true;
+    syncStickyMetrics();
+    const { total } = getStickyHeaderHeight();
+    const targetY = Math.max(
+      0,
+      Math.round(window.scrollY + targetEl.getBoundingClientRect().top - total - 12)
+    );
+    subnavLockUntil = Date.now() + 850;
+    window.scrollTo({ top: targetY, behavior });
+  }
+
+  function setSubnavActive(viewEl, targetId) {
+    if (!viewEl || !targetId) return;
+    const tabs = [...viewEl.querySelectorAll(".view-subnav .subnav-tab[data-subnav-target]")];
+    tabs.forEach((tab) => {
+      const active = tab.dataset.subnavTarget === targetId;
+      if (active) {
+        tab.setAttribute("aria-current", "location");
+        tab.setAttribute("aria-selected", "true");
+        tab.setAttribute("tabindex", "0");
+      } else {
+        tab.removeAttribute("aria-current");
+        tab.setAttribute("aria-selected", "false");
+        tab.setAttribute("tabindex", "-1");
+      }
+    });
+  }
+
+  function updateSubnavFromScroll() {
+    if (Date.now() < subnavLockUntil) return;
+    const viewEl = $(`#view-${activeSubnavView}`);
+    const targets = activeSubnavTargets;
+    if (!viewEl || !targets.length) return;
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    let activeId = targets[0].id;
+    if (window.scrollY <= 4) {
+      activeId = targets[0].id;
+    } else if (maxScroll > 0 && window.scrollY >= maxScroll - 4) {
+      activeId = targets[targets.length - 1].id;
+    } else {
+      const { total } = getStickyHeaderHeight();
+      const probeY = total + 24;
+      let prevTop = -Infinity;
+      for (const el of targets) {
+        const top = el.getBoundingClientRect().top;
+        // Skip side-by-side peers sharing the same vertical band (e.g. 2-col grid) so scroll-spy stays monotonic.
+        if (top <= probeY && top > prevTop + 4) {
+          activeId = el.id;
+          prevTop = top;
+        }
+      }
+    }
+    const prevActive = viewEl.querySelector('.view-subnav .subnav-tab[aria-current="location"]');
+    if (prevActive && prevActive.dataset.subnavTarget === activeId) return;
+    setSubnavActive(viewEl, activeId);
+    const tablist = viewEl.querySelector(".view-subnav .subnav-tabs");
+    const nextTab = viewEl.querySelector(`.view-subnav .subnav-tab[data-subnav-target="${activeId}"]`);
+    if (tablist && nextTab) scrollTabIntoContainer(tablist, nextTab);
+  }
+
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (subnavScrollRaf) return;
+      subnavScrollRaf = requestAnimationFrame(() => {
+        subnavScrollRaf = 0;
+        updateSubnavFromScroll();
+      });
+    },
+    { passive: true }
+  );
+
+  function activateSubnavForView(viewId, preferredTargetId = "") {
+    activeSubnavView = viewId;
+    if (subnavObserver) {
+      subnavObserver.disconnect();
+      subnavObserver = null;
+    }
+    const viewEl = $(`#view-${viewId}`);
+    if (!viewEl) {
+      activeSubnavTargets = [];
+      return;
+    }
+    const tabs = [...viewEl.querySelectorAll(".view-subnav .subnav-tab[data-subnav-target]")];
+    if (!tabs.length) {
+      activeSubnavTargets = [];
+      return;
+    }
+    syncStickyMetrics();
+    const initialId =
+      preferredTargetId && tabs.some((t) => t.dataset.subnavTarget === preferredTargetId)
+        ? preferredTargetId
+        : tabs[0].dataset.subnavTarget;
+    setSubnavActive(viewEl, initialId);
+    if (preferredTargetId) {
+      subnavLockUntil = Date.now() + 850;
+    }
+
+    const targets = tabs
+      .map((t) => document.getElementById(t.dataset.subnavTarget))
+      .filter(Boolean);
+    activeSubnavTargets = targets;
+    if (!targets.length || typeof IntersectionObserver !== "function") return;
+
+    subnavObserver = new IntersectionObserver(
+      () => {
+        updateSubnavFromScroll();
+      },
+      {
+        rootMargin: "-100px 0px -60% 0px",
+        threshold: [0, 0.1],
+      }
+    );
+    targets.forEach((el) => subnavObserver.observe(el));
+  }
+
+  $$(".view").forEach((viewEl) => {
+    const tablist = viewEl.querySelector(".view-subnav .subnav-tabs");
+    if (!tablist) return;
+    const tabs = [...tablist.querySelectorAll(".subnav-tab[data-subnav-target]")];
+    tabs.forEach((tab, idx) => {
+      tab.addEventListener("click", () => {
+        const targetId = tab.dataset.subnavTarget;
+        const targetEl = targetId ? document.getElementById(targetId) : null;
+        if (!targetEl) return;
+        setSubnavActive(viewEl, targetId);
+        scrollToSection(targetEl, { behavior: "smooth" });
+        scrollTabIntoContainer(tablist, tab);
+      });
+      tab.addEventListener("keydown", (ev) => {
+        let nextIdx = null;
+        if (ev.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+        else if (ev.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+        else if (ev.key === "Home") nextIdx = 0;
+        else if (ev.key === "End") nextIdx = tabs.length - 1;
+        if (nextIdx === null) return;
+        ev.preventDefault();
+        tabs[nextIdx].focus({ preventScroll: true });
+        tabs[nextIdx].click();
+      });
+    });
+  });
+
+  // =========================================================================
+  // FEATURE B: ENCRYPTED MESSAGE CONTENT ACCESS GUIDE (#sec-bus-decrypt)
+  // =========================================================================
+  const decryptState = {
+    mode: "sealed",
+    team: "service-team-a1",
+    pathId: "dashboard",
+    folder: "new",
+    envId: "",
+    query: "",
+  };
+  let decToastTimer = null;
+
+  function renderDecryptEnvelope() {
+    const sample = DECRYPT_ENVELOPE_SAMPLES[decryptState.mode] || DECRYPT_ENVELOPE_SAMPLES.sealed;
+    const lbl = $("#dec-env-label");
+    const meta = $("#dec-env-meta");
+    const pre = $("#dec-env-preview");
+    const note = $("#dec-env-note");
+    if (lbl) lbl.textContent = sample.label;
+    if (meta) meta.textContent = sample.meta;
+    if (pre) pre.textContent = sample.json;
+    if (note) note.textContent = sample.note;
+    $$("[data-dec-mode]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.decMode === decryptState.mode));
+    });
+  }
+
+  function renderDecryptCommandBuilder() {
+    const res = buildDecryptCommand({
+      team: decryptState.team,
+      pathId: decryptState.pathId,
+      folder: decryptState.folder,
+      envId: decryptState.envId,
+    });
+    const pill = $("#dec-safety-pill");
+    if (pill) {
+      pill.className = `dec-safety-pill ${res.safetyCls}`;
+      pill.textContent = res.safetyText;
+    }
+    const out = $("#dec-cmd-out");
+    if (out) out.textContent = res.cmd;
+  }
+
+  function renderDecryptTroubleshooting() {
+    const tbody = $("#dec-trouble-body");
+    const countEl = $("#dec-trouble-count");
+    if (!tbody) return;
+    const q = decryptState.query.trim().toLowerCase();
+    const matches = DECRYPT_TROUBLESHOOTING_ROWS.filter((row) => {
+      if (!q) return true;
+      return (
+        row.symptom.toLowerCase().includes(q) ||
+        row.cause.toLowerCase().includes(q) ||
+        row.resolution.toLowerCase().includes(q)
+      );
+    });
+    tbody.replaceChildren();
+    if (!matches.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 3;
+      td.textContent = "No troubleshooting entries match the current filter.";
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+    } else {
+      matches.forEach((row) => {
+        const tr = document.createElement("tr");
+        const tdSym = document.createElement("td");
+        const strong = document.createElement("strong");
+        strong.textContent = row.symptom;
+        tdSym.appendChild(strong);
+        const tdCause = document.createElement("td");
+        tdCause.textContent = row.cause;
+        const tdRes = document.createElement("td");
+        tdRes.textContent = row.resolution;
+        tr.append(tdSym, tdCause, tdRes);
+        tbody.appendChild(tr);
+      });
+    }
+    if (countEl) {
+      countEl.textContent = `Showing ${matches.length} of ${DECRYPT_TROUBLESHOOTING_ROWS.length} symptoms`;
+    }
+  }
+
+  function renderDecryptGuide() {
+    renderDecryptEnvelope();
+    renderDecryptCommandBuilder();
+    renderDecryptTroubleshooting();
+  }
+
+  $$("[data-dec-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      decryptState.mode = btn.dataset.decMode === "decrypted" ? "decrypted" : "sealed";
+      renderDecryptEnvelope();
+    });
+  });
+  $("#dec-team")?.addEventListener("change", (ev) => {
+    decryptState.team = ev.target.value;
+    renderDecryptCommandBuilder();
+  });
+  $("#dec-path")?.addEventListener("change", (ev) => {
+    decryptState.pathId = ev.target.value;
+    renderDecryptCommandBuilder();
+  });
+  $("#dec-folder")?.addEventListener("change", (ev) => {
+    decryptState.folder = ev.target.value;
+    renderDecryptCommandBuilder();
+  });
+  $("#dec-env-id")?.addEventListener("input", (ev) => {
+    decryptState.envId = ev.target.value;
+    renderDecryptCommandBuilder();
+  });
+  $("#dec-trouble-q")?.addEventListener("input", (ev) => {
+    decryptState.query = ev.target.value;
+    renderDecryptTroubleshooting();
+  });
+  $("#dec-copy-btn")?.addEventListener("click", async () => {
+    const out = $("#dec-cmd-out");
+    const toast = $("#dec-copy-toast");
+    const cmdText = out ? out.textContent : "";
+    if (!cmdText) return;
+    try {
+      await navigator.clipboard.writeText(cmdText);
+      if (toast) toast.textContent = "Copied to clipboard";
+    } catch {
+      if (toast) toast.textContent = "Copy ready (clipboard unavailable)";
+    }
+    if (decToastTimer) clearTimeout(decToastTimer);
+    decToastTimer = setTimeout(() => {
+      if (toast) toast.textContent = "";
+    }, 1800);
+  });
+
   // Boot & Hash Deep-Link Hydration
   initTopology("software");
   renderStartView();
@@ -2275,6 +2606,8 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
   redrawBusExplorer();
   redrawHierarchyExplorer();
   redrawOvHierarchyExplorer();
+  renderDecryptGuide();
+  activateSubnavForView("overview");
   syncGateSummary();
   runGateCheck("read-audit");
 
@@ -2298,18 +2631,30 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
       if (h.parts[1] === "hierarchy") {
         hierState.graphMode = h.parts[2] === "scaling" ? "scaling" : "concept";
         showView("bus", false);
+        activateSubnavForView("bus", "sec-bus-hierarchy");
         const sec = $("#sec-bus-hierarchy");
         if (sec) {
-          sec.scrollIntoView({ behavior: "smooth", block: "start" });
+          scrollToSection(sec);
           sec.querySelector("h3")?.focus({ preventScroll: true });
         }
         return;
       }
       if (h.parts[1] === "workflows") {
         showView("bus", false);
+        activateSubnavForView("bus", "sec-bus-workflows");
         const sec = $("#sec-bus-workflows");
         if (sec) {
-          sec.scrollIntoView({ behavior: "smooth", block: "start" });
+          scrollToSection(sec);
+          sec.querySelector("h3")?.focus({ preventScroll: true });
+        }
+        return;
+      }
+      if (h.parts[1] === "decrypt") {
+        showView("bus", false);
+        activateSubnavForView("bus", "sec-bus-decrypt");
+        const sec = $("#sec-bus-decrypt");
+        if (sec) {
+          scrollToSection(sec);
           sec.querySelector("h3")?.focus({ preventScroll: true });
         }
         return;

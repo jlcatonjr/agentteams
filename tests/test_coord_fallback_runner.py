@@ -457,18 +457,36 @@ def test_stopping_the_supervisor_stops_the_worker_and_gives_the_message_back(
         assert _wait_for(lambda: _gone(worker_pid))
 
 
-def test_a_worker_and_its_children_are_stopped_at_the_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]) -> None:
+def test_a_worker_and_its_children_are_stopped_at_the_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(fr, "WORKER_TIMEOUT_SECONDS", 1.5)
     monkeypatch.setattr(fr, "_TERMINATE_GRACE_SECONDS", 0.5)
     r_fd, w_fd = os.pipe()
+    pid_r_fd, pid_w_fd = os.pipe()
     real_popen = fr.subprocess.Popen
     w_closed = False
+    pid_chunks: list[bytes] = []
 
     def popen_and_close_pipe(*args: Any, **kwargs: Any) -> Any:
         nonlocal w_closed
-        proc = real_popen(*args, **kwargs)
+        proc = real_popen(*args, **{**kwargs, "stderr": pid_w_fd})
         os.close(w_fd)
+        os.close(pid_w_fd)
         w_closed = True
+        # Wait until the sandboxed shell and its background child have started and printed both PIDs
+        # before _wait(proc) starts the 1.5s timeout clock (avoids sandbox-exec startup races on CI).
+        deadline = time.monotonic() + 15.0
+        while time.monotonic() < deadline:
+            text = b"".join(pid_chunks).decode("utf-8", errors="replace")
+            complete_lines = text.split("\n")[:-1]
+            if len([ln.strip() for ln in complete_lines if ln.strip().isdigit()]) >= 2:
+                break
+            remaining = max(0.0, deadline - time.monotonic())
+            if not select.select([pid_r_fd], [], [], remaining)[0]:
+                break
+            chunk = os.read(pid_r_fd, 4096)
+            if not chunk:
+                break
+            pid_chunks.append(chunk)
         return proc
 
     monkeypatch.setattr(fr.subprocess, "Popen", popen_and_close_pipe)
@@ -476,7 +494,7 @@ def test_a_worker_and_its_children_are_stopped_at_the_timeout(tmp_path: Path, mo
         script = "trap '' TERM; sleep 60 & echo $! >&2; echo $$ >&2; wait; sleep 60"
         answer, failure = fr._run_worker(["/bin/sh", "-c", script], str(tmp_path), {}, locks=(w_fd,))
         assert answer == "" and "ran longer than" in failure
-        err = capfd.readouterr().err
+        err = b"".join(pid_chunks).decode("utf-8", errors="replace")
         pids = [int(tok) for tok in err.split() if tok.isdigit()]
         assert len(pids) >= 2
         assert r_fd in select.select([r_fd], [], [], 10.0)[0]
@@ -487,7 +505,9 @@ def test_a_worker_and_its_children_are_stopped_at_the_timeout(tmp_path: Path, mo
     finally:
         if not w_closed:
             os.close(w_fd)
+            os.close(pid_w_fd)
         os.close(r_fd)
+        os.close(pid_r_fd)
 
 
 def test_a_retry_with_no_uses_left_tells_the_manager(daemon: SimpleNamespace) -> None:

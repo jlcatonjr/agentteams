@@ -494,3 +494,134 @@ def test_public_synthetic_allowlist_and_generic_exposure_guard() -> None:
                 f"non-allowlisted team slug {slug!r} found in {name}; "
                 f"must be one of {sorted(allowed_synthetic_slugs)}"
             )
+
+
+def test_explorer_subnav_tabs_and_bus_decrypt_guide() -> None:
+    """Feature A (.view-subnav across all 10 views) & Feature B (#sec-bus-decrypt in view-bus)."""
+    html = (LANDING_DIR / "index.html").read_text(encoding="utf-8")
+    runtime = (LANDING_DIR / "runtime.mjs").read_text(encoding="utf-8")
+    controller = (LANDING_DIR / "controller.mjs").read_text(encoding="utf-8")
+
+    expected_views = {
+        "view-overview": [
+            "sec-overview-proof",
+            "sec-overview-properties",
+            "sec-overview-audience",
+            "sec-overview-hierarchy",
+            "sec-overview-suite",
+        ],
+        "view-start": ["sec-start-pdf", "sec-start-install", "sec-start-onboard"],
+        "view-topology": ["sec-topology-lab", "sec-topology-table"],
+        "view-wasm": ["sec-wasm-arch", "sec-wasm-controls", "sec-wasm-table"],
+        "view-labs": ["sec-labs-selector", "sec-labs-stage"],
+        "view-ci": ["sec-ci-local", "sec-ci-dashboard", "sec-ci-table"],
+        "view-bus": ["sec-bus-arch", "sec-bus-hierarchy", "sec-bus-workflows", "sec-bus-decrypt"],
+        "view-governance": ["sec-gov-gate", "sec-gov-ledger"],
+        "view-api": ["sec-api-search", "sec-api-results"],
+        "view-docs": ["sec-docs-book", "sec-docs-guides", "sec-docs-ecosystem"],
+    }
+
+    # Split out each top-level <section id="view-..." class="view"> block cleanly.
+    view_starts = list(re.finditer(r'<section id="(view-[a-z]+)" class="view"[^>]*>', html))
+    assert [m.group(1) for m in view_starts] == list(expected_views.keys())
+    for idx, match in enumerate(view_starts):
+        vid = match.group(1)
+        start = match.start()
+        end = view_starts[idx + 1].start() if idx + 1 < len(view_starts) else html.index("</main>")
+        block = html[start:end]
+        assert 'class="view-subnav"' in block, f"{vid} missing .view-subnav"
+        assert 'class="subnav-tabs" role="tablist"' in block, f"{vid} missing .subnav-tabs role=tablist"
+        assert 'aria-current="location"' in block, f"{vid} missing initial aria-current=location"
+        targets = re.findall(r'data-subnav-target="(sec-[a-z0-9-]+)"', block)
+        assert targets == expected_views[vid], f"{vid} subnav targets mismatch: {targets} != {expected_views[vid]}"
+        for tid in targets:
+            assert f'id="{tid}"' in block, f"{vid} subnav target #{tid} missing inside {vid}"
+
+    # CSS sticky & scroll-margin-top + flush header mesh + controller scroll-spy & keyboard nav
+    assert ".view-subnav {" in html
+    assert "position: sticky;" in html
+    assert "top: calc(var(--topbar-h) - 1px);" in html
+    assert "overflow-x: clip;" in html
+    assert "scroll-padding-top: 0;" in html
+    assert "scroll-margin-top: calc(var(--topbar-h) + var(--subnav-h) + 12px);" in html
+    assert "Math.floor(topbar.getBoundingClientRect().height)" in controller
+    assert "scrollToSection(" in controller
+    assert "scrollTabIntoContainer(" in controller
+    assert "updateSubnavFromScroll(" in controller
+    assert "subnavLockUntil" in controller
+    assert "tab.scrollIntoView(" not in controller, "tab.scrollIntoView cancels window smooth scroll on sticky subnav"
+    for sym in (
+        "IntersectionObserver",
+        "activateSubnavForView",
+        "ArrowLeft",
+        "ArrowRight",
+        'aria-current", "location"',
+        "#/bus/decrypt",
+    ):
+        assert sym in controller, f"missing Feature A/B controller symbol {sym!r}"
+
+    # Feature B: #sec-bus-decrypt positioned after #sec-bus-workflows and before .ceiling-banner/.action-group-docs
+    bus_start = html.index('<section id="view-bus" class="view"')
+    bus_end = html.index('<section id="view-governance" class="view"')
+    bus_block = html[bus_start:bus_end]
+    pos_wf = bus_block.index('id="sec-bus-workflows"')
+    pos_dec = bus_block.index('id="sec-bus-decrypt"')
+    pos_ceil = bus_block.index('class="ceiling-banner"')
+    pos_docs = bus_block.index('class="action-group-docs"')
+    assert pos_wf < pos_dec < pos_ceil < pos_docs, (
+        "#sec-bus-decrypt must sit immediately after #sec-bus-workflows and before .ceiling-banner/.action-group-docs"
+    )
+
+    for marker in (
+        'id="dec-mode-sealed"',
+        'id="dec-mode-open"',
+        'id="dec-env-preview"',
+        'id="dec-team"',
+        'id="dec-path"',
+        'id="dec-folder"',
+        'id="dec-env-id"',
+        'id="dec-safety-pill"',
+        'id="dec-copy-btn"',
+        'id="dec-copy-toast"',
+        'id="dec-cmd-out"',
+        'id="dec-trouble-q"',
+        'id="dec-trouble-body"',
+    ):
+        assert marker in bus_block, f"missing Feature B marker {marker!r} in view-bus"
+
+    # DOM security (XSS): renderDecryptTroubleshooting must use createElement + textContent and NEVER innerHTML.
+    trouble_fn_start = controller.index("function renderDecryptTroubleshooting()")
+    trouble_fn_end = controller.index("function renderDecryptGuide()")
+    trouble_fn = controller[trouble_fn_start:trouble_fn_end]
+    assert "document.createElement" in trouble_fn
+    assert ".textContent" in trouble_fn
+    assert "innerHTML" not in trouble_fn, "renderDecryptTroubleshooting must NEVER use innerHTML"
+
+    # Zero external <script>, <link>, or <img> requests and zero /Users/<name> paths across landing assets.
+    ext_asset_re = re.compile(r'<(?:script|link|img)\b[^>]+(?:src|href)=["\']https?://', re.I)
+    user_path_re = re.compile(r"/Users/[A-Za-z0-9_-]+")
+    for name, text in (("index.html", html), ("controller.mjs", controller), ("runtime.mjs", runtime)):
+        assert ext_asset_re.search(text) is None, f"external script/link/img URL found in {name}"
+        assert user_path_re.search(text) is None, f"/Users/<name> path found in {name}"
+
+    # Optional Node ESM functional check for buildDecryptCommand() when node is available.
+    node_bin = shutil.which("node")
+    if node_bin:
+        mjs_url = (LANDING_DIR / "runtime.mjs").resolve().as_uri()
+        node_script = (
+            f'import {{ buildDecryptCommand, DECRYPT_TROUBLESHOOTING_ROWS, DECRYPT_ENVELOPE_SAMPLES }} from "{mjs_url}";\n'
+            'const r1 = buildDecryptCommand({ team: "service-team-a1", pathId: "dashboard" });\n'
+            'const r2 = buildDecryptCommand({ team: "service-team-a1", pathId: "peek", folder: "cur", envId: "20261224T120000Z-abc; rm -rf /" });\n'
+            'const r3 = buildDecryptCommand({ team: "service-team-a1", pathId: "claim" });\n'
+            'const r4 = buildDecryptCommand({ team: "service-team-a1", pathId: "pointer" });\n'
+            'console.log(JSON.stringify({ r1, r2, r3, r4, rows: DECRYPT_TROUBLESHOOTING_ROWS.length, sealed: !!DECRYPT_ENVELOPE_SAMPLES.sealed.json, dec: !!DECRYPT_ENVELOPE_SAMPLES.decrypted.json }));\n'
+        )
+        res = subprocess.run([node_bin, "--input-type=module", "-e", node_script], capture_output=True, text=True, check=False)
+        assert res.returncode == 0, f"Node ESM decrypt check failed:\n{res.stderr}"
+        parsed = json.loads(res.stdout)
+        assert parsed["rows"] == 5
+        assert parsed["sealed"] and parsed["dec"]
+        assert parsed["r1"]["safetyCls"] == "ok" and "--decrypt-workflows" in parsed["r1"]["cmd"]
+        assert parsed["r2"]["safetyCls"] == "ok" and "rm -rf" not in parsed["r2"]["cmd"] and "20261224T120000Z-abcrm-rf.json" in parsed["r2"]["cmd"] and "decrypt_claimed_if_needed" in parsed["r2"]["cmd"]
+        assert parsed["r3"]["safetyCls"] == "warn" and "MUTATES QUEUE" in parsed["r3"]["safetyText"]
+        assert parsed["r4"]["safetyCls"] == "ok" and "coord_read_pointer" in parsed["r4"]["cmd"]
