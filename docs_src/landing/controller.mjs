@@ -163,7 +163,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
       e.preventDefault();
       const target = el.dataset.scrollTo ? $(el.dataset.scrollTo) : null;
       if (!target) return;
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
+      scrollToSection(target);
       target.querySelector("h2, h3")?.focus({ preventScroll: true });
     })
   );
@@ -2276,13 +2276,19 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
   // =========================================================================
   let subnavObserver = null;
   let activeSubnavView = "overview";
+  let subnavLockUntil = 0;
 
-  function syncStickyMetrics() {
+  function getStickyHeaderHeight() {
     const topbar = $(".topbar");
     const topbarH = topbar ? Math.floor(topbar.getBoundingClientRect().height) : 48;
-    root.style.setProperty("--topbar-h", `${topbarH}px`);
     const activeSubnav = $(`#view-${activeSubnavView} .view-subnav`);
     const subnavH = activeSubnav ? Math.ceil(activeSubnav.getBoundingClientRect().height) : 44;
+    return { topbarH, subnavH, total: Math.max(0, topbarH - 1) + subnavH };
+  }
+
+  function syncStickyMetrics() {
+    const { topbarH, subnavH } = getStickyHeaderHeight();
+    root.style.setProperty("--topbar-h", `${topbarH}px`);
     root.style.setProperty("--subnav-h", `${subnavH}px`);
   }
   syncStickyMetrics();
@@ -2290,6 +2296,36 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
   if (typeof ResizeObserver === "function") {
     const topbarEl = $(".topbar");
     if (topbarEl) new ResizeObserver(syncStickyMetrics).observe(topbarEl);
+  }
+
+  function scrollTabIntoContainer(tablist, tab) {
+    if (!tablist || !tab) return;
+    const listRect = tablist.getBoundingClientRect();
+    const tabRect = tab.getBoundingClientRect();
+    if (tabRect.left < listRect.left + 8) {
+      tablist.scrollTo({
+        left: Math.max(0, tablist.scrollLeft + (tabRect.left - listRect.left) - 12),
+        behavior: "smooth",
+      });
+    } else if (tabRect.right > listRect.right - 8) {
+      tablist.scrollTo({
+        left: tablist.scrollLeft + (tabRect.right - listRect.right) + 12,
+        behavior: "smooth",
+      });
+    }
+  }
+
+  function scrollToSection(targetEl, { behavior = "smooth" } = {}) {
+    if (!targetEl) return;
+    if (targetEl.tagName === "DETAILS") targetEl.open = true;
+    syncStickyMetrics();
+    const { total } = getStickyHeaderHeight();
+    const targetY = Math.max(
+      0,
+      Math.round(window.scrollY + targetEl.getBoundingClientRect().top - total - 12)
+    );
+    subnavLockUntil = Date.now() + 850;
+    window.scrollTo({ top: targetY, behavior });
   }
 
   function setSubnavActive(viewEl, targetId) {
@@ -2325,6 +2361,9 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
         ? preferredTargetId
         : tabs[0].dataset.subnavTarget;
     setSubnavActive(viewEl, initialId);
+    if (preferredTargetId) {
+      subnavLockUntil = Date.now() + 850;
+    }
 
     if (typeof IntersectionObserver !== "function") return;
     const targets = tabs
@@ -2334,6 +2373,12 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
 
     subnavObserver = new IntersectionObserver(
       (entries) => {
+        if (Date.now() < subnavLockUntil) return;
+        const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+        if (maxScroll > 0 && window.scrollY >= maxScroll - 4) {
+          setSubnavActive(viewEl, targets[targets.length - 1].id);
+          return;
+        }
         const visible = entries
           .filter((entry) => entry.isIntersecting)
           .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
@@ -2342,7 +2387,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
         }
       },
       {
-        rootMargin: "-110px 0px -65% 0px",
+        rootMargin: "-110px 0px -60% 0px",
         threshold: [0, 0.1],
       }
     );
@@ -2358,10 +2403,9 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
         const targetId = tab.dataset.subnavTarget;
         const targetEl = targetId ? document.getElementById(targetId) : null;
         if (!targetEl) return;
-        if (targetEl.tagName === "DETAILS") targetEl.open = true;
         setSubnavActive(viewEl, targetId);
-        targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
-        tab.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
+        scrollToSection(targetEl, { behavior: "smooth" });
+        scrollTabIntoContainer(tablist, tab);
       });
       tab.addEventListener("keydown", (ev) => {
         let nextIdx = null;
@@ -2371,7 +2415,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
         else if (ev.key === "End") nextIdx = tabs.length - 1;
         if (nextIdx === null) return;
         ev.preventDefault();
-        tabs[nextIdx].focus();
+        tabs[nextIdx].focus({ preventScroll: true });
         tabs[nextIdx].click();
       });
     });
@@ -2549,7 +2593,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
         activateSubnavForView("bus", "sec-bus-hierarchy");
         const sec = $("#sec-bus-hierarchy");
         if (sec) {
-          sec.scrollIntoView({ behavior: "smooth", block: "start" });
+          scrollToSection(sec);
           sec.querySelector("h3")?.focus({ preventScroll: true });
         }
         return;
@@ -2559,7 +2603,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
         activateSubnavForView("bus", "sec-bus-workflows");
         const sec = $("#sec-bus-workflows");
         if (sec) {
-          sec.scrollIntoView({ behavior: "smooth", block: "start" });
+          scrollToSection(sec);
           sec.querySelector("h3")?.focus({ preventScroll: true });
         }
         return;
@@ -2569,7 +2613,7 @@ export function mountLanding({ defaultTheme = "dark" } = {}) {
         activateSubnavForView("bus", "sec-bus-decrypt");
         const sec = $("#sec-bus-decrypt");
         if (sec) {
-          sec.scrollIntoView({ behavior: "smooth", block: "start" });
+          scrollToSection(sec);
           sec.querySelector("h3")?.focus({ preventScroll: true });
         }
         return;

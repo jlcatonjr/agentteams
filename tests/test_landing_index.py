@@ -542,8 +542,13 @@ def test_explorer_subnav_tabs_and_bus_decrypt_guide() -> None:
     assert "position: sticky;" in html
     assert "top: calc(var(--topbar-h) - 1px);" in html
     assert "overflow-x: clip;" in html
+    assert "scroll-padding-top: 0;" in html
     assert "scroll-margin-top: calc(var(--topbar-h) + var(--subnav-h) + 12px);" in html
     assert "Math.floor(topbar.getBoundingClientRect().height)" in controller
+    assert "scrollToSection(" in controller
+    assert "scrollTabIntoContainer(" in controller
+    assert "subnavLockUntil" in controller
+    assert "tab.scrollIntoView(" not in controller, "tab.scrollIntoView cancels window smooth scroll on sticky subnav"
     for sym in (
         "IntersectionObserver",
         "activateSubnavForView",
