@@ -1246,7 +1246,7 @@ export const AUDIENCES = {
     summary:
       "Describe your project once in brief.json and emit a full 4-tier agent team for Claude Code, VS Code Copilot, Goose, or Codex — with section fencing so future upgrades never overwrite your custom notes.",
     snippet: `# Install pinned release tag (Python 3.11+)
-pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.10"
+pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.11"
 
 # Generate a team from brief.json
 agentteams --description brief.json --project . --framework claude
@@ -2563,7 +2563,7 @@ export const START_DOWNLOAD_GROUPS = [
   {
     group: "Core Runtime & Git Tools",
     items: [
-      { name: "Python 3.11+", url: "https://www.python.org/downloads/", note: "Required runtime for agentteams v1.7.10" },
+      { name: "Python 3.11+", url: "https://www.python.org/downloads/", note: "Required runtime for agentteams v1.7.11" },
       { name: "Git 2.28+", url: "https://git-scm.com/downloads", note: "Required for worktrees, hooks & local CI" },
       { name: "GitHub Account Signup", url: "https://github.com/signup", note: "Free account for PRs, CI & releases" },
       { name: "GitHub CLI (gh)", url: "https://cli.github.com/", note: "PR checks, status & merge verification" },
@@ -2586,7 +2586,7 @@ export function renderStartSetupPlan(ideId, providerId) {
   const ide = START_IDES[ideId] || START_IDES.vscode;
   const prov = START_PROVIDERS[providerId] || START_PROVIDERS.claude;
   const cmds = [
-    'pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.10"',
+    'pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.11"',
     `agentteams --onboard --project ~/projects/my-app --framework ${prov.framework}`,
   ];
   if (ide.id === "positron" || ide.id === "android-studio") {

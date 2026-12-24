@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.11] - 2026-12-24
+
 ### Added (Obsidian Signal Explorer Sub-Navigation Tabs & `#sec-bus-decrypt` Guide)
 
 - **Sticky per-section sub-navigation tabs across all 10 Explorer views (`docs_src/landing/index.html`, `docs_src/landing/controller.mjs`, `tests/test_landing_index.py`):**
