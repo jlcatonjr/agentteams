@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.10] - 2026-12-23
+
 ### Added (Sandboxed `secure-auto` Write Policy, Deterministic `@security` Gate & Frozen Team Spec — Track M2)
 
 - **Sandboxed `secure-auto` policy (`agentteams/write_policy.py`, `agentteams/schemas/project-description.schema.json`, `agentteams/schemas/team-manifest.schema.json`, `agentteams/audit.py`, `agentteams/audit_agent_contract.py`, `agentteams/cli/render_pipeline.py`, `agentteams/feature_catalog.py`):**
