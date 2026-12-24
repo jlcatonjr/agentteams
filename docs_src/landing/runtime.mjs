@@ -2599,3 +2599,159 @@ export function renderStartSetupPlan(ideId, providerId) {
     cliBlock: cmds.join("\n"),
   };
 }
+
+// =========================================================================
+// FEATURE B: ENCRYPTED MESSAGE CONTENT ACCESS GUIDE (#sec-bus-decrypt)
+// =========================================================================
+const DECRYPT_ALLOWED_TEAMS = new Set([
+  "service-team-a1",
+  "service-team-a2",
+  "domain-alpha-manager",
+  "root-fleet-manager",
+  "analytics-team-b1",
+  "agentteams",
+]);
+
+export const DECRYPT_ENVELOPE_SAMPLES = {
+  sealed: {
+    label: "SEALED ENVELOPE ON DISK // CLEARTEXT ROUTING + CIPHERTEXT PAYLOAD",
+    meta: "enc_version: 2 · ML-KEM-1024 + AES-256-GCM + ML-DSA-87",
+    note: "On disk under ~/.agentteams/bus/service-team-a1/new/, only routing metadata is cleartext. Subject, body, and pointer fields stay sealed inside ciphertext until the recipient opens them in memory.",
+    json: JSON.stringify(
+      {
+        id: "20261224T120000Z-a1b2c3d4e5f6",
+        ts: "2026-12-24T12:00:00Z",
+        from: "root-fleet-manager",
+        from_agent: "orchestrator",
+        to: "service-team-a1",
+        to_agent: "orchestrator",
+        handoff_id: "2026-W52-alpha-schema-rollout",
+        message_type: "proposal",
+        priority: "normal",
+        status: "open",
+        subject: "[encrypted]",
+        enc_version: 2,
+        kem: "ML-KEM-1024",
+        aead: "AES-256-GCM",
+        sig_alg: "ML-DSA-87",
+        ciphertext: "base64url:<authenticated-ciphertext-bundle-omitted>",
+        signature: "base64url:<ml-dsa-87-detached-signature>",
+      },
+      null,
+      2
+    ),
+  },
+  decrypted: {
+    label: "DECRYPTED IN MEMORY // RECIPIENT PRIVATE KEY + VERIFIED ML-DSA-87",
+    meta: "signature_verified: true · content_authority: tier-6-inert (C-4)",
+    note: "Decryption happens strictly in memory with service-team-a1's local recipient key. The on-disk JSON remains sealed, and decrypted fields stay Tier-6 inert data under Constitutional Rule C-4.",
+    json: JSON.stringify(
+      {
+        id: "20261224T120000Z-a1b2c3d4e5f6",
+        from: "root-fleet-manager",
+        to: "service-team-a1",
+        handoff_id: "2026-W52-alpha-schema-rollout",
+        subject: "Schema v2 rollout checklist for service-team-a1",
+        body: "Review the handoff pointer and report branch + commit SHA once local CI is green.",
+        artifact_path: "~/projects/root-fleet-manager/references/cross-orchestrator-requests/2026-W52-alpha-schema-rollout.md",
+        artifact_sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        signature_verified: true,
+        content_authority: "tier-6-inert (C-4)",
+      },
+      null,
+      2
+    ),
+  },
+};
+
+export const DECRYPT_TROUBLESHOOTING_ROWS = [
+  {
+    symptom: 'Dashboard shows subject: "[encrypted]"',
+    cause: "Default metadata-only mode keeps workflow subjects sealed so the loopback UI never touches private keys unless explicitly opted in.",
+    resolution: "Restart with python3 -m agentteams.coord_dashboard --decrypt-workflows (loopback 127.0.0.1 in-memory decryption; zero plaintext written to disk).",
+  },
+  {
+    symptom: "MCP coord_inbox / coord_claim refuses another team's queue",
+    cause: "The MCP server is pinned to the active workspace's own team slug to prevent cross-repo queue hijacking (Rule S-2 / C-3).",
+    resolution: "Run from the recipient repository's session, or use Path 2 non-destructive Python peek on the operator host if you hold that team's local key.",
+  },
+  {
+    symptom: "FileNotFoundError when peeking an envelope in new/",
+    cause: "A running coord_daemon or active agent atomically claimed the envelope (rename new/ -> cur/) or acked it into done/.",
+    resolution: "Switch the Maildir folder selector to cur/ or done/ and inspect by Envelope ID without re-claiming.",
+  },
+  {
+    symptom: "Decrypted body only lists artifact_path + artifact_sha256",
+    cause: "Rule S-2 forbids copying full specs across repositories over the bus; large specifications travel as ~/-relative SHA-256 pointers.",
+    resolution: "Read the artifact via coord_read_pointer (O_NOFOLLOW + SHA-256 integrity check + Tier-6 inert framing).",
+  },
+  {
+    symptom: "Missing recipient key or ML-DSA-87 signature verification failure",
+    cause: "The local keyring lacks the recipient's private decryption key or the sender's pinned ML-DSA-87 public key does not match the envelope signature.",
+    resolution: "Fail closed: never bypass signature verification. Run agentteams --doctor and verify ~/.agentteams/keys/ provisioning with the operator.",
+  },
+];
+
+export function buildDecryptCommand({
+  team = "service-team-a1",
+  pathId = "dashboard",
+  folder = "new",
+  envId = "",
+} = {}) {
+  const safeTeam = DECRYPT_ALLOWED_TEAMS.has(team) ? team : "service-team-a1";
+  const safeFolder = folder === "cur" || folder === "done" ? folder : "new";
+  const cleanId = String(envId || "").replace(/[^A-Za-z0-9._-]/g, "");
+  const fileToken = cleanId ? `${cleanId}.json` : "<envelope-id>.json";
+
+  if (pathId === "claim") {
+    return {
+      safetyCls: "warn",
+      safetyText: "MUTATES QUEUE · ACQUIRES LEASE (new/ -> cur/)",
+      cmd: [
+        `# Atomically claims the next eligible envelope in ${safeTeam}/new/ into cur/:`,
+        `python3 -m agentteams.coord claim --bus-dir ~/.agentteams/bus --team ${safeTeam} --encryption-mode optional`,
+        "",
+        "# After processing, acknowledge into done/ (replace <msg-id> with claimed id):",
+        `python3 -m agentteams.coord ack --bus-dir ~/.agentteams/bus --team ${safeTeam} --msg-id ${cleanId || "<msg-id>"} --outcome closed`,
+      ].join("\n"),
+    };
+  }
+
+  if (pathId === "peek") {
+    return {
+      safetyCls: "ok",
+      safetyText: "NON-DESTRUCTIVE · READ-ONLY IN-MEMORY",
+      cmd: [
+        `# Read-only in-memory peek (never moves new/ -> cur/ or steals leases):`,
+        `python3 -c 'import json, pathlib; from agentteams._coord_crypto import decrypt_claimed_if_needed; \\`,
+        `p = pathlib.Path("~/.agentteams/bus/${safeTeam}/${safeFolder}/${fileToken}").expanduser(); \\`,
+        `env = json.loads(p.read_text(encoding="utf-8")); \\`,
+        `print(json.dumps(decrypt_claimed_if_needed(env, team="${safeTeam}", mode="optional"), indent=2))'`,
+      ].join("\n"),
+    };
+  }
+
+  if (pathId === "pointer") {
+    return {
+      safetyCls: "ok",
+      safetyText: "NON-DESTRUCTIVE · READ-ONLY IN-MEMORY",
+      cmd: [
+        `# C-4 hardened pointer read (O_NOFOLLOW + SHA-256 verification + Tier-6 framing):`,
+        `# Call MCP tool coord_read_pointer with the ~/ artifact_path & artifact_sha256 from ${safeTeam}/${safeFolder}/${fileToken}:`,
+        `coord_read_pointer(`,
+        `  artifact_path="~/projects/root-fleet-manager/references/cross-orchestrator-requests/2026-W52-alpha-schema-rollout.md",`,
+        `  artifact_sha256="<64-hex-sha256-from-decrypted-envelope>"`,
+        `)`,
+      ].join("\n"),
+    };
+  }
+
+  return {
+    safetyCls: "ok",
+    safetyText: "NON-DESTRUCTIVE · READ-ONLY IN-MEMORY",
+    cmd: [
+      `# Loopback-only (127.0.0.1) dashboard with in-memory workflow decryption (zero plaintext on disk):`,
+      `python3 -m agentteams.coord_dashboard --bus-dir ~/.agentteams/bus --decrypt-workflows`,
+    ].join("\n"),
+  };
+}
