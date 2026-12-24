@@ -8,7 +8,7 @@ This page documents the prompt patterns that work best, what to expect at each s
 
 ## Fastest Path: Attach the 2-Page Startup Guide PDF
 
-Download the 2-page US Letter **[`agentteams v1.7.9` Project Startup Guide PDF](landing/guides/agentteams-startup-guide.pdf)** (or open the interactive <a href="../#/start">Getting Started tab</a>), drag-and-drop it into your coding agent's chat, and paste this 3-line starter message:
+Download the 2-page US Letter **[`agentteams v1.7.10` Project Startup Guide PDF](landing/guides/agentteams-startup-guide.pdf)** (or open the interactive <a href="../#/start">Getting Started tab</a>), drag-and-drop it into your coding agent's chat, and paste this 3-line starter message:
 
 ```text
 Please follow the attached agentteams Startup Guide PDF for my project.

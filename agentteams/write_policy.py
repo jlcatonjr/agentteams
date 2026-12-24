@@ -21,9 +21,123 @@ check cannot drift apart. Stdlib only; integrity-pinned, since it decides C-3 gr
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import re
 import sys
 from typing import Any
+
+#: Sandboxes whose guest confinement enforces write isolation without orchestrator proposal indirection (F1/F4).
+SECURE_SANDBOXES: frozenset[str] = frozenset({"wasm", "endojs"})
+
+#: Shared governance/auditor slugs strictly confined to READ_ONLY_TOKENS under write_policy == "secure-auto" (F9).
+GOVERNANCE_READ_ONLY_SLUGS: frozenset[str] = frozenset({
+    "security", "quality-auditor", "adversarial", "conflict-auditor",
+    "code-hygiene", "post-production-auditor", "repo-liaison", "ux-auditor",
+})
+
+_VALID_AUTO_SECURITY_GATES: frozenset[str] = frozenset({"llm", "deterministic-pola"})
+_VALID_AUDIT_CADENCES: frozenset[str] = frozenset({"per-step", "sub-plan"})
+_VALID_REVISION_TRIGGERS: frozenset[str] = frozenset({"any-objection", "halt-or-consensus"})
+_VALID_SANDBOXES: frozenset[str] = frozenset({"none"}) | SECURE_SANDBOXES
+
+
+@dataclass(frozen=True)
+class WritePrivilegePolicy:
+    """Fail-closed write-privilege policy governing development vs. secure-sandbox auto execution."""
+
+    runtime_sandbox: str = "none"
+    orchestrator_only_writes: bool = True
+    secure_auto: bool = False
+    auto_security_gate: str = "llm"
+    audit_cadence: str = "per-step"
+    sub_plan_max_steps: int = 3
+    revision_trigger: str = "any-objection"
+
+    def __post_init__(self) -> None:
+        if self.runtime_sandbox not in _VALID_SANDBOXES:
+            raise ValueError(f"invalid runtime_sandbox {self.runtime_sandbox!r}; expected one of {sorted(_VALID_SANDBOXES)}")
+        if isinstance(self.sub_plan_max_steps, bool) or not isinstance(self.sub_plan_max_steps, int) or not (1 <= self.sub_plan_max_steps <= 10):
+            raise ValueError(f"sub_plan_max_steps must be an int in 1..10, got {self.sub_plan_max_steps!r}")
+        if self.auto_security_gate not in _VALID_AUTO_SECURITY_GATES:
+            raise ValueError(f"invalid auto_security_gate {self.auto_security_gate!r}")
+        if self.audit_cadence not in _VALID_AUDIT_CADENCES:
+            raise ValueError(f"invalid audit_cadence {self.audit_cadence!r}")
+        if self.revision_trigger not in _VALID_REVISION_TRIGGERS:
+            raise ValueError(f"invalid revision_trigger {self.revision_trigger!r}")
+        if self.runtime_sandbox not in SECURE_SANDBOXES and (self.secure_auto or not self.orchestrator_only_writes):
+            raise PermissionError(
+                f"secure_auto={self.secure_auto} / orchestrator_only_writes={self.orchestrator_only_writes} "
+                f"refused under unconfined runtime_sandbox={self.runtime_sandbox!r} (requires {sorted(SECURE_SANDBOXES)})"
+            )
+
+    @property
+    def default_agent_write_privilege(self) -> bool:
+        """Whether non-governance producers hold sandbox-confined write privileges directly."""
+        return not self.orchestrator_only_writes
+
+    @classmethod
+    def for_development(
+        cls,
+        *,
+        auto_security_gate: str = "llm",
+        audit_cadence: str = "per-step",
+        sub_plan_max_steps: int = 3,
+        revision_trigger: str = "any-objection",
+    ) -> WritePrivilegePolicy:
+        """Return the fail-closed unconfined development policy (orchestrator-only writes)."""
+        return cls(
+            runtime_sandbox="none",
+            orchestrator_only_writes=True,
+            secure_auto=False,
+            auto_security_gate=auto_security_gate,
+            audit_cadence=audit_cadence,
+            sub_plan_max_steps=sub_plan_max_steps,
+            revision_trigger=revision_trigger,
+        )
+
+    @classmethod
+    def for_secure_sandbox(
+        cls,
+        sandbox: str = "wasm",
+        *,
+        secure_auto: bool = True,
+        orchestrator_only_writes: bool | None = None,
+        auto_security_gate: str | None = None,
+        audit_cadence: str | None = None,
+        sub_plan_max_steps: int = 3,
+        revision_trigger: str | None = None,
+    ) -> WritePrivilegePolicy:
+        """Construct a sandboxed policy for ``'wasm'`` or library-only ``'endojs'`` compartments."""
+        if sandbox not in SECURE_SANDBOXES:
+            if sandbox == "none" and secure_auto:
+                raise PermissionError("for_secure_sandbox: runtime_sandbox='none' cannot enable secure_auto")
+            raise ValueError(f"unsupported secure sandbox {sandbox!r}; expected one of {sorted(SECURE_SANDBOXES)}")
+        eff_orch_only = (not secure_auto) if orchestrator_only_writes is None else bool(orchestrator_only_writes)
+        eff_gate = ("deterministic-pola" if secure_auto else "llm") if auto_security_gate is None else auto_security_gate
+        eff_cadence = ("sub-plan" if secure_auto else "per-step") if audit_cadence is None else audit_cadence
+        eff_rev = ("halt-or-consensus" if secure_auto else "any-objection") if revision_trigger is None else revision_trigger
+        return cls(
+            runtime_sandbox=sandbox,
+            orchestrator_only_writes=eff_orch_only,
+            secure_auto=bool(secure_auto),
+            auto_security_gate=eff_gate,
+            audit_cadence=eff_cadence,
+            sub_plan_max_steps=sub_plan_max_steps,
+            revision_trigger=eff_rev,
+        )
+
+    def as_manifest_dict(self) -> dict[str, Any]:
+        """Serialize to JSON-compatible dict for manifest / reference projection."""
+        return {
+            "runtime_sandbox": self.runtime_sandbox,
+            "orchestrator_only_writes": self.orchestrator_only_writes,
+            "secure_auto": self.secure_auto,
+            "auto_security_gate": self.auto_security_gate,
+            "audit_cadence": self.audit_cadence,
+            "sub_plan_max_steps": self.sub_plan_max_steps,
+            "revision_trigger": self.revision_trigger,
+        }
+
 
 #: Tools a non-orchestrator agent may hold under the switch: read, search and bookkeeping only.
 READ_ONLY_TOKENS: frozenset[str] = frozenset({
@@ -209,7 +323,7 @@ reference: `references/write-policy.reference.md`.
 
 
 def enabled(manifest: dict[str, Any]) -> bool:
-    """Whether the manifest turns the pilot on.
+    """Whether the manifest turns the orchestrator-only switch on.
 
     Args:
         manifest: Team manifest from ``analyze.build_manifest``.
@@ -223,34 +337,106 @@ def enabled(manifest: dict[str, Any]) -> bool:
     return manifest.get("write_policy") == "orchestrator-only"
 
 
+def is_secure_auto(manifest: dict[str, Any]) -> bool:
+    """Whether the manifest activates sandboxed ``write_policy: "secure-auto"`` (`--framework wasm`)."""
+    return manifest.get("write_policy") == "secure-auto"
+
+
+def _policy_from_brief_dict(raw: Any) -> WritePrivilegePolicy:
+    if not isinstance(raw, dict):
+        raise ValueError("write_privilege_policy must be a JSON object")
+    sandbox = str(raw.get("runtime_sandbox", "none"))
+    if sandbox == "endojs":
+        raise ValueError("write_privilege_policy.runtime_sandbox='endojs' is Python library API only (forbidden in render briefs)")
+    secure_auto = bool(raw.get("secure_auto", False))
+    orch_only = raw.get("orchestrator_only_writes")
+    eff_orch_only = (not secure_auto) if orch_only is None else bool(orch_only)
+    eff_gate = str(raw.get("auto_security_gate") or ("deterministic-pola" if secure_auto else "llm"))
+    eff_cadence = str(raw.get("audit_cadence") or ("sub-plan" if secure_auto else "per-step"))
+    eff_max_steps = raw.get("sub_plan_max_steps", 3)
+    eff_rev = str(raw.get("revision_trigger") or ("halt-or-consensus" if secure_auto else "any-objection"))
+    return WritePrivilegePolicy(
+        runtime_sandbox=sandbox,
+        orchestrator_only_writes=eff_orch_only,
+        secure_auto=secure_auto,
+        auto_security_gate=eff_gate,
+        audit_cadence=eff_cadence,
+        sub_plan_max_steps=eff_max_steps,
+        revision_trigger=eff_rev,
+    )
+
+
 def resolve(description: dict[str, Any], framework: str) -> str | None:
-    """The write policy in effect for one framework's render of this brief, after every check (P5a).
+    """The write policy in effect for one framework's render of this brief, after every check (`F1`-`F4`).
 
     Shared by native generation (``analyze.build_manifest``) and ``--interop-from --description``, so both
-    scope and refuse the switch identically. Under the switch the caller also sets ``goose_tool_scoping``
-    to ``"grant"``: only grant-mode recipes derive their extensions from declared tools.
+    scope and refuse the switch identically. When neither ``"orchestrator-only"`` nor ``"secure-auto"`` (nor an
+    active ``write_privilege_policy``) is opted into, returns ``None`` so unset / ``"default"`` briefs render
+    byte-identically to v1.7.9.
 
     Args:
         description: The project brief.
         framework: The target framework id.
 
     Returns:
-        ``"orchestrator-only"`` when the switch applies to this framework, else the brief's value with the
-        switch scoped away (``None``), or the brief's own non-switch value.
+        ``"orchestrator-only"``, ``"secure-auto"`` (`framework == "wasm"` only), or ``None`` when unopted or
+        cleanly scoped out via ``write_policy_frameworks``.
 
     Raises:
-        ValueError: A malformed ``write_policy_frameworks``, a legacy Goose scoping, an unsupported framework, or
-            a ``privilege_profile`` that leaves the session sandbox or the Claude gate hook off.
+        PermissionError: Attempting ``secure_auto=True`` or ``orchestrator_only_writes=False`` without a secure
+            sandbox (`wasm` in briefs, `wasm`/`endojs` in library API).
+        ValueError: Conflicting ``write_policy`` / ``write_privilege_policy`` settings, ``"secure-auto"``
+            rendered against a non-`wasm` framework, invalid ``write_policy_frameworks``, or missing sandbox
+            prerequisites.
     """
-    write_policy = description.get("write_policy")
-    # P5a: scope the switch to frameworks. A team brief that also emits copilot/codex lists the frameworks the
-    # pilot covers; every other framework renders as if the switch were off (outside the pilot's guarantee).
+    raw_policy = description.get("write_policy")
+    wpp_raw = description.get("write_privilege_policy")
+    wpp_obj: WritePrivilegePolicy | None = _policy_from_brief_dict(wpp_raw) if wpp_raw is not None else None
+
+    # Disagreement checks between string write_policy and structured write_privilege_policy (F4)
+    if raw_policy == "default" and wpp_obj is not None:
+        if wpp_obj.secure_auto or not wpp_obj.orchestrator_only_writes or "orchestrator_only_writes" in (wpp_raw or {}):
+            raise ValueError('write_policy "default" conflicts with write_privilege_policy opt-in')
+    if raw_policy == "orchestrator-only" and wpp_obj is not None:
+        if wpp_obj.secure_auto or not wpp_obj.orchestrator_only_writes or wpp_obj.runtime_sandbox == "wasm":
+            raise ValueError('write_policy "orchestrator-only" conflicts with write_privilege_policy secure_auto/wasm')
+    if raw_policy == "secure-auto" and wpp_obj is not None:
+        if not wpp_obj.secure_auto or wpp_obj.orchestrator_only_writes or wpp_obj.runtime_sandbox != "wasm":
+            raise ValueError('write_policy "secure-auto" conflicts with write_privilege_policy non-secure-auto/non-wasm')
+
+    write_policy: str | None = None if raw_policy in (None, "default") else str(raw_policy)
+    if write_policy is None and wpp_obj is not None:
+        if wpp_obj.secure_auto:
+            write_policy = "secure-auto"
+        elif wpp_obj.orchestrator_only_writes and "orchestrator_only_writes" in (wpp_raw or {}):
+            write_policy = "orchestrator-only"
+    if write_policy is None:
+        return None
+    if write_policy not in ("orchestrator-only", "secure-auto"):
+        raise ValueError(f"unsupported write_policy {write_policy!r}")
+
     scoped = description.get("write_policy_frameworks")
-    if write_policy == "orchestrator-only" and scoped is not None:
+    if write_policy == "secure-auto":
+        if scoped is not None:
+            if not (isinstance(scoped, list) and scoped and set(scoped) <= {"wasm"}):
+                raise ValueError('write_policy_frameworks under "secure-auto" must be ["wasm"] only')
+            if framework not in scoped:
+                return None
+        elif framework != "wasm":
+            raise ValueError(
+                f'write_policy "secure-auto" is supported only on framework="wasm" (never {framework!r}, '
+                "even when wasm_sandbox.enabled is true: host Edit/Write tools remain unconfined)"
+            )
+        if framework != "wasm":
+            return None
+        return "secure-auto"
+
+    # P5a: scope the orchestrator-only switch to frameworks (`wasm` is explicitly refused here, F3).
+    if scoped is not None:
         if not (isinstance(scoped, list) and scoped and set(scoped) <= {"claude", "goose", "codex"}):
             raise ValueError('write_policy_frameworks must be a non-empty list of "claude", "goose" and/or '
-                             '"codex" (codex only when launched through .codex/confined-run.example.sh; goose is '
-                             'refused unless AGENTTEAMS_ALLOW_UNENFORCED_GOOSE_SWITCH=1, where it is not enforced)')
+                             '"codex" (wasm is refused under orchestrator-only; codex only via confined-run; '
+                             'goose is refused unless AGENTTEAMS_ALLOW_UNENFORCED_GOOSE_SWITCH=1)')
         if framework not in scoped:
             print(f"  \u2139  write_policy orchestrator-only is scoped to {', '.join(scoped)}; the {framework} "
                   "team renders WITHOUT it (outside the pilot's guarantee).", file=sys.stderr)
@@ -307,19 +493,15 @@ def resolve(description: dict[str, Any], framework: str) -> str | None:
 
 
 def manifest_fields(description: dict[str, Any], write_policy: str | None) -> dict[str, Any]:
-    """Manifest fields the switch carries: ``write_policy``, and (R6) ``mcp_grants`` when set. Nothing without the
-    switch, so every other team's manifest is unchanged.
-
-    Args:
-        description: The project brief.
-        write_policy: The effective write policy for this framework.
-
-    Returns:
-        ``{"write_policy": "orchestrator-only", "mcp_grants"?: ...}`` or ``{}``.
-
-    Raises:
-        Nothing.
-    """
+    """Manifest fields the switch carries: ``write_policy``, plus ``mcp_grants`` / ``write_privilege_policy`` when opted in. Nothing when unopted so default/unset teams stay byte-identical (`F2`)."""
+    if write_policy == "secure-auto":
+        wpp = description.get("write_privilege_policy")
+        policy_dict = (
+            _policy_from_brief_dict(wpp).as_manifest_dict()
+            if isinstance(wpp, dict)
+            else WritePrivilegePolicy.for_secure_sandbox("wasm", secure_auto=True).as_manifest_dict()
+        )
+        return {"write_policy": "secure-auto", "write_privilege_policy": policy_dict}
     if write_policy != "orchestrator-only":
         return {}
     grants = description.get("mcp_grants")
@@ -372,17 +554,47 @@ def narrow_tools(content: str) -> str:
     return content[:start + m.start()] + line + content[start + m.end():]
 
 
+_SECURE_AUTO_PRODUCER_SECTION = """
+## Write Policy: Sandboxed `secure-auto` (WASM)
+
+This team runs `write_policy: "secure-auto"` inside `--framework wasm`.
+Workstream filesystem writes are strictly guest-confined to `/scratch`; `/project` stays read-only and all
+control-plane/trust-root paths are write-denied. Sub-plans (up to `sub_plan_max_steps`) pass through the
+zero-token `DeterministicSecurityGate` (`agentteams.auto_governance`) with `halt-or-consensus` auditing.
+Any `DeterministicSecurityGate` `HALT` or LLM `@security` `HALT` stops the turn (C-2), and at most 1 revision
+pass (mandatorily re-checked by the gate) is permitted.
+"""
+
+_SECURE_AUTO_AUDITOR_SECTION = """
+## Write Policy: Sandboxed `secure-auto` (Read-Only Auditor)
+
+This team runs `write_policy: "secure-auto"` inside `--framework wasm`. As a governance/auditor role you hold
+strictly read-only capabilities (`READ_ONLY_TOKENS`; no write/edit tools) and audit sub-plans under the
+`halt-or-consensus` revision contract (`DeterministicSecurityGate` + `references/write-policy.reference.md`).
+"""
+
+
+def _narrow_app_tester_tools(content: str) -> str:
+    """Ensure ``application-tester`` retains at most ``read``, ``search``, ``execute`` (no write/edit/delegate)."""
+    fm = _FRONT_MATTER_RE.match(content)
+    if not fm:
+        return content
+    m = _FLOW_TOOLS_RE.search(fm.group(1))
+    if m is None:
+        return narrow_tools(content)
+    declared = [t.strip().strip("'\"").split("(", 1)[0].strip().lower() for t in m.group(1).split(",")]
+    allowed = READ_ONLY_TOKENS | {"execute"}
+    kept = [t for t in declared if t in allowed] or ["read", "search"]
+    line = "tools: [" + ", ".join(f"'{t}'" for t in kept) + "]"
+    start = fm.start(1)
+    return content[:start + m.start()] + line + content[start + m.end():]
+
+
 def apply(content: str, slug: str, manifest: dict[str, Any]) -> str:
     """Apply the write policy to one rendered canonical agent file.
 
-    The orchestrator keeps its tools and gains the "Applying proposals" section. Every other agent is
-    narrowed to read-only tools and gains the "Return proposals" section. Without the switch the content
-    is returned unchanged, so a default team stays byte-identical.
-
-    The section is appended as plain Markdown. An unfenced body is later wrapped whole in the framework's
-    ``content`` fence, section included, so ``--update --merge`` refreshes both. A body that already has
-    fences gets the section in its own ``write_policy`` fence instead, since anything outside a fence there
-    would be preserved as user content and never refreshed.
+    When neither ``"orchestrator-only"`` nor ``"secure-auto"`` is active, returns *content* unchanged so
+    default/unset teams remain byte-identical.
 
     Args:
         content: The rendered canonical agent file.
@@ -395,6 +607,24 @@ def apply(content: str, slug: str, manifest: dict[str, Any]) -> str:
     Raises:
         ValueError: From :func:`narrow_tools`.
     """
+    if is_secure_auto(manifest):
+        body = content.rstrip("\n") + "\n"
+        sec = _SECURE_AUTO_AUDITOR_SECTION if slug in GOVERNANCE_READ_ONLY_SLUGS else _SECURE_AUTO_PRODUCER_SECTION
+        fenced = _fenced(sec, body)
+        if slug in GOVERNANCE_READ_ONLY_SLUGS:
+            return narrow_tools(body) + fenced
+        if slug == "application-tester":
+            return _narrow_app_tester_tools(body) + fenced
+        return body + fenced
+    if is_secure_auto(manifest):
+        body = content.rstrip("\n") + "\n"
+        sec = (
+            "\n## Write Policy: Sandboxed `secure-auto` (WASM)\n\n"
+            "Sub-plans execute inside WASM `/scratch` confinement under `DeterministicSecurityGate` and\n"
+            "`halt-or-consensus` auditing (`references/write-policy.reference.md`); `GOVERNANCE_READ_ONLY_SLUGS`\n"
+            "remain strictly read-only.\n"
+        )
+        return body + _fenced(sec, body)
     if not enabled(manifest):
         return content
     body = content.rstrip("\n") + "\n"
@@ -421,6 +651,15 @@ def apply_instructions(content: str, manifest: dict[str, Any]) -> str:
     Raises:
         Nothing.
     """
+    if is_secure_auto(manifest):
+        body = content.rstrip("\n") + "\n"
+        sec = (
+            "\n## Write Policy: Sandboxed `secure-auto` (WASM)\n\n"
+            "Sub-plans execute inside WASM `/scratch` confinement under `DeterministicSecurityGate` and\n"
+            "`halt-or-consensus` auditing (`references/write-policy.reference.md`); `GOVERNANCE_READ_ONLY_SLUGS`\n"
+            "remain strictly read-only.\n"
+        )
+        return body + _fenced(sec, body)
     if not enabled(manifest):
         return content
     body = content.rstrip("\n") + "\n"
@@ -522,15 +761,55 @@ def narrow_scopes(scopes: list[str]) -> list[str]:
     return [t for t in NARROWED_TOKENS if t == "read" or t in declared]
 
 
-def reference_doc() -> str:
-    """The ``references/write-policy.reference.md`` shipped with a team under the switch.
+def reference_doc(mode: str = "orchestrator-only") -> str:
+    """The ``references/write-policy.reference.md`` shipped with a team under an active write policy.
+
+    Args:
+        mode: ``"orchestrator-only"`` (default) or ``"secure-auto"``.
 
     Returns:
-        Markdown: the three artifact shapes, an example of each and the CLI exit codes.
+        Markdown reference text documented for the selected write policy.
 
     Raises:
-        Nothing.
+        ValueError: Unknown mode.
     """
+    if mode == "secure-auto":
+        return """# Write Policy Reference — `secure-auto` (`--framework wasm`)
+
+`write_policy: "secure-auto"` runs generated teams exclusively inside `--framework wasm`. Unconfined
+host surfaces (`claude`, `codex`, `copilot-*`, `goose`, `grok`, `antigravity`, `agents-md`) are refused
+by `write_policy.resolve` even when `wasm_sandbox.enabled` is true because host native Edit/Write tools
+remain unconfined. Briefs leaving `write_policy` unset or `"default"` emit zero write-policy changes and
+render byte-identically to `v1.7.9`.
+
+## Capability Isolation (`AR_WRITE_POLICY` / C-3)
+
+- **Governance & Auditors (`GOVERNANCE_READ_ONLY_SLUGS`):** `security`, `quality-auditor`, `adversarial`,
+  `conflict-auditor`, `code-hygiene`, `post-production-auditor`, `repo-liaison`, `ux-auditor` are narrowed
+  to strictly read-only tokens (`READ_ONLY_TOKENS` -> `read_file`, `list_dir`, `search_files` in WASM).
+- **Application Tester:** capped at `READ_ONLY_TOKENS | {"execute"}` (never write/edit/create/delegate).
+- **Workstream / Domain Producers & Orchestrator:** retain `/scratch` write tools directly inside the
+  WASM guest sandbox without `orchestrator-only` proposal-queue indirection (`/project` stays read-only and
+  control-plane/trust-root paths remain write-denied).
+
+## Library Policy (`agentteams.write_policy.WritePrivilegePolicy`)
+
+- `WritePrivilegePolicy(runtime_sandbox="none", secure_auto=True)` and `orchestrator_only_writes=False`
+  under `runtime_sandbox="none"` raise `PermissionError`.
+- In-process JS compartments use `WritePrivilegePolicy.for_secure_sandbox("endojs")` strictly via the
+  Python API (`"endojs"` is excluded from `project-description.schema.json`).
+
+## Deterministic `@security` Gate & 1-Pass Revision (`agentteams.auto_governance`)
+
+- `DeterministicSecurityGate` validates sub-plans (`1..sub_plan_max_steps`, default `3`) with zero LLM
+  tokens against canonicalized `_control_plane_protect` roots (rejecting NUL bytes, `..`, host-absolute/`~`
+  paths, symlink escapes, and case-folded collisions), POLA capability predicates, and reversal cycles.
+- Any `DeterministicSecurityGate` or LLM `@security` `HALT` is final (C-2). Under `halt-or-consensus`,
+  a revision runs when any HALT fires or `>= 2` auditors object; the single revised sub-plan MUST re-pass
+  `DeterministicSecurityGate`, and a second HALT or `>= 2`-auditor objection aborts with `0` actions.
+"""
+    if mode != "orchestrator-only":
+        raise ValueError(f"unsupported write_policy reference_doc mode {mode!r}")
     return """# Write Policy Reference — `orchestrator-only`
 
 Only the orchestrator writes. Every other agent returns one of three JSON artifacts. The orchestrator

@@ -183,7 +183,7 @@ def run_post_audit(
     else:
         file_map = _load_files_from_disk(
             output_dir, agent_ext=agent_ext,
-            unreadable=unreadable if manifest.get("write_policy") == "orchestrator-only" else None,
+            unreadable=unreadable if manifest.get("write_policy") in ("orchestrator-only", "secure-auto") else None,
         )
 
     # --- Static checks (conflict-auditor style) ---
@@ -213,8 +213,9 @@ def run_post_audit(
     ))
     result.agent_refactor_findings.extend(_check_write_policy(
         file_map, agent_ext=agent_ext, framework=str(manifest.get("framework", "")),
-        enabled=manifest.get("write_policy") == "orchestrator-only", unreadable=unreadable,
+        enabled=manifest.get("write_policy") in ("orchestrator-only", "secure-auto"), unreadable=unreadable,
         mcp_grants=manifest.get("mcp_grants"), readfs_deny=readfs_deny_globs(manifest),
+        policy=manifest.get("write_policy"),
     ))
     result.agent_refactor_findings.extend(_check_instruction_authority_reachable(file_map, agent_ext=agent_ext))
     result.agent_refactor_findings.extend(_check_dangling_agent_slugs(file_map, output_dir, agent_ext=agent_ext))

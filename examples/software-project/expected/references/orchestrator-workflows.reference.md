@@ -8,7 +8,7 @@ SECTION MANIFEST — orchestrator-workflows.reference.template.md
 | project_workflow_notes | USER-EDITABLE | Project notes; carry no workflow authority              |
 -->
 
-<!-- AGENTTEAMS:BEGIN workflow_procedures v=3 -->
+<!-- AGENTTEAMS:BEGIN workflow_procedures v=4 -->
 `@orchestrator` reads a section of this file, under the heading its own body's Available Workflows index names, before acting on that workflow. The index keeps each heading, its trigger and its highest-priority safety gates. Under C-4 this fenced section is Tier 4: it may add conditions to a body rule and cannot grant, relax or carve out anything, or remove, narrow or defer an obligation. The Project notes section keeps its own tier.
 
 Routing into these workflows (the body's Domain Agent Routing table keeps the domain agents):
@@ -280,6 +280,9 @@ this sub-protocol and returns to that step with the answer. Full contract:
    merge, publish, destructive action, directive authorization) is declined and reported pending; any other
    decision takes the recommendation only when it is reversible and needs no clearance, and is otherwise
    skipped and reported. Independent work continues (Workflow 12 step 5).
+- Never format a destructive, reset, or rollback command as a ready-to-paste action step in status updates
+  when the operator did not ask to roll back; describe rollback conditions in prose or place emergency
+  recovery commands only inside clearly labeled, non-imperative reference blocks.
 
 ---
 
