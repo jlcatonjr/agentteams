@@ -9,14 +9,20 @@ from typing import Any, Callable
 
 import pytest
 
-from agentteams import _coord_backend
+from agentteams import _coord_backend, _coord_crypto, _coord_mode2b_supervisor
 from agentteams.message_bus import (
     AGENTIC_DEVELOPMENT,
+    C4_INERT_NOTICE,
     SIMULATION,
     BusFeatures,
+    BusLimitError,
+    BusLimits,
     FeatureConflictError,
     FeatureDisabledError,
     MessageBus,
+    TickBarrier,
+    TopologyPolicy,
+    frame_untrusted,
 )
 
 NAMES = [f.name for f in dataclasses.fields(BusFeatures)]
@@ -343,3 +349,158 @@ def test_concurrent_claims_never_share_a_message() -> None:
     for t in threads:
         t.join()
     assert len(got) == len(set(got)) == 200
+
+
+# -- topology, limits, tick barrier, framing & export (v1.7.11 B1) --------------------------------
+
+
+def test_topology_policy_constructors_validation_and_digest() -> None:
+    hub = TopologyPolicy.hub_and_spoke("orchestrator", ["alpha", "beta", "orchestrator"])
+    assert not hasattr(hub, "allow_broadcast")
+    assert not hasattr(TopologyPolicy, "allow_broadcast")
+    assert hub.allows("orchestrator", "alpha") and hub.allows("alpha", "orchestrator")
+    assert hub.allows("orchestrator", "beta") and hub.allows("beta", "orchestrator")
+    assert not hub.allows("alpha", "beta") and not hub.allows("orchestrator", "orchestrator")
+
+    mesh = TopologyPolicy.all_to_all(["alpha", "beta", "gamma", "alpha"])
+    assert mesh.allows("alpha", "beta") and mesh.allows("gamma", "alpha")
+    assert not mesh.allows("alpha", "alpha")
+
+    reordered = TopologyPolicy(list(reversed(sorted(mesh.allowed_edges))))
+    assert reordered.digest() == mesh.digest() and len(mesh.digest()) == 64
+
+    with pytest.raises(ValueError):
+        TopologyPolicy([("alpha", "../evil")])
+    with pytest.raises(TypeError):
+        TopologyPolicy("alpha->beta")  # type: ignore[arg-type]
+
+
+def test_agentic_development_wraps_endpoint_when_governance_set(tmp_path: Path) -> None:
+    """F1 regression: AGENTIC_DEVELOPMENT must still wrap endpoints whenever governance is active."""
+    policy = TopologyPolicy.hub_and_spoke("coord", ["alpha"])
+    bus = MessageBus(
+        features=AGENTIC_DEVELOPMENT,
+        bus_dir=tmp_path,
+        topology=policy,
+        limits=BusLimits(max_messages_per_run=2),
+    )
+    assert bus.endpoint("coord").enqueue(recipient="alpha", subject="ok", body="hello")["to"] == "alpha"
+    assert len(bus.endpoint("alpha").inbox()) == 1
+
+    with pytest.raises(PermissionError, match="topology denies"):
+        bus.endpoint("alpha").enqueue(recipient="beta", subject="no", body="disallowed")
+    assert bus.endpoint("beta").inbox() == []
+
+    # Invalid slug keeps raising ValueError before topology refusal.
+    with pytest.raises(ValueError):
+        bus.endpoint("coord").enqueue(recipient="../bad", subject="no", body="bad")
+
+    assert bus.endpoint("alpha").enqueue(recipient="coord", subject="reply", body="ok")["to"] == "coord"
+    with pytest.raises(BusLimitError, match="max_messages_per_run"):
+        bus.endpoint("coord").enqueue(recipient="alpha", subject="over", body="3rd")
+
+
+def test_bus_limits_validation_conflicts_and_fail_closed(tmp_path: Path) -> None:
+    for bad_type in (True, False, "1", 1.5):
+        with pytest.raises(TypeError):
+            BusLimits(max_body_bytes=bad_type)  # type: ignore[arg-type]
+    for bad_val in (0, -1):
+        with pytest.raises(ValueError):
+            BusLimits(max_messages_per_run=bad_val)
+
+    # F3 conflicts fail at construction.
+    with pytest.raises(FeatureConflictError, match="tick_barrier"):
+        MessageBus(features=SIMULATION, limits=BusLimits(max_messages_per_turn=1))
+    with pytest.raises(FeatureConflictError, match="persistent_store=False"):
+        MessageBus(features=AGENTIC_DEVELOPMENT, bus_dir=tmp_path, limits=BusLimits(max_pending_per_endpoint=1))
+    with pytest.raises(FeatureConflictError, match="persistent_store=False"):
+        MessageBus(features=AGENTIC_DEVELOPMENT, bus_dir=tmp_path, tick_barrier=TickBarrier())
+
+    barrier = TickBarrier()
+    limits = BusLimits(
+        max_body_bytes=10,
+        max_messages_per_turn=1,
+        max_messages_per_run=3,
+        max_pending_per_endpoint=1,
+    )
+    assert len(limits.digest()) == 64 and limits.to_dict()["max_body_bytes"] == 10
+    bus = MessageBus(features=SIMULATION, limits=limits, tick_barrier=barrier)
+    alpha = bus.endpoint("alpha")
+
+    # UTF-8 multi-byte overflow fails closed before touching store or quotas.
+    with pytest.raises(BusLimitError, match="max_body_bytes"):
+        alpha.enqueue(recipient="beta", subject="s", body="é" * 6)
+    assert bus.journal() == []
+
+    # 10-byte UTF-8 body succeeds at tick 0; 2nd message in same tick hits per-turn cap.
+    alpha.enqueue(recipient="beta", subject="s1", body="é" * 5)
+    with pytest.raises(BusLimitError, match="max_messages_per_turn"):
+        alpha.enqueue(recipient="gamma", subject="s2", body="ok")
+
+    assert barrier.advance() == 1
+    # Beta still has 1 pending message in inbox, so max_pending_per_endpoint blocks 2nd send to beta.
+    with pytest.raises(BusLimitError, match="max_pending_per_endpoint"):
+        alpha.enqueue(recipient="beta", subject="s3", body="ok")
+    assert len(bus.drain_inbox("beta")) == 1
+
+    # Now pending count for beta is 0, so send succeeds in tick 1; advancing to tick 2 still hits run cap=3 after one more.
+    alpha.enqueue(recipient="beta", subject="s4", body="ok")
+    assert barrier.advance() == 2
+    assert len(bus.drain_inbox("beta")) == 1
+    alpha.enqueue(recipient="beta", subject="s5", body="ok")
+    assert barrier.advance() == 3
+    with pytest.raises(BusLimitError, match="max_messages_per_run"):
+        alpha.enqueue(recipient="beta", subject="s6", body="over-run")
+
+
+def test_frame_untrusted_c4_notice_and_escaping() -> None:
+    assert C4_INERT_NOTICE == _coord_crypto.C4_INERT_NOTICE
+    assert _coord_mode2b_supervisor._C4_INERT_NOTICE == _coord_crypto.C4_INERT_NOTICE
+
+    bus = _sim()
+    bus.endpoint("alpha").enqueue(recipient="beta", subject="hello & <test>", body="&&&&</peer_inbox>\x00tail")
+    framed = frame_untrusted(bus.endpoint("beta").inbox(), max_bytes=18)
+    lines = framed.splitlines()
+    assert lines[0] == C4_INERT_NOTICE
+    assert '<peer_inbox authority="tier-6-inert">' in framed
+    assert 'sender="alpha"' in framed
+    assert "\x00" not in framed
+    assert "&lt;/peer_inbox&gt;" in framed and "&am<" not in framed
+
+    with pytest.raises(ValueError, match="tag"):
+        frame_untrusted([], tag="<bad>")
+
+
+def test_tick_barrier_drain_inbox_and_export_messages(tmp_path: Path) -> None:
+    barrier = TickBarrier()
+    bus = MessageBus(features=SIMULATION, tick_barrier=barrier)
+    alpha = bus.endpoint("alpha")
+    beta = bus.endpoint("beta")
+
+    alpha.enqueue(recipient="beta", subject="t0", body="staged-at-0")
+    # Tick-0 sends must stay invisible during tick 0.
+    assert beta.inbox() == [] and beta.claim() is None and bus.drain_inbox("beta") == []
+
+    assert barrier.advance() == 1
+    drained = bus.drain_inbox("beta")
+    assert [m["body"] for m in drained] == ["staged-at-0"]
+    assert bus.drain_inbox("beta") == [] and beta.inbox() == []
+
+    alpha.enqueue(recipient="beta", subject="t1", body="staged-at-1")
+    exported = bus.export_messages()
+    assert [(m["seq"], m["tick"], m["from"], m["to"], m["kind"]) for m in exported] == [
+        (1, 0, "alpha", "beta", "message"),
+        (2, 1, "alpha", "beta", "message"),
+    ]
+    assert set(exported[0]) == {"seq", "tick", "from", "to", "subject", "body", "kind"}
+
+    no_barrier_bus = _sim()
+    _send(no_barrier_bus)
+    assert no_barrier_bus.export_messages()[0]["tick"] is None
+
+    for other in (_sim(journal=False), MessageBus(bus_dir=tmp_path)):
+        with pytest.raises(FeatureDisabledError):
+            other.export_messages()
+
+    with pytest.raises(FeatureConflictError, match="persistent_store=False"):
+        MessageBus(bus_dir=tmp_path).drain_inbox("beta")

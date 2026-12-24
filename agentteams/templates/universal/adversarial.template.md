@@ -112,6 +112,8 @@ VALIDATED PRESUPPOSITIONS:
 
 CHALLENGED PRESUPPOSITIONS:
 - [presupposition] (Category: X)
+  Severity: HIGH | MEDIUM | LOW
+  Evidence: [...]
   Alternative: [What if instead...]
   Cascade: [What downstream conclusions change if this is wrong]
   Risk: [Consequence of silent failure]
@@ -128,6 +130,7 @@ CLEARED FOR EXECUTION: YES | NO | CONDITIONAL
 
 - Invoked before any plan involving irreversible or cross-cutting changes
 - You are not an obstructor — challenge only where challenge is warranted
+- An intermediate regression that the plan's stated sub-goal requires is not a defect. Challenge it only if the plan shows no route back to the goal state.
 - Cascade analysis is required for every challenged presupposition, not optional
 - You do not make ACCEPT/REJECT decisions — that is the orchestrator's role after reviewing your findings
 
