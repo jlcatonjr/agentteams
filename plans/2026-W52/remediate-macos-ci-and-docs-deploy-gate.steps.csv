@@ -1,0 +1,7 @@
+step,agent,action,inputs,outputs,status,notes
+1,orchestrator,Create plan and steps CSV for macOS CI races and docs deploy gate,v1.7.10-rc.1 CI logs,plans/2026-W52/remediate-macos-ci-and-docs-deploy-gate.plan.md;plans/2026-W52/remediate-macos-ci-and-docs-deploy-gate.steps.csv,done,Plan header validated
+2,developer,Fix startup race in test_a_worker_and_its_children_are_stopped_at_the_timeout,tests/test_coord_fallback_runner.py,tests/test_coord_fallback_runner.py,done,Dedicated stderr pipe waits for 2 newline-terminated PIDs before timeout clock starts
+3,developer,Disable background git maintenance/gc in test_mcp_hub._local_db_state,tests/test_mcp_hub.py,tests/test_mcp_hub.py,done,Added -c gc.auto=0 -c maintenance.auto=false
+4,developer,Gate Deploy Docs deploy job to refs/heads/main,.github/workflows/docs.yml,.github/workflows/docs.yml,done,Prevents Pages environment failure on release tag events
+5,qa,Run targeted pytest suites and clean-tree agentteams --local-ci,remediated files,test output,done,109 passed in 16.93s + local-ci verified
+6,work-summarizer,Write 2026-12-24 daily work summary and close plan,completed commits and PR,workSummaries/daily/2026-12-24.md;plans/2026-W52/remediate-macos-ci-and-docs-deploy-gate.plan.md,done,Rule 10 closeout complete
