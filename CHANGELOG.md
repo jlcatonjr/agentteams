@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.12] - 2026-12-28
+
+### Added (Google Antigravity Interactive Picker Tool & Gemini/Antigravity Docs)
+
+- **Google Antigravity `ask_question` interactive picker binding (`agentteams/capability_map.py`, `agentteams/frameworks/antigravity.py`, `agentteams/interop_grant_check.py`):**
+  - Verified and added `ANTIGRAVITY_PICKER_TOOL = "ask_question"` (`BuiltinTools.ASK_QUESTION`, opt-in / omitted from `BuiltinTools.default()`) to `ANTIGRAVITY_KNOWN_TOOLS`, keeping `ANTIGRAVITY_READ_ONLY_TOOLS` strictly read-only (`read_file`, `list_resources`) and `validate_antigravity_tools()` fail-closed.
+  - Emitted `ask_question` in `AntigravityAdapter.render_agent_file()` exclusively on `orchestrator` (`mainAgent: true`), never on `subagent: true` roles, and documented Workflow 12 single-funnel and C-2/C-3/C-4/C-5 guardrails in `.agents/rules/agentteams-antigravity-runtime.md` and `.agents/rules/agentteams-orchestrator-bridge.md` while keeping shared `AGENTS.md` within the `23,713 B` baseline.
+  - Hardened `interop_grant_check.projected_grant("antigravity", ...)` via `antigravity_declared_tools()` to fail closed on unmapped Antigravity tools on subagents while permitting `ask_question` strictly for `orchestrator` on `antigravity`.
+- **Operator Decision Query reference, onboarding alignment & Gemini/Antigravity docs (`agentteams/templates/universal/operator-decision.reference.template.md`, `agentteams/onboard.py`, `docs_src/antigravity-privileges.md`, `mkdocs.yml`):**
+  - Added the verified Google Antigravity (Gemini) `ask_question` row to §2 of `operator-decision.reference.template.md`, aligned `onboard.py` and `.github/skills/agentteams-onboard/SKILL.md` (`ask_question` in Google Antigravity, `AskUserQuestion` in Claude Code), added `docs_src/antigravity-privileges.md`, updated `working-with-your-generated-team-guide.md`, `getting-started.md`, `api-reference/convert.md`, `api-reference/capability-map.md`, and refreshed `docs_src/landing/api-cli-index.json`.
+
 ## [1.7.11] - 2026-12-24
 
 ### Added (Obsidian Signal Explorer Sub-Navigation Tabs & `#sec-bus-decrypt` Guide)

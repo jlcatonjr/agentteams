@@ -56,6 +56,31 @@ Builds the CAI `capabilities` object: `{"tool_scopes": [...]}` when tokens are p
 
 ---
 
+## Google Antigravity Tool Vocabulary
+
+### `ANTIGRAVITY_PICKER_TOOL`
+
+Canonical wire name for Antigravity's native interactive picker tool: `"ask_question"` (`BuiltinTools.ASK_QUESTION`, opt-in / omitted from `BuiltinTools.default()`). Emitted exclusively on `orchestrator` (`mainAgent: true`) by `AntigravityAdapter.render_agent_file()`.
+
+### `ANTIGRAVITY_KNOWN_TOOLS` & `ANTIGRAVITY_READ_ONLY_TOOLS`
+
+- `ANTIGRAVITY_KNOWN_TOOLS`: fail-closed allowlist of verified Antigravity built-in tool names (`read_file`, `write_file`, `edit_file`, `run_command`, `search_web`, `call_mcp_tool`, `list_resources`, `invoke_subagent`, `define_subagent`, `manage_subagents`, `ask_question`).
+- `ANTIGRAVITY_READ_ONLY_TOOLS`: strictly read-only subset (`read_file`, `list_resources`); excludes `ask_question`, edit/execute tools, subagent tools, and MCP tools.
+
+### `validate_antigravity_tools(tools)`
+
+Validates Antigravity tool names fail-closed against `ANTIGRAVITY_KNOWN_TOOLS` and raises `ValueError` on any unknown or misspelled name (which can hang Antigravity subagents).
+
+### `canonical_to_antigravity_tools(tokens)` & `antigravity_tools_to_canonical(tools)`
+
+Forward-maps canonical tool scopes to validated Antigravity tool names (defaulting to `["read_file"]` when empty) and reverse-maps Antigravity tool names to canonical scopes. `ask_question` intentionally does not map to a canonical scope so CAI round-trips and `interop_grant_check` do not treat it as a canonical scope expansion.
+
+### `antigravity_declared_tools(content)` & `canonical_tools_for_antigravity(content)`
+
+`antigravity_declared_tools(content)` extracts the raw declared tool names from an Antigravity agent file's `tools:` YAML front matter (used by `interop_grant_check.projected_grant` to catch unmapped tools fail-closed). `canonical_tools_for_antigravity(content)` maps those raw tool names to canonical tokens.
+
+---
+
 ## Design Notes
 
 - copilot-cli and agents-md have no native capability channel; their capabilities travel only via the CAI `raw` escape hatch.

@@ -3,7 +3,7 @@
 > **Fastest Path — Drop-In 2-Page PDF Guides & Interactive Getting Started Tab:**
 > Open the interactive <strong><a href="../#/start">Getting Started Explorer (<code>#/start</code>)</a></strong> to pick your editor and AI provider, or download the 2-page US Letter drop-in guides directly:
 > - **Editor, Provider & GitHub Setup Guide:** [`agentteams-editor-setup-guide.pdf`](landing/guides/agentteams-editor-setup-guide.pdf)
-> - **`agentteams v1.7.11` Project Startup Guide:** [`agentteams-startup-guide.pdf`](landing/guides/agentteams-startup-guide.pdf)
+> - **`agentteams v1.7.12` Project Startup Guide:** [`agentteams-startup-guide.pdf`](landing/guides/agentteams-startup-guide.pdf)
 >
 > Save the PDF and drag-and-drop it into your coding agent's chat alongside a 1–3 sentence description of your project and its folder path (`~/projects/my-app`).
 
@@ -19,10 +19,10 @@
 AgentTeams is not yet published to PyPI. Install directly from GitHub:
 
 ```bash
-pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.11"
+pip install "agentteams @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.12"
 ```
 
-Install the latest signed release tag (today `v1.7.11`); for a verified install from a separate tag checkout, see [Releases and branches](release-and-branching.md). `release/*` lines hold reviewed fixes queued for the next patch release: unsigned between tags, not for pinning.
+Install the latest signed release tag (today `v1.7.12`); for a verified install from a separate tag checkout, see [Releases and branches](release-and-branching.md). `release/*` lines hold reviewed fixes queued for the next patch release: unsigned between tags, not for pinning.
 
 Requires **Python 3.11 or later**. One runtime dependency (`jsonschema`); otherwise the module uses only the Python standard library.
 
@@ -87,7 +87,7 @@ By default, team generation provisions automated cross-orchestrator Maildir bus 
 
 ## Using Posit Positron or Android Studio (`--ide`)
 
-In addition to VS Code and Google Antigravity, `agentteams v1.7.11` ships inert IDE overlays for **Posit Positron** (`2026.12.0+`) and **Android Studio** (`2026.2.3+`):
+In addition to VS Code and Google Antigravity, `agentteams v1.7.12` ships inert IDE overlays for **Posit Positron** (`2026.12.0+`) and **Android Studio** (`2026.2.3+`):
 
 ```bash
 # Posit Positron (emits inert .positron/mcp.agentteams.example.json for repo-local .vscode/mcp.json):
@@ -157,6 +157,7 @@ Framework-specific defaults:
 - `agents-md` **(beta)** -> `/path/to/your/project/.agents/`
 - `codex` **(beta)** -> `/path/to/your/project/.codex/agents/`
 - `grok` **(beta)** -> `/path/to/your/project/.grok/agents/`
+- `antigravity` -> `/path/to/your/project/.agents/agents/` (plus shared `.agents/skills/<slug>/SKILL.md` and `.agents/rules/*.md`)
 
 !!! note "Goose is in beta"
     The `goose` framework supports generate, convert, bridge and interop, and its adapter is **Beta** under the [stability policy](https://github.com/jlcatonjr/agentteams/blob/main/STABILITY.md). See the [feature-support matrix](cli-reference.md#feature-support-by-framework).
@@ -166,7 +167,7 @@ Instructions file defaults:
 - `copilot-vscode` and `copilot-cli` -> `.github/copilot-instructions.md`
 - `claude` -> `.claude/CLAUDE.md`
 - `goose` -> repo-root `AGENTS.md` (+ `.goosehints` integrator)
-- `agents-md`, `codex` and `grok` -> repo-root `AGENTS.md`
+- `agents-md`, `codex`, `grok`, and `antigravity` -> repo-root `AGENTS.md` (Google Antigravity also reads `GEMINI.md` and `.agents/rules/*.md`; `agentteams` emits `mainAgent: true` + `ask_question` exclusively on `.agents/agents/orchestrator.md` — see [Privileges (Google Antigravity)](antigravity-privileges.md))
 
 ---
 

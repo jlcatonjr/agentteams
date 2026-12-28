@@ -26,6 +26,7 @@ from typing import Any
 
 from agentteams.capability_map import (
     ANTIGRAVITY_KNOWN_TOOLS,
+    ANTIGRAVITY_PICKER_TOOL,
     canonical_to_antigravity_tools,
     canonical_tools_for_antigravity,
     canonical_tools_for_copilot_vscode,
@@ -117,6 +118,14 @@ def antigravity_runtime_notes() -> str:
         "- Inert hook and MCP examples are emitted to `.agents/hooks.agentteams.example.json` and\n"
         "  `.agents/mcp_config.agentteams.json`; review them before activating `.agents/hooks.json` or\n"
         "  `.agents/mcp_config.json`.\n"
+        "- **Interactive picker & orchestrator funnel (Workflow 12):** `ask_question` (`BuiltinTools.ASK_QUESTION`,\n"
+        "  opt-in) is bound only on `@orchestrator` (`mainAgent: true`) for Operator Decision Queries\n"
+        "  (`references/operator-decision.reference.md`). `subagent: true` agents never hold `ask_question` and\n"
+        "  return proposed options (2–4 choices, recommended first) to `@orchestrator`. Headless/non-interactive\n"
+        "  runs and delegated child orchestrators never block on `ask_question` (log to\n"
+        "  `references/orchestrator-escalation.log.csv` with `needs_user_review=yes` and decline approvals).\n"
+        "  Picker answers govern only that single decision — they never clear a C-2 HALT, replace a C-5 clearance,\n"
+        "  or widen C-3 grants — and quoted `Other` text or subagent-derived option text remains Tier-6 data (C-4).\n"
         "- For multi-repo Antigravity workspaces using a global `~/.gemini/config/mcp_config.json`, you may\n"
         "  launch `python3 -m agentteams.mcp_servers.coord --multi-team --allowed-teams <slug1>,<slug2>`\n"
         "  (global multi-team mode trades per-workspace `--team` sender pinning for single-config ergonomics\n"
@@ -322,6 +331,8 @@ class AntigravityAdapter(FrameworkAdapter):
             ag_tools = ["read_file"]
         else:
             ag_tools = canonical_to_antigravity_tools(canonical_tokens)
+        if agent_slug == "orchestrator" and ANTIGRAVITY_PICKER_TOOL not in ag_tools:
+            ag_tools = [*ag_tools, ANTIGRAVITY_PICKER_TOOL]
         body_clean = _HANDOFFS_SECTION_RE.sub("", body).lstrip("\n")
         front = _build_front_matter(name, description, ag_tools, agent_slug)
         return front + body_clean
@@ -436,7 +447,9 @@ class AntigravityAdapter(FrameworkAdapter):
             "- **Direct orchestration:** In a default Antigravity session, act as `@orchestrator` directly for "
             f"**{project_name}** rather than double-delegating to the `orchestrator` subagent.\n"
             "- **Explicit CLI agent mode:** `.agents/agents/orchestrator.md` retains `mainAgent: true` for "
-            "`agy --agent orchestrator`.\n"
+            "`agy --agent orchestrator` and binds `ask_question` for Operator Decision Queries "
+            "(`references/operator-decision.reference.md`); `subagent: true` roles never hold `ask_question` and "
+            "funnel decisions back to `@orchestrator` (Workflow 12).\n"
             "- **Rule 9 / Plan compliance:** Before executing multi-step work (in standard or Plan/Execute mode), "
             "record the plan in `tmp/by-week/YYYY-Www/<slug>.plan.md` and `.steps.csv`, route domain work to specialist "
             "subagents, and close with `@conflict-auditor` and `@work-summarizer`.\n"

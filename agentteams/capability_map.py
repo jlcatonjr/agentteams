@@ -434,11 +434,17 @@ def grok_exact_toolset(content: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Google Antigravity tool vocabulary (verified against antigravity.google/docs/hooks
-# and /docs/subagents for agy 1.5.25). Misspelled tool names in a custom agent's
-# tools: list can cause the subagent to hang, so emission validates fail-closed
-# against ANTIGRAVITY_KNOWN_TOOLS.
+# Google Antigravity tool vocabulary (verified against antigravity.google/docs/hooks,
+# /docs/subagents, and BuiltinTools for agy 1.5.25). Misspelled tool names in a
+# custom agent's tools: list can cause the subagent to hang, so emission validates
+# fail-closed against ANTIGRAVITY_KNOWN_TOOLS.
 # ---------------------------------------------------------------------------
+
+#: Antigravity's native interactive picker tool (``BuiltinTools.ASK_QUESTION``,
+#: opt-in / omitted from ``BuiltinTools.default()``). Emitted exclusively on
+#: ``orchestrator`` (``mainAgent: true``) to preserve C-3 least privilege and
+#: Workflow 12 single-funnel governance.
+ANTIGRAVITY_PICKER_TOOL: str = "ask_question"
 
 ANTIGRAVITY_KNOWN_TOOLS: frozenset[str] = frozenset({
     "read_file",
@@ -451,11 +457,12 @@ ANTIGRAVITY_KNOWN_TOOLS: frozenset[str] = frozenset({
     "invoke_subagent",
     "define_subagent",
     "manage_subagents",
+    ANTIGRAVITY_PICKER_TOOL,
 })
 
 #: Strictly read-only Antigravity tools. Explicitly excludes edit_file, write_file,
-#: run_command, invoke_subagent, define_subagent, manage_subagents, browser,
-#: call_mcp_tool, and enable_* meta-tools.
+#: run_command, invoke_subagent, define_subagent, manage_subagents, ask_question,
+#: browser, call_mcp_tool, and enable_* meta-tools.
 ANTIGRAVITY_READ_ONLY_TOOLS: frozenset[str] = frozenset({
     "read_file",
     "list_resources",
@@ -555,14 +562,15 @@ def antigravity_tools_to_canonical(tools: Iterable[str]) -> list[str]:
     return [t for t in CANONICAL_TOOL_SCOPES if t in mapped]
 
 
-def canonical_tools_for_antigravity(content: str) -> list[str] | None:
-    """Extract canonical tool scopes from an Antigravity custom agent Markdown file.
+def antigravity_declared_tools(content: str) -> list[str] | None:
+    """Extract raw declared tool names from an Antigravity agent file's ``tools:`` front matter.
 
     Args:
         content: Raw Antigravity agent file text (YAML front matter + Markdown body).
 
     Returns:
-        Canonical-order token list, or ``None`` if no ``tools:`` front matter is present.
+        List of declared tool names in front-matter order, or ``None`` if no ``tools:``
+        entries are present.
     """
     yaml_text, _ = parse_yaml_front_matter(content)
     if yaml_text is None:
@@ -591,6 +599,19 @@ def canonical_tools_for_antigravity(content: str) -> list[str] | None:
                     cleaned = item.strip().strip("'\"")
                     if cleaned:
                         tools.append(cleaned)
+    return tools or None
+
+
+def canonical_tools_for_antigravity(content: str) -> list[str] | None:
+    """Extract canonical tool scopes from an Antigravity custom agent Markdown file.
+
+    Args:
+        content: Raw Antigravity agent file text (YAML front matter + Markdown body).
+
+    Returns:
+        Canonical-order token list, or ``None`` if no ``tools:`` front matter is present.
+    """
+    tools = antigravity_declared_tools(content)
     return antigravity_tools_to_canonical(tools) if tools else None
 
 

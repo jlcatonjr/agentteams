@@ -1,6 +1,6 @@
 {
   "name": "agentteams",
-  "version": "1.7.11",
+  "version": "1.7.12",
   "description": "Generate a complete, coordinated AI agent team for any project from a single description file.",
   "license": "MIT",
   "repo_url": "https://github.com/jlcatonjr/agentteams",
@@ -8,7 +8,7 @@
   "stats": {
     "api_modules": 209,
     "cli_flags": 262,
-    "total_symbols": 1017
+    "total_symbols": 1022
   },
   "modules": [
     {
@@ -9225,6 +9225,46 @@
           "signature": "capabilities_from_tokens(tokens, framework)",
           "kind": "function",
           "summary": "Builds the CAI capabilities object: {\"tool_scopes\": [...]} when tokens are present, else {}. Framework-agnostic today; the parameter reserves room for framework-specific capability channels.",
+          "doc_href": "./api-reference/capability-map/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/capability_map.py"
+        },
+        {
+          "name": "ANTIGRAVITY_PICKER_TOOL",
+          "signature": "ANTIGRAVITY_PICKER_TOOL",
+          "kind": "constant",
+          "summary": "Canonical wire name for Antigravity's native interactive picker tool: \"ask_question\" (BuiltinTools.ASK_QUESTION, opt-in / omitted from BuiltinTools.default()). Emitted exclusively on orchestrator (mainAgent: true) by AntigravityAdapter.render_agent_file().",
+          "doc_href": "./api-reference/capability-map/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/capability_map.py"
+        },
+        {
+          "name": "ANTIGRAVITY_KNOWN_TOOLS",
+          "signature": "ANTIGRAVITY_KNOWN_TOOLS",
+          "kind": "constant",
+          "summary": "Validates Antigravity tool names fail-closed against ANTIGRAVITY_KNOWN_TOOLS and raises ValueError on any unknown or misspelled name (which can hang Antigravity subagents).",
+          "doc_href": "./api-reference/capability-map/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/capability_map.py"
+        },
+        {
+          "name": "validate_antigravity_tools",
+          "signature": "validate_antigravity_tools(tools)",
+          "kind": "function",
+          "summary": "Validates Antigravity tool names fail-closed against ANTIGRAVITY_KNOWN_TOOLS and raises ValueError on any unknown or misspelled name (which can hang Antigravity subagents).",
+          "doc_href": "./api-reference/capability-map/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/capability_map.py"
+        },
+        {
+          "name": "canonical_to_antigravity_tools",
+          "signature": "canonical_to_antigravity_tools(tokens)",
+          "kind": "function",
+          "summary": "Forward-maps canonical tool scopes to validated Antigravity tool names (defaulting to [\"read_file\"] when empty) and reverse-maps Antigravity tool names to canonical scopes. ask_question intentionally does not map to a canonical scope so CAI round-trips and int",
+          "doc_href": "./api-reference/capability-map/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/capability_map.py"
+        },
+        {
+          "name": "antigravity_declared_tools",
+          "signature": "antigravity_declared_tools(content)",
+          "kind": "function",
+          "summary": "antigravity_declared_tools(content) extracts the raw declared tool names from an Antigravity agent file's tools: YAML front matter (used by interop_grant_check.projected_grant to catch unmapped tools fail-closed). canonical_tools_for_antigravity(content) maps ",
           "doc_href": "./api-reference/capability-map/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/capability_map.py"
         }
