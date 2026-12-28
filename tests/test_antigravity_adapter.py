@@ -10,7 +10,9 @@ import yaml
 
 from agentteams.capability_map import (
     ANTIGRAVITY_KNOWN_TOOLS,
+    ANTIGRAVITY_PICKER_TOOL,
     ANTIGRAVITY_READ_ONLY_TOOLS,
+    antigravity_declared_tools,
     antigravity_tools_to_canonical,
     canonical_to_antigravity_tools,
     canonical_tools_for_antigravity,
@@ -95,6 +97,7 @@ def test_render_agent_file_orchestrator_and_auditor() -> None:
     assert "  - read_file" in orch
     assert "  - run_command" in orch
     assert "  - invoke_subagent" in orch
+    assert "  - ask_question" in orch
     assert "define_subagent" not in orch
     assert "commandExecutionPolicy: sandbox" in orch
     assert "## Handoffs" not in orch
@@ -104,13 +107,28 @@ def test_render_agent_file_orchestrator_and_auditor() -> None:
     assert "mainAgent: true" not in auditor
     assert "  - read_file" in auditor
     assert "run_command" not in auditor
+    assert "ask_question" not in auditor
     assert "commandExecutionPolicy: off" in auditor
+
+    # Non-orchestrator writable subagent must also never receive ask_question (C-3 / Workflow 12)
+    worker_src = "---\nname: Worker\ndescription: Implements code\ntools: [read, edit, execute]\n---\n# Worker\n"
+    worker = adapter.render_agent_file(worker_src, "code-implementer", {})
+    assert "subagent: true" in worker
+    assert "mainAgent: true" not in worker
+    assert "ask_question" not in worker
 
 
 def test_fail_closed_tool_validation() -> None:
-    assert validate_antigravity_tools(["read_file", "run_command"]) == ["read_file", "run_command"]
+    assert ANTIGRAVITY_PICKER_TOOL == "ask_question"
+    assert ANTIGRAVITY_PICKER_TOOL in ANTIGRAVITY_KNOWN_TOOLS
+    assert ANTIGRAVITY_PICKER_TOOL not in ANTIGRAVITY_READ_ONLY_TOOLS
+    assert validate_antigravity_tools(["read_file", "run_command", "ask_question"]) == [
+        "read_file", "run_command", "ask_question",
+    ]
     with pytest.raises(ValueError, match="Unknown Antigravity tool"):
         validate_antigravity_tools(["read_file", "read_files"])
+    with pytest.raises(ValueError, match="Unknown Antigravity tool"):
+        validate_antigravity_tools(["read_file", "ask_questions"])
     with pytest.raises(ValueError, match="Unknown Antigravity tool"):
         validate_antigravity_tools(["browser"])
     assert "define_subagent" not in ANTIGRAVITY_READ_ONLY_TOOLS
@@ -118,7 +136,7 @@ def test_fail_closed_tool_validation() -> None:
     assert canonical_to_antigravity_tools(["read", "edit", "execute", "agent"]) == [
         "read_file", "edit_file", "write_file", "run_command", "invoke_subagent",
     ]
-    assert antigravity_tools_to_canonical(["read_file", "run_command"]) == ["read", "execute"]
+    assert antigravity_tools_to_canonical(["read_file", "run_command", "ask_question"]) == ["read", "execute"]
 
 
 def test_parse_agent_source_roundtrip(tmp_path: Path) -> None:
@@ -540,3 +558,58 @@ def test_all_skill_concept_adapters_emit_valid_yaml_frontmatter() -> None:
         desc = meta.get("description")
         assert isinstance(desc, str) and desc.strip(), f"{fw}: empty description"
         assert "# DemoTool" in body, f"{fw}: body stripped"
+
+
+def test_interop_grant_check_antigravity_picker_orchestrator_only() -> None:
+    """interop_grant_check allows ask_question on antigravity orchestrator but fails closed on subagents."""
+    from agentteams.interop_grant_check import ProjectionPolicy, check_agent, projected_grant
+
+    adapter = AntigravityAdapter()
+    orch_rendered = adapter.render_agent_file(SAMPLE_ORCHESTRATOR, "orchestrator", {})
+    assert antigravity_declared_tools(orch_rendered) == ["read_file", "run_command", "invoke_subagent", "ask_question"]
+
+    scopes, unmapped = projected_grant("antigravity", orch_rendered)
+    assert scopes == frozenset({"read", "execute", "agent"})
+    assert unmapped == frozenset({"ask_question"})
+
+    policy = ProjectionPolicy(strict=False)
+    assert check_agent("orchestrator", ["read", "search", "execute", "agent"], "antigravity", orch_rendered, {}, policy) == []
+
+    # Injected ask_question on a non-orchestrator subagent must fail closed
+    injected_subagent = (
+        "---\nname: security\ndescription: \"Read-only\"\ntools:\n  - read_file\n  - ask_question\n"
+        "subagent: true\ncommandExecutionPolicy: off\n---\n# Security\n"
+    )
+    problems = check_agent("security", ["read", "search"], "antigravity", injected_subagent, {}, policy)
+    assert any("ask_question" in p and "fails closed" in p for p in problems)
+
+
+def test_operator_decision_reference_and_runtime_rules_cover_antigravity_picker() -> None:
+    """operator-decision.reference.md, onboard skill, and Antigravity runtime rules align on ask_question."""
+    from agentteams import analyze, onboard, render
+    from agentteams.frameworks.antigravity import antigravity_runtime_notes
+
+    manifest = analyze.build_manifest(
+        {"project_name": "PickerDemo", "project_goal": "Verify picker docs"},
+        framework="antigravity",
+    )
+    templates_dir = Path(render.__file__).parent / "templates"
+    rendered_files = dict(render.render_all(manifest, templates_dir=templates_dir))
+    rendered_ref = rendered_files["references/operator-decision.reference.md"]
+    assert "| Google Antigravity (Gemini) | `ask_question` |" in rendered_ref
+    assert "BuiltinTools.ASK_QUESTION" in rendered_ref
+    assert "mainAgent: true" in rendered_ref
+
+    skill_md = onboard.render_onboard_skill()
+    assert "`ask_question` in Google Antigravity" in skill_md
+    assert "`AskUserQuestion` in Claude Code" in skill_md
+
+    notes = antigravity_runtime_notes()
+    assert "ask_question" in notes
+    assert "Workflow 12" in notes
+    assert "Tier-6 data (C-4)" in notes
+
+    extras = dict(AntigravityAdapter().extra_output_files({"team_id": "picker-demo", "project_name": "PickerDemo"}))
+    bridge = extras["../rules/agentteams-orchestrator-bridge.md"]
+    assert "ask_question" in bridge
+    assert "Workflow 12" in bridge

@@ -358,10 +358,12 @@ def projected_grant(framework: str, rendered: str) -> tuple[frozenset[str], froz
         names = {str(e.get("name", "")).strip().lower() for e in recipe_extension_grants(rendered) or ()}
         return scopes, frozenset(names - _GOOSE_MAPPED)
     if framework == "antigravity":
-        tokens = _cm.canonical_tools_for_antigravity(rendered)
-        if tokens is None:
+        raw_tools = _cm.antigravity_declared_tools(rendered)
+        if raw_tools is None:
             return _FULL, frozenset()
-        return frozenset(tokens), frozenset()
+        tokens = _cm.antigravity_tools_to_canonical(raw_tools)
+        unmapped = frozenset(t.lower() for t in raw_tools if not _cm.antigravity_tools_to_canonical([t]))
+        return frozenset(tokens), unmapped
     yaml_text, _ = parse_yaml_front_matter(rendered)
     values = _TOOLS_LINE_RE.findall(yaml_text) if yaml_text is not None else []
     if len(values) > 1 or (values and not values[0].strip()):
@@ -407,15 +409,19 @@ def _grant_text(scopes: Iterable[str]) -> str:
 
 
 def _target_granted(slug: str, framework: str, manifest: dict[str, Any]) -> frozenset[str]:
-    """Names the TARGET's own configuration grants (the ``mcp_grants`` runner under the switch), not the source."""
+    """Names the TARGET's own configuration grants (``mcp_grants`` runner, or Antigravity's orchestrator picker)."""
+    granted: set[str] = set()
+    if framework == "antigravity" and slug == "orchestrator":
+        granted.add(_cm.ANTIGRAVITY_PICKER_TOOL.lower())
     grant = (manifest.get("mcp_grants") or {}).get(slug) if _write_policy.enabled(manifest) else None
-    if not isinstance(grant, dict) or not grant.get("tools"):
-        return frozenset()
-    from agentteams import runner_mcp
+    if isinstance(grant, dict) and grant.get("tools"):
+        from agentteams import runner_mcp
 
-    if framework == "goose":
-        return frozenset({runner_mcp.SERVER_NAME})
-    return frozenset(n.lower() for n in runner_mcp.tool_names(grant["tools"]))
+        if framework == "goose":
+            granted.add(runner_mcp.SERVER_NAME)
+        else:
+            granted.update(n.lower() for n in runner_mcp.tool_names(grant["tools"]))
+    return frozenset(granted)
 
 
 def check_agent(slug: str, source_scopes: list[str] | None, framework: str, rendered: str,

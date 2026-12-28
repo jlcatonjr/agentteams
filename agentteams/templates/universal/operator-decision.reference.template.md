@@ -42,11 +42,12 @@ Use the host's native interactive-question tool when the agent has it:
 | Host | Tool | Notes |
 |---|---|---|
 | Claude Code | `AskUserQuestion` | 1–4 questions per call, 2–4 options each, `multiSelect` for non-exclusive choices, optional `preview` for comparing code or layouts; the operator can always type "Other". |
+| Google Antigravity (Gemini) | `ask_question` | Opt-in (`BuiltinTools.ASK_QUESTION`, omitted from `BuiltinTools.default()`); emitted in `tools:` for `@orchestrator` (`mainAgent: true`) only — never on `subagent: true` roles. Accepts `questions: [{question, options, is_multi_select}]`; the UI adds numbering and an "Other" option (put the recommended option first prefixed with `(Recommended)`). |
 | VS Code Copilot | `vscode/askQuestions` | Listed in the agent's `tools:` to be callable. |
 | Copilot CLI | `ask_user` | A question plus a `choices` list. |
 | Codex | `request_user_input` | Plan mode only. |
 
-Tool names for hosts other than Claude Code come from community documentation (2026-10); confirm a name
+Tool names for hosts other than Claude Code and Google Antigravity come from community documentation (2026-10); confirm a name
 against the host's own tool list before relying on it. When the tool is not available (another host, a
 scoped agent whose `tools:` does not grant it, a subagent), fall back to a **numbered list** in the reply
 in the same shape: the question, then `1. <option> (Recommended) — <consequence>`, `2. …`, and "reply with a
