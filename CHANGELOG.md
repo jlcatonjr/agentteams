@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.12] - 2026-12-28
+
 ### Added (Google Antigravity Interactive Picker Tool & Gemini/Antigravity Docs)
 
 - **Google Antigravity `ask_question` interactive picker binding (`agentteams/capability_map.py`, `agentteams/frameworks/antigravity.py`, `agentteams/interop_grant_check.py`):**
