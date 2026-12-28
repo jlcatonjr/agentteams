@@ -83,18 +83,19 @@ def test_a_refused_held_stage_fix_still_marks(world: dict) -> None:
     assert str(repo) in _levels(world, repo, _plan(repo, REQ))
 
 
-def test_a_changed_plan_is_not_marked(world: dict) -> None:
+def test_a_changed_plan_with_zero_fix_rows_marks_major_next_immediately(world: dict) -> None:
     repo = world["tmp"] / "repos" / "py"
     repo.mkdir(parents=True)
     world["rows"] = [_futile(str(repo))]
     world["digest"] = lambda r, day=None: "old-plan" if day else "new-plan"
-    assert _levels(world, repo, _plan(repo, REQ)) == {}
+    marked = _levels(world, repo, _plan(repo, REQ))
+    assert str(repo) in marked
+    assert marked[str(repo)]["packages"] == ["lxml"]
+    assert marked[str(repo)]["after"] == "no-fix-rows"
 
 
 @pytest.mark.parametrize("rows", [
-    pytest.param([], id="no-stage-fix-yet"),
     pytest.param([_futile("{repo}", detail=f"{retry_guard.UPSTREAM_DETAIL} (origin/main)")], id="fixed-upstream"),
-    pytest.param([_futile("{repo}", kind="done", detail="staged")], id="last-stage-fix-staged"),
     pytest.param([_futile("{repo}"), _futile("{repo}", op="stage-major", kind="begun", detail="")],
                  id="stage-major-already-followed"),
 ])
@@ -103,6 +104,37 @@ def test_only_a_held_nothing_fixable_stage_fix_marks(world: dict, rows: list[dic
     repo.mkdir(parents=True)
     world["rows"] = [{**r, "target": str(repo)} for r in rows]
     assert _levels(world, repo, _plan(repo, REQ)) == {}
+
+
+def test_zero_fix_rows_marks_major_next_without_sacrifice_stage_fix(world: dict) -> None:
+    repo = _npm_repo(world["tmp"] / "repos" / "web", {"devDependencies": {"vite": "^4.5.0"}})
+    world["rows"] = []
+    marked = _levels(world, repo, _plan(repo, _npm_section("package-lock.json", VITE, GLOB)))
+    assert marked[str(repo)]["packages"] == ["vite"]
+    assert marked[str(repo)]["after"] == "no-fix-rows"
+    text = mcp.Server(world["run"], world["tmp"], world["tmp"]).call("get_fix_plans", {})
+    assert "no `fix` rows in this plan" in text and "request `stage-major` for this repository now" in text
+    assert "can take: vite)" in text
+
+
+def test_stage_fix_held_written_and_surfaced_for_held_and_zero_fix_plans(world: dict) -> None:
+    repo_held = world["tmp"] / "repos" / "dqm"
+    repo_held.mkdir(parents=True)
+    repo_hash = world["tmp"] / "repos" / "vki"
+    repo_hash.mkdir(parents=True)
+    world["rows"] = [_futile(str(repo_held))]
+    hash_plan = ("| File | Package | Installed | → | Action | Notes |\n|---|---|---|---|---|---|\n"
+                 "| `requirements.txt` | opentelemetry-api | 1.45.1 | 1.46.0 | hash-held | --hash pin |\n\n")
+    (world["run"] / "fixplan-dqm.md").write_text(_plan(repo_held, _npm_section("package-lock.json", GLOB)))
+    (world["run"] / "fixplan-vki.md").write_text(_plan(repo_hash, hash_plan))
+    data = json.loads(executor_guard.write_plan_levels(world["run"]).read_text())
+    held = data["stage_fix_held"]
+    assert held[str(repo_held)]["since"] == "2026-10-31"
+    assert "nothing fixable without a major jump" in held[str(repo_held)]["reason"]
+    assert str(repo_hash) in held and "no fix rows" in held[str(repo_hash)]["reason"]
+    text = mcp.Server(world["run"], world["tmp"], world["tmp"]).call("get_fix_plans", {})
+    assert "**stage-fix held since 2026-10-31 (nothing fixable without a major jump) — do not request `stage-fix`" in text
+    assert "(no `fix` rows in this plan) — do not request `stage-fix`" in text
 
 
 def test_an_already_staged_repository_is_not_marked(world: dict) -> None:

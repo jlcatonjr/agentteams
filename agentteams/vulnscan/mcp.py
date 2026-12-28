@@ -291,20 +291,41 @@ class Server:
             return f"## scan only — do not request stage-fix ({why}) ({path.name})\n\n{text}"
         head = f"## {'stage-fix target `' + target.group(1) + '`' if target else path.name} ({path.name})\n\n"
         nxt = levels.get("major_next") if isinstance(levels.get("major_next"), dict) else {}
-        mark = nxt.get(target.group(1)) if target and target.group(1) not in self._staged() else None
+        is_staged = bool(target and target.group(1) in self._staged())
+        mark = nxt.get(target.group(1)) if target and not is_staged else None
         names = [n for n in mark.get("packages", [])[:50] if package_name_ok(n)] \
             if isinstance(mark, dict) and isinstance(mark.get("packages"), list) else []
         since = str(mark.get("since", "")) if isinstance(mark, dict) else ""
-        beside = isinstance(mark, dict) and mark.get("after") == "fix-pr"
-        if names and _DAY.fullmatch(since) and beside:   # vfr-b.B2: the fix rows have their PR
+        after = mark.get("after") if isinstance(mark, dict) else None
+        if names and _DAY.fullmatch(since) and after == "fix-pr":   # vfr-b.B2: the fix rows have their PR
             head += (f"**fix PR opened {since} for this plan's `fix` rows; its major-held rows remain "
                      f"→ request `stage-major` for this repository now** (no new `stage-fix`: it stages the major "
                      f"upgrades as a second branch beside that PR; major-held rows stage-major can take: "
                      f"{', '.join(names)})\n\n")
+        elif names and _DAY.fullmatch(since) and after == "no-fix-rows":
+            head += (f"**no `fix` rows in this plan ({since}); its major-held rows remain "
+                     f"→ request `stage-major` for this repository now** (no `stage-fix` first; major-held rows "
+                     f"stage-major can take: {', '.join(names)})\n\n")
         elif names and _DAY.fullmatch(since):   # host-authored text: only a date and package names go in (C-4)
             head += (f"**stage-fix held since {since}: nothing fixable without a major jump "
                      f"→ request `stage-major` for this repository now** (no `stage-fix` first; major-held rows "
                      f"stage-major can take: {', '.join(names)})\n\n")
+        elif target and not is_staged:
+            held_map = levels.get("stage_fix_held") if isinstance(levels.get("stage_fix_held"), dict) else {}
+            hmark = held_map.get(target.group(1))
+            hsince = str(hmark.get("since", "")) if isinstance(hmark, dict) else ""
+            raw_reason = str(hmark.get("reason", "")) if isinstance(hmark, dict) else ""
+            if _DAY.fullmatch(hsince):   # C-4: only validated date + fixed host-authored reason category
+                if "already fixed on the default branch" in raw_reason:
+                    safe_why = "already fixed on the default branch"
+                elif "nothing fixable without a major jump" in raw_reason:
+                    safe_why = "nothing fixable without a major jump"
+                elif "no fix rows" in raw_reason:
+                    safe_why = "no `fix` rows in this plan"
+                else:
+                    safe_why = "held at this fix plan"
+                head += (f"**stage-fix held since {hsince} ({safe_why}) — do not request `stage-fix` for this "
+                         "repository until the fix plan changes**\n\n")
         return head + text
 
     def _findings(self, args: dict[str, Any]) -> dict[str, Any]:

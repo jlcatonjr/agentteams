@@ -3,8 +3,8 @@ type: plan
 date: 2026-12-28
 week: 2026-W53
 topic: vulnscan pipeline fixes for stage-cargo companions, retry guard major_next, and scan mirrors
-state: open
-outcome: ""
+state: closed
+outcome: "Implemented stage-cargo workspace companion reachability + yanked/OSV S-10 checks, stage_fix_held + immediate zero-fix major_next in executor_guard/mcp/handoff-lib, and scan-mirror diagnostics + idempotent mirror sync --enroll-missing CLI; refreshed enforcement-integrity.json and passed all vulnscan tests."
 supersedes:
 ---
 

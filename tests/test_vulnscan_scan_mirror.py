@@ -370,3 +370,82 @@ def test_a_populated_submodule_folder_refuses_the_mirror(xdg: Path, tmp_path: Pa
     (mirror / "vendor" / "lib").rmdir()
     (mirror / "vendor" / "lib").symlink_to(tmp_path)                                  # a link there is refused too
     assert _last_good(root) == (None, "a submodule folder in it is not empty")
+
+
+# ---------------------------------------------------------------- diagnostics & idempotent mirror sync (2026-12-28)
+
+def _bare_and_clone(tmp_path: Path, name: str, branch: str) -> tuple[Path, Path, str]:
+    bare = tmp_path / "remotes" / f"{name}.git"
+    bare.mkdir(parents=True)
+    _g(bare, "init", "--bare", "-q", "-b", branch)
+    seed = tmp_path / "seed" / name
+    seed.mkdir(parents=True)
+    _g(seed, "init", "-q", "-b", branch)
+    (seed / "requirements.txt").write_text("PyJWT==2.15.0\n", encoding="utf-8")
+    _g(seed, "add", "-A")
+    _g(seed, "commit", "-q", "-m", "init")
+    _g(seed, "remote", "add", "origin", str(bare))
+    _g(seed, "push", "-q", "origin", branch)
+    sha = _g(seed, "rev-parse", "HEAD")
+    clone = tmp_path / "code" / name
+    clone.parent.mkdir(parents=True, exist_ok=True)
+    _g(tmp_path / "code", "clone", "-q", str(bare), str(clone))
+    return bare, clone, sha
+
+
+def test_missing_mirror_directory_has_clear_diagnostic_and_label(xdg: Path, tmp_path: Path) -> None:
+    _bare, clone, _sha = _bare_and_clone(tmp_path, "vki", "master")
+    choices = scan_mirror.choose_all(ON, [clone], DAY)
+    assert "mirror directory missing" in scan_mirror.label(ON, choices, clone)
+    assert "--enroll-missing" in scan_mirror.label(ON, choices, clone)
+    diag = scan_mirror.diagnose(ON, [clone], DAY)
+    assert diag == [{"root": str(clone), "state": "missing_dir",
+                     "detail": f"missing {clone.parent / 'vki.worktrees' / 'vulnscan-mirror'}"}]
+
+
+def test_sync_all_enrolls_missing_mirrors_for_main_and_master_and_is_idempotent(xdg: Path, tmp_path: Path) -> None:
+    _bare_master, repo_master, sha_master = _bare_and_clone(tmp_path, "vk-infrastructure", "master")
+    _bare_main, repo_main, sha_main = _bare_and_clone(tmp_path, "portal", "main")
+    # Remove origin/HEAD on master repo to verify fallback to origin/master
+    _g(repo_master, "remote", "set-head", "origin", "-d")
+    cfg = _cfg(repo_roots=[str(repo_master), str(repo_main)], scan_mirror="vulnscan-mirror")
+
+    # 1. Without --enroll-missing, missing mirrors are reported clearly without failing
+    res0 = scan_mirror.sync_all(cfg, day=DAY, enroll_missing=False, fetch=False)
+    assert res0["missing"] == 2 and res0["created"] == 0 and res0["failed"] == 0
+
+    # 2. With --enroll-missing, creates detached mirrors for both master and main repos and writes stamp
+    res1 = scan_mirror.sync_all(cfg, day=DAY, enroll_missing=True, fetch=False)
+    assert res1["created"] == 2 and res1["refreshed"] == 0 and res1["failed"] == 0
+    stamp = scan_mirror.read_stamp(DAY)
+    assert stamp[str(repo_master.resolve())] == f"ok {sha_master}"
+    assert stamp[str(repo_main.resolve())] == f"ok {sha_main}"
+
+    # 3. Re-running is idempotent: refreshes cleanly and picks up a new commit on origin/master
+    seed2 = tmp_path / "seed" / "vk-infrastructure"
+    (seed2 / "requirements.txt").write_text("PyJWT==2.16.0\n", encoding="utf-8")
+    _g(seed2, "commit", "-q", "-am", "merge PR 148")
+    _g(seed2, "push", "-q", "origin", "master")
+    new_sha = _g(seed2, "rev-parse", "HEAD")
+    res2 = scan_mirror.sync_all(cfg, day=DAY, enroll_missing=True, fetch=True)
+    assert res2["created"] == 0 and res2["refreshed"] == 2 and res2["failed"] == 0
+    assert scan_mirror.read_stamp(DAY)[str(repo_master.resolve())] == f"ok {new_sha}"
+    mirror_master = repo_master.parent / "vk-infrastructure.worktrees" / "vulnscan-mirror"
+    assert (mirror_master / "requirements.txt").read_text(encoding="utf-8") == "PyJWT==2.16.0\n"
+    assert scan_mirror.diagnose(ON, [repo_master, repo_main], DAY)[0]["state"] == "fresh"
+
+
+def test_mirror_cli_status_and_sync(xdg: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from agentteams.vulnscan import __main__ as cli
+
+    _bare, clone, sha = _bare_and_clone(tmp_path, "jameslcaton", "master")
+    daily.paths.config_file().parent.mkdir(parents=True, exist_ok=True)
+    daily.paths.config_file().write_text(
+        json.dumps(_cfg(repo_roots=[str(clone)], scan_mirror="vulnscan-mirror")), encoding="utf-8")
+    assert cli.main(["mirror", "status", "--day", DAY, "--json"]) == 0
+    st = json.loads(capsys.readouterr().out)
+    assert st["mirrors"][0]["state"] == "missing_dir"
+    assert cli.main(["mirror", "sync", "--enroll-missing", "--no-fetch", "--day", DAY, "--json"]) == 0
+    synced = json.loads(capsys.readouterr().out)
+    assert synced["created"] == 1 and synced["failed"] == 0
+    assert synced["results"][0]["sha"] == sha
