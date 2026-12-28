@@ -37,7 +37,7 @@ Args:
 
 1. `source_dir` (`Path`): source agent directory.
 2. `target_dir` (`Path`): destination agent directory.
-3. `target_framework` (`str`): one of `copilot-vscode`, `copilot-cli`, `claude`, or `goose`. (`convert_team()` itself accepts any framework id registered in `agentteams/frameworks/registry.py`, including `agents-md`; the CLI — `agentteams/cli/parser_validate.py` — separately rejects `agents-md` as a `--convert-from`/`--bridge-from` target, since its instructions-file emission is generate-only.)
+3. `target_framework` (`str`): one of `copilot-vscode`, `copilot-cli`, `claude`, or `goose` on the CLI (`--convert-from`/`--bridge-from`). (`convert_team()` itself accepts any framework id registered in `agentteams/frameworks/registry.py`, including `agents-md`, `codex`, `grok`, and `antigravity`; the CLI — `agentteams/cli/parser_validate.py` — rejects `agents-md`, `codex`, `grok`, and `antigravity` as `--convert-from`/`--bridge-from` targets and directs users to `--interop-from` instead.)
 4. `project_manifest` (`dict | None`): optional context for adapter rendering.
 5. `dry_run` (`bool`): simulate write operations.
 6. `overwrite` (`bool`): overwrite existing files when true.
@@ -71,3 +71,7 @@ Converting an existing team to Goose emits one recipe per agent under `.goose/re
 - **`claude`, `copilot-cli` and `antigravity` sources** carry no handoffs, so they convert to valid but **flat (un-delegated)** recipes, and `ConvertResult.notices` gets a `[HANDOFFS]` line saying so ([`handoff_sidecar.convert_loss_notices`](handoff-sidecar.md)).
 
 `convert_team` synthesizes the team roster into `manifest["output_files"]` so the Goose adapter's `_team_slugs` can resolve delegation targets.
+
+### Google Antigravity target (`--interop-from ... --framework antigravity`)
+
+CLI `--convert-from` and `--bridge-from` refuse `antigravity` (use `--interop-from ... --framework antigravity` for CAI-based migration, or programmatic `convert_team(..., target_framework="antigravity")`). Rendering for Google Antigravity emits custom agents under `.agents/agents/<slug>.md` with fail-closed `tools:` front matter validated against `ANTIGRAVITY_KNOWN_TOOLS`, co-owns repo-root `AGENTS.md` (which Antigravity loads alongside `GEMINI.md` and `.agents/rules/*.md`), and writes `.agents/rules/agentteams-antigravity-runtime.md`, `.agents/rules/agentteams-orchestrator-bridge.md`, and inert hook/MCP examples. Only `orchestrator.md` receives `mainAgent: true` and the opt-in interactive picker tool `ask_question` (`BuiltinTools.ASK_QUESTION`); all other agents are emitted with `subagent: true` and without `ask_question` (preserving C-3 least privilege and Workflow 12 single-funnel governance). See [Privileges (Google Antigravity)](../antigravity-privileges.md).

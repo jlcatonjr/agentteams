@@ -13,7 +13,7 @@ Use this skill whenever the user asks to install, initialize, configure, or onbo
    - Run `agentteams --list-features --json` to load the 6 progressive decision groups, summaries, recommended defaults, and `operator_only` flags.
    - Run `agentteams --coord-status --json` to inspect current Maildir bus and daemon readiness.
 2. **Choose Setup Depth (default to Quick Setup):**
-   - Present two choices using native interactive choice UI (`ask_question` in Antigravity/Claude, numbered prompt in terminal/Copilot):
+   - Present two choices using native interactive choice UI (`ask_question` in Google Antigravity, `AskUserQuestion` in Claude Code, numbered prompt in terminal/Copilot):
      - **Quick Setup (Recommended):** applies recommended defaults (default-on automated message bus `auto_enable_coord: true`, `coord_receiver` with `encryption_mode: optional`, `privilege_profile: confined`, `github_management: true`, `auto_merge_on_green_ci: true`, `vulnerability_scanning: {level: scan}`).
      - **Full Guided Walkthrough:** walks through all 6 groups (`core_and_surfaces`, `cross_repo_bus`, `security_and_sandboxing`, `git_and_ci`, `knowledge_and_docs`, `mcp_and_recipes`), clearly explaining what each toggle enables, disables, or modifies, with recommended defaults pre-marked.
 3. **C-4 & Security Diff Approval Guards:**

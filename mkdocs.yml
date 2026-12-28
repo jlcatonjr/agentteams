@@ -89,6 +89,8 @@ nav:
               - Per-user runtime pattern (Goose): goose-runtime-pattern-guide.md
           - Grok Build:
               - Privileges (Grok Build): grok-privileges.md
+          - Google Antigravity (Gemini):
+              - Privileges (Google Antigravity): antigravity-privileges.md
           - WASM agent runtime: wasm-agent-runtime.md
   - Why agentteams:
       - Why agentteams: why/index.md
