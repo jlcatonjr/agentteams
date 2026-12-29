@@ -38,6 +38,8 @@ def _plan_output_files(
     reference_tools: list[dict[str, Any]],
     components: list[dict[str, Any]],
     framework: str,
+    *,
+    x_discourse: bool = False,
 ) -> list[dict[str, Any]]:
     """Plan the list of files the emit phase will generate."""
     # These three live in analyze.py (reused across it); import lazily here so
@@ -442,6 +444,39 @@ def _plan_output_files(
             "path": "references/application-tester-contracts.reference.md",
             "template": f"{agents_dir}application-tester-contracts.reference.template.md",
             "type": "reference",
+            "component_slug": None,
+        })
+
+    if x_discourse:
+        files.append({
+            "path": "references/x-discourse-extraction.reference.md",
+            "template": f"{domain_dir}x-discourse-extraction.reference.template.md",
+            "type": "reference",
+            "component_slug": None,
+        })
+        skill_adapter = _skill_adapter(framework)
+        if skill_adapter is not None:
+            sweep_path = skill_adapter.skill_output_rel_path("x-discourse-sweep")
+            sweep_type = "skill"
+        else:
+            sweep_path = "references/x-discourse-sweep.reference.md"
+            sweep_type = "reference"
+        files.append({
+            "path": sweep_path,
+            "template": f"{domain_dir}x-discourse-sweep.skill.template.md",
+            "type": sweep_type,
+            "component_slug": None,
+        })
+        files.append({
+            "path": "bus/wave1-request.json",
+            "template": f"{domain_dir}x-discourse-wave.request.template.json",
+            "type": "project-root-artifact",
+            "component_slug": None,
+        })
+        files.append({
+            "path": "requirements-xsearch.txt",
+            "template": f"{domain_dir}x-discourse-requirements.template.txt",
+            "type": "project-root-artifact",
             "component_slug": None,
         })
 

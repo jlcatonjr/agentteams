@@ -1250,6 +1250,24 @@
           }
         }
       ]
+    },
+    "x_discourse": {
+      "description": "Opt-in Layer-1 X-discourse extraction module (default false so unrelated repositories never receive X-discourse files). Accepts true, false, or {\"enabled\": true|false}.",
+      "default": false,
+      "oneOf": [
+        { "type": "boolean" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true,
+              "description": "Enable or disable the Layer-1 X-discourse extraction module (default true when an object is supplied)."
+            }
+          }
+        }
+      ]
     }
   },
   "additionalProperties": false

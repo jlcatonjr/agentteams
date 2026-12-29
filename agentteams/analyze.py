@@ -23,7 +23,7 @@ from agentteams.control_plane_field import manifest_fields as _cpp_manifest_fiel
 from agentteams.frameworks._goose_egress import checked_goose_egress  # SEC-2026-11-24 C7
 from agentteams import agent_refactor_codes as _agent_refactor_codes, branch_model as _branch_model, coord as _coord
 from agentteams import github_management as _github_management, plan_paths as _plan_paths, _ux_auditor
-from agentteams import _application_tester
+from agentteams import _application_tester, _x_discourse
 from agentteams.output_plan import _plan_output_files  # noqa: F401,E402
 
 from agentteams import tool_metadata_catalog
@@ -582,8 +582,11 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
     manual_required.extend(_collect_tool_metadata_manual_required(tool_agents, reference_tools, framework, output_dir=tool_out_dir))
     manual_required.extend(_collect_component_manual_required(components))
 
+    x_discourse_enabled = _x_discourse.is_enabled(description)
     # Output file plan
-    output_files = _plan_output_files(archetypes, tool_agents, reference_tools, components, framework)
+    output_files = _plan_output_files(
+        archetypes, tool_agents, reference_tools, components, framework, x_discourse=x_discourse_enabled
+    )
     git_workflow = _branch_model.plan_files(description, output_files)  # integration only; trunk: None
 
     manifest = {
@@ -637,6 +640,16 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
         **_agent_refactor_codes.manifest_fields(description),  # #453 opt-in; absent unless turned on
         "retrieval_trigger_contract_version": retrieval_integration.get("trigger_contract_version", "v1"),
         "retrieval_integration": retrieval_integration,
+        **(
+            {
+                "x_discourse": True,
+                "skill_descriptions": {
+                    _x_discourse.SKILL_SLUG: _x_discourse.sweep_skill_description(project_name),
+                },
+            }
+            if x_discourse_enabled
+            else {}
+        ),
         **(
             {
                 "advisories": [
