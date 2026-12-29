@@ -53,7 +53,7 @@ python -m agentteams.research scholar "<sanitized academic query>" --sources arx
 ```
 
 ### 4. Rank 1–3 Citation Segregation & Mandatory Double-Audit Gate
-1. **Segregate citations (Constitutional Rule 5):** Add ONLY verified Rank 1–3 primary sources (`verified_primary_sources[]` and `scholar` backstop hits) to `references/bibliography.bib`. Never add `x.com`, `twitter.com`, Substack, blog, or GitHub URLs to `.bib`.
+1. **Segregate citations (No Fabricated References rule):** Add ONLY verified Rank 1–3 primary sources (`verified_primary_sources[]` and `scholar` backstop hits) to `references/bibliography.bib`. Never add `x.com`, `twitter.com`, Substack, blog, or GitHub URLs to `.bib`.
 2. **Pass 1:** Run `@reference-manager` and `@adversarial` in parallel. Enforce `web-confirmed` vs. `confirm-profile` on all outreach handles and block authority Tier 6 X-summary leakage into scholarly claims.
 3. **Revision Pass:** Remediate every Pass 1 finding and append the **Verbatim Citation-to-Sentence Verification Index** to `AUDIT_LOG.md`.
 4. **Pass 2:** Run `@quality-auditor` and `@conflict-auditor` (plus `@adversarial` if Pass 1 failed). Record both Pass 1 and Pass 2 verdicts in `AUDIT_LOG.md` before committing deliverables in `{PRIMARY_OUTPUT_DIR}`.

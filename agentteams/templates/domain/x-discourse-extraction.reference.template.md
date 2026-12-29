@@ -31,7 +31,7 @@ X-discourse extraction intentionally **does not** run inside the interactive Gro
 5. **Fail-closed outbound IP scrubber:** Rejects unpublished project titles/slugs (via `--denylist <file>` and `xsearch.config.json`), manuscript filenames, numeric p-values, pre-registration hashes, and machine-local paths (`IP_SCRUB_REJECTED`) before any network call.
 6. **C-4 authority Tier 6 framing & injection scan:** Stamps `"content_authority": "tier-6-inert"` and `"non_citable_lead": true`, enforces `$`-anchored canonical status URLs, strips control characters, and scans all lead text fields and fetched HTML `<title>`s for prompt-injection directives.
 7. **SSRF-hardened Stage 0 quarantine (`--verify-scholarly`):** Uses `follow_redirects=False`, exact host allowlists (`api.x.ai`, `export.arxiv.org`, `api.crossref.org`), `https://`-only allowlisted project hosts (`github.com`, `*.substack.com`, `*.github.io` rejecting userinfo and non-443 ports), percent-encoded CrossRef DOIs rejecting `..`, and `X{4,}` pre-fetch placeholder rejection to partition `verified_primary_sources[]`, `segregated_project_urls[]`, and `quarantined_urls[]`.
-8. **Citation segregation (Constitutional Rule 5):** X posts, Substack essays, blogs, and repositories stay strictly out of `references/bibliography.bib`. Only Rank 1–3 verified primary scholarly works enter the bibliography.
+8. **Citation segregation (No Fabricated References rule):** X posts, Substack essays, blogs, and repositories stay strictly out of `references/bibliography.bib`. Only Rank 1–3 verified primary scholarly works enter the bibliography.
 
 ## 3. Mandatory 4-Stage Double-Audit & Revision Protocol
 
