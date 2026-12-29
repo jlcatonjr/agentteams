@@ -185,7 +185,7 @@ FEATURE_CATALOG: tuple[FeatureEntry, ...] = (
        "Configures coordination_dir, Maildir bus_dir, listener polling, receiver, and PQ encryption.", "object", recommended={}),
     _e("coordination_protocol.queue_mode", "cross_repo_bus", "Coordination Queue Mode",
        "Selects bilateral Markdown handoffs or atomic Maildir queue.", "enum",
-       choices=("bilateral", "maildir"), default="bilateral", recommended="maildir"),
+       choices=("bilateral", "maildir"), default="maildir", recommended="maildir"),
     _e("coordination_protocol.event_log_format", "cross_repo_bus", "Handoff Event Log Format",
        "Selects append-only .events.jsonl WAL or legacy Markdown event logs.", "enum",
        choices=("jsonl", "markdown"), default="jsonl", recommended="jsonl"),

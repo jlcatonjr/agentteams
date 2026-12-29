@@ -134,7 +134,7 @@ def sweep_d2_d3_receiver(
     """Run D2/D3/Mode 2B safe-reception routing for one unclaimed eligible envelope."""
     if str(envelope.get("from") or "").strip().lower() == "coord-watchdog":
         return None
-    if _coord_dispatch.is_unsigned_ack_reply_envelope(envelope):
+    if _coord_dispatch.is_non_directive_ack_reply_envelope(envelope):
         return None
 
     msg_id = str(envelope.get("id") or "").strip()
@@ -259,7 +259,9 @@ def sweep_d2_d3_receiver(
         host_gui_handoff=host_gui_handoff,
         host_default=host_default,
     )
-    if policy["selected_mode"] == "passive":
+    if policy["selected_mode"] == "passive" and not (
+        receiver_mode == "readonly-only" and policy["orchestrator_only_guarded"]
+    ):
         return {
             "team": team, "action": "skipped_policy", "decision": "skipped_policy",
             "message_id": msg_id, "reason": "receiver policy resolved to passive",

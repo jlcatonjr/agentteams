@@ -333,6 +333,8 @@ def build_coord_parser(default_bus_dir: Path, statuses: tuple[str, ...]) -> argp
         default=None,
         help="Ignore bus messages whose ts is <= this ISO-8601 UTC timestamp",
     )
+    p_wait.add_argument("--agent", default="", help="Optional agent slug for per-(team, agent, correlation_id) wait lock")
+    p_wait.add_argument("--correlation-id", default="", help="Optional correlation_id/handoff_id filter")
 
     p_enq = sub.add_parser("enqueue", help="Atomically enqueue a message onto a Maildir bus")
     p_enq.add_argument("--bus-dir", type=Path, default=default_bus_dir, help="Bus root directory")

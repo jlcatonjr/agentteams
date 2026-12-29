@@ -174,8 +174,8 @@ def test_g2_coalesces_multiple_pending_messages_on_same_thread(tmp_path: Path, m
     tp_file.write_text(json.dumps({"baseagent": {"project_id": "proj-ba-g2", "workspace_root": str(ba_ws)}}), encoding="utf-8")
 
     now_ts = 1_800_000_000.0
-    _coord_runtime.publish_agy_runtime(bus_dir, ls_address="127.0.0.1:49678", csrf_token="tok", source="test", now=now_ts - 5.0)
     monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda addr, csrf_token="", timeout=0.2: True)
+    _coord_runtime.publish_agy_runtime(bus_dir, ls_address="127.0.0.1:49678", csrf_token="tok", source="test", now=now_ts - 5.0)
 
     # Enqueue TWO signed messages on the exact same thread.
     for idx in (1, 2):

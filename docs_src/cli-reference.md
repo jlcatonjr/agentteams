@@ -2871,7 +2871,11 @@ With `--serve-mcp coord` / `coord-read --multi-team`: comma-separated allowlist 
 
 ### `--allow-peer-pointers`
 
-With `--serve-mcp coord` / `coord-read` or `--enable-coord`: enable the SHA-256-pinned `coord_read_pointer` tool (forwards `AGENTTEAMS_COORD_ALLOW_POINTERS=1`).
+With `--serve-mcp coord` / `coord-read` or `--enable-coord`: enable the SHA-256-pinned `coord_read_pointer` tool (forwards `AGENTTEAMS_COORD_ALLOW_POINTERS=1`; default on for `--enable-coord`).
+
+### `--no-allow-peer-pointers`
+
+With `--enable-coord`: opt out of setting `AGENTTEAMS_COORD_ALLOW_POINTERS=1` in generated MCP configs.
 
 ### `--encryption-mode`
 

@@ -726,6 +726,24 @@ def run_mode2b_supervisor_job(
             rc=None,
             reason=f"pointer-blocked:{ptr_reason}",
         )
+        is_directive = bool(str(decrypted.get("directive_id") or "").strip())
+        if not is_directive and ptr_reason in ("pointer-not-found", "pointer-root-unavailable"):
+            from agentteams import _coord_lifecycle
+
+            with contextlib.suppress(OSError, ValueError):
+                _coord_lifecycle.mark_handoff_pointer_deferred(
+                    bus_dir, team=team, msg_id=msg_id, reason=ptr_reason
+                )
+            with contextlib.suppress(FileNotFoundError, OSError, ValueError):
+                _coord_bus.nack_message(
+                    bus_dir,
+                    team=team,
+                    msg_id=msg_id,
+                    reason=f"mode2b-pointer-deferred:{ptr_reason}",
+                    retry_after_seconds=0,
+                    instance_id=instance,
+                )
+            return 0
         enc_cfg_blocked: dict[str, Any] = {
             "mode": encryption_mode if encryption_mode != "off" else "optional",
             "encrypt_bus": True,
