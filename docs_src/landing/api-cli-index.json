@@ -3088,9 +3088,9 @@
       "symbols": [
         {
           "name": "_plan_output_files",
-          "signature": "_plan_output_files(archetypes, tool_agents, reference_tools, components, framework)",
+          "signature": "_plan_output_files(archetypes, tool_agents, reference_tools, components, framework, *, x_discourse=False)",
           "kind": "function",
-          "summary": "Plan the list of files the emit phase will generate.",
+          "summary": "Plan the list of files the emit phase will generate. When x_discourse=True (opt-in via --x-discourse or brief.json x_discourse), also plans the Layer-1 X-discourse reference, skill, static worker, wave-request template, and isolated requirements artifacts.",
           "doc_href": "./api-reference/output-plan/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/output_plan.py"
         }
