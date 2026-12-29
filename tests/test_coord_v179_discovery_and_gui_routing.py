@@ -124,7 +124,7 @@ def test_r1_orchestrator_only_with_verified_project_id_routes_to_visible_gui_pla
 ) -> None:
     monkeypatch.delenv("ANTIGRAVITY_LS_ADDRESS", raising=False)
     monkeypatch.delenv("ANTIGRAVITY_CSRF_TOKEN", raising=False)
-    monkeypatch.setattr(_coord_runtime, "_is_tcp_endpoint_reachable", lambda addr, timeout=0.25: False)
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda addr, csrf_token="", timeout=0.2: True)
 
     bus_dir = tmp_path / "bus"
     kdir = tmp_path / "keys"
@@ -229,7 +229,7 @@ def test_r1_fallbacks_and_non_widening_and_gate1_no_fallback(
         m2b_spawns.append(kwargs["job"])
         return _FakeProc()
 
-    # 1. Missing project_id -> falls back fail-closed to read-only Mode 2B.
+    # 1. Missing project_id -> v1.7.13 B1 keeps non-directive peer message passive in new/ (no claude -p spam).
     env1 = _make_signed_env(
         kdir, sender="infrastructure-management", recipient="baseagent",
         msg_id="20261222T183600Z-r1nopid", corr_id="corr-r1-nopid",
@@ -246,11 +246,11 @@ def test_r1_fallbacks_and_non_widening_and_gate1_no_fallback(
         global_agy_mcp_path=global_cfg, mode2b_popen=fake_popen,
     )
     assert res_nopid is not None
-    assert res_nopid["decision"] == "mode2b_spawned"
-    assert res_nopid["readonly"] is True
-    assert len(m2b_spawns) == 1
+    assert res_nopid["decision"] == "skipped_policy"
+    assert res_nopid["reason"] == "gui-handoff-unavailable-passive"
+    assert len(m2b_spawns) == 0
 
-    # 2. Verified project_id present, but ALL LS endpoints return http_status == 0 -> falls back to read-only Mode 2B.
+    # 2. Verified project_id present, but ALL LS endpoints unreachable -> stays passive in new/ (no claude -p spam).
     tp_file = tmp_path / "team-projects.json"
     tp_file.write_text(
         json.dumps({"baseagent": {"project_id": "proj-ba-1", "workspace_root": str(ba_ws)}}),
@@ -266,11 +266,8 @@ def test_r1_fallbacks_and_non_widening_and_gate1_no_fallback(
         msg_id="20261222T183601Z-r1ls0", corr_id="corr-r1-ls0",
     )
     (bus_dir / "baseagent" / "new" / f"{env2['id']}.json").write_text(json.dumps(env2), encoding="utf-8")
-    tried_create_urls: list[str] = []
 
     def all_down_post(url: str, headers: dict[str, str], payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-        if url.endswith("/CreateConversation"):
-            tried_create_urls.append(url)
         return 0, {"error": "Connection refused"}
 
     res_ls0 = _coord_daemon_receiver.sweep_d2_d3_receiver(
@@ -282,10 +279,9 @@ def test_r1_fallbacks_and_non_widening_and_gate1_no_fallback(
         global_agy_mcp_path=global_cfg, mode2b_popen=fake_popen,
     )
     assert res_ls0 is not None
-    assert res_ls0["decision"] == "mode2b_spawned"
-    assert res_ls0["readonly"] is True
-    assert len(tried_create_urls) == 2
-    assert len(m2b_spawns) == 2
+    assert res_ls0["decision"] == "skipped_policy"
+    assert res_ls0["reason"] == "gui-handoff-unavailable-passive"
+    assert len(m2b_spawns) == 0
 
     # 3. Gate 1 failure (unsigned / forged) -> gate_failed with ZERO Mode 2B fallback!
     unsigned_env = {
@@ -309,7 +305,7 @@ def test_r1_fallbacks_and_non_widening_and_gate1_no_fallback(
     assert res_g1 is not None
     assert res_g1["decision"] == "gate_failed"
     assert res_g1["gate"] == 1
-    assert len(m2b_spawns) == 2  # unchanged!
+    assert len(m2b_spawns) == 0  # unchanged!
 
     # 4. C-3 Non-widening: brief operator_gated_gui_handoff=False disables GUI; brief True cannot widen host readonly-only.
     ba_no_gui = _setup_confined_repo(
@@ -418,7 +414,7 @@ def test_r2_attempt_tracker_backoff_survives_reap_emits_single_notice_and_no_hol
 ) -> None:
     monkeypatch.delenv("ANTIGRAVITY_LS_ADDRESS", raising=False)
     monkeypatch.delenv("ANTIGRAVITY_CSRF_TOKEN", raising=False)
-    monkeypatch.setattr(_coord_runtime, "_is_tcp_endpoint_reachable", lambda addr, timeout=0.25: False)
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda addr, csrf_token="", timeout=0.2: True)
 
     bus_dir = tmp_path / "bus"
     kdir = tmp_path / "keys"

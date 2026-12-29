@@ -228,9 +228,12 @@ class DualBackend(MaildirBackend):
         return res
 
     def claim_specific(self, msg_path: Path, *, lease_seconds: int = 300,
-                       instance_id: str = "") -> dict[str, Any] | None:
+                       claimed_by_agent: str = "", instance_id: str = "") -> dict[str, Any] | None:
         """Claim one ``new/`` envelope by path, then mirror it."""
-        res = super().claim_specific(msg_path, lease_seconds=lease_seconds, instance_id=instance_id)
+        res = super().claim_specific(
+            msg_path, lease_seconds=lease_seconds,
+            claimed_by_agent=claimed_by_agent, instance_id=instance_id,
+        )
         if res is not None:
             self._mirror("claim", [(self.team, str(res.get("id") or ""), "recipient")])
         return res

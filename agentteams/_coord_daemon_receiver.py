@@ -134,7 +134,7 @@ def sweep_d2_d3_receiver(
     """Run D2/D3/Mode 2B safe-reception routing for one unclaimed eligible envelope."""
     if str(envelope.get("from") or "").strip().lower() == "coord-watchdog":
         return None
-    if _coord_dispatch.is_unsigned_ack_reply_envelope(envelope):
+    if _coord_dispatch.is_non_directive_ack_reply_envelope(envelope):
         return None
 
     msg_id = str(envelope.get("id") or "").strip()
@@ -235,18 +235,33 @@ def sweep_d2_d3_receiver(
             "gate": 2, "message_id": msg_id, "reason": f"Gate 2 refused: {exc}",
         }
 
-    # D3C: Resolve dual-option policy (C-3 non-widening + write_policy == "orchestrator-only" guard).
-    # H4: Option 1 (mode2b_sandboxed_branch_worker) is always the host default; GUI handoff is opt-in only.
+    # D3C: Reachability-gated dual-option policy (C-3 non-widening + write_policy == "orchestrator-only" guard).
+    # Treat Antigravity GUI handoff as reachable ONLY when probe_antigravity_ls_health passes with that
+    # endpoint's own paired token AND the team's project_id is bound in team-projects.json.
+    ordered_endpoints = _coord_router._dedup_ls_endpoints(resolved_ls, resolved_csrf, endpoints)
+    gui_endpoint_reachable = bool(
+        project_id
+        and any(
+            bool(ep_tok) and _coord_runtime.probe_antigravity_ls_health(ep_addr, csrf_token=ep_tok)
+            for ep_addr, ep_tok in ordered_endpoints
+        )
+    )
     host_gui_handoff = receiver_mode == "operator-gated-handoff"
     host_mode2b = receiver_mode in ("readonly-only", "operator-gated-handoff")
-    host_default = "mode2b_sandboxed_branch_worker"
+    host_default = (
+        "operator_gated_gui_handoff"
+        if (host_gui_handoff and gui_endpoint_reachable)
+        else "mode2b_sandboxed_branch_worker"
+    )
     policy = _coord_router.resolve_receiver_policy(
         workspace_root,
         host_mode2b=host_mode2b,
         host_gui_handoff=host_gui_handoff,
         host_default=host_default,
     )
-    if policy["selected_mode"] == "passive":
+    if policy["selected_mode"] == "passive" and not (
+        receiver_mode == "readonly-only" and policy["orchestrator_only_guarded"]
+    ):
         return {
             "team": team, "action": "skipped_policy", "decision": "skipped_policy",
             "message_id": msg_id, "reason": "receiver policy resolved to passive",
@@ -257,9 +272,9 @@ def sweep_d2_d3_receiver(
         receiver_mode == "operator-gated-handoff"
         and policy["operator_gated_gui_handoff"] is True
         and policy["selected_mode"] == "operator_gated_gui_handoff"
-        and bool(project_id)
+        and gui_endpoint_reachable
     )
-    explicit_gui = bool(policy.get("explicit_gui_opt_in")) or gui_selected
+    explicit_gui = bool(policy.get("explicit_gui_opt_in") and gui_endpoint_reachable) or gui_selected
 
     # Option 1 (Mode 2B): supervisor-brokered OS-sandboxed headless worker (writable branch for directives,
     # read-only/proposal for orchestrator-only repos lacking a verified GUI project_id or non-directive ML-DSA-87 messages).
@@ -309,6 +324,23 @@ def sweep_d2_d3_receiver(
             return {
                 "team": team, "action": "skipped_policy", "decision": "skipped_policy",
                 "message_id": msg_id, "reason": f"mode2b provider {worker_provider!r} unavailable",
+                "policy": policy,
+            }
+
+        # Keep non-directive peer messages passive in new/ when GUI handoff is unavailable
+        # instead of spamming read-only claude -p failures (host --receiver-mode readonly-only
+        # still invokes the read-only Mode 2B fallback).
+        if (
+            receiver_mode == "operator-gated-handoff"
+            and not gui_endpoint_reachable
+            and not str(envelope.get("directive_id") or "").strip()
+        ):
+            return {
+                "team": team,
+                "action": "skipped_policy",
+                "decision": "skipped_policy",
+                "message_id": msg_id,
+                "reason": "gui-handoff-unavailable-passive",
                 "policy": policy,
             }
 
@@ -377,7 +409,6 @@ def sweep_d2_d3_receiver(
                 "spawned": False, "dry_run": True, "message_id": msg_id,
                 "project_id": gate_res["project_id"], "policy": policy,
             }
-        ordered_endpoints = _coord_router._dedup_ls_endpoints(resolved_ls, resolved_csrf, endpoints)
         if ordered_endpoints:
             ho = _coord_receiver.execute_operator_gated_handoff(
                 bus_dir, team=team, workspace_root=workspace_root, envelope=envelope,

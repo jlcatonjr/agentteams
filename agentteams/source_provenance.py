@@ -62,6 +62,40 @@ def _on_remote(repo: Path, commit: str) -> bool | None:
     return None if refs is None else bool(refs)
 
 
+def _read_build_provenance() -> dict[str, Any] | None:
+    """Read wheel/sdist embedded ``agentteams/data/_build_provenance.json`` without following symlinks."""
+    import agentteams
+
+    try:
+        pkg_dir = Path(agentteams.__file__).resolve().parent if agentteams.__file__ else None
+    except OSError:
+        return None
+    if pkg_dir is None:
+        return None
+    prov_path = pkg_dir / "data" / "_build_provenance.json"
+    if prov_path.is_symlink() or not prov_path.is_file():
+        return None
+    try:
+        data = json.loads(prov_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    commit = data.get("commit")
+    if not isinstance(commit, str) or not _COMMIT_RE.fullmatch(commit):
+        return None
+    tag = str(data.get("tag") or "").strip() or None
+    dirty = data.get("dirty")
+    return {
+        "kind": "release-wheel",
+        "commit": commit,
+        "branch": tag,
+        "dirty": bool(dirty) if isinstance(dirty, bool) else None,
+        "on_remote": None,
+        **({"tag": tag} if tag else {}),
+    }
+
+
 def _from_distribution() -> dict[str, Any]:
     try:
         from importlib.metadata import PackageNotFoundError, distribution
@@ -78,6 +112,9 @@ def _from_distribution() -> dict[str, Any]:
     vcs = info.get("vcs_info") if isinstance(info.get("vcs_info"), dict) else {}
     if isinstance(vcs.get("commit_id"), str) and _COMMIT_RE.fullmatch(vcs["commit_id"]):
         return {"kind": "vcs-pin", "commit": vcs["commit_id"], "branch": None, "dirty": False, "on_remote": None}
+    built = _read_build_provenance()
+    if built is not None:
+        return built
     dir_info = info.get("dir_info")
     if isinstance(dir_info, dict) and not dir_info.get("editable"):
         return {"kind": "local-snapshot", "commit": None, "branch": None, "dirty": None, "on_remote": None}
@@ -123,11 +160,19 @@ def describe(prov: dict[str, Any] | None = None) -> str:
         Nothing.
     """
     p = prov if prov is not None else source_provenance()
-    parts = [p.get("kind") or "unknown"]
-    if p.get("commit"):
-        parts.append(str(p["commit"])[:12])
-    if p.get("branch"):
-        parts.append(str(p["branch"]))
+    kind = p.get("kind") or "unknown"
+    parts = [kind]
+    if kind == "release-wheel":
+        tag = p.get("tag") or p.get("branch")
+        if tag:
+            parts.append(str(tag))
+        if p.get("commit"):
+            parts.append(str(p["commit"])[:12])
+    else:
+        if p.get("commit"):
+            parts.append(str(p["commit"])[:12])
+        if p.get("branch"):
+            parts.append(str(p["branch"]))
     text = " ".join(parts)
     if p.get("dirty"):
         text += ", dirty"

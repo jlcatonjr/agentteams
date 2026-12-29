@@ -475,9 +475,9 @@ def test_rc2_fix_a_b_c_no_hol_blocking_retry_on_http0_and_error_detail(
     ])
     assert rc == 0
 
-    # Configure two candidate endpoints (neither TCP-listening so we deterministically exercise http_status==0 retry):
+    # Configure two candidate endpoints (mocked probe_antigravity_ls_health so we deterministically exercise http_status==0 retry):
     # first returns http_status=0 (Connection refused), second returns 200.
-    monkeypatch.setattr(_coord_runtime, "_is_tcp_endpoint_reachable", lambda addr, timeout=0.25: False)
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda addr, csrf_token="", timeout=0.2: True)
     now_ts = 1_800_000_000.0
     _coord_runtime.publish_agy_runtime(bus_dir, ls_address="127.0.0.1:49674", csrf_token="tok-1", source="stale", now=now_ts - 10.0)
     (bus_dir / "infrastructure-management").mkdir(parents=True, exist_ok=True)

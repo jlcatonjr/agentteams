@@ -49,10 +49,14 @@ def verify_handoff_authority(
 ) -> dict[str, Any]:
     """Verify whether a handoff/envelope carries a valid signed management directive (fail-closed)."""
     from agentteams import _coord_crypto
+    from agentteams.cli._directive_paths import read_monotonic_directive_rows
     from agentteams.cli.management_directives import (
         MGMT_DIRECTIVES_LOG_REL,
+        MGMT_DIRECTIVE_COLUMNS,
         MgmtDirectiveError,
-        _read_directive_rows,
+        _load_directive_ledger,
+        _require_directive_header,
+        assert_directive_chain_intact,
         resolve_directive_team_root,
         validate_directive,
     )
@@ -115,15 +119,20 @@ def verify_handoff_authority(
         return {"authority_tier": "tier-6-inert", "authorized": False, "directive_id": directive_id, "reason": reason}
 
     try:
-        effective_root = resolve_directive_team_root(workspace_root)
+        _ = resolve_directive_team_root(workspace_root)
+        found_ledger, rows = read_monotonic_directive_rows(
+            workspace_root,
+            ledger_rel=MGMT_DIRECTIVES_LOG_REL,
+            columns=MGMT_DIRECTIVE_COLUMNS,
+            read_ledger_fn=_load_directive_ledger,
+            check_header_fn=_require_directive_header,
+            check_chain_fn=assert_directive_chain_intact,
+            error_cls=MgmtDirectiveError,
+        )
     except MgmtDirectiveError as exc:
         return refuse(str(exc))
-    if not (effective_root / MGMT_DIRECTIVES_LOG_REL).is_file():
+    if not found_ledger:
         return refuse(f"directives ledger missing at {MGMT_DIRECTIVES_LOG_REL}")
-    try:  # checks the header and the hash chain, so a removed or edited row refuses the whole ledger
-        rows = _read_directive_rows(effective_root)
-    except MgmtDirectiveError as exc:
-        return refuse(str(exc))
     matches = [row for row in rows if row["directive_id"].strip() == directive_id]
     if len(matches) != 1:
         return refuse(f"directive_id {directive_id!r} " + ("occurs more than once in" if matches else "not found in")
@@ -240,6 +249,26 @@ def hook_check(
     items = coord.list_inbox(
         effective_coord_dir, team=team, include_terminal=False, bus_dir=bus_dir, agent=resolved_agent
     )
+    if bus_dir is not None and items:
+        from agentteams import _coord_lifecycle, _coord_notify
+
+        seen_acks = _coord_notify.read_seen_closed_ack_ids(bus_dir, team)
+        filtered_items: list[dict[str, Any]] = []
+        newly_seen_closed_acks: list[str] = []
+        for it in items:
+            if it.get("source") == "bus" and it.get("is_ack_reply") and it.get("status") == "closed":
+                mid = str(it.get("id") or "")
+                if mid in seen_acks:
+                    continue
+                if record_seen and mid:
+                    newly_seen_closed_acks.append(mid)
+            filtered_items.append(it)
+        items = filtered_items
+        if record_seen and newly_seen_closed_acks:
+            try:
+                _coord_notify.record_seen_closed_ack_ids(bus_dir, team, newly_seen_closed_acks)
+            except (OSError, ValueError) as exc:
+                _LOG.debug("hook-seen ack ids not written for %s: %s", team, exc)
     if not items and seen_seq is not None and bus_dir is not None:
         try:
             from agentteams._coord_notify import mark_hook_seen
@@ -280,9 +309,13 @@ def hook_check(
     return {"team": team, "count": len(items), "items": items, "notice": notice}
 
 
-def is_unsigned_ack_reply_envelope(envelope: dict[str, Any]) -> bool:
+def is_non_directive_ack_reply_envelope(envelope: dict[str, Any]) -> bool:
     """Return True for a completion reply envelope without a directive."""
     return envelope.get("is_ack_reply") is True and not str(envelope.get("directive_id") or "").strip()
+
+
+#: Deprecated alias retained for backward compatibility (renamed in v1.7.14 G1).
+is_unsigned_ack_reply_envelope = is_non_directive_ack_reply_envelope
 
 
 def is_unsigned_ack_reply(path: Path) -> bool:
@@ -300,7 +333,7 @@ def is_unsigned_ack_reply(path: Path) -> bool:
         envelope = _coord_bus._read_bus_json(path)
     except (OSError, ValueError):
         return False
-    return is_unsigned_ack_reply_envelope(envelope)
+    return is_non_directive_ack_reply_envelope(envelope)
 
 
 def dispatch_next(
@@ -611,6 +644,8 @@ def wait_for_change(
     poll_interval: float = 0.25,
     ignore_existing: bool = False,
     after_ts: str | None = None,
+    agent: str = "",
+    correlation_id: str = "",
 ) -> dict[str, Any]:
     """Block in Python (0 LLM tokens) until an update arrives.
 
@@ -637,10 +672,54 @@ def wait_for_change(
     Raises:
         ValueError: If no path to watch is given or *after_ts* is not valid ISO-8601 UTC.
     """
-    from agentteams import _coord_bus, _coord_notify, coord
+    from agentteams import _coord_bus, _coord_lifecycle, _coord_notify, coord
 
     if handoff_path is None and coord_dir is None and bus_dir is None:
         raise ValueError("Provide handoff_path, coord_dir, or bus_dir to wait_for_change().")
+
+    with _coord_lifecycle.acquire_single_waiter_lock(
+        bus_dir if (handoff_path is None and coord_dir is None) else None,
+        team=team,
+        agent=agent,
+        correlation_id=correlation_id,
+    ) as (acquired, holder_pid):
+        if not acquired:
+            return {
+                "changed": False,
+                "already_waiting": True,
+                "team": team,
+                "holder_pid": holder_pid,
+            }
+        return _wait_for_change_loop(
+            handoff_path=handoff_path,
+            coord_dir=coord_dir,
+            bus_dir=bus_dir,
+            team=team,
+            since_seq=since_seq,
+            since_sha256=since_sha256,
+            timeout_seconds=timeout_seconds,
+            poll_interval=poll_interval,
+            ignore_existing=ignore_existing,
+            after_ts=after_ts,
+            correlation_id=correlation_id,
+        )
+
+
+def _wait_for_change_loop(
+    *,
+    handoff_path: Path | None,
+    coord_dir: Path | None,
+    bus_dir: Path | None,
+    team: str | None,
+    since_seq: int | None,
+    since_sha256: str | None,
+    timeout_seconds: float,
+    poll_interval: float,
+    ignore_existing: bool,
+    after_ts: str | None,
+    correlation_id: str = "",
+) -> dict[str, Any]:
+    from agentteams import _coord_bus, _coord_notify, coord
 
     after_dt: _dt.datetime | None = None
     if after_ts is not None and str(after_ts).strip():
@@ -684,6 +763,11 @@ def wait_for_change(
                 if cur_snap != last_snap:
                     last_snap = cur_snap
                     current = coord.list_inbox(coord_dir, team=team, include_terminal=False, bus_dir=bus_dir)
+                    if correlation_id:
+                        current = [
+                            it for it in current
+                            if correlation_id in (str(it.get("correlation_id") or ""), str(it.get("handoff_id") or ""))
+                        ]
                     if after_dt is not None:
                         current = _filter_items_after_ts(current, after_dt)
                     item_keys = [

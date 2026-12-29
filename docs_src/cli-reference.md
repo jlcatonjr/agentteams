@@ -1228,7 +1228,7 @@ Search for newly disclosed AI-adversary techniques and write candidate strings �
 triage only** — to `references/redteam-freshness-candidates.md`.
 
 **Operator command, not part of the standing audit or any cycle phase.** Requires
-`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.12"` (never from PyPI); without it, exits `2` with a clear message. Uses
+`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.13"` (never from PyPI); without it, exits `2` with a clear message. Uses
 `agentteams.research.search` (a small, fixed, declared query set — never open-ended) but not
 `agentteams.research.verify`'s automated corroboration, which needs a caller-supplied LLM chat
 function this command has no plumbing for. Results are raw search output, never claimed as
@@ -2871,7 +2871,11 @@ With `--serve-mcp coord` / `coord-read --multi-team`: comma-separated allowlist 
 
 ### `--allow-peer-pointers`
 
-With `--serve-mcp coord` / `coord-read` or `--enable-coord`: enable the SHA-256-pinned `coord_read_pointer` tool (forwards `AGENTTEAMS_COORD_ALLOW_POINTERS=1`).
+With `--serve-mcp coord` / `coord-read` or `--enable-coord`: enable the SHA-256-pinned `coord_read_pointer` tool (forwards `AGENTTEAMS_COORD_ALLOW_POINTERS=1`; default on for `--enable-coord`).
+
+### `--no-allow-peer-pointers`
+
+With `--enable-coord`: opt out of setting `AGENTTEAMS_COORD_ALLOW_POINTERS=1` in generated MCP configs.
 
 ### `--encryption-mode`
 

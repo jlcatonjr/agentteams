@@ -1,0 +1,30 @@
+# Pinned isolated-venv dependencies for .venv-xsearch/ (Rule S-10 compliant)
+# NEVER install these into base agentteams or the primary project .venv/.
+# Ensure .venv-xsearch/ and .env* are listed in .gitignore before installing (Rules S-1, S-8).
+#
+# Recommended hardened install command (add --hash=sha256:... pins per wheel before running):
+#   python3 -m venv .venv-xsearch
+#   .venv-xsearch/bin/pip install --no-deps --only-binary=:all: --require-hashes -r requirements-xsearch.txt
+#
+# Rule S-10 Verification Checklist (complete and record in AUDIT_LOG.md before installing):
+#   [ ] OSV / CVE check clean for every pinned package version below
+#   [ ] 14-day PyPI release cooldown satisfied for every pinned version (or documented S-10 carve-out)
+#   [ ] Full transitive closure pinned explicitly (zero unpinned runtime dependencies)
+#   [ ] SHA-256 wheel hashes appended for target platform before --require-hashes install
+#   [ ] @security clearance recorded in references/security-decisions.log.csv
+#
+# Rationale for httpx + pydantic over heavyweight SDKs:
+# - Minimal transitive dependency footprint (POLA / Rule S-10 surface reduction)
+# - Direct HTTPS POST to https://api.x.ai/v1/responses with tools=[{"type": "x_search"}] only
+
+httpx==0.29.0
+httpcore==1.0.9
+h11==0.16.0
+anyio==4.16.0
+certifi==2026.11.20
+idna==3.22
+pydantic==2.14.4
+pydantic-core==2.50.5
+annotated-types==0.8.0
+typing-extensions==4.16.0
+typing-inspection==0.4.5

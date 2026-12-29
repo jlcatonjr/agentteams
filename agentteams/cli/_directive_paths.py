@@ -79,3 +79,84 @@ def resolve_directive_team_root(
     if roster_matches:
         return roster_matches[0][0]
     return root
+
+
+def _iter_active_directive_roots(root: Path) -> list[Path]:
+    """Return ``[root]`` plus every non-symlink existing surface directory under *root*."""
+    candidates: list[Path] = [root]
+    for rel in SURFACE_TEAM_DIRS:
+        cand = root / rel
+        if cand.is_symlink() or not cand.is_dir():
+            continue
+        if cand not in candidates:
+            candidates.append(cand)
+    return candidates
+
+
+def read_monotonic_directive_rows(
+    root: Path,
+    *,
+    ledger_rel: str,
+    columns: tuple[str, ...] | list[str],
+    read_ledger_fn: object,
+    check_header_fn: object,
+    check_chain_fn: object,
+    error_cls: type[Exception] = RuntimeError,
+) -> tuple[bool, list[dict[str, str]]]:
+    """Read and merge ``management-directives.log.csv`` across all active surfaces (fail-closed union).
+
+    Returns ``(any_ledger_found, merged_rows)``. Refuses symlinks, malformed/unreadable ledgers,
+    broken chains, or conflicting signed fields for the same ``directive_id``, and takes
+    ``max(uses)`` / ``min(max_uses)`` across surfaces so replay/exhaustion on any surface holds everywhere.
+    """
+    found_any = False
+    merged_by_id: dict[str, dict[str, str]] = {}
+    order: list[str] = []
+    anonymous_rows: list[dict[str, str]] = []
+    immutable_fields = ("manager_team", "managed_team", "task_scope", "expires_at")
+
+    for cand_dir in _iter_active_directive_roots(root):
+        log_path = cand_dir / ledger_rel
+        if log_path.is_symlink():
+            raise error_cls(f"refusing symlinked directive ledger: {log_path}")
+        if not log_path.exists():
+            continue
+        if not log_path.is_file():
+            raise error_cls(f"directive ledger is not a regular file: {log_path}")
+        found_any = True
+        cols, rows = read_ledger_fn(log_path)  # type: ignore[operator]
+        check_header_fn(cols)  # type: ignore[operator]
+        check_chain_fn(rows, cols)  # type: ignore[operator]
+        for row in rows:
+            did = (row.get("directive_id") or "").strip()
+            if not did:
+                anonymous_rows.append(dict(row))
+                continue
+            prev = merged_by_id.get(did)
+            if prev is None:
+                merged_by_id[did] = dict(row)
+                order.append(did)
+                continue
+            for fld in immutable_fields:
+                if (prev.get(fld) or "").strip() != (row.get(fld) or "").strip():
+                    raise error_cls(
+                        f"directive_id {did!r} disagrees on {fld!r} across surface ledgers; refusing"
+                    )
+            try:
+                prev_uses = int(prev.get("uses", ""))
+                cur_uses = int(row.get("uses", ""))
+            except (TypeError, ValueError):
+                prev["uses"] = "malformed"
+            else:
+                if cur_uses > prev_uses:
+                    prev["uses"] = str(cur_uses)
+                    prev["signature"] = row.get("signature", "")
+                    prev["prev_digest"] = row.get("prev_digest", "")
+            try:
+                prev_max = int(prev.get("max_uses", ""))
+                cur_max = int(row.get("max_uses", ""))
+                prev["max_uses"] = str(min(prev_max, cur_max))
+            except (TypeError, ValueError):
+                prev["max_uses"] = "malformed"
+
+    return found_any, [merged_by_id[did] for did in order] + anonymous_rows

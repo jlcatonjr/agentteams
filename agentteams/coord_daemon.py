@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
+import http.client
 import json
 import logging
 import os
@@ -32,6 +33,7 @@ from agentteams import (
     _coord_dispatch,
     _coord_fallback_runner,
     _coord_launchd,
+    _coord_lifecycle,
     _coord_runtime,
     _coord_stale_watchdog,
     _coord_threads,
@@ -49,6 +51,7 @@ DEFAULT_WAKEUP_RETRY_SECONDS = 900.0
 DEFAULT_MAX_WAKEUP_ATTEMPTS = 3
 DEFAULT_ERROR_BACKOFF_BASE_SECONDS = 30.0
 DEFAULT_ERROR_BACKOFF_MAX_SECONDS = 900.0
+DEFAULT_GATE_LOG_BACKOFF_SECONDS = 3600.0
 DEFAULT_TRIAGE_INTERVAL_SECONDS = 30.0
 DEFAULT_RECLAIM_INTERVAL_SECONDS = 60.0
 HEARTBEAT_FILENAME = ".daemon-heartbeat.json"
@@ -160,7 +163,7 @@ def _default_http_post(url: str, headers: dict[str, str], payload: dict[str, Any
             return int(resp.status), parsed if isinstance(parsed, dict) else {}
     except urllib.error.HTTPError as exc:
         return int(exc.code), {"error": str(exc)}
-    except (urllib.error.URLError, OSError, ValueError) as exc:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
         return 0, {"error": str(exc)}
 
 
@@ -519,64 +522,27 @@ def _poll_worker(bus_dir: Path, *, team: str, root: Path, candidates: list[tuple
     return None
 
 
-def _dir_fingerprint(path: Path) -> tuple[int, tuple[tuple[str, int], ...]] | None:
-    """Cheap symlink-safe directory snapshot ``(dir_mtime_ns, ((name, mtime_ns), ...))`` for triage gating."""
-    try:
-        st = os.lstat(path)
-        if not stat.S_ISDIR(st.st_mode):
-            return None
-        with os.scandir(path) as it:
-            entries = sorted(
-                (e.name, e.stat(follow_symlinks=False).st_mtime_ns) for e in it if e.name.endswith(".json")
-            )
-        return (st.st_mtime_ns, tuple(entries))
-    except OSError:
-        return None
+_dir_fingerprint = _coord_launchd._dir_fingerprint
+_team_triage_snapshot = _coord_launchd._team_triage_snapshot
+_record_team_triage = _coord_launchd._record_team_triage
+_should_log_daemon_item = _coord_launchd._should_log_daemon_item
 
 
-def _team_triage_snapshot(bus_dir: Path, team: str, root: Path) -> tuple[Any, ...]:
-    team_dir = bus_dir / team
-    at_dir = root / ".agentteams"
-    outbox_fp = None if (root.is_symlink() or at_dir.is_symlink()) else _dir_fingerprint(at_dir / "outbox")
-    return (_dir_fingerprint(team_dir / "new"), _dir_fingerprint(team_dir / "cur"), outbox_fp)
-
-
-def _record_team_triage(
-    triage_state: dict[str, dict[str, Any]], bus_dir: Path, team: str, root: Path, *,
-    team_results: list[dict[str, Any]], current_ts: float, last_reclaim_ts: float,
-    triage_interval_seconds: float, reclaim_interval_seconds: float,
-) -> None:
-    next_due = current_ts + max(0.0, triage_interval_seconds)
-    if last_reclaim_ts > 0.0:
-        next_due = min(next_due, last_reclaim_ts + max(0.0, reclaim_interval_seconds))
-    for item in team_results:
-        action = str(item.get("action") or "")
-        if item.get("woken") or item.get("dispatched") or action in ("reclaim", "outbox-drain"):
-            next_due = current_ts
-            break
-        if action == "grace-wait":
-            next_due = min(next_due, current_ts + max(0.0, float(item.get("grace_seconds", 0.0)) - float(item.get("age_seconds", 0.0))))
-        elif action == "wakeup-cooldown":
-            next_due = min(next_due, current_ts + max(0.0, float(item.get("cooldown_remaining", 0.0))))
-        elif action == "wakeup-error-backoff":
-            next_due = min(next_due, current_ts + max(0.0, float(item.get("retry_in_seconds", 0.0))))
-    triage_state[team] = {
-        "snapshot": _team_triage_snapshot(bus_dir, team, root),
-        "last_ts": current_ts,
-        "last_reclaim_ts": last_reclaim_ts,
-        "next_due_ts": next_due,
-    }
-
-
-def _should_log_daemon_item(item: dict[str, Any]) -> bool:
-    action = str(item.get("action") or "")
-    decision = str(item.get("decision") or "")
-    return bool(
-        decision in ("gate_failed", "mode2b_spawned", "handoff_spawned", "skipped_policy")
-        or action.endswith(("-error", "-refused"))
-        or action in ("fallback-worker-busy", "fallback-concurrency-cap")
-        or item.get("woken")
-        or item.get("dispatched")
+def filter_loggable_daemon_items(
+    bus_dir: Path,
+    items: list[dict[str, Any]],
+    *,
+    now: float | None = None,
+    gate_backoff_seconds: float = DEFAULT_GATE_LOG_BACKOFF_SECONDS,
+) -> list[dict[str, Any]]:
+    """Return daemon items to emit to stderr, applying hourly backoff to Gate-1/Gate-2 failures."""
+    return _coord_launchd._filter_loggable_daemon_items(
+        bus_dir, items,
+        read_state=_read_wakeup_state,
+        write_state=lambda bdir, st: _write_json_0600(_wakeup_state_path(bdir), st),
+        should_log=_should_log_daemon_item,
+        backoff_remaining=_error_backoff_remaining,
+        now=now, gate_backoff_seconds=gate_backoff_seconds,
     )
 
 
@@ -670,7 +636,20 @@ def poll_once(
                 if outbox_res:
                     results.append({"team": team, "action": "outbox-drain", "items": outbox_res})
 
+            # G1: Auto-archive Gate-1-verified boilerplate 'closed' receipts and past-TTL 'closed' ack replies.
             ref_now_dt = _dt.datetime.fromtimestamp(current_ts, tz=_dt.timezone.utc)
+            ack_sweep = _coord_lifecycle.sweep_closed_ack_replies(
+                bus_dir,
+                team=team,
+                workspace_root=root,
+                team_roots=team_roots,
+                keyring_dir=keyring_dir,
+                now=ref_now_dt,
+                dry_run=dry_run,
+            )
+            if ack_sweep["archived_boilerplate"] or ack_sweep["archived_ttl"]:
+                results.append({"action": "ack-reply-sweep", **ack_sweep})
+
             eligible_pairs = backend.eligible_paths(now=ref_now_dt)
             if fallback_runner and not runner_cmd:
                 directives = [(p, e) for p, e in eligible_pairs if str(e.get("directive_id") or "").strip()]
@@ -683,7 +662,7 @@ def poll_once(
                     results.append(worker_res)
             if require_directive and (quarantine_unsigned or not idle_wakeup):
                 # Completion replies stay in new/ for the team's agents: never quarantined or dead-lettered here.
-                eligible_pairs = [(p, e) for p, e in eligible_pairs if not _coord_dispatch.is_unsigned_ack_reply_envelope(e)]
+                eligible_pairs = [(p, e) for p, e in eligible_pairs if not _coord_dispatch.is_non_directive_ack_reply_envelope(e)]
             if not eligible_pairs:
                 continue
             candidates = [p for p, _ in eligible_pairs]
@@ -926,42 +905,47 @@ def main(argv: list[str] | None = None) -> int:
     cycle = 0
     while True:
         cycle += 1
-        write_heartbeat(bus_dir, teams=list(team_roots.keys()), cycle=cycle)
-        res = poll_once(
-            bus_dir,
-            team_roots,
-            grace_seconds=args.grace_seconds,
-            max_auto_turns=args.max_auto_turns,
-            runner_cmd=args.runner,
-            dry_run=not args.execute,
-            quarantine_unsigned=args.quarantine_unsigned,
-            idle_wakeup=args.idle_wakeup,
-            wakeup_cooldown_seconds=args.wakeup_cooldown,
-            fallback_runner=args.fallback_runner,
-            auto_spawn_runner=args.auto_spawn_runner,
-            auto_spawn_max_concurrent=args.auto_spawn_max_concurrent,
-            stale_watchdog=args.stale_watchdog,
-            stale_triage=args.stale_triage,
-            stale_session_seconds=max(60.0, args.stale_hours * 3600.0),
-            stale_sweep_interval_seconds=max(10.0, args.stale_check_interval),
-            triage_state=triage_state,
-            encryption_mode=args.encryption_mode,
-            receiver_mode=args.receiver_mode,
-            receiver_grace_seconds=args.receiver_grace_seconds,
-            worker_provider=args.worker_provider,
-            allow_unsigned_insecure=args.allow_unsigned_insecure,
-        )
-        if args.once:
-            print(json.dumps({"cycle": cycle, "results": res}, indent=2))
-            return 0
-        for item in res:
-            if _should_log_daemon_item(item):
-                safe = _coord_launchd.sanitize_daemon_log_item({"cycle": cycle, **item})
+        try:
+            write_heartbeat(bus_dir, teams=list(team_roots.keys()), cycle=cycle)
+            res = poll_once(
+                bus_dir,
+                team_roots,
+                grace_seconds=args.grace_seconds,
+                max_auto_turns=args.max_auto_turns,
+                runner_cmd=args.runner,
+                dry_run=not args.execute,
+                quarantine_unsigned=args.quarantine_unsigned,
+                idle_wakeup=args.idle_wakeup,
+                wakeup_cooldown_seconds=args.wakeup_cooldown,
+                fallback_runner=args.fallback_runner,
+                auto_spawn_runner=args.auto_spawn_runner,
+                auto_spawn_max_concurrent=args.auto_spawn_max_concurrent,
+                stale_watchdog=args.stale_watchdog,
+                stale_triage=args.stale_triage,
+                stale_session_seconds=max(60.0, args.stale_hours * 3600.0),
+                stale_sweep_interval_seconds=max(10.0, args.stale_check_interval),
+                triage_state=triage_state,
+                encryption_mode=args.encryption_mode,
+                receiver_mode=args.receiver_mode,
+                receiver_grace_seconds=args.receiver_grace_seconds,
+                worker_provider=args.worker_provider,
+                allow_unsigned_insecure=args.allow_unsigned_insecure,
+            )
+            if args.once:
+                print(json.dumps({"cycle": cycle, "results": res}, indent=2))
+                return 0
+            for log_item in filter_loggable_daemon_items(bus_dir, res):
+                safe = _coord_launchd.sanitize_daemon_log_item({"cycle": cycle, **log_item})
                 sys.stderr.write(json.dumps(safe) + "\n")
-                for detail in item.get("failure_details") or ():
-                    if isinstance(detail, dict):
-                        sys.stderr.write(json.dumps(_coord_launchd.sanitize_daemon_log_item({"cycle": cycle, **detail})) + "\n")
                 sys.stderr.flush()
+        except (http.client.HTTPException, urllib.error.URLError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+            safe_err = _coord_launchd.sanitize_daemon_log_item({
+                "cycle": cycle, "action": "poll-tick-error", "error": f"{type(exc).__name__}: {exc}",
+            })
+            sys.stderr.write(json.dumps(safe_err) + "\n")
+            sys.stderr.flush()
+            if args.once:
+                return 1
         time.sleep(max(0.5, args.poll_interval))
 
 

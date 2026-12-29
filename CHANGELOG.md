@@ -6,6 +6,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Bus Lifecycle Governance, Pointer Hardening, Provenance & Doctor Health)
+
+- **G1 — Non-lossy `is_ack_reply` lifecycle (`agentteams/_coord_lifecycle.py`, `agentteams/_coord_notify.py`, `agentteams/_coord_dispatch.py`, `agentteams/coord.py`, `agentteams/coord_daemon.py`, `agentteams/mcp_servers/coord.py`):**
+  - Renamed `is_unsigned_ack_reply_envelope` to `is_non_directive_ack_reply_envelope` (retaining alias).
+  - Preserved substantive `is_ack_reply` results while auto-archiving Gate-1 `ML-DSA-87`-verified boilerplate `closed` receipts and TTL-aged `closed` receipts (`>= 24h`), added `.hook-seen-acks.json` turn suppression for seen `closed` acks, and added `coord_ack_replies` batch archive tool.
+- **G2 & G3 — Live-LS probing, canonical `team-projects.json`, provisional discovery & provisioning defaults (`agentteams/_coord_team_projects.py`, `agentteams/_coord_runtime.py`, `agentteams/cli/coord_provision.py`, `agentteams/feature_catalog.py`):**
+  - Consolidated `team-projects.json` at `~/.agentteams/team-projects.json` (`flock`, `O_NOFOLLOW`, `0600` atomic write) with one-time migration and fail-closed `1:1` workspace-storage provisional discovery.
+  - Enforced Connect-RPC HTTP status distinction (`401`/`403` rejected when paired `csrf_token` supplied) and unconditional `new_addr` probe on cold/dead state in `publish_agy_runtime` / `record_active_session`.
+  - Defaulted `coordination_protocol.queue_mode` to `"maildir"` and enabled coord auto-enrollment on `--update --merge`.
+- **G4 — Governed deliverable/worktree pointers, surface-aware directive ledger & Mode 2B deferral (`agentteams/mcp_servers/_coord_pointer.py`, `agentteams/_coord_mode2b_supervisor.py`, `agentteams/cli/_directive_paths.py`, `agentteams/_coord_dispatch.py`, `agentteams/_coord_auto_spawn.py`):**
+  - Expanded pointer allowlist to `reports/`, `plans/`, `docs/`, `fleet/runs/` (`.md`, `.csv`, `.json`, `.txt`, `.bib`) with `O_NOFOLLOW` linked-worktree resolution, nested `.git` exclusion, Rule S-1/S-8 scans outside handoff directories, and non-directive `pointer-not-found` Mode 2B deferral.
+  - Added fail-closed monotonic `management-directives.log.csv` union (`max(uses)` / `min(max_uses)`) and surface roster resolution.
+- **G5 — `coord_claim` thread affinity, `exclude_directives` & `coord wait` single-waiter lock (`agentteams/_coord_lifecycle.py`, `agentteams/mcp_servers/coord.py`, `agentteams/coord.py`):**
+  - Enforced `_coord_threads` active-thread affinity on unfiltered `coord_claim`, added `exclude_ack_replies`/`exclude_directives`/`steal_unowned` and `--exclude-directives` server enforcement, defaulted `coord wait --bus-dir` to `~/.agentteams/bus` when `--team` is set, and added single-waiter `0600` `O_NOFOLLOW` lock.
+- **G6a & G7 — Portable CLI hooks, build provenance, `coord` doctor check & CI sync (`agentteams/_build_meta.py`, `agentteams/_doctor_coord.py`, `agentteams/cli/enable_coord.py`, `agentteams/cli/app.py`, `agentteams/source_provenance.py`, `agentteams/local_ci.py`, `docs_src/explorer-features.json`):**
+  - Added `agentteams coord` subcommand dispatch, portable `agentteams coord hook-check` hook commands, `--allow-peer-pointers` default-on on `--enable-coord`, `Edit(...)`/`Read(...)` deny rules, wheel/sdist build metadata injection (`_build_meta`), doctor coord & toolchain lock drift diagnostics, and automatic `explorer_sync --check` in `local_ci`.
+
+## [1.7.13] - 2026-12-29
+
+### Added (Phase 1 X-Discourse Static Worker & Domain Templates)
+
+- **Static, integrity-pinned confined X-discourse worker (`agentteams/data/x-discourse-worker.py`):**
+  - Generalized non-agentic CLI (`tools=[{"type": "x_search"}]` only, zero shell/fs/code/HTTP tools, zero new base dependencies) reading validated `project_slug` (`^[a-z0-9][a-z0-9_-]{0,63}$`) and finite bounded `hard_cap_usd` (`0 < cap <= 100.0`) from `bus/xsearch.config.json`, plus optional `--denylist <file>`.
+  - Enforces deterministic outbound IP scrubbing, atomic `bus/budget_ledger.json` spend bounds (finite non-negative validation before and after every call), C-4 Tier-6 inert framing (`content_authority="tier-6-inert"`, `non_citable_lead=True`), `$`-anchored status URLs, prompt-injection scanning across lead fields, scholarly metadata, and fetched HTML `<title>`s, SSRF-hardened Stage 0 `--verify-scholarly`, and zero-dependency offline `--self-test`.
+- **Four X-discourse domain templates (`agentteams/templates/domain/`):**
+  - `x-discourse-extraction.reference.template.md` (`TA-077`) and `x-discourse-sweep.skill.template.md` (`TA-078`) using single-brace `{PROJECT_NAME}` / `{PRIMARY_OUTPUT_DIR}` placeholders and fenced `AGENTTEAMS:BEGIN/END` sections.
+  - `x-discourse-wave.request.template.json` (`operator_wave_signoff: false` fail-closed default) and `x-discourse-requirements.template.txt` (Rule S-10 isolated `.venv-xsearch/` pins with `--no-deps --only-binary=:all: --require-hashes` checklist).
+  - Updated `agentteams/brief_schema.py::known_archetypes()` to exclude `.reference` and `.skill` templates, registered `TA-077`/`TA-078` in `agentteams/templates/template-chapter-audit.csv`, extended `tests/test_packaging_schemas.py` for wheel bundling, and added `tests/test_x_discourse_templates.py`.
+
+### Fixed (Automated Message Bus Daemon Stability & IDE Development-Environment Defaults)
+
+- **A1 — Daemon & router `HTTPException` resilience (`agentteams/coord_daemon.py`, `agentteams/_coord_router.py`):**
+  - Caught `http.client.HTTPException` (`BadStatusLine`, `IncompleteRead`, `RemoteDisconnected`) in `coord_daemon._default_http_post`, `_coord_router.query_conversation_run_state`, and `_coord_router.rank_conversation_candidates`, returning `(0, ...)` / `(0, "")`.
+  - Wrapped each `coord_daemon.main` poll tick in a top-level exception guard that logs a sanitized `poll-tick-error` and continues instead of crash-looping under `launchd` `KeepAlive`.
+- **A2 — Connect-RPC health probe (`agentteams/_coord_runtime.py`):**
+  - Switched `list_wakeup_endpoint_candidates` and `resolve_wakeup_endpoint` from raw TCP `_is_tcp_endpoint_reachable` to `probe_antigravity_ls_health` using each endpoint's own paired CSRF token, filtering out non-HTTP `agy --hub` TCP ports.
+- **A3 — Per-port `0600` CSRF pairing & log redaction (`agentteams/_coord_runtime.py`, `agentteams/_coord_launchd.py`):**
+  - Removed the global `ANTIGRAVITY_CSRF_TOKEN` fallback in `list_wakeup_endpoint_candidates` so unpaired secondary window ports receive `""` and fail closed (fixing both multi-window HTTP 401s and cross-port token leakage).
+  - Persisted per-port `{ls_address: token}` mappings exclusively in `0600` `O_NOFOLLOW` `~/.agentteams/bus/.agy-runtime.json` written by the trusted Antigravity hook.
+  - Hardened `_SECRET_REDACT_RE` in `_coord_launchd.py` to redact `x-antigravity-csrf-token` / `csrf_token` / `authorization` headers along with their values.
+- **A4 — Gate-1/Gate-2 log backoff (`agentteams/coord_daemon.py`):**
+  - Routed Gate-1 and Gate-2 failures through `error_backoff` keyed on `(team, msg_id, gate)` via `filter_loggable_daemon_items` (log once on first occurrence, then at most once per hour).
+- **B1 — Reachability-gated Antigravity GUI handoff vs Mode 2B fallback (`agentteams/_coord_daemon_receiver.py`):**
+  - Gated Antigravity GUI handoff on `probe_antigravity_ls_health` passing with each endpoint's own paired token AND a bound `project_id` in `team-projects.json`.
+  - Preserved host-flag dominance (`--receiver-mode readonly-only`, `passive`, `off`), repo opt-outs, and the `write_policy == "orchestrator-only"` guard, while keeping non-directive peer messages passive in `new/` when GUI handoff is unavailable instead of spamming read-only `claude -p` failures.
+- **B2 — Encryption default precedence (`agentteams/cli/coord_provision.py`, `agentteams/feature_catalog.py`):**
+  - Resolved encryption mode precedence as `coord_receiver.encryption_mode` -> `coordination_protocol.encryption.mode` -> `"optional"` and aligned the catalog default for `coordination_protocol.encryption.mode` to `"optional"` (keeping `coordination_protocol.queue_mode` default at `"bilateral"` with `"maildir"` recommended).
+- **C1 — VS Code native `.vscode/mcp.json` provisioning & Gate-4 confinement (`agentteams/cli/enable_coord.py`, `agentteams/_coord_receiver.py`):**
+  - Extended `enable_coord_fleet` to merge a team-pinned `agentteams-coord-<team_id>` entry into `.vscode/mcp.json` using VS Code's native `"servers"` + `"type": "stdio"` schema, portable `"command": "agentteams"`, `--project "${workspaceFolder}"`, and `AGENTTEAMS_COORD_ALLOW_POINTERS=1` (preserving unrelated servers, never emitting `--multi-team`, passing `python -m agentteams.scan`).
+  - Extended Gate-4 (`audit_runtime_confinement`) to audit `.vscode/mcp.json` for single-team pinning and absence of `--multi-team`.
+
 ## [1.7.12] - 2026-12-28
 
 ### Added (Google Antigravity Interactive Picker Tool & Gemini/Antigravity Docs)

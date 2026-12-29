@@ -12,12 +12,16 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import os
 import re
 import stat
 from pathlib import Path
 from typing import Any
 
+_LOG = logging.getLogger(__name__)
+
+from agentteams import git_exec
 from agentteams._coord_team_discovery import default_teams_file, load_team_roots_file
 from agentteams.mcp_servers._stdio import ToolError
 
@@ -26,13 +30,24 @@ MAX_POINTER_BYTES = 64 * 1024
 MAX_POINTER_TOTAL_BYTES = 128 * 1024
 MAX_POINTER_ARTIFACTS = 4
 
-ALLOWED_POINTER_SUBDIRS: tuple[str, ...] = (
+HANDOFF_POINTER_SUBDIRS: tuple[str, ...] = (
     "references/cross-orchestrator-requests/",
     "references/handoffs/",
 )
+ALLOWED_POINTER_SUBDIRS: tuple[str, ...] = (
+    "references/cross-orchestrator-requests/",
+    "references/handoffs/",
+    "reports/",
+    "plans/",
+    "docs/",
+    "fleet/runs/",
+)
+ALLOWED_POINTER_EXTENSIONS: tuple[str, ...] = (".md", ".csv", ".json", ".txt", ".bib")
 
 _POINTER_DENY_SEGMENTS: frozenset[str] = frozenset({
     ".git",
+    ".agentteams",
+    "tmp",
     ".ssh",
     ".aws",
     ".gnupg",
@@ -62,16 +77,190 @@ _HEX64_RE = re.compile(r"^[0-9a-f]{64}\Z")
 
 
 def _is_denied_pointer_segment(rel_parts: tuple[str, ...]) -> bool:
-    """Return True if any path segment touches ``.git/``, ``.env*``, or signing/private key material."""
+    """Return True if any path segment touches ``.git``, ``.agentteams``, scratch temp dirs, ``.env*``, or secret/key material."""
     for seg in rel_parts:
         low = seg.lower()
         if low in _POINTER_DENY_SEGMENTS or low.startswith(".env"):
             return True
     if rel_parts:
         leaf = rel_parts[-1].lower()
-        if leaf.endswith(_POINTER_DENY_EXTENSIONS) or "priv.key" in leaf or ("signing" in leaf and leaf.endswith(".key")):
+        if (
+            leaf.endswith(_POINTER_DENY_EXTENSIONS)
+            or "priv.key" in leaf
+            or ("signing" in leaf and leaf.endswith(".key"))
+            or leaf.startswith((
+                "secret.",
+                "secrets.",
+                ".secret",
+                "credentials",
+                ".credentials",
+                "id_rsa",
+                "id_dsa",
+                "id_ecdsa",
+                "id_ed25519",
+                ".netrc",
+                ".htpasswd",
+            ))
+        ):
             return True
     return False
+
+
+def _match_allowed_subdir_suffix(rel_parts: tuple[str, ...]) -> tuple[Path | None, str]:
+    """Find the repo-relative suffix matching ``ALLOWED_POINTER_SUBDIRS`` at any nesting depth."""
+    for idx in range(len(rel_parts)):
+        suffix = "/".join(rel_parts[idx:])
+        for prefix in ALLOWED_POINTER_SUBDIRS:
+            if suffix.startswith(prefix):
+                return (Path(*rel_parts[:idx]) if idx > 0 else Path(".")), suffix
+    return None, ""
+
+
+def _read_regular_text_nofollow(path: Path, max_bytes: int = 4096) -> str | None:
+    if path.is_symlink() or not path.is_file():
+        return None
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(path), flags)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > max_bytes:
+            return None
+        raw = os.read(fd, max_bytes)
+    finally:
+        os.close(fd)
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _verify_linked_worktree_of_root(worktree_root: Path, registered_root_real: Path) -> bool:
+    """Pure-filesystem ``O_NOFOLLOW`` proof that *worktree_root* is a linked worktree of *registered_root_real*."""
+    git_file = worktree_root / ".git"
+    if git_file.is_symlink() or not git_file.is_file():
+        return False
+    content = _read_regular_text_nofollow(git_file)
+    if content is None:
+        return False
+    first_line = content.splitlines()[0].strip() if content.splitlines() else ""
+    if not first_line.lower().startswith("gitdir:"):
+        return False
+    raw_gitdir = first_line.split(":", 1)[1].strip()
+    if not raw_gitdir:
+        return False
+    wt_gitdir = Path(raw_gitdir)
+    if not wt_gitdir.is_absolute():
+        wt_gitdir = worktree_root / wt_gitdir
+    try:
+        wt_gitdir_real = Path(os.path.realpath(wt_gitdir))
+    except OSError:
+        return False
+    worktrees_parent = registered_root_real / ".git" / "worktrees"
+    if worktrees_parent.is_symlink() or not worktrees_parent.is_dir():
+        return False
+    if wt_gitdir_real.parent != worktrees_parent:
+        return False
+    if (worktrees_parent / wt_gitdir_real.name).is_symlink():
+        return False
+    back_ptr = _read_regular_text_nofollow(wt_gitdir_real / "gitdir")
+    if back_ptr is None:
+        return False
+    back_target = Path(back_ptr.strip())
+    if not back_target.is_absolute():
+        back_target = wt_gitdir_real / back_target
+    try:
+        return os.path.realpath(back_target) == os.path.realpath(git_file)
+    except OSError:
+        return False
+
+
+def _find_worktree_or_nested_git_root(
+    candidate_abs: Path,
+    *,
+    registered_root_real: Path | None = None,
+    stop_dir: Path,
+) -> tuple[Path | None, str]:
+    """Resolve effective repo/worktree root for *candidate_abs*, rejecting nested independent ``.git`` dirs."""
+    stop_real = Path(os.path.realpath(stop_dir))
+    cur = candidate_abs.parent
+    while True:
+        cur_real = Path(os.path.realpath(cur))
+        dot_git = cur / ".git"
+        if dot_git.is_symlink():
+            return None, "pointer-inside-nested-git-repo"
+        if dot_git.exists():
+            if registered_root_real is not None:
+                if cur_real == registered_root_real:
+                    return cur_real, ""
+                if dot_git.is_file() and _verify_linked_worktree_of_root(cur, registered_root_real):
+                    return cur_real, ""
+                return None, "pointer-inside-nested-git-repo"
+            return cur_real, ""
+        if cur_real == stop_real or cur_real == cur_real.parent or not cur_real.is_relative_to(stop_real):
+            break
+        cur = cur.parent
+    return None, ""
+
+
+def resolve_registered_root_or_worktree(
+    candidate_abs: Path,
+    team_roots: dict[str, Path],
+    *,
+    expected_sender_team: str | None = None,
+    stop_dir: Path | None = None,
+) -> tuple[Path | None, str, str]:
+    """Resolve ``(effective_repo_or_worktree_root, rel_in_repo, error_code)`` for *candidate_abs*."""
+    real_cand = Path(os.path.realpath(candidate_abs))
+    if expected_sender_team:
+        reg = team_roots.get(expected_sender_team)
+        if reg is None:
+            return None, "", "unregistered-sender-team"
+        candidates = [Path(os.path.realpath(reg))]
+    else:
+        candidates = [Path(os.path.realpath(r)) for r in team_roots.values()]
+
+    for real_reg in candidates:
+        if real_cand.is_relative_to(real_reg):
+            nested_root, err = _find_worktree_or_nested_git_root(
+                candidate_abs, registered_root_real=real_reg, stop_dir=real_reg
+            )
+            if err:
+                return None, "", err
+            eff_root = nested_root or real_reg
+            try:
+                rel_in_repo = real_cand.relative_to(eff_root).as_posix()
+                return eff_root, rel_in_repo, ""
+            except ValueError as exc:
+                _LOG.debug("pointer candidate not relative to %s: %s", eff_root, exc)
+                continue
+        # Check linked git worktrees of real_reg
+        wt_stop = stop_dir if stop_dir is not None else Path(os.path.abspath(str(candidate_abs))).parents[-1]
+        wt_root, err = _find_worktree_or_nested_git_root(
+            candidate_abs, registered_root_real=real_reg, stop_dir=wt_stop
+        )
+        if err == "" and wt_root is not None:
+            try:
+                rel_in_repo = real_cand.relative_to(wt_root).as_posix()
+                return wt_root, rel_in_repo, ""
+            except ValueError as exc:
+                _LOG.debug("pointer candidate not relative to worktree %s: %s", wt_root, exc)
+                continue
+    return None, "", (
+        "pointer-outside-registered-team-root" if expected_sender_team else "pointer-outside-registered-team-roots"
+    )
+
+
+def _is_gitignored(repo_root: Path, rel_in_repo: str) -> bool:
+    if not (repo_root / ".git").exists():
+        return False
+    cp = git_exec.run_git(
+        repo_root, "check-ignore", "-q", rel_in_repo,
+        hardened=True, timeout=10.0, devnull_stdin=True,
+    )
+    return cp.returncode == 0
 
 
 def verify_and_read_pointer_bytes(
@@ -107,12 +296,16 @@ def verify_and_read_pointer_bytes(
         return False, {"reason_code": "invalid-pointer-sha256"}
     if _is_denied_pointer_segment(rel_parts):
         return False, {"reason_code": "denied-sensitive-pointer-path"}
+    if Path(rel_parts[-1]).suffix.lower() not in ALLOWED_POINTER_EXTENSIONS:
+        return False, {"reason_code": "pointer-disallowed-extension"}
 
     home_abs = os.path.abspath(str(home_dir))
     candidate_abs = os.path.normpath(os.path.join(home_abs, *rel_parts))
     if not (candidate_abs == home_abs or candidate_abs.startswith(home_abs + os.sep)):
         return False, {"reason_code": "pointer-outside-home"}
 
+    matched_root: Path | None = None
+    rel_in_repo = ""
     if peer_base_dir is not None:
         base_abs = os.path.abspath(str(peer_base_dir))
         try:
@@ -122,15 +315,19 @@ def verify_and_read_pointer_bytes(
         if rel_to_base_str in (".", "..") or rel_to_base_str.startswith(".." + os.sep) or os.path.isabs(rel_to_base_str):
             return False, {"reason_code": "pointer-outside-peer-base"}
         base_rel_parts = tuple(rel_to_base_str.split(os.sep))
-        if len(base_rel_parts) < 4:
+        rel_repo_prefix, rel_in_repo = _match_allowed_subdir_suffix(base_rel_parts)
+        if not rel_in_repo:
             return False, {"reason_code": "pointer-outside-allowlisted-subdir"}
-        candidates_posix = ["/".join(base_rel_parts[1:])]
-        if len(base_rel_parts) >= 5:
-            candidates_posix.append("/".join(base_rel_parts[2:]))
-        if not any(
-            rel_posix.startswith(prefix) for rel_posix in candidates_posix for prefix in ALLOWED_POINTER_SUBDIRS
-        ):
-            return False, {"reason_code": "pointer-outside-allowlisted-subdir"}
+        if not team_roots:
+            guessed_repo = Path(base_abs) / rel_repo_prefix if rel_repo_prefix is not None else Path(base_abs)
+            nested_root, err = _find_worktree_or_nested_git_root(
+                Path(candidate_abs), registered_root_real=None, stop_dir=guessed_repo
+            )
+            if err:
+                return False, {"reason_code": err}
+            if nested_root is not None and nested_root != Path(os.path.realpath(guessed_repo)):
+                return False, {"reason_code": "pointer-inside-nested-git-repo"}
+            matched_root = Path(os.path.realpath(guessed_repo))
         open_root_abs = base_abs
         walk_parts = base_rel_parts
     else:
@@ -138,35 +335,18 @@ def verify_and_read_pointer_bytes(
         walk_parts = rel_parts
 
     if team_roots:
-        matched_root: Path | None = None
-        if expected_sender_team:
-            reg = team_roots.get(expected_sender_team)
-            if reg is None:
-                return False, {"reason_code": "unregistered-sender-team"}
-            real_reg = Path(os.path.realpath(reg))
-            real_cand = Path(os.path.realpath(candidate_abs))
-            if not real_cand.is_relative_to(real_reg):
-                return False, {"reason_code": "pointer-outside-registered-team-root"}
-            matched_root = real_reg
-        else:
-            real_cand = Path(os.path.realpath(candidate_abs))
-            for r in team_roots.values():
-                real_r = Path(os.path.realpath(r))
-                if real_cand.is_relative_to(real_r):
-                    matched_root = real_r
-                    break
-            if matched_root is None:
-                return False, {"reason_code": "pointer-outside-registered-team-roots"}
-
-        if peer_base_dir is None and matched_root is not None:
-            try:
-                rel_in_repo = Path(os.path.realpath(candidate_abs)).relative_to(matched_root).as_posix()
-            except ValueError:
-                return False, {"reason_code": "pointer-outside-registered-team-root"}
-            if not any(rel_in_repo.startswith(prefix) for prefix in ALLOWED_POINTER_SUBDIRS):
-                return False, {"reason_code": "pointer-outside-allowlisted-subdir"}
+        matched_root, rel_in_repo, err_code = resolve_registered_root_or_worktree(
+            Path(candidate_abs), team_roots, expected_sender_team=expected_sender_team, stop_dir=Path(home_abs)
+        )
+        if err_code or matched_root is None:
+            return False, {"reason_code": err_code or "pointer-outside-registered-team-roots"}
+        if not any(rel_in_repo.startswith(prefix) for prefix in ALLOWED_POINTER_SUBDIRS):
+            return False, {"reason_code": "pointer-outside-allowlisted-subdir"}
     elif peer_base_dir is None:
         return False, {"reason_code": "missing-team-roots-allowlist"}
+
+    if matched_root is not None and rel_in_repo and _is_gitignored(matched_root, rel_in_repo):
+        return False, {"reason_code": "pointer-gitignored"}
 
     dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
     leaf_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
@@ -178,13 +358,25 @@ def verify_and_read_pointer_bytes(
         for seg in walk_parts[:-1]:
             try:
                 next_fd = os.open(seg, dir_flags, dir_fd=cur_fd)
-            except OSError:
+            except FileNotFoundError:
+                return False, {"reason_code": "pointer-not-found"}
+            except OSError as exc:
+                import errno as _errno
+
+                if exc.errno == _errno.ELOOP:
+                    return False, {"reason_code": "pointer-symlink"}
                 return False, {"reason_code": "pointer-unavailable-or-symlink"}
             os.close(cur_fd)
             cur_fd = next_fd
         try:
             leaf_fd = os.open(walk_parts[-1], leaf_flags, dir_fd=cur_fd)
-        except OSError:
+        except FileNotFoundError:
+            return False, {"reason_code": "pointer-not-found"}
+        except OSError as exc:
+            import errno as _errno
+
+            if exc.errno == _errno.ELOOP:
+                return False, {"reason_code": "pointer-symlink"}
             return False, {"reason_code": "pointer-unavailable-or-symlink"}
         try:
             st = os.fstat(leaf_fd)
@@ -218,10 +410,13 @@ def verify_and_read_pointer_bytes(
     except UnicodeDecodeError:
         return False, {"reason_code": "pointer-invalid-utf8"}
 
-    if scan_secrets:
+    is_handoff = any(rel_in_repo.startswith(p) for p in HANDOFF_POINTER_SUBDIRS) if rel_in_repo else True
+    if scan_secrets or not is_handoff:
         for _lbl, pat in _POINTER_SECRET_PATTERNS:
             if pat.search(text):
                 return False, {"reason_code": "pointer-secret-scan-refused"}
+    if not is_handoff and _OPSEC_ABS_HOME_RE.search(text):
+        return False, {"reason_code": "pointer-opsec-home-path-refused"}
 
     return True, {
         "artifact_path": ap,
@@ -298,12 +493,15 @@ def list_sessions_impl(
 
 
 __all__ = [
+    "ALLOWED_POINTER_EXTENSIONS",
     "ALLOWED_POINTER_SUBDIRS",
+    "HANDOFF_POINTER_SUBDIRS",
     "MAX_POINTER_ARTIFACTS",
     "MAX_POINTER_BYTES",
     "MAX_POINTER_PATH_CHARS",
     "MAX_POINTER_TOTAL_BYTES",
     "_is_denied_pointer_segment",
     "list_sessions_impl",
+    "resolve_registered_root_or_worktree",
     "verify_and_read_pointer_bytes",
 ]

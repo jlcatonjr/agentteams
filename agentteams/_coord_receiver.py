@@ -9,7 +9,7 @@ Implements:
   2. Gate 2: Closed-enum ``task_category`` + ``c4_injection_detected is False``.
   3. Gate 3: Mandatory verified ``projectId`` in ``team-projects.json`` mapped to ``team_roots[team]``.
   4. Gate 4: Target-runtime confinement audit (Antigravity: pinned ``.agents/mcp_config.json`` AND
-     global ``~/.gemini/config/mcp_config.json`` must NOT expose ``--multi-team``; Claude: all 6
+     global ``~/.gemini/config/mcp_config.json`` must NOT expose ``--multi-team``; Claude: all
      ``CLAUDE_COORD_DENY_RULES`` in ``.claude/settings.json`` + pinned ``.mcp.json``).
   5. Gate 5: Regex-validated C-4-static prompt (zero raw subject/body) + atomic ``handoff_pending``
      lease transfer bound exclusively to ``spawned_conversation_id`` with bounded TTL (default 120s).
@@ -165,7 +165,7 @@ def _read_json_nofollow(path: Path) -> dict[str, Any] | None:
 def _lookup_verified_project_id(
     bus_dir: Path, team: str, workspace_root: Path, *, team_projects_file: Path | None = None
 ) -> str:
-    """Gate 3: Return verified ``project_id`` from ``team-projects.json`` mapped to *workspace_root*, else ``""``."""
+    """Gate 3: Return verified ``project_id`` from canonical ``team-projects.json`` mapped to *workspace_root*, else ``""``."""
     tp_path = team_projects_file or (bus_dir.parent / TEAM_PROJECTS_FILENAME)
     data = _read_json_nofollow(tp_path)
     if not data:
@@ -192,6 +192,72 @@ def _lookup_verified_project_id(
                 return ""
         return pid
     return ""
+
+
+def _audit_vscode_mcp_confinement(
+    workspace_root: Path,
+    eff_team: str,
+    *,
+    require_present: bool,
+) -> tuple[bool, str]:
+    """Audit ``.vscode/mcp.json`` for single-team pinning and absence of ``--multi-team`` (Gate 4)."""
+    vscode_dir = workspace_root / ".vscode"
+    vscode_mcp = vscode_dir / "mcp.json"
+    if vscode_dir.is_symlink():
+        return False, f"Gate 4 refused: symlinked {vscode_dir}"
+    if vscode_mcp.is_symlink():
+        return False, f"Gate 4 refused: symlinked {vscode_mcp}"
+    if not vscode_mcp.is_file():
+        if require_present:
+            return False, f"Gate 4 refused: missing pinned single-team {vscode_mcp}"
+        return True, ""
+    vdata = _read_json_nofollow(vscode_mcp)
+    if not vdata:
+        return False, f"Gate 4 refused: unreadable {vscode_mcp}"
+
+    servers = vdata.get("servers") if isinstance(vdata.get("servers"), dict) else {}
+    legacy_servers = vdata.get("mcpServers") if isinstance(vdata.get("mcpServers"), dict) else {}
+    for container_name, mapping in (("servers", servers), ("mcpServers", legacy_servers)):
+        for s_name, s_val in mapping.items():
+            if str(s_name).startswith("agentteams-coord") and isinstance(s_val, dict):
+                raw_args = s_val.get("args")
+                if raw_args is not None and not isinstance(raw_args, list):
+                    return (
+                        False,
+                        f"Gate 4 refused: workspace {vscode_mcp} {container_name}.{s_name!r} has non-list args",
+                    )
+                if "--multi-team" in [str(a) for a in (raw_args or [])]:
+                    return (
+                        False,
+                        f"Gate 4 refused: workspace {vscode_mcp} {container_name}.{s_name!r} uses --multi-team",
+                    )
+
+    coord_entries = [
+        (str(s_name), s_val)
+        for s_name, s_val in servers.items()
+        if str(s_name).startswith("agentteams-coord") and isinstance(s_val, dict)
+    ]
+    if not coord_entries:
+        if require_present:
+            ns_key = f"agentteams-coord-{eff_team}" if eff_team else ""
+            expected_lbl = f"{ns_key} (or legacy agentteams-coord)" if ns_key else "agentteams-coord"
+            return False, f"Gate 4 refused: {vscode_mcp} has no {expected_lbl} entry under 'servers'"
+        return True, ""
+
+    for s_name, coord_srv in coord_entries:
+        if require_present and str(coord_srv.get("type") or "").strip() != "stdio":
+            return False, f"Gate 4 refused: {vscode_mcp} server {s_name!r} must declare type='stdio'"
+        env_cfg = coord_srv.get("env") if isinstance(coord_srv.get("env"), dict) else {}
+        pinned_team = str(env_cfg.get("AGENTTEAMS_COORD_TEAM") or "").strip()
+        if eff_team:
+            if pinned_team != eff_team:
+                return (
+                    False,
+                    f"Gate 4 refused: {vscode_mcp} server {s_name!r} AGENTTEAMS_COORD_TEAM={pinned_team!r} does not match team {eff_team!r}",
+                )
+        elif not pinned_team:
+            return False, f"Gate 4 refused: {vscode_mcp} server {s_name!r} missing env.AGENTTEAMS_COORD_TEAM pinning"
+    return True, ""
 
 
 def audit_runtime_confinement(
@@ -243,7 +309,14 @@ def audit_runtime_confinement(
                 if str(g_name).startswith("agentteams-coord") and isinstance(g_srv, dict):
                     if "--multi-team" in [str(a) for a in (g_srv.get("args") or [])]:
                         return False, f"Gate 4 refused: global {global_cfg} server {g_name!r} still exposes --multi-team"
+        v_ok, v_reason = _audit_vscode_mcp_confinement(workspace_root, eff_team, require_present=False)
+        if not v_ok:
+            return False, v_reason
         return True, ""
+
+    if runtime == "vscode":
+        eff_team = (team or "").strip() or (discover_team_id(workspace_root).team_id or "")
+        return _audit_vscode_mcp_confinement(workspace_root, eff_team, require_present=True)
 
     if runtime == "claude":
         settings_path = workspace_root / ".claude" / "settings.json"
@@ -379,6 +452,18 @@ def check_handoff_attempt_budget(
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             replace_no_follow(path, json.dumps(state, indent=2, sort_keys=True) + "\n", mode=0o600)
         return None
+
+    if entry.get("mode2b_pointer_deferred"):
+        if pruned and not dry_run:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            replace_no_follow(path, json.dumps(state, indent=2, sort_keys=True) + "\n", mode=0o600)
+        return {
+            "team": team,
+            "action": "mode2b-pointer-deferred",
+            "decision": "skipped_policy",
+            "message_id": clean_id,
+            "reason": f"mode2b-pointer-deferred:{entry.get('pointer_reason') or 'unreadable'}",
+        }
 
     attempts = int(entry.get("attempts") or 0)
     next_eligible = float(entry.get("next_eligible_ts") or 0.0)
