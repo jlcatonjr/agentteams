@@ -1,0 +1,24 @@
+{
+  "wave_id": "wave1",
+  "correlation_id": "YYYY-Www-project-slug-wave1",
+  "model": "grok-4-1-fast",
+  "max_output_tokens": 4096,
+  "operator_wave_signoff": false,
+  "themes": [
+    {
+      "theme_id": "T1",
+      "research_focus": "Core domain research theme and empirical evaluation benchmarks",
+      "boolean_query": "(\"multi-agent\" OR \"agent teams\") (\"evaluation\" OR \"benchmark\" OR \"failure modes\") (paper OR arxiv OR substack)"
+    },
+    {
+      "theme_id": "T2",
+      "research_focus": "Coordination protocols, structured communication, and governance trade-offs",
+      "boolean_query": "(\"multi-agent\" OR \"LLM agents\") (\"coordination\" OR \"governance\" OR \"message passing\" OR \"topology\") (paper OR arxiv OR eval)"
+    },
+    {
+      "theme_id": "T3",
+      "research_focus": "Security confinement, least privilege, and verification methodology",
+      "boolean_query": "(\"sandboxing\" OR \"least privilege\" OR \"prompt injection\" OR \"verification\") (\"LLM agent\" OR \"multi-agent\") (paper OR arxiv OR security)"
+    }
+  ]
+}
