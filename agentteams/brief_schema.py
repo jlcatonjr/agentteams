@@ -48,7 +48,7 @@ def known_archetypes() -> frozenset[str]:
     out = set()
     for path in DOMAIN_TEMPLATES.glob("*.template.md"):
         slug = path.name[: -len(".template.md")]
-        if slug.endswith(".doc") or slug.endswith("-reference"):
+        if slug.endswith((".doc", "-reference", ".reference", ".skill")):
             continue
         out.add(slug)
     return frozenset(out)

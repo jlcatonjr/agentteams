@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Phase 1 X-Discourse Static Worker & Domain Templates)
+
+- **Static, integrity-pinned confined X-discourse worker (`agentteams/data/x-discourse-worker.py`):**
+  - Generalized non-agentic CLI (`tools=[{"type": "x_search"}]` only, zero shell/fs/code/HTTP tools, zero new base dependencies) reading validated `project_slug` (`^[a-z0-9][a-z0-9_-]{0,63}$`) and finite bounded `hard_cap_usd` (`0 < cap <= 100.0`) from `bus/xsearch.config.json`, plus optional `--denylist <file>`.
+  - Enforces deterministic outbound IP scrubbing, atomic `bus/budget_ledger.json` spend bounds (finite non-negative validation before and after every call), C-4 Tier-6 inert framing (`content_authority="tier-6-inert"`, `non_citable_lead=True`), `$`-anchored status URLs, prompt-injection scanning across lead fields, scholarly metadata, and fetched HTML `<title>`s, SSRF-hardened Stage 0 `--verify-scholarly`, and zero-dependency offline `--self-test`.
+- **Four X-discourse domain templates (`agentteams/templates/domain/`):**
+  - `x-discourse-extraction.reference.template.md` (`TA-077`) and `x-discourse-sweep.skill.template.md` (`TA-078`) using single-brace `{PROJECT_NAME}` / `{PRIMARY_OUTPUT_DIR}` placeholders and fenced `AGENTTEAMS:BEGIN/END` sections.
+  - `x-discourse-wave.request.template.json` (`operator_wave_signoff: false` fail-closed default) and `x-discourse-requirements.template.txt` (Rule S-10 isolated `.venv-xsearch/` pins with `--no-deps --only-binary=:all: --require-hashes` checklist).
+  - Updated `agentteams/brief_schema.py::known_archetypes()` to exclude `.reference` and `.skill` templates, registered `TA-077`/`TA-078` in `agentteams/templates/template-chapter-audit.csv`, extended `tests/test_packaging_schemas.py` for wheel bundling, and added `tests/test_x_discourse_templates.py`.
+
 ## [1.7.12] - 2026-12-28
 
 ### Added (Google Antigravity Interactive Picker Tool & Gemini/Antigravity Docs)

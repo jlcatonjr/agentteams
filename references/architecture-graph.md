@@ -3,7 +3,7 @@
 
 > **Auto-generated.** Regenerated on every commit that touches the `agentteams` package. Do not edit manually — changes will be overwritten.
 
-- Modules mapped: **667**
+- Modules mapped: **668**
 - Packages: **16**
 - Internal import edges: **2733**
 - Distinct external dependencies: **12**
@@ -26,7 +26,7 @@ Inter-package import dependencies (module-level detail in the tables below).
 | `agentteams.cli` | 98 | `agentteams`, `agentteams.frameworks`, `agentteams.redteam`, `agentteams.vulnscan`, `agentteams.wasm_agent` |
 | `agentteams.collab_watch` | 35 | `agentteams`, `agentteams.cli` |
 | `agentteams.comm_graph` | 1 | `agentteams` |
-| `agentteams.data` | 8 | — |
+| `agentteams.data` | 9 | — |
 | `agentteams.data.vulnscan_tools` | 2 | — |
 | `agentteams.data.wasm_probes` | 1 | — |
 | `agentteams.enrich` | 6 | `agentteams`, `agentteams.frameworks` |
@@ -327,6 +327,7 @@ Every module, coloured by package (full adjacency in the table below).
 | `agentteams.data.vulnscan_tools.selftest` | — | — |
 | `agentteams.data.wasm_agent_guest` | — | — |
 | `agentteams.data.wasm_probes.probe` | — | — |
+| `agentteams.data.x-discourse-worker` | — | — |
 | `agentteams.descriptor_union` | — | `agentteams.cli.generate` |
 | `agentteams.doc_overlap` | — | — |
 | `agentteams.doctor` | `agentteams._agent_stub_check`, `agentteams.agent_runtime`, `agentteams.audit`, `agentteams.audit_agent_contract`, `agentteams.backup`, `agentteams.budget`, `agentteams.cli.all_surfaces_switch`, `agentteams.cli.enable_coord`, `agentteams.control_plane_field`, `agentteams.copilot_body_limit`, `agentteams.frameworks._claude_model`, `agentteams.frameworks._claude_wiring_check`, `agentteams.frameworks.goose_recipe_merge`, `agentteams.frameworks.goose_recipe_read`, `agentteams.frameworks.goose_tool_scoping`, `agentteams.hygiene_rules`, `agentteams.memory_index_surfaces`, `agentteams.orphan_fences`, `agentteams.prompt_roots`, `agentteams.rules_projection`, `agentteams.signing_switch`, `agentteams.source_provenance`, `agentteams.surface_matrix`, `agentteams.yaml_frontmatter` | `agentteams.cli.app` |
@@ -4580,6 +4581,16 @@ digraph "agentteams architecture" {
       "is_package": false,
       "imports_internal": [],
       "external": [],
+      "repo_local": []
+    },
+    "agentteams.data.x-discourse-worker": {
+      "package": "agentteams.data",
+      "path": "agentteams/data/x-discourse-worker.py",
+      "is_package": false,
+      "imports_internal": [],
+      "external": [
+        "httpx"
+      ],
       "repo_local": []
     },
     "agentteams.descriptor_union": {

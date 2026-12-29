@@ -60,6 +60,18 @@ _UNEMITTED_ALLOWLIST: dict[str, str] = {
     "universal/local-ci-protocol.reference.template.md": (
         "emitted by analyze.build_manifest only for an integration-model brief (branch_model.LOCAL_CI_REFERENCE_TEMPLATE); "
         "_plan_output_files sees no brief, and tests/test_local_ci.py pins the emission"),
+    "domain/x-discourse-extraction.reference.template.md": (
+        "shipped for downstream researchteam x-discourse init consumption rather than unconditional team generation; "
+        "tests/test_x_discourse_templates.py and tests/test_packaging_schemas.py pin wheel bundling and placeholder hygiene"),
+    "domain/x-discourse-sweep.skill.template.md": (
+        "shipped for downstream researchteam x-discourse init consumption (rendered to .agents/skills/x-discourse-sweep/SKILL.md); "
+        "tests/test_x_discourse_templates.py and tests/test_packaging_schemas.py pin wheel bundling and placeholder hygiene"),
+    "domain/x-discourse-wave.request.template.json": (
+        "literal JSON wave-request template shipped for downstream researchteam x-discourse init consumption without brace interpolation; "
+        "tests/test_x_discourse_templates.py and tests/test_packaging_schemas.py pin schema defaults and wheel bundling"),
+    "domain/x-discourse-requirements.template.txt": (
+        "Rule S-10 isolated-venv requirements template shipped for downstream researchteam x-discourse init consumption; "
+        "tests/test_x_discourse_templates.py and tests/test_packaging_schemas.py pin hash-install guidance and wheel bundling"),
 }
 
 
@@ -105,7 +117,7 @@ def _selectable_archetypes() -> list[str]:
             p.name[: -len(".template.md")]
             for p in domain.glob("*.template.md")
             if not p.name.endswith(
-                (".doc.template.md", "-reference.template.md", ".reference.template.md")
+                (".doc.template.md", "-reference.template.md", ".reference.template.md", ".skill.template.md")
             )
         )
         if slug in literals
