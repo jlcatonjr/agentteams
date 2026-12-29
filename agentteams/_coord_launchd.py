@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 from typing import Any
@@ -68,6 +69,141 @@ def sanitize_daemon_log_item(item: dict[str, Any]) -> dict[str, Any]:
         elif isinstance(val, (str, int, float, bool)) or val is None:
             clean[key] = val
     return clean
+
+
+def _dir_fingerprint(path: Path) -> tuple[int, tuple[tuple[str, int], ...]] | None:
+    """Cheap symlink-safe directory snapshot ``(dir_mtime_ns, ((name, mtime_ns), ...))`` for triage gating."""
+    try:
+        st = os.lstat(path)
+        if not stat.S_ISDIR(st.st_mode):
+            return None
+        with os.scandir(path) as it:
+            entries = sorted(
+                (e.name, e.stat(follow_symlinks=False).st_mtime_ns) for e in it if e.name.endswith(".json")
+            )
+        return (st.st_mtime_ns, tuple(entries))
+    except OSError:
+        return None
+
+
+def _team_triage_snapshot(bus_dir: Path, team: str, root: Path) -> tuple[Any, ...]:
+    team_dir = bus_dir / team
+    at_dir = root / ".agentteams"
+    outbox_fp = None if (root.is_symlink() or at_dir.is_symlink()) else _dir_fingerprint(at_dir / "outbox")
+    return (_dir_fingerprint(team_dir / "new"), _dir_fingerprint(team_dir / "cur"), outbox_fp)
+
+
+def _record_team_triage(
+    triage_state: dict[str, dict[str, Any]], bus_dir: Path, team: str, root: Path, *,
+    team_results: list[dict[str, Any]], current_ts: float, last_reclaim_ts: float,
+    triage_interval_seconds: float, reclaim_interval_seconds: float,
+) -> None:
+    next_due = current_ts + max(0.0, triage_interval_seconds)
+    if last_reclaim_ts > 0.0:
+        next_due = min(next_due, last_reclaim_ts + max(0.0, reclaim_interval_seconds))
+    for item in team_results:
+        action = str(item.get("action") or "")
+        if item.get("woken") or item.get("dispatched") or action in ("reclaim", "outbox-drain"):
+            next_due = current_ts
+            break
+        if action == "grace-wait":
+            next_due = min(next_due, current_ts + max(0.0, float(item.get("grace_seconds", 0.0)) - float(item.get("age_seconds", 0.0))))
+        elif action == "wakeup-cooldown":
+            next_due = min(next_due, current_ts + max(0.0, float(item.get("cooldown_remaining", 0.0))))
+        elif action == "wakeup-error-backoff":
+            next_due = min(next_due, current_ts + max(0.0, float(item.get("retry_in_seconds", 0.0))))
+    triage_state[team] = {
+        "snapshot": _team_triage_snapshot(bus_dir, team, root),
+        "last_ts": current_ts,
+        "last_reclaim_ts": last_reclaim_ts,
+        "next_due_ts": next_due,
+    }
+
+
+def _should_log_daemon_item(item: dict[str, Any]) -> bool:
+    action = str(item.get("action") or "")
+    decision = str(item.get("decision") or "")
+    return bool(
+        decision in ("gate_failed", "mode2b_spawned", "handoff_spawned", "skipped_policy")
+        or action.endswith(("-error", "-refused"))
+        or action in ("fallback-worker-busy", "fallback-concurrency-cap")
+        or item.get("woken")
+        or item.get("dispatched")
+    )
+
+
+def _gate_log_backoff_key(team: str, msg_id: str, gate: int) -> str:
+    return f"gate_log:{team}:{msg_id}:{gate}"
+
+
+def _is_gate12_failure(entry: dict[str, Any]) -> bool:
+    gate = entry.get("gate")
+    if gate not in (1, 2):
+        return False
+    return bool(
+        entry.get("decision") == "gate_failed"
+        or entry.get("action") == "receiver-gate-failed"
+    )
+
+
+def _filter_loggable_daemon_items(
+    bus_dir: Path,
+    items: list[dict[str, Any]],
+    *,
+    read_state: Any,
+    write_state: Any,
+    should_log: Any,
+    backoff_remaining: Any,
+    now: float | None = None,
+    gate_backoff_seconds: float = 3600.0,
+) -> list[dict[str, Any]]:
+    """Return daemon items that should be emitted to stderr, applying hourly backoff to Gate-1/Gate-2 failures."""
+    import time
+
+    current_ts = time.time() if now is None else float(now)
+    state: dict[str, Any] | None = None
+    dirty = False
+    emit: list[dict[str, Any]] = []
+
+    def _gate_log_allowed(entry: dict[str, Any], default_team: str) -> bool:
+        nonlocal state, dirty
+        if not _is_gate12_failure(entry):
+            return True
+        if state is None:
+            state = read_state(bus_dir)
+        team_val = str(entry.get("team") or default_team or "")
+        mid_val = str(entry.get("message_id") or "")
+        gate_val = int(entry["gate"])
+        bkey = _gate_log_backoff_key(team_val, mid_val, gate_val)
+        if backoff_remaining(state, bkey, now=current_ts) > 0.0:
+            return False
+        err_map = state.setdefault("error_backoff", {})
+        prev = err_map.get(bkey)
+        count = int(prev.get("count", 0)) if isinstance(prev, dict) else 0
+        err_map[bkey] = {
+            "count": count + 1,
+            "last_ts": current_ts,
+            "next_ts": current_ts + max(0.0, float(gate_backoff_seconds)),
+        }
+        dirty = True
+        return True
+
+    for item in items:
+        if not should_log(item):
+            continue
+        team_val = str(item.get("team") or "")
+        if _gate_log_allowed(item, team_val):
+            emit.append(item)
+        for detail in item.get("failure_details") or ():
+            if isinstance(detail, dict) and _gate_log_allowed(detail, team_val):
+                emit.append(detail)
+
+    if dirty and state is not None:
+        try:
+            write_state(bus_dir, state)
+        except OSError as exc:
+            _LOG.debug("failed to persist gate log backoff state: %s", exc)
+    return emit
 
 
 def select_receiver_fallback(failures: list[dict[str, Any]]) -> dict[str, Any] | None:

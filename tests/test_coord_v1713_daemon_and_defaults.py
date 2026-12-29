@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import os
@@ -68,23 +69,18 @@ def _start_non_http_tcp_server() -> tuple[socket.socket, threading.Event, str]:
             try:
                 conn, _ = srv.accept()
             except socket.timeout:
+                if stop_ev.is_set():
+                    break
                 continue
             except OSError:
                 break
-            try:
+            with contextlib.suppress(OSError):
                 conn.settimeout(0.2)
-                try:
+                with contextlib.suppress(OSError):
                     conn.recv(1024)
-                except OSError:
-                    pass
                 conn.sendall(b"\x00\x00\x18\x04\x00\x00\x00\x00\x00NOT-HTTP-1.1\r\n")
-            except OSError:
-                pass
-            finally:
-                try:
-                    conn.close()
-                except OSError:
-                    pass
+            with contextlib.suppress(OSError):
+                conn.close()
 
     threading.Thread(target=_serve, daemon=True).start()
     return srv, stop_ev, f"127.0.0.1:{port}"
