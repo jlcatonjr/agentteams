@@ -45,12 +45,15 @@ from agentteams.frameworks._coord_hook_emit import watermark_guard
 _SLUGIFY_RE = re.compile(r"[^a-z0-9._-]+")
 
 #: Module-managed Claude Code deny rules protecting E2EE private keys and raw Maildir bus queues (R4).
+#: Uses Read(...) and Edit(...) only (Claude Code ignores Write(...) deny patterns).
 CLAUDE_COORD_DENY_RULES: tuple[str, ...] = (
     "Read(~/.config/agentteams/keys/**)",
     "Edit(~/.config/agentteams/keys/**)",
-    "Write(~/.config/agentteams/keys/**)",
     "Read(~/.agentteams/bus/**)",
     "Edit(~/.agentteams/bus/**)",
+)
+_LEGACY_INEFFECTIVE_DENY_RULES: tuple[str, ...] = (
+    "Write(~/.config/agentteams/keys/**)",
     "Write(~/.agentteams/bus/**)",
 )
 
@@ -121,9 +124,8 @@ def _merge_claude_settings_hooks(
     if not isinstance(hooks, dict):
         raise ValueError(f"{settings_path} 'hooks' must be a JSON object")
 
-    py = sys.executable
     guard = watermark_guard(team_id, f"${{CLAUDE_PROJECT_DIR}}/{_guard_coord_rel(repo_root)}")
-    cmd = guard + f'"{py}" -m agentteams.coord hook-check --team {team_id} --workspace "${{CLAUDE_PROJECT_DIR}}"'
+    cmd = guard + f'agentteams coord hook-check --team {team_id} --workspace "${{CLAUDE_PROJECT_DIR}}"'
     entry = {"matcher": "*", "hooks": [{"type": "command", "command": cmd, "timeout": 10}]}
 
     changed = False
@@ -138,7 +140,8 @@ def _merge_claude_settings_hooks(
             if not isinstance(item, dict):
                 continue
             for h in item.get("hooks") or []:
-                if isinstance(h, dict) and "agentteams.coord hook-check" in str(h.get("command", "")):
+                h_cmd = str(h.get("command", "")) if isinstance(h, dict) else ""
+                if isinstance(h, dict) and ("agentteams.coord hook-check" in h_cmd or "agentteams coord hook-check" in h_cmd):
                     found = True
                     if h.get("command") != cmd:
                         h["command"] = cmd
@@ -156,6 +159,10 @@ def _merge_claude_settings_hooks(
         if not isinstance(deny_list, list):
             deny_list = []
             permissions["deny"] = deny_list
+        for legacy in _LEGACY_INEFFECTIVE_DENY_RULES:
+            if legacy in deny_list:
+                deny_list.remove(legacy)
+                changed = True
         for rule in CLAUDE_COORD_DENY_RULES:
             if rule not in deny_list:
                 deny_list.append(rule)
@@ -175,9 +182,8 @@ def _merge_copilot_hooks(
     hook_path = repo_root / ".github" / "hooks" / "agentteams-coord.json"
     if hook_path.is_symlink():
         raise ValueError(f"refusing symlink: {hook_path}")
-    py = sys.executable
     cmd = watermark_guard(team_id, _guard_coord_rel(repo_root)) + (
-        f'"{py}" -m agentteams.coord hook-check --team {team_id} --workspace .'
+        f"agentteams coord hook-check --team {team_id} --workspace ."
     )
     payload = {
         "version": 1,
@@ -725,6 +731,20 @@ def enable_coord_fleet(
         except OSError as exc:
             skip_global_reason = f"unwritable teams_file {tf_path}: {exc}"
 
+    provisional_projects: dict[str, Any] = {}
+    if updated_map and skip_global_reason is None and not no_antigravity:
+        from agentteams._coord_team_projects import discover_provisional_team_projects
+
+        try:
+            provisional_projects = discover_provisional_team_projects(
+                base_home / ".agentteams" / "bus",
+                home_dir=base_home,
+                teams_file=tf_path,
+                dry_run=dry_run,
+            )
+        except (OSError, ValueError) as exc:
+            _LOG.debug("provisional team-projects discovery skipped: %s", exc)
+
     global_agy: dict[str, Any] = {}
     if configure_global_agy and skip_global_reason is None:
         try:
@@ -740,6 +760,7 @@ def enable_coord_fleet(
         "teams_file": str(tf_path),
         "teams_count": len(updated_map),
         **({"global_home_writes_skipped": skip_global_reason} if skip_global_reason else {}),
+        **({"provisional_team_projects": provisional_projects} if provisional_projects else {}),
         "repos": repo_reports,
         "global_agy": global_agy,
     }
@@ -755,13 +776,15 @@ def run_enable_coord_cli(args: Any) -> int:
     else:
         repos = [Path(getattr(args, "project", None) or os.getcwd())]
 
+    raw_ptr = getattr(args, "allow_peer_pointers", None)
+    eff_allow_pointers = True if raw_ptr is None else bool(raw_ptr)
     report = enable_coord_fleet(
         repos,
         teams_file=Path(args.team_roots_file) if getattr(args, "team_roots_file", None) else None,
         explicit_team=getattr(args, "team_id", None),
         no_antigravity=bool(getattr(args, "no_antigravity", False)),
         backfill_team_id=bool(getattr(args, "backfill_team_id", False)),
-        allow_peer_pointers=bool(getattr(args, "allow_peer_pointers", False)),
+        allow_peer_pointers=eff_allow_pointers,
         encryption_mode=getattr(args, "coord_encryption_mode", None),
         force=bool(getattr(args, "agent_check_force", False)),
         dry_run=bool(getattr(args, "dry_run", False)),

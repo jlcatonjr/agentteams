@@ -9,7 +9,7 @@ Implements:
   2. Gate 2: Closed-enum ``task_category`` + ``c4_injection_detected is False``.
   3. Gate 3: Mandatory verified ``projectId`` in ``team-projects.json`` mapped to ``team_roots[team]``.
   4. Gate 4: Target-runtime confinement audit (Antigravity: pinned ``.agents/mcp_config.json`` AND
-     global ``~/.gemini/config/mcp_config.json`` must NOT expose ``--multi-team``; Claude: all 6
+     global ``~/.gemini/config/mcp_config.json`` must NOT expose ``--multi-team``; Claude: all
      ``CLAUDE_COORD_DENY_RULES`` in ``.claude/settings.json`` + pinned ``.mcp.json``).
   5. Gate 5: Regex-validated C-4-static prompt (zero raw subject/body) + atomic ``handoff_pending``
      lease transfer bound exclusively to ``spawned_conversation_id`` with bounded TTL (default 120s).
@@ -165,7 +165,7 @@ def _read_json_nofollow(path: Path) -> dict[str, Any] | None:
 def _lookup_verified_project_id(
     bus_dir: Path, team: str, workspace_root: Path, *, team_projects_file: Path | None = None
 ) -> str:
-    """Gate 3: Return verified ``project_id`` from ``team-projects.json`` mapped to *workspace_root*, else ``""``."""
+    """Gate 3: Return verified ``project_id`` from canonical ``team-projects.json`` mapped to *workspace_root*, else ``""``."""
     tp_path = team_projects_file or (bus_dir.parent / TEAM_PROJECTS_FILENAME)
     data = _read_json_nofollow(tp_path)
     if not data:
@@ -452,6 +452,18 @@ def check_handoff_attempt_budget(
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             replace_no_follow(path, json.dumps(state, indent=2, sort_keys=True) + "\n", mode=0o600)
         return None
+
+    if entry.get("mode2b_pointer_deferred"):
+        if pruned and not dry_run:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            replace_no_follow(path, json.dumps(state, indent=2, sort_keys=True) + "\n", mode=0o600)
+        return {
+            "team": team,
+            "action": "mode2b-pointer-deferred",
+            "decision": "skipped_policy",
+            "message_id": clean_id,
+            "reason": f"mode2b-pointer-deferred:{entry.get('pointer_reason') or 'unreadable'}",
+        }
 
     attempts = int(entry.get("attempts") or 0)
     next_eligible = float(entry.get("next_eligible_ts") or 0.0)

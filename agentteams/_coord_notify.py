@@ -46,7 +46,9 @@ except ImportError:  # Windows: no watermark there (C9), so no lock either
 _LOG = logging.getLogger(__name__)
 NOTIFY_DIRNAME = ".notify"
 SEEN_SUFFIX = ".hook-seen"
+SEEN_ACKS_SUFFIX = ".hook-seen-acks.json"
 _MAX_WATERMARK_BYTES = 4096
+_MAX_SEEN_ACK_IDS = 500
 #: Errors a watermark refresh may raise. They are logged; the bus operation has already succeeded.
 _NOTIFY_ERRORS: tuple[type[BaseException], ...] = (OSError, ValueError, sqlite3.Error)
 
@@ -363,6 +365,45 @@ def mark_hook_seen(bus_dir: Path, team: str, seq: int, *, started_at: float) -> 
     return path
 
 
+def read_seen_closed_ack_ids(bus_dir: Path, team: str) -> set[str]:
+    """Read already-surfaced ``closed`` ack-reply IDs from ``.notify/<team>.hook-seen-acks.json``."""
+    from agentteams._coord_team_discovery import validate_team_slug
+
+    clean = validate_team_slug(team, "team")
+    path = notify_dir_for(bus_dir) / f"{clean}{SEEN_ACKS_SUFFIX}"
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return set()
+    try:
+        raw = os.read(fd, 65536)
+    finally:
+        os.close(fd)
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return set()
+    ids = data.get("seen_ids") if isinstance(data, dict) else None
+    if not isinstance(ids, list):
+        return set()
+    return {str(x).strip() for x in ids if isinstance(x, str) and x.strip()}
+
+
+def record_seen_closed_ack_ids(bus_dir: Path, team: str, msg_ids: Iterable[str]) -> Path | None:
+    """Persist surfaced ``closed`` ack-reply IDs into ``.notify/<team>.hook-seen-acks.json`` (0o600)."""
+    from agentteams._bus_db import write_notify_file
+    from agentteams._coord_team_discovery import validate_team_slug
+
+    new_ids = [str(m).strip() for m in msg_ids if str(m).strip()]
+    if not new_ids:
+        return None
+    clean = validate_team_slug(team, "team")
+    existing = list(read_seen_closed_ack_ids(bus_dir, clean))
+    merged = list(dict.fromkeys(existing + new_ids))[-_MAX_SEEN_ACK_IDS:]
+    payload = json.dumps({"seen_ids": merged, "updated_at": round(time.time(), 3)}, separators=(",", ":")) + "\n"
+    return write_notify_file(notify_dir_for(bus_dir), f"{clean}{SEEN_ACKS_SUFFIX}", payload)
+
+
 def kqueue_available() -> bool:
     """Return True when ``select.kqueue`` exists (macOS and the BSDs; never Linux or Windows).
 
@@ -466,6 +507,7 @@ class VnodeWatch:
 
 __all__ = [
     "NOTIFY_DIRNAME",
+    "SEEN_ACKS_SUFFIX",
     "SEEN_SUFFIX",
     "VnodeWatch",
     "bus_dir_of",
@@ -473,7 +515,9 @@ __all__ = [
     "maildir_pending_ids",
     "mark_hook_seen",
     "notify_dir_for",
+    "read_seen_closed_ack_ids",
     "read_watermark",
+    "record_seen_closed_ack_ids",
     "refresh_counted_quietly",
     "refresh_maildir_watermark",
     "refresh_quietly",

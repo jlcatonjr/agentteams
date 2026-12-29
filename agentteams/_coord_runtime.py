@@ -2,13 +2,14 @@
 
 Provides atomic ``0o600`` ``O_NOFOLLOW`` persistence and resolution for:
 - ``<bus_dir>/.agy-runtime.json``: host-wide Antigravity Language Server address and CSRF token.
-- ``<bus_dir>/team-projects.json``: durable mapping from canonical team slug to ``project_id``.
+- ``<bus_dir>/../team-projects.json``: canonical ``~/.agentteams/team-projects.json`` mapping team slug to ``project_id`` + ``workspace_root``.
 """
 
 from __future__ import annotations
 
 import contextlib
 import http.client
+import inspect
 import json
 import logging
 import os
@@ -24,6 +25,7 @@ try:
 except ImportError:  # Windows
     _fcntl = None  # type: ignore[assignment]
 
+from agentteams import _coord_team_projects
 from agentteams._coord_team_discovery import default_teams_file
 
 _LOG = logging.getLogger(__name__)
@@ -171,6 +173,28 @@ def _extract_runtime_tokens(data: dict[str, Any] | None) -> dict[str, str]:
     return tokens
 
 
+def _call_probe_fn(
+    probe_fn: Callable[..., bool] | None,
+    addr: str,
+    csrf_token: str = "",
+) -> bool:
+    """Invoke *probe_fn* with ``(addr, csrf_token)`` when supported, else 1-arg ``(addr)``, or default health probe."""
+    if probe_fn is None:
+        return probe_antigravity_ls_health(addr, csrf_token=csrf_token)
+    try:
+        sig = inspect.signature(probe_fn)
+        params = list(sig.parameters.values())
+        accepts_two = (
+            len(params) >= 2
+            or any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params)
+        )
+    except (TypeError, ValueError):
+        accepts_two = False
+    if accepts_two:
+        return bool(probe_fn(addr, csrf_token))
+    return bool(probe_fn(addr))
+
+
 def _should_keep_existing_endpoint(
     prev: dict[str, Any] | None,
     *,
@@ -178,7 +202,7 @@ def _should_keep_existing_endpoint(
     new_csrf: str = "",
     new_pid: int | None = None,
     new_started_at: float | None = None,
-    probe_fn: Callable[[str], bool] | None = None,
+    probe_fn: Callable[..., bool] | None = None,
 ) -> bool:
     """Return True when *prev* holds a reachable/newer Antigravity endpoint that *new_addr* must not overwrite."""
     if not isinstance(prev, dict):
@@ -190,16 +214,10 @@ def _should_keep_existing_endpoint(
         return False
     prev_tokens = _extract_runtime_tokens(prev)
     prev_csrf = prev_tokens.get(prev_addr, str(prev.get("csrf_token") or "").strip())
-    if probe_fn is not None:
-        prev_alive = bool(probe_fn(prev_addr))
-    else:
-        prev_alive = probe_antigravity_ls_health(prev_addr, csrf_token=prev_csrf)
+    prev_alive = _call_probe_fn(probe_fn, prev_addr, prev_csrf)
     if not prev_alive:
         return False
-    if probe_fn is not None:
-        new_alive = bool(probe_fn(new_addr))
-    else:
-        new_alive = probe_antigravity_ls_health(new_addr, csrf_token=new_csrf)
+    new_alive = _call_probe_fn(probe_fn, new_addr, new_csrf)
     if not new_alive:
         return True
     prev_started = prev.get("process_started_at")
@@ -222,14 +240,14 @@ def publish_agy_runtime(
     now: float | None = None,
     pid: int | None = None,
     process_started_at: float | None = None,
-    probe_fn: Callable[[str], bool] | None = None,
+    probe_fn: Callable[..., bool] | None = None,
 ) -> Path | None:
     """Publish host-wide Antigravity LS runtime endpoint to ``<bus_dir>/.agy-runtime.json``.
 
-    Validates loopback-only ``ls_address`` (CWE-918), pairs per-port ``{ls_address: csrf_token}``
-    exclusively in ``0o600`` ``O_NOFOLLOW`` ``.agy-runtime.json``, never overwrites a reachable
-    primary Antigravity endpoint with an unreachable one, and preserves a previously stored
-    ``csrf_token`` only when the existing ``ls_address`` matches.
+    Validates loopback-only ``ls_address`` (CWE-918), probes Connect-RPC health unconditionally
+    (even when ``.agy-runtime.json`` is absent or existing endpoint is dead), pairs per-port
+    ``{ls_address: csrf_token}`` exclusively in ``0o600`` ``O_NOFOLLOW`` ``.agy-runtime.json``,
+    and never overwrites a reachable primary Antigravity endpoint with an unreachable one.
     """
     ls_addr = (
         ls_address if ls_address is not None else os.environ.get("ANTIGRAVITY_LS_ADDRESS", "")
@@ -250,16 +268,25 @@ def publish_agy_runtime(
     with _file_lock(target):
         prev = _read_json_nofollow(bus_dir, target)
         tokens = _extract_runtime_tokens(prev)
+        eff_csrf = csrf
+        if not eff_csrf and ls_addr in tokens:
+            eff_csrf = tokens[ls_addr]
+        elif not eff_csrf and isinstance(prev, dict) and str(prev.get("ls_address") or "").strip() == ls_addr:
+            eff_csrf = str(prev.get("csrf_token") or "").strip()
+        if not _call_probe_fn(probe_fn, ls_addr, eff_csrf):
+            _LOG.debug("publish_agy_runtime: skipping unverified/unhealthy endpoint %s", ls_addr)
+            return None
+
         if _should_keep_existing_endpoint(
             prev,
             new_addr=ls_addr,
-            new_csrf=csrf,
+            new_csrf=eff_csrf,
             new_pid=eff_pid,
             new_started_at=eff_started,
             probe_fn=probe_fn,
         ):
-            if csrf and isinstance(prev, dict) and tokens.get(ls_addr) != csrf:
-                tokens[ls_addr] = csrf
+            if eff_csrf and isinstance(prev, dict) and tokens.get(ls_addr) != eff_csrf:
+                tokens[ls_addr] = eff_csrf
                 if len(tokens) > _MAX_RUNTIME_TOKENS:
                     keep_keys = list(tokens.keys())[-_MAX_RUNTIME_TOKENS:]
                     prev_primary = str(prev.get("ls_address") or "").strip()
@@ -272,10 +299,7 @@ def publish_agy_runtime(
             _LOG.debug("publish_agy_runtime: keeping reachable %s over %s", prev.get("ls_address"), ls_addr)  # type: ignore[union-attr]
             return None
 
-        if not csrf and ls_addr in tokens:
-            csrf = tokens[ls_addr]
-        elif not csrf and isinstance(prev, dict) and str(prev.get("ls_address") or "").strip() == ls_addr:
-            csrf = str(prev.get("csrf_token") or "").strip()
+        csrf = eff_csrf
         if csrf:
             tokens[ls_addr] = csrf
         if len(tokens) > _MAX_RUNTIME_TOKENS:
@@ -376,20 +400,26 @@ def record_active_session(
     csrf_token: str | None = None,
     project_id: str | None = None,
     source: str = "",
-    probe_fn: Callable[[str], bool] | None = None,
+    probe_fn: Callable[..., bool] | None = None,
     now: float | None = None,
 ) -> Path | None:
     """Atomically write ``0o600`` ``O_NOFOLLOW`` ``<bus_dir>/<team>/active-session.json`` (no secrets).
 
-    Validates loopback-only ``ls_address``, runs the fast Antigravity health probe before
-    overwriting an existing reachable endpoint, and publishes ``.agy-runtime.json`` with
-    the paired ``csrf_token`` when ``ls_address`` is supplied.
+    Validates loopback-only ``ls_address``, probes Connect-RPC health unconditionally before persisting
+    ``ls_address`` (even on cold/dead state), and publishes ``.agy-runtime.json`` with the paired
+    ``csrf_token`` when ``ls_address`` is healthy.
     """
     conv_id = (conversation_id if conversation_id is not None else os.environ.get("ANTIGRAVITY_CONVERSATION_ID", "")).strip()
     raw_ls = (ls_address if ls_address is not None else os.environ.get("ANTIGRAVITY_LS_ADDRESS", "")).strip()
+    eff_csrf = (csrf_token if csrf_token is not None else os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "")).strip()
     proj_id = (project_id if project_id is not None else os.environ.get("ANTIGRAVITY_PROJECT_ID", "")).strip()
     fresh_ls_addr = validate_loopback_ls_address(raw_ls) if raw_ls else ""
+    if fresh_ls_addr and not _call_probe_fn(probe_fn, fresh_ls_addr, eff_csrf):
+        _LOG.debug("record_active_session: skipping unverified/unhealthy endpoint %s", fresh_ls_addr)
+        fresh_ls_addr = ""
     ls_addr = fresh_ls_addr
+    if not conv_id and not ls_addr and not raw_ls:
+        return None
     if not conv_id and not ls_addr:
         return None
 
@@ -412,7 +442,7 @@ def record_active_session(
             prev_ls = str(prev.get("ls_address") or "").strip()
             if not ls_addr:
                 ls_addr = prev_ls
-            elif _should_keep_existing_endpoint(prev, new_addr=ls_addr, probe_fn=probe_fn):
+            elif _should_keep_existing_endpoint(prev, new_addr=ls_addr, new_csrf=eff_csrf, probe_fn=probe_fn):
                 ls_addr = prev_ls
                 fresh_ls_addr = ""
 
@@ -470,49 +500,35 @@ def record_team_project(
     *,
     team: str,
     project_id: str,
+    workspace_root: Path | None = None,
+    teams_file: Path | None = None,
+    team_projects_file: Path | None = None,
+    source: str = "",
     now: float | None = None,
 ) -> Path | None:
-    """Persist ``project_id`` for *team* in ``<bus_dir>/team-projects.json`` (mode ``0o600``)."""
-    team_key = team.strip()
-    proj_id = project_id.strip()
-    if not team_key or not proj_id:
-        return None
-
-    target = bus_dir / TEAM_PROJECTS_FILENAME
-    _assert_no_symlinks(bus_dir, target)
-
-    existing = _read_json_nofollow(bus_dir, target)
-    projects: dict[str, Any] = {}
-    if isinstance(existing, dict) and isinstance(existing.get("projects"), dict):
-        for k, v in existing["projects"].items():
-            if isinstance(k, str) and isinstance(v, dict):
-                projects[k] = dict(v)
-
-    current_ts = time.time() if now is None else float(now)
-    projects[team_key] = {
-        "project_id": proj_id,
-        "updated_at": current_ts,
-    }
-    return _write_json_atomic_0600(bus_dir, target, {"projects": projects})
+    """Persist ``project_id`` for *team* in canonical ``0o600`` ``~/.agentteams/team-projects.json``."""
+    return _coord_team_projects.record_team_project(
+        bus_dir,
+        team=team,
+        project_id=project_id,
+        workspace_root=workspace_root,
+        teams_file=teams_file,
+        team_projects_file=team_projects_file,
+        source=source,
+        now=now,
+    )
 
 
-def read_team_project(bus_dir: Path, *, team: str) -> str:
-    """Safely read ``project_id`` for *team* from ``<bus_dir>/team-projects.json``."""
-    team_key = team.strip()
-    if not team_key:
-        return ""
-    target = bus_dir / TEAM_PROJECTS_FILENAME
-    data = _read_json_nofollow(bus_dir, target)
-    if not isinstance(data, dict):
-        return ""
-    projects = data.get("projects")
-    if not isinstance(projects, dict):
-        return ""
-    entry = projects.get(team_key)
-    if not isinstance(entry, dict):
-        return ""
-    proj_id = entry.get("project_id")
-    return proj_id.strip() if isinstance(proj_id, str) else ""
+def read_team_project(
+    bus_dir: Path,
+    *,
+    team: str,
+    team_projects_file: Path | None = None,
+) -> str:
+    """Safely read ``project_id`` for *team* from canonical ``team-projects.json`` (with legacy fallback)."""
+    return _coord_team_projects.read_team_project(
+        bus_dir, team=team, team_projects_file=team_projects_file
+    )
 
 
 def upsert_verified_team_project(
@@ -524,68 +540,15 @@ def upsert_verified_team_project(
     teams_file: Path | None = None,
     team_projects_file: Path | None = None,
 ) -> Path | None:
-    """Auto-upsert verified ``(team -> {project_id, workspace_root})`` into ``~/.agentteams/team-projects.json``.
-
-    Writes atomically (mode ``0o600``) ONLY when *project_id* is non-empty and not
-    ``"outside-of-project"``, ``teams.json[team]`` matches *workspace_root*,
-    ``Path.cwd().resolve()`` is equal to or inside ``teams.json[team].resolve()``,
-    and *project_id* is not already owned by another team.
-    """
-    from agentteams._coord_team_discovery import load_team_roots_file
-
-    team_key = team.strip()
-    proj_id = (project_id if project_id is not None else os.environ.get("ANTIGRAVITY_PROJECT_ID", "")).strip()
-    if not team_key or not proj_id or proj_id.lower() == "outside-of-project":
-        return None
-    try:
-        resolved_ws = workspace_root.expanduser().resolve()
-    except OSError:
-        return None
-
-    tf = (teams_file or default_teams_file()).expanduser()
-    if not tf.is_file() or tf.is_symlink():
-        return None
-    try:
-        team_roots = load_team_roots_file(tf, require_mode_0600=False)
-    except (OSError, ValueError) as exc:
-        _LOG.debug("upsert_verified_team_project: unreadable teams.json %s: %s", tf, exc)
-        return None
-    registered = team_roots.get(team_key)
-    if registered is None:
-        return None
-    try:
-        registered_root = registered.expanduser().resolve()
-        cwd_resolved = Path.cwd().resolve()
-    except OSError:
-        return None
-    if registered_root != resolved_ws:
-        return None
-    if not cwd_resolved.is_relative_to(registered_root):
-        _LOG.debug(
-            "upsert_verified_team_project: refusing write for %s from outside cwd %s (expected inside %s)",
-            team_key, cwd_resolved, registered_root,
-        )
-        return None
-
-    target = (team_projects_file or (bus_dir.parent / TEAM_PROJECTS_FILENAME)).expanduser()
-    parent_dir = target.parent
-    _assert_no_symlinks(parent_dir, target)
-    existing = _read_json_nofollow(parent_dir, target)
-    data: dict[str, Any] = dict(existing) if isinstance(existing, dict) else {}
-    for other_team, other_entry in data.items():
-        if other_team == team_key or not isinstance(other_entry, dict):
-            continue
-        if str(other_entry.get("project_id") or "").strip() == proj_id:
-            _LOG.warning(
-                "upsert_verified_team_project: refusing duplicate project_id %r for %s (already owned by %s)",
-                proj_id, team_key, other_team,
-            )
-            return None
-    desired = {"project_id": proj_id, "workspace_root": str(resolved_ws)}
-    if data.get(team_key) == desired:
-        return target
-    data[team_key] = desired
-    return _write_json_atomic_0600(parent_dir, target, data)
+    """Auto-upsert verified ``(team -> {project_id, workspace_root})`` into ``~/.agentteams/team-projects.json``."""
+    return _coord_team_projects.upsert_verified_team_project(
+        bus_dir,
+        team=team,
+        workspace_root=workspace_root,
+        project_id=project_id,
+        teams_file=teams_file,
+        team_projects_file=team_projects_file,
+    )
 
 
 def _parse_host_port(ls_address: str) -> tuple[str, int] | None:
@@ -640,15 +603,21 @@ def probe_antigravity_ls_health(
     *,
     csrf_token: str = "",
     timeout: float = 0.2,
+    require_auth: bool | None = None,
 ) -> bool:
-    """Fast loopback health/identity probe confirming an Antigravity ConnectRPC LS endpoint."""
+    """Fast loopback Connect-RPC probe distinguishing port detection from authenticated wakeup readiness.
+
+    When *csrf_token* is non-empty (or *require_auth* is True), HTTP 401/403 are rejected fail-closed.
+    """
     parsed = _parse_host_port(ls_address)
     if parsed is None or not is_loopback_ls_address(ls_address):
         return False
     host, port = parsed
+    clean_csrf = csrf_token.strip()
+    auth_required = bool(clean_csrf) if require_auth is None else bool(require_auth)
     headers = {"Content-Type": "application/json", "Connect-Protocol-Version": "1"}
-    if csrf_token.strip():
-        headers["x-antigravity-csrf-token"] = csrf_token.strip()
+    if clean_csrf:
+        headers["x-antigravity-csrf-token"] = clean_csrf
     conn: http.client.HTTPConnection | None = None
     try:
         conn = http.client.HTTPConnection(host, port, timeout=timeout)
@@ -656,7 +625,10 @@ def probe_antigravity_ls_health(
         resp = conn.getresponse()
         ctype = str(resp.getheader("Content-Type") or "").lower()
         body = resp.read(2048)
-        if resp.status in (200, 400, 401, 403, 404, 415):
+        if auth_required and resp.status in (401, 403):
+            return False
+        allowed_statuses = (200, 400, 404, 415) if auth_required else (200, 400, 401, 403, 404, 415)
+        if resp.status in allowed_statuses:
             return ("json" in ctype or "proto" in ctype or "connect" in ctype or body.lstrip().startswith(b"{"))
         return False
     except (OSError, http.client.HTTPException, ValueError):
@@ -774,9 +746,7 @@ def list_wakeup_endpoint_candidates(
         unique.append((ts_val, addr, tok))
 
     def _probe(addr: str, tok: str) -> bool:
-        if probe_fn is not None:
-            return bool(probe_fn(addr))
-        return probe_antigravity_ls_health(addr, csrf_token=tok)
+        return _call_probe_fn(probe_fn, addr, tok)
 
     evaluated = [(ts_val, addr, tok, _probe(addr, tok)) for ts_val, addr, tok in unique]
     reachable = [item for item in evaluated if item[3]]
@@ -813,9 +783,7 @@ def resolve_wakeup_endpoint(
     )
 
     def _probe(addr: str, tok: str) -> bool:
-        if probe_fn is not None:
-            return bool(probe_fn(addr))
-        return probe_antigravity_ls_health(addr, csrf_token=tok)
+        return _call_probe_fn(probe_fn, addr, tok)
 
     resolved_ls = ""
     resolved_csrf = (csrf_token or "").strip()

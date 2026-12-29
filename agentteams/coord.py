@@ -643,16 +643,30 @@ def list_inbox(
             })
 
     if bus_dir is not None and team is not None:
+        from agentteams import _coord_lifecycle, _coord_notify
+
+        seen_ack_ids = _coord_notify.read_seen_closed_ack_ids(bus_dir, team) if not include_terminal else set()
         for msg_path, payload in _coord_backend.inbox_pairs(bus_dir, team):  # PR-5b: bus.db rows in bus-db mode
             to_agent = str(payload.get("to_agent") or "").strip()
             if clean_agent is not None and to_agent and to_agent != clean_agent:
                 continue
+            msg_id = str(payload.get("id", msg_path.stem))
+            msg_status = str(payload.get("status") or "open")
+            is_ack_rep = _coord_lifecycle.is_non_directive_ack_reply_envelope(payload)
+            if not include_terminal and is_ack_rep and msg_status == "closed":
+                if _coord_lifecycle.is_boilerplate_closed_ack_reply(payload) or msg_id in seen_ack_ids:
+                    continue
             from_agent = str(payload.get("from_agent") or "").strip()
+            corr_id = str(payload.get("correlation_id") or "").strip()
+            handoff_id = str(payload.get("handoff_id") or "").strip()
             items.append({
-                "source": "bus", "id": payload.get("id", msg_path.stem),
+                "source": "bus", "id": msg_id,
                 "from": payload.get("from", ""), "to": payload.get("to", team),
-                "date": payload.get("ts", ""), "status": payload.get("status", "open"),
+                "date": payload.get("ts", ""), "status": msg_status,
                 "subject": payload.get("subject", ""), "path": str(msg_path),
+                **({"is_ack_reply": True} if is_ack_rep else {}),
+                **({"correlation_id": corr_id} if corr_id else {}),
+                **({"handoff_id": handoff_id} if handoff_id else {}),
                 **({"to_agent": to_agent} if to_agent else {}),
                 **({"from_agent": from_agent} if from_agent else {}),
             })
@@ -835,10 +849,14 @@ def main(argv: list[str] | None = None) -> int:
             dest = archive_handoff(args.path, coord_dir=args.dir)
             res = {"archived_path": str(dest)}
         elif args.command == "wait":
+            eff_wait_bus = args.bus_dir
+            if eff_wait_bus is None and args.path is None and args.dir is None and args.team:
+                eff_wait_bus = DEFAULT_BUS_DIR
+            eff_wait_agent = getattr(args, "agent", None) or (os.environ.get("AGENTTEAMS_AGENT_ID") or "")
             res = wait_for_change(
                 handoff_path=args.path,
                 coord_dir=args.dir,
-                bus_dir=args.bus_dir,
+                bus_dir=eff_wait_bus,
                 team=args.team,
                 since_seq=args.since_seq,
                 since_sha256=args.since_sha256,
@@ -846,6 +864,8 @@ def main(argv: list[str] | None = None) -> int:
                 poll_interval=args.poll_interval,
                 ignore_existing=args.ignore_existing,
                 after_ts=args.after_ts,
+                agent=eff_wait_agent,
+                correlation_id=getattr(args, "correlation_id", "") or "",
             )
             print(json.dumps(res, indent=2, ensure_ascii=False))
             return 0 if res.get("changed") else 2

@@ -492,8 +492,8 @@ def test_b1_reachability_gated_gui_vs_passive_and_orchestrator_only(
 def test_b2_encryption_default_precedence_and_catalog_default() -> None:
     by_key = feature_catalog.entries_by_key()
     assert by_key["coordination_protocol.encryption.mode"].default == "optional"
-    # Out-of-scope check: queue_mode default stays bilateral (recommended maildir)
-    assert by_key["coordination_protocol.queue_mode"].default == "bilateral"
+    # v1.7.14 G2 aligns queue_mode default to maildir
+    assert by_key["coordination_protocol.queue_mode"].default == "maildir"
     assert by_key["coordination_protocol.queue_mode"].recommended == "maildir"
 
     class _Args:
