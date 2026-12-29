@@ -7,8 +7,8 @@
   "site_url": "https://jlcatonjr.github.io/agentteams/",
   "stats": {
     "api_modules": 209,
-    "cli_flags": 262,
-    "total_symbols": 1022
+    "cli_flags": 263,
+    "total_symbols": 1023
   },
   "modules": [
     {
@@ -2115,6 +2115,14 @@
           "summary": "Standalone read-only gate verifying docs_src/explorer-features.json against the HTML explorer entry and public modules, index freshness (build_landing_index.py --check / build_api_site.py --check), API-reference parity (check_api_doc_parity.py --check), and pu",
           "doc_href": "./cli-reference/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--x-discourse",
+          "signature": "agentteams --x-discourse",
+          "kind": "cli-flag",
+          "summary": "Opt in to emitting Layer-1 X-discourse extraction scaffolding (references/x-discourse-extraction.reference.md, the x-discourse-sweep skill, static integrity-pinned scripts/grok_x_worker.py, bus/wave1-request.json, and requirements-xsearch.txt). Off by default ",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
         }
       ]
     },
@@ -3080,9 +3088,9 @@
       "symbols": [
         {
           "name": "_plan_output_files",
-          "signature": "_plan_output_files(archetypes, tool_agents, reference_tools, components, framework)",
+          "signature": "_plan_output_files(archetypes, tool_agents, reference_tools, components, framework, *, x_discourse=False)",
           "kind": "function",
-          "summary": "Plan the list of files the emit phase will generate.",
+          "summary": "Plan the list of files the emit phase will generate. When x_discourse=True (opt-in via --x-discourse or brief.json x_discourse), also plans the Layer-1 X-discourse reference, skill, static worker, wave-request template, and isolated requirements artifacts.",
           "doc_href": "./api-reference/output-plan/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/output_plan.py"
         }

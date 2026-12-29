@@ -2936,3 +2936,7 @@ With `--local-ci`: require the unprivileged `linux_container` leg to execute and
 ### `--check-docs-sync`
 
 Standalone read-only gate verifying `docs_src/explorer-features.json` against the HTML explorer entry and public modules, index freshness (`build_landing_index.py --check` / `build_api_site.py --check`), API-reference parity (`check_api_doc_parity.py --check`), and public-site exposure patterns under `--project` (default `.`). Exits `1` on any drift or unregistered subsystem.
+
+### `--x-discourse`
+
+Opt in to emitting Layer-1 X-discourse extraction scaffolding (`references/x-discourse-extraction.reference.md`, the `x-discourse-sweep` skill, static integrity-pinned `scripts/grok_x_worker.py`, `bus/wave1-request.json`, and `requirements-xsearch.txt`). Off by default (`x_discourse: false` in `brief.json`) so unrelated repositories never receive X-discourse files unless explicitly opted in.

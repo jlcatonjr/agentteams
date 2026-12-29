@@ -145,10 +145,9 @@ def _run_generate_inner(
     if args.project:
         description["existing_project_path"] = str(Path(args.project).resolve())
         if not args.no_scan:
-            description = ingest._supplement_from_directory(
-                description, Path(description["existing_project_path"])
-            )
+            description = ingest._supplement_from_directory(description, Path(description["existing_project_path"]))
     descriptor_union.apply_stub_roster(description, args)  # IM item 12: a description with no roster
+    if getattr(args, "x_discourse", False): description["x_discourse"] = True  # noqa: E701
 
     # Retrieval references are brief-authoritative only for a DECLARED contract (not an inferred one).
     retrieval_inferred = bool(description.pop("_retrieval_integration_inferred", False))
