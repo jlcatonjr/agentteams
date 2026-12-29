@@ -61,3 +61,15 @@ def test_wheel_bundles_all_schemas(tmp_path: Path) -> None:
         f"{len(missing)} schema file(s) missing from the built wheel "
         f"(package-data regression): {missing}"
     )
+
+    x_discourse_artifacts = [
+        "agentteams/data/x-discourse-worker.py",
+        "agentteams/templates/domain/x-discourse-extraction.reference.template.md",
+        "agentteams/templates/domain/x-discourse-sweep.skill.template.md",
+        "agentteams/templates/domain/x-discourse-wave.request.template.json",
+        "agentteams/templates/domain/x-discourse-requirements.template.txt",
+    ]
+    missing_x = [arc for arc in x_discourse_artifacts if arc not in names]
+    assert not missing_x, (
+        f"{len(missing_x)} X-discourse artifact(s) missing from the built wheel: {missing_x}"
+    )
