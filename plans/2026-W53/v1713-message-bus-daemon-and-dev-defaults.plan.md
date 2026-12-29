@@ -14,6 +14,7 @@ supersedes:
 - **Worktree:** `agentteams-wt/release-1.7.13`
 - **Correlation Thread:** `2026-W53-agentteams-message-bus-dev-defaults-and-daemon-fix`
 - **Release Target:** `v1.7.13` (additive patch on `1.7.xx`; no `v1.8.0` bump)
+- **Additional Operator-Directed Scope:** Integrated `origin/feat/x-discourse-templates` (`3c19001c`, `119f1a55`, `b266a8c7` — Phase 1 static confined X-discourse worker + 4 domain templates) into `v1.7.13` per live operator instruction.
 
 ## Design
 
