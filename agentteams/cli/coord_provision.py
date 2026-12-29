@@ -33,6 +33,13 @@ def apply_cli_opts(manifest: dict[str, Any], args: Any, description: dict[str, A
             and isinstance(description["coordination_protocol"].get("receiver"), dict)
             else None
         ),
+        "cp_encryption_mode": (
+            description["coordination_protocol"]["encryption"].get("mode")
+            if isinstance(description.get("coordination_protocol"), dict)
+            and isinstance(description["coordination_protocol"].get("encryption"), dict)
+            and isinstance(description["coordination_protocol"]["encryption"].get("mode"), str)
+            else None
+        ),
     }
 
 
@@ -71,6 +78,9 @@ def _resolve_encryption_mode(opts: dict[str, Any]) -> str:
     rec = opts.get("coord_receiver")
     if isinstance(rec, dict) and isinstance(rec.get("encryption_mode"), str) and rec["encryption_mode"].strip():
         return rec["encryption_mode"].strip()
+    cp_mode = opts.get("cp_encryption_mode")
+    if isinstance(cp_mode, str) and cp_mode.strip():
+        return cp_mode.strip()
     return "optional"
 
 

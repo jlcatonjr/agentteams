@@ -175,7 +175,7 @@ def test_g2_coalesces_multiple_pending_messages_on_same_thread(tmp_path: Path, m
 
     now_ts = 1_800_000_000.0
     _coord_runtime.publish_agy_runtime(bus_dir, ls_address="127.0.0.1:49678", csrf_token="tok", source="test", now=now_ts - 5.0)
-    monkeypatch.setattr(_coord_runtime, "_is_tcp_endpoint_reachable", lambda addr, timeout=0.25: False)
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda addr, csrf_token="", timeout=0.2: True)
 
     # Enqueue TWO signed messages on the exact same thread.
     for idx in (1, 2):
@@ -442,7 +442,7 @@ def test_g5_idle_thread_runstate_continuation_vs_running_and_same_msg(
 
     monkeypatch.delenv("ANTIGRAVITY_LS_ADDRESS", raising=False)
     monkeypatch.delenv("ANTIGRAVITY_CSRF_TOKEN", raising=False)
-    monkeypatch.setattr(_coord_runtime, "_is_tcp_endpoint_reachable", lambda addr, timeout=0.25: False)
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda addr, csrf_token="", timeout=0.2: True)
 
     bus_dir = tmp_path / "bus"
     kdir = tmp_path / "keys"

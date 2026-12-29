@@ -35,6 +35,7 @@ def test_publish_and_read_agy_runtime_from_args_and_mode_0600(
     assert loaded == {
         "ls_address": "127.0.0.1:41234",
         "csrf_token": "tok-secret-1",
+        "tokens": {"127.0.0.1:41234": "tok-secret-1"},
         "source": "agy-hook:agentteams",
         "updated_at": 1000.0,
     }
@@ -199,7 +200,7 @@ def test_resolve_wakeup_endpoint_precedence_and_csrf_binding(
     monkeypatch.setenv("ANTIGRAVITY_LS_ADDRESS", "127.0.0.1:50002")
     monkeypatch.setenv("ANTIGRAVITY_CSRF_TOKEN", "csrf-env")
 
-    # 1. Explicit ls_address overrides runtime; mismatched ls_address must NOT use runtime csrf
+    # 1. Explicit ls_address overrides runtime; unpaired ls_address must fail closed with "" (never global env_csrf)
     ls, csrf, proj = _coord_runtime.resolve_wakeup_endpoint(
         bus_dir,
         team="agentteams",
@@ -207,7 +208,7 @@ def test_resolve_wakeup_endpoint_precedence_and_csrf_binding(
         ls_address="127.0.0.1:59999",
         now=1010.0,
     )
-    assert (ls, csrf, proj) == ("127.0.0.1:59999", "csrf-env", "proj-session")
+    assert (ls, csrf, proj) == ("127.0.0.1:59999", "", "proj-session")
 
     # 2. Explicit ls_address matching runtime DOES use runtime csrf when explicit csrf omitted
     ls, csrf, proj = _coord_runtime.resolve_wakeup_endpoint(

@@ -355,6 +355,90 @@ def _emit_workspace_mcp_config(
 #: Antigravity's workspace MCP config, relative to the repository root (see ``FORMAT_SPECS["antigravity"]``).
 ANTIGRAVITY_MCP_CONFIG_REL = Path(".agents") / "mcp_config.json"
 
+#: VS Code native Copilot MCP config, relative to the repository root.
+VSCODE_MCP_CONFIG_REL = Path(".vscode") / "mcp.json"
+
+
+def vscode_coord_server_key(team_id: str) -> str:
+    """Return the team-namespaced VS Code ``servers`` key (``agentteams-coord-<team_id>``)."""
+    return f"agentteams-coord-{validate_team_slug(team_id, 'team_id')}"
+
+
+def vscode_coord_mcp_entry(
+    team_id: str,
+    *,
+    allow_peer_pointers: bool = True,
+    encryption_mode: str | None = None,
+) -> dict[str, Any]:
+    """Return the portable VS Code native ``servers`` entry for ``agentteams-coord``.
+
+    Uses VS Code's native ``"type": "stdio"`` schema with portable ``"command": "agentteams"``,
+    ``--project "${workspaceFolder}"``, team-pinned ``AGENTTEAMS_COORD_TEAM``, and
+    ``AGENTTEAMS_COORD_ALLOW_POINTERS=1`` (never ``--multi-team``, zero absolute home paths).
+    """
+    slug = validate_team_slug(team_id, "team_id")
+    env: dict[str, str] = {"AGENTTEAMS_COORD_TEAM": slug}
+    if allow_peer_pointers:
+        env["AGENTTEAMS_COORD_ALLOW_POINTERS"] = "1"
+    if encryption_mode is not None:
+        from agentteams import _coord_crypto
+
+        env[_coord_crypto.ENCRYPTION_MODE_ENV] = _coord_crypto.resolve_encryption_mode(encryption_mode)
+    return {
+        "type": "stdio",
+        "command": "agentteams",
+        "args": ["--serve-mcp", "coord", "--project", "${workspaceFolder}"],
+        "env": env,
+    }
+
+
+def _emit_vscode_mcp_config(
+    repo_root: Path,
+    team_id: str,
+    *,
+    allow_peer_pointers: bool = True,
+    encryption_mode: str | None = None,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Merge the team-pinned ``agentteams-coord-<team_id>`` entry into ``.vscode/mcp.json``.
+
+    Preserves unrelated servers and top-level keys (such as ``inputs``), removes any legacy
+    generic ``"agentteams-coord"`` key, and never emits ``--multi-team`` or absolute paths.
+    """
+    vscode_dir = repo_root / ".vscode"
+    mcp_path = repo_root / VSCODE_MCP_CONFIG_REL
+    if vscode_dir.is_symlink():
+        raise ValueError(f"refusing symlink: {vscode_dir}")
+    if mcp_path.is_symlink():
+        raise ValueError(f"refusing symlink: {mcp_path}")
+    data: dict[str, Any] = {}
+    if mcp_path.is_file():
+        data = json.loads(mcp_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError(f"{mcp_path} must contain a JSON object")
+    servers = data.setdefault("servers", {})
+    if not isinstance(servers, dict):
+        raise ValueError(f"{mcp_path} 'servers' must be a JSON object")
+    server_key = vscode_coord_server_key(team_id)
+    desired = vscode_coord_mcp_entry(
+        team_id,
+        allow_peer_pointers=allow_peer_pointers,
+        encryption_mode=encryption_mode,
+    )
+    legacy_removed = servers.pop("agentteams-coord", None) is not None
+    changed = legacy_removed or (servers.get(server_key) != desired)
+    if changed:
+        servers[server_key] = desired
+        if not dry_run:
+            _atomic_write_text(mcp_path, json.dumps(data, indent=2) + "\n")
+    return {
+        "path": str(mcp_path),
+        "server_key": server_key,
+        "legacy_removed": legacy_removed,
+        "changed": changed,
+        "action": "merged" if changed else "unchanged",
+    }
+
 
 def antigravity_coord_mcp_entry(
     team_id: str,
@@ -612,6 +696,15 @@ def enable_coord_fleet(
             if emit_workspace_mcp
             else {"path": None, "changed": False}
         )
+        vscode_mcp_res = (
+            _emit_vscode_mcp_config(
+                root, team_id,
+                allow_peer_pointers=True, encryption_mode=encryption_mode,
+                dry_run=dry_run,
+            )
+            if emit_workspace_mcp
+            else {"path": None, "changed": False}
+        )
         updated_map[team_id] = root
 
         repo_reports.append({
@@ -623,6 +716,7 @@ def enable_coord_fleet(
             "copilot_hooks": copilot_res,
             "workspace_mcp": mcp_res,
             "antigravity_mcp": agy_mcp_res,
+            "vscode_mcp": vscode_mcp_res,
         })
 
     if updated_map and not dry_run and skip_global_reason is None:
@@ -683,4 +777,11 @@ def run_enable_coord_cli(args: Any) -> int:
     return 1 if has_collision else 0
 
 
-__all__ = ["antigravity_coord_mcp_entry", "enable_coord_fleet", "run_enable_coord_cli"]
+__all__ = [
+    "VSCODE_MCP_CONFIG_REL",
+    "antigravity_coord_mcp_entry",
+    "enable_coord_fleet",
+    "run_enable_coord_cli",
+    "vscode_coord_mcp_entry",
+    "vscode_coord_server_key",
+]

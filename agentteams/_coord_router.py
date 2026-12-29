@@ -15,6 +15,7 @@ Implements:
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import os
@@ -235,7 +236,7 @@ def query_conversation_run_state(
     url = f"http://{ls_address}/product.v1.ConversationService/GetConversation"
     try:
         status, resp = http_post(url, headers, {"conversationId": cid})
-    except (OSError, ValueError, RuntimeError) as exc:
+    except (http.client.HTTPException, OSError, ValueError, RuntimeError) as exc:
         _LOG.debug("GetConversation failed for conversation=%s: %s", cid, exc)
         return 0, ""
     code = int(status)
@@ -354,7 +355,7 @@ def rank_conversation_candidates(
             url = f"http://{ep_ls}/product.v1.ConversationService/ListConversations"
             try:
                 status, resp = http_post(url, headers, {"projectId": project_id})
-            except (OSError, ValueError, RuntimeError) as exc:
+            except (http.client.HTTPException, OSError, ValueError, RuntimeError) as exc:
                 _LOG.debug("ListConversations failed for team=%s on %s: %s", team, ep_ls, exc)
                 status, resp = 0, {}
             if not (200 <= int(status) < 300) or not isinstance(resp, dict):
