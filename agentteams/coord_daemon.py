@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
+import http.client
 import json
 import logging
 import os
@@ -49,6 +50,7 @@ DEFAULT_WAKEUP_RETRY_SECONDS = 900.0
 DEFAULT_MAX_WAKEUP_ATTEMPTS = 3
 DEFAULT_ERROR_BACKOFF_BASE_SECONDS = 30.0
 DEFAULT_ERROR_BACKOFF_MAX_SECONDS = 900.0
+DEFAULT_GATE_LOG_BACKOFF_SECONDS = 3600.0
 DEFAULT_TRIAGE_INTERVAL_SECONDS = 30.0
 DEFAULT_RECLAIM_INTERVAL_SECONDS = 60.0
 HEARTBEAT_FILENAME = ".daemon-heartbeat.json"
@@ -160,7 +162,7 @@ def _default_http_post(url: str, headers: dict[str, str], payload: dict[str, Any
             return int(resp.status), parsed if isinstance(parsed, dict) else {}
     except urllib.error.HTTPError as exc:
         return int(exc.code), {"error": str(exc)}
-    except (urllib.error.URLError, OSError, ValueError) as exc:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
         return 0, {"error": str(exc)}
 
 
@@ -580,6 +582,74 @@ def _should_log_daemon_item(item: dict[str, Any]) -> bool:
     )
 
 
+def _gate_log_backoff_key(team: str, msg_id: str, gate: int) -> str:
+    return f"gate_log:{team}:{msg_id}:{gate}"
+
+
+def _is_gate12_failure(entry: dict[str, Any]) -> bool:
+    gate = entry.get("gate")
+    if gate not in (1, 2):
+        return False
+    return bool(
+        entry.get("decision") == "gate_failed"
+        or entry.get("action") == "receiver-gate-failed"
+    )
+
+
+def filter_loggable_daemon_items(
+    bus_dir: Path,
+    items: list[dict[str, Any]],
+    *,
+    now: float | None = None,
+    gate_backoff_seconds: float = DEFAULT_GATE_LOG_BACKOFF_SECONDS,
+) -> list[dict[str, Any]]:
+    """Return daemon items that should be emitted to stderr, applying hourly backoff to Gate-1/Gate-2 failures."""
+    current_ts = time.time() if now is None else float(now)
+    state: dict[str, Any] | None = None
+    dirty = False
+    emit: list[dict[str, Any]] = []
+
+    def _gate_log_allowed(entry: dict[str, Any], default_team: str) -> bool:
+        nonlocal state, dirty
+        if not _is_gate12_failure(entry):
+            return True
+        if state is None:
+            state = _read_wakeup_state(bus_dir)
+        team_val = str(entry.get("team") or default_team or "")
+        mid_val = str(entry.get("message_id") or "")
+        gate_val = int(entry["gate"])
+        bkey = _gate_log_backoff_key(team_val, mid_val, gate_val)
+        if _error_backoff_remaining(state, bkey, now=current_ts) > 0.0:
+            return False
+        err_map = state.setdefault("error_backoff", {})
+        prev = err_map.get(bkey)
+        count = int(prev.get("count", 0)) if isinstance(prev, dict) else 0
+        err_map[bkey] = {
+            "count": count + 1,
+            "last_ts": current_ts,
+            "next_ts": current_ts + max(0.0, float(gate_backoff_seconds)),
+        }
+        dirty = True
+        return True
+
+    for item in items:
+        if not _should_log_daemon_item(item):
+            continue
+        team_val = str(item.get("team") or "")
+        if _gate_log_allowed(item, team_val):
+            emit.append(item)
+        for detail in item.get("failure_details") or ():
+            if isinstance(detail, dict) and _gate_log_allowed(detail, team_val):
+                emit.append(detail)
+
+    if dirty and state is not None:
+        try:
+            _write_json_0600(_wakeup_state_path(bus_dir), state)
+        except OSError as exc:
+            _LOG.debug("failed to persist gate log backoff state: %s", exc)
+    return emit
+
+
 def poll_once(
     bus_dir: Path,
     team_roots: dict[str, Path],
@@ -926,42 +996,49 @@ def main(argv: list[str] | None = None) -> int:
     cycle = 0
     while True:
         cycle += 1
-        write_heartbeat(bus_dir, teams=list(team_roots.keys()), cycle=cycle)
-        res = poll_once(
-            bus_dir,
-            team_roots,
-            grace_seconds=args.grace_seconds,
-            max_auto_turns=args.max_auto_turns,
-            runner_cmd=args.runner,
-            dry_run=not args.execute,
-            quarantine_unsigned=args.quarantine_unsigned,
-            idle_wakeup=args.idle_wakeup,
-            wakeup_cooldown_seconds=args.wakeup_cooldown,
-            fallback_runner=args.fallback_runner,
-            auto_spawn_runner=args.auto_spawn_runner,
-            auto_spawn_max_concurrent=args.auto_spawn_max_concurrent,
-            stale_watchdog=args.stale_watchdog,
-            stale_triage=args.stale_triage,
-            stale_session_seconds=max(60.0, args.stale_hours * 3600.0),
-            stale_sweep_interval_seconds=max(10.0, args.stale_check_interval),
-            triage_state=triage_state,
-            encryption_mode=args.encryption_mode,
-            receiver_mode=args.receiver_mode,
-            receiver_grace_seconds=args.receiver_grace_seconds,
-            worker_provider=args.worker_provider,
-            allow_unsigned_insecure=args.allow_unsigned_insecure,
-        )
-        if args.once:
-            print(json.dumps({"cycle": cycle, "results": res}, indent=2))
-            return 0
-        for item in res:
-            if _should_log_daemon_item(item):
-                safe = _coord_launchd.sanitize_daemon_log_item({"cycle": cycle, **item})
+        try:
+            write_heartbeat(bus_dir, teams=list(team_roots.keys()), cycle=cycle)
+            res = poll_once(
+                bus_dir,
+                team_roots,
+                grace_seconds=args.grace_seconds,
+                max_auto_turns=args.max_auto_turns,
+                runner_cmd=args.runner,
+                dry_run=not args.execute,
+                quarantine_unsigned=args.quarantine_unsigned,
+                idle_wakeup=args.idle_wakeup,
+                wakeup_cooldown_seconds=args.wakeup_cooldown,
+                fallback_runner=args.fallback_runner,
+                auto_spawn_runner=args.auto_spawn_runner,
+                auto_spawn_max_concurrent=args.auto_spawn_max_concurrent,
+                stale_watchdog=args.stale_watchdog,
+                stale_triage=args.stale_triage,
+                stale_session_seconds=max(60.0, args.stale_hours * 3600.0),
+                stale_sweep_interval_seconds=max(10.0, args.stale_check_interval),
+                triage_state=triage_state,
+                encryption_mode=args.encryption_mode,
+                receiver_mode=args.receiver_mode,
+                receiver_grace_seconds=args.receiver_grace_seconds,
+                worker_provider=args.worker_provider,
+                allow_unsigned_insecure=args.allow_unsigned_insecure,
+            )
+            if args.once:
+                print(json.dumps({"cycle": cycle, "results": res}, indent=2))
+                return 0
+            for log_item in filter_loggable_daemon_items(bus_dir, res):
+                safe = _coord_launchd.sanitize_daemon_log_item({"cycle": cycle, **log_item})
                 sys.stderr.write(json.dumps(safe) + "\n")
-                for detail in item.get("failure_details") or ():
-                    if isinstance(detail, dict):
-                        sys.stderr.write(json.dumps(_coord_launchd.sanitize_daemon_log_item({"cycle": cycle, **detail})) + "\n")
                 sys.stderr.flush()
+        except Exception as exc:  # noqa: BLE001 — top-level KeepAlive crash-loop guard
+            safe_err = _coord_launchd.sanitize_daemon_log_item({
+                "cycle": cycle,
+                "action": "poll-tick-error",
+                "error": f"{type(exc).__name__}: {exc}",
+            })
+            sys.stderr.write(json.dumps(safe_err) + "\n")
+            sys.stderr.flush()
+            if args.once:
+                return 1
         time.sleep(max(0.5, args.poll_interval))
 
 

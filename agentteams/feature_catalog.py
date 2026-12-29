@@ -204,7 +204,7 @@ FEATURE_CATALOG: tuple[FeatureEntry, ...] = (
        default="mode2b_sandboxed_branch_worker", recommended="mode2b_sandboxed_branch_worker"),
     _e("coordination_protocol.encryption.mode", "cross_repo_bus", "Legacy Coordination Encryption Mode",
        "Nested encryption enforcement mode (off, optional, required).", "enum",
-       choices=("off", "optional", "required"), default="off", recommended="optional", impact="security"),
+       choices=("off", "optional", "required"), default="optional", recommended="optional", impact="security"),
     _e("coordination_protocol.encryption.encrypt_bus", "cross_repo_bus", "Encrypt Bus Payloads",
        "Encrypts confidential Maildir envelope subjects and bodies.", "boolean", default=False, recommended=True, impact="security"),
     _e("coordination_protocol.encryption.encrypt_events", "cross_repo_bus", "Encrypt Handoff Event Logs",

@@ -35,6 +35,7 @@ DEFAULT_RUNTIME_MAX_AGE_SECONDS = 86400.0
 DEFAULT_RUNTIME_REFRESH_INTERVAL_SECONDS = 300.0
 _LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "::1", "localhost"})
 _MAX_JSON_BYTES = 64 * 1024
+_MAX_RUNTIME_TOKENS = 32
 
 __all__ = [
     "AGY_RUNTIME_FILENAME",
@@ -150,6 +151,26 @@ def _process_started_at(pid: int | None = None) -> float | None:
     return None
 
 
+def _extract_runtime_tokens(data: dict[str, Any] | None) -> dict[str, str]:
+    """Return validated loopback ``{ls_address: csrf_token}`` map from a ``.agy-runtime.json`` object."""
+    tokens: dict[str, str] = {}
+    if not isinstance(data, dict):
+        return tokens
+    raw_tokens = data.get("tokens")
+    if isinstance(raw_tokens, dict):
+        for k, v in raw_tokens.items():
+            if isinstance(k, str) and isinstance(v, str):
+                addr = k.strip()
+                tok = v.strip()
+                if addr and tok and is_loopback_ls_address(addr):
+                    tokens[addr] = tok
+    primary_addr = str(data.get("ls_address") or "").strip()
+    primary_tok = str(data.get("csrf_token") or "").strip()
+    if primary_addr and primary_tok and is_loopback_ls_address(primary_addr) and primary_addr not in tokens:
+        tokens[primary_addr] = primary_tok
+    return tokens
+
+
 def _should_keep_existing_endpoint(
     prev: dict[str, Any] | None,
     *,
@@ -167,11 +188,18 @@ def _should_keep_existing_endpoint(
         return False
     if prev_addr == new_addr:
         return False
-    checker = probe_fn or probe_antigravity_ls_health
-    prev_alive = checker(prev_addr)
+    prev_tokens = _extract_runtime_tokens(prev)
+    prev_csrf = prev_tokens.get(prev_addr, str(prev.get("csrf_token") or "").strip())
+    if probe_fn is not None:
+        prev_alive = bool(probe_fn(prev_addr))
+    else:
+        prev_alive = probe_antigravity_ls_health(prev_addr, csrf_token=prev_csrf)
     if not prev_alive:
         return False
-    new_alive = checker(new_addr)
+    if probe_fn is not None:
+        new_alive = bool(probe_fn(new_addr))
+    else:
+        new_alive = probe_antigravity_ls_health(new_addr, csrf_token=new_csrf)
     if not new_alive:
         return True
     prev_started = prev.get("process_started_at")
@@ -198,9 +226,10 @@ def publish_agy_runtime(
 ) -> Path | None:
     """Publish host-wide Antigravity LS runtime endpoint to ``<bus_dir>/.agy-runtime.json``.
 
-    Validates loopback-only ``ls_address`` (CWE-918), pairs ``csrf_token`` + PID/start-time,
-    never overwrites a reachable Antigravity endpoint with an unreachable one, and preserves
-    a previously stored ``csrf_token`` only when the existing ``ls_address`` matches.
+    Validates loopback-only ``ls_address`` (CWE-918), pairs per-port ``{ls_address: csrf_token}``
+    exclusively in ``0o600`` ``O_NOFOLLOW`` ``.agy-runtime.json``, never overwrites a reachable
+    primary Antigravity endpoint with an unreachable one, and preserves a previously stored
+    ``csrf_token`` only when the existing ``ls_address`` matches.
     """
     ls_addr = (
         ls_address if ls_address is not None else os.environ.get("ANTIGRAVITY_LS_ADDRESS", "")
@@ -220,6 +249,7 @@ def publish_agy_runtime(
 
     with _file_lock(target):
         prev = _read_json_nofollow(bus_dir, target)
+        tokens = _extract_runtime_tokens(prev)
         if _should_keep_existing_endpoint(
             prev,
             new_addr=ls_addr,
@@ -228,16 +258,37 @@ def publish_agy_runtime(
             new_started_at=eff_started,
             probe_fn=probe_fn,
         ):
+            if csrf and isinstance(prev, dict) and tokens.get(ls_addr) != csrf:
+                tokens[ls_addr] = csrf
+                if len(tokens) > _MAX_RUNTIME_TOKENS:
+                    keep_keys = list(tokens.keys())[-_MAX_RUNTIME_TOKENS:]
+                    prev_primary = str(prev.get("ls_address") or "").strip()
+                    if prev_primary and prev_primary in tokens and prev_primary not in keep_keys:
+                        keep_keys[0] = prev_primary
+                    tokens = {k: tokens[k] for k in keep_keys}
+                updated_prev = dict(prev)
+                updated_prev["tokens"] = tokens
+                _write_json_atomic_0600(bus_dir, target, updated_prev)
             _LOG.debug("publish_agy_runtime: keeping reachable %s over %s", prev.get("ls_address"), ls_addr)  # type: ignore[union-attr]
             return None
 
-        if not csrf and isinstance(prev, dict) and str(prev.get("ls_address") or "").strip() == ls_addr:
+        if not csrf and ls_addr in tokens:
+            csrf = tokens[ls_addr]
+        elif not csrf and isinstance(prev, dict) and str(prev.get("ls_address") or "").strip() == ls_addr:
             csrf = str(prev.get("csrf_token") or "").strip()
+        if csrf:
+            tokens[ls_addr] = csrf
+        if len(tokens) > _MAX_RUNTIME_TOKENS:
+            keep_keys = list(tokens.keys())[-_MAX_RUNTIME_TOKENS:]
+            if ls_addr in tokens and ls_addr not in keep_keys:
+                keep_keys[0] = ls_addr
+            tokens = {k: tokens[k] for k in keep_keys}
 
         current_ts = time.time() if now is None else float(now)
         payload: dict[str, Any] = {
             "ls_address": ls_addr,
             "csrf_token": csrf,
+            "tokens": tokens,
             "source": str(source).strip(),
             "updated_at": current_ts,
             "pid": eff_pid,
@@ -305,9 +356,11 @@ def read_agy_runtime(
         if (current_ts - float(raw_ts)) > max_age_seconds:
             return None
 
+    tokens = _extract_runtime_tokens(data)
     return {
         "ls_address": ls_addr,
         "csrf_token": str(data.get("csrf_token") or "").strip(),
+        "tokens": tokens,
         "source": str(data.get("source") or "").strip(),
         "updated_at": float(raw_ts) if valid_ts else 0.0,
     }
@@ -651,14 +704,20 @@ def list_wakeup_endpoint_candidates(
     env_csrf = os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "").strip()
     explicit_csrf = (csrf_token or "").strip()
 
+    runtime_tokens = runtime.get("tokens") if (runtime is not None and isinstance(runtime.get("tokens"), dict)) else {}
+
     def _csrf_for(addr: str) -> str:
         if explicit_csrf and (not ls_address or addr == (ls_address or "").strip()):
             return explicit_csrf
-        if runtime is not None and addr == runtime["ls_address"] and runtime.get("csrf_token"):
-            return str(runtime["csrf_token"])
+        if runtime is not None:
+            paired = str(runtime_tokens.get(addr) or "").strip()
+            if paired:
+                return paired
+            if addr == runtime["ls_address"] and runtime.get("csrf_token"):
+                return str(runtime["csrf_token"])
         if env_ls and addr == env_ls and env_csrf:
             return env_csrf
-        return env_csrf
+        return ""
 
     raw_candidates: list[tuple[float, str, str]] = []
     if ls_address and ls_address.strip() and is_loopback_ls_address(ls_address):
@@ -714,8 +773,12 @@ def list_wakeup_endpoint_candidates(
         seen.add(addr)
         unique.append((ts_val, addr, tok))
 
-    checker = probe_fn or _is_tcp_endpoint_reachable
-    evaluated = [(ts_val, addr, tok, bool(checker(addr))) for ts_val, addr, tok in unique]
+    def _probe(addr: str, tok: str) -> bool:
+        if probe_fn is not None:
+            return bool(probe_fn(addr))
+        return probe_antigravity_ls_health(addr, csrf_token=tok)
+
+    evaluated = [(ts_val, addr, tok, _probe(addr, tok)) for ts_val, addr, tok in unique]
     reachable = [item for item in evaluated if item[3]]
     if reachable:
         newest_live_ts = max(item[0] for item in reachable)
@@ -736,9 +799,8 @@ def resolve_wakeup_endpoint(
     now: float | None = None,
     probe_fn: Callable[[str], bool] | None = None,
 ) -> tuple[str, str, str]:
-    """Resolve ``(ls_address, csrf_token, project_id)`` preferring the freshest reachable endpoint."""
+    """Resolve ``(ls_address, csrf_token, project_id)`` preferring the freshest reachable Connect-RPC endpoint."""
     sess = session if isinstance(session, dict) else {}
-    checker = probe_fn or _is_tcp_endpoint_reachable
     candidates = list_wakeup_endpoint_candidates(
         bus_dir,
         team=team,
@@ -747,15 +809,21 @@ def resolve_wakeup_endpoint(
         csrf_token=csrf_token,
         max_age_seconds=max_age_seconds,
         now=now,
-        probe_fn=checker,
+        probe_fn=probe_fn,
     )
+
+    def _probe(addr: str, tok: str) -> bool:
+        if probe_fn is not None:
+            return bool(probe_fn(addr))
+        return probe_antigravity_ls_health(addr, csrf_token=tok)
 
     resolved_ls = ""
     resolved_csrf = (csrf_token or "").strip()
     if candidates:
         for cand_ls, cand_csrf in candidates:
-            if checker(cand_ls):
-                resolved_ls, resolved_csrf = cand_ls, (resolved_csrf or cand_csrf)
+            eff_tok = resolved_csrf or cand_csrf
+            if _probe(cand_ls, eff_tok):
+                resolved_ls, resolved_csrf = cand_ls, eff_tok
                 break
         if not resolved_ls:
             resolved_ls, cand_csrf = candidates[0]

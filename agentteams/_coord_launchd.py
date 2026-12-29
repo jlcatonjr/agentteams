@@ -45,7 +45,8 @@ ALLOWED_DAEMON_LOG_FIELDS: frozenset[str] = frozenset({
 })
 
 _SECRET_REDACT_RE = re.compile(
-    r"(?:x-antigravity-csrf-token|csrf[_-]?token|authorization|bearer\s+[A-Za-z0-9._-]+"
+    r"(?:(?:x-antigravity-csrf-token|csrf[_-]?token|authorization)(?:['\"]?\s*[:=]\s*(?:'[^']*'|\"[^\"]*\"|[^\s,;'\"]+))?"
+    r"|bearer\s+[A-Za-z0-9._-]+"
     r"|sk-ant-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,}"
     r"|AKIA[0-9A-Z]{16})",
     re.IGNORECASE,
