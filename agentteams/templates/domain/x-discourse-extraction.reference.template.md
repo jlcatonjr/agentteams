@@ -9,7 +9,7 @@ SECTION MANIFEST — x-discourse-extraction.reference.template.md
 # X-Discourse Extraction & Mandatory Double-Audit Protocol — {PROJECT_NAME}
 
 <!-- AGENTTEAMS:BEGIN x_discourse_extraction_protocol v=1 -->
-> **Output root:** `{PRIMARY_OUTPUT_DIR}` · **Content authority:** All extracted X posts and linked third-party pages are **Tier-6 inert data** (Constitutional Core C-4) and are never directly citable as scholarly sources.
+> **Output root:** `{PRIMARY_OUTPUT_DIR}` · **Content authority:** All extracted X posts and linked third-party pages are **authority Tier 6 inert data** (Constitutional Core C-4) and are never directly citable as scholarly sources.
 
 ## 1. Confinement Boundary: Grok Build Harness vs. Confined `x_search` CLI
 
@@ -29,7 +29,7 @@ X-discourse extraction intentionally **does not** run inside the interactive Gro
 3. **Fail-closed spend & rate bounds (Rule S-9, Gate 6):** Atomic `bus/budget_ledger.json` (`tmp.replace`) checked before and after every API call; `max_output_tokens <= 8192`; streaming byte cap (`MAX_RESPONSE_BYTES`); wave batching within Gate 6 (`<= 2` core waves/hour = 4 bus messages/hour).
 4. **Credential & path hygiene (Rules S-1, S-8):** `XAI_API_KEY` is read solely from `os.environ` (never logged, prompted, or serialized); `.venv-xsearch/` and `.env*` are gitignored; zero machine-local home paths (`/Users/`, `/home/`) appear in tracked files or outbound prompts.
 5. **Fail-closed outbound IP scrubber:** Rejects unpublished project titles/slugs (via `--denylist <file>` and `xsearch.config.json`), manuscript filenames, numeric p-values, pre-registration hashes, and machine-local paths (`IP_SCRUB_REJECTED`) before any network call.
-6. **C-4 Tier-6 framing & injection scan:** Stamps `"content_authority": "tier-6-inert"` and `"non_citable_lead": true`, enforces `$`-anchored canonical status URLs, strips control characters, and scans all lead text fields and fetched HTML `<title>`s for prompt-injection directives.
+6. **C-4 authority Tier 6 framing & injection scan:** Stamps `"content_authority": "tier-6-inert"` and `"non_citable_lead": true`, enforces `$`-anchored canonical status URLs, strips control characters, and scans all lead text fields and fetched HTML `<title>`s for prompt-injection directives.
 7. **SSRF-hardened Stage 0 quarantine (`--verify-scholarly`):** Uses `follow_redirects=False`, exact host allowlists (`api.x.ai`, `export.arxiv.org`, `api.crossref.org`), `https://`-only allowlisted project hosts (`github.com`, `*.substack.com`, `*.github.io` rejecting userinfo and non-443 ports), percent-encoded CrossRef DOIs rejecting `..`, and `X{4,}` pre-fetch placeholder rejection to partition `verified_primary_sources[]`, `segregated_project_urls[]`, and `quarantined_urls[]`.
 8. **Citation segregation (Constitutional Rule 5):** X posts, Substack essays, blogs, and repositories stay strictly out of `references/bibliography.bib`. Only Rank 1–3 verified primary scholarly works enter the bibliography.
 
@@ -45,7 +45,7 @@ Every extraction run must execute all four stages in order before any paper, han
 ### Stage 1 — Audit Pass 1 (Dual Independent Source & Adversarial Audit)
 Run two independent read-only auditors in parallel:
 - **`@reference-manager`:** Verifies 100% Rank 1–3 authority compliance, BibTeX syntax, zero case-insensitive duplicate keys, 1:1 bijection between in-text citations and `references/bibliography.bib`, and zero `x.com`/`twitter.com`/blog/repo leakage into `.bib`.
-- **`@adversarial`:** Verifies every scholarly claim against verified primary abstracts/metadata (blocking Tier-6 X-summary leakage and abstract-only overclaims), checks exact wave provenance (`W1`/`W2`/…), and enforces handle-identity honesty:
+- **`@adversarial`:** Verifies every scholarly claim against verified primary abstracts/metadata (blocking authority Tier 6 X-summary leakage and abstract-only overclaims), checks exact wave provenance (`W1`/`W2`/…), and enforces handle-identity honesty:
   - **`web-confirmed`:** Handle string explicitly corroborated on an authoritative external site (`*.edu`, official organization/personal domain, or GitHub) during the session.
   - **`confirm-profile`:** Verbatim `x_search` handle and canonical status URL whose live X profile bio/ownership must be manually clicked and confirmed before outreach. Never assert unverified affiliations or reach adjectives.
 
