@@ -425,3 +425,15 @@ def test_run_updates_checks_companions_for_yanked_osv_and_feed_error(tmp_path: P
     monkeypatch.setattr(osv, "vulnerable_ids", lambda items: {})
     cargo_fix.run_updates(tmp_path / "Cargo.lock", planned)
     assert (tmp_path / "Cargo.lock").read_text() == updated
+
+
+def test_exact_pinned_cargo_toml_dependency_stays_plan_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _osv(monkeypatch)
+    monkeypatch.setattr(osv, "minimal_fix", lambda ids, eco, name, ver: ({"zstd": "0.14.3"}.get(name, "8.2.0"), 0))
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "host"\nversion = "0.1.0"\n\n[dependencies]\nzstd = "=0.13.3"\nzstd-safe = "7.2"\n')
+    (tmp_path / "Cargo.lock").write_text(_lock())
+    rows = fix.plan_cargo_lock(tmp_path / "Cargo.lock", label="Cargo.lock")
+    by_name = {c.name: c for c in rows}
+    assert by_name["zstd"].action == "plan-only" and "exact-pinned in Cargo.toml" in by_name["zstd"].note
+    assert by_name["zstd-safe"].action == "stage-cargo" and by_name["zstd-safe"].new == "7.4.0"

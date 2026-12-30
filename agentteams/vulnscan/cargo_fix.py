@@ -123,6 +123,71 @@ def sources_problem(text: str) -> str:
     return ""
 
 
+def _dep_tables(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return every dependency table in a parsed ``Cargo.toml``."""
+    tables: list[dict[str, Any]] = []
+    for key in ("dependencies", "dev-dependencies", "build-dependencies"):
+        if isinstance(t := data.get(key), dict):
+            tables.append(t)
+    if isinstance(ws := data.get("workspace"), dict) and isinstance(wd := ws.get("dependencies"), dict):
+        tables.append(wd)
+    if isinstance(targets := data.get("target"), dict):
+        for cfg in targets.values():
+            if isinstance(cfg, dict):
+                for key in ("dependencies", "dev-dependencies", "build-dependencies"):
+                    if isinstance(t := cfg.get(key), dict):
+                        tables.append(t)
+    return tables
+
+
+def _is_exact_pin(req: str, old: str) -> bool:
+    """Return whether a Cargo version requirement string exact-pins ``old`` (e.g. ``"=1.0.154"``)."""
+    for part in req.split(","):
+        clause = part.strip()
+        if clause.startswith("=") and not clause.startswith(("==", ">=", "<=")):
+            pinned = clause[1:].strip()
+            if pinned == old or old.startswith(pinned + "."):
+                return True
+    return False
+
+
+def _load_toml(path: Path) -> dict[str, Any] | None:
+    """Read and parse a small ``Cargo.toml`` file, returning None if oversized, unreadable, or invalid TOML."""
+    try:
+        if path.stat().st_size > MAX_TOML_BYTES:
+            return None
+        return tomllib.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+
+
+def exact_pin_problem(lock: Path, name: str, old: str) -> str:
+    """Return why ``stage-cargo`` cannot update ``name@old`` when a ``Cargo.toml`` exact-pins it (``=x.y.z``)."""
+    src = lock.parent
+    count = 0
+    for top, dirs, files in os.walk(src, followlinks=False):
+        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not (Path(top) / d).is_symlink()]
+        for f in files:
+            if f != "Cargo.toml":
+                continue
+            p = Path(top) / f
+            if p.is_symlink():
+                continue
+            count += 1
+            if count > MAX_TREE_FILES:
+                return ""
+            data = _load_toml(p)
+            if data is None:
+                continue
+            for tbl in _dep_tables(data):
+                for key, spec in tbl.items():
+                    pkg = spec.get("package", key) if isinstance(spec, dict) else key
+                    req = spec.get("version", "") if isinstance(spec, dict) else (spec if isinstance(spec, str) else "")
+                    if isinstance(pkg, str) and pkg == name and isinstance(req, str) and _is_exact_pin(req, old):
+                        return f"exact-pinned in Cargo.toml (={old}; Cargo.toml is unchanged by {STAGE})"
+    return ""
+
+
 def annotate(path: Path, rows: list[Any]) -> None:
     """Turn the ``plan-only`` rows ``stage-cargo`` would take into ``stage-cargo`` rows (their target under "→").
 
@@ -137,7 +202,8 @@ def annotate(path: Path, rows: list[Any]) -> None:
     for c in rows:
         if c.action != "plan-only" or not (CRATE_NAME.fullmatch(c.name) and CRATE_VERSION.fullmatch(c.old)):
             continue
-        target, why = ("", problem) if problem else in_major_target(c.name, c.old, c.ids)
+        pin_why = "" if problem else exact_pin_problem(path, c.name, c.old)
+        target, why = ("", problem or pin_why) if (problem or pin_why) else in_major_target(c.name, c.old, c.ids)
         if target:
             c.action, c.new = STAGE, target
             c.note = (f"{STAGE}: `cargo update -p {c.name}@{c.old} --precise {target}` (in the current major line; "

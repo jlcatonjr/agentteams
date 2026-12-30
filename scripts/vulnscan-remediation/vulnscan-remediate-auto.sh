@@ -285,6 +285,8 @@ if [[ " ${problems[*]-} " == *"goose"* || " ${problems[*]-} " == *"route proxy"*
 fi
 
 if [[ "$exec_ok" == 1 ]]; then
+  # Refresh plan-levels.json so any retry_guard holds recorded by the agent run are visible to fix_repos.
+  "$PY" -P -c 'import sys; from pathlib import Path; from agentteams.vulnscan import executor_guard; executor_guard.write_plan_levels(Path(sys.argv[1]))' "$latest" 2>/dev/null || true
   say "Target repo setup (goose teams, manager roster)"
   bash "$SRC/vulnscan-target-agents.sh" --yes || problems+=("target setup exited $?")
   say "Runtime standard, pending + new handoffs, server dry runs"
