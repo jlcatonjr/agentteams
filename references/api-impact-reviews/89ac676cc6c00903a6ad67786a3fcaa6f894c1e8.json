@@ -1,0 +1,8 @@
+{
+  "patch_id": "89ac676cc6c00903a6ad67786a3fcaa6f894c1e8",
+  "commit": "a6dc57ba6b413b4bc4c5c54e4faa1e4f03722b7f",
+  "subject": "feat(wasm): implement @security C1-C9 conditions for component-model guests (#888)",
+  "impact": "2 symbols added, 3 symbols changed",
+  "note": "Reviewed #888 additive wasm_exec component-model APIs (encode_component_invoke, decode_component_invoke, COMPONENT_MAX_TABLE_ELEMENTS, COMPONENT_MIN_MEMORY_BYTES, optional profile/grant_mode/component_probe kwargs); documented in docs_src/api-reference/wasm-exec.md.",
+  "recorded_at": "2026-12-30T20:32:47Z"
+}
