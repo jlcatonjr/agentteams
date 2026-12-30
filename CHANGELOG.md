@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (Vulnscan Pipeline: `stage-cargo` Companions, Retry Guard / Immediate `major_next`, and Scan-Mirror Sync)
+
+- **`stage-cargo` workspace companion support (`agentteams/vulnscan/cargo_fix.py`):**
+  - Updated `check_lock_edit()` to allow co-moved crates.io companion crates reachable from planned crates in the base `Cargo.lock` dependency graph exclusively through crates that also moved, preserving all per-line invariants (in-major, final release, crates.io only, 64-hex checksum, unchanged line count, `Cargo.toml` unchanged) and printing `moves.items()` with target versions on refusal.
+  - Updated `run_updates()` to run `yanked_problem()` and `osv.vulnerable_ids()` (Rule S-10) on every co-moved companion crate before write-back, converting `_http.FeedError` into `ExecError` (fail closed).
+- **Suppress daily false-failure `stage-fix` retry loops (`agentteams/vulnscan/executor_guard.py`, `agentteams/vulnscan/mcp.py`, `scripts/vulnscan-remediation/vulnscan-handoff-lib.sh`):**
+  - Added `"stage_fix_held"` to `plan-levels.json` in `write_plan_levels()` for remediate-level targets already held by `retry_guard` or with zero `action == "fix"` rows, surfaced it in `mcp.py` (C-4 safe), and added `is_stage_fix_held` / hold filtering in `vulnscan-handoff-lib.sh`.
+  - Updated `_major_next()` to mark zero-`fix`-row plans with takeable `major-held` rows (`after: "no-fix-rows"`) immediately without requiring a sacrifice `stage-fix` failure first.
+- **Scan-mirror coverage diagnostics & enrollment (`agentteams/vulnscan/scan_mirror.py`, `agentteams/vulnscan/__main__.py`):**
+  - Distinguished missing mirror directories in `scan_mirror.label()` and added `diagnose()`, `resolve_default_ref()` (supporting `origin/HEAD`, `origin/main`, and `origin/master`), `sync_one()`, `sync_all()`, and the `python -m agentteams.vulnscan mirror status|sync [--enroll-missing]` CLI.
+
 ### Added & Fixed (vulnscan Ubuntu 26.04 Codename & SSH-255 Host Retries — #585)
 
 - **Ubuntu 26.04 codename (`agentteams/vulnscan/runtimes.py`, `#585` A3):** Added `"resolute": "26.04"` to `OS_CODENAMES["ubuntu"]` so OS and container release checks resolve Ubuntu 26.04 by codename.
@@ -75,6 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **C1 — VS Code native `.vscode/mcp.json` provisioning & Gate-4 confinement (`agentteams/cli/enable_coord.py`, `agentteams/_coord_receiver.py`):**
   - Extended `enable_coord_fleet` to merge a team-pinned `agentteams-coord-<team_id>` entry into `.vscode/mcp.json` using VS Code's native `"servers"` + `"type": "stdio"` schema, portable `"command": "agentteams"`, `--project "${workspaceFolder}"`, and `AGENTTEAMS_COORD_ALLOW_POINTERS=1` (preserving unrelated servers, never emitting `--multi-team`, passing `python -m agentteams.scan`).
   - Extended Gate-4 (`audit_runtime_confinement`) to audit `.vscode/mcp.json` for single-team pinning and absence of `--multi-team`.
+>>>>>>> origin/dev
 
 ## [1.7.12] - 2026-12-28
 
