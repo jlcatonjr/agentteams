@@ -57,11 +57,25 @@ baseAgent's `--argv0 <name> <module>` (no `--`) is the one recorded difference (
 in `tests/test_wasm_grant_spec.py`). `GRANT_SPEC` and the shared corpus did not change for this, so their sha256 values
 are unchanged. Once baseAgent runs on this executor, the executor builds the argv and the difference goes away.
 
-Component guests are refused in grant mode. agentteams' `@security` ruled on 2026-11-19 (#569) to allow them under
-nine conditions, C1–C9, which have not landed yet. Among them: each memory's limit is halved so that two memories fit
-in one grant, the table size is limited, imports are checked against an allowlist before launch, and the host builds
-`--invoke` from a closed grammar. The component tail will be
-`--invoke <wave> -- <absolute component>`, with no `--argv0`.
+Component-model guests are supported in grant mode under the nine `@security` conditions C1–C9 (#569, #888;
+recorded 2026-11-19):
+- **C1 (Profile & table cap):** `GRANT_SPEC["W_fixed"]["component"]` (`max-instances=19,max-memories=2,max-tables=4`)
+  plus agentteams-only `max-table-elements=10000` (`COMPONENT_MAX_TABLE_ELEMENTS`, pinned in `GRANT_SPEC["extensions"]`
+  and `INTENTIONAL_DIFFERENCES["component-grant-mode"]`).
+- **C2 (Memory halving):** `max-memory-size = ((max_memory_bytes // 2) // 65536) * 65536`; grants with
+  `max_memory_bytes < 131072` (`COMPONENT_MIN_MEMORY_BYTES`) are refused.
+- **C3 (No mounts):** component grants may not carry `--dir` mounts, runtime mounts, or `src_files`.
+- **C4 (`--invoke` WAVE grammar):** `encode_component_invoke(args)` builds `run([...])` from ASCII (`0x20..0x7E`,
+  no `"`, `\`, or control chars); `decode_component_invoke` enforces byte-for-byte round-trip equality.
+- **C5 (Component tail):** exact 12-element argv
+  `[wasmtime, "run", <6 flags>, "--invoke", <wave>, "--", <absolute component>]`; `--argv0` and trailing args are refused.
+- **C6 (Import allowlist):** checked fail-closed with stdlib only on the sha256-pinned binary before launch
+  (`0x0A` import section and `0x04` nested components); only `wasi:cli/{environment,exit,stdin,stdout,stderr,terminal-*}`,
+  `wasi:io/*`, `wasi:clocks/*`, and `wasi:random/*` at `@0.2.<digits>` are allowed, `decide` and `wasi:{sockets,http,filesystem}`
+  are refused, and nested components must have empty import sections.
+- **C7 (Nesting):** `materialize` refuses component runs unless `os_confinement == "nested"`.
+- **C8 (Probe):** `probe(..., component_probe=...)` adds `component-import-refusal`, `component-two-memory`, and `component-fuel`.
+- **C9 (Docs & parity):** recorded here and in `tests/test_wasm_grant_spec.py` (`INTENTIONAL_DIFFERENCES["component-grant-mode"]`).
 
 ## Notes
 

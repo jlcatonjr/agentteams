@@ -1,6 +1,6 @@
 {
   "schema": "agentteams-wasm-grant-corpus/v1",
-  "spec_sha256": "3e35eea32231a96fe9265437b1593b1e768d4cb42589519272051661c34669b1",
+  "spec_sha256": "49731ef402e8439e93f206d3950076f3b4c98499dc616e9e6e1b04beacdcb9e3",
   "baseagent_commit": "49e0e1a6daf2b9f2656fae8cf2dc0efc33983449",
   "generated_from": "baseAgent experiments/battery/test_deny_probe.mjs W6 (lines 144-185) expanded to literal flag arrays, both profiles; ba_verdict is baseAgent's own assertGrantFlags(flags, profile) result at that commit (throwaway node generator, not committed)",
   "argv_wrap": "agentteams checks a full argv: [wasmtime, 'run', *flags, '--argv0', 'm', '--', '/abs/m.wasm']",
