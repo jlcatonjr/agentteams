@@ -20,6 +20,7 @@ from typing import Any
 from agentteams import capability_map as _capability_map
 from agentteams import handoff_sidecar as _hs
 from agentteams import interop_grant_check as _igc
+from agentteams import interop_helpers as _ih
 from agentteams import interop_write_policy as _iwp
 from agentteams import wasm_enforcement as _wasm_enforcement
 from agentteams import write_policy as _write_policy
@@ -244,7 +245,7 @@ def export_to_cai(source_dir: Path, source_framework: str | None = None) -> dict
         "schema_version": "2.0",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "source_framework": framework,
-        "source_dir": str(source_dir),
+        "source_dir": _ih.project_rel_source_dir(source_dir, framework),
         "instructions_binding": {
             "source_name": instructions_name or "",
             "content": instructions_content,
@@ -782,6 +783,7 @@ def run_interop(
     )
 
     if not skills_only:  # edges a `none` source or target cannot carry are named, never dropped silently
+        _wasm_enforcement.add_projection_notice(result.notices, target_framework, (target_dir, source_dir))
         result.notices += _hs.source_loss_notices(cai, source_dir)
         result.notices += _hs.target_loss_notices(cai, target_framework, target_dir)
 

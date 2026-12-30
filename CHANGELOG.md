@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed & Added (Open Issues Triage — #698, #697, #563)
+
+- **Pre-commit interpreter resolution (`agentteams/_hook_python.py`, `#698`):** When `checkout` / `agentteams.hookImportPath` is empty, the non-locked candidate loop now checks `import sys, agentteams` on Python 3.11+ so candidates lacking `agentteams` are skipped, and `_at_why` reports that `agentteams` could not be imported while omitting `"the recorded interpreter"` when none was recorded.
+- **Canonical relative `source_dir` (`agentteams/interop_helpers.py`, `agentteams/interop.py`, `agentteams/canonical.py`, `#697`):** Added `project_rel_source_dir()` so `export_to_cai()` and `materialize_canonical()` store project-relative `source_dir` (never leaking local machine home paths into hubs, `<render>/canonical/team.cai.json`, or packaged team zips), while `run_interop()` passes the resolved `source_dir` `Path` to WASM projection-notice checks.
+- **One-step operator gate wiring (`agentteams/frameworks/_claude_wiring_check.py`, `agentteams/cli/parser.py`, `agentteams/cli/app.py`, `#563`):** Added operator-only `agentteams --enable-gate` (refused inside agent sessions with exit `2`) to idempotently merge only the `hooks.PreToolUse` constitutional-gate entry from `.claude/settings.hooks.example.json` into `.claude/settings.json` and write `.claude/hooks/agentteams-python` with its `agentteams-managed` `.gitignore` rule.
+
 ### Added (Bus Lifecycle Governance, Pointer Hardening, Provenance & Doctor Health)
 
 - **G1 — Non-lossy `is_ack_reply` lifecycle (`agentteams/_coord_lifecycle.py`, `agentteams/_coord_notify.py`, `agentteams/_coord_dispatch.py`, `agentteams/coord.py`, `agentteams/coord_daemon.py`, `agentteams/mcp_servers/coord.py`):**

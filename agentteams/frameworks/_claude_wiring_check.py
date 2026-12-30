@@ -383,5 +383,202 @@ def runtime_drift(project_root: Path, manifest: dict[str, Any]) -> list[str]:
 
 
 __all__ = ["GATE_COMMAND", "GATE_NOT_CHECKED", "GATE_NOT_WIRED", "GATE_SCRIPT", "GATE_TOOLS", "GATE_UNKNOWN",
-           "GATE_WIRED", "gate_and_deny_merged", "gate_status", "gate_warnings",
-           "print_gate_inactive_note", "runtime_drift", "verify_emitted_sandbox_merged"]
+           "GATE_WIRED", "enable_claude_gate", "gate_and_deny_merged", "gate_status", "gate_warnings",
+           "print_gate_inactive_note", "run_enable_gate_cli", "runtime_drift",
+           "verify_emitted_sandbox_merged"]
+
+
+def _verify_python_imports_agentteams(py_exec: str) -> bool:
+    """Return True when *py_exec* runs Python 3.11+ and can ``import agentteams`` in a scrubbed env."""
+    import os
+    import subprocess
+
+    if not py_exec or not os.path.isabs(py_exec):
+        return False
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP")}
+    try:
+        proc = subprocess.run(
+            [py_exec, "-I", "-c", "import sys, agentteams; sys.exit(sys.version_info < (3, 11))"],
+            env=env, capture_output=True, text=True, timeout=30, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return proc.returncode == 0
+
+
+def _example_gate_matcher(example: dict[str, Any], required_tools: set[str]) -> str:
+    """Return the example's PreToolUse gate matcher if it covers *required_tools*, else sorted alternation."""
+    hooks = example.get("hooks") if isinstance(example.get("hooks"), dict) else {}
+    for entry in hooks.get("PreToolUse") or []:
+        if not isinstance(entry, dict):
+            continue
+        for h in entry.get("hooks") or []:
+            if isinstance(h, dict) and GATE_SCRIPT in str(h.get("command", "")):
+                matcher = entry.get("matcher")
+                if isinstance(matcher, str) and _covers(matcher, required_tools):
+                    return matcher
+    return "|".join(sorted(required_tools))
+
+
+def enable_claude_gate(
+    project_root: Path,
+    *,
+    dry_run: bool = False,
+    python_executable: str | None = None,
+) -> dict[str, Any]:
+    """Operator-only: merge only the PreToolUse constitutional-gate entry into ``.claude/settings.json`` and pin Python.
+
+    Never modifies ``sandbox``, ``permissions``, ``env``, or unrelated hooks; refuses inside an agent session, on
+    symlinks, when ``disableAllHooks`` is true, or when the chosen Python cannot import ``agentteams`` (#563).
+    """
+    from agentteams import atomicio
+    from agentteams.cli.signed_authorization import agent_session
+    from agentteams.frameworks.claude import GATE_PIN_GITIGNORE, GATE_PIN_NAME, guard_gate_pin_files
+
+    host = agent_session()
+    if host:
+        raise PermissionError(f"--enable-gate is operator-only and refused inside an agent session ({host})")
+
+    root = Path(project_root).resolve()
+    claude_dir = root / ".claude"
+    hooks_dir = claude_dir / "hooks"
+    hook_script = hooks_dir / GATE_SCRIPT
+    example_path = claude_dir / "settings.hooks.example.json"
+    live_path = claude_dir / "settings.json"
+
+    for p in (claude_dir, hooks_dir, hook_script, example_path, live_path):
+        if p.is_symlink():
+            raise ValueError(f"refusing symlink: {p}")
+    if not hook_script.is_file():
+        raise FileNotFoundError(
+            f"missing {hook_script}; render the Claude team first so constitutional-gate.py is installed"
+        )
+    if not example_path.is_file():
+        raise FileNotFoundError(
+            f"missing {example_path}; render the Claude team first so the gate hook example exists"
+        )
+    try:
+        ex_data = json.loads(example_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"{example_path} is not valid JSON: {exc}") from exc
+    if not isinstance(ex_data, dict):
+        raise ValueError(f"{example_path} must contain a JSON object")
+
+    if live_path.exists():
+        try:
+            lv_data = json.loads(live_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"{live_path} is not valid JSON: {exc}") from exc
+        if not isinstance(lv_data, dict):
+            raise ValueError(f"{live_path} must contain a JSON object")
+    else:
+        lv_data = {}
+
+    if lv_data.get("disableAllHooks") is True:
+        raise ValueError(f"{live_path} has disableAllHooks=true; remove it before wiring the constitutional gate")
+
+    command, tools = _example_gate(ex_data)
+    hooks = lv_data.setdefault("hooks", {})
+    if not isinstance(hooks, dict):
+        raise ValueError(f"{live_path} 'hooks' must be a JSON object")
+    pre_tool_use = hooks.get("PreToolUse")
+    if pre_tool_use is None:
+        pre_tool_use = []
+        hooks["PreToolUse"] = pre_tool_use
+    if not isinstance(pre_tool_use, list):
+        raise ValueError(f"{live_path} 'hooks.PreToolUse' must be a JSON array")
+
+    already_wired = any(_covers(e.get("matcher"), tools) for e in _gate_entries(lv_data, command))
+    settings_changed = False
+    if not already_wired:
+        matcher = _example_gate_matcher(ex_data, tools)
+        pre_tool_use.append({
+            "matcher": matcher,
+            "hooks": [{"type": "command", "command": command}],
+        })
+        settings_changed = True
+
+    py_exec = (python_executable or sys.executable or "").strip()
+    if not _verify_python_imports_agentteams(py_exec):
+        raise ValueError(
+            f"interpreter {py_exec!r} cannot import agentteams on Python 3.11+; run --enable-gate from the "
+            "agentteams Python environment"
+        )
+
+    agents_dir = claude_dir / "agents"
+    raw_pin_files = [
+        (f"../hooks/{GATE_PIN_NAME}", py_exec + "\n"),
+        ("../hooks/.gitignore", GATE_PIN_GITIGNORE),
+    ]
+    kept_pin_files, pin_notices = guard_gate_pin_files(raw_pin_files, agents_dir)
+    if len(kept_pin_files) < 2:
+        reason = "; ".join(pin_notices) if pin_notices else "refused to write unignored interpreter pin"
+        raise ValueError(reason)
+
+    pin_path = hooks_dir / GATE_PIN_NAME
+    gitignore_path = hooks_dir / ".gitignore"
+    pin_content = next(c for r, c in kept_pin_files if r.endswith("/" + GATE_PIN_NAME))
+    gitignore_content = next(c for r, c in kept_pin_files if r.endswith("/.gitignore"))
+    pin_changed = (
+        not pin_path.is_file() or pin_path.read_text(encoding="utf-8", errors="replace") != pin_content
+    )
+    gitignore_changed = (
+        not gitignore_path.is_file()
+        or gitignore_path.read_text(encoding="utf-8", errors="replace") != gitignore_content
+    )
+
+    if not dry_run:
+        if settings_changed:
+            atomicio._atomic_write_text(live_path, json.dumps(lv_data, indent=2) + "\n")
+        if gitignore_changed:
+            atomicio._atomic_write_text(gitignore_path, gitignore_content)
+        if pin_changed:
+            atomicio._atomic_write_text(pin_path, pin_content)
+
+    status_after = gate_status(root)
+    return {
+        "ok": True,
+        "dry_run": dry_run,
+        "project": str(root),
+        "settings_path": str(live_path),
+        "settings_changed": settings_changed,
+        "pin_path": str(pin_path),
+        "pin_changed": pin_changed,
+        "gitignore_changed": gitignore_changed,
+        "gate_status": status_after[0] if status_after else None,
+        "notices": pin_notices,
+    }
+
+
+def run_enable_gate_cli(args: Any) -> int:
+    """CLI handler for ``agentteams --enable-gate`` (#563)."""
+    import os
+
+    project = Path(getattr(args, "project", None) or os.getcwd()).resolve()
+    dry_run = bool(getattr(args, "dry_run", False))
+    as_json = bool(getattr(args, "json", False) or getattr(args, "json_output", False))
+    try:
+        report = enable_claude_gate(project, dry_run=dry_run)
+    except PermissionError as exc:
+        if as_json:
+            print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
+        else:
+            print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    except (FileNotFoundError, ValueError, OSError) as exc:
+        if as_json:
+            print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
+        else:
+            print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if as_json:
+        print(json.dumps(report, indent=2))
+    else:
+        prefix = "[dry-run] " if dry_run else ""
+        print(
+            f"{prefix}constitutional gate wired in {report['settings_path']} "
+            f"(settings_changed={report['settings_changed']}, pin_changed={report['pin_changed']}, "
+            f"status={report['gate_status']})"
+        )
+    return 0
