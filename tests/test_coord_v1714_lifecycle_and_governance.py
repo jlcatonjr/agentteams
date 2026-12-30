@@ -60,6 +60,52 @@ def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
 # ---------------------------------------------------------------------------
 
 
+def _pq_available() -> bool:
+    try:
+        from cryptography.hazmat.primitives.asymmetric import mlkem  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def test_g1_ack_reply_ttl_batch_drain_and_hook_seen_no_pq(tmp_path: Path) -> None:
+    assert _coord_dispatch.is_unsigned_ack_reply_envelope is _coord_dispatch.is_non_directive_ack_reply_envelope
+    bus = tmp_path / "bus"
+    ws = tmp_path / "assigner-ws"
+    ws.mkdir()
+
+    subst = _coord_bus.enqueue_message(
+        bus,
+        recipient="assigner",
+        sender="worker",
+        subject="Re: [closed] T-sub",
+        body="Completed audit with findings.",
+        status="closed",
+        correlation_id="corr-g1-sub",
+        is_ack_reply=True,
+        artifacts=[{"path": "~/repos/worker/reports/out.md", "sha256": "a" * 64}],
+    )
+    blocked = _coord_bus.enqueue_message(
+        bus,
+        recipient="assigner",
+        sender="worker",
+        subject="Re: [blocked] T-blk",
+        body="Blocked pending operator decision.",
+        status="blocked",
+        correlation_id="corr-g1-blk",
+        is_ack_reply=True,
+    )
+    hc1 = _coord_dispatch.hook_check(None, team="assigner", bus_dir=bus, record_seen=True)
+    ids1 = {it["id"] for it in hc1["items"]}
+    assert subst.stem in ids1 and blocked.stem in ids1
+    hc2 = _coord_dispatch.hook_check(None, team="assigner", bus_dir=bus, record_seen=True)
+    ids2 = {it["id"] for it in hc2["items"]}
+    assert subst.stem not in ids2 and blocked.stem in ids2
+    res = _coord_lifecycle.archive_ack_replies(bus, team="assigner", include_substantive=True)
+    assert subst.stem in res["archived_ids"] and blocked.stem not in res["archived_ids"]
+
+
+@pytest.mark.skipif(not _pq_available(), reason="requires cryptography>=50.0.2 PQ-HPKE/ML-DSA-87")
 def test_g1_ack_reply_lifecycle_batch_drain_ttl_and_hook_seen(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

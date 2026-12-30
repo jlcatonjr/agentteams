@@ -745,7 +745,10 @@ def test_mcp_coord_ack_and_dlq_bounce_encrypt_replies_in_required_mode(
     (keyring / "sender-team" / "kem-mlkem768.pub.key").unlink()
     enq3 = coord.enqueue_message(bus_dir, recipient="recv-team", sender="sender-team", subject="S3", body="B3")
     claimed3 = coord_mcp.dispatch_tool(
-        "coord_claim", {}, None, coord_mcp.CoordServerConfig(bus_dir=bus_dir, pinned_team="recv-team"),
+        "coord_claim",
+        {},
+        None,
+        coord_mcp.CoordServerConfig(bus_dir=bus_dir, pinned_team="recv-team", instance_id=recv_cfg.instance_id),
     )
     assert claimed3["message"]["id"] == enq3.stem
     nack_fail_closed = coord_mcp.dispatch_tool(

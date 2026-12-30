@@ -553,9 +553,7 @@ def _dispatch_inner(
             try:
                 _coord_threads.register_thread_session(
                     cfg.bus_dir, team=sender, thread_key=tkey,
-                    conversation_id=_resolve_session_conversation_id(cfg, sender) or (
-                        sender_instance if cfg._instance_id_explicit else ""
-                    ),
+                    conversation_id=_resolve_session_conversation_id(cfg, sender) or _resolve_sender_instance(cfg, sender),
                     to_agent=from_agent, initial_msg_id=str(env["id"]),
                 )
             except (OSError, ValueError) as exc:
