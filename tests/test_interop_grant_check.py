@@ -452,13 +452,27 @@ def test_convert_refuses_a_widening_before_writing(tmp_path):
 
     src = tmp_path / "src" / ".github" / "agents"
     src.mkdir(parents=True)
-    # an empty declared grant: Claude's adapter falls back to Read, Grep, Glob, which is still wider than nothing
-    (src / "mute.agent.md").write_text("---\nname: Mute\ndescription: \"m\"\ntools: []\n---\n\n# Mute\n",
+    # a bare `tools:` scalar has no inline list, so Claude's adapter falls back to Read, Grep, Glob,
+    # which is wider than the empty canonical scope source_grant extracts
+    (src / "mute.agent.md").write_text("---\nname: Mute\ndescription: \"m\"\ntools:\n---\n\n# Mute\n",
                                        encoding="utf-8")
     target = tmp_path / "dst" / ".claude" / "agents"
     with pytest.raises(ValueError, match="mute: projecting onto claude would widen"):
         convert_team(src, target, "claude")
     assert not target.exists()
+
+
+def test_convert_preserves_explicit_empty_tools_on_claude(tmp_path):
+    from agentteams.convert import convert_team
+
+    src = tmp_path / "src" / ".github" / "agents"
+    src.mkdir(parents=True)
+    (src / "mute.agent.md").write_text("---\nname: Mute\ndescription: \"m\"\ntools: []\n---\n\n# Mute\n",
+                                       encoding="utf-8")
+    target = tmp_path / "dst" / ".claude" / "agents"
+    result = convert_team(src, target, "claude")
+    assert result.errors == []
+    assert "tools: []" in (target / "mute.md").read_text(encoding="utf-8")
 
 
 # --- a governed destination is never weakened ----------------------------------------------------
