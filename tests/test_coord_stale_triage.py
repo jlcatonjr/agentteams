@@ -211,6 +211,7 @@ def test_archive_antigravity_conversation_dry_run_missing_ls_and_post(
 
 
 def test_run_deterministic_triage_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda *_a, **_k: True)
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: fake_home))

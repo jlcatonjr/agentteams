@@ -136,7 +136,8 @@ def test_build_c4_wakeup_prompt_sanitizes_to_agent() -> None:
     assert "target agent" not in p_bad
 
 
-def test_poll_once_idle_wakeup_avoids_hol_blocking(tmp_path: Path) -> None:
+def test_poll_once_idle_wakeup_avoids_hol_blocking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda *_a, **_k: True)
     bus = tmp_path / "bus"
     root = tmp_path / "repo"
     root.mkdir()

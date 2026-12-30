@@ -19,6 +19,10 @@ _COORD_READINESS_KEY = "_coord_cli"
 def apply_cli_opts(manifest: dict[str, Any], args: Any, description: dict[str, Any]) -> None:
     """Attach transient CLI/brief coord provisioning options onto *manifest* (underscore-prefixed for drift)."""
     manifest["no_vscode_tasks"] = bool(getattr(args, "no_vscode_tasks", False))
+    if getattr(args, "overwrite", False):
+        manifest["_cli_overwrite"] = True
+    if getattr(args, "output", None):
+        manifest["_cli_output"] = str(Path(args.output).resolve())
     manifest[_COORD_READINESS_KEY] = {
         "no_coord": bool(getattr(args, "no_coord", False)),
         "update": bool(getattr(args, "update", False)),
