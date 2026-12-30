@@ -47,7 +47,8 @@ def test_c4_prompt_never_inlines_subject_or_body() -> None:
     )
 
 
-def test_idle_wakeup_grace_dedup_and_cooldown(tmp_path: Path) -> None:
+def test_idle_wakeup_grace_dedup_and_cooldown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda *_a, **_k: True)
     bus_dir = tmp_path / "bus"
     ws = tmp_path / "repo"
     ws.mkdir()
@@ -105,7 +106,8 @@ def test_idle_wakeup_grace_dedup_and_cooldown(tmp_path: Path) -> None:
     assert all(not u.endswith("/CreateConversation") for u, _ in calls)
 
 
-def test_idle_wakeup_skips_running_session(tmp_path: Path) -> None:
+def test_idle_wakeup_skips_running_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda *_a, **_k: True)
     bus_dir = tmp_path / "bus"
     ws = tmp_path / "repo"
     ws.mkdir()

@@ -199,6 +199,7 @@ def test_f2_e2e_coord_enqueue_to_daemon_once_operator_gated_handoff(
         json.dumps({"baseagent": {"project_id": "proj-baseagent-1", "workspace_root": str(ba_ws)}}),
         encoding="utf-8",
     )
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda *_a, **_k: True)
     _coord_runtime.publish_agy_runtime(bus_dir, ls_address="127.0.0.1:42100", csrf_token="tok-e2e", source="test")
 
     # 1. Enqueue via CLI with --encryption-mode optional (F1 auto-signs with ML-DSA-87).

@@ -819,6 +819,13 @@ def _emit_host_mcp_artifacts_if_enabled(manifest: dict, project_root: Path) -> N
     from agentteams.cli.coord_provision import auto_provision_coord
 
     auto_provision_coord(manifest, project_root)
+    if manifest.get("x_discourse"):
+        from agentteams import _x_discourse
+
+        out_hint = Path(manifest["_cli_output"]) if manifest.get("_cli_output") else None
+        _x_discourse.emit_project_artifacts(
+            manifest, project_root, output_dir=out_hint, dry_run=False, overwrite=bool(manifest.get("_cli_overwrite"))
+        )
 
 
 def _emit_grok_config_if_enabled(manifest: dict, project_root: Path) -> None:
