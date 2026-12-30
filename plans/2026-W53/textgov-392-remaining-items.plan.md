@@ -3,8 +3,8 @@ type: plan
 date: 2026-12-29
 week: 2026-W53
 topic: Prioritized remediation and split plan for remaining 10.5/17 items of issue #392
-state: open
-outcome:
+state: closed
+outcome: "Implemented Wave 1 (Items 17, 2–5) and Wave 2 (Items 8, 11b, 10, 6) on feat/textgov-392-waves1-2; split Item 16 (--prune retired archetypes) to #897 and dropped Item 7 (role_overrides) per operator ruling (2026-12-30)."
 supersedes:
 ---
 

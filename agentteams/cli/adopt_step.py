@@ -167,6 +167,11 @@ def finish_dry_run(result: emit.EmitResult, manifest: dict, args: Any, *, merge_
     from agentteams.cli.json_mode import json_stdout
 
     attach_dry_run_plan(merge_plan, result, routing_loss=routing_loss() if callable(routing_loss) else routing_loss)
+    if result.dry_run_report is not None:
+        if manifest.get("archetype_selection_reasons"):
+            result.dry_run_report.archetype_selection_reasons = dict(manifest["archetype_selection_reasons"])
+        if manifest.get("selection_warnings"):
+            result.dry_run_report.selection_warnings = list(manifest["selection_warnings"])
     emit.print_dry_run_report(result, manifest, fmt="json" if args.json else "text",
                               stream=json_stdout() if args.json else None)
     if manifest.get("x_discourse"):

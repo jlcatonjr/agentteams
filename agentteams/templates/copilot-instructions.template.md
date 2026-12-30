@@ -262,7 +262,7 @@ Where this differs from the project's real layout, the **Project Layout** sectio
 {DOMAIN_AGENT_LIST}
 
 ### Workstream Experts
-{WORKSTREAM_EXPERT_LIST}
+{WORKSTREAM_EXPERT_LIST}{ADOPTED_AGENT_ROSTER_SECTION}
 <!-- AGENTTEAMS:END agent_team -->
 
 ---
