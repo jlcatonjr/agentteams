@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Enforced `_coord_threads` active-thread affinity on unfiltered `coord_claim`, added `exclude_ack_replies`/`exclude_directives`/`steal_unowned` and `--exclude-directives` server enforcement, defaulted `coord wait --bus-dir` to `~/.agentteams/bus` when `--team` is set, and added single-waiter `0600` `O_NOFOLLOW` lock.
 - **G6a & G7 — Portable CLI hooks, build provenance, `coord` doctor check & CI sync (`agentteams/_build_meta.py`, `agentteams/_doctor_coord.py`, `agentteams/cli/enable_coord.py`, `agentteams/cli/app.py`, `agentteams/source_provenance.py`, `agentteams/local_ci.py`, `docs_src/explorer-features.json`):**
   - Added `agentteams coord` subcommand dispatch, portable `agentteams coord hook-check` hook commands, `--allow-peer-pointers` default-on on `--enable-coord`, `Edit(...)`/`Read(...)` deny rules, wheel/sdist build metadata injection (`_build_meta`), doctor coord & toolchain lock drift diagnostics, and automatic `explorer_sync --check` in `local_ci`.
+- **G6b — YAML block-list capability parsing & Antigravity bridge guidance (`agentteams/front_matter_merge.py`, `agentteams/frameworks/antigravity.py`):**
+  - Added strict YAML block-list (`- item`) parsing to `_parse_capability_list` and fail-closed unparseable capability reporting in `_merge_front_matter` so Antigravity/Goose/Codex `tools:` blocks are checked accurately during `--update --merge`.
+  - Qualified Antigravity `bridge_rule` `ask_question` guidance to reflect fresh generation vs `--reconcile-front-matter --reconcile-apply` adoption.
 
 ## [1.7.13] - 2026-12-29
 
