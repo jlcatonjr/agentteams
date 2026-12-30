@@ -192,6 +192,8 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/collab_watch/review_gate.py",
     "agentteams/collab_watch/selftest.py",
     "agentteams/collab_watch/keystore.py",
+    "agentteams/keystore.py",
+    "agentteams/cli/keystore_commands.py",
     "agentteams/collab_watch/review_child.py",
     "agentteams/collab_watch/providers.py",
     "agentteams/collab_watch/review_install.py",

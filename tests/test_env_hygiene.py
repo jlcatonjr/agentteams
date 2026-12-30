@@ -118,6 +118,42 @@ def test_dockerfile_copying_named_files_only_is_fine(tmp_path):
     assert eh.audit_repo(repo) == []
 
 
+def test_audit_shell_rc_files_advisory_only_and_redacted(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    secret_val = "xai-super-secret-value-12345"
+    (home / ".zshrc").write_text(
+        f"# export OPENAI_API_KEY=commented\n"
+        f"export XAI_API_KEY=\"{secret_val}\"\n"
+        f"export ANTHROPIC_API_KEY=$FROM_OTHER_VAR\n",
+        encoding="utf-8",
+    )
+    (home / ".bashrc").write_text("export OPENROUTER_API_KEY=or-live-999\n", encoding="utf-8")
+
+    findings = eh.audit_shell_rc_files(home=home)
+    assert len(findings) == 2
+    assert all(f.category == "plaintext-shell-api-key" for f in findings)
+    assert all(f.severity == "low" for f in findings)
+    assert verdict_for_findings(findings) != HALT
+    # Secret values must never appear in messages or snippets.
+    for f in findings:
+        assert secret_val not in f.message
+        assert secret_val not in f.snippet
+        assert "or-live-999" not in f.message
+        assert "or-live-999" not in f.snippet
+    assert "agentteams --key store xai" in findings[0].message
+    assert "agentteams --key store openrouter" in findings[1].message
+
+
+def test_audit_shell_rc_files_skips_symlinks(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    real = tmp_path / "real_rc"
+    real.write_text("export OPENAI_API_KEY=sk-symlink-secret\n", encoding="utf-8")
+    (home / ".zshrc").symlink_to(real)
+    assert eh.audit_shell_rc_files(home=home) == []
+
+
 def test_fix_is_dry_run_and_append_only(tmp_path, capsys):
     repo = _repo(tmp_path, {".gitignore": "node_modules/\n.env\n", "Dockerfile": "COPY . .\n",
                             ".dockerignore": ".git\n"})

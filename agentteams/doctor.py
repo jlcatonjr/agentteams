@@ -712,11 +712,22 @@ def _surface_version_drift(root: Path) -> tuple[list[str], int]:
     return surface_version_drift_lines(root)
 
 
-def run_doctor(project: str | None) -> int:
+def _shell_rc_advisories() -> tuple[list[str], int]:
+    from agentteams.env_hygiene import audit_shell_rc_files
+
+    findings = audit_shell_rc_files()
+    if not findings:
+        return ["  ✓  no plaintext API key exports found in ~/.zshrc or ~/.bashrc"], 0
+    lines = [f"  ⚠  ADVISORY {f.file}:{f.line}: {f.message}" for f in findings]
+    return lines, 0
+
+
+def run_doctor(project: str | None, *, check_shell_rc: bool = False) -> int:
     """``--doctor``: print the cross-surface report for the project at *project* (else the working directory).
 
     Args:
         project: The ``--project`` value.
+        check_shell_rc: Opt-in advisory scan of ``~/.zshrc`` and ``~/.bashrc`` for plaintext API keys.
 
     Returns:
         1 when any FAIL is reported, else 0.
@@ -728,7 +739,7 @@ def run_doctor(project: str | None) -> int:
     brief = _brief(root)
     fails = 0
     print(f"agentteams doctor — {root}")
-    sections = (("Rules projection", lambda: _rules(root, brief)), ("Memory index", lambda: (_indexes(root, brief), 0)),
+    sections = [("Rules projection", lambda: _rules(root, brief)), ("Memory index", lambda: (_indexes(root, brief), 0)),
                 ("Copilot body limit", lambda: _body_limit(root)), ("Agent stubs", lambda: _agent_stubs(root)),
                 ("Agents", lambda: (_agents(root), 0)),
                 ("Shared AGENTS.md", lambda: (_shared_agents_md(root) + _orphan_fences(root), 0)),
@@ -744,7 +755,9 @@ def run_doctor(project: str | None) -> int:
                 ("Control-plane protection", lambda: (_control_plane_field(root, brief), 0)),
                 ("Hardening regressions", lambda: _hardening_regressions(root, brief)),
                 ("Android Studio", lambda: _android_studio(root)),
-                ("IDE overlays", lambda: _ide_overlays(root)))
+                ("IDE overlays", lambda: _ide_overlays(root))]
+    if check_shell_rc:
+        sections.append(("Shell RC plaintext API keys (advisory)", _shell_rc_advisories))
     for title, section in sections:
         try:
             lines, failed = section()

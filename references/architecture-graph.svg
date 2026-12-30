@@ -1,64 +1,64 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 354" width="2000" height="354" font-family="monospace">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 374" width="2000" height="374" font-family="monospace">
   <title>agentteams — Architecture</title>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <polygon points="0,0 10,5 0,10" fill="#8a8a8a"/>
     </marker>
   </defs>
-  <path d="M456,191 C492,191 492,153 528,153 L760,153 C796,153 796,135 832,135" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-  <path d="M456,191 C492,191 492,247 528,247 L564,247" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-  <path d="M456,191 C492,191 492,21 528,21 L760,21 C796,21 796,69 832,69 L968,69 C1004,69 1004,41 1040,41 L1208,41 C1244,41 1244,131 1280,131" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-  <path d="M456,191 C492,191 492,115 528,115 L544,115" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-  <path d="M456,191 C492,191 492,323 528,323" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-  <path d="M456,191 C492,191 492,49 528,49 L760,49 C796,49 796,97 832,97 L968,97 C1004,97 1004,79 1040,79" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-  <path d="M456,191 C492,191 492,181 528,181 L760,181 C796,181 796,173 832,173 L968,173 C1004,173 1004,117 1040,117 L1208,117 C1244,117 1244,83 1280,83 L1288,83" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-  <path d="M456,191 C492,191 492,209 528,209 L760,209 C796,209 796,201 832,201 L968,201 L1040,201 L1208,201 C1244,201 1244,169 1280,169 L1472,169 C1508,169 1508,139 1544,139 L1736,139 C1772,139 1772,177 1808,177" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-  <path d="M456,191 C492,191 492,285 528,285 L760,285 C796,285 796,257 832,257 L968,257 C1004,257 1004,285 1040,285 L1208,285 C1244,285 1244,253 1280,253 L1472,253 C1508,253 1508,205 1544,205" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-  <path d="M968,135 C1004,135 1004,145 1040,145 L1208,145 C1244,145 1244,131 1280,131" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-  <path d="M968,135 C1004,135 1004,79 1040,79" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <path d="M968,135 C1004,135 1004,173 1040,173 L1208,173 C1244,173 1244,197 1280,197 L1472,197 C1508,197 1508,167 1544,167 L1736,167 C1772,167 1772,177 1808,177" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-  <path d="M968,135 C1004,135 1004,229 1040,229 L1208,229 C1244,229 1244,225 1280,225 L1472,225 C1508,225 1508,205 1544,205" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <path d="M252,57 L280,57 C316,57 316,191 352,191" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <path d="M252,57 L280,57 C316,57 316,153 352,153 L456,153 C492,153 492,77 528,77 L760,77 C796,77 796,135 832,135" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <path d="M244,105 L280,105 C316,105 316,191 352,191" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <path d="M724,247 L760,247 C796,247 796,229 832,229 L968,229 C1004,229 1004,257 1040,257 L1208,257 C1244,257 1244,131 1280,131" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <path d="M1472,131 C1508,131 1508,205 1544,205" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-  <path d="M744,115 L760,115 C796,115 796,135 832,135" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <path d="M760,323 C796,323 796,285 832,285 L968,285 C1004,285 1004,313 1040,313 L1208,313 C1244,313 1244,281 1280,281 L1472,281 C1508,281 1508,243 1544,243 L1736,243 C1772,243 1772,177 1808,177" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <path d="M1208,79 C1244,79 1244,131 1280,131" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <path d="M1208,79 C1244,79 1244,83 1280,83 L1288,83" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <path d="M1808,177 C1772,177 1772,111 1736,111 L1544,111 C1508,111 1508,131 1472,131" fill="none" stroke="#8a8a8a" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
-  <path d="M1736,205 C1772,205 1772,177 1808,177" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <rect x="352" y="176" width="104" height="30" rx="6" fill="#e8eefb" stroke="#1b3fa0" stroke-width="1.5"/>
-  <text x="404" y="196" font-size="13" text-anchor="middle" fill="#000000">agentteams</text>
-  <rect x="832" y="120" width="136" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
-  <text x="900" y="140" font-size="13" text-anchor="middle" fill="#000000">agentteams.cli</text>
-  <rect x="44" y="42" width="208" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
-  <text x="148" y="62" font-size="13" text-anchor="middle" fill="#000000">agentteams.collab_watch</text>
-  <rect x="52" y="90" width="192" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
-  <text x="148" y="110" font-size="13" text-anchor="middle" fill="#000000">agentteams.comm_graph</text>
-  <rect x="76" y="138" width="144" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
-  <text x="148" y="158" font-size="13" text-anchor="middle" fill="#000000">agentteams.data</text>
-  <rect x="16" y="186" width="264" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
-  <text x="148" y="206" font-size="13" text-anchor="middle" fill="#000000">agentteams.data.vulnscan_tools</text>
-  <rect x="28" y="234" width="240" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
-  <text x="148" y="254" font-size="13" text-anchor="middle" fill="#000000">agentteams.data.wasm_probes</text>
-  <rect x="564" y="232" width="160" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
-  <text x="644" y="252" font-size="13" text-anchor="middle" fill="#000000">agentteams.enrich</text>
-  <rect x="40" y="282" width="216" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
-  <text x="148" y="302" font-size="13" text-anchor="middle" fill="#000000">agentteams.eval_adapters</text>
-  <rect x="1280" y="116" width="192" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
-  <text x="1376" y="136" font-size="13" text-anchor="middle" fill="#000000">agentteams.frameworks</text>
-  <rect x="544" y="100" width="200" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
-  <text x="644" y="120" font-size="13" text-anchor="middle" fill="#000000">agentteams.mcp_servers</text>
-  <rect x="528" y="308" width="232" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
-  <text x="644" y="328" font-size="13" text-anchor="middle" fill="#000000">agentteams.model_providers</text>
-  <rect x="1040" y="64" width="168" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
-  <text x="1124" y="84" font-size="13" text-anchor="middle" fill="#000000">agentteams.redteam</text>
-  <rect x="1288" y="68" width="176" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
-  <text x="1376" y="88" font-size="13" text-anchor="middle" fill="#000000">agentteams.research</text>
-  <rect x="1808" y="162" width="176" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
-  <text x="1896" y="182" font-size="13" text-anchor="middle" fill="#000000">agentteams.vulnscan</text>
-  <rect x="1544" y="190" width="192" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
-  <text x="1640" y="210" font-size="13" text-anchor="middle" fill="#000000">agentteams.wasm_agent</text>
+  <path d="M456,187 C492,187 492,173 528,173 L760,173 C796,173 796,145 832,145" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <path d="M456,187 C492,187 492,87 528,87 L540,87" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <path d="M456,187 C492,187 492,267 528,267 L564,267" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <path d="M456,187 C492,187 492,21 528,21 L760,21 C796,21 796,79 832,79 L968,79 C1004,79 1004,51 1040,51 L1208,51 C1244,51 1244,141 1280,141" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <path d="M456,187 C492,187 492,135 528,135 L544,135" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <path d="M456,187 C492,187 492,343 528,343" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <path d="M456,187 C492,187 492,49 528,49 L760,49 C796,49 796,107 832,107 L968,107 C1004,107 1004,89 1040,89" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <path d="M456,187 C492,187 492,201 528,201 L760,201 C796,201 796,183 832,183 L968,183 C1004,183 1004,127 1040,127 L1208,127 C1244,127 1244,93 1280,93 L1288,93" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <path d="M456,187 C492,187 492,229 528,229 L760,229 C796,229 796,211 832,211 L968,211 L1040,211 L1208,211 C1244,211 1244,179 1280,179 L1472,179 C1508,179 1508,149 1544,149 L1736,149 C1772,149 1772,187 1808,187" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <path d="M456,187 C492,187 492,305 528,305 L760,305 C796,305 796,267 832,267 L968,267 C1004,267 1004,295 1040,295 L1208,295 C1244,295 1244,263 1280,263 L1472,263 C1508,263 1508,215 1544,215" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <path d="M968,145 C1004,145 1004,155 1040,155 L1208,155 C1244,155 1244,141 1280,141" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <path d="M968,145 C1004,145 1004,89 1040,89" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M968,145 C1004,145 1004,183 1040,183 L1208,183 C1244,183 1244,207 1280,207 L1472,207 C1508,207 1508,177 1544,177 L1736,177 C1772,177 1772,187 1808,187" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <path d="M968,145 C1004,145 1004,239 1040,239 L1208,239 C1244,239 1244,235 1280,235 L1472,235 C1508,235 1508,215 1544,215" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M748,87 L760,87 C796,87 796,145 832,145" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M244,91 L280,91 C316,91 316,187 352,187" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M724,267 L760,267 C796,267 796,239 832,239 L968,239 C1004,239 1004,267 1040,267 L1208,267 C1244,267 1244,141 1280,141" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M1472,141 C1508,141 1508,215 1544,215" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <path d="M744,135 L760,135 C796,135 796,145 832,145" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M760,343 C796,343 796,295 832,295 L968,295 C1004,295 1004,323 1040,323 L1208,323 C1244,323 1244,291 1280,291 L1472,291 C1508,291 1508,253 1544,253 L1736,253 C1772,253 1772,187 1808,187" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M1208,89 C1244,89 1244,141 1280,141" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M1208,89 C1244,89 1244,93 1280,93 L1288,93" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M1808,187 C1772,187 1772,121 1736,121 L1544,121 C1508,121 1508,141 1472,141" fill="none" stroke="#8a8a8a" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+  <path d="M1736,215 C1772,215 1772,187 1808,187" fill="none" stroke="#8a8a8a" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="352" y="172" width="104" height="30" rx="6" fill="#e8eefb" stroke="#1b3fa0" stroke-width="1.5"/>
+  <text x="404" y="192" font-size="13" text-anchor="middle" fill="#000000">agentteams</text>
+  <rect x="832" y="130" width="136" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
+  <text x="900" y="150" font-size="13" text-anchor="middle" fill="#000000">agentteams.cli</text>
+  <rect x="540" y="72" width="208" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
+  <text x="644" y="92" font-size="13" text-anchor="middle" fill="#000000">agentteams.collab_watch</text>
+  <rect x="52" y="76" width="192" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
+  <text x="148" y="96" font-size="13" text-anchor="middle" fill="#000000">agentteams.comm_graph</text>
+  <rect x="76" y="124" width="144" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
+  <text x="148" y="144" font-size="13" text-anchor="middle" fill="#000000">agentteams.data</text>
+  <rect x="16" y="172" width="264" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
+  <text x="148" y="192" font-size="13" text-anchor="middle" fill="#000000">agentteams.data.vulnscan_tools</text>
+  <rect x="28" y="220" width="240" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
+  <text x="148" y="240" font-size="13" text-anchor="middle" fill="#000000">agentteams.data.wasm_probes</text>
+  <rect x="564" y="252" width="160" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
+  <text x="644" y="272" font-size="13" text-anchor="middle" fill="#000000">agentteams.enrich</text>
+  <rect x="40" y="268" width="216" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
+  <text x="148" y="288" font-size="13" text-anchor="middle" fill="#000000">agentteams.eval_adapters</text>
+  <rect x="1280" y="126" width="192" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
+  <text x="1376" y="146" font-size="13" text-anchor="middle" fill="#000000">agentteams.frameworks</text>
+  <rect x="544" y="120" width="200" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
+  <text x="644" y="140" font-size="13" text-anchor="middle" fill="#000000">agentteams.mcp_servers</text>
+  <rect x="528" y="328" width="232" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
+  <text x="644" y="348" font-size="13" text-anchor="middle" fill="#000000">agentteams.model_providers</text>
+  <rect x="1040" y="74" width="168" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
+  <text x="1124" y="94" font-size="13" text-anchor="middle" fill="#000000">agentteams.redteam</text>
+  <rect x="1288" y="78" width="176" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
+  <text x="1376" y="98" font-size="13" text-anchor="middle" fill="#000000">agentteams.research</text>
+  <rect x="1808" y="172" width="176" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
+  <text x="1896" y="192" font-size="13" text-anchor="middle" fill="#000000">agentteams.vulnscan</text>
+  <rect x="1544" y="200" width="192" height="30" rx="6" fill="#eef6ee" stroke="#3f8f4f" stroke-width="1.5"/>
+  <text x="1640" y="220" font-size="13" text-anchor="middle" fill="#000000">agentteams.wasm_agent</text>
 </svg>

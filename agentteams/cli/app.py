@@ -788,7 +788,10 @@ def _main_dispatch(
 
     if getattr(args, "doctor", False):
         from agentteams.doctor import run_doctor
-        return run_doctor(getattr(args, "project", None))
+        return run_doctor(
+            getattr(args, "project", None),
+            check_shell_rc=bool(getattr(args, "check_shell_rc", False)),
+        )
     if getattr(args, "prune_orphan_fences", None):
         from agentteams.orphan_fences import run_prune_orphan_fences
         return run_prune_orphan_fences(getattr(args, "project", None), list(args.prune_orphan_fences),
