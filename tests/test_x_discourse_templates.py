@@ -229,3 +229,252 @@ def test_zero_private_repo_leakage_across_all_x_discourse_artifacts() -> None:
         text = path.read_text(encoding="utf-8")
         for token in _FORBIDDEN_PRIVATE_TOKENS:
             assert token.lower() not in text.lower(), f"Leaked private token {token!r} in {path}"
+
+
+def test_x_discourse_feature_catalog_and_schema_default_off(capsys: pytest.CaptureFixture[str]) -> None:
+    from agentteams import brief_schema, feature_catalog
+    from agentteams.cli import app
+
+    entry = feature_catalog.entries_by_key()["x_discourse"]
+    assert entry.default is False
+    assert entry.recommended is False
+    assert entry.quick_setup_default is False
+    assert entry.impact == "security"
+
+    rc = app.main(["--list-features", "--json"])
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    matches = [f for f in payload["features"] if f["key"] == "x_discourse"]
+    assert len(matches) == 1
+    assert matches[0]["default"] is False
+    assert matches[0]["quick_setup_default"] is False
+
+    base = {"project_name": "DemoProj", "project_goal": "Test schema validation for x_discourse toggle."}
+    assert brief_schema.schema_errors({**base, "x_discourse": False}) == []
+    assert brief_schema.schema_errors({**base, "x_discourse": True}) == []
+    assert brief_schema.schema_errors({**base, "x_discourse": {"enabled": True}}) == []
+    assert brief_schema.schema_errors({**base, "x_discourse": {"enabled": False}}) == []
+    assert brief_schema.schema_errors({**base, "x_discourse": "invalid"}) != []
+    assert brief_schema.schema_errors({**base, "x_discourse": {"enabled": True, "unknown": 1}}) != []
+
+
+def test_x_discourse_default_off_emits_zero_files(tmp_path: Path) -> None:
+    from agentteams import analyze
+    from agentteams.cli import app
+
+    base = {
+        "project_name": "NeutralRepo",
+        "project_goal": "Build a standard Python CLI without X-discourse scaffolding.",
+        "primary_output_dir": "src/",
+        "privilege_profile": "cooperative",
+    }
+    m_omitted = analyze.build_manifest(dict(base), framework="claude")
+    m_false = analyze.build_manifest({**base, "x_discourse": False}, framework="claude")
+    m_obj_false = analyze.build_manifest({**base, "x_discourse": {"enabled": False}}, framework="claude")
+    assert "x_discourse" not in m_omitted
+    assert json.dumps(m_omitted, sort_keys=True) == json.dumps(m_false, sort_keys=True)
+    assert json.dumps(m_omitted, sort_keys=True) == json.dumps(m_obj_false, sort_keys=True)
+
+    repo = tmp_path / "neutral"
+    repo.mkdir()
+    brief = repo / "brief.json"
+    brief.write_text(json.dumps(base), encoding="utf-8")
+
+    rc = app.main([
+        "--description", str(brief),
+        "--project", str(repo),
+        "--framework", "claude",
+        "--no-coord",
+        "--yes",
+    ])
+    assert rc == 0
+    assert not (repo / "scripts" / "grok_x_worker.py").exists()
+    assert not (repo / "bus" / "wave1-request.json").exists()
+    assert not (repo / "requirements-xsearch.txt").exists()
+    assert not (repo / ".claude" / "agents" / "references" / "x-discourse-extraction.reference.md").exists()
+    assert not (repo / ".claude" / "skills" / "x-discourse-sweep" / "SKILL.md").exists()
+
+
+def test_x_discourse_opt_in_via_brief_emits_all_five_artifacts_and_passes_scan(tmp_path: Path) -> None:
+    import hashlib
+    from agentteams import scan
+    from agentteams.cli import app
+
+    repo = tmp_path / "discourse-brief"
+    repo.mkdir()
+    brief = repo / "brief.json"
+    brief.write_text(
+        json.dumps({
+            "project_name": "DiscourseBriefProj",
+            "project_goal": "Run opt-in Layer-1 X-discourse discovery and literature synthesis.",
+            "primary_output_dir": "deliverables/",
+            "privilege_profile": "cooperative",
+            "x_discourse": True,
+        }),
+        encoding="utf-8",
+    )
+
+    rc = app.main([
+        "--description", str(brief),
+        "--project", str(repo),
+        "--framework", "claude",
+        "--no-coord",
+        "--yes",
+    ])
+    assert rc == 0
+
+    ref_file = repo / ".claude" / "agents" / "references" / "x-discourse-extraction.reference.md"
+    skill_file = repo / ".claude" / "skills" / "x-discourse-sweep" / "SKILL.md"
+    worker_file = repo / "scripts" / "grok_x_worker.py"
+    wave_file = repo / "bus" / "wave1-request.json"
+    reqs_file = repo / "requirements-xsearch.txt"
+
+    for p in (ref_file, skill_file, worker_file, wave_file, reqs_file):
+        assert p.is_file(), f"Missing opt-in artifact: {p}"
+
+    # Zero ResearchTeam workspace discovery files at repo root
+    assert not (repo / "bus" / "xsearch.config.json").exists()
+    assert not (repo / "bus" / "budget_ledger.json").exists()
+    assert not (repo / "bus" / "x-discourse-provenance.json").exists()
+
+    # Exact verbatim SHA-256 match against packaged worker
+    expected_sha = hashlib.sha256(WORKER_PATH.read_bytes()).hexdigest()
+    actual_sha = hashlib.sha256(worker_file.read_bytes()).hexdigest()
+    assert actual_sha == expected_sha
+
+    ref_text = ref_file.read_text(encoding="utf-8")
+    assert "DiscourseBriefProj" in ref_text
+    assert "deliverables/" in ref_text
+    assert "{PROJECT_NAME}" not in ref_text
+    assert "{PRIMARY_OUTPUT_DIR}" not in ref_text
+
+    skill_text = skill_file.read_text(encoding="utf-8")
+    assert "name: x-discourse-sweep" in skill_text
+    assert "DiscourseBriefProj" in skill_text
+    assert "deliverables/" in skill_text
+    assert "{PROJECT_NAME}" not in skill_text
+
+    wave_data = json.loads(wave_file.read_text(encoding="utf-8"))
+    assert wave_data["operator_wave_signoff"] is False
+    assert "httpx==" in reqs_file.read_text(encoding="utf-8")
+
+    scan_report = scan.scan_directory(repo / ".claude" / "agents")
+    assert scan_report.high_count == 0, f"Unexpected high-severity scan findings: {scan_report.findings}"
+
+
+def test_x_discourse_cli_flag_dry_run_and_codex_skill_path(tmp_path: Path) -> None:
+    from agentteams.cli import app
+
+    repo = tmp_path / "discourse-cli"
+    repo.mkdir()
+    brief = repo / "brief.json"
+    brief.write_text(
+        json.dumps({
+            "project_name": "DiscourseCliProj",
+            "project_goal": "Verify --x-discourse CLI opt-in and --dry-run behavior.",
+            "primary_output_dir": "out/",
+            "privilege_profile": "cooperative",
+        }),
+        encoding="utf-8",
+    )
+
+    rc_dry = app.main([
+        "--description", str(brief),
+        "--project", str(repo),
+        "--framework", "codex",
+        "--x-discourse",
+        "--dry-run",
+        "--no-coord",
+        "--yes",
+    ])
+    assert rc_dry == 0
+    assert not (repo / "scripts" / "grok_x_worker.py").exists()
+    assert not (repo / "bus" / "wave1-request.json").exists()
+
+    rc_live = app.main([
+        "--description", str(brief),
+        "--project", str(repo),
+        "--framework", "codex",
+        "--x-discourse",
+        "--no-coord",
+        "--yes",
+    ])
+    assert rc_live == 0
+    assert (repo / ".codex" / "agents" / "references" / "x-discourse-extraction.reference.md").is_file()
+    assert (repo / ".agents" / "skills" / "x-discourse-sweep" / "SKILL.md").is_file()
+    assert (repo / "scripts" / "grok_x_worker.py").is_file()
+    assert (repo / "bus" / "wave1-request.json").is_file()
+    assert (repo / "requirements-xsearch.txt").is_file()
+
+
+def test_x_discourse_merge_safety_preserves_customizations_and_refuses_symlinks(tmp_path: Path) -> None:
+    import hashlib
+    from agentteams import _x_discourse
+    from agentteams.cli import app
+
+    repo = tmp_path / "discourse-merge"
+    repo.mkdir()
+    brief = repo / "brief.json"
+    brief.write_text(
+        json.dumps({
+            "project_name": "MergeProj",
+            "project_goal": "Verify idempotent --update --merge preservation for x_discourse.",
+            "primary_output_dir": "src/",
+            "privilege_profile": "cooperative",
+            "x_discourse": {"enabled": True},
+        }),
+        encoding="utf-8",
+    )
+
+    assert app.main([
+        "--description", str(brief),
+        "--project", str(repo),
+        "--framework", "claude",
+        "--no-coord",
+        "--yes",
+    ]) == 0
+
+    # Customize user-owned files and project notes
+    custom_wave = '{"wave_id": "wave1", "operator_wave_signoff": false, "custom": true}\n'
+    wave_file = repo / "bus" / "wave1-request.json"
+    wave_file.write_text(custom_wave, encoding="utf-8")
+
+    reqs_file = repo / "requirements-xsearch.txt"
+    custom_reqs = reqs_file.read_text(encoding="utf-8") + "# custom-hash-pin\n"
+    reqs_file.write_text(custom_reqs, encoding="utf-8")
+
+    ledger_file = repo / "bus" / "budget_ledger.json"
+    custom_ledger = '{"spent_usd": 3.5}\n'
+    ledger_file.write_text(custom_ledger, encoding="utf-8")
+
+    ref_file = repo / ".claude" / "agents" / "references" / "x-discourse-extraction.reference.md"
+    ref_file.write_text(ref_file.read_text(encoding="utf-8") + "\nCustom team note preserved.\n", encoding="utf-8")
+
+    # Tamper worker script to confirm --update --merge repairs it back to verified SHA-256
+    worker_file = repo / "scripts" / "grok_x_worker.py"
+    worker_file.write_text("# drifted\n", encoding="utf-8")
+
+    assert app.main([
+        "--description", str(brief),
+        "--project", str(repo),
+        "--framework", "claude",
+        "--update",
+        "--merge",
+        "--no-coord",
+        "--yes",
+    ]) == 0
+
+    assert wave_file.read_text(encoding="utf-8") == custom_wave
+    assert reqs_file.read_text(encoding="utf-8") == custom_reqs
+    assert ledger_file.read_text(encoding="utf-8") == custom_ledger
+    assert "Custom team note preserved." in ref_file.read_text(encoding="utf-8")
+    assert hashlib.sha256(worker_file.read_bytes()).hexdigest() == _x_discourse.WORKER_SHA256
+
+    # Symlink refusal check
+    outside = tmp_path / "outside.py"
+    outside.write_text("pwned", encoding="utf-8")
+    worker_file.unlink()
+    worker_file.symlink_to(outside)
+    with pytest.raises(ValueError, match="symlink"):
+        _x_discourse.emit_project_artifacts({"x_discourse": True, "project_name": "MergeProj"}, repo)
+    assert outside.read_text(encoding="utf-8") == "pwned"
