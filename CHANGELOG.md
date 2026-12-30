@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added & Fixed (vulnscan Ubuntu 26.04 Codename & SSH-255 Host Retries — #585)
+
+- **Ubuntu 26.04 codename (`agentteams/vulnscan/runtimes.py`, `#585` A3):** Added `"resolute": "26.04"` to `OS_CODENAMES["ubuntu"]` so OS and container release checks resolve Ubuntu 26.04 by codename.
+- **Reachability-gated SSH-255 host audit retries (`agentteams/vulnscan/infra_retry.py`, `agentteams/vulnscan/daily.py`, `agentteams/vulnscan/__main__.py`, `#585` A4):** Recorded SSH exit 255 hosts in `summary.json` (`retryable_hosts`), added `daily --retry-hosts` with `ssh -G` + TCP reachability gating (preserving retry budget when off-network), bounded per-host daily retry counts (`host-retry.json`), summary archive/merge, and end-of-day unaudited host listings.
+
 ### Added (Bus Lifecycle Governance, Pointer Hardening, Provenance & Doctor Health)
 
 - **G1 — Non-lossy `is_ack_reply` lifecycle (`agentteams/_coord_lifecycle.py`, `agentteams/_coord_notify.py`, `agentteams/_coord_dispatch.py`, `agentteams/coord.py`, `agentteams/coord_daemon.py`, `agentteams/mcp_servers/coord.py`):**
