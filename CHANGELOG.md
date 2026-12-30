@@ -14,13 +14,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Opt-in shell-rc plaintext-key advisory (`agentteams/env_hygiene.py`, `agentteams/doctor.py`, `agentteams/cli/parser.py`):**
   - Added `audit_shell_rc_files()` and opt-in `--check-shell-rc` scanning `~/.zshrc` and `~/.bashrc` (`O_NOFOLLOW`, zero secret value logging, `"low"` severity advisory only; existing `.env` HALT rules unchanged).
 
-### Added (Phase 2 Opt-In Layer-1 X-Discourse Feature Switch)
-
-- **Opt-in Layer-1 X-discourse scaffolding (`agentteams/_x_discourse.py`, `agentteams/output_plan.py`, `agentteams/analyze.py`, `agentteams/cli/parser.py`, `agentteams/feature_catalog.py`):**
-  - Added `--x-discourse` CLI flag and `brief.json` `x_discourse` opt-in switch (default `false` so unrelated repositories never receive X-discourse files unless opted in).
-  - Safely emits `references/x-discourse-extraction.reference.md`, the `x-discourse-sweep` skill, static integrity-pinned `scripts/grok_x_worker.py`, `bus/wave1-request.json`, and `requirements-xsearch.txt` without overwriting existing user-edited wave requests or config.
-  - Updated `project-description.schema.json`, `agentteams.1`, `docs_src/cli-reference.md`, `docs_src/api-reference/output-plan.md`, `docs_src/landing/api-cli-index.json`, and expanded `tests/test_x_discourse_templates.py`.
-
 ### Fixed & Added (Open Issues Triage — #698, #697, #563)
 
 - **Pre-commit interpreter resolution (`agentteams/_hook_python.py`, `#698`):** When `checkout` / `agentteams.hookImportPath` is empty, the non-locked candidate loop now checks `import sys, agentteams` on Python 3.11+ so candidates lacking `agentteams` are skipped, and `_at_why` reports that `agentteams` could not be imported while omitting `"the recorded interpreter"` when none was recorded.
@@ -32,7 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Claude (`agentteams/frameworks/claude.py`):** `_map_allowed_tools` now keeps an explicit empty `tools: []` list as `tools: []` without warning (and `ClaudeAdapter.render_agent_file` avoids emitting `[]` when appending MCP/WASM grants), keeps the `Read, Grep, Glob` fallback only when front matter or an inline `tools: [...]` list is missing, and fails closed (`ValueError`) when a non-empty list maps to no Claude tool.
 - **Grok, Antigravity, and Codex (`agentteams/frameworks/grok.py`, `agentteams/capability_map.py`, `agentteams/frameworks/antigravity.py`, `agentteams/frameworks/codex.py`):** `GrokAdapter` refuses explicit `tools: []` fail-closed rather than widening via Claude's fallback; `AntigravityAdapter` and `canonical_tools_for_copilot_vscode` / `canonical_to_antigravity_tools` / `canonical_tools_for_antigravity` / `antigravity_declared_tools` emit and round-trip `tools: []` (with `commandExecutionPolicy: off`) instead of widening to `read_file`; and `CodexAdapter` emits `Declared tools: none.` with `sandbox_mode = "read-only"` and `raw: {"codex": "[]"}` rather than treating `tools: []` as undeclared.
 
-### Added (Bus Lifecycle Governance, Pointer Hardening, Provenance & Doctor Health)
+## [1.7.15] - 2026-12-29
+
+### Added (Bus Lifecycle Governance, Pointer/Worktree Hardening, Block-List Merge, Build Provenance & Doctor Health)
 
 - **G1 — Non-lossy `is_ack_reply` lifecycle (`agentteams/_coord_lifecycle.py`, `agentteams/_coord_notify.py`, `agentteams/_coord_dispatch.py`, `agentteams/coord.py`, `agentteams/coord_daemon.py`, `agentteams/mcp_servers/coord.py`):**
   - Renamed `is_unsigned_ack_reply_envelope` to `is_non_directive_ack_reply_envelope` (retaining alias).
@@ -51,6 +46,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **G6b — YAML block-list capability parsing & Antigravity bridge guidance (`agentteams/front_matter_merge.py`, `agentteams/frameworks/antigravity.py`):**
   - Added strict YAML block-list (`- item`) parsing to `_parse_capability_list` and fail-closed unparseable capability reporting in `_merge_front_matter` so Antigravity/Goose/Codex `tools:` blocks are checked accurately during `--update --merge`.
   - Qualified Antigravity `bridge_rule` `ask_question` guidance to reflect fresh generation vs `--reconcile-front-matter --reconcile-apply` adoption.
+## [1.7.14] - 2026-12-29
+
+### Added (Phase 2 Opt-In Layer-1 X-Discourse Feature Switch)
+
+- **Opt-in Layer-1 X-discourse scaffolding (`agentteams/_x_discourse.py`, `agentteams/output_plan.py`, `agentteams/analyze.py`, `agentteams/cli/parser.py`, `agentteams/feature_catalog.py`):**
+  - Added `--x-discourse` CLI flag and `brief.json` `x_discourse` opt-in switch (default `false` so unrelated repositories never receive X-discourse files unless opted in).
+  - Safely emits `references/x-discourse-extraction.reference.md`, the `x-discourse-sweep` skill, static integrity-pinned `scripts/grok_x_worker.py`, `bus/wave1-request.json`, and `requirements-xsearch.txt` without overwriting existing user-edited wave requests or config.
+  - Updated `project-description.schema.json`, `agentteams.1`, `docs_src/cli-reference.md`, `docs_src/api-reference/output-plan.md`, `docs_src/landing/api-cli-index.json`, and expanded `tests/test_x_discourse_templates.py`.
 
 ## [1.7.13] - 2026-12-29
 
