@@ -546,7 +546,12 @@ def sync_one(root: Path, name: str, *, enroll_missing: bool = False, fetch: bool
         if dirty.returncode or dirty.stdout.strip():
             return {"root": str(root), "status": "failed", "detail": "existing mirror is dirty or unreadable"}
     if fetch:
-        proc = executor.git_proc(root, "fetch", "--quiet", "--prune", "origin", timeout=120)
+        remote = executor.query_git(root, "config", "--get", "remote.origin.url", timeout=_GIT_TIMEOUT)
+        origin_url = remote.stdout.strip() if remote.returncode == 0 else ""
+        if not origin_url:
+            return {"root": str(root), "status": "skipped", "detail": "no origin remote configured"}
+        use_creds = origin_url.startswith("https://")
+        proc = executor.git_proc(root, "fetch", "--quiet", "--prune", "origin", push=use_creds, timeout=120)
         if proc.returncode:
             err = (proc.stderr or proc.stdout or "git fetch failed").strip().splitlines()[-1][:160]
             return {"root": str(root), "status": "failed", "detail": f"fetch failed: {err}"}
@@ -608,6 +613,7 @@ def sync_all(cfg: dict[str, Any], *, day: str = "", enroll_missing: bool = False
         "created": sum(1 for r in results if r["status"] == "created"),
         "refreshed": sum(1 for r in results if r["status"] == "refreshed"),
         "missing": sum(1 for r in results if r["status"] == "missing"),
+        "skipped": sum(1 for r in results if r["status"] == "skipped"),
         "failed": sum(1 for r in results if r["status"] == "failed"),
         "results": results,
     }
@@ -660,5 +666,5 @@ def dispatch(args: argparse.Namespace, load_cfg: Callable[[], dict[str, Any]]) -
         for r in summary["results"]:
             print(f"{r['status']:10s}  {r['root']}  {r['detail']}")
         print(f"Scan mirrors ({summary['day']}): {summary['created']} created, {summary['refreshed']} refreshed, "
-              f"{summary['missing']} missing, {summary['failed']} failed")
+              f"{summary['missing']} missing, {summary['skipped']} skipped, {summary['failed']} failed")
     return 1 if summary["failed"] else 0

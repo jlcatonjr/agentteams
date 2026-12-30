@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (Vulnscan 2026-12-30 Run Remediation: MCP JSON Cap, Exact `Cargo.toml` Pins, Hold Refresh, and Mirror Auth)
+
+- **`mcp.py` `list_findings` truncation & `stage-major` guard (`agentteams/vulnscan/mcp.py`):**
+  - Added `MAX_SUMMARY_JSON_BYTES` (10 MiB) and `_read_json()` so `list_findings` never truncates `summary.json` mid-JSON at `MAX_TEXT` (200 KB).
+  - Clarified `stage_fix_held` preamble (when `major_next` is absent) to forbid both `stage-fix` and `stage-major` when no direct `major-held` rows exist.
+- **`stage-cargo` exact `Cargo.toml` pin detection (`agentteams/vulnscan/cargo_fix.py`):**
+  - Added `exact_pin_problem()` so `annotate()` leaves `Cargo.toml` exact-pinned (`=x.y.z`) dependencies as `plan-only` instead of letting one exact-pinned crate abort `stage-cargo` across other lockfiles.
+- **Post-agent `plan-levels.json` refresh (`agentteams/vulnscan/agent_run.py`, `scripts/vulnscan-remediation/vulnscan-remediate-auto.sh`):**
+  - Refreshed `plan-levels.json` after the agent's final `serve()` pass and before `vulnscan-operator-actions.sh` so newly recorded `retry_guard` holds suppress duplicate `stage-fix` refusals in the same run.
+- **Scan-mirror HTTPS fetch credentials & no-origin skip (`agentteams/vulnscan/scan_mirror.py`):**
+  - `sync_one()` skips local-only repos without an `origin` remote (`status: "skipped"`) and passes `push=True` to `git_proc` when fetching `https://` origins so private HTTPS repos authenticate via the `gh` credential helper.
+
 ### Added (Phase 4B.1 — Generalized OS Keystore, `--key` / `--run-with-key` CLI & Opt-In Shell RC Advisory)
 
 - **Generalized OS keystore (`agentteams/keystore.py`, `agentteams/cli/keystore_commands.py`, `agentteams/cli/entry.py`):**

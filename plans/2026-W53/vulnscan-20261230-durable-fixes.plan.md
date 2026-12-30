@@ -3,8 +3,8 @@ type: plan
 date: 2026-12-30
 week: 2026-W53
 topic: durable remediation of 2026-12-30 vulnscan run failures
-state: open
-outcome: ""
+state: closed
+outcome: "Implemented durable fixes for all 2026-12-30 vulnscan run failures: mcp.py summary.json cap & stage-major hold wording, cargo_fix.py exact Cargo.toml pin detection, post-agent plan-levels.json refresh in agent_run.py and vulnscan-remediate-auto.sh, and scan_mirror.py HTTPS auth + no-origin skip."
 supersedes:
 ---
 
