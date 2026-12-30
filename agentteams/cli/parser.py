@@ -612,6 +612,16 @@ def _build_parser() -> argparse.ArgumentParser:
         "plain python3 can import agentteams, and fails with the fix when neither can.",
     )
     parser.add_argument(
+        "--enable-gate",
+        action="store_true",
+        dest="enable_gate",
+        default=False,
+        help="Operator-only (#563; refused inside an agent session): merge only the "
+        "PreToolUse constitutional-gate entry from .claude/settings.hooks.example.json into "
+        ".claude/settings.json and write the .claude/hooks/agentteams-python interpreter pin "
+        "with its .gitignore rule. Supports --project and --dry-run.",
+    )
+    parser.add_argument(
         "--term-check",
         nargs="?",
         const="",
@@ -1669,8 +1679,15 @@ def _build_parser() -> argparse.ArgumentParser:
         "--allow-peer-pointers",
         action="store_true",
         dest="allow_peer_pointers",
-        default=False,
-        help="With --serve-mcp coord/coord-read or --enable-coord: enable SHA-256-pinned coord_read_pointer tool.",
+        default=None,
+        help="With --serve-mcp coord/coord-read or --enable-coord: enable SHA-256-pinned coord_read_pointer tool (default on for --enable-coord).",
+    )
+    parser.add_argument(
+        "--no-allow-peer-pointers",
+        action="store_false",
+        dest="allow_peer_pointers",
+        default=None,
+        help="With --enable-coord: opt out of setting AGENTTEAMS_COORD_ALLOW_POINTERS=1 in generated MCP configs.",
     )
     parser.add_argument(
         "--encryption-mode",

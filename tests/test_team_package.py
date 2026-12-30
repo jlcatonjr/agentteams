@@ -158,10 +158,14 @@ def test_package_team_does_not_leak_packaging_machine_absolute_path(tmp_path: Pa
     with zipfile.ZipFile(out_zip) as zf:
         manifest = json.loads(zf.read("references/bridges/copilot-vscode-to-generic/bridge-manifest.json"))
         inventory = zf.read("references/bridges/copilot-vscode-to-generic/agent-inventory.md").decode("utf-8")
+        cai_doc = json.loads(zf.read(".agentteams/canonical/team.cai.json"))
 
     assert home not in manifest["source_dir"]
     assert home not in inventory
     assert not str(_COPILOT.resolve()) in manifest["source_dir"]
+    assert home not in cai_doc["source_dir"]
+    assert not Path(cai_doc["source_dir"]).is_absolute()
+    assert cai_doc["source_dir"] == ".github/agents"
 
 
 def test_package_cli_dry_run(tmp_path: Path, capsys):

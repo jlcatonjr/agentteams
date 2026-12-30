@@ -43,7 +43,9 @@ def test_sh1_enable_coord_emits_and_upgrades_to_sys_executable(tmp_path: Path) -
         "env": {"AGENTTEAMS_COORD_TEAM": "demo"},
     }
     updated_claude = json.loads(claude_settings.read_text(encoding="utf-8"))
-    assert sys.executable in updated_claude["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+    hook_cmd = updated_claude["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+    assert "agentteams coord hook-check --team demo" in hook_cmd
+    assert "python3 -m agentteams.coord" not in hook_cmd
 
 
 def test_sh2_fleet_status_reports_quarantine_and_dlq_alerts(tmp_path: Path) -> None:

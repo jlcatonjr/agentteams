@@ -7,16 +7,46 @@ Split from :mod:`.daily`, which re-exports these names and runs the catch-up its
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import datetime as _dt
 import json
 import shutil
+import socket
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
-from agentteams.vulnscan import docker_readiness, paths
+from agentteams.vulnscan import docker_readiness, paths, subproc_confine_ssh
 from agentteams.vulnscan.report import EXIT_UNSCANNED
 
 #: Retries of a same-day run left partial by Docker (catch_up), counted in the run directory.
 INFRA_RETRY_FILE = "infra-retry.count"
+#: Per-host SSH-255 retry state in the run directory (#585 A4).
+HOST_RETRY_FILE = "host-retry.json"
+_RETRYABLE_HOSTS: contextvars.ContextVar[set[str] | None] = contextvars.ContextVar("vulnscan_retryable_hosts", default=None)
+
+
+@contextlib.contextmanager
+def retryable_hosts_scope() -> Iterator[set[str]]:
+    """Track hosts that exited with SSH 255 during a daily collection run."""
+    hosts: set[str] = set()
+    token = _RETRYABLE_HOSTS.set(hosts)
+    try:
+        yield hosts
+    finally:
+        _RETRYABLE_HOSTS.reset(token)
+
+
+def note_retryable_host(host: str) -> None:
+    """Record *host* as SSH-255 retryable if a daily collection scope is active."""
+    if (hosts := _RETRYABLE_HOSTS.get()) is not None:
+        hosts.add(host)
+
+
+def current_retryable_hosts() -> list[str]:
+    """Return sorted SSH-255 hosts recorded in the active scope."""
+    return sorted(_RETRYABLE_HOSTS.get() or ())
 
 
 def _stale(cfg: dict) -> tuple[bool, int | None]:
@@ -113,3 +143,156 @@ def _archive_summary(run_dir: Path) -> list[Path]:
         shutil.copy2(p, dest)
         out.append(dest)
     return out
+
+
+def _read_host_retries(run_dir: Path) -> dict[str, dict]:
+    try:
+        data = json.loads((run_dir / HOST_RETRY_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(k): dict(v) for k, v in data.items() if isinstance(v, dict)} if isinstance(data, dict) else {}
+
+
+def _write_host_retries(run_dir: Path, state: dict[str, dict]) -> None:
+    from agentteams.vulnscan import daily
+
+    daily.write_atomic(run_dir / HOST_RETRY_FILE, json.dumps(state, indent=2, sort_keys=True))
+
+
+def host_reachable(host: str, kit: Path, *, timeout: float = 3.0) -> tuple[bool, str]:
+    """Check TCP reachability of *host* via ``hosts.conf`` + ``ssh -G`` without burning retry budget (#585 A4)."""
+    target = subproc_confine_ssh.kit_target(kit, host)
+    if not target:
+        return False, f"{host}: no ssh target in hosts.conf"
+    args = target.split()
+    try:
+        cfg = subproc_confine_ssh.resolve(args)
+    except subproc_confine_ssh.Unavailable as exc:
+        return False, str(exc)
+    jump = (cfg.get("proxyjump") or [""])[0].strip()
+    if jump and jump.lower() != "none":
+        first_hop = jump.split(",", 1)[0].strip().removeprefix("ssh://")
+        _, _, hostport = first_hop.rpartition("@")
+        hostname, _, port_s = hostport.partition(":")
+        port = int(port_s) if port_s.isdigit() else 22
+    else:
+        hostname = (cfg.get("hostname") or [""])[0].strip()
+        port_s = (cfg.get("port") or ["22"])[0].strip()
+        port = int(port_s) if port_s.isdigit() else 22
+    if not hostname:
+        return False, f"{host}: ssh -G resolved no hostname"
+    try:
+        with socket.create_connection((hostname, port), timeout=timeout):
+            return True, ""
+    except OSError as exc:
+        return False, f"{host} ({hostname}:{port}): unreachable ({exc})"
+
+
+def retryable_hosts(run_dir: Path, cfg: dict) -> list[str]:
+    """Return today's SSH-255 hosts still within ``catch_up.max_retries_per_day``."""
+    try:
+        data = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, dict):
+        return []
+    raw = data.get("retryable_hosts")
+    if not isinstance(raw, list):
+        return []
+    budget = _max_retries(cfg)
+    state = _read_host_retries(run_dir)
+    out: list[str] = []
+    for h in raw:
+        if not isinstance(h, str) or not h:
+            continue
+        attempts = int((state.get(h) or {}).get("attempts") or 0)
+        if attempts < budget:
+            out.append(h)
+    return out
+
+
+def record_host_attempt(run_dir: Path, host: str, *, succeeded: bool, error: str = "") -> int:
+    """Increment *host*'s same-day attempt count in ``host-retry.json`` and return the new count."""
+    state = _read_host_retries(run_dir)
+    entry = dict(state.get(host) or {})
+    attempts = int(entry.get("attempts") or 0) + 1
+    entry["attempts"] = attempts
+    entry["status"] = "audited" if succeeded else "unreachable"
+    if error:
+        entry["last_error"] = error[:300]
+    state[host] = entry
+    _write_host_retries(run_dir, state)
+    return attempts
+
+
+def host_retry_summary_lines(run_dir: Path, retryable: list[str] | None = None) -> str:
+    """Return Markdown lines for hosts still unaudited after SSH-255 retries, with attempt counts."""
+    state = _read_host_retries(run_dir)
+    pending = set(retryable or ())
+    if not state and not pending:
+        return ""
+    lines: list[str] = []
+    for host in sorted(set(state) | pending):
+        entry = state.get(host) or {}
+        attempts = int(entry.get("attempts") or 0)
+        if host in pending or entry.get("status") != "audited":
+            lines.append(f"- `{host}`: not audited ({attempts} retry attempt(s))")
+    if not lines:
+        return ""
+    return "\n## Host audit retries (SSH exit 255)\n\n" + "\n".join(lines) + "\n"
+
+
+def run_host_retries(cfg: dict, *, today: str | None = None) -> tuple[Any, int, Path] | None:
+    """Re-audit today's reachable SSH-255 hosts and merge results into today's summary (#585 A4)."""
+    from agentteams.vulnscan import daily, docker_readiness as dr, subproc_confine
+    from agentteams.vulnscan.report import Report
+
+    if daily.run_in_progress():
+        return None
+    day = today or _dt.date.today().isoformat()
+    run_dir = paths.state_dir() / day
+    summary_file = run_dir / "summary.json"
+    if not summary_file.is_file():
+        return None
+    try:
+        data = json.loads(summary_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    candidates = retryable_hosts(run_dir, cfg)
+    if not candidates:
+        return None
+    kit = paths.server_kit_dir()
+    reachable = [h for h in candidates if host_reachable(h, kit)[0]]
+    if not reachable:
+        return None
+
+    rep = Report.from_dict(data)
+    remaining = set(str(h) for h in (data.get("retryable_hosts") or []) if isinstance(h, str))
+    started = _dt.datetime.now(_dt.UTC).timestamp() - 1
+    with dr.using(dr.ensure(cfg, start=True)):
+        for host in reachable:
+            try:
+                with subproc_confine.scope(cfg):
+                    host_rep = daily.scan_server(host, kit, run_dir)
+            except subproc_confine.Unavailable as exc:
+                record_host_attempt(run_dir, host, succeeded=False, error=str(exc))
+                continue
+            ssh_255 = any("ssh exit 255" in e for e in host_rep.feed_errors)
+            succeeded = not ssh_255 and not any("audit did not complete" in e for e in host_rep.feed_errors)
+            record_host_attempt(run_dir, host, succeeded=succeeded,
+                                error="; ".join(host_rep.feed_errors) if not succeeded else "")
+            if succeeded:
+                remaining.discard(host)
+                rep.feed_errors = [e for e in rep.feed_errors if not e.startswith(f"{host}: audit did not complete")]
+                rep.findings = [f for f in rep.findings if f.target != host]
+                rep.merge(host_rep)
+            else:
+                rep.feed_errors = [e for e in rep.feed_errors if not e.startswith(f"{host}: audit did not complete")]
+                rep.feed_errors.extend(host_rep.feed_errors)
+
+    report, code, _written = daily._finish(
+        cfg, paths.state_dir(), day, run_dir, rep, [], started=started, retryable_hosts=sorted(remaining),
+    )
+    return report, code, run_dir

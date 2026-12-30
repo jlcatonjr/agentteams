@@ -33,7 +33,7 @@ import time
 from pathlib import Path
 from typing import Any, TextIO
 
-from agentteams import _coord_backend, _coord_bus, _coord_crypto, _coord_dispatch, _coord_identity, _coord_threads, coord
+from agentteams import _coord_backend, _coord_bus, _coord_crypto, _coord_dispatch, _coord_identity, _coord_lifecycle, _coord_threads, coord
 from agentteams._coord_team_discovery import discover_team_id
 from agentteams.mcp_servers._coord_tools import (
     ALLOWED_POINTER_SUBDIRS,
@@ -250,7 +250,7 @@ class CoordServerConfig:
         "bus_dir", "pinned_team", "pinned_agent", "instance_id", "multi_team", "allowed_teams",
         "team_roots", "read_only", "exclusive_profile", "allow_peer_pointers", "peer_base_dir",
         "home_dir", "encryption_mode", "allow_multi_team_decrypt", "allow_unsigned_insecure",
-        "_configured_encryption_mode", "_instance_id_explicit",
+        "exclude_directives", "_configured_encryption_mode", "_instance_id_explicit",
     )
 
     def __init__(
@@ -271,6 +271,7 @@ class CoordServerConfig:
         encryption_mode: str | None = None,
         allow_multi_team_decrypt: bool = False,
         allow_unsigned_insecure: bool = False,
+        exclude_directives: bool = False,
     ) -> None:
         if pinned_team and multi_team:
             raise ToolError("--team and --multi-team are mutually exclusive")
@@ -299,6 +300,7 @@ class CoordServerConfig:
         self.allow_peer_pointers = bool(allow_peer_pointers)
         self.peer_base_dir = (peer_base_dir or (self.home_dir / "githubrepositories")).expanduser()
         self.allow_unsigned_insecure = bool(allow_unsigned_insecure)
+        self.exclude_directives = bool(exclude_directives)
         self._configured_encryption_mode = encryption_mode
         eff_kr = os.environ.get(_coord_crypto.KEYRING_DIR_ENV) or str(self.home_dir / ".config" / "agentteams" / "keys")
         try:
@@ -583,12 +585,20 @@ def _dispatch_inner(
             raise ToolError("lease_seconds must be an integer")
         if not (MIN_LEASE_SECONDS <= lease_seconds <= MAX_LEASE_SECONDS):
             raise ToolError(f"lease_seconds must be between {MIN_LEASE_SECONDS} and {MAX_LEASE_SECONDS}")
+        corr_filter = _opt_str(arguments, "correlation_id", max_len=121)
+        handoff_filter = _opt_str(arguments, "handoff_id", max_len=MAX_META_STR_CHARS)
+        excl_acks = _opt_bool(arguments, "exclude_ack_replies", False)
+        excl_dirs = cfg.exclude_directives or _opt_bool(arguments, "exclude_directives", False)
+        steal_unowned = _opt_bool(arguments, "steal_unowned", False)
         _ensure_bus_safe(cfg.bus_dir, team)
         try:
-            claimed = _backend(cfg, team).claim(
-                lease_seconds=lease_seconds, agent=agent_filter,
+            claimed = _coord_lifecycle.claim_filtered_message(
+                cfg.bus_dir, team=team, lease_seconds=lease_seconds, agent=agent_filter,
                 claimed_by_agent=agent_filter or _coord_identity.DEFAULT_AGENT_ROLE,
                 instance_id=cfg.instance_id,
+                caller_conversation_id=_resolve_session_conversation_id(cfg, team) or _resolve_sender_instance(cfg, team),
+                correlation_id=corr_filter, handoff_id=handoff_filter,
+                exclude_ack_replies=excl_acks, exclude_directives=excl_dirs, steal_unowned=steal_unowned,
             )
         except (OSError, ValueError) as exc:
             raise ToolError(str(exc)) from None
@@ -712,6 +722,21 @@ def _dispatch_inner(
             "reply_msg_id": res.get("reply_msg_id"),
         }
 
+    if name == "coord_ack_replies":
+        team = _resolve_team(arguments, cfg, root, "team")
+        up_to_ts = _opt_str(arguments, "up_to_ts", max_len=64)
+        corr_filter = _opt_str(arguments, "correlation_id", max_len=121)
+        notify_sender = _opt_bool(arguments, "notify_sender", False)
+        include_substantive = _opt_bool(arguments, "include_substantive", True)
+        _ensure_bus_safe(cfg.bus_dir, team)
+        try:
+            return _coord_lifecycle.archive_ack_replies(
+                cfg.bus_dir, team=team, up_to_ts=up_to_ts, correlation_id=corr_filter,
+                notify_sender=notify_sender, include_substantive=include_substantive,
+            )
+        except (OSError, ValueError) as exc:
+            raise ToolError(str(exc)) from None
+
     if name == "coord_reclaim":
         team = _resolve_team(arguments, cfg, root, "team")
         max_attempts = arguments.get("max_attempts", 3)
@@ -741,7 +766,7 @@ def _dispatch_inner(
         if corr_filter and not cfg.read_only:
             _coord_threads.touch_thread_heartbeat(
                 cfg.bus_dir, team=team, thread_key=corr_filter,
-                conversation_id=_resolve_session_conversation_id(cfg, team),
+                conversation_id=_resolve_session_conversation_id(cfg, team) or _resolve_sender_instance(cfg, team),
             )
         deadline = time.monotonic() + float(timeout_s)
         while True:
@@ -843,6 +868,7 @@ def _config_from_env(*, force_read_only: bool = False) -> CoordServerConfig:
         encryption_mode=os.environ.get(_coord_crypto.ENCRYPTION_MODE_ENV),
         allow_multi_team_decrypt=os.environ.get(_coord_crypto.ALLOW_MULTI_TEAM_DECRYPT_ENV) == "1",
         allow_unsigned_insecure=os.environ.get("AGENTTEAMS_COORD_ALLOW_UNSIGNED_INSECURE") == "1",
+        exclude_directives=os.environ.get("AGENTTEAMS_COORD_EXCLUDE_DIRECTIVES") == "1",
     )
 
 
@@ -871,34 +897,14 @@ def serve_stdio(
     effective_root = root if root is not None else Path.cwd()
 
     def _sync_runtime(*, force: bool = False) -> None:
-        from agentteams import _coord_runtime, coord_agy_hook
-        bdir = cfg.bus_dir or (Path.home() / ".agentteams" / "bus")
-        try:
-            fn = _coord_runtime.publish_agy_runtime if force else _coord_runtime.maybe_refresh_agy_runtime
-            fn(bdir, source="mcp-coord")
-            sync_team = cfg.pinned_team or (None if cfg.multi_team else _infer_team_from_root(effective_root))
-            env_prov, env_sid = _coord_identity.detect_provider_from_env()
-            agy_conv = os.environ.get("ANTIGRAVITY_CONVERSATION_ID", "").strip()
-            if sync_team and (os.environ.get("ANTIGRAVITY_LS_ADDRESS") or agy_conv):
-                coord_agy_hook.register_active_session(bdir, team=sync_team, workspace_root=effective_root)
-            if sync_team and os.environ.get("ANTIGRAVITY_PROJECT_ID"):
-                _coord_runtime.upsert_verified_team_project(bdir, team=sync_team, workspace_root=effective_root)
-            if sync_team and not cfg.read_only:
-                verified_conv = agy_conv or (_resolve_session_conversation_id(cfg, sync_team) if not force else "")
-                eff_prov = env_prov or ("antigravity" if (os.environ.get("ANTIGRAVITY_LS_ADDRESS") or agy_conv) else "mcp")
-                _coord_identity.upsert_active_session(
-                    bdir,
-                    team=sync_team,
-                    provider=eff_prov,
-                    instance_id=verified_conv or env_sid or cfg.instance_id,
-                    conversation_id=verified_conv,
-                    agent=cfg.pinned_agent or _coord_identity.DEFAULT_AGENT_ROLE,
-                    role=cfg.pinned_agent or _coord_identity.DEFAULT_AGENT_ROLE,
-                    run_state="idle" if force else "active",
-                    routable_gui=bool(verified_conv),
-                )
-        except (OSError, ValueError) as exc:
-            _log_server_error(cfg.bus_dir, f"agy runtime publish skipped: {exc}")
+        _coord_lifecycle.sync_mcp_runtime(
+            cfg,
+            effective_root,
+            force=force,
+            infer_team_fn=_infer_team_from_root,
+            resolve_conv_fn=_resolve_session_conversation_id,
+            log_err_fn=_log_server_error,
+        )
     def _handler(tool_name: str, args: dict[str, Any], _root: Path) -> Any:
         _sync_runtime()
         return dispatch_tool(tool_name, args, root, cfg)
@@ -939,6 +945,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--encryption-mode", default=None, help="Encryption mode (off|optional|required; default AGENTTEAMS_COORD_ENCRYPTION, or optional when sender ML-DSA-87 key exists)")
     ap.add_argument("--allow-multi-team-decrypt", action="store_true", help="Allow decryption on a --multi-team server under optional/required encryption modes")
     ap.add_argument("--allow-unsigned-insecure", action="store_true", help="Debug flag: allow unsigned outbound envelopes even when sender ML-DSA-87 key exists")
+    ap.add_argument("--exclude-directives", action="store_true", help="Server-enforced exclusion of directive-bearing messages from coord_claim")
     args = ap.parse_args(argv)
 
     try:
@@ -951,6 +958,7 @@ def main(argv: list[str] | None = None) -> int:
             home_dir=args.home_dir, encryption_mode=args.encryption_mode,
             allow_multi_team_decrypt=args.allow_multi_team_decrypt,
             allow_unsigned_insecure=args.allow_unsigned_insecure,
+            exclude_directives=args.exclude_directives,
         )
     except ToolError as exc:
         _log_server_error(args.bus_dir, f"configuration error: {exc}")

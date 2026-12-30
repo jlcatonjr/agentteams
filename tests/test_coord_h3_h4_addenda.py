@@ -264,8 +264,8 @@ def test_h4_daemon_routing_prefers_native_then_headless_mode2b_for_orchestrator_
     # Pretend a hardened headless runner binary exists without executing a real subprocess.
     monkeypatch.setattr(_coord_mode2b, "resolve_mode2b_readonly_provider", lambda prov, prompt: ("claude", ["/usr/bin/true", prompt]))
 
-    # 1. orchestrator-only repo (baseagent) with receiver_mode="operator-gated-handoff":
-    #    when no reachable Antigravity LS endpoint responds (status 0), falls back fail-closed to headless Mode 2B read-only/proposal.
+    # 1. orchestrator-only repo (baseagent) with receiver_mode="readonly-only":
+    #    explicit host readonly-only invokes headless Mode 2B read-only/proposal (never writable).
     spawned_cmds: list[tuple[list[str], dict[str, Any]]] = []
 
     class _FakeProc:
@@ -279,10 +279,31 @@ def test_h4_daemon_routing_prefers_native_then_headless_mode2b_for_orchestrator_
     (bus_dir / "baseagent" / "new").mkdir(parents=True, exist_ok=True)
     (bus_dir / "baseagent" / "new" / "20261221T200000Z-ba1.json").write_text(json.dumps(env_ba), encoding="utf-8")
 
-    res_ba = _coord_daemon_receiver.sweep_d2_d3_receiver(
+    # Under operator-gated-handoff when LS is offline, non-directive peer message stays passive in new/ (v1.7.13 B1).
+    res_ba_passive = _coord_daemon_receiver.sweep_d2_d3_receiver(
         bus_dir, team="baseagent", workspace_root=ba_ws,
         envelope=env_ba,
         team_roots=team_roots, receiver_mode="operator-gated-handoff",
+        receiver_grace_seconds=0.0, worker_provider="auto", age=30.0,
+        dry_run=False, now=1_800_000_000.0,
+        default_http_post=fail_if_gui_called, keyring_dir=kdir,
+        team_projects_file=tp_file, global_agy_mcp_path=global_cfg,
+        mode2b_popen=fake_popen,
+    )
+    assert res_ba_passive is not None
+    assert res_ba_passive["decision"] == "skipped_policy"
+    assert res_ba_passive["reason"] == "gui-handoff-unavailable-passive"
+    assert len(spawned_cmds) == 0
+
+    # Under explicit host --receiver-mode readonly-only on non-orchestrator-only repo (agentteams),
+    # read-only Mode 2B worker spawns with the bus-only contract.
+    env_at_ro = _signed_env("agentteams", "20261221T200001Z-at1", "corr-at-ro-1")
+    (bus_dir / "agentteams" / "new").mkdir(parents=True, exist_ok=True)
+    (bus_dir / "agentteams" / "new" / "20261221T200001Z-at1.json").write_text(json.dumps(env_at_ro), encoding="utf-8")
+    res_ba = _coord_daemon_receiver.sweep_d2_d3_receiver(
+        bus_dir, team="agentteams", workspace_root=at_ws,
+        envelope=env_at_ro,
+        team_roots=team_roots, receiver_mode="readonly-only",
         receiver_grace_seconds=0.0, worker_provider="auto", age=30.0,
         dry_run=False, now=1_800_000_000.0,
         default_http_post=fail_if_gui_called, keyring_dir=kdir,
@@ -299,8 +320,8 @@ def test_h4_daemon_routing_prefers_native_then_headless_mode2b_for_orchestrator_
     assert "agentteams._coord_mode2b_supervisor" in spawned_cmds[0][0]
     job_ba = spawned_cmds[0][1]["job"]
     assert "NEVER ask the user directly" in job_ba["inner_argv"][-1]
-    assert not (bus_dir / "baseagent" / "new" / "20261221T200000Z-ba1.json").exists()
-    assert (bus_dir / "baseagent" / "cur" / "20261221T200000Z-ba1.json").is_file()
+    assert not (bus_dir / "agentteams" / "new" / "20261221T200001Z-at1.json").exists()
+    assert (bus_dir / "agentteams" / "cur" / "20261221T200001Z-at1.json").is_file()
 
     # 2. Active native listener (active-threads.json) routes silently before Mode 2B.
     _coord_threads.register_thread_session(

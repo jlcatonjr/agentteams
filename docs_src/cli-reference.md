@@ -868,6 +868,10 @@ orchestrator effort 'medium'`. A missing key is reported as not set. Only a reco
 live file; a live model is never printed. An orchestrator effort of `max` is not compared, because `effortLevel`
 does not take it. These lines are advisory and don't change the exit status.
 
+### `--enable-gate`
+
+Operator-only (`#563`; refused with exit `2` inside an agent session): one-step activation of the emitted Claude constitutional gate under `--project` (default `.`). Merges **only** the `hooks.PreToolUse` entry from `.claude/settings.hooks.example.json` into `.claude/settings.json` (preserving unrelated `sandbox`, `permissions`, `env`, and hook entries) and writes `.claude/hooks/agentteams-python` alongside its `agentteams-managed` `.gitignore` rule after verifying the interpreter can `import agentteams` on Python 3.11+. Refuses symlinks, `disableAllHooks: true`, or an unignored interpreter pin; supports `--dry-run` and `--json`.
+
 ### `--os-sandbox {on,off}`
 
 Overrides the brief's `os_sandbox` for this run. `off` suppresses every OS boundary agentteams emits for the
@@ -1228,7 +1232,7 @@ Search for newly disclosed AI-adversary techniques and write candidate strings �
 triage only** — to `references/redteam-freshness-candidates.md`.
 
 **Operator command, not part of the standing audit or any cycle phase.** Requires
-`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.12"` (never from PyPI); without it, exits `2` with a clear message. Uses
+`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.13"` (never from PyPI); without it, exits `2` with a clear message. Uses
 `agentteams.research.search` (a small, fixed, declared query set — never open-ended) but not
 `agentteams.research.verify`'s automated corroboration, which needs a caller-supplied LLM chat
 function this command has no plumbing for. Results are raw search output, never claimed as
@@ -2871,7 +2875,11 @@ With `--serve-mcp coord` / `coord-read --multi-team`: comma-separated allowlist 
 
 ### `--allow-peer-pointers`
 
-With `--serve-mcp coord` / `coord-read` or `--enable-coord`: enable the SHA-256-pinned `coord_read_pointer` tool (forwards `AGENTTEAMS_COORD_ALLOW_POINTERS=1`).
+With `--serve-mcp coord` / `coord-read` or `--enable-coord`: enable the SHA-256-pinned `coord_read_pointer` tool (forwards `AGENTTEAMS_COORD_ALLOW_POINTERS=1`; default on for `--enable-coord`).
+
+### `--no-allow-peer-pointers`
+
+With `--enable-coord`: opt out of setting `AGENTTEAMS_COORD_ALLOW_POINTERS=1` in generated MCP configs.
 
 ### `--encryption-mode`
 

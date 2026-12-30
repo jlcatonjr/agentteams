@@ -92,17 +92,17 @@
             },
             "wasmtime": {
               "exec": true,
-              "sha256": "153c72c488f668e485a2b7b1c37ccf6ce7c7f71cb60ee305794bef40506be1a5"
+              "sha256": "5774009b5eeef5cc6b41322c360f4eec6a999c26c7c53a0b00fe0da8a501f71a"
             }
           },
           "keep": [
             "wasmtime",
             "LICENSE"
           ],
-          "sha256": "7228786d479b0e5bddf293d07f53b9aecb1a8f1d55a02821640aa65a522e2631",
-          "size": 8497516,
+          "sha256": "c6245a6e910623d406a0857480bdedb9580bb152c96a08d6c209c8d150249fe7",
+          "size": 8523048,
           "strip": "wasmtime-v{version}-aarch64-macos",
-          "url": "https://github.com/bytecodealliance/wasmtime/releases/download/v36.0.20/wasmtime-v36.0.20-aarch64-macos.tar.xz"
+          "url": "https://github.com/bytecodealliance/wasmtime/releases/download/v36.0.24/wasmtime-v36.0.24-aarch64-macos.tar.xz"
         },
         "darwin-x86_64": {
           "archive": "tar.xz",
@@ -114,17 +114,17 @@
             },
             "wasmtime": {
               "exec": true,
-              "sha256": "aaff9f6aa07a9d9a553f4038819fa7425ead3ad82b48ecc2915a758d9ba03423"
+              "sha256": "fc3622a3de40ecf5073c047a74f7bf3abcd43f60c2b97847ba024493ef7d243a"
             }
           },
           "keep": [
             "wasmtime",
             "LICENSE"
           ],
-          "sha256": "ae74e3ca8376810b391ee5243ef7f338467b3f81a2f05472b7e2fd0475c870ef",
-          "size": 9674940,
+          "sha256": "4a2e1690af9bda39e2f60f16a7dac85ec7c4247fca7e68e61d7473e418053c8b",
+          "size": 9707580,
           "strip": "wasmtime-v{version}-x86_64-macos",
-          "url": "https://github.com/bytecodealliance/wasmtime/releases/download/v36.0.20/wasmtime-v36.0.20-x86_64-macos.tar.xz"
+          "url": "https://github.com/bytecodealliance/wasmtime/releases/download/v36.0.24/wasmtime-v36.0.24-x86_64-macos.tar.xz"
         },
         "linux-aarch64": {
           "archive": "tar.xz",
@@ -136,17 +136,17 @@
             },
             "wasmtime": {
               "exec": true,
-              "sha256": "ae79863f45529125beaea5acbeefd5bc77c971c11119e430bbb031f34cbfaccd"
+              "sha256": "62f1830e1590ecea1c7f012bd7fb420e9ff9aae57b32270191fa727c91713511"
             }
           },
           "keep": [
             "wasmtime",
             "LICENSE"
           ],
-          "sha256": "5b98344e0d53758b0584dda6b57afbf26a86ba3b5bbd38f9b0003b2a23b3761a",
-          "size": 9156960,
+          "sha256": "3e1bb98fb0ea9bfe7441fb0999eeb134929e74fbe494675f46d2b6e747a6b40b",
+          "size": 9151704,
           "strip": "wasmtime-v{version}-aarch64-linux",
-          "url": "https://github.com/bytecodealliance/wasmtime/releases/download/v36.0.20/wasmtime-v36.0.20-aarch64-linux.tar.xz"
+          "url": "https://github.com/bytecodealliance/wasmtime/releases/download/v36.0.24/wasmtime-v36.0.24-aarch64-linux.tar.xz"
         },
         "linux-x86_64": {
           "archive": "tar.xz",
@@ -158,17 +158,17 @@
             },
             "wasmtime": {
               "exec": true,
-              "sha256": "f915a0487ca17b209f40e99f6049e20b6fc709f12fff2b982cbe79800efc5e74"
+              "sha256": "b3a66745f54fd27313b768fd2fad4c9ce75dc74aee4980ab5e63711ef023077b"
             }
           },
           "keep": [
             "wasmtime",
             "LICENSE"
           ],
-          "sha256": "66d843c88cd9ecd5ca31004301ee337b8750bf08a839d06c2e7598e531b06de8",
-          "size": 10275620,
+          "sha256": "efd5a621e5dbdbb2ecd31647d11f5b74b99bea74f3bbe52f65164efbf266ee61",
+          "size": 10328608,
           "strip": "wasmtime-v{version}-x86_64-linux",
-          "url": "https://github.com/bytecodealliance/wasmtime/releases/download/v36.0.20/wasmtime-v36.0.20-x86_64-linux.tar.xz"
+          "url": "https://github.com/bytecodealliance/wasmtime/releases/download/v36.0.24/wasmtime-v36.0.24-x86_64-linux.tar.xz"
         },
         "windows-x86_64": {
           "archive": "zip",
@@ -180,33 +180,33 @@
             },
             "wasmtime.exe": {
               "exec": true,
-              "sha256": "9401db3a3b9791c457d92b7931bafc18ab6e1f5b283a58e7e2a6e4e86e36013b"
+              "sha256": "db6a8677360c9ccfc306d60ca20b405efb02ecfccd92540656b5d4a5e2bfbd24"
             }
           },
           "keep": [
             "wasmtime.exe",
             "LICENSE"
           ],
-          "sha256": "c91d51a18b7642600a03c7e60966123ad4eca5893f2e1bc8474ecd1c03e32f90",
-          "size": 11374048,
+          "sha256": "517a9ad80d52d423d265b82e273f0b61a2dccaab9cf28f2327928e4bfaa9f2ac",
+          "size": 11400549,
           "strip": "wasmtime-v{version}-x86_64-windows",
-          "url": "https://github.com/bytecodealliance/wasmtime/releases/download/v36.0.20/wasmtime-v36.0.20-x86_64-windows.zip"
+          "url": "https://github.com/bytecodealliance/wasmtime/releases/download/v36.0.24/wasmtime-v36.0.24-x86_64-windows.zip"
         }
       },
       "provenance": "download-verified",
-      "published_at": "2026-10-29T17:48:02Z",
-      "release": "https://github.com/bytecodealliance/wasmtime/releases/tag/v36.0.20",
+      "published_at": "2026-12-04T20:22:31Z",
+      "release": "https://github.com/bytecodealliance/wasmtime/releases/tag/v36.0.24",
       "runtime_mounts": [],
-      "s10": "remediation:GHSA-j366-h8gg-77pm,GHSA-gqmc-89g8-p25r,GHSA-96f6-r43r-8c24,GHSA-m9f7-9w4p-gv38,GHSA-q554-3cjc-rx7p,GHSA-5qpp-g3j2-8frx,GHSA-mghf-wjfp-p5xm,GHSA-897f-g5gm-fmxm,GHSA-r8xh-cgf7-392j,GHSA-6fr9-xmw9-5352,GHSA-h4wp-g4x3-7398",
+      "s10": "cooldown-clear",
       "source": {
         "repo": "bytecodealliance/wasmtime",
         "tag": "v{version}"
       },
-      "version": "36.0.20"
+      "version": "36.0.24"
     }
   },
   "policy": "S-10: a release is adopted only when it is >=14 days old and the newest stable release on its major line that has cleared the cooldown, unless a recorded @security remediation decision names the GHSA ids it fixes.",
   "rule5": "Archive size and sha256 are the GitHub release API 'size' and 'digest' fields (read 2026-10-31). Extracted-file and tree hashes were filled by `agentteams --wasm-pin-update` from a verified download (operator run 2026-11-01; provenance download-verified), so no TODO-PIN remains. A future component or platform added with a TODO-PIN marker is refused by install and resolve until a verified pin update fills it (fail closed).",
   "schema": "agentteams-wasm-runtime-pins/v1",
-  "updated": "2026-11-01"
+  "updated": "2026-12-30"
 }

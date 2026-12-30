@@ -193,6 +193,11 @@ _FM_LIST_ITEM_RE = re.compile(r"""['"]([^'"]+)['"]""")
 #: really one of the other two shapes.
 _FM_SCALAR_LIST_ITEM_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.\-]*(?:\([^()]*\))?$")
 
+#: One indented YAML block-list line, e.g. ``  - read_file`` or ``  - "run_command"`` — the
+#: shape Antigravity, Codex and Goose use for ``tools:``. Unbalanced quotes, inline comments,
+#: commas or brackets fail closed so malformed entries never appear as parseable grants.
+_FM_BLOCK_LIST_ITEM_RE = re.compile(r"""^[ \t]*-[ \t]*(['"]?)([^'"\s#\[\],]+)\1[ \t]*$""")
+
 
 #: Capability keys whose value is a SCALAR, not a list. `model:` sits in the capability key set
 #: because changing it is privileged, but `model: opus` is one value rather than a one-item
@@ -208,15 +213,15 @@ def _parse_capability_list(raw: str, *, key: str | None = None) -> frozenset[str
     both ``['read', 'edit']`` and ``['read', 'ed']``, and only the first of those is a real
     narrowing.
 
-    Two shapes are recognised:
+    Three shapes are recognised:
 
     * bracketed and quoted — ``['read', 'search']`` (copilot-vscode);
+    * YAML block-list lines — ``\\n  - read_file\\n  - run_command`` (Antigravity, Goose, Codex);
     * bare comma-separated — ``Read, Grep, Glob`` (Claude subagents).
 
-    The second was added 2026-08-06. Without it every Claude capability value returned ``None``,
-    which made the widening check structurally unreachable for Claude teams even once the key
-    itself was recognised — the two halves of finding W8 had to be fixed together or neither
-    worked.
+    The second was added 2026-08-06, and indented YAML block-list parsing in v1.7.14 so
+    ``--update --merge`` on Antigravity/Goose/Codex teams can detect narrowings and widenings
+    fail-closed instead of treating every ``tools:`` block as unparseable.
 
     Args:
         raw: The raw front-matter value.
@@ -237,6 +242,21 @@ def _parse_capability_list(raw: str, *, key: str | None = None) -> frozenset[str
         return None
     if key is not None and key in _SCALAR_CAPABILITY_KEYS:
         return None
+
+    if "\n" in raw or raw.lstrip(" \t").startswith("-"):
+        lines = [line for line in raw.splitlines() if line.strip()]
+        if not lines:
+            return None
+        parsed_block: list[str] = []
+        for line in lines:
+            bm = _FM_BLOCK_LIST_ITEM_RE.fullmatch(line)
+            if bm is None:
+                return None
+            item = bm.group(2)
+            if not _FM_SCALAR_LIST_ITEM_RE.fullmatch(item):
+                return None
+            parsed_block.append(item)
+        return frozenset(parsed_block)
 
     match = _FM_LIST_RE.fullmatch(text)
     if match:
@@ -395,7 +415,8 @@ def _merge_front_matter(
             disk_set = _parse_capability_list(disk_value or "", key=key)
             renamed = key in renamed_keys
             if (template_set is None or disk_set is None) and disk_value is not None and (
-                renamed or not (untouched and template_moved)
+                key not in _SCALAR_CAPABILITY_KEYS
+                and (renamed or not (untouched and template_moved) or disk_value.strip() != "")
             ):
                 proposals.append(
                     f"front matter: {key!r} is a capability declaration that could not be parsed "

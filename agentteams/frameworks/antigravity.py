@@ -240,10 +240,13 @@ def _build_front_matter(
         "---",
         f"name: {agent_slug}",
         f'description: "{escaped}"',
-        "tools:",
     ]
-    for tool in validated:
-        lines.append(f"  - {tool}")
+    if validated:
+        lines.append("tools:")
+        for tool in validated:
+            lines.append(f"  - {tool}")
+    else:
+        lines.append("tools: []")
     if agent_slug == "orchestrator":
         lines.append("mainAgent: true")
     else:
@@ -448,8 +451,9 @@ class AntigravityAdapter(FrameworkAdapter):
             f"**{project_name}** rather than double-delegating to the `orchestrator` subagent.\n"
             "- **Explicit CLI agent mode:** `.agents/agents/orchestrator.md` retains `mainAgent: true` for "
             "`agy --agent orchestrator` and binds `ask_question` for Operator Decision Queries "
-            "(`references/operator-decision.reference.md`); `subagent: true` roles never hold `ask_question` and "
-            "funnel decisions back to `@orchestrator` (Workflow 12).\n"
+            "(`references/operator-decision.reference.md`) on fresh generation or once adopted via "
+            "`--reconcile-front-matter --reconcile-apply` after an upgrade; `subagent: true` roles never hold "
+            "`ask_question` and funnel decisions back to `@orchestrator` (Workflow 12).\n"
             "- **Rule 9 / Plan compliance:** Before executing multi-step work (in standard or Plan/Execute mode), "
             "record the plan in `tmp/by-week/YYYY-Www/<slug>.plan.md` and `.steps.csv`, route domain work to specialist "
             "subagents, and close with `@conflict-auditor` and `@work-summarizer`.\n"

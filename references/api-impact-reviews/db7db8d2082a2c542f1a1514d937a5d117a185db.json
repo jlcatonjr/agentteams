@@ -1,0 +1,8 @@
+{
+  "patch_id": "db7db8d2082a2c542f1a1514d937a5d117a185db",
+  "commit": "d640267b8d3e2a2a9ea7f92531830d37437c886c",
+  "subject": "feat(coord): v1.7.13 daemon HTTPException resilience, per-port CSRF pairing, reachability-gated routing, and VS Code MCP provisioning",
+  "impact": "3 symbols added, 1 symbols changed",
+  "note": "v1.7.13 additive patch: documented filter_loggable_daemon_items in docs_src/api-reference/coord-daemon.md; vscode_coord_mcp_entry/vscode_coord_server_key additive in enable_coord; x-discourse-worker.py is a static data CLI script bundled in agentteams/data/.",
+  "recorded_at": "2026-12-29T17:14:35Z"
+}

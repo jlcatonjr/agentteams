@@ -1,0 +1,8 @@
+{
+  "patch_id": "b9e5e4d0bfc9e3ade52d529790f9098f5aa1afd3",
+  "commit": "c9cdba61ed10beebfe7956e999432e69be0fcc5f",
+  "subject": "fix(frameworks): preserve explicit empty tools: [] grants across adapters",
+  "impact": "1 symbols added, 1 symbols removed, 1 symbols changed",
+  "note": "verify_gate_interpreter moved to _claude_wiring_check.py and re-exported in claude.py; doctor.py and standalone_modes.py checked",
+  "recorded_at": "2026-12-30T02:26:57Z"
+}

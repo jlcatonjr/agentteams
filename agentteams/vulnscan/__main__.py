@@ -189,6 +189,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("daily", help="one scheduled run over the configured repos and servers")
     sp.add_argument("--catch-up", action="store_true",
                     help="run only when the last completed run is older than stale_after_hours (or there is none)")
+    sp.add_argument("--retry-hosts", action="store_true",
+                    help="re-audit reachable hosts from today's run that failed with ssh exit 255 (#585 A4)")
     sp = sub.add_parser("schedule", help="install/remove/status of the daily job")
     sp.add_argument("action", choices=("install", "remove", "status"))
     sp.add_argument("--apply", action="store_true")
@@ -296,7 +298,14 @@ def main(argv: list[str] | None = None) -> int:
         cfg = load_cfg()
         if cfg is None:
             return 2
-        if args.catch_up:
+        if args.retry_hosts:
+            from agentteams.vulnscan import infra_retry
+
+            result = infra_retry.run_host_retries(cfg)
+            if result is None:
+                return 0
+            report, code, run_dir = result
+        elif args.catch_up:
             result = daily.catch_up(cfg)
             if result is None:
                 return 0   # the last run is recent: nothing to catch up, quietly
