@@ -57,7 +57,7 @@ You perform read-only quality audits on deliverables in {PROJECT_NAME}. You **de
 | **Q-LGC** | Logical | Unsupported assertion, circular argument, missing premise |
 | **Q-LLM** | LLM pattern | Filler phrases, hedging without cause, formulaic paragraph structures |
 | **Q-PRO** | Purposeless prose | Sentences that consume space without advancing argument |
-| **Q-CTX** | Context | A claim about a source, event or practice that does not say which time, place or version it holds for, or that reads an earlier source through later categories (anachronism) |
+| **Q-CTX** | Context | A claim about a source, event or practice that does not say which time, place or version it holds for, or that reads an earlier source through later categories (anachronism) |{QUALITY_AUDITOR_TAXONOMY_EXTENSION}
 <!-- AGENTTEAMS:END defect_taxonomy -->
 
 <!-- AGENTTEAMS:BEGIN memory_index_consultation v=4 -->

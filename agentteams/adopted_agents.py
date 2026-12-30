@@ -293,6 +293,26 @@ def agent_dir_label(output_dir: Path, project_root: Path) -> str:
         return output_dir.name
 
 
+def format_adopted_roster_section(
+    slugs: list[str],
+    metadata: dict[str, dict[str, str]] | None = None,
+) -> str:
+    """Render the ``{ADOPTED_AGENT_ROSTER_SECTION}`` block for the instruction file's Agent Team fence (#392 Item 17).
+
+    Returns ``""`` when there are no adopted slugs so non-adopted teams remain byte-identical.
+    """
+    metadata = metadata or {}
+    clean_slugs = sorted(set(s for s in slugs if s))
+    if not clean_slugs:
+        return ""
+    lines = ["", "", "### Adopted Agents"]
+    for slug in clean_slugs:
+        meta = metadata.get(slug, {})
+        desc = _inert(meta.get("description", ""), MAX_TRIGGER_CHARS) or NO_DESCRIPTION
+        lines.append(f"- `@{slug}` — {desc} *(adopted)*")
+    return "\n".join(lines)
+
+
 def set_adopted_rows(
     manifest: dict[str, Any],
     slugs: list[str],
@@ -322,9 +342,11 @@ def set_adopted_rows(
     Raises:
         Nothing.
     """
-    manifest.setdefault("auto_resolved_placeholders", {})["ADOPTED_AGENT_ROUTING_ROWS"] = (
+    placeholders = manifest.setdefault("auto_resolved_placeholders", {})
+    placeholders["ADOPTED_AGENT_ROUTING_ROWS"] = (
         format_adopted_routing_rows(slugs, metadata, agent_dir=agent_dir, agent_ext=agent_ext)
     )
+    placeholders["ADOPTED_AGENT_ROSTER_SECTION"] = format_adopted_roster_section(slugs, metadata)
 
 
 def adopt_orphan_agents(
@@ -376,5 +398,8 @@ def adopt_orphan_agents(
     placeholders["AGENT_SLUG_LIST"] = _format_agent_list(manifest["agent_slug_list"])
     placeholders["ADOPTED_AGENT_ROUTING_ROWS"] = format_adopted_routing_rows(
         manifest["adopted_agents"], metadata, agent_dir=agent_dir, agent_ext=agent_ext
+    )
+    placeholders["ADOPTED_AGENT_ROSTER_SECTION"] = format_adopted_roster_section(
+        manifest["adopted_agents"], metadata
     )
     return newly

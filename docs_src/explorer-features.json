@@ -269,6 +269,7 @@
         "agentteams.proposal_runner",
         "agentteams.proposal_staging",
         "agentteams.proposals",
+        "agentteams.prose_metrics",
         "agentteams.redteam",
         "agentteams.remediate",
         "agentteams.rules_projection",

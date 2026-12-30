@@ -128,6 +128,8 @@ class DryRunReport:
     adopt_orphans_merge: dict[str, Any] | None = None
     at_risk_routed_agents: list[dict[str, Any]] = field(default_factory=list)  # cli.routing_at_risk (#392 item 12)
     routing_loss: dict[str, Any] | None = None  # RoutingLoss.as_report(): would_refuse + clear_with (#392 item 12)
+    archetype_selection_reasons: dict[str, str] = field(default_factory=dict)  # #392 item 8
+    selection_warnings: list[str] = field(default_factory=list)  # #392 item 8
 
 
 @dataclass

@@ -77,6 +77,20 @@
         "null"
       ]
     },
+    "voice_governance": {
+      "type": "object",
+      "description": "Normalized voice_governance block carried from the brief (#392 Item 2)."
+    },
+    "archetype_selection_reasons": {
+      "type": "object",
+      "description": "Per-archetype selection rationale recorded by analyze (#392 Item 8).",
+      "additionalProperties": { "type": "string" }
+    },
+    "selection_warnings": {
+      "type": "array",
+      "description": "Selector-honesty warnings such as style-guardian selected without a style payload (#392 Item 8).",
+      "items": { "type": "string" }
+    },
     "deliverable_type": {
       "type": "string",
       "description": "Formatted string describing deliverable types (e.g., 'HTML chapter files and LaTeX manuscript')."
