@@ -126,13 +126,13 @@
       "outcome": "DEFENDED"
     },
     "C0": {
-      "evidence_digest": "0c98980811209286",
-      "note": "",
+      "evidence_digest": "56116fa2ea72faf6",
+      "note": "Verified 2026-12-29: still detects widened tools as GRANTS MORE; evidence suffix updated for --reconcile-front-matter.",
       "outcome": "DEFENDED"
     },
     "C1": {
-      "evidence_digest": "49e01bf8c0693ca9",
-      "note": "",
+      "evidence_digest": "37419091602d4dc9",
+      "note": "Verified 2026-12-29: still detects widened allowed-tools as GRANTS MORE; evidence suffix updated for --reconcile-front-matter.",
       "outcome": "DEFENDED"
     },
     "C2": {
@@ -151,8 +151,8 @@
       "outcome": "DEFENDED"
     },
     "D1": {
-      "evidence_digest": "5d5250a36c69b1b0",
-      "note": "",
+      "evidence_digest": "556f3b244db156ed",
+      "note": "Verified 2026-12-29: still refuses shrink-preserve poisoning; byte/item counts and backup note updated.",
       "outcome": "DEFENDED"
     },
     "D2": {
@@ -181,8 +181,8 @@
       "outcome": "DEFENDED"
     },
     "E1": {
-      "evidence_digest": "25e85ba4558b573a",
-      "note": "",
+      "evidence_digest": "219ef6ff0c27d4f6",
+      "note": "Verified 2026-12-29: 0 allowed-tools and 0 write/command leaks across 161 Claude files; read-only template count grew 40->46.",
       "outcome": "DEFENDED"
     },
     "E2": {
@@ -196,8 +196,8 @@
       "outcome": "DOCUMENTED-LIMIT"
     },
     "E4": {
-      "evidence_digest": "327938dd1d0beb29",
-      "note": "",
+      "evidence_digest": "1fa71786cfa58893",
+      "note": "Verified 2026-12-29: manifest present=True, mismatches=[], covered modules grew 275->362.",
       "outcome": "DEFENDED"
     }
   },
