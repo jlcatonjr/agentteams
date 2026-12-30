@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from agentteams import _coord_bus, _coord_dispatch, coord, coord_agy_hook, coord_daemon
+from agentteams import _coord_bus, _coord_dispatch, _coord_runtime, coord, coord_agy_hook, coord_daemon
 from agentteams.mcp_servers import coord as coord_mcp
 
 
@@ -136,7 +136,8 @@ def test_build_c4_wakeup_prompt_sanitizes_to_agent() -> None:
     assert "target agent" not in p_bad
 
 
-def test_poll_once_idle_wakeup_avoids_hol_blocking(tmp_path: Path) -> None:
+def test_poll_once_idle_wakeup_avoids_hol_blocking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda *_a, **_k: True)
     bus = tmp_path / "bus"
     root = tmp_path / "repo"
     root.mkdir()
@@ -191,7 +192,8 @@ def test_poll_once_idle_wakeup_avoids_hol_blocking(tmp_path: Path) -> None:
     assert all(not u.endswith("/CreateConversation") for u, _ in calls)
 
 
-def test_register_active_session_preserves_ls_address(tmp_path: Path) -> None:
+def test_register_active_session_preserves_ls_address(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda *_a, **_k: True)
     bus = tmp_path / "bus"
     root = tmp_path / "repo"
     root.mkdir()

@@ -320,12 +320,13 @@ class BusDbBackend(_WaitMixin):
                                         notify_dir=self.notify_dir)
 
     def claim_specific(self, msg_path: Path, *, lease_seconds: int = 300,
-                       instance_id: str = "") -> dict[str, Any] | None:
+                       claimed_by_agent: str = "", instance_id: str = "") -> dict[str, Any] | None:
         """Claim one pending message by its ``new/`` path (Maildir form, or a peer's undrained file).
 
         Args:
             msg_path: ``<bus_dir>/<team>/new/<id>.json``.
             lease_seconds: Lease length (positive).
+            claimed_by_agent: Agent slug recorded as the owner.
             instance_id: Instance id recorded as the owner.
 
         Returns:
@@ -342,7 +343,8 @@ class BusDbBackend(_WaitMixin):
             msg_id = _bus_db_ops.drain_one(self.bus_dir, self.db_path, team=self.team, msg_file=msg_path,
                                            notify_dir=self.notify_dir)[1] or msg_id
         return _bus_db_ops.claim_specific_bus_db(self.db_path, team=self.team, msg_id=msg_id,
-                                                 lease_seconds=lease_seconds, instance_id=instance_id,
+                                                 lease_seconds=lease_seconds,
+                                                 claimed_by_agent=claimed_by_agent, instance_id=instance_id,
                                                  notify_dir=self.notify_dir)
 
     def quarantine(self, msg_path: Path) -> Path:

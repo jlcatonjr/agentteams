@@ -6,6 +6,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.15] - 2026-12-29
+
+### Added (Bus Lifecycle Governance, Pointer/Worktree Hardening, Block-List Merge, Build Provenance & Doctor Health)
+
+- **G1 — Non-lossy `is_ack_reply` lifecycle (`agentteams/_coord_lifecycle.py`, `agentteams/_coord_notify.py`, `agentteams/_coord_dispatch.py`, `agentteams/coord.py`, `agentteams/coord_daemon.py`, `agentteams/mcp_servers/coord.py`):**
+  - Renamed `is_unsigned_ack_reply_envelope` to `is_non_directive_ack_reply_envelope` (retaining alias).
+  - Preserved substantive `is_ack_reply` results while auto-archiving Gate-1 `ML-DSA-87`-verified boilerplate `closed` receipts and TTL-aged `closed` receipts (`>= 24h`), added `.hook-seen-acks.json` turn suppression for seen `closed` acks, and added `coord_ack_replies` batch archive tool.
+- **G2 & G3 — Live-LS probing, canonical `team-projects.json`, provisional discovery & provisioning defaults (`agentteams/_coord_team_projects.py`, `agentteams/_coord_runtime.py`, `agentteams/cli/coord_provision.py`, `agentteams/feature_catalog.py`):**
+  - Consolidated `team-projects.json` at `~/.agentteams/team-projects.json` (`flock`, `O_NOFOLLOW`, `0600` atomic write) with one-time migration and fail-closed `1:1` workspace-storage provisional discovery.
+  - Enforced Connect-RPC HTTP status distinction (`401`/`403` rejected when paired `csrf_token` supplied) and unconditional `new_addr` probe on cold/dead state in `publish_agy_runtime` / `record_active_session`.
+  - Defaulted `coordination_protocol.queue_mode` to `"maildir"` and enabled coord auto-enrollment on `--update --merge`.
+- **G4 — Governed deliverable/worktree pointers, surface-aware directive ledger & Mode 2B deferral (`agentteams/mcp_servers/_coord_pointer.py`, `agentteams/_coord_mode2b_supervisor.py`, `agentteams/cli/_directive_paths.py`, `agentteams/_coord_dispatch.py`, `agentteams/_coord_auto_spawn.py`):**
+  - Expanded pointer allowlist to `reports/`, `plans/`, `docs/`, `fleet/runs/` (`.md`, `.csv`, `.json`, `.txt`, `.bib`) with `O_NOFOLLOW` linked-worktree resolution, nested `.git` exclusion, Rule S-1/S-8 scans outside handoff directories, and non-directive `pointer-not-found` Mode 2B deferral.
+  - Added fail-closed monotonic `management-directives.log.csv` union (`max(uses)` / `min(max_uses)`) and surface roster resolution.
+- **G5 — `coord_claim` thread affinity, `exclude_directives` & `coord wait` single-waiter lock (`agentteams/_coord_lifecycle.py`, `agentteams/mcp_servers/coord.py`, `agentteams/coord.py`):**
+  - Enforced `_coord_threads` active-thread affinity on unfiltered `coord_claim`, added `exclude_ack_replies`/`exclude_directives`/`steal_unowned` and `--exclude-directives` server enforcement, defaulted `coord wait --bus-dir` to `~/.agentteams/bus` when `--team` is set, and added single-waiter `0600` `O_NOFOLLOW` lock.
+- **G6a & G7 — Portable CLI hooks, build provenance, `coord` doctor check & CI sync (`agentteams/_build_meta.py`, `agentteams/_doctor_coord.py`, `agentteams/cli/enable_coord.py`, `agentteams/cli/app.py`, `agentteams/source_provenance.py`, `agentteams/local_ci.py`, `docs_src/explorer-features.json`):**
+  - Added `agentteams coord` subcommand dispatch, portable `agentteams coord hook-check` hook commands, `--allow-peer-pointers` default-on on `--enable-coord`, `Edit(...)`/`Read(...)` deny rules, wheel/sdist build metadata injection (`_build_meta`), doctor coord & toolchain lock drift diagnostics, and automatic `explorer_sync --check` in `local_ci`.
+- **G6b — YAML block-list capability parsing & Antigravity bridge guidance (`agentteams/front_matter_merge.py`, `agentteams/frameworks/antigravity.py`):**
+  - Added strict YAML block-list (`- item`) parsing to `_parse_capability_list` and fail-closed unparseable capability reporting in `_merge_front_matter` so Antigravity/Goose/Codex `tools:` blocks are checked accurately during `--update --merge`.
+  - Qualified Antigravity `bridge_rule` `ask_question` guidance to reflect fresh generation vs `--reconcile-front-matter --reconcile-apply` adoption.
+
 ## [1.7.14] - 2026-12-29
 
 ### Added (Phase 2 Opt-In Layer-1 X-Discourse Feature Switch)

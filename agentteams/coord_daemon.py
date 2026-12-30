@@ -33,6 +33,7 @@ from agentteams import (
     _coord_dispatch,
     _coord_fallback_runner,
     _coord_launchd,
+    _coord_lifecycle,
     _coord_runtime,
     _coord_stale_watchdog,
     _coord_threads,
@@ -635,7 +636,20 @@ def poll_once(
                 if outbox_res:
                     results.append({"team": team, "action": "outbox-drain", "items": outbox_res})
 
+            # G1: Auto-archive Gate-1-verified boilerplate 'closed' receipts and past-TTL 'closed' ack replies.
             ref_now_dt = _dt.datetime.fromtimestamp(current_ts, tz=_dt.timezone.utc)
+            ack_sweep = _coord_lifecycle.sweep_closed_ack_replies(
+                bus_dir,
+                team=team,
+                workspace_root=root,
+                team_roots=team_roots,
+                keyring_dir=keyring_dir,
+                now=ref_now_dt,
+                dry_run=dry_run,
+            )
+            if ack_sweep["archived_boilerplate"] or ack_sweep["archived_ttl"]:
+                results.append({"action": "ack-reply-sweep", **ack_sweep})
+
             eligible_pairs = backend.eligible_paths(now=ref_now_dt)
             if fallback_runner and not runner_cmd:
                 directives = [(p, e) for p, e in eligible_pairs if str(e.get("directive_id") or "").strip()]
@@ -648,7 +662,7 @@ def poll_once(
                     results.append(worker_res)
             if require_directive and (quarantine_unsigned or not idle_wakeup):
                 # Completion replies stay in new/ for the team's agents: never quarantined or dead-lettered here.
-                eligible_pairs = [(p, e) for p, e in eligible_pairs if not _coord_dispatch.is_unsigned_ack_reply_envelope(e)]
+                eligible_pairs = [(p, e) for p, e in eligible_pairs if not _coord_dispatch.is_non_directive_ack_reply_envelope(e)]
             if not eligible_pairs:
                 continue
             candidates = [p for p, _ in eligible_pairs]

@@ -119,6 +119,11 @@ def main(argv: list[str] | None = None, *, migrate_exemption: bool = False) -> i
     Returns:
         The process exit code.
     """
+    raw_argv = list(argv) if argv is not None else sys.argv[1:]
+    if raw_argv and raw_argv[0] == "coord":
+        from agentteams import coord as _coord
+
+        return _coord.main(raw_argv[1:])
     parser = _build_parser()
     args = parser.parse_args(argv)
     args.raw_argv = list(argv) if argv is not None else sys.argv[1:]  # recorded, redacted, by update_lock
@@ -141,7 +146,7 @@ def _main_dispatch(
             os.environ["AGENTTEAMS_COORD_MULTI_TEAM"] = "1"
         if getattr(args, "allowed_teams", None):
             os.environ["AGENTTEAMS_COORD_ALLOWED_TEAMS"] = str(args.allowed_teams)
-        if getattr(args, "allow_peer_pointers", False):
+        if getattr(args, "allow_peer_pointers", None) is True:
             os.environ["AGENTTEAMS_COORD_ALLOW_POINTERS"] = "1"
         if getattr(args, "team_roots_file", None):
             os.environ["AGENTTEAMS_COORD_TEAM_ROOTS_FILE"] = str(args.team_roots_file)

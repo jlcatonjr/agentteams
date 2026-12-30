@@ -19,6 +19,7 @@ from agentteams.mcp_servers._coord_pointer import (
     MAX_POINTER_TOTAL_BYTES,
     _is_denied_pointer_segment,
     list_sessions_impl as _list_sessions_impl,
+    resolve_registered_root_or_worktree,
     verify_and_read_pointer_bytes,
 )
 from agentteams.mcp_servers._stdio import ToolError
@@ -76,7 +77,21 @@ _TOOL_ALLOWED_KEYS: dict[str, frozenset[str]] = {
             "expires_at",
         }
     ),
-    "coord_claim": frozenset({"team", "agent", "lease_seconds"}),
+    "coord_claim": frozenset(
+        {
+            "team",
+            "agent",
+            "lease_seconds",
+            "correlation_id",
+            "handoff_id",
+            "exclude_ack_replies",
+            "exclude_directives",
+            "steal_unowned",
+        }
+    ),
+    "coord_ack_replies": frozenset(
+        {"team", "up_to_ts", "correlation_id", "notify_sender", "include_substantive"}
+    ),
     "coord_renew_lease": frozenset({"team", "msg_id", "extend_seconds", "force"}),
     "coord_nack": frozenset({"team", "msg_id", "reason", "retry_after_seconds", "permanent", "force"}),
     "coord_ack": frozenset(
@@ -262,6 +277,29 @@ def _tool_defs(*, read_only: bool = False, allow_peer_pointers: bool = False) ->
                                 "minimum": MIN_LEASE_SECONDS,
                                 "maximum": MAX_LEASE_SECONDS,
                             },
+                            "correlation_id": {"type": "string", "minLength": 1, "maxLength": 121},
+                            "handoff_id": {"type": "string", "minLength": 1, "maxLength": MAX_META_STR_CHARS},
+                            "exclude_ack_replies": {"type": "boolean", "default": False},
+                            "exclude_directives": {"type": "boolean", "default": False},
+                            "steal_unowned": {"type": "boolean", "default": False},
+                        },
+                    },
+                },
+                {
+                    "name": "coord_ack_replies",
+                    "description": (
+                        "Batch-archive closed non-directive is_ack_reply envelopes in new/ to done/ without "
+                        "cascading ack-of-ack replies (never touches blocked/resolved-pending-merge/in-progress)."
+                    ),
+                    "inputSchema": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {
+                            "team": {"type": "string", "minLength": 1, "maxLength": 121},
+                            "up_to_ts": {"type": "string", "minLength": 1, "maxLength": 64},
+                            "correlation_id": {"type": "string", "minLength": 1, "maxLength": 121},
+                            "notify_sender": {"type": "boolean", "default": False},
+                            "include_substantive": {"type": "boolean", "default": True},
                         },
                     },
                 },
@@ -644,21 +682,22 @@ def _verify_pointer_origin(
         expected_team = env_from_slug
 
     if not team_roots:
-        return
+        return {}, expected_team
 
-    real_candidate = Path(os.path.realpath(candidate_abs))
-    if expected_team is not None:
-        reg_root = team_roots.get(expected_team)
-        if reg_root is None:
-            raise ToolError(f"sender team {expected_team!r} is not registered in team_roots; refusing pointer")
-        if not real_candidate.is_relative_to(Path(os.path.realpath(reg_root))):
-            raise ToolError(
-                f"pointer artifact path does not match registered root for team {expected_team!r}; refusing"
-            )
-        return
-
-    if not any(real_candidate.is_relative_to(Path(os.path.realpath(r))) for r in team_roots.values()):
+    _, _, err_code = resolve_registered_root_or_worktree(
+        Path(candidate_abs), team_roots, expected_sender_team=expected_team
+    )
+    if err_code == "unregistered-sender-team":
+        raise ToolError(f"sender team {expected_team!r} is not registered in team_roots; refusing pointer")
+    if err_code == "pointer-outside-registered-team-root":
+        raise ToolError(
+            f"pointer artifact path does not match registered root for team {expected_team!r}; refusing"
+        )
+    if err_code == "pointer-inside-nested-git-repo":
+        raise ToolError("pointer artifact is inside a nested independent git repository; refusing")
+    if err_code:
         raise ToolError("pointer artifact is outside all registered team_roots; refusing")
+    return team_roots, expected_team
 
 
 def _read_peer_pointer_impl(
@@ -681,8 +720,6 @@ def _read_peer_pointer_impl(
     if not cfg.allow_peer_pointers:
         raise ToolError("coord_read_pointer is disabled (launch with --allow-peer-pointers to enable)")
     ap, ah = validate_pointer_args(artifact_path, expected_sha256)
-    if _is_denied_pointer_segment(tuple(ap[2:].split("/"))):
-        raise ToolError("pointer path touches denied sensitive file or directory; refusing")
 
     home_abs = os.path.abspath(str(cfg.home_dir))
     base_abs = os.path.abspath(str(cfg.peer_base_dir))
@@ -695,18 +732,7 @@ def _read_peer_pointer_impl(
     if rel_to_base_str in (".", "..") or rel_to_base_str.startswith(".." + os.sep) or os.path.isabs(rel_to_base_str):
         raise ToolError("pointer path is outside allowed peer_base_dir; refusing")
 
-    base_rel_parts = tuple(rel_to_base_str.split(os.sep))
-    if len(base_rel_parts) < 4:
-        raise ToolError("pointer path must live inside <repo>/references/(cross-orchestrator-requests|handoffs)/")
-    candidates_posix = ["/".join(base_rel_parts[1:])]
-    if len(base_rel_parts) >= 5:
-        candidates_posix.append("/".join(base_rel_parts[2:]))
-    if not any(
-        rel_posix.startswith(prefix) for rel_posix in candidates_posix for prefix in ALLOWED_POINTER_SUBDIRS
-    ):
-        raise ToolError("pointer path is outside allowlisted handoff subdirectories; refusing")
-
-    _verify_pointer_origin(
+    eff_team_roots, expected_sender = _verify_pointer_origin(
         candidate_abs,
         cfg,
         root=root,
@@ -721,6 +747,8 @@ def _read_peer_pointer_impl(
         ah,
         home_dir=Path(home_abs),
         peer_base_dir=Path(base_abs),
+        team_roots=eff_team_roots or None,
+        expected_sender_team=expected_sender,
         max_bytes=MAX_POINTER_BYTES,
         scan_secrets=False,
     )
@@ -736,6 +764,20 @@ def _read_peer_pointer_impl(
             raise ToolError("pointer artifact is not valid UTF-8 text")
         if code == "pointer-root-unavailable":
             raise ToolError("peer_base_dir cannot be opened safely")
+        if code == "pointer-outside-allowlisted-subdir":
+            raise ToolError("pointer path is outside allowlisted handoff subdirectories; refusing")
+        if code == "pointer-disallowed-extension":
+            raise ToolError("pointer path has a disallowed file extension; refusing")
+        if code == "denied-sensitive-pointer-path":
+            raise ToolError("pointer path touches denied sensitive file or directory; refusing")
+        if code == "pointer-inside-nested-git-repo":
+            raise ToolError("pointer artifact is inside a nested independent git repository; refusing")
+        if code == "pointer-gitignored":
+            raise ToolError("pointer artifact is gitignored; refusing")
+        if code == "pointer-secret-scan-refused":
+            raise ToolError("pointer artifact failed Rule S-1 secret scan; refusing")
+        if code == "pointer-opsec-home-path-refused":
+            raise ToolError("pointer artifact contains expanded user-home path (Rule S-8); refusing")
         raise ToolError("pointer artifact unavailable or symlinked")
 
     actual_sha = str(verified["sha256"])

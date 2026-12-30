@@ -307,6 +307,7 @@ def claim_specific_bus_db(
     team: str,
     msg_id: str,
     lease_seconds: int = 300,
+    claimed_by_agent: str = "",
     instance_id: str = "",
     now: _dt.datetime | None = None,
     notify_dir: Path | None = None,
@@ -322,6 +323,7 @@ def claim_specific_bus_db(
         team: Recipient team slug.
         msg_id: Message id.
         lease_seconds: Lease length (positive).
+        claimed_by_agent: Agent slug recorded as the owner.
         instance_id: Instance id recorded as the owner.
         now: Optional clock override (aware UTC datetime).
         notify_dir: Optional watermark directory.
@@ -338,7 +340,7 @@ def claim_specific_bus_db(
         raise ValueError("lease_seconds must be positive")
     clean_team = validate_team_slug(team, "team")
     clean_id = _validate_msg_id(msg_id)
-    owner = owner_json(instance_id=instance_id)
+    owner = owner_json(agent=claimed_by_agent, instance_id=instance_id)
     ref = now if now is not None else _dt.datetime.now(_dt.timezone.utc)
     with _bus_db.open_bus_db(db_path) as conn:
         row = conn.execute(

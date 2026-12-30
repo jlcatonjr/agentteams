@@ -191,7 +191,9 @@ def test_archive_antigravity_conversation_dry_run_missing_ls_and_post(
         "reason": "missing ANTIGRAVITY_LS_ADDRESS",
     }
 
-    _coord_runtime.publish_agy_runtime(bus, ls_address="127.0.0.1:43210", csrf_token="tok-xyz", now=_NOW)
+    _coord_runtime.publish_agy_runtime(
+        bus, ls_address="127.0.0.1:43210", csrf_token="tok-xyz", now=_NOW, probe_fn=lambda *_a: True
+    )
     live = _coord_stale_triage.archive_antigravity_conversation(
         bus, team="alpha", conversation_id="conv-1", dry_run=False, http_post=fake_post, now=_NOW
     )
@@ -209,6 +211,7 @@ def test_archive_antigravity_conversation_dry_run_missing_ls_and_post(
 
 
 def test_run_deterministic_triage_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda *_a, **_k: True)
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: fake_home))
