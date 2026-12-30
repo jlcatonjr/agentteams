@@ -534,6 +534,12 @@ change). See [`prompt_roots`](api-reference/prompt-roots.md).
 
 Emit inert IDE-specific overlay examples under the project root ([`ide_overlays`](ide-overlays-guide.md) / [`ide_android_studio`](api-reference/ide-android-studio.md)). Supports `android-studio`, `positron`, `codex`, `claude`, `goose`, and `grok`, writing inert `*.agentteams.example*` files under `.<ide>/` without modifying live IDE profiles or active repository configs. Uses `--project` (else the working directory) and optional `--team-id` / `--dry-run`.
 
+### `--check-shell-rc`
+
+With `--doctor`, runs an opt-in advisory scan of `~/.zshrc` and `~/.bashrc` (`O_NOFOLLOW`) for uncommented plaintext
+API key exports (`export (XAI|OPENAI|ANTHROPIC|OPENROUTER|SEMANTIC_SCHOLAR)_API_KEY=...`) and recommends storing them
+via `agentteams --key store <provider>`. Never prints secret values and never causes `--doctor` to exit 1.
+
 ### `--doctor`
 
 Report whether the project's providers agree, and write nothing ([`doctor`](api-reference/doctor.md)). Uses `--project`,

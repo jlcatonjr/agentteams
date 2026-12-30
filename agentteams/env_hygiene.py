@@ -30,8 +30,10 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import os
 import re
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
@@ -48,6 +50,95 @@ GITIGNORE_LINES = (".env", ".env.*", "*.env", "!.env.example", "!.env.sample", "
 DOCKERIGNORE_LINES = (".env", ".env.*", "*.env", "**/.env", "**/.env.*", "**/*.env")
 
 _FIX_HEADER = "# env files are never committed or copied into images (agentteams env_hygiene)"
+
+#: Default shell rc filenames scanned by opt-in :func:`audit_shell_rc_files`.
+DEFAULT_SHELL_RC_FILES: tuple[str, ...] = (".zshrc", ".bashrc")
+
+#: Mapping from exported shell env-var name to the recommended ``agentteams --key store`` provider slug.
+_SHELL_RC_KEY_PROVIDERS: dict[str, str] = {
+    "XAI_API_KEY": "xai",
+    "OPENAI_API_KEY": "openai",
+    "ANTHROPIC_API_KEY": "anthropic",
+    "OPENROUTER_API_KEY": "openrouter",
+    "SEMANTIC_SCHOLAR_API_KEY": "semanticscholar",
+}
+
+#: Matches uncommented ``export <PROVIDER>_API_KEY=<non-empty>`` lines in shell rc files.
+_SHELL_RC_EXPORT_RE = re.compile(
+    r"^\s*export\s+(?P<var>(?:XAI|OPENAI|ANTHROPIC|OPENROUTER|SEMANTIC_SCHOLAR)_API_KEY)\s*=\s*(?P<val>.+?)\s*$"
+)
+_SHELL_RC_MAX_BYTES = 512 * 1024
+
+
+def _read_regular_nofollow(path: Path, *, max_bytes: int = _SHELL_RC_MAX_BYTES) -> str | None:
+    """Read a regular non-symlink file bounded to *max_bytes*, or return None if missing/symlink/unreadable."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(path), flags)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not os.path.isfile(path) or st.st_size < 0:
+            return None
+        chunks: list[bytes] = []
+        remaining = max_bytes
+        while remaining > 0:
+            chunk = os.read(fd, min(65536, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        return b"".join(chunks).decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def audit_shell_rc_files(
+    *,
+    home: Path | None = None,
+    rc_files: Sequence[Path] | None = None,
+) -> list[ScanFinding]:
+    """Opt-in advisory scan of shell rc files for plaintext API key exports.
+
+    Scans ``~/.zshrc`` and ``~/.bashrc`` (or *rc_files* when provided) using ``O_NOFOLLOW``.
+    Emits ``"low"``-severity advisory findings recommending ``agentteams --key store <provider>``,
+    never logs the matched secret value, and never alters existing ``.env`` HALT verdicts.
+    """
+    base_home = Path.home() if home is None else Path(home)
+    targets = list(rc_files) if rc_files is not None else [base_home / name for name in DEFAULT_SHELL_RC_FILES]
+    findings: list[ScanFinding] = []
+    for rc_path in targets:
+        text = _read_regular_nofollow(rc_path)
+        if text is None:
+            continue
+        display_path = f"~/{rc_path.name}" if rc_path.parent == base_home else rc_path.name
+        for line_no, raw in enumerate(text.splitlines(), start=1):
+            stripped = raw.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            m = _SHELL_RC_EXPORT_RE.match(raw)
+            if not m:
+                continue
+            val = m.group("val").split("#", 1)[0].strip().strip("'\"")
+            if not val or val.startswith("$"):
+                continue
+            var = m.group("var")
+            provider = _SHELL_RC_KEY_PROVIDERS[var]
+            findings.append(
+                ScanFinding(
+                    display_path,
+                    line_no,
+                    "plaintext-shell-api-key",
+                    "low",
+                    f"plaintext {var} export in {display_path}; store it in the OS keystore with "
+                    f"`agentteams --key store {provider}` (advisory)",
+                    f"export {var}=<redacted>",
+                )
+            )
+    return findings
 
 
 def is_env_file(name: str) -> bool:
@@ -253,6 +344,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("repos", nargs="+", type=Path, help="git repository roots to audit")
     parser.add_argument("--fix", action="store_true", help="plan appending missing ignore lines (dry run)")
     parser.add_argument("--execute", action="store_true", help="with --fix: write the planned lines")
+    parser.add_argument(
+        "--check-shell-rc",
+        action="store_true",
+        dest="check_shell_rc",
+        help="opt-in advisory scan of ~/.zshrc and ~/.bashrc for plaintext API key exports (never HALTs)",
+    )
     args = parser.parse_args(argv)
     if args.execute and not args.fix:
         parser.error("--execute requires --fix")
@@ -280,7 +377,11 @@ def main(argv: list[str] | None = None) -> int:
         entry.update(findings=[f.__dict__ for f in findings], verdict=verdict)
         out.append(entry)
     overall = verdict_for_findings(worst)
-    json.dump({"repos": out, "verdict": overall}, sys.stdout, indent=2)
+    payload: dict[str, object] = {"repos": out, "verdict": overall}
+    if args.check_shell_rc:
+        rc_findings = audit_shell_rc_files()
+        payload["shell_rc_advisories"] = [f.__dict__ for f in rc_findings]
+    json.dump(payload, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 1 if overall == HALT else 0
 

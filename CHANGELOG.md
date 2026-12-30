@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Phase 4B.1 — Generalized OS Keystore, `--key` / `--run-with-key` CLI & Opt-In Shell RC Advisory)
+
+- **Generalized OS keystore (`agentteams/keystore.py`, `agentteams/cli/keystore_commands.py`, `agentteams/cli/entry.py`):**
+  - Added stdlib-only, integrity-pinned `agentteams/keystore.py` under `DEFAULT_SERVICE = "agentteams-api-keys"` (preserving `agentteams/collab_watch/keystore.py` at `SERVICE = "agentteams-collab-watch-reviewer"` for backward compatibility) with macOS `/usr/bin/security` and Linux `secret-tool` backends, executable custody checks, Condition-6 agent-session refusal, and TTY-only mutating operations.
+  - Added fast-path CLI dispatch for `agentteams --key {store,status,rotate,delete} <provider>` and `agentteams --run-with-key <provider> [--verify-sha256 <hex>] -- <cmd...>` with allowlisted provider-to-env mapping, scrubbed child environment, `RLIMIT_CORE=0`, and exact executable/script SHA-256 verification.
+- **Opt-in shell-rc plaintext-key advisory (`agentteams/env_hygiene.py`, `agentteams/doctor.py`, `agentteams/cli/parser.py`):**
+  - Added `audit_shell_rc_files()` and opt-in `--check-shell-rc` scanning `~/.zshrc` and `~/.bashrc` (`O_NOFOLLOW`, zero secret value logging, `"low"` severity advisory only; existing `.env` HALT rules unchanged).
+
 ### Fixed (Vulnscan Pipeline: `stage-cargo` Companions, Retry Guard / Immediate `major_next`, and Scan-Mirror Sync)
 
 - **`stage-cargo` workspace companion support (`agentteams/vulnscan/cargo_fix.py`):**
@@ -32,7 +40,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`wasmtime` runtime pin update (`agentteams/data/wasm_runtime_pins.json`, `#571`, PR #891):** Re-pinned `wasmtime` from `36.0.20` to `36.0.24` (S-10 cooldown cleared `2026-12-18`; fixes `GHSA-fc7q-w4mv-833p`, `GHSA-gwgc-gc57-mv5f`, `GHSA-w2v8-7333-jx5p`, `GHSA-5465-gf7f-ghgp`) with refreshed `references/enforcement-integrity.json`.
 
 ## [1.7.15] - 2026-12-29
-
 ### Added (Bus Lifecycle Governance, Pointer/Worktree Hardening, Block-List Merge, Build Provenance & Doctor Health)
 
 - **G1 — Non-lossy `is_ack_reply` lifecycle (`agentteams/_coord_lifecycle.py`, `agentteams/_coord_notify.py`, `agentteams/_coord_dispatch.py`, `agentteams/coord.py`, `agentteams/coord_daemon.py`, `agentteams/mcp_servers/coord.py`):**
@@ -52,7 +59,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **G6b — YAML block-list capability parsing & Antigravity bridge guidance (`agentteams/front_matter_merge.py`, `agentteams/frameworks/antigravity.py`):**
   - Added strict YAML block-list (`- item`) parsing to `_parse_capability_list` and fail-closed unparseable capability reporting in `_merge_front_matter` so Antigravity/Goose/Codex `tools:` blocks are checked accurately during `--update --merge`.
   - Qualified Antigravity `bridge_rule` `ask_question` guidance to reflect fresh generation vs `--reconcile-front-matter --reconcile-apply` adoption.
-
 ## [1.7.14] - 2026-12-29
 
 ### Added (Phase 2 Opt-In Layer-1 X-Discourse Feature Switch)
