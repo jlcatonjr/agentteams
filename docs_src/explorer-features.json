@@ -227,6 +227,7 @@
         "agentteams.control_plane_io",
         "agentteams.env_hygiene",
         "agentteams.hygiene_rules",
+        "agentteams.keystore",
         "agentteams.launcher_lineage",
         "agentteams.mcp_catalog",
         "agentteams.mcp_detect",

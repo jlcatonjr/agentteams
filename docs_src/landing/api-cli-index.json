@@ -6,9 +6,9 @@
   "repo_url": "https://github.com/jlcatonjr/agentteams",
   "site_url": "https://jlcatonjr.github.io/agentteams/",
   "stats": {
-    "api_modules": 209,
+    "api_modules": 210,
     "cli_flags": 264,
-    "total_symbols": 1024
+    "total_symbols": 1032
   },
   "modules": [
     {
@@ -4252,6 +4252,81 @@
           "summary": ".env files are gitignored and kept out of Docker build contexts (audit + append-only --fix)",
           "doc_href": "./api-reference/env-hygiene/",
           "source_url": ""
+        }
+      ]
+    },
+    {
+      "module": "agentteams.keystore",
+      "slug": "keystore",
+      "group": "Audit & security support",
+      "role": "Generalized OS keystore for API keys (--key / --run-with-key) with Condition-6 refusal, custody checks, and SHA-256 script pinning",
+      "doc_href": "./api-reference/keystore/",
+      "source_path": "agentteams/keystore.py",
+      "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/keystore.py",
+      "symbols": [
+        {
+          "name": "check_key_access",
+          "signature": "check_key_access(platform=None, session=None)",
+          "kind": "function",
+          "summary": "Refuse keystore access on unsupported platforms or inside an agent session (Condition 6), returning \"darwin\" or \"linux\".",
+          "doc_href": "./api-reference/keystore/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/keystore.py"
+        },
+        {
+          "name": "store_key_argv",
+          "signature": "store_key_argv(provider, *, service=DEFAULT_SERVICE, platform=None, security=SECURITY, secret_tool=None)",
+          "kind": "function",
+          "summary": "Return the interactive command argv used to store provider without putting the secret in argv.",
+          "doc_href": "./api-reference/keystore/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/keystore.py"
+        },
+        {
+          "name": "read_key",
+          "signature": "read_key(provider, *, service=DEFAULT_SERVICE, platform=None, session=None, run=None, security=SECURITY, secret_tool=None)",
+          "kind": "function",
+          "summary": "Read provider's key from the OS keystore without logging or printing the secret.",
+          "doc_href": "./api-reference/keystore/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/keystore.py"
+        },
+        {
+          "name": "key_status",
+          "signature": "key_status(provider, *, service=DEFAULT_SERVICE, platform=None, session=None, run=None, security=SECURITY, secret_tool=None)",
+          "kind": "function",
+          "summary": "Return True if provider has an item in the OS keystore without reading its secret value.",
+          "doc_href": "./api-reference/keystore/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/keystore.py"
+        },
+        {
+          "name": "store_key",
+          "signature": "store_key(provider, *, service=DEFAULT_SERVICE, platform=None, session=None, isatty=None, interactive_run=None, security=SECURITY, secret_tool=None)",
+          "kind": "function",
+          "summary": "Store or update provider's key interactively from the operator's terminal.",
+          "doc_href": "./api-reference/keystore/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/keystore.py"
+        },
+        {
+          "name": "rotate_key",
+          "signature": "rotate_key(provider, *, service=DEFAULT_SERVICE, platform=None, session=None, isatty=None, interactive_run=None, security=SECURITY, secret_tool=None)",
+          "kind": "function",
+          "summary": "Rotate provider's key interactively (overwrites the existing keystore item).",
+          "doc_href": "./api-reference/keystore/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/keystore.py"
+        },
+        {
+          "name": "delete_key",
+          "signature": "delete_key(provider, *, service=DEFAULT_SERVICE, platform=None, session=None, isatty=None, run=None, security=SECURITY, secret_tool=None)",
+          "kind": "function",
+          "summary": "Delete provider's key from the OS keystore (operator terminal only).",
+          "doc_href": "./api-reference/keystore/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/keystore.py"
+        },
+        {
+          "name": "run_with_key",
+          "signature": "run_with_key(provider, cmd, *, verify_sha256=None, service=DEFAULT_SERVICE, platform=None, session=None, run=None, exec_run=None, security=SECURITY, secret_tool=None)",
+          "kind": "function",
+          "summary": "Run cmd with only the allowlisted environment variable for provider (PROVIDER_ENV_VARS) injected into a scrubbed child environment, optionally enforcing a 64-character hex SHA-256 pin on the target executable or script.",
+          "doc_href": "./api-reference/keystore/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/keystore.py"
         }
       ]
     },

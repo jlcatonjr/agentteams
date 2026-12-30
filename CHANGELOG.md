@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Phase 4B.1 Generalized OS Keystore & Opt-In Shell-RC Advisory)
+
+- **Generalized OS keystore & `--key` / `--run-with-key` CLI (`agentteams/keystore.py`, `agentteams/cli/keystore_commands.py`, `agentteams/cli/entry.py`, `agentteams/cli/parser.py`, `agentteams/cli/app.py`):**
+  - Generalized `agentteams.collab_watch.keystore` (preserving `SERVICE = "agentteams-collab-watch-reviewer"`) into stdlib-only `agentteams.keystore` under `DEFAULT_SERVICE = "agentteams-api-keys"` for macOS Keychain (`/usr/bin/security`) and Linux libsecret (`secret-tool`).
+  - Enforces Condition-6 agent-session refusal on all operations, TTY-only terminal checks on `store`/`rotate`/`delete`, executable custody checks, `RLIMIT_CORE = (0, 0)`, strict `PROVIDER_ENV_VARS` allowlist (`xai`, `openrouter`, `openai`, `anthropic`, `semanticscholar`), scrubbed child environments, and optional `--verify-sha256` target/script pinning.
+  - Added `--key {store,status,rotate,delete}` and `--run-with-key <provider> [--verify-sha256 <hex>] -- <cmd...>` fast-path CLI dispatch.
+- **Opt-in shell-rc plaintext-key advisory (`agentteams/env_hygiene.py`, `agentteams/doctor.py`):**
+  - Added opt-in `--check-shell-rc` (`audit_shell_rc_files`, `O_NOFOLLOW`) scanning `~/.zshrc` and `~/.bashrc` for uncommented `export *_API_KEY=` lines and recommending `agentteams --key store <provider>` without logging secret values or altering `.env` HALT rules.
+  - Documented `docs_src/api-reference/keystore.md`, `docs_src/cli-reference.md`, `agentteams.1`, `docs_src/explorer-features.json`, `references/redteam-verifiers.csv`, and added unit tests in `tests/test_keystore.py` and `tests/test_env_hygiene.py`.
+
 ## [1.7.14] - 2026-12-29
 
 ### Added (Phase 2 Opt-In Layer-1 X-Discourse Feature Switch)

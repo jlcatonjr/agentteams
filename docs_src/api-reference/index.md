@@ -55,6 +55,7 @@ This reference defines the **supported public API surface** (documented modules 
 | [`scan-operational`](scan-operational.md) | Which pipeline-written JSON (incl. listed memory-index shards) the scanner exempts; integrity-pinned |
 | [`launcher_lineage`](launcher-lineage.md) | Which released version a derived `sandbox/confine-run.sh` is: current, older (security fix missed?), modified or missing |
 | [`env_hygiene`](env-hygiene.md) | `.env` files are gitignored and kept out of Docker build contexts (audit + append-only `--fix`) |
+| [`keystore`](keystore.md) | Generalized OS keystore for API keys (`--key` / `--run-with-key`) with Condition-6 refusal, custody checks, and SHA-256 script pinning |
 | [`redteam`](redteam.md) | The `agentteams/redteam/` package — audit internals + corpus coverage/density (F2). The model-scoring + attack-generation *scripts* are in the [Red-Team Model Scoring & Attack Generation](../redteam-model-scoring-guide.md) guide |
 | [`session_scan`](session_scan.md) | Repo at-large issue scan (CHANGELOG Known Issues, plan-steps pending/blocked, git status) for orchestrator closeout |
 | [`gate_catch_ledger`](gate-catch-ledger.md) | Counts-only catch ledger per process gate, derived from a team's existing governance logs (beta) |

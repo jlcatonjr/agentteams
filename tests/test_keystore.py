@@ -132,6 +132,7 @@ def test_linux_read_status_store_delete_argv(tmp_path: Path):
 
 def test_run_with_key_scrubs_env_and_verifies_sha256_on_script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     tool = _fake_tool(tmp_path)
+    interp = _fake_tool(tmp_path, "python3")
     script = tmp_path / "worker.py"
     script.write_text("print('ok')\n", encoding="utf-8")
     digest = hashlib.sha256(script.read_bytes()).hexdigest()
@@ -151,7 +152,7 @@ def test_run_with_key_scrubs_env_and_verifies_sha256_on_script(tmp_path: Path, m
 
     rc = ks.run_with_key(
         "xai",
-        [sys.executable, str(script), "--flag"],
+        [interp, str(script), "--flag"],
         verify_sha256=digest,
         platform="darwin",
         session=lambda: None,
@@ -170,7 +171,7 @@ def test_run_with_key_scrubs_env_and_verifies_sha256_on_script(tmp_path: Path, m
     with pytest.raises(ks.KeyUnavailable, match="SHA-256 mismatch"):
         ks.run_with_key(
             "xai",
-            [sys.executable, str(script)],
+            [interp, str(script)],
             verify_sha256="0" * 64,
             platform="darwin",
             session=lambda: None,
@@ -183,7 +184,7 @@ def test_run_with_key_scrubs_env_and_verifies_sha256_on_script(tmp_path: Path, m
     with pytest.raises(ks.KeyUnavailable, match="-m or -c"):
         ks.run_with_key(
             "xai",
-            [sys.executable, "-c", "print(1)"],
+            [interp, "-c", "print(1)"],
             verify_sha256=digest,
             platform="darwin",
             session=lambda: None,
@@ -191,6 +192,34 @@ def test_run_with_key_scrubs_env_and_verifies_sha256_on_script(tmp_path: Path, m
             exec_run=fake_exec,
             security=tool,
         )
+
+
+def test_check_key_access_allows_plain_operator_session():
+    assert ks.check_key_access(platform="darwin", session=lambda: None) == "darwin"
+    assert ks.check_key_access(platform="linux", session=lambda: None) == "linux"
+
+
+def test_check_write_access_allows_operator_tty():
+    assert ks._check_write_access(platform="darwin", session=lambda: None, isatty=lambda: True) == "darwin"
+    assert ks._check_write_access(platform="linux", session=lambda: None, isatty=lambda: True) == "linux"
+
+
+def test_verify_script_sha256_refuses_mismatch_and_unsafe_custody(tmp_path: Path):
+    script = tmp_path / "worker.py"
+    script.write_text("print('ok')\n", encoding="utf-8")
+    digest = hashlib.sha256(script.read_bytes()).hexdigest()
+
+    ks._verify_script_sha256(str(script), digest)
+
+    with pytest.raises(ks.KeyUnavailable, match="SHA-256 mismatch"):
+        ks._verify_script_sha256(str(script), "0" * 64)
+
+    script.chmod(0o666)
+    try:
+        with pytest.raises(ks.KeyUnavailable, match="custody check"):
+            ks._verify_script_sha256(str(script), digest)
+    finally:
+        script.chmod(0o644)
 
 
 def test_run_with_key_refuses_unallowlisted_provider(tmp_path: Path):
