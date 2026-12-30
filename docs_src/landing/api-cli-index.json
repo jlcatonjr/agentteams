@@ -6,9 +6,9 @@
   "repo_url": "https://github.com/jlcatonjr/agentteams",
   "site_url": "https://jlcatonjr.github.io/agentteams/",
   "stats": {
-    "api_modules": 209,
+    "api_modules": 210,
     "cli_flags": 265,
-    "total_symbols": 1025
+    "total_symbols": 1026
   },
   "modules": [
     {
@@ -4259,6 +4259,25 @@
           "kind": "module",
           "summary": ".env files are gitignored and kept out of Docker build contexts (audit + append-only --fix)",
           "doc_href": "./api-reference/env-hygiene/",
+          "source_url": ""
+        }
+      ]
+    },
+    {
+      "module": "agentteams.keystore",
+      "slug": "keystore",
+      "group": "Audit & security support",
+      "role": "Generalized OS keystore (macOS /usr/bin/security & Linux secret-tool) with Condition-6 refusal, TTY-only writes, and scrubbed --run-with-key execution",
+      "doc_href": "./api-reference/keystore/",
+      "source_path": "",
+      "source_url": "",
+      "symbols": [
+        {
+          "name": "keystore",
+          "signature": "agentteams.keystore",
+          "kind": "module",
+          "summary": "Generalized OS keystore (macOS /usr/bin/security & Linux secret-tool) with Condition-6 refusal, TTY-only writes, and scrubbed --run-with-key execution",
+          "doc_href": "./api-reference/keystore/",
           "source_url": ""
         }
       ]
