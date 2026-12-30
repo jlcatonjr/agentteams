@@ -168,7 +168,8 @@ OS_PRODUCTS: dict[str, Product] = {
 #: Release codenames (image tags and suffixes such as ``-bookworm``, ``:jammy``) -> version, per OS.
 OS_CODENAMES: dict[str, dict[str, str]] = {
     "debian": {"stretch": "9", "buster": "10", "bullseye": "11", "bookworm": "12", "trixie": "13"},
-    "ubuntu": {"xenial": "16.04", "bionic": "18.04", "focal": "20.04", "jammy": "22.04", "noble": "24.04"},
+    "ubuntu": {"xenial": "16.04", "bionic": "18.04", "focal": "20.04", "jammy": "22.04", "noble": "24.04",
+               "resolute": "26.04"},
 }
 
 _NO_FEED = "no upstream security-release feed; judged on end-of-life and latest patch only"
