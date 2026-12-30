@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Opt-in shell-rc plaintext-key advisory (`agentteams/env_hygiene.py`, `agentteams/doctor.py`, `agentteams/cli/parser.py`):**
   - Added `audit_shell_rc_files()` and opt-in `--check-shell-rc` scanning `~/.zshrc` and `~/.bashrc` (`O_NOFOLLOW`, zero secret value logging, `"low"` severity advisory only; existing `.env` HALT rules unchanged).
 
+### Added & Fixed (vulnscan Ubuntu 26.04 Codename & SSH-255 Host Retries — #585)
+
+- **Ubuntu 26.04 codename (`agentteams/vulnscan/runtimes.py`, `#585` A3):** Added `"resolute": "26.04"` to `OS_CODENAMES["ubuntu"]` so OS and container release checks resolve Ubuntu 26.04 by codename.
+- **Reachability-gated SSH-255 host audit retries (`agentteams/vulnscan/infra_retry.py`, `agentteams/vulnscan/daily.py`, `agentteams/vulnscan/__main__.py`, `#585` A4):** Recorded SSH exit 255 hosts in `summary.json` (`retryable_hosts`), added `daily --retry-hosts` with `ssh -G` + TCP reachability gating (preserving retry budget when off-network), bounded per-host daily retry counts (`host-retry.json`), summary archive/merge, and end-of-day unaudited host listings.
+
 ### Fixed & Added (Open Issues Triage — #698, #697, #563)
 
 - **Pre-commit interpreter resolution (`agentteams/_hook_python.py`, `#698`):** When `checkout` / `agentteams.hookImportPath` is empty, the non-locked candidate loop now checks `import sys, agentteams` on Python 3.11+ so candidates lacking `agentteams` are skipped, and `_at_why` reports that `agentteams` could not be imported while omitting `"the recorded interpreter"` when none was recorded.

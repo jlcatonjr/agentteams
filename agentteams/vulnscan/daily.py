@@ -49,13 +49,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from agentteams.vulnscan import coverage, docker_readiness, effectiveness, engine, executor, fix, merge_digest, notify
+from agentteams.vulnscan import coverage, docker_readiness, effectiveness, engine, executor, fix, infra_retry, merge_digest, notify
 from agentteams.vulnscan import kev, known_report, osv, paths, registry, remediation_status, repo_alias, scan_mirror
 from agentteams.vulnscan import subproc_confine, subproc_confine_ssh
 # Split from this module and the names scripts and tests use are re-exported, so ``daily.<name>`` keeps working for them:
 from agentteams.vulnscan.checkout_freshness import _freshness, _freshness_section
-from agentteams.vulnscan.infra_retry import (INFRA_RETRY_FILE, _archive_summary, _max_retries,
-                                             _retries, _stale, infra_retry_due)
+from agentteams.vulnscan.infra_retry import (INFRA_RETRY_FILE, _archive_summary, _max_retries, _retries, _stale, infra_retry_due)
 from agentteams.vulnscan.manifests import discover
 from agentteams.vulnscan.report import (EXIT_COMPROMISE, EXIT_FINDINGS, EXIT_UNSCANNED, Report,
                                         new_finding_keys)
@@ -502,6 +501,8 @@ def scan_server(host: str, kit: Path, out_dir: Path) -> Report:
     rep = engine.scan_inventory(proc.stdout, host)
     if proc.returncode == 255 or not _AUDIT_DONE.search(proc.stdout):
         rep.feed_errors.append(f"{host}: audit did not complete (ssh exit {proc.returncode}) — see server-{host}.log")
+        if proc.returncode == 255:
+            infra_retry.note_retryable_host(host)
     return rep
 
 
@@ -726,12 +727,13 @@ def _fresh_rows() -> Iterator[list[dict[str, Any]]]:
     rows: list[dict[str, Any]] = []
     token, infra = _FRESH.set(rows), _INFRA.set(set())   # and the run's Docker reason codes (_note_infra)
     tally = _MIRROR_TALLY.set("")
-    try:
-        yield rows
-    finally:
-        _FRESH.reset(token)
-        _INFRA.reset(infra)
-        _MIRROR_TALLY.reset(tally)
+    with infra_retry.retryable_hosts_scope():
+        try:
+            yield rows
+        finally:
+            _FRESH.reset(token)
+            _INFRA.reset(infra)
+            _MIRROR_TALLY.reset(tally)
 
 
 def _operator_excluded(cfg: dict, path: Path) -> bool:
@@ -909,7 +911,8 @@ def _handoff_section(cfg: dict) -> str:
 
 
 def _finish(cfg: dict, state: Path, today: str, run_dir: Path, total: Report,
-            staged: list[str], *, started: float | None = None) -> tuple[Report, int, bool]:
+            staged: list[str], *, started: float | None = None,
+            retryable_hosts: list[str] | None = None) -> tuple[Report, int, bool]:
     """Write summary + heartbeat, notify, and return (report, exit code, whether the files were written).
 
     A write that fails (disk full, a directory in the way) is caught: the run becomes unscanned
@@ -938,8 +941,8 @@ def _finish(cfg: dict, state: Path, today: str, run_dir: Path, total: Report,
     md += "\n" + eff_md
     readiness = remediation_status.collect(cfg)   # B1/B4: what would stop the executor; never raises
     md += "\n" + remediation_status.markdown(readiness)
-    md += _handoff_section(cfg)
-    md += _server_plans(cfg, run_dir, total)
+    retryable = infra_retry.current_retryable_hosts() if retryable_hosts is None else list(retryable_hosts)
+    md += _handoff_section(cfg) + _server_plans(cfg, run_dir, total) + infra_retry.host_retry_summary_lines(run_dir, retryable)
     if staged:
         md += "\n## Fixes staged in worktrees (review, test, commit, open a PR)\n\n" + "\n".join(staged) + "\n"
     written = True
@@ -949,7 +952,8 @@ def _finish(cfg: dict, state: Path, today: str, run_dir: Path, total: Report,
         # private package names stay in the machine-local repos-*.json; the MCP server reads summary.json
         (run_dir / "summary.json").write_text(json.dumps({**total.to_dict(private_names=False),
                                                           "remediation": readiness,
-                                                          "infra_codes": sorted(_INFRA.get() or ())}, indent=2), encoding="utf-8")
+                                                          "infra_codes": sorted(_INFRA.get() or ()),
+                                                          "retryable_hosts": retryable}, indent=2), encoding="utf-8")
         write_atomic(heartbeat_path(), json.dumps({
             "last_run": _dt.datetime.now(_dt.UTC).isoformat(), "exit": code, "findings": len(total.findings),
             "new": len(new), "unscanned": len(total.feed_errors), "summary": str(run_dir / "summary.md"),

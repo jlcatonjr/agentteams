@@ -1,0 +1,8 @@
+{
+  "patch_id": "fb9432a83a5ec26eee89ed5d38cc085070d78cd0",
+  "commit": "5d890b58e7eba9c12619015a6878d125bb92ffac",
+  "subject": "fix(vulnscan): add Ubuntu 26.04 resolute codename and daily --retry-hosts (#585)",
+  "impact": "8 symbols added, 1 cli added",
+  "note": "Added host-retry helpers in infra_retry.py and --retry-hosts CLI option on daily in vulnscan/__main__.py (#585 A4); all existing callers preserved.",
+  "recorded_at": "2026-12-30T02:37:47Z"
+}
