@@ -1,0 +1,8 @@
+{
+  "patch_id": "e1cc38340d4a34a2afa15d120e95cc4efc990e9f",
+  "commit": "4cd6471af36eec1064c0cfe6c302ef5cd7036ede",
+  "subject": "feat(textgov): implement #392 Waves 1 & 2 (Items 17, 2-5, 8, 11b, 10, 6)",
+  "impact": "2 modules added, 21 symbols added, 3 cli added, 2 schemas changed",
+  "note": "Reviewed #392 Waves 1 & 2 additive text-governance APIs: _text_governance helpers, prose_metrics CLI, format_adopted_roster_section, and optional schema fields; documented prose-metrics.md and adopted-agents.md.",
+  "recorded_at": "2026-12-30T20:22:26Z"
+}

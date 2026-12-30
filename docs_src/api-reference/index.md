@@ -56,6 +56,7 @@ This reference defines the **supported public API surface** (documented modules 
 | [`launcher_lineage`](launcher-lineage.md) | Which released version a derived `sandbox/confine-run.sh` is: current, older (security fix missed?), modified or missing |
 | [`env_hygiene`](env-hygiene.md) | `.env` files are gitignored and kept out of Docker build contexts (audit + append-only `--fix`) |
 | [`keystore`](keystore.md) | Generalized OS keystore (`macOS` `/usr/bin/security` & `Linux` `secret-tool`) with Condition-6 refusal, TTY-only writes, and scrubbed `--run-with-key` execution |
+| [`prose_metrics`](prose-metrics.md) | Bounded-pattern Markdown/HTML prose metrics CLI (`python -m agentteams.prose_metrics --glob ... --json`) |
 | [`redteam`](redteam.md) | The `agentteams/redteam/` package — audit internals + corpus coverage/density (F2). The model-scoring + attack-generation *scripts* are in the [Red-Team Model Scoring & Attack Generation](../redteam-model-scoring-guide.md) guide |
 | [`session_scan`](session_scan.md) | Repo at-large issue scan (CHANGELOG Known Issues, plan-steps pending/blocked, git status) for orchestrator closeout |
 | [`gate_catch_ledger`](gate-catch-ledger.md) | Counts-only catch ledger per process gate, derived from a team's existing governance logs (beta) |
