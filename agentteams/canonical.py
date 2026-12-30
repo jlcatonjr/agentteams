@@ -280,13 +280,21 @@ def materialize_canonical(
     planned: list[tuple[str, str]] = []
 
     team_doc = {k: v for k, v in cai.items() if k not in _EXPLODED_KEYS}
-    # OPSEC (Rule S-8): never bake absolute local home paths into committed .agentteams/canonical/team.cai.json.
+    # OPSEC (Rule S-8): never bake absolute local home paths into committed team.cai.json (#697).
     src_dir = team_doc.get("source_dir")
-    if isinstance(src_dir, str) and src_dir and out_dir.name == "canonical" and out_dir.parent.name == ".agentteams":
-        src_p = Path(src_dir)
-        proj_root = out_dir.parent.parent.resolve()
-        if src_p.is_absolute() and src_p.resolve().is_relative_to(proj_root):
-            team_doc["source_dir"] = str(src_p.resolve().relative_to(proj_root))
+    if isinstance(src_dir, str) and src_dir:
+        from agentteams.interop_helpers import project_rel_source_dir
+
+        proj_root = (
+            out_dir.parent.parent
+            if out_dir.name == "canonical" and out_dir.parent.name == ".agentteams"
+            else None
+        )
+        team_doc["source_dir"] = project_rel_source_dir(
+            Path(src_dir),
+            framework=str(team_doc.get("source_framework") or "") or None,
+            project_root=proj_root,
+        )
     planned.append((TEAM_FILE_NAME, json.dumps(team_doc, indent=2) + "\n"))
 
     for agent in agents:

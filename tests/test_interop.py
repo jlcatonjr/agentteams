@@ -1038,3 +1038,34 @@ def test_skill_interop_and_unquote_without_pyyaml(tmp_path: Path, monkeypatch: p
     )
     assert skill_text.startswith("---\nname: tech-support-intake\n")
     assert _frontmatter_value(skill_text, "description") == 'Triage "urgent" C:\\tickets'
+
+
+@pytest.mark.parametrize(
+    "framework,rel_dir",
+    [
+        ("claude", ".claude/agents"),
+        ("copilot-vscode", ".github/agents"),
+        ("goose", ".goose/recipes"),
+        ("codex", ".codex/agents"),
+        ("grok", ".grok/agents"),
+        ("antigravity", ".agents/agents"),
+    ],
+)
+def test_export_to_cai_and_materialize_canonical_store_relative_source_dir(
+    tmp_path: Path, framework: str, rel_dir: str
+):
+    """#697: export_to_cai and materialize_canonical store project-relative source_dir (never machine paths)."""
+    import json
+    from agentteams.canonical import materialize_canonical
+
+    src_dir = tmp_path / "proj" / rel_dir
+    _build_source(framework, src_dir)
+    cai = export_to_cai(src_dir, framework)
+    assert cai["source_dir"] == rel_dir
+    assert not Path(cai["source_dir"]).is_absolute()
+
+    render_canon = tmp_path / "render-export" / "canonical"
+    materialize_canonical(cai, render_canon)
+    team_doc = json.loads((render_canon / "team.cai.json").read_text(encoding="utf-8"))
+    assert team_doc["source_dir"] == rel_dir
+    assert str(tmp_path) not in team_doc["source_dir"]

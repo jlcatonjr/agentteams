@@ -7,8 +7,8 @@
   "site_url": "https://jlcatonjr.github.io/agentteams/",
   "stats": {
     "api_modules": 209,
-    "cli_flags": 263,
-    "total_symbols": 1023
+    "cli_flags": 264,
+    "total_symbols": 1024
   },
   "modules": [
     {
@@ -545,6 +545,14 @@
           "signature": "agentteams --check-wiring",
           "kind": "cli-flag",
           "summary": "P1-3 verification that an emitted workspace-confinement sandbox block was actually merged into the live .claude/settings.json — the emitted block is inert until the operator merges it, and nothing else confirms the boundary took effect. Read-only and output-on",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--enable-gate",
+          "signature": "agentteams --enable-gate",
+          "kind": "cli-flag",
+          "summary": "Operator-only (#563; refused with exit 2 inside an agent session): one-step activation of the emitted Claude constitutional gate under --project (default .). Merges only the hooks.PreToolUse entry from .claude/settings.hooks.example.json into .claude/settings.",
           "doc_href": "./cli-reference/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
         },
