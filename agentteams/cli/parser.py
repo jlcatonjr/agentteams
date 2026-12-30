@@ -283,6 +283,15 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--check-shell-rc",
+        action="store_true",
+        dest="check_shell_rc",
+        help=(
+            "With --doctor: opt-in advisory scan of ~/.zshrc and ~/.bashrc for plaintext API key exports "
+            "(recommends `agentteams --key store <provider>`; never causes a FAIL)."
+        ),
+    )
+    parser.add_argument(
         "--prune-orphan-fences",
         nargs="+",
         metavar="FENCE_ID",

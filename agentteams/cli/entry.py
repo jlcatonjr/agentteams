@@ -16,6 +16,14 @@ def _is_merge_pr(argv: list[str]) -> bool:
     return any(a == "--merge-pr" or a.startswith("--merge-pr=") for a in argv)
 
 
+def _is_keystore_cmd(argv: list[str]) -> bool:
+    head = argv[: argv.index("--")] if "--" in argv else argv
+    return any(
+        a in ("--key", "--run-with-key") or a.startswith(("--key=", "--run-with-key="))
+        for a in head
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run ``agentteams``.
 
@@ -30,6 +38,10 @@ def main(argv: list[str] | None = None) -> int:
         from agentteams.cli import merge_pr_main
 
         return merge_pr_main.main(args)
+    if _is_keystore_cmd(args):
+        from agentteams.cli import keystore_commands
+
+        return keystore_commands.main(args)
     import build_team
 
     if argv is not None:

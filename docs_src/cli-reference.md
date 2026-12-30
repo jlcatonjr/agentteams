@@ -534,6 +534,12 @@ change). See [`prompt_roots`](api-reference/prompt-roots.md).
 
 Emit inert IDE-specific overlay examples under the project root ([`ide_overlays`](ide-overlays-guide.md) / [`ide_android_studio`](api-reference/ide-android-studio.md)). Supports `android-studio`, `positron`, `codex`, `claude`, `goose`, and `grok`, writing inert `*.agentteams.example*` files under `.<ide>/` without modifying live IDE profiles or active repository configs. Uses `--project` (else the working directory) and optional `--team-id` / `--dry-run`.
 
+### `--check-shell-rc`
+
+With `--doctor`, runs an opt-in advisory scan of `~/.zshrc` and `~/.bashrc` (`O_NOFOLLOW`) for uncommented plaintext
+API key exports (`export (XAI|OPENAI|ANTHROPIC|OPENROUTER|SEMANTIC_SCHOLAR)_API_KEY=...`) and recommends storing them
+via `agentteams --key store <provider>`. Never prints secret values and never causes `--doctor` to exit 1.
+
 ### `--doctor`
 
 Report whether the project's providers agree, and write nothing ([`doctor`](api-reference/doctor.md)). Uses `--project`,
@@ -1232,7 +1238,7 @@ Search for newly disclosed AI-adversary techniques and write candidate strings �
 triage only** — to `references/redteam-freshness-candidates.md`.
 
 **Operator command, not part of the standing audit or any cycle phase.** Requires
-`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.16"` (never from PyPI); without it, exits `2` with a clear message. Uses
+`pip install "agentteams[research] @ git+https://github.com/jlcatonjr/agentteams.git@v1.7.17"` (never from PyPI); without it, exits `2` with a clear message. Uses
 `agentteams.research.search` (a small, fixed, declared query set — never open-ended) but not
 `agentteams.research.verify`'s automated corroboration, which needs a caller-supplied LLM chat
 function this command has no plumbing for. Results are raw search output, never claimed as

@@ -536,6 +536,7 @@ needs no config).
 | `tools-selftest` | Prove the tools container's isolation for the current image and flags; confined operations refuse until it has passed. Exit 0 pass, 1 fail |
 | `enroll [DIR]… [--discover DIR]… [--level off\|scan\|remediate]` | Enrol projects in the daily scan (operator only: needs a terminal, refuses on CI; exit 2). See [Project registry](#project-registry) |
 | `roots` | Every candidate scan root with its source: `repo_roots`, `registry (scan)`, `registry (remediate)`, `excluded`, `opted out`, `unanswered` or `duplicate` (`SCAN` or `SKIP` per line) |
+| `mirror status\|sync [--day YYYY-MM-DD] [--enroll-missing] [--json] [--no-fetch]` | Diagnose (`status`) or refresh/create (`sync`) bare scan mirrors under `scan_mirror` for effective scan roots (`--day`: target date for mirror freshness stamps; `--enroll-missing`: create missing mirrors on `sync`; `--no-fetch`: skip remote fetch and use local refs; `--json`: machine-readable output) |
 | `status [--project DIR] [--json]` | One project's status, read-only and without the network: identity, enrolment level, fix checkout, whether the daily run scans it, last scan time, its open package findings by severity in the latest run, the `stage-fix` / `open-pr` actions the ledger recorded for it (branch and PR URL, not checked online), and whether a valid grant covers its fix checkout |
 | `halts` | Open escalations and decision-log HALTs, with how to clear each |
 | `handoff status [--repo PATH ...] [--json]` | For each repository with a staged fix (or each `--repo`): its delivery (handoff or direct), the staged branch, the newest verdict of the repository's own orchestrator for that fix (`approved` means `open-pr` may push it), and the handoff packets no verdict answers yet. Exit 0, or 2 for an unusable config ([handoff](#agentteamsvulnscanhandoff)). A stale `reject` shows a `NEEDS YOU:` line ([handoff_stale](#agentteamsvulnscanhandoff_stale)) |
@@ -647,6 +648,7 @@ its fixes from `origin/HEAD` against the checkout, so use `scan_mirror` with the
 | `known` | `propose`: written · `sign`: signed and installed · `list` · `remove`: removed | `sign`: not signed · `remove`: no such entry | refused (a missing run or finding key, the cap of 30, a never-known finding, bounds) | — | — |
 | `enroll` | written | nothing to enrol, or aborted | refused (CI, no terminal, an unreadable or malformed registry) | — | — |
 | `roots` | listed | — | an unreadable registry, or an unusable config | — | — |
+| `mirror` | `status`: printed · `sync`: all synced | `sync`: one or more mirrors failed | an unusable config, unreadable registry, or sync setup error | — | — |
 | `status` | printed | — | no such directory, or an unusable config | — | — |
 | `tools-image build`, `tools-selftest` | built / passed | failed | a setup error (an unusable config) | — | — |
 | `handoff status` | printed | — | an unusable config | — | — |

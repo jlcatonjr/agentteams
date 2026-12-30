@@ -237,6 +237,7 @@
         "agentteams.prompt_roots",
         "agentteams.signing_switch",
         "agentteams.user_verify_keys",
+        "agentteams.keystore",
         "agentteams.audit",
         "agentteams.audit_types",
         "agentteams.auto_governance",

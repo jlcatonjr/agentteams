@@ -1,0 +1,8 @@
+{
+  "patch_id": "dfda11b69520b1cdd78d76d467e1a126c512df23",
+  "commit": "077285126cc81f47d165e8d6369dc0f283c51362",
+  "subject": "fix(vulnscan): stage-cargo companions, stage_fix_held/major_next, and mirror sync",
+  "impact": "8 symbols added, 1 symbols changed, 5 cli added",
+  "note": "Audited check_lock_edit caller in executor.py (ignores return value, planned=None, fully compatible) and documented new vulnscan mirror status|sync CLI and scan_mirror helpers in docs_src/api-reference/vulnscan.md (test_vulnscan_doc_conformity green).",
+  "recorded_at": "2026-12-28T20:15:30Z"
+}

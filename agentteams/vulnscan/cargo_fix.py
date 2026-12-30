@@ -19,9 +19,12 @@ executor, for one class of fix only (``@security`` 2026-11-02, conditions in bra
 - **Cargo.toml unchanged; no new [[package]]** [Cargo.toml unchanged]: cargo runs on a scratch copy holding only
   the tree's ``Cargo.toml`` files, its ``Cargo.lock`` and empty ``.rs`` stubs (no source, no ``.cargo`` config, an
   empty ``CARGO_HOME``), in the tools container only, and only ``Cargo.lock`` is copied back. The result must
-  differ from the base only in the ``version`` and ``checksum`` lines of exactly the planned packages and in the
-  ``"name version"`` references to them (:func:`check_lock_edit`, ``planned``); the executor's ``validate_diff``
-  runs the same check without the plan and accepts no other file in this mode.
+  differ from the base only in the ``version`` and ``checksum`` lines of the planned packages and any co-moved
+  workspace companion crates reachable from them in the base ``Cargo.lock`` dependency graph exclusively through
+  crates that also moved, plus ``"name version"`` references to those moved packages (:func:`check_lock_edit`,
+  ``planned``); every co-moved companion crate is also checked with :func:`yanked_problem` and
+  :func:`osv.vulnerable_ids` (S-10, fail closed) before ``Cargo.lock`` is written back. The executor's
+  ``validate_diff`` runs the same check without the plan and accepts no other file in this mode.
 
 ``cargo update`` reads the index and runs no build script. Nothing here builds or tests: CI does, on the PR.
 """
@@ -37,7 +40,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from agentteams.vulnscan import osv, project_policy, subproc_confine, writer_prs
+from agentteams.vulnscan import _http, osv, project_policy, subproc_confine, writer_prs
 from agentteams.vulnscan.executor_env import ExecError
 from agentteams.vulnscan.manifests import CRATE_NAME, CRATE_VERSION, CRATES_IO_SOURCES, discover
 from agentteams.vulnscan.npm_ops import semver_line
@@ -215,13 +218,62 @@ def _blocks(lines: list[str]) -> list[dict[str, Any]]:
     return out
 
 
-def check_lock_edit(rel: str, old: bytes, new: bytes, *, planned: dict[tuple[str, str], str] | None = None) -> None:
+def _base_dep_graph(rel: str, old_text: str) -> dict[tuple[str, str], set[tuple[str, str]]]:
+    """Return ``{(name, version): {(dep_name, dep_version), ...}}`` from the base ``Cargo.lock``."""
+    try:
+        data = tomllib.loads(old_text)
+    except tomllib.TOMLDecodeError as exc:
+        raise ValueError(f"{rel}: base Cargo.lock is not valid TOML ({str(exc)[:80]})") from exc
+    pkgs = [p for p in (data.get("package") or []) if isinstance(p, dict)]
+    by_name: dict[str, list[tuple[str, str]]] = {}
+    for pkg in pkgs:
+        name, ver = pkg.get("name"), pkg.get("version")
+        if isinstance(name, str) and isinstance(ver, str):
+            by_name.setdefault(name, []).append((name, ver))
+    graph: dict[tuple[str, str], set[tuple[str, str]]] = {}
+    for pkg in pkgs:
+        name, ver = pkg.get("name"), pkg.get("version")
+        if not (isinstance(name, str) and isinstance(ver, str)):
+            continue
+        edges = graph.setdefault((name, ver), set())
+        for dep in pkg.get("dependencies") or []:
+            if not isinstance(dep, str):
+                continue
+            parts = dep.split()
+            if not parts:
+                continue
+            dep_name = parts[0]
+            if len(parts) >= 2 and CRATE_VERSION.fullmatch(parts[1]):
+                edges.add((dep_name, parts[1]))
+            elif len(by_name.get(dep_name, ())) == 1:
+                edges.add(by_name[dep_name][0])
+    return graph
+
+
+def _reachable_moved(graph: dict[tuple[str, str], set[tuple[str, str]]],
+                     seeds: Any, moved_keys: set[tuple[str, str]]) -> set[tuple[str, str]]:
+    """Return moved crates reachable from ``seeds`` in ``graph`` exclusively through crates in ``moved_keys``."""
+    queue = [k for k in seeds if k in moved_keys]
+    seen: set[tuple[str, str]] = set(queue)
+    while queue:
+        cur = queue.pop()
+        for nxt in graph.get(cur, ()):
+            if nxt in moved_keys and nxt not in seen:
+                seen.add(nxt)
+                queue.append(nxt)
+    return seen
+
+
+def check_lock_edit(rel: str, old: bytes, new: bytes,
+                    *, planned: dict[tuple[str, str], str] | None = None) -> dict[tuple[str, str], str]:
     """Refuse a ``Cargo.lock`` edit that is anything but in-major crates.io version moves (``stage-cargo``).
 
     The line count must be unchanged (no new or removed ``[[package]]`` or dependency). A changed line must be a
     crates.io package's ``version`` (a final release above the old one, in its caret line) or its ``checksum``
     (64 hex digits, only beside a version move), or a ``"name version"`` dependency reference following such a
-    move. Every other byte is unchanged. With ``planned`` the moves must be exactly those ``{(name, old): new}``.
+    move. Every other byte is unchanged. With ``planned`` every planned ``(name, old)`` must move to its exact
+    planned target, and any additional moved crate must be reachable from ``planned`` in the base ``Cargo.lock``
+    dependency graph exclusively through crates that also moved.
 
     Args:
         rel: Path for messages.
@@ -229,10 +281,14 @@ def check_lock_edit(rel: str, old: bytes, new: bytes, *, planned: dict[tuple[str
         new: The lockfile now.
         planned: The moves :func:`fix_result` asked cargo for, or None (``validate_diff``: any in-major move).
 
+    Returns:
+        ``{(name, old): new}`` for every package that moved.
+
     Raises:
         ValueError: Anything else changed.
     """
-    a = old.decode("utf-8", "surrogateescape").splitlines(keepends=True)
+    old_text = old.decode("utf-8", "surrogateescape")
+    a = old_text.splitlines(keepends=True)
     b = new.decode("utf-8", "surrogateescape").splitlines(keepends=True)
     if not a or len(a) != len(b):
         raise ValueError(f"{rel}: lines were added or removed (a new [[package]] or dependency): refused")
@@ -267,8 +323,17 @@ def check_lock_edit(rel: str, old: bytes, new: bytes, *, planned: dict[tuple[str
         was, now = move.split(">", 1)
         if moves.get((name, was)) != now:
             raise ValueError(f"{rel}: a dependency reference to {name[:60]} changed without that package moving")
-    if planned is not None and moves != planned:
-        raise ValueError(f"{rel}: cargo moved {sorted(moves)} but stage-cargo asked for {sorted(planned)}")
+    if planned is not None:
+        exact = all(moves.get(k) == v for k, v in planned.items())
+        if exact and len(moves) > len(planned):
+            reachable = _reachable_moved(_base_dep_graph(rel, old_text), planned.keys(), set(moves))
+            allowed = set(moves) <= reachable
+        else:
+            allowed = exact and set(moves) == set(planned)
+        if not allowed:
+            raise ValueError(f"{rel}: cargo moved {sorted(moves.items())} but stage-cargo asked for "
+                             f"{sorted(planned.items())}")
+    return moves
 
 
 def _scratch_tree(src: Path, dst: Path) -> None:
@@ -337,9 +402,22 @@ def run_updates(lock: Path, moves: dict[tuple[str, str], str]) -> str:
                                 f"{out[-1].strip()[-300:]}")
         new = (work / LOCK).read_bytes()
     try:
-        check_lock_edit(LOCK, old, new, planned=moves)
+        actual = check_lock_edit(LOCK, old, new, planned=moves)
     except ValueError as exc:
         raise ExecError(f"{STAGE} refuses cargo's lockfile: {exc}") from exc
+    companions = {k: v for k, v in actual.items() if k not in moves}
+    if companions:
+        for (name, _was), now in sorted(companions.items()):
+            if why := yanked_problem(name, now, fetch_index(name)):
+                raise ExecError(f"{STAGE}: companion {why}")
+        try:
+            bad = osv.vulnerable_ids([("crates.io", name, now) for (name, _was), now in sorted(companions.items())])
+        except _http.FeedError as exc:
+            raise ExecError(f"{STAGE}: could not S-10-check companion crate(s) against OSV: {exc}") from exc
+        if bad:
+            details = ", ".join(f"{name} {ver} ({', '.join(ids)})" for (_eco, name, ver), ids in sorted(bad.items()))
+            kind = "malicious" if any(osv.is_malicious(i) for ids in bad.values() for i in ids) else "vulnerable"
+            raise ExecError(f"{STAGE}: co-moved companion crate(s) are {kind} (S-10): {details}")
     with open(os.open(lock, os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW), "wb") as fh:
         fh.write(new)
     return "\n".join(out)

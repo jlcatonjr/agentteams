@@ -18,17 +18,20 @@ was read and why. ``verify`` re-scans fresh mirrors only (:func:`mirror_for`).
 
 from __future__ import annotations
 
+import argparse
 import datetime as _dt
 import json
 import os
 import subprocess
-from collections.abc import Iterable, Sequence
+import sys
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from agentteams.vulnscan import engine, paths
 from agentteams.vulnscan.report import Report
 
+COMMANDS = ("mirror",)
 STAMP_DIR = "scan-mirrors"
 #: Days back the daily scan looks for a mirror's last ``ok`` record when today's refresh did not succeed.
 LAST_GOOD_DAYS = 7
@@ -335,6 +338,8 @@ def label(cfg: dict[str, Any], choices: Choices, root: Path) -> str:
         return "checkout"
     if why := choices.refused.get(root):
         return f"checkout (last good mirror refused: {why})"
+    if _mirror_dir(cfg, root) is None:
+        return "checkout (mirror directory missing; run `vulnscan mirror sync --enroll-missing`)"
     return f"checkout (no mirror refreshed in {LAST_GOOD_DAYS} days)"
 
 
@@ -416,3 +421,244 @@ def scan_root(cfg: dict[str, Any], root: Path, mirror: Path | None, exclude: Seq
                             exclude=also_under(exclude, root, mirror) if mirror else exclude,
                             opted_out=set(also_under(opted_out, root, mirror)) if mirror else opted_out,
                             unpinned_ranges=bool(cfg.get("unpinned_ranges", False)))
+
+
+# ---------------------------------------------------------------- diagnostics & idempotent mirror sync
+
+def write_stamp(day: str, updates: dict[str, str]) -> Path:
+    """Merge ``updates`` into ``<state>/scan-mirrors/<day>.json`` atomically (preserving other entries).
+
+    Args:
+        day: ``YYYY-MM-DD``.
+        updates: Mapping of checkout path -> ``"ok <sha>"`` or ``"failed <reason>"``.
+
+    Returns:
+        The stamp path written.
+    """
+    path = stamp_path(day)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    record = read_stamp(day)
+    record.update(updates)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.replace(path)
+    return path
+
+
+def resolve_default_ref(root: Path) -> tuple[str, str]:
+    """Return ``(ref_name, commit_sha)`` for ``root``'s remote default branch (``origin/HEAD``, ``origin/main``,
+    ``origin/master``), or ``("", "")`` when none resolves.
+
+    Handles both ``main`` and ``master`` repositories even when ``refs/remotes/origin/HEAD`` was never set locally.
+    """
+    from agentteams.vulnscan import executor
+
+    sym = executor.query_git(root, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD", timeout=_GIT_TIMEOUT)
+    candidates: list[str] = []
+    if sym.returncode == 0 and sym.stdout.strip():
+        candidates.append(sym.stdout.strip())
+    candidates.extend(("refs/remotes/origin/main", "refs/remotes/origin/master"))
+    for ref in dict.fromkeys(candidates):
+        rev = executor.query_git(root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", timeout=_GIT_TIMEOUT)
+        sha = rev.stdout.strip() if rev.returncode == 0 else ""
+        if len(sha) in (40, 64) and all(c in "0123456789abcdef" for c in sha):
+            return ref, sha
+    return "", ""
+
+
+def diagnose(cfg: dict[str, Any], roots: Iterable[Path], day: str) -> list[dict[str, str]]:
+    """Return a per-root mirror diagnostic for every checkout in ``roots``.
+
+    Each item contains ``root``, ``state`` (``fresh`` | ``stale`` | ``missing_dir`` | ``failed_today`` |
+    ``refused`` | ``unregistered`` | ``not_a_git_repo`` | ``disabled``), and ``detail``.
+    """
+    name = str(cfg.get("scan_mirror") or "").strip()
+    if not name or not valid_name(name):
+        return [{"root": str(r), "state": "disabled", "detail": "scan_mirror is not configured"} for r in roots]
+    record = read_stamp(day)
+    choices = choose_all(cfg, roots, day)
+    out: list[dict[str, str]] = []
+    for root in roots:
+        if not (root / ".git").is_dir() or (root / ".git").is_symlink():
+            out.append({"root": str(root), "state": "not_a_git_repo", "detail": "no .git directory"})
+            continue
+        choice = choices.mirrors.get(root)
+        if choice is not None and choice.fresh:
+            out.append({"root": str(root), "state": "fresh", "detail": f"ok {choice.sha[:8]} ({day})"})
+            continue
+        if choice is not None:
+            out.append({"root": str(root), "state": "stale",
+                        "detail": f"last good {choice.as_of} ({choice.sha[:8]})"})
+            continue
+        if why := choices.refused.get(root):
+            out.append({"root": str(root), "state": "refused", "detail": why})
+            continue
+        if _mirror_dir(cfg, root) is None:
+            out.append({"root": str(root), "state": "missing_dir",
+                        "detail": f"missing {root.parent / f'{root.name}.worktrees' / name}"})
+            continue
+        st = _state(record, root)
+        if st.startswith("failed"):
+            out.append({"root": str(root), "state": "failed_today", "detail": st})
+        else:
+            out.append({"root": str(root), "state": "unregistered",
+                        "detail": f"mirror directory exists but no ok record in the last {LAST_GOOD_DAYS} days"})
+    return out
+
+
+def sync_one(root: Path, name: str, *, enroll_missing: bool = False, fetch: bool = True) -> dict[str, Any]:
+    """Idempotently refresh (or create with ``enroll_missing``) the detached scan mirror for ``root``.
+
+    Args:
+        root: Checkout directory.
+        name: ``scan_mirror`` worktree name (must satisfy :func:`valid_name` and be non-empty).
+        enroll_missing: Create ``<root>.worktrees/<name>`` when absent.
+        fetch: Run ``git fetch --quiet --prune origin`` before resolving the default branch.
+
+    Returns:
+        ``{"root", "status", "detail"[, "mirror", "ref", "sha"]}`` where ``status`` is one of
+        ``"created"``, ``"refreshed"``, ``"missing"``, or ``"failed"``.
+    """
+    from agentteams.vulnscan import executor, fix
+
+    root = root.expanduser().resolve()
+    if not name or not valid_name(name):
+        return {"root": str(root), "status": "failed", "detail": f"invalid scan_mirror name: {name!r}"}
+    if (root / ".git").is_symlink() or not (root / ".git").is_dir():
+        return {"root": str(root), "status": "failed", "detail": "not a git checkout (.git directory missing)"}
+    if why := fix.git_config_problem(root):
+        return {"root": str(root), "status": "failed", "detail": f"git config refused: {why[:120]}"}
+    worktrees = root.parent / f"{root.name}.worktrees"
+    mirror = worktrees / name
+    if worktrees.is_symlink() or mirror.is_symlink():
+        return {"root": str(root), "status": "failed", "detail": "mirror or .worktrees parent is a symlink"}
+    existed = mirror.exists()
+    if not existed and not enroll_missing:
+        return {"root": str(root), "status": "missing",
+                "detail": "mirror directory missing (re-run with --enroll-missing)"}
+    if existed:
+        if not mirror.is_dir():
+            return {"root": str(root), "status": "failed", "detail": "mirror path exists and is not a directory"}
+        if why := _worktree_shape(root, mirror):
+            return {"root": str(root), "status": "failed", "detail": f"existing mirror refused: {why}"}
+        dirty = executor.query_git(mirror, "status", "--porcelain", "--untracked-files=all",
+                                   "--ignore-submodules=all", timeout=_GIT_TIMEOUT)
+        if dirty.returncode or dirty.stdout.strip():
+            return {"root": str(root), "status": "failed", "detail": "existing mirror is dirty or unreadable"}
+    if fetch:
+        proc = executor.git_proc(root, "fetch", "--quiet", "--prune", "origin", timeout=120)
+        if proc.returncode:
+            err = (proc.stderr or proc.stdout or "git fetch failed").strip().splitlines()[-1][:160]
+            return {"root": str(root), "status": "failed", "detail": f"fetch failed: {err}"}
+    ref, sha = resolve_default_ref(root)
+    if not sha:
+        return {"root": str(root), "status": "failed",
+                "detail": "cannot resolve origin/HEAD, origin/main, or origin/master"}
+    if not existed:
+        worktrees.mkdir(parents=True, exist_ok=True)
+        add = executor.git_proc(root, "worktree", "add", "--quiet", "--detach", str(mirror), sha, timeout=120)
+        if add.returncode:
+            err = (add.stderr or add.stdout or "git worktree add failed").strip().splitlines()[-1][:160]
+            return {"root": str(root), "status": "failed", "detail": f"worktree add failed: {err}"}
+        return {"root": str(root), "status": "created", "mirror": str(mirror), "ref": ref, "sha": sha,
+                "detail": f"created mirror at {ref} ({sha[:8]})"}
+    co = executor.git_proc(mirror, "checkout", "--quiet", "--detach", sha, timeout=120)
+    if co.returncode:
+        err = (co.stderr or co.stdout or "git checkout failed").strip().splitlines()[-1][:160]
+        return {"root": str(root), "status": "failed", "detail": f"checkout failed: {err}"}
+    return {"root": str(root), "status": "refreshed", "mirror": str(mirror), "ref": ref, "sha": sha,
+            "detail": f"refreshed mirror at {ref} ({sha[:8]})"}
+
+
+def sync_all(cfg: dict[str, Any], *, day: str = "", enroll_missing: bool = False,
+             fetch: bool = True) -> dict[str, Any]:
+    """Sync scan mirrors for every scanned effective root and update today's stamp file.
+
+    Args:
+        cfg: Daily config (``scan_mirror`` must be set).
+        day: ``YYYY-MM-DD`` (defaults to today's local date).
+        enroll_missing: Create missing detached worktrees for enrolled roots that lack a mirror.
+        fetch: Fetch ``origin`` before updating each mirror.
+
+    Returns:
+        Summary dict with ``day``, ``scan_mirror``, ``created``, ``refreshed``, ``missing``, ``failed``, ``results``.
+    """
+    from agentteams.vulnscan import coverage, registry
+
+    day = day or _dt.date.today().isoformat()
+    name = str(cfg.get("scan_mirror") or "").strip()
+    if not name or not valid_name(name):
+        raise ValueError("scan_mirror is not set (or invalid) in vulnscan.json")
+    entries = registry.load()
+    specs = [s for s in coverage.effective_roots(cfg, entries) if s.scanned and s.path.is_dir()]
+    results: list[dict[str, Any]] = []
+    updates: dict[str, str] = {}
+    for spec in specs:
+        res = sync_one(spec.path, name, enroll_missing=enroll_missing, fetch=fetch)
+        results.append(res)
+        if res["status"] in ("created", "refreshed"):
+            updates[res["root"]] = f"ok {res['sha']}"
+        elif res["status"] == "failed":
+            updates[res["root"]] = f"failed {res['detail']}"
+    if updates:
+        write_stamp(day, updates)
+    return {
+        "day": day,
+        "scan_mirror": name,
+        "created": sum(1 for r in results if r["status"] == "created"),
+        "refreshed": sum(1 for r in results if r["status"] == "refreshed"),
+        "missing": sum(1 for r in results if r["status"] == "missing"),
+        "failed": sum(1 for r in results if r["status"] == "failed"),
+        "results": results,
+    }
+
+
+def register(sub: Any) -> None:
+    """Register the ``mirror`` CLI subcommand (``mirror status`` and ``mirror sync``)."""
+    sp = sub.add_parser("mirror", help="inspect or sync scan mirrors for enrolled repositories")
+    sp.add_argument("action", choices=("status", "sync"))
+    sp.add_argument("--enroll-missing", action="store_true",
+                    help="sync: create detached scan mirrors for enrolled repos that lack one")
+    sp.add_argument("--no-fetch", action="store_true",
+                    help="sync: resolve local refs without fetching origin")
+    sp.add_argument("--day", default="", help="YYYY-MM-DD stamp date (default: today)")
+    sp.add_argument("--json", action="store_true", help="emit JSON output")
+
+
+def dispatch(args: argparse.Namespace, load_cfg: Callable[[], dict[str, Any]]) -> int:
+    """Run ``python -m agentteams.vulnscan mirror status|sync``."""
+    from agentteams.vulnscan import coverage, registry
+
+    try:
+        cfg = load_cfg()
+    except (OSError, ValueError) as exc:
+        print(f"config unusable: {exc}", file=sys.stderr)
+        return 2
+    day = args.day or _dt.date.today().isoformat()
+    if args.action == "status":
+        try:
+            entries = registry.load()
+        except (OSError, ValueError) as exc:
+            print(f"registry unreadable: {exc}", file=sys.stderr)
+            return 2
+        roots = [s.path for s in coverage.effective_roots(cfg, entries) if s.scanned and s.path.is_dir()]
+        rows = diagnose(cfg, roots, day)
+        if args.json:
+            print(json.dumps({"day": day, "scan_mirror": cfg.get("scan_mirror", ""), "mirrors": rows}, indent=2))
+        else:
+            for r in rows:
+                print(f"{r['state']:14s}  {r['root']}  {r['detail']}")
+        return 0
+    try:
+        summary = sync_all(cfg, day=day, enroll_missing=bool(args.enroll_missing), fetch=not bool(args.no_fetch))
+    except (OSError, ValueError) as exc:
+        print(f"mirror sync failed: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(summary, indent=2))
+    else:
+        for r in summary["results"]:
+            print(f"{r['status']:10s}  {r['root']}  {r['detail']}")
+        print(f"Scan mirrors ({summary['day']}): {summary['created']} created, {summary['refreshed']} refreshed, "
+              f"{summary['missing']} missing, {summary['failed']} failed")
+    return 1 if summary["failed"] else 0
