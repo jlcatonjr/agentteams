@@ -51,7 +51,7 @@ def test_the_path_is_the_one_merge_pr_reads() -> None:
 def test_only_the_two_sections_change(framework: str, tmp_path: Path) -> None:
     full, out = _extract_fenced_regions(_full(framework)), _extract_fenced_regions(_emit(framework, tmp_path))
     assert list(full) == list(out)
-    assert {sid for sid in full if full[sid] != out[sid]} == {"dev_merge_rule", "agent_team"}
+    assert {sid for sid in full if full[sid] != out[sid]} == {"dev_merge_rule", "managed_merge_rule", "agent_team"}
 
 
 @pytest.mark.parametrize("framework", sorted(OWNERS))

@@ -1,0 +1,115 @@
+name: agentteams managed merge
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Pull request number to verify and merge"
+        required: true
+        type: string
+
+concurrency:
+  group: agentteams-managed-merge-pr-${{ inputs.pr }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      head_sha: ${{ steps.verify.outputs.head_sha }}
+      base_ref: ${{ steps.merge.outputs.base_ref }}
+      merge_sha: ${{ steps.merge.outputs.merge_sha }}
+    steps:
+      - name: Checkout default branch (no PR-head code)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install hash-pinned agentteams wheel
+        run: |
+          python -I -m pip install --require-hashes --no-deps --only-binary :all: \
+            -r .agentteams/managed-merge-requirements.txt
+
+      - name: Verify managed-merge authorization and per-merge @security PASS
+        id: verify
+        env:
+          PR_NUMBER: ${{ inputs.pr }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$PR_NUMBER" in
+            ''|*[!0-9]*|0*)
+              echo "::error::PR input must be a positive integer"
+              exit 1
+              ;;
+          esac
+          out="$(python -I -m agentteams --verify-managed-merge --pr "$PR_NUMBER")"
+          printf '%s\n' "$out"
+          head_sha="$(printf '%s\n' "$out" | awk -F= '/^head_sha=/{print $2}' | tail -n 1)"
+          if ! printf '%s' "$head_sha" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::Verifier did not emit a 40-hex head_sha"
+            exit 1
+          fi
+          printf 'head_sha=%s\n' "$head_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Merge PR pinned to verified head commit
+        id: merge
+        env:
+          PR_NUMBER: ${{ inputs.pr }}
+          HEAD_SHA: ${{ steps.verify.outputs.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base_ref="$(gh pr view "$PR_NUMBER" --json baseRefName --jq .baseRefName)"
+          gh pr merge "$PR_NUMBER" --merge --match-head-commit "$HEAD_SHA"
+          merge_sha="$(gh pr view "$PR_NUMBER" --json mergeCommit --jq .mergeCommit.oid)"
+          printf 'base_ref=%s\n' "$base_ref" >> "$GITHUB_OUTPUT"
+          printf 'merge_sha=%s\n' "$merge_sha" >> "$GITHUB_OUTPUT"
+
+  dispatch:
+    needs: merge
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Dispatch signed post-merge CI workflows and verify head_sha
+        env:
+          BASE_REF: ${{ needs.merge.outputs.base_ref }}
+          MERGE_SHA: ${{ needs.merge.outputs.merge_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -I - <<'PY'
+          import json, os, subprocess, sys, time
+          from pathlib import Path
+
+          auth = json.loads(Path(".agentteams/managed-merge-authorization.json").read_text(encoding="utf-8"))
+          workflows = auth.get("post_merge_workflows") or []
+          base_ref = os.environ["BASE_REF"]
+          merge_sha = os.environ["MERGE_SHA"]
+          for entry in workflows:
+              wf = entry["path"]
+              subprocess.run(["gh", "workflow", "run", wf, "--ref", base_ref], check=True)
+              time.sleep(3)
+              out = subprocess.check_output(
+                  ["gh", "run", "list", "--workflow", wf, "--branch", base_ref, "--limit", "5", "--json", "headSha,databaseId"],
+                  text=True,
+              )
+              runs = json.loads(out)
+              if not any(r.get("headSha") == merge_sha for r in runs):
+                  print(f"::error::Dispatched workflow {wf} did not match merge head_sha {merge_sha}", file=sys.stderr)
+                  sys.exit(1)
+          PY
