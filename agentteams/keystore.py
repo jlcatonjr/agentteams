@@ -20,6 +20,7 @@ Stdlib only.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import subprocess
@@ -82,12 +83,10 @@ def _default_interactive_run(argv: list[str], env: Mapping[str, str]) -> int:
 
 
 def _disable_core_dumps() -> None:
-    try:
+    with contextlib.suppress(ImportError, OSError, ValueError):
         import resource
 
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    except (ImportError, OSError, ValueError):
-        pass
 
 
 def _default_exec_run(argv: list[str], env: Mapping[str, str]) -> int:

@@ -191,7 +191,7 @@
     "agentteams/hook_guard.py": "b472ba8ab2f2509765177fb0615ca5aa78bf99ca1e1ba8c8f2e9fdf538c708fb",
     "agentteams/host_features.py": "abeefd00f539f687a1028543d03e4d53fe004613ea2b9bc824cc113f2c6c98bd",
     "agentteams/integrity.py": "0fb496c120f36298163e25881529dbe6cfcae619eb4d4bb6e2ae2b7e5566c8af",
-    "agentteams/keystore.py": "a6044e4024b4fc0b19e4e4ea2d145d241f9ebee390db489be032b91f5c03e8f9",
+    "agentteams/keystore.py": "8bd55d253719ab7dfe8b0ba0268769bdef3c1441ed15753925575a4d536d4676",
     "agentteams/launcher_lineage.py": "7d6489b640fd9e2196e4afa1bc286e196db736bec9f7bea5d73b4c487313ac60",
     "agentteams/learned_blocks.py": "6e951de2980b753646d4bcd9f06b3f72df1a9cfdd5b1fdc6a2878d9b9802cf30",
     "agentteams/manifest_format.py": "8eb6148a13dcb9b7c58423713e7b92d93f6765fbfc1c776ff60c0ee554d62ab4",
