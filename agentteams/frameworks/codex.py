@@ -290,9 +290,11 @@ def _declared_tools(content: str) -> list[str] | None:
 
 
 def _canonical(tools: list[str] | None) -> set[str] | None:
-    """The declared tools as canonical tokens, or ``None`` when undeclared or bespoke."""
-    toks = {t.lower() for t in tools or []}
-    return toks if toks and toks <= _CANONICAL_TOOLS else None
+    """The declared tools as canonical tokens (empty set for ``[]``), or ``None`` when undeclared or bespoke."""
+    if tools is None:
+        return None
+    toks = {t.lower() for t in tools}
+    return toks if toks <= _CANONICAL_TOOLS else None
 
 
 def is_read_only(tools: list[str] | None) -> bool:
@@ -556,8 +558,9 @@ def _translation_block(
         "### Tool limit (self-imposed)",
         "",
     ]
-    if tools:
-        parts.append(_DECLARED_TOOLS_PREFIX + ", ".join(f"`{t}`" for t in tools) + ".")
+    if tools is not None:
+        declared = ", ".join(f"`{t}`" for t in tools) if tools else "none"
+        parts.append(_DECLARED_TOOLS_PREFIX + declared + ".")
         parts += [
             "",
             "Codex does not enforce these grants. Treat the list as a limit you impose on "
@@ -765,7 +768,7 @@ class CodexAdapter(AgentsMdAdapter):
         body = _TRANSLATION_BLOCK_RE.sub("\n", instructions).strip() + "\n"
         canonical = [t for t in _capability_map.CANONICAL_TOOL_SCOPES if t in {x.lower() for x in tools or []}]
         capabilities = _capability_map.capabilities_from_tokens(canonical or None, "codex")
-        if tools:
+        if tools is not None:
             capabilities = dict(capabilities)
             capabilities["raw"] = {"codex": "[" + ", ".join(f"'{t}'" for t in tools) + "]"}
         return {

@@ -99,9 +99,10 @@ def canonical_tools_for_copilot_vscode(content: str) -> list[str] | None:
     canonical order is imposed for deterministic output.
 
     Returns:
-        Canonical-order token list, or None when no ``tools:`` list is present
-        (an agent authored without a tool scope — no capability signal to
-        capture; CAI records no capabilities rather than inventing them).
+        Canonical-order token list (``[]`` when an explicit empty ``tools: []``
+        list is declared), or None when no inline ``tools: [...]`` list is
+        present (an agent authored without a tool scope — no capability signal
+        to capture; CAI records no capabilities rather than inventing them).
     """
     yaml_block, _ = parse_yaml_front_matter(content)
     if yaml_block is None:
@@ -110,6 +111,8 @@ def canonical_tools_for_copilot_vscode(content: str) -> list[str] | None:
     if not m:
         return None
     tokens = {item.strip().strip("'\"").lower() for item in m.group(1).split(",") if item.strip()}
+    if not tokens:
+        return []
     return [t for t in CANONICAL_TOOL_SCOPES if t in tokens] or None
 
 
@@ -531,7 +534,7 @@ def canonical_to_antigravity_tools(tokens: Iterable[str]) -> list[str]:
         tokens: Canonical tool scopes (``read``, ``edit``, ``search``, ``execute``, ``agent``, ``todo``, ``retrieval``).
 
     Returns:
-        Deduplicated, order-preserving list of Antigravity tool names (defaults to ``["read_file"]`` if empty).
+        Deduplicated, order-preserving list of Antigravity tool names (empty when no token maps, never widened).
 
     Raises:
         ValueError: If a mapped tool is not in :data:`ANTIGRAVITY_KNOWN_TOOLS`.
@@ -540,8 +543,6 @@ def canonical_to_antigravity_tools(tokens: Iterable[str]) -> list[str]:
     for token in tokens:
         for tool in _CANONICAL_TO_ANTIGRAVITY.get(str(token).strip().lower(), ()):
             seen.setdefault(tool, None)
-    if not seen:
-        seen["read_file"] = None
     return validate_antigravity_tools(seen.keys())
 
 
@@ -569,13 +570,15 @@ def antigravity_declared_tools(content: str) -> list[str] | None:
         content: Raw Antigravity agent file text (YAML front matter + Markdown body).
 
     Returns:
-        List of declared tool names in front-matter order, or ``None`` if no ``tools:``
+        List of declared tool names in front-matter order, ``[]`` when an explicit
+        empty inline ``tools: []`` list is present, or ``None`` if no ``tools:``
         entries are present.
     """
     yaml_text, _ = parse_yaml_front_matter(content)
     if yaml_text is None:
         return None
     tools: list[str] = []
+    saw_inline_empty = False
     in_tools_list = False
     for line in yaml_text.splitlines():
         stripped = line.strip()
@@ -590,16 +593,18 @@ def antigravity_declared_tools(content: str) -> list[str] | None:
             if not rest:
                 in_tools_list = True
             elif rest.startswith("[") and rest.endswith("]"):
-                for item in rest[1:-1].split(","):
-                    cleaned = item.strip().strip("'\"")
-                    if cleaned:
-                        tools.append(cleaned)
+                items = [item.strip().strip("'\"") for item in rest[1:-1].split(",") if item.strip().strip("'\"")]
+                if not items:
+                    saw_inline_empty = True
+                tools.extend(items)
             else:
                 for item in rest.split(","):
                     cleaned = item.strip().strip("'\"")
                     if cleaned:
                         tools.append(cleaned)
-    return tools or None
+    if tools:
+        return tools
+    return [] if saw_inline_empty else None
 
 
 def canonical_tools_for_antigravity(content: str) -> list[str] | None:
@@ -609,9 +614,12 @@ def canonical_tools_for_antigravity(content: str) -> list[str] | None:
         content: Raw Antigravity agent file text (YAML front matter + Markdown body).
 
     Returns:
-        Canonical-order token list, or ``None`` if no ``tools:`` front matter is present.
+        Canonical-order token list, ``[]`` when an explicit empty ``tools: []`` list
+        is present, or ``None`` if no ``tools:`` front matter is present.
     """
     tools = antigravity_declared_tools(content)
-    return antigravity_tools_to_canonical(tools) if tools else None
+    if tools is None:
+        return None
+    return antigravity_tools_to_canonical(tools) if tools else []
 
 

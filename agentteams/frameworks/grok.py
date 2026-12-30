@@ -192,6 +192,17 @@ def _record_tool_changes(manifest: dict[str, Any], slug: str, changes: list[str]
             print(f"  [GROK-SCOPE] {notice}", file=sys.stderr)
 
 
+def _claude_tools_for_grok(content: str, agent_slug: str) -> str:
+    """Resolve the agent's Claude-style tool list for Grok, refusing an explicit empty ``tools: []`` list."""
+    mapped = _map_allowed_tools(content, agent_slug)
+    if mapped == "[]":
+        raise ValueError(
+            f"{agent_slug}: explicit empty `tools: []` cannot be rendered safely for Grok Build "
+            "(Grok treats an empty tools list as 'inherit every tool'; refusing rather than widening)"
+        )
+    return mapped
+
+
 def _translate_agent_tools(manifest: dict[str, Any], slug: str, allow: str, deny: str | None) -> tuple[str, str | None]:
     """Translate an agent's allow and deny lists for grok, applying the deny by subtraction.
 
@@ -292,7 +303,7 @@ class GrokAdapter(ClaudeAdapter):
         name, description = _extract_name_description(content, agent_slug, manifest)
         _model, disallowed, _permission = _extract_claude_optional_keys(content)
         tools, disallowed = _translate_agent_tools(
-            manifest, agent_slug, _map_allowed_tools(content, agent_slug), disallowed)
+            manifest, agent_slug, _claude_tools_for_grok(content, agent_slug), disallowed)
         body = self._strip_handoffs_section(self._strip_yaml_front_matter(content))
         return (_front_matter(name, description, tools, disallowed) + body).strip() + "\n"
 
@@ -335,7 +346,7 @@ class GrokAdapter(ClaudeAdapter):
         if yaml_text is None or not _YAML_TOOLS_RE.search(yaml_text):
             raise ValueError("the Grok team-builder template needs a canonical `tools: [...]` front-matter line")
         head = content[: len(content) - len(body)]
-        tools, _ = _translate_agent_tools(manifest, "team-builder", _map_allowed_tools(content, "team-builder"), None)
+        tools, _ = _translate_agent_tools(manifest, "team-builder", _claude_tools_for_grok(content, "team-builder"), None)
         replacement = "\n".join([f"tools: {tools}", *EXACT_TOOLSET_LINES])
         head = _YAML_TOOLS_RE.sub(lambda _m: replacement, head, count=1)
         return head + body

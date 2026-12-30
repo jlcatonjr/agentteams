@@ -9192,7 +9192,7 @@
           "name": "canonical_tools_for_copilot_vscode",
           "signature": "canonical_tools_for_copilot_vscode(content)",
           "kind": "function",
-          "summary": "Extracts the canonical tool scopes declared in a copilot-vscode agent file's YAML front matter (tools: list). Returns the tokens in canonical order, or None when no front matter is present, no tools: key is present, or tools: uses YAML block-list style (e.g. t",
+          "summary": "Extracts the canonical tool scopes declared in a copilot-vscode agent file's YAML front matter (tools: list). Returns the tokens in canonical order ([] when an explicit empty tools: [] list is declared), or None when no front matter is present, no tools: key i",
           "doc_href": "./api-reference/capability-map/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/capability_map.py"
         },
